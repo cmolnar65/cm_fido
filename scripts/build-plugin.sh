@@ -11,6 +11,10 @@ if ! command -v zip >/dev/null 2>&1; then
     printf 'Error: the zip utility is required to build the plugin package.\n' >&2
     exit 1
 fi
+if ! command -v unzip >/dev/null 2>&1; then
+    printf 'Error: the unzip utility is required to list the completed package.\n' >&2
+    exit 1
+fi
 
 if [[ ! -f "${PROJECT_ROOT}/cm_fido.php" ]]; then
     printf 'Error: cm_fido.php was not found at the project root.\n' >&2
@@ -36,6 +40,11 @@ copy_runtime_tree() {
     [[ -d "${source_dir}" ]] || return 0
     while IFS= read -r -d '' file; do
         relative="${file#"${source_dir}/"}"
+        case "${relative}" in
+            .*|*/.*)
+                continue
+                ;;
+        esac
         case "/${relative}/" in
             */.git/*|*/tests/*|*/test/*|*/__tests__/*|*/node_modules/*|*/vendor/*|*/dist/*|*/generated_images/*|*/test_script/*|*/scripts/*)
                 continue
