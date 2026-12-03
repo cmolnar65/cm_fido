@@ -18,6 +18,7 @@ final class CM_FIDO_Messages
     {
         add_action('init', [self::class, 'register_routes']);
         add_filter('query_vars', [self::class, 'query_vars']);
+        add_action('wp_enqueue_scripts', [self::class, 'enqueue_assets'], 100);
         add_action('template_redirect', [self::class, 'dispatch_route']);
         add_action('init', [self::class, 'maybe_install'], 0);
     }
@@ -99,6 +100,22 @@ final class CM_FIDO_Messages
         $vars[] = 'cm_fido_route';
         $vars[] = 'cm_fido_message_id';
         return $vars;
+    }
+
+    /** Load netmail styles only on the plugin's front-end routes. */
+    public static function enqueue_assets(): void
+    {
+        if (!in_array((string) get_query_var('cm_fido_route'), ['netmail', 'netmail-message'], true)) {
+            return;
+        }
+        $style_path = CM_FIDO_DIR . 'assets/cm-fido-netmail.css';
+        $style_version = is_file($style_path) ? (string) filemtime($style_path) : CM_FIDO_VERSION;
+        wp_enqueue_style(
+            'cm-fido-netmail',
+            CM_FIDO_URL . 'assets/cm-fido-netmail.css',
+            [],
+            $style_version
+        );
     }
 
     /** Import only validated, private netmail. Echo messages intentionally remain staged. */
@@ -363,9 +380,9 @@ final class CM_FIDO_Messages
         }
         nocache_headers();
         get_header();
-        echo '<main class="cm-fido-netmail" style="max-width:900px;margin:2rem auto;padding:0 1rem">';
+        echo '<div class="cm-fido-netmail">';
         if ($route === 'netmail') { self::render_inbox(); } else { self::render_message($message); }
-        echo '</main>';
+        echo '</div>';
         get_footer();
         exit;
     }
@@ -379,21 +396,38 @@ final class CM_FIDO_Messages
         $per_page = 50;
         $where = $admin ? '1=1' : $wpdb->prepare('recipient_user_id = %d', get_current_user_id());
         $rows = $wpdb->get_results($wpdb->prepare("SELECT id,to_name,from_name,subject,received_at,is_unverified,recipient_status FROM {$table} WHERE {$where} ORDER BY received_at DESC,id DESC LIMIT %d OFFSET %d", $per_page, ($page - 1) * $per_page));
-        echo '<h1>' . esc_html__('Netmail inbox', 'cm-fido') . '</h1>';
-        if ($admin) { echo '<p>' . esc_html__('Administrator view: all delivered, unmatched, and unverified Sysop netmail.', 'cm-fido') . '</p>'; }
-        if (!$rows) { echo '<p>' . esc_html__('No netmail messages are available.', 'cm-fido') . '</p>'; return; }
-        echo '<table><thead><tr><th>' . esc_html__('From', 'cm-fido') . '</th><th>' . esc_html__('Subject', 'cm-fido') . '</th><th>' . esc_html__('Received', 'cm-fido') . '</th></tr></thead><tbody>';
+        echo '<header class="cm-fido-mail-heading"><h1>' . esc_html__('Netmail inbox', 'cm-fido') . '</h1>';
+        if ($admin) { echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Administrator view: all delivered, unmatched, and unverified Sysop netmail.', 'cm-fido') . '</p>'; }
+        echo '</header>';
+        if (!$rows) {
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('No netmail messages are available.', 'cm-fido') . '</div>';
+            return;
+        }
+        echo '<ul class="cm-fido-message-list">';
         foreach ($rows as $row) {
             $url = home_url('/cm-fido/netmail/' . (int) $row->id . '/');
-            echo '<tr><td>' . esc_html($row->from_name) . '</td><td><a href="' . esc_url($url) . '">' . esc_html($row->subject !== '' ? $row->subject : __('(no subject)', 'cm-fido')) . '</a>';
-            if ($row->is_unverified) { echo ' <strong>' . esc_html__('Unverified', 'cm-fido') . '</strong>'; }
-            if ($admin && in_array($row->recipient_status, ['unmatched', 'ambiguous'], true)) { echo ' <small>' . esc_html(sprintf(__('To: %s (%s)', 'cm-fido'), $row->to_name, $row->recipient_status)) . '</small>'; }
-            echo '</td><td>' . esc_html($row->received_at) . '</td></tr>';
+            $received = get_date_from_gmt($row->received_at, get_option('date_format') . ' ' . get_option('time_format'));
+            echo '<li class="cm-fido-message-row">';
+            echo '<div class="cm-fido-message-sender"><span class="cm-fido-field-label">' . esc_html__('From', 'cm-fido') . '</span><span class="cm-fido-message-sender-name">' . esc_html($row->from_name !== '' ? $row->from_name : __('Unknown sender', 'cm-fido')) . '</span></div>';
+            echo '<div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html__('Subject', 'cm-fido') . '</span><a class="cm-fido-message-subject" href="' . esc_url($url) . '">' . esc_html($row->subject !== '' ? $row->subject : __('(no subject)', 'cm-fido')) . '</a>';
+            if ($admin && in_array($row->recipient_status, ['unmatched', 'ambiguous'], true)) { echo '<span class="cm-fido-mail-badge cm-fido-mail-badge-neutral">' . esc_html(sprintf(__('To: %1$s · %2$s', 'cm-fido'), $row->to_name, $row->recipient_status)) . '</span>'; }
+            if ($row->is_unverified) { echo '<span class="cm-fido-mail-badge cm-fido-mail-badge-warning">' . esc_html__('Unverified', 'cm-fido') . '</span>'; }
+            echo '</div>';
+            echo '<time class="cm-fido-message-date" datetime="' . esc_attr(gmdate('c', strtotime($row->received_at . ' UTC'))) . '"><span class="cm-fido-field-label">' . esc_html__('Received', 'cm-fido') . '</span><span>' . esc_html($received) . '</span></time>';
+            echo '</li>';
         }
-        echo '</tbody></table>';
-        if (count($rows) === $per_page) {
-            $next = add_query_arg('cm_fido_page', $page + 1, home_url('/cm-fido/netmail/'));
-            echo '<p><a href="' . esc_url($next) . '">' . esc_html__('Older messages', 'cm-fido') . '</a></p>';
+        echo '</ul>';
+        if ($page > 1 || count($rows) === $per_page) {
+            echo '<nav class="cm-fido-mail-pagination" aria-label="' . esc_attr__('Netmail pages', 'cm-fido') . '">';
+            if ($page > 1) {
+                $previous = add_query_arg('cm_fido_page', $page - 1, home_url('/cm-fido/netmail/'));
+                echo '<a class="cm-fido-mail-button" href="' . esc_url($previous) . '">' . esc_html__('Newer messages', 'cm-fido') . '</a>';
+            }
+            if (count($rows) === $per_page) {
+                $next = add_query_arg('cm_fido_page', $page + 1, home_url('/cm-fido/netmail/'));
+                echo '<a class="cm-fido-mail-button" href="' . esc_url($next) . '">' . esc_html__('Older messages', 'cm-fido') . '</a>';
+            }
+            echo '</nav>';
         }
     }
 
@@ -413,17 +447,28 @@ final class CM_FIDO_Messages
     {
         if (!$message) { self::not_found(); return; }
         $admin = current_user_can('manage_options');
-        echo '<p><a href="' . esc_url(home_url('/cm-fido/netmail/')) . '">' . esc_html__('← Netmail inbox', 'cm-fido') . '</a></p>';
-        echo '<h1>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'cm-fido')) . '</h1>';
-        echo '<dl><dt>' . esc_html__('From', 'cm-fido') . '</dt><dd>' . esc_html($message->from_name) . '</dd><dt>' . esc_html__('To', 'cm-fido') . '</dt><dd>' . esc_html($message->to_name) . '</dd><dt>' . esc_html__('Received', 'cm-fido') . '</dt><dd>' . esc_html($message->received_at) . '</dd></dl>';
-        if ($message->is_unverified) { echo '<p><strong>' . esc_html__('Unverified source: administrator review recommended.', 'cm-fido') . '</strong></p>'; }
-        if ($admin) { echo '<p>' . esc_html(sprintf(__('Delivery classification: %s', 'cm-fido'), $message->recipient_status)) . '</p>'; }
-        echo '<div style="white-space:pre-wrap;overflow-wrap:anywhere">' . esc_html($message->body) . '</div>';
+        $received = get_date_from_gmt($message->received_at, get_option('date_format') . ' ' . get_option('time_format'));
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/netmail/')) . '"><span aria-hidden="true">←</span> ' . esc_html__('Back to inbox', 'cm-fido') . '</a>';
+        echo '<article class="cm-fido-message-card">';
+        echo '<header class="cm-fido-message-header"><div><p class="cm-fido-message-eyebrow">' . esc_html__('Private netmail', 'cm-fido') . '</p><h1>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'cm-fido')) . '</h1></div>';
+        if ($message->is_unverified) { echo '<span class="cm-fido-mail-badge cm-fido-mail-badge-warning">' . esc_html__('Unverified source', 'cm-fido') . '</span>'; }
+        echo '</header>';
+        echo '<dl class="cm-fido-message-meta">';
+        echo '<div><dt>' . esc_html__('From', 'cm-fido') . '</dt><dd>' . esc_html($message->from_name !== '' ? $message->from_name : __('Unknown sender', 'cm-fido')) . '</dd>';
+        if ($message->origin_address !== '') { echo '<dd class="cm-fido-message-address">' . esc_html($message->origin_address) . '</dd>'; }
+        echo '</div><div><dt>' . esc_html__('To', 'cm-fido') . '</dt><dd>' . esc_html($message->to_name) . '</dd>';
+        if ($message->destination_address !== '') { echo '<dd class="cm-fido-message-address">' . esc_html($message->destination_address) . '</dd>'; }
+        echo '</div><div><dt>' . esc_html__('Received', 'cm-fido') . '</dt><dd>' . esc_html($received) . '</dd></div>';
+        if ($admin) { echo '<div><dt>' . esc_html__('Delivery', 'cm-fido') . '</dt><dd>' . esc_html($message->recipient_status) . '</dd></div>'; }
+        echo '</dl>';
+        if ($message->is_unverified) { echo '<p class="cm-fido-message-warning">' . esc_html__('The sender session was not authenticated. Review this message before acting on it.', 'cm-fido') . '</p>'; }
+        echo '<div class="cm-fido-message-body">' . esc_html($message->body) . '</div>';
+        echo '</article>';
     }
 
     private static function not_found(): void
     {
         status_header(404);
-        echo '<h1>' . esc_html__('Netmail message not found', 'cm-fido') . '</h1>';
+        echo '<div class="cm-fido-mail-empty"><h1>' . esc_html__('Netmail message not found', 'cm-fido') . '</h1><a href="' . esc_url(home_url('/cm-fido/netmail/')) . '">' . esc_html__('Return to inbox', 'cm-fido') . '</a></div>';
     }
 }

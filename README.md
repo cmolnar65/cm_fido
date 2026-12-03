@@ -23,6 +23,8 @@ The user-facing message interface lives under the site's `/cm-fido/` URL prefix,
 
 Users must be logged into WordPress. A normal user can list and open only messages delivered to their WordPress user account. Under **Settings → Fido For WordPress → FTN recipient to WordPress user mappings**, an administrator can map an FTN `To` name such as `Sysop` to a specific WordPress account. Explicit mappings take precedence; unmapped names fall back to exact username matching and then unique display-name matching. Ambiguous or unresolved names remain administrator-only. `Sysop` may be mapped only to a WordPress administrator; without an explicit mapping, it remains visible to administrators only. A WordPress administrator with `manage_options` can read all netmail, including unmatched messages and unverified mail addressed to `Sysop`. Messages are stored in the `cm_fido_netmail` database table, not as WordPress posts or comments, and deduplicated by FTN MSGID when present.
 
+The inbox uses a responsive, spaced message list; opening a message shows its sender, recipient, FTN addresses, received time, and readable preserved body text. Netmail styles load only on the plugin's inbox and message routes.
+
 Echo area pages, composing, outbound netmail, and delivery status controls are not implemented. Echo messages remain in staged packet files until the echo-mail model is designed. System configuration and node administration remain in **wp-admin**. WordPress rewrite rules are registered on activation and once during upgrade for an already-active installation.
 
 ## System configuration fields
