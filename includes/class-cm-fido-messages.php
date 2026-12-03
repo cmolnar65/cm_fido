@@ -159,7 +159,7 @@ final class CM_FIDO_Messages
                 $from = self::clean_field(self::decode_text($from, $parsed['charset']), 36);
                 $subject = self::clean_field(self::decode_text($subject, $parsed['charset']), 72);
                 $route = self::resolve_recipient($to);
-                if (!$authenticated && !($route['status'] === 'sysop' && strcasecmp(trim($to), 'Sysop') === 0)) {
+                if (!$authenticated && strcasecmp(trim($to), 'Sysop') !== 0) {
                     $counts['skipped_unverified']++;
                     continue;
                 }
@@ -297,9 +297,24 @@ final class CM_FIDO_Messages
     /** Resolve login before display name; non-unique names stay admin-only. */
     private static function resolve_recipient(string $name): array
     {
-        if (strcasecmp(trim($name), 'Sysop') === 0) { return ['status' => 'sysop', 'user_id' => null]; }
         $needle = self::normalize_name($name);
         if ($needle === '') { return ['status' => 'unmatched', 'user_id' => null]; }
+        $mappings = get_option(CM_FIDO_Settings::MAPPINGS_OPTION_NAME, []);
+        if (is_array($mappings)) {
+            foreach ($mappings as $mapping) {
+                if (!is_array($mapping) || self::normalize_name((string) ($mapping['ftn_name'] ?? '')) !== $needle) {
+                    continue;
+                }
+                $mapped_user = get_userdata((int) ($mapping['user_id'] ?? 0));
+                if ($mapped_user && $needle === self::normalize_name('Sysop') && !user_can($mapped_user, 'manage_options')) {
+                    return ['status' => 'sysop', 'user_id' => null];
+                }
+                return $mapped_user
+                    ? ['status' => 'user', 'user_id' => (int) $mapped_user->ID]
+                    : ['status' => 'unmatched', 'user_id' => null];
+            }
+        }
+        if (strcasecmp(trim($name), 'Sysop') === 0) { return ['status' => 'sysop', 'user_id' => null]; }
         $users = get_users(['fields' => ['ID', 'user_login', 'display_name'], 'number' => 0]);
         foreach ($users as $user) {
             if (self::normalize_name((string) $user->user_login) === $needle) {
@@ -397,6 +412,7 @@ final class CM_FIDO_Messages
     private static function render_message($message): void
     {
         if (!$message) { self::not_found(); return; }
+        $admin = current_user_can('manage_options');
         echo '<p><a href="' . esc_url(home_url('/cm-fido/netmail/')) . '">' . esc_html__('← Netmail inbox', 'cm-fido') . '</a></p>';
         echo '<h1>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'cm-fido')) . '</h1>';
         echo '<dl><dt>' . esc_html__('From', 'cm-fido') . '</dt><dd>' . esc_html($message->from_name) . '</dd><dt>' . esc_html__('To', 'cm-fido') . '</dt><dd>' . esc_html($message->to_name) . '</dd><dt>' . esc_html__('Received', 'cm-fido') . '</dt><dd>' . esc_html($message->received_at) . '</dd></dl>';

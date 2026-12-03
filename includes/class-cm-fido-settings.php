@@ -14,6 +14,7 @@ final class CM_FIDO_Settings
 {
     const OPTION_NAME = 'cm_fido_settings';
     const NODES_OPTION_NAME = 'cm_fido_nodes';
+    const MAPPINGS_OPTION_NAME = 'cm_fido_user_mappings';
     const OPTION_GROUP = 'cm_fido_settings_group';
     const PAGE_SLUG = 'cm-fido-settings';
 
@@ -27,6 +28,7 @@ final class CM_FIDO_Settings
         add_action('admin_menu', [self::class, 'add_menu']);
         add_action('admin_init', [self::class, 'register_settings']);
         add_action('admin_post_cm_fido_save_nodes', [self::class, 'save_nodes']);
+        add_action('admin_post_cm_fido_save_user_mappings', [self::class, 'save_user_mappings']);
     }
 
     /**
@@ -359,7 +361,7 @@ final class CM_FIDO_Settings
                 esc_attr((string) $value),
                 (int) $args['max_length']
             );
-            echo '<p class="description">' . esc_html__('Absolute server path outside the web root. The BinkP service account must be able to write here. The directory is created on worker startup if needed. Incoming uncompressed .pkt files are validated and staged, not yet delivered to mail stores. Default: /var/lib/cm-fido/inbound.', 'cm-fido') . '</p>';
+            echo '<p class="description">' . esc_html__('Absolute server path outside the web root. The BinkP service account must be able to write here. The directory is created on worker startup if needed. Incoming packets are retained after eligible private netmail is imported; echo mail remains staged. Default: /var/lib/cm-fido/inbound.', 'cm-fido') . '</p>';
             return;
         }
 
@@ -591,6 +593,133 @@ final class CM_FIDO_Settings
         <?php
     }
 
+    /** Save administrator-controlled FTN recipient aliases. */
+    public static function save_user_mappings(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to manage Fido For WordPress user mappings.', 'cm-fido'));
+        }
+        check_admin_referer('cm_fido_save_user_mappings');
+        $submitted = isset($_POST['mappings']) && is_array($_POST['mappings']) ? wp_unslash($_POST['mappings']) : [];
+        $messages = [];
+        if (count($submitted) > 250) {
+            $messages[] = __('A maximum of 250 FTN recipient mappings can be saved at once.', 'cm-fido');
+        }
+
+        $clean = [];
+        $seen = [];
+        foreach ($submitted as $row) {
+            if (!is_array($row) || !empty($row['remove'])) {
+                continue;
+            }
+            $raw_name = $row['ftn_name'] ?? '';
+            $raw_user_id = $row['user_id'] ?? 0;
+            $ftn_name = is_scalar($raw_name) ? sanitize_text_field(trim((string) $raw_name)) : '';
+            $user_id = is_scalar($raw_user_id) ? absint($raw_user_id) : 0;
+            if ($ftn_name === '' && $user_id === 0) {
+                continue;
+            }
+            if ($ftn_name === '' || strlen($ftn_name) > 36 || preg_match('/[\x00-\x1F\x7F]/', $ftn_name)) {
+                $messages[] = __('Each FTN recipient name must be 1–36 bytes and cannot contain control characters.', 'cm-fido');
+                continue;
+            }
+            $user = get_userdata($user_id);
+            if (!$user) {
+                $messages[] = sprintf(__('No WordPress user was selected for FTN recipient %s.', 'cm-fido'), $ftn_name);
+                continue;
+            }
+            if (strcasecmp($ftn_name, 'Sysop') === 0 && !user_can($user, 'manage_options')) {
+                $messages[] = __('The reserved FTN name Sysop can only be mapped to a WordPress administrator.', 'cm-fido');
+                continue;
+            }
+            $key = self::normalize_mapping_name($ftn_name);
+            if (isset($seen[$key])) {
+                $messages[] = sprintf(__('FTN recipient name %s appears more than once; each name can map to only one WordPress user.', 'cm-fido'), $ftn_name);
+                continue;
+            }
+            $seen[$key] = true;
+            $clean[] = ['ftn_name' => $ftn_name, 'user_id' => (int) $user->ID];
+        }
+
+        if ($messages !== []) {
+            self::set_mapping_notice('error', $messages);
+        } else {
+            update_option(self::MAPPINGS_OPTION_NAME, $clean, false);
+            self::set_mapping_notice('success', [__('FTN recipient mappings saved.', 'cm-fido')]);
+        }
+        wp_safe_redirect(add_query_arg('page', self::PAGE_SLUG, admin_url('options-general.php')));
+        exit;
+    }
+
+    private static function normalize_mapping_name(string $name): string
+    {
+        $name = trim(preg_replace('/\s+/', ' ', $name) ?? '');
+        return function_exists('mb_strtolower') ? mb_strtolower($name, 'UTF-8') : strtolower($name);
+    }
+
+    private static function set_mapping_notice(string $type, array $messages): void
+    {
+        set_transient(
+            'cm_fido_mapping_notice_' . (int) get_current_user_id(),
+            ['type' => $type, 'messages' => $messages],
+            MINUTE_IN_SECONDS
+        );
+    }
+
+    /** Render configurable FTN recipient name to WordPress account mappings. */
+    private static function render_user_mappings(): void
+    {
+        $mappings = get_option(self::MAPPINGS_OPTION_NAME, []);
+        if (!is_array($mappings)) { $mappings = []; }
+        $mappings = array_values(array_filter($mappings, 'is_array'));
+        $users = get_users(['fields' => ['ID', 'user_login', 'display_name'], 'orderby' => 'display_name', 'order' => 'ASC', 'number' => 0]);
+        $notice_key = 'cm_fido_mapping_notice_' . (int) get_current_user_id();
+        $notice = get_transient($notice_key);
+        if (is_array($notice) && !empty($notice['messages']) && is_array($notice['messages'])) {
+            $notice_class = isset($notice['type']) && $notice['type'] === 'success' ? 'notice-success' : 'notice-error';
+            echo '<div class="notice ' . esc_attr($notice_class) . ' inline"><ul>';
+            foreach ($notice['messages'] as $message) { echo '<li>' . esc_html((string) $message) . '</li>'; }
+            echo '</ul></div>';
+            delete_transient($notice_key);
+        }
+        $row_count = max(4, count($mappings) + 2);
+        ?>
+        <hr />
+        <h2><?php echo esc_html__('FTN recipient to WordPress user mappings', 'cm-fido'); ?></h2>
+        <p><?php echo esc_html__('Map the name in an incoming FTN To field to one WordPress account. Explicit mappings take precedence over username or unique display-name matching. Add Sysop here to deliver Sysop mail to the administrator account you choose; Sysop may only be mapped to an administrator. Without that mapping, Sysop mail remains visible to administrators only.', 'cm-fido'); ?></p>
+        <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
+            <input type="hidden" name="action" value="cm_fido_save_user_mappings" />
+            <?php wp_nonce_field('cm_fido_save_user_mappings'); ?>
+            <table class="widefat striped" style="max-width: 1000px">
+                <thead><tr>
+                    <th scope="col"><?php echo esc_html__('FTN recipient name (To)', 'cm-fido'); ?></th>
+                    <th scope="col"><?php echo esc_html__('WordPress user', 'cm-fido'); ?></th>
+                    <th scope="col"><?php echo esc_html__('Remove', 'cm-fido'); ?></th>
+                </tr></thead>
+                <tbody>
+                    <?php for ($index = 0; $index < $row_count; $index++) : ?>
+                        <?php $mapping = $mappings[$index] ?? []; $selected_user = (int) ($mapping['user_id'] ?? 0); $ftn_name = (string) ($mapping['ftn_name'] ?? ''); ?>
+                        <tr>
+                            <td><input type="text" class="regular-text" maxlength="36" name="mappings[<?php echo (int) $index; ?>][ftn_name]" value="<?php echo esc_attr($ftn_name); ?>" placeholder="<?php echo esc_attr__('For example: Sysop', 'cm-fido'); ?>" /></td>
+                            <td>
+                                <select name="mappings[<?php echo (int) $index; ?>][user_id]">
+                                    <option value="0"><?php echo esc_html__('— Select a WordPress user —', 'cm-fido'); ?></option>
+                                    <?php foreach ($users as $user) : ?>
+                                        <option value="<?php echo (int) $user->ID; ?>" <?php selected($selected_user, (int) $user->ID); ?>><?php echo esc_html($user->display_name . ' (' . $user->user_login . ')'); ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </td>
+                            <td><?php if ($ftn_name !== '') : ?><label><input type="checkbox" name="mappings[<?php echo (int) $index; ?>][remove]" value="1" /> <?php echo esc_html__('Remove mapping', 'cm-fido'); ?></label><?php endif; ?></td>
+                        </tr>
+                    <?php endfor; ?>
+                </tbody>
+            </table>
+            <p class="description" style="max-width: 1000px"><?php echo esc_html__('Names are matched without regard to case and with surrounding/repeated spaces normalized. Each FTN name maps to one WordPress account. Unmapped names retain the existing username/unique display-name matching behavior; unresolved or ambiguous messages stay administrator-only.', 'cm-fido'); ?></p>
+            <?php submit_button(__('Save recipient mappings', 'cm-fido')); ?>
+        </form>
+        <?php
+    }
+
     /** Render the current public directory details for a saved peer address. */
     private static function render_node_directory_details(string $address): void
     {
@@ -673,6 +802,7 @@ final class CM_FIDO_Settings
                 submit_button(__('Save system settings', 'cm-fido'));
                 ?>
             </form>
+            <?php self::render_user_mappings(); ?>
             <?php self::render_nodes_editor(); ?>
             <?php CM_FIDO_Nodelist::render_admin_panel(); ?>
             <hr />
