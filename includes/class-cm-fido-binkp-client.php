@@ -1,6 +1,6 @@
 <?php
 /**
- * Minimal BinkP client for transmitting one queued private netmail packet.
+ * Minimal BinkP client for transmitting queued private netmail packets.
  *
  * @package CM_FIDO
  */
@@ -23,10 +23,26 @@ final class CM_FIDO_BinkP_Client
     private const COMMAND_BIT = 0x8000;
     private const MAX_FRAME = 32767;
     private const MAX_PACKET_BYTES = 10485760;
+    private const MAX_BATCH_MESSAGES = 100;
 
-    /** Connect, authenticate, send the packet, and require a matching M_GOT. */
+    /** Preserve the one-message API for small callers. */
     public static function send(array $node, array $system, string $to_name, string $from_name, string $subject, string $body, string $msgid): array
     {
+        return self::send_batch($node, $system, [[
+            'to_name' => $to_name,
+            'from_name' => $from_name,
+            'subject' => $subject,
+            'body' => $body,
+            'msgid' => $msgid,
+        ]]);
+    }
+
+    /** Connect once, send one Type-2+ packet containing this node's queued messages, and require M_GOT. */
+    public static function send_batch(array $node, array $system, array $messages): array
+    {
+        if ($messages === [] || count($messages) > self::MAX_BATCH_MESSAGES) {
+            throw new RuntimeException('The outbound message batch must contain between 1 and 100 messages.');
+        }
         $address = self::normalize_address((string) ($node['address'] ?? ''));
         $endpoint = self::resolve_endpoint($node, $address);
         if ($address === null || $endpoint['host'] === '') {
@@ -45,7 +61,7 @@ final class CM_FIDO_BinkP_Client
         }
         $session_password = (string) ($node['binkp_password'] ?? '');
         $requires_secure = $session_password !== '';
-        $packet = self::make_packet($local_address, $address, (string) ($node['packet_password'] ?? ''), $to_name, $from_name, $subject, $body, $msgid);
+        $packet = self::make_packet($local_address, $address, (string) ($node['packet_password'] ?? ''), $messages);
         if (strlen($packet) > self::MAX_PACKET_BYTES) {
             throw new RuntimeException('The generated FTN packet exceeds the 10 MiB transfer limit.');
         }
@@ -202,6 +218,7 @@ final class CM_FIDO_BinkP_Client
                 'packet_filename' => $filename,
                 'packet_bytes' => $size,
                 'packet_sha256' => hash('sha256', $packet),
+                'message_count' => count($messages),
             ];
         } finally {
             if (is_resource($stream)) {
@@ -388,7 +405,7 @@ final class CM_FIDO_BinkP_Client
         }
     }
 
-    private static function make_packet(string $origin, string $destination, string $packet_password, string $to_name, string $from_name, string $subject, string $body, string $msgid): string
+    private static function make_packet(string $origin, string $destination, string $packet_password, array $messages): string
     {
         $origin_parts = self::address_parts($origin);
         $destination_parts = self::address_parts($destination);
@@ -418,19 +435,25 @@ final class CM_FIDO_BinkP_Client
         $header = substr_replace($header, pack('v', $destination_parts['point']), 52, 2);
 
         $date = gmdate('d M y  H:i:s', $now);
-        $message_header = pack('v7', 2, $origin_parts['node'], $destination_parts['node'], $origin_parts['net'], $destination_parts['net'], 1, 0);
-        $message_header .= self::fixed($date, 20);
-        $message_header .= self::fixed($to_name, 36);
-        $message_header .= self::fixed($from_name, 36);
-        $message_header .= self::fixed($subject, 72);
-        $control = "\x01INTL " . self::address_core($destination) . ' ' . self::address_core($origin) . "\r";
-        if ($origin_parts['point'] > 0 || $destination_parts['point'] > 0) {
-            $control .= "\x01TOPT " . $destination_parts['point'] . "\r\x01FMPT " . $origin_parts['point'] . "\r";
+        foreach ($messages as $message) {
+            if (!is_array($message)) {
+                throw new RuntimeException('An outbound message in the batch is invalid.');
+            }
+            $message_header = pack('v7', 2, $origin_parts['node'], $destination_parts['node'], $origin_parts['net'], $destination_parts['net'], 1, 0);
+            $message_header .= self::fixed((string) ($message['date'] ?? $date), 20);
+            $message_header .= self::fixed((string) ($message['to_name'] ?? ''), 36);
+            $message_header .= self::fixed((string) ($message['from_name'] ?? ''), 36);
+            $message_header .= self::fixed((string) ($message['subject'] ?? ''), 72);
+            $control = "\x01INTL " . self::address_core($destination) . ' ' . self::address_core($origin) . "\r";
+            if ($origin_parts['point'] > 0 || $destination_parts['point'] > 0) {
+                $control .= "\x01TOPT " . $destination_parts['point'] . "\r\x01FMPT " . $origin_parts['point'] . "\r";
+            }
+            $control .= "\x01MSGID: " . (string) ($message['msgid'] ?? '') . "\r";
+            $control .= "\x01PID: Fido For WordPress " . CM_FIDO_VERSION . "\r\x01CHRS: UTF-8 4\r";
+            $body = str_replace(["\0", "\r\n", "\n", "\r"], ['', "\r", "\r", "\r"], (string) ($message['body'] ?? ''));
+            $header .= $message_header . $control . $body . "\r\0";
         }
-        $control .= "\x01MSGID: " . $msgid . "\r";
-        $control .= "\x01PID: Fido For WordPress " . CM_FIDO_VERSION . "\r\x01CHRS: UTF-8 4\r";
-        $body = str_replace(["\0", "\r\n", "\n", "\r"], ['', "\r", "\r", "\r"], $body);
-        return $header . $message_header . $control . $body . "\r\0\0\0";
+        return $header . "\0\0";
     }
 
     private static function address_parts(string $address): array

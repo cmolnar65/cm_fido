@@ -15,6 +15,7 @@ final class CM_FIDO_Messages
     private const OUTBOUND_CRON_HOOK = 'cm_fido_process_outbound_queue';
     private const MAX_BODY_BYTES = 1048576;
     private const MAX_OUTBOUND_BODY_BYTES = 65536;
+    private const MAX_OUTBOUND_BATCH_MESSAGES = 100;
 
     public static function init(): void
     {
@@ -390,7 +391,7 @@ final class CM_FIDO_Messages
         self::redirect_to_inbox();
     }
 
-    /** Send the oldest queued message. Called by WP-Cron after a compose action. */
+    /** Send up to 100 queued messages for the oldest pending node in one BinkP session. */
     public static function process_outbound_queue(): void
     {
         global $wpdb;
@@ -406,48 +407,82 @@ final class CM_FIDO_Messages
         if (!$row) {
             return;
         }
-        $claimed = $wpdb->query($wpdb->prepare(
-            "UPDATE {$table} SET status='sending',attempts=attempts+1,updated_at=%s WHERE id=%d AND (status='queued' OR (status='sending' AND updated_at < %s))",
-            $now,
-            (int) $row->id,
-            $stale
+        $remote_address = (string) $row->remote_address;
+        $candidates = $wpdb->get_results($wpdb->prepare(
+            "SELECT * FROM {$table} WHERE remote_address=%s AND (status=%s OR (status=%s AND updated_at < %s)) ORDER BY id ASC LIMIT %d",
+            $remote_address,
+            'queued',
+            'sending',
+            $stale,
+            self::MAX_OUTBOUND_BATCH_MESSAGES
         ));
-        if ($claimed !== 1) {
+        if (!$candidates) {
             return;
         }
 
-        $node = self::find_enabled_node((string) $row->remote_address);
+        $claimed_rows = [];
+        foreach ($candidates as $candidate) {
+            $claimed = $wpdb->query($wpdb->prepare(
+                "UPDATE {$table} SET status='sending',attempts=attempts+1,updated_at=%s WHERE id=%d AND (status='queued' OR (status='sending' AND updated_at < %s))",
+                $now,
+                (int) $candidate->id,
+                $stale
+            ));
+            if ($claimed === 1) {
+                $claimed_rows[] = $candidate;
+            }
+        }
+        if ($claimed_rows === []) {
+            return;
+        }
+
+        $node = self::find_enabled_node($remote_address);
         if ($node === null) {
-            self::finish_outgoing((int) $row->id, 'failed', __('The configured remote node is missing or disabled.', 'cm-fido'));
+            foreach ($claimed_rows as $claimed_row) {
+                self::finish_outgoing((int) $claimed_row->id, 'failed', __('The configured remote node is missing or disabled.', 'cm-fido'));
+            }
             return;
         }
-        $sender = get_userdata((int) $row->sender_user_id);
-        if (!$sender) {
-            self::finish_outgoing((int) $row->id, 'failed', __('The WordPress sender account no longer exists.', 'cm-fido'));
+
+        $messages = [];
+        $sendable_rows = [];
+        foreach ($claimed_rows as $claimed_row) {
+            if (!get_userdata((int) $claimed_row->sender_user_id)) {
+                self::finish_outgoing((int) $claimed_row->id, 'failed', __('The WordPress sender account no longer exists.', 'cm-fido'));
+                continue;
+            }
+            $messages[] = [
+                'to_name' => (string) $claimed_row->to_name,
+                'from_name' => (string) $claimed_row->from_name,
+                'subject' => (string) $claimed_row->subject,
+                'body' => (string) $claimed_row->body,
+                'msgid' => (string) $claimed_row->msgid,
+            ];
+            $sendable_rows[] = $claimed_row;
+        }
+        if ($messages === []) {
             return;
         }
+
         $settings = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
         try {
-            $result = CM_FIDO_BinkP_Client::send(
-                $node,
-                $settings,
-                (string) $row->to_name,
-                (string) $row->from_name,
-                (string) $row->subject,
-                (string) $row->body,
-                (string) $row->msgid
-            );
-            $wpdb->update($table, [
-                'status' => 'sent',
-                'last_error' => '',
-                'packet_filename' => (string) $result['packet_filename'],
-                'packet_sha256' => (string) $result['packet_sha256'],
-                'packet_bytes' => (int) $result['packet_bytes'],
-                'sent_at' => current_time('mysql', true),
-                'updated_at' => current_time('mysql', true),
-            ], ['id' => (int) $row->id], ['%s','%s','%s','%s','%d','%s','%s'], ['%d']);
+            $result = CM_FIDO_BinkP_Client::send_batch($node, $settings, $messages);
+            foreach ($sendable_rows as $sendable_row) {
+                $wpdb->update($table, [
+                    'status' => 'sent',
+                    'last_error' => '',
+                    'packet_filename' => (string) $result['packet_filename'],
+                    'packet_sha256' => (string) $result['packet_sha256'],
+                    'packet_bytes' => (int) $result['packet_bytes'],
+                    'sent_at' => current_time('mysql', true),
+                    'updated_at' => current_time('mysql', true),
+                ], ['id' => (int) $sendable_row->id], ['%s','%s','%s','%s','%d','%s','%s'], ['%d']);
+            }
         } catch (Throwable $error) {
-            self::finish_outgoing((int) $row->id, 'failed', self::clean_field($error->getMessage(), 500));
+            $reason = self::clean_field($error->getMessage(), 500);
+            foreach ($sendable_rows as $sendable_row) {
+                self::finish_outgoing((int) $sendable_row->id, 'failed', $reason);
+            }
         }
         $pending = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE status='queued'");
         if ($pending > 0 && !wp_next_scheduled(self::OUTBOUND_CRON_HOOK)) {
