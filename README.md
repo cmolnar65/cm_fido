@@ -92,6 +92,49 @@ unset CM_FIDO_BINKP_PASSWORD CM_FIDO_PACKET_PASSWORD
 
 The script sends one generated packet and does not read arbitrary files from your laptop. Its private `Sysop` test message is imported and marked unverified if the session has no BinkP password; with a configured peer password it is imported as authenticated. The packet password is uppercased to match the plugin's FTN packet-password storage convention. If no FTN packet password is configured for the peer, omit `--packet-password-env` and leave that variable out. After the probe, sign in as a WordPress administrator and open `/cm-fido/netmail/`; packet validation and import counts are also available in `/var/lib/cm-fido/handshakes.jsonl`.
 
+### Standalone outbound test receiver
+
+`test_script/ftn_binkp_test_receiver.php` is a receive-only BinkP endpoint for testing outbound transfers to a machine that does not run WordPress. It announces the receiver AKA (default `1:999/998`), accepts only the configured peer AKA (for this project, `1:999/999`), requires CRAM-MD5, and accepts full uncompressed Type-2/Type-2+ `.pkt` files. It validates packet framing and source/destination addresses, stores complete files using generated names outside the web root, and acknowledges storage with `M_GOT`. It does not toss mail into WordPress or log packet message bodies, names, or subjects. Files that fail packet checks are still retained for inspection and marked with a quarantine status in the log.
+
+The receiver is test-only and is excluded from the plugin ZIP. Copy the script from the repository's `develop` branch to the test machine, or run it from a checkout. On the public test machine, create a private storage directory owned by the account that will run PHP:
+
+```sh
+sudo install -d -o "$USER" -g "$USER" -m 0750 /var/lib/cm-fido-test /var/lib/cm-fido-test/inbound
+```
+
+Run it with a temporary BinkP session password matching the password configured on the WordPress sender for peer `1:999/998`:
+
+```sh
+read -r -s -p 'BinkP test password: ' CM_FIDO_TEST_BINKP_PASSWORD
+printf '\n'
+export CM_FIDO_TEST_BINKP_PASSWORD
+php test_script/ftn_binkp_test_receiver.php \
+  --listen=0.0.0.0 --port=24554 --local=1:999/998 --peer=1:999/999 \
+  --password-env=CM_FIDO_TEST_BINKP_PASSWORD \
+  --inbound=/var/lib/cm-fido-test/inbound \
+  --log=/var/lib/cm-fido-test/receiver.jsonl
+```
+
+The default bind address is `127.0.0.1`; use `--listen=0.0.0.0` only on the public test machine. Open TCP port 24554 in its host/provider firewall and point the WordPress outbound test connection at the test machine's DNS name. Restrict the firewall to the WordPress server's source IP when practical. The receiver accepts only the configured peer AKA but anyone who can reach the port can still attempt a handshake; CRAM-MD5 authentication is mandatory. Press Ctrl-C to stop it, then run `unset CM_FIDO_TEST_BINKP_PASSWORD` in that shell.
+
+If the outgoing packet should have an FTN packet password, configure that same value at the sending system and give the receiver its expected value using `--packet-password-env`:
+
+```sh
+read -r -s -p 'FTN packet password: ' CM_FIDO_TEST_PACKET_PASSWORD
+printf '\n'
+export CM_FIDO_TEST_PACKET_PASSWORD
+```
+
+Add `--packet-password-env=CM_FIDO_TEST_PACKET_PASSWORD` to the receiver command above. Omit that option when packet-password validation is not part of the test. The BinkP session password and packet password are distinct credentials.
+
+Each completed connection is written as one JSON object per line. Inspect transfer outcomes without exposing message content:
+
+```sh
+jq -r '.received_files[]? | [.remote_filename, .stored_filename, .status, (.packet_password_matches // "not-checked"), (.message_count // 0)] | @tsv' /var/lib/cm-fido-test/receiver.jsonl
+```
+
+The received `.pkt` files themselves are in `/var/lib/cm-fido-test/inbound`. Add `--syslog` to also write redacted session summaries to Linux Syslog.
+
 ## Install and start the Linux BinkP receive listener
 
 The WordPress plugin supplies the PHP worker and a systemd unit template. WordPress activation does not start a network listener; a Linux administrator installs and manages the service separately. The listener needs PHP CLI and an available TCP port, normally 24554. It runs as an unprivileged service account, stores its JSONL log outside the web root in `/var/lib/cm-fido/handshakes.jsonl`, and creates the configured inbound directory on startup if it does not exist. The service account must be able to write to the configured path. After changing plugin files or the receive directory, restart `cm-fido-binkp` so the running worker reloads the code and settings.
