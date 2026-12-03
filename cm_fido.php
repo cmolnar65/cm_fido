@@ -21,7 +21,12 @@ define('CM_FIDO_DIR', plugin_dir_path(__FILE__));
 define('CM_FIDO_URL', plugin_dir_url(__FILE__));
 
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-settings.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-nodelist.php';
+
+register_activation_hook(CM_FIDO_FILE, ['CM_FIDO_Nodelist', 'activate']);
+register_deactivation_hook(CM_FIDO_FILE, ['CM_FIDO_Nodelist', 'deactivate']);
 
 add_action('plugins_loaded', static function (): void {
     CM_FIDO_Settings::init();
+    CM_FIDO_Nodelist::init();
 });

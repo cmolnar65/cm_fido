@@ -6,6 +6,7 @@ Initial plugin and host-side BinkP handshake listener for connecting WordPress t
 
 - Administrator-only system identity settings under **Settings → Fido For WordPress**.
 - Validates the primary and additional local FTN AKAs.
+- Downloads, validates, parses, and indexes the FidoNet distribution nodelist in a dedicated WordPress database table.
 - Forms local BinkP identity values and echomail origin metadata.
 - Includes a host-side, handshake-only BinkP answering service in `worker/`.
 - Writes handshake events to a private JSON Lines log and can also send summaries to Linux Syslog.
@@ -24,6 +25,14 @@ This proof of concept does not exchange, accept, or save packet files. It does n
 - **NDL capability string** — BinkP capability description, default `115200,TCP,BINKP`.
 
 The plugin derives `VER` from its name and version and uses UTC for BinkP `TIME`. Packet passwords and session credentials belong to individual remote-node links. Echo area tags and `SEEN-BY`/`PATH` data belong to individual areas and messages.
+
+## Nodelist directory
+
+Under **Settings → Fido For WordPress → FidoNet nodelist**, an administrator can download and update the local directory manually. The update downloads the full list from `https://nodelist.5001.ru/download/latest?domain=fidonet`, checks its FTS-5000 header CRC, parses the hierarchy and node fields, and replaces the indexed directory rows only after the download and parse succeed. A failed or unchanged download leaves the existing rows in place. The settings screen shows the stored edition, entry count, last check time, last successful update time, and a directory search.
+
+Scheduled updates are enabled by default and check daily at 3:00 a.m. in the WordPress site timezone. A check only rewrites the table when parsed directory entries have changed. Administrators can disable scheduling or select a weekly check and day from the same screen. WordPress cron is traffic-triggered, so a scheduled event runs when WordPress next processes cron after its due time. Changed imports and errors are written to the PHP error log, which is typically available in the Apache error log for web-triggered cron or manual updates. The settings screen shows the edition, last check, last successful directory refresh, and any recent update error.
+
+The full file is used instead of NODEDIFF files so a missed or out-of-order diff cannot leave the directory out of sync. Remote-node passwords remain in the existing credential settings; public nodelist data never supplies or changes credentials.
 
 ## Remote-node credentials
 

@@ -587,6 +587,7 @@ final class CM_FIDO_Settings
                 ?>
             </form>
             <?php self::render_nodes_editor(); ?>
+            <?php CM_FIDO_Nodelist::render_admin_panel(); ?>
             <hr />
             <h2><?php echo esc_html__('Generated protocol values', 'cm-fido'); ?></h2>
             <table class="widefat striped" style="max-width: 900px">
