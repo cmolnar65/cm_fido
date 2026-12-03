@@ -14,6 +14,20 @@ Initial plugin and host-side BinkP receive listener for connecting WordPress to 
 
 The receive phase accepts uncompressed `.pkt` files up to 10 MiB each and 25 MiB total per session, with a 10-file limit. It checks packet framing, source and destination AKAs, and a configured FTN packet password, then stages the file using a generated name and records its SHA-256 and validation status. It does not yet toss messages into private or echo mail stores, send outbound files, unpack compressed packets, or automatically deliver unauthenticated mail. Unauthenticated packets remain quarantined for later review. A configured peer with a BinkP session password must use CRAM-MD5; it cannot fall back to no-password or plaintext authentication. Unconfigured peers may use no-password sessions, but their packet files remain unverified and quarantined.
 
+## Planned message portal
+
+The user-facing message interface will live under the site's `/cm-fido/` URL prefix, rendered through WordPress rather than served from a physical directory. Planned routes include:
+
+- `/cm-fido/` — Fido dashboard.
+- `/cm-fido/netmail/` — private-message inbox.
+- `/cm-fido/netmail/compose/` — compose private netmail.
+- `/cm-fido/netmail/{message-id}/` — view a private message.
+- `/cm-fido/echo/` — available echo areas.
+- `/cm-fido/echo/{area}/` — read an echo area.
+- `/cm-fido/echo/{area}/{message-id}/` — view an echomail message.
+
+The portal will use WordPress login and access checks for private messages; system configuration and node administration will remain in **wp-admin**. These routes describe the planned interface and are not implemented yet. WordPress rewrite rules will map the paths to plugin screens and will be refreshed when the plugin is activated.
+
 ## System configuration fields
 
 - **BBS name** — BinkP `SYS` and the echomail origin name.
