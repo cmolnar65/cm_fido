@@ -9,10 +9,12 @@ defined('ABSPATH') || exit;
 
 final class CM_FIDO_Messages
 {
-    private const DB_VERSION = '1';
+    private const DB_VERSION = '2';
     private const DB_VERSION_OPTION = 'cm_fido_messages_db_version';
     private const ROUTE_VERSION_OPTION = 'cm_fido_messages_route_version';
+    private const OUTBOUND_CRON_HOOK = 'cm_fido_process_outbound_queue';
     private const MAX_BODY_BYTES = 1048576;
+    private const MAX_OUTBOUND_BODY_BYTES = 65536;
 
     public static function init(): void
     {
@@ -21,6 +23,9 @@ final class CM_FIDO_Messages
         add_action('wp_enqueue_scripts', [self::class, 'enqueue_assets'], 100);
         add_action('template_redirect', [self::class, 'dispatch_route']);
         add_action('init', [self::class, 'maybe_install'], 0);
+        add_action('admin_post_cm_fido_send_netmail', [self::class, 'submit_outgoing']);
+        add_action('admin_post_cm_fido_retry_netmail', [self::class, 'retry_outgoing']);
+        add_action(self::OUTBOUND_CRON_HOOK, [self::class, 'process_outbound_queue']);
     }
 
     public static function activate(): void
@@ -28,7 +33,7 @@ final class CM_FIDO_Messages
         self::install_table();
         self::register_routes();
         flush_rewrite_rules(false);
-        update_option(self::ROUTE_VERSION_OPTION, '1', false);
+        update_option(self::ROUTE_VERSION_OPTION, '2', false);
     }
 
     public static function deactivate(): void
@@ -41,10 +46,10 @@ final class CM_FIDO_Messages
         if (get_option(self::DB_VERSION_OPTION) !== self::DB_VERSION) {
             self::install_table();
         }
-        if (get_option(self::ROUTE_VERSION_OPTION) !== '1') {
+        if (get_option(self::ROUTE_VERSION_OPTION) !== '2') {
             self::register_routes();
             flush_rewrite_rules(false);
-            update_option(self::ROUTE_VERSION_OPTION, '1', false);
+            update_option(self::ROUTE_VERSION_OPTION, '2', false);
         }
     }
 
@@ -52,6 +57,12 @@ final class CM_FIDO_Messages
     {
         global $wpdb;
         return $wpdb->prefix . 'cm_fido_netmail';
+    }
+
+    private static function outbox_table_name(): string
+    {
+        global $wpdb;
+        return $wpdb->prefix . 'cm_fido_outbox';
     }
 
     private static function install_table(): void
@@ -86,12 +97,38 @@ final class CM_FIDO_Messages
             KEY packet_sha256 (packet_sha256)
         ) {$collate};";
         dbDelta($sql);
+        $outbox = self::outbox_table_name();
+        $outbox_sql = "CREATE TABLE {$outbox} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            sender_user_id bigint(20) unsigned NOT NULL,
+            remote_address varchar(40) NOT NULL,
+            to_name varchar(36) NOT NULL,
+            from_name varchar(36) NOT NULL,
+            subject varchar(72) NOT NULL DEFAULT '',
+            body longtext NOT NULL,
+            status varchar(16) NOT NULL DEFAULT 'queued',
+            attempts smallint(5) unsigned NOT NULL DEFAULT 0,
+            last_error text NOT NULL,
+            msgid varchar(255) NOT NULL,
+            packet_filename varchar(128) NOT NULL DEFAULT '',
+            packet_sha256 char(64) NOT NULL DEFAULT '',
+            packet_bytes bigint(20) unsigned NOT NULL DEFAULT 0,
+            created_at datetime NOT NULL,
+            updated_at datetime NOT NULL,
+            sent_at datetime NULL,
+            PRIMARY KEY  (id),
+            KEY sender_created (sender_user_id,created_at),
+            KEY status_updated (status,updated_at),
+            KEY remote_address (remote_address)
+        ) {$collate};";
+        dbDelta($outbox_sql);
         update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);
     }
 
     public static function register_routes(): void
     {
         add_rewrite_rule('^cm-fido/netmail/?$', 'index.php?cm_fido_route=netmail', 'top');
+        add_rewrite_rule('^cm-fido/netmail/compose/?$', 'index.php?cm_fido_route=netmail-compose', 'top');
         add_rewrite_rule('^cm-fido/netmail/([0-9]+)/?$', 'index.php?cm_fido_route=netmail-message&cm_fido_message_id=$matches[1]', 'top');
     }
 
@@ -99,13 +136,14 @@ final class CM_FIDO_Messages
     {
         $vars[] = 'cm_fido_route';
         $vars[] = 'cm_fido_message_id';
+        $vars[] = 'cm_fido_page';
         return $vars;
     }
 
     /** Load netmail styles only on the plugin's front-end routes. */
     public static function enqueue_assets(): void
     {
-        if (!in_array((string) get_query_var('cm_fido_route'), ['netmail', 'netmail-message'], true)) {
+        if (!in_array((string) get_query_var('cm_fido_route'), ['netmail', 'netmail-message', 'netmail-compose'], true)) {
             return;
         }
         $style_path = CM_FIDO_DIR . 'assets/cm-fido-netmail.css';
@@ -229,6 +267,249 @@ final class CM_FIDO_Messages
         }
         $counts['status'] = 'complete';
         return $counts;
+    }
+
+    /** Queue one private outbound message for a logged-in WordPress user. */
+    public static function submit_outgoing(): void
+    {
+        if (!is_user_logged_in()) {
+            auth_redirect();
+        }
+        check_admin_referer('cm_fido_send_netmail');
+        $user_id = get_current_user_id();
+        $address = self::canonical_aka(sanitize_text_field((string) wp_unslash($_POST['remote_address'] ?? '')));
+        $to_name = self::outbound_field((string) wp_unslash($_POST['to_name'] ?? ''));
+        $subject = self::outbound_field((string) wp_unslash($_POST['subject'] ?? ''));
+        $body = sanitize_textarea_field((string) wp_unslash($_POST['body'] ?? ''));
+        $body = str_replace("\0", '', $body);
+        if ($address === null || $to_name === '' || strlen($to_name) > 36 || $subject === '' || strlen($subject) > 72 || trim($body) === '' || strlen($body) > self::MAX_OUTBOUND_BODY_BYTES) {
+            self::set_compose_notice(__('Please enter a valid configured node, recipient name, subject of at most 72 bytes, and message body of 1–65,536 bytes.', 'cm-fido'), 'error');
+            self::redirect_to_compose();
+        }
+        $node = self::find_enabled_node($address);
+        if ($node === null) {
+            self::set_compose_notice(__('That destination is not an enabled remote node. Ask the administrator to configure it first.', 'cm-fido'), 'error');
+            self::redirect_to_compose();
+        }
+        try {
+            $endpoint = CM_FIDO_BinkP_Client::resolve_endpoint($node, $address);
+        } catch (Throwable $error) {
+            $endpoint = ['host' => '', 'port' => 0];
+        }
+        if ($endpoint['host'] === '' || $endpoint['port'] < 1) {
+            self::set_compose_notice(__('The selected node has no BinkP endpoint. Ask the administrator to add its DNS name or IP and port.', 'cm-fido'), 'error');
+            self::redirect_to_compose();
+        }
+
+        $user = wp_get_current_user();
+        $from_name = self::truncate_utf8(self::outbound_field((string) ($user->display_name ?: $user->user_login)), 36);
+        if ($from_name === '') {
+            $from_name = 'WordPress user';
+        }
+        $settings = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
+        $origin = self::canonical_aka((string) $settings['primary_aka']);
+        if ($origin === null) {
+            self::set_compose_notice(__('The site administrator has not configured a valid primary FTN address.', 'cm-fido'), 'error');
+            self::redirect_to_compose();
+        }
+        $msgid = preg_replace('/@[^@]+$/', '', $origin) . ' ' . gmdate('YmdHis') . '.' . bin2hex(random_bytes(6));
+        global $wpdb;
+        $now = current_time('mysql', true);
+        $inserted = $wpdb->insert(self::outbox_table_name(), [
+            'sender_user_id' => $user_id,
+            'remote_address' => $address,
+            'to_name' => $to_name,
+            'from_name' => $from_name,
+            'subject' => $subject,
+            'body' => $body,
+            'status' => 'queued',
+            'attempts' => 0,
+            'last_error' => '',
+            'msgid' => $msgid,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], ['%d','%s','%s','%s','%s','%s','%s','%d','%s','%s','%s','%s']);
+        if ($inserted === false) {
+            self::set_compose_notice(__('The message could not be added to the outgoing queue.', 'cm-fido'), 'error');
+            self::redirect_to_compose();
+        }
+        self::schedule_outbound_queue();
+        self::set_compose_notice(__('Netmail was queued for delivery. Its status will appear in your Sent and queued messages list.', 'cm-fido'), 'success');
+        self::redirect_to_compose();
+    }
+
+    /** Retry a failed outgoing message owned by this user or reviewed by an admin. */
+    public static function retry_outgoing(): void
+    {
+        if (!is_user_logged_in()) {
+            auth_redirect();
+        }
+        check_admin_referer('cm_fido_retry_netmail');
+        $id = absint($_POST['message_id'] ?? 0);
+        global $wpdb;
+        $table = self::outbox_table_name();
+        $admin = current_user_can('manage_options');
+        $where = $admin
+            ? $wpdb->prepare('id=%d AND status=%s', $id, 'failed')
+            : $wpdb->prepare('id=%d AND sender_user_id=%d AND status=%s', $id, get_current_user_id(), 'failed');
+        $result = $wpdb->query("UPDATE {$table} SET status='queued',last_error='',updated_at='" . esc_sql(current_time('mysql', true)) . "' WHERE {$where}");
+        if ($result === 1) {
+            self::schedule_outbound_queue();
+            self::set_compose_notice(__('The failed message was queued for another delivery attempt.', 'cm-fido'), 'success');
+        } else {
+            self::set_compose_notice(__('That failed outgoing message could not be retried.', 'cm-fido'), 'error');
+        }
+        self::redirect_to_compose();
+    }
+
+    /** Send the oldest queued message. Called by WP-Cron after a compose action. */
+    public static function process_outbound_queue(): void
+    {
+        global $wpdb;
+        $table = self::outbox_table_name();
+        $now = current_time('mysql', true);
+        $stale = gmdate('Y-m-d H:i:s', time() - 600);
+        $row = $wpdb->get_row($wpdb->prepare(
+            "SELECT * FROM {$table} WHERE status=%s OR (status=%s AND updated_at < %s) ORDER BY id ASC LIMIT 1",
+            'queued',
+            'sending',
+            $stale
+        ));
+        if (!$row) {
+            return;
+        }
+        $claimed = $wpdb->query($wpdb->prepare(
+            "UPDATE {$table} SET status='sending',attempts=attempts+1,updated_at=%s WHERE id=%d AND (status='queued' OR (status='sending' AND updated_at < %s))",
+            $now,
+            (int) $row->id,
+            $stale
+        ));
+        if ($claimed !== 1) {
+            return;
+        }
+
+        $node = self::find_enabled_node((string) $row->remote_address);
+        if ($node === null) {
+            self::finish_outgoing((int) $row->id, 'failed', __('The configured remote node is missing or disabled.', 'cm-fido'));
+            return;
+        }
+        $sender = get_userdata((int) $row->sender_user_id);
+        if (!$sender) {
+            self::finish_outgoing((int) $row->id, 'failed', __('The WordPress sender account no longer exists.', 'cm-fido'));
+            return;
+        }
+        $settings = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
+        try {
+            $result = CM_FIDO_BinkP_Client::send(
+                $node,
+                $settings,
+                (string) $row->to_name,
+                (string) $row->from_name,
+                (string) $row->subject,
+                (string) $row->body,
+                (string) $row->msgid
+            );
+            $wpdb->update($table, [
+                'status' => 'sent',
+                'last_error' => '',
+                'packet_filename' => (string) $result['packet_filename'],
+                'packet_sha256' => (string) $result['packet_sha256'],
+                'packet_bytes' => (int) $result['packet_bytes'],
+                'sent_at' => current_time('mysql', true),
+                'updated_at' => current_time('mysql', true),
+            ], ['id' => (int) $row->id], ['%s','%s','%s','%s','%d','%s','%s'], ['%d']);
+        } catch (Throwable $error) {
+            self::finish_outgoing((int) $row->id, 'failed', self::clean_field($error->getMessage(), 500));
+        }
+        $pending = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE status='queued'");
+        if ($pending > 0 && !wp_next_scheduled(self::OUTBOUND_CRON_HOOK)) {
+            wp_schedule_single_event(time(), self::OUTBOUND_CRON_HOOK);
+        }
+    }
+
+    private static function finish_outgoing(int $id, string $status, string $error): void
+    {
+        global $wpdb;
+        $wpdb->update(self::outbox_table_name(), [
+            'status' => $status,
+            'last_error' => self::clean_field($error, 500),
+            'updated_at' => current_time('mysql', true),
+        ], ['id' => $id], ['%s','%s','%s'], ['%d']);
+        $pending = (int) $wpdb->get_var("SELECT COUNT(*) FROM " . self::outbox_table_name() . " WHERE status='queued'");
+        if ($pending > 0 && !wp_next_scheduled(self::OUTBOUND_CRON_HOOK)) {
+            wp_schedule_single_event(time(), self::OUTBOUND_CRON_HOOK);
+        }
+    }
+
+    private static function schedule_outbound_queue(): void
+    {
+        if (!wp_next_scheduled(self::OUTBOUND_CRON_HOOK)) {
+            wp_schedule_single_event(time(), self::OUTBOUND_CRON_HOOK);
+        }
+    }
+
+    private static function set_compose_notice(string $message, string $type): void
+    {
+        set_transient('cm_fido_compose_notice_' . get_current_user_id(), ['message' => $message, 'type' => $type], MINUTE_IN_SECONDS);
+    }
+
+    private static function redirect_to_compose(): void
+    {
+        wp_safe_redirect(home_url('/cm-fido/netmail/compose/'));
+        exit;
+    }
+
+    private static function canonical_aka(string $address): ?string
+    {
+        if (!preg_match('/^(\d{1,5}):(\d{1,5})\/(\d{1,5})(?:\.(\d{1,5}))?(?:@([A-Za-z0-9._-]{1,64}))?$/', trim($address), $m)) {
+            return null;
+        }
+        foreach ([1, 2, 3, 4] as $index) {
+            if (isset($m[$index]) && $m[$index] !== '' && (int) $m[$index] > 65535) {
+                return null;
+            }
+        }
+        return (int) $m[1] . ':' . (int) $m[2] . '/' . (int) $m[3] .
+            (isset($m[4]) && $m[4] !== '' ? '.' . (int) $m[4] : '') .
+            '@' . strtolower(isset($m[5]) && $m[5] !== '' ? $m[5] : 'fidonet');
+    }
+
+    private static function find_enabled_node(string $address): ?array
+    {
+        $wanted = self::canonical_aka($address);
+        $nodes = get_option(CM_FIDO_Settings::NODES_OPTION_NAME, []);
+        if ($wanted === null || !is_array($nodes)) {
+            return null;
+        }
+        foreach ($nodes as $node) {
+            if (!is_array($node) || empty($node['enabled'])) {
+                continue;
+            }
+            $candidate = self::canonical_aka((string) ($node['address'] ?? ''));
+            if ($candidate === $wanted) {
+                $node['address'] = $candidate;
+                return $node;
+            }
+        }
+        return null;
+    }
+
+    private static function outbound_field(string $value): string
+    {
+        $value = wp_strip_all_tags($value, true);
+        $value = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $value) ?? '';
+        return trim(preg_replace('/\s+/', ' ', $value) ?? '');
+    }
+
+    private static function truncate_utf8(string $value, int $bytes): string
+    {
+        if (strlen($value) <= $bytes) {
+            return $value;
+        }
+        if (function_exists('mb_strcut')) {
+            return mb_strcut($value, 0, $bytes, 'UTF-8');
+        }
+        return substr($value, 0, $bytes);
     }
 
     private static function u16le(string $bytes, int $offset): int
@@ -367,7 +648,7 @@ final class CM_FIDO_Messages
     public static function dispatch_route(): void
     {
         $route = (string) get_query_var('cm_fido_route');
-        if (!in_array($route, ['netmail', 'netmail-message'], true)) { return; }
+        if (!in_array($route, ['netmail', 'netmail-message', 'netmail-compose'], true)) { return; }
         if (!is_user_logged_in()) {
             auth_redirect();
         }
@@ -381,7 +662,13 @@ final class CM_FIDO_Messages
         nocache_headers();
         get_header();
         echo '<div class="cm-fido-netmail">';
-        if ($route === 'netmail') { self::render_inbox(); } else { self::render_message($message); }
+        if ($route === 'netmail-compose') {
+            self::render_compose();
+        } elseif ($route === 'netmail') {
+            self::render_inbox();
+        } else {
+            self::render_message($message);
+        }
         echo '</div>';
         get_footer();
         exit;
@@ -396,27 +683,27 @@ final class CM_FIDO_Messages
         $per_page = 50;
         $where = $admin ? '1=1' : $wpdb->prepare('recipient_user_id = %d', get_current_user_id());
         $rows = $wpdb->get_results($wpdb->prepare("SELECT id,to_name,from_name,subject,received_at,is_unverified,recipient_status FROM {$table} WHERE {$where} ORDER BY received_at DESC,id DESC LIMIT %d OFFSET %d", $per_page, ($page - 1) * $per_page));
-        echo '<header class="cm-fido-mail-heading"><h1>' . esc_html__('Netmail inbox', 'cm-fido') . '</h1>';
+        echo '<header class="cm-fido-mail-heading"><div class="cm-fido-mail-title-row"><h1>' . esc_html__('Netmail inbox', 'cm-fido') . '</h1><a class="cm-fido-mail-button cm-fido-mail-primary" href="' . esc_url(home_url('/cm-fido/netmail/compose/')) . '">' . esc_html__('Compose netmail', 'cm-fido') . '</a></div>';
         if ($admin) { echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Administrator view: all delivered, unmatched, and unverified Sysop netmail.', 'cm-fido') . '</p>'; }
         echo '</header>';
         if (!$rows) {
             echo '<div class="cm-fido-mail-empty">' . esc_html__('No netmail messages are available.', 'cm-fido') . '</div>';
-            return;
+        } else {
+            echo '<ul class="cm-fido-message-list">';
+            foreach ($rows as $row) {
+                $url = home_url('/cm-fido/netmail/' . (int) $row->id . '/');
+                $received = get_date_from_gmt($row->received_at, get_option('date_format') . ' ' . get_option('time_format'));
+                echo '<li class="cm-fido-message-row">';
+                echo '<div class="cm-fido-message-sender"><span class="cm-fido-field-label">' . esc_html__('From', 'cm-fido') . '</span><span class="cm-fido-message-sender-name">' . esc_html($row->from_name !== '' ? $row->from_name : __('Unknown sender', 'cm-fido')) . '</span></div>';
+                echo '<div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html__('Subject', 'cm-fido') . '</span><a class="cm-fido-message-subject" href="' . esc_url($url) . '">' . esc_html($row->subject !== '' ? $row->subject : __('(no subject)', 'cm-fido')) . '</a>';
+                if ($admin && in_array($row->recipient_status, ['unmatched', 'ambiguous'], true)) { echo '<span class="cm-fido-mail-badge cm-fido-mail-badge-neutral">' . esc_html(sprintf(__('To: %1$s · %2$s', 'cm-fido'), $row->to_name, $row->recipient_status)) . '</span>'; }
+                if ($row->is_unverified) { echo '<span class="cm-fido-mail-badge cm-fido-mail-badge-warning">' . esc_html__('Unverified', 'cm-fido') . '</span>'; }
+                echo '</div>';
+                echo '<time class="cm-fido-message-date" datetime="' . esc_attr(gmdate('c', strtotime($row->received_at . ' UTC'))) . '"><span class="cm-fido-field-label">' . esc_html__('Received', 'cm-fido') . '</span><span>' . esc_html($received) . '</span></time>';
+                echo '</li>';
+            }
+            echo '</ul>';
         }
-        echo '<ul class="cm-fido-message-list">';
-        foreach ($rows as $row) {
-            $url = home_url('/cm-fido/netmail/' . (int) $row->id . '/');
-            $received = get_date_from_gmt($row->received_at, get_option('date_format') . ' ' . get_option('time_format'));
-            echo '<li class="cm-fido-message-row">';
-            echo '<div class="cm-fido-message-sender"><span class="cm-fido-field-label">' . esc_html__('From', 'cm-fido') . '</span><span class="cm-fido-message-sender-name">' . esc_html($row->from_name !== '' ? $row->from_name : __('Unknown sender', 'cm-fido')) . '</span></div>';
-            echo '<div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html__('Subject', 'cm-fido') . '</span><a class="cm-fido-message-subject" href="' . esc_url($url) . '">' . esc_html($row->subject !== '' ? $row->subject : __('(no subject)', 'cm-fido')) . '</a>';
-            if ($admin && in_array($row->recipient_status, ['unmatched', 'ambiguous'], true)) { echo '<span class="cm-fido-mail-badge cm-fido-mail-badge-neutral">' . esc_html(sprintf(__('To: %1$s · %2$s', 'cm-fido'), $row->to_name, $row->recipient_status)) . '</span>'; }
-            if ($row->is_unverified) { echo '<span class="cm-fido-mail-badge cm-fido-mail-badge-warning">' . esc_html__('Unverified', 'cm-fido') . '</span>'; }
-            echo '</div>';
-            echo '<time class="cm-fido-message-date" datetime="' . esc_attr(gmdate('c', strtotime($row->received_at . ' UTC'))) . '"><span class="cm-fido-field-label">' . esc_html__('Received', 'cm-fido') . '</span><span>' . esc_html($received) . '</span></time>';
-            echo '</li>';
-        }
-        echo '</ul>';
         if ($page > 1 || count($rows) === $per_page) {
             echo '<nav class="cm-fido-mail-pagination" aria-label="' . esc_attr__('Netmail pages', 'cm-fido') . '">';
             if ($page > 1) {
@@ -429,6 +716,142 @@ final class CM_FIDO_Messages
             }
             echo '</nav>';
         }
+        self::render_outbox();
+    }
+
+    private static function render_compose(): void
+    {
+        $notice_key = 'cm_fido_compose_notice_' . get_current_user_id();
+        $notice = get_transient($notice_key);
+        if (is_array($notice) && isset($notice['message'])) {
+            $class = ($notice['type'] ?? '') === 'success' ? 'cm-fido-compose-success' : 'cm-fido-compose-error';
+            echo '<div class="' . esc_attr($class) . '" role="status">' . esc_html((string) $notice['message']) . '</div>';
+            delete_transient($notice_key);
+        }
+        $nodes = self::enabled_nodes();
+        $user = wp_get_current_user();
+        $from = $user->display_name !== '' ? $user->display_name : $user->user_login;
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/netmail/')) . '">← ' . esc_html__('Back to inbox', 'cm-fido') . '</a>';
+        echo '<header class="cm-fido-mail-heading"><h1>' . esc_html__('Compose netmail', 'cm-fido') . '</h1><p class="cm-fido-mail-admin-note">' . esc_html__('Messages are private FTN netmail. Delivery is queued and requires an enabled node with a BinkP endpoint.', 'cm-fido') . '</p></header>';
+        if ($nodes === []) {
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('No enabled remote nodes are configured. Ask the site administrator to add the node address and BinkP endpoint in Settings → Fido For WordPress.', 'cm-fido') . '</div>';
+            self::render_outbox();
+            return;
+        }
+        ?>
+        <form class="cm-fido-compose-form" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
+            <input type="hidden" name="action" value="cm_fido_send_netmail" />
+            <?php wp_nonce_field('cm_fido_send_netmail'); ?>
+            <label>
+                <span><?php echo esc_html__('Send to FTN node', 'cm-fido'); ?></span>
+                <select name="remote_address" required>
+                    <option value=""><?php echo esc_html__('Choose an enabled node', 'cm-fido'); ?></option>
+                    <?php foreach ($nodes as $node) : ?>
+                        <option value="<?php echo esc_attr($node['address']); ?>"><?php echo esc_html($node['address'] . ' — ' . $node['endpoint_host'] . ':' . $node['endpoint_port']); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </label>
+            <label>
+                <span><?php echo esc_html__('Recipient name', 'cm-fido'); ?></span>
+                <input type="text" name="to_name" maxlength="36" required autocomplete="off" />
+                <small><?php echo esc_html__('Use the recipient’s FTN name, up to 36 bytes.', 'cm-fido'); ?></small>
+            </label>
+            <label>
+                <span><?php echo esc_html__('From', 'cm-fido'); ?></span>
+                <input type="text" value="<?php echo esc_attr($from); ?>" disabled />
+                <small><?php echo esc_html__('The sender name comes from your WordPress profile. The packet uses the site’s primary FTN address.', 'cm-fido'); ?></small>
+            </label>
+            <label>
+                <span><?php echo esc_html__('Subject', 'cm-fido'); ?></span>
+                <input type="text" name="subject" maxlength="72" required />
+                <small><?php echo esc_html__('Maximum 72 bytes.', 'cm-fido'); ?></small>
+            </label>
+            <label>
+                <span><?php echo esc_html__('Message', 'cm-fido'); ?></span>
+                <textarea name="body" rows="14" maxlength="65536" required></textarea>
+                <small><?php echo esc_html__('Plain text only, up to 65,536 bytes. HTML is removed.', 'cm-fido'); ?></small>
+            </label>
+            <div class="cm-fido-compose-actions">
+                <button class="cm-fido-mail-button cm-fido-mail-primary" type="submit"><?php echo esc_html__('Queue netmail for delivery', 'cm-fido'); ?></button>
+                <a class="cm-fido-mail-button" href="<?php echo esc_url(home_url('/cm-fido/netmail/')); ?>"><?php echo esc_html__('Cancel', 'cm-fido'); ?></a>
+            </div>
+        </form>
+        <?php
+        self::render_outbox();
+    }
+
+    /** Render only the current user's outgoing messages; admins can audit all. */
+    private static function render_outbox(): void
+    {
+        global $wpdb;
+        $table = self::outbox_table_name();
+        $admin = current_user_can('manage_options');
+        $where = $admin ? '1=1' : $wpdb->prepare('sender_user_id=%d', get_current_user_id());
+        $rows = $wpdb->get_results($wpdb->prepare("SELECT id,sender_user_id,remote_address,to_name,subject,status,last_error,created_at,updated_at,sent_at FROM {$table} WHERE {$where} ORDER BY created_at DESC,id DESC LIMIT %d", 25));
+        echo '<section class="cm-fido-outbox"><h2>' . esc_html__('Sent and queued messages', 'cm-fido') . '</h2>';
+        if ($admin) {
+            echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Administrator view: outgoing messages from all WordPress users.', 'cm-fido') . '</p>';
+        }
+        if (!$rows) {
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('No outgoing messages yet.', 'cm-fido') . '</div></section>';
+            return;
+        }
+        echo '<ul class="cm-fido-message-list">';
+        foreach ($rows as $row) {
+            $timestamp = $row->status === 'sent' && $row->sent_at ? $row->sent_at : $row->updated_at;
+            $date = get_date_from_gmt($timestamp, get_option('date_format') . ' ' . get_option('time_format'));
+            $status_class = 'cm-fido-outbox-status-' . sanitize_html_class($row->status);
+            echo '<li class="cm-fido-message-row cm-fido-outbox-row">';
+            echo '<div class="cm-fido-message-sender"><span class="cm-fido-field-label">' . esc_html__('To', 'cm-fido') . '</span><span class="cm-fido-message-sender-name">' . esc_html($row->to_name) . '</span><span class="cm-fido-message-address">' . esc_html($row->remote_address) . '</span>';
+            if ($admin) {
+                $sender = get_userdata((int) $row->sender_user_id);
+                if ($sender) {
+                    echo '<span class="cm-fido-message-address">' . esc_html($sender->display_name . ' (' . $sender->user_login . ')') . '</span>';
+                }
+            }
+            echo '</div><div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html__('Subject', 'cm-fido') . '</span><span class="cm-fido-message-subject">' . esc_html($row->subject !== '' ? $row->subject : __('(no subject)', 'cm-fido')) . '</span><span class="cm-fido-mail-badge ' . esc_attr($status_class) . '">' . esc_html(ucfirst($row->status)) . '</span>';
+            if ($row->status === 'failed' && $row->last_error !== '') {
+                echo '<span class="cm-fido-outbox-error">' . esc_html($row->last_error) . '</span>';
+                echo '<form action="' . esc_url(admin_url('admin-post.php')) . '" method="post" class="cm-fido-retry-form"><input type="hidden" name="action" value="cm_fido_retry_netmail" /><input type="hidden" name="message_id" value="' . (int) $row->id . '" />';
+                wp_nonce_field('cm_fido_retry_netmail');
+                echo '<button type="submit" class="cm-fido-mail-button">' . esc_html__('Retry delivery', 'cm-fido') . '</button></form>';
+            }
+            echo '</div><time class="cm-fido-message-date" datetime="' . esc_attr(gmdate('c', strtotime($timestamp . ' UTC'))) . '"><span class="cm-fido-field-label">' . esc_html($row->status === 'sent' ? __('Sent', 'cm-fido') : __('Updated', 'cm-fido')) . '</span><span>' . esc_html($date) . '</span></time>';
+            echo '</li>';
+        }
+        echo '</ul></section>';
+    }
+
+    /** Return enabled nodes with a usable endpoint for the composer. */
+    private static function enabled_nodes(): array
+    {
+        $nodes = get_option(CM_FIDO_Settings::NODES_OPTION_NAME, []);
+        if (!is_array($nodes)) {
+            return [];
+        }
+        $result = [];
+        foreach ($nodes as $node) {
+            if (!is_array($node) || empty($node['enabled'])) {
+                continue;
+            }
+            $address = self::canonical_aka((string) ($node['address'] ?? ''));
+            if ($address === null) {
+                continue;
+            }
+            try {
+                $endpoint = CM_FIDO_BinkP_Client::resolve_endpoint($node, $address);
+            } catch (Throwable $error) {
+                continue;
+            }
+            if ($endpoint['host'] === '') {
+                continue;
+            }
+            $node['address'] = $address;
+            $node['endpoint_host'] = $endpoint['host'];
+            $node['endpoint_port'] = $endpoint['port'];
+            $result[$address] = $node;
+        }
+        return array_values($result);
     }
 
     private static function find_message(int $id)

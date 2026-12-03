@@ -66,6 +66,12 @@
                 const address = row.querySelector('.cm-fido-peer-address');
                 address.value = entry.address;
                 address.dispatchEvent(new Event('change', { bubbles: true }));
+                if (entry.binkp && entry.host) {
+                    const host = row.querySelector('.cm-fido-peer-host');
+                    const port = row.querySelector('.cm-fido-peer-port');
+                    if (host) host.value = entry.host;
+                    if (port && entry.port) port.value = entry.port;
+                }
                 renderDetails(row.querySelector('.cm-fido-node-lookup-details'), entry);
                 row.querySelector('.cm-fido-node-lookup-search').value = '';
                 container.replaceChildren();

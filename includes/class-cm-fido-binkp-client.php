@@ -1,0 +1,463 @@
+<?php
+/**
+ * Minimal BinkP client for transmitting one queued private netmail packet.
+ *
+ * @package CM_FIDO
+ */
+
+defined('ABSPATH') || exit;
+
+final class CM_FIDO_BinkP_Client
+{
+    private const M_NUL = 0;
+    private const M_ADR = 1;
+    private const M_PWD = 2;
+    private const M_FILE = 3;
+    private const M_OK = 4;
+    private const M_EOB = 5;
+    private const M_GOT = 6;
+    private const M_ERR = 7;
+    private const M_BSY = 8;
+    private const M_GET = 9;
+    private const M_SKIP = 10;
+    private const COMMAND_BIT = 0x8000;
+    private const MAX_FRAME = 32767;
+    private const MAX_PACKET_BYTES = 10485760;
+
+    /** Connect, authenticate, send the packet, and require a matching M_GOT. */
+    public static function send(array $node, array $system, string $to_name, string $from_name, string $subject, string $body, string $msgid): array
+    {
+        $address = self::normalize_address((string) ($node['address'] ?? ''));
+        $endpoint = self::resolve_endpoint($node, $address);
+        if ($address === null || $endpoint['host'] === '') {
+            throw new RuntimeException('The selected remote node has no usable BinkP address and endpoint.');
+        }
+        $local_address = self::normalize_address((string) ($system['primary_aka'] ?? ''));
+        if ($local_address === null) {
+            throw new RuntimeException('The local primary FTN address is not configured.');
+        }
+        $akas = [$local_address];
+        foreach (preg_split('/\r\n|\n|\r/', (string) ($system['additional_akas'] ?? '')) as $aka) {
+            $canonical = self::normalize_address(trim($aka));
+            if ($canonical !== null && !in_array($canonical, $akas, true)) {
+                $akas[] = $canonical;
+            }
+        }
+        $session_password = (string) ($node['binkp_password'] ?? '');
+        $requires_secure = $session_password !== '';
+        $packet = self::make_packet($local_address, $address, (string) ($node['packet_password'] ?? ''), $to_name, $from_name, $subject, $body, $msgid);
+        if (strlen($packet) > self::MAX_PACKET_BYTES) {
+            throw new RuntimeException('The generated FTN packet exceeds the 10 MiB transfer limit.');
+        }
+
+        $connect_host = strpos($endpoint['host'], ':') !== false ? '[' . $endpoint['host'] . ']' : $endpoint['host'];
+        $errno = 0;
+        $errstr = '';
+        $stream = @stream_socket_client(
+            'tcp://' . $connect_host . ':' . $endpoint['port'],
+            $errno,
+            $errstr,
+            20,
+            STREAM_CLIENT_CONNECT
+        );
+        if ($stream === false) {
+            throw new RuntimeException('Could not connect to the remote BinkP endpoint: ' . $errstr . ' (' . $errno . ').');
+        }
+        stream_set_timeout($stream, 20);
+        stream_set_blocking($stream, true);
+        try {
+            self::send_greeting($stream, $akas, $system);
+            $remote_akas = [];
+            $challenge = '';
+            $remote_eob = false;
+            while ($remote_akas === [] || ($requires_secure && $challenge === '')) {
+                $frame = self::read_frame($stream);
+                if ($frame['type'] !== 'command') {
+                    throw new RuntimeException('The remote sent file data before completing the handshake.');
+                }
+                if ($frame['id'] === self::M_NUL) {
+                    if (preg_match('/(?:^|\s)CRAM-MD5-([a-f0-9]{32})(?=$|\s)/i', $frame['argument'], $match)) {
+                        $challenge = strtolower($match[1]);
+                    }
+                    continue;
+                }
+                if ($frame['id'] === self::M_ADR) {
+                    $remote_akas = self::parse_akas($frame['argument']);
+                    continue;
+                }
+                if ($frame['id'] === self::M_EOB) {
+                    $remote_eob = true;
+                    continue;
+                }
+                if ($frame['id'] === self::M_ERR || $frame['id'] === self::M_BSY) {
+                    throw new RuntimeException('The remote rejected the BinkP handshake: ' . self::clean($frame['argument'], 180));
+                }
+                throw new RuntimeException('The remote sent an unexpected command during handshake.');
+            }
+            if (!self::address_list_has($address, $remote_akas)) {
+                throw new RuntimeException('The remote did not announce the configured destination AKA.');
+            }
+
+            if ($requires_secure) {
+                if ($challenge === '' || strlen($session_password) > 255) {
+                    throw new RuntimeException('A valid remote CRAM-MD5 challenge was not received.');
+                }
+                $challenge_bytes = hex2bin($challenge);
+                if ($challenge_bytes === false) {
+                    throw new RuntimeException('The remote BinkP challenge was invalid.');
+                }
+                $response = 'CRAM-MD5-' . hash_hmac('md5', $challenge_bytes, $session_password);
+            } else {
+                $response = '-';
+            }
+            self::send_command($stream, self::M_PWD, $response);
+            unset($session_password, $response, $challenge_bytes);
+
+            $secure = null;
+            while ($secure === null) {
+                $frame = self::read_frame($stream);
+                if ($frame['type'] !== 'command') {
+                    throw new RuntimeException('The remote sent data before M_OK.');
+                }
+                if ($frame['id'] === self::M_NUL || $frame['id'] === self::M_ADR) {
+                    continue;
+                }
+                if ($frame['id'] === self::M_EOB) {
+                    $remote_eob = true;
+                    continue;
+                }
+                if ($frame['id'] === self::M_OK) {
+                    $secure = strtolower(trim($frame['argument'])) === 'secure';
+                    break;
+                }
+                if ($frame['id'] === self::M_ERR || $frame['id'] === self::M_BSY) {
+                    throw new RuntimeException('The remote rejected BinkP authentication: ' . self::clean($frame['argument'], 180));
+                }
+                throw new RuntimeException('The remote sent an unexpected command before M_OK.');
+            }
+            if ($requires_secure && !$secure) {
+                throw new RuntimeException('The remote did not confirm an authenticated BinkP session.');
+            }
+
+            $filename = 'cm-fido-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(4)) . '.pkt';
+            $size = strlen($packet);
+            $mtime = time();
+            self::send_command($stream, self::M_FILE, $filename . ' ' . $size . ' ' . $mtime . ' 0');
+            $requested = false;
+            while (!$requested) {
+                $frame = self::read_frame($stream);
+                if ($frame['type'] !== 'command') {
+                    throw new RuntimeException('Received data before the remote requested the packet.');
+                }
+                if ($frame['id'] === self::M_NUL) {
+                    continue;
+                }
+                if ($frame['id'] === self::M_EOB) {
+                    $remote_eob = true;
+                    continue;
+                }
+                if ($frame['id'] === self::M_GET) {
+                    self::verify_file_reply($frame['argument'], $filename, $size, $mtime, true);
+                    $requested = true;
+                    continue;
+                }
+                if ($frame['id'] === self::M_SKIP) {
+                    throw new RuntimeException('The remote skipped the outbound packet.');
+                }
+                if ($frame['id'] === self::M_ERR || $frame['id'] === self::M_BSY) {
+                    throw new RuntimeException('The remote rejected the packet offer: ' . self::clean($frame['argument'], 180));
+                }
+                throw new RuntimeException('The remote sent an unexpected response to M_FILE.');
+            }
+
+            self::send_data($stream, $packet);
+            self::send_command($stream, self::M_EOB);
+            $acknowledged = false;
+            while (!$acknowledged || !$remote_eob) {
+                $frame = self::read_frame($stream);
+                if ($frame['type'] !== 'command') {
+                    throw new RuntimeException('The remote sent unexpected data after packet transfer.');
+                }
+                if ($frame['id'] === self::M_NUL) {
+                    continue;
+                }
+                if ($frame['id'] === self::M_EOB) {
+                    $remote_eob = true;
+                    continue;
+                }
+                if ($frame['id'] === self::M_GOT) {
+                    self::verify_file_reply($frame['argument'], $filename, $size, $mtime);
+                    $acknowledged = true;
+                    continue;
+                }
+                if ($frame['id'] === self::M_ERR || $frame['id'] === self::M_BSY) {
+                    throw new RuntimeException('The remote failed the packet transfer: ' . self::clean($frame['argument'], 180));
+                }
+                throw new RuntimeException('The remote sent an unexpected command after transfer.');
+            }
+            return [
+                'endpoint' => $endpoint['host'] . ':' . $endpoint['port'],
+                'remote_akas' => $remote_akas,
+                'authentication' => $secure ? 'cram-md5' : 'no-password',
+                'packet_filename' => $filename,
+                'packet_bytes' => $size,
+                'packet_sha256' => hash('sha256', $packet),
+            ];
+        } finally {
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+        }
+    }
+
+    public static function resolve_endpoint(array $node, ?string $address = null): array
+    {
+        $host = trim((string) ($node['endpoint_host'] ?? ''));
+        $port = filter_var($node['endpoint_port'] ?? 24554, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]);
+        $port = $port === false ? 24554 : (int) $port;
+        if ($host === '' && $address !== null && class_exists('CM_FIDO_Nodelist')) {
+            $entry = CM_FIDO_Nodelist::find_by_address($address);
+            if ($entry !== null) {
+                $details = CM_FIDO_Nodelist::connection_details($entry);
+                if (!empty($details['binkp'])) {
+                    $host = (string) $details['host'];
+                    $port = (int) $details['port'];
+                }
+            }
+        }
+        if ($host !== '' && !self::is_valid_host($host)) {
+            throw new RuntimeException('The configured remote BinkP host is invalid.');
+        }
+        return ['host' => strtolower($host), 'port' => $port];
+    }
+
+    private static function is_valid_host(string $host): bool
+    {
+        if (filter_var($host, FILTER_VALIDATE_IP)) {
+            return true;
+        }
+        return strlen($host) <= 253 && (bool) preg_match('/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i', $host);
+    }
+
+    private static function normalize_address(string $address): ?string
+    {
+        if (!preg_match('/^(\d{1,5}):(\d{1,5})\/(\d{1,5})(?:\.(\d{1,5}))?(?:@([A-Za-z0-9._-]{1,64}))?$/', trim($address), $m)) {
+            return null;
+        }
+        foreach ([1, 2, 3, 4] as $index) {
+            if (isset($m[$index]) && $m[$index] !== '' && (int) $m[$index] > 65535) {
+                return null;
+            }
+        }
+        return (int) $m[1] . ':' . (int) $m[2] . '/' . (int) $m[3] .
+            (isset($m[4]) && $m[4] !== '' ? '.' . (int) $m[4] : '') .
+            '@' . strtolower(isset($m[5]) && $m[5] !== '' ? $m[5] : 'fidonet');
+    }
+
+    private static function address_list_has(string $expected, array $addresses): bool
+    {
+        $expected = self::normalize_address($expected);
+        foreach ($addresses as $address) {
+            $actual = self::normalize_address((string) $address);
+            if ($expected !== null && $actual !== null && $expected === $actual) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static function parse_akas(string $argument): array
+    {
+        $values = preg_split('/\s+/', trim($argument), -1, PREG_SPLIT_NO_EMPTY);
+        if (!$values || count($values) > 32) {
+            throw new RuntimeException('The remote supplied an empty or oversized AKA list.');
+        }
+        $addresses = [];
+        foreach ($values as $value) {
+            $address = self::normalize_address($value);
+            if ($address === null) {
+                throw new RuntimeException('The remote supplied an invalid FTN AKA.');
+            }
+            $addresses[] = $address;
+        }
+        return array_values(array_unique($addresses));
+    }
+
+    private static function send_greeting($stream, array $akas, array $system): void
+    {
+        self::send_command($stream, self::M_NUL, 'SYS ' . self::protocol_text((string) ($system['bbs_name'] ?? ''), 80));
+        self::send_command($stream, self::M_NUL, 'ZYZ ' . self::protocol_text((string) ($system['sysop_name'] ?? ''), 80));
+        $location = implode(', ', array_filter([
+            (string) ($system['location_city'] ?? ''),
+            (string) ($system['location_state'] ?? ''),
+            (string) ($system['location_country'] ?? ''),
+        ]));
+        self::send_command($stream, self::M_NUL, 'LOC ' . self::protocol_text($location, 120));
+        if (!empty($system['ndl_capabilities'])) {
+            self::send_command($stream, self::M_NUL, 'NDL ' . self::protocol_text((string) $system['ndl_capabilities'], 120));
+        }
+        if (!empty($system['binkp_phn'])) {
+            self::send_command($stream, self::M_NUL, 'PHN ' . self::protocol_text((string) $system['binkp_phn'], 120));
+        }
+        self::send_command($stream, self::M_NUL, 'VER Fido For WordPress/' . CM_FIDO_VERSION . ' binkp/1.0');
+        self::send_command($stream, self::M_NUL, 'TIME ' . gmdate('D, d M Y H:i:s') . ' +0000');
+        self::send_command($stream, self::M_ADR, implode(' ', $akas));
+    }
+
+    private static function protocol_text(string $value, int $limit): string
+    {
+        $value = preg_replace('/[\x00-\x20\x7F]+/', ' ', trim($value)) ?? '';
+        return substr($value, 0, $limit);
+    }
+
+    private static function send_command($stream, int $id, string $argument = ''): void
+    {
+        $payload = chr($id) . $argument;
+        $length = strlen($payload);
+        if ($length < 1 || $length > self::MAX_FRAME) {
+            throw new RuntimeException('Outgoing BinkP command frame length is invalid.');
+        }
+        self::write_all($stream, pack('n', self::COMMAND_BIT | $length) . $payload);
+    }
+
+    private static function send_data($stream, string $bytes): void
+    {
+        $offset = 0;
+        $length = strlen($bytes);
+        while ($offset < $length) {
+            $chunk = substr($bytes, $offset, self::MAX_FRAME);
+            self::write_all($stream, pack('n', strlen($chunk)) . $chunk);
+            $offset += strlen($chunk);
+        }
+    }
+
+    private static function write_all($stream, string $bytes): void
+    {
+        $offset = 0;
+        while ($offset < strlen($bytes)) {
+            $written = @fwrite($stream, substr($bytes, $offset));
+            if ($written === false || $written === 0) {
+                throw new RuntimeException('BinkP socket write failed.');
+            }
+            $offset += $written;
+        }
+    }
+
+    private static function read_exact($stream, int $length): string
+    {
+        $bytes = '';
+        while (strlen($bytes) < $length) {
+            $chunk = @fread($stream, $length - strlen($bytes));
+            if ($chunk === false || $chunk === '') {
+                $meta = stream_get_meta_data($stream);
+                if (!empty($meta['timed_out'])) {
+                    throw new RuntimeException('BinkP session timed out.');
+                }
+                if (feof($stream)) {
+                    throw new RuntimeException('The remote closed the BinkP connection unexpectedly.');
+                }
+                continue;
+            }
+            $bytes .= $chunk;
+        }
+        return $bytes;
+    }
+
+    private static function read_frame($stream): array
+    {
+        $word = (int) unpack('nvalue', self::read_exact($stream, 2))['value'];
+        $is_command = ($word & self::COMMAND_BIT) !== 0;
+        $length = $word & 0x7fff;
+        if ($length < 1 || $length > self::MAX_FRAME) {
+            throw new RuntimeException('The remote sent an invalid BinkP frame length.');
+        }
+        $payload = self::read_exact($stream, $length);
+        return $is_command
+            ? ['type' => 'command', 'id' => ord($payload[0]), 'argument' => substr($payload, 1)]
+            : ['type' => 'data', 'id' => null, 'argument' => $payload];
+    }
+
+    private static function verify_file_reply(string $argument, string $filename, int $size, int $mtime, bool $require_offset = false): void
+    {
+        $parts = preg_split('/\s+/', trim($argument));
+        if (!is_array($parts) || count($parts) < 3 || $parts[0] !== $filename || (int) $parts[1] !== $size || (int) $parts[2] !== $mtime) {
+            throw new RuntimeException('The remote BinkP file response did not match the packet offer.');
+        }
+        if ($require_offset && (!isset($parts[3]) || (int) $parts[3] !== 0)) {
+            throw new RuntimeException('The remote requested an unsupported partial packet transfer.');
+        }
+    }
+
+    private static function make_packet(string $origin, string $destination, string $packet_password, string $to_name, string $from_name, string $subject, string $body, string $msgid): string
+    {
+        $origin_parts = self::address_parts($origin);
+        $destination_parts = self::address_parts($destination);
+        $password = strtoupper($packet_password);
+        if (strlen($password) > 8 || !preg_match('/^[A-Z0-9]*$/', $password)) {
+            throw new RuntimeException('The FTN packet password must be at most eight letters or digits.');
+        }
+        $now = time();
+        $header = str_repeat("\0", 58);
+        $header = substr_replace($header, pack('v', $origin_parts['node']), 0, 2);
+        $header = substr_replace($header, pack('v', $destination_parts['node']), 2, 2);
+        $header = substr_replace($header, pack('v', (int) gmdate('Y', $now)), 4, 2);
+        $header = substr_replace($header, pack('v', (int) gmdate('n', $now) - 1), 6, 2);
+        $header = substr_replace($header, pack('v', (int) gmdate('j', $now)), 8, 2);
+        $header = substr_replace($header, pack('v', (int) gmdate('G', $now)), 10, 2);
+        $header = substr_replace($header, pack('v', (int) gmdate('i', $now)), 12, 2);
+        $header = substr_replace($header, pack('v', (int) gmdate('s', $now)), 14, 2);
+        $header = substr_replace($header, pack('v', 2), 18, 2);
+        $header = substr_replace($header, pack('v', $origin_parts['net']), 20, 2);
+        $header = substr_replace($header, pack('v', $destination_parts['net']), 22, 2);
+        $header = substr_replace($header, self::fixed($password, 8), 26, 8);
+        $header = substr_replace($header, pack('v', $origin_parts['zone']), 34, 2);
+        $header = substr_replace($header, pack('v', $destination_parts['zone']), 36, 2);
+        $header = substr_replace($header, pack('v', $origin_parts['zone']), 46, 2);
+        $header = substr_replace($header, pack('v', $destination_parts['zone']), 48, 2);
+        $header = substr_replace($header, pack('v', $origin_parts['point']), 50, 2);
+        $header = substr_replace($header, pack('v', $destination_parts['point']), 52, 2);
+
+        $date = gmdate('d M y  H:i:s', $now);
+        $message_header = pack('v7', 2, $origin_parts['node'], $destination_parts['node'], $origin_parts['net'], $destination_parts['net'], 1, 0);
+        $message_header .= self::fixed($date, 20);
+        $message_header .= self::fixed($to_name, 36);
+        $message_header .= self::fixed($from_name, 36);
+        $message_header .= self::fixed($subject, 72);
+        $control = "\x01INTL " . self::address_core($destination) . ' ' . self::address_core($origin) . "\r";
+        if ($origin_parts['point'] > 0 || $destination_parts['point'] > 0) {
+            $control .= "\x01TOPT " . $destination_parts['point'] . "\r\x01FMPT " . $origin_parts['point'] . "\r";
+        }
+        $control .= "\x01MSGID: " . $msgid . "\r";
+        $control .= "\x01PID: Fido For WordPress " . CM_FIDO_VERSION . "\r\x01CHRS: UTF-8 4\r";
+        $body = str_replace(["\0", "\r\n", "\n", "\r"], ['', "\r", "\r", "\r"], $body);
+        return $header . $message_header . $control . $body . "\r\0\0\0";
+    }
+
+    private static function address_parts(string $address): array
+    {
+        if (!preg_match('/^(\d+):(\d+)\/(\d+)(?:\.(\d+))?/', $address, $m)) {
+            throw new RuntimeException('An FTN address could not be parsed for packet generation.');
+        }
+        return ['zone' => (int) $m[1], 'net' => (int) $m[2], 'node' => (int) $m[3], 'point' => isset($m[4]) ? (int) $m[4] : 0];
+    }
+
+    private static function address_core(string $address): string
+    {
+        return (string) preg_replace('/@[^@]+$/', '', $address);
+    }
+
+    private static function fixed(string $value, int $length): string
+    {
+        $value = str_replace("\0", '', $value);
+        if (strlen($value) > $length) {
+            throw new RuntimeException('An FTN packet field exceeds its standard length.');
+        }
+        return str_pad($value, $length, "\0");
+    }
+
+    private static function clean(string $value, int $length): string
+    {
+        $value = preg_replace('/[\x00-\x1F\x7F]+/', ' ', strip_tags($value)) ?? '';
+        return substr(trim(preg_replace('/\s+/', ' ', $value) ?? ''), 0, $length);
+    }
+}

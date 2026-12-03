@@ -18,6 +18,140 @@
     margin: 0 0 1.75rem;
 }
 
+.cm-fido-mail-title-row,
+.cm-fido-compose-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.8rem;
+}
+
+.cm-fido-mail-primary {
+    border-color: #1559a6;
+    color: #fff;
+    background: #1559a6;
+}
+
+.cm-fido-mail-primary:hover,
+.cm-fido-mail-primary:focus {
+    border-color: #0d3d74;
+    color: #fff;
+    background: #0d3d74;
+}
+
+.cm-fido-compose-form {
+    display: grid;
+    gap: 1.1rem;
+    padding: clamp(1.1rem, 4vw, 1.8rem);
+    border: 1px solid #d9e0e7;
+    border-radius: 0.8rem;
+    background: #fff;
+    box-shadow: 0 4px 15px rgb(25 40 55 / 6%);
+}
+
+.cm-fido-compose-form label {
+    display: grid;
+    gap: 0.35rem;
+    color: #29323b;
+    font-weight: 650;
+}
+
+.cm-fido-compose-form input,
+.cm-fido-compose-form select,
+.cm-fido-compose-form textarea {
+    width: 100%;
+    max-width: 100%;
+    min-height: 2.8rem;
+    padding: 0.65rem 0.75rem;
+    border: 1px solid #b9c5d1;
+    border-radius: 0.35rem;
+    color: #20252b;
+    background: #fff;
+    font: inherit;
+    font-weight: 400;
+}
+
+.cm-fido-compose-form textarea {
+    min-height: 16rem;
+    resize: vertical;
+    line-height: 1.55;
+}
+
+.cm-fido-compose-form input:focus,
+.cm-fido-compose-form select:focus,
+.cm-fido-compose-form textarea:focus {
+    outline: 2px solid #7aaee4;
+    outline-offset: 1px;
+    border-color: #1559a6;
+}
+
+.cm-fido-compose-form small {
+    color: #687482;
+    font-size: 0.85rem;
+    font-weight: 400;
+}
+
+.cm-fido-compose-actions {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+}
+
+.cm-fido-compose-success,
+.cm-fido-compose-error {
+    margin: 0 0 1rem;
+    padding: 0.85rem 1rem;
+    border-radius: 0.45rem;
+}
+
+.cm-fido-compose-success {
+    border: 1px solid #a7d6b0;
+    color: #205d2e;
+    background: #effaf1;
+}
+
+.cm-fido-compose-error {
+    border: 1px solid #e0b2b2;
+    color: #7d2424;
+    background: #fff3f3;
+}
+
+.cm-fido-outbox {
+    margin-top: 2.5rem;
+}
+
+.cm-fido-outbox h2 {
+    margin: 0 0 1rem;
+    font-size: 1.45rem;
+}
+
+.cm-fido-outbox-status-sent {
+    color: #205d2e;
+    background: #e5f5e8;
+}
+
+.cm-fido-outbox-status-queued,
+.cm-fido-outbox-status-sending {
+    color: #4a5360;
+    background: #eef1f4;
+}
+
+.cm-fido-outbox-status-failed {
+    color: #7d2424;
+    background: #ffe8e8;
+}
+
+.cm-fido-outbox-error {
+    display: block;
+    margin-top: 0.5rem;
+    color: #7d2424;
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+}
+
+.cm-fido-retry-form {
+    margin-top: 0.5rem;
+}
+
 .cm-fido-mail-heading h1,
 .cm-fido-message-header h1 {
     margin: 0;
@@ -271,5 +405,14 @@
     .cm-fido-message-header {
         flex-direction: column;
         gap: 0.8rem;
+    }
+
+    .cm-fido-mail-title-row {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .cm-fido-compose-form {
+        padding: 1rem;
     }
 }

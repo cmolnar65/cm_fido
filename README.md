@@ -9,23 +9,25 @@ Initial plugin and host-side BinkP receive listener for connecting WordPress to 
 - Downloads, validates, parses, and indexes the FidoNet distribution nodelist in a dedicated WordPress database table.
 - Forms local BinkP identity values and echomail origin metadata.
 - Includes a host-side BinkP answering service in `worker/` that receives and validates inbound Type-2/Type-2+ `.pkt` files, then imports eligible private netmail.
+- Includes a BinkP client for queued outbound private netmail to administrator-enabled nodes.
 - Stages packet files in a configurable directory outside the web root and records redacted session and packet metadata in a private JSON Lines log; it can also send summaries to Linux Syslog.
 - Includes the plugin icon at `assets/cm-fido-icon.png`.
 
-The receive phase accepts uncompressed `.pkt` files up to 10 MiB each and 25 MiB total per session, with a 10-file limit. It checks packet framing, source and destination AKAs, and a configured FTN packet password, then stages the file using a generated name and records its SHA-256 and validation status. Validated private netmail is imported into a dedicated database table; echo messages, compressed packets, and outbound mail are not processed. An unauthenticated session can deliver only private mail addressed exactly to `Sysop`, and those messages are marked unverified for administrator review. Other messages from unauthenticated sessions remain in the staged packet but are not exposed in the inbox. A configured peer with a BinkP session password must use CRAM-MD5; it cannot fall back to no-password or plaintext authentication. Unconfigured peers may use no-password sessions subject to the restricted Sysop rule.
+The receive phase accepts uncompressed `.pkt` files up to 10 MiB each and 25 MiB total per session, with a 10-file limit. It checks packet framing, source and destination AKAs, and a configured FTN packet password, then stages the file using a generated name and records its SHA-256 and validation status. Validated private netmail is imported into a dedicated database table; echo messages and compressed packets remain staged. Logged-in users can compose and send private outbound netmail through an enabled BinkP node; outgoing messages are held in a separate owner-scoped table with delivery status. An unauthenticated session can deliver only private mail addressed exactly to `Sysop`, and those messages are marked unverified for administrator review. Other messages from unauthenticated sessions remain in the staged packet but are not exposed in the inbox. A configured peer with a BinkP session password must use CRAM-MD5; it cannot fall back to no-password or plaintext authentication. Unconfigured peers may use no-password sessions subject to the restricted Sysop rule.
 
 ## Netmail inbox
 
 The user-facing message interface lives under the site's `/cm-fido/` URL prefix, rendered through WordPress rather than served from a physical directory. Current netmail routes are:
 
 - `/cm-fido/netmail/` — private-message inbox.
+- `/cm-fido/netmail/compose/` — compose and queue outbound private netmail.
 - `/cm-fido/netmail/{message-id}/` — view a private message.
 
 Users must be logged into WordPress. A normal user can list and open only messages delivered to their WordPress user account. Under **Settings → Fido For WordPress → FTN recipient to WordPress user mappings**, an administrator can map an FTN `To` name such as `Sysop` to a specific WordPress account. Explicit mappings take precedence; unmapped names fall back to exact username matching and then unique display-name matching. Ambiguous or unresolved names remain administrator-only. `Sysop` may be mapped only to a WordPress administrator; without an explicit mapping, it remains visible to administrators only. A WordPress administrator with `manage_options` can read all netmail, including unmatched messages and unverified mail addressed to `Sysop`. Messages are stored in the `cm_fido_netmail` database table, not as WordPress posts or comments, and deduplicated by FTN MSGID when present.
 
-The inbox uses a responsive, spaced message list; opening a message shows its sender, recipient, FTN addresses, received time, and readable preserved body text. Netmail styles load only on the plugin's inbox and message routes.
+The inbox uses a responsive, spaced message list; opening a message shows its sender, recipient, FTN addresses, received time, and readable preserved body text. The compose screen lists only enabled remote nodes with usable BinkP endpoints. Users send as their own WordPress account; their display name becomes the FTN From name, and the site primary AKA is used as the origin. Outgoing records are visible to their sender and administrators. Delivery statuses are queued, sending, sent, or failed; failed messages can be retried. The send action is queued through WordPress cron. `M_GOT` confirms the remote accepted the packet file, not that its recipient read it. Netmail styles load only on the plugin's inbox, compose, and message routes.
 
-Echo area pages, composing, outbound netmail, and delivery status controls are not implemented. Echo messages remain in staged packet files until the echo-mail model is designed. System configuration and node administration remain in **wp-admin**. WordPress rewrite rules are registered on activation and once during upgrade for an already-active installation.
+Echo area pages, echo composing, and outbound echomail are not implemented. Echo messages remain in staged packet files until the echo-mail model is designed. System configuration and node administration remain in **wp-admin**. WordPress rewrite rules are registered on activation and once during upgrade for an already-active installation.
 
 ## System configuration fields
 
@@ -56,11 +58,16 @@ Under **Settings → Fido For WordPress → Remote-node credentials**, add one r
 
 - **BinkP session password** is the password negotiated during the BinkP connection. Use the exact secret configured by the remote peer.
 - **FTN packet password** is the separate password carried in packet headers. It is limited to eight letters or digits and saved in uppercase.
-- **Enabled** records whether the peer should be enabled for later transport use. **Remove node** deletes the row.
+- **Enabled** controls whether the peer is accepted by the listener and offered in the outbound netmail composer. **Remove node** deletes the row.
+- **DNS name or IP / BinkP port** gives the outbound connection endpoint. Enter it for a private or unlisted node, such as `1:999/998` at `ko4yaw.duckdns.org:24554`. When blank, the plugin uses `INA` and `IBN` from the nodelist if available. A manual endpoint can be saved even when the FTN address is not listed.
 
 Password inputs are blank when the page loads. A blank input keeps the saved value; select **Clear** to erase it. Credentials are stored in a separate, non-autoloaded WordPress database option and are not exposed through the plugin's REST settings. WordPress database backups include option data, so handle those backups as containing credentials.
 
 The listener uses the **BinkP session password** for CRAM-MD5 authentication. After the handshake, it checks the **FTN packet password** in an inbound packet when one is configured for the matched peer. A node marked disabled is rejected. If a configured node has a BinkP password, the listener requires a valid CRAM-MD5 response and rejects no-password and plaintext attempts. Packet password and source/destination mismatches are staged with a quarantine status and are not imported. Authenticated, correctly addressed private messages are imported; echo messages remain staged.
+
+For outbound transfers, the enabled node record provides the destination AKA, manual or nodelist-derived endpoint, BinkP session secret, and FTN packet password. The packet password is placed in the packet header and is separate from the BinkP secret. If no session secret is saved, the client sends the BinkP no-password marker. The client verifies the remote announces the selected AKA and marks a message sent only after a matching `M_GOT` and batch completion. Each compose action queues a message for WordPress cron. WP-Cron runs when the site receives traffic; if `DISABLE_WP_CRON` is enabled or the site may receive no traffic after a send, configure a system cron to call `wp-cron.php` periodically.
+
+To configure the private test endpoint, add a row under **Remote-node credentials** with address `1:999/998`, DNS name `ko4yaw.duckdns.org`, port `24554`, the same BinkP session password used by the standalone receiver, and **Enabled** selected. A nodelist entry is not required. Set the packet password only if the receiver is configured to check one. Then sign in as a WordPress user, open `/cm-fido/netmail/compose/`, choose the node, enter the FTN recipient name, subject, and message, and queue it. The status appears under **Sent and queued messages** on the compose and inbox screens. The receiver's `M_GOT` confirms packet acceptance; its JSONL record and stored packet show validation details.
 
 For a laptop test, the local command-line probe supports CRAM-MD5 without putting the secret in the command arguments. From the repository checkout, enter the same secret saved for `1:999/998` into a temporary environment variable, then run:
 
@@ -185,4 +192,4 @@ sudo systemctl disable --now cm-fido-binkp
 
 ## Standards basis
 
-The initial fields follow BinkP `SYS`, `ZYZ`, `LOC`, `NDL`, `TIME`, `VER`, optional `PHN`, and `ADR` session data; FTN Type-2/Type-2+ packet addressing; and echomail area/origin/routing conventions. The receive listener now imports private netmail from accepted packets. It does not yet implement echomail routing, packet generation, or outbound file transfer.
+The implementation follows BinkP `SYS`, `ZYZ`, `LOC`, `NDL`, `TIME`, `VER`, optional `PHN`, `ADR`, CRAM-MD5, and file-batch commands; FTN Type-2/Type-2+ packet addressing; and echomail area/origin/routing conventions. The plugin imports validated private netmail and generates/transmits private outbound packets. Echomail routing and outbound echomail are not implemented.

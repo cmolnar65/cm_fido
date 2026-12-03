@@ -22,6 +22,7 @@ define('CM_FIDO_URL', plugin_dir_url(__FILE__));
 
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-settings.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-nodelist.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-binkp-client.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-messages.php';
 
 register_activation_hook(CM_FIDO_FILE, static function (): void {

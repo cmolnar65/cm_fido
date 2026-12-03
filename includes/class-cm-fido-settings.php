@@ -480,11 +480,26 @@ final class CM_FIDO_Settings
                 $packet_password = $packet_input;
             }
 
+            $endpoint_host = strtolower(trim((string) ($row['endpoint_host'] ?? '')));
+            if ($endpoint_host !== '' && !self::is_valid_hostname($endpoint_host)) {
+                $messages[] = __('A remote BinkP endpoint must be a DNS name or IP address without a scheme or port.', 'cm-fido');
+                continue;
+            }
+            $endpoint_port = filter_var($row['endpoint_port'] ?? 24554, FILTER_VALIDATE_INT, [
+                'options' => ['min_range' => 1, 'max_range' => 65535],
+            ]);
+            if ($endpoint_port === false) {
+                $messages[] = __('A remote BinkP port must be between 1 and 65535.', 'cm-fido');
+                continue;
+            }
+
             $clean[$address] = [
                 'address' => $address,
                 'enabled' => isset($row['enabled']) && (string) $row['enabled'] === '1',
                 'binkp_password' => $session_password,
                 'packet_password' => $packet_password,
+                'endpoint_host' => $endpoint_host,
+                'endpoint_port' => (int) $endpoint_port,
             ];
         }
 
@@ -537,7 +552,7 @@ final class CM_FIDO_Settings
         ?>
         <hr />
         <h2><?php echo esc_html__('Remote-node credentials', 'cm-fido'); ?></h2>
-        <p><?php echo esc_html__('Add each remote FTN address and its two independent passwords. The BinkP session password authenticates a mailer session; the FTN packet password is the eight-character password in packet headers.', 'cm-fido'); ?></p>
+        <p><?php echo esc_html__('Add each remote FTN address, connection endpoint, and its two independent passwords. This supports private/test nodes that are not in the public nodelist. If the endpoint is left blank, the plugin uses the listed BinkP endpoint when available. Only enabled nodes are offered in the netmail composer.', 'cm-fido'); ?></p>
         <p class="description"><?php echo esc_html__('Password values are stored in a non-autoloaded WordPress option and never displayed after saving. Leave a password field blank to keep its current value. Use Clear to remove a saved value. The listener uses BinkP session passwords for CRAM-MD5; packet passwords are reserved for packet exchange.', 'cm-fido'); ?></p>
         <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
             <input type="hidden" name="action" value="cm_fido_save_nodes" />
@@ -546,7 +561,7 @@ final class CM_FIDO_Settings
                 <thead>
                     <tr>
                         <th scope="col"><?php echo esc_html__('Enabled', 'cm-fido'); ?></th>
-                        <th scope="col"><?php echo esc_html__('Remote FTN address and nodelist details', 'cm-fido'); ?></th>
+                        <th scope="col"><?php echo esc_html__('Remote FTN address and BinkP endpoint', 'cm-fido'); ?></th>
                         <th scope="col"><?php echo esc_html__('BinkP session password', 'cm-fido'); ?></th>
                         <th scope="col"><?php echo esc_html__('FTN packet password', 'cm-fido'); ?></th>
                         <th scope="col"><?php echo esc_html__('Remove', 'cm-fido'); ?></th>
@@ -565,6 +580,8 @@ final class CM_FIDO_Settings
                             <td><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][enabled]" value="1" <?php checked(!$is_saved || !empty($node['enabled'])); ?> /></td>
                             <td>
                                 <input type="text" class="regular-text cm-fido-peer-address" maxlength="128" name="nodes[<?php echo (int) $index; ?>][address]" value="<?php echo esc_attr($address); ?>" placeholder="1:999/998" />
+                                <p style="margin: 6px 0 2px"><label><?php echo esc_html__('DNS name or IP', 'cm-fido'); ?><br /><input type="text" class="regular-text cm-fido-peer-host" maxlength="253" name="nodes[<?php echo (int) $index; ?>][endpoint_host]" value="<?php echo esc_attr((string) ($node['endpoint_host'] ?? '')); ?>" placeholder="ko4yaw.duckdns.org" /></label></p>
+                                <label><?php echo esc_html__('BinkP port', 'cm-fido'); ?> <input type="number" class="small-text cm-fido-peer-port" min="1" max="65535" name="nodes[<?php echo (int) $index; ?>][endpoint_port]" value="<?php echo esc_attr((string) ($node['endpoint_port'] ?? 24554)); ?>" /></label>
                                 <div class="cm-fido-node-lookup" style="margin-top: 6px; max-width: 520px">
                                     <label class="screen-reader-text" for="cm-fido-node-lookup-<?php echo (int) $index; ?>"><?php echo esc_html__('Find a node in the nodelist', 'cm-fido'); ?></label>
                                     <input id="cm-fido-node-lookup-<?php echo (int) $index; ?>" type="search" class="regular-text cm-fido-node-lookup-search" placeholder="<?php echo esc_attr__('Search nodelist by address, system, location, or sysop', 'cm-fido'); ?>" autocomplete="off" />
@@ -587,7 +604,7 @@ final class CM_FIDO_Settings
                     <?php endfor; ?>
                 </tbody>
             </table>
-            <p class="description" style="max-width: 1200px"><?php echo esc_html__('Use the exact BinkP session secret configured by the peer. Packet passwords are limited to eight letters or digits and are stored in uppercase. Blank rows are ignored; three new rows are shown each time.', 'cm-fido'); ?></p>
+        <p class="description" style="max-width: 1200px"><?php echo esc_html__('Use the exact BinkP session secret configured by the peer. Packet passwords are limited to eight letters or digits and are stored in uppercase. An empty endpoint uses the current nodelist INA/IBN values; enter a host and port for private or unlisted nodes. Blank rows are ignored; three new rows are shown each time.', 'cm-fido'); ?></p>
             <?php submit_button(__('Save node credentials', 'cm-fido')); ?>
         </form>
         <?php
@@ -814,12 +831,12 @@ final class CM_FIDO_Settings
                     <tr><th scope="row"><?php echo esc_html__('PHN', 'cm-fido'); ?></th><td><?php echo esc_html($settings['binkp_phn'] !== '' ? $settings['binkp_phn'] : __('Not published', 'cm-fido')); ?></td></tr>
                     <tr><th scope="row"><?php echo esc_html__('VER', 'cm-fido'); ?></th><td><?php echo esc_html('Fido For WordPress/' . CM_FIDO_VERSION . ' binkp/1.0'); ?></td></tr>
                     <tr><th scope="row"><?php echo esc_html__('TIME zone', 'cm-fido'); ?></th><td><?php echo esc_html(wp_timezone_string() ?: 'UTC'); ?> <span class="description"><?php echo esc_html__('Uses the WordPress site timezone.', 'cm-fido'); ?></span></td></tr>
-                    <tr><th scope="row"><?php echo esc_html__('Packet format', 'cm-fido'); ?></th><td><?php echo esc_html__('Type-2+ packet addressing will be generated by the transport layer.', 'cm-fido'); ?></td></tr>
+                    <tr><th scope="row"><?php echo esc_html__('Packet format', 'cm-fido'); ?></th><td><?php echo esc_html__('Outbound private netmail is generated as an FTN Type-2+ packet.', 'cm-fido'); ?></td></tr>
                     <tr><th scope="row"><?php echo esc_html__('Echomail origin', 'cm-fido'); ?></th><td><?php echo esc_html(($settings['bbs_name'] ?: __('BBS name', 'cm-fido')) . ' (' . ($settings['primary_aka'] ?: __('primary AKA', 'cm-fido')) . ')'); ?></td></tr>
                     <tr><th scope="row"><?php echo esc_html__('Peer passwords', 'cm-fido'); ?></th><td><?php echo esc_html__('Stored per remote node in the credential table above; no global password is used.', 'cm-fido'); ?></td></tr>
                 </tbody>
             </table>
-            <p class="description" style="max-width: 900px"><?php echo esc_html__('BinkP SYS, ZYZ, LOC, NDL, TIME, VER, and ADR values can be formed from these settings. Packet destination, session password, packet password, echo area tags, SEEN-BY, and PATH are link- or message-specific and will be managed by later parts of the plugin.', 'cm-fido'); ?></p>
+            <p class="description" style="max-width: 900px"><?php echo esc_html__('BinkP SYS, ZYZ, LOC, NDL, TIME, VER, and ADR values come from these settings. Outbound private-netmail destinations and passwords are managed per enabled remote node. Echo area tags, SEEN-BY, and PATH remain area- and message-specific.', 'cm-fido'); ?></p>
         </div>
         <?php
     }
