@@ -1,11 +1,11 @@
 #!/usr/bin/env php
 <?php
 /**
- * BinkP answering-side listener with bounded inbound Type-2 packet staging.
+ * BinkP answering-side listener with bounded inbound Type-2 packet receipt.
  *
  * This proof-of-concept authenticates configured peers with BinkP CRAM-MD5,
  * permits no-password sessions for unconfigured peers, and receives raw .pkt
- * files into a private quarantine directory for later message processing.
+ * files into private storage. Eligible netmail is imported; echo mail remains staged.
  */
 
 declare(strict_types=1);
@@ -37,7 +37,7 @@ if (PHP_SAPI !== 'cli') {
 function cm_fido_binkp_usage(): void
 {
     $text = <<<'TXT'
-Fido For WordPress BinkP listener (inbound packet staging)
+Fido For WordPress BinkP listener (inbound netmail receipt)
 
 Usage:
   php worker/cm-fido-binkp-worker.php [options]
@@ -55,9 +55,9 @@ Options:
   --help               Show this help
 
 Configured peers with a BinkP session password must authenticate with
-CRAM-MD5. No-password sessions for unconfigured peers may send bounded .pkt
-files, which are staged outside the web root and are not tossed into message
-stores yet. Credentials and challenge responses are never logged.
+CRAM-MD5. Unauthenticated sessions may deliver only private mail addressed
+exactly to Sysop; those messages are marked unverified. Echo mail remains
+staged for later processing. Credentials and challenge responses are never logged.
 TXT;
     fwrite(STDOUT, $text . "\n");
 }
@@ -448,7 +448,7 @@ function cm_fido_binkp_packet_address(int $zone, int $net, int $node, int $point
     return cm_fido_binkp_canonical_address($address);
 }
 
-/** Parse a plain Type-2/Type-2+ .pkt file without importing message content. */
+/** Validate plain Type-2/Type-2+ packet framing, addresses, and packet password. */
 function cm_fido_binkp_inspect_packet(string $path, array $system, array $remote_akas, array $peer, bool $authenticated): array
 {
     $size = @filesize($path);
@@ -652,6 +652,14 @@ function cm_fido_binkp_receive_packet_file($stream, array $offer, string $receiv
         $session_bytes += $received;
 
         $inspection = cm_fido_binkp_inspect_packet($final_path, $system, $event['remote_akas'], $peer, $authenticated);
+        $netmail_import = ['status' => 'not_eligible', 'imported' => 0];
+        if (class_exists('CM_FIDO_Messages') && in_array($inspection['status'] ?? '', ['validated_pending_toss', 'quarantined_unverified'], true)) {
+            try {
+                $netmail_import = CM_FIDO_Messages::import_packet($final_path, $inspection, $authenticated);
+            } catch (Throwable $error) {
+                $netmail_import = ['status' => 'error', 'imported' => 0, 'reason' => cm_fido_binkp_clean_text($error->getMessage(), 200)];
+            }
+        }
         $record = array_merge([
             'remote_filename' => $offer['name'],
             'stored_filename' => $final_name,
@@ -659,7 +667,7 @@ function cm_fido_binkp_receive_packet_file($stream, array $offer, string $receiv
             'sha256' => hash_file('sha256', $final_path),
             'remote_mtime' => $offer['mtime'],
             'authenticated_session' => $authenticated,
-        ], $inspection);
+        ], $inspection, ['netmail_import' => $netmail_import]);
         cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_GOT, $offer['name'] . ' ' . $offer['size'] . ' ' . $offer['mtime']);
         return $record;
     } catch (Throwable $error) {
@@ -809,6 +817,12 @@ function cm_fido_binkp_syslog_event(array $event, bool $enabled): void
     if (!$enabled || !function_exists('syslog')) {
         return;
     }
+    $netmail_count = 0;
+    foreach (($event['received_files'] ?? []) as $file) {
+        if (is_array($file)) {
+            $netmail_count += (int) ($file['netmail_import']['imported'] ?? 0);
+        }
+    }
     $summary = [
         'result' => $event['result'],
         'source_ip' => $event['source_ip'],
@@ -819,6 +833,7 @@ function cm_fido_binkp_syslog_event(array $event, bool $enabled): void
         'staged_file_count' => count(array_filter($event['received_files'] ?? [], static function ($file): bool {
             return is_array($file) && isset($file['stored_filename']);
         })),
+        'netmail_import_count' => $netmail_count,
     ];
     $message = json_encode($summary, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     if ($message !== false) {
@@ -944,8 +959,8 @@ function cm_fido_binkp_handle_client($client, array $system, array $options): vo
                 $event['identity_verified'] = $authenticated;
                 $event['result'] = $authenticated ? 'receive_batch_complete_authenticated' : 'receive_batch_complete_unsecured';
                 $event['reason'] = $authenticated
-                    ? 'Authenticated BinkP session completed; received packets were staged for later processing.'
-                    : 'Unauthenticated BinkP session completed; received packets were quarantined for review.';
+                    ? 'Authenticated BinkP session completed; validated netmail was imported and packet files remain staged.'
+                    : 'Unauthenticated BinkP session completed; only eligible private Sysop netmail was imported as unverified.';
                 $event['received_files'] = cm_fido_binkp_receive_files($client, $event, $system, $options, $peer, $authenticated);
                 return;
             }
@@ -1005,7 +1020,7 @@ if ($server === false) {
 stream_set_blocking($server, true);
 @umask(0027);
 fwrite(STDOUT, sprintf("BinkP receive listener on %s:%d; inbound=%s; log=%s; syslog=%s\n", $listen, $port, $system['receive_directory'], $options['log'], $options['syslog'] ? 'on' : 'off'));
-fwrite(STDOUT, "Configured node passwords use CRAM-MD5; uncompressed .pkt files are staged but not tossed into message stores.\n");
+fwrite(STDOUT, "Configured node passwords use CRAM-MD5; validated private netmail is imported. Echo mail remains staged for later processing.\n");
 
 while (true) {
     $client = @stream_socket_accept($server, 1);

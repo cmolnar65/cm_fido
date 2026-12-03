@@ -22,11 +22,19 @@ define('CM_FIDO_URL', plugin_dir_url(__FILE__));
 
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-settings.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-nodelist.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-messages.php';
 
-register_activation_hook(CM_FIDO_FILE, ['CM_FIDO_Nodelist', 'activate']);
-register_deactivation_hook(CM_FIDO_FILE, ['CM_FIDO_Nodelist', 'deactivate']);
+register_activation_hook(CM_FIDO_FILE, static function (): void {
+    CM_FIDO_Nodelist::activate();
+    CM_FIDO_Messages::activate();
+});
+register_deactivation_hook(CM_FIDO_FILE, static function (): void {
+    CM_FIDO_Nodelist::deactivate();
+    CM_FIDO_Messages::deactivate();
+});
 
 add_action('plugins_loaded', static function (): void {
     CM_FIDO_Settings::init();
     CM_FIDO_Nodelist::init();
+    CM_FIDO_Messages::init();
 });
