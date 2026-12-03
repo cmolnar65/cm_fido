@@ -1,34 +1,78 @@
 # Fido For WordPress (`cm_fido`)
 
-Initial plugin scaffold for connecting WordPress to FTN private mail and echomail.
+Initial plugin and host-side BinkP handshake listener for connecting WordPress to FidoNet-style private mail and echomail.
 
 ## Current scope
 
 - Administrator-only system identity settings under **Settings → Fido For WordPress**.
 - Validates the primary and additional local FTN AKAs.
-- Builds the local values needed for BinkP session greetings and echomail origin metadata.
-- Includes the generated plugin icon at `assets/cm-fido-icon.png`.
-- Keeps per-remote session and packet passwords out of the global system settings.
+- Forms local BinkP identity values and echomail origin metadata.
+- Includes a host-side, handshake-only BinkP answering service in `worker/`.
+- Writes handshake events to a private JSON Lines log and can also send summaries to Linux Syslog.
+- Includes the plugin icon at `assets/cm-fido-icon.png`.
 
-This first version does not yet connect to a mailer, send or receive packets, store messages, or toss inbound packets. WordPress does not provide a persistent TCP listener; inbound BinkP will need a separate mailer/worker or hosting service.
+This proof of concept does not exchange, accept, or save packet files. It does not store private messages or echomail yet. The listener accepts only the BinkP no-password marker (`M_PWD "-"`), replies `M_OK non-secure`, records the attempt as unauthenticated, and closes before file transfer. Other password values are rejected without being logged.
 
 ## System configuration fields
 
-- **BBS name** — used for the BinkP `SYS` value and echomail origin line.
-- **Sysop name** — used for the BinkP `ZYZ` value.
-- **Primary and additional AKAs** — local FTN addresses advertised in `ADR` and used as packet origin addresses. Use assigned addresses; a point number and domain are optional.
-- **City, state/province, country** — combined to form the BinkP `LOC` value.
-- **Inbound hostname and port** — optional advertised endpoint, when a separate BinkP mailer accepts inbound sessions. The common port default is 24554.
-- **PHN contact value** — optional BinkP greeting field for a published phone/contact value.
-- **NDL capability string** — BinkP session capability description, defaulting to `115200,TCP,BINKP`.
+- **BBS name** — BinkP `SYS` and the echomail origin name.
+- **Sysop name** — BinkP `ZYZ`.
+- **Primary and additional AKAs** — local addresses sent in `ADR` and used as packet origin addresses. Use addresses assigned to this system.
+- **City, state/province, country** — combined for BinkP `LOC`.
+- **Inbound hostname and port** — advertised endpoint for a separate mailer/listener; default BinkP port is 24554.
+- **PHN contact value** — optional BinkP greeting value.
+- **NDL capability string** — BinkP capability description, default `115200,TCP,BINKP`.
 
-The plugin derives `VER` from its name and version and uses the WordPress site timezone for session and message timestamps. The transport layer is planned to use Type-2+ packet addressing. Remote session credentials and packet passwords belong to individual node/link records, not to the system-wide settings page.
+The plugin derives `VER` from its name and version and uses UTC for BinkP `TIME`. Packet passwords and session credentials belong to individual remote-node links. Echo area tags and `SEEN-BY`/`PATH` data belong to individual areas and messages.
+
+## Install and start the Linux handshake listener
+
+The WordPress plugin supplies the PHP worker and a systemd unit template. WordPress activation does not start a network listener; a Linux administrator installs and manages the service separately. The listener needs PHP CLI and an available TCP port, normally 24554. It runs as an unprivileged service account and stores its JSONL log outside the web root in `/var/lib/cm-fido/handshakes.jsonl`.
+
+1. Install and activate the plugin ZIP. In **Settings → Fido For WordPress**, save the BBS name, sysop, local AKA, and location. Use an assigned AKA for public network traffic; reserve test addresses for controlled testing.
+2. Confirm PHP CLI is installed and find its path with `command -v php`. Confirm port 24554 is available with `sudo ss -ltnp | grep ':24554'`.
+3. Copy the unit template into systemd:
+
+   ```sh
+   sudo cp /var/www/wordpress/wp-content/plugins/cm_fido/worker/cm-fido-binkp.service /etc/systemd/system/cm-fido-binkp.service
+   ```
+
+   Replace `/var/www/wordpress` in the unit with the WordPress installation root. Replace `example.com` with the hostname used by the WordPress site. Adjust `/usr/bin/php`, `User=www-data`, and `Group=www-data` for the host. The service account must be able to read WordPress and write to `/var/lib/cm-fido`.
+4. Start the listener:
+
+   ```sh
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now cm-fido-binkp
+   sudo systemctl status cm-fido-binkp
+   ```
+5. To accept connections from outside the host, allow TCP port 24554 in the host firewall and any provider firewall. For UFW:
+
+   ```sh
+   sudo ufw allow 24554/tcp
+   ```
+6. Watch service and handshake records:
+
+   ```sh
+   sudo journalctl -u cm-fido-binkp -f
+   sudo tail -f /var/lib/cm-fido/handshakes.jsonl
+   ```
+
+The unit enables `--syslog`. If PHP's Syslog functions are installed, the worker sends a compact summary with the `cm-fido-binkp` identifier and daemon facility; systemd/journald can collect these messages. JSONL logging remains enabled if PHP Syslog support is unavailable. The worker also writes startup and service errors to the systemd journal.
+
+The handshake record labels remote `ADR` values and greeting fields as unverified input. A successful no-password handshake proves only that the two endpoints exchanged the BinkP setup frames. It does not authenticate the peer or enable mail transfer. Do not treat the current listener as a production mailer.
+
+To stop and disable the listener:
+
+```sh
+sudo systemctl disable --now cm-fido-binkp
+```
 
 ## Requirements
 
 - WordPress 6.2 or later
 - PHP 7.4 or later
+- For the host listener: PHP CLI, stream sockets, systemd (for the supplied unit), and optional PHP Syslog support
 
 ## Standards basis
 
-The initial field model follows BinkP `SYS`, `ZYZ`, `LOC`, `NDL`, `TIME`, `VER`, `OPT`, and `ADR` session data; FTN Type-2+ addressing; and echomail origin/area/`SEEN-BY`/`PATH` conventions. Link- and message-specific information is intentionally not treated as a system-wide setting.
+The initial fields follow BinkP `SYS`, `ZYZ`, `LOC`, `NDL`, `TIME`, `VER`, optional `PHN`, and `ADR` session data; FTN Type-2+ addressing; and echomail area/origin/routing conventions. The listener implements only the BinkP session setup needed for a no-password probe.

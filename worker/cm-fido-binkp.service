@@ -1,0 +1,24 @@
+[Unit]
+Description=Fido For WordPress BinkP handshake listener
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+UMask=0027
+StateDirectory=cm-fido
+StateDirectoryMode=0750
+WorkingDirectory=/var/www/wordpress
+Environment=WP_SERVER_NAME=example.com
+ExecStart=/usr/bin/php /var/www/wordpress/wp-content/plugins/cm_fido/worker/cm-fido-binkp-worker.php --wp-path=/var/www/wordpress --listen=0.0.0.0 --port=24554 --timeout=15 --log=/var/lib/cm-fido/handshakes.jsonl --syslog
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
