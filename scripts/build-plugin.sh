@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+PLUGIN_SLUG="cm_fido"
+DIST_DIR="${PROJECT_ROOT}/dist"
+OUTPUT_ZIP="${DIST_DIR}/${PLUGIN_SLUG}.zip"
+
+if ! command -v zip >/dev/null 2>&1; then
+    printf 'Error: the zip utility is required to build the plugin package.\n' >&2
+    exit 1
+fi
+
+if [[ ! -f "${PROJECT_ROOT}/cm_fido.php" ]]; then
+    printf 'Error: cm_fido.php was not found at the project root.\n' >&2
+    exit 1
+fi
+
+STAGING_DIR="$(mktemp -d "${TMPDIR:-/tmp}/cm-fido-build.XXXXXX")"
+trap 'rm -rf -- "${STAGING_DIR}"' EXIT
+PACKAGE_DIR="${STAGING_DIR}/${PLUGIN_SLUG}"
+mkdir -p -- "${PACKAGE_DIR}"
+
+# Copy only known runtime directories and release documentation. This keeps
+# developer scripts, test scripts, generated images, Git metadata, and dist
+# artifacts out of the release archive by construction.
+cp -- "${PROJECT_ROOT}/cm_fido.php" "${PACKAGE_DIR}/cm_fido.php"
+
+copy_runtime_tree() {
+    local source_dir="$1"
+    local destination_dir="$2"
+    local allowed="$3"
+    local file relative extension
+
+    [[ -d "${source_dir}" ]] || return 0
+    while IFS= read -r -d '' file; do
+        relative="${file#"${source_dir}/"}"
+        case "/${relative}/" in
+            */.git/*|*/tests/*|*/test/*|*/__tests__/*|*/node_modules/*|*/vendor/*|*/dist/*|*/generated_images/*|*/test_script/*|*/scripts/*)
+                continue
+                ;;
+        esac
+        case "|${allowed}|" in
+            *"|${file##*.}|"*)
+                mkdir -p -- "${destination_dir}/$(dirname -- "${relative}")"
+                cp -- "${file}" "${destination_dir}/${relative}"
+                ;;
+        esac
+    done < <(find "${source_dir}" -type f -print0)
+}
+
+copy_runtime_tree "${PROJECT_ROOT}/includes" "${PACKAGE_DIR}/includes" 'php'
+copy_runtime_tree "${PROJECT_ROOT}/assets" "${PACKAGE_DIR}/assets" 'php|css|js|png|jpg|jpeg|gif|webp|svg|ico|woff|woff2|ttf|eot'
+copy_runtime_tree "${PROJECT_ROOT}/languages" "${PACKAGE_DIR}/languages" 'mo|po|json'
+
+for file in README.md readme.txt LICENSE license.txt COPYING; do
+    if [[ -f "${PROJECT_ROOT}/${file}" ]]; then
+        cp -- "${PROJECT_ROOT}/${file}" "${PACKAGE_DIR}/${file}"
+    fi
+done
+
+mkdir -p -- "${DIST_DIR}"
+TEMP_ZIP="${STAGING_DIR}/${PLUGIN_SLUG}.zip"
+(
+    cd -- "${STAGING_DIR}"
+    zip -X -q -r "${TEMP_ZIP}" "${PLUGIN_SLUG}"
+)
+mv -f -- "${TEMP_ZIP}" "${OUTPUT_ZIP}"
+
+printf 'Built release package: %s\n' "${OUTPUT_ZIP}"
+printf 'Included files:\n'
+unzip -Z1 "${OUTPUT_ZIP}"
