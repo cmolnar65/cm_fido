@@ -439,14 +439,21 @@ final class CM_FIDO_BinkP_Client
             if (!is_array($message)) {
                 throw new RuntimeException('An outbound message in the batch is invalid.');
             }
-            $message_header = pack('v7', 2, $origin_parts['node'], $destination_parts['node'], $origin_parts['net'], $destination_parts['net'], 1, 0);
+            $final_destination = self::normalize_address((string) ($message['recipient_address'] ?? $destination));
+            $message_destination = self::normalize_address((string) ($message['message_address'] ?? '')) ?: $final_destination;
+            if ($final_destination === null || $message_destination === null) {
+                throw new RuntimeException('An outbound message has an invalid FTN recipient or routing address.');
+            }
+            $final_parts = self::address_parts($final_destination);
+            $message_destination_parts = self::address_parts($message_destination);
+            $message_header = pack('v7', 2, $origin_parts['node'], $message_destination_parts['node'], $origin_parts['net'], $message_destination_parts['net'], 1, 0);
             $message_header .= self::fixed((string) ($message['date'] ?? $date), 20);
             $message_header .= self::fixed((string) ($message['to_name'] ?? ''), 36);
             $message_header .= self::fixed((string) ($message['from_name'] ?? ''), 36);
             $message_header .= self::fixed((string) ($message['subject'] ?? ''), 72);
-            $control = "\x01INTL " . self::address_core($destination) . ' ' . self::address_core($origin) . "\r";
-            if ($origin_parts['point'] > 0 || $destination_parts['point'] > 0) {
-                $control .= "\x01TOPT " . $destination_parts['point'] . "\r\x01FMPT " . $origin_parts['point'] . "\r";
+            $control = "\x01INTL " . self::address_core($final_destination) . ' ' . self::address_core($origin) . "\r";
+            if ($final_parts['point'] > 0 || $origin_parts['point'] > 0) {
+                $control .= "\x01TOPT " . $final_parts['point'] . "\r\x01FMPT " . $origin_parts['point'] . "\r";
             }
             $control .= "\x01MSGID: " . (string) ($message['msgid'] ?? '') . "\r";
             $control .= "\x01PID: Fido For WordPress " . CM_FIDO_VERSION . "\r\x01CHRS: UTF-8 4\r";

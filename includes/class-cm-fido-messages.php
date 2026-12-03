@@ -9,7 +9,7 @@ defined('ABSPATH') || exit;
 
 final class CM_FIDO_Messages
 {
-    private const DB_VERSION = '2';
+    private const DB_VERSION = '3';
     private const DB_VERSION_OPTION = 'cm_fido_messages_db_version';
     private const ROUTE_VERSION_OPTION = 'cm_fido_messages_route_version';
     private const OUTBOUND_CRON_HOOK = 'cm_fido_process_outbound_queue';
@@ -103,7 +103,11 @@ final class CM_FIDO_Messages
         $outbox_sql = "CREATE TABLE {$outbox} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             sender_user_id bigint(20) unsigned NOT NULL,
-            remote_address varchar(40) NOT NULL,
+            recipient_address varchar(128) NOT NULL DEFAULT '',
+            next_hop_address varchar(128) NOT NULL DEFAULT '',
+            route_id varchar(36) NOT NULL DEFAULT '',
+            message_address varchar(128) NOT NULL DEFAULT '',
+            remote_address varchar(128) NOT NULL DEFAULT '',
             to_name varchar(36) NOT NULL,
             from_name varchar(36) NOT NULL,
             subject varchar(72) NOT NULL DEFAULT '',
@@ -121,9 +125,12 @@ final class CM_FIDO_Messages
             PRIMARY KEY  (id),
             KEY sender_created (sender_user_id,created_at),
             KEY status_updated (status,updated_at),
+            KEY next_hop_address (next_hop_address),
             KEY remote_address (remote_address)
         ) {$collate};";
         dbDelta($outbox_sql);
+        // Preserve queued and historical rows created before next-hop separation.
+        $wpdb->query("UPDATE {$outbox} SET next_hop_address=remote_address WHERE next_hop_address='' AND remote_address<>''");
         update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);
     }
 
@@ -279,29 +286,16 @@ final class CM_FIDO_Messages
         }
         check_admin_referer('cm_fido_send_netmail');
         $user_id = get_current_user_id();
-        $address = self::canonical_aka(sanitize_text_field((string) wp_unslash($_POST['remote_address'] ?? '')));
+        $address = self::canonical_aka(sanitize_text_field((string) wp_unslash($_POST['recipient_address'] ?? '')));
         $to_name = self::outbound_field((string) wp_unslash($_POST['to_name'] ?? ''));
         $subject = self::outbound_field((string) wp_unslash($_POST['subject'] ?? ''));
         $body = sanitize_textarea_field((string) wp_unslash($_POST['body'] ?? ''));
         $body = str_replace("\0", '', $body);
         if ($address === null || $to_name === '' || strlen($to_name) > 36 || $subject === '' || strlen($subject) > 72 || trim($body) === '' || strlen($body) > self::MAX_OUTBOUND_BODY_BYTES) {
-            self::set_compose_notice(__('Please enter a valid configured node, recipient name, subject of at most 72 bytes, and message body of 1–65,536 bytes.', 'cm-fido'), 'error');
+            self::set_compose_notice(__('Please enter a valid final FTN recipient address, recipient name, subject of at most 72 bytes, and message body of 1–65,536 bytes.', 'cm-fido'), 'error');
             self::redirect_to_compose();
         }
-        $node = self::find_enabled_node($address);
-        if ($node === null) {
-            self::set_compose_notice(__('That destination is not an enabled remote node. Ask the administrator to configure it first.', 'cm-fido'), 'error');
-            self::redirect_to_compose();
-        }
-        try {
-            $endpoint = CM_FIDO_BinkP_Client::resolve_endpoint($node, $address);
-        } catch (Throwable $error) {
-            $endpoint = ['host' => '', 'port' => 0];
-        }
-        if ($endpoint['host'] === '' || $endpoint['port'] < 1) {
-            self::set_compose_notice(__('The selected node has no BinkP endpoint. Ask the administrator to add its DNS name or IP and port.', 'cm-fido'), 'error');
-            self::redirect_to_compose();
-        }
+        $route = self::resolve_outbound_route($address);
 
         $user = wp_get_current_user();
         $from_name = self::truncate_utf8(self::outbound_field((string) ($user->display_name ?: $user->user_login)), 36);
@@ -319,24 +313,32 @@ final class CM_FIDO_Messages
         $now = current_time('mysql', true);
         $inserted = $wpdb->insert(self::outbox_table_name(), [
             'sender_user_id' => $user_id,
-            'remote_address' => $address,
+            'recipient_address' => $address,
+            'next_hop_address' => $route !== null ? $route['next_hop_address'] : '',
+            'remote_address' => $route !== null ? $route['next_hop_address'] : '',
+            'route_id' => $route !== null ? $route['route_id'] : '',
+            'message_address' => $route !== null ? $route['message_address'] : '',
             'to_name' => $to_name,
             'from_name' => $from_name,
             'subject' => $subject,
             'body' => $body,
-            'status' => 'queued',
+            'status' => $route !== null ? 'queued' : 'awaiting_route',
             'attempts' => 0,
-            'last_error' => '',
+            'last_error' => $route !== null ? '' : __('No outbound route is configured for this destination. An administrator must add a route before delivery.', 'cm-fido'),
             'msgid' => $msgid,
             'created_at' => $now,
             'updated_at' => $now,
-        ], ['%d','%s','%s','%s','%s','%s','%s','%d','%s','%s','%s','%s']);
+        ], ['%d','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%d','%s','%s','%s','%s']);
         if ($inserted === false) {
             self::set_compose_notice(__('The message could not be added to the outgoing queue.', 'cm-fido'), 'error');
             self::redirect_to_compose();
         }
-        self::schedule_outbound_queue();
-        self::set_mail_notice(__('Netmail was queued for delivery. Its status appears in your Sent and queued messages list.', 'cm-fido'), 'success');
+        if ($route !== null) {
+            self::schedule_outbound_queue();
+            self::set_mail_notice(__('Netmail was queued for delivery. Its status appears in your Sent and queued messages list.', 'cm-fido'), 'success');
+        } else {
+            self::set_mail_notice(__('Netmail was saved and is awaiting an administrator-configured route. It will be queued when a route becomes available.', 'cm-fido'), 'success');
+        }
         self::redirect_to_inbox();
     }
 
@@ -407,9 +409,37 @@ final class CM_FIDO_Messages
         if (!$row) {
             return;
         }
-        $remote_address = (string) $row->remote_address;
+        $remote_address = (string) ($row->next_hop_address ?: $row->remote_address);
+        $recipient_address = self::canonical_aka((string) ($row->recipient_address ?? ''));
+        if ($recipient_address === null) {
+            // Rows created before the recipient/next-hop split used remote_address for both.
+            $recipient_address = self::canonical_aka($remote_address);
+        }
+        $route = $recipient_address !== null ? self::resolve_outbound_route($recipient_address) : null;
+        if ($route === null) {
+            self::finish_outgoing((int) $row->id, 'awaiting_route', __('No outbound route is currently available for this final recipient.', 'cm-fido'));
+            return;
+        }
+        $remote_address = $route['next_hop_address'];
+        if (
+            (string) ($row->next_hop_address ?: $row->remote_address) !== $remote_address ||
+            (string) ($row->route_id ?? '') !== $route['route_id'] ||
+            (string) ($row->message_address ?? '') !== $route['message_address']
+        ) {
+            $wpdb->update($table, [
+                'status' => 'queued',
+                'next_hop_address' => $remote_address,
+                'remote_address' => $remote_address,
+                'route_id' => $route['route_id'],
+                'message_address' => $route['message_address'],
+                'last_error' => '',
+                'updated_at' => current_time('mysql', true),
+            ], ['id' => (int) $row->id], ['%s','%s','%s','%s','%s','%s','%s'], ['%d']);
+            self::schedule_outbound_queue();
+            return;
+        }
         $candidates = $wpdb->get_results($wpdb->prepare(
-            "SELECT * FROM {$table} WHERE remote_address=%s AND (status=%s OR (status=%s AND updated_at < %s)) ORDER BY id ASC LIMIT %d",
+            "SELECT * FROM {$table} WHERE next_hop_address=%s AND (status=%s OR (status=%s AND updated_at < %s)) ORDER BY id ASC LIMIT %d",
             $remote_address,
             'queued',
             'sending',
@@ -452,6 +482,8 @@ final class CM_FIDO_Messages
                 continue;
             }
             $messages[] = [
+                'recipient_address' => self::canonical_aka((string) ($claimed_row->recipient_address ?? '')) ?: (string) ($claimed_row->next_hop_address ?: $claimed_row->remote_address),
+                'message_address' => (string) ($claimed_row->message_address ?? ''),
                 'to_name' => (string) $claimed_row->to_name,
                 'from_name' => (string) $claimed_row->from_name,
                 'subject' => (string) $claimed_row->subject,
@@ -535,6 +567,147 @@ final class CM_FIDO_Messages
         return (int) $m[1] . ':' . (int) $m[2] . '/' . (int) $m[3] .
             (isset($m[4]) && $m[4] !== '' ? '.' . (int) $m[4] : '') .
             '@' . strtolower(isset($m[5]) && $m[5] !== '' ? $m[5] : 'fidonet');
+    }
+
+    /** Resolve a final recipient to an enabled direct peer or explicit route. */
+    private static function resolve_outbound_route(string $recipient_address): ?array
+    {
+        $recipient = self::canonical_aka($recipient_address);
+        if ($recipient === null) {
+            return null;
+        }
+        $peers = [];
+        foreach (self::enabled_nodes() as $node) {
+            $peers[(string) $node['address']] = $node;
+        }
+        $routes = get_option(CM_FIDO_Settings::ROUTES_OPTION_NAME, []);
+        $matches = [];
+        if (is_array($routes)) {
+            [$zone, $net] = self::address_parts((string) preg_replace('/@[^@]+$/', '', $recipient));
+            foreach ($routes as $rule) {
+                if (!is_array($rule) || empty($rule['enabled'])) {
+                    continue;
+                }
+                $type = (string) ($rule['match_type'] ?? '');
+                $value = strtolower((string) ($rule['match_value'] ?? ''));
+                $specificity = 0;
+                $matches_rule = false;
+                if ($type === 'exact' && self::canonical_aka((string) ($rule['match_value'] ?? '')) === $recipient) {
+                    $matches_rule = true;
+                    $specificity = 4;
+                } elseif ($type === 'net' && $value === $zone . ':' . $net) {
+                    $matches_rule = true;
+                    $specificity = 3;
+                } elseif ($type === 'zone' && $value === (string) $zone) {
+                    $matches_rule = true;
+                    $specificity = 2;
+                } elseif ($type === 'default') {
+                    $matches_rule = true;
+                    $specificity = 1;
+                }
+                if ($matches_rule) {
+                    $matches[] = ['specificity' => $specificity, 'rule' => $rule];
+                }
+            }
+        }
+        usort($matches, static function (array $left, array $right): int {
+            return $right['specificity'] <=> $left['specificity'];
+        });
+
+        // Specific administrator rules override implicit direct delivery.
+        foreach ($matches as $match) {
+            if ($match['specificity'] === 1) {
+                continue;
+            }
+            $rule = $match['rule'];
+            $next_hop = self::canonical_aka((string) ($rule['next_hop'] ?? ''));
+            if ($next_hop === null || !isset($peers[$next_hop])) {
+                return null;
+            }
+            return [
+                'node' => $peers[$next_hop],
+                'next_hop_address' => $next_hop,
+                'route_id' => (string) ($rule['id'] ?? ''),
+                'message_address' => self::canonical_aka((string) ($rule['message_address'] ?? '')) ?: '',
+            ];
+        }
+        if (isset($peers[$recipient])) {
+            return [
+                'node' => $peers[$recipient],
+                'next_hop_address' => $recipient,
+                'route_id' => 'direct',
+                'message_address' => '',
+            ];
+        }
+        foreach ($matches as $match) {
+            if ($match['specificity'] !== 1) {
+                continue;
+            }
+            $rule = $match['rule'];
+            $next_hop = self::canonical_aka((string) ($rule['next_hop'] ?? ''));
+            if ($next_hop === null || !isset($peers[$next_hop])) {
+                return null;
+            }
+            return [
+                'node' => $peers[$next_hop],
+                'next_hop_address' => $next_hop,
+                'route_id' => (string) ($rule['id'] ?? ''),
+                'message_address' => self::canonical_aka((string) ($rule['message_address'] ?? '')) ?: '',
+            ];
+        }
+        return null;
+    }
+
+    /** Re-resolve messages held for a route and queue those that now have one. */
+    public static function routes_updated(): void
+    {
+        global $wpdb;
+        $table = self::outbox_table_name();
+        $queued = 0;
+        $last_id = 0;
+        do {
+            $waiting = $wpdb->get_results($wpdb->prepare(
+                "SELECT id,recipient_address,next_hop_address,remote_address,status FROM {$table} WHERE id>%d AND status IN ('awaiting_route','queued') ORDER BY id ASC LIMIT 500",
+                $last_id
+            ));
+            foreach ((array) $waiting as $row) {
+                $last_id = (int) $row->id;
+                $recipient = self::canonical_aka((string) $row->recipient_address);
+                if ($recipient === null) {
+                    $recipient = self::canonical_aka((string) ($row->next_hop_address ?: $row->remote_address));
+                }
+                $route = $recipient !== null ? self::resolve_outbound_route($recipient) : null;
+                if ($route === null) {
+                    $wpdb->update($table, [
+                        'status' => 'awaiting_route',
+                        'recipient_address' => $recipient ?? '',
+                        'next_hop_address' => '',
+                        'remote_address' => '',
+                        'route_id' => '',
+                        'message_address' => '',
+                        'last_error' => __('No outbound route is configured for this destination.', 'cm-fido'),
+                        'updated_at' => current_time('mysql', true),
+                    ], ['id' => (int) $row->id, 'status' => (string) $row->status], ['%s','%s','%s','%s','%s','%s','%s','%s'], ['%d','%s']);
+                    continue;
+                }
+                $updated = $wpdb->update($table, [
+                    'status' => 'queued',
+                    'recipient_address' => $recipient,
+                    'next_hop_address' => $route['next_hop_address'],
+                    'remote_address' => $route['next_hop_address'],
+                    'route_id' => $route['route_id'],
+                    'message_address' => $route['message_address'],
+                    'last_error' => '',
+                    'updated_at' => current_time('mysql', true),
+                ], ['id' => (int) $row->id, 'status' => (string) $row->status], ['%s','%s','%s','%s','%s','%s','%s','%s'], ['%d','%s']);
+                if ($updated !== false) {
+                    $queued++;
+                }
+            }
+        } while (count((array) $waiting) === 500);
+        if ($queued > 0) {
+            self::schedule_outbound_queue();
+        }
     }
 
     private static function find_enabled_node(string $address): ?array
@@ -798,7 +971,6 @@ final class CM_FIDO_Messages
             echo '<div class="' . esc_attr($class) . '" role="status">' . esc_html((string) $notice['message']) . '</div>';
             delete_transient($notice_key);
         }
-        $nodes = self::enabled_nodes();
         $to_name = '';
         $subject = '';
         $body = '';
@@ -814,14 +986,13 @@ final class CM_FIDO_Messages
                     $selected_address = self::canonical_aka((string) $original->origin_address) ?? '';
                     $subject = self::reply_subject((string) $original->subject);
                     $context_notice = __('Replying to the original sender. The quoted text is editable before sending.', 'cm-fido');
-                    if ($selected_address === '' || self::find_enabled_node($selected_address) === null) {
-                        $context_notice = __('The original sender’s node is not enabled for outbound mail. Ask the administrator to configure that node before replying.', 'cm-fido');
-                        $selected_address = '';
+                    if ($selected_address === '') {
+                        $context_notice = __('The original message did not include a usable FTN address, so a reply cannot be addressed automatically.', 'cm-fido');
                     }
                     $body = self::quoted_reply_body($original);
                 } else {
                     $subject = self::forward_subject((string) $original->subject);
-                    $context_notice = __('Forwarding a quoted copy of the original message. Choose a remote node and enter the recipient name.', 'cm-fido');
+                    $context_notice = __('Forwarding a quoted copy of the original message. Enter the final recipient address and name.', 'cm-fido');
                     $body = self::quoted_forward_body($original);
                 }
             } else {
@@ -831,32 +1002,23 @@ final class CM_FIDO_Messages
         $user = wp_get_current_user();
         $from = $user->display_name !== '' ? $user->display_name : $user->user_login;
         echo '<a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/netmail/')) . '">← ' . esc_html__('Back to inbox', 'cm-fido') . '</a>';
-        echo '<header class="cm-fido-mail-heading"><h1>' . esc_html__('Compose netmail', 'cm-fido') . '</h1><p class="cm-fido-mail-admin-note">' . esc_html__('Messages are private FTN netmail. Delivery is queued and requires an enabled node with a BinkP endpoint.', 'cm-fido') . '</p></header>';
+        echo '<header class="cm-fido-mail-heading"><h1>' . esc_html__('Compose netmail', 'cm-fido') . '</h1><p class="cm-fido-mail-admin-note">' . esc_html__('Enter the final recipient’s FTN address. The system will use a direct peer or an administrator-configured route as the BinkP next hop.', 'cm-fido') . '</p></header>';
         if ($context_notice !== '') {
             echo '<p class="cm-fido-compose-context" role="status">' . esc_html($context_notice) . '</p>';
-        }
-        if ($nodes === []) {
-            echo '<div class="cm-fido-mail-empty">' . esc_html__('No enabled remote nodes are configured. Ask the site administrator to add the node address and BinkP endpoint in Settings → Fido For WordPress.', 'cm-fido') . '</div>';
-            self::render_outbox();
-            return;
         }
         ?>
         <form class="cm-fido-compose-form" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
             <input type="hidden" name="action" value="cm_fido_send_netmail" />
             <?php wp_nonce_field('cm_fido_send_netmail'); ?>
             <label>
-                <span><?php echo esc_html__('Send to FTN node', 'cm-fido'); ?></span>
-                <select name="remote_address" required>
-                    <option value=""><?php echo esc_html__('Choose an enabled node', 'cm-fido'); ?></option>
-                    <?php foreach ($nodes as $node) : ?>
-                        <option value="<?php echo esc_attr($node['address']); ?>" <?php selected($selected_address, $node['address']); ?>><?php echo esc_html($node['address'] . ' — ' . $node['endpoint_host'] . ':' . $node['endpoint_port']); ?></option>
-                    <?php endforeach; ?>
-                </select>
+                <span><?php echo esc_html__('Final recipient FTN address', 'cm-fido'); ?></span>
+                <input type="text" name="recipient_address" maxlength="128" value="<?php echo esc_attr($selected_address); ?>" placeholder="2:451/666" required autocomplete="off" />
+                <small><?php echo esc_html__('Use Zone:Net/Node, optionally with .Point or @domain. This is the destination user’s node, not necessarily the BinkP connection address.', 'cm-fido'); ?></small>
             </label>
             <label>
                 <span><?php echo esc_html__('Recipient name', 'cm-fido'); ?></span>
                 <input type="text" name="to_name" maxlength="36" value="<?php echo esc_attr($to_name); ?>" required autocomplete="off" />
-                <small><?php echo esc_html__('Use the recipient’s FTN name, up to 36 bytes.', 'cm-fido'); ?></small>
+                <small><?php echo esc_html__('Use the recipient’s name on the destination BBS, up to 36 bytes.', 'cm-fido'); ?></small>
             </label>
             <label>
                 <span><?php echo esc_html__('From', 'cm-fido'); ?></span>
@@ -889,7 +1051,7 @@ final class CM_FIDO_Messages
         $table = self::outbox_table_name();
         $admin = current_user_can('manage_options');
         $where = $admin ? '1=1' : $wpdb->prepare('sender_user_id=%d', get_current_user_id());
-        $rows = $wpdb->get_results($wpdb->prepare("SELECT id,sender_user_id,remote_address,to_name,subject,status,last_error,created_at,updated_at,sent_at FROM {$table} WHERE {$where} ORDER BY created_at DESC,id DESC LIMIT %d", 25));
+        $rows = $wpdb->get_results($wpdb->prepare("SELECT id,sender_user_id,recipient_address,next_hop_address,remote_address,to_name,subject,status,last_error,created_at,updated_at,sent_at FROM {$table} WHERE {$where} ORDER BY created_at DESC,id DESC LIMIT %d", 25));
         echo '<section class="cm-fido-outbox"><h2>' . esc_html__('Sent and queued messages', 'cm-fido') . '</h2>';
         if ($admin) {
             echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Administrator view: outgoing messages from all WordPress users.', 'cm-fido') . '</p>';
@@ -904,14 +1066,19 @@ final class CM_FIDO_Messages
             $date = get_date_from_gmt($timestamp, get_option('date_format') . ' ' . get_option('time_format'));
             $status_class = 'cm-fido-outbox-status-' . sanitize_html_class($row->status);
             echo '<li class="cm-fido-message-row cm-fido-outbox-row">';
-            echo '<div class="cm-fido-message-sender"><span class="cm-fido-field-label">' . esc_html__('To', 'cm-fido') . '</span><span class="cm-fido-message-sender-name">' . esc_html($row->to_name) . '</span><span class="cm-fido-message-address">' . esc_html($row->remote_address) . '</span>';
+            $next_hop_address = $row->next_hop_address !== '' ? $row->next_hop_address : $row->remote_address;
+            $recipient_address = $row->recipient_address !== '' ? $row->recipient_address : $next_hop_address;
+            echo '<div class="cm-fido-message-sender"><span class="cm-fido-field-label">' . esc_html__('To', 'cm-fido') . '</span><span class="cm-fido-message-sender-name">' . esc_html($row->to_name) . '</span><span class="cm-fido-message-address">' . esc_html($recipient_address) . '</span>';
+            if ($next_hop_address !== '' && $next_hop_address !== $recipient_address) {
+                echo '<span class="cm-fido-message-address">' . esc_html(sprintf(__('Via %s', 'cm-fido'), $next_hop_address)) . '</span>';
+            }
             if ($admin) {
                 $sender = get_userdata((int) $row->sender_user_id);
                 if ($sender) {
                     echo '<span class="cm-fido-message-address">' . esc_html($sender->display_name . ' (' . $sender->user_login . ')') . '</span>';
                 }
             }
-            echo '</div><div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html__('Subject', 'cm-fido') . '</span><span class="cm-fido-message-subject">' . esc_html($row->subject !== '' ? $row->subject : __('(no subject)', 'cm-fido')) . '</span><span class="cm-fido-mail-badge ' . esc_attr($status_class) . '">' . esc_html(ucfirst($row->status)) . '</span>';
+            echo '</div><div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html__('Subject', 'cm-fido') . '</span><span class="cm-fido-message-subject">' . esc_html($row->subject !== '' ? $row->subject : __('(no subject)', 'cm-fido')) . '</span><span class="cm-fido-mail-badge ' . esc_attr($status_class) . '">' . esc_html(ucfirst(str_replace('_', ' ', $row->status))) . '</span>';
             if ($row->status === 'failed' && $row->last_error !== '') {
                 echo '<span class="cm-fido-outbox-error">' . esc_html($row->last_error) . '</span>';
                 echo '<form action="' . esc_url(admin_url('admin-post.php')) . '" method="post" class="cm-fido-retry-form"><input type="hidden" name="action" value="cm_fido_retry_netmail" /><input type="hidden" name="message_id" value="' . (int) $row->id . '" />';
@@ -992,14 +1159,14 @@ final class CM_FIDO_Messages
         $reply_url = add_query_arg('reply_to', (int) $message->id, home_url('/cm-fido/netmail/compose/'));
         $forward_url = add_query_arg('forward', (int) $message->id, home_url('/cm-fido/netmail/compose/'));
         echo '<div class="cm-fido-message-actions">';
-        if (self::canonical_aka((string) $message->origin_address) !== null && self::find_enabled_node((string) $message->origin_address) !== null) {
+        if (self::canonical_aka((string) $message->origin_address) !== null) {
             echo '<a class="cm-fido-mail-button cm-fido-mail-primary" href="' . esc_url($reply_url) . '">' . esc_html__('Reply', 'cm-fido') . '</a>';
         }
         echo '<a class="cm-fido-mail-button" href="' . esc_url($forward_url) . '">' . esc_html__('Forward', 'cm-fido') . '</a>';
         echo self::delete_form((int) $message->id, false);
         echo '</div>';
-        if (self::canonical_aka((string) $message->origin_address) === null || self::find_enabled_node((string) $message->origin_address) === null) {
-            echo '<p class="cm-fido-message-action-note">' . esc_html__('Reply is unavailable because the original sender’s node is not enabled for outbound mail.', 'cm-fido') . '</p>';
+        if (self::canonical_aka((string) $message->origin_address) === null) {
+            echo '<p class="cm-fido-message-action-note">' . esc_html__('Reply is unavailable because the original message did not include a usable FTN address.', 'cm-fido') . '</p>';
         }
     }
 

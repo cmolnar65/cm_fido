@@ -14,6 +14,7 @@ final class CM_FIDO_Settings
 {
     const OPTION_NAME = 'cm_fido_settings';
     const NODES_OPTION_NAME = 'cm_fido_nodes';
+    const ROUTES_OPTION_NAME = 'cm_fido_routes';
     const MAPPINGS_OPTION_NAME = 'cm_fido_user_mappings';
     const OPTION_GROUP = 'cm_fido_settings_group';
     const PAGE_SLUG = 'cm-fido-settings';
@@ -28,6 +29,7 @@ final class CM_FIDO_Settings
         add_action('admin_menu', [self::class, 'add_menu']);
         add_action('admin_init', [self::class, 'register_settings']);
         add_action('admin_post_cm_fido_save_nodes', [self::class, 'save_nodes']);
+        add_action('admin_post_cm_fido_save_routes', [self::class, 'save_routes']);
         add_action('admin_post_cm_fido_save_user_mappings', [self::class, 'save_user_mappings']);
     }
 
@@ -514,6 +516,226 @@ final class CM_FIDO_Settings
         exit;
     }
 
+    /** Save explicit outbound route rules. Each rule points to an enabled BinkP peer. */
+    public static function save_routes(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to manage Fido For WordPress routes.', 'cm-fido'));
+        }
+        check_admin_referer('cm_fido_save_routes');
+
+        $submitted = isset($_POST['routes']) && is_array($_POST['routes']) ? wp_unslash($_POST['routes']) : [];
+        $current = get_option(self::ROUTES_OPTION_NAME, []);
+        $current_by_id = [];
+        if (is_array($current)) {
+            foreach ($current as $record) {
+                if (is_array($record) && !empty($record['id'])) {
+                    $current_by_id[(string) $record['id']] = $record;
+                }
+            }
+        }
+
+        $enabled_nodes = [];
+        $nodes = get_option(self::NODES_OPTION_NAME, []);
+        if (is_array($nodes)) {
+            foreach ($nodes as $node) {
+                if (!is_array($node) || empty($node['enabled'])) {
+                    continue;
+                }
+                $address = self::normalize_aka((string) ($node['address'] ?? ''));
+                if ($address !== null && $address !== '') {
+                    $enabled_nodes[$address] = $node;
+                }
+            }
+        }
+
+        $messages = [];
+        $clean = [];
+        $seen = [];
+        if (count($submitted) > 250) {
+            $messages[] = __('A maximum of 250 outbound routes can be saved at once.', 'cm-fido');
+        }
+        foreach (array_slice($submitted, 0, 250) as $row) {
+            if (!is_array($row) || !empty($row['remove'])) {
+                continue;
+            }
+            $type = sanitize_key((string) ($row['match_type'] ?? ''));
+            $raw_match = trim(sanitize_text_field((string) ($row['match_value'] ?? '')));
+            $next_hop = self::normalize_aka((string) ($row['next_hop'] ?? ''));
+            $id = sanitize_text_field((string) ($row['id'] ?? ''));
+            $previous = $current_by_id[$id] ?? [];
+            if ($type === '' && $raw_match === '' && trim((string) ($row['next_hop'] ?? '')) === '') {
+                continue;
+            }
+            if (!in_array($type, ['exact', 'net', 'zone', 'default'], true)) {
+                $messages[] = __('A route must match an exact address, net, zone, or the default destination.', 'cm-fido');
+                continue;
+            }
+            if ($type === 'exact') {
+                $match = self::normalize_aka($raw_match);
+                if ($match === null || $match === '') {
+                    $messages[] = __('An exact route requires a valid Zone:Net/Node address.', 'cm-fido');
+                    continue;
+                }
+                if (strpos($match, '@') === false) {
+                    $match .= '@fidonet';
+                }
+                $raw_match = $match;
+            } elseif ($type === 'net') {
+                if (!preg_match('/^(\d{1,5}):(\d{1,5})$/', $raw_match, $parts) || (int) $parts[1] > 32767 || (int) $parts[2] > 32767) {
+                    $messages[] = __('A net route must use Zone:Net, such as 2:451.', 'cm-fido');
+                    continue;
+                }
+                $raw_match = (int) $parts[1] . ':' . (int) $parts[2];
+            } elseif ($type === 'zone') {
+                if (!preg_match('/^\d{1,5}$/', $raw_match) || (int) $raw_match > 32767) {
+                    $messages[] = __('A zone route must use a numeric zone, such as 2.', 'cm-fido');
+                    continue;
+                }
+                $raw_match = (string) (int) $raw_match;
+            } else {
+                $raw_match = '';
+            }
+            if ($next_hop === null || $next_hop === '' || !isset($enabled_nodes[$next_hop])) {
+                $messages[] = __('Every route must point to an enabled remote node. Configure and enable that BinkP peer first.', 'cm-fido');
+                continue;
+            }
+            try {
+                $endpoint = CM_FIDO_BinkP_Client::resolve_endpoint($enabled_nodes[$next_hop], $next_hop);
+            } catch (Throwable $error) {
+                $endpoint = ['host' => ''];
+            }
+            if (empty($endpoint['host'])) {
+                $messages[] = sprintf(
+                    /* translators: %s is an FTN address. */
+                    __('The selected next hop %s has no usable BinkP endpoint.', 'cm-fido'),
+                    $next_hop
+                );
+                continue;
+            }
+            $key = $type . ':' . strtolower($raw_match);
+            if (isset($seen[$key])) {
+                $messages[] = __('Each route match can appear only once.', 'cm-fido');
+                continue;
+            }
+            $seen[$key] = true;
+
+            $message_address = '';
+            $raw_message_address = trim(sanitize_text_field((string) ($row['message_address'] ?? '')));
+            if ($raw_message_address !== '') {
+                $message_address = self::normalize_aka($raw_message_address);
+                if ($message_address === null || $message_address === '') {
+                    $messages[] = __('A message routing AKA must be a valid Zone:Net/Node address or left blank.', 'cm-fido');
+                    continue;
+                }
+                if (strpos($message_address, '@') === false) {
+                    $message_address .= '@fidonet';
+                }
+            }
+            $clean[] = [
+                'id' => $id !== '' ? $id : wp_generate_uuid4(),
+                'match_type' => $type,
+                'match_value' => $raw_match,
+                'next_hop' => $next_hop,
+                'message_address' => $message_address,
+                'enabled' => true,
+            ];
+        }
+
+        if ($messages !== []) {
+            self::set_routes_notice('error', $messages);
+        } else {
+            update_option(self::ROUTES_OPTION_NAME, $clean, false);
+            self::set_routes_notice('success', [__('Outbound routes saved.', 'cm-fido')]);
+            if (class_exists('CM_FIDO_Messages')) {
+                CM_FIDO_Messages::routes_updated();
+            }
+        }
+        wp_safe_redirect(add_query_arg('page', self::PAGE_SLUG, admin_url('options-general.php')));
+        exit;
+    }
+
+    private static function set_routes_notice(string $type, array $messages): void
+    {
+        set_transient(
+            'cm_fido_routes_notice_' . (int) get_current_user_id(),
+            ['type' => $type, 'messages' => $messages],
+            MINUTE_IN_SECONDS
+        );
+    }
+
+    /** Render the explicit destination-to-next-hop routing table. */
+    private static function render_routes_editor(): void
+    {
+        $routes = get_option(self::ROUTES_OPTION_NAME, []);
+        $routes = is_array($routes) ? array_values(array_filter($routes, 'is_array')) : [];
+        $nodes = get_option(self::NODES_OPTION_NAME, []);
+        $nodes = is_array($nodes) ? array_values(array_filter($nodes, static function ($node): bool {
+            return is_array($node) && !empty($node['enabled']) && !empty($node['address']);
+        })) : [];
+        $notice_key = 'cm_fido_routes_notice_' . (int) get_current_user_id();
+        $notice = get_transient($notice_key);
+        if (is_array($notice) && !empty($notice['messages']) && is_array($notice['messages'])) {
+            $class = isset($notice['type']) && $notice['type'] === 'success' ? 'notice-success' : 'notice-error';
+            echo '<div class="notice ' . esc_attr($class) . ' inline"><ul>';
+            foreach ($notice['messages'] as $message) {
+                echo '<li>' . esc_html((string) $message) . '</li>';
+            }
+            echo '</ul></div>';
+            delete_transient($notice_key);
+        }
+        $row_count = max(3, count($routes) + 1);
+        ?>
+        <hr />
+        <h2><?php echo esc_html__('Outbound netmail routes', 'cm-fido'); ?></h2>
+        <p><?php echo esc_html__('A route maps the final recipient address to a configured BinkP next hop. Rules are checked from most specific to least specific: exact address, net, zone, then default. A matching explicit rule takes precedence over direct delivery. Without a matching route, an enabled peer whose AKA equals the recipient can be used directly.', 'cm-fido'); ?></p>
+        <p><?php echo esc_html__('For a zone gateway, set Message routing AKA to the gateway address when that system expects the message header to be routed to the gate. Leave it blank for ordinary routing; INTL always retains the final destination and local origin.', 'cm-fido'); ?></p>
+        <?php if ($nodes === []) : ?>
+            <div class="notice notice-warning inline"><p><?php echo esc_html__('Add and enable at least one remote BinkP peer before configuring routes.', 'cm-fido'); ?></p></div>
+        <?php endif; ?>
+        <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
+            <input type="hidden" name="action" value="cm_fido_save_routes" />
+            <?php wp_nonce_field('cm_fido_save_routes'); ?>
+            <table class="widefat striped" style="max-width: 1200px">
+                <thead><tr>
+                    <th><?php echo esc_html__('Match', 'cm-fido'); ?></th>
+                    <th><?php echo esc_html__('Match value', 'cm-fido'); ?></th>
+                    <th><?php echo esc_html__('BinkP next hop', 'cm-fido'); ?></th>
+                    <th><?php echo esc_html__('Message routing AKA (optional)', 'cm-fido'); ?></th>
+                    <th><?php echo esc_html__('Remove', 'cm-fido'); ?></th>
+                </tr></thead>
+                <tbody>
+                    <?php for ($index = 0; $index < $row_count; $index++) : ?>
+                        <?php $route = $routes[$index] ?? []; ?>
+                        <tr>
+                            <td>
+                                <input type="hidden" name="routes[<?php echo (int) $index; ?>][id]" value="<?php echo esc_attr((string) ($route['id'] ?? '')); ?>" />
+                                <select name="routes[<?php echo (int) $index; ?>][match_type]">
+                                    <option value="" <?php selected((string) ($route['match_type'] ?? ''), ''); ?>><?php echo esc_html__('Choose match type', 'cm-fido'); ?></option>
+                                    <?php foreach (['exact' => __('Exact address', 'cm-fido'), 'net' => __('Net', 'cm-fido'), 'zone' => __('Zone', 'cm-fido'), 'default' => __('Default', 'cm-fido')] as $value => $label) : ?>
+                                        <option value="<?php echo esc_attr($value); ?>" <?php selected((string) ($route['match_type'] ?? ''), $value); ?>><?php echo esc_html($label); ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </td>
+                            <td><input type="text" class="regular-text" maxlength="128" name="routes[<?php echo (int) $index; ?>][match_value]" value="<?php echo esc_attr((string) ($route['match_value'] ?? '')); ?>" placeholder="2:451/666, 2:451, or 2" /></td>
+                            <td><select name="routes[<?php echo (int) $index; ?>][next_hop]">
+                                <option value=""><?php echo esc_html__('Choose enabled peer', 'cm-fido'); ?></option>
+                                <?php foreach ($nodes as $node) : $peer = self::normalize_aka((string) $node['address']); if ($peer === null) { continue; } ?>
+                                    <option value="<?php echo esc_attr($peer); ?>" <?php selected((string) ($route['next_hop'] ?? ''), $peer); ?>><?php echo esc_html($peer); ?></option>
+                                <?php endforeach; ?>
+                            </select></td>
+                            <td><input type="text" class="regular-text" maxlength="128" name="routes[<?php echo (int) $index; ?>][message_address]" value="<?php echo esc_attr((string) ($route['message_address'] ?? '')); ?>" placeholder="Leave blank to address final node" /></td>
+                            <td><?php if (!empty($route['id'])) : ?><label><input type="checkbox" name="routes[<?php echo (int) $index; ?>][remove]" value="1" /> <?php echo esc_html__('Remove route', 'cm-fido'); ?></label><?php endif; ?></td>
+                        </tr>
+                    <?php endfor; ?>
+                </tbody>
+            </table>
+            <p class="description"><?php echo esc_html__('A net uses Zone:Net (for example 2:451); a zone uses its number (for example 2); a default rule has no match value. Routes can target only enabled remote peers with saved BinkP endpoints.', 'cm-fido'); ?></p>
+            <?php submit_button(__('Save outbound routes', 'cm-fido')); ?>
+        </form>
+        <?php
+    }
+
     /** Save a one-time node settings notice for the current administrator. */
     private static function set_nodes_notice(string $type, array $messages): void
     {
@@ -552,7 +774,7 @@ final class CM_FIDO_Settings
         ?>
         <hr />
         <h2><?php echo esc_html__('Remote-node credentials', 'cm-fido'); ?></h2>
-        <p><?php echo esc_html__('Add each remote FTN address, connection endpoint, and its two independent passwords. This supports private/test nodes that are not in the public nodelist. If the endpoint is left blank, the plugin uses the listed BinkP endpoint when available. Only enabled nodes are offered in the netmail composer.', 'cm-fido'); ?></p>
+        <p><?php echo esc_html__('Add each remote FTN peer address, connection endpoint, and its two independent passwords. This supports private/test nodes that are not in the public nodelist. If the endpoint is left blank, the plugin uses the listed BinkP endpoint when available. Enabled peers can be used for direct delivery or selected as next hops in Outbound netmail routes.', 'cm-fido'); ?></p>
         <p class="description"><?php echo esc_html__('Password values are stored in a non-autoloaded WordPress option and never displayed after saving. Leave a password field blank to keep its current value. Use Clear to remove a saved value. The listener uses BinkP session passwords for CRAM-MD5; packet passwords are reserved for packet exchange.', 'cm-fido'); ?></p>
         <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
             <input type="hidden" name="action" value="cm_fido_save_nodes" />
@@ -821,6 +1043,7 @@ final class CM_FIDO_Settings
             </form>
             <?php self::render_user_mappings(); ?>
             <?php self::render_nodes_editor(); ?>
+            <?php self::render_routes_editor(); ?>
             <?php CM_FIDO_Nodelist::render_admin_panel(); ?>
             <hr />
             <h2><?php echo esc_html__('Generated protocol values', 'cm-fido'); ?></h2>
@@ -836,7 +1059,7 @@ final class CM_FIDO_Settings
                     <tr><th scope="row"><?php echo esc_html__('Peer passwords', 'cm-fido'); ?></th><td><?php echo esc_html__('Stored per remote node in the credential table above; no global password is used.', 'cm-fido'); ?></td></tr>
                 </tbody>
             </table>
-            <p class="description" style="max-width: 900px"><?php echo esc_html__('BinkP SYS, ZYZ, LOC, NDL, TIME, VER, and ADR values come from these settings. Outbound private-netmail destinations and passwords are managed per enabled remote node. Echo area tags, SEEN-BY, and PATH remain area- and message-specific.', 'cm-fido'); ?></p>
+            <p class="description" style="max-width: 900px"><?php echo esc_html__('BinkP SYS, ZYZ, LOC, NDL, TIME, VER, and ADR values come from these settings. Outbound routes map final recipients to enabled BinkP peers; connection and packet passwords remain per peer. Echo area tags, SEEN-BY, and PATH remain area- and message-specific.', 'cm-fido'); ?></p>
         </div>
         <?php
     }
