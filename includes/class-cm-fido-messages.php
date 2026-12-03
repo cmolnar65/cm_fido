@@ -679,6 +679,52 @@ final class CM_FIDO_Messages
         return null;
     }
 
+    /** Return a read-only explanation of the route currently selected for an AKA. */
+    public static function preview_outbound_route(string $recipient_address): ?array
+    {
+        $route = self::resolve_outbound_route($recipient_address);
+        if ($route === null) {
+            return null;
+        }
+
+        $route_id = (string) ($route['route_id'] ?? '');
+        $label = __('Configured route', 'cm-fido');
+        if ($route_id === 'direct') {
+            $label = __('Direct peer', 'cm-fido');
+        } elseif ($route_id === 'nodelist-hub') {
+            $label = __('Nodelist Hub', 'cm-fido');
+        } elseif ($route_id === 'nodelist-host') {
+            $label = __('Nodelist net Host', 'cm-fido');
+        } else {
+            $routes = get_option(CM_FIDO_Settings::ROUTES_OPTION_NAME, []);
+            if (is_array($routes)) {
+                foreach ($routes as $rule) {
+                    if (!is_array($rule) || (string) ($rule['id'] ?? '') !== $route_id) {
+                        continue;
+                    }
+                    $type = (string) ($rule['match_type'] ?? '');
+                    $value = (string) ($rule['match_value'] ?? '');
+                    if ($type === 'exact') {
+                        $label = sprintf(__('Explicit exact-address route (%s)', 'cm-fido'), $value);
+                    } elseif ($type === 'net') {
+                        $label = sprintf(__('Explicit net route (%s)', 'cm-fido'), $value);
+                    } elseif ($type === 'zone') {
+                        $label = sprintf(__('Explicit zone route (%s)', 'cm-fido'), $value);
+                    } elseif ($type === 'default') {
+                        $label = __('Explicit default route', 'cm-fido');
+                    }
+                    break;
+                }
+            }
+        }
+
+        return [
+            'label' => $label,
+            'next_hop_address' => (string) ($route['next_hop_address'] ?? ''),
+            'message_address' => (string) ($route['message_address'] ?? ''),
+        ];
+    }
+
     /** Re-resolve messages held for a route and queue those that now have one. */
     public static function routes_updated(): void
     {

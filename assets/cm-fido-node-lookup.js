@@ -39,6 +39,21 @@
         if (entry.status) {
             lines.push(`${settings.statusLabel}: ${entry.status}`);
         }
+        if (entry.routing && entry.routing.next_hop_address) {
+            lines.push(`${settings.routingLabel}: ${entry.routing.label} — ${settings.viaLabel} ${entry.routing.next_hop_address}`);
+            if (entry.routing.message_address) {
+                lines.push(`${settings.messageAddressLabel}: ${entry.routing.message_address}`);
+            }
+        } else if (entry.route_candidates && entry.route_candidates.length) {
+            const candidates = entry.route_candidates.map((candidate) => {
+                const type = candidate.type === 'hub' ? settings.hubLabel : settings.hostLabel;
+                const peerStatus = candidate.configured ? settings.enabledPeer : settings.peerNotConfigured;
+                return `${type} ${candidate.address} (${peerStatus})`;
+            });
+            lines.push(`${settings.candidateLabel}: ${candidates.join(' · ')}`);
+        } else {
+            lines.push(`${settings.routingLabel}: ${settings.noRoute}`);
+        }
 
         const note = document.createElement('p');
         note.className = 'description';
@@ -59,7 +74,10 @@
             button.type = 'button';
             button.className = 'button button-small';
             button.style.margin = '2px 4px 2px 0';
-            button.textContent = [entry.address, entry.system_name, entry.location]
+            const summary = entry.routing && entry.routing.next_hop_address
+                ? `${settings.viaLabel} ${entry.routing.next_hop_address}`
+                : '';
+            button.textContent = [entry.address, entry.system_name, entry.location, summary]
                 .filter(Boolean)
                 .join(' — ');
             button.addEventListener('click', () => {
@@ -111,11 +129,139 @@
         }
     }
 
+    function routeSummary(entry) {
+        if (entry.routing && entry.routing.next_hop_address) {
+            let summary = `${entry.routing.label} — ${settings.viaLabel} ${entry.routing.next_hop_address}`;
+            if (entry.routing.message_address) {
+                summary += ` (${settings.messageAddressLabel}: ${entry.routing.message_address})`;
+            }
+            return summary;
+        }
+        if (entry.route_candidates && entry.route_candidates.length) {
+            return `${settings.candidateLabel}: ` + entry.route_candidates.map((candidate) => {
+                const type = candidate.type === 'hub' ? settings.hubLabel : settings.hostLabel;
+                const peerStatus = candidate.configured ? settings.enabledPeer : settings.peerNotConfigured;
+                return `${type} ${candidate.address} (${peerStatus})`;
+            }).join(' · ');
+        }
+        return settings.noRoute;
+    }
+
+    function renderDirectoryResults(container, entries) {
+        container.replaceChildren();
+        if (!entries.length) {
+            setMessage(container, settings.noResults);
+            return;
+        }
+
+        const table = document.createElement('table');
+        table.className = 'widefat striped';
+        const head = document.createElement('thead');
+        const headerRow = document.createElement('tr');
+        [settings.addressLabel, settings.typeLabel, settings.systemLabel, settings.locationLabel, settings.routeLabel]
+            .forEach((label) => {
+                const cell = document.createElement('th');
+                cell.scope = 'col';
+                cell.textContent = label;
+                headerRow.appendChild(cell);
+            });
+        head.appendChild(headerRow);
+        table.appendChild(head);
+
+        const body = document.createElement('tbody');
+        entries.forEach((entry) => {
+            const row = document.createElement('tr');
+            [
+                entry.address,
+                [entry.entry_type, entry.status].filter(Boolean).join(' '),
+                entry.system_name,
+                entry.location,
+                routeSummary(entry),
+            ].forEach((value) => {
+                const cell = document.createElement('td');
+                cell.textContent = value || '';
+                row.appendChild(cell);
+            });
+            body.appendChild(row);
+        });
+        table.appendChild(body);
+        container.appendChild(table);
+        if (entries.length === 25) {
+            const note = document.createElement('p');
+            note.className = 'description';
+            note.textContent = settings.limitNote;
+            container.appendChild(note);
+        }
+    }
+
+    async function searchDirectory(input, button, container) {
+        const query = input.value.trim();
+        if (query.length < 2) {
+            setMessage(container, settings.minimum);
+            return;
+        }
+        button.disabled = true;
+        setMessage(container, settings.searching);
+        const body = new URLSearchParams({
+            action: 'cm_fido_nodelist_lookup',
+            nonce: settings.nonce,
+            query,
+        });
+        try {
+            const response = await fetch(settings.ajaxUrl, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+                body,
+            });
+            const payload = await response.json();
+            if (!response.ok || !payload.success || !payload.data) {
+                setMessage(container, settings.searchFailed);
+                return;
+            }
+            renderDirectoryResults(container, payload.data.results || []);
+        } catch (error) {
+            setMessage(container, settings.searchFailed);
+        } finally {
+            button.disabled = false;
+        }
+    }
+
     document.querySelectorAll('.cm-fido-node-lookup-search').forEach((input) => {
+        const row = input.closest('tr');
         input.addEventListener('input', () => {
-            const row = input.closest('tr');
             window.clearTimeout(timers.get(input));
             timers.set(input, window.setTimeout(() => search(row, input.value.trim()), 250));
         });
+        input.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                window.clearTimeout(timers.get(input));
+                search(row, input.value.trim());
+            }
+        });
+        const button = row.querySelector('.cm-fido-node-lookup-submit');
+        if (button) {
+            button.addEventListener('click', () => {
+                window.clearTimeout(timers.get(input));
+                search(row, input.value.trim());
+            });
+        }
     });
+
+    const directorySearch = document.querySelector('.cm-fido-directory-search');
+    if (directorySearch) {
+        const input = directorySearch.querySelector('.cm-fido-directory-search-input');
+        const button = directorySearch.querySelector('.cm-fido-directory-search-submit');
+        const results = directorySearch.querySelector('.cm-fido-directory-search-results');
+        if (input && button && results) {
+            button.addEventListener('click', () => searchDirectory(input, button, results));
+            input.addEventListener('keydown', (event) => {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    searchDirectory(input, button, results);
+                }
+            });
+        }
+    }
 })();

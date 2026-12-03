@@ -810,6 +810,7 @@ final class CM_FIDO_Settings
                                 <div class="cm-fido-node-lookup" style="margin-top: 6px; max-width: 520px">
                                     <label class="screen-reader-text" for="cm-fido-node-lookup-<?php echo (int) $index; ?>"><?php echo esc_html__('Find a node in the nodelist', 'cm-fido'); ?></label>
                                     <input id="cm-fido-node-lookup-<?php echo (int) $index; ?>" type="search" class="regular-text cm-fido-node-lookup-search" placeholder="<?php echo esc_attr__('Search nodelist by address, system, location, or sysop', 'cm-fido'); ?>" autocomplete="off" />
+                                    <button type="button" class="button button-small cm-fido-node-lookup-submit"><?php echo esc_html__('Search nodelist', 'cm-fido'); ?></button>
                                     <div class="cm-fido-node-lookup-results" role="listbox" aria-live="polite"></div>
                                     <div class="cm-fido-node-lookup-details" aria-live="polite">
                                         <?php self::render_node_directory_details($address); ?>

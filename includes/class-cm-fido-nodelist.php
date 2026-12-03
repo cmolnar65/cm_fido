@@ -233,6 +233,23 @@ final class CM_FIDO_Nodelist
             'hostMissing' => __('BinkP is listed, but the nodelist entry has no INA hostname.', 'cm-fido'),
             'sysopLabel' => __('Sysop', 'cm-fido'),
             'statusLabel' => __('Nodelist status', 'cm-fido'),
+            'routingLabel' => __('Outbound routing', 'cm-fido'),
+            'noRoute' => __('No configured outbound route is available for this address.', 'cm-fido'),
+            'viaLabel' => __('Via', 'cm-fido'),
+            'messageAddressLabel' => __('Message routing AKA', 'cm-fido'),
+            'candidateLabel' => __('Nodelist candidates', 'cm-fido'),
+            'enabledPeer' => __('enabled peer', 'cm-fido'),
+            'peerNotConfigured' => __('not configured as an enabled peer', 'cm-fido'),
+            'hubLabel' => __('Hub', 'cm-fido'),
+            'hostLabel' => __('Host', 'cm-fido'),
+            'searchTitle' => __('Search results', 'cm-fido'),
+            'addressLabel' => __('Address', 'cm-fido'),
+            'typeLabel' => __('Type / status', 'cm-fido'),
+            'systemLabel' => __('System', 'cm-fido'),
+            'locationLabel' => __('Location', 'cm-fido'),
+            'routeLabel' => __('Route', 'cm-fido'),
+            'searchFailed' => __('Nodelist search failed. Please try again.', 'cm-fido'),
+            'limitNote' => __('Showing up to 25 entries. Refine the search by address, system name, location, sysop, zone, or net.', 'cm-fido'),
         ]);
     }
 
@@ -249,21 +266,63 @@ final class CM_FIDO_Nodelist
         if (strlen($query) < 2) {
             wp_send_json_success(['results' => []]);
         }
-        $like = '%' . $GLOBALS['wpdb']->esc_like($query) . '%';
-        $rows = $GLOBALS['wpdb']->get_results($GLOBALS['wpdb']->prepare(
-            'SELECT address, entry_type, status, system_name, location, sysop, phone, flags
-             FROM ' . self::table_name() . '
-             WHERE address = %s OR system_name LIKE %s OR location LIKE %s OR sysop LIKE %s
-             ORDER BY zone, net, node LIMIT 12',
-            $query,
-            $like,
-            $like,
-            $like
-        ), ARRAY_A);
+        $table = self::table_name();
+        if (preg_match('/^zone\s+(\d{1,5})$/i', $query, $zone_query) && (int) $zone_query[1] <= 32767) {
+            $rows = $GLOBALS['wpdb']->get_results($GLOBALS['wpdb']->prepare(
+                "SELECT address, entry_type, status, system_name, location, sysop, phone, flags FROM {$table} WHERE zone=%d ORDER BY net,node LIMIT 25",
+                (int) $zone_query[1]
+            ), ARRAY_A);
+        } elseif (preg_match('/^net\s+(\d{1,5}):(\d{1,5})$/i', $query, $net_query) && (int) $net_query[1] <= 32767 && (int) $net_query[2] <= 32767) {
+            $rows = $GLOBALS['wpdb']->get_results($GLOBALS['wpdb']->prepare(
+                "SELECT address, entry_type, status, system_name, location, sysop, phone, flags FROM {$table} WHERE zone=%d AND net=%d ORDER BY node LIMIT 25",
+                (int) $net_query[1],
+                (int) $net_query[2]
+            ), ARRAY_A);
+        } else {
+            $like = '%' . $GLOBALS['wpdb']->esc_like($query) . '%';
+            $rows = $GLOBALS['wpdb']->get_results($GLOBALS['wpdb']->prepare(
+                "SELECT address, entry_type, status, system_name, location, sysop, phone, flags FROM {$table}
+                 WHERE address LIKE %s OR system_name LIKE %s OR location LIKE %s OR sysop LIKE %s
+                 ORDER BY zone,net,node LIMIT 25",
+                $like,
+                $like,
+                $like,
+                $like
+            ), ARRAY_A);
+        }
 
         $results = [];
+        $local_settings = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
+        $local_aka = (string) ($local_settings['primary_aka'] ?? '');
+        $local_zone = preg_match('/^(\d+):/', $local_aka, $zone_match) ? (int) $zone_match[1] : 0;
+        $enabled_peers = [];
+        $peer_rows = get_option(CM_FIDO_Settings::NODES_OPTION_NAME, []);
+        if (is_array($peer_rows)) {
+            foreach ($peer_rows as $peer_row) {
+                if (!is_array($peer_row) || empty($peer_row['enabled'])) {
+                    continue;
+                }
+                $peer_address = strtolower(trim((string) ($peer_row['address'] ?? '')));
+                $peer_address = preg_replace('/@fidonet$/', '', $peer_address);
+                if ($peer_address !== '') {
+                    $enabled_peers[$peer_address] = true;
+                }
+            }
+        }
         foreach ((array) $rows as $row) {
             $endpoint = self::connection_details($row);
+            $routing = class_exists('CM_FIDO_Messages')
+                ? CM_FIDO_Messages::preview_outbound_route((string) $row['address'])
+                : null;
+            $route_candidates = [];
+            foreach (self::routing_candidates((string) $row['address'], $local_zone) as $candidate) {
+                $candidate_address = strtolower((string) $candidate['address']);
+                $route_candidates[] = [
+                    'address' => (string) $candidate['address'],
+                    'type' => (string) $candidate['type'],
+                    'configured' => isset($enabled_peers[$candidate_address]),
+                ];
+            }
             $results[] = [
                 'address' => (string) $row['address'],
                 'entry_type' => (string) $row['entry_type'],
@@ -276,6 +335,8 @@ final class CM_FIDO_Nodelist
                 'binkp' => $endpoint['binkp'],
                 'host' => $endpoint['host'],
                 'port' => $endpoint['port'],
+                'routing' => $routing,
+                'route_candidates' => $route_candidates,
             ];
         }
         wp_send_json_success(['results' => $results]);
@@ -773,66 +834,12 @@ final class CM_FIDO_Nodelist
         </form>
 
         <h3><?php echo esc_html__('Search stored nodes', 'cm-fido'); ?></h3>
-        <form method="get" action="<?php echo esc_url(admin_url('options-general.php')); ?>">
-            <input type="hidden" name="page" value="<?php echo esc_attr(CM_FIDO_Settings::PAGE_SLUG); ?>" />
-            <label class="screen-reader-text" for="cm-fido-nodelist-search"><?php echo esc_html__('Search address, system, location, or sysop', 'cm-fido'); ?></label>
-            <input id="cm-fido-nodelist-search" type="search" name="nodelist_search" value="<?php echo isset($_GET['nodelist_search']) ? esc_attr(sanitize_text_field(wp_unslash($_GET['nodelist_search']))) : ''; ?>" class="regular-text" />
-            <?php submit_button(__('Search nodelist', 'cm-fido'), 'secondary', '', false); ?>
-        </form>
-        <?php self::render_search_results($table); ?>
-        <?php
-    }
-
-    /** Render up to 25 matching directory records. */
-    private static function render_search_results(string $table): void
-    {
-        global $wpdb;
-        if (!isset($_GET['nodelist_search'])) {
-            return;
-        }
-        $query = trim(sanitize_text_field(wp_unslash($_GET['nodelist_search'])));
-        if ($query === '') {
-            return;
-        }
-        $like = '%' . $wpdb->esc_like($query) . '%';
-        $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT address, entry_type, status, system_name, location, sysop, phone, flags FROM {$table}
-             WHERE address = %s OR system_name LIKE %s OR location LIKE %s OR sysop LIKE %s
-             ORDER BY zone, net, node LIMIT 25",
-            $query,
-            $like,
-            $like,
-            $like
-        ), ARRAY_A);
-        if (!$rows) {
-            echo '<p>' . esc_html__('No matching entries were found.', 'cm-fido') . '</p>';
-            return;
-        }
-        ?>
-        <table class="widefat striped" style="max-width: 1200px">
-            <thead><tr>
-                <th><?php echo esc_html__('Address', 'cm-fido'); ?></th>
-                <th><?php echo esc_html__('Type / status', 'cm-fido'); ?></th>
-                <th><?php echo esc_html__('System', 'cm-fido'); ?></th>
-                <th><?php echo esc_html__('Location', 'cm-fido'); ?></th>
-                <th><?php echo esc_html__('Sysop', 'cm-fido'); ?></th>
-                <th><?php echo esc_html__('Phone', 'cm-fido'); ?></th>
-                <th><?php echo esc_html__('Flags', 'cm-fido'); ?></th>
-            </tr></thead>
-            <tbody>
-                <?php foreach ($rows as $row) : ?>
-                    <tr>
-                        <td><?php echo esc_html($row['address']); ?></td>
-                        <td><?php echo esc_html(trim($row['entry_type'] . ' ' . $row['status'])); ?></td>
-                        <td><?php echo esc_html($row['system_name']); ?></td>
-                        <td><?php echo esc_html($row['location']); ?></td>
-                        <td><?php echo esc_html($row['sysop']); ?></td>
-                        <td><?php echo esc_html($row['phone']); ?></td>
-                        <td><?php echo esc_html($row['flags']); ?></td>
-                    </tr>
-                <?php endforeach; ?>
-            </tbody>
-        </table>
+        <div class="cm-fido-directory-search">
+            <label class="screen-reader-text" for="cm-fido-nodelist-search"><?php echo esc_html__('Search address, system, location, sysop, zone, or net', 'cm-fido'); ?></label>
+            <input id="cm-fido-nodelist-search" type="search" class="regular-text cm-fido-directory-search-input" autocomplete="off" placeholder="<?php echo esc_attr__('Address, system, location, Zone 1, or Net 1:105', 'cm-fido'); ?>" />
+            <button type="button" class="button button-secondary cm-fido-directory-search-submit"><?php echo esc_html__('Search nodelist', 'cm-fido'); ?></button>
+            <div class="cm-fido-directory-search-results" aria-live="polite" style="margin-top: 12px"></div>
+        </div>
         <?php
     }
 
