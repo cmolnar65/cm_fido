@@ -27,6 +27,7 @@ final class CM_FIDO_Messages
         add_action('admin_post_cm_fido_send_netmail', [self::class, 'submit_outgoing']);
         add_action('admin_post_cm_fido_retry_netmail', [self::class, 'retry_outgoing']);
         add_action('admin_post_cm_fido_delete_netmail', [self::class, 'delete_incoming']);
+        add_action('admin_post_cm_fido_delete_outgoing_netmail', [self::class, 'delete_outgoing']);
         add_action(self::OUTBOUND_CRON_HOOK, [self::class, 'process_outbound_queue']);
     }
 
@@ -350,6 +351,8 @@ final class CM_FIDO_Messages
         }
         check_admin_referer('cm_fido_retry_netmail');
         $id = absint($_POST['message_id'] ?? 0);
+        $outbox_page = max(1, absint($_POST['outbox_page'] ?? 1));
+        $inbox_view = sanitize_key((string) ($_POST['inbox_view'] ?? ''));
         global $wpdb;
         $table = self::outbox_table_name();
         $admin = current_user_can('manage_options');
@@ -360,7 +363,7 @@ final class CM_FIDO_Messages
         if ($result === 1) {
             self::schedule_outbound_queue();
             self::set_mail_notice(__('The failed message was queued for another delivery attempt.', 'cm-fido'), 'success');
-            self::redirect_to_inbox();
+            self::redirect_to_inbox($outbox_page, $inbox_view);
         } else {
             self::set_compose_notice(__('That failed outgoing message could not be retried.', 'cm-fido'), 'error');
         }
@@ -391,6 +394,35 @@ final class CM_FIDO_Messages
             self::set_mail_notice(__('The selected message could not be deleted.', 'cm-fido'), 'error');
         }
         self::redirect_to_inbox();
+    }
+
+    /** Delete an outgoing message owned by the current user, or any non-sending row for an admin. */
+    public static function delete_outgoing(): void
+    {
+        if (!is_user_logged_in()) {
+            auth_redirect();
+        }
+        check_admin_referer('cm_fido_delete_outgoing_netmail');
+        $id = absint($_POST['message_id'] ?? 0);
+        $outbox_page = max(1, absint($_POST['outbox_page'] ?? 1));
+        $inbox_view = sanitize_key((string) ($_POST['inbox_view'] ?? ''));
+        if ($id < 1) {
+            self::set_mail_notice(__('The selected outgoing message could not be deleted.', 'cm-fido'), 'error');
+            self::redirect_to_inbox($outbox_page, $inbox_view);
+        }
+
+        global $wpdb;
+        $admin = current_user_can('manage_options');
+        $where = $admin
+            ? $wpdb->prepare('id=%d AND status<>%s', $id, 'sending')
+            : $wpdb->prepare('id=%d AND sender_user_id=%d AND status<>%s', $id, get_current_user_id(), 'sending');
+        $deleted = $wpdb->query('DELETE FROM ' . self::outbox_table_name() . ' WHERE ' . $where);
+        if ($deleted === 1) {
+            self::set_mail_notice(__('Outgoing netmail message deleted.', 'cm-fido'), 'success');
+        } else {
+            self::set_mail_notice(__('The selected outgoing message could not be deleted. Messages currently being sent cannot be deleted.', 'cm-fido'), 'error');
+        }
+        self::redirect_to_inbox($outbox_page, $inbox_view);
     }
 
     /** Send up to 100 queued messages for the oldest pending node in one BinkP session. */
@@ -982,12 +1014,28 @@ final class CM_FIDO_Messages
         global $wpdb;
         $admin = current_user_can('manage_options');
         $table = self::table_name();
+        $view_all = $admin && sanitize_key((string) ($_GET['cm_fido_inbox_view'] ?? '')) === 'all';
         $page = max(1, (int) ($_GET['cm_fido_page'] ?? 1));
         $per_page = 50;
-        $where = $admin ? '1=1' : $wpdb->prepare('recipient_user_id = %d', get_current_user_id());
+        $where = $view_all ? '1=1' : $wpdb->prepare('recipient_user_id = %d', get_current_user_id());
+        $inbox_url = home_url('/cm-fido/netmail/');
+        if ($view_all) {
+            $inbox_url = add_query_arg('cm_fido_inbox_view', 'all', $inbox_url);
+        }
         $rows = $wpdb->get_results($wpdb->prepare("SELECT id,to_name,from_name,subject,received_at,is_unverified,recipient_status FROM {$table} WHERE {$where} ORDER BY received_at DESC,id DESC LIMIT %d OFFSET %d", $per_page, ($page - 1) * $per_page));
         echo '<header class="cm-fido-mail-heading"><div class="cm-fido-mail-title-row"><h1>' . esc_html__('Netmail inbox', 'cm-fido') . '</h1><a class="cm-fido-mail-button cm-fido-mail-primary" href="' . esc_url(home_url('/cm-fido/netmail/compose/')) . '">' . esc_html__('Compose netmail', 'cm-fido') . '</a></div>';
-        if ($admin) { echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Administrator view: all delivered, unmatched, and unverified Sysop netmail.', 'cm-fido') . '</p>'; }
+        if ($admin) {
+            echo '<p class="cm-fido-mail-admin-note">' . esc_html($view_all
+                ? __('Administrator view: mail addressed to all WordPress users, including unmatched and unverified Sysop netmail.', 'cm-fido')
+                : __('Administrator view: mail addressed to your WordPress account. Use All users’ mail to review other users’ and unmatched mail.', 'cm-fido')) . '</p>';
+            echo '<nav class="cm-fido-inbox-view" aria-label="' . esc_attr__('Inbox view', 'cm-fido') . '">';
+            if ($view_all) {
+                echo '<a class="cm-fido-mail-button" href="' . esc_url(home_url('/cm-fido/netmail/')) . '">' . esc_html__('My inbox', 'cm-fido') . '</a>';
+            } else {
+                echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('cm_fido_inbox_view', 'all', home_url('/cm-fido/netmail/'))) . '">' . esc_html__('All users’ mail', 'cm-fido') . '</a>';
+            }
+            echo '</nav>';
+        }
         echo '</header>';
         $notice = get_transient('cm_fido_mail_notice_' . get_current_user_id());
         if (is_array($notice) && isset($notice['message'])) {
@@ -1017,11 +1065,11 @@ final class CM_FIDO_Messages
         if ($page > 1 || count($rows) === $per_page) {
             echo '<nav class="cm-fido-mail-pagination" aria-label="' . esc_attr__('Netmail pages', 'cm-fido') . '">';
             if ($page > 1) {
-                $previous = add_query_arg('cm_fido_page', $page - 1, home_url('/cm-fido/netmail/'));
+                $previous = add_query_arg('cm_fido_page', $page - 1, $inbox_url);
                 echo '<a class="cm-fido-mail-button" href="' . esc_url($previous) . '">' . esc_html__('Newer messages', 'cm-fido') . '</a>';
             }
             if (count($rows) === $per_page) {
-                $next = add_query_arg('cm_fido_page', $page + 1, home_url('/cm-fido/netmail/'));
+                $next = add_query_arg('cm_fido_page', $page + 1, $inbox_url);
                 echo '<a class="cm-fido-mail-button" href="' . esc_url($next) . '">' . esc_html__('Older messages', 'cm-fido') . '</a>';
             }
             echo '</nav>';
@@ -1118,10 +1166,25 @@ final class CM_FIDO_Messages
         $table = self::outbox_table_name();
         $admin = current_user_can('manage_options');
         $where = $admin ? '1=1' : $wpdb->prepare('sender_user_id=%d', get_current_user_id());
-        $rows = $wpdb->get_results($wpdb->prepare("SELECT id,sender_user_id,recipient_address,next_hop_address,remote_address,to_name,subject,status,last_error,created_at,updated_at,sent_at FROM {$table} WHERE {$where} ORDER BY created_at DESC,id DESC LIMIT %d", 25));
+        $inbox_view = $admin && sanitize_key((string) ($_GET['cm_fido_inbox_view'] ?? '')) === 'all' ? 'all' : '';
+        $outbox_url = home_url('/cm-fido/netmail/');
+        if ($inbox_view === 'all') {
+            $outbox_url = add_query_arg('cm_fido_inbox_view', 'all', $outbox_url);
+        }
+        $per_page = 10;
+        $total = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE {$where}");
+        $total_pages = max(1, (int) ceil($total / $per_page));
+        $page = min(max(1, absint($_GET['cm_fido_outbox_page'] ?? 1)), $total_pages);
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT id,sender_user_id,recipient_address,next_hop_address,remote_address,to_name,subject,status,last_error,created_at,updated_at,sent_at FROM {$table} WHERE {$where} ORDER BY COALESCE(sent_at,created_at) DESC,id DESC LIMIT %d OFFSET %d",
+            $per_page,
+            ($page - 1) * $per_page
+        ));
         echo '<section class="cm-fido-outbox"><h2>' . esc_html__('Sent and queued messages', 'cm-fido') . '</h2>';
         if ($admin) {
             echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Administrator view: outgoing messages from all WordPress users.', 'cm-fido') . '</p>';
+        } else {
+            echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Only you and site administrators can see your outgoing messages.', 'cm-fido') . '</p>';
         }
         if (!$rows) {
             echo '<div class="cm-fido-mail-empty">' . esc_html__('No outgoing messages yet.', 'cm-fido') . '</div></section>';
@@ -1148,14 +1211,66 @@ final class CM_FIDO_Messages
             echo '</div><div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html__('Subject', 'cm-fido') . '</span><span class="cm-fido-message-subject">' . esc_html($row->subject !== '' ? $row->subject : __('(no subject)', 'cm-fido')) . '</span><span class="cm-fido-mail-badge ' . esc_attr($status_class) . '">' . esc_html(ucfirst(str_replace('_', ' ', $row->status))) . '</span>';
             if ($row->status === 'failed' && $row->last_error !== '') {
                 echo '<span class="cm-fido-outbox-error">' . esc_html($row->last_error) . '</span>';
-                echo '<form action="' . esc_url(admin_url('admin-post.php')) . '" method="post" class="cm-fido-retry-form"><input type="hidden" name="action" value="cm_fido_retry_netmail" /><input type="hidden" name="message_id" value="' . (int) $row->id . '" />';
+                echo '<form action="' . esc_url(admin_url('admin-post.php')) . '" method="post" class="cm-fido-retry-form"><input type="hidden" name="action" value="cm_fido_retry_netmail" /><input type="hidden" name="message_id" value="' . (int) $row->id . '" /><input type="hidden" name="outbox_page" value="' . (int) $page . '" /><input type="hidden" name="inbox_view" value="' . esc_attr($inbox_view) . '" />';
                 wp_nonce_field('cm_fido_retry_netmail');
                 echo '<button type="submit" class="cm-fido-mail-button">' . esc_html__('Retry delivery', 'cm-fido') . '</button></form>';
+            }
+            if ($row->status !== 'sending') {
+                echo self::delete_outgoing_form((int) $row->id, $page, $inbox_view);
             }
             echo '</div><time class="cm-fido-message-date" datetime="' . esc_attr(gmdate('c', strtotime($timestamp . ' UTC'))) . '"><span class="cm-fido-field-label">' . esc_html($row->status === 'sent' ? __('Sent', 'cm-fido') : __('Updated', 'cm-fido')) . '</span><span>' . esc_html($date) . '</span></time>';
             echo '</li>';
         }
-        echo '</ul></section>';
+        echo '</ul>';
+        if ($total_pages > 1) {
+            echo '<nav class="cm-fido-mail-pagination" aria-label="' . esc_attr__('Sent message pages', 'cm-fido') . '"><div class="cm-fido-pagination-pages">';
+            if ($page > 1) {
+                echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('cm_fido_outbox_page', $page - 1, $outbox_url)) . '">' . esc_html__('Previous', 'cm-fido') . '</a>';
+            }
+            $start_page = max(1, $page - 2);
+            $end_page = min($total_pages, $page + 2);
+            if ($start_page > 1) {
+                echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('cm_fido_outbox_page', 1, $outbox_url)) . '">1</a>';
+                if ($start_page > 2) {
+                    echo '<span class="cm-fido-page-ellipsis" aria-hidden="true">…</span>';
+                }
+            }
+            for ($page_number = $start_page; $page_number <= $end_page; $page_number++) {
+                if ($page_number === $page) {
+                    echo '<span class="cm-fido-mail-button cm-fido-page-current" aria-current="page">' . (int) $page_number . '</span>';
+                } else {
+                    echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('cm_fido_outbox_page', $page_number, $outbox_url)) . '">' . (int) $page_number . '</a>';
+                }
+            }
+            if ($end_page < $total_pages) {
+                if ($end_page < $total_pages - 1) {
+                    echo '<span class="cm-fido-page-ellipsis" aria-hidden="true">…</span>';
+                }
+                echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('cm_fido_outbox_page', $total_pages, $outbox_url)) . '">' . (int) $total_pages . '</a>';
+            }
+            if ($page < $total_pages) {
+                echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('cm_fido_outbox_page', $page + 1, $outbox_url)) . '">' . esc_html__('Next', 'cm-fido') . '</a>';
+            }
+            echo '</div></nav>';
+        }
+        echo '</section>';
+    }
+
+    /** Render a nonce-protected outgoing-message delete action. */
+    private static function delete_outgoing_form(int $message_id, int $page, string $inbox_view): string
+    {
+        ob_start();
+        ?>
+        <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post" class="cm-fido-delete-form cm-fido-delete-form-compact" onsubmit="return window.confirm('<?php echo esc_js(__('Delete this outgoing netmail message?', 'cm-fido')); ?>');">
+            <input type="hidden" name="action" value="cm_fido_delete_outgoing_netmail" />
+            <input type="hidden" name="message_id" value="<?php echo (int) $message_id; ?>" />
+            <input type="hidden" name="outbox_page" value="<?php echo (int) $page; ?>" />
+            <input type="hidden" name="inbox_view" value="<?php echo esc_attr($inbox_view); ?>" />
+            <?php wp_nonce_field('cm_fido_delete_outgoing_netmail'); ?>
+            <button type="submit" class="cm-fido-mail-button cm-fido-mail-danger"><?php echo esc_html__('Delete', 'cm-fido'); ?></button>
+        </form>
+        <?php
+        return (string) ob_get_clean();
     }
 
     /** Return enabled nodes with a usable endpoint for the composer. */
@@ -1323,9 +1438,16 @@ final class CM_FIDO_Messages
         set_transient('cm_fido_mail_notice_' . get_current_user_id(), ['message' => $message, 'type' => $type], MINUTE_IN_SECONDS);
     }
 
-    private static function redirect_to_inbox(): void
+    private static function redirect_to_inbox(int $outbox_page = 1, string $inbox_view = ''): void
     {
-        wp_safe_redirect(home_url('/cm-fido/netmail/'));
+        $url = home_url('/cm-fido/netmail/');
+        if ($inbox_view === 'all' && current_user_can('manage_options')) {
+            $url = add_query_arg('cm_fido_inbox_view', 'all', $url);
+        }
+        if ($outbox_page > 1) {
+            $url = add_query_arg('cm_fido_outbox_page', $outbox_page, $url);
+        }
+        wp_safe_redirect($url);
         exit;
     }
 
