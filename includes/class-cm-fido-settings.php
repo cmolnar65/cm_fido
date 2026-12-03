@@ -47,6 +47,7 @@ final class CM_FIDO_Settings
             'location_country' => '',
             'binkp_hostname' => '',
             'binkp_port' => 24554,
+            'receive_directory' => '/var/lib/cm-fido/inbound',
             'binkp_phn' => '',
             'ndl_capabilities' => '115200,TCP,BINKP',
         ];
@@ -108,6 +109,7 @@ final class CM_FIDO_Settings
         );
         self::add_field('binkp_hostname', __('Inbound BinkP hostname', 'cm-fido'), 'text', 'cm_fido_binkp', 253);
         self::add_field('binkp_port', __('Inbound BinkP port', 'cm-fido'), 'number', 'cm_fido_binkp');
+        self::add_field('receive_directory', __('Inbound packet directory', 'cm-fido'), 'path', 'cm_fido_binkp', 500);
         self::add_field('binkp_phn', __('PHN contact value (optional)', 'cm-fido'), 'text', 'cm_fido_binkp', 120);
         self::add_field('ndl_capabilities', __('NDL capability string', 'cm-fido'), 'text', 'cm_fido_binkp', 120);
     }
@@ -204,6 +206,24 @@ final class CM_FIDO_Settings
             $clean['binkp_port'] = (int) $port;
         } else {
             add_settings_error(self::OPTION_NAME, 'invalid_binkp_port', __('BinkP port must be between 1 and 65535; the previous value was kept.', 'cm-fido'));
+        }
+
+        $raw_receive_directory = $input['receive_directory'] ?? $clean['receive_directory'];
+        $receive_directory = is_scalar($raw_receive_directory)
+            ? trim(wp_normalize_path((string) $raw_receive_directory))
+            : '';
+        $web_root = realpath(ABSPATH);
+        $web_root = $web_root !== false ? untrailingslashit(wp_normalize_path($web_root)) : untrailingslashit(wp_normalize_path(ABSPATH));
+        $is_inside_web_root = $receive_directory === $web_root || strpos($receive_directory, trailingslashit($web_root)) === 0;
+        if (
+            strlen($receive_directory) <= 500 &&
+            isset($receive_directory[0]) && $receive_directory[0] === '/' &&
+            !preg_match('#(^|/)\.\.?(/|$)#', $receive_directory) &&
+            !$is_inside_web_root
+        ) {
+            $clean['receive_directory'] = $receive_directory;
+        } else {
+            add_settings_error(self::OPTION_NAME, 'invalid_receive_directory', __('Inbound packet directory must be an absolute path outside the WordPress web root and may not contain . or .. path segments; the previous value was kept.', 'cm-fido'));
         }
 
         $phn = sanitize_text_field((string) ($input['binkp_phn'] ?? ''));
@@ -328,6 +348,18 @@ final class CM_FIDO_Settings
                 esc_attr((string) $value)
             );
             echo '<p class="description">' . esc_html__('Default BinkP TCP port is 24554. This setting is descriptive; a separate mailer must listen on this port for inbound calls.', 'cm-fido') . '</p>';
+            return;
+        }
+
+        if ($args['type'] === 'path') {
+            printf(
+                '<input id="%1$s" name="%2$s" type="text" class="regular-text code" value="%3$s" maxlength="%4$d" />',
+                esc_attr($id),
+                esc_attr($name),
+                esc_attr((string) $value),
+                (int) $args['max_length']
+            );
+            echo '<p class="description">' . esc_html__('Absolute server path outside the web root. The BinkP service account must be able to write here. The directory is created on worker startup if needed. Incoming uncompressed .pkt files are validated and staged, not yet delivered to mail stores. Default: /var/lib/cm-fido/inbound.', 'cm-fido') . '</p>';
             return;
         }
 

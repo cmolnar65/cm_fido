@@ -1,5 +1,5 @@
 [Unit]
-Description=Fido For WordPress BinkP handshake listener
+Description=Fido For WordPress BinkP receive listener
 After=network-online.target
 Wants=network-online.target
 

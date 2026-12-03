@@ -1,6 +1,6 @@
 # Fido For WordPress (`cm_fido`)
 
-Initial plugin and host-side BinkP handshake listener for connecting WordPress to FidoNet-style private mail and echomail.
+Initial plugin and host-side BinkP receive listener for connecting WordPress to FidoNet-style private mail and echomail.
 
 ## Current scope
 
@@ -8,11 +8,11 @@ Initial plugin and host-side BinkP handshake listener for connecting WordPress t
 - Validates the primary and additional local FTN AKAs.
 - Downloads, validates, parses, and indexes the FidoNet distribution nodelist in a dedicated WordPress database table.
 - Forms local BinkP identity values and echomail origin metadata.
-- Includes a host-side, handshake-only BinkP answering service in `worker/`.
-- Writes handshake events to a private JSON Lines log and can also send summaries to Linux Syslog.
+- Includes a host-side BinkP answering service in `worker/` that receives and validates inbound Type-2/Type-2+ `.pkt` files.
+- Stages packet files in a configurable directory outside the web root and records redacted session and packet metadata in a private JSON Lines log; it can also send summaries to Linux Syslog.
 - Includes the plugin icon at `assets/cm-fido-icon.png`.
 
-This proof of concept does not exchange, accept, or save packet files. It does not store private messages or echomail yet. The listener authenticates enabled, configured peers with BinkP CRAM-MD5 using their saved BinkP session password, replies `M_OK secure`, and closes before file transfer. A configured peer with a session password cannot fall back to no-password or plaintext authentication. Unconfigured peers may still make no-password handshakes, which are recorded as unauthenticated.
+The receive phase accepts uncompressed `.pkt` files up to 10 MiB each and 25 MiB total per session, with a 10-file limit. It checks packet framing, source and destination AKAs, and a configured FTN packet password, then stages the file using a generated name and records its SHA-256 and validation status. It does not yet toss messages into private or echo mail stores, send outbound files, unpack compressed packets, or automatically deliver unauthenticated mail. Unauthenticated packets remain quarantined for later review. A configured peer with a BinkP session password must use CRAM-MD5; it cannot fall back to no-password or plaintext authentication. Unconfigured peers may use no-password sessions, but their packet files remain unverified and quarantined.
 
 ## System configuration fields
 
@@ -21,6 +21,7 @@ This proof of concept does not exchange, accept, or save packet files. It does n
 - **Primary and additional AKAs** — local addresses sent in `ADR` and used as packet origin addresses. Use addresses assigned to this system.
 - **City, state/province, country** — combined for BinkP `LOC`.
 - **Inbound hostname and port** — advertised endpoint for a separate mailer/listener; default BinkP port is 24554.
+- **Inbound packet directory** — absolute filesystem path outside the web root where the service stages received packet files. Default: `/var/lib/cm-fido/inbound`.
 - **PHN contact value** — optional BinkP greeting value.
 - **NDL capability string** — BinkP capability description, default `115200,TCP,BINKP`.
 
@@ -46,7 +47,7 @@ Under **Settings → Fido For WordPress → Remote-node credentials**, add one r
 
 Password inputs are blank when the page loads. A blank input keeps the saved value; select **Clear** to erase it. Credentials are stored in a separate, non-autoloaded WordPress database option and are not exposed through the plugin's REST settings. WordPress database backups include option data, so handle those backups as containing credentials.
 
-The listener uses the **BinkP session password** for CRAM-MD5 authentication. The separate packet password is stored for packet transfer and is not used during the handshake-only stage. A node marked disabled is rejected. If a configured node has a BinkP password, the listener requires a valid CRAM-MD5 response and rejects no-password and plaintext attempts.
+The listener uses the **BinkP session password** for CRAM-MD5 authentication. After the handshake, it checks the **FTN packet password** in an inbound packet when one is configured for the matched peer. A node marked disabled is rejected. If a configured node has a BinkP password, the listener requires a valid CRAM-MD5 response and rejects no-password and plaintext attempts. Packet password and source/destination mismatches are staged with a quarantine status; they are not tossed into mail stores.
 
 For a laptop test, the local command-line probe supports CRAM-MD5 without putting the secret in the command arguments. From the repository checkout, enter the same secret saved for `1:999/998` into a temporary environment variable, then run:
 
@@ -60,11 +61,11 @@ unset CM_FIDO_BINKP_PASSWORD
 
 The probe should report `M_OK secure`. Use the exact same case-sensitive BinkP session password on both systems. Do not put the password itself in the command line or logs.
 
-## Install and start the Linux handshake listener
+## Install and start the Linux BinkP receive listener
 
-The WordPress plugin supplies the PHP worker and a systemd unit template. WordPress activation does not start a network listener; a Linux administrator installs and manages the service separately. The listener needs PHP CLI and an available TCP port, normally 24554. It runs as an unprivileged service account and stores its JSONL log outside the web root in `/var/lib/cm-fido/handshakes.jsonl`. After updating the plugin files, restart `cm-fido-binkp` so the running worker loads the new code.
+The WordPress plugin supplies the PHP worker and a systemd unit template. WordPress activation does not start a network listener; a Linux administrator installs and manages the service separately. The listener needs PHP CLI and an available TCP port, normally 24554. It runs as an unprivileged service account, stores its JSONL log outside the web root in `/var/lib/cm-fido/handshakes.jsonl`, and creates the configured inbound directory on startup if it does not exist. The service account must be able to write to the configured path. After changing plugin files or the receive directory, restart `cm-fido-binkp` so the running worker reloads the code and settings.
 
-1. Install and activate the plugin ZIP. In **Settings → Fido For WordPress**, save the BBS name, sysop, local AKA, and location. Use an assigned AKA for public network traffic; reserve test addresses for controlled testing.
+1. Install and activate the plugin ZIP. In **Settings → Fido For WordPress**, save the BBS name, sysop, local AKA, location, and inbound packet directory. Use an assigned AKA for public network traffic; reserve test addresses for controlled testing. The default `/var/lib/cm-fido/inbound` works with the supplied systemd unit's `www-data` account on a typical Debian/Ubuntu host.
 2. Confirm PHP CLI is installed and find its path with `command -v php`. Confirm port 24554 is available with `sudo ss -ltnp | grep ':24554'`.
 3. Copy the unit template into systemd:
 
@@ -94,7 +95,7 @@ The WordPress plugin supplies the PHP worker and a systemd unit template. WordPr
 
 The unit enables `--syslog`. If PHP's Syslog functions are installed, the worker sends a compact summary with the `cm-fido-binkp` identifier and daemon facility; systemd/journald can collect these messages. JSONL logging remains enabled if PHP Syslog support is unavailable. The worker also writes startup and service errors to the systemd journal.
 
-The handshake record marks a peer authenticated only after validating its CRAM-MD5 response against the password configured for one of its announced addresses. Greeting fields and unmatched address claims remain unverified. A successful authenticated handshake proves the peer knows that node's shared secret; this handshake-only worker still closes before file transfer and does not enable mail exchange.
+The session record marks a peer authenticated only after validating its CRAM-MD5 response against the password configured for one of its announced addresses. Greeting fields and unmatched address claims remain unverified. Each staged packet record includes the remote filename, generated local filename, byte count, SHA-256, packet source/destination, message counts, and validation/quarantine status. The worker does not log message bodies or passwords. In an unauthenticated session, it counts private netmail addressed to `Sysop` as candidates for later review; this does not deliver those messages or override packet validation.
 
 To stop and disable the listener:
 
@@ -110,4 +111,4 @@ sudo systemctl disable --now cm-fido-binkp
 
 ## Standards basis
 
-The initial fields follow BinkP `SYS`, `ZYZ`, `LOC`, `NDL`, `TIME`, `VER`, optional `PHN`, and `ADR` session data; FTN Type-2+ addressing; and echomail area/origin/routing conventions. The listener implements the BinkP setup handshake with CRAM-MD5 authentication, but not file transfer.
+The initial fields follow BinkP `SYS`, `ZYZ`, `LOC`, `NDL`, `TIME`, `VER`, optional `PHN`, and `ADR` session data; FTN Type-2/Type-2+ packet addressing; and echomail area/origin/routing conventions. The receive listener handles BinkP file offers and transfers for `.pkt` files, but it does not yet implement message tossing, echomail routing, packet generation, or outbound file transfer.
