@@ -1,0 +1,394 @@
+<?php
+/**
+ * Administrator settings for Fido For WordPress.
+ *
+ * @package CM_FIDO
+ */
+
+defined('ABSPATH') || exit;
+
+/**
+ * Registers and renders the system identity settings.
+ */
+final class CM_FIDO_Settings
+{
+    const OPTION_NAME = 'cm_fido_settings';
+    const OPTION_GROUP = 'cm_fido_settings_group';
+    const PAGE_SLUG = 'cm-fido-settings';
+
+    /**
+     * Attach WordPress hooks.
+     *
+     * @return void
+     */
+    public static function init(): void
+    {
+        add_action('admin_menu', [self::class, 'add_menu']);
+        add_action('admin_init', [self::class, 'register_settings']);
+    }
+
+    /**
+     * Default option values. The primary AKA intentionally starts blank so a
+     * test address cannot accidentally be used as the production identity.
+     *
+     * @return array<string, mixed>
+     */
+    public static function defaults(): array
+    {
+        return [
+            'bbs_name' => '',
+            'sysop_name' => '',
+            'primary_aka' => '',
+            'additional_akas' => '',
+            'location_city' => '',
+            'location_state' => '',
+            'location_country' => '',
+            'binkp_hostname' => '',
+            'binkp_port' => 24554,
+            'ndl_capabilities' => '115200,TCP,BINKP',
+        ];
+    }
+
+    /**
+     * Add an administrator-only page below Settings.
+     *
+     * @return void
+     */
+    public static function add_menu(): void
+    {
+        add_options_page(
+            __('Fido For WordPress', 'cm-fido'),
+            __('Fido For WordPress', 'cm-fido'),
+            'manage_options',
+            self::PAGE_SLUG,
+            [self::class, 'render_page']
+        );
+    }
+
+    /**
+     * Register settings and fields through the WordPress Settings API.
+     *
+     * @return void
+     */
+    public static function register_settings(): void
+    {
+        register_setting(
+            self::OPTION_GROUP,
+            self::OPTION_NAME,
+            [
+                'type' => 'array',
+                'default' => self::defaults(),
+                'sanitize_callback' => [self::class, 'sanitize'],
+                'show_in_rest' => false,
+            ]
+        );
+
+        add_settings_section(
+            'cm_fido_identity',
+            __('System identity', 'cm-fido'),
+            [self::class, 'identity_intro'],
+            self::PAGE_SLUG
+        );
+        self::add_field('bbs_name', __('BBS name', 'cm-fido'), 'text', 'cm_fido_identity', 80);
+        self::add_field('sysop_name', __('Sysop name', 'cm-fido'), 'text', 'cm_fido_identity', 80);
+        self::add_field('primary_aka', __('Primary FTN address (AKA)', 'cm-fido'), 'text', 'cm_fido_identity', 64);
+        self::add_field('additional_akas', __('Additional local AKAs', 'cm-fido'), 'textarea', 'cm_fido_identity');
+        self::add_field('location_city', __('City', 'cm-fido'), 'text', 'cm_fido_identity', 80);
+        self::add_field('location_state', __('State / province', 'cm-fido'), 'text', 'cm_fido_identity', 80);
+        self::add_field('location_country', __('Country', 'cm-fido'), 'text', 'cm_fido_identity', 80);
+
+        add_settings_section(
+            'cm_fido_binkp',
+            __('BinkP advertisement', 'cm-fido'),
+            [self::class, 'binkp_intro'],
+            self::PAGE_SLUG
+        );
+        self::add_field('binkp_hostname', __('Inbound BinkP hostname', 'cm-fido'), 'text', 'cm_fido_binkp', 253);
+        self::add_field('binkp_port', __('Inbound BinkP port', 'cm-fido'), 'number', 'cm_fido_binkp');
+        self::add_field('ndl_capabilities', __('NDL capability string', 'cm-fido'), 'text', 'cm_fido_binkp', 120);
+    }
+
+    /**
+     * Add one Settings API field.
+     *
+     * @param string $key       Option key.
+     * @param string $label     Human-readable label.
+     * @param string $type      Field type.
+     * @param string $section   Settings section ID.
+     * @param int    $max_length Optional maximum length.
+     * @return void
+     */
+    private static function add_field(string $key, string $label, string $type, string $section, int $max_length = 0): void
+    {
+        add_settings_field(
+            'cm_fido_' . $key,
+            $label,
+            [self::class, 'render_field'],
+            self::PAGE_SLUG,
+            $section,
+            [
+                'label_for' => 'cm_fido_' . $key,
+                'key' => $key,
+                'type' => $type,
+                'max_length' => $max_length,
+            ]
+        );
+    }
+
+    /**
+     * Sanitize and validate submitted settings.
+     *
+     * @param mixed $input Submitted option value.
+     * @return array<string, mixed>
+     */
+    public static function sanitize($input): array
+    {
+        $old = get_option(self::OPTION_NAME, self::defaults());
+        if (!is_array($old)) {
+            $old = self::defaults();
+        }
+        $clean = array_merge(self::defaults(), $old);
+        if (!is_array($input)) {
+            add_settings_error(self::OPTION_NAME, 'invalid_settings', __('Settings were not saved because the submitted data was invalid.', 'cm-fido'));
+            return $clean;
+        }
+
+        foreach (['bbs_name', 'sysop_name', 'location_city', 'location_state', 'location_country'] as $key) {
+            $clean[$key] = sanitize_text_field((string) ($input[$key] ?? ''));
+        }
+
+        $primary = self::normalize_aka((string) ($input['primary_aka'] ?? ''));
+        if ($primary === null) {
+            add_settings_error(self::OPTION_NAME, 'invalid_primary_aka', __('Primary FTN address must use Zone:Net/Node, optionally followed by .Point and @domain. Invalid value was not saved.', 'cm-fido'));
+        } else {
+            $clean['primary_aka'] = $primary;
+        }
+
+        $additional = [];
+        $raw_additional = (string) ($input['additional_akas'] ?? '');
+        foreach (preg_split('/\r\n|\n|\r/', $raw_additional) as $line) {
+            $line = trim($line);
+            if ($line === '') {
+                continue;
+            }
+            $aka = self::normalize_aka($line);
+            if ($aka === null) {
+                add_settings_error(self::OPTION_NAME, 'invalid_additional_aka', sprintf(
+                    /* translators: %s is a malformed FTN address. */
+                    __('Additional AKA “%s” was skipped because it is not a valid FTN address.', 'cm-fido'),
+                    esc_html($line)
+                ));
+                continue;
+            }
+            if ($aka !== $clean['primary_aka'] && !in_array($aka, $additional, true)) {
+                $additional[] = $aka;
+            }
+        }
+        $clean['additional_akas'] = implode("\n", $additional);
+
+        $hostname = strtolower(trim((string) ($input['binkp_hostname'] ?? '')));
+        if ($hostname === '' || self::is_valid_hostname($hostname)) {
+            $clean['binkp_hostname'] = $hostname;
+        } else {
+            add_settings_error(self::OPTION_NAME, 'invalid_binkp_hostname', __('Inbound hostname must be a DNS name or IP address; the previous value was kept.', 'cm-fido'));
+        }
+
+        $port = filter_var($input['binkp_port'] ?? null, FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 1, 'max_range' => 65535],
+        ]);
+        if ($port !== false) {
+            $clean['binkp_port'] = (int) $port;
+        } else {
+            add_settings_error(self::OPTION_NAME, 'invalid_binkp_port', __('BinkP port must be between 1 and 65535; the previous value was kept.', 'cm-fido'));
+        }
+
+        $ndl = sanitize_text_field((string) ($input['ndl_capabilities'] ?? ''));
+        if (strlen($ndl) <= 120) {
+            $clean['ndl_capabilities'] = $ndl;
+        } else {
+            add_settings_error(self::OPTION_NAME, 'invalid_ndl', __('The NDL capability string is too long; the previous value was kept.', 'cm-fido'));
+        }
+
+        return $clean;
+    }
+
+    /**
+     * Validate and normalize an FTN AKA.
+     *
+     * @param string $value Submitted address.
+     * @return string|null
+     */
+    private static function normalize_aka(string $value): ?string
+    {
+        $value = trim($value);
+        if ($value === '') {
+            return '';
+        }
+        if (!preg_match('/^(\d+):(\d+)\/(\d+)(?:\.(\d+))?(?:@([A-Za-z0-9._-]+))?$/', $value, $matches)) {
+            return null;
+        }
+        foreach ([1, 2, 3, 4] as $index) {
+            if (isset($matches[$index]) && $matches[$index] !== '' && (int) $matches[$index] > 65535) {
+                return null;
+            }
+        }
+        $address = (int) $matches[1] . ':' . (int) $matches[2] . '/' . (int) $matches[3];
+        if (isset($matches[4]) && $matches[4] !== '') {
+            $address .= '.' . (int) $matches[4];
+        }
+        if (isset($matches[5]) && $matches[5] !== '') {
+            $address .= '@' . strtolower($matches[5]);
+        }
+        return $address;
+    }
+
+    /**
+     * Validate a host name or IP address without accepting a URL or port.
+     *
+     * @param string $hostname Candidate hostname.
+     * @return bool
+     */
+    private static function is_valid_hostname(string $hostname): bool
+    {
+        if (filter_var($hostname, FILTER_VALIDATE_IP)) {
+            return true;
+        }
+        if (strlen($hostname) > 253 || strpos($hostname, '.') === false) {
+            return false;
+        }
+        return (bool) preg_match('/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i', $hostname);
+    }
+
+    /**
+     * Introductory copy for system identity fields.
+     *
+     * @return void
+     */
+    public static function identity_intro(): void
+    {
+        echo '<p>' . esc_html__('These values identify this BBS in BinkP session greetings, packet origin addresses, and echomail origin lines. Enter only addresses assigned to this system.', 'cm-fido') . '</p>';
+    }
+
+    /**
+     * Introductory copy for BinkP advertisement fields.
+     *
+     * @return void
+     */
+    public static function binkp_intro(): void
+    {
+        echo '<p>' . esc_html__('The hostname and port describe an inbound BinkP mailer if one is available. WordPress itself does not open a TCP listener; an external mailer or service will be needed for inbound sessions.', 'cm-fido') . '</p>';
+    }
+
+    /**
+     * Render one settings field.
+     *
+     * @param array<string, mixed> $args Field metadata.
+     * @return void
+     */
+    public static function render_field(array $args): void
+    {
+        $defaults = self::defaults();
+        $settings = get_option(self::OPTION_NAME, $defaults);
+        if (!is_array($settings)) {
+            $settings = $defaults;
+        }
+        $key = (string) $args['key'];
+        $value = $settings[$key] ?? $defaults[$key] ?? '';
+        $name = self::OPTION_NAME . '[' . $key . ']';
+        $id = 'cm_fido_' . $key;
+        $maxlength = !empty($args['max_length']) ? ' maxlength="' . (int) $args['max_length'] . '"' : '';
+
+        if ($args['type'] === 'textarea') {
+            printf(
+                '<textarea id="%1$s" name="%2$s" rows="4" class="large-text code" aria-describedby="%1$s-description">%3$s</textarea>',
+                esc_attr($id),
+                esc_attr($name),
+                esc_textarea((string) $value)
+            );
+            echo '<p id="' . esc_attr($id) . '-description" class="description">' . esc_html__('One complete FTN address per line. Leave blank if this system has only one AKA.', 'cm-fido') . '</p>';
+            return;
+        }
+
+        if ($args['type'] === 'number') {
+            printf(
+                '<input id="%1$s" name="%2$s" type="number" class="small-text" min="1" max="65535" value="%3$s" />',
+                esc_attr($id),
+                esc_attr($name),
+                esc_attr((string) $value)
+            );
+            echo '<p class="description">' . esc_html__('Default BinkP TCP port is 24554. This setting is descriptive; a separate mailer must listen on this port for inbound calls.', 'cm-fido') . '</p>';
+            return;
+        }
+
+        printf(
+            '<input id="%1$s" name="%2$s" type="text" class="regular-text" value="%3$s"%4$s />',
+            esc_attr($id),
+            esc_attr($name),
+            esc_attr((string) $value),
+            $maxlength
+        );
+
+        if ($key === 'primary_aka') {
+            echo '<p class="description">' . esc_html__('Use Zone:Net/Node, for example 1:999/999. A point and FTN domain are optional. This field is blank until you set your actual address.', 'cm-fido') . '</p>';
+        } elseif ($key === 'binkp_hostname') {
+            echo '<p class="description">' . esc_html__('Optional public DNS name or IP address; do not include a scheme or port.', 'cm-fido') . '</p>';
+        } elseif ($key === 'ndl_capabilities') {
+            echo '<p class="description">' . esc_html__('Sent as the BinkP NDL session value. The default is a common TCP BinkP description; only advertise capabilities your mailer supports.', 'cm-fido') . '</p>';
+        }
+    }
+
+    /**
+     * Render the administrator settings page.
+     *
+     * @return void
+     */
+    public static function render_page(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to manage Fido For WordPress settings.', 'cm-fido'));
+        }
+        $settings = array_merge(self::defaults(), (array) get_option(self::OPTION_NAME, []));
+        $location = implode(', ', array_filter([
+            $settings['location_city'],
+            $settings['location_state'],
+            $settings['location_country'],
+        ]));
+        $aka_list = array_filter(array_merge(
+            [$settings['primary_aka']],
+            preg_split('/\r\n|\n|\r/', (string) $settings['additional_akas'])
+        ));
+        $ready = $settings['bbs_name'] !== '' && $settings['sysop_name'] !== '' && $settings['primary_aka'] !== '' &&
+            $settings['location_city'] !== '' && $settings['location_state'] !== '' && $settings['location_country'] !== '';
+        ?>
+        <div class="wrap cm-fido-settings">
+            <h1><?php echo esc_html__('Fido For WordPress', 'cm-fido'); ?></h1>
+            <p><?php echo esc_html__('Initial system identity settings for the FidoNet mail integration.', 'cm-fido'); ?></p>
+            <?php settings_errors(self::OPTION_NAME); ?>
+            <div class="notice <?php echo $ready ? 'notice-success' : 'notice-info'; ?> inline">
+                <p><strong><?php echo $ready ? esc_html__('System identity is ready for protocol work.', 'cm-fido') : esc_html__('Complete the required identity fields before using this system for FTN traffic.', 'cm-fido'); ?></strong></p>
+            </div>
+            <form action="options.php" method="post">
+                <?php
+                settings_fields(self::OPTION_GROUP);
+                do_settings_sections(self::PAGE_SLUG);
+                submit_button(__('Save system settings', 'cm-fido'));
+                ?>
+            </form>
+            <hr />
+            <h2><?php echo esc_html__('Generated protocol values', 'cm-fido'); ?></h2>
+            <table class="widefat striped" style="max-width: 900px">
+                <tbody>
+                    <tr><th scope="row"><?php echo esc_html__('LOC', 'cm-fido'); ?></th><td><?php echo esc_html($location !== '' ? $location : __('Not configured', 'cm-fido')); ?></td></tr>
+                    <tr><th scope="row"><?php echo esc_html__('M_ADR', 'cm-fido'); ?></th><td><?php echo esc_html($aka_list ? implode(', ', $aka_list) : __('Not configured', 'cm-fido')); ?></td></tr>
+                    <tr><th scope="row"><?php echo esc_html__('VER', 'cm-fido'); ?></th><td><?php echo esc_html('Fido For WordPress/' . CM_FIDO_VERSION . ' binkp/1.0'); ?></td></tr>
+                    <tr><th scope="row"><?php echo esc_html__('TIME zone', 'cm-fido'); ?></th><td><?php echo esc_html(wp_timezone_string() ?: 'UTC'); ?> <span class="description"><?php echo esc_html__('Uses the WordPress site timezone.', 'cm-fido'); ?></span></td></tr>
+                    <tr><th scope="row"><?php echo esc_html__('Packet format', 'cm-fido'); ?></th><td><?php echo esc_html__('Type-2+ packet addressing will be generated by the transport layer.', 'cm-fido'); ?></td></tr>
+                    <tr><th scope="row"><?php echo esc_html__('Echomail origin', 'cm-fido'); ?></th><td><?php echo esc_html(($settings['bbs_name'] ?: __('BBS name', 'cm-fido')) . ' (' . ($settings['primary_aka'] ?: __('primary AKA', 'cm-fido')) . ')'); ?></td></tr>
+                    <tr><th scope="row"><?php echo esc_html__('Peer passwords', 'cm-fido'); ?></th><td><?php echo esc_html__('Configured separately for each remote node; no global password is stored here.', 'cm-fido'); ?></td></tr>
+                </tbody>
+            </table>
+            <p class="description" style="max-width: 900px"><?php echo esc_html__('BinkP SYS, ZYZ, LOC, NDL, TIME, VER, and ADR values can be formed from these settings. Packet destination, session password, packet password, echo area tags, SEEN-BY, and PATH are link- or message-specific and will be managed by later parts of the plugin.', 'cm-fido'); ?></p>
+        </div>
+        <?php
+    }
+}

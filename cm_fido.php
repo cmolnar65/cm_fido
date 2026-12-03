@@ -1,0 +1,27 @@
+<?php
+/**
+ * Plugin Name: Fido For WordPress
+ * Plugin URI:  https://github.com/cmolnar65/cm_fido
+ * Description: Connects WordPress to FidoNet-style private mail and echomail.
+ * Version:     0.1.0
+ * Requires at least: 6.2
+ * Requires PHP: 7.4
+ * Author:      Christopher Molnar
+ * License:     GPL-2.0-or-later
+ * License URI: https://www.gnu.org/licenses/gpl-2.0.html
+ * Text Domain: cm-fido
+ * Domain Path: /languages
+ */
+
+defined('ABSPATH') || exit;
+
+define('CM_FIDO_VERSION', '0.1.0');
+define('CM_FIDO_FILE', __FILE__);
+define('CM_FIDO_DIR', plugin_dir_path(__FILE__));
+define('CM_FIDO_URL', plugin_dir_url(__FILE__));
+
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-settings.php';
+
+add_action('plugins_loaded', static function (): void {
+    CM_FIDO_Settings::init();
+});
