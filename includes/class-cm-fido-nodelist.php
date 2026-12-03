@@ -29,6 +29,8 @@ final class CM_FIDO_Nodelist
         add_action(self::CRON_HOOK, [self::class, 'scheduled_update']);
         add_action('admin_post_cm_fido_nodelist_update', [self::class, 'manual_update']);
         add_action('admin_post_cm_fido_nodelist_save_schedule', [self::class, 'save_schedule']);
+        add_action('wp_ajax_cm_fido_nodelist_lookup', [self::class, 'ajax_lookup']);
+        add_action('admin_enqueue_scripts', [self::class, 'enqueue_admin_script']);
     }
 
     /** Create or upgrade the indexed directory table. */
@@ -108,6 +110,104 @@ final class CM_FIDO_Nodelist
             'node'
         ), ARRAY_A);
         return is_array($row) ? $row : null;
+    }
+
+    /** Extract a node's advertised BinkP endpoint from its nodelist flags. */
+    public static function connection_details(array $entry): array
+    {
+        $host = '';
+        $binkp = false;
+        $port = 24554;
+        foreach (explode(',', (string) ($entry['flags'] ?? '')) as $flag) {
+            $flag = trim($flag);
+            if (stripos($flag, 'INA:') === 0) {
+                $host = trim(substr($flag, 4));
+            } elseif (preg_match('/^IBN(?::(\d{1,5}))?$/i', $flag, $matches)) {
+                $binkp = true;
+                if (!empty($matches[1]) && (int) $matches[1] >= 1 && (int) $matches[1] <= 65535) {
+                    $port = (int) $matches[1];
+                }
+            }
+        }
+        return [
+            'binkp' => $binkp,
+            'host' => $host,
+            'port' => $port,
+        ];
+    }
+
+    /** Load the small script used to search the directory from peer settings. */
+    public static function enqueue_admin_script(string $hook_suffix): void
+    {
+        if ($hook_suffix !== 'settings_page_' . CM_FIDO_Settings::PAGE_SLUG) {
+            return;
+        }
+        wp_enqueue_script(
+            'cm-fido-node-lookup',
+            CM_FIDO_URL . 'assets/cm-fido-node-lookup.js',
+            [],
+            CM_FIDO_VERSION,
+            true
+        );
+        wp_localize_script('cm-fido-node-lookup', 'cmFidoNodeLookup', [
+            'ajaxUrl' => admin_url('admin-ajax.php'),
+            'nonce' => wp_create_nonce('cm_fido_nodelist_lookup'),
+            'searching' => __('Searching nodelist…', 'cm-fido'),
+            'minimum' => __('Enter at least two characters to search.', 'cm-fido'),
+            'noResults' => __('No matching nodelist entries found. You can still enter any FTN address manually.', 'cm-fido'),
+            'error' => __('Nodelist search failed. You can still enter any FTN address manually.', 'cm-fido'),
+            'select' => __('Use this node', 'cm-fido'),
+            'binkp' => __('BinkP', 'cm-fido'),
+            'notAdvertised' => __('BinkP endpoint not advertised in this entry.', 'cm-fido'),
+            'hostMissing' => __('BinkP is listed, but the nodelist entry has no INA hostname.', 'cm-fido'),
+            'sysopLabel' => __('Sysop', 'cm-fido'),
+            'statusLabel' => __('Nodelist status', 'cm-fido'),
+        ]);
+    }
+
+    /** Search the stored directory for the administrator's peer editor. */
+    public static function ajax_lookup(): void
+    {
+        check_ajax_referer('cm_fido_nodelist_lookup', 'nonce');
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(['message' => __('You do not have permission to search the nodelist.', 'cm-fido')], 403);
+        }
+
+        self::maybe_install();
+        $query = isset($_POST['query']) ? trim(sanitize_text_field(wp_unslash($_POST['query']))) : '';
+        if (strlen($query) < 2) {
+            wp_send_json_success(['results' => []]);
+        }
+        $like = '%' . $GLOBALS['wpdb']->esc_like($query) . '%';
+        $rows = $GLOBALS['wpdb']->get_results($GLOBALS['wpdb']->prepare(
+            'SELECT address, entry_type, status, system_name, location, sysop, phone, flags
+             FROM ' . self::table_name() . '
+             WHERE address = %s OR system_name LIKE %s OR location LIKE %s OR sysop LIKE %s
+             ORDER BY zone, net, node LIMIT 12',
+            $query,
+            $like,
+            $like,
+            $like
+        ), ARRAY_A);
+
+        $results = [];
+        foreach ((array) $rows as $row) {
+            $endpoint = self::connection_details($row);
+            $results[] = [
+                'address' => (string) $row['address'],
+                'entry_type' => (string) $row['entry_type'],
+                'status' => (string) $row['status'],
+                'system_name' => (string) $row['system_name'],
+                'location' => (string) $row['location'],
+                'sysop' => (string) $row['sysop'],
+                'phone' => (string) $row['phone'],
+                'flags' => (string) $row['flags'],
+                'binkp' => $endpoint['binkp'],
+                'host' => $endpoint['host'],
+                'port' => $endpoint['port'],
+            ];
+        }
+        wp_send_json_success(['results' => $results]);
     }
 
     /** Default scheduled update configuration. */

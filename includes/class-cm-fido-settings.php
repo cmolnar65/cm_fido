@@ -512,7 +512,7 @@ final class CM_FIDO_Settings
                 <thead>
                     <tr>
                         <th scope="col"><?php echo esc_html__('Enabled', 'cm-fido'); ?></th>
-                        <th scope="col"><?php echo esc_html__('Remote FTN address', 'cm-fido'); ?></th>
+                        <th scope="col"><?php echo esc_html__('Remote FTN address and nodelist details', 'cm-fido'); ?></th>
                         <th scope="col"><?php echo esc_html__('BinkP session password', 'cm-fido'); ?></th>
                         <th scope="col"><?php echo esc_html__('FTN packet password', 'cm-fido'); ?></th>
                         <th scope="col"><?php echo esc_html__('Remove', 'cm-fido'); ?></th>
@@ -529,7 +529,17 @@ final class CM_FIDO_Settings
                         ?>
                         <tr>
                             <td><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][enabled]" value="1" <?php checked(!$is_saved || !empty($node['enabled'])); ?> /></td>
-                            <td><input type="text" class="regular-text" maxlength="128" name="nodes[<?php echo (int) $index; ?>][address]" value="<?php echo esc_attr($address); ?>" placeholder="1:999/998" /></td>
+                            <td>
+                                <input type="text" class="regular-text cm-fido-peer-address" maxlength="128" name="nodes[<?php echo (int) $index; ?>][address]" value="<?php echo esc_attr($address); ?>" placeholder="1:999/998" />
+                                <div class="cm-fido-node-lookup" style="margin-top: 6px; max-width: 520px">
+                                    <label class="screen-reader-text" for="cm-fido-node-lookup-<?php echo (int) $index; ?>"><?php echo esc_html__('Find a node in the nodelist', 'cm-fido'); ?></label>
+                                    <input id="cm-fido-node-lookup-<?php echo (int) $index; ?>" type="search" class="regular-text cm-fido-node-lookup-search" placeholder="<?php echo esc_attr__('Search nodelist by address, system, location, or sysop', 'cm-fido'); ?>" autocomplete="off" />
+                                    <div class="cm-fido-node-lookup-results" role="listbox" aria-live="polite"></div>
+                                    <div class="cm-fido-node-lookup-details" aria-live="polite">
+                                        <?php self::render_node_directory_details($address); ?>
+                                    </div>
+                                </div>
+                            </td>
                             <td>
                                 <input type="password" class="regular-text" maxlength="255" name="nodes[<?php echo (int) $index; ?>][binkp_password]" value="" autocomplete="new-password" placeholder="<?php echo $has_session_password ? esc_attr__('Saved; leave blank to keep', 'cm-fido') : esc_attr__('Not set', 'cm-fido'); ?>" />
                                 <label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][clear_binkp_password]" value="1" /> <?php echo esc_html__('Clear', 'cm-fido'); ?></label>
@@ -547,6 +557,51 @@ final class CM_FIDO_Settings
             <?php submit_button(__('Save node credentials', 'cm-fido')); ?>
         </form>
         <?php
+    }
+
+    /** Render the current public directory details for a saved peer address. */
+    private static function render_node_directory_details(string $address): void
+    {
+        if ($address === '') {
+            echo '<p class="description">' . esc_html__('Directory lookup is optional. You may enter and save any valid FTN address, including test addresses not in the nodelist.', 'cm-fido') . '</p>';
+            return;
+        }
+        $entry = CM_FIDO_Nodelist::find_by_address($address);
+        if ($entry === null) {
+            echo '<p class="description">' . esc_html__('This address is not in the current nodelist. It can still be used for a manually configured or test peer.', 'cm-fido') . '</p>';
+            return;
+        }
+        $endpoint = CM_FIDO_Nodelist::connection_details($entry);
+        $public_details = array_filter([
+            (string) ($entry['system_name'] ?? ''),
+            (string) ($entry['location'] ?? ''),
+            !empty($entry['sysop']) ? sprintf(
+                /* translators: %s is the listed sysop name. */
+                __('Sysop: %s', 'cm-fido'),
+                (string) $entry['sysop']
+            ) : '',
+        ]);
+        echo '<p class="description">' . esc_html(implode(' · ', $public_details));
+        if (!empty($endpoint['binkp']) && $endpoint['host'] !== '') {
+            echo '<br />' . esc_html(sprintf(
+                /* translators: 1: host name, 2: TCP port number. */
+                __('BinkP endpoint: %1$s:%2$d', 'cm-fido'),
+                $endpoint['host'],
+                $endpoint['port']
+            ));
+        } elseif (!empty($endpoint['binkp'])) {
+            echo '<br />' . esc_html__('BinkP is listed, but this entry does not advertise an INA hostname.', 'cm-fido');
+        } else {
+            echo '<br />' . esc_html__('No BinkP endpoint is advertised in this nodelist entry.', 'cm-fido');
+        }
+        if (!empty($entry['status'])) {
+            echo '<br />' . esc_html(sprintf(
+                /* translators: %s is the nodelist node status. */
+                __('Nodelist status: %s', 'cm-fido'),
+                (string) $entry['status']
+            ));
+        }
+        echo '</p>';
     }
 
     /**

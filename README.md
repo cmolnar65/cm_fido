@@ -34,6 +34,8 @@ Scheduled updates are enabled by default and check daily at 3:00 a.m. in the Wor
 
 The full file is used instead of NODEDIFF files so a missed or out-of-order diff cannot leave the directory out of sync. Remote-node passwords remain in the existing credential settings; public nodelist data never supplies or changes credentials.
 
+In **Remote-node credentials**, each row includes an optional nodelist search. Search by FTN address, system name, location, or sysop, then select an entry to fill the row's address and show its current public listing and advertised BinkP endpoint. The address field remains editable, and a valid address may be saved even when it is absent from the nodelist, including test nodes. BinkP and packet passwords are always entered separately by the administrator.
+
 ## Remote-node credentials
 
 Under **Settings → Fido For WordPress → Remote-node credentials**, add one row for each remote FTN address. For the laptop handshake test, use `1:999/998`; the server's local AKA remains `1:999/999`.
