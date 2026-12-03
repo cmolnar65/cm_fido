@@ -335,8 +335,8 @@ final class CM_FIDO_Messages
             self::redirect_to_compose();
         }
         self::schedule_outbound_queue();
-        self::set_compose_notice(__('Netmail was queued for delivery. Its status will appear in your Sent and queued messages list.', 'cm-fido'), 'success');
-        self::redirect_to_compose();
+        self::set_mail_notice(__('Netmail was queued for delivery. Its status appears in your Sent and queued messages list.', 'cm-fido'), 'success');
+        self::redirect_to_inbox();
     }
 
     /** Retry a failed outgoing message owned by this user or reviewed by an admin. */
@@ -356,7 +356,8 @@ final class CM_FIDO_Messages
         $result = $wpdb->query("UPDATE {$table} SET status='queued',last_error='',updated_at='" . esc_sql(current_time('mysql', true)) . "' WHERE {$where}");
         if ($result === 1) {
             self::schedule_outbound_queue();
-            self::set_compose_notice(__('The failed message was queued for another delivery attempt.', 'cm-fido'), 'success');
+            self::set_mail_notice(__('The failed message was queued for another delivery attempt.', 'cm-fido'), 'success');
+            self::redirect_to_inbox();
         } else {
             self::set_compose_notice(__('That failed outgoing message could not be retried.', 'cm-fido'), 'error');
         }
