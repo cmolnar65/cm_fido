@@ -61,6 +61,24 @@ unset CM_FIDO_BINKP_PASSWORD
 
 The probe should report `M_OK secure`. Use the exact same case-sensitive BinkP session password on both systems. Do not put the password itself in the command line or logs.
 
+To exercise inbound file transfer, use `test_script/ftn_binkp_payload_probe.php`. It builds a small Type-2 packet in memory with a synthetic private message to `Sysop`, connects from `1:999/998` to the server's `1:999/999`, and sends that packet using BinkP. The server's `M_GOT` response confirms it accepted and staged the file; it does not mean that the message was delivered into a mail store. If the server has an FTN packet password saved for the laptop peer, pass that secret through a second environment variable as shown:
+
+```sh
+read -r -s -p 'BinkP password: ' CM_FIDO_BINKP_PASSWORD
+printf '\n'
+export CM_FIDO_BINKP_PASSWORD
+read -r -s -p 'FTN packet password (press Enter if none is configured): ' CM_FIDO_PACKET_PASSWORD
+printf '\n'
+export CM_FIDO_PACKET_PASSWORD
+php test_script/ftn_binkp_payload_probe.php cmolnar.com \
+  --from=1:999/998 --to=1:999/999 --expect=1:999/999 \
+  --password-env=CM_FIDO_BINKP_PASSWORD \
+  --packet-password-env=CM_FIDO_PACKET_PASSWORD
+unset CM_FIDO_BINKP_PASSWORD CM_FIDO_PACKET_PASSWORD
+```
+
+The script sends one generated packet and does not read arbitrary files from your laptop. The packet password is uppercased to match the plugin's FTN packet-password storage convention. If no FTN packet password is configured for the peer, omit `--packet-password-env` and leave that variable out. After the probe, check `/var/lib/cm-fido/handshakes.jsonl` and the configured inbound directory for the packet's validation status.
+
 ## Install and start the Linux BinkP receive listener
 
 The WordPress plugin supplies the PHP worker and a systemd unit template. WordPress activation does not start a network listener; a Linux administrator installs and manages the service separately. The listener needs PHP CLI and an available TCP port, normally 24554. It runs as an unprivileged service account, stores its JSONL log outside the web root in `/var/lib/cm-fido/handshakes.jsonl`, and creates the configured inbound directory on startup if it does not exist. The service account must be able to write to the configured path. After changing plugin files or the receive directory, restart `cm-fido-binkp` so the running worker reloads the code and settings.
