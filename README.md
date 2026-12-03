@@ -19,6 +19,7 @@ This first version does not yet connect to a mailer, send or receive packets, st
 - **Primary and additional AKAs** — local FTN addresses advertised in `ADR` and used as packet origin addresses. Use assigned addresses; a point number and domain are optional.
 - **City, state/province, country** — combined to form the BinkP `LOC` value.
 - **Inbound hostname and port** — optional advertised endpoint, when a separate BinkP mailer accepts inbound sessions. The common port default is 24554.
+- **PHN contact value** — optional BinkP greeting field for a published phone/contact value.
 - **NDL capability string** — BinkP session capability description, defaulting to `115200,TCP,BINKP`.
 
 The plugin derives `VER` from its name and version and uses the WordPress site timezone for session and message timestamps. The transport layer is planned to use Type-2+ packet addressing. Remote session credentials and packet passwords belong to individual node/link records, not to the system-wide settings page.
