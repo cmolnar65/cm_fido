@@ -112,6 +112,77 @@ final class CM_FIDO_Nodelist
         return is_array($row) ? $row : null;
     }
 
+    /**
+     * Return nodelist Hub then Host route candidates for a node in the local zone.
+     * The parser preserves source order in the row IDs, which identifies the
+     * Hub segment containing a destination node.
+     *
+     * @param string $address Final recipient AKA.
+     * @param int    $local_zone The zone of the system sending the message.
+     * @return array<int, array{address:string,type:string}>
+     */
+    public static function routing_candidates(string $address, int $local_zone): array
+    {
+        global $wpdb;
+        $address = strtolower(trim($address));
+        if (strpos($address, '@') !== false && !preg_match('/@fidonet$/', $address)) {
+            return [];
+        }
+        $address = preg_replace('/@fidonet$/', '', $address);
+        if (!preg_match('/^(\d+):(\d+)\/(\d+)(?:\.(\d+))?$/', $address, $parts)) {
+            return [];
+        }
+        $zone = (int) $parts[1];
+        $net = (int) $parts[2];
+        $node = (int) $parts[3];
+        $point = isset($parts[4]) ? (int) $parts[4] : 0;
+        if ($zone < 1 || $zone !== $local_zone || $net > 32767 || $node > 32767 || $point > 32767) {
+            return [];
+        }
+
+        $table = self::table_name();
+        $entry = $wpdb->get_row($wpdb->prepare(
+            "SELECT id,entry_type,status FROM {$table} WHERE zone=%d AND net=%d AND node=%d ORDER BY entry_type='node' DESC,id DESC LIMIT 1",
+            $zone,
+            $net,
+            $node
+        ), ARRAY_A);
+        if (!is_array($entry) || !in_array((string) $entry['entry_type'], ['node', 'hub'], true) || strtolower((string) $entry['status']) === 'down') {
+            return [];
+        }
+
+        $candidates = [];
+        if ((string) $entry['entry_type'] === 'node') {
+            $hub = $wpdb->get_var($wpdb->prepare(
+                "SELECT node FROM {$table} WHERE zone=%d AND net=%d AND entry_type=%s AND id<%d ORDER BY id DESC LIMIT 1",
+                $zone,
+                $net,
+                'hub',
+                (int) $entry['id']
+            ));
+            if ($hub !== null) {
+                $hub_address = sprintf('%d:%d/%d', $zone, $net, (int) $hub);
+                if ($hub_address !== $address) {
+                    $candidates[] = ['address' => $hub_address, 'type' => 'hub'];
+                }
+            }
+        }
+
+        $host = $wpdb->get_var($wpdb->prepare(
+            "SELECT node FROM {$table} WHERE zone=%d AND net=%d AND entry_type=%s ORDER BY id ASC LIMIT 1",
+            $zone,
+            $net,
+            'host'
+        ));
+        if ($host !== null) {
+            $host_address = sprintf('%d:%d/%d', $zone, $net, (int) $host);
+            if ($host_address !== $address && !in_array($host_address, array_column($candidates, 'address'), true)) {
+                $candidates[] = ['address' => $host_address, 'type' => 'host'];
+            }
+        }
+        return $candidates;
+    }
+
     /** Extract a node's advertised BinkP endpoint from its nodelist flags. */
     public static function connection_details(array $entry): array
     {
@@ -413,6 +484,9 @@ final class CM_FIDO_Nodelist
             'last_error' => '',
         ];
         update_option(self::OPTION_NAME, $state, false);
+        if (class_exists('CM_FIDO_Messages')) {
+            CM_FIDO_Messages::routes_updated();
+        }
 
         return [
             'changed' => true,

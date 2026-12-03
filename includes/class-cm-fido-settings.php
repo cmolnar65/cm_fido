@@ -510,6 +510,9 @@ final class CM_FIDO_Settings
         } else {
             update_option(self::NODES_OPTION_NAME, $clean, false);
             self::set_nodes_notice('success', [__('Remote-node credentials saved. Password fields remain blank when you return to this page.', 'cm-fido')]);
+            if (class_exists('CM_FIDO_Messages')) {
+                CM_FIDO_Messages::routes_updated();
+            }
         }
 
         wp_safe_redirect(add_query_arg('page', self::PAGE_SLUG, admin_url('options-general.php')));
@@ -688,7 +691,7 @@ final class CM_FIDO_Settings
         ?>
         <hr />
         <h2><?php echo esc_html__('Outbound netmail routes', 'cm-fido'); ?></h2>
-        <p><?php echo esc_html__('A route maps the final recipient address to a configured BinkP next hop. Rules are checked from most specific to least specific: exact address, net, zone, then default. A matching explicit rule takes precedence over direct delivery. Without a matching route, an enabled peer whose AKA equals the recipient can be used directly.', 'cm-fido'); ?></p>
+        <p><?php echo esc_html__('A route maps the final recipient address to a configured BinkP next hop. Rules are checked from most specific to least specific: exact address, net, zone, then default. A matching explicit rule takes precedence over direct delivery. Without a matching rule, an enabled peer whose AKA equals the recipient can be used directly. If the recipient is listed in your local zone, the plugin can then select its Hub or net Host from the nodelist when that system is an enabled peer.', 'cm-fido'); ?></p>
         <p><?php echo esc_html__('For a zone gateway, set Message routing AKA to the gateway address when that system expects the message header to be routed to the gate. Leave it blank for ordinary routing; INTL always retains the final destination and local origin.', 'cm-fido'); ?></p>
         <?php if ($nodes === []) : ?>
             <div class="notice notice-warning inline"><p><?php echo esc_html__('Add and enable at least one remote BinkP peer before configuring routes.', 'cm-fido'); ?></p></div>

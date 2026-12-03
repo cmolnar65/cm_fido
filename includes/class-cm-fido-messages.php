@@ -639,6 +639,27 @@ final class CM_FIDO_Messages
                 'message_address' => '',
             ];
         }
+
+        // Use the local-zone Hub segment, then the net Host, only when the
+        // nodelist identifies one of those targets and it is a configured peer.
+        $settings = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
+        $local_aka = self::canonical_aka((string) ($settings['primary_aka'] ?? ''));
+        if ($local_aka !== null && class_exists('CM_FIDO_Nodelist')) {
+            [$local_zone] = self::address_parts((string) preg_replace('/@[^@]+$/', '', $local_aka));
+            foreach (CM_FIDO_Nodelist::routing_candidates($recipient, $local_zone) as $candidate) {
+                $next_hop = self::canonical_aka((string) ($candidate['address'] ?? ''));
+                if ($next_hop === null || !isset($peers[$next_hop])) {
+                    continue;
+                }
+                return [
+                    'node' => $peers[$next_hop],
+                    'next_hop_address' => $next_hop,
+                    'route_id' => 'nodelist-' . (string) ($candidate['type'] ?? 'host'),
+                    'message_address' => '',
+                ];
+            }
+        }
+
         foreach ($matches as $match) {
             if ($match['specificity'] !== 1) {
                 continue;
