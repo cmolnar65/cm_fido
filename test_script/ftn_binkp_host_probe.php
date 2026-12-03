@@ -18,8 +18,8 @@ const HOST_PROBE_M_NUL = 0;
 const HOST_PROBE_M_ADR = 1;
 const HOST_PROBE_M_PWD = 2;
 const HOST_PROBE_M_OK = 4;
-const HOST_PROBE_M_ERR = 5;
-const HOST_PROBE_M_BSY = 6;
+const HOST_PROBE_M_ERR = 7;
+const HOST_PROBE_M_BSY = 8;
 const HOST_PROBE_COMMAND_BIT = 0x8000;
 const HOST_PROBE_MAX_FRAME = 32767;
 
@@ -37,11 +37,14 @@ Options:
   --from=FTN-ADDRESS  Local AKA (default: 1:999/999@fidonet)
   --expect=FTN-ADDRESS
                       Require this AKA in the remote M_ADR response
+  --password-env=NAME  Read the BinkP secret from this environment variable
+                       and answer a CRAM-MD5 challenge
   --timeout=SECONDS   Connect/read timeout (default: 15, max: 120)
   --help              Show this help
 
-The probe sends M_PWD "-". A successful response is unauthenticated and
-confirms only the BinkP handshake; no packet files are exchanged.
+Without --password-env the probe sends M_PWD "-". With --password-env it
+uses the named environment variable to answer CRAM-MD5. No packet files are
+exchanged.
 TXT;
     fwrite(STDOUT, $help . "\n");
 }
@@ -60,6 +63,7 @@ function host_probe_options(array $argv): array
         'port' => 24554,
         'from' => '1:999/999@fidonet',
         'expect' => null,
+        'password_env' => null,
         'timeout' => 15,
         'help' => false,
     ];
@@ -72,6 +76,8 @@ function host_probe_options(array $argv): array
             $options['from'] = substr($argument, 7);
         } elseif (strpos($argument, '--expect=') === 0) {
             $options['expect'] = substr($argument, 9);
+        } elseif (strpos($argument, '--password-env=') === 0) {
+            $options['password_env'] = substr($argument, 15);
         } elseif (strpos($argument, '--timeout=') === 0) {
             $options['timeout'] = (int) substr($argument, 10);
         } elseif (strpos($argument, '-') === 0) {
@@ -232,6 +238,9 @@ try {
     if ($options['timeout'] < 1 || $options['timeout'] > 120) {
         host_probe_fail('--timeout must be between 1 and 120 seconds.');
     }
+    if ($options['password_env'] !== null && !preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $options['password_env'])) {
+        host_probe_fail('--password-env must be a valid environment variable name.');
+    }
 
     $connect_host = strpos($host, ':') !== false ? '[' . $host . ']' : $host;
     $errno = 0;
@@ -261,13 +270,19 @@ try {
 
     $remote_addresses = [];
     $remote_info = [];
+    $challenge_hex = null;
     while ($remote_addresses === []) {
         $frame = host_probe_read_frame($stream);
         if ($frame['type'] !== 'command') {
             host_probe_fail('Received a data frame during the handshake.');
         }
         if ($frame['id'] === HOST_PROBE_M_NUL) {
-            $remote_info[] = host_probe_clean_text($frame['argument']);
+            $info = host_probe_clean_text($frame['argument']);
+            if (preg_match('/(?:^|\s)CRAM-MD5-([a-f0-9]{32})(?=$|\s)/i', $info, $challenge_match)) {
+                $challenge_hex = strtolower($challenge_match[1]);
+                $info = preg_replace('/CRAM-MD5-[a-f0-9]{32}/i', 'CRAM-MD5-[challenge]', $info) ?? $info;
+            }
+            $remote_info[] = $info;
             continue;
         }
         if ($frame['id'] === HOST_PROBE_M_ADR) {
@@ -308,8 +323,26 @@ try {
         fwrite(STDOUT, 'Expected remote AKA matched: ' . $options['expect'] . "\n");
     }
 
-    host_probe_send_command($stream, HOST_PROBE_M_PWD, '-');
-    fwrite(STDOUT, 'Sent the no-password marker. Waiting for M_OK.' . PHP_EOL);
+    if ($options['password_env'] !== null) {
+        $password = getenv($options['password_env']);
+        if (!is_string($password) || $password === '') {
+            host_probe_fail('Environment variable ' . $options['password_env'] . ' is empty or unset.');
+        }
+        if ($challenge_hex === null) {
+            host_probe_fail('Remote did not advertise a CRAM-MD5 challenge.');
+        }
+        $challenge = hex2bin($challenge_hex);
+        if ($challenge === false) {
+            host_probe_fail('Remote sent an invalid CRAM-MD5 challenge.');
+        }
+        $response = 'CRAM-MD5-' . hash_hmac('md5', $challenge, $password);
+        host_probe_send_command($stream, HOST_PROBE_M_PWD, $response);
+        unset($password, $response);
+        fwrite(STDOUT, 'Sent a CRAM-MD5 response. Waiting for M_OK.' . PHP_EOL);
+    } else {
+        host_probe_send_command($stream, HOST_PROBE_M_PWD, '-');
+        fwrite(STDOUT, 'Sent the no-password marker. Waiting for M_OK.' . PHP_EOL);
+    }
 
     while (true) {
         $frame = host_probe_read_frame($stream);
@@ -320,7 +353,8 @@ try {
             continue;
         }
         if ($frame['id'] === HOST_PROBE_M_OK) {
-            fwrite(STDOUT, 'BinkP handshake succeeded: M_OK ' . host_probe_clean_text($frame['argument']) . "\n");
+            $security = host_probe_clean_text($frame['argument']);
+            fwrite(STDOUT, 'BinkP handshake succeeded: M_OK ' . $security . "\n");
             fwrite(STDOUT, "Handshake probe complete; no packet files were exchanged.\n");
             break;
         }

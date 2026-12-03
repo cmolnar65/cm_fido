@@ -3,9 +3,9 @@
 /**
  * Handshake-only BinkP answering-side listener for Fido For WordPress.
  *
- * This proof-of-concept accepts only the no-password marker, records the
- * announced identity as unverified, replies M_OK non-secure, then closes the
- * connection before any packet/file transfer begins.
+ * This proof-of-concept authenticates configured peers with BinkP CRAM-MD5,
+ * permits no-password probes for unconfigured peers, then closes before any
+ * packet/file transfer begins.
  */
 
 declare(strict_types=1);
@@ -14,8 +14,8 @@ const CM_FIDO_BINKP_NUL = 0;
 const CM_FIDO_BINKP_ADR = 1;
 const CM_FIDO_BINKP_PWD = 2;
 const CM_FIDO_BINKP_OK = 4;
-const CM_FIDO_BINKP_ERR = 5;
-const CM_FIDO_BINKP_BSY = 6;
+const CM_FIDO_BINKP_ERR = 7;
+const CM_FIDO_BINKP_BSY = 8;
 const CM_FIDO_BINKP_COMMAND_BIT = 0x8000;
 const CM_FIDO_BINKP_MAX_FRAME = 32767;
 
@@ -45,8 +45,10 @@ Options:
   --once               Handle one connection, then exit
   --help               Show this help
 
-Only M_PWD "-" is accepted. Credentials are never logged. This worker does
-not accept or save packet files; it closes immediately after M_OK.
+Configured peers with a BinkP session password must authenticate with
+CRAM-MD5. No-password probes remain available for unconfigured peers.
+Credentials and challenge responses are never logged. This worker does not
+accept or save packet files; it closes immediately after M_OK.
 TXT;
     fwrite(STDOUT, $text . "\n");
 }
@@ -188,6 +190,30 @@ function cm_fido_binkp_load_system(array $options): array
         cm_fido_binkp_fail('Set a primary FTN address in the Fido For WordPress settings before starting the listener.');
     }
 
+    $peer_nodes = get_option('cm_fido_nodes', []);
+    if (!is_array($peer_nodes)) {
+        $peer_nodes = [];
+    }
+    $peers = [];
+    foreach ($peer_nodes as $node) {
+        if (!is_array($node) || !isset($node['address'])) {
+            continue;
+        }
+        $address = cm_fido_binkp_canonical_address((string) $node['address']);
+        if ($address === null) {
+            continue;
+        }
+        $password = (string) ($node['binkp_password'] ?? '');
+        if (strlen($password) > 255 || preg_match('/[^\x20-\x7E]/', $password)) {
+            cm_fido_binkp_fail('A saved BinkP session password is malformed. Correct the remote-node credentials.');
+        }
+        $peers[$address] = [
+            'address' => $address,
+            'enabled' => isset($node['enabled']) && (string) $node['enabled'] === '1',
+            'binkp_password' => $password,
+        ];
+    }
+
     $location_parts = [];
     foreach (['location_city', 'location_state', 'location_country'] as $key) {
         $value = cm_fido_binkp_clean_text((string) ($settings[$key] ?? ''), 100);
@@ -207,12 +233,67 @@ function cm_fido_binkp_load_system(array $options): array
         'sysop_name' => cm_fido_binkp_clean_text((string) ($settings['sysop_name'] ?? ''), 200) ?: 'Sysop',
         'location' => $location_parts ? implode(', ', $location_parts) : 'Unknown',
         'akas' => $akas,
+        'peers' => $peers,
         'ndl' => cm_fido_binkp_clean_text((string) ($settings['ndl_capabilities'] ?? '115200,TCP,BINKP'), 120),
         'phn' => cm_fido_binkp_clean_text((string) ($settings['binkp_phn'] ?? ''), 120),
         'port' => $port,
         'version' => $version,
         'timezone' => function_exists('wp_timezone_string') ? (string) wp_timezone_string() : 'UTC',
     ];
+}
+
+/** Normalize an FTN address for safe matching, defaulting an omitted domain. */
+function cm_fido_binkp_canonical_address(string $address): ?string
+{
+    if (!preg_match('/^(\d{1,5}):(\d{1,5})\/(\d{1,5})(?:\.(\d{1,5}))?(?:@([A-Za-z0-9._-]{1,64}))?$/', trim($address), $matches)) {
+        return null;
+    }
+    foreach ([1, 2, 3, 4] as $index) {
+        if (isset($matches[$index]) && $matches[$index] !== '' && (int) $matches[$index] > 65535) {
+            return null;
+        }
+    }
+    $canonical = (int) $matches[1] . ':' . (int) $matches[2] . '/' . (int) $matches[3];
+    if (isset($matches[4]) && $matches[4] !== '') {
+        $canonical .= '.' . (int) $matches[4];
+    }
+    $canonical .= '@' . strtolower((string) ($matches[5] ?? 'fidonet'));
+    return $canonical;
+}
+
+/** Find configured peer records matching any address announced by the caller. */
+function cm_fido_binkp_match_peers(array $remote_akas, array $peers): array
+{
+    $matches = [];
+    foreach ($remote_akas as $aka) {
+        $canonical = cm_fido_binkp_canonical_address((string) $aka);
+        if ($canonical !== null && isset($peers[$canonical])) {
+            $matches[$canonical] = $peers[$canonical];
+        }
+    }
+    if (count($matches) > 1) {
+        $first = reset($matches);
+        foreach ($matches as $match) {
+            if ($match['enabled'] !== $first['enabled'] || $match['binkp_password'] !== $first['binkp_password']) {
+                cm_fido_binkp_fail('The remote announced multiple configured nodes with conflicting authentication settings.');
+            }
+        }
+    }
+    return $matches ? reset($matches) : [];
+}
+
+/** Verify a BinkP CRAM-MD5 response against a per-node session password. */
+function cm_fido_binkp_verify_cram_md5(string $response, string $challenge_hex, string $password): bool
+{
+    if (!preg_match('/^CRAM-MD5-([a-f0-9]{32})$/i', $response, $matches) || !preg_match('/^[a-f0-9]{32}$/i', $challenge_hex)) {
+        return false;
+    }
+    $challenge = hex2bin($challenge_hex);
+    if ($challenge === false) {
+        return false;
+    }
+    $expected = hash_hmac('md5', $challenge, $password);
+    return hash_equals(strtolower($expected), strtolower($matches[1]));
 }
 
 /** Remove protocol control characters and cap untrusted/display text. */
@@ -319,6 +400,9 @@ function cm_fido_binkp_record_nul(array &$event, string $argument): void
     $value = (string) ($parts[1] ?? '');
     $allowed = ['SYS', 'ZYZ', 'LOC', 'NDL', 'TIME', 'VER', 'OPT', 'PHN', 'TRF', 'OPM'];
     if (in_array($key, $allowed, true)) {
+        if ($key === 'OPT') {
+            $value = preg_replace('/CRAM-(?:MD5|SHA1)-[a-f0-9]+/i', 'CRAM-[challenge-redacted]', $value) ?? $value;
+        }
         $event['remote_info'][$key] = cm_fido_binkp_clean_text($value, 256);
     }
 }
@@ -359,13 +443,14 @@ function cm_fido_binkp_syslog_event(array $event, bool $enabled): void
     ];
     $message = json_encode($summary, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     if ($message !== false) {
-        syslog($event['result'] === 'handshake_complete_unsecured' ? LOG_INFO : LOG_WARNING, 'BinkP handshake ' . $message);
+        syslog(in_array($event['result'], ['handshake_complete_authenticated', 'handshake_complete_unsecured'], true) ? LOG_INFO : LOG_WARNING, 'BinkP handshake ' . $message);
     }
 }
 
 /** Send the answering system's greeting and local address list. */
-function cm_fido_binkp_send_greeting($stream, array $system): void
+function cm_fido_binkp_send_greeting($stream, array $system, string $challenge_hex): void
 {
+    cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_NUL, 'OPT CRAM-MD5-' . $challenge_hex);
     cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_NUL, 'SYS ' . $system['bbs_name']);
     cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_NUL, 'ZYZ ' . $system['sysop_name']);
     cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_NUL, 'LOC ' . $system['location']);
@@ -400,6 +485,7 @@ function cm_fido_binkp_handle_client($client, array $system, array $options): vo
         'remote_akas' => [],
         'remote_info' => [],
         'authentication' => 'not-received',
+        'remote_node' => '',
         'authenticated' => false,
         'identity_verified' => false,
         'file_exchange' => false,
@@ -408,11 +494,13 @@ function cm_fido_binkp_handle_client($client, array $system, array $options): vo
     ];
     stream_set_timeout($client, (int) $options['timeout']);
     stream_set_blocking($client, true);
-    $password_marker_seen = false;
+    $password_seen = false;
     $address_seen = false;
+    $password_argument = '';
+    $challenge_hex = bin2hex(random_bytes(16));
 
     try {
-        cm_fido_binkp_send_greeting($client, $system);
+        cm_fido_binkp_send_greeting($client, $system, $challenge_hex);
         while (true) {
             $frame = cm_fido_binkp_read_frame($client);
             if ($frame['type'] !== 'command') {
@@ -429,16 +517,12 @@ function cm_fido_binkp_handle_client($client, array $system, array $options): vo
                 $event['remote_akas'] = cm_fido_binkp_parse_addresses($argument);
                 $address_seen = true;
             } elseif ($id === CM_FIDO_BINKP_PWD) {
-                if ($argument === '-') {
-                    $password_marker_seen = true;
-                    $event['authentication'] = 'no-password';
-                } else {
-                    $event['authentication'] = (stripos($argument, 'CRAM-') === 0) ? 'unsupported-cram-response' : 'password-provided';
-                    $event['result'] = 'rejected';
-                    $event['reason'] = 'This proof-of-concept listener accepts only the no-password marker.';
-                    cm_fido_binkp_send_command($client, CM_FIDO_BINKP_ERR, 'Handshake-only listener has no peer credentials configured');
-                    return;
+                if ($password_seen) {
+                    cm_fido_binkp_fail('Remote sent more than one password frame.');
                 }
+                $password_seen = true;
+                $password_argument = $argument;
+                $event['authentication'] = $argument === '-' ? 'no-password' : (stripos($argument, 'CRAM-') === 0 ? 'cram-md5' : 'password-provided');
             } elseif ($id === CM_FIDO_BINKP_ERR || $id === CM_FIDO_BINKP_BSY) {
                 $event['result'] = $id === CM_FIDO_BINKP_BSY ? 'remote_busy' : 'remote_error';
                 $event['reason'] = 'Remote ended the handshake with a status frame.';
@@ -450,10 +534,39 @@ function cm_fido_binkp_handle_client($client, array $system, array $options): vo
                 return;
             }
 
-            if ($address_seen && $password_marker_seen) {
-                cm_fido_binkp_send_command($client, CM_FIDO_BINKP_OK, 'non-secure');
-                $event['result'] = 'handshake_complete_unsecured';
-                $event['reason'] = 'M_OK non-secure sent; connection closed before file transfer.';
+            if ($address_seen && $password_seen) {
+                $peer = cm_fido_binkp_match_peers($event['remote_akas'], $system['peers']);
+                $event['remote_node'] = $peer['address'] ?? '';
+                if ($peer && !$peer['enabled']) {
+                    $event['result'] = 'rejected';
+                    $event['reason'] = 'The matching remote node is disabled.';
+                    cm_fido_binkp_send_command($client, CM_FIDO_BINKP_ERR, 'Remote node is disabled');
+                    return;
+                }
+
+                $authenticated = false;
+                if ($peer && $peer['binkp_password'] !== '') {
+                    if (!cm_fido_binkp_verify_cram_md5($password_argument, $challenge_hex, $peer['binkp_password'])) {
+                        $event['result'] = 'rejected';
+                        $event['reason'] = 'The configured node requires a valid BinkP CRAM-MD5 password response.';
+                        cm_fido_binkp_send_command($client, CM_FIDO_BINKP_ERR, 'Authentication failed');
+                        return;
+                    }
+                    $authenticated = true;
+                } elseif ($password_argument !== '-') {
+                    $event['result'] = 'rejected';
+                    $event['reason'] = 'No BinkP session password is configured for this remote node.';
+                    cm_fido_binkp_send_command($client, CM_FIDO_BINKP_ERR, 'No password is configured for this node');
+                    return;
+                }
+
+                cm_fido_binkp_send_command($client, CM_FIDO_BINKP_OK, $authenticated ? 'secure' : 'non-secure');
+                $event['authenticated'] = $authenticated;
+                $event['identity_verified'] = $authenticated;
+                $event['result'] = $authenticated ? 'handshake_complete_authenticated' : 'handshake_complete_unsecured';
+                $event['reason'] = $authenticated
+                    ? 'M_OK secure sent; connection closed before file transfer.'
+                    : 'M_OK non-secure sent; connection closed before file transfer.';
                 return;
             }
         }
@@ -512,7 +625,7 @@ if ($server === false) {
 stream_set_blocking($server, true);
 @umask(0027);
 fwrite(STDOUT, sprintf("BinkP handshake-only listener on %s:%d; log=%s; syslog=%s\n", $listen, $port, $options['log'], $options['syslog'] ? 'on' : 'off'));
-fwrite(STDOUT, "No-password handshakes only; no packet files are accepted.\n");
+fwrite(STDOUT, "Configured node passwords use CRAM-MD5; no packet files are accepted.\n");
 
 while (true) {
     $client = @stream_socket_accept($server, 1);
