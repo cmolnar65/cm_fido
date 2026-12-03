@@ -10,9 +10,9 @@ Group=www-data
 UMask=0027
 StateDirectory=cm-fido
 StateDirectoryMode=0750
-WorkingDirectory=/var/www/wordpress
+WorkingDirectory=/
 Environment=WP_SERVER_NAME=example.com
-ExecStart=/usr/bin/php /var/www/wordpress/wp-content/plugins/cm_fido/worker/cm-fido-binkp-worker.php --wp-path=/var/www/wordpress --listen=0.0.0.0 --timeout=15 --log=/var/lib/cm-fido/handshakes.jsonl --syslog
+ExecStart=/usr/bin/php /var/www/wordpress/wp-content/plugins/cm_fido/worker/cm-fido-binkp-worker.php --listen=0.0.0.0 --timeout=15 --log=/var/lib/cm-fido/handshakes.jsonl --syslog
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true

@@ -37,7 +37,7 @@ The WordPress plugin supplies the PHP worker and a systemd unit template. WordPr
    sudo cp /var/www/wordpress/wp-content/plugins/cm_fido/worker/cm-fido-binkp.service /etc/systemd/system/cm-fido-binkp.service
    ```
 
-   Replace `/var/www/wordpress` in the unit with the WordPress installation root. Replace `example.com` with the hostname used by the WordPress site. Adjust `/usr/bin/php`, `User=www-data`, and `Group=www-data` for the host. The service account must be able to read WordPress and write to `/var/lib/cm-fido`.
+   Replace the worker path `/var/www/wordpress/wp-content/plugins/cm_fido/worker/cm-fido-binkp-worker.php` with the installed plugin path. Replace `example.com` with the hostname used by the WordPress site. Adjust `/usr/bin/php`, `User=www-data`, and `Group=www-data` for the host. The worker automatically searches upward from its own installed location for `wp-load.php`, so no WordPress root argument is needed in the service. The service account must be able to read WordPress and write to `/var/lib/cm-fido`.
 4. Start the listener:
 
    ```sh
