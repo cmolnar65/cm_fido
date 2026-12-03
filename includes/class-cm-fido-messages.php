@@ -25,6 +25,7 @@ final class CM_FIDO_Messages
         add_action('init', [self::class, 'maybe_install'], 0);
         add_action('admin_post_cm_fido_send_netmail', [self::class, 'submit_outgoing']);
         add_action('admin_post_cm_fido_retry_netmail', [self::class, 'retry_outgoing']);
+        add_action('admin_post_cm_fido_delete_netmail', [self::class, 'delete_incoming']);
         add_action(self::OUTBOUND_CRON_HOOK, [self::class, 'process_outbound_queue']);
     }
 
@@ -362,6 +363,32 @@ final class CM_FIDO_Messages
         self::redirect_to_compose();
     }
 
+    /** Delete an inbound message owned by the current user, or any message for an admin. */
+    public static function delete_incoming(): void
+    {
+        if (!is_user_logged_in()) {
+            auth_redirect();
+        }
+        check_admin_referer('cm_fido_delete_netmail');
+        $id = absint($_POST['message_id'] ?? 0);
+        if ($id < 1) {
+            self::set_mail_notice(__('The selected message could not be deleted.', 'cm-fido'), 'error');
+            self::redirect_to_inbox();
+        }
+
+        global $wpdb;
+        $where = current_user_can('manage_options')
+            ? $wpdb->prepare('id=%d', $id)
+            : $wpdb->prepare('id=%d AND recipient_user_id=%d', $id, get_current_user_id());
+        $deleted = $wpdb->query('DELETE FROM ' . self::table_name() . ' WHERE ' . $where);
+        if ($deleted === 1) {
+            self::set_mail_notice(__('Netmail message deleted.', 'cm-fido'), 'success');
+        } else {
+            self::set_mail_notice(__('The selected message could not be deleted.', 'cm-fido'), 'error');
+        }
+        self::redirect_to_inbox();
+    }
+
     /** Send the oldest queued message. Called by WP-Cron after a compose action. */
     public static function process_outbound_queue(): void
     {
@@ -686,6 +713,12 @@ final class CM_FIDO_Messages
         echo '<header class="cm-fido-mail-heading"><div class="cm-fido-mail-title-row"><h1>' . esc_html__('Netmail inbox', 'cm-fido') . '</h1><a class="cm-fido-mail-button cm-fido-mail-primary" href="' . esc_url(home_url('/cm-fido/netmail/compose/')) . '">' . esc_html__('Compose netmail', 'cm-fido') . '</a></div>';
         if ($admin) { echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Administrator view: all delivered, unmatched, and unverified Sysop netmail.', 'cm-fido') . '</p>'; }
         echo '</header>';
+        $notice = get_transient('cm_fido_mail_notice_' . get_current_user_id());
+        if (is_array($notice) && isset($notice['message'])) {
+            $notice_class = ($notice['type'] ?? '') === 'success' ? 'cm-fido-compose-success' : 'cm-fido-compose-error';
+            echo '<div class="' . esc_attr($notice_class) . '" role="status">' . esc_html((string) $notice['message']) . '</div>';
+            delete_transient('cm_fido_mail_notice_' . get_current_user_id());
+        }
         if (!$rows) {
             echo '<div class="cm-fido-mail-empty">' . esc_html__('No netmail messages are available.', 'cm-fido') . '</div>';
         } else {
@@ -698,6 +731,7 @@ final class CM_FIDO_Messages
                 echo '<div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html__('Subject', 'cm-fido') . '</span><a class="cm-fido-message-subject" href="' . esc_url($url) . '">' . esc_html($row->subject !== '' ? $row->subject : __('(no subject)', 'cm-fido')) . '</a>';
                 if ($admin && in_array($row->recipient_status, ['unmatched', 'ambiguous'], true)) { echo '<span class="cm-fido-mail-badge cm-fido-mail-badge-neutral">' . esc_html(sprintf(__('To: %1$s · %2$s', 'cm-fido'), $row->to_name, $row->recipient_status)) . '</span>'; }
                 if ($row->is_unverified) { echo '<span class="cm-fido-mail-badge cm-fido-mail-badge-warning">' . esc_html__('Unverified', 'cm-fido') . '</span>'; }
+                echo self::delete_form((int) $row->id, true);
                 echo '</div>';
                 echo '<time class="cm-fido-message-date" datetime="' . esc_attr(gmdate('c', strtotime($row->received_at . ' UTC'))) . '"><span class="cm-fido-field-label">' . esc_html__('Received', 'cm-fido') . '</span><span>' . esc_html($received) . '</span></time>';
                 echo '</li>';
@@ -729,10 +763,42 @@ final class CM_FIDO_Messages
             delete_transient($notice_key);
         }
         $nodes = self::enabled_nodes();
+        $to_name = '';
+        $subject = '';
+        $body = '';
+        $selected_address = '';
+        $context_notice = '';
+        $reply_id = absint($_GET['reply_to'] ?? 0);
+        $forward_id = absint($_GET['forward'] ?? 0);
+        if ($reply_id > 0 || $forward_id > 0) {
+            $original = self::find_message($reply_id > 0 ? $reply_id : $forward_id);
+            if ($original) {
+                if ($reply_id > 0) {
+                    $to_name = self::truncate_utf8(self::outbound_field((string) $original->from_name), 36);
+                    $selected_address = self::canonical_aka((string) $original->origin_address) ?? '';
+                    $subject = self::reply_subject((string) $original->subject);
+                    $context_notice = __('Replying to the original sender. The quoted text is editable before sending.', 'cm-fido');
+                    if ($selected_address === '' || self::find_enabled_node($selected_address) === null) {
+                        $context_notice = __('The original sender’s node is not enabled for outbound mail. Ask the administrator to configure that node before replying.', 'cm-fido');
+                        $selected_address = '';
+                    }
+                    $body = self::quoted_reply_body($original);
+                } else {
+                    $subject = self::forward_subject((string) $original->subject);
+                    $context_notice = __('Forwarding a quoted copy of the original message. Choose a remote node and enter the recipient name.', 'cm-fido');
+                    $body = self::quoted_forward_body($original);
+                }
+            } else {
+                $context_notice = __('That message is not available to your account.', 'cm-fido');
+            }
+        }
         $user = wp_get_current_user();
         $from = $user->display_name !== '' ? $user->display_name : $user->user_login;
         echo '<a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/netmail/')) . '">← ' . esc_html__('Back to inbox', 'cm-fido') . '</a>';
         echo '<header class="cm-fido-mail-heading"><h1>' . esc_html__('Compose netmail', 'cm-fido') . '</h1><p class="cm-fido-mail-admin-note">' . esc_html__('Messages are private FTN netmail. Delivery is queued and requires an enabled node with a BinkP endpoint.', 'cm-fido') . '</p></header>';
+        if ($context_notice !== '') {
+            echo '<p class="cm-fido-compose-context" role="status">' . esc_html($context_notice) . '</p>';
+        }
         if ($nodes === []) {
             echo '<div class="cm-fido-mail-empty">' . esc_html__('No enabled remote nodes are configured. Ask the site administrator to add the node address and BinkP endpoint in Settings → Fido For WordPress.', 'cm-fido') . '</div>';
             self::render_outbox();
@@ -747,13 +813,13 @@ final class CM_FIDO_Messages
                 <select name="remote_address" required>
                     <option value=""><?php echo esc_html__('Choose an enabled node', 'cm-fido'); ?></option>
                     <?php foreach ($nodes as $node) : ?>
-                        <option value="<?php echo esc_attr($node['address']); ?>"><?php echo esc_html($node['address'] . ' — ' . $node['endpoint_host'] . ':' . $node['endpoint_port']); ?></option>
+                        <option value="<?php echo esc_attr($node['address']); ?>" <?php selected($selected_address, $node['address']); ?>><?php echo esc_html($node['address'] . ' — ' . $node['endpoint_host'] . ':' . $node['endpoint_port']); ?></option>
                     <?php endforeach; ?>
                 </select>
             </label>
             <label>
                 <span><?php echo esc_html__('Recipient name', 'cm-fido'); ?></span>
-                <input type="text" name="to_name" maxlength="36" required autocomplete="off" />
+                <input type="text" name="to_name" maxlength="36" value="<?php echo esc_attr($to_name); ?>" required autocomplete="off" />
                 <small><?php echo esc_html__('Use the recipient’s FTN name, up to 36 bytes.', 'cm-fido'); ?></small>
             </label>
             <label>
@@ -763,12 +829,12 @@ final class CM_FIDO_Messages
             </label>
             <label>
                 <span><?php echo esc_html__('Subject', 'cm-fido'); ?></span>
-                <input type="text" name="subject" maxlength="72" required />
+                <input type="text" name="subject" maxlength="72" value="<?php echo esc_attr($subject); ?>" required />
                 <small><?php echo esc_html__('Maximum 72 bytes.', 'cm-fido'); ?></small>
             </label>
             <label>
                 <span><?php echo esc_html__('Message', 'cm-fido'); ?></span>
-                <textarea name="body" rows="14" maxlength="65536" required></textarea>
+                <textarea name="body" rows="14" maxlength="65536" required><?php echo esc_textarea($body); ?></textarea>
                 <small><?php echo esc_html__('Plain text only, up to 65,536 bytes. HTML is removed.', 'cm-fido'); ?></small>
             </label>
             <div class="cm-fido-compose-actions">
@@ -887,6 +953,110 @@ final class CM_FIDO_Messages
         if ($message->is_unverified) { echo '<p class="cm-fido-message-warning">' . esc_html__('The sender session was not authenticated. Review this message before acting on it.', 'cm-fido') . '</p>'; }
         echo '<div class="cm-fido-message-body">' . esc_html($message->body) . '</div>';
         echo '</article>';
+        $reply_url = add_query_arg('reply_to', (int) $message->id, home_url('/cm-fido/netmail/compose/'));
+        $forward_url = add_query_arg('forward', (int) $message->id, home_url('/cm-fido/netmail/compose/'));
+        echo '<div class="cm-fido-message-actions">';
+        if (self::canonical_aka((string) $message->origin_address) !== null && self::find_enabled_node((string) $message->origin_address) !== null) {
+            echo '<a class="cm-fido-mail-button cm-fido-mail-primary" href="' . esc_url($reply_url) . '">' . esc_html__('Reply', 'cm-fido') . '</a>';
+        }
+        echo '<a class="cm-fido-mail-button" href="' . esc_url($forward_url) . '">' . esc_html__('Forward', 'cm-fido') . '</a>';
+        echo self::delete_form((int) $message->id, false);
+        echo '</div>';
+        if (self::canonical_aka((string) $message->origin_address) === null || self::find_enabled_node((string) $message->origin_address) === null) {
+            echo '<p class="cm-fido-message-action-note">' . esc_html__('Reply is unavailable because the original sender’s node is not enabled for outbound mail.', 'cm-fido') . '</p>';
+        }
+    }
+
+    /** Render a nonce-protected delete action for an authorized mailbox message. */
+    private static function delete_form(int $message_id, bool $compact): string
+    {
+        ob_start();
+        ?>
+        <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post" class="cm-fido-delete-form<?php echo $compact ? ' cm-fido-delete-form-compact' : ''; ?>" onsubmit="return window.confirm('<?php echo esc_js(__('Delete this netmail message?', 'cm-fido')); ?>');">
+            <input type="hidden" name="action" value="cm_fido_delete_netmail" />
+            <input type="hidden" name="message_id" value="<?php echo (int) $message_id; ?>" />
+            <?php wp_nonce_field('cm_fido_delete_netmail'); ?>
+            <button type="submit" class="cm-fido-mail-button cm-fido-mail-danger"><?php echo esc_html__('Delete', 'cm-fido'); ?></button>
+        </form>
+        <?php
+        return (string) ob_get_clean();
+    }
+
+    /** Add a safe reply prefix without repeating common localized prefixes. */
+    private static function reply_subject(string $subject): string
+    {
+        $subject = self::outbound_field($subject);
+        if ($subject === '') {
+            return 'Re:';
+        }
+        if (!preg_match('/^(?:re|aw|sv)\s*:/iu', $subject)) {
+            $subject = 'Re: ' . $subject;
+        }
+        return self::truncate_utf8($subject, 72);
+    }
+
+    /** Add a forward prefix to the existing subject. */
+    private static function forward_subject(string $subject): string
+    {
+        $subject = self::outbound_field($subject);
+        if ($subject === '') {
+            return 'Fwd:';
+        }
+        if (!preg_match('/^(?:fwd|fw)\s*:/iu', $subject)) {
+            $subject = 'Fwd: ' . $subject;
+        }
+        return self::truncate_utf8($subject, 72);
+    }
+
+    /** Quote original text line-by-line without exceeding the outbound size limit. */
+    private static function quote_body(string $body, string $prefix): string
+    {
+        $body = str_replace(["\r\n", "\r", "\0"], ["\n", "\n", ''], $body);
+        $result = $prefix;
+        $lines = explode("\n", $body);
+        foreach ($lines as $line) {
+            $quoted_line = '> ' . $line . "\n";
+            $remaining = self::MAX_OUTBOUND_BODY_BYTES - strlen($result);
+            $marker = "\n[Quoted text truncated]\n";
+            if ($remaining < strlen($marker)) {
+                break;
+            }
+            if (strlen($quoted_line) > $remaining) {
+                $result .= self::truncate_utf8($quoted_line, $remaining - strlen($marker)) . $marker;
+                break;
+            }
+            $result .= $quoted_line;
+        }
+        return $result;
+    }
+
+    private static function quoted_reply_body($message): string
+    {
+        $date = get_date_from_gmt($message->received_at, get_option('date_format') . ' ' . get_option('time_format'));
+        $prefix = sprintf(__('On %1$s, %2$s wrote:', 'cm-fido'), $date, $message->from_name !== '' ? $message->from_name : __('the sender', 'cm-fido')) . "\n";
+        return self::quote_body((string) $message->body, $prefix);
+    }
+
+    private static function quoted_forward_body($message): string
+    {
+        $date = get_date_from_gmt($message->received_at, get_option('date_format') . ' ' . get_option('time_format'));
+        $prefix = "---------- Forwarded netmail ----------\n" .
+            sprintf(__('From: %s', 'cm-fido'), (string) $message->from_name) . "\n" .
+            sprintf(__('To: %s', 'cm-fido'), (string) $message->to_name) . "\n" .
+            sprintf(__('Date: %s', 'cm-fido'), $date) . "\n" .
+            sprintf(__('Subject: %s', 'cm-fido'), (string) $message->subject) . "\n\n";
+        return self::quote_body((string) $message->body, $prefix);
+    }
+
+    private static function set_mail_notice(string $message, string $type): void
+    {
+        set_transient('cm_fido_mail_notice_' . get_current_user_id(), ['message' => $message, 'type' => $type], MINUTE_IN_SECONDS);
+    }
+
+    private static function redirect_to_inbox(): void
+    {
+        wp_safe_redirect(home_url('/cm-fido/netmail/'));
+        exit;
     }
 
     private static function not_found(): void

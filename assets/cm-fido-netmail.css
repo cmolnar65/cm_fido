@@ -103,6 +103,45 @@
     border-radius: 0.45rem;
 }
 
+.cm-fido-compose-context,
+.cm-fido-message-action-note {
+    margin: 0 0 1rem;
+    padding: 0.75rem 0.9rem;
+    border-left: 3px solid #8aa6c1;
+    color: #465564;
+    background: #f1f5f8;
+}
+
+.cm-fido-message-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+    margin-top: 1.25rem;
+}
+
+.cm-fido-delete-form {
+    display: inline-flex;
+    margin: 0;
+}
+
+.cm-fido-delete-form-compact {
+    margin-top: 0.5rem;
+}
+
+.cm-fido-mail-danger {
+    border-color: #a53333;
+    color: #8c2525;
+    background: #fff;
+}
+
+.cm-fido-mail-danger:hover,
+.cm-fido-mail-danger:focus {
+    border-color: #7b1e1e;
+    color: #fff;
+    background: #8c2525;
+}
+
 .cm-fido-compose-success {
     border: 1px solid #a7d6b0;
     color: #205d2e;
