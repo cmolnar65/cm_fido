@@ -594,7 +594,7 @@ final class CM_FIDO_Nodelist
                     <?php endforeach; ?>
                 </select>
             </p>
-            <p class="description"><?php echo esc_html__('Runs at 3:00 a.m. in the WordPress site timezone. Daily checks are recommended for the configured source; the table is rewritten only when the downloaded list content changes. WordPress cron runs when the site receives traffic.', 'cm-fido'); ?></p>
+            <p class="description"><?php echo esc_html__('Runs at 3:00 a.m. in the WordPress site timezone. Daily checks are recommended for the configured source; the table is rewritten only when parsed directory entries change. WordPress cron runs when the site receives traffic.', 'cm-fido'); ?></p>
             <?php submit_button(__('Save nodelist schedule', 'cm-fido'), 'secondary'); ?>
         </form>
 

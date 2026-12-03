@@ -504,7 +504,7 @@ final class CM_FIDO_Settings
         <hr />
         <h2><?php echo esc_html__('Remote-node credentials', 'cm-fido'); ?></h2>
         <p><?php echo esc_html__('Add each remote FTN address and its two independent passwords. The BinkP session password authenticates a mailer session; the FTN packet password is the eight-character password in packet headers.', 'cm-fido'); ?></p>
-        <p class="description"><?php echo esc_html__('Password values are stored in a non-autoloaded WordPress option and never displayed after saving. Leave a password field blank to keep its current value. Use Clear to remove a saved value. These credentials are not yet used by the handshake-only listener.', 'cm-fido'); ?></p>
+        <p class="description"><?php echo esc_html__('Password values are stored in a non-autoloaded WordPress option and never displayed after saving. Leave a password field blank to keep its current value. Use Clear to remove a saved value. The listener uses BinkP session passwords for CRAM-MD5; packet passwords are reserved for packet exchange.', 'cm-fido'); ?></p>
         <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
             <input type="hidden" name="action" value="cm_fido_save_nodes" />
             <?php wp_nonce_field('cm_fido_save_nodes'); ?>

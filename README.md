@@ -44,7 +44,7 @@ Under **Settings → Fido For WordPress → Remote-node credentials**, add one r
 
 Password inputs are blank when the page loads. A blank input keeps the saved value; select **Clear** to erase it. Credentials are stored in a separate, non-autoloaded WordPress database option and are not exposed through the plugin's REST settings. WordPress database backups include option data, so handle those backups as containing credentials.
 
-The listener uses the **BinkP session password** for CRAM-MD5 authentication. The separate packet password is not used until packet exchange is implemented. A node marked disabled is rejected. If a configured node has a BinkP password, the listener requires a valid CRAM-MD5 response and rejects no-password and plaintext attempts.
+The listener uses the **BinkP session password** for CRAM-MD5 authentication. The separate packet password is stored for packet transfer and is not used during the handshake-only stage. A node marked disabled is rejected. If a configured node has a BinkP password, the listener requires a valid CRAM-MD5 response and rejects no-password and plaintext attempts.
 
 For a laptop test, the local command-line probe supports CRAM-MD5 without putting the secret in the command arguments. From the repository checkout, enter the same secret saved for `1:999/998` into a temporary environment variable, then run:
 
