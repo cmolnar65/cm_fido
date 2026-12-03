@@ -309,7 +309,7 @@ try {
     }
 
     host_probe_send_command($stream, HOST_PROBE_M_PWD, '-');
-    fwrite(STDOUT, 'Sent the no-password marker. Waiting for M_OK.\n');
+    fwrite(STDOUT, 'Sent the no-password marker. Waiting for M_OK.' . PHP_EOL);
 
     while (true) {
         $frame = host_probe_read_frame($stream);
