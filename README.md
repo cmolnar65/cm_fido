@@ -25,6 +25,18 @@ This proof of concept does not exchange, accept, or save packet files. It does n
 
 The plugin derives `VER` from its name and version and uses UTC for BinkP `TIME`. Packet passwords and session credentials belong to individual remote-node links. Echo area tags and `SEEN-BY`/`PATH` data belong to individual areas and messages.
 
+## Remote-node credentials
+
+Under **Settings → Fido For WordPress → Remote-node credentials**, add one row for each remote FTN address. For the laptop handshake test, use `1:999/998`; the server's local AKA remains `1:999/999`.
+
+- **BinkP session password** is the password negotiated during the BinkP connection. Use the exact secret configured by the remote peer.
+- **FTN packet password** is the separate password carried in packet headers. It is limited to eight letters or digits and saved in uppercase.
+- **Enabled** records whether the peer should be enabled for later transport use. **Remove node** deletes the row.
+
+Password inputs are blank when the page loads. A blank input keeps the saved value; select **Clear** to erase it. Credentials are stored in a separate, non-autoloaded WordPress database option and are not exposed through the plugin's REST settings. WordPress database backups include option data, so handle those backups as containing credentials.
+
+The current handshake-only listener does not read these settings yet. It still accepts only the no-password marker and rejects password-authenticated sessions. The credential screen prepares the per-node configuration; the next transport change must connect it to BinkP authentication before these values can authenticate the laptop.
+
 ## Install and start the Linux handshake listener
 
 The WordPress plugin supplies the PHP worker and a systemd unit template. WordPress activation does not start a network listener; a Linux administrator installs and manages the service separately. The listener needs PHP CLI and an available TCP port, normally 24554. It runs as an unprivileged service account and stores its JSONL log outside the web root in `/var/lib/cm-fido/handshakes.jsonl`.

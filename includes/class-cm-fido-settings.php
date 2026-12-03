@@ -13,6 +13,7 @@ defined('ABSPATH') || exit;
 final class CM_FIDO_Settings
 {
     const OPTION_NAME = 'cm_fido_settings';
+    const NODES_OPTION_NAME = 'cm_fido_nodes';
     const OPTION_GROUP = 'cm_fido_settings_group';
     const PAGE_SLUG = 'cm-fido-settings';
 
@@ -25,6 +26,7 @@ final class CM_FIDO_Settings
     {
         add_action('admin_menu', [self::class, 'add_menu']);
         add_action('admin_init', [self::class, 'register_settings']);
+        add_action('admin_post_cm_fido_save_nodes', [self::class, 'save_nodes']);
     }
 
     /**
@@ -349,6 +351,205 @@ final class CM_FIDO_Settings
     }
 
     /**
+     * Save remote-node credentials from the separate administrator form.
+     * Password inputs are never pre-populated; blank inputs preserve a saved
+     * value unless the corresponding clear checkbox is selected.
+     *
+     * @return void
+     */
+    public static function save_nodes(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to manage Fido For WordPress node credentials.', 'cm-fido'));
+        }
+        check_admin_referer('cm_fido_save_nodes');
+
+        $submitted = isset($_POST['nodes']) && is_array($_POST['nodes']) ? wp_unslash($_POST['nodes']) : [];
+        $messages = [];
+        if (count($submitted) > 250) {
+            $messages[] = __('A maximum of 250 remote nodes can be saved at once.', 'cm-fido');
+        }
+
+        $current = get_option(self::NODES_OPTION_NAME, []);
+        $current_by_address = [];
+        if (is_array($current)) {
+            foreach ($current as $record) {
+                if (!is_array($record) || empty($record['address'])) {
+                    continue;
+                }
+                $address = self::normalize_aka((string) $record['address']);
+                if ($address !== null && $address !== '') {
+                    if (strpos($address, '@') === false) {
+                        $address .= '@fidonet';
+                    }
+                    $current_by_address[$address] = $record;
+                }
+            }
+        }
+
+        $clean = [];
+        $seen = [];
+        foreach ($submitted as $row) {
+            if (!is_array($row) || !empty($row['remove'])) {
+                continue;
+            }
+            $raw_address = trim(sanitize_text_field((string) ($row['address'] ?? '')));
+            if ($raw_address === '') {
+                continue;
+            }
+            $address = self::normalize_aka($raw_address);
+            if ($address === null || $address === '') {
+                $messages[] = __('A node address is invalid. Use Zone:Net/Node, optionally followed by .Point and @domain.', 'cm-fido');
+                continue;
+            }
+            if (strpos($address, '@') === false) {
+                $address .= '@fidonet';
+            }
+            if (isset($seen[$address])) {
+                $messages[] = __('Each remote node address can appear only once.', 'cm-fido');
+                continue;
+            }
+            $seen[$address] = true;
+            $previous = $current_by_address[$address] ?? [];
+
+            $session_input = trim((string) ($row['binkp_password'] ?? ''));
+            $clear_session = !empty($row['clear_binkp_password']);
+            if ($clear_session && $session_input !== '') {
+                $messages[] = __('For a BinkP password, enter a new value or select Clear, not both.', 'cm-fido');
+                continue;
+            }
+            if ($clear_session) {
+                $session_password = '';
+            } elseif ($session_input === '') {
+                $session_password = (string) ($previous['binkp_password'] ?? '');
+            } elseif (strlen($session_input) > 255 || preg_match('/[^\x20-\x7E]/', $session_input)) {
+                $messages[] = __('BinkP session passwords must be at most 255 printable ASCII characters.', 'cm-fido');
+                continue;
+            } else {
+                $session_password = $session_input;
+            }
+
+            $packet_input = strtoupper(trim((string) ($row['packet_password'] ?? '')));
+            $clear_packet = !empty($row['clear_packet_password']);
+            if ($clear_packet && $packet_input !== '') {
+                $messages[] = __('For a packet password, enter a new value or select Clear, not both.', 'cm-fido');
+                continue;
+            }
+            if ($clear_packet) {
+                $packet_password = '';
+            } elseif ($packet_input === '') {
+                $packet_password = (string) ($previous['packet_password'] ?? '');
+            } elseif (strlen($packet_input) > 8 || !preg_match('/^[A-Z0-9]{1,8}$/', $packet_input)) {
+                $messages[] = __('FTN packet passwords must be 1–8 letters or digits; they are saved in uppercase.', 'cm-fido');
+                continue;
+            } else {
+                $packet_password = $packet_input;
+            }
+
+            $clean[$address] = [
+                'address' => $address,
+                'enabled' => isset($row['enabled']) && (string) $row['enabled'] === '1',
+                'binkp_password' => $session_password,
+                'packet_password' => $packet_password,
+            ];
+        }
+
+        if ($messages !== []) {
+            self::set_nodes_notice('error', $messages);
+        } else {
+            update_option(self::NODES_OPTION_NAME, $clean, false);
+            self::set_nodes_notice('success', [__('Remote-node credentials saved. Password fields remain blank when you return to this page.', 'cm-fido')]);
+        }
+
+        wp_safe_redirect(add_query_arg('page', self::PAGE_SLUG, admin_url('options-general.php')));
+        exit;
+    }
+
+    /** Save a one-time node settings notice for the current administrator. */
+    private static function set_nodes_notice(string $type, array $messages): void
+    {
+        set_transient(
+            'cm_fido_nodes_notice_' . (int) get_current_user_id(),
+            ['type' => $type, 'messages' => $messages],
+            MINUTE_IN_SECONDS
+        );
+    }
+
+    /**
+     * Render the per-node credential editor.
+     *
+     * @return void
+     */
+    private static function render_nodes_editor(): void
+    {
+        $nodes = get_option(self::NODES_OPTION_NAME, []);
+        if (!is_array($nodes)) {
+            $nodes = [];
+        }
+        $nodes = array_values(array_filter($nodes, 'is_array'));
+        $notice_key = 'cm_fido_nodes_notice_' . (int) get_current_user_id();
+        $notice = get_transient($notice_key);
+        if (is_array($notice) && !empty($notice['messages']) && is_array($notice['messages'])) {
+            $notice_class = isset($notice['type']) && $notice['type'] === 'success' ? 'notice-success' : 'notice-error';
+            echo '<div class="notice ' . esc_attr($notice_class) . ' inline"><ul>';
+            foreach ($notice['messages'] as $message) {
+                echo '<li>' . esc_html((string) $message) . '</li>';
+            }
+            echo '</ul></div>';
+            delete_transient($notice_key);
+        }
+
+        $row_count = max(3, count($nodes) + 1);
+        ?>
+        <hr />
+        <h2><?php echo esc_html__('Remote-node credentials', 'cm-fido'); ?></h2>
+        <p><?php echo esc_html__('Add each remote FTN address and its two independent passwords. The BinkP session password authenticates a mailer session; the FTN packet password is the eight-character password in packet headers.', 'cm-fido'); ?></p>
+        <p class="description"><?php echo esc_html__('Password values are stored in a non-autoloaded WordPress option and never displayed after saving. Leave a password field blank to keep its current value. Use Clear to remove a saved value. These credentials are not yet used by the handshake-only listener.', 'cm-fido'); ?></p>
+        <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
+            <input type="hidden" name="action" value="cm_fido_save_nodes" />
+            <?php wp_nonce_field('cm_fido_save_nodes'); ?>
+            <table class="widefat striped" style="max-width: 1200px">
+                <thead>
+                    <tr>
+                        <th scope="col"><?php echo esc_html__('Enabled', 'cm-fido'); ?></th>
+                        <th scope="col"><?php echo esc_html__('Remote FTN address', 'cm-fido'); ?></th>
+                        <th scope="col"><?php echo esc_html__('BinkP session password', 'cm-fido'); ?></th>
+                        <th scope="col"><?php echo esc_html__('FTN packet password', 'cm-fido'); ?></th>
+                        <th scope="col"><?php echo esc_html__('Remove', 'cm-fido'); ?></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php for ($index = 0; $index < $row_count; $index++) : ?>
+                        <?php
+                        $node = $nodes[$index] ?? [];
+                        $address = (string) ($node['address'] ?? '');
+                        $is_saved = $address !== '';
+                        $has_session_password = !empty($node['binkp_password']);
+                        $has_packet_password = !empty($node['packet_password']);
+                        ?>
+                        <tr>
+                            <td><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][enabled]" value="1" <?php checked(!$is_saved || !empty($node['enabled'])); ?> /></td>
+                            <td><input type="text" class="regular-text" maxlength="128" name="nodes[<?php echo (int) $index; ?>][address]" value="<?php echo esc_attr($address); ?>" placeholder="1:999/998" /></td>
+                            <td>
+                                <input type="password" class="regular-text" maxlength="255" name="nodes[<?php echo (int) $index; ?>][binkp_password]" value="" autocomplete="new-password" placeholder="<?php echo $has_session_password ? esc_attr__('Saved; leave blank to keep', 'cm-fido') : esc_attr__('Not set', 'cm-fido'); ?>" />
+                                <label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][clear_binkp_password]" value="1" /> <?php echo esc_html__('Clear', 'cm-fido'); ?></label>
+                            </td>
+                            <td>
+                                <input type="password" class="small-text" maxlength="8" name="nodes[<?php echo (int) $index; ?>][packet_password]" value="" autocomplete="new-password" placeholder="<?php echo $has_packet_password ? esc_attr__('Saved; leave blank to keep', 'cm-fido') : esc_attr__('Not set', 'cm-fido'); ?>" />
+                                <label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][clear_packet_password]" value="1" /> <?php echo esc_html__('Clear', 'cm-fido'); ?></label>
+                            </td>
+                            <td><?php if ($is_saved) : ?><label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][remove]" value="1" /> <?php echo esc_html__('Remove node', 'cm-fido'); ?></label><?php endif; ?></td>
+                        </tr>
+                    <?php endfor; ?>
+                </tbody>
+            </table>
+            <p class="description" style="max-width: 1200px"><?php echo esc_html__('Use the exact BinkP session secret configured by the peer. Packet passwords are limited to eight letters or digits and are stored in uppercase. Blank rows are ignored; three new rows are shown each time.', 'cm-fido'); ?></p>
+            <?php submit_button(__('Save node credentials', 'cm-fido')); ?>
+        </form>
+        <?php
+    }
+
+    /**
      * Render the administrator settings page.
      *
      * @return void
@@ -385,6 +586,7 @@ final class CM_FIDO_Settings
                 submit_button(__('Save system settings', 'cm-fido'));
                 ?>
             </form>
+            <?php self::render_nodes_editor(); ?>
             <hr />
             <h2><?php echo esc_html__('Generated protocol values', 'cm-fido'); ?></h2>
             <table class="widefat striped" style="max-width: 900px">
@@ -396,7 +598,7 @@ final class CM_FIDO_Settings
                     <tr><th scope="row"><?php echo esc_html__('TIME zone', 'cm-fido'); ?></th><td><?php echo esc_html(wp_timezone_string() ?: 'UTC'); ?> <span class="description"><?php echo esc_html__('Uses the WordPress site timezone.', 'cm-fido'); ?></span></td></tr>
                     <tr><th scope="row"><?php echo esc_html__('Packet format', 'cm-fido'); ?></th><td><?php echo esc_html__('Type-2+ packet addressing will be generated by the transport layer.', 'cm-fido'); ?></td></tr>
                     <tr><th scope="row"><?php echo esc_html__('Echomail origin', 'cm-fido'); ?></th><td><?php echo esc_html(($settings['bbs_name'] ?: __('BBS name', 'cm-fido')) . ' (' . ($settings['primary_aka'] ?: __('primary AKA', 'cm-fido')) . ')'); ?></td></tr>
-                    <tr><th scope="row"><?php echo esc_html__('Peer passwords', 'cm-fido'); ?></th><td><?php echo esc_html__('Configured separately for each remote node; no global password is stored here.', 'cm-fido'); ?></td></tr>
+                    <tr><th scope="row"><?php echo esc_html__('Peer passwords', 'cm-fido'); ?></th><td><?php echo esc_html__('Stored per remote node in the credential table above; no global password is used.', 'cm-fido'); ?></td></tr>
                 </tbody>
             </table>
             <p class="description" style="max-width: 900px"><?php echo esc_html__('BinkP SYS, ZYZ, LOC, NDL, TIME, VER, and ADR values can be formed from these settings. Packet destination, session password, packet password, echo area tags, SEEN-BY, and PATH are link- or message-specific and will be managed by later parts of the plugin.', 'cm-fido'); ?></p>
