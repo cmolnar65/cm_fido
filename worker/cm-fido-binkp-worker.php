@@ -1023,7 +1023,9 @@ function cm_fido_binkp_poll_nodelist_node(string $address): array
         cm_fido_binkp_fail('Enter a valid FTN node address in Zone:Net/Node format.');
     }
     $entry = CM_FIDO_Nodelist::find_by_address($canonical);
-    if (!is_array($entry) || (string) ($entry['entry_type'] ?? '') !== 'node' || strtolower((string) ($entry['status'] ?? '')) === 'down') {
+    if (!is_array($entry)
+        || !in_array((string) ($entry['entry_type'] ?? ''), ['node', 'hub', 'host', 'zone', 'region'], true)
+        || strtolower((string) ($entry['status'] ?? '')) !== '') {
         cm_fido_binkp_fail('That exact node is not active in the current nodelist.');
     }
     $details = CM_FIDO_Nodelist::connection_details($entry);
