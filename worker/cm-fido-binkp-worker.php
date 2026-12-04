@@ -1,5 +1,6 @@
-#!/usr/bin/env php
 <?php
+declare(strict_types=1);
+
 /**
  * BinkP listener with bounded packet receipt and queued-netmail delivery.
  *
@@ -7,8 +8,6 @@
  * accepts unverified private netmail, and receives raw .pkt
  * files into private storage. Eligible netmail and echomail are tossed separately.
  */
-
-declare(strict_types=1);
 
 require_once __DIR__ . '/cm-fido-binkp-packet-lifecycle.php';
 
