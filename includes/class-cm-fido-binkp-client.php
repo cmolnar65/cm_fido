@@ -69,7 +69,7 @@ final class CM_FIDO_BinkP_Client
         foreach ($messages as $message) {
             if ($is_echomail) {
                 $area = trim((string) ($message['area_tag'] ?? ''));
-                $area = preg_replace('/[\\x00-\\x1F\\x7F]/', '', $area) ?? '';
+                $area = preg_replace('/[\x00-\x1F\x7F]/', '', $area) ?? '';
                 $area = substr($area !== '' ? $area : '(unknown)', 0, 64);
                 $areas[$area] = ($areas[$area] ?? 0) + 1;
                 continue;
