@@ -16,6 +16,7 @@ final class CM_FIDO_Messages
     private const MAX_BODY_BYTES = 1048576;
     private const MAX_OUTBOUND_BODY_BYTES = 65536;
     private const MAX_OUTBOUND_BATCH_MESSAGES = 100;
+    private const AREFIX_SUBJECT_MARKER = '__CM_FIDO_AREFIX_SUBJECT__';
 
     public static function init(): void
     {
@@ -417,6 +418,84 @@ final class CM_FIDO_Messages
         self::redirect_to_inbox();
     }
 
+    /** Queue an administrator-requested AreaFix command without storing its password in the outbox. */
+    public static function queue_areafix_request(string $address, array $commands): array
+    {
+        if (!current_user_can('manage_options')) {
+            return ['success' => false, 'message' => __('Only an administrator can send AreaFix requests.', 'cm-fido')];
+        }
+        $address = self::canonical_aka($address);
+        $node = $address !== null ? self::find_enabled_node($address) : null;
+        if ($node === null) {
+            return ['success' => false, 'message' => __('Select an enabled remote node configured for AreaFix.', 'cm-fido')];
+        }
+        if (trim((string) ($node['areafix_password'] ?? '')) === '') {
+            return ['success' => false, 'message' => __('Save the AreaFix password for this node under Fido settings before sending a request.', 'cm-fido')];
+        }
+        $to_name = self::outbound_field((string) ($node['areafix_name'] ?? 'AreaFix'));
+        if ($to_name === '') {
+            $to_name = 'AreaFix';
+        }
+        $clean_commands = [];
+        foreach ($commands as $command) {
+            if (!is_scalar($command)) {
+                continue;
+            }
+            $command = strtoupper(trim((string) $command));
+            if (!preg_match('/^(?:%LIST|%QUERY|[+-](?![+\-%])[\x21-\x7E]{1,64})$/D', $command)) {
+                return ['success' => false, 'message' => __('The AreaFix command is invalid.', 'cm-fido')];
+            }
+            $clean_commands[] = $command;
+        }
+        if ($clean_commands === []) {
+            return ['success' => false, 'message' => __('Choose an AreaFix command to send.', 'cm-fido')];
+        }
+        try {
+            $endpoint = CM_FIDO_BinkP_Client::resolve_endpoint($node, $address);
+        } catch (Throwable $error) {
+            return ['success' => false, 'message' => __('The selected AreaFix peer has no usable BinkP endpoint.', 'cm-fido')];
+        }
+        if (empty($endpoint['host'])) {
+            return ['success' => false, 'message' => __('The selected AreaFix peer has no usable BinkP endpoint.', 'cm-fido')];
+        }
+        $settings = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
+        $origin = self::canonical_aka((string) ($settings['primary_aka'] ?? ''));
+        if ($origin === null) {
+            return ['success' => false, 'message' => __('Configure a valid primary FTN address before sending AreaFix requests.', 'cm-fido')];
+        }
+        $user = wp_get_current_user();
+        $from_name = self::truncate_utf8(self::outbound_field((string) ($user->display_name ?: $user->user_login)), 36);
+        if ($from_name === '') {
+            $from_name = 'Sysop';
+        }
+        global $wpdb;
+        $now = current_time('mysql', true);
+        $inserted = $wpdb->insert(self::outbox_table_name(), [
+            'sender_user_id' => get_current_user_id(),
+            'recipient_address' => $address,
+            'next_hop_address' => $address,
+            'remote_address' => $address,
+            'route_id' => 'areafix-direct',
+            'message_address' => '',
+            'delivery_mode' => 'normal',
+            'to_name' => self::truncate_utf8($to_name, 36),
+            'from_name' => $from_name,
+            'subject' => self::AREFIX_SUBJECT_MARKER,
+            'body' => implode("\n", $clean_commands),
+            'status' => 'queued',
+            'attempts' => 0,
+            'last_error' => '',
+            'msgid' => preg_replace('/@[^@]+$/', '', $origin) . ' ' . gmdate('YmdHis') . '.' . bin2hex(random_bytes(6)),
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        if ($inserted === false) {
+            return ['success' => false, 'message' => __('The AreaFix request could not be added to the outgoing queue.', 'cm-fido')];
+        }
+        self::schedule_outbound_queue();
+        return ['success' => true, 'message' => __('AreaFix request queued as private netmail. Read the reply in the Sysop inbox.', 'cm-fido')];
+    }
+
     /** Retry a failed outgoing message owned by this user or reviewed by an admin. */
     public static function retry_outgoing(): void
     {
@@ -522,11 +601,22 @@ final class CM_FIDO_Messages
             $recipient_address = self::canonical_aka($remote_address);
         }
         $delivery_mode = (string) ($row->delivery_mode ?? 'normal') === 'crash_direct' ? 'crash_direct' : 'normal';
-        $route = $recipient_address === null
-            ? null
-            : ($delivery_mode === 'crash_direct'
+        $is_areafix = (string) ($row->route_id ?? '') === 'areafix-direct';
+        if ($recipient_address === null) {
+            $route = null;
+        } elseif ($is_areafix) {
+            $peer = self::find_enabled_node($recipient_address);
+            $route = $peer === null ? null : [
+                'node' => $peer,
+                'next_hop_address' => $recipient_address,
+                'route_id' => 'areafix-direct',
+                'message_address' => '',
+            ];
+        } else {
+            $route = $delivery_mode === 'crash_direct'
                 ? self::resolve_direct_peer($recipient_address)
-                : self::resolve_outbound_route($recipient_address));
+                : self::resolve_outbound_route($recipient_address);
+        }
         if ($route === null) {
             self::finish_outgoing((int) $row->id, $delivery_mode === 'crash_direct' ? 'awaiting_direct' : 'awaiting_route', $delivery_mode === 'crash_direct'
                 ? __('No direct BinkP endpoint is currently available for this recipient.', 'cm-fido')
@@ -597,12 +687,22 @@ final class CM_FIDO_Messages
                 self::finish_outgoing((int) $claimed_row->id, 'failed', __('The WordPress sender account no longer exists.', 'cm-fido'));
                 continue;
             }
+            $subject = (string) $claimed_row->subject;
+            if ($subject === self::AREFIX_SUBJECT_MARKER) {
+                $areafix_node = self::find_enabled_node((string) $claimed_row->recipient_address);
+                $areafix_password = trim((string) ($areafix_node['areafix_password'] ?? ''));
+                if ($areafix_password === '') {
+                    self::finish_outgoing((int) $claimed_row->id, 'failed', __('The saved AreaFix password is no longer available for this peer.', 'cm-fido'));
+                    continue;
+                }
+                $subject = $areafix_password;
+            }
             $messages[] = [
                 'recipient_address' => self::canonical_aka((string) ($claimed_row->recipient_address ?? '')) ?: (string) ($claimed_row->next_hop_address ?: $claimed_row->remote_address),
                 'message_address' => (string) ($claimed_row->message_address ?? ''),
                 'to_name' => (string) $claimed_row->to_name,
                 'from_name' => (string) $claimed_row->from_name,
-                'subject' => (string) $claimed_row->subject,
+                'subject' => $subject,
                 'body' => (string) $claimed_row->body,
                 'msgid' => (string) $claimed_row->msgid,
                 'crash_direct' => (string) ($claimed_row->delivery_mode ?? 'normal') === 'crash_direct',
@@ -916,7 +1016,7 @@ final class CM_FIDO_Messages
         $last_id = 0;
         do {
             $waiting = $wpdb->get_results($wpdb->prepare(
-                "SELECT id,recipient_address,next_hop_address,remote_address,delivery_mode,status FROM {$table} WHERE id>%d AND status IN ('awaiting_route','awaiting_direct','queued') ORDER BY id ASC LIMIT 500",
+                "SELECT id,recipient_address,next_hop_address,remote_address,delivery_mode,route_id,status FROM {$table} WHERE id>%d AND status IN ('awaiting_route','awaiting_direct','queued') ORDER BY id ASC LIMIT 500",
                 $last_id
             ));
             foreach ((array) $waiting as $row) {
@@ -926,22 +1026,35 @@ final class CM_FIDO_Messages
                     $recipient = self::canonical_aka((string) ($row->next_hop_address ?: $row->remote_address));
                 }
                 $delivery_mode = (string) ($row->delivery_mode ?? 'normal') === 'crash_direct' ? 'crash_direct' : 'normal';
-                $route = $recipient === null
-                    ? null
-                    : ($delivery_mode === 'crash_direct'
+                $is_areafix = (string) ($row->route_id ?? '') === 'areafix-direct';
+                if ($recipient === null) {
+                    $route = null;
+                } elseif ($is_areafix) {
+                    $peer = self::find_enabled_node($recipient);
+                    $route = $peer === null ? null : [
+                        'node' => $peer,
+                        'next_hop_address' => $recipient,
+                        'route_id' => 'areafix-direct',
+                        'message_address' => '',
+                    ];
+                } else {
+                    $route = $delivery_mode === 'crash_direct'
                         ? self::resolve_direct_peer($recipient)
-                        : self::resolve_outbound_route($recipient));
+                        : self::resolve_outbound_route($recipient);
+                }
                 if ($route === null) {
                     $wpdb->update($table, [
                         'status' => $delivery_mode === 'crash_direct' ? 'awaiting_direct' : 'awaiting_route',
                         'recipient_address' => $recipient ?? '',
                         'next_hop_address' => '',
                         'remote_address' => '',
-                        'route_id' => '',
+                        'route_id' => $is_areafix ? 'areafix-direct' : '',
                         'message_address' => '',
-                        'last_error' => $delivery_mode === 'crash_direct'
-                            ? __('No active exact nodelist node with a BinkP endpoint (IBN and INA) is available for this recipient.', 'cm-fido')
-                            : __('No outbound route is configured for this destination.', 'cm-fido'),
+                        'last_error' => $is_areafix
+                            ? __('The selected AreaFix peer is missing, disabled, or has no usable BinkP endpoint.', 'cm-fido')
+                            : ($delivery_mode === 'crash_direct'
+                                ? __('No active exact nodelist node with a BinkP endpoint (IBN and INA) is available for this recipient.', 'cm-fido')
+                                : __('No outbound route is configured for this destination.', 'cm-fido')),
                         'updated_at' => current_time('mysql', true),
                     ], ['id' => (int) $row->id, 'status' => (string) $row->status], ['%s','%s','%s','%s','%s','%s','%s','%s'], ['%d','%s']);
                     continue;
@@ -991,6 +1104,12 @@ final class CM_FIDO_Messages
         $value = wp_strip_all_tags($value, true);
         $value = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $value) ?? '';
         return trim(preg_replace('/\s+/', ' ', $value) ?? '');
+    }
+
+    /** Keep the private AreaFix credential marker readable without exposing the password. */
+    private static function display_outgoing_subject(string $subject): string
+    {
+        return $subject === self::AREFIX_SUBJECT_MARKER ? __('AreaFix request', 'cm-fido') : $subject;
     }
 
     private static function truncate_utf8(string $value, int $bytes): string
@@ -1449,7 +1568,8 @@ final class CM_FIDO_Messages
                 }
             }
             $message_url = home_url('/cm-fido/netmail/outgoing/' . (int) $row->id . '/');
-            echo '</div><div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html__('Subject', 'cm-fido') . '</span><a class="cm-fido-message-subject" href="' . esc_url($message_url) . '">' . esc_html($row->subject !== '' ? $row->subject : __('(no subject)', 'cm-fido')) . '</a><span class="cm-fido-mail-badge ' . esc_attr($status_class) . '">' . esc_html(ucfirst(str_replace('_', ' ', $row->status))) . '</span>';
+            $display_subject = self::display_outgoing_subject((string) $row->subject);
+            echo '</div><div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html__('Subject', 'cm-fido') . '</span><a class="cm-fido-message-subject" href="' . esc_url($message_url) . '">' . esc_html($display_subject !== '' ? $display_subject : __('(no subject)', 'cm-fido')) . '</a><span class="cm-fido-mail-badge ' . esc_attr($status_class) . '">' . esc_html(ucfirst(str_replace('_', ' ', $row->status))) . '</span>';
             if ((string) ($row->delivery_mode ?? 'normal') === 'crash_direct') {
                 echo '<span class="cm-fido-mail-badge cm-fido-mail-badge-warning">' . esc_html__('Crash / Direct', 'cm-fido') . '</span>';
             }
@@ -1629,7 +1749,8 @@ final class CM_FIDO_Messages
         $date = get_date_from_gmt($timestamp, get_option('date_format') . ' ' . get_option('time_format'));
         echo '<a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/netmail/')) . '"><span aria-hidden="true">←</span> ' . esc_html__('Back to inbox', 'cm-fido') . '</a>';
         echo '<article class="cm-fido-message-card">';
-        echo '<header class="cm-fido-message-header"><div><p class="cm-fido-message-eyebrow">' . esc_html__('Outgoing netmail', 'cm-fido') . '</p><h1>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'cm-fido')) . '</h1></div>';
+        $display_subject = self::display_outgoing_subject((string) $message->subject);
+        echo '<header class="cm-fido-message-header"><div><p class="cm-fido-message-eyebrow">' . esc_html__('Outgoing netmail', 'cm-fido') . '</p><h1>' . esc_html($display_subject !== '' ? $display_subject : __('(no subject)', 'cm-fido')) . '</h1></div>';
         echo '<span class="cm-fido-mail-badge cm-fido-outbox-status-' . esc_attr(sanitize_html_class((string) $message->status)) . '">' . esc_html(ucfirst(str_replace('_', ' ', (string) $message->status))) . '</span></header>';
         echo '<dl class="cm-fido-message-meta">';
         echo '<div><dt>' . esc_html__('From', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->from_name) . '</dd>';
