@@ -666,6 +666,69 @@
     overflow-wrap: anywhere;
 }
 
+.cm-fido-echomail .cm-fido-echo-area-list p {
+    margin: 0.45rem 0;
+}
+
+.cm-fido-echomail .cm-fido-echo-subscription {
+    display: inline-flex;
+    margin: 0.5rem 0;
+}
+
+.cm-fido-echomail .cm-fido-message-view {
+    overflow: hidden;
+    border: 1px solid #d7dde3;
+    border-radius: 0.6rem;
+    background: #fff;
+}
+
+.cm-fido-echomail .cm-fido-message-view > header {
+    padding: 1.25rem clamp(1.25rem, 4vw, 2rem);
+    border-bottom: 1px solid #e3e7eb;
+}
+
+.cm-fido-echomail .cm-fido-message-view > header h1 {
+    margin: 0.25rem 0 0.5rem;
+}
+
+.cm-fido-echomail .cm-fido-message-view > p {
+    margin: 0 1.5rem 1.5rem;
+}
+
+.cm-fido-echomail .cm-fido-echo-moderation-queue {
+    margin: 1rem 0 1.5rem;
+    padding: 1rem;
+    border: 1px solid #d7dde3;
+    border-radius: 0.6rem;
+    background: #f8fafb;
+}
+
+.cm-fido-echomail .cm-fido-echo-moderation-queue article {
+    margin: 0.75rem 0;
+    padding: 1rem;
+    border: 1px solid #e3e7eb;
+    border-radius: 0.4rem;
+    background: #fff;
+}
+
+.cm-fido-echomail .cm-fido-echo-moderation-queue article > div {
+    margin: 0.75rem 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.cm-fido-echomail .cm-fido-compose-form label {
+    display: block;
+    margin-bottom: 1rem;
+}
+
+.cm-fido-echomail .cm-fido-compose-form input,
+.cm-fido-echomail .cm-fido-compose-form textarea {
+    display: block;
+    width: 100%;
+    margin-top: 0.35rem;
+}
+
 @media (max-width: 700px) {
     .cm-fido-netmail {
         width: calc(100% - 1.25rem);

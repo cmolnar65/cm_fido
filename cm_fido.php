@@ -24,18 +24,22 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-settings.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-nodelist.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-binkp-client.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-messages.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-echomail.php';
 
 register_activation_hook(CM_FIDO_FILE, static function (): void {
     CM_FIDO_Nodelist::activate();
     CM_FIDO_Messages::activate();
+    CM_FIDO_EchoMail::activate();
 });
 register_deactivation_hook(CM_FIDO_FILE, static function (): void {
     CM_FIDO_Nodelist::deactivate();
     CM_FIDO_Messages::deactivate();
+    CM_FIDO_EchoMail::deactivate();
 });
 
 add_action('plugins_loaded', static function (): void {
     CM_FIDO_Settings::init();
     CM_FIDO_Nodelist::init();
     CM_FIDO_Messages::init();
+    CM_FIDO_EchoMail::init();
 });

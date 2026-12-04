@@ -660,6 +660,14 @@ function cm_fido_binkp_receive_packet_file($stream, array $offer, string $receiv
                 $netmail_import = ['status' => 'error', 'imported' => 0, 'reason' => cm_fido_binkp_clean_text($error->getMessage(), 200)];
             }
         }
+        $echomail_import = ['status' => 'not_eligible', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0];
+        if (class_exists('CM_FIDO_EchoMail') && ($inspection['status'] ?? '') === 'validated_pending_toss') {
+            try {
+                $echomail_import = CM_FIDO_EchoMail::import_packet($final_path, $inspection, $authenticated);
+            } catch (Throwable $error) {
+                $echomail_import = ['status' => 'error', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'reason' => cm_fido_binkp_clean_text($error->getMessage(), 200)];
+            }
+        }
         $record = array_merge([
             'remote_filename' => $offer['name'],
             'stored_filename' => $final_name,
@@ -667,7 +675,7 @@ function cm_fido_binkp_receive_packet_file($stream, array $offer, string $receiv
             'sha256' => hash_file('sha256', $final_path),
             'remote_mtime' => $offer['mtime'],
             'authenticated_session' => $authenticated,
-        ], $inspection, ['netmail_import' => $netmail_import]);
+        ], $inspection, ['netmail_import' => $netmail_import, 'echomail_import' => $echomail_import]);
         cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_GOT, $offer['name'] . ' ' . $offer['size'] . ' ' . $offer['mtime']);
         return $record;
     } catch (Throwable $error) {

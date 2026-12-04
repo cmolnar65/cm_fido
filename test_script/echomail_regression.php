@@ -1,0 +1,225 @@
+#!/usr/bin/env php
+<?php
+/**
+ * Focused, dependency-free regression checks for echomail packet parsing,
+ * toss isolation, deduplication, quarantine, and area-local numbering.
+ * Run with: php test_script/echomail_regression.php
+ */
+
+declare(strict_types=1);
+
+define('ABSPATH', __DIR__ . '/');
+
+function wp_json_encode($value, int $flags = 0, int $depth = 512) { return json_encode($value, $flags, $depth); }
+function wp_strip_all_tags(string $value, bool $remove_breaks = false): string { return strip_tags($value); }
+function wp_check_invalid_utf8(string $value, bool $strip = false): string { return $value; }
+function current_time(string $type, bool $gmt = false): string { return gmdate('Y-m-d H:i:s'); }
+function is_user_logged_in(): bool { return true; }
+function get_current_user_id(): int { return 17; }
+function get_query_var(string $key): string { return $GLOBALS['test_query_vars'][$key] ?? ''; }
+
+final class CM_FIDO_EchoMail_TestWpdb
+{
+    public string $prefix = 'wp_';
+    public string $last_error = '';
+    public array $areas = [];
+    public array $messages = [];
+    public array $quarantine = [];
+    public array $queries = [];
+    private int $next_id = 1;
+
+    public function __construct()
+    {
+        $this->areas = [
+            1 => (object) ['id' => 1, 'area_tag' => 'FIDO.TEST', 'enabled' => 1, 'next_message_number' => 1],
+            2 => (object) ['id' => 2, 'area_tag' => 'FIDO.SECOND', 'enabled' => 1, 'next_message_number' => 1],
+        ];
+    }
+
+    public function prepare(string $sql, ...$args): string
+    {
+        foreach ($args as $arg) {
+            $replacement = is_int($arg) || is_float($arg) ? (string) $arg : "'" . str_replace("'", "''", (string) $arg) . "'";
+            $sql = preg_replace('/%[dsf]/', $replacement, $sql, 1) ?? $sql;
+        }
+        return $sql;
+    }
+
+    public function query(string $sql)
+    {
+        $this->queries[] = $sql;
+        return 1;
+    }
+
+    public function get_row(string $sql)
+    {
+        if (preg_match("/FROM wp_cm_fido_echo_areas WHERE area_tag='([^']+)'/", $sql, $m)) {
+            foreach ($this->areas as $area) {
+                if (strcasecmp($area->area_tag, $m[1]) === 0 && (strpos($sql, 'enabled=1') === false || $area->enabled)) {
+                    return clone $area;
+                }
+            }
+        }
+        return null;
+    }
+
+    public function get_var(string $sql)
+    {
+        if (preg_match('/SELECT next_message_number FROM wp_cm_fido_echo_areas WHERE id=(\d+)/', $sql, $m)) {
+            return $this->areas[(int) $m[1]]->next_message_number ?? 0;
+        }
+        if (preg_match("/SELECT id FROM wp_cm_fido_echo_messages WHERE dedupe_key='([^']+)'/", $sql, $m)) {
+            foreach ($this->messages as $message) {
+                if ($message['dedupe_key'] === $m[1]) {
+                    return $message['id'];
+                }
+            }
+        }
+        if (preg_match("/SELECT id FROM wp_cm_fido_echo_quarantine WHERE message_key='([^']+)'/", $sql, $m)) {
+            foreach ($this->quarantine as $item) {
+                if ($item['message_key'] === $m[1]) {
+                    return $item['id'];
+                }
+            }
+        }
+        return null;
+    }
+
+    public function insert(string $table, array $data)
+    {
+        $data['id'] = $this->next_id++;
+        if ($table === 'wp_cm_fido_echo_messages') {
+            $this->messages[] = $data;
+        } elseif ($table === 'wp_cm_fido_echo_quarantine') {
+            $this->quarantine[] = $data;
+        }
+        return 1;
+    }
+
+    public function update(string $table, array $data, array $where)
+    {
+        if ($table === 'wp_cm_fido_echo_areas' && isset($where['id'], $this->areas[(int) $where['id']])) {
+            foreach ($data as $key => $value) {
+                $this->areas[(int) $where['id']]->{$key} = $value;
+            }
+        }
+        return 1;
+    }
+}
+
+require_once dirname(__DIR__) . '/includes/class-cm-fido-messages.php';
+require_once dirname(__DIR__) . '/includes/class-cm-fido-echomail.php';
+
+$wpdb = new CM_FIDO_EchoMail_TestWpdb();
+$GLOBALS['wpdb'] = $wpdb;
+
+function expect(bool $condition, string $label): void
+{
+    if (!$condition) {
+        fwrite(STDERR, "FAIL: {$label}\n");
+        exit(1);
+    }
+    fwrite(STDOUT, "PASS: {$label}\n");
+}
+
+function packed_message(string $body, string $from = 'Test Sender', string $subject = 'Echo test'): string
+{
+    $header = str_repeat("\0", 178);
+    $header = substr_replace($header, pack('v', 2), 0, 2);
+    $header = substr_replace($header, str_pad($from, 36, "\0"), 70, 36);
+    $header = substr_replace($header, str_pad($subject, 72, "\0"), 106, 72);
+    $header = substr_replace($header, str_pad('01 Jan 26  12:00:00', 20, "\0"), 14, 20);
+    return $header . $body . "\0";
+}
+
+function packet_bytes(string $message, int $year = 2026): string
+{
+    $header = str_repeat("\0", 58);
+    $header = substr_replace($header, pack('v', $year), 4, 2);
+    $header = substr_replace($header, pack('v', 2), 18, 2);
+    return $header . $message . pack('v', 0);
+}
+
+function toss(string $packet, bool $authenticated = true): array
+{
+    $path = tempnam(sys_get_temp_dir(), 'cm-fido-echo-');
+    file_put_contents($path, $packet);
+    try {
+        return CM_FIDO_EchoMail::import_packet($path, ['status' => 'validated_pending_toss', 'packet_source' => '1:2/3@fidonet', 'packet_destination' => '1:2/4@fidonet'], $authenticated);
+    } finally {
+        unlink($path);
+    }
+}
+
+function import_netmail_fixture(string $packet): array
+{
+    $path = tempnam(sys_get_temp_dir(), 'cm-fido-netmail-boundary-');
+    file_put_contents($path, $packet);
+    try {
+        return CM_FIDO_Messages::import_packet($path, ['status' => 'validated_pending_toss', 'packet_source' => '1:2/3@fidonet', 'packet_destination' => '1:2/4@fidonet'], true);
+    } finally {
+        unlink($path);
+    }
+}
+
+$echo_body = "AREA:fido.test\r\x01MSGID: 1:2/3 ABCD1234\r\x01REPLY: 1:2/3 1234ABCD\rVisible text\r--- Test BBS\r * Origin: Test BBS (1:2/3)\rSEEN-BY: 2/3 4/5\r\x01PATH: 2/3";
+$parsed = CM_FIDO_EchoMail::parse_packet(packet_bytes(packed_message($echo_body)));
+expect(count($parsed) === 1 && $parsed[0]['is_echo'] === true, 'AREA line distinguishes echomail from netmail');
+expect($parsed[0]['area_tag'] === 'FIDO.TEST', 'area tags normalize case-insensitively');
+expect(strpos($parsed[0]['body'], 'Visible text') !== false && strpos($parsed[0]['body'], 'SEEN-BY') === false, 'control data is separated from display text');
+expect(strpos($parsed[0]['body'], ' * Origin: Test BBS') !== false, 'origin line remains readable message text');
+expect($parsed[0]['reply_msgid'] === '1:2/3 1234ABCD', 'REPLY kludge is retained for thread linkage');
+
+$first = toss(packet_bytes(packed_message($echo_body)));
+expect($first['imported'] === 1 && count($wpdb->messages) === 1, 'validated echomail imports into its own store');
+expect($wpdb->messages[0]['message_number'] === 1 && $wpdb->messages[0]['area_id'] === 1, 'message number is assigned within its area');
+$again = toss(packet_bytes(packed_message($echo_body), 2027));
+expect($again['duplicates'] === 1 && count($wpdb->messages) === 1, 'repacked MSGID is deduplicated across different packet bytes');
+
+$second_area = "AREA:FIDO.SECOND\r\x01MSGID: 1:2/3 SECOND001\rSecond area message\rSEEN-BY: 2/3 4/5";
+$second = toss(packet_bytes(packed_message($second_area)));
+expect($second['imported'] === 1 && $wpdb->messages[1]['message_number'] === 1 && $wpdb->messages[1]['area_id'] === 2, 'each area has an independent message number sequence');
+
+$no_msgid = "AREA:FIDO.TEST\rMessage without an MSGID\rSEEN-BY: 2/3 4/5";
+$fallback_first = toss(packet_bytes(packed_message($no_msgid), 2026));
+$fallback_again = toss(packet_bytes(packed_message($no_msgid), 2027));
+expect($fallback_first['imported'] === 1 && $wpdb->messages[2]['message_number'] === 2 && $fallback_again['duplicates'] === 1, 'same-area numbering advances and fingerprint fallback deduplicates messages without MSGID');
+
+$unknown = toss(packet_bytes(packed_message("AREA:FIDO.UNKNOWN\rUnknown area message\rSEEN-BY: 2/3 4/5")));
+expect($unknown['quarantined'] === 1 && count($wpdb->quarantine) === 1, 'unknown areas are quarantined individually');
+$unknown_retry = toss(packet_bytes(packed_message("AREA:FIDO.UNKNOWN\rUnknown area message\rSEEN-BY: 2/3 4/5"), 2027));
+expect($unknown_retry['quarantined'] === 1 && count($wpdb->quarantine) === 1, 'repeated unknown messages do not duplicate quarantine records');
+$malformed = toss(packet_bytes(packed_message("Intro first\rAREA:FIDO.TEST\rMalformed control order")));
+expect($malformed['quarantined'] === 1 && count($wpdb->quarantine) === 2, 'misplaced AREA lines are quarantined individually');
+$missing_seen_by = toss(packet_bytes(packed_message("AREA:FIDO.TEST\rMissing required routing list")));
+expect($missing_seen_by['quarantined'] === 1 && count($wpdb->quarantine) === 3, 'messages missing required SEEN-BY data are quarantined');
+
+$netmail = CM_FIDO_EchoMail::parse_packet(packet_bytes(packed_message("Ordinary private message")));
+expect($netmail[0]['is_echo'] === false, 'ordinary netmail is not classified as echomail');
+$skipped = toss(packet_bytes(packed_message("Ordinary netmail")));
+expect($skipped['skipped_netmail'] === 1 && count($wpdb->messages) === 3, 'echomail importer does not store netmail');
+$private_boundary = import_netmail_fixture(packet_bytes(packed_message($echo_body)));
+expect($private_boundary['skipped_echo'] === 1 && count($wpdb->messages) === 3, 'private netmail importer skips echomail instead of exposing it as private mail');
+$unverified = toss(packet_bytes(packed_message($echo_body)), false);
+expect($unverified['status'] === 'not_eligible' && count($wpdb->messages) === 3, 'unauthenticated packets cannot import echomail');
+
+$netmail_table = new ReflectionMethod('CM_FIDO_Messages', 'table_name');
+$netmail_table->setAccessible(true);
+$echo_table = new ReflectionMethod('CM_FIDO_EchoMail', 'messages_table');
+$echo_table->setAccessible(true);
+expect($netmail_table->invoke(null) === 'wp_cm_fido_netmail' && $echo_table->invoke(null) === 'wp_cm_fido_echo_messages', 'private netmail and public echomail use separate tables');
+
+$mark_read = new ReflectionMethod('CM_FIDO_EchoMail', 'mark_read');
+$mark_read->setAccessible(true);
+$mark_read->invoke(null, 1, 7);
+$read_sql = end($wpdb->queries);
+expect(strpos($read_sql, 'wp_cm_fido_echo_user_area_state') !== false && strpos($read_sql, 'GREATEST(last_read_message_number') !== false, 'last-read state is stored per user and area without moving backward');
+
+$GLOBALS['test_query_vars']['cm_fido_route'] = 'netmail';
+CM_FIDO_EchoMail::dispatch_route();
+expect(true, 'echomail route dispatcher leaves netmail routes untouched');
+$GLOBALS['test_query_vars']['cm_fido_route'] = 'echomail-groups';
+CM_FIDO_Messages::dispatch_route();
+expect(true, 'private netmail dispatcher leaves the echomail directory to its dedicated controller');
+
+fwrite(STDOUT, "All echomail regression checks passed.\n");

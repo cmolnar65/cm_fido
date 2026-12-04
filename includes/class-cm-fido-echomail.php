@@ -1,0 +1,1183 @@
+<?php
+/**
+ * Public, area-scoped FTN echomail storage, tossing, and portal.
+ *
+ * Echomail is deliberately stored separately from private netmail.
+ *
+ * @package CM_Fido
+ */
+
+defined('ABSPATH') || exit;
+
+final class CM_FIDO_EchoMail
+{
+    private const DB_VERSION = '1';
+    private const DB_VERSION_OPTION = 'cm_fido_echomail_db_version';
+    private const ROUTE_VERSION_OPTION = 'cm_fido_echomail_route_version';
+    private const MAX_PACKET_BYTES = 10485760;
+    private const MAX_MESSAGE_BYTES = 1048576;
+    private const MAX_PACKET_MESSAGES = 2000;
+    private const PAGE_SIZE = 25;
+
+    public static function init(): void
+    {
+        add_action('init', [self::class, 'register_routes']);
+        add_filter('query_vars', [self::class, 'query_vars']);
+        add_action('wp_enqueue_scripts', [self::class, 'enqueue_assets'], 101);
+        add_action('template_redirect', [self::class, 'dispatch_route'], 1);
+        add_action('init', [self::class, 'maybe_install'], 0);
+        add_action('admin_menu', [self::class, 'add_admin_menu']);
+        add_action('admin_post_cm_fido_echo_save_area', [self::class, 'save_area']);
+        add_action('admin_post_cm_fido_echo_area_action', [self::class, 'area_action']);
+        add_action('admin_post_cm_fido_echo_message_action', [self::class, 'message_action']);
+        add_action('admin_post_cm_fido_echo_quarantine_action', [self::class, 'quarantine_action']);
+        add_action('admin_post_cm_fido_echo_submit', [self::class, 'submit_post']);
+        add_action('admin_post_cm_fido_echo_subscribe', [self::class, 'subscription_action']);
+    }
+
+    public static function activate(): void
+    {
+        self::install_tables();
+        self::register_routes();
+        flush_rewrite_rules(false);
+        update_option(self::ROUTE_VERSION_OPTION, '1', false);
+    }
+
+    public static function deactivate(): void
+    {
+        flush_rewrite_rules(false);
+    }
+
+    public static function maybe_install(): void
+    {
+        if (get_option(self::DB_VERSION_OPTION) !== self::DB_VERSION) {
+            self::install_tables();
+        }
+        if (get_option(self::ROUTE_VERSION_OPTION) !== '1') {
+            self::register_routes();
+            flush_rewrite_rules(false);
+            update_option(self::ROUTE_VERSION_OPTION, '1', false);
+        }
+    }
+
+    private static function areas_table(): string
+    {
+        global $wpdb;
+        return $wpdb->prefix . 'cm_fido_echo_areas';
+    }
+
+    private static function messages_table(): string
+    {
+        global $wpdb;
+        return $wpdb->prefix . 'cm_fido_echo_messages';
+    }
+
+    private static function user_state_table(): string
+    {
+        global $wpdb;
+        return $wpdb->prefix . 'cm_fido_echo_user_area_state';
+    }
+
+    private static function quarantine_table(): string
+    {
+        global $wpdb;
+        return $wpdb->prefix . 'cm_fido_echo_quarantine';
+    }
+
+    private static function install_tables(): void
+    {
+        global $wpdb;
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        $collate = $wpdb->get_charset_collate();
+        $areas = self::areas_table();
+        $messages = self::messages_table();
+        $state = self::user_state_table();
+        $quarantine = self::quarantine_table();
+        dbDelta("CREATE TABLE {$areas} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            area_tag varchar(64) NOT NULL,
+            display_name varchar(160) NOT NULL DEFAULT '',
+            description text NOT NULL,
+            enabled tinyint(1) unsigned NOT NULL DEFAULT 1,
+            moderated tinyint(1) unsigned NOT NULL DEFAULT 0,
+            moderator_user_id bigint(20) unsigned NULL,
+            next_message_number bigint(20) unsigned NOT NULL DEFAULT 1,
+            created_at datetime NOT NULL,
+            updated_at datetime NOT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY area_tag (area_tag),
+            KEY enabled_tag (enabled,area_tag)
+        ) {$collate};");
+        dbDelta("CREATE TABLE {$messages} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            area_id bigint(20) unsigned NOT NULL,
+            message_number bigint(20) unsigned NULL,
+            parent_id bigint(20) unsigned NULL,
+            status varchar(24) NOT NULL DEFAULT 'published',
+            source_type varchar(16) NOT NULL DEFAULT 'inbound',
+            network_status varchar(16) NOT NULL DEFAULT 'local',
+            author_name varchar(72) NOT NULL DEFAULT '',
+            subject varchar(255) NOT NULL DEFAULT '',
+            body longtext NOT NULL,
+            msgid varchar(255) NOT NULL DEFAULT '',
+            reply_msgid varchar(255) NOT NULL DEFAULT '',
+            dedupe_key char(64) NOT NULL,
+            origin_line varchar(255) NOT NULL DEFAULT '',
+            origin_address varchar(128) NOT NULL DEFAULT '',
+            control_data longtext NOT NULL,
+            ftn_date varchar(20) NOT NULL DEFAULT '',
+            packet_sha256 char(64) NOT NULL DEFAULT '',
+            packet_source varchar(128) NOT NULL DEFAULT '',
+            packet_destination varchar(128) NOT NULL DEFAULT '',
+            created_by_user_id bigint(20) unsigned NULL,
+            created_at datetime NOT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY area_message_number (area_id,message_number),
+            UNIQUE KEY dedupe_key (dedupe_key),
+            KEY area_status_number (area_id,status,message_number),
+            KEY area_created (area_id,created_at),
+            KEY parent_id (parent_id),
+            KEY msgid (msgid(191))
+        ) {$collate};");
+        dbDelta("CREATE TABLE {$state} (
+            user_id bigint(20) unsigned NOT NULL,
+            area_id bigint(20) unsigned NOT NULL,
+            subscribed tinyint(1) unsigned NOT NULL DEFAULT 0,
+            last_read_message_number bigint(20) unsigned NOT NULL DEFAULT 0,
+            updated_at datetime NOT NULL,
+            PRIMARY KEY  (user_id,area_id),
+            KEY area_subscription (area_id,subscribed)
+        ) {$collate};");
+        dbDelta("CREATE TABLE {$quarantine} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            area_tag varchar(64) NOT NULL DEFAULT '',
+            reason varchar(64) NOT NULL,
+            detail text NOT NULL,
+            message_data longtext NOT NULL,
+            packet_sha256 char(64) NOT NULL DEFAULT '',
+            message_key char(64) NOT NULL DEFAULT '',
+            packet_source varchar(128) NOT NULL DEFAULT '',
+            packet_destination varchar(128) NOT NULL DEFAULT '',
+            received_at datetime NOT NULL,
+            PRIMARY KEY  (id),
+            KEY area_received (area_tag,received_at),
+            KEY packet_sha256 (packet_sha256),
+            UNIQUE KEY message_key (message_key)
+        ) {$collate};");
+        update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);
+    }
+
+    public static function register_routes(): void
+    {
+        add_rewrite_rule('^cm-fido/echomail/?$', 'index.php?cm_fido_route=echomail-groups', 'top');
+        add_rewrite_rule('^cm-fido/echomail/([^/]+)/new/?$', 'index.php?cm_fido_route=echomail-compose&cm_fido_echo_area=$matches[1]', 'top');
+        add_rewrite_rule('^cm-fido/echomail/([^/]+)/([0-9]+)/?$', 'index.php?cm_fido_route=echomail-message&cm_fido_echo_area=$matches[1]&cm_fido_echo_number=$matches[2]', 'top');
+        add_rewrite_rule('^cm-fido/echomail/([^/]+)/?$', 'index.php?cm_fido_route=echomail-area&cm_fido_echo_area=$matches[1]', 'top');
+    }
+
+    public static function query_vars(array $vars): array
+    {
+        $vars[] = 'cm_fido_echo_area';
+        $vars[] = 'cm_fido_echo_number';
+        $vars[] = 'cm_fido_echo_page';
+        return $vars;
+    }
+
+    public static function enqueue_assets(): void
+    {
+        $route = (string) get_query_var('cm_fido_route');
+        if (!in_array($route, ['echomail-groups', 'echomail-area', 'echomail-message', 'echomail-compose'], true)) {
+            return;
+        }
+        $path = CM_FIDO_DIR . 'assets/cm-fido-netmail.css';
+        wp_enqueue_style('cm-fido-netmail', CM_FIDO_URL . 'assets/cm-fido-netmail.css', [], is_file($path) ? (string) filemtime($path) : CM_FIDO_VERSION);
+    }
+
+    /** Parse and toss echomail from an authenticated, packet-validated Type-2 packet. */
+    public static function import_packet(string $path, array $inspection, bool $authenticated): array
+    {
+        if (!$authenticated || (string) ($inspection['status'] ?? '') !== 'validated_pending_toss') {
+            return ['status' => 'not_eligible', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0];
+        }
+        $bytes = @file_get_contents($path);
+        if (!is_string($bytes) || strlen($bytes) < 60 || strlen($bytes) > self::MAX_PACKET_BYTES) {
+            return ['status' => 'error', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'reason' => 'The staged packet could not be read or exceeds the packet limit.'];
+        }
+        $packet_hash = hash('sha256', $bytes);
+        $packet_source = (string) ($inspection['packet_source'] ?? '');
+        $packet_destination = (string) ($inspection['packet_destination'] ?? '');
+        try {
+            $records = self::parse_packet($bytes);
+        } catch (Throwable $error) {
+            return ['status' => 'error', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'reason' => 'Echomail toss rejected malformed packet framing; the staged packet was retained.'];
+        }
+
+        $result = ['status' => 'complete', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'errors' => 0, 'skipped_netmail' => 0];
+        foreach ($records as $record) {
+            if (!$record['is_echo']) {
+                $result['skipped_netmail']++;
+                continue;
+            }
+            if ($record['reason'] !== '') {
+                if (self::quarantine_message($record, $record['reason'], $packet_hash, $packet_source, $packet_destination)) {
+                    $result['quarantined']++;
+                } else {
+                    $result['errors']++;
+                }
+                continue;
+            }
+            $area = self::find_area_by_tag($record['area_tag'], true);
+            if (!$area) {
+                if (self::quarantine_message($record, 'unknown_area', $packet_hash, $packet_source, $packet_destination)) {
+                    $result['quarantined']++;
+                } else {
+                    $result['errors']++;
+                }
+                continue;
+            }
+            $saved = self::store_message($record, $area, [
+                'status' => 'published',
+                'source_type' => 'inbound',
+                'packet_sha256' => $packet_hash,
+                'packet_source' => $packet_source,
+                'packet_destination' => $packet_destination,
+            ]);
+            if ($saved === 'duplicate') {
+                $result['duplicates']++;
+            } elseif ($saved === 'error') {
+                if (self::quarantine_message($record, 'storage_error', $packet_hash, $packet_source, $packet_destination)) {
+                    $result['quarantined']++;
+                } else {
+                    $result['errors']++;
+                }
+            } else {
+                $result['imported']++;
+            }
+        }
+        return $result;
+    }
+
+    /** Parse a complete Type-2 packet into echo and non-echo message records. */
+    public static function parse_packet(string $bytes): array
+    {
+        if (strlen($bytes) < 60 || self::u16le($bytes, 18) !== 2) {
+            throw new RuntimeException('Unsupported packet header.');
+        }
+        $records = [];
+        $position = 58;
+        $length = strlen($bytes);
+        $terminated = false;
+        while ($position + 2 <= $length) {
+            $type = self::u16le($bytes, $position);
+            if ($type === 0) {
+                $terminated = ($position === $length - 2);
+                break;
+            }
+            if ($type !== 2 || $position + 178 > $length) {
+                throw new RuntimeException('Packed message header is invalid or truncated.');
+            }
+            $header = substr($bytes, $position, 178);
+            $body_start = $position + 178;
+            $body_end = strpos($bytes, "\0", $body_start);
+            if ($body_end === false || $body_end - $body_start > self::MAX_MESSAGE_BYTES) {
+                throw new RuntimeException('Packed message body is missing its terminator or too large.');
+            }
+            $raw_body = substr($bytes, $body_start, $body_end - $body_start);
+            $record = self::parse_message($header, $raw_body);
+            $record['raw_header'] = base64_encode($header);
+            $record['raw_body'] = base64_encode($raw_body);
+            $records[] = $record;
+            if (count($records) > self::MAX_PACKET_MESSAGES) {
+                throw new RuntimeException('Packet contains too many messages.');
+            }
+            $position = $body_end + 1;
+        }
+        if (!$terminated) {
+            throw new RuntimeException('Packet terminator is missing or packet has trailing data.');
+        }
+        return $records;
+    }
+
+    /** Parse control information while keeping the display body separate. */
+    public static function parse_message(string $header, string $raw_body): array
+    {
+        $lines = preg_split('/\r\n|\n|\r/', $raw_body) ?: [];
+        $area_line_index = null;
+        $area_tag = '';
+        foreach ($lines as $index => $line) {
+            if (preg_match('/^\x01?AREA:/i', $line)) {
+                $area_line_index = $index;
+                $area_tag = trim(substr($line, stripos($line, 'AREA:') + 5));
+                break;
+            }
+        }
+        $is_echo = $area_line_index !== null;
+        if (!$is_echo) {
+            return ['is_echo' => false, 'area_tag' => '', 'reason' => '', 'record' => []];
+        }
+        $reason = '';
+        if ($area_line_index !== 0) {
+            $reason = 'area_line_not_first';
+        } elseif (self::normalize_area_tag($area_tag) === null) {
+            $reason = 'invalid_area_tag';
+        }
+        $area_tag = self::normalize_area_tag($area_tag) ?? self::safe_area_tag($area_tag);
+        $charset = '';
+        foreach ($lines as $line) {
+            if (isset($line[0]) && $line[0] === "\x01" && preg_match('/^\x01CHRS:\s*([^\s]+)/i', $line, $matches)) {
+                $charset = $matches[1];
+                break;
+            }
+        }
+        $kludges = [];
+        $seen_by = [];
+        $path = [];
+        $visible = [];
+        $msgid = '';
+        $reply_msgid = '';
+        $origin_line = '';
+        foreach ($lines as $index => $line) {
+            if ($index === $area_line_index) {
+                continue;
+            }
+            if ($index === 0 && preg_match('/^\x01?AREA:/i', $line)) {
+                continue;
+            }
+            if (isset($line[0]) && $line[0] === "\x01") {
+                $kludges[] = $line;
+                $control = trim(substr($line, 1));
+                if (preg_match('/^MSGID:\s*(.+)$/i', $control, $matches)) {
+                    $msgid = trim($matches[1]);
+                } elseif (preg_match('/^REPLY:\s*(.+)$/i', $control, $matches)) {
+                    $reply_msgid = trim($matches[1]);
+                } elseif (preg_match('/^PATH:?\s*(.*)$/i', $control, $matches)) {
+                    $path[] = trim($matches[1]);
+                }
+                continue;
+            }
+            if (preg_match('/^\s*SEEN-BY:?\s*(.*)$/i', $line, $matches)) {
+                $seen_by[] = trim($matches[1]);
+                continue;
+            }
+            if (preg_match('/^\s*\* Origin:\s*(.*)$/i', $line, $matches)) {
+                $origin_line = trim($matches[0]);
+            }
+            $visible[] = $line;
+        }
+        if ($reason === '' && (!$seen_by || trim(implode(' ', $seen_by)) === '')) {
+            $reason = 'missing_seen_by';
+        }
+        $charset = self::normalize_charset($charset);
+        $from = self::fixed_string($header, 70, 36);
+        $subject = self::fixed_string($header, 106, 72);
+        $date = self::fixed_string($header, 14, 20);
+        $origin_address = '';
+        if ($origin_line !== '' && preg_match('/\(([^()]+)\)\s*$/', $origin_line, $matches)) {
+            $origin_address = trim($matches[1]);
+        }
+        $body = self::decode_body(implode("\n", $visible), $charset);
+        $record = [
+            'area_tag' => $area_tag,
+            'author_name' => self::clean_text(self::decode_text($from, $charset), 72),
+            'subject' => self::clean_text(self::decode_text($subject, $charset), 255),
+            'body' => $body,
+            'msgid' => self::clean_text($msgid, 255),
+            'reply_msgid' => self::clean_text($reply_msgid, 255),
+            'origin_line' => self::clean_text($origin_line, 255),
+            'origin_address' => self::clean_text($origin_address, 128),
+            'control_data' => wp_json_encode(['kludges' => $kludges, 'seen_by' => $seen_by, 'path' => $path, 'charset' => $charset]),
+            'ftn_date' => self::clean_text($date, 20),
+            'raw_header' => base64_encode($header),
+            'raw_body' => base64_encode($raw_body),
+        ];
+        return ['is_echo' => true, 'area_tag' => $area_tag, 'reason' => $reason, 'record' => $record] + $record;
+    }
+
+    private static function normalize_area_tag(string $tag): ?string
+    {
+        $tag = strtoupper(trim($tag));
+        if ($tag === '' || $tag[0] === '+' || $tag[0] === '-' || preg_match('/[\x00-\x20\x7F]/', $tag) || !preg_match('/^[A-Z0-9_.-]{1,64}$/D', $tag)) {
+            return null;
+        }
+        return $tag;
+    }
+
+    private static function safe_area_tag(string $tag): string
+    {
+        return substr(preg_replace('/[^A-Za-z0-9_.-]/', '', strtoupper(trim($tag))) ?? '', 0, 64);
+    }
+
+    private static function normalize_charset(string $charset): string
+    {
+        $charset = strtoupper($charset);
+        $aliases = ['IBMPC' => 'CP437', 'IBMPC850' => 'CP850', 'LATIN-1' => 'ISO-8859-1', 'UTF8' => 'UTF-8'];
+        return $aliases[$charset] ?? $charset;
+    }
+
+    private static function decode_text(string $text, string $charset): string
+    {
+        $aliases = ['CP437' => 'CP437', 'CP850' => 'CP850', 'CP866' => 'CP866', 'ISO-8859-1' => 'ISO-8859-1', 'WINDOWS-1252' => 'Windows-1252'];
+        $source = $aliases[strtoupper($charset)] ?? ($charset === '' ? 'CP437' : '');
+        if ($source !== '' && function_exists('iconv')) {
+            $converted = @iconv($source, 'UTF-8//TRANSLIT', $text);
+            if (is_string($converted)) {
+                return $converted;
+            }
+        }
+        return function_exists('wp_check_invalid_utf8') ? wp_check_invalid_utf8($text, true) : $text;
+    }
+
+    private static function decode_body(string $body, string $charset): string
+    {
+        $body = self::decode_text($body, $charset);
+        $body = preg_replace('/\x00|[\x01-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $body) ?? '';
+        return function_exists('wp_check_invalid_utf8') ? wp_check_invalid_utf8($body, true) : $body;
+    }
+
+    private static function clean_text(string $value, int $limit): string
+    {
+        $value = function_exists('wp_strip_all_tags') ? wp_strip_all_tags($value, true) : strip_tags($value);
+        $value = preg_replace('/[\x00-\x1F\x7F]/u', ' ', $value) ?? '';
+        $value = trim(preg_replace('/\s+/', ' ', $value) ?? '');
+        if (function_exists('mb_substr')) {
+            return mb_substr($value, 0, $limit, 'UTF-8');
+        }
+        return substr($value, 0, $limit);
+    }
+
+    private static function fixed_string(string $bytes, int $offset, int $length): string
+    {
+        $value = substr($bytes, $offset, $length);
+        $nul = strpos($value, "\0");
+        return trim($nul === false ? $value : substr($value, 0, $nul));
+    }
+
+    private static function u16le(string $bytes, int $offset): int
+    {
+        if ($offset < 0 || strlen($bytes) < $offset + 2) {
+            throw new RuntimeException('Packet ended inside a 16-bit field.');
+        }
+        return (int) unpack('vvalue', substr($bytes, $offset, 2))['value'];
+    }
+
+    private static function find_area_by_tag(string $tag, bool $enabled_only = false)
+    {
+        global $wpdb;
+        $where = $enabled_only ? ' AND enabled=1' : '';
+        return $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::areas_table() . ' WHERE area_tag=%s' . $where . ' LIMIT 1', $tag));
+    }
+
+    private static function dedupe_key(array $record): string
+    {
+        $msgid = trim((string) ($record['msgid'] ?? ''));
+        if ($msgid !== '' && preg_match('/^\S+\s+\S+$/', $msgid)) {
+            return hash('sha256', 'msgid:' . strtoupper((string) ($record['area_tag'] ?? '')) . ':' . strtolower($msgid));
+        }
+        $parts = [
+            strtoupper((string) ($record['area_tag'] ?? '')),
+            strtolower(trim((string) ($record['author_name'] ?? ''))),
+            strtolower(trim((string) ($record['subject'] ?? ''))),
+            trim((string) ($record['ftn_date'] ?? '')),
+            trim((string) ($record['origin_address'] ?? '')),
+            preg_replace('/\s+/', ' ', trim((string) ($record['body'] ?? ''))),
+        ];
+        return hash('sha256', 'fingerprint:' . implode("\0", $parts));
+    }
+
+    /** Store one message and assign its independent area sequence number. */
+    private static function store_message(array $record, $area, array $extra): string
+    {
+        global $wpdb;
+        $wpdb->query('START TRANSACTION');
+        try {
+            $dedupe = self::dedupe_key($record);
+            $exists = $wpdb->get_var($wpdb->prepare('SELECT id FROM ' . self::messages_table() . ' WHERE dedupe_key=%s LIMIT 1', $dedupe));
+            if ($exists) {
+                $wpdb->query('COMMIT');
+                return 'duplicate';
+            }
+            $number = self::allocate_message_number((int) $area->id);
+            if ($number < 1) {
+                throw new RuntimeException('Could not allocate an area message number.');
+            }
+            $insert = [
+                'area_id' => (int) $area->id,
+                'message_number' => $number,
+                'parent_id' => $extra['parent_id'] ?? self::find_parent_id((int) $area->id, (string) ($record['reply_msgid'] ?? '')),
+                'status' => (string) ($extra['status'] ?? 'published'),
+                'source_type' => (string) ($extra['source_type'] ?? 'inbound'),
+                'network_status' => (string) (($extra['source_type'] ?? 'inbound') === 'inbound' ? 'received' : 'local'),
+                'author_name' => (string) ($record['author_name'] ?? ''),
+                'subject' => (string) ($record['subject'] ?? ''),
+                'body' => (string) ($record['body'] ?? ''),
+                'msgid' => (string) ($record['msgid'] ?? ''),
+                'reply_msgid' => (string) ($record['reply_msgid'] ?? ''),
+                'dedupe_key' => $dedupe,
+                'origin_line' => (string) ($record['origin_line'] ?? ''),
+                'origin_address' => (string) ($record['origin_address'] ?? ''),
+                'control_data' => (string) ($record['control_data'] ?? '{}'),
+                'ftn_date' => (string) ($record['ftn_date'] ?? ''),
+                'packet_sha256' => (string) ($extra['packet_sha256'] ?? ''),
+                'packet_source' => (string) ($extra['packet_source'] ?? ''),
+                'packet_destination' => (string) ($extra['packet_destination'] ?? ''),
+                'created_by_user_id' => $extra['created_by_user_id'] ?? null,
+                'created_at' => current_time('mysql', true),
+            ];
+            $inserted = $wpdb->insert(self::messages_table(), $insert);
+            if ($inserted === false) {
+                if (stripos((string) $wpdb->last_error, 'duplicate') !== false) {
+                    $wpdb->query('ROLLBACK');
+                    return 'duplicate';
+                }
+                throw new RuntimeException('Echomail row insert failed.');
+            }
+            $wpdb->query('COMMIT');
+            return 'stored';
+        } catch (Throwable $error) {
+            $wpdb->query('ROLLBACK');
+            return 'error';
+        }
+    }
+
+    private static function find_parent_id(int $area_id, string $reply_msgid): ?int
+    {
+        if ($reply_msgid === '') {
+            return null;
+        }
+        global $wpdb;
+        $parent_id = $wpdb->get_var($wpdb->prepare('SELECT id FROM ' . self::messages_table() . ' WHERE area_id=%d AND msgid=%s AND status=\'published\' LIMIT 1', $area_id, $reply_msgid));
+        return $parent_id ? (int) $parent_id : null;
+    }
+
+    private static function allocate_message_number(int $area_id): int
+    {
+        global $wpdb;
+        $areas = self::areas_table();
+        $number = (int) $wpdb->get_var($wpdb->prepare("SELECT next_message_number FROM {$areas} WHERE id=%d FOR UPDATE", $area_id));
+        if ($number < 1) {
+            return 0;
+        }
+        $updated = $wpdb->update($areas, ['next_message_number' => $number + 1, 'updated_at' => current_time('mysql', true)], ['id' => $area_id]);
+        return $updated === false ? 0 : $number;
+    }
+
+    private static function quarantine_message(array $record, string $reason, string $packet_hash, string $source, string $destination): bool
+    {
+        global $wpdb;
+        $message_key = self::dedupe_key($record);
+        $existing = $wpdb->get_var($wpdb->prepare('SELECT id FROM ' . self::quarantine_table() . ' WHERE message_key=%s LIMIT 1', $message_key));
+        if ($existing) {
+            return true;
+        }
+        $payload = wp_json_encode([
+            'area_tag' => (string) ($record['area_tag'] ?? ''),
+            'author_name' => (string) ($record['author_name'] ?? ''),
+            'subject' => (string) ($record['subject'] ?? ''),
+            'body_preview' => substr((string) ($record['body'] ?? ''), 0, 1200),
+            'raw_header' => (string) ($record['raw_header'] ?? ''),
+            'raw_body' => (string) ($record['raw_body'] ?? ''),
+        ]);
+        return $wpdb->insert(self::quarantine_table(), [
+            'area_tag' => (string) ($record['area_tag'] ?? ''),
+            'reason' => $reason,
+            'detail' => $reason === 'unknown_area' ? 'Area tag is not configured.' : ($reason === 'storage_error' ? 'Database insert failed.' : 'Echomail control data is malformed.'),
+            'message_data' => (string) $payload,
+            'packet_sha256' => $packet_hash,
+            'message_key' => $message_key,
+            'packet_source' => $source,
+            'packet_destination' => $destination,
+            'received_at' => current_time('mysql', true),
+        ]) !== false;
+    }
+
+    public static function dispatch_route(): void
+    {
+        $route = (string) get_query_var('cm_fido_route');
+        if (!in_array($route, ['echomail-groups', 'echomail-area', 'echomail-message', 'echomail-compose'], true)) {
+            return;
+        }
+        if (!is_user_logged_in()) {
+            auth_redirect();
+        }
+        $tag = self::normalize_area_tag(sanitize_text_field((string) get_query_var('cm_fido_echo_area')));
+        $area = $tag !== null ? self::find_area_by_tag($tag, true) : null;
+        $message = null;
+        $number = absint(get_query_var('cm_fido_echo_number'));
+        if ($route !== 'echomail-groups' && !$area) {
+            status_header(404);
+        } elseif ($route === 'echomail-message' && $area) {
+            $message = self::get_published_message((int) $area->id, $number);
+            status_header($message ? 200 : 404);
+            if ($message) {
+                self::mark_read((int) $area->id, (int) $message->message_number);
+            }
+        } else {
+            status_header($area || $route === 'echomail-groups' ? 200 : 404);
+        }
+        nocache_headers();
+        get_header();
+        echo '<div class="cm-fido-netmail cm-fido-echomail">';
+        if ($route === 'echomail-groups') {
+            self::render_groups();
+        } elseif (!$area) {
+            self::render_not_found();
+        } elseif ($route === 'echomail-area') {
+            self::render_area($area);
+        } elseif ($route === 'echomail-message') {
+            self::render_message($area, $message);
+        } else {
+            self::render_compose($area);
+        }
+        echo '</div>';
+        get_footer();
+        exit;
+    }
+
+    private static function render_groups(): void
+    {
+        global $wpdb;
+        $user_id = get_current_user_id();
+        $areas = $wpdb->get_results($wpdb->prepare(
+            'SELECT a.*, COALESCE(s.subscribed,0) AS subscribed, COALESCE(s.last_read_message_number,0) AS last_read,
+             (SELECT COUNT(*) FROM ' . self::messages_table() . ' m WHERE m.area_id=a.id AND m.status=\'published\' AND m.message_number>COALESCE(s.last_read_message_number,0)) AS unread_count
+             FROM ' . self::areas_table() . ' a LEFT JOIN ' . self::user_state_table() . ' s ON s.area_id=a.id AND s.user_id=%d
+             WHERE a.enabled=1 ORDER BY a.area_tag ASC',
+            $user_id
+        ));
+        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/')) . '">← ' . esc_html__('BBS home', 'cm-fido') . '</a><h1>' . esc_html__('Echomail groups', 'cm-fido') . '</h1><p>' . esc_html__('Browse public discussion areas. Subscribe to an area before posting.', 'cm-fido') . '</p></header>';
+        if (!$areas) {
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('No echomail groups are available yet.', 'cm-fido') . '</div>';
+            return;
+        }
+        echo '<ul class="cm-fido-message-list cm-fido-echo-area-list">';
+        foreach ($areas as $area) {
+            $url = self::area_url((string) $area->area_tag);
+            echo '<li class="cm-fido-message-row"><div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html((string) $area->area_tag) . '</span><a class="cm-fido-message-subject" href="' . esc_url($url) . '">' . esc_html($area->display_name !== '' ? $area->display_name : $area->area_tag) . '</a>';
+            if ($area->description !== '') {
+                echo '<p>' . esc_html($area->description) . '</p>';
+            }
+            echo '<span class="cm-fido-mail-badge">' . esc_html(sprintf(_n('%s unread', '%s unread', (int) $area->unread_count, 'cm-fido'), number_format_i18n((int) $area->unread_count))) . '</span>';
+            if ($area->moderated) {
+                echo '<span class="cm-fido-mail-badge cm-fido-mail-badge-neutral">' . esc_html__('Moderated', 'cm-fido') . '</span>';
+            }
+            echo '</div><div class="cm-fido-message-date">';
+            self::subscription_form($area);
+            echo '</div></li>';
+        }
+        echo '</ul>';
+    }
+
+    private static function render_area($area): void
+    {
+        global $wpdb;
+        $page = max(1, absint(get_query_var('cm_fido_echo_page')));
+        $rows = $wpdb->get_results($wpdb->prepare(
+            'SELECT id,message_number,author_name,subject,created_at FROM ' . self::messages_table() . ' WHERE area_id=%d AND status=\'published\' AND message_number IS NOT NULL ORDER BY message_number DESC LIMIT %d OFFSET %d',
+            (int) $area->id,
+            self::PAGE_SIZE,
+            ($page - 1) * self::PAGE_SIZE
+        ));
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/echomail/')) . '">← ' . esc_html__('All echomail groups', 'cm-fido') . '</a>';
+        echo '<header class="cm-fido-mail-heading"><div class="cm-fido-mail-title-row"><div><span class="cm-fido-field-label">' . esc_html((string) $area->area_tag) . '</span><h1>' . esc_html($area->display_name !== '' ? $area->display_name : $area->area_tag) . '</h1></div>';
+        if (self::can_post($area)) {
+            echo '<a class="cm-fido-mail-button cm-fido-mail-primary" href="' . esc_url(self::compose_url((string) $area->area_tag)) . '">' . esc_html__('New message', 'cm-fido') . '</a>';
+        }
+        echo '</div>';
+        if ($area->description !== '') {
+            echo '<p>' . esc_html($area->description) . '</p>';
+        }
+        self::subscription_form($area);
+        if (!empty($area->moderated)) {
+            echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Local posts in this area require moderator approval. Imported network messages remain visible as received.', 'cm-fido') . '</p>';
+        }
+        echo '</header>';
+        self::render_moderation_queue($area);
+        if (!$rows) {
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('There are no published messages in this group yet.', 'cm-fido') . '</div>';
+            return;
+        }
+        echo '<ul class="cm-fido-message-list">';
+        foreach ($rows as $row) {
+            $url = self::message_url((string) $area->area_tag, (int) $row->message_number);
+            $created = get_date_from_gmt($row->created_at, get_option('date_format') . ' ' . get_option('time_format'));
+            echo '<li class="cm-fido-message-row"><div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html(sprintf(__('Message #%s', 'cm-fido'), number_format_i18n((int) $row->message_number))) . '</span><a class="cm-fido-message-subject" href="' . esc_url($url) . '">' . esc_html($row->subject !== '' ? $row->subject : __('(no subject)', 'cm-fido')) . '</a><span>' . esc_html($row->author_name) . '</span></div><time class="cm-fido-message-date">' . esc_html($created) . '</time></li>';
+        }
+        echo '</ul>';
+        if (count($rows) === self::PAGE_SIZE) {
+            echo '<nav class="cm-fido-mail-pagination"><a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('cm_fido_echo_page', $page + 1, self::area_url((string) $area->area_tag))) . '">' . esc_html__('Older messages', 'cm-fido') . '</a></nav>';
+        }
+    }
+
+    private static function render_message($area, $message): void
+    {
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(self::area_url((string) $area->area_tag)) . '">← ' . esc_html__('Back to group', 'cm-fido') . '</a>';
+        if (!$message) {
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('That echomail message is not available.', 'cm-fido') . '</div>';
+            return;
+        }
+        echo '<article class="cm-fido-message-view"><header><p class="cm-fido-field-label">' . esc_html($area->area_tag . ' · #' . $message->message_number) . '</p><h1>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'cm-fido')) . '</h1><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'cm-fido'), $message->author_name, get_date_from_gmt($message->created_at, get_option('date_format') . ' ' . get_option('time_format')))) . '</p></header>';
+        echo '<div class="cm-fido-message-body">' . nl2br(esc_html((string) $message->body), false) . '</div>';
+        if (self::can_post($area)) {
+            echo '<p><a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('reply_to', (int) $message->id, self::compose_url((string) $area->area_tag))) . '">' . esc_html__('Reply', 'cm-fido') . '</a></p>';
+        } elseif (!self::is_subscribed((int) $area->id)) {
+            echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Subscribe to this group before replying.', 'cm-fido') . '</p>';
+        }
+        echo '</article>';
+    }
+
+    private static function render_compose($area): void
+    {
+        if (!self::can_post($area)) {
+            echo '<a class="cm-fido-mail-back" href="' . esc_url(self::area_url((string) $area->area_tag)) . '">← ' . esc_html__('Back to group', 'cm-fido') . '</a><div class="cm-fido-mail-empty">' . esc_html__('Subscribe to this group before posting.', 'cm-fido') . '</div>';
+            return;
+        }
+        $reply_id = absint($_GET['reply_to'] ?? 0);
+        $original = $reply_id > 0 ? self::get_message_by_id_in_area($reply_id, (int) $area->id) : null;
+        if ($reply_id > 0 && !$original) {
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('The message you selected cannot be replied to.', 'cm-fido') . '</div>';
+            return;
+        }
+        $subject = $original ? self::reply_subject((string) $original->subject) : '';
+        $quoted = $original ? self::quote_body((string) $original->body) : '';
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(self::area_url((string) $area->area_tag)) . '">← ' . esc_html__('Back to group', 'cm-fido') . '</a><header class="cm-fido-mail-heading"><h1>' . esc_html($original ? __('Reply to echomail', 'cm-fido') : __('New echomail message', 'cm-fido')) . '</h1><p>' . esc_html($area->area_tag) . '</p>';
+        if (!empty($area->moderated)) {
+            echo '<p>' . esc_html__('Your post will appear after a moderator approves it.', 'cm-fido') . '</p>';
+        }
+        echo '</header>';
+        ?>
+        <form class="cm-fido-compose-form" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
+            <input type="hidden" name="action" value="cm_fido_echo_submit" />
+            <input type="hidden" name="area_id" value="<?php echo esc_attr((string) $area->id); ?>" />
+            <input type="hidden" name="parent_id" value="<?php echo esc_attr((string) ($original ? $original->id : 0)); ?>" />
+            <?php wp_nonce_field('cm_fido_echo_submit_' . (int) $area->id); ?>
+            <label><?php esc_html_e('Subject (up to 72 bytes)', 'cm-fido'); ?><input type="text" name="subject" maxlength="72" required value="<?php echo esc_attr($subject); ?>" /></label>
+            <label><?php esc_html_e('Message', 'cm-fido'); ?><textarea name="body" rows="12" maxlength="65536" required><?php echo esc_textarea($quoted); ?></textarea></label>
+            <button class="cm-fido-mail-button cm-fido-mail-primary" type="submit"><?php esc_html_e('Post message', 'cm-fido'); ?></button>
+        </form>
+        <?php
+    }
+
+    private static function subscription_form($area): void
+    {
+        $subscribed = self::is_subscribed((int) $area->id);
+        ?>
+        <form class="cm-fido-echo-subscription" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
+            <input type="hidden" name="action" value="cm_fido_echo_subscribe" />
+            <input type="hidden" name="area_id" value="<?php echo esc_attr((string) $area->id); ?>" />
+            <input type="hidden" name="subscribe" value="<?php echo $subscribed ? '0' : '1'; ?>" />
+            <?php wp_nonce_field('cm_fido_echo_subscribe_' . (int) $area->id); ?>
+            <button class="cm-fido-mail-button" type="submit"><?php echo esc_html($subscribed ? __('Unsubscribe', 'cm-fido') : __('Subscribe to post', 'cm-fido')); ?></button>
+        </form>
+        <?php
+    }
+
+    private static function render_moderation_queue($area): void
+    {
+        if (!self::can_moderate($area)) {
+            return;
+        }
+        global $wpdb;
+        $pending = $wpdb->get_results($wpdb->prepare('SELECT id,author_name,subject,body,created_at FROM ' . self::messages_table() . ' WHERE area_id=%d AND status=\'pending_moderation\' ORDER BY id ASC LIMIT 50', (int) $area->id));
+        if (!$pending) {
+            return;
+        }
+        echo '<section class="cm-fido-echo-moderation-queue"><h2>' . esc_html__('Posts awaiting approval', 'cm-fido') . '</h2>';
+        foreach ($pending as $message) {
+            echo '<article class="cm-fido-message-row"><h3>' . esc_html($message->subject) . '</h3><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'cm-fido'), $message->author_name, get_date_from_gmt($message->created_at, get_option('date_format') . ' ' . get_option('time_format')))) . '</p><div>' . nl2br(esc_html((string) $message->body), false) . '</div>';
+            ?>
+            <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
+                <input type="hidden" name="action" value="cm_fido_echo_message_action" />
+                <input type="hidden" name="message_id" value="<?php echo esc_attr((string) $message->id); ?>" />
+                <input type="hidden" name="area_id" value="<?php echo esc_attr((string) $area->id); ?>" />
+                <?php wp_nonce_field('cm_fido_echo_message_' . (int) $message->id); ?>
+                <button class="cm-fido-mail-button cm-fido-mail-primary" name="operation" value="approve" type="submit"><?php esc_html_e('Approve', 'cm-fido'); ?></button>
+                <button class="cm-fido-mail-button" name="operation" value="reject" type="submit"><?php esc_html_e('Reject', 'cm-fido'); ?></button>
+            </form>
+            <?php
+            echo '</article>';
+        }
+        echo '</section>';
+    }
+
+    private static function render_not_found(): void
+    {
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/echomail/')) . '">← ' . esc_html__('All echomail groups', 'cm-fido') . '</a><div class="cm-fido-mail-empty">' . esc_html__('That echomail group is not available.', 'cm-fido') . '</div>';
+    }
+
+    private static function can_post($area): bool
+    {
+        return is_user_logged_in() && !empty($area->enabled) && self::is_subscribed((int) $area->id);
+    }
+
+    private static function can_moderate($area): bool
+    {
+        return current_user_can('manage_options') || ((int) ($area->moderator_user_id ?? 0) > 0 && (int) $area->moderator_user_id === get_current_user_id());
+    }
+
+    private static function is_subscribed(int $area_id): bool
+    {
+        global $wpdb;
+        return (bool) $wpdb->get_var($wpdb->prepare('SELECT subscribed FROM ' . self::user_state_table() . ' WHERE user_id=%d AND area_id=%d', get_current_user_id(), $area_id));
+    }
+
+    private static function mark_read(int $area_id, int $message_number): void
+    {
+        global $wpdb;
+        $wpdb->query($wpdb->prepare(
+            'INSERT INTO ' . self::user_state_table() . ' (user_id,area_id,subscribed,last_read_message_number,updated_at) VALUES (%d,%d,0,%d,%s) ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST(last_read_message_number,VALUES(last_read_message_number)),updated_at=VALUES(updated_at)',
+            get_current_user_id(), $area_id, $message_number, current_time('mysql', true)
+        ));
+    }
+
+    public static function subscription_action(): void
+    {
+        if (!is_user_logged_in()) {
+            auth_redirect();
+        }
+        $area_id = absint($_POST['area_id'] ?? 0);
+        check_admin_referer('cm_fido_echo_subscribe_' . $area_id);
+        $area = self::get_area_by_id($area_id);
+        if (!$area || !$area->enabled) {
+            wp_die(esc_html__('That echomail group is not available.', 'cm-fido'), '', ['response' => 404]);
+        }
+        global $wpdb;
+        $wpdb->query($wpdb->prepare(
+            'INSERT INTO ' . self::user_state_table() . ' (user_id,area_id,subscribed,last_read_message_number,updated_at) VALUES (%d,%d,%d,0,%s) ON DUPLICATE KEY UPDATE subscribed=VALUES(subscribed),updated_at=VALUES(updated_at)',
+            get_current_user_id(), $area_id, !empty($_POST['subscribe']) ? 1 : 0, current_time('mysql', true)
+        ));
+        wp_safe_redirect(self::area_url((string) $area->area_tag));
+        exit;
+    }
+
+    public static function submit_post(): void
+    {
+        if (!is_user_logged_in()) {
+            auth_redirect();
+        }
+        $area_id = absint($_POST['area_id'] ?? 0);
+        check_admin_referer('cm_fido_echo_submit_' . $area_id);
+        $area = self::get_area_by_id($area_id);
+        if (!$area || !$area->enabled || !self::can_post($area)) {
+            wp_die(esc_html__('You must subscribe to an enabled echomail group before posting.', 'cm-fido'), '', ['response' => 403]);
+        }
+        $subject = self::clean_text(sanitize_text_field((string) wp_unslash($_POST['subject'] ?? '')), 255);
+        $body = sanitize_textarea_field((string) wp_unslash($_POST['body'] ?? ''));
+        $body = str_replace("\0", '', $body);
+        if ($subject === '' || strlen($subject) > 72 || trim($body) === '' || strlen($body) > 65536) {
+            wp_die(esc_html__('Enter a subject of at most 72 bytes and a message of at most 65,536 bytes.', 'cm-fido'), '', ['response' => 400]);
+        }
+        $parent_id = absint($_POST['parent_id'] ?? 0);
+        $parent = $parent_id ? self::get_message_by_id_in_area($parent_id, $area_id) : null;
+        if ($parent_id && !$parent) {
+            wp_die(esc_html__('The reply target is not in this group.', 'cm-fido'), '', ['response' => 400]);
+        }
+        if ($parent && stripos($subject, 'RE:') !== 0) {
+            $subject = 'RE: ' . $subject;
+        }
+        $user = wp_get_current_user();
+        $author = self::limit_utf8_bytes(self::clean_text((string) ($user->display_name ?: $user->user_login), 72), 36);
+        $settings = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
+        $origin = trim((string) ($settings['primary_aka'] ?? ''));
+        $bbs_name = self::clean_text((string) ($settings['bbs_name'] ?? ''), 160);
+        $msgid = self::local_msgid($origin);
+        if ($msgid === '') {
+            wp_die(esc_html__('The site administrator must configure a valid local FTN address before posting.', 'cm-fido'), '', ['response' => 500]);
+        }
+        $origin_line = '* Origin: ' . ($bbs_name !== '' ? $bbs_name : 'Fido For WordPress') . ' (' . $origin . ')';
+        $display_body = trim($body . "\n\n--- Fido For WordPress\n" . $origin_line);
+        $reply_msgid = $parent ? (string) $parent->msgid : '';
+        $record = [
+            'area_tag' => (string) $area->area_tag,
+            'author_name' => $author,
+            'subject' => $subject,
+            'body' => $display_body,
+            'msgid' => $msgid,
+            'reply_msgid' => $reply_msgid,
+            'origin_line' => $origin_line,
+            'origin_address' => $origin,
+            'control_data' => wp_json_encode(['kludges' => ['MSGID: ' . $msgid, $reply_msgid !== '' ? 'REPLY: ' . $reply_msgid : '', 'CHRS: UTF-8 4'], 'seen_by' => [], 'path' => [], 'charset' => 'UTF-8']),
+            'ftn_date' => gmdate('d M y  H:i:s'),
+        ];
+        $status = !empty($area->moderated) ? 'pending_moderation' : 'published';
+        $saved = self::store_message($record, $area, ['status' => $status, 'source_type' => 'local', 'parent_id' => $parent ? (int) $parent->id : null, 'created_by_user_id' => get_current_user_id()]);
+        if ($saved === 'error') {
+            wp_die(esc_html__('The echomail post could not be stored.', 'cm-fido'), '', ['response' => 500]);
+        }
+        $url = self::area_url((string) $area->area_tag);
+        if ($saved === 'duplicate') {
+            $url = add_query_arg('echo_notice', 'duplicate', $url);
+        } else {
+            $url = add_query_arg('echo_notice', $status === 'published' ? 'posted' : 'pending', $url);
+        }
+        wp_safe_redirect($url);
+        exit;
+    }
+
+    private static function local_msgid(string $aka): string
+    {
+        if (!preg_match('/^(\d{1,5}:\d{1,5}\/\d{1,5}(?:\.\d{1,5})?)(?:@([A-Za-z0-9._-]+))?$/', trim($aka), $matches)) {
+            return '';
+        }
+        return $matches[1] . ' ' . strtoupper(bin2hex(random_bytes(8)));
+    }
+
+    private static function limit_utf8_bytes(string $value, int $limit): string
+    {
+        if (strlen($value) <= $limit) {
+            return $value;
+        }
+        if (function_exists('mb_strcut')) {
+            return mb_strcut($value, 0, $limit, 'UTF-8');
+        }
+        $value = substr($value, 0, $limit);
+        while ($value !== '' && preg_match('//u', $value) !== 1) {
+            $value = substr($value, 0, -1);
+        }
+        return $value;
+    }
+
+    private static function reply_subject(string $subject): string
+    {
+        return stripos($subject, 'RE:') === 0 ? $subject : 'RE: ' . $subject;
+    }
+
+    private static function quote_body(string $body): string
+    {
+        $lines = preg_split('/\r\n|\n|\r/', $body) ?: [];
+        return implode("\n", array_map(static function (string $line): string {
+            return '> ' . $line;
+        }, $lines));
+    }
+
+    private static function get_published_message(int $area_id, int $number)
+    {
+        global $wpdb;
+        return $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::messages_table() . ' WHERE area_id=%d AND message_number=%d AND status=\'published\' LIMIT 1', $area_id, $number));
+    }
+
+    private static function get_message_by_id_in_area(int $id, int $area_id)
+    {
+        global $wpdb;
+        return $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::messages_table() . ' WHERE id=%d AND area_id=%d AND status=\'published\' LIMIT 1', $id, $area_id));
+    }
+
+    private static function get_area_by_id(int $id)
+    {
+        global $wpdb;
+        return $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::areas_table() . ' WHERE id=%d LIMIT 1', $id));
+    }
+
+    private static function area_url(string $tag): string
+    {
+        return home_url('/cm-fido/echomail/' . rawurlencode($tag) . '/');
+    }
+
+    private static function compose_url(string $tag): string
+    {
+        return home_url('/cm-fido/echomail/' . rawurlencode($tag) . '/new/');
+    }
+
+    private static function message_url(string $tag, int $number): string
+    {
+        return home_url('/cm-fido/echomail/' . rawurlencode($tag) . '/' . $number . '/');
+    }
+
+    public static function add_admin_menu(): void
+    {
+        add_options_page(__('Echomail Areas', 'cm-fido'), __('Echomail Areas', 'cm-fido'), 'manage_options', 'cm-fido-echomail', [self::class, 'render_admin_page']);
+    }
+
+    public static function render_admin_page(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to manage echomail areas.', 'cm-fido'), '', ['response' => 403]);
+        }
+        global $wpdb;
+        $areas = $wpdb->get_results('SELECT * FROM ' . self::areas_table() . ' ORDER BY area_tag ASC');
+        $quarantined = $wpdb->get_results('SELECT * FROM ' . self::quarantine_table() . ' ORDER BY id DESC LIMIT 100');
+        $users = get_users(['fields' => ['ID', 'display_name', 'user_login'], 'number' => 500]);
+        echo '<div class="wrap"><h1>' . esc_html__('Echomail Areas', 'cm-fido') . '</h1><p>' . esc_html__('Area management is local to this BBS. Inbound packet messages for configured areas are imported without changing their network content.', 'cm-fido') . '</p>';
+        echo '<h2>' . esc_html__('Add an area', 'cm-fido') . '</h2>';
+        self::area_editor_form(null, $users);
+        echo '<h2>' . esc_html__('Configured areas', 'cm-fido') . '</h2>';
+        if ($areas) {
+            foreach ($areas as $area) {
+                echo '<div class="card" style="max-width:900px"><h3>' . esc_html($area->area_tag) . '</h3>';
+                self::area_editor_form($area, $users);
+                ?>
+                <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                    <input type="hidden" name="action" value="cm_fido_echo_area_action" /><input type="hidden" name="area_id" value="<?php echo esc_attr((string) $area->id); ?>" />
+                    <?php wp_nonce_field('cm_fido_echo_area_' . (int) $area->id); ?>
+                    <button class="button" name="operation" value="<?php echo !empty($area->enabled) ? 'disable' : 'enable'; ?>" type="submit"><?php echo esc_html(!empty($area->enabled) ? __('Disable area', 'cm-fido') : __('Enable area', 'cm-fido')); ?></button>
+                </form></div>
+                <?php
+            }
+        } else {
+            echo '<p>' . esc_html__('No areas have been configured.', 'cm-fido') . '</p>';
+        }
+        echo '<h2>' . esc_html__('Inbound messages needing review', 'cm-fido') . '</h2>';
+        if (!$quarantined) {
+            echo '<p>' . esc_html__('No echomail messages are quarantined.', 'cm-fido') . '</p>';
+        } else {
+            echo '<table class="widefat striped"><thead><tr><th>' . esc_html__('Area', 'cm-fido') . '</th><th>' . esc_html__('Reason', 'cm-fido') . '</th><th>' . esc_html__('Packet source', 'cm-fido') . '</th><th>' . esc_html__('Received', 'cm-fido') . '</th><th>' . esc_html__('Action', 'cm-fido') . '</th></tr></thead><tbody>';
+            foreach ($quarantined as $item) {
+                $payload = json_decode((string) $item->message_data, true);
+                $preview = is_array($payload) ? $payload : [];
+                echo '<tr><td>' . esc_html($item->area_tag ?: '—') . '</td><td>' . esc_html($item->detail);
+                if ($preview) {
+                    echo '<br /><small>' . esc_html(sprintf(__('From: %1$s · Subject: %2$s', 'cm-fido'), (string) ($preview['author_name'] ?? ''), (string) ($preview['subject'] ?? ''))) . '</small>';
+                    if (!empty($preview['body_preview'])) {
+                        echo '<br /><small>' . esc_html((string) $preview['body_preview']) . '</small>';
+                    }
+                }
+                echo '</td><td>' . esc_html($item->packet_source) . '</td><td>' . esc_html($item->received_at) . '</td><td>';
+                ?>
+                <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="display:inline">
+                    <input type="hidden" name="action" value="cm_fido_echo_quarantine_action" /><input type="hidden" name="quarantine_id" value="<?php echo esc_attr((string) $item->id); ?>" />
+                    <?php wp_nonce_field('cm_fido_echo_quarantine_' . (int) $item->id); ?>
+                    <?php if ($item->reason === 'unknown_area') : ?><button class="button" name="operation" value="retry" type="submit"><?php esc_html_e('Retry after area setup', 'cm-fido'); ?></button><?php endif; ?>
+                    <button class="button" name="operation" value="delete" type="submit"><?php esc_html_e('Delete quarantine record', 'cm-fido'); ?></button>
+                </form>
+                <?php
+                echo '</td></tr>';
+            }
+            echo '</tbody></table>';
+        }
+        echo '</div>';
+    }
+
+    private static function area_editor_form($area, array $users): void
+    {
+        $editing = is_object($area);
+        ?>
+        <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="max-width:900px">
+            <input type="hidden" name="action" value="cm_fido_echo_save_area" />
+            <input type="hidden" name="area_id" value="<?php echo esc_attr($editing ? (string) $area->id : '0'); ?>" />
+            <?php wp_nonce_field('cm_fido_echo_save_area_' . ($editing ? (int) $area->id : 0)); ?>
+            <p><label><?php esc_html_e('Area tag', 'cm-fido'); ?> <input class="regular-text" name="area_tag" maxlength="64" required value="<?php echo esc_attr($editing ? (string) $area->area_tag : ''); ?>" <?php disabled($editing); ?> /></label>
+            <label><?php esc_html_e('Display name', 'cm-fido'); ?> <input class="regular-text" name="display_name" maxlength="160" value="<?php echo esc_attr($editing ? (string) $area->display_name : ''); ?>" /></label></p>
+            <p><label><?php esc_html_e('Description', 'cm-fido'); ?><br /><textarea name="description" rows="3" cols="80"><?php echo esc_textarea($editing ? (string) $area->description : ''); ?></textarea></label></p>
+            <p><label><input type="checkbox" name="moderated" value="1" <?php checked($editing && !empty($area->moderated)); ?> /> <?php esc_html_e('Require approval for local posts in this area', 'cm-fido'); ?></label>
+            <label><?php esc_html_e('Area moderator', 'cm-fido'); ?> <select name="moderator_user_id"><option value="0"><?php esc_html_e('Administrators', 'cm-fido'); ?></option>
+                <?php foreach ($users as $user) : ?><option value="<?php echo esc_attr((string) $user->ID); ?>" <?php selected($editing ? (int) $area->moderator_user_id : 0, (int) $user->ID); ?>><?php echo esc_html($user->display_name . ' (' . $user->user_login . ')'); ?></option><?php endforeach; ?>
+            </select></label></p>
+            <p><label><input type="checkbox" name="enabled" value="1" <?php checked(!$editing || !empty($area->enabled)); ?> /> <?php esc_html_e('Enabled for reading and inbound import', 'cm-fido'); ?></label></p>
+            <p><button class="button button-primary" type="submit"><?php echo esc_html($editing ? __('Save area', 'cm-fido') : __('Add area', 'cm-fido')); ?></button></p>
+        </form>
+        <?php
+    }
+
+    public static function save_area(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to manage echomail areas.', 'cm-fido'), '', ['response' => 403]);
+        }
+        $id = absint($_POST['area_id'] ?? 0);
+        check_admin_referer('cm_fido_echo_save_area_' . $id);
+        global $wpdb;
+        $tag = self::normalize_area_tag(sanitize_text_field((string) wp_unslash($_POST['area_tag'] ?? '')));
+        if ($tag === null && $id === 0) {
+            wp_die(esc_html__('Enter a valid area tag. Tags cannot contain spaces or control characters or begin with + or -.', 'cm-fido'), '', ['response' => 400]);
+        }
+        $data = [
+            'display_name' => self::clean_text(sanitize_text_field((string) wp_unslash($_POST['display_name'] ?? '')), 160),
+            'description' => sanitize_textarea_field((string) wp_unslash($_POST['description'] ?? '')),
+            'moderated' => !empty($_POST['moderated']) ? 1 : 0,
+            'moderator_user_id' => absint($_POST['moderator_user_id'] ?? 0) ?: null,
+            'enabled' => !empty($_POST['enabled']) ? 1 : 0,
+            'updated_at' => current_time('mysql', true),
+        ];
+        if ($id > 0) {
+            $updated = $wpdb->update(self::areas_table(), $data, ['id' => $id]);
+            if ($updated === false) {
+                wp_die(esc_html__('Area changes could not be saved.', 'cm-fido'), '', ['response' => 500]);
+            }
+        } else {
+            $data['area_tag'] = $tag;
+            $data['created_at'] = current_time('mysql', true);
+            $inserted = $wpdb->insert(self::areas_table(), $data);
+            if ($inserted === false) {
+                wp_die(esc_html__('Area could not be added. The area tag may already be in use.', 'cm-fido'), '', ['response' => 400]);
+            }
+        }
+        wp_safe_redirect(admin_url('options-general.php?page=cm-fido-echomail'));
+        exit;
+    }
+
+    public static function area_action(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to manage echomail areas.', 'cm-fido'), '', ['response' => 403]);
+        }
+        $id = absint($_POST['area_id'] ?? 0);
+        check_admin_referer('cm_fido_echo_area_' . $id);
+        $operation = sanitize_key((string) ($_POST['operation'] ?? ''));
+        if ($id > 0 && in_array($operation, ['enable', 'disable'], true)) {
+            global $wpdb;
+            $wpdb->update(self::areas_table(), ['enabled' => $operation === 'enable' ? 1 : 0, 'updated_at' => current_time('mysql', true)], ['id' => $id]);
+        }
+        wp_safe_redirect(admin_url('options-general.php?page=cm-fido-echomail'));
+        exit;
+    }
+
+    public static function message_action(): void
+    {
+        if (!is_user_logged_in()) {
+            auth_redirect();
+        }
+        $id = absint($_POST['message_id'] ?? 0);
+        $area_id = absint($_POST['area_id'] ?? 0);
+        check_admin_referer('cm_fido_echo_message_' . $id);
+        $area = self::get_area_by_id($area_id);
+        if (!$area || !self::can_moderate($area)) {
+            wp_die(esc_html__('You cannot moderate this area.', 'cm-fido'), '', ['response' => 403]);
+        }
+        global $wpdb;
+        $message = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::messages_table() . ' WHERE id=%d AND area_id=%d LIMIT 1', $id, $area_id));
+        if (!$message) {
+            wp_die(esc_html__('The echomail message no longer exists.', 'cm-fido'), '', ['response' => 404]);
+        }
+        $operation = sanitize_key((string) ($_POST['operation'] ?? ''));
+        if ($operation === 'approve' && $message->status === 'pending_moderation' && $message->source_type === 'local') {
+            // Pending local messages were assigned their area number when saved;
+            // approval publishes that same number rather than renumbering it.
+            $wpdb->update(self::messages_table(), ['status' => 'published'], ['id' => $id]);
+        } elseif ($operation === 'reject' && $message->status === 'pending_moderation' && $message->source_type === 'local') {
+            $wpdb->update(self::messages_table(), ['status' => 'hidden'], ['id' => $id]);
+        }
+        wp_safe_redirect(self::area_url((string) $area->area_tag));
+        exit;
+    }
+
+    public static function quarantine_action(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to review quarantined echomail.', 'cm-fido'), '', ['response' => 403]);
+        }
+        $id = absint($_POST['quarantine_id'] ?? 0);
+        check_admin_referer('cm_fido_echo_quarantine_' . $id);
+        global $wpdb;
+        $item = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::quarantine_table() . ' WHERE id=%d LIMIT 1', $id));
+        $operation = sanitize_key((string) ($_POST['operation'] ?? ''));
+        if ($item && $operation === 'retry' && $item->reason === 'unknown_area') {
+            $payload = json_decode((string) $item->message_data, true);
+            $tag = self::normalize_area_tag((string) ($payload['area_tag'] ?? ''));
+            $area = $tag !== null ? self::find_area_by_tag($tag, true) : null;
+            $header = base64_decode((string) ($payload['raw_header'] ?? ''), true);
+            $body = base64_decode((string) ($payload['raw_body'] ?? ''), true);
+            if ($area && is_string($header) && is_string($body)) {
+                $record = self::parse_message($header, $body);
+                if ($record['is_echo'] && $record['reason'] === '') {
+                    $saved = self::store_message($record, $area, ['status' => 'published', 'source_type' => 'inbound', 'packet_sha256' => (string) $item->packet_sha256, 'packet_source' => (string) $item->packet_source, 'packet_destination' => (string) $item->packet_destination]);
+                    if ($saved === 'stored' || $saved === 'duplicate') {
+                        $wpdb->delete(self::quarantine_table(), ['id' => $id]);
+                    }
+                }
+            }
+        } elseif ($item && $operation === 'delete') {
+            $wpdb->delete(self::quarantine_table(), ['id' => $id]);
+        }
+        wp_safe_redirect(admin_url('options-general.php?page=cm-fido-echomail'));
+        exit;
+    }
+}
