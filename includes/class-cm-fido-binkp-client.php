@@ -177,38 +177,11 @@ final class CM_FIDO_BinkP_Client
             $size = strlen($packet);
             $mtime = time();
             self::send_command($stream, self::M_FILE, $filename . ' ' . $size . ' ' . $mtime . ' 0');
-            $stage = 'waiting for M_GET';
-            $requested = false;
-            while (!$requested) {
-                $frame = self::read_frame($stream);
-                if ($frame['type'] !== 'command') {
-                    throw new RuntimeException('Received data before the remote requested the packet.');
-                }
-                if ($frame['id'] === self::M_NUL) {
-                    continue;
-                }
-                if ($frame['id'] === self::M_EOB) {
-                    $remote_eob = true;
-                    continue;
-                }
-                if ($frame['id'] === self::M_GET) {
-                    self::verify_file_reply($frame['argument'], $filename, $size, $mtime, true);
-                    $requested = true;
-                    continue;
-                }
-                if ($frame['id'] === self::M_SKIP) {
-                    throw new RuntimeException('The remote skipped the outbound packet.');
-                }
-                if ($frame['id'] === self::M_ERR || $frame['id'] === self::M_BSY) {
-                    throw new RuntimeException('The remote rejected the packet offer: ' . self::clean($frame['argument'], 180));
-                }
-                throw new RuntimeException('The remote sent an unexpected response to M_FILE.');
-            }
-
             $stage = 'packet data transfer';
             self::send_data($stream, $packet);
             self::send_command($stream, self::M_EOB);
             $acknowledged = false;
+            $resume_requests = 0;
             $stage = 'waiting for M_GOT acknowledgement';
             while (!$acknowledged || !$remote_eob) {
                 $frame = self::read_frame($stream);
@@ -221,6 +194,28 @@ final class CM_FIDO_BinkP_Client
                 if ($frame['id'] === self::M_EOB) {
                     $remote_eob = true;
                     continue;
+                }
+                if ($frame['id'] === self::M_GET) {
+                    $offset = self::verify_file_reply($frame['argument'], $filename, $size, $mtime, true);
+                    // Offset zero is already being sent from the original M_FILE offer.
+                    if ($offset === 0) {
+                        continue;
+                    }
+                    if ($offset > $size) {
+                        throw new RuntimeException('The remote requested a packet offset beyond the offered file size.');
+                    }
+                    if (++$resume_requests > 3) {
+                        throw new RuntimeException('The remote requested too many packet retransmissions.');
+                    }
+                    // FTS-1026 requires the sender to re-offer the file with the
+                    // requested offset before sending resumed file data.
+                    self::send_command($stream, self::M_FILE, $filename . ' ' . $size . ' ' . $mtime . ' ' . $offset);
+                    self::send_data($stream, substr($packet, $offset));
+                    self::send_command($stream, self::M_EOB);
+                    continue;
+                }
+                if ($frame['id'] === self::M_SKIP) {
+                    throw new RuntimeException('The remote skipped the outbound packet.');
                 }
                 if ($frame['id'] === self::M_GOT) {
                     self::verify_file_reply($frame['argument'], $filename, $size, $mtime);
@@ -466,15 +461,19 @@ final class CM_FIDO_BinkP_Client
             : ['type' => 'data', 'id' => null, 'argument' => $payload];
     }
 
-    private static function verify_file_reply(string $argument, string $filename, int $size, int $mtime, bool $require_offset = false): void
+    private static function verify_file_reply(string $argument, string $filename, int $size, int $mtime, bool $require_offset = false): int
     {
         $parts = preg_split('/\s+/', trim($argument));
         if (!is_array($parts) || count($parts) < 3 || $parts[0] !== $filename || (int) $parts[1] !== $size || (int) $parts[2] !== $mtime) {
             throw new RuntimeException('The remote BinkP file response did not match the packet offer.');
         }
-        if ($require_offset && (!isset($parts[3]) || (int) $parts[3] !== 0)) {
-            throw new RuntimeException('The remote requested an unsupported partial packet transfer.');
+        if (!$require_offset) {
+            return 0;
         }
+        if (!isset($parts[3]) || !preg_match('/^\d+$/D', $parts[3])) {
+            throw new RuntimeException('The remote BinkP resume request did not include a valid offset.');
+        }
+        return (int) $parts[3];
     }
 
     private static function make_packet(string $origin, string $destination, string $packet_password, array $messages): string
