@@ -55,6 +55,8 @@ final class CM_FIDO_Packet_Mail_Settings
                 'config_enabled' => 1,
                 'udp_ports' => [['port' => '', 'ipv6' => 0]],
                 'mheard' => 0,
+                'allow_inp3' => 0,
+                'enable_inp3' => 0,
                 'broadcasts' => ['', '', ''],
                 'maps' => [[
                     'enabled' => 1,
@@ -144,6 +146,8 @@ final class CM_FIDO_Packet_Mail_Settings
         }
         $port['config_enabled'] = self::checkbox_value($port_input['config_enabled'] ?? null);
         $port['mheard'] = self::checkbox_value($port_input['mheard'] ?? null);
+        $port['allow_inp3'] = self::checkbox_value($port_input['allow_inp3'] ?? null);
+        $port['enable_inp3'] = self::checkbox_value($port_input['enable_inp3'] ?? null);
         $port['minqual'] = self::clean_text_rows($port_input['minqual'] ?? [], 16, 10);
         $port['broadcasts'] = self::clean_text_rows($port_input['broadcasts'] ?? [], 16, 100, true);
         $port['udp_ports'] = self::clean_udp_ports($port_input['udp_ports'] ?? []);
@@ -259,7 +263,7 @@ final class CM_FIDO_Packet_Mail_Settings
         ?>
         <div class="wrap cm-fido-packet-mail-settings">
             <h1><?php echo esc_html__('Packet Mail Settings', 'cm-fido'); ?></h1>
-            <p><?php echo esc_html__('These values are stored separately from BinkP settings. The UDP worker is managed as a separate system service and does not modify BinkP. It validates and queues frames, handles inbound modulo-8 links, and reads NET/ROM route broadcasts for the packet routes page.', 'cm-fido'); ?></p>
+            <p><?php echo esc_html__('These values are stored separately from BinkP settings. The UDP worker is managed as a separate system service and does not modify BinkP. It validates and queues frames, handles inbound modulo-8 links, reads NET/ROM route broadcasts, and can exchange INP3 link RTT messages when enabled.', 'cm-fido'); ?></p>
             <?php settings_errors(self::OPTION_NAME); ?>
             <form action="options.php" method="post">
                 <?php settings_fields(self::OPTION_GROUP); ?>
@@ -298,6 +302,8 @@ final class CM_FIDO_Packet_Mail_Settings
                     <?php self::render_checkbox_row('CONFIG block', 'config_enabled', $port['config_enabled'], __('Include the driver configuration block.', 'cm-fido'), true); ?>
                     <?php self::render_udp_ports($port['udp_ports']); ?>
                     <?php self::render_checkbox_row('MHEARD', 'mheard', $port['mheard'], __('Enable the AX/IP port heard list.', 'cm-fido'), true); ?>
+                    <?php self::render_checkbox_row('ALLOWINP3', 'allow_inp3', $port['allow_inp3'], __('Accept INP3 RTT requests from connected peers. Defaults off.', 'cm-fido'), true); ?>
+                    <?php self::render_checkbox_row('ENABLEINP3', 'enable_inp3', $port['enable_inp3'], __('Send periodic INP3 RTT probes to connected peers. Also accepts and replies to their requests. Defaults off.', 'cm-fido'), true); ?>
                     <?php self::render_port_rows('BROADCAST', 'broadcasts', $port['broadcasts'], __('Callsigns listed here receive AX/IP broadcasts.', 'cm-fido'), true); ?>
                 </tbody></table>
 

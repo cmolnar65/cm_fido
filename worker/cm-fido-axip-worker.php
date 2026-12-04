@@ -396,7 +396,10 @@ function cm_fido_axip_load_config(): array
     return [
         'enabled' => true,
         'nodecall' => trim((string) ($config['nodecall'] ?? '')),
+        'nodealias' => trim((string) ($config['nodealias'] ?? '')),
         'port_quality' => $quality === false ? 0 : (int) $quality,
+        'allow_inp3' => !empty($port['allow_inp3']),
+        'enable_inp3' => !empty($port['enable_inp3']),
         'listeners' => array_values($listeners),
         'peers' => $peers,
     ];
@@ -502,7 +505,14 @@ function cm_fido_axip_run(array $options): int
     }
     cm_fido_axip_resolve_peers($peers, $options['syslog'], $log_path);
     $sockets = cm_fido_axip_open_sockets($config['listeners']);
-    $link_engine = new CM_FIDO_AX25_Link_Engine((string) $config['nodecall'], 1, $status_path);
+    $link_engine = new CM_FIDO_AX25_Link_Engine(
+        (string) $config['nodecall'],
+        1,
+        $status_path,
+        (bool) $config['allow_inp3'],
+        (bool) $config['enable_inp3'],
+        (string) $config['nodealias']
+    );
     // BPQ's reference defaults are OBSINIT=5 and NODESINTERVAL=15 minutes;
     // network-level tuning will be exposed separately if needed.
     $route_engine = new CM_FIDO_NETROM_Route_Engine((string) $config['nodecall'], (int) $config['port_quality']);
@@ -636,6 +646,7 @@ function cm_fido_axip_run(array $options): int
             }
         }
 
+        $link_engine->tick($send_link_frame, $log_link_event);
         $now = time();
         if ($now - $last_snapshot >= 2) {
             $route_engine->expire($now);

@@ -2,11 +2,12 @@
 declare(strict_types=1);
 
 /**
- * Minimal inbound AX.25 connected-mode engine for direct AX/IP MAP peers.
+ * Inbound AX.25 connected-mode engine for direct AX/IP MAP peers.
  *
- * It handles modulo-8 SABM/UA, DISC, I and supervisory frames. Application
+ * It handles modulo-8 SABM/UA, DISC, I and supervisory frames, plus a bounded
+ * stop-and-wait path for opt-in INP3 RTT control messages. Application
  * information is already durably staged by the AX/IP worker before this class
- * acknowledges an I frame. Read-only NET/ROM route learning is separate.
+ * acknowledges an I frame. NET/ROM route learning remains separate.
  */
 final class CM_FIDO_AX25_Link_Engine
 {
@@ -15,13 +16,21 @@ final class CM_FIDO_AX25_Link_Engine
     private $statusPath;
     private $startedAt;
     private $links = [];
+    private $allowInp3;
+    private $enableInp3;
+    private $nodeAlias;
+    private $probeInterval;
 
-    public function __construct(string $localCall, int $portNumber, string $statusPath)
+    public function __construct(string $localCall, int $portNumber, string $statusPath, bool $allowInp3 = false, bool $enableInp3 = false, string $nodeAlias = '', int $probeInterval = 240)
     {
         $this->localCall = self::normalizeCall($localCall);
         $this->portNumber = max(1, min(255, $portNumber));
         $this->statusPath = $statusPath;
         $this->startedAt = gmdate('c');
+        $this->allowInp3 = $allowInp3;
+        $this->enableInp3 = $enableInp3;
+        $this->nodeAlias = substr(trim($nodeAlias), 0, 6);
+        $this->probeInterval = max(60, min(3600, $probeInterval));
     }
 
     public function handle(array $frame, string $peerCall, callable $send, callable $log): void
@@ -53,13 +62,27 @@ final class CM_FIDO_AX25_Link_Engine
                 'last_heard_unix' => $now,
                 'frames_received' => 1,
                 'control_frames_sent' => 0,
-                'retries' => null,
-                'queue_depth' => null,
+                'retries' => 0,
+                'queue_depth' => 0,
                 'vr' => 0,
                 'vs' => 0,
                 'va' => 0,
                 'remote_busy' => false,
                 'modulo' => 8,
+                'info_frames_sent' => 0,
+                'rtt_replies_received' => 0,
+                'srtt' => null,
+                'remote_srtt' => null,
+                'last_rtt' => null,
+                'next_inp3_probe' => microtime(true) + 2.0,
+                'next_rtt_id' => 0,
+                'pending_rtt_id' => null,
+                'pending_rtt_sent_at' => null,
+                'pending_i_frame' => null,
+                'pending_i_sent_at' => null,
+                'pending_i_ns' => null,
+                'pending_i_retries' => 0,
+                'queued_information' => null,
             ];
             $this->reply($peerCall, $this->links[$peerCall], 0x63 | ($pollFinal ? 0x10 : 0), $send, $log);
             $log(['event' => 'ax25_link_connected', 'peer' => $peerCall, 'direction' => 'inbound', 'port' => $this->portNumber]);
@@ -112,6 +135,17 @@ final class CM_FIDO_AX25_Link_Engine
             $link['vr'] = $link['vs'] = $link['va'] = 0;
             $link['remote_busy'] = false;
             $link['state'] = 'connected';
+            $link['pending_i_frame'] = null;
+            $link['pending_i_sent_at'] = null;
+            $link['pending_i_ns'] = null;
+            $link['pending_i_retries'] = 0;
+            $link['pending_rtt_id'] = null;
+            $link['pending_rtt_sent_at'] = null;
+            $link['queued_information'] = null;
+            $link['srtt'] = null;
+            $link['remote_srtt'] = null;
+            $link['last_rtt'] = null;
+            $link['next_inp3_probe'] = microtime(true) + 2.0;
             $this->reply($peerCall, $link, 0x63 | ($pollFinal ? 0x10 : 0), $send, $log);
             unset($link);
             return;
@@ -120,7 +154,10 @@ final class CM_FIDO_AX25_Link_Engine
         if (($control & 0x01) === 0) { // I frame, modulo 8.
             $ns = ($control >> 1) & 0x07;
             $nr = ($control >> 5) & 0x07;
-            $link['va'] = $nr; // There is no outbound information queue in Stage 1.
+            $this->acknowledgeInformation($link, $nr);
+            if (empty($link['pending_i_frame'])) {
+                $link['va'] = $nr;
+            }
             if ($link['state'] !== 'connected') {
                 $this->reply($peerCall, $link, 0x0F | ($pollFinal ? 0x10 : 0), $send, $log);
             } elseif ($ns === $link['vr']) {
@@ -129,6 +166,7 @@ final class CM_FIDO_AX25_Link_Engine
                 $link['vr'] = ($link['vr'] + 1) & 0x07;
                 $link['remote_busy'] = false;
                 $this->reply($peerCall, $link, (($link['vr'] << 5) | 0x01) | ($pollFinal ? 0x10 : 0), $send, $log);
+                $this->handleNetromInformation($peerCall, $link, $raw, $send, $log);
             } elseif ($ns === (($link['vr'] + 7) & 0x07)) {
                 // Duplicate retransmission: acknowledge the last accepted frame again.
                 $this->reply($peerCall, $link, (($link['vr'] << 5) | 0x01) | ($pollFinal ? 0x10 : 0), $send, $log);
@@ -147,6 +185,7 @@ final class CM_FIDO_AX25_Link_Engine
             } elseif ($function === 0x01) {
                 $link['remote_busy'] = false;
             }
+            $this->acknowledgeInformation($link, ($control >> 5) & 0x07);
             if ($pollFinal) {
                 $this->reply($peerCall, $link, (($link['vr'] << 5) | 0x01 | 0x10), $send, $log);
             }
@@ -168,12 +207,15 @@ final class CM_FIDO_AX25_Link_Engine
                 'frames_received' => is_array($link) ? (int) $link['frames_received'] : 0,
                 'control_frames_sent' => is_array($link) ? (int) $link['control_frames_sent'] : 0,
                 'retries' => is_array($link) ? $link['retries'] : null,
-                'queue_depth' => is_array($link) ? $link['queue_depth'] : null,
+                'queue_depth' => is_array($link) ? ((!empty($link['pending_i_frame']) || !empty($link['queued_information'])) ? 1 : 0) : null,
                 'retry_percent' => null,
                 'maxframe' => null,
                 'frack' => null,
-                'srtt' => null,
-                'remote_srtt' => null,
+                'srtt' => is_array($link) ? $link['srtt'] : null,
+                'remote_srtt' => is_array($link) ? $link['remote_srtt'] : null,
+                'last_rtt' => is_array($link) ? $link['last_rtt'] : null,
+                'info_frames_sent' => is_array($link) ? (int) $link['info_frames_sent'] : 0,
+                'rtt_replies_received' => is_array($link) ? (int) $link['rtt_replies_received'] : 0,
                 'remote_busy' => is_array($link) ? (bool) $link['remote_busy'] : false,
                 'modulo' => is_array($link) ? (int) $link['modulo'] : 8,
                 'route_quality' => $routeMetrics[$callsign]['route_quality'] ?? null,
@@ -184,7 +226,7 @@ final class CM_FIDO_AX25_Link_Engine
             ];
         }
         $snapshot = [
-            'schema_version' => 3,
+            'schema_version' => 4,
             'updated_at' => gmdate('c'),
             'worker_started_at' => $this->startedAt,
             'nodecall' => $this->localCall,
@@ -206,6 +248,203 @@ final class CM_FIDO_AX25_Link_Engine
             return;
         }
         @chmod($this->statusPath, 0640);
+    }
+
+    /** Run one-second link timers and, when enabled, originate an INP3 probe. */
+    public function tick(callable $send, callable $log): void
+    {
+        $now = microtime(true);
+        foreach ($this->links as $peerCall => &$link) {
+            if (($link['state'] ?? '') !== 'connected') {
+                continue;
+            }
+            if (!empty($link['pending_i_frame']) && $now - (float) $link['pending_i_sent_at'] >= 5.0) {
+                if ((int) $link['pending_i_retries'] < 2) {
+                    $link['pending_i_retries']++;
+                    $link['retries'] = (int) ($link['retries'] ?? 0) + 1;
+                    $link['pending_i_sent_at'] = $now;
+                    if ($send((string) $peerCall, (string) $link['pending_i_frame'])) {
+                        $log(['event' => 'ax25_information_retry', 'peer' => $peerCall, 'retry' => $link['pending_i_retries']]);
+                    }
+                } else {
+                    $log(['event' => 'ax25_information_timeout', 'peer' => $peerCall]);
+                    $link['pending_i_frame'] = null;
+                    $link['pending_i_sent_at'] = null;
+                    $link['pending_i_ns'] = null;
+                    $link['pending_rtt_id'] = null;
+                    $link['pending_rtt_sent_at'] = null;
+                    $link['next_inp3_probe'] = $now + 60.0;
+                    $link['retries'] = (int) ($link['retries'] ?? 0) + 1;
+                }
+            }
+            if (!empty($link['queued_information']) && empty($link['pending_i_frame']) && empty($link['remote_busy'])) {
+                $queued = (string) $link['queued_information'];
+                $link['queued_information'] = null;
+                if (!$this->sendInformation((string) $peerCall, $link, $queued, $send, $log)) {
+                    $link['queued_information'] = $queued;
+                }
+            }
+            if ($this->enableInp3 && empty($link['pending_i_frame']) && empty($link['queued_information']) && empty($link['remote_busy']) && $now >= (float) ($link['next_inp3_probe'] ?? 0)) {
+                $this->sendRttRequest((string) $peerCall, $link, $now, $send, $log);
+            }
+        }
+        unset($link);
+    }
+
+    private function acknowledgeInformation(array &$link, int $nr): void
+    {
+        if (empty($link['pending_i_frame'])) {
+            return;
+        }
+        $expected = (((int) ($link['pending_i_ns'] ?? 0)) + 1) & 0x07;
+        if (($nr & 0x07) !== $expected) {
+            return;
+        }
+        $link['va'] = $expected;
+        $link['pending_i_frame'] = null;
+        $link['pending_i_sent_at'] = null;
+        $link['pending_i_ns'] = null;
+        $link['pending_i_retries'] = 0;
+    }
+
+    private function handleNetromInformation(string $peerCall, array &$link, string $raw, callable $send, callable $log): void
+    {
+        if (!$this->allowInp3 && !$this->enableInp3) {
+            return;
+        }
+        // Two AX.25 addresses, control, PID 0xCF, then the 256-byte NET/ROM L3 packet.
+        if (strlen($raw) < 16 + 256 || ord($raw[15]) !== 0xCF) {
+            return;
+        }
+        $l3 = substr($raw, 16, 256);
+        $destination = self::decodeNetromCall(substr($l3, 0, 7));
+        $source = self::decodeNetromCall(substr($l3, 7, 7));
+        if ($destination !== 'L3RTT' || $source === null || ord($l3[14]) < 1) {
+            return;
+        }
+        $data = substr($l3, 20, 236);
+        if (strlen($data) !== 236 || substr($l3, 15, 5) !== "\x00\x00\x00\x00\x05" || substr($data, 0, 7) !== 'L3RTT: ' || $data[6] !== ' ' || $data[17] !== ' ' || $data[28] !== ' ' || $data[39] !== ' ' || $data[50] !== ' ') {
+            $log(['event' => 'inp3_rtt_rejected', 'peer' => $peerCall, 'reason' => 'invalid_rtt_message']);
+            return;
+        }
+
+        if ($source === $this->localCall) {
+            $rttId = trim(substr($data, 40, 10));
+            $sentAt = $link['pending_rtt_sent_at'] ?? null;
+            if ($rttId === '' || $rttId !== (string) ($link['pending_rtt_id'] ?? '') || !is_numeric($sentAt)) {
+                return;
+            }
+            $elapsedTicks = max(1, (int) round((microtime(true) - (float) $sentAt) * 100));
+            if ($elapsedTicks > 60000) {
+                return;
+            }
+            $link['last_rtt'] = $elapsedTicks;
+            $link['srtt'] = $link['srtt'] === null ? $elapsedTicks : (int) floor(((int) $link['srtt'] * 80 + $elapsedTicks * 20) / 100);
+            $link['rtt_replies_received']++;
+            $link['pending_rtt_id'] = null;
+            $link['pending_rtt_sent_at'] = null;
+            $link['next_inp3_probe'] = microtime(true) + $this->probeInterval;
+            $log(['event' => 'inp3_rtt_reply', 'peer' => $peerCall, 'rtt_10ms' => $elapsedTicks, 'srtt_10ms' => $link['srtt']]);
+            return;
+        }
+
+        if ($source !== $peerCall) {
+            return;
+        }
+
+        if (!$this->allowInp3 || ord($l3[14]) < 2) {
+            return;
+        }
+        $remoteSrttText = trim(substr($data, 18, 10));
+        if ($remoteSrttText !== '' && preg_match('/^\d+$/', $remoteSrttText) && (int) $remoteSrttText < 60000) {
+            $link['remote_srtt'] = (int) $remoteSrttText;
+        }
+        $l3[14] = chr(ord($l3[14]) - 1);
+        $echo = "\xCF" . $l3;
+        if (!empty($link['pending_i_frame']) || !empty($link['remote_busy'])) {
+            $link['queued_information'] = $echo;
+        } elseif (!$this->sendInformation($peerCall, $link, $echo, $send, $log)) {
+            $link['queued_information'] = $echo;
+        }
+        $log(['event' => 'inp3_rtt_request_echoed', 'peer' => $peerCall, 'remote_srtt_10ms' => $link['remote_srtt']]);
+    }
+
+    private function sendRttRequest(string $peerCall, array &$link, float $now, callable $send, callable $log): void
+    {
+        $link['next_rtt_id'] = (int) ($link['next_rtt_id'] ?? 0) + 1;
+        $rttId = (string) $link['next_rtt_id'];
+        $stamp = sprintf('%10d %10d %10d %10d ', (int) ((hrtime(true) / 10000000) % 4294967296), (int) ($link['srtt'] ?? 0), (int) ($link['last_rtt'] ?? 0), (int) $rttId);
+        $data = str_pad('L3RTT: ' . $stamp, 236, ' ');
+        $data = substr_replace($data, str_pad(substr($this->nodeAlias, 0, 6), 7), 51, 7);
+        $data = substr_replace($data, str_pad('LEVEL3_V2.1', 12), 58, 12);
+        $data = substr_replace($data, str_pad('CMFIDO0001', 9), 70, 9);
+        $data = substr_replace($data, str_pad('$M9000 $N $H20', 20), 79, 20);
+        $l3 = self::encodeNetromCall('L3RTT', true) . self::encodeNetromCall($this->localCall) . chr(2) . "\x00\x00\x00\x00\x05" . $data;
+        if (strlen($l3) !== 256 || !$this->sendInformation($peerCall, $link, "\xCF" . $l3, $send, $log)) {
+            $link['next_inp3_probe'] = $now + 60.0;
+            return;
+        }
+        $link['pending_rtt_id'] = $rttId;
+        $link['pending_rtt_sent_at'] = microtime(true);
+        $link['next_inp3_probe'] = $now + 60.0;
+        $log(['event' => 'inp3_rtt_request_sent', 'peer' => $peerCall]);
+    }
+
+    private function sendInformation(string $peerCall, array &$link, string $payload, callable $send, callable $log): bool
+    {
+        if (!empty($link['pending_i_frame']) || !empty($link['remote_busy'])) {
+            return false;
+        }
+        $ns = (int) $link['vs'];
+        $nr = (int) $link['vr'];
+        $control = (($nr & 7) << 5) | (($ns & 7) << 1);
+        $body = self::encodeAddress($peerCall, false, false) . self::encodeAddress($this->localCall, true, true) . chr($control) . $payload;
+        $fcs = (~cm_fido_axip_crc($body)) & 0xFFFF;
+        $frame = $body . chr($fcs & 0xFF) . chr(($fcs >> 8) & 0xFF);
+        if (!$send($peerCall, $frame)) {
+            $log(['event' => 'ax25_information_send_failed', 'peer' => $peerCall]);
+            return false;
+        }
+        $link['pending_i_frame'] = $frame;
+        $link['pending_i_ns'] = $ns;
+        $link['pending_i_sent_at'] = microtime(true);
+        $link['pending_i_retries'] = 0;
+        $link['vs'] = ($ns + 1) & 7;
+        $link['info_frames_sent']++;
+        return true;
+    }
+
+    private static function encodeNetromCall(string $callsign, bool $special = false): string
+    {
+        $parts = explode('-', strtoupper($callsign), 2);
+        $base = $parts[0] ?? '';
+        $ssid = isset($parts[1]) ? (int) $parts[1] : 0;
+        $encoded = '';
+        foreach (str_split(str_pad(substr($base, 0, 6), 6, ' ')) as $character) {
+            $encoded .= chr(ord($character) << 1);
+        }
+        return $encoded . chr(($special ? 0xE0 : 0x60) | (($ssid & 0x0F) << 1));
+    }
+
+    private static function decodeNetromCall(string $field): ?string
+    {
+        if (strlen($field) !== 7) {
+            return null;
+        }
+        $call = '';
+        for ($index = 0; $index < 6; $index++) {
+            $character = chr(ord($field[$index]) >> 1);
+            if (!preg_match('/^[A-Z0-9 ]$/', $character)) {
+                return null;
+            }
+            $call .= $character;
+        }
+        $base = rtrim($call);
+        if ($base === '' || !preg_match('/^[A-Z0-9]{1,6}$/', $base)) {
+            return null;
+        }
+        $ssid = (ord($field[6]) >> 1) & 0x0F;
+        return $base . ($ssid > 0 ? '-' . $ssid : '');
     }
 
     private function reply(string $peerCall, array &$link, int $control, callable $send, callable $log): void
@@ -261,6 +500,20 @@ final class CM_FIDO_AX25_Link_Engine
             'va' => 0,
             'remote_busy' => false,
             'modulo' => 8,
+            'info_frames_sent' => 0,
+            'rtt_replies_received' => 0,
+            'srtt' => null,
+            'remote_srtt' => null,
+            'last_rtt' => null,
+            'next_inp3_probe' => 0.0,
+            'next_rtt_id' => 0,
+            'pending_rtt_id' => null,
+            'pending_rtt_sent_at' => null,
+            'pending_i_frame' => null,
+            'pending_i_sent_at' => null,
+            'pending_i_ns' => null,
+            'pending_i_retries' => 0,
+            'queued_information' => null,
         ];
     }
 
