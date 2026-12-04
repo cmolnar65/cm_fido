@@ -1142,7 +1142,7 @@ final class CM_FIDO_EchoMail
 
     public static function add_admin_menu(): void
     {
-        add_options_page(__('Echomail Areas', 'cm-fido'), __('Echomail Areas', 'cm-fido'), 'manage_options', 'cm-fido-echomail', [self::class, 'render_admin_page']);
+        add_options_page(__('Fido Echomail Areas', 'cm-fido'), __('Fido Echomail Areas', 'cm-fido'), 'manage_options', 'cm-fido-echomail', [self::class, 'render_admin_page']);
     }
 
     public static function render_admin_page(): void
@@ -1154,7 +1154,7 @@ final class CM_FIDO_EchoMail
         $areas = $wpdb->get_results('SELECT * FROM ' . self::areas_table() . ' ORDER BY area_tag ASC');
         $quarantined = $wpdb->get_results('SELECT * FROM ' . self::quarantine_table() . ' ORDER BY id DESC LIMIT 100');
         $users = get_users(['fields' => ['ID', 'display_name', 'user_login'], 'number' => 500]);
-        echo '<div class="wrap"><h1>' . esc_html__('Echomail Areas', 'cm-fido') . '</h1><p>' . esc_html__('Area management is local to this BBS. Inbound packet messages for configured areas are imported without changing their network content.', 'cm-fido') . '</p>';
+        echo '<div class="wrap"><h1>' . esc_html__('Fido Echomail Areas', 'cm-fido') . '</h1><p>' . esc_html__('Area management is local to this BBS. Inbound packet messages for configured areas are imported without changing their network content.', 'cm-fido') . '</p>';
         echo '<h2>' . esc_html__('Add an area', 'cm-fido') . '</h2>';
         self::area_editor_form(null, $users);
         echo '<h2>' . esc_html__('Configured areas', 'cm-fido') . '</h2>';

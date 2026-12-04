@@ -124,6 +124,7 @@ final class CM_FIDO_EchoMail_TestWpdb
 
 require_once dirname(__DIR__) . '/includes/class-cm-fido-messages.php';
 require_once dirname(__DIR__) . '/includes/class-cm-fido-echomail.php';
+require_once dirname(__DIR__) . '/worker/cm-fido-binkp-packet-lifecycle.php';
 
 $wpdb = new CM_FIDO_EchoMail_TestWpdb();
 $GLOBALS['wpdb'] = $wpdb;
@@ -176,6 +177,23 @@ function import_netmail_fixture(string $packet): array
         unlink($path);
     }
 }
+
+$packet_inspection = ['status' => 'validated_pending_toss'];
+$netmail_complete = ['status' => 'complete', 'imported' => 0, 'duplicates' => 0];
+$echomail_complete = ['status' => 'complete', 'imported' => 1, 'duplicates' => 0, 'quarantined' => 1, 'errors' => 0];
+expect(cm_fido_binkp_packet_processing_complete($packet_inspection, $netmail_complete, $echomail_complete), 'successfully imported and individually quarantined packet is eligible for cleanup');
+expect(!cm_fido_binkp_packet_processing_complete(['status' => 'quarantined_malformed'], $netmail_complete, $echomail_complete), 'packet validation failures remain staged');
+expect(!cm_fido_binkp_packet_processing_complete($packet_inspection, $netmail_complete, ['status' => 'error']), 'failed echomail toss remains staged');
+expect(!cm_fido_binkp_packet_processing_complete($packet_inspection, ['status' => 'error'], $echomail_complete), 'failed netmail import remains staged');
+$completed_packet_path = tempnam(sys_get_temp_dir(), 'cm-fido-packet-delete-');
+file_put_contents($completed_packet_path, 'processed packet');
+$completed_cleanup = cm_fido_binkp_delete_processed_packet($completed_packet_path, true);
+expect(!empty($completed_cleanup['deleted']) && !is_file($completed_packet_path), 'successfully processed staged packet is deleted');
+$retained_packet_path = tempnam(sys_get_temp_dir(), 'cm-fido-packet-retain-');
+file_put_contents($retained_packet_path, 'packet requiring recovery');
+$retained_cleanup = cm_fido_binkp_delete_processed_packet($retained_packet_path, false);
+expect(empty($retained_cleanup['deleted']) && is_file($retained_packet_path), 'packet with incomplete processing is retained for recovery');
+unlink($retained_packet_path);
 
 $echo_body = "AREA:fido.test\r\x01MSGID: 1:2/3 ABCD1234\r\x01REPLY: 1:2/3 1234ABCD\rVisible text\r--- Test BBS\r * Origin: Test BBS (1:2/3)\rSEEN-BY: 2/3 4/5\r\x01PATH: 2/3";
 $parsed = CM_FIDO_EchoMail::parse_packet(packet_bytes(packed_message($echo_body)));
@@ -242,7 +260,7 @@ expect($thread_import['imported'] === 2 && $thread_rows[0]['thread_root_number']
 
 $echo_source = file_get_contents(dirname(__DIR__) . '/includes/class-cm-fido-echomail.php');
 expect(strpos($echo_source, 'cm_fido_echo_user_thread_state') !== false && strpos($echo_source, 'group_threads') !== false, 'thread read cursors and sticky per-area grouping preference are represented in storage');
-expect(strpos($echo_source, "group_threads tinyint(1) unsigned NOT NULL DEFAULT 1") !== false && strpos($echo_source, 'ON DUPLICATE KEY UPDATE group_threads=VALUES(group_threads)') !== false, 'grouped view defaults on and the user's selection persists per area');
+expect(strpos($echo_source, "group_threads tinyint(1) unsigned NOT NULL DEFAULT 1") !== false && strpos($echo_source, 'ON DUPLICATE KEY UPDATE group_threads=VALUES(group_threads)') !== false, "grouped view defaults on and the user's selection persists per area");
 expect(strpos($echo_source, "ORDER BY (unread_count>0) DESC,latest_number DESC") !== false && strpos($echo_source, 'cm-fido-echo-unread') !== false, 'conversation list prioritizes unread threads and marks unread roots and replies');
 expect(strpos($echo_source, 'echomail-thread') !== false && strpos($echo_source, 'thread_url') !== false, 'thread links resolve to a conversation view');
 

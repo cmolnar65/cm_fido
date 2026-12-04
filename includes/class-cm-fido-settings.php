@@ -376,7 +376,7 @@ final class CM_FIDO_Settings
                 esc_attr((string) $value),
                 (int) $args['max_length']
             );
-            echo '<p class="description">' . esc_html__('Absolute server path outside the web root. The BinkP service account must be able to write here. The directory is created on worker startup if needed. Incoming packets are retained after eligible private netmail is imported; echo mail remains staged. Default: /var/lib/cm-fido/inbound.', 'cm-fido') . '</p>';
+            echo '<p class="description">' . esc_html__('Absolute server path outside the web root. The BinkP service account must be able to write here. The directory is created on worker startup if needed. Packets are deleted after all eligible netmail and echomail imports complete; packets that fail validation or import remain staged for recovery. Default: /var/lib/cm-fido/inbound.', 'cm-fido') . '</p>';
             return;
         }
 

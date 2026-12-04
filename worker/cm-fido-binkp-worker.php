@@ -5,10 +5,12 @@
  *
  * This proof-of-concept authenticates configured peers with BinkP CRAM-MD5,
  * permits no-password sessions for unconfigured peers, and receives raw .pkt
- * files into private storage. Eligible netmail is imported; echo mail remains staged.
+ * files into private storage. Eligible netmail and echomail are tossed separately.
  */
 
 declare(strict_types=1);
+
+require_once __DIR__ . '/cm-fido-binkp-packet-lifecycle.php';
 
 const CM_FIDO_BINKP_NUL = 0;
 const CM_FIDO_BINKP_ADR = 1;
@@ -56,8 +58,8 @@ Options:
 
 Configured peers with a BinkP session password must authenticate with
 CRAM-MD5. Unauthenticated sessions may deliver only private mail addressed
-exactly to Sysop; those messages are marked unverified. Echo mail remains
-staged for later processing. Credentials and challenge responses are never logged.
+exactly to Sysop; those messages are marked unverified. Successfully processed
+packets are deleted; failed or ineligible packets remain staged. Credentials and challenge responses are never logged.
 TXT;
     fwrite(STDOUT, $text . "\n");
 }
@@ -668,14 +670,23 @@ function cm_fido_binkp_receive_packet_file($stream, array $offer, string $receiv
                 $echomail_import = ['status' => 'error', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'reason' => cm_fido_binkp_clean_text($error->getMessage(), 200)];
             }
         }
+        $packet_sha256 = hash_file('sha256', $final_path);
+        $processing_complete = cm_fido_binkp_packet_processing_complete($inspection, $netmail_import, $echomail_import) && is_string($packet_sha256);
+        $packet_cleanup = cm_fido_binkp_delete_processed_packet($final_path, $processing_complete);
         $record = array_merge([
             'remote_filename' => $offer['name'],
             'stored_filename' => $final_name,
             'size' => $received,
-            'sha256' => hash_file('sha256', $final_path),
+            'sha256' => $packet_sha256,
             'remote_mtime' => $offer['mtime'],
             'authenticated_session' => $authenticated,
-        ], $inspection, ['netmail_import' => $netmail_import, 'echomail_import' => $echomail_import]);
+        ], $inspection, [
+            'netmail_import' => $netmail_import,
+            'echomail_import' => $echomail_import,
+            'processing_status' => $processing_complete ? 'complete' : 'incomplete',
+            'packet_deleted' => $packet_cleanup['deleted'],
+            'packet_delete_reason' => $packet_cleanup['reason'],
+        ]);
         cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_GOT, $offer['name'] . ' ' . $offer['size'] . ' ' . $offer['mtime']);
         return $record;
     } catch (Throwable $error) {
@@ -839,7 +850,10 @@ function cm_fido_binkp_syslog_event(array $event, bool $enabled): void
         'authentication' => $event['authentication'],
         'received_file_count' => count($event['received_files'] ?? []),
         'staged_file_count' => count(array_filter($event['received_files'] ?? [], static function ($file): bool {
-            return is_array($file) && isset($file['stored_filename']);
+            return is_array($file) && isset($file['stored_filename']) && empty($file['packet_deleted']);
+        })),
+        'deleted_packet_count' => count(array_filter($event['received_files'] ?? [], static function ($file): bool {
+            return is_array($file) && !empty($file['packet_deleted']);
         })),
         'netmail_import_count' => $netmail_count,
     ];
@@ -1028,7 +1042,7 @@ if ($server === false) {
 stream_set_blocking($server, true);
 @umask(0027);
 fwrite(STDOUT, sprintf("BinkP receive listener on %s:%d; inbound=%s; log=%s; syslog=%s\n", $listen, $port, $system['receive_directory'], $options['log'], $options['syslog'] ? 'on' : 'off'));
-fwrite(STDOUT, "Configured node passwords use CRAM-MD5; validated private netmail is imported. Echo mail remains staged for later processing.\n");
+fwrite(STDOUT, "Configured node passwords use CRAM-MD5; validated private netmail and echomail are imported separately. Successfully processed packets are deleted from staging.\n");
 
 while (true) {
     $client = @stream_socket_accept($server, 1);
