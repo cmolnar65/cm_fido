@@ -313,7 +313,7 @@ final class CM_FIDO_EchoMail
         if ($count > 0) {
             $subject = sprintf(__('Unknown echomail area: %s', 'cm-fido'), $area_tag);
             $body = sprintf(
-                "Warning: %1$s echomail message(s) for area %2$s are quarantined.\n\nCreate and enable the area with this exact tag under Settings → Fido Echomail Areas, then retry the messages. To discard them, use the bulk delete for this area on the same page.\n\nReview: %3$s",
+                "Warning: %1\$s echomail message(s) for area %2\$s are quarantined.\n\nCreate and enable the area with this exact tag under Settings → Fido Echomail Areas, then retry the messages. To discard them, use the bulk delete for this area on the same page.\n\nReview: %3\$s",
                 number_format_i18n($count),
                 $area_tag,
                 $url
@@ -321,7 +321,7 @@ final class CM_FIDO_EchoMail
         } else {
             $subject = sprintf(__('Resolved: echomail area %s', 'cm-fido'), $area_tag);
             $body = sprintf(
-                "No quarantined messages remain for the unknown echomail area %1$s. This notice will be refreshed if new messages for this tag arrive.\n\nReview areas: %2$s",
+                "No quarantined messages remain for the unknown echomail area %1\$s. This notice will be refreshed if new messages for this tag arrive.\n\nReview areas: %2\$s",
                 $area_tag,
                 $url
             );
