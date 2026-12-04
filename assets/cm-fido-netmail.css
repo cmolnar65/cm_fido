@@ -387,7 +387,8 @@
 }
 
 .cm-fido-outbox-status-queued,
-.cm-fido-outbox-status-sending {
+.cm-fido-outbox-status-sending,
+.cm-fido-outbox-status-awaiting_direct {
     color: #4a5360;
     background: #eef1f4;
 }

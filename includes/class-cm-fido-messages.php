@@ -9,7 +9,7 @@ defined('ABSPATH') || exit;
 
 final class CM_FIDO_Messages
 {
-    private const DB_VERSION = '4';
+    private const DB_VERSION = '5';
     private const DB_VERSION_OPTION = 'cm_fido_messages_db_version';
     private const ROUTE_VERSION_OPTION = 'cm_fido_messages_route_version';
     private const OUTBOUND_CRON_HOOK = 'cm_fido_process_outbound_queue';
@@ -37,6 +37,7 @@ final class CM_FIDO_Messages
         self::register_routes();
         flush_rewrite_rules(false);
         update_option(self::ROUTE_VERSION_OPTION, '4', false);
+        self::routes_updated();
     }
 
     public static function deactivate(): void
@@ -48,6 +49,7 @@ final class CM_FIDO_Messages
     {
         if (get_option(self::DB_VERSION_OPTION) !== self::DB_VERSION) {
             self::install_table();
+            self::routes_updated();
         }
         if (get_option(self::ROUTE_VERSION_OPTION) !== '4') {
             self::register_routes();
@@ -388,10 +390,10 @@ final class CM_FIDO_Messages
             'from_name' => $from_name,
             'subject' => $subject,
             'body' => $body,
-            'status' => $route !== null ? 'queued' : 'awaiting_route',
+            'status' => $route !== null ? 'queued' : ($delivery_mode === 'crash_direct' ? 'awaiting_direct' : 'awaiting_route'),
             'attempts' => 0,
             'last_error' => $route !== null ? '' : ($delivery_mode === 'crash_direct'
-                ? __('No enabled direct BinkP peer is configured for this recipient. The message will wait for that direct peer to be configured.', 'cm-fido')
+                ? __('No active exact nodelist node with a BinkP endpoint (IBN and INA) is available for this recipient.', 'cm-fido')
                 : __('No outbound route is configured for this destination. An administrator must add a route before delivery.', 'cm-fido')),
             'msgid' => $msgid,
             'created_at' => $now,
@@ -408,7 +410,7 @@ final class CM_FIDO_Messages
                 : __('Netmail was queued for delivery. Its status appears in your Sent and queued messages list.', 'cm-fido'), 'success');
         } else {
             self::set_mail_notice($delivery_mode === 'crash_direct'
-                ? __('Crash / Direct netmail was saved and is waiting for an enabled direct peer for the recipient.', 'cm-fido')
+                ? __('Crash / Direct netmail was saved and is waiting for a direct BinkP endpoint for the recipient.', 'cm-fido')
                 : __('Netmail was saved and is awaiting an administrator-configured route. It will be queued when a route becomes available.', 'cm-fido'), 'success');
         }
         self::redirect_to_inbox();
@@ -525,8 +527,8 @@ final class CM_FIDO_Messages
                 ? self::resolve_direct_peer($recipient_address)
                 : self::resolve_outbound_route($recipient_address));
         if ($route === null) {
-            self::finish_outgoing((int) $row->id, 'awaiting_route', $delivery_mode === 'crash_direct'
-                ? __('No enabled direct BinkP peer is currently configured for this recipient.', 'cm-fido')
+            self::finish_outgoing((int) $row->id, $delivery_mode === 'crash_direct' ? 'awaiting_direct' : 'awaiting_route', $delivery_mode === 'crash_direct'
+                ? __('No direct BinkP endpoint is currently available for this recipient.', 'cm-fido')
                 : __('No outbound route is currently available for this final recipient.', 'cm-fido'));
             return;
         }
@@ -577,7 +579,9 @@ final class CM_FIDO_Messages
             return;
         }
 
-        $node = self::find_enabled_node($remote_address);
+        $node = isset($route['node']) && is_array($route['node'])
+            ? $route['node']
+            : self::find_enabled_node($remote_address);
         if ($node === null) {
             foreach ($claimed_rows as $claimed_row) {
                 self::finish_outgoing((int) $claimed_row->id, 'failed', __('The configured remote node is missing or disabled.', 'cm-fido'));
@@ -681,25 +685,69 @@ final class CM_FIDO_Messages
             '@' . strtolower(isset($m[5]) && $m[5] !== '' ? $m[5] : 'fidonet');
     }
 
-    /** Resolve Crash / Direct only to a configured peer with the exact recipient AKA. */
+    /** Resolve Crash / Direct using only the exact active recipient nodelist entry. */
     private static function resolve_direct_peer(string $recipient_address): ?array
     {
         $recipient = self::canonical_aka($recipient_address);
-        if ($recipient === null) {
+        if ($recipient === null || !class_exists('CM_FIDO_Nodelist')) {
             return null;
         }
-        foreach (self::enabled_nodes() as $node) {
-            if ((string) ($node['address'] ?? '') !== $recipient) {
-                continue;
-            }
-            return [
-                'node' => $node,
-                'next_hop_address' => $recipient,
-                'route_id' => 'crash-direct',
-                'message_address' => '',
-            ];
+        $entry = CM_FIDO_Nodelist::find_by_address($recipient);
+        if (!is_array($entry)
+            || (string) ($entry['entry_type'] ?? '') !== 'node'
+            || strtolower((string) ($entry['status'] ?? '')) !== '') {
+            return null;
         }
-        return null;
+        $connection = CM_FIDO_Nodelist::connection_details($entry);
+        if (empty($connection['binkp']) || trim((string) ($connection['host'] ?? '')) === '') {
+            return null;
+        }
+
+        // Peer settings can hold secrets for this AKA, but Crash / Direct must
+        // always connect to the address and port advertised by this nodelist row.
+        $node = [
+            'address' => $recipient,
+            'enabled' => true,
+            'binkp_password' => '',
+            'packet_password' => '',
+            'endpoint_host' => (string) $connection['host'],
+            'endpoint_port' => (int) $connection['port'],
+        ];
+        $configured_nodes = get_option(CM_FIDO_Settings::NODES_OPTION_NAME, []);
+        if (is_array($configured_nodes)) {
+            foreach ($configured_nodes as $configured_node) {
+                if (!is_array($configured_node)
+                    || self::canonical_aka((string) ($configured_node['address'] ?? '')) !== $recipient
+                    || empty($configured_node['enabled'])) {
+                    continue;
+                }
+                $node['binkp_password'] = (string) ($configured_node['binkp_password'] ?? '');
+                $node['packet_password'] = (string) ($configured_node['packet_password'] ?? '');
+                break;
+            }
+        }
+        try {
+            $endpoint = CM_FIDO_BinkP_Client::resolve_endpoint($node, $recipient);
+        } catch (Throwable $error) {
+            return null;
+        }
+        if ($endpoint['host'] === '') {
+            return null;
+        }
+        $node['endpoint_host'] = $endpoint['host'];
+        $node['endpoint_port'] = $endpoint['port'];
+        return self::direct_route($recipient, $node);
+    }
+
+    /** Build the shared route record used for manually configured and nodelist peers. */
+    private static function direct_route(string $recipient, array $node): array
+    {
+        return [
+            'node' => $node,
+            'next_hop_address' => $recipient,
+            'route_id' => 'crash-direct',
+            'message_address' => '',
+        ];
     }
 
     /** Resolve a final recipient to an enabled direct peer or explicit route. */
@@ -867,7 +915,7 @@ final class CM_FIDO_Messages
         $last_id = 0;
         do {
             $waiting = $wpdb->get_results($wpdb->prepare(
-                "SELECT id,recipient_address,next_hop_address,remote_address,delivery_mode,status FROM {$table} WHERE id>%d AND status IN ('awaiting_route','queued') ORDER BY id ASC LIMIT 500",
+                "SELECT id,recipient_address,next_hop_address,remote_address,delivery_mode,status FROM {$table} WHERE id>%d AND status IN ('awaiting_route','awaiting_direct','queued') ORDER BY id ASC LIMIT 500",
                 $last_id
             ));
             foreach ((array) $waiting as $row) {
@@ -884,14 +932,14 @@ final class CM_FIDO_Messages
                         : self::resolve_outbound_route($recipient));
                 if ($route === null) {
                     $wpdb->update($table, [
-                        'status' => 'awaiting_route',
+                        'status' => $delivery_mode === 'crash_direct' ? 'awaiting_direct' : 'awaiting_route',
                         'recipient_address' => $recipient ?? '',
                         'next_hop_address' => '',
                         'remote_address' => '',
                         'route_id' => '',
                         'message_address' => '',
                         'last_error' => $delivery_mode === 'crash_direct'
-                            ? __('No enabled direct BinkP peer is configured for this recipient.', 'cm-fido')
+                            ? __('No active exact nodelist node with a BinkP endpoint (IBN and INA) is available for this recipient.', 'cm-fido')
                             : __('No outbound route is configured for this destination.', 'cm-fido'),
                         'updated_at' => current_time('mysql', true),
                     ], ['id' => (int) $row->id, 'status' => (string) $row->status], ['%s','%s','%s','%s','%s','%s','%s','%s'], ['%d','%s']);
@@ -1319,7 +1367,7 @@ final class CM_FIDO_Messages
             </label>
             <label class="cm-fido-crash-direct-option">
                 <span class="cm-fido-check-option"><input type="checkbox" name="crash_direct" value="1" /><?php echo esc_html__('Crash / Direct: connect directly to the recipient node', 'cm-fido'); ?></span>
-                <small><?php echo esc_html__('Bypasses configured routes and nodelist hubs/hosts, and marks the message as Crash. The recipient must be configured as an enabled direct BinkP peer.', 'cm-fido'); ?></small>
+                <small><?php echo esc_html__('Bypasses configured routes and nodelist hubs/hosts, marks the message as Crash, and connects to the exact active recipient node using its nodelist BinkP (IBN) and Internet address (INA). Matching enabled peer settings may supply passwords but cannot change the endpoint.', 'cm-fido'); ?></small>
             </label>
             <label>
                 <span><?php echo esc_html__('Recipient name', 'cm-fido'); ?></span>
