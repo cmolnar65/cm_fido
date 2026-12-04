@@ -384,7 +384,7 @@ expect(strpos($read_sql, 'wp_cm_fido_echo_user_area_state') !== false && strpos(
 
 $thread_packet = packet_bytes(
     packed_message("AREA:FIDO.TEST\r\x01MSGID: 1:2/3 THREADROOT\rRoot thread message\r * Origin: Root (1:2/3)\rSEEN-BY: 2/3") .
-    pack('v', 2) . packed_message("AREA:FIDO.TEST\r\x01MSGID: 1:2/3 THREADREPLY\r\x01REPLY: 1:2/3 THREADROOT\rReply in thread\r * Origin: Reply (1:2/3)\rSEEN-BY: 2/3")
+    packed_message("AREA:FIDO.TEST\r\x01MSGID: 1:2/3 THREADREPLY\r\x01REPLY: 1:2/3 THREADROOT\rReply in thread\r * Origin: Reply (1:2/3)\rSEEN-BY: 2/3")
 );
 $thread_import = toss($thread_packet);
 $thread_rows = array_slice($wpdb->messages, -2);
