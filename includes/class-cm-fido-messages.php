@@ -9,7 +9,7 @@ defined('ABSPATH') || exit;
 
 final class CM_FIDO_Messages
 {
-    private const DB_VERSION = '3';
+    private const DB_VERSION = '4';
     private const DB_VERSION_OPTION = 'cm_fido_messages_db_version';
     private const ROUTE_VERSION_OPTION = 'cm_fido_messages_route_version';
     private const OUTBOUND_CRON_HOOK = 'cm_fido_process_outbound_queue';
@@ -36,7 +36,7 @@ final class CM_FIDO_Messages
         self::install_table();
         self::register_routes();
         flush_rewrite_rules(false);
-        update_option(self::ROUTE_VERSION_OPTION, '3', false);
+        update_option(self::ROUTE_VERSION_OPTION, '4', false);
     }
 
     public static function deactivate(): void
@@ -49,10 +49,10 @@ final class CM_FIDO_Messages
         if (get_option(self::DB_VERSION_OPTION) !== self::DB_VERSION) {
             self::install_table();
         }
-        if (get_option(self::ROUTE_VERSION_OPTION) !== '3') {
+        if (get_option(self::ROUTE_VERSION_OPTION) !== '4') {
             self::register_routes();
             flush_rewrite_rules(false);
-            update_option(self::ROUTE_VERSION_OPTION, '3', false);
+            update_option(self::ROUTE_VERSION_OPTION, '4', false);
         }
     }
 
@@ -151,6 +151,7 @@ final class CM_FIDO_Messages
             next_hop_address varchar(128) NOT NULL DEFAULT '',
             route_id varchar(36) NOT NULL DEFAULT '',
             message_address varchar(128) NOT NULL DEFAULT '',
+            delivery_mode varchar(16) NOT NULL DEFAULT 'normal',
             remote_address varchar(128) NOT NULL DEFAULT '',
             to_name varchar(36) NOT NULL,
             from_name varchar(36) NOT NULL,
@@ -183,6 +184,7 @@ final class CM_FIDO_Messages
         add_rewrite_rule('^cm-fido/?$', 'index.php?cm_fido_route=bbs-home', 'top');
         add_rewrite_rule('^cm-fido/netmail/?$', 'index.php?cm_fido_route=netmail', 'top');
         add_rewrite_rule('^cm-fido/netmail/compose/?$', 'index.php?cm_fido_route=netmail-compose', 'top');
+        add_rewrite_rule('^cm-fido/netmail/outgoing/([0-9]+)/?$', 'index.php?cm_fido_route=netmail-outgoing-message&cm_fido_outgoing_id=$matches[1]', 'top');
         add_rewrite_rule('^cm-fido/netmail/([0-9]+)/?$', 'index.php?cm_fido_route=netmail-message&cm_fido_message_id=$matches[1]', 'top');
     }
 
@@ -190,6 +192,7 @@ final class CM_FIDO_Messages
     {
         $vars[] = 'cm_fido_route';
         $vars[] = 'cm_fido_message_id';
+        $vars[] = 'cm_fido_outgoing_id';
         $vars[] = 'cm_fido_page';
         $vars[] = 'cm_fido_outbox_page';
         $vars[] = 'cm_fido_inbox_view';
@@ -199,7 +202,7 @@ final class CM_FIDO_Messages
     /** Load netmail styles only on the plugin's front-end routes. */
     public static function enqueue_assets(): void
     {
-        if (!in_array((string) get_query_var('cm_fido_route'), ['bbs-home', 'netmail', 'netmail-message', 'netmail-compose'], true)) {
+        if (!in_array((string) get_query_var('cm_fido_route'), ['bbs-home', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true)) {
             return;
         }
         $style_path = CM_FIDO_DIR . 'assets/cm-fido-netmail.css';
@@ -354,7 +357,10 @@ final class CM_FIDO_Messages
             self::set_compose_notice(__('Please enter a valid final FTN recipient address, recipient name, subject of at most 72 bytes, and message body of 1–65,536 bytes.', 'cm-fido'), 'error');
             self::redirect_to_compose();
         }
-        $route = self::resolve_outbound_route($address);
+        $delivery_mode = (string) wp_unslash($_POST['crash_direct'] ?? '') === '1' ? 'crash_direct' : 'normal';
+        $route = $delivery_mode === 'crash_direct'
+            ? self::resolve_direct_peer($address)
+            : self::resolve_outbound_route($address);
 
         $user = wp_get_current_user();
         $from_name = self::truncate_utf8(self::outbound_field((string) ($user->display_name ?: $user->user_login)), 36);
@@ -377,26 +383,33 @@ final class CM_FIDO_Messages
             'remote_address' => $route !== null ? $route['next_hop_address'] : '',
             'route_id' => $route !== null ? $route['route_id'] : '',
             'message_address' => $route !== null ? $route['message_address'] : '',
+            'delivery_mode' => $delivery_mode,
             'to_name' => $to_name,
             'from_name' => $from_name,
             'subject' => $subject,
             'body' => $body,
             'status' => $route !== null ? 'queued' : 'awaiting_route',
             'attempts' => 0,
-            'last_error' => $route !== null ? '' : __('No outbound route is configured for this destination. An administrator must add a route before delivery.', 'cm-fido'),
+            'last_error' => $route !== null ? '' : ($delivery_mode === 'crash_direct'
+                ? __('No enabled direct BinkP peer is configured for this recipient. The message will wait for that direct peer to be configured.', 'cm-fido')
+                : __('No outbound route is configured for this destination. An administrator must add a route before delivery.', 'cm-fido')),
             'msgid' => $msgid,
             'created_at' => $now,
             'updated_at' => $now,
-        ], ['%d','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%d','%s','%s','%s','%s']);
+        ], ['%d','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%d','%s','%s','%s','%s']);
         if ($inserted === false) {
             self::set_compose_notice(__('The message could not be added to the outgoing queue.', 'cm-fido'), 'error');
             self::redirect_to_compose();
         }
         if ($route !== null) {
             self::schedule_outbound_queue();
-            self::set_mail_notice(__('Netmail was queued for delivery. Its status appears in your Sent and queued messages list.', 'cm-fido'), 'success');
+            self::set_mail_notice($delivery_mode === 'crash_direct'
+                ? __('Crash / Direct netmail was queued for a direct connection to the recipient node.', 'cm-fido')
+                : __('Netmail was queued for delivery. Its status appears in your Sent and queued messages list.', 'cm-fido'), 'success');
         } else {
-            self::set_mail_notice(__('Netmail was saved and is awaiting an administrator-configured route. It will be queued when a route becomes available.', 'cm-fido'), 'success');
+            self::set_mail_notice($delivery_mode === 'crash_direct'
+                ? __('Crash / Direct netmail was saved and is waiting for an enabled direct peer for the recipient.', 'cm-fido')
+                : __('Netmail was saved and is awaiting an administrator-configured route. It will be queued when a route becomes available.', 'cm-fido'), 'success');
         }
         self::redirect_to_inbox();
     }
@@ -505,9 +518,16 @@ final class CM_FIDO_Messages
             // Rows created before the recipient/next-hop split used remote_address for both.
             $recipient_address = self::canonical_aka($remote_address);
         }
-        $route = $recipient_address !== null ? self::resolve_outbound_route($recipient_address) : null;
+        $delivery_mode = (string) ($row->delivery_mode ?? 'normal') === 'crash_direct' ? 'crash_direct' : 'normal';
+        $route = $recipient_address === null
+            ? null
+            : ($delivery_mode === 'crash_direct'
+                ? self::resolve_direct_peer($recipient_address)
+                : self::resolve_outbound_route($recipient_address));
         if ($route === null) {
-            self::finish_outgoing((int) $row->id, 'awaiting_route', __('No outbound route is currently available for this final recipient.', 'cm-fido'));
+            self::finish_outgoing((int) $row->id, 'awaiting_route', $delivery_mode === 'crash_direct'
+                ? __('No enabled direct BinkP peer is currently configured for this recipient.', 'cm-fido')
+                : __('No outbound route is currently available for this final recipient.', 'cm-fido'));
             return;
         }
         $remote_address = $route['next_hop_address'];
@@ -529,8 +549,9 @@ final class CM_FIDO_Messages
             return;
         }
         $candidates = $wpdb->get_results($wpdb->prepare(
-            "SELECT * FROM {$table} WHERE next_hop_address=%s AND (status=%s OR (status=%s AND updated_at < %s)) ORDER BY id ASC LIMIT %d",
+            "SELECT * FROM {$table} WHERE next_hop_address=%s AND delivery_mode=%s AND (status=%s OR (status=%s AND updated_at < %s)) ORDER BY id ASC LIMIT %d",
             $remote_address,
+            $delivery_mode,
             'queued',
             'sending',
             $stale,
@@ -579,6 +600,7 @@ final class CM_FIDO_Messages
                 'subject' => (string) $claimed_row->subject,
                 'body' => (string) $claimed_row->body,
                 'msgid' => (string) $claimed_row->msgid,
+                'crash_direct' => (string) ($claimed_row->delivery_mode ?? 'normal') === 'crash_direct',
             ];
             $sendable_rows[] = $claimed_row;
         }
@@ -657,6 +679,27 @@ final class CM_FIDO_Messages
         return (int) $m[1] . ':' . (int) $m[2] . '/' . (int) $m[3] .
             (isset($m[4]) && $m[4] !== '' ? '.' . (int) $m[4] : '') .
             '@' . strtolower(isset($m[5]) && $m[5] !== '' ? $m[5] : 'fidonet');
+    }
+
+    /** Resolve Crash / Direct only to a configured peer with the exact recipient AKA. */
+    private static function resolve_direct_peer(string $recipient_address): ?array
+    {
+        $recipient = self::canonical_aka($recipient_address);
+        if ($recipient === null) {
+            return null;
+        }
+        foreach (self::enabled_nodes() as $node) {
+            if ((string) ($node['address'] ?? '') !== $recipient) {
+                continue;
+            }
+            return [
+                'node' => $node,
+                'next_hop_address' => $recipient,
+                'route_id' => 'crash-direct',
+                'message_address' => '',
+            ];
+        }
+        return null;
     }
 
     /** Resolve a final recipient to an enabled direct peer or explicit route. */
@@ -824,7 +867,7 @@ final class CM_FIDO_Messages
         $last_id = 0;
         do {
             $waiting = $wpdb->get_results($wpdb->prepare(
-                "SELECT id,recipient_address,next_hop_address,remote_address,status FROM {$table} WHERE id>%d AND status IN ('awaiting_route','queued') ORDER BY id ASC LIMIT 500",
+                "SELECT id,recipient_address,next_hop_address,remote_address,delivery_mode,status FROM {$table} WHERE id>%d AND status IN ('awaiting_route','queued') ORDER BY id ASC LIMIT 500",
                 $last_id
             ));
             foreach ((array) $waiting as $row) {
@@ -833,7 +876,12 @@ final class CM_FIDO_Messages
                 if ($recipient === null) {
                     $recipient = self::canonical_aka((string) ($row->next_hop_address ?: $row->remote_address));
                 }
-                $route = $recipient !== null ? self::resolve_outbound_route($recipient) : null;
+                $delivery_mode = (string) ($row->delivery_mode ?? 'normal') === 'crash_direct' ? 'crash_direct' : 'normal';
+                $route = $recipient === null
+                    ? null
+                    : ($delivery_mode === 'crash_direct'
+                        ? self::resolve_direct_peer($recipient)
+                        : self::resolve_outbound_route($recipient));
                 if ($route === null) {
                     $wpdb->update($table, [
                         'status' => 'awaiting_route',
@@ -842,7 +890,9 @@ final class CM_FIDO_Messages
                         'remote_address' => '',
                         'route_id' => '',
                         'message_address' => '',
-                        'last_error' => __('No outbound route is configured for this destination.', 'cm-fido'),
+                        'last_error' => $delivery_mode === 'crash_direct'
+                            ? __('No enabled direct BinkP peer is configured for this recipient.', 'cm-fido')
+                            : __('No outbound route is configured for this destination.', 'cm-fido'),
                         'updated_at' => current_time('mysql', true),
                     ], ['id' => (int) $row->id, 'status' => (string) $row->status], ['%s','%s','%s','%s','%s','%s','%s','%s'], ['%d','%s']);
                     continue;
@@ -1041,14 +1091,18 @@ final class CM_FIDO_Messages
     public static function dispatch_route(): void
     {
         $route = (string) get_query_var('cm_fido_route');
-        if (!in_array($route, ['bbs-home', 'netmail', 'netmail-message', 'netmail-compose'], true)) { return; }
-        if (in_array($route, ['netmail', 'netmail-message', 'netmail-compose'], true) && !is_user_logged_in()) {
+        if (!in_array($route, ['bbs-home', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true)) { return; }
+        if (in_array($route, ['netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true) && !is_user_logged_in()) {
             auth_redirect();
         }
         $message = null;
+        $outgoing_message = null;
         if ($route === 'netmail-message') {
             $message = self::find_message((int) get_query_var('cm_fido_message_id'));
             status_header($message ? 200 : 404);
+        } elseif ($route === 'netmail-outgoing-message') {
+            $outgoing_message = self::find_outgoing_message((int) get_query_var('cm_fido_outgoing_id'));
+            status_header($outgoing_message ? 200 : 404);
         } else {
             status_header(200);
         }
@@ -1062,6 +1116,8 @@ final class CM_FIDO_Messages
                 self::render_compose();
             } elseif ($route === 'netmail') {
                 self::render_inbox();
+            } elseif ($route === 'netmail-outgoing-message') {
+                self::render_outgoing_message($outgoing_message);
             } else {
                 self::render_message($message);
             }
@@ -1261,6 +1317,10 @@ final class CM_FIDO_Messages
                 <input type="text" name="recipient_address" maxlength="128" value="<?php echo esc_attr($selected_address); ?>" placeholder="2:451/666" required autocomplete="off" />
                 <small><?php echo esc_html__('Use Zone:Net/Node, optionally with .Point or @domain. This is the destination user’s node, not necessarily the BinkP connection address.', 'cm-fido'); ?></small>
             </label>
+            <label class="cm-fido-crash-direct-option">
+                <span class="cm-fido-check-option"><input type="checkbox" name="crash_direct" value="1" /><?php echo esc_html__('Crash / Direct: connect directly to the recipient node', 'cm-fido'); ?></span>
+                <small><?php echo esc_html__('Bypasses configured routes and nodelist hubs/hosts, and marks the message as Crash. The recipient must be configured as an enabled direct BinkP peer.', 'cm-fido'); ?></small>
+            </label>
             <label>
                 <span><?php echo esc_html__('Recipient name', 'cm-fido'); ?></span>
                 <input type="text" name="to_name" maxlength="36" value="<?php echo esc_attr($to_name); ?>" required autocomplete="off" />
@@ -1307,7 +1367,7 @@ final class CM_FIDO_Messages
         $total_pages = max(1, (int) ceil($total / $per_page));
         $page = min(max(1, absint($_GET['cm_fido_outbox_page'] ?? 1)), $total_pages);
         $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT id,sender_user_id,recipient_address,next_hop_address,remote_address,to_name,subject,status,last_error,created_at,updated_at,sent_at FROM {$table} WHERE {$where} ORDER BY COALESCE(sent_at,created_at) DESC,id DESC LIMIT %d OFFSET %d",
+            "SELECT id,sender_user_id,recipient_address,next_hop_address,remote_address,delivery_mode,to_name,subject,status,last_error,created_at,updated_at,sent_at FROM {$table} WHERE {$where} ORDER BY COALESCE(sent_at,created_at) DESC,id DESC LIMIT %d OFFSET %d",
             $per_page,
             ($page - 1) * $per_page
         ));
@@ -1339,7 +1399,11 @@ final class CM_FIDO_Messages
                     echo '<span class="cm-fido-message-address">' . esc_html($sender->display_name . ' (' . $sender->user_login . ')') . '</span>';
                 }
             }
-            echo '</div><div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html__('Subject', 'cm-fido') . '</span><span class="cm-fido-message-subject">' . esc_html($row->subject !== '' ? $row->subject : __('(no subject)', 'cm-fido')) . '</span><span class="cm-fido-mail-badge ' . esc_attr($status_class) . '">' . esc_html(ucfirst(str_replace('_', ' ', $row->status))) . '</span>';
+            $message_url = home_url('/cm-fido/netmail/outgoing/' . (int) $row->id . '/');
+            echo '</div><div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html__('Subject', 'cm-fido') . '</span><a class="cm-fido-message-subject" href="' . esc_url($message_url) . '">' . esc_html($row->subject !== '' ? $row->subject : __('(no subject)', 'cm-fido')) . '</a><span class="cm-fido-mail-badge ' . esc_attr($status_class) . '">' . esc_html(ucfirst(str_replace('_', ' ', $row->status))) . '</span>';
+            if ((string) ($row->delivery_mode ?? 'normal') === 'crash_direct') {
+                echo '<span class="cm-fido-mail-badge cm-fido-mail-badge-warning">' . esc_html__('Crash / Direct', 'cm-fido') . '</span>';
+            }
             if ($row->status === 'failed' && $row->last_error !== '') {
                 echo '<span class="cm-fido-outbox-error">' . esc_html($row->last_error) . '</span>';
                 echo '<form action="' . esc_url(admin_url('admin-post.php')) . '" method="post" class="cm-fido-retry-form"><input type="hidden" name="action" value="cm_fido_retry_netmail" /><input type="hidden" name="message_id" value="' . (int) $row->id . '" /><input type="hidden" name="outbox_page" value="' . (int) $page . '" /><input type="hidden" name="inbox_view" value="' . esc_attr($inbox_view) . '" />';
@@ -1448,6 +1512,22 @@ final class CM_FIDO_Messages
         return $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table} WHERE id=%d AND recipient_user_id=%d", $id, get_current_user_id()));
     }
 
+    /** Return an outgoing message only to its sender or a site administrator. */
+    private static function find_outgoing_message(int $id)
+    {
+        if ($id < 1) { return null; }
+        global $wpdb;
+        $table = self::outbox_table_name();
+        if (current_user_can('manage_options')) {
+            return $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table} WHERE id=%d", $id));
+        }
+        return $wpdb->get_row($wpdb->prepare(
+            "SELECT * FROM {$table} WHERE id=%d AND sender_user_id=%d",
+            $id,
+            get_current_user_id()
+        ));
+    }
+
     private static function render_message($message): void
     {
         if (!$message) { self::not_found(); return; }
@@ -1481,6 +1561,44 @@ final class CM_FIDO_Messages
         if (self::canonical_aka((string) $message->origin_address) === null) {
             echo '<p class="cm-fido-message-action-note">' . esc_html__('Reply is unavailable because the original message did not include a usable FTN address.', 'cm-fido') . '</p>';
         }
+    }
+
+    /** Render an outgoing message within its sender/admin access boundary. */
+    private static function render_outgoing_message($message): void
+    {
+        if (!$message) { self::not_found(); return; }
+        $admin = current_user_can('manage_options');
+        $recipient_address = (string) ($message->recipient_address ?? '');
+        $next_hop_address = (string) ($message->next_hop_address ?: $message->remote_address);
+        $timestamp = $message->status === 'sent' && $message->sent_at
+            ? (string) $message->sent_at
+            : (string) $message->created_at;
+        $date_label = $message->status === 'sent' ? __('Sent', 'cm-fido') : __('Created', 'cm-fido');
+        $delivery_label = (string) ($message->delivery_mode ?? 'normal') === 'crash_direct'
+            ? __('Crash / Direct', 'cm-fido')
+            : __('Routed', 'cm-fido');
+        $date = get_date_from_gmt($timestamp, get_option('date_format') . ' ' . get_option('time_format'));
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/netmail/')) . '"><span aria-hidden="true">←</span> ' . esc_html__('Back to inbox', 'cm-fido') . '</a>';
+        echo '<article class="cm-fido-message-card">';
+        echo '<header class="cm-fido-message-header"><div><p class="cm-fido-message-eyebrow">' . esc_html__('Outgoing netmail', 'cm-fido') . '</p><h1>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'cm-fido')) . '</h1></div>';
+        echo '<span class="cm-fido-mail-badge cm-fido-outbox-status-' . esc_attr(sanitize_html_class((string) $message->status)) . '">' . esc_html(ucfirst(str_replace('_', ' ', (string) $message->status))) . '</span></header>';
+        echo '<dl class="cm-fido-message-meta">';
+        echo '<div><dt>' . esc_html__('From', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->from_name) . '</dd>';
+        if ($admin) {
+            $sender = get_userdata((int) $message->sender_user_id);
+            if ($sender) { echo '<dd class="cm-fido-message-address">' . esc_html($sender->display_name . ' (' . $sender->user_login . ')') . '</dd>'; }
+        }
+        echo '</div><div><dt>' . esc_html__('To', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->to_name) . '</dd><dd class="cm-fido-message-address">' . esc_html($recipient_address) . '</dd></div>';
+        echo '<div><dt>' . esc_html__('Delivery', 'cm-fido') . '</dt><dd>' . esc_html($delivery_label) . '</dd>';
+        if ($next_hop_address !== '' && $next_hop_address !== $recipient_address) {
+            echo '<dd class="cm-fido-message-address">' . esc_html(sprintf(__('BinkP next hop: %s', 'cm-fido'), $next_hop_address)) . '</dd>';
+        }
+        echo '</div><div><dt>' . esc_html($date_label) . '</dt><dd>' . esc_html($date) . '</dd></div></dl>';
+        if ($message->last_error !== '') {
+            echo '<p class="cm-fido-message-warning">' . esc_html($message->last_error) . '</p>';
+        }
+        echo '<div class="cm-fido-message-body">' . esc_html((string) $message->body) . '</div>';
+        echo '</article>';
     }
 
     /** Render a nonce-protected delete action for an authorized mailbox message. */

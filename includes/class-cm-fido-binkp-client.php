@@ -446,7 +446,11 @@ final class CM_FIDO_BinkP_Client
             }
             $final_parts = self::address_parts($final_destination);
             $message_destination_parts = self::address_parts($message_destination);
-            $message_header = pack('v7', 2, $origin_parts['node'], $message_destination_parts['node'], $origin_parts['net'], $message_destination_parts['net'], 1, 0);
+            $attributes = 0x0001; // Private.
+            if (!empty($message['crash_direct'])) {
+                $attributes |= 0x0002; // Crash.
+            }
+            $message_header = pack('v7', 2, $origin_parts['node'], $message_destination_parts['node'], $origin_parts['net'], $message_destination_parts['net'], $attributes, 0);
             $message_header .= self::fixed((string) ($message['date'] ?? $date), 20);
             $message_header .= self::fixed((string) ($message['to_name'] ?? ''), 36);
             $message_header .= self::fixed((string) ($message['from_name'] ?? ''), 36);

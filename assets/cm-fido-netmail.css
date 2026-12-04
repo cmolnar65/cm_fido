@@ -295,6 +295,20 @@
     font-weight: 400;
 }
 
+.cm-fido-compose-form .cm-fido-check-option {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+.cm-fido-compose-form .cm-fido-check-option input[type="checkbox"] {
+    width: 1.1rem;
+    min-height: 1.1rem;
+    margin: 0;
+    padding: 0;
+    flex: 0 0 auto;
+}
+
 .cm-fido-compose-actions {
     justify-content: flex-start;
     flex-wrap: wrap;
