@@ -1023,6 +1023,35 @@ final class CM_FIDO_Messages
     private static function render_bbs_home(): void
     {
         $settings = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
+        if (!is_user_logged_in()) {
+            $bbs_name = trim((string) ($settings['bbs_name'] ?? ''));
+            if ($bbs_name === '') {
+                $bbs_name = __('Fido For WordPress', 'cm-fido');
+            }
+            $return_url = home_url('/cm-fido/');
+            echo '<main class="cm-fido-bbs-home cm-fido-bbs-auth-required">';
+            echo '<div class="cm-fido-bbs-home-inner">';
+            echo '<p class="cm-fido-bbs-eyebrow">' . esc_html__('FidoNet community BBS', 'cm-fido') . '</p>';
+            echo '<h1 class="cm-fido-bbs-name">' . esc_html($bbs_name) . '</h1>';
+            echo '<p class="cm-fido-bbs-welcome">' . esc_html__('Login is required to enter this BBS.', 'cm-fido') . '</p>';
+            echo '<div class="cm-fido-bbs-auth-actions">';
+            echo '<a class="cm-fido-bbs-auth-button" href="' . esc_url(wp_login_url($return_url)) . '">' . esc_html__('Log in', 'cm-fido') . '</a>';
+            if (get_option('users_can_register')) {
+                $register_url = add_query_arg('redirect_to', $return_url, wp_registration_url());
+                echo '<a class="cm-fido-bbs-auth-button cm-fido-bbs-auth-register" href="' . esc_url($register_url) . '">' . esc_html__('Create an account', 'cm-fido') . '</a>';
+            } else {
+                echo '<p class="cm-fido-bbs-registration-note">' . esc_html__('Account registration is currently disabled. Contact the site administrator if you need an account.', 'cm-fido') . '</p>';
+            }
+            echo '</div>';
+            $return_note = get_option('users_can_register')
+                ? __('After you log in or register, you will return to this BBS page.', 'cm-fido')
+                : __('After you log in, you will return to this BBS page.', 'cm-fido');
+            echo '<p class="cm-fido-bbs-return-note">' . esc_html($return_note) . '</p>';
+            echo '</div>';
+            echo '</main>';
+            return;
+        }
+
         $home_page_id = absint($settings['bbs_home_page'] ?? 0);
         $page = $home_page_id > 0 ? get_post($home_page_id) : null;
         if ($page instanceof WP_Post && $page->post_type === 'page' && $page->post_status === 'publish') {

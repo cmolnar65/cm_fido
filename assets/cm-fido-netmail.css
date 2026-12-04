@@ -123,6 +123,59 @@
     text-transform: uppercase;
 }
 
+.cm-fido-bbs-auth-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.85rem;
+    max-width: 38rem;
+    margin: 0 auto;
+}
+
+.cm-fido-bbs-auth-button {
+    display: inline-flex;
+    min-height: 3rem;
+    align-items: center;
+    justify-content: center;
+    padding: 0.7rem 1.35rem;
+    border: 1px solid #93d5c2;
+    border-radius: 0.55rem;
+    color: #10283a;
+    background: #a8e2d0;
+    font-weight: 750;
+    text-decoration: none;
+    transition: background-color 140ms ease, transform 140ms ease;
+}
+
+.cm-fido-bbs-auth-button:hover,
+.cm-fido-bbs-auth-button:focus-visible {
+    transform: translateY(-1px);
+    color: #10283a;
+    background: #c2f0e2;
+}
+
+.cm-fido-bbs-auth-register {
+    border-color: rgb(217 232 244 / 45%);
+    color: #f5f8fc;
+    background: rgb(255 255 255 / 8%);
+}
+
+.cm-fido-bbs-auth-register:hover,
+.cm-fido-bbs-auth-register:focus-visible {
+    color: #fff;
+    background: rgb(255 255 255 / 16%);
+}
+
+.cm-fido-bbs-registration-note,
+.cm-fido-bbs-return-note {
+    flex-basis: 100%;
+    margin: 0.4rem 0 0;
+    color: #d1dce6;
+    font-size: 0.94rem;
+    text-align: center;
+}
+
 .cm-fido-bbs-home-custom {
     color: inherit;
 }
