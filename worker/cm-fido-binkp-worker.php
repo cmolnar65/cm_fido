@@ -658,6 +658,11 @@ function cm_fido_binkp_receive_packet_file($stream, array $offer, string $receiv
         @chmod($final_path, 0640);
         $session_bytes += $received;
 
+        // M_GOT acknowledges completed receipt, not successful tossing. Send
+        // it as soon as the full packet is safely staged so database imports
+        // cannot hold the peer's BinkP transfer open or trigger a retry.
+        cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_GOT, $offer['name'] . ' ' . $offer['size'] . ' ' . $offer['mtime']);
+
         $accept_unauthenticated_netmail = !empty($system['accept_unauthenticated_netmail']);
         $inspection = cm_fido_binkp_inspect_packet($final_path, $system, $event['remote_akas'], $peer, $authenticated, $accept_unauthenticated_netmail);
         $netmail_import = ['status' => 'not_eligible', 'imported' => 0];
@@ -693,7 +698,6 @@ function cm_fido_binkp_receive_packet_file($stream, array $offer, string $receiv
             'packet_deleted' => $packet_cleanup['deleted'],
             'packet_delete_reason' => $packet_cleanup['reason'],
         ]);
-        cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_GOT, $offer['name'] . ' ' . $offer['size'] . ' ' . $offer['mtime']);
         return $record;
     } catch (Throwable $error) {
         if (is_resource($handle)) {
