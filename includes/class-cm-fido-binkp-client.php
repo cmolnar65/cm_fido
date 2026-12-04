@@ -37,6 +37,60 @@ final class CM_FIDO_BinkP_Client
         ]]);
     }
 
+    /** Send redacted connection and transfer metadata to the Linux system log. */
+    public static function log_syslog_event(string $event, array $details = [], ?int $priority = null): void
+    {
+        if (!function_exists('syslog')) {
+            return;
+        }
+        static $opened = false;
+        if (!$opened && function_exists('openlog')) {
+            $facility = defined('LOG_DAEMON') ? LOG_DAEMON : (defined('LOG_USER') ? LOG_USER : 8);
+            $options = defined('LOG_PID') ? LOG_PID : 0;
+            @openlog('cm-fido-binkp', $options, $facility);
+            $opened = true;
+        }
+        $message = json_encode(
+            array_merge($details, ['event' => $event]),
+            JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE
+        );
+        if ($message !== false) {
+            $level = $priority ?? (defined('LOG_INFO') ? LOG_INFO : 6);
+            @syslog($level, 'Fido For WordPress ' . $message);
+        }
+    }
+
+    /** Summarize message routing metadata without exposing names, subjects, or bodies. */
+    private static function syslog_transfer_summary(string $peer_address, array $messages): array
+    {
+        $is_echomail = isset($messages[0]['area_tag']);
+        $recipients = [];
+        $areas = [];
+        foreach ($messages as $message) {
+            if ($is_echomail) {
+                $area = trim((string) ($message['area_tag'] ?? ''));
+                $area = preg_replace('/[\\x00-\\x1F\\x7F]/', '', $area) ?? '';
+                $area = substr($area !== '' ? $area : '(unknown)', 0, 64);
+                $areas[$area] = ($areas[$area] ?? 0) + 1;
+                continue;
+            }
+            $recipient = self::normalize_address((string) ($message['recipient_address'] ?? ''));
+            if ($recipient !== null) {
+                $recipients[$recipient] = true;
+            }
+        }
+        ksort($areas);
+        $addresses = array_keys($recipients);
+        sort($addresses);
+        return [
+            'peer_address' => $peer_address,
+            'transfer_type' => $is_echomail ? 'echomail' : 'netmail',
+            'message_count' => count($messages),
+            'recipient_addresses' => $addresses,
+            'echomail_by_area' => $areas,
+        ];
+    }
+
     /** Connect once, send one Type-2+ packet containing this node's queued messages, and require M_GOT. */
     public static function send_batch(array $node, array $system, array $messages, ?string $packet_override = null): array
     {
@@ -71,10 +125,31 @@ final class CM_FIDO_BinkP_Client
             throw new RuntimeException('The generated FTN packet exceeds the 10 MiB transfer limit.');
         }
 
+        $event_id = bin2hex(random_bytes(8));
+        $transfer_summary = self::syslog_transfer_summary($address, $messages);
+        $endpoint_label = $endpoint['host'] . ':' . $endpoint['port'];
+        self::log_syslog_event('binkp_outbound_attempt', array_merge($transfer_summary, [
+            'event_id' => $event_id,
+            'endpoint' => $endpoint_label,
+            'result' => 'connecting',
+        ]));
+
+        try {
+            $ipv4_addresses = self::resolve_ipv4_addresses($endpoint['host']);
+        } catch (Throwable $error) {
+            self::log_syslog_event('binkp_outbound_failed', array_merge($transfer_summary, [
+                'event_id' => $event_id,
+                'endpoint' => $endpoint_label,
+                'result' => 'failed',
+                'stage' => 'endpoint_resolution',
+            ]), defined('LOG_WARNING') ? LOG_WARNING : 4);
+            throw $error;
+        }
+
         $stream = false;
         $connected_ip = '';
         $connect_errors = [];
-        foreach (self::resolve_ipv4_addresses($endpoint['host']) as $ipv4) {
+        foreach ($ipv4_addresses as $ipv4) {
             $errno = 0;
             $errstr = '';
             $candidate = @stream_socket_client(
@@ -92,6 +167,12 @@ final class CM_FIDO_BinkP_Client
             $connect_errors[] = $ipv4 . ': ' . $errstr . ' (' . $errno . ')';
         }
         if ($stream === false) {
+            self::log_syslog_event('binkp_outbound_failed', array_merge($transfer_summary, [
+                'event_id' => $event_id,
+                'endpoint' => $endpoint_label,
+                'result' => 'failed',
+                'stage' => 'connect',
+            ]), defined('LOG_WARNING') ? LOG_WARNING : 4);
             throw new RuntimeException('Could not connect to the remote BinkP endpoint over IPv4 (' . implode('; ', $connect_errors) . ').');
         }
         stream_set_timeout($stream, 20);
@@ -227,8 +308,8 @@ final class CM_FIDO_BinkP_Client
                 }
                 throw new RuntimeException('The remote sent an unexpected command after transfer.');
             }
-            return [
-                'endpoint' => $endpoint['host'] . ':' . $endpoint['port'],
+            $result = [
+                'endpoint' => $endpoint_label,
                 'connected_ip' => $connected_ip,
                 'remote_akas' => $remote_akas,
                 'authentication' => $secure ? 'cram-md5' : 'no-password',
@@ -237,7 +318,24 @@ final class CM_FIDO_BinkP_Client
                 'packet_sha256' => hash('sha256', $packet),
                 'message_count' => count($messages),
             ];
+            self::log_syslog_event('binkp_outbound_complete', array_merge($transfer_summary, [
+                'event_id' => $event_id,
+                'endpoint' => $endpoint_label,
+                'connected_ip' => $connected_ip,
+                'remote_akas' => $remote_akas,
+                'authentication' => $result['authentication'],
+                'result' => 'sent',
+                'packet_bytes' => $size,
+            ]));
+            return $result;
         } catch (Throwable $error) {
+            self::log_syslog_event('binkp_outbound_failed', array_merge($transfer_summary, [
+                'event_id' => $event_id,
+                'endpoint' => $endpoint_label,
+                'connected_ip' => $connected_ip,
+                'result' => 'failed',
+                'stage' => $stage,
+            ]), defined('LOG_WARNING') ? LOG_WARNING : 4);
             throw new RuntimeException(
                 'BinkP ' . $stage . ' failed over IPv4 to ' . $connected_ip . ':' . $endpoint['port'] . ': ' . $error->getMessage(),
                 0,
