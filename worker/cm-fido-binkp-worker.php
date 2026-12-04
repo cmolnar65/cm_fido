@@ -1070,7 +1070,22 @@ function cm_fido_binkp_poll_nodelist_node(string $address): array
     }
     $peer['address'] = $canonical;
     $endpoint_host = trim((string) $details['host']);
+    $poll_event_id = bin2hex(random_bytes(8));
+    $poll_endpoint = $endpoint_host . ':' . (int) ($details['port'] ?? 24554);
+    CM_FIDO_BinkP_Client::log_syslog_event('binkp_outbound_poll_attempt', [
+        'event_id' => $poll_event_id,
+        'peer_address' => $canonical,
+        'endpoint' => $poll_endpoint,
+        'result' => 'connecting',
+    ]);
     if (filter_var($endpoint_host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+        CM_FIDO_BinkP_Client::log_syslog_event('binkp_outbound_poll_failed', [
+            'event_id' => $poll_event_id,
+            'peer_address' => $canonical,
+            'endpoint' => $poll_endpoint,
+            'result' => 'failed',
+            'stage' => 'endpoint_resolution',
+        ], defined('LOG_WARNING') ? LOG_WARNING : 4);
         cm_fido_binkp_fail('The nodelist endpoint is IPv6; outbound BinkP is IPv4-only.');
     }
     $ipv4_addresses = filter_var($endpoint_host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
@@ -1080,6 +1095,13 @@ function cm_fido_binkp_poll_nodelist_node(string $address): array
         return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false;
     })));
     if ($ipv4_addresses === []) {
+        CM_FIDO_BinkP_Client::log_syslog_event('binkp_outbound_poll_failed', [
+            'event_id' => $poll_event_id,
+            'peer_address' => $canonical,
+            'endpoint' => $poll_endpoint,
+            'result' => 'failed',
+            'stage' => 'endpoint_resolution',
+        ], defined('LOG_WARNING') ? LOG_WARNING : 4);
         cm_fido_binkp_fail('The nodelist INA hostname has no IPv4 A record.');
     }
 
@@ -1098,13 +1120,20 @@ function cm_fido_binkp_poll_nodelist_node(string $address): array
         $connect_errors[] = $ip . ': ' . $errstr . ' (' . $errno . ')';
     }
     if ($stream === false) {
+        CM_FIDO_BinkP_Client::log_syslog_event('binkp_outbound_poll_failed', [
+            'event_id' => $poll_event_id,
+            'peer_address' => $canonical,
+            'endpoint' => $poll_endpoint,
+            'result' => 'failed',
+            'stage' => 'connect',
+        ], defined('LOG_WARNING') ? LOG_WARNING : 4);
         cm_fido_binkp_fail('Could not connect over IPv4 (' . implode('; ', $connect_errors) . ').');
     }
     stream_set_timeout($stream, 20);
     stream_set_blocking($stream, true);
     $event = [
         'event' => 'binkp_manual_poll',
-        'event_id' => bin2hex(random_bytes(8)),
+        'event_id' => $poll_event_id,
         'started_at' => gmdate('c'),
         'source_ip' => $connected_ip,
         'local_akas' => $system['akas'],
@@ -1201,6 +1230,31 @@ function cm_fido_binkp_poll_nodelist_node(string $address): array
         $event['completed_at'] = gmdate('c');
         $event['duration_ms'] = (int) round((microtime(true) - strtotime($event['started_at'])) * 1000);
         cm_fido_binkp_append_log($options['log'], $event);
+        $sent_netmail_count = 0;
+        $sent_recipients = [];
+        foreach (($event['sent_files'] ?? []) as $sent_file) {
+            if (!is_array($sent_file) || (string) ($sent_file['status'] ?? '') !== 'sent') {
+                continue;
+            }
+            $sent_netmail_count += (int) ($sent_file['message_count'] ?? 0);
+            foreach (($sent_file['recipient_addresses'] ?? []) as $recipient) {
+                $sent_recipients[(string) $recipient] = true;
+            }
+        }
+        $sent_recipients = array_keys($sent_recipients);
+        sort($sent_recipients);
+        CM_FIDO_BinkP_Client::log_syslog_event('binkp_outbound_poll_complete', [
+            'event_id' => $poll_event_id,
+            'peer_address' => $canonical,
+            'endpoint' => $poll_endpoint,
+            'connected_ip' => $connected_ip,
+            'remote_akas' => $event['remote_akas'],
+            'authentication' => $event['authentication'],
+            'result' => $event['result'],
+            'received_packet_count' => count($event['received_files']),
+            'netmail_sent_count' => $sent_netmail_count,
+            'netmail_recipient_addresses' => $sent_recipients,
+        ]);
         return [
             'remote_akas' => $event['remote_akas'],
             'authenticated' => $authenticated,
@@ -1213,6 +1267,16 @@ function cm_fido_binkp_poll_nodelist_node(string $address): array
         $event['reason'] = cm_fido_binkp_clean_text($error->getMessage(), 240);
         $event['completed_at'] = gmdate('c');
         cm_fido_binkp_append_log($options['log'], $event);
+        CM_FIDO_BinkP_Client::log_syslog_event('binkp_outbound_poll_failed', [
+            'event_id' => $poll_event_id,
+            'peer_address' => $canonical,
+            'endpoint' => $poll_endpoint,
+            'connected_ip' => $connected_ip,
+            'remote_akas' => $event['remote_akas'],
+            'authentication' => $event['authentication'],
+            'result' => 'failed',
+            'stage' => 'session',
+        ], defined('LOG_WARNING') ? LOG_WARNING : 4);
         throw $error;
     } finally {
         if (is_resource($stream)) {
