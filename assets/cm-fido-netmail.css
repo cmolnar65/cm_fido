@@ -675,6 +675,39 @@
     margin: 0.5rem 0;
 }
 
+.cm-fido-echomail .cm-fido-echo-view-mode {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+    margin: 0.6rem 0;
+}
+
+.cm-fido-echomail .cm-fido-echo-view-mode > span,
+.cm-fido-echomail .cm-fido-echo-reply-count {
+    color: #687482;
+    font-size: 0.9rem;
+}
+
+.cm-fido-echomail .cm-fido-echo-unread,
+.cm-fido-echomail .cm-fido-echo-unread .cm-fido-message-subject,
+.cm-fido-echomail .cm-fido-echo-unread h1,
+.cm-fido-echomail .cm-fido-echo-unread h2 {
+    font-weight: 700;
+}
+
+.cm-fido-echomail .cm-fido-echo-thread-heading {
+    margin: 1rem 0;
+}
+
+.cm-fido-echomail .cm-fido-echo-thread-message {
+    margin: 1rem 0;
+}
+
+.cm-fido-echomail .cm-fido-echo-reply-link {
+    margin: 0 1.5rem 1.5rem;
+}
+
 .cm-fido-echomail .cm-fido-message-view {
     overflow: hidden;
     border: 1px solid #d7dde3;

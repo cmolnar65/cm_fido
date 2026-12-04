@@ -11,7 +11,7 @@ defined('ABSPATH') || exit;
 
 final class CM_FIDO_EchoMail
 {
-    private const DB_VERSION = '1';
+    private const DB_VERSION = '2';
     private const DB_VERSION_OPTION = 'cm_fido_echomail_db_version';
     private const ROUTE_VERSION_OPTION = 'cm_fido_echomail_route_version';
     private const MAX_PACKET_BYTES = 10485760;
@@ -33,6 +33,7 @@ final class CM_FIDO_EchoMail
         add_action('admin_post_cm_fido_echo_quarantine_action', [self::class, 'quarantine_action']);
         add_action('admin_post_cm_fido_echo_submit', [self::class, 'submit_post']);
         add_action('admin_post_cm_fido_echo_subscribe', [self::class, 'subscription_action']);
+        add_action('admin_post_cm_fido_echo_view_mode', [self::class, 'view_mode_action']);
     }
 
     public static function activate(): void
@@ -40,7 +41,7 @@ final class CM_FIDO_EchoMail
         self::install_tables();
         self::register_routes();
         flush_rewrite_rules(false);
-        update_option(self::ROUTE_VERSION_OPTION, '1', false);
+        update_option(self::ROUTE_VERSION_OPTION, '2', false);
     }
 
     public static function deactivate(): void
@@ -53,10 +54,10 @@ final class CM_FIDO_EchoMail
         if (get_option(self::DB_VERSION_OPTION) !== self::DB_VERSION) {
             self::install_tables();
         }
-        if (get_option(self::ROUTE_VERSION_OPTION) !== '1') {
+        if (get_option(self::ROUTE_VERSION_OPTION) !== '2') {
             self::register_routes();
             flush_rewrite_rules(false);
-            update_option(self::ROUTE_VERSION_OPTION, '1', false);
+            update_option(self::ROUTE_VERSION_OPTION, '2', false);
         }
     }
 
@@ -78,6 +79,12 @@ final class CM_FIDO_EchoMail
         return $wpdb->prefix . 'cm_fido_echo_user_area_state';
     }
 
+    private static function thread_state_table(): string
+    {
+        global $wpdb;
+        return $wpdb->prefix . 'cm_fido_echo_user_thread_state';
+    }
+
     private static function quarantine_table(): string
     {
         global $wpdb;
@@ -92,6 +99,7 @@ final class CM_FIDO_EchoMail
         $areas = self::areas_table();
         $messages = self::messages_table();
         $state = self::user_state_table();
+        $thread_state = self::thread_state_table();
         $quarantine = self::quarantine_table();
         dbDelta("CREATE TABLE {$areas} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -113,6 +121,7 @@ final class CM_FIDO_EchoMail
             area_id bigint(20) unsigned NOT NULL,
             message_number bigint(20) unsigned NULL,
             parent_id bigint(20) unsigned NULL,
+            thread_root_number bigint(20) unsigned NOT NULL DEFAULT 0,
             status varchar(24) NOT NULL DEFAULT 'published',
             source_type varchar(16) NOT NULL DEFAULT 'inbound',
             network_status varchar(16) NOT NULL DEFAULT 'local',
@@ -137,6 +146,7 @@ final class CM_FIDO_EchoMail
             KEY area_status_number (area_id,status,message_number),
             KEY area_created (area_id,created_at),
             KEY parent_id (parent_id),
+            KEY area_thread (area_id,thread_root_number,status,message_number),
             KEY msgid (msgid(191))
         ) {$collate};");
         dbDelta("CREATE TABLE {$state} (
@@ -144,9 +154,19 @@ final class CM_FIDO_EchoMail
             area_id bigint(20) unsigned NOT NULL,
             subscribed tinyint(1) unsigned NOT NULL DEFAULT 0,
             last_read_message_number bigint(20) unsigned NOT NULL DEFAULT 0,
+            group_threads tinyint(1) unsigned NOT NULL DEFAULT 1,
             updated_at datetime NOT NULL,
             PRIMARY KEY  (user_id,area_id),
             KEY area_subscription (area_id,subscribed)
+        ) {$collate};");
+        dbDelta("CREATE TABLE {$thread_state} (
+            user_id bigint(20) unsigned NOT NULL,
+            area_id bigint(20) unsigned NOT NULL,
+            thread_root_number bigint(20) unsigned NOT NULL,
+            last_read_message_number bigint(20) unsigned NOT NULL DEFAULT 0,
+            updated_at datetime NOT NULL,
+            PRIMARY KEY  (user_id,area_id,thread_root_number),
+            KEY area_thread_read (area_id,thread_root_number,last_read_message_number)
         ) {$collate};");
         dbDelta("CREATE TABLE {$quarantine} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -164,6 +184,15 @@ final class CM_FIDO_EchoMail
             KEY packet_sha256 (packet_sha256),
             UNIQUE KEY message_key (message_key)
         ) {$collate};");
+        // Backfill stable thread roots for messages stored before thread views existed.
+        $wpdb->query('UPDATE ' . $messages . ' SET thread_root_number=message_number WHERE parent_id IS NULL AND thread_root_number=0 AND message_number IS NOT NULL');
+        do {
+            $wpdb->query('UPDATE ' . $messages . ' child INNER JOIN ' . $messages . ' parent ON parent.id=child.parent_id SET child.thread_root_number=parent.thread_root_number WHERE child.message_number IS NOT NULL AND parent.thread_root_number>0 AND child.thread_root_number<>parent.thread_root_number');
+            $updated = (int) $wpdb->rows_affected;
+        } while ($updated > 0);
+        $wpdb->query('UPDATE ' . $messages . ' SET thread_root_number=message_number WHERE thread_root_number=0 AND message_number IS NOT NULL');
+        // Preserve existing area-wide read state when migrating to per-thread cursors.
+        $wpdb->query('INSERT IGNORE INTO ' . $thread_state . ' (user_id,area_id,thread_root_number,last_read_message_number,updated_at) SELECT s.user_id,m.area_id,m.thread_root_number,LEAST(MAX(m.message_number),s.last_read_message_number),UTC_TIMESTAMP() FROM ' . $state . ' s INNER JOIN ' . $messages . ' m ON m.area_id=s.area_id AND m.status=\'published\' AND m.message_number IS NOT NULL GROUP BY s.user_id,m.area_id,m.thread_root_number,s.last_read_message_number');
         update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);
     }
 
@@ -171,6 +200,7 @@ final class CM_FIDO_EchoMail
     {
         add_rewrite_rule('^cm-fido/echomail/?$', 'index.php?cm_fido_route=echomail-groups', 'top');
         add_rewrite_rule('^cm-fido/echomail/([^/]+)/new/?$', 'index.php?cm_fido_route=echomail-compose&cm_fido_echo_area=$matches[1]', 'top');
+        add_rewrite_rule('^cm-fido/echomail/([^/]+)/thread/([0-9]+)/?$', 'index.php?cm_fido_route=echomail-thread&cm_fido_echo_area=$matches[1]&cm_fido_echo_number=$matches[2]', 'top');
         add_rewrite_rule('^cm-fido/echomail/([^/]+)/([0-9]+)/?$', 'index.php?cm_fido_route=echomail-message&cm_fido_echo_area=$matches[1]&cm_fido_echo_number=$matches[2]', 'top');
         add_rewrite_rule('^cm-fido/echomail/([^/]+)/?$', 'index.php?cm_fido_route=echomail-area&cm_fido_echo_area=$matches[1]', 'top');
     }
@@ -186,7 +216,7 @@ final class CM_FIDO_EchoMail
     public static function enqueue_assets(): void
     {
         $route = (string) get_query_var('cm_fido_route');
-        if (!in_array($route, ['echomail-groups', 'echomail-area', 'echomail-message', 'echomail-compose'], true)) {
+        if (!in_array($route, ['echomail-groups', 'echomail-area', 'echomail-message', 'echomail-thread', 'echomail-compose'], true)) {
             return;
         }
         $path = CM_FIDO_DIR . 'assets/cm-fido-netmail.css';
@@ -500,10 +530,19 @@ final class CM_FIDO_EchoMail
             if ($number < 1) {
                 throw new RuntimeException('Could not allocate an area message number.');
             }
+            $parent_id = $extra['parent_id'] ?? self::find_parent_id((int) $area->id, (string) ($record['reply_msgid'] ?? ''));
+            $thread_root = $number;
+            if ($parent_id) {
+                $parent = $wpdb->get_row($wpdb->prepare('SELECT message_number,thread_root_number FROM ' . self::messages_table() . ' WHERE id=%d AND area_id=%d LIMIT 1', (int) $parent_id, (int) $area->id));
+                if ($parent) {
+                    $thread_root = (int) ($parent->thread_root_number ?: $parent->message_number);
+                }
+            }
             $insert = [
                 'area_id' => (int) $area->id,
                 'message_number' => $number,
-                'parent_id' => $extra['parent_id'] ?? self::find_parent_id((int) $area->id, (string) ($record['reply_msgid'] ?? '')),
+                'parent_id' => $parent_id,
+                'thread_root_number' => $thread_root,
                 'status' => (string) ($extra['status'] ?? 'published'),
                 'source_type' => (string) ($extra['source_type'] ?? 'inbound'),
                 'network_status' => (string) (($extra['source_type'] ?? 'inbound') === 'inbound' ? 'received' : 'local'),
@@ -593,7 +632,7 @@ final class CM_FIDO_EchoMail
     public static function dispatch_route(): void
     {
         $route = (string) get_query_var('cm_fido_route');
-        if (!in_array($route, ['echomail-groups', 'echomail-area', 'echomail-message', 'echomail-compose'], true)) {
+        if (!in_array($route, ['echomail-groups', 'echomail-area', 'echomail-message', 'echomail-thread', 'echomail-compose'], true)) {
             return;
         }
         if (!is_user_logged_in()) {
@@ -602,6 +641,9 @@ final class CM_FIDO_EchoMail
         $tag = self::normalize_area_tag(sanitize_text_field((string) get_query_var('cm_fido_echo_area')));
         $area = $tag !== null ? self::find_area_by_tag($tag, true) : null;
         $message = null;
+        $thread = [];
+        $thread_read = 0;
+        $message_unread = false;
         $number = absint(get_query_var('cm_fido_echo_number'));
         if ($route !== 'echomail-groups' && !$area) {
             status_header(404);
@@ -609,7 +651,16 @@ final class CM_FIDO_EchoMail
             $message = self::get_published_message((int) $area->id, $number);
             status_header($message ? 200 : 404);
             if ($message) {
-                self::mark_read((int) $area->id, (int) $message->message_number);
+                $thread_read = self::thread_last_read((int) $area->id, (int) $message->thread_root_number);
+                $message_unread = (int) $message->message_number > $thread_read;
+                self::mark_read((int) $area->id, (int) $message->thread_root_number, (int) $message->message_number);
+            }
+        } elseif ($route === 'echomail-thread' && $area) {
+            $thread = self::get_published_thread((int) $area->id, $number);
+            status_header($thread ? 200 : 404);
+            if ($thread) {
+                $thread_read = self::thread_last_read((int) $area->id, $number);
+                self::mark_read((int) $area->id, $number, (int) end($thread)->message_number);
             }
         } else {
             status_header($area || $route === 'echomail-groups' ? 200 : 404);
@@ -624,7 +675,9 @@ final class CM_FIDO_EchoMail
         } elseif ($route === 'echomail-area') {
             self::render_area($area);
         } elseif ($route === 'echomail-message') {
-            self::render_message($area, $message);
+            self::render_message($area, $message, $message_unread);
+        } elseif ($route === 'echomail-thread') {
+            self::render_thread($area, $thread, $thread_read);
         } else {
             self::render_compose($area);
         }
@@ -639,9 +692,10 @@ final class CM_FIDO_EchoMail
         $user_id = get_current_user_id();
         $areas = $wpdb->get_results($wpdb->prepare(
             'SELECT a.*, COALESCE(s.subscribed,0) AS subscribed, COALESCE(s.last_read_message_number,0) AS last_read,
-             (SELECT COUNT(*) FROM ' . self::messages_table() . ' m WHERE m.area_id=a.id AND m.status=\'published\' AND m.message_number>COALESCE(s.last_read_message_number,0)) AS unread_count
+             (SELECT COUNT(*) FROM ' . self::messages_table() . ' m LEFT JOIN ' . self::thread_state_table() . ' ts ON ts.user_id=%d AND ts.area_id=m.area_id AND ts.thread_root_number=m.thread_root_number WHERE m.area_id=a.id AND m.status=\'published\' AND m.message_number>COALESCE(ts.last_read_message_number,0)) AS unread_count
              FROM ' . self::areas_table() . ' a LEFT JOIN ' . self::user_state_table() . ' s ON s.area_id=a.id AND s.user_id=%d
              WHERE a.enabled=1 ORDER BY a.area_tag ASC',
+            $user_id,
             $user_id
         ));
         echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/')) . '">← ' . esc_html__('BBS home', 'cm-fido') . '</a><h1>' . esc_html__('Echomail groups', 'cm-fido') . '</h1><p>' . esc_html__('Browse public discussion areas. Subscribe to an area before posting.', 'cm-fido') . '</p></header>';
@@ -671,12 +725,23 @@ final class CM_FIDO_EchoMail
     {
         global $wpdb;
         $page = max(1, absint(get_query_var('cm_fido_echo_page')));
-        $rows = $wpdb->get_results($wpdb->prepare(
-            'SELECT id,message_number,author_name,subject,created_at FROM ' . self::messages_table() . ' WHERE area_id=%d AND status=\'published\' AND message_number IS NOT NULL ORDER BY message_number DESC LIMIT %d OFFSET %d',
-            (int) $area->id,
-            self::PAGE_SIZE,
-            ($page - 1) * self::PAGE_SIZE
-        ));
+        $grouped = self::groups_threads((int) $area->id);
+        if ($grouped) {
+            $rows = $wpdb->get_results($wpdb->prepare(
+                'SELECT root.id,root.message_number,root.thread_root_number,root.author_name,root.subject,root.created_at,MAX(m.message_number) AS latest_number,COUNT(*) AS message_count,SUM(CASE WHEN m.message_number>COALESCE(ts.last_read_message_number,0) THEN 1 ELSE 0 END) AS unread_count
+                 FROM ' . self::messages_table() . ' root INNER JOIN ' . self::messages_table() . ' m ON m.area_id=root.area_id AND m.thread_root_number=root.thread_root_number AND m.status=\'published\'
+                 LEFT JOIN ' . self::thread_state_table() . ' ts ON ts.user_id=%d AND ts.area_id=root.area_id AND ts.thread_root_number=root.thread_root_number
+                 WHERE root.area_id=%d AND root.status=\'published\' AND root.message_number=root.thread_root_number
+                 GROUP BY root.id,root.message_number,root.thread_root_number,root.author_name,root.subject,root.created_at
+                 ORDER BY (unread_count>0) DESC,latest_number DESC LIMIT %d OFFSET %d',
+                get_current_user_id(), (int) $area->id, self::PAGE_SIZE, ($page - 1) * self::PAGE_SIZE
+            ));
+        } else {
+            $rows = $wpdb->get_results($wpdb->prepare(
+                'SELECT m.id,m.message_number,m.thread_root_number,m.author_name,m.subject,m.created_at,CASE WHEN m.message_number>COALESCE(ts.last_read_message_number,0) THEN 1 ELSE 0 END AS is_unread FROM ' . self::messages_table() . ' m LEFT JOIN ' . self::thread_state_table() . ' ts ON ts.user_id=%d AND ts.area_id=m.area_id AND ts.thread_root_number=m.thread_root_number WHERE m.area_id=%d AND m.status=\'published\' AND m.message_number IS NOT NULL ORDER BY m.message_number DESC LIMIT %d OFFSET %d',
+                get_current_user_id(), (int) $area->id, self::PAGE_SIZE, ($page - 1) * self::PAGE_SIZE
+            ));
+        }
         echo '<a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/echomail/')) . '">← ' . esc_html__('All echomail groups', 'cm-fido') . '</a>';
         echo '<header class="cm-fido-mail-heading"><div class="cm-fido-mail-title-row"><div><span class="cm-fido-field-label">' . esc_html((string) $area->area_tag) . '</span><h1>' . esc_html($area->display_name !== '' ? $area->display_name : $area->area_tag) . '</h1></div>';
         if (self::can_post($area)) {
@@ -687,6 +752,7 @@ final class CM_FIDO_EchoMail
             echo '<p>' . esc_html($area->description) . '</p>';
         }
         self::subscription_form($area);
+        self::view_mode_form((int) $area->id, $grouped);
         if (!empty($area->moderated)) {
             echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Local posts in this area require moderator approval. Imported network messages remain visible as received.', 'cm-fido') . '</p>';
         }
@@ -698,24 +764,30 @@ final class CM_FIDO_EchoMail
         }
         echo '<ul class="cm-fido-message-list">';
         foreach ($rows as $row) {
-            $url = self::message_url((string) $area->area_tag, (int) $row->message_number);
+            $url = $grouped ? self::thread_url((string) $area->area_tag, (int) $row->thread_root_number) : self::message_url((string) $area->area_tag, (int) $row->message_number);
             $created = get_date_from_gmt($row->created_at, get_option('date_format') . ' ' . get_option('time_format'));
-            echo '<li class="cm-fido-message-row"><div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html(sprintf(__('Message #%s', 'cm-fido'), number_format_i18n((int) $row->message_number))) . '</span><a class="cm-fido-message-subject" href="' . esc_url($url) . '">' . esc_html($row->subject !== '' ? $row->subject : __('(no subject)', 'cm-fido')) . '</a><span>' . esc_html($row->author_name) . '</span></div><time class="cm-fido-message-date">' . esc_html($created) . '</time></li>';
+            $unread = $grouped ? (int) $row->unread_count > 0 : !empty($row->is_unread);
+            $count = '';
+            if ($grouped) {
+                $reply_count = max(0, (int) $row->message_count - 1);
+                $count = ' <span class="cm-fido-echo-reply-count">' . esc_html(sprintf(_n('%s reply', '%s replies', $reply_count, 'cm-fido'), number_format_i18n($reply_count))) . '</span>';
+            }
+            echo '<li class="cm-fido-message-row' . ($unread ? ' cm-fido-echo-unread' : '') . '"><div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html(sprintf(__('Message #%s', 'cm-fido'), number_format_i18n((int) $row->message_number))) . '</span><a class="cm-fido-message-subject" href="' . esc_url($url) . '">' . esc_html($row->subject !== '' ? $row->subject : __('(no subject)', 'cm-fido')) . '</a>' . $count . '<span>' . esc_html($row->author_name) . '</span></div><time class="cm-fido-message-date">' . esc_html($created) . '</time></li>';
         }
         echo '</ul>';
         if (count($rows) === self::PAGE_SIZE) {
-            echo '<nav class="cm-fido-mail-pagination"><a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('cm_fido_echo_page', $page + 1, self::area_url((string) $area->area_tag))) . '">' . esc_html__('Older messages', 'cm-fido') . '</a></nav>';
+            echo '<nav class="cm-fido-mail-pagination"><a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('cm_fido_echo_page', $page + 1, self::area_url((string) $area->area_tag))) . '">' . esc_html($grouped ? __('Older conversations', 'cm-fido') : __('Older messages', 'cm-fido')) . '</a></nav>';
         }
     }
 
-    private static function render_message($area, $message): void
+    private static function render_message($area, $message, bool $unread = false): void
     {
         echo '<a class="cm-fido-mail-back" href="' . esc_url(self::area_url((string) $area->area_tag)) . '">← ' . esc_html__('Back to group', 'cm-fido') . '</a>';
         if (!$message) {
             echo '<div class="cm-fido-mail-empty">' . esc_html__('That echomail message is not available.', 'cm-fido') . '</div>';
             return;
         }
-        echo '<article class="cm-fido-message-view"><header><p class="cm-fido-field-label">' . esc_html($area->area_tag . ' · #' . $message->message_number) . '</p><h1>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'cm-fido')) . '</h1><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'cm-fido'), $message->author_name, get_date_from_gmt($message->created_at, get_option('date_format') . ' ' . get_option('time_format')))) . '</p></header>';
+        echo '<article class="cm-fido-message-view' . ($unread ? ' cm-fido-echo-unread' : '') . '"><header><p class="cm-fido-field-label">' . esc_html($area->area_tag . ' · #' . $message->message_number) . '</p><h1>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'cm-fido')) . '</h1><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'cm-fido'), $message->author_name, get_date_from_gmt($message->created_at, get_option('date_format') . ' ' . get_option('time_format')))) . '</p></header>';
         echo '<div class="cm-fido-message-body">' . nl2br(esc_html((string) $message->body), false) . '</div>';
         if (self::can_post($area)) {
             echo '<p><a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('reply_to', (int) $message->id, self::compose_url((string) $area->area_tag))) . '">' . esc_html__('Reply', 'cm-fido') . '</a></p>';
@@ -723,6 +795,43 @@ final class CM_FIDO_EchoMail
             echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Subscribe to this group before replying.', 'cm-fido') . '</p>';
         }
         echo '</article>';
+    }
+
+    /** Render one conversation in chronological order, emphasizing messages beyond its saved read cursor. */
+    private static function render_thread($area, array $messages, int $last_read): void
+    {
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(self::area_url((string) $area->area_tag)) . '">← ' . esc_html__('Back to group', 'cm-fido') . '</a>';
+        if (!$messages) {
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('That echomail conversation is not available.', 'cm-fido') . '</div>';
+            return;
+        }
+        $has_unread = (int) end($messages)->message_number > $last_read;
+        echo '<header class="cm-fido-mail-heading cm-fido-echo-thread-heading' . ($has_unread ? ' cm-fido-echo-unread' : '') . '"><p class="cm-fido-field-label">' . esc_html($area->area_tag) . ' · ' . esc_html(sprintf(_n('%s message', '%s messages', count($messages), 'cm-fido'), number_format_i18n(count($messages)))) . '</p><h1>' . esc_html($messages[0]->subject !== '' ? $messages[0]->subject : __('(no subject)', 'cm-fido')) . '</h1></header>';
+        foreach ($messages as $message) {
+            $unread = (int) $message->message_number > $last_read;
+            echo '<article class="cm-fido-message-view cm-fido-echo-thread-message' . ($unread ? ' cm-fido-echo-unread' : '') . '"><header><p class="cm-fido-field-label">' . esc_html($area->area_tag . ' · #' . $message->message_number) . '</p><h2>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'cm-fido')) . '</h2><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'cm-fido'), $message->author_name, get_date_from_gmt($message->created_at, get_option('date_format') . ' ' . get_option('time_format')))) . '</p></header><div class="cm-fido-message-body">' . nl2br(esc_html((string) $message->body), false) . '</div>';
+            if (self::can_post($area)) {
+                echo '<p class="cm-fido-echo-reply-link"><a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('reply_to', (int) $message->id, self::compose_url((string) $area->area_tag))) . '">' . esc_html__('Reply', 'cm-fido') . '</a></p>';
+            }
+            echo '</article>';
+        }
+        if (!self::can_post($area) && !self::is_subscribed((int) $area->id)) {
+            echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Subscribe to this group before replying.', 'cm-fido') . '</p>';
+        }
+    }
+
+    private static function view_mode_form(int $area_id, bool $grouped): void
+    {
+        ?>
+        <form class="cm-fido-echo-view-mode" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
+            <input type="hidden" name="action" value="cm_fido_echo_view_mode" />
+            <input type="hidden" name="area_id" value="<?php echo esc_attr((string) $area_id); ?>" />
+            <input type="hidden" name="group_threads" value="<?php echo $grouped ? '0' : '1'; ?>" />
+            <?php wp_nonce_field('cm_fido_echo_view_mode_' . $area_id); ?>
+            <button class="cm-fido-mail-button" type="submit"><?php echo esc_html($grouped ? __('Show all messages', 'cm-fido') : __('Group replies', 'cm-fido')); ?></button>
+            <span><?php echo esc_html($grouped ? __('Replies are grouped under their original message.', 'cm-fido') : __('Messages are shown individually.', 'cm-fido')); ?></span>
+        </form>
+        <?php
     }
 
     private static function render_compose($area): void
@@ -820,13 +929,51 @@ final class CM_FIDO_EchoMail
         return (bool) $wpdb->get_var($wpdb->prepare('SELECT subscribed FROM ' . self::user_state_table() . ' WHERE user_id=%d AND area_id=%d', get_current_user_id(), $area_id));
     }
 
-    private static function mark_read(int $area_id, int $message_number): void
+    private static function groups_threads(int $area_id): bool
     {
         global $wpdb;
+        $value = $wpdb->get_var($wpdb->prepare('SELECT group_threads FROM ' . self::user_state_table() . ' WHERE user_id=%d AND area_id=%d LIMIT 1', get_current_user_id(), $area_id));
+        return $value === null ? true : (bool) $value;
+    }
+
+    private static function thread_last_read(int $area_id, int $root_number): int
+    {
+        global $wpdb;
+        return (int) $wpdb->get_var($wpdb->prepare('SELECT last_read_message_number FROM ' . self::thread_state_table() . ' WHERE user_id=%d AND area_id=%d AND thread_root_number=%d LIMIT 1', get_current_user_id(), $area_id, $root_number));
+    }
+
+    private static function mark_read(int $area_id, int $root_number, int $message_number): void
+    {
+        global $wpdb;
+        $now = current_time('mysql', true);
+        $wpdb->query($wpdb->prepare(
+            'INSERT INTO ' . self::thread_state_table() . ' (user_id,area_id,thread_root_number,last_read_message_number,updated_at) VALUES (%d,%d,%d,%d,%s) ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST(last_read_message_number,VALUES(last_read_message_number)),updated_at=VALUES(updated_at)',
+            get_current_user_id(), $area_id, $root_number, $message_number, $now
+        ));
         $wpdb->query($wpdb->prepare(
             'INSERT INTO ' . self::user_state_table() . ' (user_id,area_id,subscribed,last_read_message_number,updated_at) VALUES (%d,%d,0,%d,%s) ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST(last_read_message_number,VALUES(last_read_message_number)),updated_at=VALUES(updated_at)',
-            get_current_user_id(), $area_id, $message_number, current_time('mysql', true)
+            get_current_user_id(), $area_id, $message_number, $now
         ));
+    }
+
+    public static function view_mode_action(): void
+    {
+        if (!is_user_logged_in()) {
+            auth_redirect();
+        }
+        $area_id = absint($_POST['area_id'] ?? 0);
+        check_admin_referer('cm_fido_echo_view_mode_' . $area_id);
+        $area = self::get_area_by_id($area_id);
+        if (!$area || !$area->enabled) {
+            wp_die(esc_html__('That echomail group is not available.', 'cm-fido'), '', ['response' => 404]);
+        }
+        global $wpdb;
+        $wpdb->query($wpdb->prepare(
+            'INSERT INTO ' . self::user_state_table() . ' (user_id,area_id,subscribed,last_read_message_number,group_threads,updated_at) VALUES (%d,%d,0,0,%d,%s) ON DUPLICATE KEY UPDATE group_threads=VALUES(group_threads),updated_at=VALUES(updated_at)',
+            get_current_user_id(), $area_id, !empty($_POST['group_threads']) ? 1 : 0, current_time('mysql', true)
+        ));
+        wp_safe_redirect(self::area_url((string) $area->area_tag));
+        exit;
     }
 
     public static function subscription_action(): void
@@ -955,6 +1102,12 @@ final class CM_FIDO_EchoMail
         return $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::messages_table() . ' WHERE area_id=%d AND message_number=%d AND status=\'published\' LIMIT 1', $area_id, $number));
     }
 
+    private static function get_published_thread(int $area_id, int $root_number): array
+    {
+        global $wpdb;
+        return $wpdb->get_results($wpdb->prepare('SELECT * FROM ' . self::messages_table() . ' WHERE area_id=%d AND thread_root_number=%d AND status=\'published\' ORDER BY message_number ASC', $area_id, $root_number)) ?: [];
+    }
+
     private static function get_message_by_id_in_area(int $id, int $area_id)
     {
         global $wpdb;
@@ -980,6 +1133,11 @@ final class CM_FIDO_EchoMail
     private static function message_url(string $tag, int $number): string
     {
         return home_url('/cm-fido/echomail/' . rawurlencode($tag) . '/' . $number . '/');
+    }
+
+    private static function thread_url(string $tag, int $root_number): string
+    {
+        return home_url('/cm-fido/echomail/' . rawurlencode($tag) . '/thread/' . $root_number . '/');
     }
 
     public static function add_admin_menu(): void

@@ -26,6 +26,7 @@ final class CM_FIDO_EchoMail_TestWpdb
     public array $messages = [];
     public array $quarantine = [];
     public array $queries = [];
+    public int $rows_affected = 0;
     private int $next_id = 1;
 
     public function __construct()
@@ -53,6 +54,13 @@ final class CM_FIDO_EchoMail_TestWpdb
 
     public function get_row(string $sql)
     {
+        if (preg_match('/SELECT message_number,thread_root_number FROM wp_cm_fido_echo_messages WHERE id=(\d+) AND area_id=(\d+)/', $sql, $m)) {
+            foreach ($this->messages as $message) {
+                if ((int) $message['id'] === (int) $m[1] && (int) $message['area_id'] === (int) $m[2]) {
+                    return (object) ['message_number' => $message['message_number'], 'thread_root_number' => $message['thread_root_number'] ?? $message['message_number']];
+                }
+            }
+        }
         if (preg_match("/FROM wp_cm_fido_echo_areas WHERE area_tag='([^']+)'/", $sql, $m)) {
             foreach ($this->areas as $area) {
                 if (strcasecmp($area->area_tag, $m[1]) === 0 && (strpos($sql, 'enabled=1') === false || $area->enabled)) {
@@ -71,6 +79,13 @@ final class CM_FIDO_EchoMail_TestWpdb
         if (preg_match("/SELECT id FROM wp_cm_fido_echo_messages WHERE dedupe_key='([^']+)'/", $sql, $m)) {
             foreach ($this->messages as $message) {
                 if ($message['dedupe_key'] === $m[1]) {
+                    return $message['id'];
+                }
+            }
+        }
+        if (preg_match("/SELECT id FROM wp_cm_fido_echo_messages WHERE area_id=(\d+) AND msgid='([^']+)'/", $sql, $m)) {
+            foreach ($this->messages as $message) {
+                if ((int) $message['area_id'] === (int) $m[1] && $message['msgid'] === $m[2] && $message['status'] === 'published') {
                     return $message['id'];
                 }
             }
@@ -211,9 +226,25 @@ expect($netmail_table->invoke(null) === 'wp_cm_fido_netmail' && $echo_table->inv
 
 $mark_read = new ReflectionMethod('CM_FIDO_EchoMail', 'mark_read');
 $mark_read->setAccessible(true);
-$mark_read->invoke(null, 1, 7);
+$mark_read->invoke(null, 1, 1, 7);
+$thread_read_sql = $wpdb->queries[count($wpdb->queries) - 2] ?? '';
 $read_sql = end($wpdb->queries);
-expect(strpos($read_sql, 'wp_cm_fido_echo_user_area_state') !== false && strpos($read_sql, 'GREATEST(last_read_message_number') !== false, 'last-read state is stored per user and area without moving backward');
+expect(strpos($thread_read_sql, 'wp_cm_fido_echo_user_thread_state') !== false && strpos($thread_read_sql, 'GREATEST(last_read_message_number') !== false, 'last-read cursor is stored per thread without moving backward');
+expect(strpos($read_sql, 'wp_cm_fido_echo_user_area_state') !== false && strpos($read_sql, 'GREATEST(last_read_message_number') !== false, 'area last-read high-water state remains stored per user and area');
+
+$thread_packet = packet_bytes(
+    packed_message("AREA:FIDO.TEST\r\x01MSGID: 1:2/3 THREADROOT\rRoot thread message\r * Origin: Root (1:2/3)\rSEEN-BY: 2/3") .
+    pack('v', 2) . packed_message("AREA:FIDO.TEST\r\x01MSGID: 1:2/3 THREADREPLY\r\x01REPLY: 1:2/3 THREADROOT\rReply in thread\r * Origin: Reply (1:2/3)\rSEEN-BY: 2/3")
+);
+$thread_import = toss($thread_packet);
+$thread_rows = array_slice($wpdb->messages, -2);
+expect($thread_import['imported'] === 2 && $thread_rows[0]['thread_root_number'] === $thread_rows[0]['message_number'] && $thread_rows[1]['thread_root_number'] === $thread_rows[0]['message_number'], 'MSGID and REPLY link imported messages into an area-local conversation root');
+
+$echo_source = file_get_contents(dirname(__DIR__) . '/includes/class-cm-fido-echomail.php');
+expect(strpos($echo_source, 'cm_fido_echo_user_thread_state') !== false && strpos($echo_source, 'group_threads') !== false, 'thread read cursors and sticky per-area grouping preference are represented in storage');
+expect(strpos($echo_source, "group_threads tinyint(1) unsigned NOT NULL DEFAULT 1") !== false && strpos($echo_source, 'ON DUPLICATE KEY UPDATE group_threads=VALUES(group_threads)') !== false, 'grouped view defaults on and the user's selection persists per area');
+expect(strpos($echo_source, "ORDER BY (unread_count>0) DESC,latest_number DESC") !== false && strpos($echo_source, 'cm-fido-echo-unread') !== false, 'conversation list prioritizes unread threads and marks unread roots and replies');
+expect(strpos($echo_source, 'echomail-thread') !== false && strpos($echo_source, 'thread_url') !== false, 'thread links resolve to a conversation view');
 
 $GLOBALS['test_query_vars']['cm_fido_route'] = 'netmail';
 CM_FIDO_EchoMail::dispatch_route();
