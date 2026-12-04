@@ -133,6 +133,29 @@ unset CM_FIDO_BINKP_PASSWORD CM_FIDO_PACKET_PASSWORD
 
 The script sends one generated packet and does not read arbitrary files from your laptop. Its private `Sysop` test message is imported and marked unverified if the session has no BinkP password; with a configured peer password it is imported as authenticated. The packet password is uppercased to match the plugin's FTN packet-password storage convention. If no FTN packet password is configured for the peer, omit `--packet-password-env` and leave that variable out. After the probe, sign in as a WordPress administrator and open `/cm-fido/netmail/`; packet validation and import counts are also available in `/var/lib/cm-fido/handshakes.jsonl`.
 
+### Send ten LOCAL echomail test messages
+
+Create and send ten public Type-2 echomail messages to the configured `LOCAL` area with `test_script/ftn_binkp_echomail_probe.php`. Confirm that `LOCAL` exists and is enabled under **Settings → Echomail Areas** and that the laptop peer `1:999/998` is enabled. The generated messages have distinct `MSGID`s, `AREA:LOCAL`, origin lines, `SEEN-BY`, `PATH`, and a reply chain. The script can save the exact packet it sends; it does not read an arbitrary local packet file.
+
+From the repository root on the laptop:
+
+```sh
+read -r -s -p 'BinkP session password: ' CM_FIDO_BINKP_PASSWORD
+printf '\n'
+export CM_FIDO_BINKP_PASSWORD
+read -r -s -p 'FTN packet password (press Enter if none is configured): ' CM_FIDO_PACKET_PASSWORD
+printf '\n'
+export CM_FIDO_PACKET_PASSWORD
+php test_script/ftn_binkp_echomail_probe.php cmolnar.com \
+  --from=1:999/998 --to=1:999/999 --expect=1:999/999 \
+  --password-env=CM_FIDO_BINKP_PASSWORD \
+  --packet-password-env=CM_FIDO_PACKET_PASSWORD \
+  --save-packet=test_script/echomail-local-10.pkt
+unset CM_FIDO_BINKP_PASSWORD CM_FIDO_PACKET_PASSWORD
+```
+
+The saved packet path must not already exist; choose a new filename or remove the prior generated fixture before running again. If no FTN packet password is configured for `1:999/998`, omit `--packet-password-env=CM_FIDO_PACKET_PASSWORD` and the packet-password prompt/export/unset lines. After `M_GOT`, open `/cm-fido/echomail/LOCAL/` while logged in and confirm ten messages appear with area-local numbers. The inbound toss summary in `/var/lib/cm-fido/handshakes.jsonl` should report ten imported messages. The script prints a batch ID; rerun with that same `--batch-id=...` to resend the same ten message IDs and verify the toss reports duplicates instead of creating more area messages.
+
 ### Standalone outbound test receiver
 
 `test_script/ftn_binkp_test_receiver.php` is a receive-only BinkP endpoint for testing outbound transfers to a machine that does not run WordPress. It announces the receiver AKA (default `1:999/998`), accepts only the configured peer AKA (for this project, `1:999/999`), requires CRAM-MD5, and accepts full uncompressed Type-2/Type-2+ `.pkt` files. It validates packet framing and source/destination addresses, stores complete files using generated names outside the web root, and acknowledges storage with `M_GOT`. It does not toss mail into WordPress or log packet message bodies, names, or subjects. Files that fail packet checks are still retained for inspection and marked with a quarantine status in the log.
