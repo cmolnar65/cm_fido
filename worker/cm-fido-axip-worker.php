@@ -1,0 +1,621 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * BPQAXIP-compatible UDP receive worker for the amateur-radio packet service.
+ *
+ * This worker validates AX.25 frames and queues them for the packet-mail
+ * engine. It is intentionally independent of the BinkP listener.
+ */
+
+const CM_FIDO_AXIP_MAX_DATAGRAM = 4096;
+const CM_FIDO_AXIP_MAX_QUEUED_FILES = 10000;
+const CM_FIDO_AXIP_MAX_QUEUED_BYTES = 67108864;
+const CM_FIDO_AXIP_MAX_ADDRESSES = 10;
+const CM_FIDO_AXIP_FCS_RESIDUE = 0xF0B8;
+
+if (PHP_SAPI !== 'cli') {
+    fwrite(STDERR, "This worker can only run from the command line.\n");
+    exit(1);
+}
+
+function cm_fido_axip_fail(string $message): void
+{
+    throw new RuntimeException($message);
+}
+
+function cm_fido_axip_usage(): void
+{
+    fwrite(STDOUT, "Fido For WordPress AX/IP/UDP listener\n\nUsage: php worker/cm-fido-axip-worker.php [options]\n\nOptions:\n  --wp-path=PATH       WordPress root containing wp-load.php (or WP_ROOT)\n  --server-name=HOST   Host name used while loading WordPress (or WP_SERVER_NAME)\n  --log=PATH           JSON Lines log (default: /var/lib/cm-fido-packet/axip.jsonl)\n  --spool=PATH         Validated-frame queue (default: /var/lib/cm-fido-packet/ax25-inbound)\n  --syslog             Send event summaries to Syslog (default)\n  --no-syslog          Disable Syslog summaries\n  --once               Handle one datagram, then exit\n  --help               Show this help\n\nOnly configured UDP listeners and enabled UDP MAP peers are used. Validated\nframes are queued without the FCS; packet payloads are not written to logs.\n");
+}
+
+function cm_fido_axip_options(array $argv): array
+{
+    $options = [
+        'wp_path' => getenv('WP_ROOT') ?: null,
+        'server_name' => getenv('WP_SERVER_NAME') ?: 'localhost',
+        'log' => '/var/lib/cm-fido-packet/axip.jsonl',
+        'spool' => '/var/lib/cm-fido-packet/ax25-inbound',
+        'syslog' => true,
+        'once' => false,
+        'help' => false,
+    ];
+    $names = ['wp-path' => 'wp_path', 'server-name' => 'server_name', 'log' => 'log', 'spool' => 'spool'];
+    foreach (array_slice($argv, 1) as $argument) {
+        if ($argument === '--help' || $argument === '-h') {
+            $options['help'] = true;
+            continue;
+        }
+        if ($argument === '--once') {
+            $options['once'] = true;
+            continue;
+        }
+        if ($argument === '--syslog') {
+            $options['syslog'] = true;
+            continue;
+        }
+        if ($argument === '--no-syslog') {
+            $options['syslog'] = false;
+            continue;
+        }
+        $matched = false;
+        foreach ($names as $name => $key) {
+            $prefix = '--' . $name . '=';
+            if (strpos($argument, $prefix) === 0) {
+                $options[$key] = substr($argument, strlen($prefix));
+                $matched = true;
+                break;
+            }
+            if ($argument === '--' . $name) {
+                cm_fido_axip_fail($argument . ' requires a value.');
+            }
+        }
+        if (!$matched) {
+            cm_fido_axip_fail('Unknown option: ' . $argument . ' (use --help for usage).');
+        }
+    }
+    return $options;
+}
+
+function cm_fido_axip_find_wp_root(?string $requested): ?string
+{
+    if ($requested !== null && $requested !== '') {
+        $root = realpath($requested);
+        if ($root === false || !is_file($root . DIRECTORY_SEPARATOR . 'wp-load.php')) {
+            cm_fido_axip_fail('WordPress path does not contain wp-load.php.');
+        }
+        return $root;
+    }
+    foreach ([getcwd() ?: '.', __DIR__] as $start) {
+        $directory = realpath($start);
+        while ($directory !== false) {
+            if (is_file($directory . DIRECTORY_SEPARATOR . 'wp-load.php')) {
+                return $directory;
+            }
+            $parent = dirname($directory);
+            if ($parent === $directory) {
+                break;
+            }
+            $directory = $parent;
+        }
+    }
+    return null;
+}
+
+function cm_fido_axip_load_wordpress(?string $requested, string $server_name): string
+{
+    if (!function_exists('get_option')) {
+        $root = cm_fido_axip_find_wp_root($requested);
+        if ($root === null) {
+            cm_fido_axip_fail('Could not find wp-load.php; pass --wp-path or set WP_ROOT.');
+        }
+        $_SERVER['SERVER_NAME'] = $server_name;
+        $_SERVER['HTTP_HOST'] = $server_name;
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['REQUEST_URI'] = '/';
+        $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+        $_SERVER['HTTPS'] = 'on';
+        require_once $root . DIRECTORY_SEPARATOR . 'wp-load.php';
+    } else {
+        $root = defined('ABSPATH') ? (string) ABSPATH : (getcwd() ?: '.');
+    }
+    if (!function_exists('get_option')) {
+        cm_fido_axip_fail('WordPress did not load its Options API.');
+    }
+    return (string) (realpath($root) ?: $root);
+}
+
+function cm_fido_axip_log(array $event, string $path, bool $syslog): void
+{
+    $event['time'] = gmdate('c');
+    $line = json_encode($event, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+    if (!is_string($line)) {
+        return;
+    }
+    $directory = dirname($path);
+    if (!is_dir($directory) && !@mkdir($directory, 0750, true) && !is_dir($directory)) {
+        fwrite(STDERR, "Could not create AX/IP log directory.\n");
+        return;
+    }
+    @file_put_contents($path, $line . "\n", FILE_APPEND | LOCK_EX);
+    @chmod($path, 0640);
+    if ($syslog && function_exists('openlog')) {
+        openlog('cm-fido-axip', LOG_PID, LOG_DAEMON);
+        syslog(LOG_INFO, $line);
+        closelog();
+    }
+}
+
+function cm_fido_axip_log_rejection(array $event, string $path, bool $syslog): void
+{
+    static $window_start = 0;
+    static $written = 0;
+    static $suppressed = 0;
+    $now = time();
+    if ($window_start === 0) {
+        $window_start = $now;
+    }
+    if ($now - $window_start >= 60) {
+        if ($suppressed > 0) {
+            cm_fido_axip_log(['event' => 'rejected_frame_logs_suppressed', 'count' => $suppressed], $path, $syslog);
+        }
+        $window_start = $now;
+        $written = 0;
+        $suppressed = 0;
+    }
+    if ($written >= 60) {
+        $suppressed++;
+        return;
+    }
+    $written++;
+    cm_fido_axip_log($event, $path, $syslog);
+}
+
+/** CRC-16/X.25 accumulator, including any supplied FCS bytes. */
+function cm_fido_axip_crc(string $bytes): int
+{
+    $crc = 0xFFFF;
+    $length = strlen($bytes);
+    for ($index = 0; $index < $length; $index++) {
+        $crc ^= ord($bytes[$index]);
+        for ($bit = 0; $bit < 8; $bit++) {
+            $crc = ($crc & 1) ? (($crc >> 1) ^ 0x8408) : ($crc >> 1);
+        }
+    }
+    return $crc & 0xFFFF;
+}
+
+function cm_fido_axip_decode_address(string $field): ?string
+{
+    if (strlen($field) !== 7) {
+        return null;
+    }
+    $call = '';
+    for ($index = 0; $index < 6; $index++) {
+        $character = chr(ord($field[$index]) >> 1);
+        if (!preg_match('/^[A-Z0-9 ]$/', $character)) {
+            return null;
+        }
+        $call .= $character;
+    }
+    $call = rtrim($call);
+    if ($call === '' || !preg_match('/^[A-Z0-9]{1,6}$/', $call)) {
+        return null;
+    }
+    $ssid = (ord($field[6]) >> 1) & 0x0F;
+    return $call . ($ssid > 0 ? '-' . $ssid : '');
+}
+
+/** Validate the AX.25 FCS and address chain; return only safe frame metadata. */
+function cm_fido_axip_inspect_frame(string $datagram): array
+{
+    $length = strlen($datagram);
+    if ($length < 17 || $length > CM_FIDO_AXIP_MAX_DATAGRAM) {
+        cm_fido_axip_fail('Frame length is outside the supported range.');
+    }
+    if (cm_fido_axip_crc($datagram) !== CM_FIDO_AXIP_FCS_RESIDUE) {
+        cm_fido_axip_fail('AX.25 frame FCS check failed.');
+    }
+    $frame = substr($datagram, 0, -2);
+    $offset = 0;
+    $addresses = [];
+    $extension = false;
+    while (!$extension && count($addresses) < CM_FIDO_AXIP_MAX_ADDRESSES) {
+        if (strlen($frame) < $offset + 7) {
+            cm_fido_axip_fail('AX.25 address chain is truncated.');
+        }
+        $field = substr($frame, $offset, 7);
+        $address = cm_fido_axip_decode_address($field);
+        if ($address === null) {
+            cm_fido_axip_fail('AX.25 address field is invalid.');
+        }
+        $addresses[] = $address;
+        $extension = (ord($field[6]) & 1) === 1;
+        $offset += 7;
+    }
+    if (!$extension || count($addresses) < 2 || strlen($frame) <= $offset) {
+        cm_fido_axip_fail('AX.25 frame has an incomplete address or control field.');
+    }
+    return [
+        'frame' => $frame,
+        'frame_bytes' => strlen($frame),
+        'destination' => $addresses[0],
+        'source' => $addresses[1],
+        'digipeaters' => array_slice($addresses, 2),
+        'control' => ord($frame[$offset]),
+        'address_count' => count($addresses),
+    ];
+}
+
+function cm_fido_axip_callsign(string $value): ?string
+{
+    $value = strtoupper(trim($value));
+    return preg_match('/^[A-Z0-9]{1,6}(?:-[0-9]{1,2})?$/', $value) ? $value : null;
+}
+
+function cm_fido_axip_resolve(string $host, bool $ipv6): array
+{
+    $host = trim($host, " \t\n\r\0\x0B[]");
+    if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+        return [$host];
+    }
+    if ($ipv6 && filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+        return [$host];
+    }
+    $addresses = [];
+    if (function_exists('dns_get_record')) {
+        $records = @dns_get_record($host, DNS_A | ($ipv6 ? DNS_AAAA : 0));
+        if (is_array($records)) {
+            foreach ($records as $record) {
+                $address = $record['ip'] ?? ($record['ipv6'] ?? '');
+                if ($address !== '' && filter_var($address, FILTER_VALIDATE_IP, $ipv6 ? 0 : FILTER_FLAG_IPV4)) {
+                    $addresses[] = $address;
+                }
+            }
+        }
+    }
+    if ($addresses === []) {
+        $address = gethostbyname($host);
+        if ($address !== $host && filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+            $addresses[] = $address;
+        }
+    }
+    return array_values(array_unique($addresses));
+}
+
+function cm_fido_axip_endpoint(string $remote): array
+{
+    if (preg_match('/^\[(.+)\]:(\d+)$/', $remote, $matches)) {
+        return [$matches[1], (int) $matches[2]];
+    }
+    $separator = strrpos($remote, ':');
+    if ($separator === false) {
+        return [$remote, 0];
+    }
+    return [substr($remote, 0, $separator), (int) substr($remote, $separator + 1)];
+}
+
+function cm_fido_axip_prepare_path(string $path, string $wp_root, bool $directory): string
+{
+    $path = trim(str_replace('\\', '/', $path));
+    if ($path === '' || $path[0] !== '/' || preg_match('#(^|/)\.\.?(/|$)#', $path) || is_link($path)) {
+        cm_fido_axip_fail('AX/IP log and spool paths must be absolute, without dot segments or symbolic-link targets.');
+    }
+    if ($directory) {
+        if (!is_dir($path) && !@mkdir($path, 0750, true) && !is_dir($path)) {
+            cm_fido_axip_fail('Could not create the AX.25 frame spool directory.');
+        }
+    } else {
+        $parent = dirname($path);
+        if (!is_dir($parent) && !@mkdir($parent, 0750, true) && !is_dir($parent)) {
+            cm_fido_axip_fail('Could not create the AX/IP log directory.');
+        }
+    }
+    $real = realpath($directory ? $path : dirname($path));
+    $real_root = realpath($wp_root);
+    if ($real === false || !is_writable($real)) {
+        cm_fido_axip_fail('The AX/IP log or spool path is not writable by the service account.');
+    }
+    if ($real_root !== false) {
+        $real_root = rtrim(str_replace('\\', '/', $real_root), '/');
+        $candidate = rtrim(str_replace('\\', '/', $real), '/') . ($directory ? '' : '/' . basename($path));
+        if ($candidate === $real_root || strpos($candidate, $real_root . '/') === 0) {
+            cm_fido_axip_fail('AX/IP logs and queued frames must be stored outside the WordPress web root.');
+        }
+    }
+    return $directory ? (string) realpath($path) : rtrim((string) realpath(dirname($path)), '/') . '/' . basename($path);
+}
+
+function cm_fido_axip_load_config(): array
+{
+    $system = get_option('cm_fido_settings', []);
+    if (!is_array($system) || empty($system['enable_packet_mail'])) {
+        return ['enabled' => false];
+    }
+    $config = get_option('cm_fido_packet_mail_config', []);
+    if (!is_array($config)) {
+        cm_fido_axip_fail('Packet Mail settings are malformed.');
+    }
+    $port = is_array($config['port1'] ?? null) ? $config['port1'] : [];
+    if (empty($port['config_enabled'])) {
+        cm_fido_axip_fail('The Port 1 CONFIG block is disabled. Enable it in Packet Mail settings.');
+    }
+    $listeners = [];
+    foreach (($port['udp_ports'] ?? []) as $row) {
+        if (!is_array($row)) {
+            continue;
+        }
+        $number = filter_var($row['port'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]);
+        if ($number !== false) {
+            $listeners[(int) $number . ':' . (!empty($row['ipv6']) ? '6' : '4')] = ['port' => (int) $number, 'ipv6' => !empty($row['ipv6'])];
+        }
+    }
+    if ($listeners === []) {
+        cm_fido_axip_fail('Add at least one valid UDP listener port in Packet Mail settings.');
+    }
+    $default_port = (int) reset($listeners)['port'];
+    $ipv6_available = count(array_filter($listeners, static function (array $listener): bool { return $listener['ipv6']; })) > 0;
+    $peers = [];
+    foreach (($port['maps'] ?? []) as $row) {
+        if (!is_array($row) || empty($row['enabled'])) {
+            continue;
+        }
+        $protocol = strtoupper(trim((string) ($row['protocol'] ?? '')));
+        if ($protocol !== 'UDP') {
+            continue;
+        }
+        $callsign = cm_fido_axip_callsign((string) ($row['callsign'] ?? ''));
+        $host = trim((string) ($row['address'] ?? ''));
+        $remote_port = (int) ($row['port'] ?? 0);
+        if ($callsign === null || $host === '' || $remote_port < 0 || $remote_port > 65535) {
+            continue;
+        }
+        if (isset($peers[$callsign])) {
+            cm_fido_axip_fail('A callsign appears more than once in enabled UDP MAP entries: ' . $callsign . '.');
+        }
+        $keepalive = (int) ($row['keepalive'] ?? 0);
+        $peers[$callsign] = [
+            'callsign' => $callsign,
+            'host' => $host,
+            'port' => $remote_port > 0 ? $remote_port : $default_port,
+            'ipv6' => $ipv6_available,
+            'broadcast' => !empty($row['broadcast']),
+            'keepalive' => $keepalive > 0 ? (int) (ceil($keepalive / 10) * 10) : 0,
+            'resolved' => [],
+            'endpoint' => null,
+            'learned_endpoint' => false,
+            'last_seen' => null,
+            'last_keepalive' => time(),
+        ];
+    }
+    return ['enabled' => true, 'listeners' => array_values($listeners), 'peers' => $peers];
+}
+
+function cm_fido_axip_open_sockets(array $listeners): array
+{
+    $sockets = [];
+    foreach ($listeners as $listener) {
+        $address = $listener['ipv6'] ? 'udp://[::]:' . $listener['port'] : 'udp://0.0.0.0:' . $listener['port'];
+        $error_number = 0;
+        $error_string = '';
+        $socket = @stream_socket_server($address, $error_number, $error_string, STREAM_SERVER_BIND);
+        if (!is_resource($socket)) {
+            foreach ($sockets as $opened) {
+                fclose($opened['socket']);
+            }
+            cm_fido_axip_fail('Could not bind UDP listener on port ' . $listener['port'] . ': ' . $error_string . ' (' . $error_number . ').');
+        }
+        stream_set_blocking($socket, false);
+        $sockets[] = ['socket' => $socket, 'port' => $listener['port'], 'ipv6' => $listener['ipv6']];
+    }
+    return $sockets;
+}
+
+function cm_fido_axip_resolve_peers(array &$peers, bool $syslog, string $log_path): void
+{
+    foreach ($peers as $callsign => &$peer) {
+        $addresses = cm_fido_axip_resolve($peer['host'], $peer['ipv6']);
+        if ($addresses === []) {
+            cm_fido_axip_log(['event' => 'map_resolve_failed', 'peer' => $callsign], $log_path, $syslog);
+            continue;
+        }
+        $peer['resolved'] = $addresses;
+        if (!$peer['learned_endpoint']) {
+            $peer['endpoint'] = ['address' => $addresses[0], 'port' => $peer['port']];
+        }
+    }
+    unset($peer);
+}
+
+function cm_fido_axip_spool(string $spool, array $frame, array $peer, array $remote, string $socket_port): string
+{
+    static $usage = null;
+    if ($usage === null) {
+        $usage = ['files' => 0, 'bytes' => 0];
+        foreach (glob($spool . '/*.json') ?: [] as $existing_file) {
+            $usage['files']++;
+            $size = @filesize($existing_file);
+            $usage['bytes'] += $size === false ? 0 : $size;
+        }
+    }
+    if ($usage['files'] >= CM_FIDO_AXIP_MAX_QUEUED_FILES) {
+        cm_fido_axip_fail('Validated-frame spool reached its file limit.');
+    }
+    if ($usage['bytes'] >= CM_FIDO_AXIP_MAX_QUEUED_BYTES) {
+        cm_fido_axip_fail('Validated-frame spool reached its storage limit.');
+    }
+    $id = gmdate('YmdHis') . '-' . bin2hex(random_bytes(8));
+    $path = $spool . '/' . $id . '.json';
+    $record = [
+        'version' => 1,
+        'received_at' => gmdate('c'),
+        'listener_port' => (int) $socket_port,
+        'peer_callsign' => $peer['callsign'],
+        'remote_address' => $remote[0],
+        'remote_port' => $remote[1],
+        'destination' => $frame['destination'],
+        'source' => $frame['source'],
+        'digipeaters' => $frame['digipeaters'],
+        'control' => $frame['control'],
+        'frame_base64' => base64_encode($frame['frame']),
+    ];
+    $bytes = json_encode($record, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+    if (!is_string($bytes) || $usage['bytes'] + strlen($bytes) + 1 > CM_FIDO_AXIP_MAX_QUEUED_BYTES) {
+        cm_fido_axip_fail('Validated-frame spool has no available capacity.');
+    }
+    $temporary = $path . '.tmp';
+    if (@file_put_contents($temporary, $bytes . "\n", LOCK_EX) === false || !@rename($temporary, $path)) {
+        @unlink($temporary);
+        cm_fido_axip_fail('Could not queue the validated AX.25 frame.');
+    }
+    @chmod($path, 0640);
+    $usage['files']++;
+    $usage['bytes'] += strlen($bytes) + 1;
+    return $id;
+}
+
+function cm_fido_axip_run(array $options): int
+{
+    $wp_root = cm_fido_axip_load_wordpress($options['wp_path'], (string) $options['server_name']);
+    $log_path = cm_fido_axip_prepare_path((string) $options['log'], $wp_root, false);
+    $spool = cm_fido_axip_prepare_path((string) $options['spool'], $wp_root, true);
+    $config = cm_fido_axip_load_config();
+    if (empty($config['enabled'])) {
+        cm_fido_axip_log(['event' => 'listener_disabled', 'reason' => 'packet_mail_feature_disabled'], $log_path, $options['syslog']);
+        return 0;
+    }
+    $peers = $config['peers'];
+    if ($peers === []) {
+        cm_fido_axip_log(['event' => 'listener_no_udp_maps'], $log_path, $options['syslog']);
+    }
+    cm_fido_axip_resolve_peers($peers, $options['syslog'], $log_path);
+    $sockets = cm_fido_axip_open_sockets($config['listeners']);
+    cm_fido_axip_log([
+        'event' => 'listener_started',
+        'udp_ports' => array_values(array_unique(array_column($config['listeners'], 'port'))),
+        'enabled_udp_maps' => array_keys($peers),
+        'queue' => $spool,
+    ], $log_path, $options['syslog']);
+
+    $last_resolution = time();
+    $last_maintenance_tick = intdiv(time(), 10);
+    while (true) {
+        $read = array_column($sockets, 'socket');
+        $write = null;
+        $except = null;
+        $selected = @stream_select($read, $write, $except, 1, 0);
+        if ($selected === false) {
+            cm_fido_axip_log(['event' => 'socket_select_error'], $log_path, $options['syslog']);
+            usleep(100000);
+        } elseif ($selected > 0) {
+            foreach ($sockets as $listener) {
+                if (!in_array($listener['socket'], $read, true)) {
+                    continue;
+                }
+                $remote_string = '';
+                $datagram = @stream_socket_recvfrom($listener['socket'], CM_FIDO_AXIP_MAX_DATAGRAM + 1, 0, $remote_string);
+                if (!is_string($datagram)) {
+                    continue;
+                }
+                [$remote_address, $remote_port] = cm_fido_axip_endpoint($remote_string);
+                $base_event = [
+                    'event' => 'frame_rejected',
+                    'listener_port' => $listener['port'],
+                    'remote_address' => $remote_address,
+                    'remote_port' => $remote_port,
+                    'datagram_bytes' => strlen($datagram),
+                ];
+                try {
+                    $frame = cm_fido_axip_inspect_frame($datagram);
+                    $callsign = $frame['source'];
+                    if (!isset($peers[$callsign])) {
+                        cm_fido_axip_fail('AX.25 source callsign is not in an enabled UDP MAP entry.');
+                    }
+                    $peer = &$peers[$callsign];
+                    $previous = $peer['endpoint'];
+                    $peer['endpoint'] = ['address' => $remote_address, 'port' => $remote_port];
+                    $peer['learned_endpoint'] = true;
+                    $peer['last_seen'] = time();
+                    $queue_id = cm_fido_axip_spool($spool, $frame, $peer, [$remote_address, $remote_port], (string) $listener['port']);
+                    $event = [
+                        'event' => 'frame_validated_queued',
+                        'listener_port' => $listener['port'],
+                        'peer' => $callsign,
+                        'remote_address' => $remote_address,
+                        'remote_port' => $remote_port,
+                        'destination' => $frame['destination'],
+                        'frame_bytes' => $frame['frame_bytes'],
+                        'address_count' => $frame['address_count'],
+                        'digipeater_count' => count($frame['digipeaters']),
+                        'queue_id' => $queue_id,
+                    ];
+                    if (is_array($previous) && ($previous['address'] !== $remote_address || $previous['port'] !== $remote_port)) {
+                        $event['map_endpoint_updated'] = true;
+                    }
+                    cm_fido_axip_log($event, $log_path, $options['syslog']);
+                    unset($peer);
+                } catch (Throwable $error) {
+                    $base_event['reason'] = $error->getMessage();
+                    cm_fido_axip_log_rejection($base_event, $log_path, $options['syslog']);
+                }
+                if ($options['once']) {
+                    break 2;
+                }
+            }
+        }
+
+        $now = time();
+        if ($now - $last_resolution >= 900) {
+            cm_fido_axip_resolve_peers($peers, $options['syslog'], $log_path);
+            $last_resolution = $now;
+        }
+        $tick = intdiv($now, 10);
+        if ($tick > $last_maintenance_tick) {
+            $last_maintenance_tick = $tick;
+            foreach ($peers as $callsign => &$peer) {
+                if ($peer['keepalive'] < 1 || $peer['endpoint'] === null || $now - $peer['last_keepalive'] < $peer['keepalive']) {
+                    continue;
+                }
+                $is_ipv6 = filter_var($peer['endpoint']['address'], FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
+                $listener_socket = null;
+                foreach ($sockets as $candidate) {
+                    if ($candidate['ipv6'] === $is_ipv6) {
+                        $listener_socket = $candidate['socket'];
+                        break;
+                    }
+                }
+                $target = $is_ipv6 ? '[' . $peer['endpoint']['address'] . ']:' . $peer['endpoint']['port'] : $peer['endpoint']['address'] . ':' . $peer['endpoint']['port'];
+                $sent = is_resource($listener_socket) ? @stream_socket_sendto($listener_socket, 'Keepalive', 0, $target) : false;
+                if ($sent === 9) {
+                    $peer['last_keepalive'] = $now;
+                    cm_fido_axip_log(['event' => 'keepalive_sent', 'peer' => $callsign, 'remote_address' => $peer['endpoint']['address'], 'remote_port' => $peer['endpoint']['port']], $log_path, $options['syslog']);
+                } else {
+                    cm_fido_axip_log(['event' => 'keepalive_failed', 'peer' => $callsign], $log_path, $options['syslog']);
+                    $peer['last_keepalive'] = $now;
+                }
+            }
+            unset($peer);
+        }
+        if ($options['once']) {
+            break;
+        }
+    }
+
+    foreach ($sockets as $listener) {
+        fclose($listener['socket']);
+    }
+    cm_fido_axip_log(['event' => 'listener_stopped'], $log_path, $options['syslog']);
+    return 0;
+}
+
+try {
+    $options = cm_fido_axip_options($argv ?? []);
+    if ($options['help']) {
+        cm_fido_axip_usage();
+        exit(0);
+    }
+    exit(cm_fido_axip_run($options));
+} catch (Throwable $error) {
+    fwrite(STDERR, 'AX/IP worker error: ' . $error->getMessage() . "\n");
+    exit(1);
+}

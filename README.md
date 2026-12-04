@@ -257,6 +257,28 @@ To stop and disable the listener:
 sudo systemctl disable --now cm-fido-binkp
 ```
 
+## Amateur Radio Packet UDP listener (initial frame receive)
+
+Packet mail is an optional feature and is off by default. Enable **Enable Amateur Radio Packet Mail** under **Settings → Fido For WordPress**, then configure **Packet Mail**. The service reads the saved Port 1 UDP listener ports and enabled MAP rows; it does not change or share the BinkP listener.
+
+For this initial worker, configure peer MAP rows with **Protocol = UDP**. A blank protocol is BPQAXIP raw IP protocol 93, and TCP-Master/TCP-Slave are separate transports; those rows are not handled by this UDP worker. If a UDP MAP port is blank, the first configured UDP listener port is used. Keep the B flag selected where BPQAXIP would mark that peer as a broadcast destination; broadcast frame forwarding will be handled by the later AX.25 engine.
+
+Install the plugin, then copy `worker/cm-fido-axip.service` to `/etc/systemd/system/cm-fido-axip.service`. Replace the plugin path, PHP CLI path, service account, and `WP_SERVER_NAME` for the host. The unit runs independently from `cm-fido-binkp.service` as the unprivileged `www-data` account. Its default logs and frame queue are outside the web root under `/var/lib/cm-fido-packet`.
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now cm-fido-axip
+sudo systemctl status cm-fido-axip
+sudo journalctl -u cm-fido-axip -f
+sudo journalctl -t cm-fido-axip --since today
+```
+
+Allow **UDP** through the host and provider firewalls for every configured listener port. Ports above 1024 do not require elevated bind privileges. After changing packet settings, restart the service so it reloads them. If the feature is disabled, the worker logs that state and exits without binding a socket.
+
+The worker checks the AX.25 CRC/FCS and address chain, then accepts only frames whose source callsign matches an enabled UDP MAP row. It follows BPQAXIP's dynamic MAP endpoint learning: a valid frame from a mapped callsign updates that peer's runtime IP address and UDP source port. MAP callsigns are not cryptographic identities, so this behavior assumes the same trusted-peer/network protections as a BPQAXIP map. Unknown callsigns are rejected; the worker does not auto-add peers. Configured KEEPALIVE intervals are rounded up to BPQAXIP's approximately ten-second timer ticks and use the special nine-byte `Keepalive` UDP payload.
+
+Accepted frames are written as individual JSON queue records in `/var/lib/cm-fido-packet/ax25-inbound`, with the frame data base64-encoded and its FCS removed. The worker caps this spool at 10,000 records or 64 MiB. Its JSONL and Syslog events contain callsigns, endpoints, frame lengths, and validation outcomes, but never the frame payload. **This first stage only validates and queues frames; AX.25 link sessions and packet-mail processing will be supplied by the in-plugin link/mail engine in a later stage.**
+
 ## Requirements
 
 - WordPress 6.2 or later

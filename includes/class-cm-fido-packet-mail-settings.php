@@ -259,7 +259,7 @@ final class CM_FIDO_Packet_Mail_Settings
         ?>
         <div class="wrap cm-fido-packet-mail-settings">
             <h1><?php echo esc_html__('Packet Mail Settings', 'cm-fido'); ?></h1>
-            <p><?php echo esc_html__('These values are stored separately from BinkP settings. This page does not yet start a packet service or modify a BPQ configuration file.', 'cm-fido'); ?></p>
+            <p><?php echo esc_html__('These values are stored separately from BinkP settings. The UDP worker is managed as a separate system service and does not modify BinkP. The initial worker validates and queues frames; the link/mail engine is a later step.', 'cm-fido'); ?></p>
             <?php settings_errors(self::OPTION_NAME); ?>
             <form action="options.php" method="post">
                 <?php settings_fields(self::OPTION_GROUP); ?>
