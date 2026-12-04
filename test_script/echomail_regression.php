@@ -17,6 +17,10 @@ function current_time(string $type, bool $gmt = false): string { return gmdate('
 function is_user_logged_in(): bool { return true; }
 function get_current_user_id(): int { return 17; }
 function get_query_var(string $key): string { return $GLOBALS['test_query_vars'][$key] ?? ''; }
+function esc_attr__(string $text, string $domain = ''): string { return $text; }
+function esc_html__(string $text, string $domain = ''): string { return $text; }
+function esc_url(string $url): string { return $url; }
+function home_url(string $path = ''): string { return 'https://example.test' . $path; }
 
 final class CM_FIDO_EchoMail_TestWpdb
 {
@@ -73,6 +77,19 @@ final class CM_FIDO_EchoMail_TestWpdb
 
     public function get_var(string $sql)
     {
+        if (preg_match('/SELECT message_number FROM wp_cm_fido_echo_messages WHERE area_id=(\d+) AND status=\'published\' AND message_number ([<>]) (\d+) ORDER BY message_number (ASC|DESC) LIMIT 1/', $sql, $m)) {
+            $candidates = array_values(array_filter($this->messages, static function (array $message) use ($m): bool {
+                return (int) $message['area_id'] === (int) $m[1]
+                    && ($message['status'] ?? '') === 'published'
+                    && isset($message['message_number'])
+                    && ($m[2] === '>' ? (int) $message['message_number'] > (int) $m[3] : (int) $message['message_number'] < (int) $m[3]);
+            }));
+            usort($candidates, static function (array $left, array $right) use ($m): int {
+                $comparison = (int) $left['message_number'] <=> (int) $right['message_number'];
+                return $m[4] === 'DESC' ? -$comparison : $comparison;
+            });
+            return $candidates[0]['message_number'] ?? null;
+        }
         if (preg_match('/SELECT next_message_number FROM wp_cm_fido_echo_areas WHERE id=(\d+)/', $sql, $m)) {
             return $this->areas[(int) $m[1]]->next_message_number ?? 0;
         }
@@ -258,6 +275,24 @@ $thread_import = toss($thread_packet);
 $thread_rows = array_slice($wpdb->messages, -2);
 expect($thread_import['imported'] === 2 && $thread_rows[0]['thread_root_number'] === $thread_rows[0]['message_number'] && $thread_rows[1]['thread_root_number'] === $thread_rows[0]['message_number'], 'MSGID and REPLY link imported messages into an area-local conversation root');
 
+$adjacent_number = new ReflectionMethod('CM_FIDO_EchoMail', 'adjacent_message_number');
+$adjacent_number->setAccessible(true);
+$current_number = (int) $thread_rows[0]['message_number'];
+$latest_number = (int) $thread_rows[1]['message_number'];
+expect($adjacent_number->invoke(null, 1, $current_number, 'previous') === $current_number + 1 && $adjacent_number->invoke(null, 1, $current_number, 'next') === $current_number - 1, 'flat-view previous and next lookup selects the adjacent published message across conversations');
+expect($adjacent_number->invoke(null, 1, $latest_number, 'previous') === null && $adjacent_number->invoke(null, 1, $latest_number, 'next') === $latest_number - 1, 'flat-view navigation reports no previous message at the newest boundary');
+expect($adjacent_number->invoke(null, 1, 1, 'previous') === 2 && $adjacent_number->invoke(null, 1, 1, 'next') === null, 'flat-view navigation reports no next message at the oldest boundary');
+$render_navigation = new ReflectionMethod('CM_FIDO_EchoMail', 'render_message_navigation');
+$render_navigation->setAccessible(true);
+ob_start();
+$render_navigation->invoke(null, 'FIDO.TEST', null, $latest_number - 1);
+$newest_navigation = (string) ob_get_clean();
+expect(strpos($newest_navigation, 'aria-disabled="true">← Previous Message') !== false && strpos($newest_navigation, '/FIDO.TEST/' . ($latest_number - 1) . '/') !== false, 'newest-message navigation disables Previous and links Next to the older message');
+ob_start();
+$render_navigation->invoke(null, 'FIDO.TEST', 2, null);
+$oldest_navigation = (string) ob_get_clean();
+expect(strpos($oldest_navigation, '/FIDO.TEST/2/') !== false && strpos($oldest_navigation, 'aria-disabled="true">Next Message →') !== false, 'oldest-message navigation links Previous and disables Next');
+
 $echo_source = file_get_contents(dirname(__DIR__) . '/includes/class-cm-fido-echomail.php');
 $echo_css = file_get_contents(dirname(__DIR__) . '/assets/cm-fido-netmail.css');
 expect(strpos($echo_source, 'cm_fido_echo_user_thread_state') !== false && strpos($echo_source, 'group_threads') !== false, 'thread read cursors and sticky per-area grouping preference are represented in storage');
@@ -265,6 +300,7 @@ expect(strpos($echo_source, "group_threads tinyint(1) unsigned NOT NULL DEFAULT 
 expect(strpos($echo_source, 'ORDER BY CASE WHEN MAX(m.message_number)>COALESCE(MAX(ts.last_read_message_number),0) THEN 1 ELSE 0 END DESC,MAX(m.message_number) DESC') !== false && strpos($echo_source, 'cm-fido-echo-unread') !== false, 'conversation list sorts unread threads before newer-to-older read threads and marks unread roots and replies');
 expect(strpos($echo_source, 'MAX(m.created_at) AS latest_created_at') !== false && strpos($echo_source, 'cm-fido-echo-message-count') !== false && strpos($echo_source, 'cm-fido-echo-expand-icon') !== false, 'conversation headers include the latest message time, total count, and compact expand cue');
 expect(strpos($echo_source, 'cm-fido-echo-sender') !== false && strpos($echo_css, 'grid-template-columns: 5.4rem minmax(0, 1fr)') !== false && strpos($echo_css, '.cm-fido-message-row.cm-fido-echo-unread > *') !== false, 'grouped and individual headers use compact aligned rows and unread rows remain bold');
+expect(strpos($echo_source, 'if (!self::groups_threads((int) $area->id))') !== false && strpos($echo_css, '.cm-fido-echo-message-navigation [aria-disabled="true"]') !== false, 'adjacent-message controls are limited to the ungrouped view and disabled controls are visibly inactive');
 expect(strpos($echo_source, 'echomail-thread') !== false && strpos($echo_source, 'thread_url') !== false, 'thread links resolve to a conversation view');
 
 $GLOBALS['test_query_vars']['cm_fido_route'] = 'netmail';

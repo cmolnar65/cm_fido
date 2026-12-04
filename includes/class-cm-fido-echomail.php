@@ -808,6 +808,52 @@ final class CM_FIDO_EchoMail
             echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Subscribe to this group before replying.', 'cm-fido') . '</p>';
         }
         echo '</article>';
+        if (!self::groups_threads((int) $area->id)) {
+            self::render_message_navigation(
+                (string) $area->area_tag,
+                self::adjacent_message_number((int) $area->id, (int) $message->message_number, 'previous'),
+                self::adjacent_message_number((int) $area->id, (int) $message->message_number, 'next')
+            );
+        }
+    }
+
+    /** Find the adjacent published message in the area-wide newest-to-oldest list. */
+    private static function adjacent_message_number(int $area_id, int $message_number, string $direction): ?int
+    {
+        global $wpdb;
+        if ($direction === 'previous') {
+            $operator = '>';
+            $order = 'ASC';
+        } elseif ($direction === 'next') {
+            $operator = '<';
+            $order = 'DESC';
+        } else {
+            return null;
+        }
+        $candidate = $wpdb->get_var($wpdb->prepare(
+            'SELECT message_number FROM ' . self::messages_table() . ' WHERE area_id=%d AND status=\'published\' AND message_number ' . $operator . ' %d ORDER BY message_number ' . $order . ' LIMIT 1',
+            $area_id,
+            $message_number
+        ));
+        $candidate = (int) $candidate;
+        return $candidate > 0 ? $candidate : null;
+    }
+
+    /** Render adjacent-message controls; missing neighbors remain visible as disabled controls. */
+    private static function render_message_navigation(string $area_tag, ?int $previous, ?int $next): void
+    {
+        echo '<nav class="cm-fido-echo-message-navigation" aria-label="' . esc_attr__('Message navigation', 'cm-fido') . '">';
+        if ($previous !== null) {
+            echo '<a class="cm-fido-mail-button" href="' . esc_url(self::message_url($area_tag, $previous)) . '">' . esc_html__('← Previous Message', 'cm-fido') . '</a>';
+        } else {
+            echo '<span class="cm-fido-mail-button" aria-disabled="true">' . esc_html__('← Previous Message', 'cm-fido') . '</span>';
+        }
+        if ($next !== null) {
+            echo '<a class="cm-fido-mail-button" href="' . esc_url(self::message_url($area_tag, $next)) . '">' . esc_html__('Next Message →', 'cm-fido') . '</a>';
+        } else {
+            echo '<span class="cm-fido-mail-button" aria-disabled="true">' . esc_html__('Next Message →', 'cm-fido') . '</span>';
+        }
+        echo '</nav>';
     }
 
     /** Render one conversation in chronological order, emphasizing messages beyond its saved read cursor. */
