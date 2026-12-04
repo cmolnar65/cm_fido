@@ -185,6 +185,7 @@ final class CM_FIDO_Messages
 
     public static function register_routes(): void
     {
+        add_rewrite_rule('^cm-fido/packet/routes/?$', 'index.php?cm_fido_route=packet-routes', 'top');
         add_rewrite_rule('^cm-fido/packet/?$', 'index.php?cm_fido_route=packet-home', 'top');
         add_rewrite_rule('^cm-fido/?$', 'index.php?cm_fido_route=bbs-home', 'top');
         add_rewrite_rule('^cm-fido/netmail/?$', 'index.php?cm_fido_route=netmail', 'top');
@@ -207,7 +208,7 @@ final class CM_FIDO_Messages
     /** Load netmail styles only on the plugin's front-end routes. */
     public static function enqueue_assets(): void
     {
-        if (!in_array((string) get_query_var('cm_fido_route'), ['bbs-home', 'packet-home', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true)) {
+        if (!in_array((string) get_query_var('cm_fido_route'), ['bbs-home', 'packet-home', 'packet-routes', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true)) {
             return;
         }
         $style_path = CM_FIDO_DIR . 'assets/cm-fido-netmail.css';
@@ -1260,11 +1261,11 @@ final class CM_FIDO_Messages
     public static function dispatch_route(): void
     {
         $route = (string) get_query_var('cm_fido_route');
-        if (!in_array($route, ['bbs-home', 'packet-home', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true)) { return; }
-        if (in_array($route, ['netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true) && !is_user_logged_in()) {
+        if (!in_array($route, ['bbs-home', 'packet-home', 'packet-routes', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true)) { return; }
+        if (in_array($route, ['packet-routes', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true) && !is_user_logged_in()) {
             auth_redirect();
         }
-        if ($route === 'packet-home' && empty(get_option(CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Settings::defaults())['enable_packet_mail'])) {
+        if (in_array($route, ['packet-home', 'packet-routes'], true) && empty(get_option(CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Settings::defaults())['enable_packet_mail'])) {
             status_header(404);
             nocache_headers();
             get_header();
@@ -1287,6 +1288,8 @@ final class CM_FIDO_Messages
         get_header();
         if ($route === 'packet-home') {
             self::render_packet_home();
+        } elseif ($route === 'packet-routes') {
+            self::render_packet_routes();
         } elseif ($route === 'bbs-home') {
             self::render_bbs_home();
         } else {
@@ -1378,6 +1381,72 @@ final class CM_FIDO_Messages
         echo '</main>';
     }
 
+    /** Render the read-only direct AX.25 link status table. */
+    private static function render_packet_routes(): void
+    {
+        $packet = array_replace_recursive(
+            CM_FIDO_Packet_Mail_Settings::defaults(),
+            (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, [])
+        );
+        $port = is_array($packet['port1'] ?? null) ? $packet['port1'] : [];
+        $maps = [];
+        foreach (($port['maps'] ?? []) as $row) {
+            if (!is_array($row) || empty($row['enabled']) || strtoupper(trim((string) ($row['protocol'] ?? 'UDP'))) !== 'UDP') {
+                continue;
+            }
+            $callsign = strtoupper(trim((string) ($row['callsign'] ?? '')));
+            if ($callsign !== '' && preg_match('/^[A-Z0-9]{1,6}(?:-[0-9]{1,2})?$/', $callsign)) {
+                $maps[$callsign] = true;
+            }
+        }
+
+        $status_path = '/var/lib/cm-fido-packet/ax25-link-status.json';
+        $status_contents = is_readable($status_path) ? @file_get_contents($status_path) : false;
+        $snapshot = is_string($status_contents) ? json_decode($status_contents, true) : null;
+        $updated = is_array($snapshot) ? strtotime((string) ($snapshot['updated_at'] ?? '')) : false;
+        $fresh = is_array($snapshot) && $updated !== false && (time() - $updated) <= 45;
+        $runtime_peers = $fresh && is_array($snapshot['peers'] ?? null) ? $snapshot['peers'] : [];
+
+        echo '<main class="cm-fido-packet-home cm-fido-packet-routes">';
+        echo '<header class="cm-fido-packet-route-heading"><a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">← ' . esc_html__('Packet station', 'cm-fido') . '</a><p class="cm-fido-packet-section-label">' . esc_html__('Amateur radio · AX.25', 'cm-fido') . '</p><h1>' . esc_html__('Direct packet links', 'cm-fido') . '</h1><p>' . esc_html__('Live link state for enabled UDP MAP peers. NET/ROM route quality and destination counts will be added in a later stage.', 'cm-fido') . '</p></header>';
+
+        if (!$fresh) {
+            echo '<p class="cm-fido-packet-route-notice" role="status">' . esc_html__('The AX/IP worker status is unavailable or stale. Confirm that cm-fido-axip is running.', 'cm-fido') . '</p>';
+        } else {
+            echo '<p class="cm-fido-packet-route-updated">' . esc_html(sprintf(__('Status updated %s UTC.', 'cm-fido'), gmdate('Y-m-d H:i:s', $updated))) . '</p>';
+        }
+
+        echo '<div class="cm-fido-packet-route-table-wrap"><table class="cm-fido-packet-route-table"><thead><tr><th>' . esc_html__('Peer', 'cm-fido') . '</th><th>' . esc_html__('Link state', 'cm-fido') . '</th><th>' . esc_html__('Direction', 'cm-fido') . '</th><th>' . esc_html__('Frames received', 'cm-fido') . '</th><th>' . esc_html__('Control frames sent', 'cm-fido') . '</th><th>' . esc_html__('Last heard (UTC)', 'cm-fido') . '</th></tr></thead><tbody>';
+        if ($maps === []) {
+            echo '<tr><td colspan="6">' . esc_html__('No enabled UDP MAP peers are configured.', 'cm-fido') . '</td></tr>';
+        } else {
+            foreach (array_keys($maps) as $callsign) {
+                $peer = is_array($runtime_peers[$callsign] ?? null) ? $runtime_peers[$callsign] : [];
+                $state = $fresh ? (string) ($peer['state'] ?? 'waiting') : 'unavailable';
+                $state_labels = [
+                    'connected' => __('Connected', 'cm-fido'),
+                    'disconnected' => __('Disconnected', 'cm-fido'),
+                    'frame_reject' => __('Frame reject', 'cm-fido'),
+                    'waiting' => __('Not connected', 'cm-fido'),
+                    'unavailable' => __('Unavailable', 'cm-fido'),
+                ];
+                $state_label = $state_labels[$state] ?? __('Unknown', 'cm-fido');
+                $direction = $fresh ? (string) ($peer['direction'] ?? '') : '';
+                $last_heard = $fresh ? (string) ($peer['last_heard'] ?? '') : '';
+                $last_stamp = $last_heard !== '' ? strtotime($last_heard) : false;
+                $last_display = $last_stamp !== false ? gmdate('Y-m-d H:i:s', $last_stamp) : '—';
+                $rx = $fresh ? (string) (int) ($peer['frames_received'] ?? 0) : '—';
+                $tx = $fresh ? (string) (int) ($peer['control_frames_sent'] ?? 0) : '—';
+                echo '<tr><th scope="row">' . esc_html($callsign) . '</th><td><span class="cm-fido-packet-link-state cm-fido-packet-link-state-' . esc_attr(sanitize_html_class($state)) . '">' . esc_html($state_label) . '</span></td><td>' . esc_html($direction !== '' ? ucfirst($direction) : '—') . '</td><td>' . esc_html($rx) . '</td><td>' . esc_html($tx) . '</td><td>' . esc_html($last_display) . '</td></tr>';
+            }
+        }
+        echo '</tbody></table></div>';
+        echo '<p class="cm-fido-packet-route-note">' . esc_html__('Stage 1 reports inbound modulo-8 AX.25 link state. It does not initiate outbound links or show NET/ROM route metrics. Link data resets when the worker restarts; the validated frame spool remains separate.', 'cm-fido') . '</p>';
+        echo '<a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">← ' . esc_html__('Return to packet station', 'cm-fido') . '</a>';
+        echo '<script>window.setTimeout(function(){window.location.reload();},15000);</script>';
+        echo '</main>';
+    }
+
     /** Render the amateur-radio packet station landing page. */
     private static function render_packet_home(): void
     {
@@ -1425,7 +1494,7 @@ final class CM_FIDO_Messages
             }
             echo '</div></section>';
         } else {
-            echo '<section class="cm-fido-packet-pages"><div><p class="cm-fido-packet-section-label">' . esc_html__('Packet station', 'cm-fido') . '</p><h2>' . esc_html__('Station pages', 'cm-fido') . '</h2><p>' . esc_html__('Packet station pages and tools will be linked here as they are added.', 'cm-fido') . '</p></div><div class="cm-fido-packet-coming"><span class="cm-fido-packet-coming-mark" aria-hidden="true">⌁</span><span>' . esc_html__('More station pages are on the way.', 'cm-fido') . '</span></div></section>';
+            echo '<section class="cm-fido-packet-pages"><div><p class="cm-fido-packet-section-label">' . esc_html__('Packet station', 'cm-fido') . '</p><h2>' . esc_html__('Station pages', 'cm-fido') . '</h2><p>' . esc_html__('View the current direct AX.25 links handled by this station.', 'cm-fido') . '</p></div><div class="cm-fido-packet-coming"><a class="cm-fido-packet-route-link" href="' . esc_url(home_url('/cm-fido/packet/routes/')) . '">' . esc_html__('Live packet links', 'cm-fido') . ' <span aria-hidden="true">→</span></a></div></section>';
         }
         echo '<a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/')) . '">← ' . esc_html__('Return to Fido BBS', 'cm-fido') . '</a>';
         echo '</div></main>';

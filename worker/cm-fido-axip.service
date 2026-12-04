@@ -12,7 +12,7 @@ StateDirectory=cm-fido-packet
 StateDirectoryMode=0750
 WorkingDirectory=/
 Environment=WP_SERVER_NAME=example.com
-ExecStart=/usr/bin/php /var/www/wordpress/wp-content/plugins/cm_fido/worker/cm-fido-axip-worker.php --log=/var/lib/cm-fido-packet/axip.jsonl --spool=/var/lib/cm-fido-packet/ax25-inbound --syslog
+ExecStart=/usr/bin/php /var/www/wordpress/wp-content/plugins/cm_fido/worker/cm-fido-axip-worker.php --log=/var/lib/cm-fido-packet/axip.jsonl --spool=/var/lib/cm-fido-packet/ax25-inbound --status=/var/lib/cm-fido-packet/ax25-link-status.json --syslog
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true

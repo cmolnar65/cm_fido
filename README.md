@@ -257,7 +257,7 @@ To stop and disable the listener:
 sudo systemctl disable --now cm-fido-binkp
 ```
 
-## Amateur Radio Packet UDP listener (initial frame receive)
+## Amateur Radio Packet UDP listener (Stage 1 direct AX.25 links)
 
 Packet mail is an optional feature and is off by default. Enable **Enable Amateur Radio Packet Mail** under **Settings → Fido For WordPress**, then configure **Packet Mail**. The service reads the saved Port 1 UDP listener ports and enabled MAP rows; it does not change or share the BinkP listener.
 
@@ -277,11 +277,11 @@ Allow **UDP** through the host and provider firewalls for every configured liste
 
 The worker checks the AX.25 CRC/FCS and address chain, then accepts only frames whose source callsign matches an enabled UDP MAP row. It follows BPQAXIP's dynamic MAP endpoint learning: a valid frame from a mapped callsign updates that peer's runtime IP address and UDP source port. MAP callsigns are not cryptographic identities, so this behavior assumes the same trusted-peer/network protections as a BPQAXIP map. Unknown callsigns are rejected; the worker does not auto-add peers. Configured KEEPALIVE intervals are rounded up to BPQAXIP's approximately ten-second timer ticks and use the special nine-byte `Keepalive` UDP payload. The worker also recognizes incoming unframed `Keepalive` datagrams separately. AX.25 UDP datagrams are capped at BPQAXIP's 500-byte receive buffer.
 
-Accepted frames are written as individual JSON queue records in `/var/lib/cm-fido-packet/ax25-inbound`, with the frame data base64-encoded and its FCS removed. The worker caps this spool at 10,000 records or 64 MiB. Its JSONL and Syslog events contain callsigns, endpoints, frame lengths, and validation outcomes, but never the frame payload. **This first stage only validates and queues frames; AX.25 link sessions and packet-mail processing will be supplied by the in-plugin link/mail engine in a later stage.**
+Accepted frames are written as individual JSON queue records in `/var/lib/cm-fido-packet/ax25-inbound`, with the frame data base64-encoded and its FCS removed. The worker caps this spool at 10,000 records or 64 MiB. Its JSONL and Syslog events contain callsigns, endpoints, frame lengths, and validation outcomes, but never frame payloads. The worker now accepts direct inbound modulo-8 AX.25 links for frames addressed to `NODECALL`, responds to SABM/DISC and link supervisory traffic, acknowledges in-sequence I frames only after their original validated records are durably staged, and publishes read-only link counters to `/var/lib/cm-fido-packet/ax25-link-status.json`. Stage 1 does not initiate outbound links, handle digipeater paths, negotiate SABME/modulo-128, or implement NET/ROM route learning. Signed-in users can view the direct link table at `/cm-fido/packet/routes/`; it refreshes every 15 seconds and displays status as unavailable when the snapshot is older than 45 seconds. The route page never displays packet payloads or endpoint IP addresses.
 
 ## Packet Station home page
 
-When **Enable Amateur Radio Packet Mail** is active, the default Fido BBS home page includes a **Packet Station** card, and the separate station landing page is available at `/cm-fido/packet/`. It uses the configured Port 1 `NODECALL` as the station callsign. Visitors see the station identity and a login prompt; signed-in users see the station page area where packet tools will be linked as they are added. Disabling Amateur Radio Packet Mail hides the BBS card and returns a 404 for the packet station page.
+When **Enable Amateur Radio Packet Mail** is active, the default Fido BBS home page includes a **Packet Station** card, and the separate station landing page is available at `/cm-fido/packet/`. It uses the configured Port 1 `NODECALL` as the station callsign. Visitors see the station identity and a login prompt; signed-in users can open the live direct-link table. Disabling Amateur Radio Packet Mail hides the BBS card and returns a 404 for packet station pages.
 
 ## Requirements
 

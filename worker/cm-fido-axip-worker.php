@@ -4,8 +4,8 @@ declare(strict_types=1);
 /**
  * BPQAXIP-compatible UDP receive worker for the amateur-radio packet service.
  *
- * This worker validates AX.25 frames and queues them for the packet-mail
- * engine. It is intentionally independent of the BinkP listener.
+ * This worker validates AX.25 frames, runs the inbound direct-link engine,
+ * and stages the received frames. It is independent of the BinkP listener.
  */
 
 const CM_FIDO_AXIP_MAX_DATAGRAM = 500;
@@ -13,6 +13,8 @@ const CM_FIDO_AXIP_MAX_QUEUED_FILES = 10000;
 const CM_FIDO_AXIP_MAX_QUEUED_BYTES = 67108864;
 const CM_FIDO_AXIP_MAX_ADDRESSES = 10;
 const CM_FIDO_AXIP_FCS_RESIDUE = 0xF0B8;
+
+require_once __DIR__ . '/class-cm-fido-ax25-link-engine.php';
 
 if (PHP_SAPI !== 'cli') {
     fwrite(STDERR, "This worker can only run from the command line.\n");
@@ -26,7 +28,7 @@ function cm_fido_axip_fail(string $message): void
 
 function cm_fido_axip_usage(): void
 {
-    fwrite(STDOUT, "Fido For WordPress AX/IP/UDP listener\n\nUsage: php worker/cm-fido-axip-worker.php [options]\n\nOptions:\n  --wp-path=PATH       WordPress root containing wp-load.php (or WP_ROOT)\n  --server-name=HOST   Host name used while loading WordPress (or WP_SERVER_NAME)\n  --log=PATH           JSON Lines log (default: /var/lib/cm-fido-packet/axip.jsonl)\n  --spool=PATH         Validated-frame queue (default: /var/lib/cm-fido-packet/ax25-inbound)\n  --syslog             Send event summaries to Syslog (default)\n  --no-syslog          Disable Syslog summaries\n  --once               Handle one datagram, then exit\n  --help               Show this help\n\nOnly configured UDP listeners and enabled UDP MAP peers are used. Validated\nframes are queued without the FCS; packet payloads are not written to logs.\n");
+    fwrite(STDOUT, "Fido For WordPress AX/IP/UDP listener\n\nUsage: php worker/cm-fido-axip-worker.php [options]\n\nOptions:\n  --wp-path=PATH       WordPress root containing wp-load.php (or WP_ROOT)\n  --server-name=HOST   Host name used while loading WordPress (or WP_SERVER_NAME)\n  --log=PATH           JSON Lines log (default: /var/lib/cm-fido-packet/axip.jsonl)\n  --spool=PATH         Validated-frame queue (default: /var/lib/cm-fido-packet/ax25-inbound)\n  --status=PATH        Live link status (default: /var/lib/cm-fido-packet/ax25-link-status.json)\n  --syslog             Send event summaries to Syslog (default)\n  --no-syslog          Disable Syslog summaries\n  --once               Handle one datagram, then exit\n  --help               Show this help\n\nOnly configured UDP listeners and enabled UDP MAP peers are used. Validated\nframes are queued without the FCS; packet payloads are not written to logs.\n");
 }
 
 function cm_fido_axip_options(array $argv): array
@@ -36,11 +38,12 @@ function cm_fido_axip_options(array $argv): array
         'server_name' => getenv('WP_SERVER_NAME') ?: 'localhost',
         'log' => '/var/lib/cm-fido-packet/axip.jsonl',
         'spool' => '/var/lib/cm-fido-packet/ax25-inbound',
+        'status' => '/var/lib/cm-fido-packet/ax25-link-status.json',
         'syslog' => true,
         'once' => false,
         'help' => false,
     ];
-    $names = ['wp-path' => 'wp_path', 'server-name' => 'server_name', 'log' => 'log', 'spool' => 'spool'];
+    $names = ['wp-path' => 'wp_path', 'server-name' => 'server_name', 'log' => 'log', 'spool' => 'spool', 'status' => 'status'];
     foreach (array_slice($argv, 1) as $argument) {
         if ($argument === '--help' || $argument === '-h') {
             $options['help'] = true;
@@ -388,7 +391,7 @@ function cm_fido_axip_load_config(): array
             'last_keepalive' => time(),
         ];
     }
-    return ['enabled' => true, 'listeners' => array_values($listeners), 'peers' => $peers];
+    return ['enabled' => true, 'nodecall' => trim((string) ($config['nodecall'] ?? '')), 'listeners' => array_values($listeners), 'peers' => $peers];
 }
 
 function cm_fido_axip_open_sockets(array $listeners): array
@@ -479,6 +482,7 @@ function cm_fido_axip_run(array $options): int
     $wp_root = cm_fido_axip_load_wordpress($options['wp_path'], (string) $options['server_name']);
     $log_path = cm_fido_axip_prepare_path((string) $options['log'], $wp_root, false);
     $spool = cm_fido_axip_prepare_path((string) $options['spool'], $wp_root, true);
+    $status_path = cm_fido_axip_prepare_path((string) $options['status'], $wp_root, false);
     $config = cm_fido_axip_load_config();
     if (empty($config['enabled'])) {
         cm_fido_axip_log(['event' => 'listener_disabled', 'reason' => 'packet_mail_feature_disabled'], $log_path, $options['syslog']);
@@ -490,6 +494,32 @@ function cm_fido_axip_run(array $options): int
     }
     cm_fido_axip_resolve_peers($peers, $options['syslog'], $log_path);
     $sockets = cm_fido_axip_open_sockets($config['listeners']);
+    $link_engine = new CM_FIDO_AX25_Link_Engine((string) $config['nodecall'], 1, $status_path);
+    $send_link_frame = static function (string $peer_call, string $frame) use (&$peers, $sockets): bool {
+        if (!isset($peers[$peer_call]) || !is_array($peers[$peer_call]['endpoint'])) {
+            return false;
+        }
+        $endpoint = $peers[$peer_call]['endpoint'];
+        $ipv6 = filter_var($endpoint['address'], FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
+        $socket = null;
+        foreach ($sockets as $candidate) {
+            if ((bool) ($candidate['ipv6'] ?? false) === $ipv6) {
+                $socket = $candidate['socket'];
+                break;
+            }
+        }
+        if (!is_resource($socket)) {
+            return false;
+        }
+        $target = $ipv6 ? '[' . $endpoint['address'] . ']:' . $endpoint['port'] : $endpoint['address'] . ':' . $endpoint['port'];
+        return @stream_socket_sendto($socket, $frame, 0, $target) === strlen($frame);
+    };
+    $log_link_event = static function (array $event) use ($log_path, $options): void {
+        cm_fido_axip_log($event, $log_path, $options['syslog']);
+    };
+    $listener_ports = array_column($config['listeners'], 'port');
+    $link_engine->publish($peers, $listener_ports);
+    $last_snapshot = time();
     cm_fido_axip_log([
         'event' => 'listener_started',
         'udp_ports' => array_values(array_unique(array_column($config['listeners'], 'port'))),
@@ -576,6 +606,7 @@ function cm_fido_axip_run(array $options): int
                         $event['map_endpoint_updated'] = true;
                     }
                     cm_fido_axip_log($event, $log_path, $options['syslog']);
+                    $link_engine->handle($frame, $callsign, $send_link_frame, $log_link_event);
                     unset($peer);
                 } catch (Throwable $error) {
                     $base_event['reason'] = $error->getMessage();
@@ -588,6 +619,10 @@ function cm_fido_axip_run(array $options): int
         }
 
         $now = time();
+        if ($now - $last_snapshot >= 2) {
+            $link_engine->publish($peers, $listener_ports);
+            $last_snapshot = $now;
+        }
         if ($now - $last_resolution >= 900) {
             cm_fido_axip_resolve_peers($peers, $options['syslog'], $log_path);
             $last_resolution = $now;
@@ -624,6 +659,7 @@ function cm_fido_axip_run(array $options): int
         }
     }
 
+    $link_engine->publish($peers, $listener_ports);
     foreach ($sockets as $listener) {
         fclose($listener['socket']);
     }
