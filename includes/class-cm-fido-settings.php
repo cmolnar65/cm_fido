@@ -31,6 +31,7 @@ final class CM_FIDO_Settings
         add_action('admin_post_cm_fido_save_nodes', [self::class, 'save_nodes']);
         add_action('admin_post_cm_fido_save_routes', [self::class, 'save_routes']);
         add_action('admin_post_cm_fido_save_user_mappings', [self::class, 'save_user_mappings']);
+        add_action('admin_post_cm_fido_poll_node', [self::class, 'poll_nodelist_node']);
     }
 
     /**
@@ -805,7 +806,6 @@ final class CM_FIDO_Settings
         </form>
         <?php
     }
-
     /** Save a one-time node settings notice for the current administrator. */
     private static function set_nodes_notice(string $type, array $messages): void
     {
@@ -1123,6 +1123,7 @@ final class CM_FIDO_Settings
             <?php self::render_nodes_editor(); ?>
             <?php self::render_routes_editor(); ?>
             <?php CM_FIDO_Nodelist::render_admin_panel(); ?>
+            <?php self::render_nodelist_poll_panel(); ?>
             <hr />
             <h2><?php echo esc_html__('Generated protocol values', 'cm-fido'); ?></h2>
             <table class="widefat striped" style="max-width: 900px">
@@ -1141,5 +1142,110 @@ final class CM_FIDO_Settings
         </div>
         <?php
     }
+
+    /** Render the administrator-only manual BinkP poll control. */
+    private static function render_nodelist_poll_panel(): void
+    {
+        if (!current_user_can('manage_options')) {
+            return;
+        }
+        $notice_key = 'cm_fido_poll_notice_' . (int) get_current_user_id();
+        $notice = get_transient($notice_key);
+        if (is_array($notice) && !empty($notice['message'])) {
+            $class = !empty($notice['success']) ? 'notice-success' : 'notice-error';
+            echo '<div class="notice ' . esc_attr($class) . ' inline"><p>' . esc_html((string) $notice['message']) . '</p>';
+            if (!empty($notice['details']) && is_array($notice['details'])) {
+                echo '<ul>';
+                foreach ($notice['details'] as $detail) {
+                    echo '<li>' . esc_html((string) $detail) . '</li>';
+                }
+                echo '</ul>';
+            }
+            echo '</div>';
+            delete_transient($notice_key);
+        }
+        ?>
+        <section id="cm-fido-nodelist-poll" class="cm-fido-nodelist-poll">
+            <hr />
+            <h2><?php echo esc_html__('Poll a nodelist node', 'cm-fido'); ?></h2>
+            <p><?php echo esc_html__('Connect to an exact active node using its current nodelist IBN and INA values. The session announces the primary AKA and every additional local AKA, receives and validates offered packets, and sends the node any matching queued netmail. The connection uses IPv4.', 'cm-fido'); ?></p>
+            <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
+                <input type="hidden" name="action" value="cm_fido_poll_node" />
+                <?php wp_nonce_field('cm_fido_poll_node'); ?>
+                <label for="cm-fido-poll-address"><?php echo esc_html__('FTN node address', 'cm-fido'); ?></label>
+                <input id="cm-fido-poll-address" name="node_address" type="text" class="regular-text" maxlength="128" placeholder="1:104/115" required />
+                <?php submit_button(__('Poll node now', 'cm-fido'), 'secondary', 'submit', false); ?>
+            </form>
+            <p class="description"><?php echo esc_html__('The node must exist as an active exact node in the current nodelist and advertise both IBN and INA. Saved peer credentials are used when present; otherwise the poll uses an unauthenticated BinkP session. For unauthenticated inbound sessions, only queued mail addressed exactly to an AKA announced by the peer is offered.', 'cm-fido'); ?></p>
+        </section>
+        <?php
+    }
+
+    /** Poll one exact nodelist node and report the receive/send result to the administrator. */
+    public static function poll_nodelist_node(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to poll BinkP nodes.', 'cm-fido'));
+        }
+        check_admin_referer('cm_fido_poll_node');
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(120);
+        }
+        $address = sanitize_text_field((string) wp_unslash($_POST['node_address'] ?? ''));
+        try {
+            if (!defined('CM_FIDO_BINKP_LIBRARY_ONLY')) {
+                define('CM_FIDO_BINKP_LIBRARY_ONLY', true);
+            }
+            require_once CM_FIDO_DIR . 'worker/cm-fido-binkp-worker.php';
+            $result = cm_fido_binkp_poll_nodelist_node($address);
+            $received = is_array($result['received_files'] ?? null) ? $result['received_files'] : [];
+            $sent = is_array($result['sent_files'] ?? null) ? $result['sent_files'] : [];
+            if ($received === []) {
+                $message = __('Poll completed; nothing was waiting for pickup.', 'cm-fido');
+            } else {
+                $message = sprintf(
+                    /* translators: %d is the number of received BinkP packet files. */
+                    __('Poll completed; received %d packet file(s).', 'cm-fido'),
+                    count($received)
+                );
+            }
+            $details = [];
+            foreach ($received as $file) {
+                if (!is_array($file)) {
+                    continue;
+                }
+                $detail = (string) ($file['stored_filename'] ?? $file['remote_filename'] ?? 'Packet');
+                $detail .= ' — ' . (string) ($file['status'] ?? 'received');
+                if (!empty($file['reason'])) {
+                    $detail .= ': ' . (string) $file['reason'];
+                }
+                $details[] = $detail;
+            }
+            $sent_count = count(array_filter($sent, static function ($file): bool {
+                return is_array($file) && (string) ($file['status'] ?? '') === 'sent';
+            }));
+            if ($sent_count > 0) {
+                $message .= ' ' . sprintf(
+                    /* translators: %d is the number of outbound packets acknowledged by the peer. */
+                    __('Sent %d queued packet(s) to the node.', 'cm-fido'),
+                    $sent_count
+                );
+            }
+            set_transient('cm_fido_poll_notice_' . (int) get_current_user_id(), [
+                'success' => true,
+                'message' => $message,
+                'details' => $details,
+            ], MINUTE_IN_SECONDS);
+        } catch (Throwable $error) {
+            set_transient('cm_fido_poll_notice_' . (int) get_current_user_id(), [
+                'success' => false,
+                'message' => sprintf(__('BinkP poll failed: %s', 'cm-fido'), sanitize_text_field($error->getMessage())),
+                'details' => [],
+            ], MINUTE_IN_SECONDS);
+        }
+        wp_safe_redirect(add_query_arg('page', self::PAGE_SLUG, admin_url('options-general.php')) . '#cm-fido-nodelist-poll');
+        exit;
+    }
+
 }
 
