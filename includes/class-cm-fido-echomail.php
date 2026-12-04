@@ -379,6 +379,30 @@ final class CM_FIDO_EchoMail
         wp_enqueue_style('cm-fido-netmail', CM_FIDO_URL . 'assets/cm-fido-netmail.css', [], is_file($path) ? (string) filemtime($path) : CM_FIDO_VERSION);
     }
 
+    /** Count echomail areas in a staged packet without importing or changing it. */
+    public static function count_packet_areas(string $path): array
+    {
+        $bytes = @file_get_contents($path);
+        if (!is_string($bytes) || strlen($bytes) < 60 || strlen($bytes) > self::MAX_PACKET_BYTES) {
+            return [];
+        }
+        try {
+            $records = self::parse_packet($bytes);
+        } catch (Throwable $error) {
+            return [];
+        }
+        $counts = [];
+        foreach ($records as $record) {
+            if (empty($record['is_echo'])) {
+                continue;
+            }
+            $area_tag = self::normalize_area_tag((string) ($record['area_tag'] ?? '')) ?: '(unknown)';
+            $counts[$area_tag] = ($counts[$area_tag] ?? 0) + 1;
+        }
+        ksort($counts);
+        return $counts;
+    }
+
     /** Parse and toss echomail from an authenticated, packet-validated Type-2 packet. */
     public static function import_packet(string $path, array $inspection, bool $authenticated): array
     {
