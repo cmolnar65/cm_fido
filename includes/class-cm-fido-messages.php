@@ -1099,7 +1099,7 @@ final class CM_FIDO_Messages
             $inbox_url = add_query_arg('cm_fido_inbox_view', 'all', $inbox_url);
         }
         $rows = $wpdb->get_results($wpdb->prepare("SELECT id,to_name,from_name,subject,received_at,is_unverified,recipient_status FROM {$table} WHERE {$where} ORDER BY received_at DESC,id DESC LIMIT %d OFFSET %d", $per_page, ($page - 1) * $per_page));
-        echo '<header class="cm-fido-mail-heading"><div class="cm-fido-mail-title-row"><h1>' . esc_html__('Netmail inbox', 'cm-fido') . '</h1><a class="cm-fido-mail-button cm-fido-mail-primary" href="' . esc_url(home_url('/cm-fido/netmail/compose/')) . '">' . esc_html__('Compose netmail', 'cm-fido') . '</a></div>';
+        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/')) . '">← ' . esc_html__('BBS home', 'cm-fido') . '</a><div class="cm-fido-mail-title-row"><h1>' . esc_html__('Netmail inbox', 'cm-fido') . '</h1><a class="cm-fido-mail-button cm-fido-mail-primary" href="' . esc_url(home_url('/cm-fido/netmail/compose/')) . '">' . esc_html__('Compose netmail', 'cm-fido') . '</a></div>';
         if ($admin) {
             echo '<p class="cm-fido-mail-admin-note">' . esc_html($view_all
                 ? __('Administrator view: mail addressed to all WordPress users, including unmatched and unverified Sysop netmail.', 'cm-fido')
