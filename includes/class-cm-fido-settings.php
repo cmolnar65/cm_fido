@@ -522,6 +522,31 @@ final class CM_FIDO_Settings
                 $packet_password = $packet_input;
             }
 
+            $areafix_name = trim(sanitize_text_field((string) ($row['areafix_name'] ?? '')));
+            if ($areafix_name === '') {
+                $areafix_name = (string) ($previous['areafix_name'] ?? 'AreaFix');
+            }
+            if (strlen($areafix_name) > 36 || preg_match('/[\x00-\x1F\x7F]/', $areafix_name)) {
+                $messages[] = __('AreaFix recipient names must be at most 36 bytes and cannot contain control characters.', 'cm-fido');
+                continue;
+            }
+            $areafix_input = trim((string) ($row['areafix_password'] ?? ''));
+            $clear_areafix = !empty($row['clear_areafix_password']);
+            if ($clear_areafix && $areafix_input !== '') {
+                $messages[] = __('For an AreaFix password, enter a new value or select Clear, not both.', 'cm-fido');
+                continue;
+            }
+            if ($clear_areafix) {
+                $areafix_password = '';
+            } elseif ($areafix_input === '') {
+                $areafix_password = (string) ($previous['areafix_password'] ?? '');
+            } elseif (strlen($areafix_input) > 72 || preg_match('/[^\x20-\x7E]/', $areafix_input)) {
+                $messages[] = __('AreaFix passwords must be at most 72 printable ASCII characters.', 'cm-fido');
+                continue;
+            } else {
+                $areafix_password = $areafix_input;
+            }
+
             $endpoint_host = strtolower(trim((string) ($row['endpoint_host'] ?? '')));
             if ($endpoint_host !== '' && !self::is_valid_hostname($endpoint_host)) {
                 $messages[] = __('A remote BinkP endpoint must be a DNS name or IP address without a scheme or port.', 'cm-fido');
@@ -540,6 +565,8 @@ final class CM_FIDO_Settings
                 'enabled' => isset($row['enabled']) && (string) $row['enabled'] === '1',
                 'binkp_password' => $session_password,
                 'packet_password' => $packet_password,
+                'areafix_name' => $areafix_name,
+                'areafix_password' => $areafix_password,
                 'endpoint_host' => $endpoint_host,
                 'endpoint_port' => (int) $endpoint_port,
             ];
@@ -817,8 +844,8 @@ final class CM_FIDO_Settings
         ?>
         <hr />
         <h2><?php echo esc_html__('Remote-node credentials', 'cm-fido'); ?></h2>
-        <p><?php echo esc_html__('Add each remote FTN peer address, connection endpoint, and its two independent passwords. This supports private/test nodes that are not in the public nodelist. If the endpoint is left blank, the plugin uses the listed BinkP endpoint when available. Enabled peers can be used for direct delivery or selected as next hops in Outbound netmail routes.', 'cm-fido'); ?></p>
-        <p class="description"><?php echo esc_html__('Password values are stored in a non-autoloaded WordPress option and never displayed after saving. Leave a password field blank to keep its current value. Use Clear to remove a saved value. The listener uses BinkP session passwords for CRAM-MD5; packet passwords are reserved for packet exchange.', 'cm-fido'); ?></p>
+        <p><?php echo esc_html__('Add each remote FTN peer address, connection endpoint, and its independent BinkP, packet, and AreaFix credentials. This supports private/test nodes that are not in the public nodelist. If the endpoint is left blank, the plugin uses the listed BinkP endpoint when available. Enabled peers can be used for direct delivery or selected as next hops in Outbound netmail routes.', 'cm-fido'); ?></p>
+        <p class="description"><?php echo esc_html__('Password values are stored in a non-autoloaded WordPress option and never displayed after saving. Leave a password field blank to keep its current value. Use Clear to remove a saved value. The listener uses BinkP session passwords for CRAM-MD5; packet passwords are reserved for packet exchange. AreaFix passwords are sent only in the subject of AreaFix netmail requests.', 'cm-fido'); ?></p>
         <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
             <input type="hidden" name="action" value="cm_fido_save_nodes" />
             <?php wp_nonce_field('cm_fido_save_nodes'); ?>
@@ -829,6 +856,7 @@ final class CM_FIDO_Settings
                         <th scope="col"><?php echo esc_html__('Remote FTN address and BinkP endpoint', 'cm-fido'); ?></th>
                         <th scope="col"><?php echo esc_html__('BinkP session password', 'cm-fido'); ?></th>
                         <th scope="col"><?php echo esc_html__('FTN packet password', 'cm-fido'); ?></th>
+                        <th scope="col"><?php echo esc_html__('AreaFix recipient and password', 'cm-fido'); ?></th>
                         <th scope="col"><?php echo esc_html__('Remove', 'cm-fido'); ?></th>
                     </tr>
                 </thead>
@@ -840,6 +868,7 @@ final class CM_FIDO_Settings
                         $is_saved = $address !== '';
                         $has_session_password = !empty($node['binkp_password']);
                         $has_packet_password = !empty($node['packet_password']);
+                        $has_areafix_password = !empty($node['areafix_password']);
                         ?>
                         <tr>
                             <td><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][enabled]" value="1" <?php checked(!$is_saved || !empty($node['enabled'])); ?> /></td>
@@ -864,6 +893,11 @@ final class CM_FIDO_Settings
                             <td>
                                 <input type="password" class="small-text" maxlength="8" name="nodes[<?php echo (int) $index; ?>][packet_password]" value="" autocomplete="new-password" placeholder="<?php echo $has_packet_password ? esc_attr__('Saved; leave blank to keep', 'cm-fido') : esc_attr__('Not set', 'cm-fido'); ?>" />
                                 <label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][clear_packet_password]" value="1" /> <?php echo esc_html__('Clear', 'cm-fido'); ?></label>
+                            </td>
+                            <td>
+                                <label><?php echo esc_html__('Netmail recipient', 'cm-fido'); ?><br /><input type="text" class="regular-text" maxlength="36" name="nodes[<?php echo (int) $index; ?>][areafix_name]" value="<?php echo esc_attr((string) ($node['areafix_name'] ?? 'AreaFix')); ?>" /></label>
+                                <label><?php echo esc_html__('AreaFix password', 'cm-fido'); ?><br /><input type="password" class="regular-text" maxlength="72" name="nodes[<?php echo (int) $index; ?>][areafix_password]" value="" autocomplete="new-password" placeholder="<?php echo $has_areafix_password ? esc_attr__('Saved; leave blank to keep', 'cm-fido') : esc_attr__('Not set', 'cm-fido'); ?>" /></label>
+                                <label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][clear_areafix_password]" value="1" /> <?php echo esc_html__('Clear', 'cm-fido'); ?></label>
                             </td>
                             <td><?php if ($is_saved) : ?><label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][remove]" value="1" /> <?php echo esc_html__('Remove node', 'cm-fido'); ?></label><?php endif; ?></td>
                         </tr>
