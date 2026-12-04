@@ -694,7 +694,7 @@ final class CM_FIDO_Messages
         }
         $entry = CM_FIDO_Nodelist::find_by_address($recipient);
         if (!is_array($entry)
-            || (string) ($entry['entry_type'] ?? '') !== 'node'
+            || !in_array((string) ($entry['entry_type'] ?? ''), ['node', 'hub', 'host', 'zone', 'region'], true)
             || strtolower((string) ($entry['status'] ?? '')) !== '') {
             return null;
         }
