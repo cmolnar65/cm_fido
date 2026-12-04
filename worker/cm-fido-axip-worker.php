@@ -8,7 +8,7 @@ declare(strict_types=1);
  * engine. It is intentionally independent of the BinkP listener.
  */
 
-const CM_FIDO_AXIP_MAX_DATAGRAM = 4096;
+const CM_FIDO_AXIP_MAX_DATAGRAM = 500;
 const CM_FIDO_AXIP_MAX_QUEUED_FILES = 10000;
 const CM_FIDO_AXIP_MAX_QUEUED_BYTES = 67108864;
 const CM_FIDO_AXIP_MAX_ADDRESSES = 10;
@@ -525,6 +525,29 @@ function cm_fido_axip_run(array $options): int
                     'remote_port' => $remote_port,
                     'datagram_bytes' => strlen($datagram),
                 ];
+                if (strncmp($datagram, 'Keepalive', 9) === 0) {
+                    $matched_peer = null;
+                    foreach ($peers as $callsign => $peer_entry) {
+                        if (is_array($peer_entry['endpoint']) && $peer_entry['endpoint']['address'] === $remote_address) {
+                            $matched_peer = $callsign;
+                            break;
+                        }
+                    }
+                    $event = [
+                        'event' => 'keepalive_received',
+                        'listener_port' => $listener['port'],
+                        'remote_address' => $remote_address,
+                        'remote_port' => $remote_port,
+                    ];
+                    if ($matched_peer !== null) {
+                        $event['peer'] = $matched_peer;
+                    }
+                    cm_fido_axip_log($event, $log_path, $options['syslog']);
+                    if ($options['once']) {
+                        break 2;
+                    }
+                    continue;
+                }
                 try {
                     $frame = cm_fido_axip_inspect_frame($datagram);
                     $callsign = $frame['source'];
