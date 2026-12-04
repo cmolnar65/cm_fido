@@ -51,7 +51,8 @@ Options:
   --port=NUMBER        TCP port (default: saved BinkP port, usually 24554)
   --timeout=SECONDS    Per-read timeout (default: 15, maximum: 120)
   --log=PATH           JSON Lines event log (default: /var/lib/cm-fido/handshakes.jsonl)
-  --syslog             Also send a summary to Linux syslog when PHP supports it
+  --syslog             Send summaries to Linux Syslog (enabled by default)
+  --no-syslog          Disable Linux Syslog summaries
   --once               Handle one connection, then exit
   --help               Show this help
 
@@ -85,7 +86,7 @@ function cm_fido_binkp_options(array $argv): array
         'port' => null,
         'timeout' => 15,
         'log' => '/var/lib/cm-fido/handshakes.jsonl',
-        'syslog' => false,
+        'syslog' => true,
         'once' => false,
         'help' => false,
     ];
@@ -99,6 +100,10 @@ function cm_fido_binkp_options(array $argv): array
         }
         if ($argument === '--syslog') {
             $options['syslog'] = true;
+            continue;
+        }
+        if ($argument === '--no-syslog') {
+            $options['syslog'] = false;
             continue;
         }
         if ($argument === '--once') {
