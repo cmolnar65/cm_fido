@@ -1,7 +1,7 @@
 #!/usr/bin/env php
 <?php
 /**
- * BinkP answering-side listener with bounded inbound Type-2 packet receipt.
+ * BinkP listener with bounded packet receipt and queued-netmail delivery.
  *
  * This listener authenticates configured peers with BinkP CRAM-MD5, optionally
  * accepts unverified private netmail, and receives raw .pkt
@@ -30,7 +30,7 @@ const CM_FIDO_BINKP_MAX_SESSION_BYTES = 26214400;
 const CM_FIDO_BINKP_MAX_SESSION_FILES = 10;
 const CM_FIDO_BINKP_MAX_PACKET_MESSAGES = 2000;
 
-if (PHP_SAPI !== 'cli') {
+if (PHP_SAPI !== 'cli' && !defined('CM_FIDO_BINKP_LIBRARY_ONLY')) {
     fwrite(STDERR, "This worker can only run from the command line.\n");
     exit(1);
 }
@@ -39,7 +39,7 @@ if (PHP_SAPI !== 'cli') {
 function cm_fido_binkp_usage(): void
 {
     $text = <<<'TXT'
-Fido For WordPress BinkP listener (inbound netmail receipt)
+Fido For WordPress BinkP listener (inbound and queued packet exchange)
 
 Usage:
   php worker/cm-fido-binkp-worker.php [options]
@@ -63,6 +63,9 @@ resolved WordPress user; messages are marked unverified and echomail is not
 imported. A supplied incorrect password is still rejected. Successfully
 processed authenticated packets are deleted; unverified packets remain staged.
 Credentials and challenge responses are never logged.
+When a peer polls, the listener offers queued netmail for its announced AKAs.
+Without successful authentication, it offers only messages whose final FTN
+destination exactly matches one of those AKAs.
 TXT;
     fwrite(STDOUT, $text . "\n");
 }
@@ -187,23 +190,25 @@ function cm_fido_binkp_prepare_receive_directory(string $configured, string $wp_
 /** Read WordPress settings and construct local BinkP greeting data. */
 function cm_fido_binkp_load_system(array $options): array
 {
-    $wp_root = cm_fido_binkp_find_wp_root($options['wp_path']);
+    $wordpress_loaded = function_exists('get_option');
+    $wp_root = $wordpress_loaded ? (defined('ABSPATH') ? ABSPATH : null) : cm_fido_binkp_find_wp_root($options['wp_path']);
     if ($wp_root === null) {
         cm_fido_binkp_fail('Could not find wp-load.php; pass --wp-path or set WP_ROOT.');
     }
 
-    $server_name = trim((string) ($options['server_name'] ?? ''));
-    if ($server_name === '') {
-        $server_name = 'localhost';
+    if (!$wordpress_loaded) {
+        $server_name = trim((string) ($options['server_name'] ?? ''));
+        if ($server_name === '') {
+            $server_name = 'localhost';
+        }
+        $_SERVER['SERVER_NAME'] = $server_name;
+        $_SERVER['HTTP_HOST'] = $server_name;
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['REQUEST_URI'] = '/';
+        $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+        $_SERVER['HTTPS'] = 'on';
+        require_once $wp_root . DIRECTORY_SEPARATOR . 'wp-load.php';
     }
-    $_SERVER['SERVER_NAME'] = $server_name;
-    $_SERVER['HTTP_HOST'] = $server_name;
-    $_SERVER['REQUEST_METHOD'] = 'GET';
-    $_SERVER['REQUEST_URI'] = '/';
-    $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
-    $_SERVER['HTTPS'] = 'on';
-
-    require_once $wp_root . DIRECTORY_SEPARATOR . 'wp-load.php';
     if (!function_exists('get_option')) {
         cm_fido_binkp_fail('WordPress did not load its Options API.');
     }
@@ -710,14 +715,170 @@ function cm_fido_binkp_receive_packet_file($stream, array $offer, string $receiv
     }
 }
 
-/** Complete the answering side's receive-only BinkP batch. */
+/** Send data frames without exceeding the BinkP frame limit. */
+function cm_fido_binkp_send_data_bytes($stream, string $bytes): void
+{
+    $offset = 0;
+    $length = strlen($bytes);
+    while ($offset < $length) {
+        $chunk = substr($bytes, $offset, CM_FIDO_BINKP_MAX_FRAME);
+        cm_fido_binkp_write_all($stream, pack('n', strlen($chunk)) . $chunk);
+        $offset += strlen($chunk);
+    }
+}
+
+/** Atomically claim queued netmail addressed to this BinkP peer and build packets. */
+function cm_fido_binkp_claim_outbound_packets(array $remote_akas, array $system, array $peer, bool $authenticated): array
+{
+    global $wpdb;
+    if (!class_exists('CM_FIDO_BinkP_Client')) {
+        return [];
+    }
+    $canonical_akas = [];
+    foreach ($remote_akas as $aka) {
+        $canonical = cm_fido_binkp_canonical_address((string) $aka);
+        if ($canonical !== null) {
+            $canonical_akas[$canonical] = true;
+        }
+    }
+    if ($canonical_akas === []) {
+        return [];
+    }
+
+    $table = $wpdb->prefix . 'cm_fido_outbox';
+    $rows = $wpdb->get_results("SELECT * FROM {$table} WHERE status='queued' ORDER BY id ASC LIMIT 500");
+    if (!$rows) {
+        return [];
+    }
+    $groups = [];
+    foreach ($rows as $row) {
+        $recipient = cm_fido_binkp_canonical_address((string) ($row->recipient_address ?? ''));
+        $next_hop = cm_fido_binkp_canonical_address((string) (($row->next_hop_address ?? '') ?: ($row->remote_address ?? '')));
+        // An unauthenticated caller may retrieve only mail whose final FTN
+        // destination is one of its explicitly announced node numbers/AKAs.
+        // Authenticated configured peers may also act as a configured next hop.
+        $transport = $authenticated && $next_hop !== null && isset($canonical_akas[$next_hop])
+            ? $next_hop
+            : (!$authenticated && $recipient !== null && isset($canonical_akas[$recipient]) ? $recipient : null);
+        if ($transport === null) {
+            continue;
+        }
+        $groups[$transport][] = $row;
+    }
+
+    $packets = [];
+    $local_aka = (string) ($system['akas'][0] ?? '');
+    if ($local_aka === '') {
+        return [];
+    }
+    $packet_system = [
+        'primary_aka' => $local_aka,
+        'bbs_name' => (string) ($system['bbs_name'] ?? 'Fido For WordPress'),
+        'sysop_name' => (string) ($system['sysop_name'] ?? 'Sysop'),
+        'timezone' => (string) ($system['timezone'] ?? 'UTC'),
+    ];
+    foreach ($groups as $transport => $group_rows) {
+        if (count($packets) >= CM_FIDO_BINKP_MAX_SESSION_FILES) {
+            break;
+        }
+        $group_rows = array_slice($group_rows, 0, 100);
+        $messages = [];
+        foreach ($group_rows as $row) {
+            $messages[] = [
+                'recipient_address' => (string) $row->recipient_address,
+                'message_address' => (string) ($row->message_address ?? ''),
+                'to_name' => (string) $row->to_name,
+                'from_name' => (string) $row->from_name,
+                'subject' => (string) $row->subject,
+                'body' => (string) $row->body,
+                'msgid' => (string) $row->msgid,
+                'crash_direct' => (string) ($row->delivery_mode ?? 'normal') === 'crash_direct',
+            ];
+        }
+        try {
+            $packet = CM_FIDO_BinkP_Client::build_packet([
+                'address' => $transport,
+                'packet_password' => (string) ($peer['packet_password'] ?? ''),
+            ], $packet_system, $messages);
+        } catch (Throwable $error) {
+            continue;
+        }
+        $claimed = [];
+        foreach ($group_rows as $row) {
+            $updated = $wpdb->query($wpdb->prepare(
+                "UPDATE {$table} SET status='sending',attempts=attempts+1,updated_at=%s WHERE id=%d AND status='queued'",
+                current_time('mysql', true),
+                (int) $row->id
+            ));
+            if ($updated === 1) {
+                $claimed[] = (int) $row->id;
+            }
+        }
+        if (count($claimed) !== count($group_rows)) {
+            foreach ($claimed as $claimed_id) {
+                $wpdb->query($wpdb->prepare(
+                    "UPDATE {$table} SET status='queued',updated_at=%s WHERE id=%d AND status='sending'",
+                    current_time('mysql', true),
+                    $claimed_id
+                ));
+            }
+            continue;
+        }
+        $filename = 'cm-fido-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(4)) . '.pkt';
+        $packets[] = [
+            'address' => $transport,
+            'filename' => $filename,
+            'mtime' => time(),
+            'bytes' => $packet,
+            'row_ids' => $claimed,
+            'sha256' => hash('sha256', $packet),
+            'acknowledged' => false,
+            'status' => 'sending',
+            'resume_requests' => 0,
+        ];
+    }
+    return $packets;
+}
+
+/** Persist the outcome for rows represented by one offered packet. */
+function cm_fido_binkp_finish_outbound_packet(array $packet, string $status, string $error = ''): void
+{
+    global $wpdb;
+    $table = $wpdb->prefix . 'cm_fido_outbox';
+    foreach ($packet['row_ids'] as $id) {
+        $values = [
+            'status' => $status,
+            'last_error' => $error,
+            'updated_at' => current_time('mysql', true),
+        ];
+        $formats = ['%s', '%s', '%s'];
+        if ($status === 'sent') {
+            $values['packet_filename'] = (string) $packet['filename'];
+            $values['packet_sha256'] = (string) $packet['sha256'];
+            $values['packet_bytes'] = strlen((string) $packet['bytes']);
+            $values['sent_at'] = current_time('mysql', true);
+            $formats = ['%s', '%s', '%s', '%s', '%s', '%s'];
+        }
+        $wpdb->update($table, $values, ['id' => (int) $id, 'status' => 'sending'], $formats, ['%d', '%s']);
+    }
+}
+
+/** Offer packets, receive any peer offers, and complete both sides of a BinkP batch. */
 function cm_fido_binkp_receive_files($stream, array &$event, array $system, array $options, array $peer, bool $authenticated): array
 {
     $files = [];
     $session_bytes = 0;
     $event['file_exchange'] = true;
-    // This side has no outbound files yet, but must participate in the batch
-    // exchange so the caller can send its M_FILE offers.
+    $outbound = cm_fido_binkp_claim_outbound_packets($event['remote_akas'], $system, $peer, $authenticated);
+    $outbound_by_name = [];
+    try {
+    foreach ($outbound as $index => $packet) {
+        $size = strlen((string) $packet['bytes']);
+        cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_FILE, $packet['filename'] . ' ' . $size . ' ' . $packet['mtime'] . ' 0');
+        cm_fido_binkp_send_data_bytes($stream, (string) $packet['bytes']);
+        $outbound_by_name[$packet['filename']] = $index;
+    }
+    $event['sent_files'] = [];
     cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_EOB);
 
     while (true) {
@@ -769,17 +930,279 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
             continue;
         }
         if ($id === CM_FIDO_BINKP_EOB) {
-            return $files;
+            $event['sent_files'] = array_map(static function (array $packet): array {
+                return [
+                    'remote_filename' => $packet['filename'],
+                    'size' => strlen((string) $packet['bytes']),
+                    'status' => (string) $packet['status'],
+                ];
+            }, $outbound);
+            $all_acknowledged = true;
+            foreach ($outbound as $packet) {
+                $all_acknowledged = $all_acknowledged && !empty($packet['acknowledged']);
+            }
+            if ($all_acknowledged) {
+                return $files;
+            }
+            continue;
+        }
+        if ($id === CM_FIDO_BINKP_GOT || $id === CM_FIDO_BINKP_GET || $id === CM_FIDO_BINKP_SKIP) {
+            if (!preg_match('/^([A-Za-z0-9][A-Za-z0-9._-]{0,127})\s+(\d{1,12})\s+(\d{1,12})(?:\s+(\d{1,12}))?$/D', trim($argument), $reply) || !isset($outbound_by_name[$reply[1]])) {
+                cm_fido_binkp_fail('Remote replied to an unknown outbound packet offer.');
+            }
+            $packet_index = $outbound_by_name[$reply[1]];
+            $packet = &$outbound[$packet_index];
+            $packet_size = strlen((string) $packet['bytes']);
+            if ((int) $reply[2] !== $packet_size || (int) $reply[3] !== (int) $packet['mtime']) {
+                cm_fido_binkp_fail('Remote packet reply did not match the offered file metadata.');
+            }
+            if ($id === CM_FIDO_BINKP_GOT) {
+                $packet['acknowledged'] = true;
+                $packet['status'] = 'sent';
+                cm_fido_binkp_finish_outbound_packet($packet, 'sent');
+            } elseif ($id === CM_FIDO_BINKP_SKIP) {
+                $packet['acknowledged'] = true;
+                $packet['status'] = 'failed';
+                cm_fido_binkp_finish_outbound_packet($packet, 'failed', 'Remote skipped this queued packet.');
+            } else {
+                $offset = isset($reply[4]) ? (int) $reply[4] : 0;
+                // Offset zero is the file already sent in this offer.
+                if ($offset === 0) {
+                    unset($packet);
+                    continue;
+                }
+                if ($offset > $packet_size || ++$packet['resume_requests'] > 3) {
+                    cm_fido_binkp_fail('Remote requested an invalid or repeated packet resume.');
+                }
+                cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_FILE, $packet['filename'] . ' ' . $packet_size . ' ' . $packet['mtime'] . ' ' . $offset);
+                cm_fido_binkp_send_data_bytes($stream, substr((string) $packet['bytes'], $offset));
+                cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_EOB);
+            }
+            unset($packet);
+            continue;
         }
         if ($id === CM_FIDO_BINKP_ERR || $id === CM_FIDO_BINKP_BSY) {
             cm_fido_binkp_fail('Remote ended the file-transfer batch with a status frame.');
         }
-        if ($id === CM_FIDO_BINKP_GOT || $id === CM_FIDO_BINKP_GET || $id === CM_FIDO_BINKP_SKIP) {
-            // These refer to files offered by the other side. This listener
-            // currently has no outbound file queue.
-            continue;
-        }
         cm_fido_binkp_fail('Unexpected command during the inbound file-transfer batch.');
+    }
+    } catch (Throwable $error) {
+        foreach ($outbound as $packet) {
+            if (empty($packet['acknowledged'])) {
+                cm_fido_binkp_finish_outbound_packet($packet, 'failed', 'BinkP delivery ended before M_GOT: ' . cm_fido_binkp_clean_text($error->getMessage(), 180));
+            }
+        }
+        throw $error;
+    }
+}
+
+/** Send the initiating system's greeting without asking the peer to authenticate to us. */
+function cm_fido_binkp_send_poll_greeting($stream, array $system): void
+{
+    cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_NUL, 'SYS ' . $system['bbs_name']);
+    cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_NUL, 'ZYZ ' . $system['sysop_name']);
+    cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_NUL, 'LOC ' . $system['location']);
+    if ($system['ndl'] !== '') {
+        cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_NUL, 'NDL ' . $system['ndl']);
+    }
+    if ($system['phn'] !== '') {
+        cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_NUL, 'PHN ' . $system['phn']);
+    }
+    cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_NUL, 'VER Fido For WordPress/' . $system['version'] . ' binkp/1.0');
+    cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_NUL, 'TIME ' . gmdate('D, d M Y H:i:s') . ' +0000');
+    cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_ADR, implode(' ', $system['akas']));
+}
+
+/** Poll one exact active nodelist node using its advertised IPv4 BinkP endpoint. */
+function cm_fido_binkp_poll_nodelist_node(string $address): array
+{
+    if (!class_exists('CM_FIDO_Nodelist') || !class_exists('CM_FIDO_BinkP_Client')) {
+        cm_fido_binkp_fail('The Fido For WordPress plugin classes are not loaded.');
+    }
+    $canonical = cm_fido_binkp_canonical_address($address);
+    if ($canonical === null) {
+        cm_fido_binkp_fail('Enter a valid FTN node address in Zone:Net/Node format.');
+    }
+    $entry = CM_FIDO_Nodelist::find_by_address($canonical);
+    if (!is_array($entry) || (string) ($entry['entry_type'] ?? '') !== 'node' || strtolower((string) ($entry['status'] ?? '')) === 'down') {
+        cm_fido_binkp_fail('That exact node is not active in the current nodelist.');
+    }
+    $details = CM_FIDO_Nodelist::connection_details($entry);
+    if (empty($details['binkp']) || trim((string) ($details['host'] ?? '')) === '') {
+        cm_fido_binkp_fail('The active nodelist entry does not advertise both IBN and INA.');
+    }
+    $options = [
+        'wp_path' => defined('ABSPATH') ? ABSPATH : null,
+        'server_name' => '',
+        'listen' => '127.0.0.1',
+        'port' => null,
+        'timeout' => 20,
+        'log' => '/var/lib/cm-fido/handshakes.jsonl',
+        'syslog' => false,
+        'once' => true,
+        'help' => false,
+    ];
+    $system = cm_fido_binkp_load_system($options);
+    $options['timeout'] = 20;
+    $peer = $system['peers'][$canonical] ?? [
+        'address' => $canonical,
+        'enabled' => true,
+        'binkp_password' => '',
+        'packet_password' => '',
+    ];
+    if (isset($system['peers'][$canonical]) && empty($peer['enabled'])) {
+        cm_fido_binkp_fail('This node is disabled in the saved peer settings.');
+    }
+    $peer['address'] = $canonical;
+    $endpoint_host = trim((string) $details['host']);
+    if (filter_var($endpoint_host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+        cm_fido_binkp_fail('The nodelist endpoint is IPv6; outbound BinkP is IPv4-only.');
+    }
+    $ipv4_addresses = filter_var($endpoint_host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
+        ? [$endpoint_host]
+        : (gethostbynamel($endpoint_host) ?: []);
+    $ipv4_addresses = array_values(array_unique(array_filter($ipv4_addresses, static function ($ip): bool {
+        return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false;
+    })));
+    if ($ipv4_addresses === []) {
+        cm_fido_binkp_fail('The nodelist INA hostname has no IPv4 A record.');
+    }
+
+    $stream = false;
+    $connected_ip = '';
+    $connect_errors = [];
+    foreach ($ipv4_addresses as $ip) {
+        $errno = 0;
+        $errstr = '';
+        $candidate = @stream_socket_client('tcp://' . $ip . ':' . (int) $details['port'], $errno, $errstr, 20, STREAM_CLIENT_CONNECT);
+        if ($candidate !== false) {
+            $stream = $candidate;
+            $connected_ip = $ip;
+            break;
+        }
+        $connect_errors[] = $ip . ': ' . $errstr . ' (' . $errno . ')';
+    }
+    if ($stream === false) {
+        cm_fido_binkp_fail('Could not connect over IPv4 (' . implode('; ', $connect_errors) . ').');
+    }
+    stream_set_timeout($stream, 20);
+    stream_set_blocking($stream, true);
+    $event = [
+        'event' => 'binkp_manual_poll',
+        'event_id' => bin2hex(random_bytes(8)),
+        'started_at' => gmdate('c'),
+        'source_ip' => $connected_ip,
+        'local_akas' => $system['akas'],
+        'remote_akas' => [],
+        'remote_info' => [],
+        'authentication' => 'not-received',
+        'remote_node' => $canonical,
+        'authenticated' => false,
+        'identity_verified' => false,
+        'file_exchange' => false,
+        'result' => 'incomplete',
+        'reason' => '',
+    ];
+    try {
+        cm_fido_binkp_send_poll_greeting($stream, $system);
+        $challenge_hex = '';
+        while ($event['remote_akas'] === [] || (!empty($peer['binkp_password']) && $challenge_hex === '')) {
+            $frame = cm_fido_binkp_read_frame($stream);
+            if ($frame['type'] !== 'command') {
+                cm_fido_binkp_fail('The remote sent packet data before finishing the handshake.');
+            }
+            if ($frame['id'] === CM_FIDO_BINKP_NUL) {
+                cm_fido_binkp_record_nul($event, $frame['argument']);
+                if (preg_match('/(?:^|\s)CRAM-MD5-([a-f0-9]{32})(?=$|\s)/i', $frame['argument'], $match)) {
+                    $challenge_hex = strtolower($match[1]);
+                }
+                continue;
+            }
+            if ($frame['id'] === CM_FIDO_BINKP_ADR) {
+                $event['remote_akas'] = cm_fido_binkp_parse_addresses($frame['argument']);
+                continue;
+            }
+            if ($frame['id'] === CM_FIDO_BINKP_EOB) {
+                continue;
+            }
+            if ($frame['id'] === CM_FIDO_BINKP_ERR || $frame['id'] === CM_FIDO_BINKP_BSY) {
+                cm_fido_binkp_fail('The remote rejected the BinkP handshake: ' . cm_fido_binkp_clean_text($frame['argument'], 180));
+            }
+            cm_fido_binkp_fail('The remote sent an unexpected handshake command.');
+        }
+        $remote_match = false;
+        foreach ($event['remote_akas'] as $remote_aka) {
+            if (cm_fido_binkp_canonical_address((string) $remote_aka) === $canonical) {
+                $remote_match = true;
+                break;
+            }
+        }
+        if (!$remote_match) {
+            cm_fido_binkp_fail('The remote did not announce the exact nodelist node being polled.');
+        }
+        if (!empty($peer['binkp_password'])) {
+            if ($challenge_hex === '' || strlen((string) $peer['binkp_password']) > 255) {
+                cm_fido_binkp_fail('A valid remote CRAM-MD5 challenge was not received.');
+            }
+            $challenge = hex2bin($challenge_hex);
+            if ($challenge === false) {
+                cm_fido_binkp_fail('The remote BinkP challenge was invalid.');
+            }
+            $password = 'CRAM-MD5-' . hash_hmac('md5', $challenge, (string) $peer['binkp_password']);
+            $event['authentication'] = 'cram-md5';
+        } else {
+            $password = '-';
+            $event['authentication'] = 'no-password';
+        }
+        cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_PWD, $password);
+        unset($password, $challenge);
+        $secure = null;
+        while ($secure === null) {
+            $frame = cm_fido_binkp_read_frame($stream);
+            if ($frame['type'] !== 'command') {
+                cm_fido_binkp_fail('The remote sent packet data before M_OK.');
+            }
+            if ($frame['id'] === CM_FIDO_BINKP_NUL || $frame['id'] === CM_FIDO_BINKP_ADR || $frame['id'] === CM_FIDO_BINKP_EOB) {
+                continue;
+            }
+            if ($frame['id'] === CM_FIDO_BINKP_OK) {
+                $secure = strtolower(trim($frame['argument'])) === 'secure';
+                continue;
+            }
+            if ($frame['id'] === CM_FIDO_BINKP_ERR || $frame['id'] === CM_FIDO_BINKP_BSY) {
+                cm_fido_binkp_fail('The remote rejected BinkP authentication: ' . cm_fido_binkp_clean_text($frame['argument'], 180));
+            }
+            cm_fido_binkp_fail('The remote sent an unexpected command before M_OK.');
+        }
+        if (!empty($peer['binkp_password']) && !$secure) {
+            cm_fido_binkp_fail('The remote did not confirm an authenticated BinkP session.');
+        }
+        $authenticated = !empty($peer['binkp_password']) && $secure;
+        $event['authenticated'] = $authenticated;
+        $event['identity_verified'] = $authenticated;
+        $event['result'] = $authenticated ? 'poll_complete_authenticated' : 'poll_complete_unsecured';
+        $event['reason'] = 'BinkP poll completed.';
+        $event['received_files'] = cm_fido_binkp_receive_files($stream, $event, $system, $options, $peer, $authenticated);
+        $event['completed_at'] = gmdate('c');
+        $event['duration_ms'] = (int) round((microtime(true) - strtotime($event['started_at'])) * 1000);
+        cm_fido_binkp_append_log($options['log'], $event);
+        return [
+            'remote_akas' => $event['remote_akas'],
+            'authenticated' => $authenticated,
+            'received_files' => $event['received_files'],
+            'sent_files' => $event['sent_files'] ?? [],
+            'connected_ip' => $connected_ip,
+        ];
+    } catch (Throwable $error) {
+        $event['result'] = 'error';
+        $event['reason'] = cm_fido_binkp_clean_text($error->getMessage(), 240);
+        $event['completed_at'] = gmdate('c');
+        cm_fido_binkp_append_log($options['log'], $event);
+        throw $error;
+    } finally {
+        if (is_resource($stream)) {
+            fclose($stream);
+        }
     }
 }
 
@@ -1019,6 +1442,7 @@ function cm_fido_binkp_handle_client($client, array $system, array $options): vo
     }
 }
 
+if (!defined('CM_FIDO_BINKP_LIBRARY_ONLY')) {
 try {
 $options = cm_fido_binkp_options($argv);
 if ($options['help']) {
@@ -1076,5 +1500,6 @@ if ($options['syslog'] && function_exists('closelog')) {
 } catch (Throwable $error) {
     fwrite(STDERR, 'Error: ' . cm_fido_binkp_clean_text($error->getMessage(), 300) . "\n");
     exit(1);
+}
 }
 
