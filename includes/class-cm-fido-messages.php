@@ -68,6 +68,49 @@ final class CM_FIDO_Messages
         return $wpdb->prefix . 'cm_fido_outbox';
     }
 
+    /** Create or refresh one private system notice delivered to the mapped Sysop administrator. */
+    public static function upsert_sysop_notice(string $notice_key, string $subject, string $body): bool
+    {
+        global $wpdb;
+        $recipient = self::resolve_recipient('Sysop');
+        if (($recipient['status'] ?? '') !== 'user' || (int) ($recipient['user_id'] ?? 0) < 1) {
+            return false;
+        }
+        $notice_key = trim($notice_key);
+        if ($notice_key === '') {
+            return false;
+        }
+        $dedupe_key = hash('sha256', 'cm-fido-system-notice:' . $notice_key);
+        $table = self::table_name();
+        $existing_id = (int) $wpdb->get_var($wpdb->prepare('SELECT id FROM ' . $table . ' WHERE dedupe_key=%s LIMIT 1', $dedupe_key));
+        $now = current_time('mysql', true);
+        $subject = self::clean_field($subject, 72);
+        $body = sanitize_textarea_field($body);
+        $record = [
+            'recipient_user_id' => (int) $recipient['user_id'],
+            'recipient_status' => 'user',
+            'to_name' => 'Sysop',
+            'from_name' => 'Fido For WordPress',
+            'subject' => $subject,
+            'body' => $body,
+            'msgid' => 'CMFIDO-SYSOP-' . substr($dedupe_key, 0, 16),
+            'dedupe_key' => $dedupe_key,
+            'packet_sha256' => hash('sha256', 'local-system-notice:' . $notice_key),
+            'packet_source' => 'Fido For WordPress',
+            'packet_destination' => '',
+            'origin_address' => '',
+            'destination_address' => '',
+            'ftn_date' => gmdate('d M y  H:i:s'),
+            'received_at' => $now,
+            'is_private' => 1,
+            'is_unverified' => 0,
+        ];
+        if ($existing_id > 0) {
+            return $wpdb->update($table, $record, ['id' => $existing_id]) !== false;
+        }
+        return $wpdb->insert($table, $record) !== false;
+    }
+
     private static function install_table(): void
     {
         global $wpdb;
@@ -169,13 +212,18 @@ final class CM_FIDO_Messages
         );
     }
 
-    /** Import only validated private netmail; echomail is handled by CM_FIDO_EchoMail. */
-    public static function import_packet(string $path, array $inspection, bool $authenticated): array
+    /** Import private netmail only; echomail is handled by CM_FIDO_EchoMail. */
+    public static function import_packet(string $path, array $inspection, bool $authenticated, bool $accept_unauthenticated_netmail = false): array
     {
-        $allowed = $authenticated ? ['validated_pending_toss'] : ['quarantined_unverified'];
-        if (!in_array((string) ($inspection['status'] ?? ''), $allowed, true)) {
+        $inspection_status = (string) ($inspection['status'] ?? '');
+        $eligible_authenticated = $authenticated && $inspection_status === 'validated_pending_toss';
+        $eligible_unverified = $inspection_status === 'quarantined_unverified'
+            && (!$authenticated || $accept_unauthenticated_netmail);
+        if (!$eligible_authenticated && !$eligible_unverified) {
             return ['status' => 'not_eligible', 'imported' => 0, 'reason' => 'Packet validation did not permit netmail import.'];
         }
+        $packet_password_matches = !array_key_exists('packet_password_matches', $inspection) || (bool) $inspection['packet_password_matches'];
+        $unverified = !$authenticated || !$packet_password_matches;
         $bytes = @file_get_contents($path);
         if (!is_string($bytes) || strlen($bytes) < 60) {
             return ['status' => 'error', 'imported' => 0, 'reason' => 'Could not read the validated packet.'];
@@ -227,9 +275,16 @@ final class CM_FIDO_Messages
                 $from = self::clean_field(self::decode_text($from, $parsed['charset']), 36);
                 $subject = self::clean_field(self::decode_text($subject, $parsed['charset']), 72);
                 $route = self::resolve_recipient($to);
-                if (!$authenticated && strcasecmp(trim($to), 'Sysop') !== 0) {
-                    $counts['skipped_unverified']++;
-                    continue;
+                if ($unverified) {
+                    if ($accept_unauthenticated_netmail) {
+                        if (($route['status'] ?? '') !== 'user' || (int) ($route['user_id'] ?? 0) < 1) {
+                            $counts['skipped_unverified']++;
+                            continue;
+                        }
+                    } elseif (strcasecmp(trim($to), 'Sysop') !== 0) {
+                        $counts['skipped_unverified']++;
+                        continue;
+                    }
                 }
                 if ($route['status'] === 'unmatched' || $route['status'] === 'ambiguous') {
                     $counts['unmatched']++;
@@ -260,7 +315,7 @@ final class CM_FIDO_Messages
                     'ftn_date' => self::clean_field(self::fixed_string($header, 14, 20), 20),
                     'received_at' => current_time('mysql', true),
                     'is_private' => 1,
-                    'is_unverified' => $authenticated ? 0 : 1,
+                    'is_unverified' => $unverified ? 1 : 0,
                 ];
                 $formats = ['%d','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%d','%d'];
                 $inserted = $wpdb->insert($table, $record, $formats);
@@ -1533,3 +1588,4 @@ final class CM_FIDO_Messages
         echo '<div class="cm-fido-mail-empty"><h1>' . esc_html__('Netmail message not found', 'cm-fido') . '</h1><a href="' . esc_url(home_url('/cm-fido/netmail/')) . '">' . esc_html__('Return to inbox', 'cm-fido') . '</a></div>';
     }
 }
+

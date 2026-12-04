@@ -3,8 +3,8 @@
 /**
  * BinkP answering-side listener with bounded inbound Type-2 packet receipt.
  *
- * This proof-of-concept authenticates configured peers with BinkP CRAM-MD5,
- * permits no-password sessions for unconfigured peers, and receives raw .pkt
+ * This listener authenticates configured peers with BinkP CRAM-MD5, optionally
+ * accepts unverified private netmail, and receives raw .pkt
  * files into private storage. Eligible netmail and echomail are tossed separately.
  */
 
@@ -57,9 +57,12 @@ Options:
   --help               Show this help
 
 Configured peers with a BinkP session password must authenticate with
-CRAM-MD5. Unauthenticated sessions may deliver only private mail addressed
-exactly to Sysop; those messages are marked unverified. Successfully processed
-packets are deleted; failed or ineligible packets remain staged. Credentials and challenge responses are never logged.
+CRAM-MD5 unless the administrator enables unverified netmail. With that option,
+missing BinkP and/or packet passwords may be accepted for private netmail to a
+resolved WordPress user; messages are marked unverified and echomail is not
+imported. A supplied incorrect password is still rejected. Successfully
+processed authenticated packets are deleted; unverified packets remain staged.
+Credentials and challenge responses are never logged.
 TXT;
     fwrite(STDOUT, $text . "\n");
 }
@@ -280,6 +283,7 @@ function cm_fido_binkp_load_system(array $options): array
         'akas' => $akas,
         'peers' => $peers,
         'receive_directory' => $receive_directory,
+        'accept_unauthenticated_netmail' => !empty($settings['accept_unauthenticated_netmail']),
         'ndl' => cm_fido_binkp_clean_text((string) ($settings['ndl_capabilities'] ?? '115200,TCP,BINKP'), 120),
         'phn' => cm_fido_binkp_clean_text((string) ($settings['binkp_phn'] ?? ''), 120),
         'port' => $port,
@@ -451,7 +455,7 @@ function cm_fido_binkp_packet_address(int $zone, int $net, int $node, int $point
 }
 
 /** Validate plain Type-2/Type-2+ packet framing, addresses, and packet password. */
-function cm_fido_binkp_inspect_packet(string $path, array $system, array $remote_akas, array $peer, bool $authenticated): array
+function cm_fido_binkp_inspect_packet(string $path, array $system, array $remote_akas, array $peer, bool $authenticated, bool $accept_unauthenticated_netmail = false): array
 {
     $size = @filesize($path);
     if ($size === false || $size < 60 || $size > CM_FIDO_BINKP_MAX_INBOUND_FILE) {
@@ -493,6 +497,7 @@ function cm_fido_binkp_inspect_packet(string $path, array $system, array $remote
         $password = strtoupper(rtrim(substr($bytes, 26, 8), "\0 \t"));
         $expected_packet_password = strtoupper(trim((string) ($peer['packet_password'] ?? '')));
         $packet_password_matches = $expected_packet_password === '' || hash_equals($expected_packet_password, $password);
+        $packet_password_missing = $expected_packet_password !== '' && $password === '';
         $remote_addresses = [];
         foreach ($remote_akas as $aka) {
             $canonical = cm_fido_binkp_canonical_address((string) $aka);
@@ -559,12 +564,12 @@ function cm_fido_binkp_inspect_packet(string $path, array $system, array $remote
         } elseif (!$source_matches_peer) {
             $status = 'quarantined_source_mismatch';
             $reason = 'Packet source does not match an AKA announced by the connected peer.';
-        } elseif (!$packet_password_matches) {
+        } elseif (!$packet_password_matches && !($accept_unauthenticated_netmail && $packet_password_missing)) {
             $status = 'quarantined_packet_password';
             $reason = 'Packet password does not match the configured remote-node packet password.';
-        } elseif (!$authenticated) {
+        } elseif (!$authenticated || !$packet_password_matches) {
             $status = 'quarantined_unverified';
-            $reason = 'Unverified BinkP session; only private Sysop netmail is eligible for later review.';
+            $reason = 'Missing BinkP and/or packet password; only eligible private netmail may be imported as unverified.';
         }
 
         return [
@@ -653,11 +658,12 @@ function cm_fido_binkp_receive_packet_file($stream, array $offer, string $receiv
         @chmod($final_path, 0640);
         $session_bytes += $received;
 
-        $inspection = cm_fido_binkp_inspect_packet($final_path, $system, $event['remote_akas'], $peer, $authenticated);
+        $accept_unauthenticated_netmail = !empty($system['accept_unauthenticated_netmail']);
+        $inspection = cm_fido_binkp_inspect_packet($final_path, $system, $event['remote_akas'], $peer, $authenticated, $accept_unauthenticated_netmail);
         $netmail_import = ['status' => 'not_eligible', 'imported' => 0];
         if (class_exists('CM_FIDO_Messages') && in_array($inspection['status'] ?? '', ['validated_pending_toss', 'quarantined_unverified'], true)) {
             try {
-                $netmail_import = CM_FIDO_Messages::import_packet($final_path, $inspection, $authenticated);
+                $netmail_import = CM_FIDO_Messages::import_packet($final_path, $inspection, $authenticated, $accept_unauthenticated_netmail);
             } catch (Throwable $error) {
                 $netmail_import = ['status' => 'error', 'imported' => 0, 'reason' => cm_fido_binkp_clean_text($error->getMessage(), 200)];
             }
@@ -962,13 +968,16 @@ function cm_fido_binkp_handle_client($client, array $system, array $options): vo
 
                 $authenticated = false;
                 if ($peer && $peer['binkp_password'] !== '') {
-                    if (!cm_fido_binkp_verify_cram_md5($password_argument, $challenge_hex, $peer['binkp_password'])) {
+                    if ($password_argument === '-' && !empty($system['accept_unauthenticated_netmail'])) {
+                        $authenticated = false;
+                    } elseif (!cm_fido_binkp_verify_cram_md5($password_argument, $challenge_hex, $peer['binkp_password'])) {
                         $event['result'] = 'rejected';
                         $event['reason'] = 'The configured node requires a valid BinkP CRAM-MD5 password response.';
                         cm_fido_binkp_send_command($client, CM_FIDO_BINKP_ERR, 'Authentication failed');
                         return;
+                    } else {
+                        $authenticated = true;
                     }
-                    $authenticated = true;
                 } elseif ($password_argument !== '-') {
                     $event['result'] = 'rejected';
                     $event['reason'] = 'No BinkP session password is configured for this remote node.';
@@ -982,7 +991,7 @@ function cm_fido_binkp_handle_client($client, array $system, array $options): vo
                 $event['result'] = $authenticated ? 'receive_batch_complete_authenticated' : 'receive_batch_complete_unsecured';
                 $event['reason'] = $authenticated
                     ? 'Authenticated BinkP session completed; validated netmail was imported and packet files remain staged.'
-                    : 'Unauthenticated BinkP session completed; only eligible private Sysop netmail was imported as unverified.';
+                    : 'Unauthenticated BinkP session completed; eligible private netmail was imported as unverified.';
                 $event['received_files'] = cm_fido_binkp_receive_files($client, $event, $system, $options, $peer, $authenticated);
                 return;
             }
@@ -1064,3 +1073,4 @@ if ($options['syslog'] && function_exists('closelog')) {
     fwrite(STDERR, 'Error: ' . cm_fido_binkp_clean_text($error->getMessage(), 300) . "\n");
     exit(1);
 }
+

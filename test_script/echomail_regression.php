@@ -21,6 +21,16 @@ function esc_attr__(string $text, string $domain = ''): string { return $text; }
 function esc_html__(string $text, string $domain = ''): string { return $text; }
 function esc_url(string $url): string { return $url; }
 function home_url(string $path = ''): string { return 'https://example.test' . $path; }
+function sanitize_textarea_field(string $text): string { return trim(strip_tags(str_replace("\0", '', $text))); }
+function get_option(string $name, $default = false) { return $name === 'cm_fido_user_mappings' ? ($GLOBALS['test_user_mappings'] ?? []) : $default; }
+function get_userdata(int $user_id) { return (object) ['ID' => $user_id]; }
+function user_can($user, string $capability): bool { return (int) ($user->ID ?? 0) === 17 && $capability === 'manage_options'; }
+function get_users(array $args = []): array { return [(object) ['ID' => 42, 'user_login' => 'alice', 'display_name' => 'Alice']]; }
+
+final class CM_FIDO_Settings
+{
+    public const MAPPINGS_OPTION_NAME = 'cm_fido_user_mappings';
+}
 
 final class CM_FIDO_EchoMail_TestWpdb
 {
@@ -28,6 +38,7 @@ final class CM_FIDO_EchoMail_TestWpdb
     public string $last_error = '';
     public array $areas = [];
     public array $messages = [];
+    public array $netmail = [];
     public array $quarantine = [];
     public array $queries = [];
     public int $rows_affected = 0;
@@ -77,6 +88,18 @@ final class CM_FIDO_EchoMail_TestWpdb
 
     public function get_var(string $sql)
     {
+        if (preg_match("/SELECT id FROM wp_cm_fido_netmail WHERE dedupe_key='([^']+)' LIMIT 1/", $sql, $m)) {
+            foreach ($this->netmail as $message) {
+                if ($message['dedupe_key'] === $m[1]) {
+                    return $message['id'];
+                }
+            }
+        }
+        if (preg_match("/SELECT COUNT\\(\\*\\) FROM wp_cm_fido_echo_quarantine WHERE area_tag='([^']+)' AND reason='unknown_area'/", $sql, $m)) {
+            return count(array_filter($this->quarantine, static function (array $item) use ($m): bool {
+                return $item['area_tag'] === $m[1] && $item['reason'] === 'unknown_area';
+            }));
+        }
         if (preg_match('/SELECT message_number FROM wp_cm_fido_echo_messages WHERE area_id=(\d+) AND status=\'published\' AND message_number ([<>]) (\d+) ORDER BY message_number (ASC|DESC) LIMIT 1/', $sql, $m)) {
             $candidates = array_values(array_filter($this->messages, static function (array $message) use ($m): bool {
                 return (int) $message['area_id'] === (int) $m[1]
@@ -119,9 +142,19 @@ final class CM_FIDO_EchoMail_TestWpdb
 
     public function insert(string $table, array $data)
     {
+        if ($table === 'wp_cm_fido_netmail') {
+            foreach ($this->netmail as $message) {
+                if ($message['dedupe_key'] === $data['dedupe_key']) {
+                    $this->last_error = 'Duplicate entry';
+                    return false;
+                }
+            }
+        }
         $data['id'] = $this->next_id++;
         if ($table === 'wp_cm_fido_echo_messages') {
             $this->messages[] = $data;
+        } elseif ($table === 'wp_cm_fido_netmail') {
+            $this->netmail[] = $data;
         } elseif ($table === 'wp_cm_fido_echo_quarantine') {
             $this->quarantine[] = $data;
         }
@@ -130,12 +163,39 @@ final class CM_FIDO_EchoMail_TestWpdb
 
     public function update(string $table, array $data, array $where)
     {
+        if ($table === 'wp_cm_fido_netmail' && isset($where['id'])) {
+            foreach ($this->netmail as &$message) {
+                if ((int) $message['id'] === (int) $where['id']) {
+                    $message = array_merge($message, $data);
+                    unset($message);
+                    return 1;
+                }
+            }
+            unset($message);
+        }
         if ($table === 'wp_cm_fido_echo_areas' && isset($where['id'], $this->areas[(int) $where['id']])) {
             foreach ($data as $key => $value) {
                 $this->areas[(int) $where['id']]->{$key} = $value;
             }
         }
         return 1;
+    }
+
+    public function delete(string $table, array $where, array $where_format = [])
+    {
+        if ($table === 'wp_cm_fido_echo_quarantine') {
+            $before = count($this->quarantine);
+            $this->quarantine = array_values(array_filter($this->quarantine, static function (array $item) use ($where): bool {
+                foreach ($where as $key => $value) {
+                    if (($item[$key] ?? null) !== $value) {
+                        return true;
+                    }
+                }
+                return false;
+            }));
+            return $before - count($this->quarantine);
+        }
+        return 0;
     }
 }
 
@@ -145,6 +205,10 @@ require_once dirname(__DIR__) . '/worker/cm-fido-binkp-packet-lifecycle.php';
 
 $wpdb = new CM_FIDO_EchoMail_TestWpdb();
 $GLOBALS['wpdb'] = $wpdb;
+$GLOBALS['test_user_mappings'] = [
+    ['ftn_name' => 'Sysop', 'user_id' => 17],
+    ['ftn_name' => 'Alice', 'user_id' => 42],
+];
 
 function expect(bool $condition, string $label): void
 {
@@ -159,6 +223,18 @@ function packed_message(string $body, string $from = 'Test Sender', string $subj
 {
     $header = str_repeat("\0", 178);
     $header = substr_replace($header, pack('v', 2), 0, 2);
+    $header = substr_replace($header, str_pad($from, 36, "\0"), 70, 36);
+    $header = substr_replace($header, str_pad($subject, 72, "\0"), 106, 72);
+    $header = substr_replace($header, str_pad('01 Jan 26  12:00:00', 20, "\0"), 14, 20);
+    return $header . $body . "\0";
+}
+
+function packed_private_message(string $to, string $body, string $from = 'FTN Sender', string $subject = 'Private test'): string
+{
+    $header = str_repeat("\0", 178);
+    $header = substr_replace($header, pack('v', 2), 0, 2);
+    $header = substr_replace($header, pack('v', 1), 10, 2);
+    $header = substr_replace($header, str_pad($to, 36, "\0"), 34, 36);
     $header = substr_replace($header, str_pad($from, 36, "\0"), 70, 36);
     $header = substr_replace($header, str_pad($subject, 72, "\0"), 106, 72);
     $header = substr_replace($header, str_pad('01 Jan 26  12:00:00', 20, "\0"), 14, 20);
@@ -190,6 +266,17 @@ function import_netmail_fixture(string $packet): array
     file_put_contents($path, $packet);
     try {
         return CM_FIDO_Messages::import_packet($path, ['status' => 'validated_pending_toss', 'packet_source' => '1:2/3@fidonet', 'packet_destination' => '1:2/4@fidonet'], true);
+    } finally {
+        unlink($path);
+    }
+}
+
+function import_netmail_with_auth(string $packet, array $inspection, bool $authenticated, bool $accept_unauthenticated): array
+{
+    $path = tempnam(sys_get_temp_dir(), 'cm-fido-netmail-auth-');
+    file_put_contents($path, $packet);
+    try {
+        return CM_FIDO_Messages::import_packet($path, $inspection, $authenticated, $accept_unauthenticated);
     } finally {
         unlink($path);
     }
@@ -239,10 +326,19 @@ $unknown = toss(packet_bytes(packed_message("AREA:FIDO.UNKNOWN\rUnknown area mes
 expect($unknown['quarantined'] === 1 && count($wpdb->quarantine) === 1, 'unknown areas are quarantined individually');
 $unknown_retry = toss(packet_bytes(packed_message("AREA:FIDO.UNKNOWN\rUnknown area message\rSEEN-BY: 2/3 4/5"), 2027));
 expect($unknown_retry['quarantined'] === 1 && count($wpdb->quarantine) === 1, 'repeated unknown messages do not duplicate quarantine records');
+expect(count($wpdb->netmail) === 1 && $wpdb->netmail[0]['recipient_user_id'] === 17 && $wpdb->netmail[0]['is_private'] === 1 && strpos($wpdb->netmail[0]['subject'], 'FIDO.UNKNOWN') !== false, 'unknown area creates one private netmail alert for the Sysop administrator');
 $malformed = toss(packet_bytes(packed_message("Intro first\rAREA:FIDO.TEST\rMalformed control order")));
 expect($malformed['quarantined'] === 1 && count($wpdb->quarantine) === 2, 'misplaced AREA lines are quarantined individually');
 $missing_seen_by = toss(packet_bytes(packed_message("AREA:FIDO.TEST\rMissing required routing list")));
 expect($missing_seen_by['quarantined'] === 1 && count($wpdb->quarantine) === 3, 'messages missing required SEEN-BY data are quarantined');
+$bulk_delete = new ReflectionMethod('CM_FIDO_EchoMail', 'delete_unknown_area_quarantines');
+$bulk_delete->setAccessible(true);
+$deleted_unknown = $bulk_delete->invoke(null, 'FIDO.UNKNOWN');
+$refresh_notice = new ReflectionMethod('CM_FIDO_EchoMail', 'refresh_unknown_area_notice');
+$refresh_notice->setAccessible(true);
+$refresh_notice->invoke(null, 'FIDO.UNKNOWN');
+expect($deleted_unknown === 1 && count($wpdb->quarantine) === 2 && $wpdb->quarantine[0]['reason'] !== 'unknown_area', 'bulk delete removes all matching unknown-area rows without removing malformed-message quarantines');
+expect(count($wpdb->netmail) === 1 && strpos($wpdb->netmail[0]['body'], 'No quarantined messages remain') !== false, 'clearing an unknown-area quarantine refreshes the same Sysop notice as resolved');
 
 $netmail = CM_FIDO_EchoMail::parse_packet(packet_bytes(packed_message("Ordinary private message")));
 expect($netmail[0]['is_echo'] === false, 'ordinary netmail is not classified as echomail');
@@ -252,6 +348,22 @@ $private_boundary = import_netmail_fixture(packet_bytes(packed_message($echo_bod
 expect($private_boundary['skipped_echo'] === 1 && count($wpdb->messages) === 3, 'private netmail importer skips echomail instead of exposing it as private mail');
 $unverified = toss(packet_bytes(packed_message($echo_body)), false);
 expect($unverified['status'] === 'not_eligible' && count($wpdb->messages) === 3, 'unauthenticated packets cannot import echomail');
+$alice_packet = packet_bytes(packed_private_message('Alice', 'Unverified private note'));
+$alice_inspection = ['status' => 'quarantined_unverified', 'packet_source' => '1:2/3@fidonet', 'packet_destination' => '1:2/4@fidonet', 'packet_password_matches' => false];
+$alice_denied = import_netmail_with_auth($alice_packet, $alice_inspection, false, false);
+expect($alice_denied['imported'] === 0 && $alice_denied['skipped_unverified'] === 1, 'with the setting off, unauthenticated netmail remains limited to Sysop');
+$sysop_packet = packet_bytes(packed_private_message('Sysop', 'Unverified sysop note'));
+$sysop_unverified = import_netmail_with_auth($sysop_packet, $alice_inspection, false, false);
+expect($sysop_unverified['imported'] === 1 && end($wpdb->netmail)['recipient_user_id'] === 17 && end($wpdb->netmail)['is_unverified'] === 1, 'legacy unverified Sysop netmail remains private and marked unverified');
+$alice_accepted = import_netmail_with_auth($alice_packet, $alice_inspection, false, true);
+expect($alice_accepted['imported'] === 1 && end($wpdb->netmail)['recipient_user_id'] === 42 && end($wpdb->netmail)['is_unverified'] === 1, 'with the setting on, unverified netmail reaches any resolved WordPress recipient and is labeled unverified');
+$alice_packet_password_missing = $alice_inspection;
+$alice_packet_password_missing['status'] = 'quarantined_unverified';
+$alice_packet_password_missing['packet_password_matches'] = false;
+$authenticated_missing_packet_password = import_netmail_with_auth(packet_bytes(packed_private_message('Alice', 'Missing packet password')), $alice_packet_password_missing, true, true);
+expect($authenticated_missing_packet_password['imported'] === 1 && end($wpdb->netmail)['is_unverified'] === 1, 'a secure BinkP session with a missing configured packet password is accepted only as unverified when enabled');
+$wrong_password = import_netmail_with_auth($alice_packet, ['status' => 'quarantined_packet_password', 'packet_password_matches' => false], false, true);
+expect($wrong_password['status'] === 'not_eligible' && end($wpdb->netmail)['is_unverified'] === 1, 'enabling unverified netmail does not allow a supplied incorrect packet password');
 
 $netmail_table = new ReflectionMethod('CM_FIDO_Messages', 'table_name');
 $netmail_table->setAccessible(true);
@@ -302,6 +414,14 @@ expect(strpos($echo_source, 'MAX(m.created_at) AS latest_created_at') !== false 
 expect(strpos($echo_source, 'cm-fido-echo-sender') !== false && strpos($echo_css, 'grid-template-columns: 5.4rem minmax(0, 1fr)') !== false && strpos($echo_css, '.cm-fido-message-row.cm-fido-echo-unread > *') !== false, 'grouped and individual headers use compact aligned rows and unread rows remain bold');
 expect(strpos($echo_source, 'if (!self::groups_threads((int) $area->id))') !== false && strpos($echo_css, '.cm-fido-echo-message-navigation [aria-disabled="true"]') !== false, 'adjacent-message controls are limited to the ungrouped view and disabled controls are visibly inactive');
 expect(strpos($echo_source, 'echomail-thread') !== false && strpos($echo_source, 'thread_url') !== false, 'thread links resolve to a conversation view');
+expect(strpos($echo_source, 'quarantine_area_action') !== false && strpos($echo_source, "'reason' => 'unknown_area'") !== false, 'unknown-area bulk deletion is separated from malformed-message quarantine records');
+expect(strpos($echo_source, 'refresh_unknown_area_notice') !== false && strpos($echo_source, 'sysop_notifications') !== false, 'unknown-area Sysop alerts are refreshed and deduplicated by area tag');
+
+$settings_source = file_get_contents(dirname(__DIR__) . '/includes/class-cm-fido-settings.php');
+$worker_source = file_get_contents(dirname(__DIR__) . '/worker/cm-fido-binkp-worker.php');
+expect(strpos($settings_source, "'accept_unauthenticated_netmail' => 0") !== false && strpos($settings_source, 'Accept unauthenticated netmail') !== false, 'unauthenticated netmail setting is opt-in and available in administration');
+expect(strpos($worker_source, 'accept_unauthenticated_netmail') !== false && strpos($worker_source, '$password_argument === \'-\'') !== false, 'BinkP session and packet inspection honor missing-password opt-in while rejecting invalid supplied credentials');
+expect(strpos($worker_source, "} else {\n                        \$authenticated = true;") !== false, 'an explicitly omitted BinkP password remains unverified when opt-in is enabled');
 
 $GLOBALS['test_query_vars']['cm_fido_route'] = 'netmail';
 CM_FIDO_EchoMail::dispatch_route();
@@ -311,3 +431,4 @@ CM_FIDO_Messages::dispatch_route();
 expect(true, 'private netmail dispatcher leaves the echomail directory to its dedicated controller');
 
 fwrite(STDOUT, "All echomail regression checks passed.\n");
+

@@ -31,6 +31,7 @@ final class CM_FIDO_EchoMail
         add_action('admin_post_cm_fido_echo_area_action', [self::class, 'area_action']);
         add_action('admin_post_cm_fido_echo_message_action', [self::class, 'message_action']);
         add_action('admin_post_cm_fido_echo_quarantine_action', [self::class, 'quarantine_action']);
+        add_action('admin_post_cm_fido_echo_quarantine_area_action', [self::class, 'quarantine_area_action']);
         add_action('admin_post_cm_fido_echo_submit', [self::class, 'submit_post']);
         add_action('admin_post_cm_fido_echo_subscribe', [self::class, 'subscription_action']);
         add_action('admin_post_cm_fido_echo_view_mode', [self::class, 'view_mode_action']);
@@ -242,7 +243,8 @@ final class CM_FIDO_EchoMail
             return ['status' => 'error', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'reason' => 'Echomail toss rejected malformed packet framing; the staged packet was retained.'];
         }
 
-        $result = ['status' => 'complete', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'errors' => 0, 'skipped_netmail' => 0];
+        $result = ['status' => 'complete', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'errors' => 0, 'skipped_netmail' => 0, 'sysop_notifications' => 0, 'notification_errors' => 0];
+        $unknown_area_tags = [];
         foreach ($records as $record) {
             if (!$record['is_echo']) {
                 $result['skipped_netmail']++;
@@ -260,6 +262,7 @@ final class CM_FIDO_EchoMail
             if (!$area) {
                 if (self::quarantine_message($record, 'unknown_area', $packet_hash, $packet_source, $packet_destination)) {
                     $result['quarantined']++;
+                    $unknown_area_tags[strtoupper((string) $record['area_tag'])] = (string) $record['area_tag'];
                 } else {
                     $result['errors']++;
                 }
@@ -284,7 +287,46 @@ final class CM_FIDO_EchoMail
                 $result['imported']++;
             }
         }
+        foreach ($unknown_area_tags as $area_tag) {
+            if (self::refresh_unknown_area_notice($area_tag)) {
+                $result['sysop_notifications']++;
+            } else {
+                $result['notification_errors']++;
+            }
+        }
         return $result;
+    }
+
+    /** Refresh a deduplicated private Sysop notice with the current quarantine count for an unknown tag. */
+    private static function refresh_unknown_area_notice(string $area_tag): bool
+    {
+        global $wpdb;
+        $area_tag = self::normalize_area_tag($area_tag);
+        if ($area_tag === null || !class_exists('CM_FIDO_Messages')) {
+            return false;
+        }
+        $count = (int) $wpdb->get_var($wpdb->prepare(
+            'SELECT COUNT(*) FROM ' . self::quarantine_table() . ' WHERE area_tag=%s AND reason=\'unknown_area\'',
+            $area_tag
+        ));
+        $url = admin_url('options-general.php?page=cm-fido-echomail');
+        if ($count > 0) {
+            $subject = sprintf(__('Unknown echomail area: %s', 'cm-fido'), $area_tag);
+            $body = sprintf(
+                "Warning: %1$s echomail message(s) for area %2$s are quarantined.\n\nCreate and enable the area with this exact tag under Settings → Fido Echomail Areas, then retry the messages. To discard them, use the bulk delete for this area on the same page.\n\nReview: %3$s",
+                number_format_i18n($count),
+                $area_tag,
+                $url
+            );
+        } else {
+            $subject = sprintf(__('Resolved: echomail area %s', 'cm-fido'), $area_tag);
+            $body = sprintf(
+                "No quarantined messages remain for the unknown echomail area %1$s. This notice will be refreshed if new messages for this tag arrive.\n\nReview areas: %2$s",
+                $area_tag,
+                $url
+            );
+        }
+        return CM_FIDO_Messages::upsert_sysop_notice('unknown-echo-area:' . strtoupper($area_tag), $subject, $body);
     }
 
     /** Parse a complete Type-2 packet into echo and non-echo message records. */
@@ -1212,6 +1254,7 @@ final class CM_FIDO_EchoMail
         global $wpdb;
         $areas = $wpdb->get_results('SELECT * FROM ' . self::areas_table() . ' ORDER BY area_tag ASC');
         $quarantined = $wpdb->get_results('SELECT * FROM ' . self::quarantine_table() . ' ORDER BY id DESC LIMIT 100');
+        $unknown_area_groups = $wpdb->get_results('SELECT area_tag,COUNT(*) AS message_count FROM ' . self::quarantine_table() . ' WHERE reason=\'unknown_area\' GROUP BY area_tag ORDER BY area_tag ASC');
         $users = get_users(['fields' => ['ID', 'display_name', 'user_login'], 'number' => 500]);
         echo '<div class="wrap"><h1>' . esc_html__('Fido Echomail Areas', 'cm-fido') . '</h1><p>' . esc_html__('Area management is local to this BBS. Inbound packet messages for configured areas are imported without changing their network content.', 'cm-fido') . '</p>';
         echo '<h2>' . esc_html__('Add an area', 'cm-fido') . '</h2>';
@@ -1236,6 +1279,22 @@ final class CM_FIDO_EchoMail
         if (!$quarantined) {
             echo '<p>' . esc_html__('No echomail messages are quarantined.', 'cm-fido') . '</p>';
         } else {
+            if ($unknown_area_groups) {
+                echo '<h3>' . esc_html__('Unknown-area bulk actions', 'cm-fido') . '</h3><p>' . esc_html__('Create and enable an area to retry its messages, or permanently delete all unknown-area quarantine records for that tag.', 'cm-fido') . '</p><ul>';
+                foreach ($unknown_area_groups as $group) {
+                    $tag = (string) $group->area_tag;
+                    echo '<li><strong>' . esc_html($tag) . '</strong> · ' . esc_html(sprintf(_n('%s quarantined message', '%s quarantined messages', (int) $group->message_count, 'cm-fido'), number_format_i18n((int) $group->message_count))) . ' ';
+                    ?>
+                    <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="display:inline">
+                        <input type="hidden" name="action" value="cm_fido_echo_quarantine_area_action" /><input type="hidden" name="area_tag" value="<?php echo esc_attr($tag); ?>" />
+                        <?php wp_nonce_field('cm_fido_echo_quarantine_area_' . strtoupper($tag)); ?>
+                        <button class="button" type="submit"><?php echo esc_html(sprintf(__('Delete all quarantined messages for %s', 'cm-fido'), $tag)); ?></button>
+                    </form>
+                    <?php
+                    echo '</li>';
+                }
+                echo '</ul>';
+            }
             echo '<table class="widefat striped"><thead><tr><th>' . esc_html__('Area', 'cm-fido') . '</th><th>' . esc_html__('Reason', 'cm-fido') . '</th><th>' . esc_html__('Packet source', 'cm-fido') . '</th><th>' . esc_html__('Received', 'cm-fido') . '</th><th>' . esc_html__('Action', 'cm-fido') . '</th></tr></thead><tbody>';
             foreach ($quarantined as $item) {
                 $payload = json_decode((string) $item->message_data, true);
@@ -1376,6 +1435,7 @@ final class CM_FIDO_EchoMail
         global $wpdb;
         $item = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::quarantine_table() . ' WHERE id=%d LIMIT 1', $id));
         $operation = sanitize_key((string) ($_POST['operation'] ?? ''));
+        $unknown_area_tag = $item && $item->reason === 'unknown_area' ? self::normalize_area_tag((string) $item->area_tag) : null;
         if ($item && $operation === 'retry' && $item->reason === 'unknown_area') {
             $payload = json_decode((string) $item->message_data, true);
             $tag = self::normalize_area_tag((string) ($payload['area_tag'] ?? ''));
@@ -1394,7 +1454,38 @@ final class CM_FIDO_EchoMail
         } elseif ($item && $operation === 'delete') {
             $wpdb->delete(self::quarantine_table(), ['id' => $id]);
         }
+        if ($unknown_area_tag !== null) {
+            self::refresh_unknown_area_notice($unknown_area_tag);
+        }
         wp_safe_redirect(admin_url('options-general.php?page=cm-fido-echomail'));
         exit;
     }
+
+    public static function quarantine_area_action(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to delete echomail quarantine records.', 'cm-fido'), '', ['response' => 403]);
+        }
+        $tag = self::normalize_area_tag(sanitize_text_field((string) wp_unslash($_POST['area_tag'] ?? '')));
+        if ($tag === null) {
+            wp_die(esc_html__('The echomail area tag is invalid.', 'cm-fido'), '', ['response' => 400]);
+        }
+        check_admin_referer('cm_fido_echo_quarantine_area_' . strtoupper($tag));
+        $deleted = self::delete_unknown_area_quarantines($tag);
+        if ($deleted < 0) {
+            wp_die(esc_html__('Unknown-area quarantine records could not be deleted.', 'cm-fido'), '', ['response' => 500]);
+        }
+        self::refresh_unknown_area_notice($tag);
+        wp_safe_redirect(admin_url('options-general.php?page=cm-fido-echomail'));
+        exit;
+    }
+
+    /** Delete only unknown-area quarantine rows for one normalized area tag. */
+    private static function delete_unknown_area_quarantines(string $area_tag): int
+    {
+        global $wpdb;
+        $deleted = $wpdb->delete(self::quarantine_table(), ['area_tag' => $area_tag, 'reason' => 'unknown_area'], ['%s', '%s']);
+        return $deleted === false ? -1 : (int) $deleted;
+    }
 }
+

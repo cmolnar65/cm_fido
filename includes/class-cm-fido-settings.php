@@ -53,6 +53,7 @@ final class CM_FIDO_Settings
             'binkp_hostname' => '',
             'binkp_port' => 24554,
             'receive_directory' => '/var/lib/cm-fido/inbound',
+            'accept_unauthenticated_netmail' => 0,
             'binkp_phn' => '',
             'ndl_capabilities' => '115200,TCP,BINKP',
         ];
@@ -116,6 +117,7 @@ final class CM_FIDO_Settings
         self::add_field('binkp_hostname', __('Inbound BinkP hostname', 'cm-fido'), 'text', 'cm_fido_binkp', 253);
         self::add_field('binkp_port', __('Inbound BinkP port', 'cm-fido'), 'number', 'cm_fido_binkp');
         self::add_field('receive_directory', __('Inbound packet directory', 'cm-fido'), 'path', 'cm_fido_binkp', 500);
+        self::add_field('accept_unauthenticated_netmail', __('Accept unauthenticated netmail', 'cm-fido'), 'checkbox', 'cm_fido_binkp');
         self::add_field('binkp_phn', __('PHN contact value (optional)', 'cm-fido'), 'text', 'cm_fido_binkp', 120);
         self::add_field('ndl_capabilities', __('NDL capability string', 'cm-fido'), 'text', 'cm_fido_binkp', 120);
     }
@@ -208,6 +210,10 @@ final class CM_FIDO_Settings
             }
         }
         $clean['additional_akas'] = implode("\n", $additional);
+
+        $accept_unauthenticated_netmail = $input['accept_unauthenticated_netmail'] ?? null;
+        $clean['accept_unauthenticated_netmail'] = is_scalar($accept_unauthenticated_netmail)
+            && (string) $accept_unauthenticated_netmail === '1' ? 1 : 0;
 
         $hostname = strtolower(trim((string) ($input['binkp_hostname'] ?? '')));
         if ($hostname === '' || self::is_valid_hostname($hostname)) {
@@ -377,6 +383,11 @@ final class CM_FIDO_Settings
                 (int) $args['max_length']
             );
             echo '<p class="description">' . esc_html__('Absolute server path outside the web root. The BinkP service account must be able to write here. The directory is created on worker startup if needed. Packets are deleted after all eligible netmail and echomail imports complete; packets that fail validation or import remain staged for recovery. Default: /var/lib/cm-fido/inbound.', 'cm-fido') . '</p>';
+            return;
+        }
+
+        if ($args['type'] === 'checkbox') {
+            echo '<label><input id="' . esc_attr($id) . '" name="' . esc_attr($name) . '" type="checkbox" value="1"' . checked(!empty($value), true, false) . ' /> ' . esc_html__('Accept private netmail without a BinkP and/or packet password when the sender omits a credential. Messages are marked unverified and may be delivered to any resolved WordPress recipient. A supplied incorrect password is still rejected; echomail is never imported from an unverified packet.', 'cm-fido') . '</label>';
             return;
         }
 
@@ -1097,3 +1108,4 @@ final class CM_FIDO_Settings
         <?php
     }
 }
+
