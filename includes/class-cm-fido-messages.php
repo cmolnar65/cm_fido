@@ -37,7 +37,7 @@ final class CM_FIDO_Messages
         self::install_table();
         self::register_routes();
         flush_rewrite_rules(false);
-        update_option(self::ROUTE_VERSION_OPTION, '5', false);
+        update_option(self::ROUTE_VERSION_OPTION, '6', false);
         self::routes_updated();
     }
 
@@ -52,10 +52,10 @@ final class CM_FIDO_Messages
             self::install_table();
             self::routes_updated();
         }
-        if (get_option(self::ROUTE_VERSION_OPTION) !== '5') {
+        if (get_option(self::ROUTE_VERSION_OPTION) !== '6') {
             self::register_routes();
             flush_rewrite_rules(false);
-            update_option(self::ROUTE_VERSION_OPTION, '5', false);
+            update_option(self::ROUTE_VERSION_OPTION, '6', false);
             self::routes_updated();
         }
     }
@@ -185,6 +185,7 @@ final class CM_FIDO_Messages
 
     public static function register_routes(): void
     {
+        add_rewrite_rule('^cm-fido/packet/?$', 'index.php?cm_fido_route=packet-home', 'top');
         add_rewrite_rule('^cm-fido/?$', 'index.php?cm_fido_route=bbs-home', 'top');
         add_rewrite_rule('^cm-fido/netmail/?$', 'index.php?cm_fido_route=netmail', 'top');
         add_rewrite_rule('^cm-fido/netmail/compose/?$', 'index.php?cm_fido_route=netmail-compose', 'top');
@@ -206,7 +207,7 @@ final class CM_FIDO_Messages
     /** Load netmail styles only on the plugin's front-end routes. */
     public static function enqueue_assets(): void
     {
-        if (!in_array((string) get_query_var('cm_fido_route'), ['bbs-home', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true)) {
+        if (!in_array((string) get_query_var('cm_fido_route'), ['bbs-home', 'packet-home', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true)) {
             return;
         }
         $style_path = CM_FIDO_DIR . 'assets/cm-fido-netmail.css';
@@ -1259,9 +1260,17 @@ final class CM_FIDO_Messages
     public static function dispatch_route(): void
     {
         $route = (string) get_query_var('cm_fido_route');
-        if (!in_array($route, ['bbs-home', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true)) { return; }
+        if (!in_array($route, ['bbs-home', 'packet-home', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true)) { return; }
         if (in_array($route, ['netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true) && !is_user_logged_in()) {
             auth_redirect();
+        }
+        if ($route === 'packet-home' && empty(get_option(CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Settings::defaults())['enable_packet_mail'])) {
+            status_header(404);
+            nocache_headers();
+            get_header();
+            echo '<main class="cm-fido-packet-home"><div class="cm-fido-packet-content"><section class="cm-fido-packet-pages"><h1>' . esc_html__('Packet station unavailable', 'cm-fido') . '</h1><p>' . esc_html__('Amateur Radio Packet Mail is currently disabled.', 'cm-fido') . '</p></section></div></main>';
+            get_footer();
+            exit;
         }
         $message = null;
         $outgoing_message = null;
@@ -1276,7 +1285,9 @@ final class CM_FIDO_Messages
         }
         nocache_headers();
         get_header();
-        if ($route === 'bbs-home') {
+        if ($route === 'packet-home') {
+            self::render_packet_home();
+        } elseif ($route === 'bbs-home') {
             self::render_bbs_home();
         } else {
             echo '<div class="cm-fido-netmail">';
@@ -1359,9 +1370,65 @@ final class CM_FIDO_Messages
         echo '<nav class="cm-fido-bbs-links" aria-label="' . esc_attr__('BBS areas', 'cm-fido') . '">';
         echo '<a class="cm-fido-bbs-card" href="' . esc_url(home_url('/cm-fido/netmail/')) . '"><span class="cm-fido-bbs-card-icon" aria-hidden="true">✉</span><span class="cm-fido-bbs-card-title">' . esc_html__('Netmail inbox', 'cm-fido') . '</span><span class="cm-fido-bbs-card-description">' . esc_html__('Private messages addressed to you.', 'cm-fido') . '</span></a>';
         echo '<a class="cm-fido-bbs-card" href="' . esc_url(home_url('/cm-fido/echomail/')) . '"><span class="cm-fido-bbs-card-icon" aria-hidden="true">⌘</span><span class="cm-fido-bbs-card-title">' . esc_html__('Echomail groups', 'cm-fido') . '</span><span class="cm-fido-bbs-card-description">' . esc_html__('Read and join public discussion areas.', 'cm-fido') . '</span></a>';
+        if (!empty($settings['enable_packet_mail'])) {
+            echo '<a class="cm-fido-bbs-card cm-fido-packet-link-card" href="' . esc_url(home_url('/cm-fido/packet/')) . '"><span class="cm-fido-bbs-card-icon" aria-hidden="true">⌁</span><span class="cm-fido-bbs-card-title">' . esc_html__('Packet Station', 'cm-fido') . '</span><span class="cm-fido-bbs-card-description">' . esc_html__('Amateur radio packet mail station.', 'cm-fido') . '</span></a>';
+        }
         echo '</nav>';
         echo '</div>';
         echo '</main>';
+    }
+
+    /** Render the amateur-radio packet station landing page. */
+    private static function render_packet_home(): void
+    {
+        $packet = array_replace_recursive(
+            CM_FIDO_Packet_Mail_Settings::defaults(),
+            (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, [])
+        );
+        $callsign = trim((string) ($packet['nodecall'] ?? ''));
+        $callsign_display = $callsign !== '' ? $callsign : __('Callsign not configured', 'cm-fido');
+        $return_url = home_url('/cm-fido/packet/');
+
+        echo '<main class="cm-fido-packet-home">';
+        echo '<section class="cm-fido-packet-hero" aria-labelledby="cm-fido-packet-title">';
+        echo '<div class="cm-fido-packet-hero-copy">';
+        echo '<p class="cm-fido-packet-eyebrow">' . esc_html__('Amateur radio · digital packet', 'cm-fido') . '</p>';
+        echo '<h1 id="cm-fido-packet-title"><span>' . esc_html__('Packet Station:', 'cm-fido') . '</span> <strong>' . esc_html($callsign_display) . '</strong></h1>';
+        echo '<p class="cm-fido-packet-intro">' . esc_html__('A home for messages carried over amateur radio.', 'cm-fido') . '</p>';
+        echo '<span class="cm-fido-packet-frequency-tag"><span aria-hidden="true">●</span> ' . esc_html__('RADIO PACKET', 'cm-fido') . '</span>';
+        echo '</div>';
+        echo '<svg class="cm-fido-packet-art" viewBox="0 0 480 360" role="img" aria-label="' . esc_attr__('Illustration of a packet radio and antenna mast sending a signal.', 'cm-fido') . '">';
+        echo '<defs><linearGradient id="cm-packet-radio" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#e6fbff"/><stop offset="1" stop-color="#9fdce8"/></linearGradient></defs>';
+        echo '<circle cx="340" cy="104" r="88" fill="#40d6cb" opacity=".08"/><circle cx="340" cy="104" r="60" fill="none" stroke="#7ce9e0" stroke-width="3" opacity=".38"/>';
+        echo '<path d="M284 103a56 56 0 0 1 112 0M300 103a40 40 0 0 1 80 0M316 103a24 24 0 0 1 48 0" fill="none" stroke="#8df2e9" stroke-width="5" stroke-linecap="round"/>';
+        echo '<path d="M340 105 283 244M340 105l57 139M283 244h114M292 222h96M301 198h78M311 174h58M320 151h40" fill="none" stroke="#b9eef0" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>';
+        echo '<path d="M315 166h50M306 190h68M296 215h88M286 239h108" stroke="#4f9aa9" stroke-width="3" opacity=".8"/>';
+        echo '<path d="m340 105-13 20 26 9-26 15 26 10-26 15" fill="none" stroke="#ffb76b" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>';
+        echo '<rect x="70" y="213" width="198" height="112" rx="18" fill="#071d35" stroke="#69c9d2" stroke-width="3"/>';
+        echo '<rect x="89" y="231" width="107" height="60" rx="8" fill="url(#cm-packet-radio)"/>';
+        echo '<rect x="100" y="242" width="85" height="37" rx="4" fill="#163d54"/>';
+        echo '<path d="M110 264h9l6-12 8 20 8-14 7 6h26" fill="none" stroke="#70f2d7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>';
+        echo '<circle cx="222" cy="246" r="11" fill="#ffbd76"/><circle cx="248" cy="246" r="7" fill="#79d7d7"/>';
+        echo '<path d="M216 271h37M216 282h25" stroke="#83d6df" stroke-width="4" stroke-linecap="round"/>';
+        echo '<path d="M100 308h138" stroke="#3b8190" stroke-width="4" stroke-linecap="round"/>';
+        echo '<path d="M54 326h234" stroke="#90dce0" stroke-width="4" stroke-linecap="round" opacity=".65"/>';
+        echo '<circle cx="340" cy="105" r="8" fill="#ffe0a6" stroke="#fff2cc" stroke-width="3"/>';
+        echo '</svg>';
+        echo '</section>';
+        echo '<div class="cm-fido-packet-content">';
+        if (!is_user_logged_in()) {
+            echo '<section class="cm-fido-packet-access"><div><p class="cm-fido-packet-section-label">' . esc_html__('Station access', 'cm-fido') . '</p><h2>' . esc_html__('Sign in to enter the station', 'cm-fido') . '</h2><p>' . esc_html__('Packet station pages will be available after you sign in.', 'cm-fido') . '</p></div><div class="cm-fido-bbs-auth-actions">';
+            echo '<a class="cm-fido-bbs-auth-button" href="' . esc_url(wp_login_url($return_url)) . '">' . esc_html__('Log in', 'cm-fido') . '</a>';
+            if (get_option('users_can_register')) {
+                $register_url = add_query_arg('redirect_to', $return_url, wp_registration_url());
+                echo '<a class="cm-fido-bbs-auth-button cm-fido-bbs-auth-register" href="' . esc_url($register_url) . '">' . esc_html__('Create an account', 'cm-fido') . '</a>';
+            }
+            echo '</div></section>';
+        } else {
+            echo '<section class="cm-fido-packet-pages"><div><p class="cm-fido-packet-section-label">' . esc_html__('Packet station', 'cm-fido') . '</p><h2>' . esc_html__('Station pages', 'cm-fido') . '</h2><p>' . esc_html__('Packet station pages and tools will be linked here as they are added.', 'cm-fido') . '</p></div><div class="cm-fido-packet-coming"><span class="cm-fido-packet-coming-mark" aria-hidden="true">⌁</span><span>' . esc_html__('More station pages are on the way.', 'cm-fido') . '</span></div></section>';
+        }
+        echo '<a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/')) . '">← ' . esc_html__('Return to Fido BBS', 'cm-fido') . '</a>';
+        echo '</div></main>';
     }
 
     private static function render_inbox(): void

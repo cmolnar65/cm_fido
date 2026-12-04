@@ -279,6 +279,10 @@ The worker checks the AX.25 CRC/FCS and address chain, then accepts only frames 
 
 Accepted frames are written as individual JSON queue records in `/var/lib/cm-fido-packet/ax25-inbound`, with the frame data base64-encoded and its FCS removed. The worker caps this spool at 10,000 records or 64 MiB. Its JSONL and Syslog events contain callsigns, endpoints, frame lengths, and validation outcomes, but never the frame payload. **This first stage only validates and queues frames; AX.25 link sessions and packet-mail processing will be supplied by the in-plugin link/mail engine in a later stage.**
 
+## Packet Station home page
+
+When **Enable Amateur Radio Packet Mail** is active, the default Fido BBS home page includes a **Packet Station** card, and the separate station landing page is available at `/cm-fido/packet/`. It uses the configured Port 1 `NODECALL` as the station callsign. Visitors see the station identity and a login prompt; signed-in users see the station page area where packet tools will be linked as they are added. Disabling Amateur Radio Packet Mail hides the BBS card and returns a 404 for the packet station page.
+
 ## Requirements
 
 - WordPress 6.2 or later

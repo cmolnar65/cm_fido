@@ -940,3 +940,131 @@
         max-width: 5.5rem;
     }
 }
+
+/* Amateur radio packet station home */
+.cm-fido-packet-home {
+    --packet-navy: #071d35;
+    --packet-teal: #1da9a8;
+    --packet-mint: #70e4d7;
+    max-width: 1160px;
+    margin: 2rem auto;
+    padding: 0 1.25rem 2.5rem;
+    color: #102b43;
+}
+.cm-fido-packet-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(260px, .9fr);
+    align-items: center;
+    gap: 1rem;
+    overflow: hidden;
+    min-height: 370px;
+    padding: clamp(1.5rem, 5vw, 3.75rem);
+    border: 1px solid #123e59;
+    border-radius: 26px;
+    background: radial-gradient(circle at 78% 32%, rgba(60, 200, 192, .2), transparent 34%), linear-gradient(128deg, #071d35 0%, #0b3450 62%, #0a5664 100%);
+    box-shadow: 0 24px 55px rgba(7, 29, 53, .2);
+    color: #f2fbff;
+}
+.cm-fido-packet-hero-copy { position: relative; z-index: 1; }
+.cm-fido-packet-eyebrow, .cm-fido-packet-section-label {
+    margin: 0 0 .85rem;
+    color: #70e4d7;
+    font-size: .78rem;
+    font-weight: 800;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+}
+.cm-fido-packet-hero h1 {
+    max-width: 680px;
+    margin: 0;
+    color: #f4fbff;
+    font-size: clamp(2.3rem, 5.5vw, 4.25rem);
+    letter-spacing: -.045em;
+    line-height: 1.05;
+}
+.cm-fido-packet-hero h1 strong {
+    display: block;
+    margin-top: .2em;
+    color: #77eee0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 1.08em;
+    letter-spacing: .035em;
+    text-shadow: 0 0 26px rgba(112, 228, 215, .24);
+}
+.cm-fido-packet-intro {
+    max-width: 32rem;
+    margin: 1.25rem 0 1.5rem;
+    color: #d4eaf1;
+    font-size: 1.1rem;
+    line-height: 1.6;
+}
+.cm-fido-packet-frequency-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+    padding: .48rem .75rem;
+    border: 1px solid rgba(112, 228, 215, .4);
+    border-radius: 999px;
+    color: #bff8ee;
+    font-size: .72rem;
+    font-weight: 800;
+    letter-spacing: .12em;
+}
+.cm-fido-packet-frequency-tag span { color: #ffbd76; font-size: .75rem; }
+.cm-fido-packet-art { width: 100%; max-width: 430px; justify-self: center; overflow: visible; }
+.cm-fido-packet-content {
+    max-width: 920px;
+    margin: 1.5rem auto 0;
+    padding: 0 clamp(.25rem, 2vw, 1rem);
+}
+.cm-fido-packet-access, .cm-fido-packet-pages {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.5rem;
+    padding: clamp(1.25rem, 3vw, 2rem);
+    border: 1px solid #d6e6ec;
+    border-radius: 18px;
+    background: #fff;
+    box-shadow: 0 12px 30px rgba(18, 54, 75, .07);
+}
+.cm-fido-packet-access h2, .cm-fido-packet-pages h2 {
+    margin: 0 0 .5rem;
+    color: #12334b;
+    font-size: clamp(1.35rem, 3vw, 1.8rem);
+}
+.cm-fido-packet-access p:not(.cm-fido-packet-section-label), .cm-fido-packet-pages p:not(.cm-fido-packet-section-label) {
+    margin: 0;
+    color: #50687a;
+    line-height: 1.6;
+}
+.cm-fido-packet-access .cm-fido-packet-section-label, .cm-fido-packet-pages .cm-fido-packet-section-label { margin-bottom: .45rem; }
+.cm-fido-packet-access .cm-fido-bbs-auth-actions { flex: 0 0 auto; }
+.cm-fido-packet-coming {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: .7rem;
+    padding: .8rem 1rem;
+    border-radius: 12px;
+    background: #eaf8f7;
+    color: #135965;
+    font-size: .9rem;
+    font-weight: 700;
+}
+.cm-fido-packet-coming-mark { color: #118b91; font-size: 1.6rem; }
+.cm-fido-packet-back {
+    display: inline-block;
+    margin: 1.25rem 0 0 .25rem;
+    color: #155e70;
+    font-weight: 700;
+    text-decoration: none;
+}
+.cm-fido-packet-back:hover, .cm-fido-packet-back:focus { color: #0a394c; text-decoration: underline; }
+@media (max-width: 700px) {
+    .cm-fido-packet-home { margin-top: 1rem; padding-right: .8rem; padding-left: .8rem; }
+    .cm-fido-packet-hero { grid-template-columns: 1fr; min-height: auto; padding: 1.6rem; }
+    .cm-fido-packet-art { max-width: 330px; margin: -.5rem auto -1.5rem; }
+    .cm-fido-packet-access, .cm-fido-packet-pages { align-items: flex-start; flex-direction: column; }
+    .cm-fido-packet-access .cm-fido-bbs-auth-actions { flex-wrap: wrap; }
+}
