@@ -36,7 +36,7 @@ final class CM_FIDO_Messages
         self::install_table();
         self::register_routes();
         flush_rewrite_rules(false);
-        update_option(self::ROUTE_VERSION_OPTION, '4', false);
+        update_option(self::ROUTE_VERSION_OPTION, '5', false);
         self::routes_updated();
     }
 
@@ -51,10 +51,11 @@ final class CM_FIDO_Messages
             self::install_table();
             self::routes_updated();
         }
-        if (get_option(self::ROUTE_VERSION_OPTION) !== '4') {
+        if (get_option(self::ROUTE_VERSION_OPTION) !== '5') {
             self::register_routes();
             flush_rewrite_rules(false);
-            update_option(self::ROUTE_VERSION_OPTION, '4', false);
+            update_option(self::ROUTE_VERSION_OPTION, '5', false);
+            self::routes_updated();
         }
     }
 
