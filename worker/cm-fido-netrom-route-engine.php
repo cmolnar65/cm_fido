@@ -153,7 +153,7 @@ final class CM_FIDO_NETROM_Route_Engine
             $learned = $this->peers[$peer] ?? [];
             $metrics[$peer] = [
                 'route_quality' => array_key_exists('route_quality', $learned) ? $learned['route_quality'] : null,
-                'routed_nodes' => (int) ($countByPeer[$peer] ?? 0),
+                'routed_nodes' => isset($learned['last_nodes_heard']) ? (int) ($countByPeer[$peer] ?? 0) : null,
                 'remote_quality' => $learned['remote_quality'] ?? null,
                 'last_nodes_heard' => isset($learned['last_nodes_heard']) ? gmdate('c', (int) $learned['last_nodes_heard']) : '',
                 'nodes_broadcasts_received' => (int) ($learned['broadcasts_received'] ?? 0),
