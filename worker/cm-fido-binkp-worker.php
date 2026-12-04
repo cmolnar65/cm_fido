@@ -824,8 +824,19 @@ function cm_fido_binkp_claim_outbound_packets(array $remote_akas, array $system,
             continue;
         }
         $filename = 'cm-fido-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(4)) . '.pkt';
+        $recipient_addresses = [];
+        foreach ($group_rows as $row) {
+            $recipient_address = cm_fido_binkp_canonical_address((string) ($row->recipient_address ?? ''));
+            if ($recipient_address !== null) {
+                $recipient_addresses[$recipient_address] = true;
+            }
+        }
+        $recipient_addresses = array_keys($recipient_addresses);
+        sort($recipient_addresses);
         $packets[] = [
             'address' => $transport,
+            'message_count' => count($claimed),
+            'recipient_addresses' => $recipient_addresses,
             'filename' => $filename,
             'mtime' => time(),
             'bytes' => $packet,
@@ -934,6 +945,9 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
                     'remote_filename' => $packet['filename'],
                     'size' => strlen((string) $packet['bytes']),
                     'status' => (string) $packet['status'],
+                    'peer_address' => (string) ($packet['address'] ?? ''),
+                    'message_count' => (int) ($packet['message_count'] ?? 0),
+                    'recipient_addresses' => (array) ($packet['recipient_addresses'] ?? []),
                 ];
             }, $outbound);
             $all_acknowledged = true;
@@ -1267,21 +1281,69 @@ function cm_fido_binkp_append_log(string $path, array $event): void
 /** Send a short, non-sensitive event summary to syslog when available. */
 function cm_fido_binkp_syslog_event(array $event, bool $enabled): void
 {
-    if (!$enabled || !function_exists('syslog')) {
+    if (!$enabled || !class_exists('CM_FIDO_BinkP_Client')) {
         return;
     }
     $netmail_count = 0;
+    $echomail_by_area = [];
     foreach (($event['received_files'] ?? []) as $file) {
-        if (is_array($file)) {
-            $netmail_count += (int) ($file['netmail_import']['imported'] ?? 0);
+        if (!is_array($file)) {
+            continue;
+        }
+        $netmail_count += (int) ($file['netmail_import']['imported'] ?? 0);
+        foreach (($file['echomail_import']['area_counts'] ?? []) as $area => $counts) {
+            if (!is_array($counts)) {
+                continue;
+            }
+            if (!isset($echomail_by_area[$area])) {
+                $echomail_by_area[$area] = ['received' => 0, 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'errors' => 0];
+            }
+            foreach (['received', 'imported', 'duplicates', 'quarantined', 'errors'] as $key) {
+                $echomail_by_area[$area][$key] += (int) ($counts[$key] ?? 0);
+            }
         }
     }
+    ksort($echomail_by_area);
+
+    $outbound_netmail_by_node = [];
+    foreach (($event['sent_files'] ?? []) as $file) {
+        if (!is_array($file) || (string) ($file['status'] ?? '') !== 'sent') {
+            continue;
+        }
+        $node = trim((string) ($file['peer_address'] ?? ''));
+        if ($node === '') {
+            $node = trim((string) ($event['remote_node'] ?? ''));
+        }
+        if ($node === '') {
+            $node = 'unknown';
+        }
+        if (!isset($outbound_netmail_by_node[$node])) {
+            $outbound_netmail_by_node[$node] = ['message_count' => 0, 'recipient_addresses' => []];
+        }
+        $outbound_netmail_by_node[$node]['message_count'] += (int) ($file['message_count'] ?? 0);
+        foreach (($file['recipient_addresses'] ?? []) as $recipient) {
+            $recipient = (string) $recipient;
+            if ($recipient !== '') {
+                $outbound_netmail_by_node[$node]['recipient_addresses'][$recipient] = true;
+            }
+        }
+    }
+    foreach ($outbound_netmail_by_node as $node => $details) {
+        $recipients = array_keys($details['recipient_addresses']);
+        sort($recipients);
+        $outbound_netmail_by_node[$node]['recipient_addresses'] = $recipients;
+    }
+    ksort($outbound_netmail_by_node);
+
     $summary = [
-        'result' => $event['result'],
-        'source_ip' => $event['source_ip'],
-        'remote_akas' => $event['remote_akas'],
-        'remote_sys' => $event['remote_info']['SYS'] ?? '',
-        'authentication' => $event['authentication'],
+        'direction' => 'inbound',
+        'session_event' => (string) ($event['event'] ?? 'binkp_receive_session'),
+        'result' => (string) ($event['result'] ?? 'unknown'),
+        'source_ip' => (string) ($event['source_ip'] ?? ''),
+        'remote_node' => (string) ($event['remote_node'] ?? ''),
+        'remote_akas' => (array) ($event['remote_akas'] ?? []),
+        'remote_sys' => (string) ($event['remote_info']['SYS'] ?? ''),
+        'authentication' => (string) ($event['authentication'] ?? 'unknown'),
         'received_file_count' => count($event['received_files'] ?? []),
         'staged_file_count' => count(array_filter($event['received_files'] ?? [], static function ($file): bool {
             return is_array($file) && isset($file['stored_filename']) && empty($file['packet_deleted']);
@@ -1290,11 +1352,13 @@ function cm_fido_binkp_syslog_event(array $event, bool $enabled): void
             return is_array($file) && !empty($file['packet_deleted']);
         })),
         'netmail_import_count' => $netmail_count,
+        'echomail_by_area' => $echomail_by_area,
+        'outbound_netmail_by_node' => $outbound_netmail_by_node,
     ];
-    $message = json_encode($summary, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
-    if ($message !== false) {
-        syslog(in_array($event['result'], ['receive_batch_complete_authenticated', 'receive_batch_complete_unsecured'], true) ? LOG_INFO : LOG_WARNING, 'BinkP receive session ' . $message);
-    }
+    $priority = in_array($summary['result'], ['receive_batch_complete_authenticated', 'receive_batch_complete_unsecured', 'poll_complete_authenticated', 'poll_complete_unsecured'], true)
+        ? (defined('LOG_INFO') ? LOG_INFO : 6)
+        : (defined('LOG_WARNING') ? LOG_WARNING : 4);
+    CM_FIDO_BinkP_Client::log_syslog_event('binkp_inbound_session', $summary, $priority);
 }
 
 /** Send the answering system's greeting and local address list. */
