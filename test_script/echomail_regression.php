@@ -19,8 +19,11 @@ function get_current_user_id(): int { return 17; }
 function get_query_var(string $key): string { return $GLOBALS['test_query_vars'][$key] ?? ''; }
 function esc_attr__(string $text, string $domain = ''): string { return $text; }
 function esc_html__(string $text, string $domain = ''): string { return $text; }
+function __(string $text, string $domain = ''): string { return $text; }
 function esc_url(string $url): string { return $url; }
 function home_url(string $path = ''): string { return 'https://example.test' . $path; }
+function admin_url(string $path = ''): string { return 'https://example.test/wp-admin/' . ltrim($path, '/'); }
+function number_format_i18n($number, int $decimals = 0): string { return number_format($number, $decimals, '.', ','); }
 function sanitize_textarea_field(string $text): string { return trim(strip_tags(str_replace("\0", '', $text))); }
 function get_option(string $name, $default = false) { return $name === 'cm_fido_user_mappings' ? ($GLOBALS['test_user_mappings'] ?? []) : $default; }
 function get_userdata(int $user_id) { return (object) ['ID' => $user_id]; }
