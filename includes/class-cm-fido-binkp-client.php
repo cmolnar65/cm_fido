@@ -38,7 +38,7 @@ final class CM_FIDO_BinkP_Client
     }
 
     /** Connect once, send one Type-2+ packet containing this node's queued messages, and require M_GOT. */
-    public static function send_batch(array $node, array $system, array $messages): array
+    public static function send_batch(array $node, array $system, array $messages, ?string $packet_override = null): array
     {
         if ($messages === [] || count($messages) > self::MAX_BATCH_MESSAGES) {
             throw new RuntimeException('The outbound message batch must contain between 1 and 100 messages.');
@@ -61,26 +61,42 @@ final class CM_FIDO_BinkP_Client
         }
         $session_password = (string) ($node['binkp_password'] ?? '');
         $requires_secure = $session_password !== '';
-        $packet = self::make_packet($local_address, $address, (string) ($node['packet_password'] ?? ''), $messages);
+        $packet = $packet_override === null
+            ? self::make_packet($local_address, $address, (string) ($node['packet_password'] ?? ''), $messages)
+            : $packet_override;
+        if (strlen($packet) < 60) {
+            throw new RuntimeException('The outbound FTN packet is incomplete.');
+        }
         if (strlen($packet) > self::MAX_PACKET_BYTES) {
             throw new RuntimeException('The generated FTN packet exceeds the 10 MiB transfer limit.');
         }
 
-        $connect_host = strpos($endpoint['host'], ':') !== false ? '[' . $endpoint['host'] . ']' : $endpoint['host'];
-        $errno = 0;
-        $errstr = '';
-        $stream = @stream_socket_client(
-            'tcp://' . $connect_host . ':' . $endpoint['port'],
-            $errno,
-            $errstr,
-            20,
-            STREAM_CLIENT_CONNECT
-        );
+        $stream = false;
+        $connected_ip = '';
+        $connect_errors = [];
+        foreach (self::resolve_ipv4_addresses($endpoint['host']) as $ipv4) {
+            $errno = 0;
+            $errstr = '';
+            $candidate = @stream_socket_client(
+                'tcp://' . $ipv4 . ':' . $endpoint['port'],
+                $errno,
+                $errstr,
+                20,
+                STREAM_CLIENT_CONNECT
+            );
+            if ($candidate !== false) {
+                $stream = $candidate;
+                $connected_ip = $ipv4;
+                break;
+            }
+            $connect_errors[] = $ipv4 . ': ' . $errstr . ' (' . $errno . ')';
+        }
         if ($stream === false) {
-            throw new RuntimeException('Could not connect to the remote BinkP endpoint: ' . $errstr . ' (' . $errno . ').');
+            throw new RuntimeException('Could not connect to the remote BinkP endpoint over IPv4 (' . implode('; ', $connect_errors) . ').');
         }
         stream_set_timeout($stream, 20);
         stream_set_blocking($stream, true);
+        $stage = 'handshake';
         try {
             self::send_greeting($stream, $akas, $system);
             $remote_akas = [];
@@ -114,6 +130,7 @@ final class CM_FIDO_BinkP_Client
                 throw new RuntimeException('The remote did not announce the configured destination AKA.');
             }
 
+            $stage = 'authentication';
             if ($requires_secure) {
                 if ($challenge === '' || strlen($session_password) > 255) {
                     throw new RuntimeException('A valid remote CRAM-MD5 challenge was not received.');
@@ -155,10 +172,12 @@ final class CM_FIDO_BinkP_Client
                 throw new RuntimeException('The remote did not confirm an authenticated BinkP session.');
             }
 
+            $stage = 'packet offer';
             $filename = 'cm-fido-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(4)) . '.pkt';
             $size = strlen($packet);
             $mtime = time();
             self::send_command($stream, self::M_FILE, $filename . ' ' . $size . ' ' . $mtime . ' 0');
+            $stage = 'waiting for M_GET';
             $requested = false;
             while (!$requested) {
                 $frame = self::read_frame($stream);
@@ -186,9 +205,11 @@ final class CM_FIDO_BinkP_Client
                 throw new RuntimeException('The remote sent an unexpected response to M_FILE.');
             }
 
+            $stage = 'packet data transfer';
             self::send_data($stream, $packet);
             self::send_command($stream, self::M_EOB);
             $acknowledged = false;
+            $stage = 'waiting for M_GOT acknowledgement';
             while (!$acknowledged || !$remote_eob) {
                 $frame = self::read_frame($stream);
                 if ($frame['type'] !== 'command') {
@@ -213,6 +234,7 @@ final class CM_FIDO_BinkP_Client
             }
             return [
                 'endpoint' => $endpoint['host'] . ':' . $endpoint['port'],
+                'connected_ip' => $connected_ip,
                 'remote_akas' => $remote_akas,
                 'authentication' => $secure ? 'cram-md5' : 'no-password',
                 'packet_filename' => $filename,
@@ -220,6 +242,12 @@ final class CM_FIDO_BinkP_Client
                 'packet_sha256' => hash('sha256', $packet),
                 'message_count' => count($messages),
             ];
+        } catch (Throwable $error) {
+            throw new RuntimeException(
+                'BinkP ' . $stage . ' failed over IPv4 to ' . $connected_ip . ':' . $endpoint['port'] . ': ' . $error->getMessage(),
+                0,
+                $error
+            );
         } finally {
             if (is_resource($stream)) {
                 fclose($stream);
@@ -246,6 +274,50 @@ final class CM_FIDO_BinkP_Client
             throw new RuntimeException('The configured remote BinkP host is invalid.');
         }
         return ['host' => strtolower($host), 'port' => $port];
+    }
+
+    /** Build a Type-2+ packet from queued message data for a controlled retry. */
+    public static function build_packet(array $node, array $system, array $messages): string
+    {
+        if ($messages === [] || count($messages) > self::MAX_BATCH_MESSAGES) {
+            throw new RuntimeException('The outbound message batch must contain between 1 and 100 messages.');
+        }
+        $address = self::normalize_address((string) ($node['address'] ?? ''));
+        $local_address = self::normalize_address((string) ($system['primary_aka'] ?? ''));
+        if ($address === null) {
+            throw new RuntimeException('The selected remote node has an invalid FTN address.');
+        }
+        if ($local_address === null) {
+            throw new RuntimeException('The local primary FTN address is not configured.');
+        }
+        $packet = self::make_packet($local_address, $address, (string) ($node['packet_password'] ?? ''), $messages);
+        if (strlen($packet) > self::MAX_PACKET_BYTES) {
+            throw new RuntimeException('The generated FTN packet exceeds the 10 MiB transfer limit.');
+        }
+        return $packet;
+    }
+
+    /** Resolve only IPv4 addresses; outbound BinkP never opens an IPv6 socket. */
+    private static function resolve_ipv4_addresses(string $host): array
+    {
+        $host = trim($host);
+        if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+            return [$host];
+        }
+        if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+            throw new RuntimeException('The BinkP endpoint is an IPv6 address; outbound connections are IPv4-only.');
+        }
+        $addresses = gethostbynamel($host);
+        if (!is_array($addresses)) {
+            throw new RuntimeException('The BinkP endpoint has no IPv4 DNS address (A record).');
+        }
+        $addresses = array_values(array_unique(array_filter($addresses, static function ($address): bool {
+            return filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false;
+        })));
+        if ($addresses === []) {
+            throw new RuntimeException('The BinkP endpoint has no IPv4 DNS address (A record).');
+        }
+        return $addresses;
     }
 
     private static function is_valid_host(string $host): bool
