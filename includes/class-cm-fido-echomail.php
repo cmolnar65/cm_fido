@@ -733,7 +733,7 @@ final class CM_FIDO_EchoMail
                  LEFT JOIN ' . self::thread_state_table() . ' ts ON ts.user_id=%d AND ts.area_id=root.area_id AND ts.thread_root_number=root.thread_root_number
                  WHERE root.area_id=%d AND root.status=\'published\' AND root.message_number=root.thread_root_number
                  GROUP BY root.id,root.message_number,root.thread_root_number,root.author_name,root.subject,root.created_at
-                 ORDER BY (unread_count>0) DESC,latest_number DESC LIMIT %d OFFSET %d',
+                 ORDER BY CASE WHEN MAX(m.message_number)>COALESCE(MAX(ts.last_read_message_number),0) THEN 1 ELSE 0 END DESC,MAX(m.message_number) DESC LIMIT %d OFFSET %d',
                 get_current_user_id(), (int) $area->id, self::PAGE_SIZE, ($page - 1) * self::PAGE_SIZE
             ));
         } else {

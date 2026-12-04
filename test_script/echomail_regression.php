@@ -261,7 +261,7 @@ expect($thread_import['imported'] === 2 && $thread_rows[0]['thread_root_number']
 $echo_source = file_get_contents(dirname(__DIR__) . '/includes/class-cm-fido-echomail.php');
 expect(strpos($echo_source, 'cm_fido_echo_user_thread_state') !== false && strpos($echo_source, 'group_threads') !== false, 'thread read cursors and sticky per-area grouping preference are represented in storage');
 expect(strpos($echo_source, "group_threads tinyint(1) unsigned NOT NULL DEFAULT 1") !== false && strpos($echo_source, 'ON DUPLICATE KEY UPDATE group_threads=VALUES(group_threads)') !== false, "grouped view defaults on and the user's selection persists per area");
-expect(strpos($echo_source, "ORDER BY (unread_count>0) DESC,latest_number DESC") !== false && strpos($echo_source, 'cm-fido-echo-unread') !== false, 'conversation list prioritizes unread threads and marks unread roots and replies');
+expect(strpos($echo_source, 'ORDER BY CASE WHEN MAX(m.message_number)>COALESCE(MAX(ts.last_read_message_number),0) THEN 1 ELSE 0 END DESC,MAX(m.message_number) DESC') !== false && strpos($echo_source, 'cm-fido-echo-unread') !== false, 'conversation list sorts unread threads before newer-to-older read threads and marks unread roots and replies');
 expect(strpos($echo_source, 'echomail-thread') !== false && strpos($echo_source, 'thread_url') !== false, 'thread links resolve to a conversation view');
 
 $GLOBALS['test_query_vars']['cm_fido_route'] = 'netmail';
