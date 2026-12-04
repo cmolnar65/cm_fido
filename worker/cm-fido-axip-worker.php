@@ -15,6 +15,7 @@ const CM_FIDO_AXIP_MAX_ADDRESSES = 10;
 const CM_FIDO_AXIP_FCS_RESIDUE = 0xF0B8;
 
 require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
+require_once __DIR__ . '/cm-fido-netrom-route-engine.php';
 
 if (PHP_SAPI !== 'cli') {
     fwrite(STDERR, "This worker can only run from the command line.\n");
@@ -391,7 +392,14 @@ function cm_fido_axip_load_config(): array
             'last_keepalive' => time(),
         ];
     }
-    return ['enabled' => true, 'nodecall' => trim((string) ($config['nodecall'] ?? '')), 'listeners' => array_values($listeners), 'peers' => $peers];
+    $quality = filter_var($port['quality'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 255]]);
+    return [
+        'enabled' => true,
+        'nodecall' => trim((string) ($config['nodecall'] ?? '')),
+        'port_quality' => $quality === false ? 0 : (int) $quality,
+        'listeners' => array_values($listeners),
+        'peers' => $peers,
+    ];
 }
 
 function cm_fido_axip_open_sockets(array $listeners): array
@@ -495,6 +503,9 @@ function cm_fido_axip_run(array $options): int
     cm_fido_axip_resolve_peers($peers, $options['syslog'], $log_path);
     $sockets = cm_fido_axip_open_sockets($config['listeners']);
     $link_engine = new CM_FIDO_AX25_Link_Engine((string) $config['nodecall'], 1, $status_path);
+    // BPQ's reference defaults are OBSINIT=5 and NODESINTERVAL=15 minutes;
+    // network-level tuning will be exposed separately if needed.
+    $route_engine = new CM_FIDO_NETROM_Route_Engine((string) $config['nodecall'], (int) $config['port_quality']);
     $send_link_frame = static function (string $peer_call, string $frame) use (&$peers, $sockets): bool {
         if (!isset($peers[$peer_call]) || !is_array($peers[$peer_call]['endpoint'])) {
             return false;
@@ -606,6 +617,13 @@ function cm_fido_axip_run(array $options): int
                         $event['map_endpoint_updated'] = true;
                     }
                     cm_fido_axip_log($event, $log_path, $options['syslog']);
+                    if ($route_engine->handle($frame, $callsign)) {
+                        cm_fido_axip_log([
+                            'event' => 'netrom_nodes_received',
+                            'peer' => $callsign,
+                            'listener_port' => $listener['port'],
+                        ], $log_path, $options['syslog']);
+                    }
                     $link_engine->handle($frame, $callsign, $send_link_frame, $log_link_event);
                     unset($peer);
                 } catch (Throwable $error) {
@@ -620,7 +638,8 @@ function cm_fido_axip_run(array $options): int
 
         $now = time();
         if ($now - $last_snapshot >= 2) {
-            $link_engine->publish($peers, $listener_ports);
+            $route_engine->expire($now);
+            $link_engine->publish($peers, $listener_ports, $route_engine->peerMetrics($peers));
             $last_snapshot = $now;
         }
         if ($now - $last_resolution >= 900) {
@@ -659,7 +678,8 @@ function cm_fido_axip_run(array $options): int
         }
     }
 
-    $link_engine->publish($peers, $listener_ports);
+    $route_engine->expire();
+    $link_engine->publish($peers, $listener_ports, $route_engine->peerMetrics($peers));
     foreach ($sockets as $listener) {
         fclose($listener['socket']);
     }

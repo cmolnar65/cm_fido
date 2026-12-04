@@ -6,7 +6,7 @@ declare(strict_types=1);
  *
  * It handles modulo-8 SABM/UA, DISC, I and supervisory frames. Application
  * information is already durably staged by the AX/IP worker before this class
- * acknowledges an I frame. NET/ROM routing and outbound mail are later stages.
+ * acknowledges an I frame. Read-only NET/ROM route learning is separate.
  */
 final class CM_FIDO_AX25_Link_Engine
 {
@@ -154,7 +154,7 @@ final class CM_FIDO_AX25_Link_Engine
         unset($link);
     }
 
-    public function publish(array $peers, array $listenerPorts): void
+    public function publish(array $peers, array $listenerPorts, array $routeMetrics = []): void
     {
         $rows = [];
         foreach ($peers as $callsign => $peer) {
@@ -171,10 +171,15 @@ final class CM_FIDO_AX25_Link_Engine
                 'queue_depth' => is_array($link) ? (int) $link['queue_depth'] : 0,
                 'remote_busy' => is_array($link) ? (bool) $link['remote_busy'] : false,
                 'modulo' => is_array($link) ? (int) $link['modulo'] : 8,
+                'route_quality' => $routeMetrics[$callsign]['route_quality'] ?? null,
+                'routed_nodes' => (int) ($routeMetrics[$callsign]['routed_nodes'] ?? 0),
+                'remote_quality' => $routeMetrics[$callsign]['remote_quality'] ?? null,
+                'last_nodes_heard' => (string) ($routeMetrics[$callsign]['last_nodes_heard'] ?? ''),
+                'nodes_broadcasts_received' => (int) ($routeMetrics[$callsign]['nodes_broadcasts_received'] ?? 0),
             ];
         }
         $snapshot = [
-            'schema_version' => 1,
+            'schema_version' => 2,
             'updated_at' => gmdate('c'),
             'worker_started_at' => $this->startedAt,
             'nodecall' => $this->localCall,
