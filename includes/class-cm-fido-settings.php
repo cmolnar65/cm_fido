@@ -43,6 +43,7 @@ final class CM_FIDO_Settings
     {
         return [
             'bbs_name' => '',
+            'bbs_home_page' => 0,
             'sysop_name' => '',
             'primary_aka' => '',
             'additional_akas' => '',
@@ -98,6 +99,7 @@ final class CM_FIDO_Settings
             self::PAGE_SLUG
         );
         self::add_field('bbs_name', __('BBS name', 'cm-fido'), 'text', 'cm_fido_identity', 80);
+        self::add_field('bbs_home_page', __('BBS Home Page', 'cm-fido'), 'page', 'cm_fido_identity');
         self::add_field('sysop_name', __('Sysop name', 'cm-fido'), 'text', 'cm_fido_identity', 80);
         self::add_field('primary_aka', __('Primary FTN address (AKA)', 'cm-fido'), 'text', 'cm_fido_identity', 64);
         self::add_field('additional_akas', __('Additional local AKAs', 'cm-fido'), 'textarea', 'cm_fido_identity');
@@ -165,6 +167,17 @@ final class CM_FIDO_Settings
 
         foreach (['bbs_name', 'sysop_name', 'location_city', 'location_state', 'location_country'] as $key) {
             $clean[$key] = sanitize_text_field((string) ($input[$key] ?? ''));
+        }
+
+        $home_page_id = isset($input['bbs_home_page']) && is_scalar($input['bbs_home_page'])
+            ? absint($input['bbs_home_page'])
+            : 0;
+        if ($home_page_id === 0) {
+            $clean['bbs_home_page'] = 0;
+        } elseif (get_post_type($home_page_id) === 'page' && get_post_status($home_page_id) === 'publish') {
+            $clean['bbs_home_page'] = $home_page_id;
+        } else {
+            add_settings_error(self::OPTION_NAME, 'invalid_bbs_home_page', __('BBS Home Page must be a published WordPress page; the previous selection was kept.', 'cm-fido'));
         }
 
         $primary = self::normalize_aka((string) ($input['primary_aka'] ?? ''));
@@ -364,6 +377,22 @@ final class CM_FIDO_Settings
                 (int) $args['max_length']
             );
             echo '<p class="description">' . esc_html__('Absolute server path outside the web root. The BinkP service account must be able to write here. The directory is created on worker startup if needed. Incoming packets are retained after eligible private netmail is imported; echo mail remains staged. Default: /var/lib/cm-fido/inbound.', 'cm-fido') . '</p>';
+            return;
+        }
+
+        if ($args['type'] === 'page') {
+            $pages = get_pages([
+                'post_status' => 'publish',
+                'sort_column' => 'post_title',
+                'sort_order' => 'ASC',
+            ]);
+            echo '<select id="' . esc_attr($id) . '" name="' . esc_attr($name) . '">';
+            echo '<option value="0"' . selected((int) $value, 0, false) . '>' . esc_html__('Use the built-in Fido For WordPress landing page', 'cm-fido') . '</option>';
+            foreach ($pages as $page) {
+                echo '<option value="' . (int) $page->ID . '"' . selected((int) $value, (int) $page->ID, false) . '>' . esc_html($page->post_title) . '</option>';
+            }
+            echo '</select>';
+            echo '<p class="description">' . esc_html__('Optional. The selected published page’s content replaces the built-in landing page at /cm-fido/.', 'cm-fido') . '</p>';
             return;
         }
 

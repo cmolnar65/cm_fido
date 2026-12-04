@@ -14,6 +14,157 @@
     box-sizing: inherit;
 }
 
+.cm-fido-bbs-home {
+    box-sizing: border-box;
+    width: calc(100% - 2rem);
+    max-width: 68rem;
+    margin: clamp(2rem, 7vw, 5.5rem) auto;
+    color: #20252b;
+    font-family: inherit;
+    line-height: 1.55;
+}
+
+.cm-fido-bbs-home-inner {
+    overflow: hidden;
+    padding: clamp(2rem, 7vw, 5rem);
+    border: 1px solid #223a52;
+    border-radius: 1.1rem;
+    color: #f5f8fc;
+    background: radial-gradient(ellipse at 50% 0%, #254d69 0, #142b40 44%, #0d1d2c 100%);
+    box-shadow: 0 18px 55px rgb(10 25 40 / 20%);
+    text-align: center;
+}
+
+.cm-fido-bbs-eyebrow {
+    margin: 0 0 0.8rem;
+    color: #93d5c2;
+    font-size: 0.78rem;
+    font-weight: 750;
+    letter-spacing: 0.19em;
+    text-transform: uppercase;
+}
+
+.cm-fido-bbs-name {
+    margin: 0;
+    color: #fff;
+    font-family: Georgia, 'Palatino Linotype', 'Book Antiqua', serif;
+    font-size: clamp(3rem, 9vw, 6.5rem);
+    font-weight: 500;
+    letter-spacing: 0.045em;
+    line-height: 1.08;
+    overflow-wrap: anywhere;
+    text-shadow: 0 3px 0 #12283b, 0 9px 28px rgb(0 0 0 / 35%);
+}
+
+.cm-fido-bbs-welcome {
+    margin: 1.1rem 0 2.2rem;
+    color: #d7e3ed;
+    font-size: clamp(1rem, 2.2vw, 1.2rem);
+}
+
+.cm-fido-bbs-links {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    max-width: 48rem;
+    margin: 0 auto;
+    text-align: left;
+}
+
+.cm-fido-bbs-card {
+    display: grid;
+    align-content: start;
+    min-height: 10rem;
+    padding: 1.35rem 1.5rem;
+    border: 1px solid rgb(217 232 244 / 28%);
+    border-radius: 0.8rem;
+    color: #f5f8fc;
+    background: rgb(255 255 255 / 7%);
+    text-decoration: none;
+    transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+.cm-fido-bbs-card:hover,
+.cm-fido-bbs-card:focus-visible {
+    transform: translateY(-2px);
+    border-color: #93d5c2;
+    color: #fff;
+    background: rgb(255 255 255 / 12%);
+}
+
+.cm-fido-bbs-card-icon {
+    margin-bottom: 0.55rem;
+    color: #93d5c2;
+    font-size: 1.8rem;
+    line-height: 1;
+}
+
+.cm-fido-bbs-card-title {
+    font-size: 1.2rem;
+    font-weight: 700;
+}
+
+.cm-fido-bbs-card-description {
+    margin-top: 0.3rem;
+    color: #d1dce6;
+    font-size: 0.94rem;
+}
+
+.cm-fido-bbs-coming {
+    justify-self: start;
+    margin-top: 0.7rem;
+    padding: 0.13rem 0.55rem;
+    border-radius: 999px;
+    color: #d6f2e8;
+    background: rgb(147 213 194 / 18%);
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.cm-fido-bbs-home-custom {
+    color: inherit;
+}
+
+.cm-fido-custom-home-title {
+    margin: 0 0 1.5rem;
+}
+
+.cm-fido-bbs-groups .cm-fido-bbs-home-inner {
+    text-align: left;
+}
+
+.cm-fido-bbs-groups-title {
+    margin: 0;
+    color: #fff;
+    font-size: clamp(2rem, 5vw, 3.5rem);
+    line-height: 1.15;
+}
+
+.cm-fido-bbs-back {
+    display: inline-block;
+    margin-bottom: 2.5rem;
+    color: #d7e3ed;
+    text-decoration: none;
+}
+
+.cm-fido-bbs-back:hover,
+.cm-fido-bbs-back:focus-visible {
+    color: #fff;
+    text-decoration: underline;
+}
+
+@media (max-width: 38rem) {
+    .cm-fido-bbs-links {
+        grid-template-columns: 1fr;
+    }
+
+    .cm-fido-bbs-card {
+        min-height: 8rem;
+    }
+}
+
 .cm-fido-mail-heading {
     margin: 0 0 1.75rem;
 }

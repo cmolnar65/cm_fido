@@ -36,7 +36,7 @@ final class CM_FIDO_Messages
         self::install_table();
         self::register_routes();
         flush_rewrite_rules(false);
-        update_option(self::ROUTE_VERSION_OPTION, '2', false);
+        update_option(self::ROUTE_VERSION_OPTION, '3', false);
     }
 
     public static function deactivate(): void
@@ -49,10 +49,10 @@ final class CM_FIDO_Messages
         if (get_option(self::DB_VERSION_OPTION) !== self::DB_VERSION) {
             self::install_table();
         }
-        if (get_option(self::ROUTE_VERSION_OPTION) !== '2') {
+        if (get_option(self::ROUTE_VERSION_OPTION) !== '3') {
             self::register_routes();
             flush_rewrite_rules(false);
-            update_option(self::ROUTE_VERSION_OPTION, '2', false);
+            update_option(self::ROUTE_VERSION_OPTION, '3', false);
         }
     }
 
@@ -137,6 +137,8 @@ final class CM_FIDO_Messages
 
     public static function register_routes(): void
     {
+        add_rewrite_rule('^cm-fido/?$', 'index.php?cm_fido_route=bbs-home', 'top');
+        add_rewrite_rule('^cm-fido/echomail/?$', 'index.php?cm_fido_route=echomail-groups', 'top');
         add_rewrite_rule('^cm-fido/netmail/?$', 'index.php?cm_fido_route=netmail', 'top');
         add_rewrite_rule('^cm-fido/netmail/compose/?$', 'index.php?cm_fido_route=netmail-compose', 'top');
         add_rewrite_rule('^cm-fido/netmail/([0-9]+)/?$', 'index.php?cm_fido_route=netmail-message&cm_fido_message_id=$matches[1]', 'top');
@@ -147,13 +149,15 @@ final class CM_FIDO_Messages
         $vars[] = 'cm_fido_route';
         $vars[] = 'cm_fido_message_id';
         $vars[] = 'cm_fido_page';
+        $vars[] = 'cm_fido_outbox_page';
+        $vars[] = 'cm_fido_inbox_view';
         return $vars;
     }
 
     /** Load netmail styles only on the plugin's front-end routes. */
     public static function enqueue_assets(): void
     {
-        if (!in_array((string) get_query_var('cm_fido_route'), ['netmail', 'netmail-message', 'netmail-compose'], true)) {
+        if (!in_array((string) get_query_var('cm_fido_route'), ['bbs-home', 'echomail-groups', 'netmail', 'netmail-message', 'netmail-compose'], true)) {
             return;
         }
         $style_path = CM_FIDO_DIR . 'assets/cm-fido-netmail.css';
@@ -983,8 +987,8 @@ final class CM_FIDO_Messages
     public static function dispatch_route(): void
     {
         $route = (string) get_query_var('cm_fido_route');
-        if (!in_array($route, ['netmail', 'netmail-message', 'netmail-compose'], true)) { return; }
-        if (!is_user_logged_in()) {
+        if (!in_array($route, ['bbs-home', 'echomail-groups', 'netmail', 'netmail-message', 'netmail-compose'], true)) { return; }
+        if (in_array($route, ['netmail', 'netmail-message', 'netmail-compose'], true) && !is_user_logged_in()) {
             auth_redirect();
         }
         $message = null;
@@ -996,17 +1000,76 @@ final class CM_FIDO_Messages
         }
         nocache_headers();
         get_header();
-        echo '<div class="cm-fido-netmail">';
-        if ($route === 'netmail-compose') {
-            self::render_compose();
-        } elseif ($route === 'netmail') {
-            self::render_inbox();
+        if ($route === 'bbs-home') {
+            self::render_bbs_home();
+        } elseif ($route === 'echomail-groups') {
+            self::render_echomail_groups();
         } else {
-            self::render_message($message);
+            echo '<div class="cm-fido-netmail">';
+            if ($route === 'netmail-compose') {
+                self::render_compose();
+            } elseif ($route === 'netmail') {
+                self::render_inbox();
+            } else {
+                self::render_message($message);
+            }
+            echo '</div>';
         }
-        echo '</div>';
         get_footer();
         exit;
+    }
+
+    /** Render the public BBS home page or the administrator-selected page content. */
+    private static function render_bbs_home(): void
+    {
+        $settings = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
+        $home_page_id = absint($settings['bbs_home_page'] ?? 0);
+        $page = $home_page_id > 0 ? get_post($home_page_id) : null;
+        if ($page instanceof WP_Post && $page->post_type === 'page' && $page->post_status === 'publish') {
+            global $post;
+            $previous_post = $post ?? null;
+            $post = $page;
+            setup_postdata($post);
+            echo '<main class="cm-fido-bbs-home cm-fido-bbs-home-custom">';
+            echo '<h1 class="cm-fido-custom-home-title">' . esc_html(get_the_title($page)) . '</h1>';
+            echo apply_filters('the_content', $page->post_content);
+            echo '</main>';
+            wp_reset_postdata();
+            if ($previous_post instanceof WP_Post) {
+                $post = $previous_post;
+                setup_postdata($post);
+            }
+            return;
+        }
+
+        $bbs_name = trim((string) ($settings['bbs_name'] ?? ''));
+        if ($bbs_name === '') {
+            $bbs_name = __('Fido For WordPress', 'cm-fido');
+        }
+        echo '<main class="cm-fido-bbs-home">';
+        echo '<div class="cm-fido-bbs-home-inner">';
+        echo '<p class="cm-fido-bbs-eyebrow">' . esc_html__('FidoNet community BBS', 'cm-fido') . '</p>';
+        echo '<h1 class="cm-fido-bbs-name">' . esc_html($bbs_name) . '</h1>';
+        echo '<p class="cm-fido-bbs-welcome">' . esc_html__('Welcome. Choose a message area to get started.', 'cm-fido') . '</p>';
+        echo '<nav class="cm-fido-bbs-links" aria-label="' . esc_attr__('BBS areas', 'cm-fido') . '">';
+        echo '<a class="cm-fido-bbs-card" href="' . esc_url(home_url('/cm-fido/netmail/')) . '"><span class="cm-fido-bbs-card-icon" aria-hidden="true">✉</span><span class="cm-fido-bbs-card-title">' . esc_html__('Netmail inbox', 'cm-fido') . '</span><span class="cm-fido-bbs-card-description">' . esc_html__('Private messages addressed to you.', 'cm-fido') . '</span></a>';
+        echo '<a class="cm-fido-bbs-card" href="' . esc_url(home_url('/cm-fido/echomail/')) . '"><span class="cm-fido-bbs-card-icon" aria-hidden="true">⌘</span><span class="cm-fido-bbs-card-title">' . esc_html__('Echomail groups', 'cm-fido') . '</span><span class="cm-fido-bbs-card-description">' . esc_html__('Browse the upcoming echo area directory.', 'cm-fido') . '</span><span class="cm-fido-bbs-coming">' . esc_html__('Coming soon', 'cm-fido') . '</span></a>';
+        echo '</nav>';
+        echo '</div>';
+        echo '</main>';
+    }
+
+    /** Render the linked echomail group-list destination while that feature is planned. */
+    private static function render_echomail_groups(): void
+    {
+        echo '<main class="cm-fido-bbs-home cm-fido-bbs-groups">';
+        echo '<div class="cm-fido-bbs-home-inner">';
+        echo '<a class="cm-fido-bbs-back" href="' . esc_url(home_url('/cm-fido/')) . '">← ' . esc_html__('BBS home', 'cm-fido') . '</a>';
+        echo '<p class="cm-fido-bbs-eyebrow">' . esc_html__('FidoNet', 'cm-fido') . '</p>';
+        echo '<h1 class="cm-fido-bbs-groups-title">' . esc_html__('Echomail groups', 'cm-fido') . '</h1>';
+        echo '<p class="cm-fido-bbs-welcome">' . esc_html__('The echo area directory is coming soon. Group listings and subscriptions will appear here.', 'cm-fido') . '</p>';
+        echo '</div>';
+        echo '</main>';
     }
 
     private static function render_inbox(): void
