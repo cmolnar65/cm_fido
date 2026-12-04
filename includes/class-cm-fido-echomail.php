@@ -383,11 +383,11 @@ final class CM_FIDO_EchoMail
     public static function import_packet(string $path, array $inspection, bool $authenticated): array
     {
         if (!$authenticated || (string) ($inspection['status'] ?? '') !== 'validated_pending_toss') {
-            return ['status' => 'not_eligible', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0];
+            return ['status' => 'not_eligible', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'area_counts' => []];
         }
         $bytes = @file_get_contents($path);
         if (!is_string($bytes) || strlen($bytes) < 60 || strlen($bytes) > self::MAX_PACKET_BYTES) {
-            return ['status' => 'error', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'reason' => 'The staged packet could not be read or exceeds the packet limit.'];
+            return ['status' => 'error', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'area_counts' => [], 'reason' => 'The staged packet could not be read or exceeds the packet limit.'];
         }
         $packet_hash = hash('sha256', $bytes);
         $packet_source = (string) ($inspection['packet_source'] ?? '');
@@ -395,21 +395,28 @@ final class CM_FIDO_EchoMail
         try {
             $records = self::parse_packet($bytes);
         } catch (Throwable $error) {
-            return ['status' => 'error', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'reason' => 'Echomail toss rejected malformed packet framing; the staged packet was retained.'];
+            return ['status' => 'error', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'area_counts' => [], 'reason' => 'Echomail toss rejected malformed packet framing; the staged packet was retained.'];
         }
 
-        $result = ['status' => 'complete', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'errors' => 0, 'skipped_netmail' => 0, 'sysop_notifications' => 0, 'notification_errors' => 0];
+        $result = ['status' => 'complete', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'errors' => 0, 'skipped_netmail' => 0, 'sysop_notifications' => 0, 'notification_errors' => 0, 'area_counts' => []];
         $unknown_area_tags = [];
         foreach ($records as $record) {
             if (!$record['is_echo']) {
                 $result['skipped_netmail']++;
                 continue;
             }
+            $area_tag = self::normalize_area_tag((string) ($record['area_tag'] ?? '')) ?: '(unknown)';
+            if (!isset($result['area_counts'][$area_tag])) {
+                $result['area_counts'][$area_tag] = ['received' => 0, 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'errors' => 0];
+            }
+            $result['area_counts'][$area_tag]['received']++;
             if ($record['reason'] !== '') {
                 if (self::quarantine_message($record, $record['reason'], $packet_hash, $packet_source, $packet_destination)) {
                     $result['quarantined']++;
+                    $result['area_counts'][$area_tag]['quarantined']++;
                 } else {
                     $result['errors']++;
+                    $result['area_counts'][$area_tag]['errors']++;
                 }
                 continue;
             }
@@ -417,9 +424,11 @@ final class CM_FIDO_EchoMail
             if (!$area) {
                 if (self::quarantine_message($record, 'unknown_area', $packet_hash, $packet_source, $packet_destination)) {
                     $result['quarantined']++;
+                    $result['area_counts'][$area_tag]['quarantined']++;
                     $unknown_area_tags[strtoupper((string) $record['area_tag'])] = (string) $record['area_tag'];
                 } else {
                     $result['errors']++;
+                    $result['area_counts'][$area_tag]['errors']++;
                 }
                 continue;
             }
@@ -432,14 +441,18 @@ final class CM_FIDO_EchoMail
             ]);
             if ($saved === 'duplicate') {
                 $result['duplicates']++;
+                $result['area_counts'][$area_tag]['duplicates']++;
             } elseif ($saved === 'error') {
                 if (self::quarantine_message($record, 'storage_error', $packet_hash, $packet_source, $packet_destination)) {
                     $result['quarantined']++;
+                    $result['area_counts'][$area_tag]['quarantined']++;
                 } else {
                     $result['errors']++;
+                    $result['area_counts'][$area_tag]['errors']++;
                 }
             } else {
                 $result['imported']++;
+                $result['area_counts'][$area_tag]['imported']++;
             }
         }
         foreach ($unknown_area_tags as $area_tag) {
