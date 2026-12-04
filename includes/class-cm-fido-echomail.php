@@ -18,6 +18,9 @@ final class CM_FIDO_EchoMail
     private const MAX_MESSAGE_BYTES = 1048576;
     private const MAX_PACKET_MESSAGES = 2000;
     private const PAGE_SIZE = 25;
+    private const BACKBONE_SOURCE_URL = 'https://ftp.csc.fi/pub/msdos/Mirrors/zeus/backbone/backbone.na';
+    private const BACKBONE_CACHE_OPTION = 'cm_fido_backbone_na_cache';
+    private const BACKBONE_CRON_HOOK = 'cm_fido_refresh_backbone_na';
 
     public static function init(): void
     {
@@ -26,8 +29,13 @@ final class CM_FIDO_EchoMail
         add_action('wp_enqueue_scripts', [self::class, 'enqueue_assets'], 101);
         add_action('template_redirect', [self::class, 'dispatch_route'], 1);
         add_action('init', [self::class, 'maybe_install'], 0);
+        add_action('init', [self::class, 'schedule_backbone_refresh'], 20);
+        add_filter('cron_schedules', [self::class, 'add_backbone_cron_interval']);
+        add_action(self::BACKBONE_CRON_HOOK, [self::class, 'refresh_backbone_list']);
         add_action('admin_menu', [self::class, 'add_admin_menu']);
         add_action('admin_post_cm_fido_echo_save_area', [self::class, 'save_area']);
+        add_action('admin_post_cm_fido_echo_refresh_backbone', [self::class, 'refresh_backbone_action']);
+        add_action('admin_post_cm_fido_echo_areafix_request', [self::class, 'areafix_request']);
         add_action('admin_post_cm_fido_echo_area_action', [self::class, 'area_action']);
         add_action('admin_post_cm_fido_echo_message_action', [self::class, 'message_action']);
         add_action('admin_post_cm_fido_echo_quarantine_action', [self::class, 'quarantine_action']);
@@ -47,7 +55,96 @@ final class CM_FIDO_EchoMail
 
     public static function deactivate(): void
     {
+        wp_clear_scheduled_hook(self::BACKBONE_CRON_HOOK);
         flush_rewrite_rules(false);
+    }
+
+    /** Register the weekly refresh interval used by the advisory backbone list. */
+    public static function add_backbone_cron_interval(array $schedules): array
+    {
+        $schedules['cm_fido_weekly'] = [
+            'interval' => WEEK_IN_SECONDS,
+            'display' => __('Once weekly', 'cm-fido'),
+        ];
+        return $schedules;
+    }
+
+    /** Schedule a regular refresh without replacing an existing schedule. */
+    public static function schedule_backbone_refresh(): void
+    {
+        if (!wp_next_scheduled(self::BACKBONE_CRON_HOOK)) {
+            wp_schedule_event(time() + MINUTE_IN_SECONDS, 'cm_fido_weekly', self::BACKBONE_CRON_HOOK);
+        }
+    }
+
+    /** Fetch and validate BACKBONE.NA, preserving the previous cache on failure. */
+    public static function refresh_backbone_list(): bool
+    {
+        $response = wp_remote_get(self::BACKBONE_SOURCE_URL, [
+            'timeout' => 20,
+            'redirection' => 3,
+            'limit_response_size' => 2097152,
+            'headers' => ['Accept' => 'text/plain'],
+        ]);
+        if (is_wp_error($response) || wp_remote_retrieve_response_code($response) !== 200) {
+            return false;
+        }
+        $body = wp_remote_retrieve_body($response);
+        if (!is_string($body) || $body === '' || strlen($body) > 2097152) {
+            return false;
+        }
+        $entries = self::parse_backbone_list($body);
+        if (count($entries) < 25) {
+            return false;
+        }
+        update_option(self::BACKBONE_CACHE_OPTION, [
+            'entries' => $entries,
+            'fetched_at' => current_time('mysql', true),
+            'source_url' => self::BACKBONE_SOURCE_URL,
+        ], false);
+        return true;
+    }
+
+    /** Parse the BACKBONE.NA fixed-column list into area-tag and description pairs. */
+    private static function parse_backbone_list(string $contents): array
+    {
+        $entries = [];
+        $lines = preg_split('/\r\n|\n|\r/', $contents) ?: [];
+        foreach ($lines as $line) {
+            $line = rtrim($line, "\t \0\x0B");
+            if ($line === '' || preg_match('/[^\x20-\x7E\t]/', $line)) {
+                continue;
+            }
+            if (!preg_match('/^(\S{1,64})(?:[\t ]{2,}(.*))?$/D', $line, $matches)) {
+                continue;
+            }
+            $tag = strtoupper((string) $matches[1]);
+            if (in_array($tag[0], ['+', '-', ';'], true) || strpbrk($tag, '<>') !== false || preg_match('/[\x00-\x20\x7F]/', $tag)) {
+                continue;
+            }
+            $description = trim((string) ($matches[2] ?? ''));
+            $entries[$tag] = substr($description, 0, 300);
+        }
+        ksort($entries, SORT_STRING);
+        return $entries;
+    }
+
+    /** Handle the administrator's on-demand BACKBONE.NA refresh. */
+    public static function refresh_backbone_action(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to refresh the backbone area list.', 'cm-fido'), '', ['response' => 403]);
+        }
+        check_admin_referer('cm_fido_echo_refresh_backbone');
+        $success = self::refresh_backbone_list();
+        set_transient('cm_fido_echomail_backbone_notice_' . (int) get_current_user_id(), [
+            'type' => $success ? 'success' : 'error',
+            'message' => $success
+                ? __('BACKBONE.NA area list refreshed.', 'cm-fido')
+                : __('BACKBONE.NA could not be refreshed. The previous cached list was kept.', 'cm-fido'),
+        ], MINUTE_IN_SECONDS);
+        wp_safe_redirect(admin_url('options-general.php?page=cm-fido-echomail'));
+        exit;
     }
 
     public static function maybe_install(): void
@@ -469,6 +566,16 @@ final class CM_FIDO_EchoMail
     {
         $tag = strtoupper(trim($tag));
         if ($tag === '' || $tag[0] === '+' || $tag[0] === '-' || preg_match('/[\x00-\x20\x7F]/', $tag) || !preg_match('/^[A-Z0-9_.-]{1,64}$/D', $tag)) {
+            return null;
+        }
+        return $tag;
+    }
+
+    /** Normalize an AreaFix tag while allowing printable FTN punctuation used by the published lists. */
+    private static function normalize_areafix_area_tag(string $tag): ?string
+    {
+        $tag = strtoupper(trim($tag));
+        if ($tag === '' || strlen($tag) > 64 || preg_match('/[^\x21-\x7E]/', $tag) || in_array($tag[0], ['+', '-', '%'], true)) {
             return null;
         }
         return $tag;
@@ -1257,6 +1364,21 @@ final class CM_FIDO_EchoMail
         $unknown_area_groups = $wpdb->get_results('SELECT area_tag,COUNT(*) AS message_count FROM ' . self::quarantine_table() . ' WHERE reason=\'unknown_area\' GROUP BY area_tag ORDER BY area_tag ASC');
         $users = get_users(['fields' => ['ID', 'display_name', 'user_login'], 'number' => 500]);
         echo '<div class="wrap"><h1>' . esc_html__('Fido Echomail Areas', 'cm-fido') . '</h1><p>' . esc_html__('Area management is local to this BBS. Inbound packet messages for configured areas are imported without changing their network content.', 'cm-fido') . '</p>';
+        $areafix_notice_key = 'cm_fido_echomail_areafix_notice_' . (int) get_current_user_id();
+        $areafix_notice = get_transient($areafix_notice_key);
+        if (is_array($areafix_notice) && !empty($areafix_notice['message'])) {
+            $notice_class = ($areafix_notice['type'] ?? '') === 'success' ? 'notice-success' : 'notice-error';
+            echo '<div class="notice ' . esc_attr($notice_class) . ' inline"><p>' . esc_html((string) $areafix_notice['message']) . '</p></div>';
+            delete_transient($areafix_notice_key);
+        }
+        $backbone_notice_key = 'cm_fido_echomail_backbone_notice_' . (int) get_current_user_id();
+        $backbone_notice = get_transient($backbone_notice_key);
+        if (is_array($backbone_notice) && !empty($backbone_notice['message'])) {
+            $notice_class = ($backbone_notice['type'] ?? '') === 'success' ? 'notice-success' : 'notice-error';
+            echo '<div class="notice ' . esc_attr($notice_class) . ' inline"><p>' . esc_html((string) $backbone_notice['message']) . '</p></div>';
+            delete_transient($backbone_notice_key);
+        }
+        self::render_areafix_panel();
         echo '<h2>' . esc_html__('Add an area', 'cm-fido') . '</h2>';
         self::area_editor_form(null, $users);
         echo '<h2>' . esc_html__('Configured areas', 'cm-fido') . '</h2>';
@@ -1322,6 +1444,107 @@ final class CM_FIDO_EchoMail
         echo '</div>';
     }
 
+    /** Render administrator controls for sending standard AreaFix netmail requests. */
+    private static function render_areafix_panel(): void
+    {
+        $cache = get_option(self::BACKBONE_CACHE_OPTION, []);
+        $entries = is_array($cache) && isset($cache['entries']) && is_array($cache['entries']) ? $cache['entries'] : [];
+        $fetched_at = is_array($cache) ? (string) ($cache['fetched_at'] ?? '') : '';
+        $configured = get_option(CM_FIDO_Settings::NODES_OPTION_NAME, []);
+        $nodes = [];
+        if (is_array($configured)) {
+            foreach ($configured as $node) {
+                if (!is_array($node) || empty($node['enabled']) || trim((string) ($node['areafix_password'] ?? '')) === '') {
+                    continue;
+                }
+                $address = trim((string) ($node['address'] ?? ''));
+                if ($address !== '') {
+                    $nodes[] = [
+                        'address' => $address,
+                        'name' => trim((string) ($node['areafix_name'] ?? '')) ?: 'AreaFix',
+                    ];
+                }
+            }
+        }
+        echo '<h2>' . esc_html__('AreaFix requests', 'cm-fido') . '</h2>';
+        echo '<p>' . esc_html__('AreaFix uses private netmail to manage echomail links with a remote hub. The configured AreaFix password is inserted as the request subject when sent and is not shown in the outbox. Replies, including area lists, arrive as private netmail in the Sysop inbox.', 'cm-fido') . '</p>';
+        echo '<p><a href="' . esc_url(self::BACKBONE_SOURCE_URL) . '" target="_blank" rel="noopener noreferrer">' . esc_html__('BACKBONE.NA source', 'cm-fido') . '</a> · ';
+        echo $fetched_at !== ''
+            ? esc_html(sprintf(__('Cached %1$s (%2$d area tags).', 'cm-fido'), get_date_from_gmt($fetched_at, get_option('date_format') . ' ' . get_option('time_format')), count($entries)))
+            : esc_html__('No cached copy yet.', 'cm-fido');
+        echo ' ' . esc_html__('This is an advisory backbone area list; the selected peer’s AreaFix response determines what it offers.', 'cm-fido') . '</p>';
+        ?>
+        <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="margin:8px 0 14px">
+            <input type="hidden" name="action" value="cm_fido_echo_refresh_backbone" />
+            <?php wp_nonce_field('cm_fido_echo_refresh_backbone'); ?>
+            <button class="button" type="submit"><?php esc_html_e('Refresh BACKBONE.NA now', 'cm-fido'); ?></button>
+        </form>
+        <?php
+        if ($entries !== []) {
+            echo '<datalist id="cm-fido-backbone-area-tags">';
+            foreach ($entries as $tag => $description) {
+                echo '<option value="' . esc_attr((string) $tag) . '" label="' . esc_attr((string) $description) . '"></option>';
+            }
+            echo '</datalist>';
+        }
+        if ($nodes === []) {
+            echo '<p class="description">' . esc_html__('No enabled peer has an AreaFix password yet. Configure the peer recipient name and password in Fido Settings → Remote-node credentials.', 'cm-fido') . '</p>';
+            return;
+        }
+        ?>
+        <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="max-width:900px">
+            <input type="hidden" name="action" value="cm_fido_echo_areafix_request" />
+            <?php wp_nonce_field('cm_fido_echo_areafix_request'); ?>
+            <p><label><?php esc_html_e('Remote AreaFix peer', 'cm-fido'); ?> <select name="peer_address" required>
+                <?php foreach ($nodes as $node) : ?>
+                    <option value="<?php echo esc_attr($node['address']); ?>"><?php echo esc_html($node['name'] . ' — ' . $node['address']); ?></option>
+                <?php endforeach; ?>
+            </select></label></p>
+            <p><label><?php esc_html_e('Request', 'cm-fido'); ?> <select name="command" required>
+                <option value="list"><?php esc_html_e('List available areas (%LIST)', 'cm-fido'); ?></option>
+                <option value="query"><?php esc_html_e('List my current links (%QUERY)', 'cm-fido'); ?></option>
+                <option value="subscribe"><?php esc_html_e('Request an area link (+TAG)', 'cm-fido'); ?></option>
+                <option value="unsubscribe"><?php esc_html_e('Request an area unlink (-TAG)', 'cm-fido'); ?></option>
+            </select></label>
+            <label><?php esc_html_e('Area tag for link/unlink', 'cm-fido'); ?> <input type="text" name="area_tag" maxlength="64" list="cm-fido-backbone-area-tags" placeholder="FIDO_AREA" /></label></p>
+            <p><button class="button button-primary" type="submit"><?php esc_html_e('Queue AreaFix request', 'cm-fido'); ?></button></p>
+        </form>
+        <?php
+    }
+
+    /** Validate and queue one AreaFix command as private netmail. */
+    public static function areafix_request(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to send AreaFix requests.', 'cm-fido'), '', ['response' => 403]);
+        }
+        check_admin_referer('cm_fido_echo_areafix_request');
+        $address = sanitize_text_field((string) wp_unslash($_POST['peer_address'] ?? ''));
+        $operation = sanitize_key((string) wp_unslash($_POST['command'] ?? ''));
+        $command = '';
+        if ($operation === 'list') {
+            $command = '%LIST';
+        } elseif ($operation === 'query') {
+            $command = '%QUERY';
+        } elseif (in_array($operation, ['subscribe', 'unsubscribe'], true)) {
+            $tag = self::normalize_areafix_area_tag(sanitize_text_field((string) wp_unslash($_POST['area_tag'] ?? '')));
+            if ($tag !== null) {
+                $command = ($operation === 'subscribe' ? '+' : '-') . $tag;
+            }
+        }
+        if ($command === '' || !class_exists('CM_FIDO_Messages')) {
+            $result = ['success' => false, 'message' => __('Enter a valid area tag and select a supported AreaFix request.', 'cm-fido')];
+        } else {
+            $result = CM_FIDO_Messages::queue_areafix_request($address, [$command]);
+        }
+        set_transient('cm_fido_echomail_areafix_notice_' . (int) get_current_user_id(), [
+            'type' => !empty($result['success']) ? 'success' : 'error',
+            'message' => (string) ($result['message'] ?? __('The AreaFix request could not be queued.', 'cm-fido')),
+        ], MINUTE_IN_SECONDS);
+        wp_safe_redirect(admin_url('options-general.php?page=cm-fido-echomail'));
+        exit;
+    }
+
     private static function area_editor_form($area, array $users): void
     {
         $editing = is_object($area);
@@ -1330,7 +1553,7 @@ final class CM_FIDO_EchoMail
             <input type="hidden" name="action" value="cm_fido_echo_save_area" />
             <input type="hidden" name="area_id" value="<?php echo esc_attr($editing ? (string) $area->id : '0'); ?>" />
             <?php wp_nonce_field('cm_fido_echo_save_area_' . ($editing ? (int) $area->id : 0)); ?>
-            <p><label><?php esc_html_e('Area tag', 'cm-fido'); ?> <input class="regular-text" name="area_tag" maxlength="64" required value="<?php echo esc_attr($editing ? (string) $area->area_tag : ''); ?>" <?php disabled($editing); ?> /></label>
+            <p><label><?php esc_html_e('Area tag', 'cm-fido'); ?> <input class="regular-text" name="area_tag" maxlength="64" required value="<?php echo esc_attr($editing ? (string) $area->area_tag : ''); ?>" <?php if (!$editing) : ?>list="cm-fido-backbone-area-tags"<?php endif; ?> <?php disabled($editing); ?> /></label>
             <label><?php esc_html_e('Display name', 'cm-fido'); ?> <input class="regular-text" name="display_name" maxlength="160" value="<?php echo esc_attr($editing ? (string) $area->display_name : ''); ?>" /></label></p>
             <p><label><?php esc_html_e('Description', 'cm-fido'); ?><br /><textarea name="description" rows="3" cols="80"><?php echo esc_textarea($editing ? (string) $area->description : ''); ?></textarea></label></p>
             <p><label><input type="checkbox" name="moderated" value="1" <?php checked($editing && !empty($area->moderated)); ?> /> <?php esc_html_e('Require approval for local posts in this area', 'cm-fido'); ?></label>
