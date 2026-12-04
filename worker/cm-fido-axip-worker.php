@@ -14,7 +14,7 @@ const CM_FIDO_AXIP_MAX_QUEUED_BYTES = 67108864;
 const CM_FIDO_AXIP_MAX_ADDRESSES = 10;
 const CM_FIDO_AXIP_FCS_RESIDUE = 0xF0B8;
 
-require_once __DIR__ . '/class-cm-fido-ax25-link-engine.php';
+require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
 
 if (PHP_SAPI !== 'cli') {
     fwrite(STDERR, "This worker can only run from the command line.\n");
