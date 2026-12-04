@@ -1,6 +1,6 @@
 <?php
 /**
- * Minimal BinkP client for transmitting queued private netmail packets.
+ * Minimal IPv4-only BinkP client for transmitting queued netmail and echomail packets.
  *
  * @package CM_FIDO
  */
@@ -290,6 +290,105 @@ final class CM_FIDO_BinkP_Client
             throw new RuntimeException('The generated FTN packet exceeds the 10 MiB transfer limit.');
         }
         return $packet;
+    }
+
+    /** Build a Type-2+ packet containing public echomail addressed to one uplink. */
+    public static function build_echomail_packet(array $node, array $system, array $messages): string
+    {
+        if ($messages === [] || count($messages) > self::MAX_BATCH_MESSAGES) {
+            throw new RuntimeException('The outbound echomail batch must contain between 1 and 100 messages.');
+        }
+        $destination = self::normalize_address((string) ($node['address'] ?? ''));
+        $origin = self::normalize_address((string) ($system['primary_aka'] ?? ''));
+        if ($destination === null || $origin === null) {
+            throw new RuntimeException('A valid local AKA and remote uplink address are required for echomail.');
+        }
+        $origin_parts = self::address_parts($origin);
+        $destination_parts = self::address_parts($destination);
+        $password = strtoupper((string) ($node['packet_password'] ?? ''));
+        if (strlen($password) > 8 || !preg_match('/^[A-Z0-9]*$/', $password)) {
+            throw new RuntimeException('The FTN packet password must be at most eight letters or digits.');
+        }
+
+        $now = time();
+        $packet = str_repeat("\0", 58);
+        $packet = substr_replace($packet, pack('v', $origin_parts['node']), 0, 2);
+        $packet = substr_replace($packet, pack('v', $destination_parts['node']), 2, 2);
+        $packet = substr_replace($packet, pack('v', (int) gmdate('Y', $now)), 4, 2);
+        $packet = substr_replace($packet, pack('v', (int) gmdate('n', $now) - 1), 6, 2);
+        $packet = substr_replace($packet, pack('v', (int) gmdate('j', $now)), 8, 2);
+        $packet = substr_replace($packet, pack('v', (int) gmdate('G', $now)), 10, 2);
+        $packet = substr_replace($packet, pack('v', (int) gmdate('i', $now)), 12, 2);
+        $packet = substr_replace($packet, pack('v', (int) gmdate('s', $now)), 14, 2);
+        $packet = substr_replace($packet, pack('v', 2), 18, 2);
+        $packet = substr_replace($packet, pack('v', $origin_parts['net']), 20, 2);
+        $packet = substr_replace($packet, pack('v', $destination_parts['net']), 22, 2);
+        $packet = substr_replace($packet, self::fixed($password, 8), 26, 8);
+        $packet = substr_replace($packet, pack('v', $origin_parts['zone']), 34, 2);
+        $packet = substr_replace($packet, pack('v', $destination_parts['zone']), 36, 2);
+        $packet = substr_replace($packet, pack('v', $origin_parts['zone']), 46, 2);
+        $packet = substr_replace($packet, pack('v', $destination_parts['zone']), 48, 2);
+        $packet = substr_replace($packet, pack('v', $origin_parts['point']), 50, 2);
+        $packet = substr_replace($packet, pack('v', $destination_parts['point']), 52, 2);
+
+        $date = gmdate('d M y  H:i:s', $now);
+        foreach ($messages as $message) {
+            if (!is_array($message)) {
+                throw new RuntimeException('An outbound echomail record is invalid.');
+            }
+            $tag = strtoupper(trim((string) ($message['area_tag'] ?? '')));
+            $msgid = trim((string) ($message['msgid'] ?? ''));
+            if (!preg_match('/^[A-Z0-9][A-Z0-9._-]{0,63}$/D', $tag) || !preg_match('/^\S+\s+\S+$/D', $msgid) || preg_match('/[\x00-\x1F\x7F]/', $msgid)) {
+                throw new RuntimeException('An outbound echomail record has an invalid area tag or MSGID.');
+            }
+            $body = (string) ($message['body'] ?? '');
+            if ($body === '' || strlen($body) > 1048576 || strpos($body, "\0") !== false) {
+                throw new RuntimeException('An outbound echomail body is empty or exceeds the message limit.');
+            }
+            $author = self::clean((string) ($message['author_name'] ?? ''), 36);
+            $subject = self::clean((string) ($message['subject'] ?? ''), 72);
+            $message_date = self::clean((string) ($message['ftn_date'] ?? ''), 20);
+            if ($author === '' || $subject === '') {
+                throw new RuntimeException('An outbound echomail record needs a sender and subject.');
+            }
+            $reply = trim((string) ($message['reply_msgid'] ?? ''));
+            if ($reply !== '' && (!preg_match('/^\S+\s+\S+$/D', $reply) || preg_match('/[\x00-\x1F\x7F]/', $reply))) {
+                throw new RuntimeException('An outbound echomail REPLY value is invalid.');
+            }
+            $message_header = pack('v7', 2, $origin_parts['node'], $destination_parts['node'], $origin_parts['net'], $destination_parts['net'], 0, 0);
+            $message_header .= self::fixed($message_date !== '' ? $message_date : $date, 20);
+            $message_header .= self::fixed('All', 36);
+            $message_header .= self::fixed($author, 36);
+            $message_header .= self::fixed($subject, 72);
+
+            $seen_by = $origin_parts['net'] . '/' . $origin_parts['node'];
+            $uplink_seen_by = $destination_parts['net'] . '/' . $destination_parts['node'];
+            if ($uplink_seen_by !== $seen_by) {
+                $seen_by .= ' ' . $uplink_seen_by;
+            }
+            $path = $origin_parts['net'] . '/' . $origin_parts['node'];
+            $text = 'AREA:' . $tag . "\r";
+            $text .= "\x01MSGID: " . $msgid . "\r";
+            if ($reply !== '') {
+                $text .= "\x01REPLY: " . $reply . "\r";
+            }
+            $text .= "\x01PID: Fido For WordPress " . CM_FIDO_VERSION . "\r";
+            $text .= "\x01CHRS: UTF-8 4\r";
+            $text .= str_replace(["\r\n", "\n", "\r"], "\r", $body) . "\r";
+            $text .= 'SEEN-BY: ' . $seen_by . "\r";
+            $text .= "\x01PATH: " . $path . "\r";
+            $packet .= $message_header . $text . "\0";
+            if (strlen($packet) > self::MAX_PACKET_BYTES) {
+                throw new RuntimeException('The generated echomail packet exceeds the 10 MiB transfer limit.');
+            }
+        }
+        return $packet . "\0\0";
+    }
+
+    /** Send a prebuilt echomail packet over the normal IPv4-only BinkP client. */
+    public static function send_echomail_batch(array $node, array $system, array $messages, string $packet): array
+    {
+        return self::send_batch($node, $system, $messages, $packet);
     }
 
     /** Resolve only IPv4 addresses; outbound BinkP never opens an IPv6 socket. */
