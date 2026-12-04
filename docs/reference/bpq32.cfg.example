@@ -1,0 +1,59 @@
+; Development-only sanitized reference excerpt based on the supplied bpq32.cfg.
+; This is not a complete or ready-to-run BPQ configuration and is not shipped.
+
+NODECALL=N0CALL
+LOCATOR=XXnnXX
+NODEALIAS=EXAMPLE
+MAPCOMMENT=Example packet node
+AUTOSAVE=1
+IDINTERVAL=10
+SAVEMH=1
+FULL_CTEXT=1
+
+CTEXT:
+Example connection text
+***
+
+IDMSG:
+Example identification message
+***
+
+INFOMSG:
+Example information message
+***
+
+PORT
+PORTNUM=1
+ID=AX/IP/HTTP/UDP
+TYPE=EXTERNAL
+DLLNAME=BPQAXIP
+QUALITY=203
+MINQUAL=85
+MAXFRAME=4
+FRACK=5000
+PACLEN=60
+RESPTIME=1000
+RETRIES=5
+MINQUAL=150
+UNPROTO=ID
+BCALL=N0CALL
+CONFIG
+UDP 10093
+MHEARD
+BROADCAST N0CALL
+BROADCAST N1CALL
+BROADCAST N2CALL
+MAP N0CALL peer01.example.invalid UDP 10093 B
+MAP N1CALL peer02.example.invalid UDP 10093 B
+MAP N2CALL peer03.example.invalid UDP 10093 B
+MAP N3CALL peer04.example.invalid UDP 10093 B
+MAP N4CALL peer05.example.invalid UDP 10093 B
+MAP N5CALL peer06.example.invalid UDP 10090
+MAP N6CALL peer07.example.invalid UDP 10093 B
+MAP N7CALL peer08.example.invalid UDP 10093 B
+MAP N8CALL peer09.example.invalid B
+MAP N9CALL peer10.example.invalid UDP 10093 B
+MAP N0CALL-1 peer11.example.invalid UDP 10093 B
+MAP N1CALL-1 peer12.example.invalid B
+MAP N2CALL-1 peer13.example.invalid KEEPALIVE 530 UDP 10093 B
+ENDPORT

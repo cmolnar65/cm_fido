@@ -55,6 +55,7 @@ final class CM_FIDO_Settings
             'binkp_port' => 24554,
             'receive_directory' => '/var/lib/cm-fido/inbound',
             'accept_unauthenticated_netmail' => 0,
+            'enable_packet_mail' => 0,
             'binkp_phn' => '',
             'ndl_capabilities' => '115200,TCP,BINKP',
         ];
@@ -121,6 +122,14 @@ final class CM_FIDO_Settings
         self::add_field('accept_unauthenticated_netmail', __('Accept unauthenticated netmail', 'cm-fido'), 'checkbox', 'cm_fido_binkp');
         self::add_field('binkp_phn', __('PHN contact value (optional)', 'cm-fido'), 'text', 'cm_fido_binkp', 120);
         self::add_field('ndl_capabilities', __('NDL capability string', 'cm-fido'), 'text', 'cm_fido_binkp', 120);
+
+        add_settings_section(
+            'cm_fido_packet_mail',
+            __('Amateur radio packet mail', 'cm-fido'),
+            [self::class, 'packet_mail_intro'],
+            self::PAGE_SLUG
+        );
+        self::add_field('enable_packet_mail', __('Enable Amateur Radio Packet Mail', 'cm-fido'), 'checkbox', 'cm_fido_packet_mail');
     }
 
     /**
@@ -215,6 +224,10 @@ final class CM_FIDO_Settings
         $accept_unauthenticated_netmail = $input['accept_unauthenticated_netmail'] ?? null;
         $clean['accept_unauthenticated_netmail'] = is_scalar($accept_unauthenticated_netmail)
             && (string) $accept_unauthenticated_netmail === '1' ? 1 : 0;
+
+        $enable_packet_mail = $input['enable_packet_mail'] ?? null;
+        $clean['enable_packet_mail'] = is_scalar($enable_packet_mail)
+            && (string) $enable_packet_mail === '1' ? 1 : 0;
 
         $hostname = strtolower(trim((string) ($input['binkp_hostname'] ?? '')));
         if ($hostname === '' || self::is_valid_hostname($hostname)) {
@@ -334,6 +347,12 @@ final class CM_FIDO_Settings
         echo '<p>' . esc_html__('The hostname and port describe an inbound BinkP mailer if one is available. WordPress itself does not open a TCP listener; an external mailer or service will be needed for inbound sessions.', 'cm-fido') . '</p>';
     }
 
+    /** Introductory copy for the optional packet mail settings page. */
+    public static function packet_mail_intro(): void
+    {
+        echo '<p>' . esc_html__('Enable this option to add a separate administrator-only Packet Mail Settings page. It stores configuration only and does not change BinkP mail handling.', 'cm-fido') . '</p>';
+    }
+
     /**
      * Render one settings field.
      *
@@ -388,7 +407,10 @@ final class CM_FIDO_Settings
         }
 
         if ($args['type'] === 'checkbox') {
-            echo '<label><input id="' . esc_attr($id) . '" name="' . esc_attr($name) . '" type="checkbox" value="1"' . checked(!empty($value), true, false) . ' /> ' . esc_html__('Accept private netmail without a BinkP and/or packet password when the sender omits a credential. Messages are marked unverified and may be delivered to any resolved WordPress recipient. A supplied incorrect password is still rejected; echomail is never imported from an unverified packet.', 'cm-fido') . '</label>';
+            $description = $key === 'enable_packet_mail'
+                ? __('Show the separate Packet Mail Settings page. This setting is off by default.', 'cm-fido')
+                : __('Accept private netmail without a BinkP and/or packet password when the sender omits a credential. Messages are marked unverified and may be delivered to any resolved WordPress recipient. A supplied incorrect password is still rejected; echomail is never imported from an unverified packet.', 'cm-fido');
+            echo '<label><input id="' . esc_attr($id) . '" name="' . esc_attr($name) . '" type="checkbox" value="1"' . checked(!empty($value), true, false) . ' /> ' . esc_html($description) . '</label>';
             return;
         }
 

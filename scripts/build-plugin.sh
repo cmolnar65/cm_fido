@@ -28,7 +28,8 @@ mkdir -p -- "${PACKAGE_DIR}"
 
 # Copy only known runtime directories and release documentation. This keeps
 # developer scripts, test scripts, generated images, Git metadata, and dist
-# artifacts out of the release archive by construction.
+# artifacts out of the release archive by construction. The development-only
+# BPQ configuration reference under docs/reference is intentionally excluded.
 cp -- "${PROJECT_ROOT}/cm_fido.php" "${PACKAGE_DIR}/cm_fido.php"
 
 copy_runtime_tree() {
@@ -76,6 +77,10 @@ TEMP_ZIP="${STAGING_DIR}/${PLUGIN_SLUG}.zip"
     cd -- "${STAGING_DIR}"
     zip -X -q -r "${TEMP_ZIP}" "${PLUGIN_SLUG}"
 )
+if unzip -Z1 "${TEMP_ZIP}" | grep -Eq '(^|/)docs/reference/|(^|/)bpq32\.cfg(\.example)?$'; then
+    printf 'Error: the development-only BPQ reference must not be included in the plugin package.\n' >&2
+    exit 1
+fi
 mv -f -- "${TEMP_ZIP}" "${OUTPUT_ZIP}"
 
 printf 'Built release package: %s\n' "${OUTPUT_ZIP}"
