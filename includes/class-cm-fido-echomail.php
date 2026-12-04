@@ -1553,7 +1553,7 @@ final class CM_FIDO_EchoMail
             <input type="hidden" name="action" value="cm_fido_echo_save_area" />
             <input type="hidden" name="area_id" value="<?php echo esc_attr($editing ? (string) $area->id : '0'); ?>" />
             <?php wp_nonce_field('cm_fido_echo_save_area_' . ($editing ? (int) $area->id : 0)); ?>
-            <p><label><?php esc_html_e('Area tag', 'cm-fido'); ?> <input class="regular-text" name="area_tag" maxlength="64" required value="<?php echo esc_attr($editing ? (string) $area->area_tag : ''); ?>" <?php if (!$editing) : ?>list="cm-fido-backbone-area-tags"<?php endif; ?> <?php disabled($editing); ?> /></label>
+            <p><label><?php esc_html_e('Area tag', 'cm-fido'); ?> <input class="regular-text" name="area_tag" maxlength="64" required value="<?php echo esc_attr($editing ? (string) $area->area_tag : ''); ?>" <?php disabled($editing); ?> /></label>
             <label><?php esc_html_e('Display name', 'cm-fido'); ?> <input class="regular-text" name="display_name" maxlength="160" value="<?php echo esc_attr($editing ? (string) $area->display_name : ''); ?>" /></label></p>
             <p><label><?php esc_html_e('Description', 'cm-fido'); ?><br /><textarea name="description" rows="3" cols="80"><?php echo esc_textarea($editing ? (string) $area->description : ''); ?></textarea></label></p>
             <p><label><input type="checkbox" name="moderated" value="1" <?php checked($editing && !empty($area->moderated)); ?> /> <?php esc_html_e('Require approval for local posts in this area', 'cm-fido'); ?></label>
