@@ -11,7 +11,7 @@ defined('ABSPATH') || exit;
 
 final class CM_FIDO_EchoMail
 {
-    private const DB_VERSION = '2';
+    private const DB_VERSION = '3';
     private const DB_VERSION_OPTION = 'cm_fido_echomail_db_version';
     private const ROUTE_VERSION_OPTION = 'cm_fido_echomail_route_version';
     private const MAX_PACKET_BYTES = 10485760;
@@ -21,6 +21,7 @@ final class CM_FIDO_EchoMail
     private const BACKBONE_SOURCE_URL = 'https://ftp.csc.fi/pub/msdos/Mirrors/zeus/backbone/backbone.na';
     private const BACKBONE_CACHE_OPTION = 'cm_fido_backbone_na_cache';
     private const BACKBONE_CRON_HOOK = 'cm_fido_refresh_backbone_na';
+    private const OUTBOUND_CRON_HOOK = 'cm_fido_process_echo_outbound_queue';
 
     public static function init(): void
     {
@@ -32,6 +33,7 @@ final class CM_FIDO_EchoMail
         add_action('init', [self::class, 'schedule_backbone_refresh'], 20);
         add_filter('cron_schedules', [self::class, 'add_backbone_cron_interval']);
         add_action(self::BACKBONE_CRON_HOOK, [self::class, 'refresh_backbone_list']);
+        add_action(self::OUTBOUND_CRON_HOOK, [self::class, 'process_outbound_queue']);
         add_action('admin_menu', [self::class, 'add_admin_menu']);
         add_action('admin_post_cm_fido_echo_save_area', [self::class, 'save_area']);
         add_action('admin_post_cm_fido_echo_refresh_backbone', [self::class, 'refresh_backbone_action']);
@@ -56,6 +58,7 @@ final class CM_FIDO_EchoMail
     public static function deactivate(): void
     {
         wp_clear_scheduled_hook(self::BACKBONE_CRON_HOOK);
+        wp_clear_scheduled_hook(self::OUTBOUND_CRON_HOOK);
         flush_rewrite_rules(false);
     }
 
@@ -189,6 +192,19 @@ final class CM_FIDO_EchoMail
         return $wpdb->prefix . 'cm_fido_echo_quarantine';
     }
 
+    private static function deliveries_table(): string
+    {
+        global $wpdb;
+        return $wpdb->prefix . 'cm_fido_echo_deliveries';
+    }
+
+    /** Reserved for future Areafix requests from remote downlinks; no handler is exposed yet. */
+    private static function links_table(): string
+    {
+        global $wpdb;
+        return $wpdb->prefix . 'cm_fido_echo_area_links';
+    }
+
     private static function install_tables(): void
     {
         global $wpdb;
@@ -199,12 +215,15 @@ final class CM_FIDO_EchoMail
         $state = self::user_state_table();
         $thread_state = self::thread_state_table();
         $quarantine = self::quarantine_table();
+        $deliveries = self::deliveries_table();
+        $links = self::links_table();
         dbDelta("CREATE TABLE {$areas} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             area_tag varchar(64) NOT NULL,
             display_name varchar(160) NOT NULL DEFAULT '',
             description text NOT NULL,
             enabled tinyint(1) unsigned NOT NULL DEFAULT 1,
+            uplink_address varchar(128) NOT NULL DEFAULT '',
             moderated tinyint(1) unsigned NOT NULL DEFAULT 0,
             moderator_user_id bigint(20) unsigned NULL,
             next_message_number bigint(20) unsigned NOT NULL DEFAULT 1,
@@ -281,6 +300,45 @@ final class CM_FIDO_EchoMail
             KEY area_received (area_tag,received_at),
             KEY packet_sha256 (packet_sha256),
             UNIQUE KEY message_key (message_key)
+        ) {$collate};");
+        dbDelta("CREATE TABLE {$deliveries} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            message_id bigint(20) unsigned NOT NULL,
+            area_id bigint(20) unsigned NOT NULL,
+            peer_address varchar(128) NOT NULL,
+            status varchar(16) NOT NULL DEFAULT 'queued',
+            attempts smallint(5) unsigned NOT NULL DEFAULT 0,
+            next_attempt_at datetime NOT NULL,
+            last_error text NOT NULL,
+            packet_filename varchar(128) NOT NULL DEFAULT '',
+            packet_sha256 char(64) NOT NULL DEFAULT '',
+            packet_bytes bigint(20) unsigned NOT NULL DEFAULT 0,
+            created_at datetime NOT NULL,
+            updated_at datetime NOT NULL,
+            sent_at datetime NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY message_peer (message_id,peer_address),
+            KEY peer_status_due (peer_address,status,next_attempt_at),
+            KEY area_status (area_id,status)
+        ) {$collate};");
+        dbDelta("CREATE TABLE {$links} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            area_id bigint(20) unsigned NOT NULL,
+            peer_address varchar(128) NOT NULL,
+            direction varchar(12) NOT NULL DEFAULT 'downlink',
+            status varchar(16) NOT NULL DEFAULT 'pending',
+            request_source varchar(16) NOT NULL DEFAULT 'areafix',
+            request_msgid varchar(255) NOT NULL DEFAULT '',
+            request_key char(64) NOT NULL,
+            requested_at datetime NOT NULL,
+            updated_at datetime NOT NULL,
+            decided_at datetime NULL,
+            decided_by_user_id bigint(20) unsigned NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY area_peer_direction (area_id,peer_address,direction),
+            UNIQUE KEY request_key (request_key),
+            KEY peer_status (peer_address,status),
+            KEY area_status (area_id,status)
         ) {$collate};");
         // Backfill stable thread roots for messages stored before thread views existed.
         $wpdb->query('UPDATE ' . $messages . ' SET thread_root_number=message_number WHERE parent_id IS NULL AND thread_root_number=0 AND message_number IS NOT NULL');
@@ -1258,6 +1316,15 @@ final class CM_FIDO_EchoMail
         if ($saved === 'error') {
             wp_die(esc_html__('The echomail post could not be stored.', 'cm-fido'), '', ['response' => 500]);
         }
+        if ($saved === 'stored' && $status === 'published') {
+            $message_id = (int) $wpdb->get_var($wpdb->prepare(
+                'SELECT id FROM ' . self::messages_table() . ' WHERE dedupe_key=%s LIMIT 1',
+                self::dedupe_key($record)
+            ));
+            if ($message_id > 0) {
+                self::queue_local_delivery($message_id);
+            }
+        }
         $url = self::area_url((string) $area->area_tag);
         if ($saved === 'duplicate') {
             $url = add_query_arg('echo_notice', 'duplicate', $url);
@@ -1274,6 +1341,214 @@ final class CM_FIDO_EchoMail
             return '';
         }
         return $matches[1] . ' ' . strtoupper(bin2hex(random_bytes(8)));
+    }
+
+    /** Queue a published local post for its area's selected uplink. */
+    private static function queue_local_delivery(int $message_id): void
+    {
+        global $wpdb;
+        $message = $wpdb->get_row($wpdb->prepare(
+            'SELECT m.id,m.area_id,m.source_type,m.status,a.uplink_address,a.enabled FROM ' . self::messages_table() . ' m INNER JOIN ' . self::areas_table() . ' a ON a.id=m.area_id WHERE m.id=%d LIMIT 1',
+            $message_id
+        ));
+        if (!$message || $message->source_type !== 'local' || $message->status !== 'published' || empty($message->enabled)) {
+            return;
+        }
+        $peer_address = self::normalize_peer_address((string) $message->uplink_address);
+        if ($peer_address === null) {
+            return;
+        }
+        $now = current_time('mysql', true);
+        $inserted = $wpdb->query($wpdb->prepare(
+            'INSERT IGNORE INTO ' . self::deliveries_table() . ' (message_id,area_id,peer_address,status,attempts,next_attempt_at,last_error,created_at,updated_at) VALUES (%d,%d,%s,%s,0,%s,\'\',%s,%s)',
+            $message_id,
+            (int) $message->area_id,
+            $peer_address,
+            'queued',
+            $now,
+            $now,
+            $now
+        ));
+        if ($inserted === false) {
+            return;
+        }
+        if ($inserted === 1) {
+            $wpdb->update(self::messages_table(), ['network_status' => 'queued'], ['id' => $message_id], ['%s'], ['%d']);
+            self::schedule_outbound_queue();
+        } else {
+            self::refresh_message_network_status($message_id);
+        }
+    }
+
+    /** Deliver one queued batch to its configured area uplink. */
+    public static function process_outbound_queue(): void
+    {
+        global $wpdb;
+        if (!class_exists('CM_FIDO_BinkP_Client')) {
+            return;
+        }
+        $deliveries = self::deliveries_table();
+        $messages_table = self::messages_table();
+        $areas = self::areas_table();
+        $now = current_time('mysql', true);
+        $stale = gmdate('Y-m-d H:i:s', time() - 600);
+        $wpdb->query($wpdb->prepare(
+            "UPDATE {$deliveries} SET status='queued',next_attempt_at=%s,last_error=%s,updated_at=%s WHERE status='sending' AND updated_at<%s",
+            $now,
+            __('Previous BinkP attempt did not finish; retrying with the same message IDs.', 'cm-fido'),
+            $now,
+            $stale
+        ));
+        $wpdb->query($wpdb->prepare(
+            "UPDATE {$deliveries} d INNER JOIN {$areas} a ON a.id=d.area_id SET d.status='cancelled',d.last_error=%s,d.updated_at=%s WHERE d.status='queued' AND a.uplink_address<>d.peer_address",
+            __('The area uplink changed before this message was sent.', 'cm-fido'),
+            $now
+        ));
+        $wpdb->query($wpdb->prepare(
+            "UPDATE {$deliveries} d INNER JOIN {$messages_table} m ON m.id=d.message_id SET d.status='cancelled',d.last_error=%s,d.updated_at=%s WHERE d.status='queued' AND (m.status<>'published' OR m.source_type<>'local')",
+            __('This message is no longer eligible for outbound echomail.', 'cm-fido'),
+            $now
+        ));
+        self::refresh_cancelled_network_statuses();
+        $postponed = gmdate('Y-m-d H:i:s', time() + HOUR_IN_SECONDS);
+        $wpdb->query($wpdb->prepare(
+            "UPDATE {$deliveries} d INNER JOIN {$areas} a ON a.id=d.area_id SET d.next_attempt_at=%s,d.last_error=%s,d.updated_at=%s WHERE d.status='queued' AND d.next_attempt_at<=%s AND a.enabled=0",
+            $postponed,
+            __('The echomail area is disabled; delivery will resume if it is enabled again.', 'cm-fido'),
+            $now,
+            $now
+        ));
+        $first = $wpdb->get_row($wpdb->prepare(
+            "SELECT d.peer_address FROM {$deliveries} d INNER JOIN {$messages_table} m ON m.id=d.message_id INNER JOIN {$areas} a ON a.id=d.area_id WHERE d.status='queued' AND d.next_attempt_at<=%s AND a.enabled=1 AND a.uplink_address=d.peer_address AND m.status='published' AND m.source_type='local' ORDER BY d.created_at ASC,d.id ASC LIMIT 1",
+            $now
+        ));
+        if (!$first) {
+            self::schedule_next_outbound_attempt();
+            return;
+        }
+        $peer_address = self::normalize_peer_address((string) $first->peer_address);
+        if ($peer_address === null) {
+            self::schedule_next_outbound_attempt();
+            return;
+        }
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT d.id AS delivery_id,d.message_id,d.area_id,d.peer_address,d.attempts,m.area_tag,m.author_name,m.subject,m.body,m.msgid,m.reply_msgid,m.ftn_date FROM {$deliveries} d INNER JOIN {$messages_table} m ON m.id=d.message_id INNER JOIN {$areas} a ON a.id=d.area_id WHERE d.peer_address=%s AND d.status='queued' AND d.next_attempt_at<=%s AND a.enabled=1 AND a.uplink_address=d.peer_address AND m.status='published' AND m.source_type='local' ORDER BY d.id ASC LIMIT 100",
+            $peer_address,
+            $now
+        ));
+        if (!$rows) {
+            self::schedule_next_outbound_attempt();
+            return;
+        }
+
+        $claimed = [];
+        foreach ($rows as $row) {
+            $updated = $wpdb->query($wpdb->prepare(
+                "UPDATE {$deliveries} SET status='sending',attempts=attempts+1,updated_at=%s WHERE id=%d AND status='queued' AND next_attempt_at<=%s",
+                $now,
+                (int) $row->delivery_id,
+                $now
+            ));
+            if ($updated === 1) {
+                $claimed[] = $row;
+            }
+        }
+        if ($claimed === []) {
+            self::schedule_next_outbound_attempt();
+            return;
+        }
+
+        $nodes = self::configured_uplink_nodes(false);
+        $node = $nodes[$peer_address] ?? null;
+        $settings = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
+        try {
+            if (!is_array($node) || empty($node['enabled'])) {
+                throw new RuntimeException('The selected echomail uplink is missing or disabled in remote-node settings.');
+            }
+            $messages = [];
+            foreach ($claimed as $row) {
+                $messages[] = [
+                    'area_tag' => (string) $row->area_tag,
+                    'author_name' => (string) $row->author_name,
+                    'subject' => (string) $row->subject,
+                    'body' => (string) $row->body,
+                    'msgid' => (string) $row->msgid,
+                    'reply_msgid' => (string) $row->reply_msgid,
+                    'ftn_date' => (string) $row->ftn_date,
+                ];
+            }
+            $packet = CM_FIDO_BinkP_Client::build_echomail_packet($node, $settings, $messages);
+            $result = CM_FIDO_BinkP_Client::send_echomail_batch($node, $settings, $messages, $packet);
+            foreach ($claimed as $row) {
+                $wpdb->update($deliveries, [
+                    'status' => 'sent',
+                    'last_error' => '',
+                    'packet_filename' => (string) $result['packet_filename'],
+                    'packet_sha256' => (string) $result['packet_sha256'],
+                    'packet_bytes' => (int) $result['packet_bytes'],
+                    'sent_at' => current_time('mysql', true),
+                    'updated_at' => current_time('mysql', true),
+                ], ['id' => (int) $row->delivery_id, 'status' => 'sending'], ['%s','%s','%s','%s','%d','%s','%s'], ['%d','%s']);
+                self::refresh_message_network_status((int) $row->message_id);
+            }
+        } catch (Throwable $error) {
+            $reason = self::clean_text($error->getMessage(), 500);
+            foreach ($claimed as $row) {
+                $attempt = min(7, (int) $row->attempts + 1);
+                $delay = min(3600, 60 * (2 ** max(0, $attempt - 1)));
+                $next_attempt = gmdate('Y-m-d H:i:s', time() + $delay);
+                $wpdb->update($deliveries, [
+                    'status' => 'queued',
+                    'next_attempt_at' => $next_attempt,
+                    'last_error' => $reason,
+                    'updated_at' => current_time('mysql', true),
+                ], ['id' => (int) $row->delivery_id, 'status' => 'sending'], ['%s','%s','%s','%s'], ['%d','%s']);
+                $wpdb->update(self::messages_table(), ['network_status' => 'queued'], ['id' => (int) $row->message_id], ['%s'], ['%d']);
+            }
+        }
+        self::schedule_next_outbound_attempt();
+    }
+
+    private static function refresh_message_network_status(int $message_id): void
+    {
+        global $wpdb;
+        $table = self::deliveries_table();
+        $pending = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$table} WHERE message_id=%d AND status IN ('queued','sending')", $message_id));
+        $sent = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$table} WHERE message_id=%d AND status='sent'", $message_id));
+        $status = $pending > 0 ? 'queued' : ($sent > 0 ? 'sent' : 'local');
+        $wpdb->update(self::messages_table(), ['network_status' => $status], ['id' => $message_id], ['%s'], ['%d']);
+    }
+
+    private static function refresh_cancelled_network_statuses(): void
+    {
+        global $wpdb;
+        $messages = self::messages_table();
+        $deliveries = self::deliveries_table();
+        $wpdb->query(
+            "UPDATE {$messages} m SET network_status=CASE
+                WHEN EXISTS (SELECT 1 FROM {$deliveries} d WHERE d.message_id=m.id AND d.status IN ('queued','sending')) THEN 'queued'
+                WHEN EXISTS (SELECT 1 FROM {$deliveries} d WHERE d.message_id=m.id AND d.status='sent') THEN 'sent'
+                ELSE 'local' END
+             WHERE m.id IN (SELECT message_id FROM {$deliveries} WHERE status='cancelled')"
+        );
+    }
+
+    private static function schedule_outbound_queue(): void
+    {
+        if (!wp_next_scheduled(self::OUTBOUND_CRON_HOOK)) {
+            wp_schedule_single_event(time() + 5, self::OUTBOUND_CRON_HOOK);
+        }
+    }
+
+    private static function schedule_next_outbound_attempt(): void
+    {
+        global $wpdb;
+        $next = $wpdb->get_var('SELECT MIN(next_attempt_at) FROM ' . self::deliveries_table() . " WHERE status='queued'");
+        if (!$next || wp_next_scheduled(self::OUTBOUND_CRON_HOOK)) {
+            return;
+        }
+        $timestamp = strtotime((string) $next . ' UTC');
+        wp_schedule_single_event($timestamp !== false && $timestamp > time() ? $timestamp : time() + 5, self::OUTBOUND_CRON_HOOK);
     }
 
     private static function limit_utf8_bytes(string $value, int $limit): string
@@ -1548,6 +1823,8 @@ final class CM_FIDO_EchoMail
     private static function area_editor_form($area, array $users): void
     {
         $editing = is_object($area);
+        $uplink_address = $editing ? (string) ($area->uplink_address ?? '') : '';
+        $uplink_nodes = self::configured_uplink_nodes();
         ?>
         <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="max-width:900px">
             <input type="hidden" name="action" value="cm_fido_echo_save_area" />
@@ -1556,6 +1833,12 @@ final class CM_FIDO_EchoMail
             <p><label><?php esc_html_e('Area tag', 'cm-fido'); ?> <input class="regular-text" name="area_tag" maxlength="64" required value="<?php echo esc_attr($editing ? (string) $area->area_tag : ''); ?>" <?php disabled($editing); ?> /></label>
             <label><?php esc_html_e('Display name', 'cm-fido'); ?> <input class="regular-text" name="display_name" maxlength="160" value="<?php echo esc_attr($editing ? (string) $area->display_name : ''); ?>" /></label></p>
             <p><label><?php esc_html_e('Description', 'cm-fido'); ?><br /><textarea name="description" rows="3" cols="80"><?php echo esc_textarea($editing ? (string) $area->description : ''); ?></textarea></label></p>
+            <p><label><?php esc_html_e('Outbound uplink', 'cm-fido'); ?> <select name="uplink_address"><option value=""><?php esc_html_e('None — keep new posts local', 'cm-fido'); ?></option>
+                <?php foreach ($uplink_nodes as $address => $node) : ?>
+                    <option value="<?php echo esc_attr($address); ?>" <?php selected($uplink_address, $address); ?>><?php echo esc_html((trim((string) ($node['areafix_name'] ?? '')) ?: __('Remote peer', 'cm-fido')) . ' — ' . $address); ?></option>
+                <?php endforeach; ?>
+                <?php if ($uplink_address !== '' && !isset($uplink_nodes[$uplink_address])) : ?><option value="<?php echo esc_attr($uplink_address); ?>" selected><?php echo esc_html(sprintf(__('Unavailable configured peer — %s', 'cm-fido'), $uplink_address)); ?></option><?php endif; ?>
+            </select></label><br /><span class="description"><?php esc_html_e('New locally authored messages in this area are sent to this enabled peer. This does not limit inbound echomail. Existing local posts are not sent when an uplink is first selected.', 'cm-fido'); ?></span></p>
             <p><label><input type="checkbox" name="moderated" value="1" <?php checked($editing && !empty($area->moderated)); ?> /> <?php esc_html_e('Require approval for local posts in this area', 'cm-fido'); ?></label>
             <label><?php esc_html_e('Area moderator', 'cm-fido'); ?> <select name="moderator_user_id"><option value="0"><?php esc_html_e('Administrators', 'cm-fido'); ?></option>
                 <?php foreach ($users as $user) : ?><option value="<?php echo esc_attr((string) $user->ID); ?>" <?php selected($editing ? (int) $area->moderator_user_id : 0, (int) $user->ID); ?>><?php echo esc_html($user->display_name . ' (' . $user->user_login . ')'); ?></option><?php endforeach; ?>
@@ -1578,10 +1861,29 @@ final class CM_FIDO_EchoMail
         if ($tag === null && $id === 0) {
             wp_die(esc_html__('Enter a valid area tag. Tags cannot contain spaces or control characters or begin with + or -.', 'cm-fido'), '', ['response' => 400]);
         }
+        $current_area = $id > 0 ? $wpdb->get_row($wpdb->prepare('SELECT id,uplink_address FROM ' . self::areas_table() . ' WHERE id=%d LIMIT 1', $id)) : null;
+        if ($id > 0 && !$current_area) {
+            wp_die(esc_html__('The echomail area no longer exists.', 'cm-fido'), '', ['response' => 404]);
+        }
+        $raw_uplink = trim(sanitize_text_field((string) wp_unslash($_POST['uplink_address'] ?? '')));
+        $uplink_address = $raw_uplink === '' ? '' : self::normalize_peer_address($raw_uplink);
+        if ($raw_uplink !== '' && $uplink_address === null) {
+            wp_die(esc_html__('Select a valid configured BinkP peer as the area uplink.', 'cm-fido'), '', ['response' => 400]);
+        }
+        $uplink_address = (string) $uplink_address;
+        if ($uplink_address !== '') {
+            $nodes = self::configured_uplink_nodes(false);
+            $peer = $nodes[$uplink_address] ?? null;
+            $unchanged = $current_area && self::normalize_peer_address((string) $current_area->uplink_address) === $uplink_address;
+            if ((!is_array($peer) || empty($peer['enabled'])) && !$unchanged) {
+                wp_die(esc_html__('The outbound uplink must be an enabled peer in Fido Settings → Remote-node credentials.', 'cm-fido'), '', ['response' => 400]);
+            }
+        }
         $data = [
             'display_name' => self::clean_text(sanitize_text_field((string) wp_unslash($_POST['display_name'] ?? '')), 160),
             'description' => sanitize_textarea_field((string) wp_unslash($_POST['description'] ?? '')),
             'moderated' => !empty($_POST['moderated']) ? 1 : 0,
+            'uplink_address' => $uplink_address,
             'moderator_user_id' => absint($_POST['moderator_user_id'] ?? 0) ?: null,
             'enabled' => !empty($_POST['enabled']) ? 1 : 0,
             'updated_at' => current_time('mysql', true),
@@ -1590,6 +1892,18 @@ final class CM_FIDO_EchoMail
             $updated = $wpdb->update(self::areas_table(), $data, ['id' => $id]);
             if ($updated === false) {
                 wp_die(esc_html__('Area changes could not be saved.', 'cm-fido'), '', ['response' => 500]);
+            }
+            $old_uplink = self::normalize_peer_address((string) $current_area->uplink_address) ?: '';
+            if ($old_uplink !== $uplink_address) {
+                $deliveries = self::deliveries_table();
+                $wpdb->query($wpdb->prepare(
+                    "UPDATE {$deliveries} SET status='cancelled',last_error=%s,updated_at=%s WHERE area_id=%d AND status='queued' AND peer_address=%s",
+                    __('The area uplink changed before this message was sent.', 'cm-fido'),
+                    current_time('mysql', true),
+                    $id,
+                    $old_uplink
+                ));
+                self::refresh_cancelled_network_statuses();
             }
         } else {
             $data['area_tag'] = $tag;
@@ -1603,6 +1917,43 @@ final class CM_FIDO_EchoMail
         exit;
     }
 
+    /** Return configured peers keyed by their normalized FTN address. */
+    private static function configured_uplink_nodes(bool $enabled_only = true): array
+    {
+        $configured = get_option(CM_FIDO_Settings::NODES_OPTION_NAME, []);
+        $nodes = [];
+        if (!is_array($configured)) {
+            return $nodes;
+        }
+        foreach ($configured as $node) {
+            if (!is_array($node)) {
+                continue;
+            }
+            $address = self::normalize_peer_address((string) ($node['address'] ?? ''));
+            if ($address === null || ($enabled_only && empty($node['enabled']))) {
+                continue;
+            }
+            $node['address'] = $address;
+            $nodes[$address] = $node;
+        }
+        return $nodes;
+    }
+
+    private static function normalize_peer_address(string $address): ?string
+    {
+        if (!preg_match('/^(\d{1,5}):(\d{1,5})\/(\d{1,5})(?:\.(\d{1,5}))?(?:@([A-Za-z0-9._-]{1,64}))?$/', trim($address), $matches)) {
+            return null;
+        }
+        foreach ([1, 2, 3, 4] as $index) {
+            if (isset($matches[$index]) && $matches[$index] !== '' && (int) $matches[$index] > 65535) {
+                return null;
+            }
+        }
+        return (int) $matches[1] . ':' . (int) $matches[2] . '/' . (int) $matches[3]
+            . (isset($matches[4]) && $matches[4] !== '' ? '.' . (int) $matches[4] : '')
+            . '@' . strtolower(isset($matches[5]) && $matches[5] !== '' ? $matches[5] : 'fidonet');
+    }
+
     public static function area_action(): void
     {
         if (!current_user_can('manage_options')) {
@@ -1614,6 +1965,10 @@ final class CM_FIDO_EchoMail
         if ($id > 0 && in_array($operation, ['enable', 'disable'], true)) {
             global $wpdb;
             $wpdb->update(self::areas_table(), ['enabled' => $operation === 'enable' ? 1 : 0, 'updated_at' => current_time('mysql', true)], ['id' => $id]);
+            if ($operation === 'enable') {
+                $wpdb->update(self::deliveries_table(), ['next_attempt_at' => current_time('mysql', true)], ['area_id' => $id, 'status' => 'queued'], ['%s'], ['%d', '%s']);
+                self::schedule_outbound_queue();
+            }
         }
         wp_safe_redirect(admin_url('options-general.php?page=cm-fido-echomail'));
         exit;
@@ -1640,7 +1995,10 @@ final class CM_FIDO_EchoMail
         if ($operation === 'approve' && $message->status === 'pending_moderation' && $message->source_type === 'local') {
             // Pending local messages were assigned their area number when saved;
             // approval publishes that same number rather than renumbering it.
-            $wpdb->update(self::messages_table(), ['status' => 'published'], ['id' => $id]);
+            $updated = $wpdb->update(self::messages_table(), ['status' => 'published'], ['id' => $id]);
+            if ($updated !== false) {
+                self::queue_local_delivery($id);
+            }
         } elseif ($operation === 'reject' && $message->status === 'pending_moderation' && $message->source_type === 'local') {
             $wpdb->update(self::messages_table(), ['status' => 'hidden'], ['id' => $id]);
         }
