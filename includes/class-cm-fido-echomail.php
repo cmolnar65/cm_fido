@@ -728,7 +728,7 @@ final class CM_FIDO_EchoMail
         $grouped = self::groups_threads((int) $area->id);
         if ($grouped) {
             $rows = $wpdb->get_results($wpdb->prepare(
-                'SELECT root.id,root.message_number,root.thread_root_number,root.author_name,root.subject,root.created_at,MAX(m.message_number) AS latest_number,COUNT(*) AS message_count,SUM(CASE WHEN m.message_number>COALESCE(ts.last_read_message_number,0) THEN 1 ELSE 0 END) AS unread_count
+                'SELECT root.id,root.message_number,root.thread_root_number,root.author_name,root.subject,MAX(m.created_at) AS latest_created_at,MAX(m.message_number) AS latest_number,COUNT(*) AS message_count,SUM(CASE WHEN m.message_number>COALESCE(ts.last_read_message_number,0) THEN 1 ELSE 0 END) AS unread_count
                  FROM ' . self::messages_table() . ' root INNER JOIN ' . self::messages_table() . ' m ON m.area_id=root.area_id AND m.thread_root_number=root.thread_root_number AND m.status=\'published\'
                  LEFT JOIN ' . self::thread_state_table() . ' ts ON ts.user_id=%d AND ts.area_id=root.area_id AND ts.thread_root_number=root.thread_root_number
                  WHERE root.area_id=%d AND root.status=\'published\' AND root.message_number=root.thread_root_number
@@ -765,14 +765,27 @@ final class CM_FIDO_EchoMail
         echo '<ul class="cm-fido-message-list">';
         foreach ($rows as $row) {
             $url = $grouped ? self::thread_url((string) $area->area_tag, (int) $row->thread_root_number) : self::message_url((string) $area->area_tag, (int) $row->message_number);
-            $created = get_date_from_gmt($row->created_at, get_option('date_format') . ' ' . get_option('time_format'));
+            $created_at = $grouped ? $row->latest_created_at : $row->created_at;
+            $created = get_date_from_gmt($created_at, get_option('date_format') . ' ' . get_option('time_format'));
             $unread = $grouped ? (int) $row->unread_count > 0 : !empty($row->is_unread);
-            $count = '';
+            $row_type = $grouped ? 'cm-fido-echo-group-row' : 'cm-fido-echo-single-row';
+            echo '<li class="cm-fido-message-row cm-fido-echo-list-row ' . esc_attr($row_type . ($unread ? ' cm-fido-echo-unread' : '')) . '">';
+            echo '<span class="cm-fido-echo-message-number">' . esc_html(sprintf(__('Msg #%s', 'cm-fido'), number_format_i18n((int) $row->message_number))) . '</span>';
+            echo '<a class="cm-fido-message-subject" href="' . esc_url($url) . '">';
             if ($grouped) {
-                $reply_count = max(0, (int) $row->message_count - 1);
-                $count = ' <span class="cm-fido-echo-reply-count">' . esc_html(sprintf(_n('%s reply', '%s replies', $reply_count, 'cm-fido'), number_format_i18n($reply_count))) . '</span>';
+                echo '<span class="cm-fido-echo-expand-icon" aria-hidden="true">&#9662;</span>';
             }
-            echo '<li class="cm-fido-message-row' . ($unread ? ' cm-fido-echo-unread' : '') . '"><div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html(sprintf(__('Message #%s', 'cm-fido'), number_format_i18n((int) $row->message_number))) . '</span><a class="cm-fido-message-subject" href="' . esc_url($url) . '">' . esc_html($row->subject !== '' ? $row->subject : __('(no subject)', 'cm-fido')) . '</a>' . $count . '<span>' . esc_html($row->author_name) . '</span></div><time class="cm-fido-message-date">' . esc_html($created) . '</time></li>';
+            echo '<span class="cm-fido-echo-subject-text">' . esc_html($row->subject !== '' ? $row->subject : __('(no subject)', 'cm-fido')) . '</span></a>';
+            if ($grouped) {
+                $count = (int) $row->message_count;
+                $count_label = sprintf(_n('%s message in conversation', '%s messages in conversation', $count, 'cm-fido'), number_format_i18n($count));
+                echo '<span class="cm-fido-echo-message-count" aria-label="' . esc_attr($count_label) . '" title="' . esc_attr($count_label) . '">' . esc_html(number_format_i18n($count)) . '</span>';
+            }
+            echo '<time class="cm-fido-message-date">' . esc_html($created) . '</time>';
+            if (!$grouped) {
+                echo '<span class="cm-fido-echo-sender" title="' . esc_attr((string) $row->author_name) . '">' . esc_html($row->author_name) . '</span>';
+            }
+            echo '</li>';
         }
         echo '</ul>';
         if (count($rows) === self::PAGE_SIZE) {

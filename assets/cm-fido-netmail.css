@@ -800,3 +800,113 @@
         padding: 1rem;
     }
 }
+
+.cm-fido-echomail .cm-fido-message-list {
+    gap: 0.45rem;
+}
+
+.cm-fido-echomail .cm-fido-message-row.cm-fido-echo-list-row {
+    min-width: 0;
+    gap: 0.5rem 0.9rem;
+    padding: 0.55rem 0.8rem;
+    border-radius: 0.45rem;
+    box-shadow: none;
+}
+
+.cm-fido-echomail .cm-fido-message-row.cm-fido-echo-group-row {
+    grid-template-columns: 5.4rem minmax(0, 1fr) auto minmax(10rem, max-content);
+}
+
+.cm-fido-echomail .cm-fido-message-row.cm-fido-echo-single-row {
+    grid-template-columns: 5.4rem minmax(0, 1fr) minmax(10rem, max-content) minmax(7rem, 0.8fr);
+}
+
+.cm-fido-echomail .cm-fido-echo-message-number,
+.cm-fido-echomail .cm-fido-echo-message-count,
+.cm-fido-echomail .cm-fido-message-date,
+.cm-fido-echomail .cm-fido-echo-sender {
+    min-width: 0;
+    margin: 0;
+    font-size: 0.82rem;
+    line-height: 1.25;
+    white-space: nowrap;
+}
+
+.cm-fido-echomail .cm-fido-echo-message-number {
+    color: #687482;
+    font-weight: 650;
+}
+
+.cm-fido-echomail .cm-fido-message-row .cm-fido-message-subject {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: 0.3rem;
+    overflow: hidden;
+    font-size: 0.96rem;
+    line-height: 1.25;
+    white-space: nowrap;
+}
+
+.cm-fido-echomail .cm-fido-echo-subject-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cm-fido-echomail .cm-fido-echo-expand-icon {
+    flex: 0 0 auto;
+    color: #687482;
+    font-size: 0.76rem;
+    line-height: 1;
+}
+
+.cm-fido-echomail .cm-fido-echo-message-count {
+    color: #687482;
+    text-align: right;
+}
+
+.cm-fido-echomail .cm-fido-message-row .cm-fido-message-date {
+    color: #56616d;
+    text-align: right;
+}
+
+.cm-fido-echomail .cm-fido-echo-sender {
+    overflow: hidden;
+    color: #29323b;
+    text-overflow: ellipsis;
+    text-align: right;
+}
+
+.cm-fido-echomail .cm-fido-message-row.cm-fido-echo-unread > * {
+    font-weight: 700;
+}
+
+.cm-fido-echomail .cm-fido-message-row.cm-fido-echo-unread .cm-fido-message-subject {
+    font-weight: 700;
+}
+
+@media (max-width: 700px) {
+    .cm-fido-echomail .cm-fido-message-row.cm-fido-echo-group-row,
+    .cm-fido-echomail .cm-fido-message-row.cm-fido-echo-single-row {
+        grid-template-columns: 3.8rem minmax(0, 1fr) auto auto;
+        gap: 0.4rem;
+        padding: 0.45rem 0.55rem;
+    }
+
+    .cm-fido-echomail .cm-fido-message-row .cm-fido-message-subject {
+        font-size: 0.88rem;
+    }
+
+    .cm-fido-echomail .cm-fido-echo-message-number,
+    .cm-fido-echomail .cm-fido-echo-message-count,
+    .cm-fido-echomail .cm-fido-message-date,
+    .cm-fido-echomail .cm-fido-echo-sender {
+        font-size: 0.72rem;
+    }
+
+    .cm-fido-echomail .cm-fido-echo-sender {
+        max-width: 5.5rem;
+    }
+}

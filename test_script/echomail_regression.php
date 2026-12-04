@@ -259,9 +259,12 @@ $thread_rows = array_slice($wpdb->messages, -2);
 expect($thread_import['imported'] === 2 && $thread_rows[0]['thread_root_number'] === $thread_rows[0]['message_number'] && $thread_rows[1]['thread_root_number'] === $thread_rows[0]['message_number'], 'MSGID and REPLY link imported messages into an area-local conversation root');
 
 $echo_source = file_get_contents(dirname(__DIR__) . '/includes/class-cm-fido-echomail.php');
+$echo_css = file_get_contents(dirname(__DIR__) . '/assets/cm-fido-netmail.css');
 expect(strpos($echo_source, 'cm_fido_echo_user_thread_state') !== false && strpos($echo_source, 'group_threads') !== false, 'thread read cursors and sticky per-area grouping preference are represented in storage');
 expect(strpos($echo_source, "group_threads tinyint(1) unsigned NOT NULL DEFAULT 1") !== false && strpos($echo_source, 'ON DUPLICATE KEY UPDATE group_threads=VALUES(group_threads)') !== false, "grouped view defaults on and the user's selection persists per area");
 expect(strpos($echo_source, 'ORDER BY CASE WHEN MAX(m.message_number)>COALESCE(MAX(ts.last_read_message_number),0) THEN 1 ELSE 0 END DESC,MAX(m.message_number) DESC') !== false && strpos($echo_source, 'cm-fido-echo-unread') !== false, 'conversation list sorts unread threads before newer-to-older read threads and marks unread roots and replies');
+expect(strpos($echo_source, 'MAX(m.created_at) AS latest_created_at') !== false && strpos($echo_source, 'cm-fido-echo-message-count') !== false && strpos($echo_source, 'cm-fido-echo-expand-icon') !== false, 'conversation headers include the latest message time, total count, and compact expand cue');
+expect(strpos($echo_source, 'cm-fido-echo-sender') !== false && strpos($echo_css, 'grid-template-columns: 5.4rem minmax(0, 1fr)') !== false && strpos($echo_css, '.cm-fido-message-row.cm-fido-echo-unread > *') !== false, 'grouped and individual headers use compact aligned rows and unread rows remain bold');
 expect(strpos($echo_source, 'echomail-thread') !== false && strpos($echo_source, 'thread_url') !== false, 'thread links resolve to a conversation view');
 
 $GLOBALS['test_query_vars']['cm_fido_route'] = 'netmail';
