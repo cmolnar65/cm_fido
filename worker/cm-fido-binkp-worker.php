@@ -674,6 +674,10 @@ function cm_fido_binkp_receive_packet_file($stream, array $offer, string $receiv
 
         $accept_unauthenticated_netmail = !empty($system['accept_unauthenticated_netmail']);
         $inspection = cm_fido_binkp_inspect_packet($final_path, $system, $event['remote_akas'], $peer, $authenticated, $accept_unauthenticated_netmail);
+        $echomail_received_by_area = [];
+        if (class_exists('CM_FIDO_EchoMail') && method_exists('CM_FIDO_EchoMail', 'count_packet_areas')) {
+            $echomail_received_by_area = CM_FIDO_EchoMail::count_packet_areas($final_path);
+        }
         $netmail_import = ['status' => 'not_eligible', 'imported' => 0];
         if (class_exists('CM_FIDO_Messages') && in_array($inspection['status'] ?? '', ['validated_pending_toss', 'quarantined_unverified'], true)) {
             try {
@@ -682,12 +686,12 @@ function cm_fido_binkp_receive_packet_file($stream, array $offer, string $receiv
                 $netmail_import = ['status' => 'error', 'imported' => 0, 'reason' => cm_fido_binkp_clean_text($error->getMessage(), 200)];
             }
         }
-        $echomail_import = ['status' => 'not_eligible', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0];
+        $echomail_import = ['status' => 'not_eligible', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'area_counts' => []];
         if (class_exists('CM_FIDO_EchoMail') && ($inspection['status'] ?? '') === 'validated_pending_toss') {
             try {
                 $echomail_import = CM_FIDO_EchoMail::import_packet($final_path, $inspection, $authenticated);
             } catch (Throwable $error) {
-                $echomail_import = ['status' => 'error', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'reason' => cm_fido_binkp_clean_text($error->getMessage(), 200)];
+                $echomail_import = ['status' => 'error', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'area_counts' => [], 'reason' => cm_fido_binkp_clean_text($error->getMessage(), 200)];
             }
         }
         $packet_sha256 = hash_file('sha256', $final_path);
@@ -703,6 +707,7 @@ function cm_fido_binkp_receive_packet_file($stream, array $offer, string $receiv
         ], $inspection, [
             'netmail_import' => $netmail_import,
             'echomail_import' => $echomail_import,
+            'echomail_received_by_area' => $echomail_received_by_area,
             'processing_status' => $processing_complete ? 'complete' : 'incomplete',
             'packet_deleted' => $packet_cleanup['deleted'],
             'packet_delete_reason' => $packet_cleanup['reason'],
@@ -1360,7 +1365,14 @@ function cm_fido_binkp_syslog_event(array $event, bool $enabled): void
             continue;
         }
         $netmail_count += (int) ($file['netmail_import']['imported'] ?? 0);
-        foreach (($file['echomail_import']['area_counts'] ?? []) as $area => $counts) {
+        $area_counts = $file['echomail_import']['area_counts'] ?? [];
+        if (!is_array($area_counts) || $area_counts === []) {
+            $area_counts = [];
+            foreach (($file['echomail_received_by_area'] ?? []) as $area => $received) {
+                $area_counts[$area] = ['received' => (int) $received];
+            }
+        }
+        foreach ($area_counts as $area => $counts) {
             if (!is_array($counts)) {
                 continue;
             }
