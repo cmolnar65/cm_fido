@@ -664,7 +664,6 @@ final class CM_FIDO_AX25_Link_Engine
                 'udp_datagram_bytes' => strlen($probeFrame),
             ]);
         } else {
-            $probeControl = strlen($probeFrame) > 14 ? ord($probeFrame[14]) : 0;
             $log([
                 'event' => 'inp3_rtt_request_sent',
                 'peer' => $peerCall,
