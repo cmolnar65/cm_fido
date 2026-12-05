@@ -203,8 +203,9 @@ final class CM_FIDO_AX25_Link_Engine
                 'state' => is_array($link) ? (string) $link['state'] : 'waiting',
                 'direction' => is_array($link) ? (string) $link['direction'] : '',
                 'connected_at' => is_array($link) ? (string) $link['connected_at'] : '',
-                'last_heard' => is_array($link) ? (string) $link['last_heard'] : (isset($peer['last_seen']) && $peer['last_seen'] ? gmdate('c', (int) $peer['last_seen']) : ''),
+                'last_heard' => !empty($peer['last_seen']) ? gmdate('c', (int) $peer['last_seen']) : (is_array($link) ? (string) $link['last_heard'] : ''),
                 'frames_received' => is_array($link) ? (int) $link['frames_received'] : 0,
+                'accepted_frames_received' => (int) ($peer['accepted_frames_received'] ?? 0),
                 'control_frames_sent' => is_array($link) ? (int) $link['control_frames_sent'] : 0,
                 'retries' => is_array($link) ? $link['retries'] : null,
                 'queue_depth' => is_array($link) ? ((!empty($link['pending_i_frame']) || !empty($link['queued_information'])) ? 1 : 0) : null,
@@ -226,7 +227,7 @@ final class CM_FIDO_AX25_Link_Engine
             ];
         }
         $snapshot = [
-            'schema_version' => 4,
+            'schema_version' => 5,
             'updated_at' => gmdate('c'),
             'worker_started_at' => $this->startedAt,
             'nodecall' => $this->localCall,

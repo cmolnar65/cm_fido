@@ -389,6 +389,7 @@ function cm_fido_axip_load_config(): array
             'endpoint' => null,
             'learned_endpoint' => false,
             'last_seen' => null,
+            'accepted_frames_received' => 0,
             'last_keepalive' => time(),
         ];
     }
@@ -609,8 +610,9 @@ function cm_fido_axip_run(array $options): int
                     $previous = $peer['endpoint'];
                     $peer['endpoint'] = ['address' => $remote_address, 'port' => $remote_port];
                     $peer['learned_endpoint'] = true;
-                    $peer['last_seen'] = time();
                     $queue_id = cm_fido_axip_spool($spool, $frame, $peer, [$remote_address, $remote_port], (string) $listener['port']);
+                    $peer['last_seen'] = time();
+                    $peer['accepted_frames_received'] = (int) ($peer['accepted_frames_received'] ?? 0) + 1;
                     $event = [
                         'event' => 'frame_validated_queued',
                         'listener_port' => $listener['port'],
