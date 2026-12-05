@@ -641,10 +641,10 @@ final class CM_FIDO_AX25_Link_Engine
         $link['pending_rtt_id'] = $rttId;
         $link['pending_rtt_sent_at'] = microtime(true);
         $link['next_inp3_probe'] = $now + 60.0;
+        $probeFrame = (string) ($link['pending_i_frame'] ?? '');
+        $probeControl = strlen($probeFrame) > 14 ? ord($probeFrame[14]) : 0;
         if ($crosslinkProbe) {
             $link['next_crosslink_probe'] = $now + 60.0;
-            $probeFrame = (string) ($link['pending_i_frame'] ?? '');
-            $probeControl = strlen($probeFrame) > 14 ? ord($probeFrame[14]) : 0;
             $log([
                 'event' => 'netrom_crosslink_probe_sent',
                 'peer' => $peerCall,
