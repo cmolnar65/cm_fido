@@ -15,15 +15,25 @@ final class CM_FIDO_Packet_Bulletins
 {
     private const DB_VERSION = '2';
     private const DB_VERSION_OPTION = 'cm_fido_packet_mail_db_version';
+    private const ROUTE_VERSION = '1';
+    private const ROUTE_VERSION_OPTION = 'cm_fido_packet_bulletin_route_version';
+    private const PAGE_SIZE = 50;
 
     public static function init(): void
     {
+        add_action('init', [self::class, 'register_routes']);
+        add_filter('query_vars', [self::class, 'query_vars']);
+        add_action('wp_enqueue_scripts', [self::class, 'enqueue_assets'], 101);
+        add_action('template_redirect', [self::class, 'dispatch_route'], 2);
         add_action('init', [self::class, 'maybe_install'], 0);
     }
 
     public static function activate(): void
     {
         self::install_tables();
+        self::register_routes();
+        flush_rewrite_rules(false);
+        update_option(self::ROUTE_VERSION_OPTION, self::ROUTE_VERSION, false);
     }
 
     /** Install newly added packet-mail tables without changing existing mail data. */
@@ -32,6 +42,221 @@ final class CM_FIDO_Packet_Bulletins
         if (get_option(self::DB_VERSION_OPTION) !== self::DB_VERSION) {
             self::install_tables();
         }
+        if (get_option(self::ROUTE_VERSION_OPTION) !== self::ROUTE_VERSION) {
+            self::register_routes();
+            flush_rewrite_rules(false);
+            update_option(self::ROUTE_VERSION_OPTION, self::ROUTE_VERSION, false);
+        }
+    }
+
+    public static function register_routes(): void
+    {
+        add_rewrite_rule('^cm-fido/packet/bulletins/([^/]+)/([0-9]+)/?$', 'index.php?cm_fido_route=packet-bulletin-message&cm_fido_bulletin_area=$matches[1]&cm_fido_bulletin_number=$matches[2]', 'top');
+        add_rewrite_rule('^cm-fido/packet/bulletins/([^/]+)/?$', 'index.php?cm_fido_route=packet-bulletin-area&cm_fido_bulletin_area=$matches[1]', 'top');
+        add_rewrite_rule('^cm-fido/packet/bulletins/?$', 'index.php?cm_fido_route=packet-bulletins', 'top');
+    }
+
+    public static function query_vars(array $vars): array
+    {
+        $vars[] = 'cm_fido_bulletin_area';
+        $vars[] = 'cm_fido_bulletin_number';
+        $vars[] = 'cm_fido_bulletin_page';
+        return $vars;
+    }
+
+    public static function enqueue_assets(): void
+    {
+        if (!in_array((string) get_query_var('cm_fido_route'), ['packet-bulletins', 'packet-bulletin-area', 'packet-bulletin-message'], true)) {
+            return;
+        }
+        $path = CM_FIDO_DIR . 'assets/cm-fido-netmail.css';
+        wp_enqueue_style('cm-fido-netmail', CM_FIDO_URL . 'assets/cm-fido-netmail.css', [], is_file($path) ? (string) filemtime($path) : CM_FIDO_VERSION);
+    }
+
+    public static function dispatch_route(): void
+    {
+        $route = (string) get_query_var('cm_fido_route');
+        if (!in_array($route, ['packet-bulletins', 'packet-bulletin-area', 'packet-bulletin-message'], true)) {
+            return;
+        }
+        if (!is_user_logged_in()) {
+            auth_redirect();
+        }
+        $settings = get_option(CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Settings::defaults());
+        if (empty($settings['enable_packet_mail'])) {
+            status_header(404);
+            nocache_headers();
+            get_header();
+            echo '<main class="cm-fido-packet-home"><div class="cm-fido-packet-content"><section class="cm-fido-packet-pages"><h1>' . esc_html__('Packet station unavailable', 'cm-fido') . '</h1><p>' . esc_html__('Amateur Radio Packet Mail is currently disabled.', 'cm-fido') . '</p></section></div></main>';
+            get_footer();
+            exit;
+        }
+
+        $area = null;
+        $message = null;
+        if ($route !== 'packet-bulletins') {
+            $tag = strtoupper(trim(sanitize_text_field((string) get_query_var('cm_fido_bulletin_area'))));
+            if (preg_match('/^[A-Z0-9][A-Z0-9_.-]{0,63}$/D', $tag)) {
+                $area = self::find_enabled_area($tag);
+            }
+        }
+        if ($route === 'packet-bulletin-message' && $area) {
+            $message = self::find_bulletin((int) $area->id, absint(get_query_var('cm_fido_bulletin_number')));
+            status_header($message ? 200 : 404);
+        } elseif ($route === 'packet-bulletins' || $area) {
+            status_header(200);
+        } else {
+            status_header(404);
+        }
+        nocache_headers();
+        get_header();
+        echo '<div class="cm-fido-netmail cm-fido-echomail cm-fido-packet-bulletins">';
+        if ($route === 'packet-bulletins') {
+            self::render_areas();
+        } elseif (!$area) {
+            self::render_not_found();
+        } elseif ($route === 'packet-bulletin-area') {
+            self::render_area($area);
+        } else {
+            self::render_message($area, $message);
+        }
+        echo '</div>';
+        get_footer();
+        exit;
+    }
+
+    private static function find_enabled_area(string $tag)
+    {
+        global $wpdb;
+        return $wpdb->get_row($wpdb->prepare(
+            'SELECT id,area_tag,display_name FROM ' . self::areas_table() . ' WHERE area_tag=%s AND enabled=1 LIMIT 1',
+            $tag
+        ));
+    }
+
+    private static function find_bulletin(int $area_id, int $message_number)
+    {
+        global $wpdb;
+        if ($message_number < 1) {
+            return null;
+        }
+        return $wpdb->get_row($wpdb->prepare(
+            'SELECT * FROM ' . self::bulletins_table() . ' WHERE area_id=%d AND message_number=%d LIMIT 1',
+            $area_id,
+            $message_number
+        ));
+    }
+
+    private static function areas_url(): string
+    {
+        return home_url('/cm-fido/packet/bulletins/');
+    }
+
+    private static function area_url(string $tag): string
+    {
+        return home_url('/cm-fido/packet/bulletins/' . rawurlencode($tag) . '/');
+    }
+
+    private static function message_url(string $tag, int $number): string
+    {
+        return home_url('/cm-fido/packet/bulletins/' . rawurlencode($tag) . '/' . $number . '/');
+    }
+
+    private static function format_received(string $received_at): string
+    {
+        if ($received_at === '' || strtotime($received_at . ' UTC') === false) {
+            return $received_at;
+        }
+        return get_date_from_gmt($received_at, get_option('date_format') . ' ' . get_option('time_format'));
+    }
+
+    private static function render_not_found(): void
+    {
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(self::areas_url()) . '">← ' . esc_html__('All bulletin areas', 'cm-fido') . '</a>';
+        echo '<div class="cm-fido-mail-empty">' . esc_html__('That bulletin area or message is not available.', 'cm-fido') . '</div>';
+    }
+
+    private static function render_areas(): void
+    {
+        global $wpdb;
+        $areas = $wpdb->get_results(
+            'SELECT a.id,a.area_tag,a.display_name,COUNT(b.id) AS bulletin_count,MAX(b.received_at) AS latest_received_at
+             FROM ' . self::areas_table() . ' a LEFT JOIN ' . self::bulletins_table() . ' b ON b.area_id=a.id
+             WHERE a.enabled=1 GROUP BY a.id,a.area_tag,a.display_name ORDER BY a.area_tag ASC'
+        );
+        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">← ' . esc_html__('Packet station', 'cm-fido') . '</a><h1>' . esc_html__('Bulletin areas', 'cm-fido') . '</h1><p>' . esc_html__('Browse public bulletins received over the packet network.', 'cm-fido') . '</p></header>';
+        if (!$areas) {
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('No bulletin areas are available yet.', 'cm-fido') . '</div>';
+            return;
+        }
+        echo '<ul class="cm-fido-message-list cm-fido-echo-area-list">';
+        foreach ($areas as $area) {
+            $tag = (string) $area->area_tag;
+            $count = (int) $area->bulletin_count;
+            $latest = $area->latest_received_at !== null ? self::format_received((string) $area->latest_received_at) : '';
+            echo '<li class="cm-fido-message-row"><div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html($tag) . '</span><a class="cm-fido-message-subject" href="' . esc_url(self::area_url($tag)) . '">' . esc_html($area->display_name !== '' ? (string) $area->display_name : $tag) . '</a><p>' . esc_html(sprintf(_n('%s bulletin', '%s bulletins', $count, 'cm-fido'), number_format_i18n($count))) . '</p></div><div class="cm-fido-message-date">' . ($latest !== '' ? esc_html($latest) : esc_html__('No messages yet', 'cm-fido')) . '</div></li>';
+        }
+        echo '</ul>';
+    }
+
+    private static function render_area($area): void
+    {
+        global $wpdb;
+        $page = max(1, absint(get_query_var('cm_fido_bulletin_page')));
+        $rows = $wpdb->get_results($wpdb->prepare(
+            'SELECT id,message_number,from_field,subject,received_at FROM ' . self::bulletins_table() . ' WHERE area_id=%d ORDER BY message_number DESC LIMIT %d OFFSET %d',
+            (int) $area->id,
+            self::PAGE_SIZE,
+            ($page - 1) * self::PAGE_SIZE
+        ));
+        $tag = (string) $area->area_tag;
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(self::areas_url()) . '">← ' . esc_html__('All bulletin areas', 'cm-fido') . '</a>';
+        echo '<header class="cm-fido-mail-heading"><div class="cm-fido-mail-title-row"><div><span class="cm-fido-field-label">' . esc_html($tag) . '</span><h1>' . esc_html($area->display_name !== '' ? (string) $area->display_name : $tag) . '</h1></div></div><p>' . esc_html__('Public packet bulletins, newest first.', 'cm-fido') . '</p></header>';
+        if (!$rows) {
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('There are no bulletins in this area yet.', 'cm-fido') . '</div>';
+            return;
+        }
+        echo '<ul class="cm-fido-message-list">';
+        foreach ($rows as $row) {
+            $number = (int) $row->message_number;
+            $date = self::format_received((string) $row->received_at);
+            echo '<li class="cm-fido-message-row cm-fido-echo-list-row cm-fido-echo-single-row"><span class="cm-fido-echo-message-number">' . esc_html(sprintf(__('Msg #%s', 'cm-fido'), number_format_i18n($number))) . '</span><a class="cm-fido-message-subject" href="' . esc_url(self::message_url($tag, $number)) . '"><span class="cm-fido-echo-subject-text">' . esc_html($row->subject !== '' ? (string) $row->subject : __('(no subject)', 'cm-fido')) . '</span></a><time class="cm-fido-message-date" datetime="' . esc_attr(gmdate('c', strtotime((string) $row->received_at . ' UTC'))) . '">' . esc_html($date) . '</time><span class="cm-fido-echo-sender" title="' . esc_attr((string) $row->from_field) . '">' . esc_html((string) $row->from_field) . '</span></li>';
+        }
+        echo '</ul>';
+        if ($page > 1 || count($rows) === self::PAGE_SIZE) {
+            echo '<nav class="cm-fido-mail-pagination" aria-label="' . esc_attr__('Bulletin pages', 'cm-fido') . '">';
+            if ($page > 1) {
+                echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('cm_fido_bulletin_page', $page - 1, self::area_url($tag))) . '">' . esc_html__('Newer messages', 'cm-fido') . '</a>';
+            }
+            if (count($rows) === self::PAGE_SIZE) {
+                echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('cm_fido_bulletin_page', $page + 1, self::area_url($tag))) . '">' . esc_html__('Older messages', 'cm-fido') . '</a>';
+            }
+            echo '</nav>';
+        }
+    }
+
+    private static function render_message($area, $message): void
+    {
+        $tag = (string) $area->area_tag;
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(self::area_url($tag)) . '">← ' . esc_html__('Back to bulletin area', 'cm-fido') . '</a>';
+        if (!$message) {
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('That bulletin message is not available.', 'cm-fido') . '</div>';
+            return;
+        }
+        $subject = (string) $message->subject !== '' ? (string) $message->subject : __('(no subject)', 'cm-fido');
+        echo '<article class="cm-fido-message-view"><header><p class="cm-fido-field-label">' . esc_html($tag . ' · #' . (int) $message->message_number) . '</p><h1>' . esc_html($subject) . '</h1><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'cm-fido'), (string) $message->from_field, (string) $message->message_date)) . '</p></header>';
+        echo '<dl class="cm-fido-message-meta"><div><dt>' . esc_html__('Received', 'cm-fido') . '</dt><dd>' . esc_html(self::format_received((string) $message->received_at)) . '</dd></div><div><dt>' . esc_html__('Area', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->to_area) . '</dd></div><div><dt>' . esc_html__('BID', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->bid_key) . '</dd></div>';
+        if ((string) $message->source_map_peer !== '') {
+            echo '<div><dt>' . esc_html__('Source peer', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->source_map_peer) . '</dd></div>';
+        }
+        if ((string) $message->at_route !== '') {
+            echo '<div><dt>' . esc_html__('Route', 'cm-fido') . '</dt><dd>' . nl2br(esc_html((string) $message->at_route), false) . '</dd></div>';
+        }
+        echo '</dl><div class="cm-fido-message-body">' . nl2br(esc_html((string) $message->body), false) . '</div>';
+        if ((string) $message->raw_headers !== '') {
+            echo '<details class="cm-fido-bulletin-headers"><summary>' . esc_html__('Message routing and control lines', 'cm-fido') . '</summary><pre>' . esc_html((string) $message->raw_headers) . '</pre></details>';
+        }
+        echo '</article>';
     }
 
     public static function areas_table(): string

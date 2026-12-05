@@ -1118,6 +1118,49 @@
     .cm-fido-packet-page-card { min-height: 8rem; }
 }
 
+.cm-fido-packet-page-card.cm-fido-packet-coming-card {
+    cursor: default;
+    opacity: .9;
+}
+.cm-fido-packet-page-card.cm-fido-packet-coming-card:hover,
+.cm-fido-packet-page-card.cm-fido-packet-coming-card:focus-visible {
+    transform: none;
+    border-color: #496178;
+    color: #f5f8fc;
+    background: linear-gradient(145deg, #263d53, #172c41);
+}
+.cm-fido-packet-coming-card .cm-fido-packet-coming {
+    justify-self: start;
+    margin-top: .8rem;
+    padding: .3rem .6rem;
+    border: 1px solid rgb(147 213 194 / 35%);
+    border-radius: 999px;
+    color: #bce9da;
+    background: rgb(7 29 53 / 24%);
+    font-size: .72rem;
+}
+.cm-fido-packet-bulletins .cm-fido-bulletin-headers {
+    margin: 0 1.5rem 1.5rem;
+    border-top: 1px solid #e3e7eb;
+    color: #56616d;
+}
+.cm-fido-packet-bulletins .cm-fido-bulletin-headers summary {
+    padding: .9rem 0;
+    cursor: pointer;
+    font-weight: 650;
+}
+.cm-fido-packet-bulletins .cm-fido-bulletin-headers pre {
+    max-height: 24rem;
+    overflow: auto;
+    padding: .9rem;
+    border-radius: .45rem;
+    color: #29323b;
+    background: #f5f7f9;
+    font: .84rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
 
 /* Live direct AX.25 link table */
 .cm-fido-packet-route-heading {
