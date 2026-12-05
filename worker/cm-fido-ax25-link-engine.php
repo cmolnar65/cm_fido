@@ -492,16 +492,37 @@ final class CM_FIDO_AX25_Link_Engine
         // NET/ROM I frames have PID 0xCF followed by a 15-byte network header
         // and a 5-byte transport header. Classify them before AX.25 sequence
         // acceptance so an out-of-window frame still identifies the link type.
-        if (strlen($raw) < 36 || ord($raw[15]) !== 0xCF
-            || self::decodeNetromCall(substr($raw, 16, 7)) === null
-            || self::decodeNetromCall(substr($raw, 23, 7)) === null) {
+        if (strlen($raw) < 36 || ord($raw[15]) !== 0xCF) {
             return;
         }
+        $netromDestination = self::decodeNetromCall(substr($raw, 16, 7));
+        $netromSource = self::decodeNetromCall(substr($raw, 23, 7));
+        if ($netromDestination === null || $netromSource === null) {
+            return;
+        }
+        $control = ord($raw[14]);
+        $receivedNs = ($control >> 1) & 0x07;
+        $expectedNs = (int) ($link['vr'] ?? 0);
         $link['netrom_frames_received'] = (int) ($link['netrom_frames_received'] ?? 0) + 1;
         $link['netrom_seen_at'] = gmdate('c');
         if (empty($link['netrom_seen'])) {
             $link['netrom_seen'] = true;
-            $log(['event' => 'netrom_crosslink_seen', 'peer' => $peerCall, 'port' => $this->portNumber]);
+            $log([
+                'event' => 'netrom_crosslink_seen',
+                'peer' => $peerCall,
+                'port' => $this->portNumber,
+                'pid' => '0xCF',
+                'ax25_control' => sprintf('0x%02X', $control),
+                'ax25_ns' => $receivedNs,
+                'ax25_nr' => ($control >> 5) & 0x07,
+                'ax25_expected_ns' => $expectedNs,
+                'ax25_sequence_match' => $receivedNs === $expectedNs,
+                'netrom_l3_destination' => $netromDestination,
+                'netrom_l3_source' => $netromSource,
+                'netrom_ttl' => ord($raw[30]) & 0x0F,
+                'netrom_transport_opcode' => sprintf('0x%02X', ord($raw[35])),
+                'netrom_frame_bytes' => strlen($raw),
+            ]);
         }
     }
 
