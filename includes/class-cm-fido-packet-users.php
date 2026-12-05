@@ -128,7 +128,7 @@ final class CM_FIDO_Packet_Users
             created_at datetime NOT NULL,
             PRIMARY KEY  (id),
             UNIQUE KEY callsign_key (callsign_key),
-            KEY user_status (user_id,claim_status),
+            UNIQUE KEY user_status (user_id,claim_status),
             KEY claim_status (claim_status)
         ) {$collate};");
 
