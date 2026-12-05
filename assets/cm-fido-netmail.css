@@ -1136,6 +1136,10 @@
     background: #d9f7e9;
     color: #14613d;
 }
+.cm-fido-packet-link-state-connecting {
+    background: #fff2d8;
+    color: #76500d;
+}
 .cm-fido-packet-link-state-frame_reject {
     background: #fff0d6;
     color: #8a5111;

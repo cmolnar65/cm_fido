@@ -4,8 +4,8 @@ declare(strict_types=1);
 /**
  * BPQAXIP-compatible UDP receive worker for the amateur-radio packet service.
  *
- * This worker validates AX.25 frames, runs the inbound direct-link engine,
- * and stages the received frames. It is independent of the BinkP listener.
+ * This worker validates AX.25 frames, runs the direct-link engine, and stages
+ * received frames. It is independent of the BinkP listener.
  */
 
 const CM_FIDO_AXIP_MAX_DATAGRAM = 500;
@@ -394,11 +394,18 @@ function cm_fido_axip_load_config(): array
         ];
     }
     $quality = filter_var($port['quality'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 255]]);
+    $frack_ms = filter_var($port['frack'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 100, 'max_range' => 60000]]);
+    $retries = filter_var($port['retries'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 20]]);
+    $reconnect_delay = filter_var($port['reconnect_delay'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 10, 'max_range' => 86400]]);
     return [
         'enabled' => true,
         'nodecall' => trim((string) ($config['nodecall'] ?? '')),
         'nodealias' => trim((string) ($config['nodealias'] ?? '')),
         'port_quality' => $quality === false ? 0 : (int) $quality,
+        'auto_connect' => !array_key_exists('auto_connect', $port) || !empty($port['auto_connect']),
+        'frack_ms' => $frack_ms === false ? 5000 : (int) $frack_ms,
+        'retries' => $retries === false ? 5 : (int) $retries,
+        'reconnect_delay' => $reconnect_delay === false ? 300 : (int) $reconnect_delay,
         'allow_inp3' => !empty($port['allow_inp3']),
         'enable_inp3' => !empty($port['enable_inp3']),
         'listeners' => array_values($listeners),
@@ -512,7 +519,12 @@ function cm_fido_axip_run(array $options): int
         $status_path,
         (bool) $config['allow_inp3'],
         (bool) $config['enable_inp3'],
-        (string) $config['nodealias']
+        (string) $config['nodealias'],
+        240,
+        (bool) $config['auto_connect'],
+        (int) $config['frack_ms'],
+        (int) $config['retries'],
+        (int) $config['reconnect_delay']
     );
     // BPQ's reference defaults are OBSINIT=5 and NODESINTERVAL=15 minutes;
     // network-level tuning will be exposed separately if needed.
@@ -555,7 +567,7 @@ function cm_fido_axip_run(array $options): int
         $read = array_column($sockets, 'socket');
         $write = null;
         $except = null;
-        $selected = @stream_select($read, $write, $except, 1, 0);
+        $selected = @stream_select($read, $write, $except, 0, 250000);
         if ($selected === false) {
             cm_fido_axip_log(['event' => 'socket_select_error'], $log_path, $options['syslog']);
             usleep(100000);
@@ -648,7 +660,7 @@ function cm_fido_axip_run(array $options): int
             }
         }
 
-        $link_engine->tick($send_link_frame, $log_link_event);
+        $link_engine->tick($send_link_frame, $log_link_event, array_keys($peers));
         $now = time();
         if ($now - $last_snapshot >= 2) {
             $route_engine->expire($now);

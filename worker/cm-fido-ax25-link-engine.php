@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * Inbound AX.25 connected-mode engine for direct AX/IP MAP peers.
+ * AX.25 connected-mode engine for direct AX/IP MAP peers.
  *
  * It handles modulo-8 SABM/UA, DISC, I and supervisory frames, plus a bounded
  * stop-and-wait path for opt-in INP3 RTT control messages. Application
@@ -20,8 +20,12 @@ final class CM_FIDO_AX25_Link_Engine
     private $enableInp3;
     private $nodeAlias;
     private $probeInterval;
+    private $autoConnect;
+    private $frackMilliseconds;
+    private $maxConnectRetries;
+    private $reconnectDelay;
 
-    public function __construct(string $localCall, int $portNumber, string $statusPath, bool $allowInp3 = false, bool $enableInp3 = false, string $nodeAlias = '', int $probeInterval = 240)
+    public function __construct(string $localCall, int $portNumber, string $statusPath, bool $allowInp3 = false, bool $enableInp3 = false, string $nodeAlias = '', int $probeInterval = 240, bool $autoConnect = false, int $frackMilliseconds = 5000, int $maxConnectRetries = 5, int $reconnectDelay = 300)
     {
         $this->localCall = self::normalizeCall($localCall);
         $this->portNumber = max(1, min(255, $portNumber));
@@ -31,6 +35,10 @@ final class CM_FIDO_AX25_Link_Engine
         $this->enableInp3 = $enableInp3;
         $this->nodeAlias = substr(trim($nodeAlias), 0, 6);
         $this->probeInterval = max(60, min(3600, $probeInterval));
+        $this->autoConnect = $autoConnect;
+        $this->frackMilliseconds = max(100, min(60000, $frackMilliseconds));
+        $this->maxConnectRetries = max(0, min(20, $maxConnectRetries));
+        $this->reconnectDelay = max(10, min(86400, $reconnectDelay));
     }
 
     public function handle(array $frame, string $peerCall, callable $send, callable $log): void
@@ -54,38 +62,14 @@ final class CM_FIDO_AX25_Link_Engine
         $now = time();
 
         if ($unmasked === 0x2F) { // SABM: start/reset a modulo-8 link.
-            $this->links[$peerCall] = [
-                'state' => 'connected',
-                'direction' => 'inbound',
-                'connected_at' => gmdate('c', $now),
-                'last_heard' => gmdate('c', $now),
-                'last_heard_unix' => $now,
-                'frames_received' => 1,
-                'control_frames_sent' => 0,
-                'retries' => 0,
-                'queue_depth' => 0,
-                'vr' => 0,
-                'vs' => 0,
-                'va' => 0,
-                'remote_busy' => false,
-                'modulo' => 8,
-                'info_frames_sent' => 0,
-                'rtt_replies_received' => 0,
-                'srtt' => null,
-                'remote_srtt' => null,
-                'last_rtt' => null,
-                'next_inp3_probe' => microtime(true) + 2.0,
-                'next_rtt_id' => 0,
-                'pending_rtt_id' => null,
-                'pending_rtt_sent_at' => null,
-                'pending_i_frame' => null,
-                'pending_i_sent_at' => null,
-                'pending_i_ns' => null,
-                'pending_i_retries' => 0,
-                'queued_information' => null,
-            ];
+            $simultaneous = isset($this->links[$peerCall]) && ($this->links[$peerCall]['state'] ?? '') === 'connecting';
+            $this->links[$peerCall] = $this->connectedLink(
+                $this->links[$peerCall] ?? [],
+                $simultaneous ? 'simultaneous' : 'inbound',
+                $now
+            );
             $this->reply($peerCall, $this->links[$peerCall], 0x63 | ($pollFinal ? 0x10 : 0), $send, $log);
-            $log(['event' => 'ax25_link_connected', 'peer' => $peerCall, 'direction' => 'inbound', 'port' => $this->portNumber]);
+            $log(['event' => 'ax25_link_connected', 'peer' => $peerCall, 'direction' => $simultaneous ? 'simultaneous' : 'inbound', 'port' => $this->portNumber]);
             return;
         }
 
@@ -112,21 +96,42 @@ final class CM_FIDO_AX25_Link_Engine
         $link['last_heard_unix'] = $now;
         $link['frames_received']++;
 
+        if ($unmasked === 0x63 && $link['state'] === 'connecting') { // UA completes an outbound SABM attempt.
+            $link['state'] = 'connected';
+            $link['direction'] = 'outbound';
+            $link['connected_at'] = gmdate('c', $now);
+            $link['vr'] = $link['vs'] = $link['va'] = 0;
+            $link['remote_busy'] = false;
+            $link['modulo'] = 8;
+            $link['connect_sent_at'] = null;
+            $link['next_connect_at'] = null;
+            $link['next_inp3_probe'] = microtime(true) + 2.0;
+            $log(['event' => 'ax25_link_connected', 'peer' => $peerCall, 'direction' => 'outbound', 'port' => $this->portNumber]);
+            unset($link);
+            return;
+        }
+
         if ($unmasked === 0x43) { // DISC
             $this->reply($peerCall, $link, 0x63 | ($pollFinal ? 0x10 : 0), $send, $log);
             $link['state'] = 'disconnected';
+            $link['connect_sent_at'] = null;
+            $link['next_connect_at'] = microtime(true) + $this->reconnectDelay;
             $log(['event' => 'ax25_link_disconnected', 'peer' => $peerCall, 'reason' => 'remote_disc']);
             unset($link);
             return;
         }
         if ($unmasked === 0x0F) { // DM
             $link['state'] = 'disconnected';
+            $link['connect_sent_at'] = null;
+            $link['next_connect_at'] = microtime(true) + $this->reconnectDelay;
             $log(['event' => 'ax25_link_disconnected', 'peer' => $peerCall, 'reason' => 'remote_dm']);
             unset($link);
             return;
         }
         if ($unmasked === 0x87) { // FRMR
             $link['state'] = 'frame_reject';
+            $link['connect_sent_at'] = null;
+            $link['next_connect_at'] = microtime(true) + $this->reconnectDelay;
             $log(['event' => 'ax25_link_frame_reject', 'peer' => $peerCall]);
             unset($link);
             return;
@@ -211,7 +216,7 @@ final class CM_FIDO_AX25_Link_Engine
                 'queue_depth' => is_array($link) ? ((!empty($link['pending_i_frame']) || !empty($link['queued_information'])) ? 1 : 0) : null,
                 'retry_percent' => null,
                 'maxframe' => null,
-                'frack' => null,
+                'frack' => $this->frackMilliseconds,
                 'srtt' => is_array($link) ? $link['srtt'] : null,
                 'remote_srtt' => is_array($link) ? $link['remote_srtt'] : null,
                 'last_rtt' => is_array($link) ? $link['last_rtt'] : null,
@@ -227,7 +232,7 @@ final class CM_FIDO_AX25_Link_Engine
             ];
         }
         $snapshot = [
-            'schema_version' => 5,
+            'schema_version' => 6,
             'updated_at' => gmdate('c'),
             'worker_started_at' => $this->startedAt,
             'nodecall' => $this->localCall,
@@ -251,10 +256,53 @@ final class CM_FIDO_AX25_Link_Engine
         @chmod($this->statusPath, 0640);
     }
 
-    /** Run one-second link timers and, when enabled, originate an INP3 probe. */
-    public function tick(callable $send, callable $log): void
+    /** Run connection and link timers and, when enabled, originate an INP3 probe. */
+    public function tick(callable $send, callable $log, array $peerCalls = []): void
     {
         $now = microtime(true);
+        if ($this->autoConnect) {
+            foreach ($peerCalls as $configuredCall) {
+                $peerCall = self::normalizeCall((string) $configuredCall);
+                if ($peerCall === '' || $peerCall === $this->localCall) {
+                    continue;
+                }
+                $link = $this->links[$peerCall] ?? null;
+                if (!is_array($link)) {
+                    $this->startConnection($peerCall, $now, $send, $log);
+                    continue;
+                }
+                if (($link['state'] ?? '') === 'connecting') {
+                    if ($now - (float) ($link['connect_sent_at'] ?? $now) < ($this->frackMilliseconds / 1000)) {
+                        continue;
+                    }
+                    if ((int) ($link['connect_retries'] ?? 0) < $this->maxConnectRetries) {
+                        $link['connect_retries'] = (int) ($link['connect_retries'] ?? 0) + 1;
+                        $link['connect_attempts'] = (int) ($link['connect_attempts'] ?? 1) + 1;
+                        $link['retries'] = (int) ($link['retries'] ?? 0) + 1;
+                        $link['connect_sent_at'] = $now;
+                        if ($send($peerCall, $this->buildCommandFrame($peerCall, 0x3F))) {
+                            $link['control_frames_sent']++;
+                            $log(['event' => 'ax25_link_initiation_retry', 'peer' => $peerCall, 'retry' => $link['connect_retries']]);
+                        } else {
+                            $log(['event' => 'ax25_link_initiation_send_failed', 'peer' => $peerCall, 'retry' => $link['connect_retries']]);
+                        }
+                        $this->links[$peerCall] = $link;
+                    } else {
+                        $link['state'] = 'disconnected';
+                        $link['connect_sent_at'] = null;
+                        $link['next_connect_at'] = $now + $this->reconnectDelay;
+                        $this->links[$peerCall] = $link;
+                        $log(['event' => 'ax25_link_initiation_exhausted', 'peer' => $peerCall, 'attempts' => (int) ($link['connect_attempts'] ?? 1), 'retry_delay' => $this->reconnectDelay]);
+                    }
+                    continue;
+                }
+                if (in_array(($link['state'] ?? ''), ['disconnected', 'frame_reject'], true)
+                    && $now >= (float) ($link['next_connect_at'] ?? 0)) {
+                    $this->startConnection($peerCall, $now, $send, $log);
+                }
+            }
+        }
+
         foreach ($this->links as $peerCall => &$link) {
             if (($link['state'] ?? '') !== 'connected') {
                 continue;
@@ -290,6 +338,63 @@ final class CM_FIDO_AX25_Link_Engine
             }
         }
         unset($link);
+    }
+
+    private function startConnection(string $peerCall, float $now, callable $send, callable $log): void
+    {
+        $link = $this->emptyLink();
+        $link['state'] = 'connecting';
+        $link['direction'] = 'outbound';
+        $link['last_heard'] = '';
+        $link['last_heard_unix'] = 0;
+        $link['retries'] = 0;
+        $link['connect_attempts'] = 1;
+        $link['connect_retries'] = 0;
+        $link['connect_sent_at'] = $now;
+        $link['next_connect_at'] = null;
+        $frame = $this->buildCommandFrame($peerCall, 0x3F); // SABM command with P bit set.
+        if ($send($peerCall, $frame)) {
+            $link['control_frames_sent'] = 1;
+            $log(['event' => 'ax25_link_initiation_sent', 'peer' => $peerCall, 'port' => $this->portNumber]);
+        } else {
+            $log(['event' => 'ax25_link_initiation_send_failed', 'peer' => $peerCall, 'retry' => 0]);
+        }
+        $this->links[$peerCall] = $link;
+    }
+
+    private function connectedLink(array $previous, string $direction, int $now): array
+    {
+        $link = array_merge($this->emptyLink(), $previous);
+        $wasConnecting = ($previous['state'] ?? '') === 'connecting';
+        $link['state'] = 'connected';
+        $link['direction'] = $direction;
+        $link['connected_at'] = gmdate('c', $now);
+        $link['last_heard'] = gmdate('c', $now);
+        $link['last_heard_unix'] = $now;
+        $counterSource = $wasConnecting ? $previous : [];
+        $link['frames_received'] = (int) ($counterSource['frames_received'] ?? 0) + 1;
+        $link['control_frames_sent'] = (int) ($counterSource['control_frames_sent'] ?? 0);
+        $link['retries'] = $wasConnecting ? (int) ($previous['retries'] ?? 0) : 0;
+        $link['queue_depth'] = 0;
+        $link['vr'] = $link['vs'] = $link['va'] = 0;
+        $link['remote_busy'] = false;
+        $link['modulo'] = 8;
+        $link['info_frames_sent'] = 0;
+        $link['rtt_replies_received'] = 0;
+        $link['srtt'] = null;
+        $link['remote_srtt'] = null;
+        $link['last_rtt'] = null;
+        $link['next_inp3_probe'] = microtime(true) + 2.0;
+        $link['pending_rtt_id'] = null;
+        $link['pending_rtt_sent_at'] = null;
+        $link['pending_i_frame'] = null;
+        $link['pending_i_sent_at'] = null;
+        $link['pending_i_ns'] = null;
+        $link['pending_i_retries'] = 0;
+        $link['queued_information'] = null;
+        $link['connect_sent_at'] = null;
+        $link['next_connect_at'] = null;
+        return $link;
     }
 
     private function acknowledgeInformation(array &$link, int $nr): void
@@ -468,6 +573,15 @@ final class CM_FIDO_AX25_Link_Engine
         return $body . chr($fcs & 0xFF) . chr(($fcs >> 8) & 0xFF);
     }
 
+    private function buildCommandFrame(string $peerCall, int $control): string
+    {
+        $destination = self::encodeAddress($peerCall, false, true);
+        $source = self::encodeAddress($this->localCall, true, false);
+        $body = $destination . $source . chr($control & 0xFF);
+        $fcs = (~cm_fido_axip_crc($body)) & 0xFFFF;
+        return $body . chr($fcs & 0xFF) . chr(($fcs >> 8) & 0xFF);
+    }
+
     private static function encodeAddress(string $callsign, bool $last, bool $command): string
     {
         $parts = explode('-', strtoupper($callsign), 2);
@@ -515,6 +629,10 @@ final class CM_FIDO_AX25_Link_Engine
             'pending_i_ns' => null,
             'pending_i_retries' => 0,
             'queued_information' => null,
+            'connect_attempts' => 0,
+            'connect_retries' => 0,
+            'connect_sent_at' => null,
+            'next_connect_at' => null,
         ];
     }
 

@@ -1404,7 +1404,7 @@ final class CM_FIDO_Messages
         $status_contents = is_readable($status_path) ? @file_get_contents($status_path) : false;
         $snapshot = is_string($status_contents) ? json_decode($status_contents, true) : null;
         $updated = is_array($snapshot) ? strtotime((string) ($snapshot['updated_at'] ?? '')) : false;
-        $fresh = is_array($snapshot) && (int) ($snapshot['schema_version'] ?? 0) >= 5 && $updated !== false && (time() - $updated) <= 45;
+        $fresh = is_array($snapshot) && (int) ($snapshot['schema_version'] ?? 0) >= 6 && $updated !== false && (time() - $updated) <= 45;
         $runtime_peers = $fresh && is_array($snapshot['peers'] ?? null) ? $snapshot['peers'] : [];
         $runtime_port = $fresh ? (string) max(1, (int) ($snapshot['port'] ?? 1)) : 'N/A';
         $format_metric = static function ($value): string {
@@ -1438,6 +1438,7 @@ final class CM_FIDO_Messages
                 $state = $fresh ? (string) ($peer['state'] ?? 'waiting') : 'unavailable';
                 $state_labels = [
                     'connected' => __('Connected', 'cm-fido'),
+                    'connecting' => __('Connecting', 'cm-fido'),
                     'disconnected' => __('Disconnected', 'cm-fido'),
                     'frame_reject' => __('Frame reject', 'cm-fido'),
                     'waiting' => __('Not connected', 'cm-fido'),
@@ -1468,7 +1469,7 @@ final class CM_FIDO_Messages
             }
         }
         echo '</tbody></table></div>';
-        echo '<p class="cm-fido-packet-route-note">' . esc_html__('Node count is the number of distinct destinations with a usable advertised route through this peer among the best three candidates. Frames accepted counts validated frames successfully queued, including UI ID and NODES broadcasts; Link frames RX counts frames observed on the inbound connected-mode link. SRTT values are measured in 10 ms protocol ticks and displayed as milliseconds; local SRTT uses LinBPQ’s 80/20 smoothing. Remote SRTT is learned only from a valid INP3 request. N/A means the value has not been learned or is not calculated. NET/ROM entries age out using BPQ reference defaults (OBSINIT 5 × NODESINTERVAL 15 minutes). INP3 probes require ENABLEINP3; ALLOWINP3 accepts and echoes peer requests. The worker only exchanges RTT messages on existing modulo-8 links; it does not initiate AX.25 links, forward RIFs, or expose packet contents. Runtime data resets when the worker restarts.', 'cm-fido') . '</p>';
+        echo '<p class="cm-fido-packet-route-note">' . esc_html__('Node count is the number of distinct destinations with a usable advertised route through this peer among the best three candidates. Frames accepted counts validated frames successfully queued, including UI ID and NODES broadcasts; Link frames RX counts frames observed on a connected-mode link. Enabled automatic initiation sends SABM to enabled UDP MAP peers. FRACK controls the SABM retry interval, RETRIES controls retries per attempt cycle, and Link retry delay controls the wait before another cycle. MAP KEEPALIVE remains a separate UDP transport keepalive. SRTT values are measured in 10 ms protocol ticks and displayed as milliseconds; local SRTT uses LinBPQ’s 80/20 smoothing. Remote SRTT is learned only from a valid INP3 request. N/A means the value has not been learned or is not calculated. NET/ROM entries age out using BPQ reference defaults (OBSINIT 5 × NODESINTERVAL 15 minutes). INP3 probes require ENABLEINP3; ALLOWINP3 accepts and echoes peer requests. The worker does not forward RIFs or expose packet contents. Runtime data resets when the worker restarts.', 'cm-fido') . '</p>';
         echo '<a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">← ' . esc_html__('Return to packet station', 'cm-fido') . '</a>';
         echo '<script>window.setTimeout(function(){window.location.reload();},15000);</script>';
         echo '</main>';

@@ -50,6 +50,8 @@ final class CM_FIDO_Packet_Mail_Settings
                 'paclen' => '',
                 'resptime' => '',
                 'retries' => '',
+                'auto_connect' => 1,
+                'reconnect_delay' => 300,
                 'unproto' => '',
                 'bcall' => '',
                 'config_enabled' => 1,
@@ -148,6 +150,13 @@ final class CM_FIDO_Packet_Mail_Settings
         $port['mheard'] = self::checkbox_value($port_input['mheard'] ?? null);
         $port['allow_inp3'] = self::checkbox_value($port_input['allow_inp3'] ?? null);
         $port['enable_inp3'] = self::checkbox_value($port_input['enable_inp3'] ?? null);
+        $port['auto_connect'] = self::checkbox_value($port_input['auto_connect'] ?? null);
+        $reconnect_delay = self::bounded_integer($port_input['reconnect_delay'] ?? null, 10, 86400);
+        if ($reconnect_delay === null) {
+            add_settings_error(self::OPTION_NAME, 'invalid_reconnect_delay', __('Link retry delay must be between 10 and 86400 seconds; the previous value was kept.', 'cm-fido'));
+        } else {
+            $port['reconnect_delay'] = $reconnect_delay;
+        }
         $port['minqual'] = self::clean_text_rows($port_input['minqual'] ?? [], 16, 10);
         $port['broadcasts'] = self::clean_text_rows($port_input['broadcasts'] ?? [], 16, 100, true);
         $port['udp_ports'] = self::clean_udp_ports($port_input['udp_ports'] ?? []);
@@ -263,7 +272,7 @@ final class CM_FIDO_Packet_Mail_Settings
         ?>
         <div class="wrap cm-fido-packet-mail-settings">
             <h1><?php echo esc_html__('Packet Mail Settings', 'cm-fido'); ?></h1>
-            <p><?php echo esc_html__('These values are stored separately from BinkP settings. The UDP worker is managed as a separate system service and does not modify BinkP. It validates and queues frames, handles inbound modulo-8 links, reads NET/ROM route broadcasts, and can exchange INP3 link RTT messages when enabled.', 'cm-fido'); ?></p>
+            <p><?php echo esc_html__('These values are stored separately from BinkP settings. The UDP worker is managed as a separate system service and does not modify BinkP. It validates and queues frames, initiates and accepts modulo-8 links, reads NET/ROM route broadcasts, and can exchange INP3 link RTT messages when enabled.', 'cm-fido'); ?></p>
             <?php settings_errors(self::OPTION_NAME); ?>
             <form action="options.php" method="post">
                 <?php settings_fields(self::OPTION_GROUP); ?>
@@ -293,10 +302,12 @@ final class CM_FIDO_Packet_Mail_Settings
                     <?php self::render_port_text_row('QUALITY', 'quality', $port['quality'], 16); ?>
                     <?php self::render_port_rows('MINQUAL', 'minqual', $port['minqual'], __('This directive appears more than once in the reference block.', 'cm-fido')); ?>
                     <?php self::render_port_text_row('MAXFRAME', 'maxframe', $port['maxframe'], 16); ?>
-                    <?php self::render_port_text_row('FRACK', 'frack', $port['frack'], 16); ?>
+                    <?php self::render_port_text_row('FRACK', 'frack', $port['frack'], 16, __('SABM retry timeout in milliseconds. Defaults to 5000 ms when blank.', 'cm-fido')); ?>
                     <?php self::render_port_text_row('PACLEN', 'paclen', $port['paclen'], 16); ?>
                     <?php self::render_port_text_row('RESPTIME', 'resptime', $port['resptime'], 16); ?>
-                    <?php self::render_port_text_row('RETRIES', 'retries', $port['retries'], 16); ?>
+                    <?php self::render_port_text_row('RETRIES', 'retries', $port['retries'], 16, __('Maximum SABM retransmissions in one attempt cycle. Defaults to 5 when blank.', 'cm-fido')); ?>
+                    <?php self::render_checkbox_row('Automatic link initiation', 'auto_connect', $port['auto_connect'], __('Initiate an AX.25 link to every enabled UDP MAP peer and reconnect after a link closes.', 'cm-fido'), true); ?>
+                    <?php self::render_port_number_row('Link retry delay (seconds)', 'reconnect_delay', (int) $port['reconnect_delay'], 10, 86400, __('After FRACK retries are exhausted or a link closes, wait this long before starting a new SABM attempt cycle. FRACK sets the interval within a cycle; RETRIES sets its retry count.', 'cm-fido')); ?>
                     <?php self::render_port_text_row('UNPROTO', 'unproto', $port['unproto'], 64); ?>
                     <?php self::render_port_text_row('BCALL', 'bcall', $port['bcall'], 16); ?>
                     <?php self::render_checkbox_row('CONFIG block', 'config_enabled', $port['config_enabled'], __('Include the driver configuration block.', 'cm-fido'), true); ?>
@@ -324,11 +335,23 @@ final class CM_FIDO_Packet_Mail_Settings
         echo '<p class="description">' . esc_html($description) . '</p></td></tr>';
     }
 
-    private static function render_port_text_row(string $label, string $key, string $value, int $max): void
+    private static function render_port_text_row(string $label, string $key, string $value, int $max, string $description = ''): void
     {
         $name = self::OPTION_NAME . '[port1][' . $key . ']';
         echo '<tr><th scope="row"><label for="cm-fido-port1-' . esc_attr($key) . '">' . esc_html($label) . '</label></th><td>';
-        printf('<input id="cm-fido-port1-%1$s" class="regular-text" name="%2$s" type="text" maxlength="%3$d" value="%4$s" /></td></tr>', esc_attr($key), esc_attr($name), $max, esc_attr($value));
+        printf('<input id="cm-fido-port1-%1$s" class="regular-text" name="%2$s" type="text" maxlength="%3$d" value="%4$s" />', esc_attr($key), esc_attr($name), $max, esc_attr($value));
+        if ($description !== '') {
+            echo '<p class="description">' . esc_html($description) . '</p>';
+        }
+        echo '</td></tr>';
+    }
+
+    private static function render_port_number_row(string $label, string $key, int $value, int $min, int $max, string $description): void
+    {
+        $name = self::OPTION_NAME . '[port1][' . $key . ']';
+        echo '<tr><th scope="row"><label for="cm-fido-port1-' . esc_attr($key) . '">' . esc_html($label) . '</label></th><td>';
+        printf('<input id="cm-fido-port1-%1$s" class="small-text" name="%2$s" type="number" min="%3$d" max="%4$d" value="%5$d" />', esc_attr($key), esc_attr($name), $min, $max, $value);
+        echo '<p class="description">' . esc_html($description) . '</p></td></tr>';
     }
 
     private static function render_checkbox_row(string $label, string $key, $value, string $description, bool $port = false): void
