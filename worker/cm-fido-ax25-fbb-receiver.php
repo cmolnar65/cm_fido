@@ -7,7 +7,7 @@ require_once __DIR__ . '/class-cm-fido-fbb-decoder.php';
  * Receive FBB binary blocks carried in AX.25 connected-mode I frames.
  *
  * B1 (CRC and LZHUF) and B2 message envelopes are decoded before completed
- * content is staged for the later toss/validation phase. Personal and NTS
+ * bulletins are tossed into numbered areas. Personal and NTS
  * messages remain in the private deferred-message table for future handlers.
  */
 final class CM_FIDO_AX25_FBB_Receiver
@@ -22,6 +22,7 @@ final class CM_FIDO_AX25_FBB_Receiver
     private $sessions = [];
     private $log;
     private $sendText;
+    private $lastTossAttempt = 0;
 
     public function __construct(string $localCall, string $spoolDirectory, callable $sendText, callable $log)
     {
@@ -36,6 +37,7 @@ final class CM_FIDO_AX25_FBB_Receiver
         if (is_dir($this->sessionDirectory)) {
             @chmod($this->sessionDirectory, 0750);
         }
+        $this->tossPendingBulletins();
     }
 
     /**
@@ -49,6 +51,9 @@ final class CM_FIDO_AX25_FBB_Receiver
         $peerCall = self::normalizeCall($peerCall);
         if ($peerCall === '' || $information === '' || !class_exists('wpdb')) {
             return [];
+        }
+        if (time() - $this->lastTossAttempt >= 15) {
+            $this->tossPendingBulletins();
         }
         $state = $this->loadSession($peerCall);
         $state['peer'] = $peerCall;
@@ -624,14 +629,19 @@ final class CM_FIDO_AX25_FBB_Receiver
             if ($table !== '' && (string) ($existing['source_map_peer'] ?? '') === $peerCall) {
                 $stored = $wpdb->get_var($wpdb->prepare("SELECT raw_message FROM {$table} WHERE id = %d", (int) $existing['storage_id']));
                 if (is_string($stored) && hash_equals(hash('sha256', $stored), hash('sha256', $rawMessage))) {
+                    if ($type === 'B' && $table === CM_FIDO_Packet_Bulletins::incoming_table()) {
+                        $this->tossIncomingBulletin((int) $existing['storage_id']);
+                    }
                     return true;
                 }
             }
             return false;
         }
         $now = current_time('mysql', true);
-        $wpdb->query('START TRANSACTION');
         try {
+            if ($wpdb->query('START TRANSACTION') === false) {
+                throw new RuntimeException('Could not begin FBB storage transaction.');
+            }
             if ($type === 'B') {
                 $ok = $wpdb->insert(CM_FIDO_Packet_Bulletins::incoming_table(), [
                     'bid_key' => $bidKey,
@@ -684,13 +694,265 @@ final class CM_FIDO_AX25_FBB_Receiver
                 $wpdb->query('ROLLBACK');
                 return false;
             }
-            $wpdb->query('COMMIT');
-            $this->recordEvent($bidKey, $type, $type === 'B' ? 'bulletin_staged' : 'deferred_message_staged', $peerCall, (string) ($proposal['from'] ?? ''), 'Complete FBB message stored for its next processing phase.');
-            ($this->log)(['event' => 'packet_fbb_message_staged', 'peer' => $peerCall, 'message_type' => $type, 'bid' => $bidKey, 'storage' => $storageType]);
+            if ($wpdb->query('COMMIT') === false) {
+                throw new RuntimeException('Could not commit FBB storage transaction.');
+            }
+            if ($type === 'B') {
+                if (!$this->tossIncomingBulletin($storageId)) {
+                    ($this->log)(['event' => 'packet_fbb_bulletin_toss_pending', 'peer' => $peerCall, 'bid' => $bidKey]);
+                }
+            } else {
+                $this->recordEvent($bidKey, $type, 'deferred_message_staged', $peerCall, (string) ($proposal['from'] ?? ''), 'Complete FBB message stored in the private deferred queue.');
+                ($this->log)(['event' => 'packet_fbb_message_staged', 'peer' => $peerCall, 'message_type' => $type, 'bid' => $bidKey, 'storage' => $storageType]);
+            }
             return true;
         } catch (Throwable $error) {
             $wpdb->query('ROLLBACK');
             ($this->log)(['event' => 'packet_fbb_storage_error', 'peer' => $peerCall, 'message_type' => $type]);
+            return false;
+        }
+    }
+
+    /** Retry complete bulletin rows left pending by a temporary database failure. */
+    private function tossPendingBulletins(): void
+    {
+        global $wpdb;
+        $this->lastTossAttempt = time();
+        if (!class_exists('CM_FIDO_Packet_Bulletins') || !isset($wpdb) || !is_object($wpdb)) {
+            return;
+        }
+        $rows = $wpdb->get_col('SELECT id FROM ' . CM_FIDO_Packet_Bulletins::incoming_table() . " WHERE state = 'pending_toss' ORDER BY id ASC LIMIT 100");
+        foreach ((array) $rows as $id) {
+            $this->tossIncomingBulletin((int) $id);
+        }
+    }
+
+    /**
+     * Move one durable incoming row to a bulletin area or quarantine it.
+     * The area counter, bulletin, BID state, audit event, and queue deletion
+     * commit together so retries cannot create duplicate message numbers.
+     */
+    private function tossIncomingBulletin(int $incomingId): bool
+    {
+        global $wpdb;
+        $incomingTable = CM_FIDO_Packet_Bulletins::incoming_table();
+        $row = $wpdb->get_row($wpdb->prepare(
+            "SELECT * FROM {$incomingTable} WHERE id = %d AND state = 'pending_toss'",
+            $incomingId
+        ), ARRAY_A);
+        if (!is_array($row)) {
+            return true;
+        }
+
+        $bidKey = (string) ($row['bid_key'] ?? '');
+        $peerCall = (string) ($row['source_map_peer'] ?? '');
+        $sourceBbs = (string) ($row['source_bbs'] ?? '');
+        $rawMessage = (string) ($row['raw_message'] ?? '');
+        $proposal = [
+            'bid_key' => $bidKey,
+            'type' => 'B',
+            'from' => (string) ($row['from_field'] ?? ''),
+            'to' => (string) ($row['to_field'] ?? ''),
+            'at' => (string) ($row['at_route'] ?? ''),
+            'subject' => (string) ($row['subject'] ?? ''),
+            'message_date' => '',
+            'raw_headers' => '',
+            'body' => '',
+        ];
+        try {
+            $headerEnd = strpos($rawMessage, "\r\n\r\n");
+            if ($headerEnd === false) {
+                $headerEnd = strpos($rawMessage, "\n\n");
+            }
+            $headerText = $headerEnd === false ? '' : substr($rawMessage, 0, $headerEnd);
+            $looksLikeB2 = $headerText !== ''
+                && preg_match('/^MID\s*:/im', $headerText)
+                && preg_match('/^TYPE\s*:/im', $headerText)
+                && preg_match('/^BODY\s*:/im', $headerText);
+            if ($looksLikeB2) {
+                $proposal = $this->decodeB2Envelope($rawMessage, ['bid_key' => $bidKey]);
+                if (strtoupper((string) ($proposal['type'] ?? '')) !== 'B') {
+                    throw new RuntimeException('Stored B2 envelope is not a bulletin.');
+                }
+            } else {
+                [$proposal['subject'], $proposal['body']] = self::splitSubject($rawMessage);
+                $proposal['raw_headers'] = self::extractHeaderText((string) $proposal['body']);
+            }
+            $proposal['from'] = (string) ($row['from_field'] ?? ($proposal['from'] ?? ''));
+            $proposal['to'] = (string) ($row['to_field'] ?? ($proposal['to'] ?? ''));
+            $proposal['at'] = (string) ($row['at_route'] ?? ($proposal['at'] ?? ''));
+            $proposal['subject'] = self::limit((string) ($row['subject'] ?? ($proposal['subject'] ?? '')), 255);
+            if ($looksLikeB2) {
+                // Keep the B2 date and body, while honoring the already stored proposal fields.
+                $proposal['message_date'] = self::limit((string) ($proposal['message_date'] ?? ''), 64);
+            }
+            if (!isset($proposal['raw_headers']) || $proposal['raw_headers'] === '') {
+                $proposal['raw_headers'] = self::extractHeaderText((string) ($proposal['body'] ?? ''));
+            }
+            if (!isset($proposal['body']) || !is_string($proposal['body'])) {
+                throw new RuntimeException('Bulletin body could not be decoded.');
+            }
+        } catch (Throwable $error) {
+            $proposal['reason'] = 'invalid_message';
+            $proposal['detail'] = 'The completed bulletin could not be parsed safely.';
+            $proposal['subject'] = self::limit((string) ($row['subject'] ?? ''), 255);
+            $proposal['raw_headers'] = $headerText;
+            $proposal['body'] = '';
+            $proposal['message_date'] = '';
+        }
+
+        $areaTag = strtoupper(trim((string) ($row['to_field'] ?? '')));
+        $invalidArea = !preg_match('/^[A-Z0-9][A-Z0-9_.-]{0,63}$/D', $areaTag);
+        $invalidMessage = isset($proposal['reason']);
+        $now = current_time('mysql', true);
+        try {
+            if ($wpdb->query('START TRANSACTION') === false) {
+                throw new RuntimeException('Could not begin bulletin toss transaction.');
+            }
+            $bid = $wpdb->get_row($wpdb->prepare(
+                'SELECT state, storage_type, storage_id FROM ' . CM_FIDO_Packet_Bulletins::bids_table() . ' WHERE bid_key = %s FOR UPDATE',
+                $bidKey
+            ), ARRAY_A);
+            if (!is_array($bid)) {
+                throw new RuntimeException('BID reservation is missing.');
+            }
+            if ((string) ($bid['state'] ?? '') !== 'pending_toss'
+                || (string) ($bid['storage_type'] ?? '') !== 'incoming'
+                || (int) ($bid['storage_id'] ?? 0) !== $incomingId) {
+                if (in_array((string) ($bid['state'] ?? ''), ['stored', 'quarantined'], true)) {
+                    if ($wpdb->delete($incomingTable, ['id' => $incomingId]) !== 1) {
+                        throw new RuntimeException('Could not discard duplicate pending bulletin row.');
+                    }
+                    if (!$this->recordEvent($bidKey, 'B', 'duplicate_discarded', $peerCall, $sourceBbs, 'A pending bulletin row referenced a BID already stored; duplicate content discarded.')) {
+                        throw new RuntimeException('Could not record duplicate bulletin event.');
+                    }
+                    if ($wpdb->query('COMMIT') === false) {
+                        throw new RuntimeException('Could not commit duplicate bulletin cleanup.');
+                    }
+                    ($this->log)(['event' => 'packet_fbb_duplicate_discarded', 'peer' => $peerCall, 'message_type' => 'B', 'bid' => $bidKey]);
+                    return true;
+                }
+                throw new RuntimeException('BID reservation does not match the pending bulletin.');
+            }
+
+            if ($invalidMessage || $invalidArea) {
+                $reason = $invalidMessage ? 'invalid_message' : 'invalid_area';
+                $detail = $invalidMessage
+                    ? (string) ($proposal['detail'] ?? 'The completed bulletin could not be parsed safely.')
+                    : 'Bulletin area tag is invalid; no area was created.';
+                $quarantined = $wpdb->insert(CM_FIDO_Packet_Bulletins::quarantine_table(), [
+                    'message_type' => 'B',
+                    'bid' => $bidKey,
+                    'area_tag' => self::limit($areaTag, 64),
+                    'reason' => $reason,
+                    'detail' => $detail,
+                    'message_metadata' => wp_json_encode([
+                        'from' => (string) ($proposal['from'] ?? ''),
+                        'to' => (string) ($row['to_field'] ?? ''),
+                        'at' => (string) ($row['at_route'] ?? ''),
+                        'subject' => (string) ($proposal['subject'] ?? ''),
+                        'source_map_peer' => $peerCall,
+                    ]),
+                    'raw_headers' => (string) ($proposal['raw_headers'] ?? ''),
+                    'raw_message' => $rawMessage,
+                    'source_map_peer' => $peerCall,
+                    'source_bbs' => self::limit($sourceBbs, 32),
+                    'received_at' => (string) ($row['received_at'] ?? $now),
+                ]);
+                if ($quarantined !== 1) {
+                    throw new RuntimeException('Could not store bulletin quarantine row.');
+                }
+                $quarantineId = (int) $wpdb->insert_id;
+                if ($wpdb->update(CM_FIDO_Packet_Bulletins::bids_table(), [
+                    'storage_type' => 'quarantine',
+                    'storage_id' => $quarantineId,
+                    'state' => 'quarantined',
+                    'updated_at' => $now,
+                ], ['bid_key' => $bidKey, 'state' => 'pending_toss']) !== 1) {
+                    throw new RuntimeException('Could not finalize quarantined BID.');
+                }
+                if ($wpdb->delete($incomingTable, ['id' => $incomingId]) !== 1) {
+                    throw new RuntimeException('Could not remove tossed input row.');
+                }
+                if (!$this->recordEvent($bidKey, 'B', $reason === 'invalid_area' ? 'invalid_area_quarantined' : 'invalid_message_quarantined', $peerCall, $sourceBbs, $detail)) {
+                    throw new RuntimeException('Could not record bulletin quarantine event.');
+                }
+                if ($wpdb->query('COMMIT') === false) {
+                    throw new RuntimeException('Could not commit bulletin quarantine.');
+                }
+                ($this->log)(['event' => 'packet_fbb_bulletin_quarantined', 'peer' => $peerCall, 'bid' => $bidKey, 'reason' => $reason]);
+                return true;
+            }
+
+            $areasTable = CM_FIDO_Packet_Bulletins::areas_table();
+            $areaInsert = $wpdb->query($wpdb->prepare(
+                "INSERT IGNORE INTO {$areasTable} (area_tag, display_name, enabled, next_message_number, created_at, updated_at) VALUES (%s, %s, 1, 1, %s, %s)",
+                $areaTag,
+                $areaTag,
+                $now,
+                $now
+            ));
+            if ($areaInsert === false) {
+                throw new RuntimeException('Could not create bulletin area.');
+            }
+            $area = $wpdb->get_row($wpdb->prepare(
+                "SELECT id, next_message_number FROM {$areasTable} WHERE area_tag = %s FOR UPDATE",
+                $areaTag
+            ), ARRAY_A);
+            if (!is_array($area)) {
+                throw new RuntimeException('Bulletin area is unavailable after creation.');
+            }
+            $messageNumber = max(1, (int) ($area['next_message_number'] ?? 1));
+            if ($wpdb->update($areasTable, [
+                'next_message_number' => $messageNumber + 1,
+                'updated_at' => $now,
+            ], ['id' => (int) $area['id']]) !== 1) {
+                throw new RuntimeException('Could not advance bulletin area message number.');
+            }
+            $inserted = $wpdb->insert(CM_FIDO_Packet_Bulletins::bulletins_table(), [
+                'area_id' => (int) $area['id'],
+                'message_number' => $messageNumber,
+                'bid_key' => $bidKey,
+                'message_type' => 'B',
+                'from_field' => self::limit((string) ($proposal['from'] ?? ''), 128),
+                'to_area' => $areaTag,
+                'at_route' => self::limit((string) ($row['at_route'] ?? ''), 255),
+                'subject' => self::limit((string) ($proposal['subject'] ?? ''), 255),
+                'message_date' => self::limit((string) ($proposal['message_date'] ?? ''), 64),
+                'body' => (string) ($proposal['body'] ?? ''),
+                'raw_headers' => (string) ($proposal['raw_headers'] ?? ''),
+                'raw_message' => $rawMessage,
+                'source_map_peer' => $peerCall,
+                'source_bbs' => self::limit($sourceBbs, 32),
+                'received_at' => (string) ($row['received_at'] ?? $now),
+                'created_at' => $now,
+            ]);
+            if ($inserted !== 1) {
+                throw new RuntimeException('Could not store bulletin.');
+            }
+            $bulletinId = (int) $wpdb->insert_id;
+            if ($wpdb->update(CM_FIDO_Packet_Bulletins::bids_table(), [
+                'storage_type' => 'bulletin',
+                'storage_id' => $bulletinId,
+                'state' => 'stored',
+                'updated_at' => $now,
+            ], ['bid_key' => $bidKey, 'state' => 'pending_toss']) !== 1) {
+                throw new RuntimeException('Could not finalize bulletin BID.');
+            }
+            if ($wpdb->delete($incomingTable, ['id' => $incomingId]) !== 1) {
+                throw new RuntimeException('Could not remove tossed input row.');
+            }
+            if (!$this->recordEvent($bidKey, 'B', 'bulletin_tossed', $peerCall, $sourceBbs, 'Bulletin stored in area ' . $areaTag . ' as message ' . $messageNumber . '.')) {
+                throw new RuntimeException('Could not record bulletin toss event.');
+            }
+            if ($wpdb->query('COMMIT') === false) {
+                throw new RuntimeException('Could not commit bulletin toss.');
+            }
+            ($this->log)(['event' => 'packet_fbb_bulletin_tossed', 'peer' => $peerCall, 'bid' => $bidKey, 'area' => $areaTag, 'message_number' => $messageNumber]);
+            return true;
+        } catch (Throwable $error) {
+            $wpdb->query('ROLLBACK');
+            ($this->log)(['event' => 'packet_fbb_toss_failed', 'peer' => $peerCall, 'bid' => $bidKey]);
             return false;
         }
     }
@@ -723,10 +985,10 @@ final class CM_FIDO_AX25_FBB_Receiver
         }
     }
 
-    private function recordEvent(string $bidKey, string $type, string $event, string $peerCall, string $sourceBbs, string $detail): void
+    private function recordEvent(string $bidKey, string $type, string $event, string $peerCall, string $sourceBbs, string $detail): bool
     {
         global $wpdb;
-        $wpdb->insert(CM_FIDO_Packet_Bulletins::events_table(), [
+        return $wpdb->insert(CM_FIDO_Packet_Bulletins::events_table(), [
             'bid_key' => $bidKey,
             'message_type' => $type,
             'event_type' => $event,
@@ -734,7 +996,7 @@ final class CM_FIDO_AX25_FBB_Receiver
             'source_bbs' => self::limit($sourceBbs, 32),
             'detail' => $detail,
             'occurred_at' => current_time('mysql', true),
-        ]);
+        ]) === 1;
     }
 
     private function sendGreeting(string $peerCall): void
