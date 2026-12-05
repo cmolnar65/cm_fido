@@ -1,13 +1,14 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/class-cm-fido-fbb-decoder.php';
+
 /**
- * Receive uncompressed FBB message blocks carried in AX.25 connected-mode I frames.
+ * Receive FBB binary blocks carried in AX.25 connected-mode I frames.
  *
- * This is intentionally a receive-only, FBB-basic implementation. It advertises
- * F (blocked ASCII forwarding), but never advertises compressed B/B1/B2 support.
- * Completed B messages are staged for the later toss/validation phase; P and T
- * messages are held privately for their future handlers.
+ * B1 (CRC and LZHUF) and B2 message envelopes are decoded before completed
+ * content is staged for the later toss/validation phase. Personal and NTS
+ * messages remain in the private deferred-message table for future handlers.
  */
 final class CM_FIDO_AX25_FBB_Receiver
 {
@@ -131,6 +132,7 @@ final class CM_FIDO_AX25_FBB_Receiver
                     $this->sendGreeting($peerCall);
                 }
                 $state['remote_sid'] = substr(trim($line), 1, -1);
+                $state['remote_capabilities'] = $this->parseCapabilities($state['remote_sid']);
                 ($this->log)(['event' => 'packet_fbb_sid_received', 'peer' => $peerCall]);
                 continue;
             }
@@ -177,11 +179,7 @@ final class CM_FIDO_AX25_FBB_Receiver
             return;
         }
         if (preg_match('/^FC\s/i', $trimmed)) {
-            // Compressed proposals are explicitly not advertised yet. Reject
-            // them per proposal instead of misreading binary data as text.
-            $state['proposal_checksum'] = ((int) ($state['proposal_checksum'] ?? 0) + array_sum(array_values(unpack('C*', $line . "\r")))) & 0xFF;
-            $state['proposals'][] = ['accepted' => false, 'mark' => '-', 'reason' => 'compression_not_advertised'];
-            ($this->log)(['event' => 'packet_fbb_compressed_proposal_rejected', 'peer' => $peerCall]);
+            $this->addB2Proposal($state, $trimmed, $peerCall);
             return;
         }
         if (preg_match('/^F>/', $trimmed)) {
@@ -189,6 +187,7 @@ final class CM_FIDO_AX25_FBB_Receiver
             return;
         }
         if (strcasecmp($trimmed, 'FF') === 0) {
+            $this->releaseReservations((array) ($state['proposals'] ?? []));
             $this->sendLine($peerCall, "FQ\r");
             ($this->log)(['event' => 'packet_fbb_remote_finished', 'peer' => $peerCall]);
             $state['active'] = false;
@@ -199,6 +198,7 @@ final class CM_FIDO_AX25_FBB_Receiver
             return;
         }
         if (strcasecmp($trimmed, 'FQ') === 0) {
+            $this->releaseReservations((array) ($state['proposals'] ?? []));
             $state['active'] = false;
             $state['phase'] = 'complete';
             $state['safe_queue_ids'] = array_merge($state['safe_queue_ids'], (array) ($state['pending_queue_ids'] ?? []));
@@ -227,6 +227,7 @@ final class CM_FIDO_AX25_FBB_Receiver
             [, $type, $from, $at, $to, $bid, $sizeText] = $parts;
         }
         $type = strtoupper((string) $type);
+        $format = strtoupper((string) $parts[0]);
         $bidKey = in_array(trim((string) $bid), ['', '-'], true) ? '' : self::canonicalBid((string) $bid);
         $size = ctype_digit((string) $sizeText) ? (int) $sizeText : -1;
         $missingBidBulletin = $type === 'B' && $bidKey === '';
@@ -257,12 +258,60 @@ final class CM_FIDO_AX25_FBB_Receiver
             'to' => self::limit((string) $to, 128),
             'bid_key' => $bidKey,
             'size' => $size,
+            'format' => $format,
+            'compressed' => $format === 'FA',
+            'b1_crc' => $format === 'FA',
         ];
         $event = ['event' => 'packet_fbb_proposal_accepted', 'peer' => $peerCall, 'message_type' => $type];
         if ($bidKey !== '') {
             $event['bid'] = $bidKey;
         }
         ($this->log)($event);
+    }
+
+    private function addB2Proposal(array &$state, string $line, string $peerCall): void
+    {
+        $state['proposal_checksum'] = ((int) ($state['proposal_checksum'] ?? 0) + array_sum(array_values(unpack('C*', $line . "\r")))) & 0xFF;
+        $parts = preg_split('/\s+/', trim($line));
+        // B2 proposals use FC <type> <BID> <uncompressed-size> <compressed-size> <offset>.
+        if (!is_array($parts) || count($parts) < 6 || strtoupper((string) $parts[0]) !== 'FC'
+            || strtoupper((string) $parts[1]) !== 'EM') {
+            $state['proposals'][] = ['accepted' => false, 'mark' => '-', 'reason' => 'invalid_b2_proposal'];
+            ($this->log)(['event' => 'packet_fbb_proposal_rejected', 'peer' => $peerCall, 'reason' => 'invalid_b2_proposal']);
+            return;
+        }
+        $bidKey = self::canonicalBid((string) $parts[2]);
+        $uncompressedSize = ctype_digit((string) $parts[3]) ? (int) $parts[3] : -1;
+        $compressedSize = ctype_digit((string) $parts[4]) ? (int) $parts[4] : -1;
+        $offset = ctype_digit((string) $parts[5]) ? (int) $parts[5] : -1;
+        if ($bidKey === '' || $uncompressedSize < 1 || $uncompressedSize > self::MAX_MESSAGE_BYTES
+            || $compressedSize < 1 || $compressedSize > self::MAX_MESSAGE_BYTES + 65536 || $offset !== 0) {
+            $state['proposals'][] = ['accepted' => false, 'mark' => '-', 'reason' => $bidKey === '' ? 'missing_bid' : 'invalid_b2_proposal'];
+            ($this->log)(['event' => $bidKey === '' ? 'packet_fbb_missing_bid_rejected' : 'packet_fbb_proposal_rejected', 'peer' => $peerCall, 'message_type' => 'B2']);
+            return;
+        }
+        if (!$this->reserveBid($bidKey, 'B2', $peerCall, '')) {
+            $state['proposals'][] = ['accepted' => false, 'mark' => '-', 'bid_key' => $bidKey, 'reason' => 'duplicate_bid'];
+            $this->recordEvent($bidKey, 'B2', 'duplicate_rejected', $peerCall, '', 'Duplicate BID refused at proposal.');
+            ($this->log)(['event' => 'packet_fbb_duplicate_rejected', 'peer' => $peerCall, 'message_type' => 'B2', 'bid' => $bidKey]);
+            return;
+        }
+        $state['proposals'][] = [
+            'accepted' => true, 'mark' => '+', 'type' => 'B2', 'from' => '', 'at' => '', 'to' => '',
+            'bid_key' => $bidKey, 'size' => $uncompressedSize, 'format' => 'FC', 'compressed' => true,
+            'b1_crc' => true, 'uncompressed_size' => $uncompressedSize, 'compressed_size' => $compressedSize,
+        ];
+        ($this->log)(['event' => 'packet_fbb_proposal_accepted', 'peer' => $peerCall, 'message_type' => 'B2']);
+    }
+
+    private function parseCapabilities(string $sid): array
+    {
+        $features = strtoupper((string) (preg_replace('/^.*?-[0-9][^\]-]*-/', '', $sid) ?? ''));
+        return [
+            'fbb' => strpos($features, 'F') !== false,
+            'b1' => strpos($features, '1') !== false || strpos($features, '2') !== false,
+            'b2' => strpos($features, '2') !== false,
+        ];
     }
 
     private function finishProposalBlock(array &$state, string $line, string $peerCall): void
@@ -334,38 +383,192 @@ final class CM_FIDO_AX25_FBB_Receiver
         }
         $state['current_proposal'] = $state['proposals'][$indexes[$index]] ?? [];
         $state['current_message'] = '';
+        $state['record_buffer'] = '';
+        $state['binary_payload'] = '';
+        $state['binary_checksum'] = 0;
+        $state['binary_title'] = '';
+        $state['binary_header_received'] = false;
         $state['receiving'] = true;
         $state['phase'] = 'receiving';
     }
 
     private function consumeMessageBytes(array &$state, string $bytes, string $peerCall): void
     {
-        $message = (string) ($state['current_message'] ?? '') . $bytes;
-        while (($terminator = strpos($message, "\x1A")) !== false && !empty($state['receiving'])) {
-            $complete = substr($message, 0, $terminator + 1);
-            $message = substr($message, $terminator + 1);
-            if (!$this->storeCompletedMessage((array) ($state['current_proposal'] ?? []), $complete, $peerCall)) {
-                $state['current_message'] = $complete . $message;
-                $state['receiving'] = true;
-                ($this->log)(['event' => 'packet_fbb_message_store_failed', 'peer' => $peerCall, 'message_type' => (string) (($state['current_proposal']['type'] ?? ''))]);
-                return;
-            }
-            $state['receive_index'] = (int) ($state['receive_index'] ?? 0) + 1;
-            $this->startNextMessage($state);
+        $buffer = (string) ($state['record_buffer'] ?? '') . $bytes;
+        if (strlen($buffer) > self::MAX_MESSAGE_BYTES + 65536) {
+            $this->rejectCurrentTransfer($state, $peerCall, 'record_buffer_limit');
+            return;
         }
-        if (!empty($state['receiving'])) {
-            $proposedSize = (int) (($state['current_proposal']['size'] ?? 0));
-            $messageLimit = min(self::MAX_MESSAGE_BYTES, max(1024, $proposedSize + 1024));
-            if (strlen($message) > $messageLimit) {
-                ($this->log)(['event' => 'packet_fbb_message_too_large', 'peer' => $peerCall]);
-                $this->sendLine($peerCall, "FQ\r");
-                $state = $this->emptySession($peerCall);
-                return;
+        while (!empty($state['receiving']) && $buffer !== '') {
+            $recordType = ord($buffer[0]);
+            if ($recordType === 1 || $recordType === 2) {
+                if (strlen($buffer) < 2) {
+                    break;
+                }
+                $length = ord($buffer[1]);
+                $length = $length === 0 ? 256 : $length;
+                if (strlen($buffer) < $length + 2) {
+                    break;
+                }
+                $record = substr($buffer, 0, $length + 2);
+                $buffer = substr($buffer, $length + 2);
+                $data = substr($record, 2);
+                if ($recordType === 1) {
+                    if (!$this->validateBinaryHeader($data, $state)) {
+                        $this->rejectCurrentTransfer($state, $peerCall, 'invalid_binary_header');
+                        return;
+                    }
+                    $state['binary_payload'] = '';
+                    $state['binary_checksum'] = 0;
+                    $state['binary_header_received'] = true;
+                    continue;
+                }
+                if (empty($state['binary_header_received'])) {
+                    $this->rejectCurrentTransfer($state, $peerCall, 'data_before_binary_header');
+                    return;
+                }
+                $state['binary_payload'] = (string) ($state['binary_payload'] ?? '') . $data;
+                $state['binary_checksum'] = ((int) ($state['binary_checksum'] ?? 0) + array_sum(array_values(unpack('C*', $data)))) & 0xFF;
+                if (strlen((string) $state['binary_payload']) > self::MAX_MESSAGE_BYTES + 65536) {
+                    $this->rejectCurrentTransfer($state, $peerCall, 'encoded_payload_limit');
+                    return;
+                }
+                continue;
             }
-            $state['current_message'] = $message;
-        } elseif ($message !== '') {
-            $this->consumeCommandBytes($state, $message, $peerCall);
+            if ($recordType === 4) {
+                if (strlen($buffer) < 2) {
+                    break;
+                }
+                if (empty($state['binary_header_received'])) {
+                    $this->rejectCurrentTransfer($state, $peerCall, 'end_before_binary_header');
+                    return;
+                }
+                $checksum = ord($buffer[1]);
+                $buffer = substr($buffer, 2);
+                $state['binary_checksum'] = ((int) ($state['binary_checksum'] ?? 0) + $checksum) & 0xFF;
+                if ($state['binary_checksum'] !== 0) {
+                    $this->rejectCurrentTransfer($state, $peerCall, 'binary_checksum_failed');
+                    return;
+                }
+                try {
+                    $proposal = (array) ($state['current_proposal'] ?? []);
+                    $encoded = (string) ($state['binary_payload'] ?? '');
+                    $decoded = CM_FIDO_FBB_Decoder::decode(
+                        $encoded,
+                        !empty($proposal['b1_crc']),
+                        !empty($proposal['compressed']),
+                        self::MAX_MESSAGE_BYTES
+                    );
+                    if (strtoupper((string) ($proposal['format'] ?? '')) === 'FC') {
+                        $expectedCompressed = (int) ($proposal['compressed_size'] ?? -1);
+                        if (!in_array($expectedCompressed, [strlen($encoded), max(0, strlen($encoded) - 6)], true)
+                            || strlen($decoded) !== (int) ($proposal['uncompressed_size'] ?? -1)) {
+                            throw new RuntimeException('B2 proposal sizes do not match its payload.');
+                        }
+                        $proposal = $this->decodeB2Envelope($decoded, $proposal);
+                    } elseif (strlen($decoded) !== (int) ($proposal['size'] ?? -1)) {
+                        throw new RuntimeException('Decoded FBB message size does not match its proposal.');
+                    }
+                    if (!$this->storeCompletedMessage($proposal, $decoded, $peerCall)) {
+                        ($this->log)(['event' => 'packet_fbb_message_store_failed', 'peer' => $peerCall, 'message_type' => (string) ($proposal['type'] ?? '')]);
+                        $this->rejectCurrentTransfer($state, $peerCall, 'storage_failed');
+                        return;
+                    }
+                } catch (Throwable $error) {
+                    $this->rejectCurrentTransfer($state, $peerCall, 'decode_or_validation_failed');
+                    return;
+                }
+                $state['receive_index'] = (int) ($state['receive_index'] ?? 0) + 1;
+                $this->startNextMessage($state);
+                continue;
+            }
+            $this->rejectCurrentTransfer($state, $peerCall, 'unknown_record_type');
+            return;
         }
+        $state['record_buffer'] = $buffer;
+        if (empty($state['receiving']) && $buffer !== '') {
+            $state['record_buffer'] = '';
+            $this->consumeCommandBytes($state, $buffer, $peerCall);
+        }
+    }
+
+    private function validateBinaryHeader(string $header, array &$state): bool
+    {
+        if (!empty($state['binary_header_received'])) {
+            return false;
+        }
+        $nul = strpos($header, "\0");
+        if ($nul === false || strlen($header) < $nul + 8) {
+            return false;
+        }
+        $title = substr($header, 0, $nul);
+        $offsetText = substr($header, $nul + 1, 6);
+        if ($header[$nul + 7] !== "\0" || !ctype_digit($offsetText) || (int) $offsetText !== 0) {
+            return false;
+        }
+        $state['binary_title'] = self::limit($title, 255);
+        $state['binary_payload'] = '';
+        $state['binary_checksum'] = 0;
+        $state['binary_header_received'] = true;
+        return true;
+    }
+
+    private function decodeB2Envelope(string $message, array $proposal): array
+    {
+        $separator = strpos($message, "\r\n\r\n");
+        $separatorLength = 4;
+        if ($separator === false) {
+            $separator = strpos($message, "\n\n");
+            $separatorLength = 2;
+        }
+        if ($separator === false) {
+            throw new RuntimeException('B2 message has no header/body separator.');
+        }
+        $headerText = substr($message, 0, $separator);
+        $body = substr($message, $separator + $separatorLength);
+        $headers = [];
+        foreach (preg_split('/\r?\n/', $headerText) ?: [] as $line) {
+            $colon = strpos($line, ':');
+            if ($colon === false) {
+                continue;
+            }
+            $name = strtoupper(trim(substr($line, 0, $colon)));
+            $headers[$name] = trim(substr($line, $colon + 1));
+        }
+        $mid = self::canonicalBid((string) ($headers['MID'] ?? ''));
+        $bodyLength = ctype_digit((string) ($headers['BODY'] ?? '')) ? (int) $headers['BODY'] : -1;
+        $typeText = strtoupper((string) ($headers['TYPE'] ?? ''));
+        $type = strpos($typeText, 'BULLETIN') !== false ? 'B'
+            : (strpos($typeText, 'TRAFFIC') !== false ? 'T' : (strpos($typeText, 'PRIVATE') !== false ? 'P' : ''));
+        if ($mid === '' || !hash_equals((string) ($proposal['bid_key'] ?? ''), $mid)
+            || $bodyLength !== strlen($body) || !in_array($type, ['B', 'P', 'T'], true)) {
+            throw new RuntimeException('B2 MID, type, or body length is invalid.');
+        }
+        $to = (string) ($headers['TO'] ?? '');
+        $area = $to;
+        $at = '';
+        if (strpos($to, '@') !== false) {
+            [$area, $at] = array_pad(explode('@', $to, 2), 2, '');
+        }
+        $proposal['type'] = $type;
+        $proposal['from'] = self::limit((string) ($headers['FROM'] ?? ''), 128);
+        $proposal['to'] = self::limit($type === 'B' ? $area : $to, 128);
+        $proposal['at'] = self::limit($at, 255);
+        $proposal['subject'] = self::limit((string) ($headers['SUBJECT'] ?? ''), 255);
+        $proposal['message_date'] = self::limit((string) ($headers['DATE'] ?? ''), 64);
+        $proposal['raw_headers'] = $headerText;
+        $proposal['body'] = $body;
+        $proposal['b2'] = true;
+        $proposal['message_size'] = strlen($message);
+        return $proposal;
+    }
+
+    private function rejectCurrentTransfer(array &$state, string $peerCall, string $reason): void
+    {
+        $this->releaseReservations((array) ($state['proposals'] ?? []));
+        ($this->log)(['event' => 'packet_fbb_transfer_rejected', 'peer' => $peerCall, 'reason' => $reason]);
+        $this->sendLine($peerCall, "FQ\r");
+        $state = $this->emptySession($peerCall);
     }
 
     private function storeCompletedMessage(array $proposal, string $rawMessage, string $peerCall): bool
@@ -407,7 +610,9 @@ final class CM_FIDO_AX25_FBB_Receiver
             ($this->log)(['event' => 'packet_fbb_missing_bid_quarantined', 'peer' => $peerCall, 'message_type' => $type]);
             return true;
         }
-        [$subject, $body] = self::splitSubject($rawMessage);
+        [$subject, $body] = !empty($proposal['b2'])
+            ? [(string) ($proposal['subject'] ?? ''), (string) ($proposal['body'] ?? '')]
+            : self::splitSubject($rawMessage);
         $existing = $wpdb->get_row($wpdb->prepare(
             'SELECT storage_type, storage_id, state, source_map_peer FROM ' . CM_FIDO_Packet_Bulletins::bids_table() . ' WHERE bid_key = %s',
             $bidKey
@@ -435,7 +640,7 @@ final class CM_FIDO_AX25_FBB_Receiver
                     'to_field' => (string) ($proposal['to'] ?? ''),
                     'at_route' => (string) ($proposal['at'] ?? ''),
                     'subject' => self::limit($subject, 255),
-                    'proposal_size' => (int) ($proposal['size'] ?? 0),
+                    'proposal_size' => (int) ($proposal['size'] ?? $proposal['message_size'] ?? 0),
                     'raw_message' => $rawMessage,
                     'source_map_peer' => $peerCall,
                     'source_bbs' => self::limit((string) ($proposal['from'] ?? ''), 32),
@@ -452,8 +657,8 @@ final class CM_FIDO_AX25_FBB_Receiver
                     'to_field' => (string) ($proposal['to'] ?? ''),
                     'at_route' => (string) ($proposal['at'] ?? ''),
                     'subject' => self::limit($subject, 255),
-                    'message_date' => '',
-                    'raw_headers' => self::extractHeaderText($body),
+                    'message_date' => (string) ($proposal['message_date'] ?? ''),
+                    'raw_headers' => (string) ($proposal['raw_headers'] ?? self::extractHeaderText($body)),
                     'raw_message' => $rawMessage,
                     'source_map_peer' => $peerCall,
                     'source_bbs' => self::limit((string) ($proposal['from'] ?? ''), 32),
@@ -469,6 +674,7 @@ final class CM_FIDO_AX25_FBB_Receiver
             }
             $storageId = (int) $wpdb->insert_id;
             $updated = $wpdb->update(CM_FIDO_Packet_Bulletins::bids_table(), [
+                'message_type' => $type,
                 'storage_type' => $storageType,
                 'storage_id' => $storageId,
                 'state' => $state,
@@ -533,10 +739,8 @@ final class CM_FIDO_AX25_FBB_Receiver
 
     private function sendGreeting(string $peerCall): void
     {
-        // BPQ advertises its system ID followed by a human-readable prompt.
-        // We advertise F (ASCII blocked forwarding) only; compressed formats
-        // are intentionally absent until their decoders are available.
-        $this->sendLine($peerCall, '[BPQ-0.1.1.0-F]' . "\r" . 'de ' . $this->bbsName . ">\r\n");
+        // B2 includes B1's CRC and LZHUF block encoding. F enables FBB proposals.
+        $this->sendLine($peerCall, '[BPQ-0.1.1.0-B2F]' . "\r" . 'de ' . $this->bbsName . ">\r\n");
     }
 
     private function sendLine(string $peerCall, string $text): void
@@ -548,8 +752,10 @@ final class CM_FIDO_AX25_FBB_Receiver
     {
         if (isset($this->sessions[$peerCall])) {
             $state = $this->sessions[$peerCall];
-            $message = base64_decode((string) ($state['current_message_base64'] ?? ''), true);
-            $state['current_message'] = is_string($message) ? $message : '';
+            foreach (['current_message', 'record_buffer', 'binary_payload'] as $field) {
+                $decoded = base64_decode((string) ($state[$field . '_base64'] ?? ''), true);
+                $state[$field] = is_string($decoded) ? $decoded : '';
+            }
             return $state;
         }
         $path = $this->sessionPath($peerCall);
@@ -559,8 +765,10 @@ final class CM_FIDO_AX25_FBB_Receiver
             $state = $this->emptySession($peerCall);
         }
         $state['line_buffer'] = isset($state['line_buffer']) ? (string) $state['line_buffer'] : '';
-        $message = base64_decode((string) ($state['current_message_base64'] ?? ''), true);
-        $state['current_message'] = is_string($message) ? $message : '';
+        foreach (['current_message', 'record_buffer', 'binary_payload'] as $field) {
+            $decoded = base64_decode((string) ($state[$field . '_base64'] ?? ''), true);
+            $state[$field] = is_string($decoded) ? $decoded : '';
+        }
         $state['pending_queue_ids'] = array_values(array_unique((array) ($state['pending_queue_ids'] ?? [])));
         $this->sessions[$peerCall] = $state;
         return $state;
@@ -569,8 +777,10 @@ final class CM_FIDO_AX25_FBB_Receiver
     private function saveSession(string $peerCall, array $state): bool
     {
         $state['peer'] = $peerCall;
-        $state['current_message_base64'] = base64_encode((string) ($state['current_message'] ?? ''));
-        unset($state['current_message']);
+        foreach (['current_message', 'record_buffer', 'binary_payload'] as $field) {
+            $state[$field . '_base64'] = base64_encode((string) ($state[$field] ?? ''));
+            unset($state[$field]);
+        }
         $path = $this->sessionPath($peerCall);
         if (!is_dir($this->sessionDirectory) && !@mkdir($this->sessionDirectory, 0750, true)) {
             return false;
@@ -608,7 +818,13 @@ final class CM_FIDO_AX25_FBB_Receiver
             'receive_index' => 0,
             'receiving' => false,
             'current_message' => '',
+            'record_buffer' => '',
+            'binary_payload' => '',
+            'binary_checksum' => 0,
+            'binary_title' => '',
+            'binary_header_received' => false,
             'current_proposal' => [],
+            'remote_capabilities' => [],
             'pending_queue_ids' => [],
             'updated_at' => gmdate('c'),
         ];
@@ -648,6 +864,11 @@ final class CM_FIDO_AX25_FBB_Receiver
     private static function canonicalBid(string $bid): string
     {
         $bid = strtoupper(trim($bid));
+        // BPQ strips optional @MPS@R relay decoration from BIDs before
+        // duplicate lookup; keep the same global duplicate-key behavior.
+        if (strpos($bid, '@') !== false) {
+            $bid = explode('@', $bid, 2)[0];
+        }
         if ($bid === '' || strlen($bid) > 12 || preg_match('/[\x00-\x20\x7F]/', $bid)) {
             return '';
         }
