@@ -443,6 +443,7 @@ function cm_fido_axip_load_config(): array
     return [
         'enabled' => true,
         'nodecall' => trim((string) ($config['nodecall'] ?? '')),
+        'idmsg' => substr((string) ($config['idmsg'] ?? ''), 0, 511),
         'nodealias' => trim((string) ($config['nodealias'] ?? '')),
         'port_quality' => $quality === false ? 0 : (int) $quality,
         'auto_connect' => !array_key_exists('auto_connect', $port) || !empty($port['auto_connect']),
@@ -911,9 +912,20 @@ function cm_fido_axip_run(array $options): int
                         $fbb_handled_ids = array_merge($fbb_handled_ids, $fbb_receiver->handleInformation($peer_call, $information, $queue_id));
                     };
                     $was_connected = $link_engine->isConnected($callsign);
+                    $is_inbound_sabm = (((int) ($frame['control'] ?? -1) & 0xEF) === 0x2F);
                     $link_engine->handle($frame, $callsign, $send_link_frame, $log_link_event, $on_information);
                     if (!$was_connected && $link_engine->isConnected($callsign)) {
                         $fbb_receiver->onLinkConnected($callsign);
+                        $idmsg = preg_replace('/\r\n?|\n/', "\r", (string) ($config['idmsg'] ?? ''));
+                        $idmsg = is_string($idmsg) ? $idmsg : '';
+                        if ($is_inbound_sabm && trim($idmsg, "\r") !== '') {
+                            $idmsg = rtrim($idmsg, "\r") . "\r";
+                            if ($link_engine->sendApplication($callsign, $idmsg)) {
+                                $log_link_event(['event' => 'ax25_idmsg_queued', 'peer' => $callsign, 'bytes' => strlen($idmsg)]);
+                            } else {
+                                $log_link_event(['event' => 'ax25_idmsg_queue_failed', 'peer' => $callsign, 'bytes' => strlen($idmsg)]);
+                            }
+                        }
                     }
                     if ($link_engine->isConnected($callsign)) {
                         $route_engine->handleTraffic($frame);
