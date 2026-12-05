@@ -634,11 +634,17 @@ function cm_fido_axip_legacy_record_is_handled(array $record, string $local_call
         if ($destination === 'ID') {
             return true;
         }
-        if (!in_array($destination, ['NODES', strtoupper($local_call)], true)) {
+        $digipeaters = (array) ($record['digipeaters'] ?? []);
+        $addressCount = (int) ($record['address_count'] ?? (2 + count($digipeaters)));
+        if ($destination === strtoupper($local_call) && $addressCount === 2
+            && in_array($control & 0xEF, [0x2F, 0x63, 0x43, 0x0F, 0x87], true)) {
+            return true;
+        }
+        if ($destination !== 'NODES') {
             return false;
         }
         $raw = base64_decode((string) ($record['frame_base64'] ?? ''), true);
-        $offset = (2 + count((array) ($record['digipeaters'] ?? []))) * 7;
+        $offset = (2 + count($digipeaters)) * 7;
         if (!is_string($raw) || strlen($raw) < $offset + 9 || ord($raw[$offset + 1]) !== 0xCF) {
             return false;
         }
@@ -648,7 +654,7 @@ function cm_fido_axip_legacy_record_is_handled(array $record, string $local_call
     if (($control & 0x03) === 0x01) {
         return in_array($control & 0x0F, [0x01, 0x05, 0x09], true);
     }
-    return ($control & 0x03) === 0x03 && in_array($control & 0xEF, [0x2F, 0x63, 0x43, 0x0F, 0x87], true);
+    return false;
 }
 
 /** Periodically clear temp files, old successful records, and handled legacy records. */
