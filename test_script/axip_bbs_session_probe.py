@@ -139,6 +139,17 @@ class Probe:
         self.prompt_seen = False
         self.transcript = bytearray()
         self.peer = (args.host, args.port)
+        try:
+            self.expected_source_ips = {
+                result[4][0]
+                for result in socket.getaddrinfo(args.host, args.port, socket.AF_INET, socket.SOCK_DGRAM)
+            }
+        except OSError as error:
+            self.sock.close()
+            raise OSError(f"Could not resolve target host {args.host!r}: {error}") from error
+        if not self.expected_source_ips:
+            self.sock.close()
+            raise OSError(f"Target host {args.host!r} has no IPv4 address")
 
     @staticmethod
     def show_payload(data: bytes) -> None:
@@ -186,6 +197,9 @@ class Probe:
             f"({len(data)} bytes incl. FCS)"
         )
 
+        if frame["source"] != self.remote_call:
+            print(f"  ignored: AX.25 source {frame['source']} is not target {self.remote_call}")
+            return
         if frame["destination"].split("-")[0] != self.local_call.split("-")[0]:
             print("  ignored: frame is addressed to a different station")
             return
@@ -237,11 +251,9 @@ class Probe:
                 data, source = self.sock.recvfrom(4096)
             except socket.timeout:
                 continue
-            if source[0] != self.args.host:
-                # DNS names may resolve to an address different from the textual
-                # input. Do not reject replies: the peer's UDP endpoint is learned
-                # from the authenticated AX.25 MAP callsign by the worker.
-                pass
+            if source[0] not in self.expected_source_ips or source[1] != self.args.port:
+                print(f"RX ignored UDP from unrelated endpoint {source[0]}:{source[1]}")
+                continue
             self.handle_datagram(data)
             if not self.connected:
                 continue
