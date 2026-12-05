@@ -1705,6 +1705,7 @@ final class CM_FIDO_Messages
             echo '<div class="cm-fido-packet-page-card cm-fido-packet-coming-card" aria-disabled="true"><span class="cm-fido-packet-page-icon" aria-hidden="true">⌁</span><span class="cm-fido-packet-page-title">' . esc_html__('NTS', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('National Traffic System messages are not available here yet.', 'cm-fido') . '</span><span class="cm-fido-packet-coming">' . esc_html__('Coming later', 'cm-fido') . '</span></div>';
             echo '</div></section>';
         }
+        echo '<p class="cm-fido-packet-profile-link"><a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/packet/profile/')) . '">' . esc_html__('Set up or update your packet user profile', 'cm-fido') . '</a></p>';
         echo '<a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/')) . '">← ' . esc_html__('Return to Fido BBS', 'cm-fido') . '</a>';
         echo '</div></main>';
     }

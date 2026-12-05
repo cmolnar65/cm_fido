@@ -1,0 +1,579 @@
+<?php
+/**
+ * Packet user profiles, callsign claims, and administrator approval.
+ *
+ * @package CM_FIDO
+ */
+defined('ABSPATH') || exit;
+
+final class CM_FIDO_Packet_Users
+{
+    private const DB_VERSION = '1';
+    private const DB_VERSION_OPTION = 'cm_fido_packet_users_db_version';
+    private const ROUTE_VERSION = '1';
+    private const ROUTE_VERSION_OPTION = 'cm_fido_packet_users_route_version';
+    private const ROUTE = 'packet-profile';
+
+    public static function init(): void
+    {
+        add_action('init', [self::class, 'register_routes'], 1);
+        add_filter('query_vars', [self::class, 'query_vars']);
+        add_action('init', [self::class, 'maybe_install'], 0);
+        add_action('template_redirect', [self::class, 'dispatch_route'], 3);
+        add_action('wp_enqueue_scripts', [self::class, 'enqueue_assets'], 100);
+        add_action('admin_menu', [self::class, 'add_admin_menu']);
+        add_action('admin_post_cm_fido_packet_profile_save', [self::class, 'save_profile']);
+        add_action('admin_post_cm_fido_packet_user_approve', [self::class, 'approve_profile']);
+        add_action('admin_post_cm_fido_packet_user_reject', [self::class, 'reject_profile']);
+        add_action('admin_post_cm_fido_packet_user_flags', [self::class, 'save_admin_flags']);
+    }
+
+    public static function activate(): void
+    {
+        self::install_tables();
+        self::register_routes();
+        flush_rewrite_rules(false);
+        update_option(self::ROUTE_VERSION_OPTION, self::ROUTE_VERSION, false);
+    }
+
+    public static function maybe_install(): void
+    {
+        if (get_option(self::DB_VERSION_OPTION) !== self::DB_VERSION) {
+            self::install_tables();
+        }
+        if (get_option(self::ROUTE_VERSION_OPTION) !== self::ROUTE_VERSION) {
+            self::register_routes();
+            flush_rewrite_rules(false);
+            update_option(self::ROUTE_VERSION_OPTION, self::ROUTE_VERSION, false);
+        }
+    }
+
+    private static function profiles_table(): string
+    {
+        global $wpdb;
+        return $wpdb->prefix . 'cm_fido_packet_users';
+    }
+
+    private static function callsigns_table(): string
+    {
+        global $wpdb;
+        return $wpdb->prefix . 'cm_fido_packet_callsigns';
+    }
+
+    private static function install_tables(): void
+    {
+        global $wpdb;
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        $collate = $wpdb->get_charset_collate();
+        $profiles = self::profiles_table();
+        $callsigns = self::callsigns_table();
+
+        dbDelta("CREATE TABLE {$profiles} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            user_id bigint(20) unsigned NOT NULL,
+            callsign varchar(128) NOT NULL DEFAULT '',
+            requested_callsign varchar(128) NOT NULL DEFAULT '',
+            full_name varchar(128) NOT NULL DEFAULT '',
+            city_state varchar(128) NOT NULL DEFAULT '',
+            postal_code varchar(32) NOT NULL DEFAULT '',
+            home_bbs varchar(128) NOT NULL DEFAULT '',
+            approval_status varchar(16) NOT NULL DEFAULT 'pending',
+            expert tinyint(1) unsigned NOT NULL DEFAULT 0,
+            hold_messages tinyint(1) unsigned NOT NULL DEFAULT 0,
+            permit_email tinyint(1) unsigned NOT NULL DEFAULT 0,
+            allow_sending_bulls tinyint(1) unsigned NOT NULL DEFAULT 0,
+            bbs_user tinyint(1) unsigned NOT NULL DEFAULT 0,
+            pms_user tinyint(1) unsigned NOT NULL DEFAULT 0,
+            sysop_user tinyint(1) unsigned NOT NULL DEFAULT 0,
+            excluded tinyint(1) unsigned NOT NULL DEFAULT 0,
+            include_sysop_msgs_lm tinyint(1) unsigned NOT NULL DEFAULT 0,
+            redirect_to_rms tinyint(1) unsigned NOT NULL DEFAULT 0,
+            aprs_mail_for_ssid varchar(2) NOT NULL DEFAULT '',
+            rms_express_user tinyint(1) unsigned NOT NULL DEFAULT 0,
+            ssid_1 varchar(2) NOT NULL DEFAULT '',
+            ssid_2 varchar(2) NOT NULL DEFAULT '',
+            ssid_3 varchar(2) NOT NULL DEFAULT '',
+            ssid_4 varchar(2) NOT NULL DEFAULT '',
+            dont_add_winlink tinyint(1) unsigned NOT NULL DEFAULT 0,
+            nts_mps tinyint(1) unsigned NOT NULL DEFAULT 0,
+            connects_in bigint(20) unsigned NOT NULL DEFAULT 0,
+            connects_out bigint(20) unsigned NOT NULL DEFAULT 0,
+            messages_in bigint(20) unsigned NOT NULL DEFAULT 0,
+            messages_out bigint(20) unsigned NOT NULL DEFAULT 0,
+            rejects_in bigint(20) unsigned NOT NULL DEFAULT 0,
+            rejects_out bigint(20) unsigned NOT NULL DEFAULT 0,
+            bytes_in bigint(20) unsigned NOT NULL DEFAULT 0,
+            bytes_out bigint(20) unsigned NOT NULL DEFAULT 0,
+            last_connect_at datetime NULL,
+            last_listed bigint(20) unsigned NOT NULL DEFAULT 0,
+            submitted_at datetime NULL,
+            approved_at datetime NULL,
+            approved_by bigint(20) unsigned NULL,
+            rejected_at datetime NULL,
+            updated_at datetime NOT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY user_id (user_id),
+            KEY approval_status (approval_status),
+            KEY callsign (callsign),
+            KEY requested_callsign (requested_callsign)
+        ) {$collate};");
+
+        dbDelta("CREATE TABLE {$callsigns} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            user_id bigint(20) unsigned NOT NULL,
+            callsign varchar(128) NOT NULL,
+            callsign_key varchar(128) NOT NULL,
+            claim_status varchar(16) NOT NULL DEFAULT 'pending',
+            created_at datetime NOT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY callsign_key (callsign_key),
+            KEY user_status (user_id,claim_status),
+            KEY claim_status (claim_status)
+        ) {$collate};");
+
+        update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);
+    }
+
+    public static function register_routes(): void
+    {
+        add_rewrite_rule('^cm-fido/packet/profile/?$', 'index.php?cm_fido_packet_profile=1', 'top');
+    }
+
+    public static function query_vars(array $vars): array
+    {
+        $vars[] = 'cm_fido_packet_profile';
+        return $vars;
+    }
+
+    public static function enqueue_assets(): void
+    {
+        if (!get_query_var('cm_fido_packet_profile')) {
+            return;
+        }
+        $path = CM_FIDO_DIR . 'assets/cm-fido-netmail.css';
+        $version = is_file($path) ? (string) filemtime($path) : CM_FIDO_VERSION;
+        wp_enqueue_style('cm-fido-netmail', CM_FIDO_URL . 'assets/cm-fido-netmail.css', [], $version);
+    }
+
+    public static function dispatch_route(): void
+    {
+        if (!get_query_var('cm_fido_packet_profile')) {
+            return;
+        }
+        if (!is_user_logged_in()) {
+            auth_redirect();
+        }
+        $settings = get_option(CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Settings::defaults());
+        if (!is_array($settings) || empty($settings['enable_packet_mail'])) {
+            status_header(404);
+            nocache_headers();
+            get_header();
+            echo '<main class="cm-fido-packet-home"><div class="cm-fido-packet-content"><section class="cm-fido-packet-pages"><h1>' . esc_html__('Packet station unavailable', 'cm-fido') . '</h1><p>' . esc_html__('Amateur Radio Packet Mail is currently disabled.', 'cm-fido') . '</p></section></div></main>';
+            get_footer();
+            exit;
+        }
+        status_header(200);
+        nocache_headers();
+        get_header();
+        self::render_profile();
+        get_footer();
+        exit;
+    }
+
+    private static function profile_for_user(int $user_id): ?object
+    {
+        global $wpdb;
+        $row = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::profiles_table() . ' WHERE user_id=%d LIMIT 1', $user_id));
+        return is_object($row) ? $row : null;
+    }
+
+    private static function claims_for_user(int $user_id): array
+    {
+        global $wpdb;
+        $rows = $wpdb->get_results($wpdb->prepare('SELECT * FROM ' . self::callsigns_table() . ' WHERE user_id=%d ORDER BY id ASC', $user_id));
+        return is_array($rows) ? $rows : [];
+    }
+
+    private static function render_profile(): void
+    {
+        $user_id = get_current_user_id();
+        $profile = self::profile_for_user($user_id);
+        $callsign_value = $profile
+            ? ((string) $profile->requested_callsign !== '' ? (string) $profile->requested_callsign : (string) $profile->callsign)
+            : '';
+        $status = $profile ? (string) $profile->approval_status : 'incomplete';
+        $notice_key = 'cm_fido_packet_profile_notice_' . $user_id;
+        $notice = get_transient($notice_key);
+        if (is_array($notice)) {
+            delete_transient($notice_key);
+        }
+
+        echo '<main class="cm-fido-netmail cm-fido-packet-profile">';
+        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">← ' . esc_html__('Packet station', 'cm-fido') . '</a><h1>' . esc_html__('Packet user profile', 'cm-fido') . '</h1>';
+        if (is_array($notice) && isset($notice['message'])) {
+            echo '<p class="' . esc_attr(($notice['type'] ?? '') === 'success' ? 'cm-fido-compose-success' : 'cm-fido-compose-error') . '" role="status">' . esc_html((string) $notice['message']) . '</p>';
+        }
+        if ($status === 'approved') {
+            echo '<p>' . esc_html__('Your packet profile is approved. You may send when the packet Personal Mail service is available.', 'cm-fido') . '</p>';
+        } elseif ($status === 'pending') {
+            echo '<p>' . esc_html__('Your profile is awaiting administrator approval. Packet sending remains unavailable until approval.', 'cm-fido') . '</p>';
+        } elseif ($status === 'rejected') {
+            echo '<p>' . esc_html__('Your previous profile request was not approved. Update the information and resubmit it for review.', 'cm-fido') . '</p>';
+        } else {
+            echo '<p>' . esc_html__('Complete this profile and submit it for administrator approval before packet sending can be enabled.', 'cm-fido') . '</p>';
+        }
+        echo '</header>';
+        echo '<form class="cm-fido-compose-form" action="' . esc_url(admin_url('admin-post.php')) . '" method="post">';
+        echo '<input type="hidden" name="action" value="cm_fido_packet_profile_save" />';
+        wp_nonce_field('cm_fido_packet_profile_save');
+        self::render_profile_field('callsign', __('Callsign', 'cm-fido'), $callsign_value, 128, __('Enter your base callsign only. Do not enter an SSID. International callsign formats, including /, are accepted; letters will be changed to uppercase.', 'cm-fido'), true);
+        self::render_profile_field('full_name', __('Name', 'cm-fido'), (string) ($profile->full_name ?? ''), 128, '', true);
+        self::render_profile_field('city_state', __('City / State', 'cm-fido'), (string) ($profile->city_state ?? ''), 128, '', true);
+        self::render_profile_field('postal_code', __('ZIP / Postal Code', 'cm-fido'), (string) ($profile->postal_code ?? ''), 32, __('Letters and numbers are accepted.', 'cm-fido'), true);
+        self::render_profile_field('home_bbs', __('Home BBS', 'cm-fido'), (string) ($profile->home_bbs ?? ''), 128, __('Letters will be changed to uppercase.', 'cm-fido'), true);
+        echo '<fieldset><legend>' . esc_html__('User preferences', 'cm-fido') . '</legend>';
+        self::render_user_checkbox('expert', __('Expert', 'cm-fido'), !empty($profile->expert));
+        self::render_user_checkbox('hold_messages', __('Hold Messages', 'cm-fido'), !empty($profile->hold_messages));
+        echo '</fieldset>';
+        echo '<p><strong>' . esc_html__('Authentication', 'cm-fido') . '</strong> ' . esc_html__('Use your WordPress account password. This profile does not create or store a separate packet password.', 'cm-fido') . '</p>';
+        submit_button(__('Save and submit for approval', 'cm-fido'));
+        echo '</form>';
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">← ' . esc_html__('Return to Packet Station', 'cm-fido') . '</a>';
+        echo '</main>';
+    }
+
+    private static function render_profile_field(string $key, string $label, string $value, int $max, string $help, bool $required): void
+    {
+        echo '<p><label for="cm-fido-profile-' . esc_attr($key) . '">' . esc_html($label) . '</label><br />';
+        echo '<input class="regular-text" id="cm-fido-profile-' . esc_attr($key) . '" name="' . esc_attr($key) . '" type="text" maxlength="' . esc_attr((string) $max) . '" value="' . esc_attr($value) . '"' . ($required ? ' required' : '') . ' />';
+        if ($help !== '') {
+            echo '<br /><span class="description">' . esc_html($help) . '</span>';
+        }
+        echo '</p>';
+    }
+
+    private static function render_user_checkbox(string $key, string $label, bool $checked): void
+    {
+        echo '<p><label><input type="checkbox" name="' . esc_attr($key) . '" value="1"' . checked($checked, true, false) . ' /> ' . esc_html($label) . '</label></p>';
+    }
+
+    public static function save_profile(): void
+    {
+        if (!is_user_logged_in()) {
+            auth_redirect();
+        }
+        check_admin_referer('cm_fido_packet_profile_save');
+        $user_id = get_current_user_id();
+        $call = self::clean_call((string) wp_unslash($_POST['callsign'] ?? ''));
+        $name = self::clean_text((string) wp_unslash($_POST['full_name'] ?? ''), 128);
+        $city_state = self::clean_text((string) wp_unslash($_POST['city_state'] ?? ''), 128);
+        $postal = self::clean_text((string) wp_unslash($_POST['postal_code'] ?? ''), 32);
+        $home_bbs = strtoupper(self::clean_text((string) wp_unslash($_POST['home_bbs'] ?? ''), 128));
+        if ($call === '' || $name === '' || $city_state === '' || $postal === '' || $home_bbs === '') {
+            self::set_notice($user_id, 'error', __('Please complete all packet profile fields.', 'cm-fido'));
+            self::redirect_profile();
+        }
+
+        global $wpdb;
+        $profile = self::profile_for_user($user_id);
+        $active = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::callsigns_table() . ' WHERE user_id=%d AND claim_status=%s LIMIT 1', $user_id, 'active'));
+        $pending = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::callsigns_table() . ' WHERE user_id=%d AND claim_status=%s LIMIT 1', $user_id, 'pending'));
+        $same_active = is_object($active) && (string) $active->callsign_key === $call;
+        $existing_claim = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::callsigns_table() . ' WHERE callsign_key=%s LIMIT 1', $call));
+        if (is_object($existing_claim) && (int) $existing_claim->user_id !== $user_id) {
+            self::set_notice($user_id, 'error', __('That callsign is already claimed by another account or is awaiting review.', 'cm-fido'));
+            self::redirect_profile();
+        }
+
+        $now = current_time('mysql', true);
+        $data = [
+            'full_name' => $name,
+            'city_state' => $city_state,
+            'postal_code' => $postal,
+            'home_bbs' => $home_bbs,
+            'expert' => !empty($_POST['expert']) ? 1 : 0,
+            'hold_messages' => !empty($_POST['hold_messages']) ? 1 : 0,
+            'updated_at' => $now,
+        ];
+        $wpdb->query('START TRANSACTION');
+        try {
+            if ($same_active) {
+                if (is_object($pending)) {
+                    $wpdb->delete(self::callsigns_table(), ['id' => (int) $pending->id], ['%d']);
+                }
+                $data['requested_callsign'] = '';
+                $data['callsign'] = (string) $active->callsign;
+            } else {
+                if (is_object($pending) && (string) $pending->callsign_key === $call) {
+                    $data['requested_callsign'] = (string) $pending->callsign;
+                } else {
+                    if (is_object($pending)) {
+                        $wpdb->delete(self::callsigns_table(), ['id' => (int) $pending->id], ['%d']);
+                    }
+                    $inserted = $wpdb->insert(self::callsigns_table(), [
+                        'user_id' => $user_id,
+                        'callsign' => $call,
+                        'callsign_key' => $call,
+                        'claim_status' => 'pending',
+                        'created_at' => $now,
+                    ]);
+                    if ($inserted === false) {
+                        throw new RuntimeException('Callsign claim could not be saved.');
+                    }
+                    $data['requested_callsign'] = $call;
+                }
+                if (is_object($active)) {
+                    $data['callsign'] = (string) $active->callsign;
+                } else {
+                    $data['callsign'] = '';
+                }
+            }
+
+            if ($profile) {
+                if (!is_object($active)) {
+                    $data['approval_status'] = 'pending';
+                    $data['submitted_at'] = $now;
+                    $data['rejected_at'] = null;
+                }
+                $updated = $wpdb->update(self::profiles_table(), $data, ['user_id' => $user_id]);
+                if ($updated === false) {
+                    throw new RuntimeException('Packet profile could not be updated.');
+                }
+            } else {
+                $inserted = $wpdb->insert(self::profiles_table(), array_merge($data, [
+                    'user_id' => $user_id,
+                    'approval_status' => 'pending',
+                    'submitted_at' => $now,
+                ]));
+                if ($inserted === false) {
+                    throw new RuntimeException('Packet profile could not be created.');
+                }
+            }
+            $wpdb->query('COMMIT');
+        } catch (Throwable $error) {
+            $wpdb->query('ROLLBACK');
+            self::set_notice($user_id, 'error', __('The profile could not be saved. Check the callsign and try again.', 'cm-fido'));
+            self::redirect_profile();
+        }
+
+        self::set_notice($user_id, 'success', __('Packet profile saved and submitted for review.', 'cm-fido'));
+        self::redirect_profile();
+    }
+
+    private static function clean_call(string $value): string
+    {
+        $value = sanitize_text_field(trim($value));
+        return strtoupper(substr($value, 0, 128));
+    }
+
+    private static function clean_text(string $value, int $limit): string
+    {
+        return substr(sanitize_text_field(trim($value)), 0, $limit);
+    }
+
+    private static function set_notice(int $user_id, string $type, string $message): void
+    {
+        set_transient('cm_fido_packet_profile_notice_' . $user_id, ['type' => $type, 'message' => $message], MINUTE_IN_SECONDS);
+    }
+
+    private static function redirect_profile(): void
+    {
+        wp_safe_redirect(home_url('/cm-fido/packet/profile/'));
+        exit;
+    }
+
+    public static function add_admin_menu(): void
+    {
+        $settings = get_option(CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Settings::defaults());
+        if (!is_array($settings) || empty($settings['enable_packet_mail'])) {
+            return;
+        }
+        add_submenu_page(
+            'options-general.php',
+            __('Packet Users', 'cm-fido'),
+            __('Packet Users', 'cm-fido'),
+            'manage_options',
+            'cm-fido-packet-users',
+            [self::class, 'render_admin_page']
+        );
+    }
+
+    public static function render_admin_page(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to manage packet users.', 'cm-fido'));
+        }
+        global $wpdb;
+        $profiles = $wpdb->get_results('SELECT * FROM ' . self::profiles_table() . ' ORDER BY submitted_at DESC,id DESC LIMIT 100');
+        echo '<div class="wrap"><h1>' . esc_html__('Packet Users', 'cm-fido') . '</h1>';
+        echo '<p>' . esc_html__('WordPress accounts remain the login authority. Packet profile passwords are not stored. The BBS, SYSOP, exclusion, and forwarding flags are administrator-controlled.', 'cm-fido') . '</p>';
+        if (!$profiles) {
+            echo '<p>' . esc_html__('No packet user profiles have been submitted.', 'cm-fido') . '</p></div>';
+            return;
+        }
+        foreach ($profiles as $profile) {
+            $user = get_userdata((int) $profile->user_id);
+            $pending_call = (string) $profile->requested_callsign;
+            $title_call = $pending_call !== '' ? $pending_call : (string) $profile->callsign;
+            echo '<section class="postbox" style="padding:1rem;margin:1rem 0"><h2>' . esc_html($title_call !== '' ? $title_call : __('Unassigned callsign', 'cm-fido')) . ' — ' . esc_html($user ? $user->user_login : __('Deleted WordPress account', 'cm-fido')) . '</h2>';
+            echo '<p><strong>' . esc_html__('Status:', 'cm-fido') . '</strong> ' . esc_html((string) $profile->approval_status);
+            if ($pending_call !== '' && $pending_call !== (string) $profile->callsign) {
+                echo ' · ' . esc_html__('Callsign change awaiting approval', 'cm-fido');
+            }
+            echo '</p><p>' . esc_html((string) $profile->full_name) . ' · ' . esc_html((string) $profile->city_state) . ' · ' . esc_html((string) $profile->postal_code) . ' · ' . esc_html((string) $profile->home_bbs) . '</p>';
+            echo '<p>' . esc_html(sprintf(__('Connects In %1$d · Out %2$d | Messages In %3$d · Out %4$d | Rejects In %5$d · Out %6$d | Bytes In %7$d · Out %8$d | Last Connect %9$s | Last Listed %10$d', 'cm-fido'),
+                (int) $profile->connects_in,(int) $profile->connects_out,(int) $profile->messages_in,(int) $profile->messages_out,(int) $profile->rejects_in,(int) $profile->rejects_out,(int) $profile->bytes_in,(int) $profile->bytes_out,(string) ($profile->last_connect_at ?? '—'),(int) $profile->last_listed
+            )) . '</p>';
+            if ($profile->approval_status !== 'approved' || $pending_call !== '') {
+                echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline-block;margin-right:.5rem">';
+                echo '<input type="hidden" name="action" value="cm_fido_packet_user_approve" /><input type="hidden" name="user_id" value="' . esc_attr((string) $profile->user_id) . '" />';
+                wp_nonce_field('cm_fido_packet_user_approve_' . (int) $profile->user_id);
+                submit_button(__('Approve profile / callsign', 'cm-fido'), 'primary', 'submit', false);
+                echo '</form>';
+                echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline-block">';
+                echo '<input type="hidden" name="action" value="cm_fido_packet_user_reject" /><input type="hidden" name="user_id" value="' . esc_attr((string) $profile->user_id) . '" />';
+                wp_nonce_field('cm_fido_packet_user_reject_' . (int) $profile->user_id);
+                submit_button(__('Reject pending request', 'cm-fido'), 'secondary', 'submit', false);
+                echo '</form>';
+            }
+            self::render_admin_flags($profile);
+            echo '</section>';
+        }
+        echo '</div>';
+    }
+
+    private static function render_admin_flags(object $profile): void
+    {
+        $boxes = [
+            'bbs_user' => __('BBS', 'cm-fido'),
+            'pms_user' => __('PMS', 'cm-fido'),
+            'sysop_user' => __('SYSOP', 'cm-fido'),
+            'expert' => __('Expert', 'cm-fido'),
+            'excluded' => __('Excluded', 'cm-fido'),
+            'include_sysop_msgs_lm' => __('Include SYSOP msgs in LM', 'cm-fido'),
+            'allow_sending_bulls' => __('Allow Sending Bulls', 'cm-fido'),
+            'redirect_to_rms' => __('Redirect to RMS', 'cm-fido'),
+            'rms_express_user' => __('RMS Express User', 'cm-fido'),
+            'permit_email' => __('Permit Email', 'cm-fido'),
+            'hold_messages' => __('Hold Messages', 'cm-fido'),
+            'dont_add_winlink' => __('Don’t add @winlink.org', 'cm-fido'),
+            'nts_mps' => __('NTS MPS', 'cm-fido'),
+        ];
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="cm_fido_packet_user_flags" /><input type="hidden" name="user_id" value="' . esc_attr((string) $profile->user_id) . '" />';
+        wp_nonce_field('cm_fido_packet_user_flags_' . (int) $profile->user_id);
+        echo '<h3>' . esc_html__('Administrative user flags', 'cm-fido') . '</h3><div style="display:grid;grid-template-columns:repeat(3,minmax(12rem,1fr));gap:.35rem">';
+        foreach ($boxes as $key => $label) {
+            echo '<label><input type="checkbox" name="' . esc_attr($key) . '" value="1"' . checked(!empty($profile->{$key}), true, false) . ' /> ' . esc_html($label) . '</label>';
+        }
+        foreach (['ssid_1','ssid_2','ssid_3','ssid_4'] as $key) {
+            echo '<label>' . esc_html(strtoupper(str_replace('_', ' ', $key))) . ' <input type="text" name="' . esc_attr($key) . '" maxlength="2" value="' . esc_attr((string) $profile->{$key}) . '" /></label>';
+        }
+        echo '</div><p><label>' . esc_html__('Send APRS Mail For to SSID', 'cm-fido') . ' <input type="text" name="aprs_mail_for_ssid" maxlength="2" value="' . esc_attr((string) $profile->aprs_mail_for_ssid) . '" /></label></p>';
+        echo '<p class="description">' . esc_html__('Poll RMS and CMS Pass are deferred. Password is the user’s WordPress login password and is not stored here.', 'cm-fido') . '</p>';
+        submit_button(__('Save administrative flags', 'cm-fido'), 'secondary');
+        echo '</form>';
+    }
+
+    public static function save_admin_flags(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to manage packet users.', 'cm-fido'), '', ['response' => 403]);
+        }
+        $user_id = absint($_POST['user_id'] ?? 0);
+        check_admin_referer('cm_fido_packet_user_flags_' . $user_id);
+        global $wpdb;
+        $profile = self::profile_for_user($user_id);
+        if (!$profile) {
+            wp_die(esc_html__('Packet profile not found.', 'cm-fido'), '', ['response' => 404]);
+        }
+        $keys = ['bbs_user','pms_user','sysop_user','excluded','include_sysop_msgs_lm','allow_sending_bulls','redirect_to_rms','rms_express_user','permit_email','dont_add_winlink','nts_mps'];
+        $data = [];
+        foreach ($keys as $key) {
+            $data[$key] = !empty($_POST[$key]) ? 1 : 0;
+        }
+        // Expert and Hold Messages remain user-selectable.
+        $data['expert'] = (int) $profile->expert;
+        $data['hold_messages'] = (int) $profile->hold_messages;
+        foreach (['ssid_1','ssid_2','ssid_3','ssid_4'] as $key) {
+            $data[$key] = self::clean_text((string) wp_unslash($_POST[$key] ?? ''), 2);
+        }
+        $data['aprs_mail_for_ssid'] = self::clean_text((string) wp_unslash($_POST['aprs_mail_for_ssid'] ?? ''), 2);
+        $data['updated_at'] = current_time('mysql', true);
+        $wpdb->update(self::profiles_table(), $data, ['user_id' => $user_id]);
+        wp_safe_redirect(admin_url('options-general.php?page=cm-fido-packet-users'));
+        exit;
+    }
+
+    public static function approve_profile(): void
+    {
+        self::require_admin();
+        $user_id = absint($_POST['user_id'] ?? 0);
+        check_admin_referer('cm_fido_packet_user_approve_' . $user_id);
+        global $wpdb;
+        $profile = self::profile_for_user($user_id);
+        if (!$profile) {
+            wp_die(esc_html__('Packet profile not found.', 'cm-fido'), '', ['response' => 404]);
+        }
+        $pending = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::callsigns_table() . ' WHERE user_id=%d AND claim_status=%s LIMIT 1', $user_id, 'pending'));
+        if (!$pending) {
+            wp_die(esc_html__('No pending callsign claim is available for approval.', 'cm-fido'), '', ['response' => 409]);
+        }
+        $wpdb->query('START TRANSACTION');
+        $wpdb->delete(self::callsigns_table(), ['user_id' => $user_id, 'claim_status' => 'active'], ['%d','%s']);
+        $updated_claim = $wpdb->update(self::callsigns_table(), ['claim_status' => 'active'], ['id' => (int) $pending->id], ['%s'], ['%d']);
+        $first_approval = $profile->approval_status !== 'approved';
+        $data = [
+            'callsign' => (string) $pending->callsign,
+            'requested_callsign' => '',
+            'approval_status' => 'approved',
+            'approved_at' => current_time('mysql', true),
+            'approved_by' => get_current_user_id(),
+            'rejected_at' => null,
+            'updated_at' => current_time('mysql', true),
+        ];
+        if ($first_approval) {
+            $data['permit_email'] = 1;
+            $data['allow_sending_bulls'] = 1;
+        }
+        $updated = $wpdb->update(self::profiles_table(), $data, ['user_id' => $user_id]);
+        if ($updated_claim === false || $updated === false) {
+            $wpdb->query('ROLLBACK');
+            wp_die(esc_html__('The packet profile could not be approved.', 'cm-fido'), '', ['response' => 500]);
+        }
+        $wpdb->query('COMMIT');
+        wp_safe_redirect(admin_url('options-general.php?page=cm-fido-packet-users'));
+        exit;
+    }
+
+    public static function reject_profile(): void
+    {
+        self::require_admin();
+        $user_id = absint($_POST['user_id'] ?? 0);
+        check_admin_referer('cm_fido_packet_user_reject_' . $user_id);
+        global $wpdb;
+        $profile = self::profile_for_user($user_id);
+        if (!$profile) {
+            wp_die(esc_html__('Packet profile not found.', 'cm-fido'), '', ['response' => 404]);
+        }
+        $pending = $wpdb->get_row($wpdb->prepare('SELECT id FROM ' . self::callsigns_table() . ' WHERE user_id=%d AND claim_status=%s LIMIT 1', $user_id, 'pending'));
+        if ($pending) {
+            $wpdb->delete(self::callsigns_table(), ['id' => (int) $pending->id], ['%d']);
+        }
+        $approved = $profile->approval_status === 'approved' && (string) $profile->callsign !== '';
+        $wpdb->update(self::profiles_table(), [
+            'requested_callsign' => '',
+            'approval_status' => $approved ? 'approved' : 'rejected',
+            'rejected_at' => $approved ? null : current_time('mysql', true),
+            'updated_at' => current_time('mysql', true),
+        ], ['user_id' => $user_id]);
+        wp_safe_redirect(admin_url('options-general.php?page=cm-fido-packet-users'));
+        exit;
+    }
+
+    private static function require_admin(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to manage packet users.', 'cm-fido'), '', ['response' => 403]);
+        }
+    }
+}

@@ -38,6 +38,24 @@ final class CM_FIDO_Packet_Mail_Settings
             'ctext' => '',
             'idmsg' => '',
             'infomsg' => '',
+            'sysop_call' => '',
+            'h_route' => '#NCO.CO.USA.NOAM',
+            'redirect_bbs_to_sysop' => 0,
+            'bbs_appl_no' => 1,
+            'streams' => 15,
+            'send_system_msgs_to_sysop' => 1,
+            'refuse_bulls' => 0,
+            'enable_fbb_ui' => 1,
+            'beacon_mail_interval' => 10,
+            'dont_hold_new_user_messages' => 1,
+            'dont_add_winlink_flag_on_new_users' => 1,
+            'dont_request_name' => 0,
+            'dont_request_home_bbs' => 0,
+            'dont_check_from_call' => 1,
+            'allow_kill_t_messages' => 1,
+            'forward_messages_to_bbs_call' => 0,
+            'dont_allow_unknown_users' => 0,
+            'enable_event_reporting' => 1,
             'port1' => [
                 'portnum' => 1,
                 'port_id' => '',
@@ -133,6 +151,30 @@ final class CM_FIDO_Packet_Mail_Settings
         $clean['ctext'] = self::clean_area($input['ctext'] ?? '', 511);
         $clean['idmsg'] = self::clean_area($input['idmsg'] ?? '', 511);
         $clean['infomsg'] = self::clean_area($input['infomsg'] ?? '', 2047);
+        $clean['sysop_call'] = strtoupper(self::clean_text($input['sysop_call'] ?? '', 32));
+        $clean['h_route'] = strtoupper(self::clean_text($input['h_route'] ?? '', 128));
+        foreach ([
+            'redirect_bbs_to_sysop', 'send_system_msgs_to_sysop', 'refuse_bulls',
+            'enable_fbb_ui', 'dont_hold_new_user_messages',
+            'dont_add_winlink_flag_on_new_users', 'dont_request_name',
+            'dont_request_home_bbs', 'dont_check_from_call',
+            'allow_kill_t_messages', 'forward_messages_to_bbs_call',
+            'dont_allow_unknown_users', 'enable_event_reporting',
+        ] as $key) {
+            $clean[$key] = self::checkbox_value($input[$key] ?? null);
+        }
+        foreach ([
+            'bbs_appl_no' => [1, 255],
+            'streams' => [1, 255],
+            'beacon_mail_interval' => [0, 1440],
+        ] as $key => $bounds) {
+            $value = self::bounded_integer($input[$key] ?? null, $bounds[0], $bounds[1]);
+            if ($value === null) {
+                add_settings_error(self::OPTION_NAME, 'invalid_' . $key, sprintf(__('The value for %s is invalid; the previous value was kept.', 'cm-fido'), $key));
+            } else {
+                $clean[$key] = $value;
+            }
+        }
 
         $interval = self::bounded_integer($input['idinterval'] ?? null, 0, 1440);
         if ($interval === null) {
@@ -293,6 +335,35 @@ final class CM_FIDO_Packet_Mail_Settings
                     <?php self::render_textarea_row('IDMSG', 'idmsg', $settings['idmsg'], 4, __('Identification or beacon message text.', 'cm-fido')); ?>
                     <?php self::render_textarea_row('INFOMSG', 'infomsg', $settings['infomsg'], 5, __('Text returned by the node INFO command.', 'cm-fido')); ?>
                 </tbody></table>
+
+                <h2><?php echo esc_html__('BBS-wide settings', 'cm-fido'); ?></h2>
+                <p><?php echo esc_html__('These settings apply to the BBS/mail service and are stored separately from Port 1. BBS CALL is derived from the base portion of NODECALL. SYSOP CALL is independent and may be different.', 'cm-fido'); ?></p>
+                <table class="form-table" role="presentation"><tbody>
+                    <?php
+                    $bbs_call = strtoupper(trim((string) $settings['nodecall']));
+                    $bbs_call = preg_replace('/-[0-9]+$/', '', $bbs_call);
+                    ?>
+                    <tr><th scope="row"><?php echo esc_html__('BBS CALL', 'cm-fido'); ?></th><td><code><?php echo esc_html($bbs_call !== '' ? $bbs_call : __('Set NODECALL first', 'cm-fido')); ?></code><p class="description"><?php echo esc_html__('Derived from NODECALL with its trailing SSID removed.', 'cm-fido'); ?></p></td></tr>
+                    <?php self::render_text_row('SYSOP CALL', 'sysop_call', $settings['sysop_call'], 32, __('Independent of NODECALL and BBS CALL.', 'cm-fido')); ?>
+                    <?php self::render_text_row('H Route', 'h_route', $settings['h_route'], 128, __('Hierarchical route advertised or used by BBS mail.', 'cm-fido')); ?>
+                    <?php self::render_checkbox_row('Redirect messages to BBS CALL to SYSOP CALL', 'redirect_bbs_to_sysop', $settings['redirect_bbs_to_sysop'], __('Store this policy for BBS message handling.', 'cm-fido')); ?>
+                    <?php self::render_number_row('BBS APPL No', 'bbs_appl_no', $settings['bbs_appl_no'], 1, 255, __('BBS application number.', 'cm-fido')); ?>
+                    <?php self::render_number_row('Streams', 'streams', $settings['streams'], 1, 255, __('Maximum BBS streams.', 'cm-fido')); ?>
+                    <?php self::render_checkbox_row('Send System Msgs to SYSOP CALL', 'send_system_msgs_to_sysop', $settings['send_system_msgs_to_sysop'], __('Store system-message routing preference.', 'cm-fido')); ?>
+                    <?php self::render_checkbox_row('Refuse Bulls', 'refuse_bulls', $settings['refuse_bulls'], __('Store the BBS bulletin refusal setting.', 'cm-fido')); ?>
+                    <?php self::render_checkbox_row('Enable FBB UI System', 'enable_fbb_ui', $settings['enable_fbb_ui'], __('Enable the FBB user interface capability when supported by the BBS service.', 'cm-fido')); ?>
+                    <?php self::render_number_row('Send Mail For Beacons every (minutes)', 'beacon_mail_interval', $settings['beacon_mail_interval'], 0, 1440, __('Use 0 to disable beacon-mail generation.', 'cm-fido')); ?>
+                    <?php self::render_checkbox_row('Don’t Hold Messages From New Users', 'dont_hold_new_user_messages', $settings['dont_hold_new_user_messages'], __('Store the new-user message hold policy.', 'cm-fido')); ?>
+                    <?php self::render_checkbox_row('Set Don’t add WINLINK.ORG flag on new users', 'dont_add_winlink_flag_on_new_users', $settings['dont_add_winlink_flag_on_new_users'], __('Store the default Winlink flag policy for new users.', 'cm-fido')); ?>
+                    <?php self::render_checkbox_row('Don’t Request Name', 'dont_request_name', $settings['dont_request_name'], __('Store the user onboarding prompt setting.', 'cm-fido')); ?>
+                    <?php self::render_checkbox_row('Don’t Request Home BBS', 'dont_request_home_bbs', $settings['dont_request_home_bbs'], __('Store the user onboarding prompt setting.', 'cm-fido')); ?>
+                    <?php self::render_checkbox_row('Don’t Check From Call', 'dont_check_from_call', $settings['dont_check_from_call'], __('Store the sender callsign check policy.', 'cm-fido')); ?>
+                    <?php self::render_checkbox_row('Allow users to kill T messages', 'allow_kill_t_messages', $settings['allow_kill_t_messages'], __('Store the NTS/traffic message deletion policy.', 'cm-fido')); ?>
+                    <?php self::render_checkbox_row('Forward Messages to BBS CALL', 'forward_messages_to_bbs_call', $settings['forward_messages_to_bbs_call'], __('Store the BBS-address forwarding policy.', 'cm-fido')); ?>
+                    <?php self::render_checkbox_row('Don’t allow unknown users', 'dont_allow_unknown_users', $settings['dont_allow_unknown_users'], __('Store the unknown-user policy.', 'cm-fido')); ?>
+                    <?php self::render_checkbox_row('Enable Event Reporting', 'enable_event_reporting', $settings['enable_event_reporting'], __('Store the BBS event reporting setting.', 'cm-fido')); ?>
+                </tbody></table>
+                <p><?php echo esc_html__('Port and digi configuration stays in the Port 1 section below. This page stores BBS options; settings for features not yet implemented do not activate those features.', 'cm-fido'); ?></p>
 
                 <h2><?php echo esc_html__('Port 1: AX/IP/UDP Link', 'cm-fido'); ?></h2>
                 <p><?php echo esc_html__('Port number is fixed at 1 for this initial page. The remaining directives from the supplied Port 1 block are visible below, including fields that may not be used.', 'cm-fido'); ?></p>
