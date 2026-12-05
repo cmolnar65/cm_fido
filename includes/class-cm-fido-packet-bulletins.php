@@ -1,10 +1,10 @@
 <?php
 /**
- * Packet bulletin, BID, quarantine, and deferred-message storage foundation.
+ * Packet bulletin, BID, quarantine, and deferred-message storage.
  *
  * Packet mail is stored independently from FTN netmail and echomail. This
- * class currently installs the schema only; it does not receive or display
- * FBB messages.
+ * class installs the schema used by the AX.25 FBB receiver and later toss
+ * and display phases.
  *
  * @package CM_Fido
  */
@@ -13,7 +13,7 @@ defined('ABSPATH') || exit;
 
 final class CM_FIDO_Packet_Bulletins
 {
-    private const DB_VERSION = '1';
+    private const DB_VERSION = '2';
     private const DB_VERSION_OPTION = 'cm_fido_packet_mail_db_version';
 
     public static function init(): void
@@ -44,6 +44,13 @@ final class CM_FIDO_Packet_Bulletins
     {
         global $wpdb;
         return $wpdb->prefix . 'cm_fido_packet_bulletins';
+    }
+
+    /** Raw uncompressed FBB bulletins awaiting Step 3 validation and toss. */
+    public static function incoming_table(): string
+    {
+        global $wpdb;
+        return $wpdb->prefix . 'cm_fido_packet_incoming_messages';
     }
 
     /** One canonical BID namespace shared by bulletins and deferred P/T mail. */
@@ -80,6 +87,7 @@ final class CM_FIDO_Packet_Bulletins
         $collate = $wpdb->get_charset_collate();
         $areas = self::areas_table();
         $bulletins = self::bulletins_table();
+        $incoming = self::incoming_table();
         $bids = self::bids_table();
         $deferred = self::deferred_table();
         $quarantine = self::quarantine_table();
@@ -121,6 +129,29 @@ final class CM_FIDO_Packet_Bulletins
             UNIQUE KEY bulletin_bid (bid_key),
             KEY area_received (area_id,received_at),
             KEY area_subject (area_id,subject(100))
+        ) {$collate};");
+
+        // FBB receive stores a complete raw message here before bulletin
+        // validation/area creation. The toss phase owns this queue.
+        dbDelta("CREATE TABLE {$incoming} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            bid_key varchar(64) NOT NULL,
+            message_type char(1) NOT NULL,
+            from_field varchar(128) NOT NULL DEFAULT '',
+            to_field varchar(128) NOT NULL DEFAULT '',
+            at_route varchar(255) NOT NULL DEFAULT '',
+            subject varchar(255) NOT NULL DEFAULT '',
+            proposal_size bigint(20) unsigned NOT NULL DEFAULT 0,
+            raw_message longblob NOT NULL,
+            source_map_peer varchar(16) NOT NULL DEFAULT '',
+            source_bbs varchar(32) NOT NULL DEFAULT '',
+            state varchar(24) NOT NULL DEFAULT 'pending_toss',
+            received_at datetime NOT NULL,
+            processed_at datetime NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY incoming_bid (bid_key),
+            KEY state_received (state,received_at),
+            KEY source_received (source_map_peer,received_at)
         ) {$collate};");
 
         // This table arbitrates BID uniqueness across all packet message types.

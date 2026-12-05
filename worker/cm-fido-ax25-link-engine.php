@@ -46,7 +46,7 @@ final class CM_FIDO_AX25_Link_Engine
         ))));
     }
 
-    public function handle(array $frame, string $peerCall, callable $send, callable $log): void
+    public function handle(array $frame, string $peerCall, callable $send, callable $log, ?callable $onInformation = null): void
     {
         $peerCall = self::normalizeCall($peerCall);
         if ($peerCall === '' || $this->localCall === '' || $peerCall === $this->localCall) {
@@ -162,6 +162,7 @@ final class CM_FIDO_AX25_Link_Engine
             $link['netrom_seen_at'] = '';
             $link['netrom_frames_received'] = 0;
             $link['queued_information'] = null;
+            $link['application_queue'] = [];
             $link['srtt'] = null;
             $link['remote_srtt'] = null;
             $link['last_rtt'] = null;
@@ -187,6 +188,9 @@ final class CM_FIDO_AX25_Link_Engine
                 $link['remote_busy'] = false;
                 $this->reply($peerCall, $link, (($link['vr'] << 5) | 0x01) | ($pollFinal ? 0x10 : 0), $send, $log);
                 $this->handleNetromInformation($peerCall, $link, $raw, $send, $log);
+                if ($onInformation !== null && strlen($raw) >= 16 && ord($raw[15]) === 0xF0) {
+                    $onInformation($peerCall, substr($raw, 16));
+                }
             } elseif ($ns === (($link['vr'] + 7) & 0x07)) {
                 // Duplicate retransmission: acknowledge the last accepted frame again.
                 $this->reply($peerCall, $link, (($link['vr'] << 5) | 0x01) | ($pollFinal ? 0x10 : 0), $send, $log);
@@ -228,7 +232,7 @@ final class CM_FIDO_AX25_Link_Engine
                 'accepted_frames_received' => (int) ($peer['accepted_frames_received'] ?? 0),
                 'control_frames_sent' => is_array($link) ? (int) $link['control_frames_sent'] : 0,
                 'retries' => is_array($link) ? $link['retries'] : null,
-                'queue_depth' => is_array($link) ? ((!empty($link['pending_i_frame']) || !empty($link['queued_information'])) ? 1 : 0) : null,
+                'queue_depth' => is_array($link) ? ((!empty($link['pending_i_frame']) || !empty($link['queued_information'])) ? 1 : 0) + count((array) ($link['application_queue'] ?? [])) : null,
                 'retry_percent' => null,
                 'maxframe' => null,
                 'frack' => $this->frackMilliseconds,
@@ -283,6 +287,19 @@ final class CM_FIDO_AX25_Link_Engine
     {
         $peerCall = self::normalizeCall($peerCall);
         return $peerCall !== '' && ($this->links[$peerCall]['state'] ?? '') === 'connected';
+    }
+
+    /** Queue PID 0xF0 application bytes on an established AX.25 link. */
+    public function sendApplication(string $peerCall, string $bytes): bool
+    {
+        $peerCall = self::normalizeCall($peerCall);
+        if ($peerCall === '' || $bytes === '' || ($this->links[$peerCall]['state'] ?? '') !== 'connected') {
+            return false;
+        }
+        foreach (str_split($bytes, 180) as $chunk) {
+            $this->links[$peerCall]['application_queue'][] = "\xF0" . $chunk;
+        }
+        return true;
     }
 
     /** Run connection and link timers and, when enabled, originate an INP3 probe. */
@@ -362,6 +379,12 @@ final class CM_FIDO_AX25_Link_Engine
                     $link['queued_information'] = $queued;
                 }
             }
+            if (!empty($link['application_queue']) && empty($link['pending_i_frame']) && empty($link['remote_busy'])) {
+                $queuedApplication = (string) array_shift($link['application_queue']);
+                if (!$this->sendInformation((string) $peerCall, $link, $queuedApplication, $send, $log)) {
+                    array_unshift($link['application_queue'], $queuedApplication);
+                }
+            }
             if (in_array((string) $peerCall, $this->netromCrosslinkPeers, true)
                 && empty($link['netrom_seen'])
                 && empty($link['crosslink_probe_sent'])
@@ -437,6 +460,7 @@ final class CM_FIDO_AX25_Link_Engine
         $link['pending_i_ns'] = null;
         $link['pending_i_retries'] = 0;
         $link['queued_information'] = null;
+        $link['application_queue'] = [];
         $link['connect_sent_at'] = null;
         $link['next_connect_at'] = null;
         return $link;
@@ -697,6 +721,7 @@ final class CM_FIDO_AX25_Link_Engine
             'pending_i_ns' => null,
             'pending_i_retries' => 0,
             'queued_information' => null,
+            'application_queue' => [],
             'connect_attempts' => 0,
             'connect_retries' => 0,
             'connect_sent_at' => null,

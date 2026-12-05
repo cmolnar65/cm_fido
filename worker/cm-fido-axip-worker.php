@@ -17,6 +17,7 @@ const CM_FIDO_AXIP_DEBUG_RETENTION_SECONDS = 604800;
 const CM_FIDO_AXIP_SPOOL_CLEANUP_INTERVAL = 900;
 
 require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
+require_once __DIR__ . '/cm-fido-ax25-fbb-receiver.php';
 require_once __DIR__ . '/cm-fido-netrom-route-engine.php';
 
 if (PHP_SAPI !== 'cli') {
@@ -731,6 +732,12 @@ function cm_fido_axip_run(array $options): int
     $log_link_event = static function (array $event) use ($log_path, $options): void {
         cm_fido_axip_log($event, $log_path, $options['syslog']);
     };
+    $send_fbb_text = static function (string $peer_call, string $text) use ($link_engine, $log_link_event): void {
+        if (!$link_engine->sendApplication($peer_call, $text)) {
+            $log_link_event(['event' => 'packet_fbb_response_queued_failed', 'peer' => $peer_call]);
+        }
+    };
+    $fbb_receiver = new CM_FIDO_AX25_FBB_Receiver((string) $config['nodecall'], $spool, $send_fbb_text, $log_link_event);
     $listener_ports = array_column($config['listeners'], 'port');
     $link_engine->publish($peers, $listener_ports, [], $route_engine->nodeEntries());
     $last_snapshot = time();
@@ -845,7 +852,11 @@ function cm_fido_axip_run(array $options): int
                             $nodes_cycle_due = microtime(true) + 5.0;
                         }
                     }
-                    $link_engine->handle($frame, $callsign, $send_link_frame, $log_link_event);
+                    $fbb_handled_ids = [];
+                    $on_information = static function (string $peer_call, string $information) use ($fbb_receiver, $queue_id, &$fbb_handled_ids): void {
+                        $fbb_handled_ids = array_merge($fbb_handled_ids, $fbb_receiver->handleInformation($peer_call, $information, $queue_id));
+                    };
+                    $link_engine->handle($frame, $callsign, $send_link_frame, $log_link_event, $on_information);
                     if ($link_engine->isConnected($callsign)) {
                         $route_engine->handleTraffic($frame);
                     }
@@ -855,6 +866,11 @@ function cm_fido_axip_run(array $options): int
                                 'event' => 'spool_processed_record_cleanup_failed',
                                 'queue_id' => $queue_id,
                             ], $log_path, $options['syslog']);
+                        }
+                    }
+                    foreach (array_unique($fbb_handled_ids) as $handled_id) {
+                        if (!cm_fido_axip_finish_spool($spool, (string) $handled_id, (bool) $options['debug_spool'])) {
+                            cm_fido_axip_log(['event' => 'spool_processed_record_cleanup_failed', 'queue_id' => (string) $handled_id], $log_path, $options['syslog']);
                         }
                     }
                     unset($peer);
