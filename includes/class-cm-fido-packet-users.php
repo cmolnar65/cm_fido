@@ -414,14 +414,22 @@ final class CM_FIDO_Packet_Users
         }
         foreach ($profiles as $profile) {
             $user = get_userdata((int) $profile->user_id);
+            $current_call = (string) $profile->callsign;
             $pending_call = (string) $profile->requested_callsign;
-            $title_call = $pending_call !== '' ? $pending_call : (string) $profile->callsign;
-            echo '<section class="postbox" style="padding:1rem;margin:1rem 0"><h2>' . esc_html($title_call !== '' ? $title_call : __('Unassigned callsign', 'cm-fido')) . ' — ' . esc_html($user ? $user->user_login : __('Deleted WordPress account', 'cm-fido')) . '</h2>';
-            echo '<p><strong>' . esc_html__('Status:', 'cm-fido') . '</strong> ' . esc_html((string) $profile->approval_status);
-            if ($pending_call !== '' && $pending_call !== (string) $profile->callsign) {
-                echo ' · ' . esc_html__('Callsign change awaiting approval', 'cm-fido');
+            $title_call = $pending_call !== '' ? $pending_call : $current_call;
+            $review_status = (string) $profile->approval_status;
+            if ($pending_call !== '' && $current_call !== '') {
+                $review_status .= ' · ' . __('Callsign change awaiting approval', 'cm-fido');
             }
-            echo '</p><p>' . esc_html((string) $profile->full_name) . ' · ' . esc_html((string) $profile->city_state) . ' · ' . esc_html((string) $profile->postal_code) . ' · ' . esc_html((string) $profile->home_bbs) . '</p>';
+            echo '<section class="postbox" style="padding:1rem;margin:1rem 0"><h2>' . esc_html($title_call !== '' ? $title_call : __('Unassigned callsign', 'cm-fido')) . ' — ' . esc_html($user ? $user->user_login : __('Deleted WordPress account', 'cm-fido')) . '</h2>';
+            echo '<p><strong>' . esc_html__('Status:', 'cm-fido') . '</strong> ' . esc_html($review_status) . '</p>';
+            if ($current_call !== '') {
+                echo '<p><strong>' . esc_html__('Current approved callsign:', 'cm-fido') . '</strong> ' . esc_html($current_call) . '</p>';
+            }
+            if ($pending_call !== '') {
+                echo '<p><strong>' . esc_html($current_call !== '' ? __('Requested callsign:', 'cm-fido') : __('Submitted callsign:', 'cm-fido')) . '</strong> ' . esc_html($pending_call) . '</p>';
+            }
+            echo '<p>' . esc_html((string) $profile->full_name) . ' · ' . esc_html((string) $profile->city_state) . ' · ' . esc_html((string) $profile->postal_code) . ' · ' . esc_html((string) $profile->home_bbs) . '</p>';
             echo '<p>' . esc_html(sprintf(__('Connects In %1$d · Out %2$d | Messages In %3$d · Out %4$d | Rejects In %5$d · Out %6$d | Bytes In %7$d · Out %8$d | Last Connect %9$s | Last Listed %10$d', 'cm-fido'),
                 (int) $profile->connects_in,(int) $profile->connects_out,(int) $profile->messages_in,(int) $profile->messages_out,(int) $profile->rejects_in,(int) $profile->rejects_out,(int) $profile->bytes_in,(int) $profile->bytes_out,(string) ($profile->last_connect_at ?? '—'),(int) $profile->last_listed
             )) . '</p>';
@@ -488,14 +496,11 @@ final class CM_FIDO_Packet_Users
         if (!$profile) {
             wp_die(esc_html__('Packet profile not found.', 'cm-fido'), '', ['response' => 404]);
         }
-        $keys = ['bbs_user','pms_user','sysop_user','excluded','include_sysop_msgs_lm','allow_sending_bulls','redirect_to_rms','send_aprs_mail_for_ssid','rms_express_user','permit_email','dont_add_winlink','nts_mps'];
+        $keys = ['bbs_user','pms_user','sysop_user','expert','excluded','include_sysop_msgs_lm','allow_sending_bulls','redirect_to_rms','send_aprs_mail_for_ssid','rms_express_user','permit_email','hold_messages','dont_add_winlink','nts_mps'];
         $data = [];
         foreach ($keys as $key) {
             $data[$key] = !empty($_POST[$key]) ? 1 : 0;
         }
-        // Expert and Hold Messages remain user-selectable.
-        $data['expert'] = (int) $profile->expert;
-        $data['hold_messages'] = (int) $profile->hold_messages;
         foreach (['ssid_1','ssid_2','ssid_3','ssid_4'] as $key) {
             $data[$key] = self::clean_text((string) wp_unslash($_POST[$key] ?? ''), 2);
         }
