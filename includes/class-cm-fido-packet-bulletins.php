@@ -25,6 +25,7 @@ final class CM_FIDO_Packet_Bulletins
         add_filter('query_vars', [self::class, 'query_vars']);
         add_action('wp_enqueue_scripts', [self::class, 'enqueue_assets'], 101);
         add_action('template_redirect', [self::class, 'dispatch_route'], 2);
+        add_action('admin_menu', [self::class, 'add_admin_menu']);
         add_action('init', [self::class, 'maybe_install'], 0);
     }
 
@@ -47,6 +48,84 @@ final class CM_FIDO_Packet_Bulletins
             flush_rewrite_rules(false);
             update_option(self::ROUTE_VERSION_OPTION, self::ROUTE_VERSION, false);
         }
+    }
+
+    public static function add_admin_menu(): void
+    {
+        add_options_page(
+            __('Fido Packet Bulletin Quarantine', 'cm-fido'),
+            __('Packet Bulletin Quarantine', 'cm-fido'),
+            'manage_options',
+            'cm-fido-packet-quarantine',
+            [self::class, 'render_quarantine_admin_page']
+        );
+    }
+
+    /** Show quarantined bulletins to administrators without exposing deferred mail. */
+    public static function render_quarantine_admin_page(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to review packet bulletin quarantine.', 'cm-fido'), '', ['response' => 403]);
+        }
+
+        global $wpdb;
+        $table = self::quarantine_table();
+        $per_page = 25;
+        $page = max(1, absint($_GET['paged'] ?? 1));
+        $total = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE message_type='B'");
+        $pages = max(1, (int) ceil($total / $per_page));
+        $page = min($page, $pages);
+        $items = $wpdb->get_results($wpdb->prepare(
+            "SELECT * FROM {$table} WHERE message_type=%s ORDER BY id DESC LIMIT %d OFFSET %d",
+            'B',
+            $per_page,
+            ($page - 1) * $per_page
+        ));
+
+        echo '<div class="wrap"><h1>' . esc_html__('Fido Packet Bulletin Quarantine', 'cm-fido') . '</h1><p>' . esc_html__('Review quarantined bulletin messages and their source details. Personal and NTS messages remain in private deferred storage and are not shown here.', 'cm-fido') . '</p>';
+        if (!$items) {
+            echo '<p>' . esc_html__('No quarantined bulletins are available.', 'cm-fido') . '</p></div>';
+            return;
+        }
+
+        echo '<table class="widefat striped"><thead><tr><th>' . esc_html__('ID', 'cm-fido') . '</th><th>' . esc_html__('Area', 'cm-fido') . '</th><th>' . esc_html__('BID', 'cm-fido') . '</th><th>' . esc_html__('Reason', 'cm-fido') . '</th><th>' . esc_html__('Source', 'cm-fido') . '</th><th>' . esc_html__('Received (UTC)', 'cm-fido') . '</th><th>' . esc_html__('Message review', 'cm-fido') . '</th></tr></thead><tbody>';
+        foreach ($items as $item) {
+            $metadata = json_decode((string) $item->message_metadata, true);
+            $metadata = is_array($metadata) ? $metadata : [];
+            $source = trim((string) $item->source_map_peer);
+            if ((string) $item->source_bbs !== '') {
+                $source .= ($source !== '' ? ' · ' : '') . (string) $item->source_bbs;
+            }
+            echo '<tr><td>' . esc_html((string) $item->id) . '</td><td>' . esc_html((string) $item->area_tag) . '</td><td>' . esc_html((string) $item->bid) . '</td><td><strong>' . esc_html((string) $item->reason) . '</strong><br />' . esc_html((string) $item->detail) . '</td><td>' . esc_html($source !== '' ? $source : '—') . '</td><td>' . esc_html((string) $item->received_at) . '</td><td><details><summary>' . esc_html__('View message', 'cm-fido') . '</summary>';
+            echo '<dl>';
+            foreach (['from' => __('From', 'cm-fido'), 'to' => __('To / area', 'cm-fido'), 'subject' => __('Subject', 'cm-fido'), 'at' => __('Route', 'cm-fido')] as $key => $label) {
+                $value = trim((string) ($metadata[$key] ?? ''));
+                if ($value !== '') {
+                    echo '<dt>' . esc_html($label) . '</dt><dd>' . nl2br(esc_html($value), false) . '</dd>';
+                }
+            }
+            echo '</dl>';
+            if ((string) $item->raw_headers !== '') {
+                echo '<h4>' . esc_html__('Routing and control headers', 'cm-fido') . '</h4><pre>' . esc_html((string) $item->raw_headers) . '</pre>';
+            }
+            echo '<details><summary>' . esc_html__('Complete received message', 'cm-fido') . '</summary><pre>' . esc_html((string) $item->raw_message) . '</pre></details>';
+            echo '</details></td></tr>';
+        }
+        echo '</tbody></table>';
+
+        if ($pages > 1) {
+            $base_url = add_query_arg('page', 'cm-fido-packet-quarantine', admin_url('options-general.php'));
+            echo '<nav class="tablenav"><div class="tablenav-pages">';
+            if ($page > 1) {
+                echo '<a class="button" href="' . esc_url(add_query_arg('paged', $page - 1, $base_url)) . '">' . esc_html__('Newer quarantined bulletins', 'cm-fido') . '</a> ';
+            }
+            echo '<span class="tablenav-pages-text">' . esc_html(sprintf(__('Page %1$d of %2$d', 'cm-fido'), $page, $pages)) . '</span> ';
+            if ($page < $pages) {
+                echo '<a class="button" href="' . esc_url(add_query_arg('paged', $page + 1, $base_url)) . '">' . esc_html__('Older quarantined bulletins', 'cm-fido') . '</a>';
+            }
+            echo '</div></nav>';
+        }
+        echo '</div>';
     }
 
     public static function register_routes(): void
