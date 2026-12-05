@@ -26,6 +26,7 @@ final class CM_FIDO_Packet_Bulletins
         add_action('wp_enqueue_scripts', [self::class, 'enqueue_assets'], 101);
         add_action('template_redirect', [self::class, 'dispatch_route'], 2);
         add_action('admin_menu', [self::class, 'add_admin_menu']);
+        add_action('admin_post_cm_fido_cleanup_axip_spool', [self::class, 'cleanup_axip_spool_admin']);
         add_action('init', [self::class, 'maybe_install'], 0);
     }
 
@@ -249,12 +250,192 @@ final class CM_FIDO_Packet_Bulletins
             }
         }
 
+        if (isset($_GET['axip_cleanup_removed']) || isset($_GET['axip_cleanup_error'])) {
+            if (isset($_GET['axip_cleanup_error'])) {
+                echo '<div class="notice notice-error inline"><p>' . esc_html__('The spool cleanup could not run. Check the AX/IP spool directory and permissions.', 'cm-fido') . '</p></div>';
+            } else {
+                $removed = max(0, absint($_GET['axip_cleanup_removed']));
+                echo '<div class="notice notice-success inline"><p>' . esc_html(sprintf(
+                    _n('Safe cleanup removed %s old spool file.', 'Safe cleanup removed %s old spool files.', $removed, 'cm-fido'),
+                    number_format_i18n($removed)
+                )) . ' ' . esc_html__('Active or ambiguous packet transfers were retained.', 'cm-fido') . '</p></div>';
+            }
+        }
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="cm-fido-axip-cleanup-form">';
+        wp_nonce_field('cm_fido_cleanup_axip_spool');
+        echo '<input type="hidden" name="action" value="cm_fido_cleanup_axip_spool" />';
+        echo '<p>' . esc_html__('Clean safe old records: temporary files older than one hour, processed debug records older than seven days, and recognized beacon or handled control frames older than 24 hours. Records tied to an active FBB session and uncertain frames are kept.', 'cm-fido') . '</p>';
+        submit_button(__('Clean safe old records', 'cm-fido'), 'secondary', 'submit', false);
+        echo '</form>';
+
         $decode_id = isset($_GET['decode_axip']) && is_scalar($_GET['decode_axip'])
             ? (string) wp_unslash($_GET['decode_axip'])
             : '';
         if ($decode_id !== '') {
             self::render_decoded_axip_record($resolved_directory, $decode_id);
         }
+    }
+
+    /** Run administrator-requested, age-bounded cleanup of safely classified spool files. */
+    public static function cleanup_axip_spool_admin(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to clean the AX/IP spool.', 'cm-fido'), '', ['response' => 403]);
+        }
+        check_admin_referer('cm_fido_cleanup_axip_spool');
+        $result = self::cleanup_safe_axip_spool_records();
+        $url = add_query_arg(
+            $result['error'] === ''
+                ? ['page' => 'cm-fido-packet-quarantine', 'axip_cleanup_removed' => $result['removed']]
+                : ['page' => 'cm-fido-packet-quarantine', 'axip_cleanup_error' => 1],
+            admin_url('options-general.php')
+        );
+        wp_safe_redirect($url);
+        exit;
+    }
+
+    /** Delete only expired temporary/processed records and stale, identified frames. */
+    private static function cleanup_safe_axip_spool_records(): array
+    {
+        $result = ['removed' => 0, 'error' => ''];
+        $directory = '/var/lib/cm-fido-packet/ax25-inbound';
+        if (!is_dir($directory) || is_link($directory) || !is_readable($directory) || !is_writable($directory)) {
+            $result['error'] = 'spool_unavailable';
+            return $result;
+        }
+        $directory = realpath($directory);
+        if ($directory === false) {
+            $result['error'] = 'spool_unavailable';
+            return $result;
+        }
+        $session_protection = self::axip_session_protection($directory . '/.fbb-sessions');
+        $entries = @scandir($directory);
+        if (!is_array($entries)) {
+            $result['error'] = 'spool_unreadable';
+            return $result;
+        }
+        $now = time();
+        foreach ($entries as $name) {
+            if ($name === '.' || $name === '..') {
+                continue;
+            }
+            $path = $directory . DIRECTORY_SEPARATOR . $name;
+            $stat = @lstat($path);
+            if (!is_array($stat) || is_link($path) || (($stat['mode'] & 0170000) !== 0100000)) {
+                continue;
+            }
+            $mtime = (int) ($stat['mtime'] ?? 0);
+            $remove = false;
+            if (substr($name, -4) === '.tmp') {
+                $remove = $mtime > 0 && $now - $mtime >= HOUR_IN_SECONDS;
+            } elseif (preg_match('/^([0-9]{14}-[a-f0-9]{16})\.processed\.json$/D', $name)) {
+                $record = self::read_axip_spool_record($directory, $name);
+                $processed = is_array($record) ? strtotime((string) ($record['processed_at'] ?? '')) : false;
+                $remove = is_array($record) && (string) ($record['processing_result'] ?? '') === 'handled'
+                    && $processed !== false && $now - $processed >= 7 * DAY_IN_SECONDS;
+            } elseif (preg_match('/^([0-9]{14}-[a-f0-9]{16})\.json$/D', $name, $matches)) {
+                $record = self::read_axip_spool_record($directory, $name);
+                $received = is_array($record) ? strtotime((string) ($record['received_at'] ?? '')) : false;
+                if (!is_array($record) || $received === false || $now - $received < DAY_IN_SECONDS) {
+                    continue;
+                }
+                $id = $matches[1];
+                if (is_array($session_protection)
+                    && !self::axip_record_is_session_protected($record, $id, $session_protection)
+                    && self::axip_record_is_safe_old_frame($record)) {
+                    $remove = true;
+                }
+            }
+            if ($remove && @unlink($path)) {
+                $result['removed']++;
+            }
+        }
+        return $result;
+    }
+
+    /** Load FBB session queue references so cleanup never deletes recoverable frames. */
+    private static function axip_session_protection(string $directory): ?array
+    {
+        if (!is_dir($directory)) {
+            return ['queue_ids' => [], 'active_peers' => []];
+        }
+        if (is_link($directory) || !is_readable($directory)) {
+            return null;
+        }
+        $entries = @scandir($directory);
+        if (!is_array($entries)) {
+            return null;
+        }
+        $protection = ['queue_ids' => [], 'active_peers' => []];
+        foreach ($entries as $name) {
+            if (!preg_match('/^[a-f0-9]{64}\.json$/D', $name)) {
+                continue;
+            }
+            $path = $directory . DIRECTORY_SEPARATOR . $name;
+            $stat = @lstat($path);
+            if (!is_array($stat) || is_link($path) || (($stat['mode'] & 0170000) !== 0100000) || (int) $stat['size'] > 4194304) {
+                continue;
+            }
+            $json = @file_get_contents($path);
+            $session = is_string($json) ? json_decode($json, true) : null;
+            if (!is_array($session)) {
+                continue;
+            }
+            $peer = strtoupper(trim((string) ($session['peer'] ?? '')));
+            foreach ((array) ($session['pending_queue_ids'] ?? []) as $id) {
+                if (is_string($id) && preg_match('/^[0-9]{14}-[a-f0-9]{16}$/D', $id)) {
+                    $protection['queue_ids'][$id] = true;
+                }
+            }
+            if ($peer !== '' && (!empty($session['active']) || !empty($session['receiving']) || !empty($session['proposals']))) {
+                $protection['active_peers'][$peer] = true;
+            }
+        }
+        return $protection;
+    }
+
+    private static function axip_record_is_session_protected(array $record, string $id, array $protection): bool
+    {
+        $peer = strtoupper(trim((string) ($record['peer_callsign'] ?? '')));
+        return isset($protection['queue_ids'][$id]) || ($peer !== '' && isset($protection['active_peers'][$peer]));
+    }
+
+    /** Only stale frames known to be non-mail beacons or handled link controls are removed. */
+    private static function axip_record_is_safe_old_frame(array $record): bool
+    {
+        $frame = base64_decode((string) ($record['frame_base64'] ?? ''), true);
+        $decoded = is_string($frame) ? self::decode_ax25_frame($frame) : null;
+        if (!is_array($decoded)) {
+            return false;
+        }
+        $packet = get_option('cm_fido_packet_mail_config', []);
+        $local_call = is_array($packet) ? strtoupper(trim((string) ($packet['nodecall'] ?? ''))) : '';
+        $destination = strtoupper(trim((string) ($record['destination'] ?? '')));
+        $control = (int) $decoded['control'];
+        $address_count = count($decoded['addresses']);
+        $pid = $decoded['pid'];
+        if ($destination === 'ID' && ($control & 0x03) === 0x03) {
+            return true;
+        }
+        if ($local_call === '' || $destination !== $local_call) {
+            return false;
+        }
+        if (($control & 0x03) === 0x03 && $pid === 0xF0) {
+            return true;
+        }
+        if (($control & 0x01) === 0 && $pid === 0xF0) {
+            $text = preg_replace('/[[:cntrl:]]+/', ' ', (string) $decoded['payload']) ?? '';
+            return stripos($text, 'Welcome to ') === 0
+                && stripos($text, 'Network Node') !== false
+                && stripos($text, 'Commands:') !== false;
+        }
+        if ($address_count !== 2) {
+            return false;
+        }
+        if (($control & 0x03) === 0x01) {
+            return in_array($control & 0x0F, [0x01, 0x05, 0x09], true);
+        }
+        return ($control & 0x03) === 0x03 && in_array($control & 0xEF, [0x2F, 0x63, 0x43, 0x0F, 0x87], true);
     }
 
     /** Read a bounded JSON record with a strict spool filename; never follow symlinks. */
