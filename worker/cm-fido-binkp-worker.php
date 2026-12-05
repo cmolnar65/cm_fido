@@ -275,7 +275,7 @@ function cm_fido_binkp_load_system(array $options): array
         }
     }
 
-    $version = defined('CM_FIDO_VERSION') ? CM_FIDO_VERSION : '0.1.0';
+    $version = defined('CM_FIDO_VERSION') ? CM_FIDO_VERSION : '0.1.1';
     $port = $options['port'] !== null ? (int) $options['port'] : (int) ($settings['binkp_port'] ?? 24554);
     if ($port < 1 || $port > 65535) {
         cm_fido_binkp_fail('Port must be between 1 and 65535.');

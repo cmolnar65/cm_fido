@@ -3,7 +3,7 @@
  * Plugin Name: Fido For WordPress
  * Plugin URI:  https://github.com/cmolnar65/cm_fido
  * Description: Connects WordPress to FidoNet-style private mail and echomail.
- * Version:     0.1.0
+ * Version:     0.1.1
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author:      Christopher Molnar
@@ -15,13 +15,14 @@
 
 defined('ABSPATH') || exit;
 
-define('CM_FIDO_VERSION', '0.1.0');
+define('CM_FIDO_VERSION', '0.1.1');
 define('CM_FIDO_FILE', __FILE__);
 define('CM_FIDO_DIR', plugin_dir_path(__FILE__));
 define('CM_FIDO_URL', plugin_dir_url(__FILE__));
 
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-settings.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-mail-settings.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-bulletins.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-nodelist.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-binkp-client.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-messages.php';
@@ -31,6 +32,7 @@ register_activation_hook(CM_FIDO_FILE, static function (): void {
     CM_FIDO_Nodelist::activate();
     CM_FIDO_Messages::activate();
     CM_FIDO_EchoMail::activate();
+    CM_FIDO_Packet_Bulletins::activate();
 });
 register_deactivation_hook(CM_FIDO_FILE, static function (): void {
     CM_FIDO_Nodelist::deactivate();
@@ -44,4 +46,5 @@ add_action('plugins_loaded', static function (): void {
     CM_FIDO_Nodelist::init();
     CM_FIDO_Messages::init();
     CM_FIDO_EchoMail::init();
+    CM_FIDO_Packet_Bulletins::init();
 });

@@ -10,6 +10,7 @@ Initial plugin and host-side BinkP receive listener for connecting WordPress to 
 - Forms local BinkP identity values and echomail origin metadata.
 - Includes a host-side BinkP service in `worker/` that receives and validates inbound Type-2/Type-2+ `.pkt` files, imports eligible private netmail, tosses authenticated echomail into configured local areas, and offers queued netmail when a peer polls.
 - Includes an IPv4-only BinkP client for queued outbound private netmail, plus an administrator action to poll an exact active nodelist node and retrieve offered packets.
+- Installs separate packet-mail storage tables for bulletin areas, per-area bulletin numbers, a global BID namespace, missing-BID quarantine, duplicate/source audit events, and private deferred Personal/NTS messages. This is schema groundwork only; FBB reception, message handling, and packet-bulletin pages are not implemented yet.
 - Stages packet files in a configurable directory outside the web root and records redacted session and packet metadata in a private JSON Lines log. Linux Syslog summaries are enabled by default when PHP syslog support is available.
 - Includes the plugin icon at `assets/cm-fido-icon.png`.
 
