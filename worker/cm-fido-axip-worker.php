@@ -494,6 +494,36 @@ function cm_fido_axip_resolve_peers(array &$peers, bool $syslog, string $log_pat
     unset($peer);
 }
 
+/** Match a configured MAP peer, allowing its basecall when AX.25 omits its SSID. */
+function cm_fido_axip_match_map_peer(array $peers, string $source_call, string $remote_address, int $remote_port): ?string
+{
+    if (isset($peers[$source_call])) {
+        return $source_call;
+    }
+
+    $source_base = explode('-', strtoupper($source_call), 2)[0];
+    $matches = [];
+    foreach ($peers as $callsign => $peer) {
+        if (!is_array($peer)) {
+            continue;
+        }
+        $peer_base = explode('-', strtoupper((string) $callsign), 2)[0];
+        if ($source_base === '' || $source_base !== $peer_base) {
+            continue;
+        }
+        if (!in_array($remote_address, (array) ($peer['resolved'] ?? []), true)) {
+            continue;
+        }
+        $expected_port = (int) ($peer['port'] ?? 0);
+        if ($expected_port > 0 && $expected_port !== $remote_port) {
+            continue;
+        }
+        $matches[] = (string) $callsign;
+    }
+
+    return count($matches) === 1 ? $matches[0] : null;
+}
+
 function cm_fido_axip_spool(string $spool, array $frame, array $peer, array $remote, string $socket_port): string
 {
     $usage = ['files' => 0, 'bytes' => 0];
@@ -863,9 +893,11 @@ function cm_fido_axip_run(array $options): int
                 }
                 try {
                     $frame = cm_fido_axip_inspect_frame($datagram);
-                    $callsign = $frame['source'];
-                    if (!isset($peers[$callsign])) {
-                        cm_fido_axip_fail('AX.25 source callsign is not in an enabled UDP MAP entry.');
+                    $source_call = (string) $frame['source'];
+                    $base_event['source_callsign'] = $source_call;
+                    $callsign = cm_fido_axip_match_map_peer($peers, $source_call, $remote_address, $remote_port);
+                    if ($callsign === null || !isset($peers[$callsign])) {
+                        cm_fido_axip_fail('AX.25 source call did not match an enabled UDP MAP peer or a unique endpoint-verified basecall alias.');
                     }
                     $peer = &$peers[$callsign];
                     $previous = $peer['endpoint'];
@@ -878,6 +910,7 @@ function cm_fido_axip_run(array $options): int
                         'event' => 'frame_validated_queued',
                         'listener_port' => $listener['port'],
                         'peer' => $callsign,
+                        'source_callsign' => $source_call,
                         'remote_address' => $remote_address,
                         'remote_port' => $remote_port,
                         'destination' => $frame['destination'],
