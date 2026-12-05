@@ -446,7 +446,7 @@ final class CM_FIDO_Packet_Mail_Settings
         $base = self::OPTION_NAME . '[port1][maps][' . $index . ']';
         $protocol = (string) ($map['protocol'] ?? '');
         echo '<tr><td><label><input type="checkbox" name="' . esc_attr($base . '[enabled]') . '" value="1"' . checked(!empty($map['enabled']), true, false) . ' /> ' . esc_html__('Enabled', 'cm-fido') . '</label></td>';
-        echo '<td><input class="small-text" type="text" maxlength="16" name="' . esc_attr($base . '[callsign]') . '" value="' . esc_attr((string) ($map['callsign'] ?? '')) . '" /></td>';
+        echo '<td><input class="small-text" style="width:12ch" type="text" maxlength="16" name="' . esc_attr($base . '[callsign]') . '" value="' . esc_attr((string) ($map['callsign'] ?? '')) . '" /></td>';
         echo '<td><input class="regular-text" type="text" maxlength="253" name="' . esc_attr($base . '[address]') . '" value="' . esc_attr((string) ($map['address'] ?? '')) . '" /></td>';
         echo '<td><input class="small-text" type="number" min="1" max="65535" name="' . esc_attr($base . '[port]') . '" value="' . esc_attr((string) ($map['port'] ?? '')) . '" /></td>';
         echo '<td><select name="' . esc_attr($base . '[protocol]') . '">';
