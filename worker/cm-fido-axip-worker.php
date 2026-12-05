@@ -13,6 +13,8 @@ const CM_FIDO_AXIP_MAX_QUEUED_FILES = 10000;
 const CM_FIDO_AXIP_MAX_QUEUED_BYTES = 67108864;
 const CM_FIDO_AXIP_MAX_ADDRESSES = 10;
 const CM_FIDO_AXIP_FCS_RESIDUE = 0xF0B8;
+const CM_FIDO_AXIP_DEBUG_RETENTION_SECONDS = 604800;
+const CM_FIDO_AXIP_SPOOL_CLEANUP_INTERVAL = 900;
 
 require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
 require_once __DIR__ . '/cm-fido-netrom-route-engine.php';
@@ -29,7 +31,7 @@ function cm_fido_axip_fail(string $message): void
 
 function cm_fido_axip_usage(): void
 {
-    fwrite(STDOUT, "Fido For WordPress AX/IP/UDP listener\n\nUsage: php worker/cm-fido-axip-worker.php [options]\n\nOptions:\n  --wp-path=PATH       WordPress root containing wp-load.php (or WP_ROOT)\n  --server-name=HOST   Host name used while loading WordPress (or WP_SERVER_NAME)\n  --log=PATH           JSON Lines log (default: /var/lib/cm-fido-packet/axip.jsonl)\n  --spool=PATH         Validated-frame queue (default: /var/lib/cm-fido-packet/ax25-inbound)\n  --status=PATH        Live link status (default: /var/lib/cm-fido-packet/ax25-link-status.json)\n  --syslog             Send event summaries to Syslog (default)\n  --no-syslog          Disable Syslog summaries\n  --once               Handle one datagram, then exit\n  --help               Show this help\n\nOnly configured UDP listeners and enabled UDP MAP peers are used. Validated\nframes are queued without the FCS; packet payloads are not written to logs.\n");
+    fwrite(STDOUT, "Fido For WordPress AX/IP/UDP listener\n\nUsage: php worker/cm-fido-axip-worker.php [options]\n\nOptions:\n  --wp-path=PATH       WordPress root containing wp-load.php (or WP_ROOT)\n  --server-name=HOST   Host name used while loading WordPress (or WP_SERVER_NAME)\n  --log=PATH           JSON Lines log (default: /var/lib/cm-fido-packet/axip.jsonl)\n  --spool=PATH         Validated-frame queue (default: /var/lib/cm-fido-packet/ax25-inbound)\n  --status=PATH        Live link status (default: /var/lib/cm-fido-packet/ax25-link-status.json)\n  --syslog             Send event summaries to Syslog (default)\n  --no-syslog          Disable Syslog summaries\n  --debug-spool        Retain handled frames for up to seven days\n  --once               Handle one datagram, then exit\n  --help               Show this help\n\nOnly configured UDP listeners and enabled UDP MAP peers are used. Validated\nframes are queued without the FCS; packet payloads are not written to logs.\n");
 }
 
 function cm_fido_axip_options(array $argv): array
@@ -41,6 +43,7 @@ function cm_fido_axip_options(array $argv): array
         'spool' => '/var/lib/cm-fido-packet/ax25-inbound',
         'status' => '/var/lib/cm-fido-packet/ax25-link-status.json',
         'syslog' => true,
+        'debug_spool' => false,
         'once' => false,
         'help' => false,
     ];
@@ -60,6 +63,10 @@ function cm_fido_axip_options(array $argv): array
         }
         if ($argument === '--no-syslog') {
             $options['syslog'] = false;
+            continue;
+        }
+        if ($argument === '--debug-spool') {
+            $options['debug_spool'] = true;
             continue;
         }
         $matched = false;
@@ -487,14 +494,11 @@ function cm_fido_axip_resolve_peers(array &$peers, bool $syslog, string $log_pat
 
 function cm_fido_axip_spool(string $spool, array $frame, array $peer, array $remote, string $socket_port): string
 {
-    static $usage = null;
-    if ($usage === null) {
-        $usage = ['files' => 0, 'bytes' => 0];
-        foreach (glob($spool . '/*.json') ?: [] as $existing_file) {
-            $usage['files']++;
-            $size = @filesize($existing_file);
-            $usage['bytes'] += $size === false ? 0 : $size;
-        }
+    $usage = ['files' => 0, 'bytes' => 0];
+    foreach (glob($spool . '/*.json') ?: [] as $existing_file) {
+        $usage['files']++;
+        $size = @filesize($existing_file);
+        $usage['bytes'] += $size === false ? 0 : $size;
     }
     if ($usage['files'] >= CM_FIDO_AXIP_MAX_QUEUED_FILES) {
         cm_fido_axip_fail('Validated-frame spool reached its file limit.');
@@ -530,6 +534,138 @@ function cm_fido_axip_spool(string $spool, array $frame, array $peer, array $rem
     $usage['files']++;
     $usage['bytes'] += strlen($bytes) + 1;
     return $id;
+}
+
+/** Return true only for frame classes the current worker fully handles. */
+function cm_fido_axip_frame_is_handled(array $frame, bool $nodes_handled, string $local_call): bool
+{
+    $control = (int) ($frame['control'] ?? -1);
+    $destination = strtoupper((string) ($frame['destination'] ?? ''));
+    if ($nodes_handled) {
+        return true;
+    }
+
+    // Station ID UI frames are informational, not queued packet mail.
+    if (($control & 0x03) === 0x03 && $destination === 'ID') {
+        return true;
+    }
+
+    // Preserve every I-frame: connected-mode application payloads are staged
+    // here but are not yet delivered to a packet-mail consumer.
+    if (($control & 0x01) === 0) {
+        return false;
+    }
+
+    // The link engine handles connected-mode controls addressed to our node.
+    if ($destination !== strtoupper($local_call)
+        || (int) ($frame['address_count'] ?? 0) !== 2) {
+        return false;
+    }
+    if (($control & 0x03) === 0x01) {
+        return in_array($control & 0x0F, [0x01, 0x05, 0x09], true);
+    }
+    return ($control & 0x03) === 0x03 && in_array($control & 0xEF, [0x2F, 0x63, 0x43, 0x0F, 0x87], true);
+}
+
+/** Remove or time-limit a record after its handler completed successfully. */
+function cm_fido_axip_finish_spool(string $spool, string $id, bool $debug): bool
+{
+    $path = $spool . '/' . $id . '.json';
+    $bytes = @file_get_contents($path);
+    $record = is_string($bytes) ? json_decode($bytes, true) : null;
+    if (!is_array($record)) {
+        return false;
+    }
+    $record['processed_at'] = gmdate('c');
+    $record['processing_result'] = 'handled';
+    $encoded = json_encode($record, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+    if (!is_string($encoded)) {
+        return false;
+    }
+    $temporary = $path . '.cleanup.tmp';
+    if (@file_put_contents($temporary, $encoded . "\n", LOCK_EX) === false || !@rename($temporary, $path)) {
+        @unlink($temporary);
+        return false;
+    }
+    @chmod($path, 0640);
+    if ($debug) {
+        return @rename($path, $spool . '/' . $id . '.processed.json');
+    }
+    // Keep the processed marker if unlink fails; the periodic sweep removes it.
+    return @unlink($path);
+}
+
+/** Identify old, recognized legacy records left by versions without cleanup. */
+function cm_fido_axip_legacy_record_is_handled(array $record, string $local_call): bool
+{
+    $control = (int) ($record['control'] ?? -1);
+    if ($control < 0 || $control > 255) {
+        return false;
+    }
+    if (($control & 0x01) === 0) {
+        return false;
+    }
+    $destination = strtoupper((string) ($record['destination'] ?? ''));
+    if (($control & 0x03) === 0x03) {
+        if ($destination === 'ID') {
+            return true;
+        }
+        if (!in_array($destination, ['NODES', strtoupper($local_call)], true)) {
+            return false;
+        }
+        $raw = base64_decode((string) ($record['frame_base64'] ?? ''), true);
+        $offset = (2 + count((array) ($record['digipeaters'] ?? []))) * 7;
+        if (!is_string($raw) || strlen($raw) < $offset + 9 || ord($raw[$offset + 1]) !== 0xCF) {
+            return false;
+        }
+        $payload = substr($raw, $offset + 2);
+        return ord($payload[0]) === 0xFF && (strlen($payload) - 7) % 21 === 0;
+    }
+    if (($control & 0x03) === 0x01) {
+        return in_array($control & 0x0F, [0x01, 0x05, 0x09], true);
+    }
+    return ($control & 0x03) === 0x03 && in_array($control & 0xEF, [0x2F, 0x63, 0x43, 0x0F, 0x87], true);
+}
+
+/** Periodically clear temp files, old successful records, and handled legacy records. */
+function cm_fido_axip_cleanup_spool(string $spool, string $local_call, int $now = 0): array
+{
+    $now = $now > 0 ? $now : time();
+    $removed = ['temporary' => 0, 'processed' => 0, 'legacy' => 0];
+    foreach (glob($spool . '/*.tmp') ?: [] as $path) {
+        $modified = @filemtime($path);
+        if ($modified !== false && $now - $modified >= 3600 && @unlink($path)) {
+            $removed['temporary']++;
+        }
+    }
+    foreach (glob($spool . '/*.processed.json') ?: [] as $path) {
+        $bytes = @file_get_contents($path);
+        $record = is_string($bytes) ? json_decode($bytes, true) : null;
+        $processedAt = is_array($record) ? strtotime((string) ($record['processed_at'] ?? '')) : false;
+        if ($processedAt !== false && $now - $processedAt >= CM_FIDO_AXIP_DEBUG_RETENTION_SECONDS && @unlink($path)) {
+            $removed['processed']++;
+        }
+    }
+    foreach (glob($spool . '/*.json') ?: [] as $path) {
+        if (substr($path, -15) === '.processed.json') {
+            continue;
+        }
+        $bytes = @file_get_contents($path);
+        $record = is_string($bytes) ? json_decode($bytes, true) : null;
+        if (!is_array($record)) {
+            continue;
+        }
+        $processedAt = strtotime((string) ($record['processed_at'] ?? ''));
+        if ($processedAt !== false && $now - $processedAt >= 3600 && @unlink($path)) {
+            $removed['processed']++;
+            continue;
+        }
+        $receivedAt = strtotime((string) ($record['received_at'] ?? ''));
+        if ($receivedAt !== false && $now - $receivedAt >= 86400 && cm_fido_axip_legacy_record_is_handled($record, $local_call) && @unlink($path)) {
+            $removed['legacy']++;
+        }
+    }
+    return $removed;
 }
 
 function cm_fido_axip_run(array $options): int
@@ -612,6 +748,7 @@ function cm_fido_axip_run(array $options): int
     ], $log_path, $options['syslog']);
 
     $last_resolution = time();
+    $last_spool_cleanup = time() - CM_FIDO_AXIP_SPOOL_CLEANUP_INTERVAL;
     $last_maintenance_tick = intdiv(time(), 10);
     while (true) {
         $read = array_column($sockets, 'socket');
@@ -691,7 +828,8 @@ function cm_fido_axip_run(array $options): int
                         $event['map_endpoint_updated'] = true;
                     }
                     cm_fido_axip_log($event, $log_path, $options['syslog']);
-                    if ($route_engine->handle($frame, $callsign)) {
+                    $nodes_handled = $route_engine->handle($frame, $callsign);
+                    if ($nodes_handled) {
                         cm_fido_axip_log([
                             'event' => 'netrom_nodes_received',
                             'peer' => $callsign,
@@ -710,6 +848,14 @@ function cm_fido_axip_run(array $options): int
                     $link_engine->handle($frame, $callsign, $send_link_frame, $log_link_event);
                     if ($link_engine->isConnected($callsign)) {
                         $route_engine->handleTraffic($frame);
+                    }
+                    if (cm_fido_axip_frame_is_handled($frame, $nodes_handled, (string) $config['nodecall'])) {
+                        if (!cm_fido_axip_finish_spool($spool, $queue_id, (bool) $options['debug_spool'])) {
+                            cm_fido_axip_log([
+                                'event' => 'spool_processed_record_cleanup_failed',
+                                'queue_id' => $queue_id,
+                            ], $log_path, $options['syslog']);
+                        }
                     }
                     unset($peer);
                 } catch (Throwable $error) {
@@ -787,6 +933,18 @@ function cm_fido_axip_run(array $options): int
         if ($now - $last_resolution >= 900) {
             cm_fido_axip_resolve_peers($peers, $options['syslog'], $log_path);
             $last_resolution = $now;
+        }
+        if ($now - $last_spool_cleanup >= CM_FIDO_AXIP_SPOOL_CLEANUP_INTERVAL) {
+            $cleanup = cm_fido_axip_cleanup_spool($spool, (string) $config['nodecall'], $now);
+            if (array_sum($cleanup) > 0) {
+                cm_fido_axip_log([
+                    'event' => 'spool_cleanup_completed',
+                    'temporary_removed' => $cleanup['temporary'],
+                    'processed_removed' => $cleanup['processed'],
+                    'legacy_removed' => $cleanup['legacy'],
+                ], $log_path, $options['syslog']);
+            }
+            $last_spool_cleanup = $now;
         }
         $tick = intdiv($now, 10);
         if ($tick > $last_maintenance_tick) {
