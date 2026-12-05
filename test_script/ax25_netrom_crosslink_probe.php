@@ -1,0 +1,126 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Standalone protocol check for the AX.25 command encoding used by an
+ * automatically originated NET/ROM crosslink probe.
+ *
+ * Run from the plugin root:
+ *   php test_script/ax25_netrom_crosslink_probe.php
+ *
+ * This does not load WordPress, connect to a peer, or modify the AX/IP spool.
+ */
+
+require_once dirname(__DIR__) . '/worker/cm-fido-ax25-link-engine.php';
+
+/** CRC-16/X.25 used by the link engine to append the AX.25 FCS. */
+function cm_fido_axip_crc(string $bytes): int
+{
+    $crc = 0xFFFF;
+    for ($index = 0, $length = strlen($bytes); $index < $length; $index++) {
+        $crc ^= ord($bytes[$index]);
+        for ($bit = 0; $bit < 8; $bit++) {
+            $crc = ($crc & 1) ? (($crc >> 1) ^ 0x8408) : ($crc >> 1);
+        }
+    }
+    return $crc & 0xFFFF;
+}
+
+function decode_test_ax25_call(string $field): ?string
+{
+    if (strlen($field) !== 7) {
+        return null;
+    }
+    $base = '';
+    for ($index = 0; $index < 6; $index++) {
+        $base .= chr(ord($field[$index]) >> 1);
+    }
+    $base = rtrim($base);
+    $ssid = (ord($field[6]) >> 1) & 0x0F;
+    return $base . ($ssid > 0 ? '-' . $ssid : '');
+}
+
+$checks = 0;
+$failures = [];
+$expect = static function (bool $condition, string $description) use (&$checks, &$failures): void {
+    $checks++;
+    if ($condition) {
+        fwrite(STDOUT, "PASS: {$description}\n");
+    } else {
+        $failures[] = $description;
+        fwrite(STDERR, "FAIL: {$description}\n");
+    }
+};
+
+$frames = [];
+$events = [];
+$engine = new CM_FIDO_AX25_Link_Engine(
+    'KO4YAW-7',
+    1,
+    sys_get_temp_dir() . '/cm-fido-crosslink-test-status.json',
+    false,
+    false,
+    'KO4YAW',
+    240,
+    false,
+    5000,
+    0,
+    300,
+    ['KO4YAW-15']
+);
+$send = static function (string $peer, string $frame) use (&$frames): bool {
+    $frames[] = ['peer' => $peer, 'frame' => $frame];
+    return true;
+};
+$log = static function (array $event) use (&$events): void {
+    $events[] = $event;
+};
+
+// A synthetic inbound SABM is sufficient to put the engine into connected
+// state; the engine does not inspect its address bytes in this unit-level call.
+$engine->handle(
+    ['destination' => 'KO4YAW-7', 'address_count' => 2, 'frame' => str_repeat("\0", 14) . "\x2F"],
+    'KO4YAW-15',
+    $send,
+    $log
+);
+
+usleep(2200000);
+$engine->tick($send, $log);
+
+$probeFrames = array_values(array_filter(
+    $frames,
+    static function (array $entry): bool {
+        return strlen($entry['frame']) > 15 && ord($entry['frame'][15]) === 0xCF;
+    }
+));
+$probe = $probeFrames[0]['frame'] ?? '';
+$probeEvent = null;
+foreach ($events as $event) {
+    if (($event['event'] ?? '') === 'netrom_crosslink_probe_sent') {
+        $probeEvent = $event;
+        break;
+    }
+}
+
+$expect(count($probeFrames) === 1, 'one PID 0xCF crosslink probe is emitted after link establishment');
+$expect($probe !== '' && strlen($probe) === 274, 'probe is a 256-byte NET/ROM L3RTT payload with AX.25 addresses, control, PID, and FCS');
+$expect($probe !== '' && (ord($probe[6]) & 0x80) !== 0 && (ord($probe[13]) & 0x80) === 0, 'AX.25 address C-bits encode a command (destination=1, source=0)');
+$expect($probe !== '' && (ord($probe[14]) & 0x01) === 0 && ord($probe[15]) === 0xCF, 'probe is an AX.25 I-frame carrying PID 0xCF');
+$expect($probe !== '' && decode_test_ax25_call(substr($probe, 16, 7)) === 'L3RTT', 'NET/ROM destination is L3RTT');
+$expect($probe !== '' && decode_test_ax25_call(substr($probe, 23, 7)) === 'KO4YAW-7', 'NET/ROM source is the configured local callsign');
+$expect($probe !== '' && ord($probe[30]) === 2 && substr($probe, 31, 5) === "\0\0\0\0\x05", 'L3RTT header uses TTL 2 and the expected transport fields');
+$expect($probe !== '' && substr($probe, 36, 7) === 'L3RTT: ', 'L3RTT information body is present');
+$expect($probe !== '' && cm_fido_axip_crc($probe) === 0xF0B8, 'AX.25 FCS validates across the complete emitted frame');
+$expect(is_array($probeEvent)
+    && ($probeEvent['ax25_address_role'] ?? '') === 'command'
+    && ($probeEvent['ax25_destination_c'] ?? 0) === 1
+    && ($probeEvent['ax25_source_c'] ?? 1) === 0,
+    'probe-sent diagnostics report the command C/R bits');
+
+if ($failures !== []) {
+    fwrite(STDERR, sprintf("%d of %d checks failed.\n", count($failures), $checks));
+    exit(1);
+}
+
+fwrite(STDOUT, sprintf("All %d NET/ROM crosslink probe checks passed.\n", $checks));
