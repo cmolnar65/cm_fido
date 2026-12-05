@@ -227,6 +227,27 @@ final class CM_FIDO_AX25_Link_Engine
         $rows = [];
         foreach ($peers as $callsign => $peer) {
             $link = $this->links[$callsign] ?? null;
+            $crosslinkEnabled = in_array((string) $callsign, $this->netromCrosslinkPeers, true);
+            $crosslinkProbeState = '';
+            if ($crosslinkEnabled) {
+                if (!is_array($link) || ($link['state'] ?? '') !== 'connected') {
+                    $crosslinkProbeState = 'awaiting_ax25_connection';
+                } elseif (!empty($link['netrom_seen'])) {
+                    $crosslinkProbeState = 'pid_cf_received';
+                } elseif (!empty($link['crosslink_probe_sent'])) {
+                    $crosslinkProbeState = 'probe_sent_waiting_for_pid_cf';
+                } elseif (!empty($link['pending_i_frame'])) {
+                    $crosslinkProbeState = 'waiting_for_ax25_ack';
+                } elseif (!empty($link['queued_information'])) {
+                    $crosslinkProbeState = 'waiting_for_transmit_queue';
+                } elseif (!empty($link['remote_busy'])) {
+                    $crosslinkProbeState = 'remote_busy';
+                } elseif (microtime(true) < (float) ($link['next_crosslink_probe'] ?? 0)) {
+                    $crosslinkProbeState = 'connection_settle_delay';
+                } else {
+                    $crosslinkProbeState = 'probe_ready';
+                }
+            }
             $rows[$callsign] = [
                 'callsign' => $callsign,
                 'state' => is_array($link) ? (string) $link['state'] : 'waiting',
@@ -253,8 +274,9 @@ final class CM_FIDO_AX25_Link_Engine
                 'remote_quality' => $routeMetrics[$callsign]['remote_quality'] ?? null,
                 'last_nodes_heard' => (string) ($routeMetrics[$callsign]['last_nodes_heard'] ?? ''),
                 'nodes_broadcasts_received' => (int) ($routeMetrics[$callsign]['nodes_broadcasts_received'] ?? 0),
-                'netrom_crosslink_enabled' => in_array((string) $callsign, $this->netromCrosslinkPeers, true),
+                'netrom_crosslink_enabled' => $crosslinkEnabled,
                 'netrom_crosslink_probe_sent' => is_array($link) && !empty($link['crosslink_probe_sent']),
+                'netrom_crosslink_probe_state' => $crosslinkProbeState,
                 'netrom_frames_received' => is_array($link) ? (int) ($link['netrom_frames_received'] ?? 0) : 0,
                 'netrom_seen_at' => is_array($link) ? (string) ($link['netrom_seen_at'] ?? '') : '',
                 'netrom_seen' => is_array($link) && !empty($link['netrom_seen']),
