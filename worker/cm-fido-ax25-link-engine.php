@@ -24,8 +24,9 @@ final class CM_FIDO_AX25_Link_Engine
     private $frackMilliseconds;
     private $maxConnectRetries;
     private $reconnectDelay;
+    private $netromCrosslinkPeers;
 
-    public function __construct(string $localCall, int $portNumber, string $statusPath, bool $allowInp3 = false, bool $enableInp3 = false, string $nodeAlias = '', int $probeInterval = 240, bool $autoConnect = false, int $frackMilliseconds = 5000, int $maxConnectRetries = 5, int $reconnectDelay = 300)
+    public function __construct(string $localCall, int $portNumber, string $statusPath, bool $allowInp3 = false, bool $enableInp3 = false, string $nodeAlias = '', int $probeInterval = 240, bool $autoConnect = false, int $frackMilliseconds = 5000, int $maxConnectRetries = 5, int $reconnectDelay = 300, array $netromCrosslinkPeers = [])
     {
         $this->localCall = self::normalizeCall($localCall);
         $this->portNumber = max(1, min(255, $portNumber));
@@ -39,6 +40,10 @@ final class CM_FIDO_AX25_Link_Engine
         $this->frackMilliseconds = max(100, min(60000, $frackMilliseconds));
         $this->maxConnectRetries = max(0, min(20, $maxConnectRetries));
         $this->reconnectDelay = max(10, min(86400, $reconnectDelay));
+        $this->netromCrosslinkPeers = array_values(array_unique(array_filter(array_map(
+            static function ($peer): string { return self::normalizeCall((string) $peer); },
+            $netromCrosslinkPeers
+        ))));
     }
 
     public function handle(array $frame, string $peerCall, callable $send, callable $log): void
@@ -106,6 +111,11 @@ final class CM_FIDO_AX25_Link_Engine
             $link['connect_sent_at'] = null;
             $link['next_connect_at'] = null;
             $link['next_inp3_probe'] = microtime(true) + 2.0;
+            $link['next_crosslink_probe'] = microtime(true) + 2.0;
+            $link['crosslink_probe_sent'] = false;
+            $link['netrom_seen'] = false;
+            $link['netrom_seen_at'] = '';
+            $link['netrom_frames_received'] = 0;
             $log(['event' => 'ax25_link_connected', 'peer' => $peerCall, 'direction' => 'outbound', 'port' => $this->portNumber]);
             unset($link);
             return;
@@ -146,6 +156,11 @@ final class CM_FIDO_AX25_Link_Engine
             $link['pending_i_retries'] = 0;
             $link['pending_rtt_id'] = null;
             $link['pending_rtt_sent_at'] = null;
+            $link['crosslink_probe_sent'] = false;
+            $link['next_crosslink_probe'] = microtime(true) + 2.0;
+            $link['netrom_seen'] = false;
+            $link['netrom_seen_at'] = '';
+            $link['netrom_frames_received'] = 0;
             $link['queued_information'] = null;
             $link['srtt'] = null;
             $link['remote_srtt'] = null;
@@ -229,10 +244,17 @@ final class CM_FIDO_AX25_Link_Engine
                 'remote_quality' => $routeMetrics[$callsign]['remote_quality'] ?? null,
                 'last_nodes_heard' => (string) ($routeMetrics[$callsign]['last_nodes_heard'] ?? ''),
                 'nodes_broadcasts_received' => (int) ($routeMetrics[$callsign]['nodes_broadcasts_received'] ?? 0),
+                'netrom_crosslink_enabled' => in_array((string) $callsign, $this->netromCrosslinkPeers, true),
+                'netrom_frames_received' => is_array($link) ? (int) ($link['netrom_frames_received'] ?? 0) : 0,
+                'netrom_seen_at' => is_array($link) ? (string) ($link['netrom_seen_at'] ?? '') : '',
+                'netrom_seen' => is_array($link) && !empty($link['netrom_seen']),
+                'link_type' => is_array($link) && ($link['state'] ?? '') === 'connected'
+                    ? (!empty($link['netrom_seen']) ? 'Node-Node' : 'Uplink')
+                    : '',
             ];
         }
         $snapshot = [
-            'schema_version' => 7,
+            'schema_version' => 8,
             'updated_at' => gmdate('c'),
             'worker_started_at' => $this->startedAt,
             'nodecall' => $this->localCall,
@@ -340,6 +362,17 @@ final class CM_FIDO_AX25_Link_Engine
                     $link['queued_information'] = $queued;
                 }
             }
+            if (in_array((string) $peerCall, $this->netromCrosslinkPeers, true)
+                && empty($link['netrom_seen'])
+                && empty($link['crosslink_probe_sent'])
+                && empty($link['pending_i_frame'])
+                && empty($link['queued_information'])
+                && empty($link['remote_busy'])
+                && $now >= (float) ($link['next_crosslink_probe'] ?? 0)) {
+                if ($this->sendRttRequest((string) $peerCall, $link, $now, $send, $log, true)) {
+                    $link['crosslink_probe_sent'] = true;
+                }
+            }
             if ($this->enableInp3 && empty($link['pending_i_frame']) && empty($link['queued_information']) && empty($link['remote_busy']) && $now >= (float) ($link['next_inp3_probe'] ?? 0)) {
                 $this->sendRttRequest((string) $peerCall, $link, $now, $send, $log);
             }
@@ -392,6 +425,11 @@ final class CM_FIDO_AX25_Link_Engine
         $link['remote_srtt'] = null;
         $link['last_rtt'] = null;
         $link['next_inp3_probe'] = microtime(true) + 2.0;
+        $link['next_crosslink_probe'] = microtime(true) + 2.0;
+        $link['crosslink_probe_sent'] = false;
+        $link['netrom_seen'] = false;
+        $link['netrom_seen_at'] = '';
+        $link['netrom_frames_received'] = 0;
         $link['pending_rtt_id'] = null;
         $link['pending_rtt_sent_at'] = null;
         $link['pending_i_frame'] = null;
@@ -422,11 +460,22 @@ final class CM_FIDO_AX25_Link_Engine
 
     private function handleNetromInformation(string $peerCall, array &$link, string $raw, callable $send, callable $log): void
     {
+        // BPQ promotes an AX.25 link to Node-Node when a connected-mode I frame
+        // carries PID 0xCF. Record that observed fact independently of INP3.
+        if (strlen($raw) < 17 || ord($raw[15]) !== 0xCF) {
+            return;
+        }
+        $link['netrom_frames_received'] = (int) ($link['netrom_frames_received'] ?? 0) + 1;
+        $link['netrom_seen_at'] = gmdate('c');
+        if (empty($link['netrom_seen'])) {
+            $link['netrom_seen'] = true;
+            $log(['event' => 'netrom_crosslink_seen', 'peer' => $peerCall, 'port' => $this->portNumber]);
+        }
         if (!$this->allowInp3 && !$this->enableInp3) {
             return;
         }
-        // Two AX.25 addresses, control, PID 0xCF, then the 256-byte NET/ROM L3 packet.
-        if (strlen($raw) < 16 + 256 || ord($raw[15]) !== 0xCF) {
+        // The L3RTT handler below requires the complete fixed-size L3 message.
+        if (strlen($raw) < 16 + 256) {
             return;
         }
         $l3 = substr($raw, 16, 256);
@@ -482,7 +531,7 @@ final class CM_FIDO_AX25_Link_Engine
         $log(['event' => 'inp3_rtt_request_echoed', 'peer' => $peerCall, 'remote_srtt_10ms' => $link['remote_srtt']]);
     }
 
-    private function sendRttRequest(string $peerCall, array &$link, float $now, callable $send, callable $log): void
+    private function sendRttRequest(string $peerCall, array &$link, float $now, callable $send, callable $log, bool $crosslinkProbe = false): bool
     {
         $link['next_rtt_id'] = (int) ($link['next_rtt_id'] ?? 0) + 1;
         $rttId = (string) $link['next_rtt_id'];
@@ -495,12 +544,19 @@ final class CM_FIDO_AX25_Link_Engine
         $l3 = self::encodeNetromCall('L3RTT', true) . self::encodeNetromCall($this->localCall) . chr(2) . "\x00\x00\x00\x00\x05" . $data;
         if (strlen($l3) !== 256 || !$this->sendInformation($peerCall, $link, "\xCF" . $l3, $send, $log)) {
             $link['next_inp3_probe'] = $now + 60.0;
-            return;
+            $link['next_crosslink_probe'] = $now + 60.0;
+            return false;
         }
         $link['pending_rtt_id'] = $rttId;
         $link['pending_rtt_sent_at'] = microtime(true);
         $link['next_inp3_probe'] = $now + 60.0;
-        $log(['event' => 'inp3_rtt_request_sent', 'peer' => $peerCall]);
+        if ($crosslinkProbe) {
+            $link['next_crosslink_probe'] = $now + 60.0;
+            $log(['event' => 'netrom_crosslink_probe_sent', 'peer' => $peerCall, 'port' => $this->portNumber]);
+        } else {
+            $log(['event' => 'inp3_rtt_request_sent', 'peer' => $peerCall]);
+        }
+        return true;
     }
 
     private function sendInformation(string $peerCall, array &$link, string $payload, callable $send, callable $log): bool
@@ -628,6 +684,11 @@ final class CM_FIDO_AX25_Link_Engine
             'remote_srtt' => null,
             'last_rtt' => null,
             'next_inp3_probe' => 0.0,
+            'next_crosslink_probe' => 0.0,
+            'crosslink_probe_sent' => false,
+            'netrom_seen' => false,
+            'netrom_seen_at' => '',
+            'netrom_frames_received' => 0,
             'next_rtt_id' => 0,
             'pending_rtt_id' => null,
             'pending_rtt_sent_at' => null,

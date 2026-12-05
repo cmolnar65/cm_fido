@@ -419,6 +419,7 @@ function cm_fido_axip_load_config(): array
             'ipv6' => $ipv6_available,
             'broadcast' => !empty($row['broadcast']),
             'keepalive' => $keepalive > 0 ? (int) (ceil($keepalive / 10) * 10) : 0,
+            'netrom_crosslink' => !empty($row['netrom_crosslink']),
             'resolved' => [],
             'endpoint' => null,
             'learned_endpoint' => false,
@@ -442,6 +443,7 @@ function cm_fido_axip_load_config(): array
         'reconnect_delay' => $reconnect_delay === false ? 300 : (int) $reconnect_delay,
         'allow_inp3' => !empty($port['allow_inp3']),
         'enable_inp3' => !empty($port['enable_inp3']),
+        'netrom_crosslink_peers' => array_keys(array_filter($peers, static function (array $peer): bool { return !empty($peer['netrom_crosslink']); })),
         'listeners' => array_values($listeners),
         'peers' => $peers,
     ];
@@ -558,7 +560,8 @@ function cm_fido_axip_run(array $options): int
         (bool) $config['auto_connect'],
         (int) $config['frack_ms'],
         (int) $config['retries'],
-        (int) $config['reconnect_delay']
+        (int) $config['reconnect_delay'],
+        (array) $config['netrom_crosslink_peers']
     );
     // BPQ's reference defaults are OBSINIT=5 and NODESINTERVAL=15 minutes;
     // network-level tuning will be exposed separately if needed.

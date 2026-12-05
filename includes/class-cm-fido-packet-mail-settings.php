@@ -68,6 +68,7 @@ final class CM_FIDO_Packet_Mail_Settings
                     'protocol' => '',
                     'keepalive' => '',
                     'broadcast' => 1,
+                    'netrom_crosslink' => 0,
                 ]],
             ],
         ];
@@ -253,6 +254,7 @@ final class CM_FIDO_Packet_Mail_Settings
                 'protocol' => $protocol,
                 'keepalive' => $keepalive === null ? '' : (string) $keepalive,
                 'broadcast' => self::checkbox_value($row['broadcast'] ?? null),
+                'netrom_crosslink' => self::checkbox_value($row['netrom_crosslink'] ?? null),
             ];
         }
         return $clean;
@@ -319,7 +321,7 @@ final class CM_FIDO_Packet_Mail_Settings
                 </tbody></table>
 
                 <h3><?php echo esc_html__('MAP entries', 'cm-fido'); ?></h3>
-                <p><?php echo esc_html__('Each entry can be disabled without removing its saved values. BPQAXIP accepts a callsign and IP address or host, with optional UDP or TCP transport, port, KEEPALIVE, and B broadcast flag. New entries start enabled with B checked.', 'cm-fido'); ?></p>
+                <p><?php echo esc_html__('Each entry can be disabled without removing its saved values. BPQAXIP accepts a callsign and IP address or host, with optional UDP or TCP transport, port, KEEPALIVE, and B broadcast flag. NET/ROM crosslink sends one standards-format L3RTT I-frame after the AX.25 link connects; enable it only for peers that should become NET/ROM neighbours. It does not enable periodic INP3 probes. New entries start enabled with B checked and crosslink off.', 'cm-fido'); ?></p>
                 <?php self::render_maps($port['maps']); ?>
                 <?php submit_button(__('Save Packet Mail settings', 'cm-fido')); ?>
             </form>
@@ -428,7 +430,7 @@ final class CM_FIDO_Packet_Mail_Settings
         $target = 'cm-fido-map-rows';
         $template = 'cm-fido-map-template';
         echo '<table class="widefat striped" style="max-width:1200px"><thead><tr>';
-        foreach (['Enabled', 'Callsign', 'IP / domain', 'Port', 'Protocol', 'KEEPALIVE', 'B flag', ''] as $heading) {
+        foreach (['Enabled', 'Callsign', 'IP / domain', 'Port', 'Protocol', 'KEEPALIVE', 'B flag', 'NET/ROM crosslink', ''] as $heading) {
             echo '<th scope="col">' . esc_html($heading) . '</th>';
         }
         echo '</tr></thead><tbody id="' . esc_attr($target) . '" data-next-index="' . count($maps) . '">';
@@ -437,7 +439,7 @@ final class CM_FIDO_Packet_Mail_Settings
         }
         echo '</tbody></table><p><button type="button" class="button" data-add-row="' . esc_attr($target) . '" data-template="' . esc_attr($template) . '">' . esc_html__('Add MAP entry', 'cm-fido') . '</button></p>';
         echo '<template id="' . esc_attr($template) . '">';
-        self::render_map_row('__INDEX__', ['enabled' => 1, 'callsign' => '', 'address' => '', 'port' => '', 'protocol' => '', 'keepalive' => '', 'broadcast' => 1]);
+        self::render_map_row('__INDEX__', ['enabled' => 1, 'callsign' => '', 'address' => '', 'port' => '', 'protocol' => '', 'keepalive' => '', 'broadcast' => 1, 'netrom_crosslink' => 0]);
         echo '</template>';
         ?>
         <script>
@@ -479,6 +481,7 @@ final class CM_FIDO_Packet_Mail_Settings
         echo '</select></td>';
         echo '<td><input class="small-text" type="number" min="1" max="86400" name="' . esc_attr($base . '[keepalive]') . '" value="' . esc_attr((string) ($map['keepalive'] ?? '')) . '" /></td>';
         echo '<td><label><input type="checkbox" name="' . esc_attr($base . '[broadcast]') . '" value="1"' . checked(!empty($map['broadcast']), true, false) . ' /> B</label></td>';
+        echo '<td><label><input type="checkbox" name="' . esc_attr($base . '[netrom_crosslink]') . '" value="1"' . checked(!empty($map['netrom_crosslink']), true, false) . ' /> ' . esc_html__('Enable', 'cm-fido') . '</label></td>';
         echo '<td><button type="button" class="button-link-delete" data-remove-row>' . esc_html__('Remove', 'cm-fido') . '</button></td></tr>';
     }
 }
