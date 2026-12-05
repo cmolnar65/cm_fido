@@ -144,7 +144,7 @@ $periodicLog = static function (array $event) use (&$periodicEvents): void {
     $periodicEvents[] = $event;
 };
 $periodicEngine->handle(
-    ['destination' => 'KO4YAW-7', 'address_count' => 2, 'frame' => str_repeat("\\0", 14) . "\\x2F"],
+    ['destination' => 'KO4YAW-7', 'address_count' => 2, 'frame' => str_repeat("\0", 14) . "\x2F"],
     'KO4YAW-15',
     $periodicSend,
     $periodicLog
