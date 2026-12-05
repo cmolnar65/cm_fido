@@ -947,18 +947,27 @@ function cm_fido_axip_run(array $options): int
                     $was_connected = $link_engine->isConnected($callsign);
                     $is_inbound_sabm = (((int) ($frame['control'] ?? -1) & 0xEF) === 0x2F);
                     $link_engine->handle($frame, $callsign, $send_link_frame, $log_link_event, $on_information);
-                    if (!$was_connected && $link_engine->isConnected($callsign)) {
+                    $is_connected = $link_engine->isConnected($callsign);
+                    if ($is_inbound_sabm && $is_connected) {
+                        // SABM resets the AX.25 sequence state even when the
+                        // peer was already connected outbound or simultaneously.
+                        // Treat every inbound SABM as a fresh application session
+                        // so the caller receives IDMSG before sending BBS.
                         $fbb_receiver->onLinkConnected($callsign);
-                        $idmsg = preg_replace('/\r\n?|\n/', "\r", (string) ($config['idmsg'] ?? ''));
+                        $idmsg = preg_replace('/\\r\\n?|\\n/', "\\r", (string) ($config['idmsg'] ?? ''));
                         $idmsg = is_string($idmsg) ? $idmsg : '';
-                        if ($is_inbound_sabm && trim($idmsg, "\r") !== '') {
-                            $idmsg = rtrim($idmsg, "\r") . "\r";
+                        if (trim($idmsg, "\\r") !== '') {
+                            $idmsg = rtrim($idmsg, "\\r") . "\\r";
                             if ($link_engine->sendApplication($callsign, $idmsg)) {
                                 $log_link_event(['event' => 'ax25_idmsg_queued', 'peer' => $callsign, 'bytes' => strlen($idmsg)]);
                             } else {
                                 $log_link_event(['event' => 'ax25_idmsg_queue_failed', 'peer' => $callsign, 'bytes' => strlen($idmsg)]);
                             }
+                        } else {
+                            $log_link_event(['event' => 'ax25_idmsg_not_configured', 'peer' => $callsign]);
                         }
+                    } elseif (!$was_connected && $is_connected) {
+                        $fbb_receiver->onLinkConnected($callsign);
                     }
                     if ($link_engine->isConnected($callsign)) {
                         $route_engine->handleTraffic($frame);
