@@ -179,6 +179,11 @@ final class CM_FIDO_AX25_Link_Engine
             if (empty($link['pending_i_frame'])) {
                 $link['va'] = $nr;
             }
+            if ($link['state'] === 'connected') {
+                // Identify NET/ROM crosslinks even when this I frame arrives
+                // outside the current AX.25 receive sequence window.
+                $this->recordNetromFrame($peerCall, $link, $raw, $log);
+            }
             if ($link['state'] !== 'connected') {
                 $this->reply($peerCall, $link, 0x0F | ($pollFinal ? 0x10 : 0), $send, $log);
             } elseif ($ns === $link['vr']) {
@@ -482,11 +487,14 @@ final class CM_FIDO_AX25_Link_Engine
         $link['pending_i_retries'] = 0;
     }
 
-    private function handleNetromInformation(string $peerCall, array &$link, string $raw, callable $send, callable $log): void
+    private function recordNetromFrame(string $peerCall, array &$link, string $raw, callable $log): void
     {
-        // BPQ promotes an AX.25 link to Node-Node when a connected-mode I frame
-        // carries PID 0xCF. Record that observed fact independently of INP3.
-        if (strlen($raw) < 17 || ord($raw[15]) !== 0xCF) {
+        // NET/ROM I frames have PID 0xCF followed by a 15-byte network header
+        // and a 5-byte transport header. Classify them before AX.25 sequence
+        // acceptance so an out-of-window frame still identifies the link type.
+        if (strlen($raw) < 36 || ord($raw[15]) !== 0xCF
+            || self::decodeNetromCall(substr($raw, 16, 7)) === null
+            || self::decodeNetromCall(substr($raw, 23, 7)) === null) {
             return;
         }
         $link['netrom_frames_received'] = (int) ($link['netrom_frames_received'] ?? 0) + 1;
@@ -495,7 +503,13 @@ final class CM_FIDO_AX25_Link_Engine
             $link['netrom_seen'] = true;
             $log(['event' => 'netrom_crosslink_seen', 'peer' => $peerCall, 'port' => $this->portNumber]);
         }
-        if (!$this->allowInp3 && !$this->enableInp3) {
+    }
+
+    private function handleNetromInformation(string $peerCall, array &$link, string $raw, callable $send, callable $log): void
+    {
+        if (strlen($raw) < 17 || ord($raw[15]) !== 0xCF || !$this->allowInp3 && !$this->enableInp3) {
+            return;
+        }
             return;
         }
         // The L3RTT handler below requires the complete fixed-size L3 message.
