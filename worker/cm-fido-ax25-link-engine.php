@@ -64,6 +64,10 @@ final class CM_FIDO_AX25_Link_Engine
         $control = ord($raw[$controlOffset]);
         $pollFinal = ($control & 0x10) !== 0;
         $unmasked = $control & 0xEF;
+        $remoteAx25Call = self::normalizeCall((string) ($frame['source'] ?? ''));
+        if ($remoteAx25Call === '') {
+            $remoteAx25Call = $peerCall;
+        }
         $now = time();
 
         if ($unmasked === 0x2F) { // SABM: start/reset a modulo-8 link.
@@ -73,6 +77,7 @@ final class CM_FIDO_AX25_Link_Engine
                 $simultaneous ? 'simultaneous' : 'inbound',
                 $now
             );
+            $this->links[$peerCall]['remote_ax25_call'] = $remoteAx25Call;
             $this->reply($peerCall, $this->links[$peerCall], 0x63 | ($pollFinal ? 0x10 : 0), $send, $log);
             $log(['event' => 'ax25_link_connected', 'peer' => $peerCall, 'direction' => $simultaneous ? 'simultaneous' : 'inbound', 'port' => $this->portNumber]);
             return;
@@ -81,6 +86,7 @@ final class CM_FIDO_AX25_Link_Engine
         if (!isset($this->links[$peerCall])) {
             if ($unmasked === 0x6F) { // SABME is not negotiated in this initial modulo-8 stage.
                 $link = $this->emptyLink();
+                $link['remote_ax25_call'] = $remoteAx25Call;
                 $link['state'] = 'frame_reject';
                 $link['frames_received'] = 1;
                 $this->links[$peerCall] = $link;
@@ -88,9 +94,11 @@ final class CM_FIDO_AX25_Link_Engine
                 $log(['event' => 'ax25_link_extended_mode_rejected', 'peer' => $peerCall]);
             } elseif ($unmasked === 0x43) {
                 $link = $this->emptyLink();
+                $link['remote_ax25_call'] = $remoteAx25Call;
                 $this->reply($peerCall, $link, 0x63 | ($pollFinal ? 0x10 : 0), $send, $log);
             } elseif (($control & 0x01) === 0 || ($control & 0x03) === 1) {
                 $link = $this->emptyLink();
+                $link['remote_ax25_call'] = $remoteAx25Call;
                 $this->reply($peerCall, $link, 0x0F | ($pollFinal ? 0x10 : 0), $send, $log);
             }
             return;
@@ -102,6 +110,7 @@ final class CM_FIDO_AX25_Link_Engine
         $link['frames_received']++;
 
         if ($unmasked === 0x63 && $link['state'] === 'connecting') { // UA completes an outbound SABM attempt.
+            $link['remote_ax25_call'] = $remoteAx25Call;
             $link['state'] = 'connected';
             $link['direction'] = 'outbound';
             $link['connected_at'] = gmdate('c', $now);
@@ -721,7 +730,8 @@ final class CM_FIDO_AX25_Link_Engine
         $ns = (int) $link['vs'];
         $nr = (int) $link['vr'];
         $control = (($nr & 7) << 5) | (($ns & 7) << 1);
-        $body = self::encodeAddress($peerCall, false, $command) . self::encodeAddress($this->localCall, true, !$command) . chr($control) . $payload;
+        $remoteCall = self::normalizeCall((string) ($link['remote_ax25_call'] ?? '')) ?: $peerCall;
+        $body = self::encodeAddress($remoteCall, false, $command) . self::encodeAddress($this->localCall, true, !$command) . chr($control) . $payload;
         $fcs = (~cm_fido_axip_crc($body)) & 0xFFFF;
         $frame = $body . chr($fcs & 0xFF) . chr(($fcs >> 8) & 0xFF);
         if (!$send($peerCall, $frame)) {
@@ -773,7 +783,8 @@ final class CM_FIDO_AX25_Link_Engine
 
     private function reply(string $peerCall, array &$link, int $control, callable $send, callable $log): void
     {
-        $response = $this->buildControlFrame($peerCall, $control);
+        $remoteCall = self::normalizeCall((string) ($link['remote_ax25_call'] ?? '')) ?: $peerCall;
+        $response = $this->buildControlFrame($remoteCall, $control);
         $sent = $send($peerCall, $response);
         if ($sent) {
             $link['control_frames_sent']++;
@@ -821,6 +832,7 @@ final class CM_FIDO_AX25_Link_Engine
         return [
             'state' => 'disconnected',
             'direction' => 'inbound',
+            'remote_ax25_call' => '',
             'connected_at' => '',
             'last_heard' => gmdate('c'),
             'last_heard_unix' => time(),
