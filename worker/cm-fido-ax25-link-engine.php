@@ -630,7 +630,7 @@ final class CM_FIDO_AX25_Link_Engine
             }
             return false;
         }
-        if (!$this->sendInformation($peerCall, $link, "\xCF" . $l3, $send, $log, $crosslinkProbe)) {
+        if (!$this->sendInformation($peerCall, $link, "\xCF" . $l3, $send, $log, true)) {
             $link['next_inp3_probe'] = $now + 60.0;
             $link['next_crosslink_probe'] = $now + 60.0;
             if ($crosslinkProbe) {
@@ -664,7 +664,21 @@ final class CM_FIDO_AX25_Link_Engine
                 'udp_datagram_bytes' => strlen($probeFrame),
             ]);
         } else {
-            $log(['event' => 'inp3_rtt_request_sent', 'peer' => $peerCall]);
+            $probeControl = strlen($probeFrame) > 14 ? ord($probeFrame[14]) : 0;
+            $log([
+                'event' => 'inp3_rtt_request_sent',
+                'peer' => $peerCall,
+                'port' => $this->portNumber,
+                'pid' => '0xCF',
+                'ax25_address_role' => 'command',
+                'ax25_destination_c' => 1,
+                'ax25_source_c' => 0,
+                'ax25_control' => sprintf('0x%02X', $probeControl),
+                'ax25_ns' => ($probeControl >> 1) & 7,
+                'ax25_nr' => ($probeControl >> 5) & 7,
+                'ax25_frame_bytes' => max(0, strlen($probeFrame) - 2),
+                'udp_datagram_bytes' => strlen($probeFrame),
+            ]);
         }
         return true;
     }
