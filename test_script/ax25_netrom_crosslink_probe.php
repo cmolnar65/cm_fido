@@ -105,6 +105,8 @@ foreach ($events as $event) {
 
 $expect(count($probeFrames) === 1, 'one PID 0xCF crosslink probe is emitted after link establishment');
 $expect($probe !== '' && strlen($probe) === 274, 'probe is a 256-byte NET/ROM L3RTT payload with AX.25 addresses, control, PID, and FCS');
+$expect($probe !== '' && strlen(substr($probe, 16, -2)) === 256 && strlen(substr($probe, 36, 236)) === 236, 'L3 and L3RTT data fields have their exact protocol widths');
+$expect($probe !== '' && substr($probe, 106, 9) === 'CMFIDO001', 'software version is truncated or padded to the nine-byte INP3 field');
 $expect($probe !== '' && (ord($probe[6]) & 0x80) !== 0 && (ord($probe[13]) & 0x80) === 0, 'AX.25 address C-bits encode a command (destination=1, source=0)');
 $expect($probe !== '' && (ord($probe[14]) & 0x01) === 0 && ord($probe[15]) === 0xCF, 'probe is an AX.25 I-frame carrying PID 0xCF');
 $expect($probe !== '' && decode_test_ax25_call(substr($probe, 16, 7)) === 'L3RTT', 'NET/ROM destination is L3RTT');
