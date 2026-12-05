@@ -185,7 +185,8 @@ final class CM_FIDO_Packet_Users
 
     public static function enqueue_assets(): void
     {
-        if (!get_query_var('cm_fido_packet_profile')) {
+        $route = (string) get_query_var('cm_fido_route');
+        if (!get_query_var('cm_fido_packet_profile') && !in_array($route, ['packet-personal', 'packet-personal-message'], true)) {
             return;
         }
         $path = CM_FIDO_DIR . 'assets/cm-fido-netmail.css';
