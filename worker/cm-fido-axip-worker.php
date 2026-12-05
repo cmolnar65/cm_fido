@@ -739,24 +739,49 @@ function cm_fido_axip_run(array $options): int
         5,
         (string) $config['nodealias']
     );
-    $send_link_frame = static function (string $peer_call, string $frame) use (&$peers, $sockets): bool {
-        if (!isset($peers[$peer_call]) || !is_array($peers[$peer_call]['endpoint'])) {
+    $send_link_frame = static function (string $peer_call, string $frame, ?array &$diagnostics = null) use (&$peers, $sockets): bool {
+        $diagnostics = [
+            'failure_reason' => null,
+            'endpoint_address' => null,
+            'endpoint_port' => null,
+            'udp_listener_port' => null,
+            'address_family' => null,
+            'expected_datagram_bytes' => strlen($frame),
+            'bytes_sent' => null,
+        ];
+        if (!isset($peers[$peer_call])) {
+            $diagnostics['failure_reason'] = 'peer_not_configured';
+            return false;
+        }
+        if (!is_array($peers[$peer_call]['endpoint'])) {
+            $diagnostics['failure_reason'] = 'peer_endpoint_unavailable';
             return false;
         }
         $endpoint = $peers[$peer_call]['endpoint'];
-        $ipv6 = filter_var($endpoint['address'], FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
+        $diagnostics['endpoint_address'] = (string) ($endpoint['address'] ?? '');
+        $diagnostics['endpoint_port'] = (int) ($endpoint['port'] ?? 0);
+        $ipv6 = filter_var($endpoint['address'] ?? '', FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
+        $diagnostics['address_family'] = $ipv6 ? 'IPv6' : 'IPv4';
         $socket = null;
         foreach ($sockets as $candidate) {
             if ((bool) ($candidate['ipv6'] ?? false) === $ipv6) {
                 $socket = $candidate['socket'];
+                $diagnostics['udp_listener_port'] = (int) ($candidate['port'] ?? 0);
                 break;
             }
         }
         if (!is_resource($socket)) {
+            $diagnostics['failure_reason'] = 'matching_udp_listener_unavailable';
             return false;
         }
         $target = $ipv6 ? '[' . $endpoint['address'] . ']:' . $endpoint['port'] : $endpoint['address'] . ':' . $endpoint['port'];
-        return @stream_socket_sendto($socket, $frame, 0, $target) === strlen($frame);
+        $sent_bytes = @stream_socket_sendto($socket, $frame, 0, $target);
+        $diagnostics['bytes_sent'] = is_int($sent_bytes) ? $sent_bytes : null;
+        if ($sent_bytes === strlen($frame)) {
+            return true;
+        }
+        $diagnostics['failure_reason'] = $sent_bytes === false ? 'udp_send_failed' : 'udp_short_send';
+        return false;
     };
     $log_link_event = static function (array $event) use ($log_path, $options): void {
         cm_fido_axip_log($event, $log_path, $options['syslog']);
@@ -967,14 +992,25 @@ function cm_fido_axip_run(array $options): int
             $frame = is_array($item)
                 ? cm_fido_axip_build_nodes_frame((string) $config['nodecall'], (string) $item['payload'])
                 : null;
-            $sent = $peerCall !== '' && is_string($frame) && $send_link_frame($peerCall, $frame);
-            cm_fido_axip_log([
+            $send_diagnostics = [];
+            if ($peerCall === '') {
+                $send_diagnostics['failure_reason'] = 'empty_peer';
+                $sent = false;
+            } elseif (!is_string($frame)) {
+                $send_diagnostics['failure_reason'] = 'nodes_frame_build_failed';
+                $sent = false;
+            } else {
+                $sent = $send_link_frame($peerCall, $frame, $send_diagnostics);
+            }
+            $log_event = [
                 'event' => $sent ? 'netrom_nodes_broadcast_sent' : 'netrom_nodes_broadcast_failed',
                 'peer' => $peerCall,
                 'fragment' => is_array($item) ? (int) $item['fragment'] : 0,
                 'fragments' => is_array($item) ? (int) $item['fragments'] : 0,
+                'route_entries' => is_string($item['payload'] ?? null) ? max(0, intdiv(strlen((string) $item['payload']) - 7, 21)) : 0,
                 'frame_bytes' => is_string($frame) ? strlen($frame) - 2 : 0,
-            ], $log_path, $options['syslog']);
+            ];
+            cm_fido_axip_log(array_merge($log_event, $send_diagnostics), $log_path, $options['syslog']);
             if ($sent) {
                 $nodes_cycle_index++;
             }
