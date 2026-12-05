@@ -44,7 +44,7 @@ final class CM_FIDO_AX25_FBB_Receiver
      * Consume one in-sequence PID 0xF0 information field.
      *
      * Return spool IDs only after their bytes are durably represented by the
-     * session file or database. Unknown applications remain in the AX/IP spool.
+     * session or classified as non-FBB application traffic.
      */
     public function handleInformation(string $peerCall, string $information, string $queueId): array
     {
@@ -64,8 +64,31 @@ final class CM_FIDO_AX25_FBB_Receiver
         if (!is_string($previousBuffer)) {
             $previousBuffer = '';
         }
-        if (empty($state['active']) && !self::couldStartSession($previousBuffer . $information)) {
-            return [];
+        if (empty($state['active']) && empty($state['receiving']) && empty($state['proposals'])
+            && !self::couldStartSession($previousBuffer . $information)) {
+            // A PID F0 frame that cannot begin an FBB session is unrelated
+            // application traffic (for example a BPQ monitor/beacon banner).
+            // Persist the classification and clear partial candidate state
+            // before allowing the worker to remove any associated spool rows.
+            $discarded_ids = array_values(array_unique(array_filter(
+                array_merge((array) ($state['pending_queue_ids'] ?? []), [$queueId]),
+                static function ($id): bool {
+                    return is_string($id) && preg_match('/^\d{14}-[a-f0-9]{16}$/D', $id) === 1;
+                }
+            )));
+            $reset = $this->emptySession($peerCall);
+            $reset['updated_at'] = gmdate('c');
+            if (!$this->saveSession($peerCall, $reset)) {
+                ($this->log)(['event' => 'packet_fbb_non_session_classification_persist_failed', 'peer' => $peerCall]);
+                return [];
+            }
+            ($this->log)([
+                'event' => 'packet_fbb_non_session_application_discarded',
+                'peer' => $peerCall,
+                'queue_count' => count($discarded_ids),
+                'information_bytes' => strlen($information),
+            ]);
+            return $discarded_ids;
         }
         $state['pending_queue_ids'][] = $queueId;
         if (!empty($state['receiving'])) {
