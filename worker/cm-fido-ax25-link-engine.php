@@ -254,6 +254,7 @@ final class CM_FIDO_AX25_Link_Engine
                 'last_nodes_heard' => (string) ($routeMetrics[$callsign]['last_nodes_heard'] ?? ''),
                 'nodes_broadcasts_received' => (int) ($routeMetrics[$callsign]['nodes_broadcasts_received'] ?? 0),
                 'netrom_crosslink_enabled' => in_array((string) $callsign, $this->netromCrosslinkPeers, true),
+                'netrom_crosslink_probe_sent' => is_array($link) && !empty($link['crosslink_probe_sent']),
                 'netrom_frames_received' => is_array($link) ? (int) ($link['netrom_frames_received'] ?? 0) : 0,
                 'netrom_seen_at' => is_array($link) ? (string) ($link['netrom_seen_at'] ?? '') : '',
                 'netrom_seen' => is_array($link) && !empty($link['netrom_seen']),
@@ -599,9 +600,20 @@ final class CM_FIDO_AX25_Link_Engine
         $data = substr_replace($data, str_pad('CMFIDO0001', 9), 70, 9);
         $data = substr_replace($data, str_pad('$M9000 $N $H20', 20), 79, 20);
         $l3 = self::encodeNetromCall('L3RTT', true) . self::encodeNetromCall($this->localCall) . chr(2) . "\x00\x00\x00\x00\x05" . $data;
-        if (strlen($l3) !== 256 || !$this->sendInformation($peerCall, $link, "\xCF" . $l3, $send, $log)) {
+        if (strlen($l3) !== 256) {
             $link['next_inp3_probe'] = $now + 60.0;
             $link['next_crosslink_probe'] = $now + 60.0;
+            if ($crosslinkProbe) {
+                $log(['event' => 'netrom_crosslink_probe_send_failed', 'peer' => $peerCall, 'port' => $this->portNumber, 'reason' => 'invalid_probe_length', 'l3_frame_bytes' => strlen($l3)]);
+            }
+            return false;
+        }
+        if (!$this->sendInformation($peerCall, $link, "\xCF" . $l3, $send, $log, $crosslinkProbe)) {
+            $link['next_inp3_probe'] = $now + 60.0;
+            $link['next_crosslink_probe'] = $now + 60.0;
+            if ($crosslinkProbe) {
+                $log(['event' => 'netrom_crosslink_probe_send_failed', 'peer' => $peerCall, 'port' => $this->portNumber, 'reason' => 'ax25_send_failed']);
+            }
             return false;
         }
         $link['pending_rtt_id'] = $rttId;
@@ -609,14 +621,33 @@ final class CM_FIDO_AX25_Link_Engine
         $link['next_inp3_probe'] = $now + 60.0;
         if ($crosslinkProbe) {
             $link['next_crosslink_probe'] = $now + 60.0;
-            $log(['event' => 'netrom_crosslink_probe_sent', 'peer' => $peerCall, 'port' => $this->portNumber]);
+            $probeFrame = (string) ($link['pending_i_frame'] ?? '');
+            $probeControl = strlen($probeFrame) > 14 ? ord($probeFrame[14]) : 0;
+            $log([
+                'event' => 'netrom_crosslink_probe_sent',
+                'peer' => $peerCall,
+                'port' => $this->portNumber,
+                'pid' => '0xCF',
+                'ax25_address_role' => 'command',
+                'ax25_destination_c' => 1,
+                'ax25_source_c' => 0,
+                'ax25_control' => sprintf('0x%02X', $probeControl),
+                'ax25_ns' => ($probeControl >> 1) & 7,
+                'ax25_nr' => ($probeControl >> 5) & 7,
+                'netrom_l3_destination' => 'L3RTT',
+                'netrom_l3_source' => $this->localCall,
+                'netrom_ttl' => 2,
+                'netrom_transport_opcode' => '0x05',
+                'ax25_frame_bytes' => max(0, strlen($probeFrame) - 2),
+                'udp_datagram_bytes' => strlen($probeFrame),
+            ]);
         } else {
             $log(['event' => 'inp3_rtt_request_sent', 'peer' => $peerCall]);
         }
         return true;
     }
 
-    private function sendInformation(string $peerCall, array &$link, string $payload, callable $send, callable $log): bool
+    private function sendInformation(string $peerCall, array &$link, string $payload, callable $send, callable $log, bool $command = false): bool
     {
         if (!empty($link['pending_i_frame']) || !empty($link['remote_busy'])) {
             return false;
@@ -624,7 +655,7 @@ final class CM_FIDO_AX25_Link_Engine
         $ns = (int) $link['vs'];
         $nr = (int) $link['vr'];
         $control = (($nr & 7) << 5) | (($ns & 7) << 1);
-        $body = self::encodeAddress($peerCall, false, false) . self::encodeAddress($this->localCall, true, true) . chr($control) . $payload;
+        $body = self::encodeAddress($peerCall, false, $command) . self::encodeAddress($this->localCall, true, !$command) . chr($control) . $payload;
         $fcs = (~cm_fido_axip_crc($body)) & 0xFFFF;
         $frame = $body . chr($fcs & 0xFF) . chr(($fcs >> 8) & 0xFF);
         if (!$send($peerCall, $frame)) {
