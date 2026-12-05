@@ -2,31 +2,34 @@
 declare(strict_types=1);
 
 /**
- * Learn read-only NET/ROM NODES broadcasts received from configured AX/IP peers.
+ * Learn and advertise NET/ROM NODES broadcasts for configured AX/IP peers.
  *
- * This provides the route-table metrics only. It does not advertise routes,
- * initiate AX.25 links, or carry user messages.
+ * This provides route metrics and direct-peer route exchange. It does not
+ * transport user messages or share private BinkP netmail.
  */
 final class CM_FIDO_NETROM_Route_Engine
 {
     private $localCall;
+    private $localAlias;
     private $portQuality;
     private $minimumQuality;
     private $nodesInterval;
     private $obsolescence;
     private $routes = [];
     private $peers = [];
+    private $routeRevision = 0;
 
-    public function __construct(string $localCall, int $portQuality, int $minimumQuality = 85, int $nodesIntervalMinutes = 15, int $obsolescence = 5)
+    public function __construct(string $localCall, int $portQuality, int $minimumQuality = 85, int $nodesIntervalMinutes = 15, int $obsolescence = 5, string $localAlias = '')
     {
         $this->localCall = self::normalizeCall($localCall);
+        $this->localAlias = substr(trim($localAlias), 0, 6);
         $this->portQuality = max(0, min(255, $portQuality));
         $this->minimumQuality = max(0, min(255, $minimumQuality));
         $this->nodesInterval = max(1, min(1440, $nodesIntervalMinutes)) * 60;
         $this->obsolescence = max(1, min(255, $obsolescence));
     }
 
-    /** Return true when the frame contains a valid, addressed NET/ROM NODES broadcast. */
+    /** Return true when the frame contains a valid NET/ROM NODES broadcast. */
     public function handle(array $frame, string $peerCall): bool
     {
         $peerCall = self::normalizeCall($peerCall);
@@ -34,7 +37,7 @@ final class CM_FIDO_NETROM_Route_Engine
         $addressCount = (int) ($frame['address_count'] ?? 0);
         $controlOffset = $addressCount * 7;
         if ($this->localCall === '' || $peerCall === '' || $peerCall === $this->localCall
-            || strtoupper((string) ($frame['destination'] ?? '')) !== $this->localCall
+            || !in_array(strtoupper((string) ($frame['destination'] ?? '')), [$this->localCall, 'NODES'], true)
             || $addressCount < 2 || $addressCount > 10 || strlen($raw) < $controlOffset + 2
             || ((ord($raw[$controlOffset]) & 0xEF) !== 0x03)
             || ord($raw[$controlOffset + 1]) !== 0xCF) {
@@ -53,13 +56,13 @@ final class CM_FIDO_NETROM_Route_Engine
         $this->peers[$peerCall]['broadcasts_received'] = (int) ($this->peers[$peerCall]['broadcasts_received'] ?? 0) + 1;
 
         if ($this->portQuality > 0 && $this->portQuality >= $this->minimumQuality) {
-            $this->routes[$peerCall][$peerCall] = [
+            $this->storeRoute($peerCall, $peerCall, [
                 'alias' => self::decodeAlias(substr($payload, 1, 6)),
                 'next_hop' => $peerCall,
                 'advertised_quality' => $this->portQuality,
                 'quality' => $this->portQuality,
                 'last_heard' => $now,
-            ];
+            ]);
         }
 
         $entryOffset = 7;
@@ -99,13 +102,13 @@ final class CM_FIDO_NETROM_Route_Engine
                 continue;
             }
 
-            $this->routes[$destination][$peerCall] = [
+            $this->storeRoute($destination, $peerCall, [
                 'alias' => $alias,
                 'next_hop' => $nextHop,
                 'advertised_quality' => $advertisedQuality,
                 'quality' => min(255, $effectiveQuality),
                 'last_heard' => $now,
-            ];
+            ]);
         }
 
         return true;
@@ -120,6 +123,7 @@ final class CM_FIDO_NETROM_Route_Engine
             foreach ($candidates as $peer => $route) {
                 if ($now - (int) ($route['last_heard'] ?? 0) >= $maxAge) {
                     unset($candidates[$peer]);
+                    $this->routeRevision++;
                 }
             }
             if ($candidates === []) {
@@ -160,6 +164,115 @@ final class CM_FIDO_NETROM_Route_Engine
             ];
         }
         return $metrics;
+    }
+
+    /** Return a monotonic revision that changes only when learned routes change. */
+    public function revision(): int
+    {
+        return $this->routeRevision;
+    }
+
+    /**
+     * Build BPQ-format NODES payload fragments, omitting routes learned through
+     * the peer that will receive the broadcast to avoid immediately reflecting
+     * an advertisement back to its source.
+     *
+     * Each fragment contains the 0xFF NODES flag, six-byte local alias, and up
+     * to eleven 21-byte route records, matching BPQ's default 256-byte frame.
+     *
+     * @return array<int, string>
+     */
+    public function nodesBroadcastPayloads(string $excludePeer = '', int $maxEntries = 11): array
+    {
+        $excludePeer = self::normalizeCall($excludePeer);
+        $maxEntries = max(1, min(11, $maxEntries));
+        $alias = substr($this->localAlias, 0, 6);
+        $alias = str_pad($alias, 6, ' ');
+        $entries = [];
+
+        foreach ($this->routes as $destination => $candidates) {
+            if ($destination === $this->localCall) {
+                continue;
+            }
+            $bestPeer = '';
+            $best = null;
+            foreach ($candidates as $peer => $route) {
+                if ($peer === $excludePeer || self::normalizeCall((string) $peer) === ''
+                    || (int) ($route['quality'] ?? 0) < $this->minimumQuality) {
+                    continue;
+                }
+                if ($best === null || (int) $route['quality'] > (int) $best['quality']) {
+                    $bestPeer = (string) $peer;
+                    $best = $route;
+                }
+            }
+            if ($best === null) {
+                continue;
+            }
+            $entries[] = [
+                'destination' => (string) $destination,
+                'alias' => (string) ($best['alias'] ?? ''),
+                'next_hop' => $bestPeer,
+                'quality' => max(1, min(255, (int) $best['quality'])),
+            ];
+        }
+
+        usort($entries, static function (array $left, array $right): int {
+            $quality = $right['quality'] <=> $left['quality'];
+            return $quality !== 0 ? $quality : strcmp($left['destination'], $right['destination']);
+        });
+
+        $fragments = [];
+        $chunks = array_chunk($entries, $maxEntries);
+        if ($chunks === []) {
+            $chunks = [[]];
+        }
+        foreach ($chunks as $chunk) {
+            $payload = "\xFF" . $alias;
+            foreach ($chunk as $entry) {
+                $destination = self::encodeRouteCall($entry['destination']);
+                $nextHop = self::encodeRouteCall($entry['next_hop']);
+                if ($destination === null || $nextHop === null) {
+                    continue;
+                }
+                $routeAlias = substr(preg_replace('/[^\x20-\x7E]/', ' ', $entry['alias']) ?? '', 0, 6);
+                $payload .= $destination . str_pad($routeAlias, 6, ' ')
+                    . $nextHop . chr((int) $entry['quality']);
+            }
+            $fragments[] = $payload;
+        }
+        return $fragments;
+    }
+
+    private function storeRoute(string $destination, string $peer, array $route): void
+    {
+        $previous = $this->routes[$destination][$peer] ?? null;
+        $changed = !is_array($previous);
+        foreach (['alias', 'next_hop', 'advertised_quality', 'quality'] as $key) {
+            if (is_array($previous) && ($previous[$key] ?? null) !== ($route[$key] ?? null)) {
+                $changed = true;
+            }
+        }
+        if ($changed) {
+            $this->routeRevision++;
+        }
+        $this->routes[$destination][$peer] = $route;
+    }
+
+    private static function encodeRouteCall(string $callsign): ?string
+    {
+        $callsign = self::normalizeCall($callsign);
+        if ($callsign === '') {
+            return null;
+        }
+        $parts = explode('-', $callsign, 2);
+        $base = str_pad(substr($parts[0], 0, 6), 6, ' ');
+        $encoded = '';
+        foreach (str_split($base) as $character) {
+            $encoded .= chr(ord($character) << 1);
+        }
+        $ssid = isset($parts[1]) ? (int) $parts[1] : 0;
+        return $encoded . chr(($ssid & 0x0F) << 1);
     }
 
     private static function decodeCall(string $field): ?string
