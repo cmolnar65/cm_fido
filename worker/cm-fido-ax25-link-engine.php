@@ -198,7 +198,7 @@ final class CM_FIDO_AX25_Link_Engine
         unset($link);
     }
 
-    public function publish(array $peers, array $listenerPorts, array $routeMetrics = []): void
+    public function publish(array $peers, array $listenerPorts, array $routeMetrics = [], array $nodes = []): void
     {
         $rows = [];
         foreach ($peers as $callsign => $peer) {
@@ -232,13 +232,14 @@ final class CM_FIDO_AX25_Link_Engine
             ];
         }
         $snapshot = [
-            'schema_version' => 6,
+            'schema_version' => 7,
             'updated_at' => gmdate('c'),
             'worker_started_at' => $this->startedAt,
             'nodecall' => $this->localCall,
             'port' => $this->portNumber,
             'listener_ports' => array_values(array_unique(array_map('intval', $listenerPorts))),
             'peers' => $rows,
+            'nodes' => array_values($nodes),
         ];
         $json = json_encode($snapshot, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
         if (!is_string($json)) {
@@ -254,6 +255,12 @@ final class CM_FIDO_AX25_Link_Engine
             return;
         }
         @chmod($this->statusPath, 0640);
+    }
+
+    public function isConnected(string $peerCall): bool
+    {
+        $peerCall = self::normalizeCall($peerCall);
+        return $peerCall !== '' && ($this->links[$peerCall]['state'] ?? '') === 'connected';
     }
 
     /** Run connection and link timers and, when enabled, originate an INP3 probe. */

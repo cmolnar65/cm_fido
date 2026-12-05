@@ -281,7 +281,7 @@ Accepted frames are written as individual JSON queue records in `/var/lib/cm-fid
 
 ## Packet Station home page
 
-When **Enable Amateur Radio Packet Mail** is active, the default Fido BBS home page includes a **Packet Station** card, and the separate station landing page is available at `/cm-fido/packet/`. It uses the configured Port 1 `NODECALL` as the station callsign. Visitors see the station identity and a login prompt; signed-in users can open the live packet route table. Disabling Amateur Radio Packet Mail hides the BBS card and returns a 404 for packet station pages.
+When **Enable Amateur Radio Packet Mail** is active, the default Fido BBS home page includes a **Packet Station** card, and the separate station landing page is available at `/cm-fido/packet/`. It uses the configured Port 1 `NODECALL` as the station callsign. Visitors see the station identity and a login prompt; signed-in users can open the live packet route table or NET/ROM node directory at `/cm-fido/packet/nodes/`. The directory sorts learned nodes by alias or callsign, and its **Nodes with traffic** view lists destinations seen in connected-mode NET/ROM I-frames. Selecting a node opens its detail page with learned neighbour routes. Frame totals and observed NODES counts are runtime values for the current learned-route cache; per-node RTT, BPQ software identity, and hop count are shown as unavailable because the current NODES route advertisements do not supply those values. Disabling Amateur Radio Packet Mail hides the BBS card and returns a 404 for packet station pages.
 
 ## Requirements
 

@@ -37,7 +37,7 @@ final class CM_FIDO_Messages
         self::install_table();
         self::register_routes();
         flush_rewrite_rules(false);
-        update_option(self::ROUTE_VERSION_OPTION, '7', false);
+        update_option(self::ROUTE_VERSION_OPTION, '8', false);
         self::routes_updated();
     }
 
@@ -52,10 +52,10 @@ final class CM_FIDO_Messages
             self::install_table();
             self::routes_updated();
         }
-        if (get_option(self::ROUTE_VERSION_OPTION) !== '7') {
+        if (get_option(self::ROUTE_VERSION_OPTION) !== '8') {
             self::register_routes();
             flush_rewrite_rules(false);
-            update_option(self::ROUTE_VERSION_OPTION, '7', false);
+            update_option(self::ROUTE_VERSION_OPTION, '8', false);
             self::routes_updated();
         }
     }
@@ -185,6 +185,8 @@ final class CM_FIDO_Messages
 
     public static function register_routes(): void
     {
+        add_rewrite_rule('^cm-fido/packet/nodes/([A-Za-z0-9-]+)/?$', 'index.php?cm_fido_route=packet-node&cm_fido_node_call=$matches[1]', 'top');
+        add_rewrite_rule('^cm-fido/packet/nodes/?$', 'index.php?cm_fido_route=packet-nodes', 'top');
         add_rewrite_rule('^cm-fido/packet/routes/?$', 'index.php?cm_fido_route=packet-routes', 'top');
         add_rewrite_rule('^cm-fido/packet/?$', 'index.php?cm_fido_route=packet-home', 'top');
         add_rewrite_rule('^cm-fido/?$', 'index.php?cm_fido_route=bbs-home', 'top');
@@ -199,6 +201,7 @@ final class CM_FIDO_Messages
         $vars[] = 'cm_fido_route';
         $vars[] = 'cm_fido_message_id';
         $vars[] = 'cm_fido_outgoing_id';
+        $vars[] = 'cm_fido_node_call';
         $vars[] = 'cm_fido_page';
         $vars[] = 'cm_fido_outbox_page';
         $vars[] = 'cm_fido_inbox_view';
@@ -208,7 +211,7 @@ final class CM_FIDO_Messages
     /** Load netmail styles only on the plugin's front-end routes. */
     public static function enqueue_assets(): void
     {
-        if (!in_array((string) get_query_var('cm_fido_route'), ['bbs-home', 'packet-home', 'packet-routes', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true)) {
+        if (!in_array((string) get_query_var('cm_fido_route'), ['bbs-home', 'packet-home', 'packet-routes', 'packet-nodes', 'packet-node', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true)) {
             return;
         }
         $style_path = CM_FIDO_DIR . 'assets/cm-fido-netmail.css';
@@ -1261,11 +1264,11 @@ final class CM_FIDO_Messages
     public static function dispatch_route(): void
     {
         $route = (string) get_query_var('cm_fido_route');
-        if (!in_array($route, ['bbs-home', 'packet-home', 'packet-routes', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true)) { return; }
-        if (in_array($route, ['packet-routes', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true) && !is_user_logged_in()) {
+        if (!in_array($route, ['bbs-home', 'packet-home', 'packet-routes', 'packet-nodes', 'packet-node', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true)) { return; }
+        if (in_array($route, ['packet-routes', 'packet-nodes', 'packet-node', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true) && !is_user_logged_in()) {
             auth_redirect();
         }
-        if (in_array($route, ['packet-home', 'packet-routes'], true) && empty(get_option(CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Settings::defaults())['enable_packet_mail'])) {
+        if (in_array($route, ['packet-home', 'packet-routes', 'packet-nodes', 'packet-node'], true) && empty(get_option(CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Settings::defaults())['enable_packet_mail'])) {
             status_header(404);
             nocache_headers();
             get_header();
@@ -1284,12 +1287,41 @@ final class CM_FIDO_Messages
         } else {
             status_header(200);
         }
+        if ($route === 'packet-node') {
+            $node_call = strtoupper(trim((string) get_query_var('cm_fido_node_call')));
+            if (!preg_match('/^[A-Z0-9]{1,6}(?:-[0-9]{1,2})?$/', $node_call)) {
+                status_header(404);
+            } else {
+                $node_status_path = '/var/lib/cm-fido-packet/ax25-link-status.json';
+                $node_status_contents = is_readable($node_status_path) ? @file_get_contents($node_status_path) : false;
+                $node_snapshot = is_string($node_status_contents) ? json_decode($node_status_contents, true) : null;
+                $node_updated = is_array($node_snapshot) ? strtotime((string) ($node_snapshot['updated_at'] ?? '')) : false;
+                $node_snapshot_fresh = is_array($node_snapshot) && (int) ($node_snapshot['schema_version'] ?? 0) >= 7
+                    && $node_updated !== false && (time() - $node_updated) <= 45;
+                if ($node_snapshot_fresh && is_array($node_snapshot['nodes'] ?? null)) {
+                    $found_node = false;
+                    foreach ($node_snapshot['nodes'] as $node_entry) {
+                        if (is_array($node_entry) && strtoupper((string) ($node_entry['callsign'] ?? '')) === $node_call) {
+                            $found_node = true;
+                            break;
+                        }
+                    }
+                    if (!$found_node) {
+                        status_header(404);
+                    }
+                }
+            }
+        }
         nocache_headers();
         get_header();
         if ($route === 'packet-home') {
             self::render_packet_home();
         } elseif ($route === 'packet-routes') {
             self::render_packet_routes();
+        } elseif ($route === 'packet-nodes') {
+            self::render_packet_nodes();
+        } elseif ($route === 'packet-node') {
+            self::render_packet_node_detail((string) get_query_var('cm_fido_node_call'));
         } elseif ($route === 'bbs-home') {
             self::render_bbs_home();
         } else {
@@ -1475,6 +1507,143 @@ final class CM_FIDO_Messages
         echo '</main>';
     }
 
+    /** Render the learned NET/ROM node directory with BPQ-style sort choices. */
+    private static function render_packet_nodes(): void
+    {
+        $snapshot_path = '/var/lib/cm-fido-packet/ax25-link-status.json';
+        $contents = is_readable($snapshot_path) ? @file_get_contents($snapshot_path) : false;
+        $snapshot = is_string($contents) ? json_decode($contents, true) : null;
+        $updated = is_array($snapshot) ? strtotime((string) ($snapshot['updated_at'] ?? '')) : false;
+        $fresh = is_array($snapshot) && (int) ($snapshot['schema_version'] ?? 0) >= 7
+            && $updated !== false && (time() - $updated) <= 45;
+        $nodes = $fresh && is_array($snapshot['nodes'] ?? null) ? $snapshot['nodes'] : [];
+        $nodes = array_values(array_filter($nodes, 'is_array'));
+        $sort = sanitize_key((string) ($_GET['sort'] ?? 'alias'));
+        if (!in_array($sort, ['alias', 'call', 'traffic'], true)) {
+            $sort = 'alias';
+        }
+        if ($sort === 'traffic') {
+            $nodes = array_values(array_filter($nodes, static function ($node): bool {
+                return is_array($node) && (int) ($node['frames'] ?? 0) > 0;
+            }));
+            usort($nodes, static function (array $left, array $right): int {
+                return ((int) ($right['frames'] ?? 0) <=> (int) ($left['frames'] ?? 0))
+                    ?: strnatcasecmp((string) ($left['callsign'] ?? ''), (string) ($right['callsign'] ?? ''));
+            });
+        } elseif ($sort === 'call') {
+            usort($nodes, static function (array $left, array $right): int {
+                return strnatcasecmp((string) ($left['callsign'] ?? ''), (string) ($right['callsign'] ?? ''));
+            });
+        } else {
+            usort($nodes, static function (array $left, array $right): int {
+                $alias = strnatcasecmp((string) ($left['alias'] ?? ''), (string) ($right['alias'] ?? ''));
+                return $alias !== 0 ? $alias : strnatcasecmp((string) ($left['callsign'] ?? ''), (string) ($right['callsign'] ?? ''));
+            });
+        }
+
+        $base_url = home_url('/cm-fido/packet/nodes/');
+        $sort_labels = [
+            'alias' => __('Nodes sorted by Alias', 'cm-fido'),
+            'call' => __('Nodes sorted by Call', 'cm-fido'),
+            'traffic' => __('Nodes with traffic', 'cm-fido'),
+        ];
+        echo '<main class="cm-fido-packet-home cm-fido-packet-nodes">';
+        echo '<nav class="cm-fido-packet-node-sort" aria-label="' . esc_attr__('Sort nodes', 'cm-fido') . '">';
+        foreach ($sort_labels as $key => $label) {
+            $class = 'cm-fido-packet-node-sort-button' . ($sort === $key ? ' is-current' : '');
+            echo '<a class="' . esc_attr($class) . '" href="' . esc_url(add_query_arg('sort', $key, $base_url)) . '"' . ($sort === $key ? ' aria-current="page"' : '') . '>' . esc_html($label) . '</a>';
+        }
+        echo '</nav>';
+        $heading = $sort === 'call' ? __('Nodes sorted by Call', 'cm-fido') : ($sort === 'traffic' ? __('Nodes with traffic', 'cm-fido') : __('Nodes sorted by Alias', 'cm-fido'));
+        echo '<h1 class="cm-fido-packet-node-heading">' . esc_html($heading) . '</h1>';
+        if (!$fresh) {
+            echo '<p class="cm-fido-packet-route-notice" role="status">' . esc_html__('The NET/ROM node table is unavailable or stale. Confirm that cm-fido-axip is running and restart it after installing the updated plugin.', 'cm-fido') . '</p>';
+        } elseif ($nodes === []) {
+            $empty = $sort === 'traffic'
+                ? __('No connected-mode NET/ROM traffic has been observed yet.', 'cm-fido')
+                : __('No NET/ROM nodes have been learned yet. Nodes appear after a mapped peer sends a NODES broadcast.', 'cm-fido');
+            echo '<p class="cm-fido-packet-route-notice" role="status">' . esc_html($empty) . '</p>';
+        } else {
+            echo '<div class="cm-fido-packet-node-grid">';
+            foreach ($nodes as $node) {
+                if (!is_array($node)) {
+                    continue;
+                }
+                $callsign = strtoupper(trim((string) ($node['callsign'] ?? '')));
+                if (!preg_match('/^[A-Z0-9]{1,6}(?:-[0-9]{1,2})?$/', $callsign)) {
+                    continue;
+                }
+                $alias = trim((string) ($node['alias'] ?? ''));
+                $label = ($alias !== '' ? $alias . ':' : '') . $callsign;
+                $detail_url = home_url('/cm-fido/packet/nodes/' . rawurlencode($callsign) . '/');
+                echo '<a class="cm-fido-packet-node-card" href="' . esc_url($detail_url) . '">' . esc_html($label) . '</a>';
+            }
+            echo '</div>';
+        }
+        echo '<a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">← ' . esc_html__('Return to packet station', 'cm-fido') . '</a>';
+        echo '<script>window.setTimeout(function(){window.location.reload();},15000);</script>';
+        echo '</main>';
+    }
+
+    /** Render the runtime route details for one learned NET/ROM destination. */
+    private static function render_packet_node_detail(string $requested_call): void
+    {
+        $callsign = strtoupper(trim($requested_call));
+        $valid_call = preg_match('/^[A-Z0-9]{1,6}(?:-[0-9]{1,2})?$/', $callsign) === 1;
+        $snapshot_path = '/var/lib/cm-fido-packet/ax25-link-status.json';
+        $contents = is_readable($snapshot_path) ? @file_get_contents($snapshot_path) : false;
+        $snapshot = is_string($contents) ? json_decode($contents, true) : null;
+        $updated = is_array($snapshot) ? strtotime((string) ($snapshot['updated_at'] ?? '')) : false;
+        $fresh = is_array($snapshot) && (int) ($snapshot['schema_version'] ?? 0) >= 7
+            && $updated !== false && (time() - $updated) <= 45;
+        $node = null;
+        if ($valid_call && $fresh && is_array($snapshot['nodes'] ?? null)) {
+            foreach ($snapshot['nodes'] as $candidate) {
+                if (is_array($candidate) && strtoupper((string) ($candidate['callsign'] ?? '')) === $callsign) {
+                    $node = $candidate;
+                    break;
+                }
+            }
+        }
+
+        echo '<main class="cm-fido-packet-home cm-fido-packet-node-detail">';
+        if (!$fresh) {
+            echo '<h1 class="cm-fido-packet-node-heading">' . esc_html__('NET/ROM node details', 'cm-fido') . '</h1>';
+            echo '<p class="cm-fido-packet-route-notice" role="status">' . esc_html__('The NET/ROM node table is unavailable or stale. Confirm that cm-fido-axip is running.', 'cm-fido') . '</p>';
+        } elseif (!is_array($node)) {
+            echo '<h1 class="cm-fido-packet-node-heading">' . esc_html__('NET/ROM node details', 'cm-fido') . '</h1>';
+            echo '<p class="cm-fido-packet-route-notice" role="status">' . esc_html__('That node is not present in the current learned route table.', 'cm-fido') . '</p>';
+        } else {
+            $alias = trim((string) ($node['alias'] ?? ''));
+            $title = 'Info for Node ' . ($alias !== '' ? $alias . ':' : '') . $callsign;
+            echo '<h1 class="cm-fido-packet-node-detail-title">' . esc_html($title) . '</h1>';
+            echo '<div class="cm-fido-packet-node-summary-wrap"><table class="cm-fido-packet-node-summary"><thead><tr><th>' . esc_html__('Frames', 'cm-fido') . '</th><th>' . esc_html__('RTT', 'cm-fido') . '</th><th>' . esc_html__('BPQ?', 'cm-fido') . '</th><th>' . esc_html__('Hops', 'cm-fido') . '</th></tr></thead><tbody><tr>';
+            echo '<td>' . esc_html((string) max(0, (int) ($node['frames'] ?? 0))) . '</td>';
+            echo '<td>' . (isset($node['rtt_10ms']) ? esc_html((string) max(0, (int) $node['rtt_10ms'] * 10) . ' ms') : '<span title="' . esc_attr__('Per-node RTT is not available from the current NODES advertisements.', 'cm-fido') . '">N/A</span>') . '</td>';
+            echo '<td>' . (isset($node['bpq']) ? esc_html((string) $node['bpq']) : '<span title="' . esc_attr__('The software identity is not included in the current NODES advertisements.', 'cm-fido') . '">N/A</span>') . '</td>';
+            echo '<td>' . (isset($node['hops']) ? esc_html((string) max(0, (int) $node['hops'])) : '<span title="' . esc_attr__('Hop count is not included in the current NODES advertisements.', 'cm-fido') . '">N/A</span>') . '</td>';
+            echo '</tr></tbody></table></div>';
+            echo '<h2 class="cm-fido-packet-node-neighbours-heading">' . esc_html__('Neighbours', 'cm-fido') . '</h2>';
+            echo '<div class="cm-fido-packet-node-neighbours-wrap"><table class="cm-fido-packet-node-neighbours"><thead><tr><th>' . esc_html__('Qual', 'cm-fido') . '</th><th>' . esc_html__('Obs', 'cm-fido') . '</th><th>' . esc_html__('Port', 'cm-fido') . '</th><th>' . esc_html__('Call', 'cm-fido') . '</th></tr></thead><tbody>';
+            $neighbours = is_array($node['neighbours'] ?? null) ? $node['neighbours'] : [];
+            if ($neighbours === []) {
+                echo '<tr><td colspan="4">' . esc_html__('No neighbour route is available for this node.', 'cm-fido') . '</td></tr>';
+            } else {
+                foreach ($neighbours as $neighbour) {
+                    if (!is_array($neighbour)) {
+                        continue;
+                    }
+                    echo '<tr><td>' . esc_html((string) max(0, min(255, (int) ($neighbour['quality'] ?? 0)))) . '</td><td>' . esc_html((string) max(0, (int) ($neighbour['observations'] ?? 0))) . '</td><td>' . esc_html((string) max(1, (int) ($neighbour['port'] ?? 1))) . '</td><td>' . esc_html(strtoupper((string) ($neighbour['call'] ?? 'N/A'))) . '</td></tr>';
+                }
+            }
+            echo '</tbody></table></div>';
+            echo '<p class="cm-fido-packet-node-note">' . esc_html__('Frames counts connected-mode NET/ROM I-frames received for this destination while its route remains in the worker cache. Obs counts NODES advertisements received for each neighbour route during that route-cache lifetime. Traffic-only rows age out with the route aging window. RTT, BPQ identification, and hop count are shown only when available from the current protocol data.', 'cm-fido') . '</p>';
+        }
+        echo '<a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/packet/nodes/')) . '">← ' . esc_html__('Return to nodes', 'cm-fido') . '</a>';
+        echo '<script>window.setTimeout(function(){window.location.reload();},15000);</script>';
+        echo '</main>';
+    }
+
     /** Render the amateur-radio packet station landing page. */
     private static function render_packet_home(): void
     {
@@ -1522,7 +1691,7 @@ final class CM_FIDO_Messages
             }
             echo '</div></section>';
         } else {
-            echo '<section class="cm-fido-packet-pages"><div><p class="cm-fido-packet-section-label">' . esc_html__('Packet station', 'cm-fido') . '</p><h2>' . esc_html__('Station pages', 'cm-fido') . '</h2><p>' . esc_html__('View direct AX.25 link state and learned NET/ROM routes.', 'cm-fido') . '</p></div><div class="cm-fido-packet-coming"><a class="cm-fido-packet-route-link" href="' . esc_url(home_url('/cm-fido/packet/routes/')) . '">' . esc_html__('Packet routes', 'cm-fido') . ' <span aria-hidden="true">→</span></a></div></section>';
+            echo '<section class="cm-fido-packet-pages"><div><p class="cm-fido-packet-section-label">' . esc_html__('Packet station', 'cm-fido') . '</p><h2>' . esc_html__('Station pages', 'cm-fido') . '</h2><p>' . esc_html__('View direct AX.25 links, NET/ROM routes, and learned nodes.', 'cm-fido') . '</p></div><div class="cm-fido-packet-coming"><a class="cm-fido-packet-route-link" href="' . esc_url(home_url('/cm-fido/packet/nodes/')) . '">' . esc_html__('NET/ROM nodes', 'cm-fido') . ' <span aria-hidden="true">→</span></a><a class="cm-fido-packet-route-link" href="' . esc_url(home_url('/cm-fido/packet/routes/')) . '">' . esc_html__('Packet routes', 'cm-fido') . ' <span aria-hidden="true">→</span></a></div></section>';
         }
         echo '<a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/')) . '">← ' . esc_html__('Return to Fido BBS', 'cm-fido') . '</a>';
         echo '</div></main>';

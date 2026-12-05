@@ -593,7 +593,7 @@ function cm_fido_axip_run(array $options): int
         cm_fido_axip_log($event, $log_path, $options['syslog']);
     };
     $listener_ports = array_column($config['listeners'], 'port');
-    $link_engine->publish($peers, $listener_ports);
+    $link_engine->publish($peers, $listener_ports, [], $route_engine->nodeEntries());
     $last_snapshot = time();
     $nodes_cycle_due = microtime(true) + 1.0;
     $nodes_next_fragment_at = 0.0;
@@ -705,6 +705,9 @@ function cm_fido_axip_run(array $options): int
                         }
                     }
                     $link_engine->handle($frame, $callsign, $send_link_frame, $log_link_event);
+                    if ($link_engine->isConnected($callsign)) {
+                        $route_engine->handleTraffic($frame);
+                    }
                     unset($peer);
                 } catch (Throwable $error) {
                     $base_event['reason'] = $error->getMessage();
@@ -775,7 +778,7 @@ function cm_fido_axip_run(array $options): int
         }
         if ($now - $last_snapshot >= 2) {
             $route_engine->expire($now);
-            $link_engine->publish($peers, $listener_ports, $route_engine->peerMetrics($peers));
+            $link_engine->publish($peers, $listener_ports, $route_engine->peerMetrics($peers), $route_engine->nodeEntries());
             $last_snapshot = $now;
         }
         if ($now - $last_resolution >= 900) {
@@ -815,7 +818,7 @@ function cm_fido_axip_run(array $options): int
     }
 
     $route_engine->expire();
-    $link_engine->publish($peers, $listener_ports, $route_engine->peerMetrics($peers));
+    $link_engine->publish($peers, $listener_ports, $route_engine->peerMetrics($peers), $route_engine->nodeEntries());
     foreach ($sockets as $listener) {
         fclose($listener['socket']);
     }

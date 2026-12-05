@@ -1044,6 +1044,7 @@
     display: inline-flex;
     flex: 0 0 auto;
     align-items: center;
+    flex-wrap: wrap;
     gap: .7rem;
     padding: .8rem 1rem;
     border-radius: 12px;
@@ -1169,3 +1170,122 @@
 }
 .cm-fido-packet-route-link:hover,
 .cm-fido-packet-route-link:focus { color: #0a394c; text-decoration: underline; }
+
+/* Live NET/ROM node directory and detail pages */
+.cm-fido-packet-node-sort {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: .35rem;
+    margin: 0 auto 1.75rem;
+}
+.cm-fido-packet-node-sort-button {
+    display: inline-flex;
+    min-height: 2.6rem;
+    align-items: center;
+    justify-content: center;
+    padding: .5rem .8rem;
+    border: 1px solid #9eb2bf;
+    border-radius: .45rem;
+    color: #18364d;
+    background: #f6f8fa;
+    font-weight: 650;
+    text-decoration: none;
+}
+.cm-fido-packet-node-sort-button:hover,
+.cm-fido-packet-node-sort-button:focus-visible,
+.cm-fido-packet-node-sort-button.is-current {
+    border-color: #135965;
+    color: #fff;
+    background: #135965;
+}
+.cm-fido-packet-node-heading,
+.cm-fido-packet-node-detail-title,
+.cm-fido-packet-node-neighbours-heading {
+    color: #12334b;
+    text-align: center;
+}
+.cm-fido-packet-node-heading {
+    margin: 0 0 1.35rem;
+    font-size: clamp(1.65rem, 4vw, 2.3rem);
+}
+.cm-fido-packet-node-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: .2rem;
+    max-width: 1040px;
+    margin: 0 auto;
+    padding: .45rem;
+    border: 1px solid #aab8c2;
+    background: #fff;
+}
+.cm-fido-packet-node-card {
+    display: block;
+    min-width: 0;
+    padding: .35rem .45rem;
+    border: 1px solid #c6d2d9;
+    color: #155e70;
+    background: #fff;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: .92rem;
+    text-decoration: underline;
+    overflow-wrap: anywhere;
+}
+.cm-fido-packet-node-card:hover,
+.cm-fido-packet-node-card:focus-visible {
+    color: #0a394c;
+    background: #eaf8f7;
+}
+.cm-fido-packet-node-detail-title {
+    margin: 0 0 1.3rem;
+    font-size: clamp(1.3rem, 3vw, 1.8rem);
+}
+.cm-fido-packet-node-summary-wrap,
+.cm-fido-packet-node-neighbours-wrap {
+    overflow-x: auto;
+    width: fit-content;
+    max-width: 100%;
+    margin: 0 auto 1.6rem;
+    border: 1px solid #aab8c2;
+    background: #fff;
+}
+.cm-fido-packet-node-summary,
+.cm-fido-packet-node-neighbours {
+    border-collapse: collapse;
+    color: #18364d;
+}
+.cm-fido-packet-node-summary th,
+.cm-fido-packet-node-summary td,
+.cm-fido-packet-node-neighbours th,
+.cm-fido-packet-node-neighbours td {
+    padding: .42rem .6rem;
+    border: 1px solid #c6d2d9;
+    text-align: center;
+    white-space: nowrap;
+}
+.cm-fido-packet-node-summary th,
+.cm-fido-packet-node-neighbours th {
+    background: #eaf8f7;
+    color: #135965;
+    font-weight: 700;
+}
+.cm-fido-packet-node-summary td { min-width: 4rem; }
+.cm-fido-packet-node-neighbours-heading {
+    margin: 0 0 .8rem;
+    font-size: 1.35rem;
+}
+.cm-fido-packet-node-note {
+    max-width: 52rem;
+    margin: 1rem auto;
+    color: #50687a;
+    font-size: .9rem;
+    line-height: 1.55;
+    text-align: center;
+}
+@media (max-width: 900px) {
+    .cm-fido-packet-node-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+    .cm-fido-packet-node-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .cm-fido-packet-node-card { font-size: .8rem; }
+}

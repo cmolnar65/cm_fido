@@ -17,6 +17,7 @@ final class CM_FIDO_NETROM_Route_Engine
     private $obsolescence;
     private $routes = [];
     private $peers = [];
+    private $trafficFrames = [];
     private $routeRevision = 0;
 
     public function __construct(string $localCall, int $portQuality, int $minimumQuality = 85, int $nodesIntervalMinutes = 15, int $obsolescence = 5, string $localAlias = '')
@@ -114,6 +115,25 @@ final class CM_FIDO_NETROM_Route_Engine
         return true;
     }
 
+    /** Count connected-mode NET/ROM I-frames by their L3 destination call. */
+    public function handleTraffic(array $frame): bool
+    {
+        $raw = (string) ($frame['frame'] ?? '');
+        if ($this->localCall === '' || ($frame['destination'] ?? '') !== $this->localCall
+            || (int) ($frame['address_count'] ?? 0) !== 2 || strlen($raw) < 31
+            || (ord($raw[14]) & 0x01) !== 0 || ord($raw[15]) !== 0xCF) {
+            return false;
+        }
+
+        $destination = self::decodeCall(substr($raw, 16, 7));
+        if ($destination === null || $destination === $this->localCall || $destination === 'L3RTT') {
+            return false;
+        }
+        $this->trafficFrames[$destination]['count'] = (int) ($this->trafficFrames[$destination]['count'] ?? 0) + 1;
+        $this->trafficFrames[$destination]['last_heard'] = time();
+        return true;
+    }
+
     /** Remove candidates older than BPQ's OBSINIT × NODESINTERVAL window. */
     public function expire(int $now = 0): void
     {
@@ -131,6 +151,11 @@ final class CM_FIDO_NETROM_Route_Engine
             }
         }
         unset($candidates);
+        foreach ($this->trafficFrames as $destination => $traffic) {
+            if (!isset($this->routes[$destination]) && $now - (int) ($traffic['last_heard'] ?? 0) >= $maxAge) {
+                unset($this->trafficFrames[$destination]);
+            }
+        }
         foreach ($this->peers as $peer => $metrics) {
             if (isset($metrics['last_nodes_heard']) && $now - (int) $metrics['last_nodes_heard'] >= $maxAge) {
                 unset($this->peers[$peer]);
@@ -170,6 +195,62 @@ final class CM_FIDO_NETROM_Route_Engine
     public function revision(): int
     {
         return $this->routeRevision;
+    }
+
+    /** Return learned NET/ROM nodes and their observed direct-neighbour routes. */
+    public function nodeEntries(): array
+    {
+        $nodes = [];
+        foreach ($this->routes as $destination => $candidates) {
+            $neighbours = [];
+            $best = null;
+            foreach ($candidates as $peer => $route) {
+                $candidate = [
+                    'quality' => (int) ($route['quality'] ?? 0),
+                    'observations' => (int) ($route['observations'] ?? 0),
+                    'port' => 1,
+                    'call' => (string) $peer,
+                ];
+                $neighbours[] = $candidate;
+                if ($best === null || $candidate['quality'] > $best['quality']) {
+                    $best = [
+                        'quality' => $candidate['quality'],
+                        'alias' => (string) ($route['alias'] ?? ''),
+                    ];
+                }
+            }
+            usort($neighbours, static function (array $left, array $right): int {
+                return $right['quality'] <=> $left['quality'] ?: strcmp($left['call'], $right['call']);
+            });
+            $nodes[$destination] = [
+                'callsign' => (string) $destination,
+                'alias' => (string) ($best['alias'] ?? ''),
+                'quality' => $best['quality'] ?? null,
+                'frames' => (int) ($this->trafficFrames[$destination]['count'] ?? 0),
+                'rtt_10ms' => null,
+                'bpq' => null,
+                'hops' => null,
+                'neighbours' => $neighbours,
+            ];
+        }
+
+        foreach ($this->trafficFrames as $destination => $traffic) {
+            if (isset($nodes[$destination])) {
+                continue;
+            }
+            $nodes[$destination] = [
+                'callsign' => (string) $destination,
+                'alias' => '',
+                'quality' => null,
+                'frames' => (int) ($traffic['count'] ?? 0),
+                'rtt_10ms' => null,
+                'bpq' => null,
+                'hops' => null,
+                'neighbours' => [],
+            ];
+        }
+
+        return array_values($nodes);
     }
 
     /**
@@ -247,6 +328,7 @@ final class CM_FIDO_NETROM_Route_Engine
     private function storeRoute(string $destination, string $peer, array $route): void
     {
         $previous = $this->routes[$destination][$peer] ?? null;
+        $route['observations'] = (int) ($previous['observations'] ?? 0) + 1;
         $changed = !is_array($previous);
         foreach (['alias', 'next_hop', 'advertised_quality', 'quality'] as $key) {
             if (is_array($previous) && ($previous[$key] ?? null) !== ($route[$key] ?? null)) {
