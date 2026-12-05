@@ -846,7 +846,7 @@ final class CM_FIDO_AX25_Link_Engine
             'netrom_outbound_acknowledged' => false,
             'netrom_outbound_acknowledged_at' => '',
             'pending_i_netrom' => false,
-            'netrom_frames_received' => 0;
+            'netrom_frames_received' => 0,
             'next_rtt_id' => 0,
             'pending_rtt_id' => null,
             'pending_rtt_sent_at' => null,
