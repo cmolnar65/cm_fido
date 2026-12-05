@@ -747,6 +747,10 @@ final class CM_FIDO_AX25_FBB_Receiver
                 $storageType = 'incoming';
                 $state = 'pending_toss';
             } else {
+                $recipient = $type === 'P' && class_exists('CM_FIDO_Packet_Users')
+                    ? CM_FIDO_Packet_Users::resolve_personal_recipient((string) ($proposal['to'] ?? ''))
+                    : ['user_id' => 0, 'callsign' => '', 'status' => 'unmapped'];
+                $recipientUserId = (int) ($recipient['user_id'] ?? 0);
                 $ok = $wpdb->insert(CM_FIDO_Packet_Bulletins::deferred_table(), [
                     'bid_key' => $bidKey,
                     'message_type' => $type,
@@ -759,6 +763,9 @@ final class CM_FIDO_AX25_FBB_Receiver
                     'raw_message' => $rawMessage,
                     'source_map_peer' => $peerCall,
                     'source_bbs' => self::limit((string) ($proposal['from'] ?? ''), 32),
+                    'recipient_user_id' => $recipientUserId > 0 ? $recipientUserId : null,
+                    'recipient_callsign' => $recipientUserId > 0 ? (string) ($recipient['callsign'] ?? '') : '',
+                    'recipient_status' => $type === 'P' ? (string) ($recipient['status'] ?? 'unmapped') : 'unmapped',
                     'state' => 'pending',
                     'received_at' => $now,
                 ]);

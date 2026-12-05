@@ -60,6 +60,40 @@ final class CM_FIDO_Packet_Users
         return $wpdb->prefix . 'cm_fido_packet_callsigns';
     }
 
+    /**
+     * Resolve a packet Personal recipient to the account holding that exact
+     * base-callsign claim. Pending claims are assigned but remain hidden.
+     *
+     * @return array{user_id:int,callsign:string,status:string}
+     */
+    public static function resolve_personal_recipient(string $call): array
+    {
+        global $wpdb;
+        $call = self::clean_call($call);
+        if ($call === '') {
+            return ['user_id' => 0, 'callsign' => '', 'status' => 'unmapped'];
+        }
+
+        $claim = $wpdb->get_row($wpdb->prepare(
+            'SELECT user_id, callsign, claim_status FROM ' . self::callsigns_table() . ' WHERE callsign_key=%s LIMIT 1',
+            $call
+        ));
+        if (!is_object($claim)) {
+            return ['user_id' => 0, 'callsign' => $call, 'status' => 'unmapped'];
+        }
+
+        $profile = self::profile_for_user((int) $claim->user_id);
+        $approved = (string) $claim->claim_status === 'active'
+            && is_object($profile)
+            && (string) $profile->approval_status === 'approved';
+
+        return [
+            'user_id' => (int) $claim->user_id,
+            'callsign' => (string) $claim->callsign,
+            'status' => $approved ? 'approved' : 'pending',
+        ];
+    }
+
     private static function install_tables(): void
     {
         global $wpdb;
@@ -543,7 +577,22 @@ final class CM_FIDO_Packet_Users
             $data['allow_sending_bulls'] = 1;
         }
         $updated = $wpdb->update(self::profiles_table(), $data, ['user_id' => $user_id]);
-        if ($updated_claim === false || $updated === false) {
+        $released_personal = 0;
+        if ($updated_claim !== false && $updated !== false && class_exists('CM_FIDO_Packet_Bulletins')) {
+            $released_personal = $wpdb->update(
+                CM_FIDO_Packet_Bulletins::deferred_table(),
+                ['recipient_status' => 'approved'],
+                [
+                    'recipient_user_id' => $user_id,
+                    'recipient_callsign' => strtoupper((string) $pending->callsign),
+                    'recipient_status' => 'pending',
+                    'message_type' => 'P',
+                ],
+                ['%s'],
+                ['%d', '%s', '%s', '%s']
+            );
+        }
+        if ($updated_claim === false || $updated === false || $released_personal === false) {
             $wpdb->query('ROLLBACK');
             wp_die(esc_html__('The packet profile could not be approved.', 'cm-fido'), '', ['response' => 500]);
         }

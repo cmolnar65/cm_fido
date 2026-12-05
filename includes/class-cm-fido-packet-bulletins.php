@@ -13,7 +13,7 @@ defined('ABSPATH') || exit;
 
 final class CM_FIDO_Packet_Bulletins
 {
-    private const DB_VERSION = '2';
+    private const DB_VERSION = '3';
     private const DB_VERSION_OPTION = 'cm_fido_packet_mail_db_version';
     private const ROUTE_VERSION = '1';
     private const ROUTE_VERSION_OPTION = 'cm_fido_packet_bulletin_route_version';
@@ -943,13 +943,17 @@ final class CM_FIDO_Packet_Bulletins
             raw_message longblob NOT NULL,
             source_map_peer varchar(16) NOT NULL DEFAULT '',
             source_bbs varchar(32) NOT NULL DEFAULT '',
+            recipient_user_id bigint(20) unsigned NULL DEFAULT NULL,
+            recipient_callsign varchar(128) NOT NULL DEFAULT '',
+            recipient_status varchar(16) NOT NULL DEFAULT 'unmapped',
             state varchar(24) NOT NULL DEFAULT 'pending',
             received_at datetime NOT NULL,
             processed_at datetime NULL,
             PRIMARY KEY  (id),
             UNIQUE KEY deferred_bid (bid_key),
             KEY state_received (state,received_at),
-            KEY recipient_state (to_field(64),state)
+            KEY recipient_state (to_field(64),state),
+            KEY recipient_user_status (recipient_user_id,recipient_status)
         ) {$collate};");
 
         dbDelta("CREATE TABLE {$quarantine} (
