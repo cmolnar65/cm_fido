@@ -120,6 +120,59 @@ $expect(is_array($probeEvent)
     && ($probeEvent['ax25_source_c'] ?? 1) === 0,
     'probe-sent diagnostics report the command C/R bits');
 
+$periodicFrames = [];
+$periodicEvents = [];
+$periodicEngine = new CM_FIDO_AX25_Link_Engine(
+    'KO4YAW-7',
+    1,
+    sys_get_temp_dir() . '/cm-fido-inp3-test-status.json',
+    false,
+    true,
+    'KO4YAW',
+    240,
+    false,
+    5000,
+    0,
+    300,
+    []
+);
+$periodicSend = static function (string $peer, string $frame) use (&$periodicFrames): bool {
+    $periodicFrames[] = ['peer' => $peer, 'frame' => $frame];
+    return true;
+};
+$periodicLog = static function (array $event) use (&$periodicEvents): void {
+    $periodicEvents[] = $event;
+};
+$periodicEngine->handle(
+    ['destination' => 'KO4YAW-7', 'address_count' => 2, 'frame' => str_repeat("\\0", 14) . "\\x2F"],
+    'KO4YAW-15',
+    $periodicSend,
+    $periodicLog
+);
+usleep(2200000);
+$periodicEngine->tick($periodicSend, $periodicLog);
+$periodicProbeFrames = array_values(array_filter(
+    $periodicFrames,
+    static function (array $entry): bool {
+        return strlen($entry['frame']) > 15 && ord($entry['frame'][15]) === 0xCF;
+    }
+));
+$periodicProbe = $periodicProbeFrames[0]['frame'] ?? '';
+$periodicProbeEvent = null;
+foreach ($periodicEvents as $event) {
+    if (($event['event'] ?? '') === 'inp3_rtt_request_sent') {
+        $periodicProbeEvent = $event;
+        break;
+    }
+}
+$expect(count($periodicProbeFrames) === 1, 'periodic INP3 RTT request is emitted when enabled');
+$expect($periodicProbe !== '' && (ord($periodicProbe[6]) & 0x80) !== 0 && (ord($periodicProbe[13]) & 0x80) === 0, 'periodic INP3 RTT request also uses AX.25 command C/R bits');
+$expect(is_array($periodicProbeEvent)
+    && ($periodicProbeEvent['ax25_address_role'] ?? '') === 'command'
+    && ($periodicProbeEvent['ax25_destination_c'] ?? 0) === 1
+    && ($periodicProbeEvent['ax25_source_c'] ?? 1) === 0,
+    'periodic INP3 send diagnostics report the command C/R bits');
+
 if ($failures !== []) {
     fwrite(STDERR, sprintf("%d of %d checks failed.\n", count($failures), $checks));
     exit(1);
