@@ -507,9 +507,7 @@ final class CM_FIDO_AX25_Link_Engine
 
     private function handleNetromInformation(string $peerCall, array &$link, string $raw, callable $send, callable $log): void
     {
-        if (strlen($raw) < 17 || ord($raw[15]) !== 0xCF || !$this->allowInp3 && !$this->enableInp3) {
-            return;
-        }
+        if (strlen($raw) < 17 || ord($raw[15]) !== 0xCF || (!$this->allowInp3 && !$this->enableInp3)) {
             return;
         }
         // The L3RTT handler below requires the complete fixed-size L3 message.
