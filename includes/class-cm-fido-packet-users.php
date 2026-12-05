@@ -88,6 +88,7 @@ final class CM_FIDO_Packet_Users
             excluded tinyint(1) unsigned NOT NULL DEFAULT 0,
             include_sysop_msgs_lm tinyint(1) unsigned NOT NULL DEFAULT 0,
             redirect_to_rms tinyint(1) unsigned NOT NULL DEFAULT 0,
+            send_aprs_mail_for_ssid tinyint(1) unsigned NOT NULL DEFAULT 0,
             aprs_mail_for_ssid varchar(2) NOT NULL DEFAULT '',
             rms_express_user tinyint(1) unsigned NOT NULL DEFAULT 0,
             ssid_1 varchar(2) NOT NULL DEFAULT '',
@@ -453,6 +454,7 @@ final class CM_FIDO_Packet_Users
             'include_sysop_msgs_lm' => __('Include SYSOP msgs in LM', 'cm-fido'),
             'allow_sending_bulls' => __('Allow Sending Bulls', 'cm-fido'),
             'redirect_to_rms' => __('Redirect to RMS', 'cm-fido'),
+            'send_aprs_mail_for_ssid' => __('Send APRS Mail For to SSID', 'cm-fido'),
             'rms_express_user' => __('RMS Express User', 'cm-fido'),
             'permit_email' => __('Permit Email', 'cm-fido'),
             'hold_messages' => __('Hold Messages', 'cm-fido'),
@@ -486,7 +488,7 @@ final class CM_FIDO_Packet_Users
         if (!$profile) {
             wp_die(esc_html__('Packet profile not found.', 'cm-fido'), '', ['response' => 404]);
         }
-        $keys = ['bbs_user','pms_user','sysop_user','excluded','include_sysop_msgs_lm','allow_sending_bulls','redirect_to_rms','rms_express_user','permit_email','dont_add_winlink','nts_mps'];
+        $keys = ['bbs_user','pms_user','sysop_user','excluded','include_sysop_msgs_lm','allow_sending_bulls','redirect_to_rms','send_aprs_mail_for_ssid','rms_express_user','permit_email','dont_add_winlink','nts_mps'];
         $data = [];
         foreach ($keys as $key) {
             $data[$key] = !empty($_POST[$key]) ? 1 : 0;
