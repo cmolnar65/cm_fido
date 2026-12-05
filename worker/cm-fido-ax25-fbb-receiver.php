@@ -49,7 +49,7 @@ final class CM_FIDO_AX25_FBB_Receiver
     public function handleInformation(string $peerCall, string $information, string $queueId): array
     {
         $peerCall = self::normalizeCall($peerCall);
-        if ($peerCall === '' || $information === '' || !class_exists('wpdb')) {
+        if ($peerCall === '' || $information === '' || !preg_match('/^\d{14}-[a-f0-9]{16}$/D', $queueId) || !class_exists('wpdb')) {
             return [];
         }
         if (time() - $this->lastTossAttempt >= 15) {
@@ -74,7 +74,9 @@ final class CM_FIDO_AX25_FBB_Receiver
             $this->consumeCommandBytes($state, $information, $peerCall);
         }
 
-        if (empty($state['receiving']) && empty($state['proposals'])) {
+        $pendingCommand = base64_decode((string) ($state['line_buffer'] ?? ''), true);
+        $hasPartialCommand = !is_string($pendingCommand) || $pendingCommand !== '';
+        if (empty($state['receiving']) && empty($state['proposals']) && !$hasPartialCommand) {
             $state['safe_queue_ids'] = array_merge($state['safe_queue_ids'], (array) ($state['pending_queue_ids'] ?? []));
             $state['pending_queue_ids'] = [];
         }
@@ -86,12 +88,44 @@ final class CM_FIDO_AX25_FBB_Receiver
             ($this->log)(['event' => 'packet_fbb_session_persist_failed', 'peer' => $peerCall]);
             return [];
         }
-        $safe = array_values(array_unique(array_filter((array) ($state['safe_queue_ids'] ?? []), 'is_string')));
+        $safe = array_values(array_unique(array_filter((array) ($state['safe_queue_ids'] ?? []), static function ($id): bool {
+            return is_string($id) && preg_match('/^\d{14}-[a-f0-9]{16}$/D', $id) === 1;
+        })));
         $state['pending_queue_ids'] = array_values(array_diff((array) ($state['pending_queue_ids'] ?? []), $safe));
         if ($safe !== []) {
             $this->saveSession($peerCall, $state);
         }
         return $safe;
+    }
+
+    /** Reset parser state for a new AX.25 link without consuming old spool rows. */
+    public function onLinkConnected(string $peerCall): void
+    {
+        $peerCall = self::normalizeCall($peerCall);
+        if ($peerCall === '') {
+            return;
+        }
+        $state = $this->loadSession($peerCall);
+        $pendingIds = array_values(array_unique(array_filter((array) ($state['pending_queue_ids'] ?? []), 'is_string')));
+        $proposals = (array) ($state['proposals'] ?? []);
+        if (empty($state['active']) && empty($state['receiving']) && $pendingIds === [] && $proposals === []) {
+            return;
+        }
+
+        // A new AX.25 connection starts a new FBB conversation. Drop only
+        // incomplete BID reservations; their validated frame records remain
+        // in the AX/IP spool so the transfer can be recovered or retried.
+        $this->releaseReservations($proposals);
+        $fresh = $this->emptySession($peerCall);
+        if (!$this->saveSession($peerCall, $fresh)) {
+            $this->sessions[$peerCall] = $fresh;
+            ($this->log)(['event' => 'packet_fbb_session_reset_persist_failed', 'peer' => $peerCall]);
+        }
+        ($this->log)([
+            'event' => 'packet_fbb_incomplete_retained',
+            'peer' => $peerCall,
+            'spool_record_count' => count($pendingIds),
+        ]);
     }
 
     private function consumeCommandBytes(array &$state, string $bytes, string $peerCall): void
@@ -192,9 +226,19 @@ final class CM_FIDO_AX25_FBB_Receiver
             return;
         }
         if (strcasecmp($trimmed, 'FF') === 0) {
-            $this->releaseReservations((array) ($state['proposals'] ?? []));
+            $proposals = (array) ($state['proposals'] ?? []);
+            $hasIncompleteAcceptedMessage = $this->hasAcceptedProposal($proposals);
+            $this->releaseReservations($proposals);
             $this->sendLine($peerCall, "FQ\r");
             ($this->log)(['event' => 'packet_fbb_remote_finished', 'peer' => $peerCall]);
+            if ($hasIncompleteAcceptedMessage) {
+                $safeQueueIds = (array) ($state['safe_queue_ids'] ?? []);
+                $pendingCount = count((array) ($state['pending_queue_ids'] ?? []));
+                $state = $this->emptySession($peerCall);
+                $state['safe_queue_ids'] = $safeQueueIds;
+                ($this->log)(['event' => 'packet_fbb_incomplete_retained', 'peer' => $peerCall, 'spool_record_count' => $pendingCount]);
+                return;
+            }
             $state['active'] = false;
             $state['phase'] = 'complete';
             $state['safe_queue_ids'] = array_merge($state['safe_queue_ids'], (array) ($state['pending_queue_ids'] ?? []));
@@ -203,7 +247,17 @@ final class CM_FIDO_AX25_FBB_Receiver
             return;
         }
         if (strcasecmp($trimmed, 'FQ') === 0) {
-            $this->releaseReservations((array) ($state['proposals'] ?? []));
+            $proposals = (array) ($state['proposals'] ?? []);
+            $hasIncompleteAcceptedMessage = $this->hasAcceptedProposal($proposals);
+            $this->releaseReservations($proposals);
+            if ($hasIncompleteAcceptedMessage) {
+                $safeQueueIds = (array) ($state['safe_queue_ids'] ?? []);
+                $pendingCount = count((array) ($state['pending_queue_ids'] ?? []));
+                $state = $this->emptySession($peerCall);
+                $state['safe_queue_ids'] = $safeQueueIds;
+                ($this->log)(['event' => 'packet_fbb_incomplete_retained', 'peer' => $peerCall, 'spool_record_count' => $pendingCount]);
+                return;
+            }
             $state['active'] = false;
             $state['phase'] = 'complete';
             $state['safe_queue_ids'] = array_merge($state['safe_queue_ids'], (array) ($state['pending_queue_ids'] ?? []));
@@ -395,6 +449,16 @@ final class CM_FIDO_AX25_FBB_Receiver
         $state['binary_header_received'] = false;
         $state['receiving'] = true;
         $state['phase'] = 'receiving';
+    }
+
+    private function hasAcceptedProposal(array $proposals): bool
+    {
+        foreach ($proposals as $proposal) {
+            if (!empty($proposal['accepted'])) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private function consumeMessageBytes(array &$state, string $bytes, string $peerCall): void
@@ -1031,7 +1095,9 @@ final class CM_FIDO_AX25_FBB_Receiver
             $decoded = base64_decode((string) ($state[$field . '_base64'] ?? ''), true);
             $state[$field] = is_string($decoded) ? $decoded : '';
         }
-        $state['pending_queue_ids'] = array_values(array_unique((array) ($state['pending_queue_ids'] ?? [])));
+        $state['pending_queue_ids'] = array_values(array_unique(array_filter((array) ($state['pending_queue_ids'] ?? []), static function ($id): bool {
+            return is_string($id) && preg_match('/^\d{14}-[a-f0-9]{16}$/D', $id) === 1;
+        })));
         $this->sessions[$peerCall] = $state;
         return $state;
     }

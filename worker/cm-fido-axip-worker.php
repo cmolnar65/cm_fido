@@ -571,6 +571,9 @@ function cm_fido_axip_frame_is_handled(array $frame, bool $nodes_handled, string
 /** Remove or time-limit a record after its handler completed successfully. */
 function cm_fido_axip_finish_spool(string $spool, string $id, bool $debug): bool
 {
+    if (!preg_match('/^\d{14}-[a-f0-9]{16}$/D', $id)) {
+        return false;
+    }
     $path = $spool . '/' . $id . '.json';
     $bytes = @file_get_contents($path);
     $record = is_string($bytes) ? json_decode($bytes, true) : null;
@@ -856,7 +859,11 @@ function cm_fido_axip_run(array $options): int
                     $on_information = static function (string $peer_call, string $information) use ($fbb_receiver, $queue_id, &$fbb_handled_ids): void {
                         $fbb_handled_ids = array_merge($fbb_handled_ids, $fbb_receiver->handleInformation($peer_call, $information, $queue_id));
                     };
+                    $was_connected = $link_engine->isConnected($callsign);
                     $link_engine->handle($frame, $callsign, $send_link_frame, $log_link_event, $on_information);
+                    if (!$was_connected && $link_engine->isConnected($callsign)) {
+                        $fbb_receiver->onLinkConnected($callsign);
+                    }
                     if ($link_engine->isConnected($callsign)) {
                         $route_engine->handleTraffic($frame);
                     }
