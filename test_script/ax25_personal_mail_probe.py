@@ -20,7 +20,7 @@ import select
 import socket
 import sys
 import time
-from typing import Pattern, Tuple
+from typing import Optional, Pattern, Tuple
 
 
 IAC = 255
@@ -187,7 +187,7 @@ def main() -> int:
         print("Cancelled; no connection was made and no message was sent.")
         return 2
 
-    stream: TelnetStream | None = None
+    stream: Optional[TelnetStream] = None
     try:
         sock = socket.create_connection((args.host, args.port), timeout=15)
         sock.settimeout(args.timeout)
@@ -225,10 +225,10 @@ def main() -> int:
 
         stream.send_line(proposal_line.decode("ascii"))
         stream.send_line(f"F> {checksum:02X}")
-        reply = stream.read_until(re.compile(rb"(?im)^FS\s*[^\r\n]*"), args.timeout, "FBB proposal response")
+        reply = stream.read_until(re.compile(rb"(?i)(?:^|[\r\n])FS\s*[^\r\n]*"), args.timeout, "FBB proposal response")
         reply_text = clean_line(reply)
         print("Proposal response:", reply_text[-120:])
-        if not re.search(r"(?i)FS\s*\+", reply_text):
+        if not re.search(rb"(?i)(?:^|[\r\n])FS\s*\+", reply):
             raise RuntimeError("The receiver did not accept the Personal-message proposal; no message body was sent.")
 
         # BPQ Telnet forwards connected-mode input through its CR-delimited
@@ -238,13 +238,13 @@ def main() -> int:
         stream.send_data(records + b"\r")
         print("FBB message records sent; waiting for receiver completion.")
         completion = stream.read_until(
-            re.compile(rb"(?im)^(FF|FQ)(?:\s|$)"),
+            re.compile(rb"(?i)(?:^|[\r\n])(FF|FQ)(?:[ \t\r\n]|$)"),
             args.timeout,
             "receiver FBB completion (FF) or rejection/quit (FQ)",
         )
         completion_text = clean_line(completion)
         print("Receiver response:", completion_text[-120:])
-        if not re.search(r"(?im)^FF(?:\s|$)", completion_text):
+        if not re.search(rb"(?i)(?:^|[\r\n])FF(?:[ \t\r\n]|$)", completion):
             raise RuntimeError("The receiver did not confirm a completed transfer; check its AX/IP/FBB logs.")
 
         # FQ closes the FBB exchange after the receiver's FF confirmation.
