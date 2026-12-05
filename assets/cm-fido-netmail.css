@@ -1040,6 +1040,49 @@
 }
 .cm-fido-packet-access .cm-fido-packet-section-label, .cm-fido-packet-pages .cm-fido-packet-section-label { margin-bottom: .45rem; }
 .cm-fido-packet-access .cm-fido-bbs-auth-actions { flex: 0 0 auto; }
+.cm-fido-packet-page-cards {
+    display: grid;
+    flex: 1 1 34rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    max-width: 38rem;
+}
+.cm-fido-packet-page-card {
+    display: grid;
+    align-content: start;
+    min-height: 10rem;
+    padding: 1.35rem 1.5rem;
+    border: 1px solid #496178;
+    border-radius: 0.8rem;
+    color: #f5f8fc;
+    background: linear-gradient(145deg, #263d53, #172c41);
+    box-shadow: 0 8px 22px rgb(7 29 53 / 12%);
+    text-decoration: none;
+    transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+.cm-fido-packet-page-card:hover,
+.cm-fido-packet-page-card:focus-visible {
+    transform: translateY(-2px);
+    border-color: #70e4d7;
+    color: #fff;
+    background: linear-gradient(145deg, #304d65, #1a354c);
+}
+.cm-fido-packet-page-icon {
+    margin-bottom: .55rem;
+    color: #93d5c2;
+    font-size: 1.8rem;
+    line-height: 1;
+}
+.cm-fido-packet-page-title {
+    color: #f5f8fc;
+    font-size: 1.1rem;
+    font-weight: 700;
+}
+.cm-fido-packet-page-description {
+    margin-top: .3rem;
+    color: #d1dce6;
+    font-size: .9rem;
+}
 .cm-fido-packet-coming {
     display: inline-flex;
     flex: 0 0 auto;
@@ -1068,6 +1111,11 @@
     .cm-fido-packet-art { max-width: 330px; margin: -.5rem auto -1.5rem; }
     .cm-fido-packet-access, .cm-fido-packet-pages { align-items: flex-start; flex-direction: column; }
     .cm-fido-packet-access .cm-fido-bbs-auth-actions { flex-wrap: wrap; }
+    .cm-fido-packet-page-cards { width: 100%; max-width: none; }
+}
+@media (max-width: 560px) {
+    .cm-fido-packet-page-cards { grid-template-columns: 1fr; }
+    .cm-fido-packet-page-card { min-height: 8rem; }
 }
 
 
