@@ -115,6 +115,9 @@ final class CM_FIDO_AX25_Link_Engine
             $link['crosslink_probe_sent'] = false;
             $link['netrom_seen'] = false;
             $link['netrom_seen_at'] = '';
+            $link['netrom_outbound_acknowledged'] = false;
+            $link['netrom_outbound_acknowledged_at'] = '';
+            $link['pending_i_netrom'] = false;
             $link['netrom_frames_received'] = 0;
             $log(['event' => 'ax25_link_connected', 'peer' => $peerCall, 'direction' => 'outbound', 'port' => $this->portNumber]);
             unset($link);
@@ -153,6 +156,7 @@ final class CM_FIDO_AX25_Link_Engine
             $link['pending_i_frame'] = null;
             $link['pending_i_sent_at'] = null;
             $link['pending_i_ns'] = null;
+            $link['pending_i_netrom'] = false;
             $link['pending_i_retries'] = 0;
             $link['pending_rtt_id'] = null;
             $link['pending_rtt_sent_at'] = null;
@@ -160,6 +164,9 @@ final class CM_FIDO_AX25_Link_Engine
             $link['next_crosslink_probe'] = microtime(true) + 2.0;
             $link['netrom_seen'] = false;
             $link['netrom_seen_at'] = '';
+            $link['netrom_outbound_acknowledged'] = false;
+            $link['netrom_outbound_acknowledged_at'] = '';
+            $link['pending_i_netrom'] = false;
             $link['netrom_frames_received'] = 0;
             $link['queued_information'] = null;
             $link['application_queue'] = [];
@@ -175,7 +182,7 @@ final class CM_FIDO_AX25_Link_Engine
         if (($control & 0x01) === 0) { // I frame, modulo 8.
             $ns = ($control >> 1) & 0x07;
             $nr = ($control >> 5) & 0x07;
-            $this->acknowledgeInformation($link, $nr);
+            $this->acknowledgeInformation($peerCall, $link, $nr, $log);
             if (empty($link['pending_i_frame'])) {
                 $link['va'] = $nr;
             }
@@ -214,7 +221,7 @@ final class CM_FIDO_AX25_Link_Engine
             } elseif ($function === 0x01) {
                 $link['remote_busy'] = false;
             }
-            $this->acknowledgeInformation($link, ($control >> 5) & 0x07);
+            $this->acknowledgeInformation($peerCall, $link, ($control >> 5) & 0x07, $log);
             if ($pollFinal) {
                 $this->reply($peerCall, $link, (($link['vr'] << 5) | 0x01 | 0x10), $send, $log);
             }
@@ -234,6 +241,8 @@ final class CM_FIDO_AX25_Link_Engine
                     $crosslinkProbeState = 'awaiting_ax25_connection';
                 } elseif (!empty($link['netrom_seen'])) {
                     $crosslinkProbeState = 'pid_cf_received';
+                } elseif (!empty($link['netrom_outbound_acknowledged'])) {
+                    $crosslinkProbeState = 'pid_cf_acknowledged';
                 } elseif (!empty($link['crosslink_probe_sent'])) {
                     $crosslinkProbeState = 'probe_sent_waiting_for_pid_cf';
                 } elseif (!empty($link['pending_i_frame'])) {
@@ -280,8 +289,10 @@ final class CM_FIDO_AX25_Link_Engine
                 'netrom_frames_received' => is_array($link) ? (int) ($link['netrom_frames_received'] ?? 0) : 0,
                 'netrom_seen_at' => is_array($link) ? (string) ($link['netrom_seen_at'] ?? '') : '',
                 'netrom_seen' => is_array($link) && !empty($link['netrom_seen']),
+                'netrom_outbound_acknowledged' => is_array($link) && !empty($link['netrom_outbound_acknowledged']),
+                'netrom_outbound_acknowledged_at' => is_array($link) ? (string) ($link['netrom_outbound_acknowledged_at'] ?? '') : '',
                 'link_type' => is_array($link) && ($link['state'] ?? '') === 'connected'
-                    ? (!empty($link['netrom_seen']) ? 'Node-Node' : 'Uplink')
+                    ? ((!empty($link['netrom_seen']) || !empty($link['netrom_outbound_acknowledged'])) ? 'Node-Node' : 'Uplink')
                     : '',
             ];
         }
@@ -394,6 +405,7 @@ final class CM_FIDO_AX25_Link_Engine
                     $link['pending_i_frame'] = null;
                     $link['pending_i_sent_at'] = null;
                     $link['pending_i_ns'] = null;
+                    $link['pending_i_netrom'] = false;
                     $link['pending_rtt_id'] = null;
                     $link['pending_rtt_sent_at'] = null;
                     $link['next_inp3_probe'] = $now + 60.0;
@@ -480,12 +492,16 @@ final class CM_FIDO_AX25_Link_Engine
         $link['crosslink_probe_sent'] = false;
         $link['netrom_seen'] = false;
         $link['netrom_seen_at'] = '';
+        $link['netrom_outbound_acknowledged'] = false;
+        $link['netrom_outbound_acknowledged_at'] = '';
+        $link['pending_i_netrom'] = false;
         $link['netrom_frames_received'] = 0;
         $link['pending_rtt_id'] = null;
         $link['pending_rtt_sent_at'] = null;
         $link['pending_i_frame'] = null;
         $link['pending_i_sent_at'] = null;
         $link['pending_i_ns'] = null;
+        $link['pending_i_netrom'] = false;
         $link['pending_i_retries'] = 0;
         $link['queued_information'] = null;
         $link['application_queue'] = [];
@@ -494,7 +510,7 @@ final class CM_FIDO_AX25_Link_Engine
         return $link;
     }
 
-    private function acknowledgeInformation(array &$link, int $nr): void
+    private function acknowledgeInformation(string $peerCall, array &$link, int $nr, callable $log): void
     {
         if (empty($link['pending_i_frame'])) {
             return;
@@ -503,11 +519,26 @@ final class CM_FIDO_AX25_Link_Engine
         if (($nr & 0x07) !== $expected) {
             return;
         }
+        $pendingNs = (int) ($link['pending_i_ns'] ?? 0);
+        $pendingNetrom = !empty($link['pending_i_netrom']);
         $link['va'] = $expected;
         $link['pending_i_frame'] = null;
         $link['pending_i_sent_at'] = null;
         $link['pending_i_ns'] = null;
+        $link['pending_i_netrom'] = false;
         $link['pending_i_retries'] = 0;
+        if ($pendingNetrom) {
+            $link['netrom_outbound_acknowledged'] = true;
+            $link['netrom_outbound_acknowledged_at'] = gmdate('c');
+            $log([
+                'event' => 'netrom_information_acknowledged',
+                'peer' => $peerCall,
+                'port' => $this->portNumber,
+                'pid' => '0xCF',
+                'ax25_ns' => $pendingNs,
+                'ax25_nr' => $expected,
+            ]);
+        }
     }
 
     private function recordNetromFrame(string $peerCall, array &$link, string $raw, callable $log): void
@@ -699,6 +730,7 @@ final class CM_FIDO_AX25_Link_Engine
         }
         $link['pending_i_frame'] = $frame;
         $link['pending_i_ns'] = $ns;
+        $link['pending_i_netrom'] = $payload !== '' && ord($payload[0]) === 0xCF;
         $link['pending_i_sent_at'] = microtime(true);
         $link['pending_i_retries'] = 0;
         $link['vs'] = ($ns + 1) & 7;
@@ -811,7 +843,10 @@ final class CM_FIDO_AX25_Link_Engine
             'crosslink_probe_sent' => false,
             'netrom_seen' => false,
             'netrom_seen_at' => '',
-            'netrom_frames_received' => 0,
+            'netrom_outbound_acknowledged' => false,
+            'netrom_outbound_acknowledged_at' => '',
+            'pending_i_netrom' => false,
+            'netrom_frames_received' => 0;
             'next_rtt_id' => 0,
             'pending_rtt_id' => null,
             'pending_rtt_sent_at' => null,

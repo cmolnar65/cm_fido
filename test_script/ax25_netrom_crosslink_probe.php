@@ -54,10 +54,11 @@ $expect = static function (bool $condition, string $description) use (&$checks, 
 
 $frames = [];
 $events = [];
+$crosslinkStatusPath = sys_get_temp_dir() . '/cm-fido-crosslink-test-status-' . getmypid() . '.json';
 $engine = new CM_FIDO_AX25_Link_Engine(
     'KO4YAW-7',
     1,
-    sys_get_temp_dir() . '/cm-fido-crosslink-test-status.json',
+    $crosslinkStatusPath,
     false,
     false,
     'KO4YAW',
@@ -119,6 +120,48 @@ $expect(is_array($probeEvent)
     && ($probeEvent['ax25_destination_c'] ?? 0) === 1
     && ($probeEvent['ax25_source_c'] ?? 1) === 0,
     'probe-sent diagnostics report the command C/R bits');
+
+$engine->publish(
+    ['KO4YAW-15' => ['callsign' => 'KO4YAW-15']],
+    [10093]
+);
+$statusBeforeAck = json_decode((string) @file_get_contents($crosslinkStatusPath), true);
+$expect(
+    ($statusBeforeAck['peers']['KO4YAW-15']['link_type'] ?? '') === 'Uplink',
+    'a transmitted NET/ROM probe is not classified before the AX.25 acknowledgement'
+);
+
+$probeNs = $probe !== '' ? ((ord($probe[14]) >> 1) & 0x07) : 0;
+$ackNr = ($probeNs + 1) & 0x07;
+$engine->handle(
+    [
+        'destination' => 'KO4YAW-7',
+        'address_count' => 2,
+        'frame' => str_repeat("\0", 14) . chr(($ackNr << 5) | 0x01),
+    ],
+    'KO4YAW-15',
+    $send,
+    $log
+);
+$engine->publish(
+    ['KO4YAW-15' => ['callsign' => 'KO4YAW-15']],
+    [10093]
+);
+$statusAfterAck = json_decode((string) @file_get_contents($crosslinkStatusPath), true);
+$peerAfterAck = $statusAfterAck['peers']['KO4YAW-15'] ?? [];
+$expect(
+    ($peerAfterAck['link_type'] ?? '') === 'Node-Node'
+        && !($peerAfterAck['netrom_seen'] ?? false)
+        && ($peerAfterAck['netrom_outbound_acknowledged'] ?? false),
+    'an acknowledged outbound PID 0xCF frame classifies the link as Node-Node even without a return PID 0xCF'
+);
+$expect(
+    count(array_filter($events, static function (array $event): bool {
+        return ($event['event'] ?? '') === 'netrom_information_acknowledged';
+    })) === 1,
+    'acknowledgement of an outbound PID 0xCF frame is logged'
+);
+@unlink($crosslinkStatusPath);
 
 $periodicFrames = [];
 $periodicEvents = [];
