@@ -84,48 +84,321 @@ final class CM_FIDO_Packet_Bulletins
 
         echo '<div class="wrap"><h1>' . esc_html__('Fido Packet Bulletin Quarantine', 'cm-fido') . '</h1><p>' . esc_html__('Review quarantined bulletin messages and their source details. Personal and NTS messages remain in private deferred storage and are not shown here.', 'cm-fido') . '</p>';
         if (!$items) {
-            echo '<p>' . esc_html__('No quarantined bulletins are available.', 'cm-fido') . '</p></div>';
+            echo '<p>' . esc_html__('No quarantined bulletins are available.', 'cm-fido') . '</p>';
+        } else {
+            echo '<table class="widefat striped"><thead><tr><th>' . esc_html__('ID', 'cm-fido') . '</th><th>' . esc_html__('Area', 'cm-fido') . '</th><th>' . esc_html__('BID', 'cm-fido') . '</th><th>' . esc_html__('Reason', 'cm-fido') . '</th><th>' . esc_html__('Source', 'cm-fido') . '</th><th>' . esc_html__('Received (UTC)', 'cm-fido') . '</th><th>' . esc_html__('Message review', 'cm-fido') . '</th></tr></thead><tbody>';
+            foreach ($items as $item) {
+                $metadata = json_decode((string) $item->message_metadata, true);
+                $metadata = is_array($metadata) ? $metadata : [];
+                $source = trim((string) $item->source_map_peer);
+                if ((string) $item->source_bbs !== '') {
+                    $source .= ($source !== '' ? ' · ' : '') . (string) $item->source_bbs;
+                }
+                echo '<tr><td>' . esc_html((string) $item->id) . '</td><td>' . esc_html((string) $item->area_tag) . '</td><td>' . esc_html((string) $item->bid) . '</td><td><strong>' . esc_html((string) $item->reason) . '</strong><br />' . esc_html((string) $item->detail) . '</td><td>' . esc_html($source !== '' ? $source : '—') . '</td><td>' . esc_html((string) $item->received_at) . '</td><td><details><summary>' . esc_html__('View message', 'cm-fido') . '</summary>';
+                echo '<dl>';
+                foreach (['from' => __('From', 'cm-fido'), 'to' => __('To / area', 'cm-fido'), 'subject' => __('Subject', 'cm-fido'), 'at' => __('Route', 'cm-fido')] as $key => $label) {
+                    $value = trim((string) ($metadata[$key] ?? ''));
+                    if ($value !== '') {
+                        echo '<dt>' . esc_html($label) . '</dt><dd>' . nl2br(esc_html($value), false) . '</dd>';
+                    }
+                }
+                echo '</dl>';
+                if ((string) $item->raw_headers !== '') {
+                    echo '<h4>' . esc_html__('Routing and control headers', 'cm-fido') . '</h4><pre>' . esc_html((string) $item->raw_headers) . '</pre>';
+                }
+                echo '<details><summary>' . esc_html__('Complete received message', 'cm-fido') . '</summary><pre>' . esc_html((string) $item->raw_message) . '</pre></details>';
+                echo '</details></td></tr>';
+            }
+            echo '</tbody></table>';
+
+            if ($pages > 1) {
+                $base_url = add_query_arg('page', 'cm-fido-packet-quarantine', admin_url('options-general.php'));
+                echo '<nav class="tablenav"><div class="tablenav-pages">';
+                if ($page > 1) {
+                    echo '<a class="button" href="' . esc_url(add_query_arg('paged', $page - 1, $base_url)) . '">' . esc_html__('Newer quarantined bulletins', 'cm-fido') . '</a> ';
+                }
+                echo '<span class="tablenav-pages-text">' . esc_html(sprintf(__('Page %1$d of %2$d', 'cm-fido'), $page, $pages)) . '</span> ';
+                if ($page < $pages) {
+                    echo '<a class="button" href="' . esc_url(add_query_arg('paged', $page + 1, $base_url)) . '">' . esc_html__('Older quarantined bulletins', 'cm-fido') . '</a>';
+                }
+                echo '</div></nav>';
+            }
+        }
+        self::render_inbound_packet_section();
+        echo '</div>';
+    }
+
+    /** Show the AX/IP worker's inbound AX.25 spool without changing any records. */
+    private static function render_inbound_packet_section(): void
+    {
+        $directory = '/var/lib/cm-fido-packet/ax25-inbound';
+        echo '<hr /><h2>' . esc_html__('AX/IP inbound spool', 'cm-fido') . '</h2><p>' . esc_html__('This is the AX/IP worker spool for received AX.25 frames. Pending records remain available for receive recovery; debug-retained processed records may also appear. This page only reads records and never processes or removes them.', 'cm-fido') . '</p>';
+        if (!is_dir($directory) || is_link($directory) || !is_readable($directory)) {
+            echo '<div class="notice notice-warning inline"><p>' . esc_html__('The default AX/IP inbound spool is unavailable to WordPress. Confirm the worker spool path and directory permissions.', 'cm-fido') . '</p></div>';
+            return;
+        }
+        $resolved_directory = realpath($directory);
+        if ($resolved_directory === false) {
+            echo '<div class="notice notice-warning inline"><p>' . esc_html__('The AX/IP inbound spool path could not be resolved safely.', 'cm-fido') . '</p></div>';
+            return;
+        }
+        $entries = @scandir($resolved_directory);
+        if (!is_array($entries)) {
+            echo '<div class="notice notice-error inline"><p>' . esc_html__('WordPress cannot read the AX/IP inbound spool. Check directory permissions for the web server account.', 'cm-fido') . '</p></div>';
             return;
         }
 
-        echo '<table class="widefat striped"><thead><tr><th>' . esc_html__('ID', 'cm-fido') . '</th><th>' . esc_html__('Area', 'cm-fido') . '</th><th>' . esc_html__('BID', 'cm-fido') . '</th><th>' . esc_html__('Reason', 'cm-fido') . '</th><th>' . esc_html__('Source', 'cm-fido') . '</th><th>' . esc_html__('Received (UTC)', 'cm-fido') . '</th><th>' . esc_html__('Message review', 'cm-fido') . '</th></tr></thead><tbody>';
-        foreach ($items as $item) {
-            $metadata = json_decode((string) $item->message_metadata, true);
-            $metadata = is_array($metadata) ? $metadata : [];
-            $source = trim((string) $item->source_map_peer);
-            if ((string) $item->source_bbs !== '') {
-                $source .= ($source !== '' ? ' · ' : '') . (string) $item->source_bbs;
+        $rows = [];
+        foreach ($entries as $name) {
+            if ($name === '.' || $name === '..') {
+                continue;
             }
-            echo '<tr><td>' . esc_html((string) $item->id) . '</td><td>' . esc_html((string) $item->area_tag) . '</td><td>' . esc_html((string) $item->bid) . '</td><td><strong>' . esc_html((string) $item->reason) . '</strong><br />' . esc_html((string) $item->detail) . '</td><td>' . esc_html($source !== '' ? $source : '—') . '</td><td>' . esc_html((string) $item->received_at) . '</td><td><details><summary>' . esc_html__('View message', 'cm-fido') . '</summary>';
-            echo '<dl>';
-            foreach (['from' => __('From', 'cm-fido'), 'to' => __('To / area', 'cm-fido'), 'subject' => __('Subject', 'cm-fido'), 'at' => __('Route', 'cm-fido')] as $key => $label) {
-                $value = trim((string) ($metadata[$key] ?? ''));
-                if ($value !== '') {
-                    echo '<dt>' . esc_html($label) . '</dt><dd>' . nl2br(esc_html($value), false) . '</dd>';
-                }
+            $path = $resolved_directory . DIRECTORY_SEPARATOR . $name;
+            $stat = @lstat($path);
+            if (!is_array($stat)) {
+                continue;
             }
-            echo '</dl>';
-            if ((string) $item->raw_headers !== '') {
-                echo '<h4>' . esc_html__('Routing and control headers', 'cm-fido') . '</h4><pre>' . esc_html((string) $item->raw_headers) . '</pre>';
+            $is_link = is_link($path);
+            $is_regular = !$is_link && (($stat['mode'] & 0170000) === 0100000);
+            $record_id = '';
+            $state = __('Other entry', 'cm-fido');
+            if (preg_match('/^([0-9]{14}-[a-f0-9]{16})\.json$/D', $name, $matches)) {
+                $record_id = $matches[1];
+                $state = __('Pending in spool', 'cm-fido');
+            } elseif (preg_match('/^([0-9]{14}-[a-f0-9]{16})\.processed\.json$/D', $name, $matches)) {
+                $record_id = $matches[1];
+                $state = __('Processed debug record', 'cm-fido');
+            } elseif (substr($name, -4) === '.tmp') {
+                $state = __('Temporary spool file', 'cm-fido');
+            } elseif ($is_link) {
+                $state = __('Symbolic link (not followed)', 'cm-fido');
+            } elseif (($stat['mode'] & 0170000) === 0040000) {
+                $state = __('Directory (not opened)', 'cm-fido');
             }
-            echo '<details><summary>' . esc_html__('Complete received message', 'cm-fido') . '</summary><pre>' . esc_html((string) $item->raw_message) . '</pre></details>';
-            echo '</details></td></tr>';
+            $record = $is_regular && $record_id !== '' ? self::read_axip_spool_record($resolved_directory, $name) : null;
+            $rows[] = [
+                'name' => $name,
+                'record_id' => $record_id,
+                'state' => $state,
+                'record' => $record,
+                'size' => $is_regular ? (int) $stat['size'] : null,
+                'mtime' => (int) ($stat['mtime'] ?? 0),
+            ];
         }
-        echo '</tbody></table>';
+        usort($rows, static function (array $left, array $right): int {
+            return ($right['mtime'] <=> $left['mtime']) ?: strcmp((string) $right['name'], (string) $left['name']);
+        });
 
-        if ($pages > 1) {
-            $base_url = add_query_arg('page', 'cm-fido-packet-quarantine', admin_url('options-general.php'));
-            echo '<nav class="tablenav"><div class="tablenav-pages">';
-            if ($page > 1) {
-                echo '<a class="button" href="' . esc_url(add_query_arg('paged', $page - 1, $base_url)) . '">' . esc_html__('Newer quarantined bulletins', 'cm-fido') . '</a> ';
+        $per_page = 25;
+        $total = count($rows);
+        $pages = max(1, (int) ceil($total / $per_page));
+        $page = min(max(1, absint($_GET['cm_fido_axip_page'] ?? 1)), $pages);
+        $page_rows = array_slice($rows, ($page - 1) * $per_page, $per_page);
+        $base_url = add_query_arg('page', 'cm-fido-packet-quarantine', admin_url('options-general.php'));
+        echo '<p><code>' . esc_html($resolved_directory) . '</code> · ' . esc_html(sprintf(_n('%s entry', '%s entries', $total, 'cm-fido'), number_format_i18n($total))) . '</p>';
+        if (!$page_rows) {
+            echo '<p>' . esc_html__('The AX/IP inbound spool is empty.', 'cm-fido') . '</p>';
+        } else {
+            echo '<table class="widefat striped"><thead><tr><th>' . esc_html__('Spool record', 'cm-fido') . '</th><th>' . esc_html__('Packet from', 'cm-fido') . '</th><th>' . esc_html__('Packet to', 'cm-fido') . '</th><th>' . esc_html__('AX.25 frame type', 'cm-fido') . '</th><th>' . esc_html__('Received (UTC)', 'cm-fido') . '</th><th>' . esc_html__('Peer / path', 'cm-fido') . '</th><th>' . esc_html__('UDP endpoint', 'cm-fido') . '</th><th>' . esc_html__('State / size', 'cm-fido') . '</th><th>' . esc_html__('Action', 'cm-fido') . '</th></tr></thead><tbody>';
+            foreach ($page_rows as $row) {
+                $record = is_array($row['record']) ? $row['record'] : [];
+                $frame = isset($record['frame_base64']) && is_string($record['frame_base64']) ? base64_decode($record['frame_base64'], true) : false;
+                $decoded = is_string($frame) && strlen($frame) <= 4096 ? self::decode_ax25_frame($frame) : null;
+                $from = (string) ($record['source'] ?? '—');
+                $to = (string) ($record['destination'] ?? '—');
+                $type = is_array($decoded) ? (string) $decoded['type'] : (isset($record['frame_base64']) ? __('Undecodable frame', 'cm-fido') : (empty($row['record_id']) ? (string) $row['state'] : __('Invalid spool record', 'cm-fido')));
+                $received = is_string($record['received_at'] ?? null) ? (string) $record['received_at'] : '—';
+                $peer_path = trim((string) ($record['peer_callsign'] ?? ''));
+                $digipeaters = is_array($record['digipeaters'] ?? null) ? array_filter($record['digipeaters'], 'is_string') : [];
+                if ($digipeaters) {
+                    $peer_path .= ($peer_path !== '' ? ' · ' : '') . implode(' → ', $digipeaters);
+                }
+                $endpoint = trim((string) ($record['remote_address'] ?? ''));
+                if (isset($record['remote_port']) && is_scalar($record['remote_port'])) {
+                    $endpoint .= ':' . (string) $record['remote_port'];
+                }
+                $endpoint .= isset($record['listener_port']) && is_scalar($record['listener_port']) ? ' · ' . __('listener', 'cm-fido') . ' ' . (string) $record['listener_port'] : '';
+                $row_state = (string) $row['state'];
+                if (isset($record['processing_result']) && is_string($record['processing_result'])) {
+                    $row_state .= ' · ' . $record['processing_result'];
+                }
+                echo '<tr><td><code>' . esc_html((string) $row['name']) . '</code></td><td>' . esc_html($from) . '</td><td>' . esc_html($to) . '</td><td>' . esc_html($type) . (isset($decoded['pid']) ? '<br />PID ' . esc_html(sprintf('0x%02X', (int) $decoded['pid'])) : '') . '</td><td>' . esc_html($received) . '</td><td>' . esc_html($peer_path !== '' ? $peer_path : '—') . '</td><td>' . esc_html($endpoint !== '' ? $endpoint : '—') . '</td><td>' . esc_html($row_state) . '<br />' . esc_html($row['size'] !== null ? size_format((int) $row['size']) : '—') . '</td><td>';
+                if ($row['record_id'] !== '' && $row['record'] !== null && (int) $row['size'] <= 65536) {
+                    $decode_url = add_query_arg([
+                        'page' => 'cm-fido-packet-quarantine',
+                        'cm_fido_axip_page' => $page,
+                        'decode_axip' => (string) $row['record_id'],
+                    ], admin_url('options-general.php'));
+                    echo '<a class="button" href="' . esc_url($decode_url) . '">' . esc_html__('Decode Packet', 'cm-fido') . '</a>';
+                } else {
+                    echo '—';
+                }
+                echo '</td></tr>';
             }
-            echo '<span class="tablenav-pages-text">' . esc_html(sprintf(__('Page %1$d of %2$d', 'cm-fido'), $page, $pages)) . '</span> ';
-            if ($page < $pages) {
-                echo '<a class="button" href="' . esc_url(add_query_arg('paged', $page + 1, $base_url)) . '">' . esc_html__('Older quarantined bulletins', 'cm-fido') . '</a>';
+            echo '</tbody></table>';
+            if ($pages > 1) {
+                echo '<nav class="tablenav"><div class="tablenav-pages">';
+                if ($page > 1) {
+                    echo '<a class="button" href="' . esc_url(add_query_arg('cm_fido_axip_page', $page - 1, $base_url)) . '">' . esc_html__('Newer records', 'cm-fido') . '</a> ';
+                }
+                echo '<span class="tablenav-pages-text">' . esc_html(sprintf(__('Page %1$d of %2$d', 'cm-fido'), $page, $pages)) . '</span> ';
+                if ($page < $pages) {
+                    echo '<a class="button" href="' . esc_url(add_query_arg('cm_fido_axip_page', $page + 1, $base_url)) . '">' . esc_html__('Older records', 'cm-fido') . '</a>';
+                }
+                echo '</div></nav>';
             }
-            echo '</div></nav>';
         }
-        echo '</div>';
+
+        $decode_id = isset($_GET['decode_axip']) && is_scalar($_GET['decode_axip'])
+            ? (string) wp_unslash($_GET['decode_axip'])
+            : '';
+        if ($decode_id !== '') {
+            self::render_decoded_axip_record($resolved_directory, $decode_id);
+        }
+    }
+
+    /** Read a bounded JSON record with a strict spool filename; never follow symlinks. */
+    private static function read_axip_spool_record(string $directory, string $filename): ?array
+    {
+        if (!preg_match('/^[0-9]{14}-[a-f0-9]{16}(?:\.processed)?\.json$/D', $filename)) {
+            return null;
+        }
+        $path = $directory . DIRECTORY_SEPARATOR . $filename;
+        $stat = @lstat($path);
+        if (!is_array($stat) || (($stat['mode'] & 0170000) !== 0100000) || is_link($path) || (int) $stat['size'] > 65536) {
+            return null;
+        }
+        $real_path = realpath($path);
+        if ($real_path === false || dirname($real_path) !== $directory || !is_readable($real_path)) {
+            return null;
+        }
+        $contents = @file_get_contents($real_path);
+        if (!is_string($contents) || strlen($contents) !== (int) $stat['size']) {
+            return null;
+        }
+        $record = json_decode($contents, true);
+        if (!is_array($record) || !isset($record['frame_base64']) || !is_string($record['frame_base64'])) {
+            return null;
+        }
+        return $record;
+    }
+
+    /** Decode AX.25 addresses, control/PID and information bytes for display only. */
+    private static function decode_ax25_frame(string $frame): ?array
+    {
+        $length = strlen($frame);
+        if ($length < 15 || $length > 4096) {
+            return null;
+        }
+        $addresses = [];
+        $offset = 0;
+        $closed = false;
+        while ($offset + 7 <= $length && count($addresses) < 10) {
+            $field = substr($frame, $offset, 7);
+            $call = '';
+            for ($index = 0; $index < 6; $index++) {
+                $char = chr(ord($field[$index]) >> 1);
+                $call .= preg_match('/^[A-Z0-9 ]$/', $char) ? $char : '?';
+            }
+            $call = rtrim($call);
+            $ssid = (ord($field[6]) >> 1) & 0x0F;
+            $addresses[] = $call . ($ssid > 0 ? '-' . $ssid : '');
+            $offset += 7;
+            if ((ord($field[6]) & 1) === 1) {
+                $closed = true;
+                break;
+            }
+        }
+        if (!$closed || count($addresses) < 2 || $offset >= $length) {
+            return null;
+        }
+        $control = ord($frame[$offset]);
+        $pid = null;
+        $payload = '';
+        if (($control & 1) === 0) {
+            $type = sprintf('I-frame N(S)=%d N(R)=%d', ($control >> 1) & 7, ($control >> 5) & 7);
+            if ($offset + 1 < $length) {
+                $pid = ord($frame[$offset + 1]);
+                $payload = substr($frame, $offset + 2);
+            }
+        } elseif (($control & 3) === 1) {
+            $subtype = $control & 0x0F;
+            $type = [1 => 'RR', 5 => 'RNR', 9 => 'REJ', 13 => 'SREJ'][$subtype] ?? sprintf('S-frame 0x%02X', $control);
+        } else {
+            $u = $control & 0xEF;
+            $labels = [0x2F => 'SABM', 0x63 => 'UA', 0x43 => 'DISC', 0x0F => 'DM', 0x87 => 'FRMR', 0x03 => 'UI', 0x6F => 'SABME'];
+            $type = $labels[$u] ?? sprintf('U-frame 0x%02X', $control);
+            if ($u === 0x03 && $offset + 1 < $length) {
+                $pid = ord($frame[$offset + 1]);
+                $payload = substr($frame, $offset + 2);
+            }
+        }
+        return [
+            'addresses' => $addresses,
+            'control' => $control,
+            'pid' => $pid,
+            'payload' => $payload,
+            'type' => $type,
+        ];
+    }
+
+    private static function render_decoded_axip_record(string $directory, string $record_id): void
+    {
+        echo '<h3>' . esc_html__('Decoded AX/IP packet', 'cm-fido') . '</h3>';
+        if (!preg_match('/^[0-9]{14}-[a-f0-9]{16}$/D', $record_id)) {
+            echo '<div class="notice notice-error inline"><p>' . esc_html__('That AX/IP spool record identifier is invalid.', 'cm-fido') . '</p></div>';
+            return;
+        }
+        $record = self::read_axip_spool_record($directory, $record_id . '.json');
+        if ($record === null) {
+            $record = self::read_axip_spool_record($directory, $record_id . '.processed.json');
+        }
+        if ($record === null) {
+            echo '<div class="notice notice-warning inline"><p>' . esc_html__('That AX/IP spool record is no longer available or is not a valid record.', 'cm-fido') . '</p></div>';
+            return;
+        }
+        $frame = base64_decode((string) $record['frame_base64'], true);
+        $decoded = is_string($frame) ? self::decode_ax25_frame($frame) : null;
+        $back_url = add_query_arg([
+            'page' => 'cm-fido-packet-quarantine',
+            'cm_fido_axip_page' => max(1, absint($_GET['cm_fido_axip_page'] ?? 1)),
+        ], admin_url('options-general.php'));
+        echo '<p><a class="button" href="' . esc_url($back_url) . '">← ' . esc_html__('Back to AX/IP inbound spool', 'cm-fido') . '</a></p>';
+        echo '<dl class="cm-fido-axip-record-summary">';
+        foreach ([
+            __('Received (UTC)', 'cm-fido') => (string) ($record['received_at'] ?? '—'),
+            __('Packet from', 'cm-fido') => (string) ($record['source'] ?? '—'),
+            __('Packet to', 'cm-fido') => (string) ($record['destination'] ?? '—'),
+            __('Digipeaters', 'cm-fido') => implode(' → ', array_filter(is_array($record['digipeaters'] ?? null) ? $record['digipeaters'] : [], 'is_string')),
+            __('MAP peer', 'cm-fido') => (string) ($record['peer_callsign'] ?? '—'),
+            __('UDP endpoint', 'cm-fido') => trim((string) ($record['remote_address'] ?? '')) . (isset($record['remote_port']) ? ':' . (string) $record['remote_port'] : ''),
+            __('Listener port', 'cm-fido') => (string) ($record['listener_port'] ?? '—'),
+            __('Frame type', 'cm-fido') => is_array($decoded) ? (string) $decoded['type'] : __('Unable to decode AX.25 frame', 'cm-fido'),
+            __('Frame length', 'cm-fido') => is_string($frame) ? number_format_i18n(strlen($frame)) . ' ' . __('bytes (without FCS)', 'cm-fido') : '—',
+            __('Processing result', 'cm-fido') => (string) ($record['processing_result'] ?? __('Still pending or not yet handled', 'cm-fido')),
+            __('Processed at', 'cm-fido') => (string) ($record['processed_at'] ?? '—'),
+        ] as $label => $value) {
+            echo '<dt>' . esc_html($label) . '</dt><dd>' . esc_html($value !== '' ? $value : '—') . '</dd>';
+        }
+        if (!is_array($decoded)) {
+            echo '</dl><div class="notice notice-warning inline"><p>' . esc_html__('The saved frame bytes could not be decoded as a bounded AX.25 frame.', 'cm-fido') . '</p></div>';
+            return;
+        }
+        echo '<dt>' . esc_html__('AX.25 address fields', 'cm-fido') . '</dt><dd>' . esc_html(implode(' → ', $decoded['addresses'])) . '</dd>';
+        echo '<dt>' . esc_html__('Control byte', 'cm-fido') . '</dt><dd>' . esc_html(sprintf('0x%02X', (int) $decoded['control'])) . '</dd>';
+        if ($decoded['pid'] !== null) {
+            echo '<dt>' . esc_html__('PID', 'cm-fido') . '</dt><dd>' . esc_html(sprintf('0x%02X', (int) $decoded['pid'])) . '</dd>';
+        }
+        echo '</dl><h4>' . esc_html__('Information payload', 'cm-fido') . '</h4>';
+        if ($decoded['pid'] === null) {
+            echo '<p>' . esc_html__('This frame does not contain an information payload.', 'cm-fido') . '</p>';
+        } else {
+            $payload = (string) $decoded['payload'];
+            $readable = str_replace(["\x01", "\x00"], ['^A', ''], $payload);
+            $readable = preg_replace('/[\x02-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $readable) ?? $readable;
+            echo '<pre>' . esc_html($readable) . '</pre><details><summary>' . esc_html__('Payload hex', 'cm-fido') . '</summary><pre>' . esc_html(chunk_split(bin2hex($payload), 2, ' ')) . '</pre></details>';
+        }
+        echo '<p>' . esc_html__('Decode view only: the spool record was not processed, changed, or removed.', 'cm-fido') . '</p>';
     }
 
     public static function register_routes(): void
