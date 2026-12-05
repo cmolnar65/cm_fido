@@ -619,7 +619,7 @@ final class CM_FIDO_AX25_Link_Engine
         $data = str_pad('L3RTT: ' . $stamp, 236, ' ');
         $data = substr_replace($data, str_pad(substr($this->nodeAlias, 0, 6), 7), 51, 7);
         $data = substr_replace($data, str_pad('LEVEL3_V2.1', 12), 58, 12);
-        $data = substr_replace($data, str_pad('CMFIDO001', 9), 70, 9);
+        $data = substr_replace($data, str_pad(substr('CMFIDO001', 0, 9), 9), 70, 9);
         $data = substr_replace($data, str_pad('$M9000 $N $H20', 20), 79, 20);
         $l3 = self::encodeNetromCall('L3RTT', true) . self::encodeNetromCall($this->localCall) . chr(2) . "\x00\x00\x00\x00\x05" . $data;
         if (strlen($l3) !== 256) {
