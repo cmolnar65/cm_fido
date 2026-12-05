@@ -10,7 +10,7 @@ final class CM_FIDO_Packet_Users
 {
     private const DB_VERSION = '1';
     private const DB_VERSION_OPTION = 'cm_fido_packet_users_db_version';
-    private const ROUTE_VERSION = '1';
+    private const ROUTE_VERSION = '2';
     private const ROUTE_VERSION_OPTION = 'cm_fido_packet_users_route_version';
     private const ROUTE = 'packet-profile';
 
@@ -172,11 +172,14 @@ final class CM_FIDO_Packet_Users
     public static function register_routes(): void
     {
         add_rewrite_rule('^cm-fido/packet/profile/?$', 'index.php?cm_fido_packet_profile=1', 'top');
+        add_rewrite_rule('^cm-fido/packet/personal/([0-9]+)/?$', 'index.php?cm_fido_route=packet-personal-message&cm_fido_packet_personal_id=$matches[1]', 'top');
+        add_rewrite_rule('^cm-fido/packet/personal/?$', 'index.php?cm_fido_route=packet-personal', 'top');
     }
 
     public static function query_vars(array $vars): array
     {
         $vars[] = 'cm_fido_packet_profile';
+        $vars[] = 'cm_fido_packet_personal_id';
         return $vars;
     }
 
@@ -192,6 +195,35 @@ final class CM_FIDO_Packet_Users
 
     public static function dispatch_route(): void
     {
+        $route = (string) get_query_var('cm_fido_route');
+        if (in_array($route, ['packet-personal', 'packet-personal-message'], true)) {
+            if (!is_user_logged_in()) {
+                auth_redirect();
+            }
+            $settings = get_option(CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Settings::defaults());
+            if (!is_array($settings) || empty($settings['enable_packet_mail'])) {
+                status_header(404);
+                nocache_headers();
+                get_header();
+                echo '<main class="cm-fido-packet-home"><div class="cm-fido-packet-content"><section class="cm-fido-packet-pages"><h1>' . esc_html__('Packet station unavailable', 'cm-fido') . '</h1><p>' . esc_html__('Amateur Radio Packet Mail is currently disabled.', 'cm-fido') . '</p></section></div></main>';
+                get_footer();
+                exit;
+            }
+            $message = $route === 'packet-personal-message'
+                ? self::personal_message_for_user(absint(get_query_var('cm_fido_packet_personal_id')), get_current_user_id())
+                : null;
+            status_header($route === 'packet-personal-message' && !$message ? 404 : 200);
+            nocache_headers();
+            get_header();
+            if ($route === 'packet-personal-message') {
+                self::render_personal_message($message);
+            } else {
+                self::render_personal_inbox();
+            }
+            get_footer();
+            exit;
+        }
+
         if (!get_query_var('cm_fido_packet_profile')) {
             return;
         }
@@ -213,6 +245,101 @@ final class CM_FIDO_Packet_Users
         self::render_profile();
         get_footer();
         exit;
+    }
+
+    private static function personal_message_for_user(int $message_id, int $user_id): ?object
+    {
+        global $wpdb;
+        $row = $wpdb->get_row($wpdb->prepare(
+            'SELECT * FROM ' . CM_FIDO_Packet_Bulletins::deferred_table() . ' WHERE id=%d AND message_type=%s AND recipient_user_id=%d AND recipient_status=%s LIMIT 1',
+            $message_id, 'P', $user_id, 'approved'
+        ));
+        return is_object($row) ? $row : null;
+    }
+
+    private static function personal_message_body(string $raw_message): string
+    {
+        $separator = strpos($raw_message, "\r\n\r\n");
+        $separator_length = 4;
+        if ($separator === false) {
+            $separator = strpos($raw_message, "\n\n");
+            $separator_length = 2;
+        }
+        return $separator === false ? $raw_message : substr($raw_message, $separator + $separator_length);
+    }
+
+    private static function personal_received_date(string $received_at): string
+    {
+        if ($received_at === '' || strtotime($received_at . ' UTC') === false) {
+            return $received_at;
+        }
+        return get_date_from_gmt($received_at, get_option('date_format') . ' ' . get_option('time_format'));
+    }
+
+    private static function render_personal_inbox(): void
+    {
+        global $wpdb;
+        $table = CM_FIDO_Packet_Bulletins::deferred_table();
+        $user_id = get_current_user_id();
+        $per_page = 50;
+        $page = max(1, absint($_GET['paged'] ?? 1));
+        $where = $wpdb->prepare('message_type=%s AND recipient_user_id=%d AND recipient_status=%s', 'P', $user_id, 'approved');
+        $total = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE {$where}");
+        $pages = max(1, (int) ceil($total / $per_page));
+        $page = min($page, $pages);
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT id,from_field,to_field,subject,message_date,received_at FROM {$table} WHERE {$where} ORDER BY received_at DESC,id DESC LIMIT %d OFFSET %d",
+            $per_page, ($page - 1) * $per_page
+        ));
+        echo '<main class="cm-fido-netmail cm-fido-packet-personal">';
+        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">← ' . esc_html__('Packet station', 'cm-fido') . '</a><h1>' . esc_html__('Personal Mail', 'cm-fido') . '</h1><p>' . esc_html__('Private packet messages addressed to your approved callsign.', 'cm-fido') . '</p></header>';
+        if (!$rows) {
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('No Personal Mail is available in your inbox.', 'cm-fido') . '</div>';
+        } else {
+            echo '<ul class="cm-fido-message-list">';
+            foreach ($rows as $row) {
+                $subject = (string) $row->subject !== '' ? (string) $row->subject : __('(no subject)', 'cm-fido');
+                $received = self::personal_received_date((string) $row->received_at);
+                $url = home_url('/cm-fido/packet/personal/' . (int) $row->id . '/');
+                echo '<li class="cm-fido-message-row"><div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html((string) $row->from_field) . '</span><a class="cm-fido-message-subject" href="' . esc_url($url) . '">' . esc_html($subject) . '</a><p>' . esc_html(sprintf(__('To %1$s · %2$s', 'cm-fido'), (string) $row->to_field, (string) $row->message_date)) . '</p></div><div class="cm-fido-message-date">' . esc_html($received) . '</div></li>';
+            }
+            echo '</ul>';
+            if ($pages > 1) {
+                echo '<nav class="cm-fido-echo-message-navigation" aria-label="' . esc_attr__('Personal Mail pages', 'cm-fido') . '">';
+                if ($page > 1) {
+                    echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('paged', $page - 1, home_url('/cm-fido/packet/personal/'))) . '">' . esc_html__('← Newer messages', 'cm-fido') . '</a>';
+                }
+                if ($page < $pages) {
+                    echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('paged', $page + 1, home_url('/cm-fido/packet/personal/'))) . '">' . esc_html__('Older messages →', 'cm-fido') . '</a>';
+                }
+                echo '</nav>';
+            }
+        }
+        echo '</main>';
+    }
+
+    private static function render_personal_message(?object $message): void
+    {
+        echo '<main class="cm-fido-netmail cm-fido-packet-personal">';
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/packet/personal/')) . '">← ' . esc_html__('Back to Personal Mail', 'cm-fido') . '</a>';
+        if (!$message) {
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('That Personal Mail message is not available.', 'cm-fido') . '</div></main>';
+            return;
+        }
+        $subject = (string) $message->subject !== '' ? (string) $message->subject : __('(no subject)', 'cm-fido');
+        echo '<article class="cm-fido-message-card"><header class="cm-fido-message-header"><div><p class="cm-fido-message-eyebrow">' . esc_html__('Private packet Personal Mail', 'cm-fido') . '</p><h1>' . esc_html($subject) . '</h1></div></header>';
+        echo '<dl class="cm-fido-message-meta"><div><dt>' . esc_html__('From', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->from_field) . '</dd></div><div><dt>' . esc_html__('To', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->to_field) . '</dd></div><div><dt>' . esc_html__('Received', 'cm-fido') . '</dt><dd>' . esc_html(self::personal_received_date((string) $message->received_at)) . '</dd></div><div><dt>' . esc_html__('Message date', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->message_date) . '</dd></div>';
+        if ((string) $message->source_map_peer !== '') {
+            echo '<div><dt>' . esc_html__('Source peer', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->source_map_peer) . '</dd></div>';
+        }
+        if ((string) $message->at_route !== '') {
+            echo '<div><dt>' . esc_html__('Route', 'cm-fido') . '</dt><dd>' . nl2br(esc_html((string) $message->at_route), false) . '</dd></div>';
+        }
+        echo '</dl><div class="cm-fido-message-body">' . nl2br(esc_html(self::personal_message_body((string) $message->raw_message)), false) . '</div>';
+        if ((string) $message->raw_headers !== '') {
+            echo '<details class="cm-fido-personal-raw"><summary>' . esc_html__('Message headers', 'cm-fido') . '</summary><pre>' . esc_html((string) $message->raw_headers) . '</pre></details>';
+        }
+        echo '</article></main>';
     }
 
     private static function profile_for_user(int $user_id): ?object
@@ -431,6 +558,14 @@ final class CM_FIDO_Packet_Users
             'cm-fido-packet-users',
             [self::class, 'render_admin_page']
         );
+        add_submenu_page(
+            'options-general.php',
+            __('Packet Personal Mail', 'cm-fido'),
+            __('Packet Personal Mail', 'cm-fido'),
+            'manage_options',
+            'cm-fido-packet-personal-mail',
+            [self::class, 'render_personal_admin_page']
+        );
     }
 
     public static function render_admin_page(): void
@@ -624,6 +759,74 @@ final class CM_FIDO_Packet_Users
         ], ['user_id' => $user_id]);
         wp_safe_redirect(admin_url('options-general.php?page=cm-fido-packet-users'));
         exit;
+    }
+
+    public static function render_personal_admin_page(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to review packet Personal Mail.', 'cm-fido'), '', ['response' => 403]);
+        }
+        global $wpdb;
+        $table = CM_FIDO_Packet_Bulletins::deferred_table();
+        $show_all = sanitize_key((string) ($_GET['view'] ?? '')) === 'all';
+        $user_id = get_current_user_id();
+        $per_page = 25;
+        $page = max(1, absint($_GET['paged'] ?? 1));
+        $where = $show_all
+            ? $wpdb->prepare('message_type=%s', 'P')
+            : $wpdb->prepare('message_type=%s AND recipient_user_id=%d AND recipient_status=%s', 'P', $user_id, 'approved');
+        $total = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE {$where}");
+        $pages = max(1, (int) ceil($total / $per_page));
+        $page = min($page, $pages);
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT * FROM {$table} WHERE {$where} ORDER BY received_at DESC,id DESC LIMIT %d OFFSET %d",
+            $per_page, ($page - 1) * $per_page
+        ));
+        echo '<div class="wrap"><h1>' . esc_html__('Packet Personal Mail', 'cm-fido') . '</h1>';
+        echo '<p>' . esc_html($show_all
+            ? __('All received Personal messages are shown, including messages pending approval or not mapped to a WordPress account. NTS messages are excluded and remain private in deferred storage.', 'cm-fido')
+            : __('This view shows only Personal messages addressed to your own approved callsign. Use All Personal Messages to review pending and unmapped messages.', 'cm-fido')) . '</p>';
+        $base = add_query_arg('page', 'cm-fido-packet-personal-mail', admin_url('options-general.php'));
+        if ($show_all) {
+            echo '<p><a class="button" href="' . esc_url($base) . '">' . esc_html__('My Personal Mail', 'cm-fido') . '</a></p>';
+        } else {
+            echo '<p><a class="button" href="' . esc_url(add_query_arg('view', 'all', $base)) . '">' . esc_html__('All Personal Messages', 'cm-fido') . '</a></p>';
+        }
+        if (!$rows) {
+            echo '<p>' . esc_html__('No Personal messages are available in this view.', 'cm-fido') . '</p>';
+        } else {
+            echo '<table class="widefat striped"><thead><tr><th>' . esc_html__('Received (UTC)', 'cm-fido') . '</th><th>' . esc_html__('From', 'cm-fido') . '</th><th>' . esc_html__('To', 'cm-fido') . '</th><th>' . esc_html__('WordPress user', 'cm-fido') . '</th><th>' . esc_html__('Mapping', 'cm-fido') . '</th><th>' . esc_html__('Subject / message', 'cm-fido') . '</th><th>' . esc_html__('Source peer', 'cm-fido') . '</th></tr></thead><tbody>';
+            foreach ($rows as $row) {
+                $recipient_id = (int) ($row->recipient_user_id ?? 0);
+                $recipient = $recipient_id > 0 ? get_userdata($recipient_id) : false;
+                $recipient_label = $recipient ? $recipient->user_login : __('Unmapped', 'cm-fido');
+                $subject = (string) $row->subject !== '' ? (string) $row->subject : __('(no subject)', 'cm-fido');
+                echo '<tr><td>' . esc_html(self::personal_received_date((string) $row->received_at)) . '</td><td>' . esc_html((string) $row->from_field) . '</td><td>' . esc_html((string) $row->to_field) . '</td><td>' . esc_html($recipient_label) . '</td><td>' . esc_html((string) $row->recipient_status) . '</td><td><details><summary>' . esc_html($subject) . '</summary>';
+                echo '<dl><dt>' . esc_html__('BID', 'cm-fido') . '</dt><dd>' . esc_html((string) $row->bid_key) . '</dd>';
+                if ((string) $row->at_route !== '') {
+                    echo '<dt>' . esc_html__('Route', 'cm-fido') . '</dt><dd>' . nl2br(esc_html((string) $row->at_route), false) . '</dd>';
+                }
+                echo '</dl>';
+                if ((string) $row->raw_headers !== '') {
+                    echo '<h4>' . esc_html__('Message headers', 'cm-fido') . '</h4><pre>' . esc_html((string) $row->raw_headers) . '</pre>';
+                }
+                echo '<h4>' . esc_html__('Complete received message', 'cm-fido') . '</h4><pre>' . esc_html((string) $row->raw_message) . '</pre></details></td><td>' . esc_html((string) $row->source_map_peer) . '</td></tr>';
+            }
+            echo '</tbody></table>';
+            if ($pages > 1) {
+                $page_base = $show_all ? add_query_arg('view', 'all', $base) : $base;
+                echo '<nav class="tablenav"><div class="tablenav-pages">';
+                if ($page > 1) {
+                    echo '<a class="button" href="' . esc_url(add_query_arg('paged', $page - 1, $page_base)) . '">' . esc_html__('Newer messages', 'cm-fido') . '</a> ';
+                }
+                echo '<span class="tablenav-pages-text">' . esc_html(sprintf(__('Page %1$d of %2$d', 'cm-fido'), $page, $pages)) . '</span> ';
+                if ($page < $pages) {
+                    echo '<a class="button" href="' . esc_url(add_query_arg('paged', $page + 1, $page_base)) . '">' . esc_html__('Older messages', 'cm-fido') . '</a>';
+                }
+                echo '</div></nav>';
+            }
+        }
+        echo '</div>';
     }
 
     private static function require_admin(): void
