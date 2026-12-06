@@ -225,6 +225,16 @@ Users with authenticated packet callsigns can exchange topic messages through a 
 
 The site operator verified that messages sent in both directions between the WordPress page and the terminal appear in the same order on both. That check covered local chat. BPQ peer interoperability requires a separate check.
 
+## 7. Configure KISS ports
+
+In **CM-FidoPacket → Packet Mail → KISS Ports**, add one card per logical port. Ports **1** and **2** are reserved. Choose any unused number from **3** through **255**. Gaps are allowed.
+
+For the HF example, choose logical **Port 4**, enter a label and the Dire Wolf hostname, and set **TCPPORT** to `8100`. Use **CHANNEL** `2` for LinBPQ `CHANNEL=C` on an all-channel KISS listener. If that Dire Wolf TCP listener exposes only one radio channel and remaps it to wire channel zero, use **CHANNEL** `0`. Cards can share a hostname and TCP port when their wire channels differ.
+
+Set the AX.25 link timers and window per port. **FRACK** and **RESPTIME** are in milliseconds. The KISS modem timing fields use 10 ms increments. Leave **Apply these KISS parameters on each connection** unchecked to use the values configured in Dire Wolf. MHEARD is a persistent logging requirement for every KISS port and has no off switch.
+
+This stage saves and validates the cards. TCP connections, DNS reconnection, RF operation, and MHEARD recording will be added with the KISS worker.
+
 ## WordPress administration screens
 
 Open the **CM-FidoPacket** menu in the WordPress dashboard as an administrator. Packet Mail, Packet Users, and Packet BBS Forwarding appear after you enable Amateur Radio Packet Mail.
@@ -233,7 +243,7 @@ Open the **CM-FidoPacket** menu in the WordPress dashboard as an administrator. 
 | --- | --- |
 | **General Settings** | Configure station identity, optional BBS home page, FTN AKAs, BinkP port and inbound directory, node authentication and polling, nodelist, netmail routes, FTN recipient mappings, and the packet feature switch. |
 | **Echomail Areas** | Create and manage FTN areas, enable posting and moderation options, set the uplink, send AreaFix requests, and review incoming quarantine. |
-| **Packet Mail** | Configure packet identity and BBS defaults, Port 1 AX/IP listeners and MAPs, Port 2 terminal listeners, Packet Chat, and BPQ Chat peer links. |
+| **Packet Mail** | Configure packet identity and BBS defaults, Port 1 AX/IP listeners and MAPs, Port 2 terminal listeners, KISS port cards, Packet Chat, and BPQ Chat peer links. |
 | **Packet Users** | Approve callsign profiles, set packet permissions and flags, and import or link BPQ users. |
 | **Packet BBS Forwarding** | Review and configure packet BBS forwarding partners, timing, and routes. |
 | **Packet Bulletin Quarantine** | Review quarantined bulletins and inspect or clean supported records in the inbound AX/IP spool. |

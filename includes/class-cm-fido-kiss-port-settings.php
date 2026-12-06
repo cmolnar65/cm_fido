@@ -1,0 +1,275 @@
+<?php
+declare(strict_types=1);
+
+defined('ABSPATH') || exit;
+
+/** Persistent configuration for KISS-over-TCP logical ports. */
+final class CM_FIDO_KISS_Port_Settings
+{
+    public const OPTION_NAME = 'cm_fido_kiss_ports';
+    private const ACTION = 'cm_fido_save_kiss_port';
+
+    public static function init(): void
+    {
+        add_action('admin_post_' . self::ACTION, [self::class, 'save']);
+    }
+
+    public static function ports(): array
+    {
+        $ports = get_option(self::OPTION_NAME, []);
+        if (!is_array($ports)) {
+            return [];
+        }
+        ksort($ports, SORT_NUMERIC);
+        return $ports;
+    }
+
+    private static function numberFields(): array
+    {
+        return [
+            'portnum' => ['PORTNUM', 3, 255, 3, 1, __('Unique logical packet port. Ports 1 and 2 are reserved.', 'cm-fido')],
+            'tcpport' => ['TCPPORT', 1, 65535, 8001, 1, __('Dire Wolf KISSPORT listener.', 'cm-fido')],
+            'channel' => ['CHANNEL', 0, 15, 0, 1, __('KISS wire channel. A=0, B=1, C=2. Use 0 with a Dire Wolf single-channel listener.', 'cm-fido')],
+            'paclen' => ['PACLEN', 1, 255, 80, 1, __('AX.25 information payload size in bytes.', 'cm-fido')],
+            'maxframe' => ['MAXFRAME', 1, 7, 6, 1, __('Outstanding I-frames in a modulo-8 link.', 'cm-fido')],
+            'frack' => ['FRACK', 1, 6553500, 10000, 1, __('AX.25 acknowledgment timeout in milliseconds.', 'cm-fido')],
+            'resptime' => ['RESPTIME', 0, 6553500, 3000, 1, __('AX.25 delayed acknowledgment interval in milliseconds. Zero means immediate.', 'cm-fido')],
+            'retries' => ['RETRIES', 0, 255, 5, 1, __('AX.25 retransmission limit.', 'cm-fido')],
+            'txdelay' => ['TXDELAY', 0, 2550, 100, 10, __('Radio key-up lead time in milliseconds.', 'cm-fido')],
+            'txtail' => ['TXTAIL', 0, 2550, 100, 10, __('Radio transmit tail in milliseconds.', 'cm-fido')],
+            'slottime' => ['SLOTTIME', 0, 2550, 100, 10, __('Channel access slot interval in milliseconds.', 'cm-fido')],
+            'persist' => ['PERSIST', 0, 255, 64, 1, __('Radio channel access persistence byte.', 'cm-fido')],
+            'quality' => ['QUALITY', 0, 255, 0, 1, __('Reserved for NET/ROM support. Zero disables NET/ROM on this port.', 'cm-fido')],
+            'digiport' => ['DIGIPORT', 0, 255, 0, 1, __('Reserved for digipeating. Zero uses the receiving port.', 'cm-fido')],
+        ];
+    }
+
+    private static function text(array $data, string $key): string
+    {
+        return isset($data[$key]) && is_string($data[$key]) ? trim($data[$key]) : '';
+    }
+
+    private static function integer($value, int $min, int $max): ?int
+    {
+        if (!is_string($value) || !preg_match('/^[0-9]{1,10}$/D', $value)) {
+            return null;
+        }
+        $number = (int) $value;
+        return $number >= $min && $number <= $max ? $number : null;
+    }
+
+    private static function endpoint(string $value): ?string
+    {
+        if (substr($value, 0, 1) === '[' && substr($value, -1) === ']') {
+            $address = substr($value, 1, -1);
+            return filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false ? null : inet_ntop(inet_pton($address));
+        }
+        if (filter_var($value, FILTER_VALIDATE_IP) !== false) {
+            return inet_ntop(inet_pton($value));
+        }
+        $hostname = strtolower(substr($value, -1) === '.' ? substr($value, 0, -1) : $value);
+        if ($hostname === '' || strlen($hostname) > 253 || preg_match('/^[0-9.]+$/D', $hostname)) {
+            return null;
+        }
+        return filter_var($hostname, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) === false ? null : $hostname;
+    }
+
+    /** @return array|WP_Error */
+    private static function sanitize(array $input)
+    {
+        $port = ['mheard' => 1];
+        foreach (self::numberFields() as $key => [$label, $min, $max, $default, $step]) {
+            $value = self::integer($input[$key] ?? null, $min, $max);
+            if ($value === null || $value % $step !== 0) {
+                return new WP_Error('bad_number', sprintf(
+                    __('%1$s must be between %2$d and %3$d in increments of %4$d.', 'cm-fido'),
+                    $label, $min, $max, $step
+                ));
+            }
+            $port[$key] = $value;
+        }
+        $address = self::endpoint(self::text($input, 'host'));
+        if ($address === null) {
+            return new WP_Error('bad_host', __('Enter a DNS hostname, IPv4 address, or IPv6 address for the modem.', 'cm-fido'));
+        }
+        $port['host'] = $address;
+        $label = sanitize_text_field(self::text($input, 'id'));
+        $port['id'] = wp_html_excerpt($label, 80);
+
+        foreach (['enabled', 'apply_kiss_settings', 'fulldup'] as $key) {
+            $port[$key] = self::text($input, $key) === '1' ? 1 : 0;
+        }
+        $digiflag = self::text($input, 'digiflag');
+        if (!in_array($digiflag, ['0', '1', '-1'], true) || $port['digiport'] === 2 || $port['digiport'] === $port['portnum']) {
+            return new WP_Error('bad_digipeat', __('Select a valid digipeating mode and use DIGIPORT 0 for this port or a different packet port other than Port 2.', 'cm-fido'));
+        }
+        $port['digiflag'] = (int) $digiflag;
+
+        $unproto = strtoupper(self::text($input, 'unproto'));
+        $path = $unproto === '' ? [] : array_map('trim', explode(',', $unproto));
+        if (count($path) > 9 || preg_grep('/^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$/D', $path, PREG_GREP_INVERT)) {
+            return new WP_Error('bad_unproto', __('UNPROTO accepts a destination callsign and up to eight comma-separated digipeater callsigns.', 'cm-fido'));
+        }
+        $port['unproto'] = implode(',', $path);
+        return $port;
+    }
+
+    public static function save(): void
+    {
+        $system = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
+        if (!current_user_can('manage_options') || empty($system['enable_packet_mail'])) {
+            wp_die(esc_html__('You do not have permission to configure KISS ports.', 'cm-fido'), '', ['response' => 403]);
+        }
+        check_admin_referer(self::ACTION);
+        $original = self::integer($_POST['original_port'] ?? null, 0, 255);
+        $ports = self::ports();
+        $previous = $ports;
+        if ($original === null || ($original !== 0 && !isset($ports[$original]))) {
+            self::redirect(__('This KISS port is no longer available. Reload the settings and try again.', 'cm-fido'));
+        }
+        if (isset($_POST['remove_kiss_port']) && $original !== 0) {
+            unset($ports[$original]);
+        } else {
+            $input = isset($_POST['kiss_port']) && is_array($_POST['kiss_port']) ? wp_unslash($_POST['kiss_port']) : [];
+            $port = self::sanitize($input);
+            if (is_wp_error($port)) {
+                self::redirect($port->get_error_message());
+            }
+            $number = $port['portnum'];
+            unset($ports[$original]);
+            if (isset($ports[$number])) {
+                self::redirect(__('That logical port number is already in use.', 'cm-fido'));
+            }
+            foreach ($ports as $existing) {
+                if ($existing['host'] === $port['host'] && $existing['tcpport'] === $port['tcpport'] && $existing['channel'] === $port['channel']) {
+                    self::redirect(__('That hostname, TCP port, and KISS channel already belong to another logical port.', 'cm-fido'));
+                }
+            }
+            $ports[$number] = $port;
+        }
+        ksort($ports, SORT_NUMERIC);
+        if ($ports !== $previous && !update_option(self::OPTION_NAME, $ports, false)) {
+            self::redirect(__('The KISS port settings could not be saved.', 'cm-fido'));
+        }
+        self::redirect();
+    }
+
+    private static function redirect(string $error = ''): void
+    {
+        set_transient('cm_fido_kiss_notice_' . get_current_user_id(), ['error' => $error], MINUTE_IN_SECONDS);
+        wp_safe_redirect(admin_url('admin.php?page=' . CM_FIDO_Packet_Mail_Settings::PAGE_SLUG . '#cm-fido-kiss-ports'));
+        exit;
+    }
+
+    public static function render(): void
+    {
+        $noticeKey = 'cm_fido_kiss_notice_' . get_current_user_id();
+        $notice = get_transient($noticeKey);
+        if (is_array($notice)) {
+            delete_transient($noticeKey);
+        }
+        $ports = self::ports();
+        ?>
+        <section id="cm-fido-kiss-ports">
+            <h2><?php esc_html_e('KISS Ports', 'cm-fido'); ?></h2>
+            <?php if (is_array($notice)): ?>
+                <div class="notice inline <?php echo $notice['error'] === '' ? 'notice-success' : 'notice-error'; ?>">
+                    <p><?php echo esc_html($notice['error'] !== '' ? $notice['error'] : __('KISS port settings saved.', 'cm-fido')); ?></p>
+                </div>
+            <?php endif; ?>
+            <p><?php esc_html_e('Configure each remote Dire Wolf TCP KISS channel as a logical Port 3 or higher. These cards save settings for the planned KISS worker.', 'cm-fido'); ?></p>
+            <?php
+            foreach ($ports as $port) {
+                self::renderCard($port);
+            }
+            for ($next = 3; $next <= 255 && isset($ports[$next]); $next++) {
+                // Select the first unassigned logical port.
+            }
+            if ($next <= 255) {
+                self::renderCard(['portnum' => $next], true);
+            }
+            ?>
+        </section>
+        <?php
+    }
+
+    private static function renderCard(array $port, bool $new = false): void
+    {
+        $original = $new ? 0 : (int) $port['portnum'];
+        $prefix = 'cm-fido-kiss-' . $original . '-';
+        $heading = $new ? __('Add KISS port', 'cm-fido') : sprintf(__('Port %d: TCP KISS', 'cm-fido'), $original);
+        if (!$new && $port['id'] !== '') {
+            $heading .= ' — ' . $port['id'];
+        }
+        ?>
+        <details class="postbox">
+            <summary class="inside"><?php echo esc_html($heading); ?></summary>
+            <form class="inside" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                <input type="hidden" name="action" value="<?php echo esc_attr(self::ACTION); ?>">
+                <input type="hidden" name="original_port" value="<?php echo esc_attr((string) $original); ?>">
+                <?php wp_nonce_field(self::ACTION); ?>
+                <p><label><input type="checkbox" name="kiss_port[enabled]" value="1" <?php checked(!empty($port['enabled'])); ?>> <?php esc_html_e('Enable this KISS port', 'cm-fido'); ?></label></p>
+
+                <h3><?php esc_html_e('Connection', 'cm-fido'); ?></h3>
+                <?php self::renderNumber($prefix, 'portnum', $port); ?>
+                <p><label for="<?php echo esc_attr($prefix . 'id'); ?>"><?php esc_html_e('Port label (ID)', 'cm-fido'); ?></label>
+                    <input type="text" class="regular-text" id="<?php echo esc_attr($prefix . 'id'); ?>" name="kiss_port[id]" value="<?php echo esc_attr($port['id'] ?? ''); ?>" maxlength="80"></p>
+                <p><label for="<?php echo esc_attr($prefix . 'host'); ?>"><?php esc_html_e('Dire Wolf hostname or IP address', 'cm-fido'); ?></label>
+                    <input type="text" class="regular-text" id="<?php echo esc_attr($prefix . 'host'); ?>" name="kiss_port[host]" value="<?php echo esc_attr($port['host'] ?? ''); ?>" maxlength="253" required></p>
+                <?php
+                self::renderNumber($prefix, 'tcpport', $port);
+                self::renderNumber($prefix, 'channel', $port);
+                ?>
+                <p><strong><?php esc_html_e('MHEARD', 'cm-fido'); ?></strong> <?php esc_html_e('Persistent heard logging is required for every KISS port.', 'cm-fido'); ?></p>
+
+                <h3><?php esc_html_e('AX.25 link and timing', 'cm-fido'); ?></h3>
+                <?php foreach (['paclen', 'maxframe', 'frack', 'resptime', 'retries'] as $key) {
+                    self::renderNumber($prefix, $key, $port);
+                } ?>
+
+                <h3><?php esc_html_e('Modem transmit settings', 'cm-fido'); ?></h3>
+                <p><label><input type="checkbox" name="kiss_port[apply_kiss_settings]" value="1" <?php checked(!empty($port['apply_kiss_settings'])); ?>> <?php esc_html_e('Apply these KISS parameters on each connection. Leave unchecked to use Dire Wolf settings.', 'cm-fido'); ?></label></p>
+                <?php foreach (['txdelay', 'txtail', 'slottime', 'persist'] as $key) {
+                    self::renderNumber($prefix, $key, $port);
+                } ?>
+                <p><label><input type="checkbox" name="kiss_port[fulldup]" value="1" <?php checked(!empty($port['fulldup'])); ?>> <?php esc_html_e('Full duplex (FULLDUP)', 'cm-fido'); ?></label></p>
+
+                <h3><?php esc_html_e('Routing and digipeating settings for future use', 'cm-fido'); ?></h3>
+                <?php self::renderNumber($prefix, 'quality', $port); ?>
+                <p><label for="<?php echo esc_attr($prefix . 'digiflag'); ?>"><?php esc_html_e('DIGIFLAG', 'cm-fido'); ?></label>
+                    <select id="<?php echo esc_attr($prefix . 'digiflag'); ?>" name="kiss_port[digiflag]">
+                        <option value="0" <?php selected($port['digiflag'] ?? 0, 0); ?>><?php esc_html_e('Off', 'cm-fido'); ?></option>
+                        <option value="1" <?php selected($port['digiflag'] ?? 0, 1); ?>><?php esc_html_e('Enabled', 'cm-fido'); ?></option>
+                        <option value="-1" <?php selected($port['digiflag'] ?? 0, -1); ?>><?php esc_html_e('UI frames only', 'cm-fido'); ?></option>
+                    </select></p>
+                <?php self::renderNumber($prefix, 'digiport', $port); ?>
+                <p><label for="<?php echo esc_attr($prefix . 'unproto'); ?>"><?php esc_html_e('UNPROTO destination and path', 'cm-fido'); ?></label>
+                    <input type="text" class="regular-text" id="<?php echo esc_attr($prefix . 'unproto'); ?>" name="kiss_port[unproto]" value="<?php echo esc_attr($port['unproto'] ?? ''); ?>" maxlength="89"></p>
+
+                <p>
+                    <?php submit_button($new ? __('Add port', 'cm-fido') : __('Save port', 'cm-fido'), 'primary', 'submit', false); ?>
+                    <?php if (!$new): ?>
+                        <button type="submit" class="button button-link-delete" name="remove_kiss_port" value="1" formnovalidate><?php esc_html_e('Remove port', 'cm-fido'); ?></button>
+                    <?php endif; ?>
+                </p>
+            </form>
+        </details>
+        <?php
+    }
+
+    private static function renderNumber(string $prefix, string $key, array $port): void
+    {
+        [$label, $min, $max, $default, $step, $description] = self::numberFields()[$key];
+        $id = $prefix . $key;
+        ?>
+        <p>
+            <label for="<?php echo esc_attr($id); ?>"><?php echo esc_html($label); ?></label>
+            <input type="number" class="small-text" id="<?php echo esc_attr($id); ?>" name="<?php echo esc_attr('kiss_port[' . $key . ']'); ?>"
+                min="<?php echo esc_attr((string) $min); ?>" max="<?php echo esc_attr((string) $max); ?>"
+                step="<?php echo esc_attr((string) $step); ?>" value="<?php echo esc_attr((string) ($port[$key] ?? $default)); ?>"
+                aria-describedby="<?php echo esc_attr($id . '-description'); ?>" required>
+            <span class="description" id="<?php echo esc_attr($id . '-description'); ?>"><?php echo esc_html($description); ?></span>
+        </p>
+        <?php
+    }
+}

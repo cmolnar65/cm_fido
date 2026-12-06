@@ -7,6 +7,8 @@
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-kiss-port-settings.php';
+
 /**
  * Stores the first packet-mail configuration page without changing BinkP.
  */
@@ -21,6 +23,7 @@ final class CM_FIDO_Packet_Mail_Settings
     /** Attach WordPress hooks. */
     public static function init(): void
     {
+        CM_FIDO_KISS_Port_Settings::init();
         add_action('admin_menu', [self::class, 'add_menu']);
         add_action('admin_init', [self::class, 'register_settings']);
         add_action('admin_post_cm_fido_save_packet_forwarding', [self::class, 'save_forwarding_page']);
@@ -956,6 +959,7 @@ final class CM_FIDO_Packet_Mail_Settings
             </details>
 
             <?php self::render_port2_card($settings['port2']); ?>
+            <?php CM_FIDO_KISS_Port_Settings::render(); ?>
         </div>
         <?php
     }
