@@ -655,6 +655,15 @@ final class CM_FIDO_Messages
             self::schedule_outbound_queue();
             return;
         }
+        if (CM_FIDO_BinkP_Client::next_contact_time($remote_address) !== 0) {
+            $wpdb->query($wpdb->prepare(
+                "UPDATE {$table} SET status='awaiting_zmh',last_error=%s,updated_at=%s
+                 WHERE next_hop_address=%s AND (status='queued' OR (status='sending' AND updated_at<%s))",
+                __('Waiting for the remote node’s Zone Mail Hour.', 'cm-fido'), $now, $remote_address, $stale
+            ));
+            self::schedule_outbound_queue();
+            return;
+        }
         $candidates = $wpdb->get_results($wpdb->prepare(
             "SELECT * FROM {$table} WHERE next_hop_address=%s AND delivery_mode=%s AND (status=%s OR (status=%s AND updated_at < %s)) ORDER BY id ASC LIMIT %d",
             $remote_address,
@@ -739,13 +748,34 @@ final class CM_FIDO_Messages
             }
         } catch (Throwable $error) {
             $reason = self::clean_field($error->getMessage(), 500);
+            $status = CM_FIDO_BinkP_Client::next_contact_time($remote_address) === 0 ? 'failed' : 'awaiting_zmh';
             foreach ($sendable_rows as $sendable_row) {
-                self::finish_outgoing((int) $sendable_row->id, 'failed', $reason);
+                self::finish_outgoing((int) $sendable_row->id, $status, $reason);
             }
         }
         $pending = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE status='queued'");
         if ($pending > 0 && !wp_next_scheduled(self::OUTBOUND_CRON_HOOK)) {
             wp_schedule_single_event(time(), self::OUTBOUND_CRON_HOOK);
+        }
+    }
+
+    /** Release deferred outbound mail without counting the wait as a delivery attempt. */
+    public static function release_zmh_outbox(): void
+    {
+        global $wpdb;
+        $table = self::outbox_table_name();
+        $peers = $wpdb->get_col("SELECT DISTINCT next_hop_address FROM {$table} WHERE status='awaiting_zmh'");
+        foreach ((array) $peers as $peer) {
+            if (CM_FIDO_BinkP_Client::next_contact_time((string) $peer) !== 0) {
+                continue;
+            }
+            $updated = $wpdb->query($wpdb->prepare(
+                "UPDATE {$table} SET status='queued',last_error='',updated_at=%s WHERE next_hop_address=%s AND status='awaiting_zmh'",
+                current_time('mysql', true), $peer
+            ));
+            if ($updated > 0) {
+                self::schedule_outbound_queue();
+            }
         }
     }
 
@@ -1026,7 +1056,7 @@ final class CM_FIDO_Messages
         $last_id = 0;
         do {
             $waiting = $wpdb->get_results($wpdb->prepare(
-                "SELECT id,recipient_address,next_hop_address,remote_address,delivery_mode,route_id,status FROM {$table} WHERE id>%d AND status IN ('awaiting_route','awaiting_direct','queued') ORDER BY id ASC LIMIT 500",
+                "SELECT id,recipient_address,next_hop_address,remote_address,delivery_mode,route_id,status FROM {$table} WHERE id>%d AND status IN ('awaiting_route','awaiting_direct','awaiting_zmh','queued') ORDER BY id ASC LIMIT 500",
                 $last_id
             ));
             foreach ((array) $waiting as $row) {
@@ -1263,7 +1293,7 @@ final class CM_FIDO_Messages
         global $wpdb;
         return $wpdb->get_results($wpdb->prepare(
             'SELECT id,recipient_address,status,created_at,last_error FROM ' . self::outbox_table_name()
-            . " WHERE id>%d AND status IN ('queued','sending','failed','awaiting_route','awaiting_direct') ORDER BY id LIMIT 20",
+            . " WHERE id>%d AND status IN ('queued','sending','failed','awaiting_route','awaiting_direct','awaiting_zmh') ORDER BY id LIMIT 20",
             $after
         )) ?: [];
     }

@@ -207,6 +207,24 @@ final class CM_FIDO_Nodelist
         ];
     }
 
+    /** A FidoNet node without continuous mail or additional online hours advertises only ZMH. */
+    public static function zmh_only(array $entry): bool
+    {
+        $flags = array_map('trim', explode(',', (string) ($entry['flags'] ?? '')));
+        foreach ($flags as $flag) {
+            if (in_array(strtoupper($flag), ['ZMH', 'ZMHONLY'], true)) {
+                return true;
+            }
+        }
+        foreach ($flags as $flag) {
+            if (in_array(strtoupper($flag), ['CM', 'ICM'], true) || preg_match('/^T[A-X]{2}$/iD', $flag)) {
+                return false;
+            }
+        }
+        $details = self::connection_details($entry);
+        return !empty($details['binkp']) && ($entry['status'] ?? '') === '';
+    }
+
     /** Load the small script used to search the directory from peer settings. */
     public static function enqueue_admin_script(string $hook_suffix): void
     {
@@ -217,7 +235,7 @@ final class CM_FIDO_Nodelist
             'cm-fido-node-lookup',
             CM_FIDO_URL . 'assets/cm-fido-node-lookup.js',
             [],
-            CM_FIDO_VERSION,
+            (string) filemtime(CM_FIDO_DIR . 'assets/cm-fido-node-lookup.js'),
             true
         );
         wp_localize_script('cm-fido-node-lookup', 'cmFidoNodeLookup', [
@@ -332,6 +350,7 @@ final class CM_FIDO_Nodelist
                 'sysop' => (string) $row['sysop'],
                 'phone' => (string) $row['phone'],
                 'flags' => (string) $row['flags'],
+                'zmh_only' => self::zmh_only((array) $row),
                 'binkp' => $endpoint['binkp'],
                 'host' => $endpoint['host'],
                 'port' => $endpoint['port'],

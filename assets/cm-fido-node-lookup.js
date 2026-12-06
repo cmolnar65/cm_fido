@@ -90,6 +90,14 @@
                     if (host) host.value = entry.host;
                     if (port && entry.port) port.value = entry.port;
                 }
+                const zmh = row.querySelector('.cm-fido-peer-zmh');
+                if (zmh) {
+                    if (!zmh.disabled) {
+                        zmh.dataset.manual = zmh.checked ? '1' : '0';
+                    }
+                    zmh.disabled = Boolean(entry.zmh_only);
+                    zmh.checked = zmh.disabled || zmh.dataset.manual === '1';
+                }
                 renderDetails(row.querySelector('.cm-fido-node-lookup-details'), entry);
                 row.querySelector('.cm-fido-node-lookup-search').value = '';
                 container.replaceChildren();

@@ -18,6 +18,7 @@ final class CM_FIDO_Settings
     const MAPPINGS_OPTION_NAME = 'cm_fido_user_mappings';
     const OPTION_GROUP = 'cm_fido_settings_group';
     const PAGE_SLUG = 'cm-fido-settings';
+    private const POLL_CRON_HOOK = 'cm_fido_scheduled_binkp_poll';
 
     /**
      * Attach WordPress hooks.
@@ -32,6 +33,9 @@ final class CM_FIDO_Settings
         add_action('admin_post_cm_fido_save_routes', [self::class, 'save_routes']);
         add_action('admin_post_cm_fido_save_user_mappings', [self::class, 'save_user_mappings']);
         add_action('admin_post_cm_fido_poll_node', [self::class, 'poll_nodelist_node']);
+        add_filter('cron_schedules', [self::class, 'poll_cron_schedule']);
+        add_action('init', [self::class, 'ensure_poll_cron']);
+        add_action(self::POLL_CRON_HOOK, [self::class, 'scheduled_polls']);
     }
 
     /**
@@ -603,7 +607,18 @@ final class CM_FIDO_Settings
                 continue;
             }
 
+            $poll_input = trim((string) ($row['poll_minutes'] ?? ''));
+            $poll_minutes = $poll_input === '' ? 0 : filter_var($poll_input, FILTER_VALIDATE_INT, [
+                'options' => ['min_range' => 1, 'max_range' => 525600],
+            ]);
+            if ($poll_minutes === false) {
+                $messages[] = __('Poll Node must be blank or a whole number from 1 to 525,600 minutes.', 'cm-fido');
+                continue;
+            }
+
             $clean[$address] = [
+                'poll_minutes' => $poll_minutes,
+                'zmh_only' => !empty($row['zmh_only']) || (CM_FIDO_BinkP_Client::nodelist_requires_zmh($address) && !empty($previous['zmh_only'])),
                 'address' => $address,
                 'enabled' => isset($row['enabled']) && (string) $row['enabled'] === '1',
                 'binkp_password' => $session_password,
@@ -908,6 +923,7 @@ final class CM_FIDO_Settings
                         $has_session_password = !empty($node['binkp_password']);
                         $has_packet_password = !empty($node['packet_password']);
                         $has_areafix_password = !empty($node['areafix_password']);
+                        $list_zmh = $is_saved && CM_FIDO_BinkP_Client::nodelist_requires_zmh($address);
                         ?>
                         <tr>
                             <td>
@@ -915,6 +931,14 @@ final class CM_FIDO_Settings
                             </td>
                             <td>
                                 <input type="text" class="regular-text cm-fido-peer-address" maxlength="128" name="nodes[<?php echo (int) $index; ?>][address]" value="<?php echo esc_attr($address); ?>" placeholder="1:999/998" />
+                                <p><label><?php esc_html_e('Poll Node', 'cm-fido'); ?>
+                                    <input type="number" min="1" max="525600" step="1" name="nodes[<?php echo (int) $index; ?>][poll_minutes]" value="<?php echo esc_attr(!empty($node['poll_minutes']) ? (string) $node['poll_minutes'] : ''); ?>" style="width:7em" />
+                                    <?php esc_html_e('minutes', 'cm-fido'); ?>
+                                </label></p>
+                                <p><label><input class="cm-fido-peer-zmh" type="checkbox" name="nodes[<?php echo (int) $index; ?>][zmh_only]" value="1" data-manual="<?php echo !empty($node['zmh_only']) ? '1' : '0'; ?>" <?php checked($list_zmh || !empty($node['zmh_only'])); ?> <?php disabled($list_zmh); ?> />
+                                    <?php esc_html_e('ZMH (Zone Mail Hour only)', 'cm-fido'); ?>
+                                </label></p>
+                                <p class="description"><?php esc_html_e('Leave the poll interval blank to disable scheduled polling. The nodelist can enforce ZMH automatically.', 'cm-fido'); ?></p>
                                 <p style="margin: 6px 0 2px"><label><?php echo esc_html__('DNS name or IP', 'cm-fido'); ?><br /><input type="text" class="regular-text cm-fido-peer-host" maxlength="253" name="nodes[<?php echo (int) $index; ?>][endpoint_host]" value="<?php echo esc_attr((string) ($node['endpoint_host'] ?? '')); ?>" placeholder="ko4yaw.duckdns.org" /></label></p>
                                 <label><?php echo esc_html__('BinkP port', 'cm-fido'); ?> <input type="number" class="small-text cm-fido-peer-port" min="1" max="65535" name="nodes[<?php echo (int) $index; ?>][endpoint_port]" value="<?php echo esc_attr((string) ($node['endpoint_port'] ?? 24554)); ?>" /></label>
                                 <div class="cm-fido-node-lookup" style="margin-top: 6px; max-width: 520px">
@@ -1258,6 +1282,70 @@ final class CM_FIDO_Settings
     }
 
     /** Poll one exact nodelist node and report the receive/send result to the administrator. */
+    public static function poll_cron_schedule(array $schedules): array
+    {
+        $schedules['cm_fido_minutely'] = ['interval' => MINUTE_IN_SECONDS, 'display' => __('Every minute (Fido)', 'cm-fido')];
+        return $schedules;
+    }
+
+    public static function ensure_poll_cron(): void
+    {
+        if (!wp_next_scheduled(self::POLL_CRON_HOOK)) {
+            wp_schedule_event(time() + MINUTE_IN_SECONDS, 'cm_fido_minutely', self::POLL_CRON_HOOK);
+        }
+    }
+
+    public static function scheduled_polls(): void
+    {
+        global $wpdb;
+        CM_FIDO_Messages::release_zmh_outbox();
+        $lock = 'cm_fido_poll_' . md5(DB_NAME . ':' . $wpdb->prefix);
+        if ((string) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,0)', $lock)) !== '1') {
+            return;
+        }
+        try {
+            $last = (array) get_option('cm_fido_binkp_poll_attempts', []);
+            $nodes = (array) get_option(self::NODES_OPTION_NAME, []);
+            $due = [];
+            $now = time();
+            foreach ($nodes as $node) {
+                if (!is_array($node) || empty($node['enabled']) || empty($node['poll_minutes'])) {
+                    continue;
+                }
+                $address = self::normalize_aka((string) ($node['address'] ?? ''));
+                if ($address === null) {
+                    continue;
+                }
+                $at = (int) ($last[$address] ?? 0) + (int) $node['poll_minutes'] * MINUTE_IN_SECONDS;
+                if ($at <= $now) {
+                    $due[$address] = $at;
+                }
+            }
+            asort($due, SORT_NUMERIC);
+            foreach ($due as $address => $at) {
+                if (time() - $now >= 20) {
+                    break;
+                }
+                if (CM_FIDO_BinkP_Client::next_contact_time($address) !== 0) {
+                    continue;
+                }
+                if (!defined('CM_FIDO_BINKP_LIBRARY_ONLY')) {
+                    define('CM_FIDO_BINKP_LIBRARY_ONLY', true);
+                }
+                require_once CM_FIDO_DIR . 'worker/cm-fido-binkp-worker.php';
+                $last[$address] = time();
+                update_option('cm_fido_binkp_poll_attempts', $last, false);
+                try {
+                    cm_fido_binkp_poll_nodelist_node($address, true);
+                } catch (Throwable $error) {
+                    CM_FIDO_BinkP_Client::log_syslog_event('binkp_scheduled_poll_failed', ['peer_address' => $address, 'result' => 'failed']);
+                }
+            }
+        } finally {
+            $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
+        }
+    }
+
     public static function poll_nodelist_node(): void
     {
         if (!current_user_can('manage_options')) {

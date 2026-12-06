@@ -1710,6 +1710,16 @@ final class CM_FIDO_EchoMail
             self::schedule_next_outbound_attempt();
             return;
         }
+        $next_contact = CM_FIDO_BinkP_Client::next_contact_time($peer_address);
+        if ($next_contact !== 0) {
+            $wpdb->update($deliveries, [
+                'next_attempt_at' => gmdate('Y-m-d H:i:s', $next_contact ?? time() + HOUR_IN_SECONDS),
+                'last_error' => __('Waiting for the remote node’s Zone Mail Hour.', 'cm-fido'),
+                'updated_at' => $now,
+            ], ['peer_address' => $peer_address, 'status' => 'queued']);
+            self::schedule_next_outbound_attempt();
+            return;
+        }
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT d.id AS delivery_id,d.message_id,d.area_id,d.peer_address,d.attempts,m.area_tag,m.author_name,m.subject,m.body,m.msgid,m.reply_msgid,m.ftn_date FROM {$deliveries} d INNER JOIN {$messages_table} m ON m.id=d.message_id INNER JOIN {$areas} a ON a.id=d.area_id WHERE d.peer_address=%s AND d.status='queued' AND d.next_attempt_at<=%s AND a.enabled=1 AND a.uplink_address=d.peer_address AND m.status='published' AND m.source_type='local' ORDER BY d.id ASC LIMIT 100",
             $peer_address,
@@ -1775,7 +1785,9 @@ final class CM_FIDO_EchoMail
             foreach ($claimed as $row) {
                 $attempt = min(7, (int) $row->attempts + 1);
                 $delay = min(3600, 60 * (2 ** max(0, $attempt - 1)));
-                $next_attempt = gmdate('Y-m-d H:i:s', time() + $delay);
+                $next_contact = CM_FIDO_BinkP_Client::next_contact_time($peer_address);
+                $retry_after = $next_contact === 0 ? time() + $delay : ($next_contact ?? time() + HOUR_IN_SECONDS);
+                $next_attempt = gmdate('Y-m-d H:i:s', $retry_after);
                 $wpdb->update($deliveries, [
                     'status' => 'queued',
                     'next_attempt_at' => $next_attempt,
@@ -1814,8 +1826,14 @@ final class CM_FIDO_EchoMail
 
     private static function schedule_outbound_queue(): void
     {
-        if (!wp_next_scheduled(self::OUTBOUND_CRON_HOOK)) {
-            wp_schedule_single_event(time() + 5, self::OUTBOUND_CRON_HOOK);
+        $existing = wp_next_scheduled(self::OUTBOUND_CRON_HOOK);
+        $soon = time() + 5;
+        if ($existing && $existing > $soon + 60) {
+            wp_unschedule_event($existing, self::OUTBOUND_CRON_HOOK);
+            $existing = false;
+        }
+        if (!$existing) {
+            wp_schedule_single_event($soon, self::OUTBOUND_CRON_HOOK);
         }
     }
 

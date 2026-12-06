@@ -884,7 +884,7 @@ function cm_fido_binkp_claim_outbound_packets(array $remote_akas, array $system,
     }
 
     $table = $wpdb->prefix . 'cm_fido_outbox';
-    $rows = $wpdb->get_results("SELECT * FROM {$table} WHERE status='queued' ORDER BY id ASC LIMIT 500");
+    $rows = $wpdb->get_results("SELECT * FROM {$table} WHERE status IN ('queued','awaiting_zmh') ORDER BY id ASC LIMIT 500");
     if (!$rows) {
         return [];
     }
@@ -965,7 +965,7 @@ function cm_fido_binkp_claim_outbound_packets(array $remote_akas, array $system,
         $claimed = [];
         foreach ($group_rows as $row) {
             $updated = $wpdb->query($wpdb->prepare(
-                "UPDATE {$table} SET status='sending',attempts=attempts+1,updated_at=%s WHERE id=%d AND status='queued'",
+                "UPDATE {$table} SET status='sending',attempts=attempts+1,updated_at=%s WHERE id=%d AND status IN ('queued','awaiting_zmh')",
                 current_time('mysql', true),
                 (int) $row->id
             ));
@@ -1205,7 +1205,7 @@ function cm_fido_binkp_send_poll_greeting($stream, array $system): void
 }
 
 /** Poll one exact active nodelist node using its advertised IPv4 BinkP endpoint. */
-function cm_fido_binkp_poll_nodelist_node(string $address): array
+function cm_fido_binkp_poll_nodelist_node(string $address, bool $scheduled = false): array
 {
     if (!class_exists('CM_FIDO_Nodelist') || !class_exists('CM_FIDO_BinkP_Client')) {
         cm_fido_binkp_fail('The Fido For WordPress plugin classes are not loaded.');
@@ -1214,14 +1214,15 @@ function cm_fido_binkp_poll_nodelist_node(string $address): array
     if ($canonical === null) {
         cm_fido_binkp_fail('Enter a valid FTN node address in Zone:Net/Node format.');
     }
+    CM_FIDO_BinkP_Client::assert_contact_allowed($canonical);
     $entry = CM_FIDO_Nodelist::find_by_address($canonical);
-    if (!is_array($entry)
+    if (!$scheduled && (!is_array($entry)
         || !in_array((string) ($entry['entry_type'] ?? ''), ['node', 'hub', 'host', 'zone', 'region'], true)
-        || strtolower((string) ($entry['status'] ?? '')) !== '') {
+        || strtolower((string) ($entry['status'] ?? '')) !== '')) {
         cm_fido_binkp_fail('That exact node is not active in the current nodelist.');
     }
-    $details = CM_FIDO_Nodelist::connection_details($entry);
-    if (empty($details['binkp']) || trim((string) ($details['host'] ?? '')) === '') {
+    $details = CM_FIDO_Nodelist::connection_details((array) $entry);
+    if (!$scheduled && (empty($details['binkp']) || trim((string) ($details['host'] ?? '')) === '')) {
         cm_fido_binkp_fail('The active nodelist entry does not advertise both IBN and INA.');
     }
     $options = [
@@ -1247,6 +1248,20 @@ function cm_fido_binkp_poll_nodelist_node(string $address): array
         cm_fido_binkp_fail('This node is disabled in the saved peer settings.');
     }
     $peer['address'] = $canonical;
+    if ($scheduled) {
+        if (!isset($system['peers'][$canonical])) {
+            cm_fido_binkp_fail('Scheduled polling requires an enabled saved peer.');
+        }
+        foreach ((array) get_option(CM_FIDO_Settings::NODES_OPTION_NAME, []) as $configured) {
+            if (is_array($configured) && cm_fido_binkp_canonical_address((string) ($configured['address'] ?? '')) === $canonical) {
+                $details = CM_FIDO_BinkP_Client::resolve_endpoint($configured, $canonical);
+                break;
+            }
+        }
+        if (empty($details['host'])) {
+            cm_fido_binkp_fail('The configured node has no usable BinkP endpoint.');
+        }
+    }
     $endpoint_host = trim((string) $details['host']);
     $poll_event_id = bin2hex(random_bytes(8));
     $poll_endpoint = $endpoint_host . ':' . (int) ($details['port'] ?? 24554);
@@ -1289,6 +1304,7 @@ function cm_fido_binkp_poll_nodelist_node(string $address): array
     foreach ($ipv4_addresses as $ip) {
         $errno = 0;
         $errstr = '';
+        CM_FIDO_BinkP_Client::assert_contact_allowed($canonical);
         $candidate = @stream_socket_client('tcp://' . $ip . ':' . (int) $details['port'], $errno, $errstr, 20, STREAM_CLIENT_CONNECT);
         if ($candidate !== false) {
             $stream = $candidate;
@@ -1310,7 +1326,7 @@ function cm_fido_binkp_poll_nodelist_node(string $address): array
     stream_set_timeout($stream, 20);
     stream_set_blocking($stream, true);
     $event = [
-        'event' => 'binkp_manual_poll',
+        'event' => $scheduled ? 'binkp_scheduled_poll' : 'binkp_manual_poll',
         'event_id' => $poll_event_id,
         'started_at' => gmdate('c'),
         'source_ip' => $connected_ip,

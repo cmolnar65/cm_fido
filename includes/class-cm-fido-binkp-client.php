@@ -93,6 +93,56 @@ final class CM_FIDO_BinkP_Client
         ];
     }
 
+    public static function nodelist_requires_zmh(string $address): bool
+    {
+        $address = self::normalize_address($address);
+        if ($address === null || substr($address, -8) !== '@fidonet' || !class_exists('CM_FIDO_Nodelist')) {
+            return false;
+        }
+        $entry = CM_FIDO_Nodelist::find_by_address($address);
+        return is_array($entry) && CM_FIDO_Nodelist::zmh_only($entry);
+    }
+
+    /** Zero means contact is allowed now. Null means no ZMH window is known. */
+    public static function next_contact_time(string $address): ?int
+    {
+        $address = self::normalize_address($address);
+        if ($address === null) {
+            return 0;
+        }
+        $restricted = self::nodelist_requires_zmh($address);
+        foreach ((array) get_option(CM_FIDO_Settings::NODES_OPTION_NAME, []) as $node) {
+            if (is_array($node) && !empty($node['zmh_only']) && self::normalize_address((string) ($node['address'] ?? '')) === $address) {
+                $restricted = true;
+                break;
+            }
+        }
+        if (!$restricted) {
+            return 0;
+        }
+        $zones = [1 => 540, 2 => 150, 3 => 1080, 4 => 480, 5 => 60, 6 => 1200];
+        $zone = (int) explode(':', $address, 2)[0];
+        if (substr($address, -8) !== '@fidonet' || !isset($zones[$zone])) {
+            return null;
+        }
+        $now = time();
+        $start = intdiv($now, 86400) * 86400 + $zones[$zone] * 60;
+        if ($now >= $start && $now < $start + 3600) {
+            return 0;
+        }
+        return $now < $start ? $start : $start + 86400;
+    }
+
+    public static function assert_contact_allowed(string $address): void
+    {
+        $next = self::next_contact_time($address);
+        if ($next !== 0) {
+            throw new RuntimeException($next === null
+                ? 'No Zone Mail Hour is configured for this network or zone.'
+                : 'This node can only be contacted during its Zone Mail Hour. Next window: ' . gmdate('Y-m-d H:i', $next) . ' UTC.');
+        }
+    }
+
     /** Connect once, send one Type-2+ packet containing this node's queued messages, and require M_GOT. */
     public static function send_batch(array $node, array $system, array $messages, ?string $packet_override = null): array
     {
@@ -154,6 +204,7 @@ final class CM_FIDO_BinkP_Client
         foreach ($ipv4_addresses as $ipv4) {
             $errno = 0;
             $errstr = '';
+            self::assert_contact_allowed($address);
             $candidate = @stream_socket_client(
                 'tcp://' . $ipv4 . ':' . $endpoint['port'],
                 $errno,
