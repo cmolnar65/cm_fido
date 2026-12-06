@@ -1,0 +1,15 @@
+[Unit]
+Description=Fido For WordPress Port 2 SSH terminal
+Wants=cm-fido-telnet.service
+After=cm-fido-telnet.service network-online.target
+
+[Service]
+Type=simple
+ExecStartPre=/usr/bin/install -d -m 0755 /run/sshd
+ExecStartPre=/usr/sbin/sshd -t -f /etc/cm-fido-ssh/sshd_config
+ExecStart=/usr/sbin/sshd -D -e -f /etc/cm-fido-ssh/sshd_config
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

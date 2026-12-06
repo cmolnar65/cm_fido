@@ -288,7 +288,19 @@ Save **Packet Mail Settings → Port 2: Telnet Server** and set a valid **NODECA
 
 The service listens on `TCPPORT`, with IPv4 bind address `0.0.0.0` by default. Set `CM_FIDO_TELNET_BIND` in the service environment to select another IPv4 or IPv6 address. Each guest gets an independent terminal state. Once `MAXSESSIONS` is reached, new clients receive a busy response. Idle sessions expire after 15 minutes. With `LOGGING` enabled, the journal records session open, close, and capacity events without recording terminal input.
 
-Enter `?` at the node prompt, `BBS` to enter the mail menu, and `?` there for the BBS command list. `NODE` returns to the node, and `BYE` closes the terminal. BBS expert mode is session-local. The Telnet worker currently offers guest menus and station information. Private mail, packet topology, and node connections require later session integration. SSH, BPQTermTCP, and CMS have no listener or gateway in this worker.
+Enter `?` at the node prompt, `BBS` to enter the mail menu, and `?` there for the BBS command list. `NODE` returns to the node, and `BYE` closes the terminal. BBS expert mode is session-local. The Telnet worker currently offers guest menus and station information. Private mail, packet topology, and node connections require later session integration. BPQTermTCP and CMS remain deferred.
+
+### Enable SSH on Port 2
+
+On a Debian-style systemd host with OpenSSH Server installed, first install and configure the Telnet service above. Save the intended **SSHPRT** in WordPress. From the installed plugin directory, run:
+
+```sh
+sudo sh worker/setup-cm-fido-ssh.sh /path/to/operator.pub
+```
+
+The setup reads **SSHPRT** from WordPress and starts a dedicated `cm-fido-ssh` service with its own host key. It provisions the `cm-fido-terminal` account for key-only menu access and installs a drop-in for the Telnet worker's local bridge. The host's existing SSH service keeps its configuration. Pass an authorized-keys file containing one public key per line to replace the terminal's key list. Run setup again without a key file after changing **SSHPRT** or if you need to reapply the configuration. For a nonstandard WordPress layout, run the setup with `sudo WP_ROOT=/path/to/wordpress WP_SERVER_NAME=example.com sh ...`.
+
+Connect with `ssh -p 8022 cm-fido-terminal@your-host` (use the saved port if different). SSH opens the same menu as Telnet and shares its **MAXSESSIONS** cap. SSH keys grant access to the guest terminal. WordPress packet-user mapping and private mail permissions are a separate integration. Use `journalctl -u cm-fido-ssh -u cm-fido-telnet` to inspect startup and session events.
 
 ## Packet Station home page
 

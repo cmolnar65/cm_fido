@@ -28,7 +28,7 @@ function cm_fido_telnet_log(bool $enabled, string $event, int $id = 0): void
 }
 
 /** Multiplex bounded terminal sessions; no client owns the worker's input loop. */
-function cm_fido_telnet_run($listener, array $station, int $limit, bool $logging): void
+function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $logging): void
 {
     $clients = [];
     $nextId = 0;
@@ -43,7 +43,7 @@ function cm_fido_telnet_run($listener, array $station, int $limit, bool $logging
             }
         }
 
-        $read = [$listener];
+        $read = array_values($listeners);
         $write = [];
         foreach ($clients as $client) {
             if (!$client['session']->closing) {
@@ -59,14 +59,15 @@ function cm_fido_telnet_run($listener, array $station, int $limit, bool $logging
         }
 
         foreach ($read as $socket) {
-            if ($socket === $listener) {
-                $accepted = @stream_socket_accept($listener, 0);
+            $listenerType = array_search($socket, $listeners, true);
+            if ($listenerType !== false) {
+                $accepted = @stream_socket_accept($socket, 0);
                 if ($accepted === false) {
                     continue;
                 }
                 stream_set_blocking($accepted, false);
                 if (count($clients) >= $limit) {
-                    @fwrite($accepted, "No Free Sessions\r\n");
+                    @fwrite($accepted, $listenerType === 'telnet' ? "No Free Sessions\r\n" : "No Free Sessions\n");
                     fclose($accepted);
                     cm_fido_telnet_log($logging, 'terminal_capacity_reached');
                     continue;
@@ -74,9 +75,9 @@ function cm_fido_telnet_run($listener, array $station, int $limit, bool $logging
                 $clients[(int) $accepted] = [
                     'socket' => $accepted,
                     'id' => ++$nextId,
-                    'session' => new CM_FIDO_Packet_Terminal_Session($station),
+                    'session' => new CM_FIDO_Packet_Terminal_Session($station, $listenerType === 'telnet'),
                 ];
-                cm_fido_telnet_log($logging, 'terminal_opened', $nextId);
+                cm_fido_telnet_log($logging, 'terminal_opened_' . $listenerType, $nextId);
                 continue;
             }
 
@@ -86,7 +87,6 @@ function cm_fido_telnet_run($listener, array $station, int $limit, bool $logging
                 $session->receive($input);
             } elseif ($input === false || feof($socket)) {
                 $session->closing = true;
-                $session->output = '';
             }
         }
 
@@ -111,9 +111,9 @@ if (PHP_SAPI !== 'cli') {
 }
 
 try {
-    $options = getopt('', ['help', 'wp-path:', 'server-name:', 'bind:']);
+    $options = getopt('', ['help', 'wp-path:', 'server-name:', 'bind:', 'ssh-port']);
     if (isset($options['help'])) {
-        fwrite(STDOUT, "Usage: php cm-fido-telnet-worker.php [--wp-path=PATH] [--server-name=HOST] [--bind=IP]\n");
+        fwrite(STDOUT, "Usage: php cm-fido-telnet-worker.php [--wp-path=PATH] [--server-name=HOST] [--bind=IP] [--ssh-port]\n");
         exit(0);
     }
     $bind = $options['bind'] ?? (getenv('CM_FIDO_TELNET_BIND') ?: '0.0.0.0');
@@ -131,6 +131,14 @@ try {
     $stored = get_option('cm_fido_packet_mail_config', []);
     $config = array_replace_recursive(CM_FIDO_Packet_Mail_Settings::defaults(), (array) $stored);
     $port = $config['port2'];
+    if (isset($options['ssh-port'])) {
+        $sshPort = filter_var($port['sshprt'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]);
+        if ($sshPort === false) {
+            throw new RuntimeException('Save a valid SSHPRT value in Packet Mail Settings.');
+        }
+        fwrite(STDOUT, $sshPort . "\n");
+        exit(0);
+    }
     $number = filter_var($port['tcpport'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]);
     $limit = filter_var($port['maxsessions'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 26]]);
     if ($number === false || $limit === false) {
@@ -157,7 +165,29 @@ try {
     }
     stream_set_blocking($listener, false);
     fwrite(STDOUT, 'Port 2 listening at ' . $address . ' with MAXSESSIONS=' . $limit . "\n");
-    cm_fido_telnet_run($listener, $station, $limit, !empty($port['logging']));
+    $listeners = ['telnet' => $listener];
+    $socketPath = getenv('CM_FIDO_SSH_SOCKET');
+    if (is_string($socketPath) && $socketPath !== '') {
+        if (file_exists($socketPath)) {
+            if (filetype($socketPath) !== 'socket' || !unlink($socketPath)) {
+                throw new RuntimeException('Could not remove the stale Port 2 SSH socket.');
+            }
+        }
+        // Restrict the socket at creation, then let the bridge group connect.
+        $previousMask = umask(0077);
+        $sshListener = @stream_socket_server('unix://' . $socketPath, $errno, $error);
+        umask($previousMask);
+        if ($sshListener === false) {
+            throw new RuntimeException('Could not open the Port 2 SSH socket: ' . $error);
+        }
+        if (!chgrp($socketPath, 'cm-fido-terminal') || !chmod($socketPath, 0660)) {
+            throw new RuntimeException('Could not set the Port 2 SSH socket permissions.');
+        }
+        stream_set_blocking($sshListener, false);
+        $listeners['ssh'] = $sshListener;
+        fwrite(STDOUT, "Port 2 SSH bridge ready\n");
+    }
+    cm_fido_telnet_run($listeners, $station, $limit, !empty($port['logging']));
 } catch (Throwable $error) {
     fwrite(STDERR, 'Port 2 startup or listener failure: ' . $error->getMessage() . "\n");
     exit(1);

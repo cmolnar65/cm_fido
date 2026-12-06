@@ -54,6 +54,7 @@ final class CM_FIDO_Packet_Terminal_Session
     public bool $closing = false;
     public int $lastInput;
     private array $station;
+    private bool $telnet;
     private bool $mail = false;
     private bool $expert = false;
     private string $line = '';
@@ -62,11 +63,14 @@ final class CM_FIDO_Packet_Terminal_Session
     private int $telnetState = 0;
     private int $negotiation = 0;
 
-    public function __construct(array $station)
+    public function __construct(array $station, bool $telnet = true)
     {
         $this->station = $station;
+        $this->telnet = $telnet;
         $this->lastInput = time();
-        $this->output = "\xFF\xFB\x03"; // WILL SUPPRESS-GO-AHEAD
+        if ($this->telnet) {
+            $this->output = "\xFF\xFB\x03"; // WILL SUPPRESS-GO-AHEAD
+        }
         $this->printLine($station['node'] . ' packet node');
         if ($station['welcome'] !== '') {
             $this->printLine($station['welcome']);
@@ -82,11 +86,12 @@ final class CM_FIDO_Packet_Terminal_Session
             if ($this->closing) {
                 return;
             }
-            if (!$this->consumeTelnet(ord($byte))) {
+            if (!$this->telnet || !$this->consumeTelnet(ord($byte))) {
                 $this->acceptCharacter($byte);
             }
             if (strlen($this->output) > 65536) {
-                $this->output = "Terminal output limit reached.\r\n";
+                $this->output = '';
+                $this->printLine('Terminal output limit reached.');
                 $this->closing = true;
             }
         }
@@ -264,7 +269,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private function printLine(string $text): void
     {
         $text = str_replace(["\r\n", "\r"], "\n", $text);
-        $this->output .= str_replace("\n", "\r\n", $text) . "\r\n";
+        $this->output .= $this->telnet ? str_replace("\n", "\r\n", $text) . "\r\n" : $text . "\n";
     }
 
     private function prompt(): void

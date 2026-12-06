@@ -831,7 +831,12 @@ final class CM_FIDO_Packet_Mail_Settings
                             <label><input type="checkbox" name="<?php echo esc_attr(self::OPTION_NAME . '[port2][clear_cmspass]'); ?>" value="1" /> <?php echo esc_html__('Clear the saved CMS password', 'cm-fido'); ?></label>
                         </td>
                     </tr>
-                    <?php self::render_port_number_row('SSHPRT', 'sshprt', $port['sshprt'], 1, 65535, __('Port for SSH access.', 'cm-fido'), 'port2'); ?>
+                    <?php self::render_port_number_row('SSHPRT', 'sshprt', $port['sshprt'], 1, 65535, __('Port for SSH access. Run the server setup command after changing this value.', 'cm-fido'), 'port2'); ?>
+                    <tr><th scope="row"><?php echo esc_html__('SSH bridge', 'cm-fido'); ?></th><td><?php
+                        echo esc_html(@filetype('/run/cm-fido-terminal/terminal.sock') === 'socket'
+                            ? __('Local bridge socket available.', 'cm-fido')
+                            : __('Local bridge socket unavailable. See the server setup instructions.', 'cm-fido'));
+                    ?></td></tr>
                     <?php self::render_port_number_row('TCPPORT', 'tcpport', $port['tcpport'], 1, 65535, __('Port for Telnet access.', 'cm-fido'), 'port2'); ?>
                     <?php self::render_port_number_row('FBBPORT', 'fbbport', $port['fbbport'], 0, 65535, __('Optional port for future BPQTermTCP monitoring. Use 0 to disable it.', 'cm-fido'), 'port2'); ?>
                     <?php self::render_port_number_row('MAXSESSIONS', 'maxsessions', $port['maxsessions'], 1, 26, __('Maximum simultaneous Telnet and SSH sessions combined.', 'cm-fido'), 'port2'); ?>
