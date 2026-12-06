@@ -164,16 +164,42 @@ final class CM_FIDO_BPQ_Import
         self::render_upload_form('cm_fido_bpq_import_forwarding', __('Import Forwarding', 'cm-fido'));
         echo '</section>';
         if ($user_count > 0) {
-            $identities = $wpdb->get_results('SELECT callsign,full_name,home_bbs,qra,postal_code,source_flags,wordpress_user_id FROM ' . self::users_table() . ' ORDER BY callsign_key ASC LIMIT 5000');
+            $identities = $wpdb->get_results('SELECT callsign,full_name,home_bbs,qra,postal_code,source_flags,approved,stats_total,stats_last,wordpress_user_id,imported_at,updated_at FROM ' . self::users_table() . ' ORDER BY callsign_key ASC LIMIT 5000');
             echo '<h2>' . esc_html__('Imported BPQ Packet Identities', 'cm-fido') . '</h2><table class="widefat striped"><thead><tr>';
-            foreach (['Callsign','Name','Home BBS','QRA','ZIP / Postal Code','BPQ Flags','WordPress Account'] as $heading) {
+            foreach (['Callsign','Name','Home BBS','QRA','ZIP / Postal Code','BPQ Flags','WordPress Account','Details'] as $heading) {
                 echo '<th>' . esc_html__($heading, 'cm-fido') . '</th>';
             }
             echo '</tr></thead><tbody>';
             foreach ($identities as $identity) {
                 $linked = (int) ($identity->wordpress_user_id ?? 0);
                 $account = $linked > 0 ? get_userdata($linked) : false;
-                echo '<tr><td>' . esc_html((string) $identity->callsign) . '</td><td>' . esc_html((string) $identity->full_name) . '</td><td>' . esc_html((string) $identity->home_bbs) . '</td><td>' . esc_html((string) $identity->qra) . '</td><td>' . esc_html((string) $identity->postal_code) . '</td><td>' . esc_html($identity->source_flags === null ? '—' : (string) $identity->source_flags) . '</td><td>' . esc_html($account ? $account->user_login : ($linked ? __('Deleted account', 'cm-fido') : __('Unlinked', 'cm-fido'))) . '</td></tr>';
+                $flag_labels = [
+                    'excluded' => __('Excluded', 'cm-fido'), 'expert' => __('Expert', 'cm-fido'),
+                    'sysop_user' => __('SYSOP', 'cm-fido'), 'bbs_user' => __('BBS', 'cm-fido'),
+                    'redirect_to_rms' => __('Redirect to RMS', 'cm-fido'), 'pms_user' => __('PMS', 'cm-fido'),
+                    'permit_email' => __('Permit Email', 'cm-fido'), 'hold_messages' => __('Hold Messages', 'cm-fido'),
+                    'include_sysop_msgs_lm' => __('Include SYSOP messages in LM', 'cm-fido'),
+                    'dont_add_winlink' => __('Do not add Winlink flag', 'cm-fido'),
+                    'allow_sending_bulls' => __('Allow sending bulletins', 'cm-fido'), 'nts_mps' => __('NTS MPS', 'cm-fido'),
+                ];
+                $active_flags = [];
+                foreach (self::profile_flags($identity->source_flags === null ? null : (int) $identity->source_flags) as $key => $enabled) {
+                    if ($enabled && isset($flag_labels[$key])) { $active_flags[] = $flag_labels[$key]; }
+                }
+                echo '<tr><td>' . esc_html((string) $identity->callsign) . '</td><td>' . esc_html((string) $identity->full_name) . '</td><td>' . esc_html((string) $identity->home_bbs) . '</td><td>' . esc_html((string) $identity->qra) . '</td><td>' . esc_html((string) $identity->postal_code) . '</td><td>' . esc_html($identity->source_flags === null ? '—' : (string) $identity->source_flags) . '</td><td>';
+                if ($account) {
+                    echo '<a href="' . esc_url(get_edit_user_link($linked)) . '">' . esc_html($account->user_login) . '</a>';
+                } else {
+                    echo esc_html($linked ? __('Deleted account', 'cm-fido') : __('Unlinked', 'cm-fido'));
+                }
+                echo '</td><td><details><summary>' . esc_html__('View details', 'cm-fido') . '</summary><dl>';
+                echo '<dt>' . esc_html__('BPQ approval', 'cm-fido') . '</dt><dd>' . esc_html(!empty($identity->approved) ? __('Approved imported identity', 'cm-fido') : __('Not approved', 'cm-fido')) . '</dd>';
+                echo '<dt>' . esc_html__('Decoded BPQ flags', 'cm-fido') . '</dt><dd>' . esc_html($active_flags ? implode(', ', $active_flags) : __('No flags set', 'cm-fido')) . '</dd>';
+                echo '<dt>' . esc_html__('Total statistics', 'cm-fido') . '</dt><dd>' . esc_html((string) ($identity->stats_total ?? '')) . '</dd>';
+                echo '<dt>' . esc_html__('Last session statistics', 'cm-fido') . '</dt><dd>' . esc_html((string) ($identity->stats_last ?? '')) . '</dd>';
+                echo '<dt>' . esc_html__('Imported', 'cm-fido') . '</dt><dd>' . esc_html((string) ($identity->imported_at ?? '')) . '</dd>';
+                echo '<dt>' . esc_html__('Last updated', 'cm-fido') . '</dt><dd>' . esc_html((string) ($identity->updated_at ?? '')) . '</dd>';
+                echo '</dl><p class="description">' . esc_html__('The encrypted BPQ password is intentionally not displayed.', 'cm-fido') . '</p></details></td></tr>';
             }
             echo '</tbody></table>';
         }
