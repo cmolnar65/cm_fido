@@ -74,6 +74,10 @@ final class CM_FIDO_Packet_Terminal_Session
     private bool $fido = false;
     private bool $fidoLogin = false;
     private int $netmailBefore = PHP_INT_MAX;
+    private string $fidoArea = '';
+    private int $echoBefore = PHP_INT_MAX;
+    private string $echoAreaAfter = '';
+    private int $queueAfter = 0;
     private string $callsign = '';
     private string $presenceId = '';
     private int $nextPresence = 0;
@@ -530,7 +534,9 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         $this->fido = true;
         $this->netmailBefore = PHP_INT_MAX;
-        $this->printLine('FidoNet netmail. Enter ? for commands.');
+        $this->fidoArea = $this->echoAreaAfter = '';
+        $this->queueAfter = 0;
+        $this->printLine('FidoNet netmail and echomail. Enter ? for commands.');
     }
 
     private function dispatchFido(string $command, string $argument): void
@@ -550,13 +556,62 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             case '?':
             case 'HELP':
-                $this->printLine('NETMAIL - Open inbox from newest; L - List next 20; R n - Read; S - Send; REPLY n - Reply; NODE - Return to node; BYE - Log off');
+                $this->printLine('NETMAIL - Open inbox; AREAS [MORE] - List echomail areas; AREA tag - Select area');
+                $this->printLine('SUBSCRIBE / UNSUBSCRIBE - Change selected area subscription');
+                $this->printLine('L - List next 20; R n - Read; S - Send or post; REPLY n - Reply; NODE - Return to node; BYE - Log off');
+                if (user_can($owner['user_id'], 'manage_options')) {
+                    $this->printLine('QUEUE [MORE] - List queued and undelivered netmail');
+                }
+                return;
+            case 'QUEUE':
+                $this->showFidoQueue($owner['user_id'], $argument);
                 return;
             case 'NETMAIL':
+                $this->fidoArea = '';
                 $this->netmailBefore = PHP_INT_MAX;
                 $this->printLine('Netmail inbox. Use L to list messages.');
                 return;
+            case 'AREAS':
+                if (strcasecmp($argument, 'MORE') !== 0) {
+                    $this->echoAreaAfter = '';
+                }
+                $rows = CM_FIDO_EchoMail::terminal_areas($owner, $this->echoAreaAfter);
+                foreach ($rows as $row) {
+                    $this->printLine($row->area_tag . '  ' . ($row->subscribed ? '[Subscribed] ' : '') . $row->display_name);
+                    $this->echoAreaAfter = (string) $row->area_tag;
+                }
+                if (!$rows) {
+                    $this->printLine('No more echomail areas.');
+                } elseif (count($rows) === 20) {
+                    $this->printLine('Use AREAS MORE for the next page.');
+                }
+                return;
+            case 'AREA':
+                $area = CM_FIDO_EchoMail::terminal_area($argument);
+                if (!$area) {
+                    $this->printLine('Echomail area unavailable. Use AREAS to list enabled areas.');
+                    return;
+                }
+                $this->fidoArea = (string) $area->area_tag;
+                $this->echoBefore = PHP_INT_MAX;
+                $this->printLine('Echomail area ' . $this->fidoArea . '. Use L to list messages.');
+                return;
+            case 'SUBSCRIBE':
+            case 'UNSUBSCRIBE':
+                $area = CM_FIDO_EchoMail::terminal_area($this->fidoArea);
+                if (!$area) {
+                    $this->printLine('Select an enabled echomail area first.');
+                } else {
+                    $subscribe = $command === 'SUBSCRIBE';
+                    $result = CM_FIDO_EchoMail::terminal_subscribe($owner, $area, $subscribe);
+                    $this->printLine($result ? ($subscribe ? 'Subscribed.' : 'Unsubscribed.') : 'Could not update the subscription.');
+                }
+                return;
             case 'L':
+                if ($this->fidoArea !== '') {
+                    $this->dispatchFidoEcho($owner, $command, $argument);
+                    return;
+                }
                 $rows = CM_FIDO_Messages::terminal_inbox($owner, $this->netmailBefore);
                 foreach ($rows as $row) {
                     $this->printLine($row->id . '  ' . $row->from_name . '  ' . $row->subject);
@@ -568,6 +623,10 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             case 'R':
             case 'REPLY':
+                if ($this->fidoArea !== '') {
+                    $this->dispatchFidoEcho($owner, $command, $argument);
+                    return;
+                }
                 $message = ctype_digit($argument) ? CM_FIDO_Messages::terminal_message($owner, (int) $argument) : null;
                 if (!$message) {
                     $this->printLine('Netmail message unavailable.');
@@ -579,14 +638,15 @@ final class CM_FIDO_Packet_Terminal_Session
                     if (!empty($message->is_unverified)) {
                         $this->printLine('Sender verification incomplete.');
                     }
-                    $this->printLine(wp_check_invalid_utf8(substr((string) $message->body, 0, 16000), true));
-                    if (strlen((string) $message->body) > 16000) {
-                        $this->printLine('[Message shortened for the terminal]');
-                    }
+                    $this->printFidoBody((string) $message->body);
                     return;
                 }
                 // Fall through to the shared draft entry point.
             case 'S':
+                if ($this->fidoArea !== '') {
+                    $this->dispatchFidoEcho($owner, $command, $argument);
+                    return;
+                }
                 $reply = $message ?? null;
                 if ($reply && CM_FIDO_Messages::canonical_aka((string) $reply->origin_address) === null) {
                     $this->printLine('The sender has no usable FTN address.');
@@ -605,6 +665,89 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             default:
                 $this->printLine('Unknown FidoNet command. Enter ? for help.');
+        }
+    }
+
+    private function showFidoQueue(int $userId, string $argument): void
+    {
+        if (strcasecmp($argument, 'MORE') !== 0) {
+            $this->queueAfter = 0;
+        }
+        $rows = CM_FIDO_Messages::terminal_queue($userId, $this->queueAfter);
+        if ($rows === null) {
+            $this->printLine('Sysop access required.');
+            return;
+        }
+        foreach ($rows as $row) {
+            $this->queueAfter = (int) $row->id;
+            $created = strtotime($row->created_at . ' UTC');
+            $age = $created === false ? 'unknown age' : human_time_diff($created, time()) . ' old';
+            $this->printLine($row->id . '  ' . $row->recipient_address . '  ' . $row->status . '  ' . $age);
+            if ($row->last_error !== '') {
+                $this->printLine('  Last error: ' . wp_check_invalid_utf8(substr((string) $row->last_error, 0, 240), true));
+            }
+        }
+        if (!$rows) {
+            $this->printLine('No more queued or undelivered netmail.');
+        } elseif (count($rows) === 20) {
+            $this->printLine('Use QUEUE MORE for the next page.');
+        }
+    }
+
+    private function dispatchFidoEcho(array $owner, string $command, string $argument): void
+    {
+        $area = CM_FIDO_EchoMail::terminal_area($this->fidoArea);
+        if (!$area) {
+            $this->printLine('Echomail area unavailable. Select another area or enter NETMAIL.');
+            return;
+        }
+        if ($command === 'L') {
+            $rows = CM_FIDO_EchoMail::terminal_messages($owner, $area, $this->echoBefore);
+            foreach ($rows as $row) {
+                $this->echoBefore = (int) $row->message_number;
+                $this->printLine(($row->unread ? '* ' : '  ') . $row->message_number . '  ' . $row->author_name . '  ' . $row->subject);
+            }
+            if (!$rows) {
+                $this->printLine('No more messages. Select the area again to start from its newest posts.');
+            }
+            return;
+        }
+
+        $message = null;
+        if ($command === 'R' || $command === 'REPLY') {
+            $message = ctype_digit($argument)
+                ? CM_FIDO_EchoMail::terminal_message($owner, $area, (int) $argument, $command === 'R') : null;
+            if (!$message) {
+                $this->printLine('Echomail message unavailable.');
+                return;
+            }
+        }
+        if ($command === 'R') {
+            $this->printLine('From: ' . $message->author_name . '  ' . $message->origin_address);
+            $this->printLine('Subject: ' . $message->subject);
+            $this->printFidoBody((string) $message->body);
+            return;
+        }
+        if (!CM_FIDO_EchoMail::terminal_can_post($owner, $area)) {
+            $this->printLine('Subscribe to this echomail area before posting.');
+            return;
+        }
+        $this->draft = [
+            'fido' => true,
+            'echo_area' => (string) $area->area_tag,
+            'stage' => CM_FIDO_Messages::terminal_sender_name($owner) === '' ? 'name' : 'subject',
+            'subject' => $message ? CM_FIDO_Messages::reply_subject((string) $message->subject) : '',
+            'body' => '',
+            'reply' => $message,
+        ];
+        $this->composePrompt();
+    }
+
+    private function printFidoBody(string $body): void
+    {
+        $this->printLine(wp_check_invalid_utf8(substr($body, 0, 16000), true));
+        if (strlen($body) > 16000) {
+            $this->printLine('[Message shortened for the terminal]');
         }
     }
 
@@ -756,9 +899,13 @@ final class CM_FIDO_Packet_Terminal_Session
         try {
             if (!empty($draft['fido'])) {
                 $owner = $this->fidoOwner();
-                $result = $owner
-                    ? CM_FIDO_Messages::queue_netmail($owner, $draft, false, $draft['reply'])
-                    : new WP_Error('mailbox_unavailable', 'Mailbox unavailable. Reconnect and sign in again.');
+                if (!$owner) {
+                    $result = new WP_Error('mailbox_unavailable', 'Mailbox unavailable. Reconnect and sign in again.');
+                } elseif (!empty($draft['echo_area'])) {
+                    $result = CM_FIDO_EchoMail::terminal_submit($owner, $draft);
+                } else {
+                    $result = CM_FIDO_Messages::queue_netmail($owner, $draft, false, $draft['reply']);
+                }
             } else {
                 $result = CM_FIDO_Packet_Terminal_Data::submit($this->userId, $draft);
             }
@@ -792,7 +939,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     && CM_FIDO_Messages::terminal_sender_name($owner) === '')) {
                     $this->printLine('Enter a full name of up to 128 bytes.');
                 } else {
-                    $this->draft['stage'] = $this->draft['reply'] ? 'subject' : 'address';
+                    $this->draft['stage'] = $this->draft['reply'] || !empty($this->draft['echo_area']) ? 'subject' : 'address';
                 }
                 break;
             case 'address':

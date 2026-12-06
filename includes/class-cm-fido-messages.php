@@ -1254,6 +1254,20 @@ final class CM_FIDO_Messages
         return $packet_id > 0 ? $wpdb->prepare("{$column}_packet_id=%d", $packet_id) : '1=0';
     }
 
+    /** A terminal sysop can see delivery metadata without opening other users' messages. */
+    public static function terminal_queue(int $user_id, int $after): ?array
+    {
+        if ($user_id < 1 || !user_can($user_id, 'manage_options')) {
+            return null;
+        }
+        global $wpdb;
+        return $wpdb->get_results($wpdb->prepare(
+            'SELECT id,recipient_address,status,created_at,last_error FROM ' . self::outbox_table_name()
+            . " WHERE id>%d AND status IN ('queued','sending','failed','awaiting_route','awaiting_direct') ORDER BY id LIMIT 20",
+            $after
+        )) ?: [];
+    }
+
     public static function terminal_inbox(array $owner, int $before): array
     {
         global $wpdb;

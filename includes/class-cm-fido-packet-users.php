@@ -860,6 +860,9 @@ final class CM_FIDO_Packet_Users
             self::redirect_profile();
         }
 
+        if ($verified_imported_identity && !$manual_bpq_review) {
+            CM_FIDO_BPQ_Import::adopt_echo_reader((int) $imported_identity->id, $user_id);
+        }
         $success_message = $manual_bpq_review
             ? __('Packet profile saved. Your imported BPQ callsign is awaiting administrator review because its password was not verified.', 'cm-fido')
             : ($verified_imported_identity
@@ -1129,6 +1132,10 @@ final class CM_FIDO_Packet_Users
             }
         }
         $wpdb->query('COMMIT');
+        if (class_exists('CM_FIDO_BPQ_Import')) {
+            $identity = CM_FIDO_BPQ_Import::find_identity((string) $pending->callsign);
+            CM_FIDO_BPQ_Import::adopt_echo_reader((int) ($identity->id ?? 0), $user_id);
+        }
         wp_safe_redirect(admin_url('options-general.php?page=cm-fido-packet-users'));
         exit;
     }

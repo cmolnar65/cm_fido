@@ -306,7 +306,29 @@ Use the saved **TCPPORT** if it differs from 8010. Restart `cm-fido-telnet` afte
 
 The service listens on `TCPPORT`, with IPv4 bind address `0.0.0.0` by default. Set `CM_FIDO_TELNET_BIND` in the service environment to select another IPv4 or IPv6 address. Each caller gets an independent terminal state. Once `MAXSESSIONS` is reached, new clients receive a busy response. Idle sessions expire after 15 minutes. With `LOGGING` enabled, the journal records session open, close, and capacity events without recording terminal input.
 
-Enter `?` at the node prompt, `BBS` to enter the mail menu, and `?` there for the BBS command list. `NODE` returns to the node, and `BYE` closes the terminal. BBS expert mode is session-local. Telnet asks for a username and password before showing the menu. Use the imported BPQ callsign or the approved linked WordPress username. The imported packet password and the linked WordPress password are both accepted when available. Telnet carries credentials in cleartext over the network; use SSH where you need encrypted transport. An approved imported identity without a linked WordPress account gets user-level menus without access to private WordPress mail. CMS gateway operation remains deferred.
+Enter `?` at the node prompt, `BBS` to enter the mail menu, and `?` there for the BBS command list. `NODE` returns to the node, and `BYE` closes the terminal. BBS expert mode is session-local. Telnet asks for a username and password before showing the menu. Use the imported BPQ callsign or the approved linked WordPress username. The imported packet password and the linked WordPress password are both accepted when available. Telnet carries credentials in cleartext over the network; use SSH where you need encrypted transport. An approved imported identity without a linked WordPress account gets user-level menus and its own FidoNet mailbox. CMS gateway operation remains deferred.
+
+### FidoNet terminal mail
+
+Enter `FIDO` at the node prompt over Telnet, SSH, or an interactive AX/IP session. A guest terminal prompts for a personal login. The menu opens your own netmail. `BBS` opens the packet mailbox from the node prompt.
+
+| Command | Action |
+| --- | --- |
+| `NETMAIL` | Return to the private netmail inbox and reset its listing. |
+| `AREAS`, `AREAS MORE` | List enabled echomail areas and show your subscriptions. |
+| `AREA <tag>` | Open the selected echomail area and reset its listing. |
+| `SUBSCRIBE`, `UNSUBSCRIBE` | Change your subscription to the selected area. |
+| `L` | List the next 20 messages in your inbox or selected area. An asterisk marks unread echomail. |
+| `R <number>`, `REPLY <number>` | Read or reply to a message in the current inbox or area. |
+| `S` | Compose netmail or post in the selected echomail area. End with `/EX` or Ctrl-Z. Use `/ABORT` to discard the draft. |
+| `QUEUE`, `QUEUE MORE` | For sysops, list queued or undelivered netmail with its destination, age, status, and last error. |
+| `NODE`, `BYE` | Return to the node prompt or log off. |
+
+A packet user without a linked WordPress account or saved name supplies a **Full Name** on the first send. A linked account shares netmail, echomail subscriptions, and reading progress with the website. Linking imports packet reading progress and fills in area subscriptions where the WordPress account has no existing area state. Echomail posting requires a subscription and follows the area's moderation rules. Terminal netmail uses normal routing and the configured FTN origin. Site administrators can manage delivery from the web inbox. Either accepted password grants sysop access when the packet identity is linked to a current WordPress administrator.
+
+After updating the plugin, restart `cm-fido-telnet` and `cm-fido-axip` so their existing worker processes load the new terminal commands.
+
+For a deployment check, open `FIDO` over each enabled transport with a linked user and an approved packet-only user. Read an echo and confirm its read state on the web for the linked user. Subscribe and post in a moderated area, then confirm the post stays pending until approved. Link the packet-only account and confirm it can still open its earlier netmail and echomail state. Try `QUEUE` with a sysop and an ordinary user, and confirm the node's `BBS` packet-mail menu still opens.
 
 ### Enable SSH on Port 2
 

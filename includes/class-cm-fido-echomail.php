@@ -13,7 +13,7 @@ require_once __DIR__ . '/class-cm-fido-packed-message.php';
 
 final class CM_FIDO_EchoMail
 {
-    private const DB_VERSION = '3';
+    private const DB_VERSION = '4';
     private const DB_VERSION_OPTION = 'cm_fido_echomail_db_version';
     private const ROUTE_VERSION_OPTION = 'cm_fido_echomail_route_version';
     private const MAX_PACKET_BYTES = 10485760;
@@ -258,6 +258,7 @@ final class CM_FIDO_EchoMail
             packet_source varchar(128) NOT NULL DEFAULT '',
             packet_destination varchar(128) NOT NULL DEFAULT '',
             created_by_user_id bigint(20) unsigned NULL,
+            created_by_packet_id bigint(20) unsigned NULL,
             created_at datetime NOT NULL,
             PRIMARY KEY  (id),
             UNIQUE KEY area_message_number (area_id,message_number),
@@ -269,7 +270,7 @@ final class CM_FIDO_EchoMail
             KEY msgid (msgid(191))
         ) {$collate};");
         dbDelta("CREATE TABLE {$state} (
-            user_id bigint(20) unsigned NOT NULL,
+            user_id bigint(20) NOT NULL,
             area_id bigint(20) unsigned NOT NULL,
             subscribed tinyint(1) unsigned NOT NULL DEFAULT 0,
             last_read_message_number bigint(20) unsigned NOT NULL DEFAULT 0,
@@ -279,7 +280,7 @@ final class CM_FIDO_EchoMail
             KEY area_subscription (area_id,subscribed)
         ) {$collate};");
         dbDelta("CREATE TABLE {$thread_state} (
-            user_id bigint(20) unsigned NOT NULL,
+            user_id bigint(20) NOT NULL,
             area_id bigint(20) unsigned NOT NULL,
             thread_root_number bigint(20) unsigned NOT NULL,
             last_read_message_number bigint(20) unsigned NOT NULL DEFAULT 0,
@@ -826,6 +827,7 @@ final class CM_FIDO_EchoMail
                 'packet_source' => (string) ($extra['packet_source'] ?? ''),
                 'packet_destination' => (string) ($extra['packet_destination'] ?? ''),
                 'created_by_user_id' => $extra['created_by_user_id'] ?? null,
+                'created_by_packet_id' => $extra['created_by_packet_id'] ?? null,
                 'created_at' => current_time('mysql', true),
             ];
             $inserted = $wpdb->insert(self::messages_table(), $insert);
@@ -1241,7 +1243,12 @@ final class CM_FIDO_EchoMail
 
     private static function can_post($area): bool
     {
-        return is_user_logged_in() && !empty($area->enabled) && self::is_subscribed((int) $area->id);
+        return is_user_logged_in() && self::can_post_as($area, get_current_user_id());
+    }
+
+    private static function can_post_as($area, int $reader_id): bool
+    {
+        return $reader_id !== 0 && !empty($area->enabled) && self::is_subscribed((int) $area->id, $reader_id);
     }
 
     private static function can_moderate($area): bool
@@ -1249,10 +1256,10 @@ final class CM_FIDO_EchoMail
         return current_user_can('manage_options') || ((int) ($area->moderator_user_id ?? 0) > 0 && (int) $area->moderator_user_id === get_current_user_id());
     }
 
-    private static function is_subscribed(int $area_id): bool
+    private static function is_subscribed(int $area_id, ?int $reader_id = null): bool
     {
         global $wpdb;
-        return (bool) $wpdb->get_var($wpdb->prepare('SELECT subscribed FROM ' . self::user_state_table() . ' WHERE user_id=%d AND area_id=%d', get_current_user_id(), $area_id));
+        return (bool) $wpdb->get_var($wpdb->prepare('SELECT subscribed FROM ' . self::user_state_table() . ' WHERE user_id=%d AND area_id=%d', $reader_id ?? get_current_user_id(), $area_id));
     }
 
     private static function groups_threads(int $area_id): bool
@@ -1268,17 +1275,17 @@ final class CM_FIDO_EchoMail
         return (int) $wpdb->get_var($wpdb->prepare('SELECT last_read_message_number FROM ' . self::thread_state_table() . ' WHERE user_id=%d AND area_id=%d AND thread_root_number=%d LIMIT 1', get_current_user_id(), $area_id, $root_number));
     }
 
-    private static function mark_read(int $area_id, int $root_number, int $message_number): void
+    private static function mark_read(int $area_id, int $root_number, int $message_number, ?int $reader_id = null): void
     {
         global $wpdb;
         $now = current_time('mysql', true);
         $wpdb->query($wpdb->prepare(
             'INSERT INTO ' . self::thread_state_table() . ' (user_id,area_id,thread_root_number,last_read_message_number,updated_at) VALUES (%d,%d,%d,%d,%s) ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST(last_read_message_number,VALUES(last_read_message_number)),updated_at=VALUES(updated_at)',
-            get_current_user_id(), $area_id, $root_number, $message_number, $now
+            $reader_id ?? get_current_user_id(), $area_id, $root_number, $message_number, $now
         ));
         $wpdb->query($wpdb->prepare(
             'INSERT INTO ' . self::user_state_table() . ' (user_id,area_id,subscribed,last_read_message_number,updated_at) VALUES (%d,%d,0,%d,%s) ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST(last_read_message_number,VALUES(last_read_message_number)),updated_at=VALUES(updated_at)',
-            get_current_user_id(), $area_id, $message_number, $now
+            $reader_id ?? get_current_user_id(), $area_id, $message_number, $now
         ));
     }
 
@@ -1313,13 +1320,18 @@ final class CM_FIDO_EchoMail
         if (!$area || !$area->enabled) {
             wp_die(esc_html__('That echomail group is not available.', 'cm-fido'), '', ['response' => 404]);
         }
-        global $wpdb;
-        $wpdb->query($wpdb->prepare(
-            'INSERT INTO ' . self::user_state_table() . ' (user_id,area_id,subscribed,last_read_message_number,updated_at) VALUES (%d,%d,%d,0,%s) ON DUPLICATE KEY UPDATE subscribed=VALUES(subscribed),updated_at=VALUES(updated_at)',
-            get_current_user_id(), $area_id, !empty($_POST['subscribe']) ? 1 : 0, current_time('mysql', true)
-        ));
+        self::set_subscription(get_current_user_id(), $area_id, !empty($_POST['subscribe']));
         wp_safe_redirect(self::area_url((string) $area->area_tag));
         exit;
+    }
+
+    private static function set_subscription(int $reader_id, int $area_id, bool $subscribe): bool
+    {
+        global $wpdb;
+        return $wpdb->query($wpdb->prepare(
+            'INSERT INTO ' . self::user_state_table() . ' (user_id,area_id,subscribed,last_read_message_number,updated_at) VALUES (%d,%d,%d,0,%s) ON DUPLICATE KEY UPDATE subscribed=VALUES(subscribed),updated_at=VALUES(updated_at)',
+            $reader_id, $area_id, $subscribe ? 1 : 0, current_time('mysql', true)
+        )) !== false;
     }
 
     public static function submit_post(): void
@@ -1333,28 +1345,45 @@ final class CM_FIDO_EchoMail
         if (!$area || !$area->enabled || !self::can_post($area)) {
             wp_die(esc_html__('You must subscribe to an enabled echomail group before posting.', 'cm-fido'), '', ['response' => 403]);
         }
-        $subject = self::clean_text(sanitize_text_field((string) wp_unslash($_POST['subject'] ?? '')), 255);
-        $body = sanitize_textarea_field((string) wp_unslash($_POST['body'] ?? ''));
-        $body = str_replace("\0", '', $body);
+        $result = self::submit_local_post(
+            ['user_id' => get_current_user_id(), 'packet_id' => 0],
+            $area,
+            (string) wp_unslash($_POST['subject'] ?? ''),
+            (string) wp_unslash($_POST['body'] ?? ''),
+            absint($_POST['parent_id'] ?? 0)
+        );
+        if (is_wp_error($result)) {
+            $status = in_array($result->get_error_code(), ['echo_origin', 'echo_storage'], true) ? 500 : 400;
+            wp_die(esc_html($result->get_error_message()), '', ['response' => $status]);
+        }
+        wp_safe_redirect(add_query_arg('echo_notice', $result, self::area_url((string) $area->area_tag)));
+        exit;
+    }
+
+    private static function submit_local_post(array $owner, object $area, string $subject, string $body, int $parent_id)
+    {
+        $subject = self::clean_text(sanitize_text_field($subject), 255);
+        $body = str_replace("\0", '', sanitize_textarea_field($body));
         if ($subject === '' || strlen($subject) > 72 || trim($body) === '' || strlen($body) > 65536) {
-            wp_die(esc_html__('Enter a subject of at most 72 bytes and a message of at most 65,536 bytes.', 'cm-fido'), '', ['response' => 400]);
+            return new WP_Error('echo_fields', __('Enter a subject of at most 72 bytes and a message of at most 65,536 bytes.', 'cm-fido'));
         }
-        $parent_id = absint($_POST['parent_id'] ?? 0);
-        $parent = $parent_id ? self::get_message_by_id_in_area($parent_id, $area_id) : null;
+        $parent = $parent_id ? self::get_message_by_id_in_area($parent_id, (int) $area->id) : null;
         if ($parent_id && !$parent) {
-            wp_die(esc_html__('The reply target is not in this group.', 'cm-fido'), '', ['response' => 400]);
+            return new WP_Error('echo_parent', __('The reply target is not in this group.', 'cm-fido'));
         }
-        if ($parent && stripos($subject, 'RE:') !== 0) {
-            $subject = 'RE: ' . $subject;
+        if ($parent) {
+            $subject = self::limit_utf8_bytes(self::reply_subject($subject), 72);
         }
-        $user = wp_get_current_user();
-        $author = CM_FIDO_Messages::sender_name($user);
+        $author = CM_FIDO_Messages::terminal_sender_name($owner);
+        if ($author === '') {
+            return new WP_Error('echo_name', __('A sender name is required.', 'cm-fido'));
+        }
         $settings = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
         $origin = trim((string) ($settings['primary_aka'] ?? ''));
         $bbs_name = self::clean_text((string) ($settings['bbs_name'] ?? ''), 160);
         $msgid = self::local_msgid($origin);
         if ($msgid === '') {
-            wp_die(esc_html__('The site administrator must configure a valid local FTN address before posting.', 'cm-fido'), '', ['response' => 500]);
+            return new WP_Error('echo_origin', __('The site administrator must configure a valid local FTN address before posting.', 'cm-fido'));
         }
         $origin_line = '* Origin: ' . ($bbs_name !== '' ? $bbs_name : 'Fido For WordPress') . ' (' . $origin . ')';
         $display_body = trim($body . "\n\n--- Fido For WordPress\n" . $origin_line);
@@ -1372,11 +1401,12 @@ final class CM_FIDO_EchoMail
             'ftn_date' => gmdate('d M y  H:i:s'),
         ];
         $status = !empty($area->moderated) ? 'pending_moderation' : 'published';
-        $saved = self::store_message($record, $area, ['status' => $status, 'source_type' => 'local', 'parent_id' => $parent ? (int) $parent->id : null, 'created_by_user_id' => get_current_user_id()]);
+        $saved = self::store_message($record, $area, ['status' => $status, 'source_type' => 'local', 'parent_id' => $parent ? (int) $parent->id : null, 'created_by_user_id' => $owner['user_id'] ?: null, 'created_by_packet_id' => $owner['packet_id'] ?: null]);
         if ($saved === 'error') {
-            wp_die(esc_html__('The echomail post could not be stored.', 'cm-fido'), '', ['response' => 500]);
+            return new WP_Error('echo_storage', __('The echomail post could not be stored.', 'cm-fido'));
         }
         if ($saved === 'stored' && $status === 'published') {
+            global $wpdb;
             $message_id = (int) $wpdb->get_var($wpdb->prepare(
                 'SELECT id FROM ' . self::messages_table() . ' WHERE dedupe_key=%s LIMIT 1',
                 self::dedupe_key($record)
@@ -1385,14 +1415,117 @@ final class CM_FIDO_EchoMail
                 self::queue_local_delivery($message_id);
             }
         }
-        $url = self::area_url((string) $area->area_tag);
-        if ($saved === 'duplicate') {
-            $url = add_query_arg('echo_notice', 'duplicate', $url);
-        } else {
-            $url = add_query_arg('echo_notice', $status === 'published' ? 'posted' : 'pending', $url);
+        return $saved === 'duplicate' ? 'duplicate' : ($status === 'published' ? 'posted' : 'pending');
+    }
+
+    /** Linked users share their WordPress state; negative IDs identify unlinked packet records. */
+    private static function reader_id(array $owner): int
+    {
+        return $owner['user_id'] ?: -$owner['packet_id'];
+    }
+
+    /** Preserve packet reading progress when an approved identity gains a WordPress account. */
+    public static function adopt_packet_reader(int $packet_id, int $user_id): void
+    {
+        if ($packet_id < 1 || $user_id < 1) {
+            return;
         }
-        wp_safe_redirect($url);
-        exit;
+        global $wpdb;
+        $state = self::user_state_table();
+        $threads = self::thread_state_table();
+        $identities = CM_FIDO_BPQ_Import::users_table();
+        $wpdb->query('START TRANSACTION');
+        $linked = (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT id FROM {$identities} WHERE id=%d AND wordpress_user_id=%d AND approved=1 AND (COALESCE(source_flags,0) & 1)=0 FOR UPDATE",
+            $packet_id, $user_id
+        ));
+        if ($linked !== $packet_id
+            || $wpdb->query($wpdb->prepare(
+                "INSERT INTO {$state} (user_id,area_id,subscribed,last_read_message_number,group_threads,updated_at)
+                 SELECT %d,p.area_id,p.subscribed,p.last_read_message_number,p.group_threads,p.updated_at FROM {$state} p WHERE p.user_id=%d
+                 ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST({$state}.last_read_message_number,VALUES(last_read_message_number))",
+                $user_id, -$packet_id
+            )) === false
+            || $wpdb->query($wpdb->prepare(
+                "INSERT INTO {$threads} (user_id,area_id,thread_root_number,last_read_message_number,updated_at)
+                 SELECT %d,p.area_id,p.thread_root_number,p.last_read_message_number,p.updated_at FROM {$threads} p WHERE p.user_id=%d
+                 ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST({$threads}.last_read_message_number,VALUES(last_read_message_number))",
+                $user_id, -$packet_id
+            )) === false
+            || $wpdb->delete($state, ['user_id' => -$packet_id], ['%d']) === false
+            || $wpdb->delete($threads, ['user_id' => -$packet_id], ['%d']) === false) {
+            $wpdb->query('ROLLBACK');
+            return;
+        }
+        $wpdb->query('COMMIT');
+    }
+
+    public static function terminal_areas(array $owner, string $after): array
+    {
+        global $wpdb;
+        $state = self::user_state_table();
+        $areas = self::areas_table();
+        return $wpdb->get_results($wpdb->prepare(
+            "SELECT a.area_tag,a.display_name,COALESCE(s.subscribed,0) AS subscribed
+             FROM {$areas} a LEFT JOIN {$state} s ON s.area_id=a.id AND s.user_id=%d
+             WHERE a.enabled=1 AND a.area_tag>%s ORDER BY a.area_tag LIMIT 20",
+            self::reader_id($owner), $after
+        )) ?: [];
+    }
+
+    public static function terminal_area(string $tag): ?object
+    {
+        $tag = self::normalize_area_tag($tag);
+        return $tag === null ? null : self::find_area_by_tag($tag, true);
+    }
+
+    public static function terminal_subscribe(array $owner, object $area, bool $subscribe): bool
+    {
+        return self::set_subscription(self::reader_id($owner), (int) $area->id, $subscribe);
+    }
+
+    public static function terminal_can_post(array $owner, object $area): bool
+    {
+        return self::can_post_as($area, self::reader_id($owner));
+    }
+
+    public static function terminal_messages(array $owner, object $area, int $before): array
+    {
+        global $wpdb;
+        $messages = self::messages_table();
+        $state = self::thread_state_table();
+        return $wpdb->get_results($wpdb->prepare(
+            "SELECT m.message_number,m.author_name,m.subject,m.message_number>COALESCE(s.last_read_message_number,0) AS unread
+             FROM {$messages} m LEFT JOIN {$state} s ON s.user_id=%d AND s.area_id=m.area_id AND s.thread_root_number=m.thread_root_number
+             WHERE m.area_id=%d AND m.status='published' AND m.message_number<%d ORDER BY m.message_number DESC LIMIT 20",
+            self::reader_id($owner), (int) $area->id, $before
+        )) ?: [];
+    }
+
+    public static function terminal_message(array $owner, object $area, int $number, bool $mark_read): ?object
+    {
+        $message = self::get_published_message((int) $area->id, $number);
+        if ($message && $mark_read) {
+            self::mark_read((int) $area->id, (int) $message->thread_root_number, $number, self::reader_id($owner));
+        }
+        return $message;
+    }
+
+    public static function terminal_submit(array $owner, array $draft)
+    {
+        $area = self::terminal_area($draft['echo_area']);
+        if (!$area || !self::terminal_can_post($owner, $area)) {
+            return new WP_Error('echo_subscription', __('You must subscribe to an enabled echomail group before posting.', 'cm-fido'));
+        }
+        $result = self::submit_local_post($owner, $area, $draft['subject'], $draft['body'], (int) ($draft['reply']->id ?? 0));
+        if (is_wp_error($result)) {
+            return $result;
+        }
+        return match ($result) {
+            'pending' => __('Echomail post submitted for moderation.', 'cm-fido'),
+            'duplicate' => __('This echomail post already exists.', 'cm-fido'),
+            'posted' => __('Echomail post published.', 'cm-fido'),
+        };
     }
 
     private static function local_msgid(string $aka): string

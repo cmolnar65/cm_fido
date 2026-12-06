@@ -463,7 +463,15 @@ final class CM_FIDO_BPQ_Import
         if ($wpdb->update(self::users_table(), $data, ['id' => $identity_id]) === false) {
             self::redirect_identity_editor($identity_id, 'error');
         }
+        self::adopt_echo_reader($identity_id, $link_user_id);
         self::redirect_identity_editor($identity_id, '1');
+    }
+
+    public static function adopt_echo_reader(int $packet_id, int $user_id): void
+    {
+        if ($user_id > 0 && class_exists('CM_FIDO_EchoMail')) {
+            CM_FIDO_EchoMail::adopt_packet_reader($packet_id, $user_id);
+        }
     }
 
     public static function identity_by_id(int $identity_id): ?object
