@@ -7,6 +7,8 @@ Wants=network-online.target
 Type=simple
 User=www-data
 Group=www-data
+StateDirectory=cm-fido-packet
+StateDirectoryMode=0750
 WorkingDirectory=/
 Environment=WP_ROOT=/var/www/wordpress
 Environment=WP_SERVER_NAME=example.com

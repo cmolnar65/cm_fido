@@ -55,7 +55,7 @@ final class CM_FIDO_AXIP_Login
             return false;
         }
         if ($sabm && $session['link']->isConnected($call)) {
-            $session['terminal']->closeRemote();
+            $session['terminal']->end();
             $session['terminal'] = new CM_FIDO_Packet_Terminal_Session($this->station, false, $address, true);
             $session['close_by'] = null;
         }
@@ -66,7 +66,7 @@ final class CM_FIDO_AXIP_Login
             }
         );
         if (!$session['link']->isConnected($call)) {
-            $terminal->closeRemote();
+            $terminal->end();
             unset($this->sessions[$call]);
         }
         return true;
@@ -95,7 +95,7 @@ final class CM_FIDO_AXIP_Login
                 || ($terminal->closing && $terminal->output === '' && $link->disconnectPeer($call, $session['send'], [self::class, 'discardLog'], true))
                 || ($session['close_by'] !== null && time() >= $session['close_by'])) {
                 $link->releaseTerminalPeer($call, $session['send'], [self::class, 'discardLog']);
-                $terminal->closeRemote();
+                $terminal->end();
                 unset($this->sessions[$call]);
             }
         }

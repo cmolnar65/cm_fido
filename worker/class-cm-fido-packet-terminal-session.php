@@ -4,7 +4,7 @@ declare(strict_types=1);
 /** Terminal state for one Port 2 connection. */
 final class CM_FIDO_Packet_Terminal_Session
 {
-    private const NODE_HELP = 'BBS CHAT CONNECT BYE INFO NODES LINKS PORTS ROUTES USERS MHEARD';
+    private const NODE_HELP = 'BBS CONNECT BYE INFO NODES LINKS PORTS ROUTES USERS MHEARD STATS VERSION';
     private const MAIL_HELP = [
         'A - Abort pending output',
         'B - Log off',
@@ -37,8 +37,7 @@ final class CM_FIDO_Packet_Terminal_Session
     ];
 
     private const NODE_PENDING = [
-        'CHAT', 'CONNECT', 'NC', 'NODES', 'LINKS', 'ROUTES', 'USERS', 'MHEARD',
-        'MHU', 'MHL', 'MHV', 'MHUV', 'MHLV', 'AXMHEARD', 'STATS', 'STREAMS',
+        'MHL', 'MHV', 'MHUV', 'MHLV', 'AXMHEARD', 'STREAMS',
         'CQ', 'LISTEN', 'L4T1', 'PACLEN', 'IDLETIME', 'UNPROTO', 'DUMP',
         'APRS', 'ATTACH', 'RADIO', 'AXRESOLVER', 'TELSTATUS', 'NRR', 'NPING',
         'PING', 'AGWSTATUS', 'ARP', 'NAT', 'IPROUTE', 'UZ7HO', 'QTSM',
@@ -67,6 +66,9 @@ final class CM_FIDO_Packet_Terminal_Session
     private bool $mail = false;
     private bool $expert = false;
     private int $userId = 0;
+    private string $callsign = '';
+    private string $presenceId = '';
+    private int $nextPresence = 0;
     private bool $awaitingIdentity;
     private string $identity = '';
     private $remote = null;
@@ -128,6 +130,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $profile = CM_FIDO_Packet_Users::terminal_profile((int) $id);
             if ($profile) {
                 $this->userId = (int) $id;
+                $this->callsign = (string) $profile->callsign;
                 $this->expert = !empty($profile->expert);
             }
             $bytes = substr($this->identity, $end + 1);
@@ -270,6 +273,7 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->restoreTelnetEcho();
         $this->loginName = $this->loginStage = '';
         $this->userId = $account['user_id'];
+        $this->callsign = $account['callsign'];
         $this->expert = $account['expert'];
         if ($this->bpqTerm) {
             $this->loginStage = 'bpq-marker';
@@ -319,13 +323,13 @@ final class CM_FIDO_Packet_Terminal_Session
             }
             return;
         }
-        [$word, $argument] = array_pad(explode(' ', trim($line), 2), 2, '');
+        [$word, $argument] = array_pad(preg_split('/ +/', trim($line), 2), 2, '');
         $argument = trim($argument);
         $command = strtoupper($word);
         if (!$this->mail) {
             $aliases = [
-                'B' => 'BYE', 'C' => 'CONNECT', 'H' => 'HELP', 'I' => 'INFO',
-                'L' => 'LINKS', 'M' => 'MHEARD', 'N' => 'NODES', 'P' => 'PORTS',
+                'B' => 'BYE', 'C' => 'CONNECT', 'CON' => 'CONNECT', 'H' => 'HELP', 'I' => 'INFO',
+                'L' => 'LINKS', 'M' => 'MHEARD', 'MH' => 'MHEARD', 'N' => 'NODES', 'P' => 'PORTS',
                 'Q' => 'QUIT', 'R' => 'ROUTES', 'S' => 'STATS', 'U' => 'USERS', 'V' => 'VERSION',
             ];
             $command = $aliases[$command] ?? $command;
@@ -353,14 +357,33 @@ final class CM_FIDO_Packet_Terminal_Session
             case '?':
             case 'HELP':
                 $this->printLine(self::NODE_HELP);
-                $this->printLine('VERSION and HELP are also available. Approved linked packet users can use Port 1.');
+                $this->printLine('HELP or ? shows these commands. CHAT is not available.');
                 return;
             case 'NODES':
             case 'LINKS':
             case 'ROUTES':
-                $this->printLine(CM_FIDO_Packet_Users::terminal_profile($this->userId)
-                    ? CM_FIDO_Packet_Terminal_Data::topology($command, $argument)
-                    : 'Sign in as an approved linked packet user.');
+            case 'MHEARD':
+            case 'MHU':
+            case 'STATS':
+                if (!CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
+                    $this->printLine('Sign in as an approved linked packet user.');
+                } elseif (($command === 'MHEARD' || $command === 'MHU') && empty($this->station['mheard'])) {
+                    $this->printLine('MHEARD is disabled on Port 1.');
+                } else {
+                    $this->printLine(CM_FIDO_Packet_Terminal_Data::topology($command === 'MHU' ? 'MHEARD' : $command, $argument, (string) ($this->station['status_path'] ?? '')));
+                }
+                return;
+            case 'USERS':
+                if ($this->callsign === '') {
+                    $this->printLine('Sign in as an approved packet user.');
+                    return;
+                }
+                $this->refreshPresence();
+                $users = CM_FIDO_Packet_Terminal_Activity::users();
+                $this->printLine($users ? "Active terminal users:\n" . implode("\n", $users) : 'No active terminal users reported.');
+                return;
+            case 'CHAT':
+                $this->printLine('CHAT is not available.');
                 return;
             case 'CONNECT':
             case 'NC':
@@ -377,15 +400,23 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printInfo();
                 return;
             case 'PORTS':
-                $this->printLine('1 AX/IP/UDP');
-                $this->printLine('2 ' . $this->station['port_id']);
+                if ($argument !== '' && $argument !== '1' && $argument !== '2') {
+                    $this->printLine('Use PORTS [1|2].');
+                    return;
+                }
+                if ($argument !== '2') {
+                    $this->printLine('1 ' . (($this->station['port1_id'] ?? '') ?: 'AX/IP/UDP'));
+                }
+                if ($argument !== '1') {
+                    $this->printLine('2 ' . ($this->station['port_id'] ?: 'Telnet Server'));
+                }
                 return;
             case 'VERSION':
                 $this->printLine('Fido For WordPress ' . $this->station['version']);
                 return;
         }
         $this->printLine(in_array($command, self::NODE_PENDING, true)
-            ? 'This node command is unavailable in the guest terminal.'
+            ? 'This node command is not available on this station.'
             : 'Unknown node command. Enter ? for help.');
     }
 
@@ -541,13 +572,36 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         stream_set_blocking($this->remote, false);
-        $this->remoteOutput = strtoupper($parts[1]) . "\n";
+        $this->remoteOutput = CM_FIDO_Packet_Terminal_Data::connectTarget(strtoupper($parts[1]), (string) ($this->station['status_path'] ?? '')) . "\n";
         $this->connectDeadline = time() + 50;
         $this->printLine('Connecting. Use /DISCONNECT to cancel.');
     }
 
+    private function refreshPresence(): void
+    {
+        if ($this->callsign === '' || $this->closing || $this->loginStage !== '' || time() < $this->nextPresence) {
+            return;
+        }
+        if ($this->presenceId === '') {
+            $this->presenceId = bin2hex(random_bytes(12));
+        }
+        $transport = $this->packet ? 'AX/IP' : ($this->bpqTerm ? 'BPQTermTCP' : ($this->telnet ? 'Telnet' : 'SSH'));
+        $saved = CM_FIDO_Packet_Terminal_Activity::presence($this->presenceId, $this->callsign, $transport);
+        $this->nextPresence = time() + ($saved ? 15 : 1);
+    }
+
+    public function end(): void
+    {
+        $this->closeRemote();
+        if ($this->presenceId !== '') {
+            CM_FIDO_Packet_Terminal_Activity::leave($this->presenceId);
+            $this->presenceId = '';
+        }
+    }
+
     public function tick(): void
     {
+        $this->refreshPresence();
         if (($this->awaitingIdentity && time() - $this->lastInput >= 5)
             || ($this->loginStage !== '' && time() - $this->lastInput >= 60)) {
             $this->closing = true;

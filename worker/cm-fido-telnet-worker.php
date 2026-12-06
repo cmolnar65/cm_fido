@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/class-cm-fido-packet-terminal-session.php';
 require_once __DIR__ . '/class-cm-fido-packet-terminal-data.php';
+require_once __DIR__ . '/class-cm-fido-packet-terminal-activity.php';
 require_once __DIR__ . '/class-cm-fido-packet-terminal-auth.php';
 
 const CM_FIDO_TELNET_IDLE_SECONDS = 900;
@@ -42,7 +43,7 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
             $client['session']->tick();
             if (($now - $client['session']->lastInput >= CM_FIDO_TELNET_IDLE_SECONDS)
                 || ($client['session']->closing && $client['session']->output === '')) {
-                $client['session']->closeRemote();
+                $client['session']->end();
                 fclose($client['socket']);
                 unset($clients[$key]);
                 cm_fido_telnet_log($logging, 'terminal_closed', $client['id']);
@@ -181,6 +182,8 @@ try {
         'welcome' => (string) $config['ctext'],
         'info' => (string) $config['infomsg'],
         'port_id' => (string) $port['port_id'],
+        'port1_id' => (string) $config['port1']['port_id'],
+        'mheard' => !empty($config['port1']['mheard']),
         'version' => (string) CM_FIDO_VERSION,
         'close_on_disconnect' => !empty($port['close_on_disconnect']),
     ];

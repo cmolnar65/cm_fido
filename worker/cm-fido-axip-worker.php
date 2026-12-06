@@ -20,6 +20,7 @@ require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
 require_once __DIR__ . '/class-cm-fido-ax25-terminal-bridge.php';
 require_once __DIR__ . '/class-cm-fido-packet-terminal-auth.php';
 require_once __DIR__ . '/class-cm-fido-packet-terminal-data.php';
+require_once __DIR__ . '/class-cm-fido-packet-terminal-activity.php';
 require_once __DIR__ . '/class-cm-fido-packet-terminal-session.php';
 require_once __DIR__ . '/class-cm-fido-axip-login.php';
 require_once __DIR__ . '/class-cm-fido-axip-monitor.php';
@@ -847,6 +848,9 @@ function cm_fido_axip_run(array $options): int
         'welcome' => (string) ($packet_config['ctext'] ?? ''),
         'info' => (string) ($packet_config['infomsg'] ?? ''),
         'port_id' => (string) ($packet_config['port2']['port_id'] ?? 'Telnet Server'),
+        'port1_id' => (string) ($packet_config['port1']['port_id'] ?? ''),
+        'mheard' => !empty($packet_config['port1']['mheard']),
+        'status_path' => $status_path,
         'version' => (string) CM_FIDO_VERSION,
         'close_on_disconnect' => false,
     ];

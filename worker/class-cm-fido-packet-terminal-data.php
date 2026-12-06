@@ -54,45 +54,124 @@ final class CM_FIDO_Packet_Terminal_Data
         return 'This Sysop command has no terminal handler.';
     }
 
-    public static function topology(string $command, string $argument): string
+    private static function status(string $path): ?array
     {
-        $path = getenv('CM_FIDO_PORT1_STATUS') ?: '/var/lib/cm-fido-packet/ax25-link-status.json';
+        $path = $path ?: (getenv('CM_FIDO_PORT1_STATUS') ?: '/var/lib/cm-fido-packet/ax25-link-status.json');
         $json = @file_get_contents($path, false, null, 0, 2097152);
         $status = is_string($json) ? json_decode($json, true) : null;
         $updated = is_array($status) ? strtotime((string) ($status['updated_at'] ?? '')) : false;
-        if ($updated === false || time() - $updated > 120) {
+        return $updated !== false && time() - $updated <= 120 ? $status : null;
+    }
+
+    public static function connectTarget(string $target, string $path = ''): string
+    {
+        $status = self::status($path);
+        $peers = (array) ($status['peers'] ?? []);
+        if (isset($peers[$target])) {
+            return $target;
+        }
+        $resolved = [];
+        foreach ((array) ($status['nodes'] ?? []) as $node) {
+            if (strcasecmp((string) $node['alias'], $target) === 0 && isset($peers[$node['callsign']])) {
+                $resolved[$node['callsign']] = true;
+            }
+        }
+        return count($resolved) === 1 ? (string) array_key_first($resolved) : $target;
+    }
+
+    public static function topology(string $command, string $argument, string $path = ''): string
+    {
+        if ($command === 'MHEARD' && !preg_match('/^1(?: +[A-Z0-9*?-]{1,12})?$/iD', $argument)) {
+            return 'Use MHEARD 1 [callsign pattern].';
+        }
+        $status = self::status($path);
+        if ($status === null) {
             return 'Port 1 live status is unavailable.';
         }
-        $rows = [];
+        $peers = (array) ($status['peers'] ?? []);
+        $nodes = (array) ($status['nodes'] ?? []);
+        $target = strtoupper((string) preg_replace('/ +/', ' ', trim($argument)));
+        if ($command === 'STATS') {
+            return sprintf(
+                'Port 1: %d MAP peers, %d connected links, %d known nodes, %d received frames, %d transmitted information frames.',
+                count($peers), count(array_filter($peers, static function (array $peer): bool {
+                    return ($peer['state'] ?? '') === 'connected';
+                })),
+                count($nodes), array_sum(array_column($peers, 'accepted_frames_received')),
+                array_sum(array_column($peers, 'info_frames_sent'))
+            );
+        }
         if ($command === 'LINKS') {
-            foreach ((array) ($status['peers'] ?? []) as $peer) {
-                if (($peer['state'] ?? '') === 'connected') {
-                    $rows[] = sprintf('1 %-10s %s', $peer['callsign'], $peer['direction']);
+            $rows = [];
+            foreach ($peers as $peer) {
+                if (($peer['state'] ?? '') === 'connected' && ($target === '' || $target === $peer['callsign'] || $target === '1')) {
+                    $rows[] = sprintf('1 %-10s %-12s %s', $peer['callsign'], $peer['direction'], $peer['link_type'] ?? '');
                 }
             }
-        } else {
-            $target = strtoupper($argument);
-            foreach ((array) ($status['nodes'] ?? []) as $node) {
-                if ($target !== '' && $target !== $node['callsign'] && $target !== strtoupper((string) $node['alias'])) {
+            return self::listing($rows, 'No matching links.');
+        }
+        if ($command === 'MHEARD') {
+            [, $pattern] = array_pad(explode(' ', preg_replace('/ +/', ' ', $target), 2), 2, '*');
+            uasort($peers, static function (array $a, array $b): int {
+                return strcmp((string) ($b['last_heard'] ?? ''), (string) ($a['last_heard'] ?? ''));
+            });
+            $rows = [];
+            foreach ($peers as $peer) {
+                $heard = strtotime((string) ($peer['last_heard'] ?? ''));
+                if ($heard !== false && fnmatch($pattern, (string) $peer['callsign'])) {
+                    $rows[] = sprintf('%-10s %s UTC', $peer['callsign'], gmdate('Y-m-d H:i:s', $heard));
+                }
+            }
+            return self::listing($rows, 'No matching stations heard on Port 1.');
+        }
+        if ($command === 'ROUTES') {
+            $rows = [];
+            $verbose = in_array($target, ['V', 'V 1'], true);
+            foreach ($peers as $peer) {
+                if ($target !== '' && !$verbose && $target !== '1' && $target !== $peer['callsign']) {
                     continue;
                 }
-                if ($command === 'NODES') {
-                    $rows[] = sprintf('%-6s %-10s %s', $node['alias'], $node['callsign'], $node['quality'] ?? '-');
+                $routes = isset($peer['routed_nodes']) ? (string) $peer['routed_nodes'] : '-';
+                $quality = isset($peer['route_quality']) ? (string) $peer['route_quality'] : '-';
+                $row = sprintf('1 %-10s quality %-3s nodes %-3s %s', $peer['callsign'], $quality, $routes, $peer['state']);
+                if ($verbose) {
+                    $row .= ' NODES received ' . (int) ($peer['nodes_broadcasts_received'] ?? 0);
                 }
-                if ($command === 'ROUTES' || $target !== '') {
-                    foreach ((array) ($node['neighbours'] ?? []) as $route) {
-                        $rows[] = sprintf('%-10s via %-10s port %d quality %d', $node['callsign'], $route['call'], $route['port'], $route['quality']);
-                        if (count($rows) >= 200) {
-                            break 2;
-                        }
-                    }
+                $rows[] = $row;
+            }
+            return self::listing($rows, 'No matching neighbour routes.');
+        }
+
+        $via = strncmp($target, 'VIA ', 4) === 0 ? trim(substr($target, 4)) : '';
+        $byCall = $target === 'C';
+        usort($nodes, static function (array $a, array $b) use ($byCall): int {
+            if (!$byCall) {
+                $alias = strcasecmp($a['alias'] ?: $a['callsign'], $b['alias'] ?: $b['callsign']);
+                if ($alias !== 0) {
+                    return $alias;
                 }
-                if (count($rows) >= 200) {
-                    break;
+            }
+            return strcasecmp($a['callsign'], $b['callsign']);
+        });
+        $rows = [];
+        foreach ($nodes as $node) {
+            $neighbours = (array) ($node['neighbours'] ?? []);
+            if ($via !== '') {
+                if (!in_array($via, array_column($neighbours, 'call'), true)) {
+                    continue;
+                }
+            } elseif ($target !== '' && !$byCall && !fnmatch($target, (string) $node['callsign'])
+                && !fnmatch($target, strtoupper((string) $node['alias']))) {
+                continue;
+            }
+            $rows[] = sprintf('%-6s %-10s %s', $node['alias'], $node['callsign'], $node['quality'] ?? '-');
+            if ($target !== '' && !$byCall && $via === '' && strpbrk($target, '*?') === false) {
+                foreach ($neighbours as $route) {
+                    $rows[] = sprintf('  via %-10s port %d quality %d', $route['call'], $route['port'], $route['quality']);
                 }
             }
         }
-        return self::listing($rows, 'No matching ' . strtolower($command) . '.');
+        return self::listing($rows, 'No matching nodes.');
     }
 
     public static function mail(int $user, string $command, string $argument): ?string
@@ -161,6 +240,6 @@ final class CM_FIDO_Packet_Terminal_Data
 
     private static function listing(array $rows, string $empty): string
     {
-        return $rows ? implode("\n", $rows) : $empty;
+        return $rows ? implode("\n", array_slice($rows, 0, 200)) : $empty;
     }
 }
