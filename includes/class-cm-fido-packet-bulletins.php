@@ -386,7 +386,7 @@ final class CM_FIDO_Packet_Bulletins
 
         $rows = [];
         foreach ($entries as $name) {
-            if ($name === '.' || $name === '..') {
+            if ($name === '.' || $name === '..' || $name === '.fbb-sessions') {
                 continue;
             }
             $path = $resolved_directory . DIRECTORY_SEPARATOR . $name;
