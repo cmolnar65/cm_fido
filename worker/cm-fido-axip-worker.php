@@ -838,6 +838,8 @@ function cm_fido_axip_run(array $options): int
     $forwarding_routes = class_exists('CM_FIDO_Packet_Mail_Settings')
         ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes()
         : [];
+    $peer_calls = array_keys($peers);
+    $scheduled_peers = $fbb_forwarder->scheduledPeers($forwarding_routes, $peer_calls);
     $last_forwarding_routes_refresh = time();
     $last_forwarder_tick = 0.0;
     $listener_ports = array_column($config['listeners'], 'port');
@@ -1033,18 +1035,19 @@ function cm_fido_axip_run(array $options): int
             }
         }
 
-        $link_engine->tick($send_link_frame, $log_link_event, array_keys($peers));
         $now = time();
         $monotonic_now = microtime(true);
         if ($now - $last_forwarding_routes_refresh >= 60) {
             $forwarding_routes = class_exists('CM_FIDO_Packet_Mail_Settings')
                 ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes()
                 : [];
+            $scheduled_peers = $fbb_forwarder->scheduledPeers($forwarding_routes, $peer_calls);
             $last_forwarding_routes_refresh = $now;
         }
+        $link_engine->tick($send_link_frame, $log_link_event, $peer_calls, $scheduled_peers);
         if ($monotonic_now - $last_forwarder_tick >= 5.0) {
             $last_forwarder_tick = $monotonic_now;
-            $fbb_forwarder->tick($forwarding_routes, $link_engine, array_keys($peers), $send_link_frame);
+            $fbb_forwarder->tick($forwarding_routes, $link_engine, $peer_calls, $send_link_frame);
         }
         if ($route_engine->revision() !== $nodes_route_revision) {
             $nodes_route_revision = $route_engine->revision();

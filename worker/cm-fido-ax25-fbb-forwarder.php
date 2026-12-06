@@ -31,7 +31,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
         $this->lastAttempt = is_array($saved) ? $saved : [];
     }
 
-    /** Check partner schedules and start one queued message per due session. */
+    /** Check the independent forwarding and reverse poll schedules. */
     public function tick(array $routes, CM_FIDO_AX25_Link_Engine $links, array $peerCalls, callable $sendFrame): void
     {
         foreach (array_keys($this->disconnectWhenIdle) as $peer) {
@@ -39,7 +39,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 unset($this->disconnectWhenIdle[$peer]);
             }
         }
-        $now = current_time('timestamp');
+        $now = time();
         foreach ($routes as $route) {
             if (!is_array($route) || empty($route['enabled'])) {
                 continue;
@@ -59,28 +59,42 @@ final class CM_FIDO_AX25_FBB_Forwarder
             if (!$this->withinTimes((string) ($route['times'] ?? ''), $now)) {
                 continue;
             }
-            $message = $this->nextMessage($routePeer, $route, $routes);
-            $last = (int) ($this->lastAttempt[$peer] ?? 0);
-            $interval = max(60, (int) ($route['interval'] ?? 3600));
-            if (!$message && empty($route['request_reverse'])) {
-                continue;
-            }
-            if (!$message && $last > 0 && $now - $last < max(60, (int) ($route['reverse_interval'] ?? $interval))) {
-                continue;
-            }
-            if (empty($route['send_new_without_poll']) && $message && $last > 0 && $now - $last < $interval) {
-                continue;
-            }
-            // Do not attach a BBS forwarding conversation to an unrelated
-            // AX.25 link that BPQ or another user already established.
+            // Do not attach forwarding to a link already in use by another session.
             if ($links->isConnected($peer)) {
                 continue;
             }
-            $this->lastAttempt[$peer] = $now;
-            update_option('cm_fido_packet_forwarding_runtime', $this->lastAttempt, false);
+            $last = $this->lastAttempt[$peer] ?? [];
+            if (!is_array($last)) {
+                // Older workers stored a shared timestamp with the site offset applied.
+                $legacy = (int) $last - (current_time('timestamp') - $now);
+                $last = ['forward' => $legacy, 'reverse' => $legacy];
+            }
+            $interval = max(60, (int) ($route['interval'] ?? 3600));
+            $reverseInterval = max(60, (int) ($route['reverse_interval'] ?? $interval));
+            $forwardDue = $now - (int) ($last['forward'] ?? 0) >= $interval;
+            $reverseDue = !empty($route['request_reverse'])
+                && $now - (int) ($last['reverse'] ?? 0) >= $reverseInterval;
+            $message = $forwardDue || !empty($route['send_new_without_poll'])
+                ? $this->nextMessage($routePeer, $route, $routes)
+                : null;
+            if (!$forwardDue && !$reverseDue && !$message) {
+                continue;
+            }
+
+            if ($forwardDue) {
+                $last['forward'] = $now;
+            }
+            if ($reverseDue) {
+                $last['reverse'] = $now;
+            }
+            if ($forwardDue || $reverseDue) {
+                $this->lastAttempt[$peer] = $last;
+                update_option('cm_fido_packet_forwarding_runtime', $this->lastAttempt, false);
+            }
             $this->sessions[$peer] = [
                 'partner' => $route,
                 'message' => $message,
+                'reverse_due' => $reverseDue,
                 'phase' => 'connecting',
                 'buffer' => '',
                 'started_at' => microtime(true),
@@ -92,9 +106,13 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 ($this->log)(['event' => 'packet_fbb_outbound_connect_rejected', 'peer' => $peer]);
                 continue;
             }
-            ($this->log)(['event' => 'packet_fbb_outbound_session_started', 'peer' => $peer, 'message_queued' => (bool) $message]);
+            ($this->log)(['event' => 'packet_fbb_outbound_session_started', 'peer' => $peer, 'message_queued' => (bool) $message, 'forward_poll' => $forwardDue, 'reverse_poll' => $reverseDue]);
         }
         foreach ($this->sessions as $peer => $session) {
+            if ($session['phase'] === 'finished' && $links->disconnectPeer($peer, $sendFrame, $this->log, true)) {
+                unset($this->sessions[$peer]);
+                continue;
+            }
             $sessionTimeout = max(30, (int) ($session['partner']['incoming_timeout'] ?? 120));
             if (!empty($session['sent_payload'])) {
                 // Large blocked transfers can take longer than the connect
@@ -121,6 +139,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
     {
         if (!isset($this->sessions[$peer])) {
             return false;
+        }
+        if ($this->sessions[$peer]['phase'] === 'reverse_receive') {
+            $this->sessions[$peer]['started_at'] = microtime(true);
         }
         if (preg_match('/[\x00-\x08\x0E-\x1F\x7F]/', $bytes)) {
             return false;
@@ -195,22 +216,19 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     $this->sendMessage($peer, $state);
                 } elseif (isset($state['message']) && $reply !== '' && $reply[0] === '=') {
                     $this->markRemoteDuplicate($peer, $state['message']);
-                    ($this->sendText)($peer, "FQ\r");
-                    $state['phase'] = 'finished';
+                    $this->finishSending($peer, $state);
                 } else {
                     if (isset($state['message'])) {
                         $this->deferMessage($state['message'], 'remote_rejected');
                     }
-                    ($this->sendText)($peer, "FQ\r");
-                    $state['phase'] = 'finished';
+                    $this->finishSending($peer, $state);
                 }
                 continue;
             }
             if ($state['phase'] === 'message_sent' && strcasecmp($line, 'FF') === 0) {
                 $this->finishMessage($peer, $state, 'forwarded');
                 ($this->log)(['event' => 'packet_fbb_outbound_message_accepted', 'peer' => $peer]);
-                ($this->sendText)($peer, "FQ\r");
-                $state['phase'] = 'finished';
+                $this->finishSending($peer, $state);
                 continue;
             }
             if (strcasecmp($line, 'FQ') === 0) {
@@ -227,27 +245,42 @@ final class CM_FIDO_AX25_FBB_Forwarder
 
     public function onLinkDisconnected(string $peer, string $reason): void
     {
-        if (isset($this->sessions[$peer])) {
+        if (($this->sessions[$peer]['phase'] ?? '') === 'finished') {
+            unset($this->sessions[$peer]);
+        } elseif (isset($this->sessions[$peer])) {
             $this->fail($peer, $reason);
         }
         unset($this->disconnectWhenIdle[$peer]);
+    }
+
+    private function finishSending(string $peer, array &$state): void
+    {
+        unset($state['message']);
+        $state['sent_payload'] = false;
+        if (!empty($state['reverse_due'])) {
+            if (is_callable($this->prepareIncoming)) {
+                ($this->prepareIncoming)($peer);
+            }
+            if (!(($this->sendText)($peer, "FF\r"))) {
+                $this->fail($peer, 'reverse_request_send_failed');
+                return;
+            }
+            $state['reverse_buffer'] = '';
+            $state['phase'] = 'reverse_receive';
+            return;
+        }
+        if (!(($this->sendText)($peer, "FQ\r"))) {
+            $this->fail($peer, 'quit_send_failed');
+            return;
+        }
+        $state['phase'] = 'finished';
     }
 
     private function sendProposal(string $peer, array &$state): void
     {
         $row = $state['message'] ?? null;
         if (!is_object($row)) {
-            if (!empty($state['partner']['request_reverse'])) {
-                if (is_callable($this->prepareIncoming)) {
-                    ($this->prepareIncoming)($peer);
-                }
-                ($this->sendText)($peer, "FF\r");
-                $state['reverse_buffer'] = '';
-                $state['phase'] = 'reverse_receive';
-            } else {
-                ($this->sendText)($peer, "FQ\r");
-                $state['phase'] = 'finished';
-            }
+            $this->finishSending($peer, $state);
             return;
         }
         $route = $state['partner'];
@@ -375,6 +408,22 @@ final class CM_FIDO_AX25_FBB_Forwarder
             return $row;
         }
         return null;
+    }
+
+    /** Forwarding peers use scheduled connections instead of idle AX.25 auto-connect. */
+    public function scheduledPeers(array $routes, array $peerCalls): array
+    {
+        $scheduled = [];
+        foreach ($routes as $route) {
+            if (empty($route['enabled']) || empty($route['fbb_blocked'])) {
+                continue;
+            }
+            $peer = $this->mappedPeer((string) ($route['callsign'] ?? ''), $peerCalls);
+            if ($peer !== '') {
+                $scheduled[$peer] = true;
+            }
+        }
+        return $scheduled;
     }
 
     private function mappedPeer(string $routePeer, array $peerCalls): string

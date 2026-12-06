@@ -366,10 +366,14 @@ final class CM_FIDO_AX25_Link_Engine
     }
 
     /** Close an application-managed forwarding session after its FBB exchange. */
-    public function disconnectPeer(string $peerCall, callable $send, callable $log): bool
+    public function disconnectPeer(string $peerCall, callable $send, callable $log, bool $waitForDelivery = false): bool
     {
         $peerCall = self::normalizeCall($peerCall);
         if ($peerCall === '' || ($this->links[$peerCall]['state'] ?? '') !== 'connected') {
+            return false;
+        }
+        if ($waitForDelivery && (!empty($this->links[$peerCall]['application_queue'])
+            || !empty($this->links[$peerCall]['pending_i_frame']))) {
             return false;
         }
         if (!$send($peerCall, $this->buildCommandFrame($peerCall, 0x53))) {
@@ -384,7 +388,7 @@ final class CM_FIDO_AX25_Link_Engine
     }
 
     /** Run connection and link timers and, when enabled, originate an INP3 probe. */
-    public function tick(callable $send, callable $log, array $peerCalls = []): void
+    public function tick(callable $send, callable $log, array $peerCalls = [], array $scheduledPeers = []): void
     {
         $now = microtime(true);
         if ($this->autoConnect) {
@@ -395,7 +399,9 @@ final class CM_FIDO_AX25_Link_Engine
                 }
                 $link = $this->links[$peerCall] ?? null;
                 if (!is_array($link)) {
-                    $this->startConnection($peerCall, $now, $send, $log);
+                    if (!isset($scheduledPeers[$peerCall])) {
+                        $this->startConnection($peerCall, $now, $send, $log);
+                    }
                     continue;
                 }
                 if (($link['state'] ?? '') === 'connecting') {
@@ -423,7 +429,8 @@ final class CM_FIDO_AX25_Link_Engine
                     }
                     continue;
                 }
-                if (in_array(($link['state'] ?? ''), ['disconnected', 'frame_reject'], true)
+                if (!isset($scheduledPeers[$peerCall])
+                    && in_array(($link['state'] ?? ''), ['disconnected', 'frame_reject'], true)
                     && $now >= (float) ($link['next_connect_at'] ?? 0)) {
                     $this->startConnection($peerCall, $now, $send, $log);
                 }
