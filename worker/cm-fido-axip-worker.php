@@ -16,6 +16,7 @@ const CM_FIDO_AXIP_FCS_RESIDUE = 0xF0B8;
 const CM_FIDO_AXIP_DEBUG_RETENTION_SECONDS = 604800;
 const CM_FIDO_AXIP_SPOOL_CLEANUP_INTERVAL = 900;
 
+require_once dirname(__DIR__) . '/includes/class-cm-fido-axip-spool-control.php';
 require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
 require_once __DIR__ . '/class-cm-fido-ax25-terminal-bridge.php';
 require_once __DIR__ . '/class-cm-fido-packet-terminal-auth.php';
@@ -592,6 +593,10 @@ function cm_fido_axip_frame_is_handled(array $frame, bool $nodes_handled, string
         return true;
     }
 
+    if (CM_FIDO_AXIP_Spool_Control::is_disposable((string) ($frame['frame'] ?? ''), $control, (int) ($frame['address_count'] ?? 0), $destination, $local_call)) {
+        return true;
+    }
+
     // Let the connected-link and FBB receiver classify I-frame application data.
     // Incomplete or potentially valid FBB data remains staged for recovery.
     if (($control & 0x01) === 0) {
@@ -665,10 +670,15 @@ function cm_fido_axip_legacy_record_is_handled(array $record, string $local_call
     if ($control < 0 || $control > 255) {
         return false;
     }
+    $destination = strtoupper((string) ($record['destination'] ?? ''));
+    $raw = base64_decode((string) ($record['frame_base64'] ?? ''), true);
+    $address_count = (int) ($record['address_count'] ?? (2 + count((array) ($record['digipeaters'] ?? []))));
+    if (is_string($raw) && CM_FIDO_AXIP_Spool_Control::is_disposable($raw, $control, $address_count, $destination, $local_call)) {
+        return true;
+    }
     if (($control & 0x01) === 0) {
         return false;
     }
-    $destination = strtoupper((string) ($record['destination'] ?? ''));
     if (($control & 0x03) === 0x03) {
         if ($destination === 'ID') {
             return true;
@@ -682,7 +692,6 @@ function cm_fido_axip_legacy_record_is_handled(array $record, string $local_call
         if ($destination !== 'NODES') {
             return false;
         }
-        $raw = base64_decode((string) ($record['frame_base64'] ?? ''), true);
         $offset = (2 + count($digipeaters)) * 7;
         if (!is_string($raw) || strlen($raw) < $offset + 9 || ord($raw[$offset + 1]) !== 0xCF) {
             return false;

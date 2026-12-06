@@ -11,6 +11,8 @@
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-axip-spool-control.php';
+
 final class CM_FIDO_Packet_Bulletins
 {
     private const DB_VERSION = '4';
@@ -497,7 +499,7 @@ final class CM_FIDO_Packet_Bulletins
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="cm-fido-axip-cleanup-form">';
         wp_nonce_field('cm_fido_cleanup_axip_spool');
         echo '<input type="hidden" name="action" value="cm_fido_cleanup_axip_spool" />';
-        echo '<p>' . esc_html__('Clean safe old records: temporary files older than one hour, processed debug records older than seven days, and recognized beacon or handled control frames older than 24 hours. Records tied to an active FBB session and uncertain frames are kept.', 'cm-fido') . '</p>';
+        echo '<p>' . esc_html__('Clean safe old records: temporary files older than one hour, processed debug records older than seven days, and recognized beacons, L3RTT probes, or handled control frames older than 24 hours. Records tied to an active FBB session and uncertain frames are kept.', 'cm-fido') . '</p>';
         submit_button(__('Clean safe old records', 'cm-fido'), 'secondary', 'submit', false);
         echo '</form>';
 
@@ -647,6 +649,9 @@ final class CM_FIDO_Packet_Bulletins
         $control = (int) $decoded['control'];
         $address_count = count($decoded['addresses']);
         $pid = $decoded['pid'];
+        if (CM_FIDO_AXIP_Spool_Control::is_disposable($frame, $control, $address_count, $destination, $local_call)) {
+            return true;
+        }
         if ($destination === 'ID' && ($control & 0x03) === 0x03) {
             return true;
         }
