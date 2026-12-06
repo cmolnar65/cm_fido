@@ -15,12 +15,15 @@ final class CM_FIDO_Packet_Mail_Settings
     const OPTION_NAME = 'cm_fido_packet_mail_config';
     const OPTION_GROUP = 'cm_fido_packet_mail_group';
     const PAGE_SLUG = 'cm-fido-packet-mail-settings';
+    const FORWARDING_OPTION = 'cm_fido_packet_forwarding_partners';
+    const FORWARDING_PAGE_SLUG = 'cm-fido-packet-forwarding';
 
     /** Attach WordPress hooks. */
     public static function init(): void
     {
         add_action('admin_menu', [self::class, 'add_menu']);
         add_action('admin_init', [self::class, 'register_settings']);
+        add_action('admin_post_cm_fido_save_packet_forwarding', [self::class, 'save_forwarding_page']);
     }
 
     /** @return array<string, mixed> */
@@ -113,6 +116,213 @@ final class CM_FIDO_Packet_Mail_Settings
             self::PAGE_SLUG,
             [self::class, 'render_page']
         );
+        add_submenu_page(
+            'options-general.php',
+            __('Packet BBS Forwarding', 'cm-fido'),
+            __('Packet BBS Forwarding', 'cm-fido'),
+            'manage_options',
+            self::FORWARDING_PAGE_SLUG,
+            [self::class, 'render_forwarding_page']
+        );
+    }
+
+    /** List only approved packet identities explicitly flagged as BBS users. */
+    private static function forwarding_partner_profiles(): array
+    {
+        global $wpdb;
+        $table = $wpdb->prefix . 'cm_fido_packet_users';
+        $rows = $wpdb->get_results("SELECT user_id,callsign,full_name,home_bbs FROM {$table} WHERE approval_status='approved' AND bbs_user=1 AND callsign<>'' ORDER BY callsign ASC");
+        return is_array($rows) ? $rows : [];
+    }
+
+    /** @return array<string,array<string,mixed>> */
+    public static function forwarding_partners(): array
+    {
+        $value = get_option(self::FORWARDING_OPTION, []);
+        return is_array($value) ? $value : [];
+    }
+
+    /** Return the saved partner rows in the shape used by packet route selection. */
+    public static function configured_outgoing_routes(): array
+    {
+        $saved = self::forwarding_partners();
+        $routes = [];
+        foreach (self::forwarding_partner_profiles() as $profile) {
+            $user_id = (string) (int) $profile->user_id;
+            $row = isset($saved[$user_id]) && is_array($saved[$user_id]) ? $saved[$user_id] : self::forwarding_defaults((string) $profile->callsign);
+            $areas = preg_split('/\r\n|\r|\n/', (string) ($row['bulletin_areas'] ?? '')) ?: [];
+            $routes[] = array_merge($row, [
+                'callsign' => strtoupper((string) $profile->callsign),
+                'enabled' => !empty($row['enabled']),
+                'bulletin_routes' => array_values(array_filter(array_map(static function ($area): string {
+                    return strtoupper(trim((string) $area));
+                }, $areas), static function (string $area): bool { return $area !== ''; })),
+            ]);
+        }
+        return $routes;
+    }
+
+    /** Render partner forwarding setup separately from the AX/IP Port 1 settings. */
+    public static function render_forwarding_page(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to manage packet forwarding.', 'cm-fido'), '', ['response' => 403]);
+        }
+        if (!self::is_enabled()) {
+            wp_die(esc_html__('Enable Amateur Radio Packet Mail to open packet forwarding settings.', 'cm-fido'));
+        }
+        $partners = self::forwarding_partners();
+        $notice = sanitize_key((string) ($_GET['saved'] ?? ''));
+        ?>
+        <div class="wrap cm-fido-packet-mail-settings">
+            <h1><?php echo esc_html__('Packet BBS Forwarding', 'cm-fido'); ?></h1>
+            <p><?php echo esc_html__('Configure forwarding parameters for approved packet users with the administrator-assigned BBS flag. These records are configuration only: they do not start polling or transmit messages.', 'cm-fido'); ?></p>
+            <?php if ($notice === '1') : ?><div class="notice notice-success is-dismissible"><p><?php echo esc_html__('Packet BBS forwarding settings saved.', 'cm-fido'); ?></p></div><?php endif; ?>
+            <?php if ($notice === 'error') : ?><div class="notice notice-error"><p><?php echo esc_html__('Forwarding settings could not be saved. Review the fields and try again.', 'cm-fido'); ?></p></div><?php endif; ?>
+            <?php $profiles = self::forwarding_partner_profiles(); ?>
+            <?php if (!$profiles) : ?>
+                <div class="notice notice-info inline"><p><?php echo esc_html__('No approved packet users currently have the BBS flag enabled. Assign the flag on the Packet Users administration page to configure a forwarding partner.', 'cm-fido'); ?></p></div>
+            <?php else : ?>
+                <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                    <input type="hidden" name="action" value="cm_fido_save_packet_forwarding" />
+                    <?php wp_nonce_field('cm_fido_save_packet_forwarding'); ?>
+                    <?php foreach ($profiles as $profile) :
+                        $user_id = (int) $profile->user_id;
+                        $call = strtoupper((string) $profile->callsign);
+                        $row = isset($partners[(string) $user_id]) && is_array($partners[(string) $user_id]) ? $partners[(string) $user_id] : [];
+                        $defaults = self::forwarding_defaults($call);
+                        $row = array_replace($defaults, $row);
+                        $row['to_call'] = $call;
+                    ?>
+                        <section class="postbox" style="padding:1rem;margin:1rem 0">
+                            <h2><?php echo esc_html($call . ' — ' . (string) $profile->full_name); ?></h2>
+                            <p><?php echo esc_html(sprintf(__('WordPress user ID %1$d · Home BBS: %2$s', 'cm-fido'), $user_id, (string) $profile->home_bbs)); ?></p>
+                            <?php self::render_forwarding_partner_fields($user_id, $row); ?>
+                        </section>
+                    <?php endforeach; ?>
+                    <?php submit_button(__('Save Packet BBS Forwarding', 'cm-fido')); ?>
+                </form>
+            <?php endif; ?>
+        </div>
+        <?php
+    }
+
+    /** @return array<string,mixed> */
+    private static function forwarding_defaults(string $callsign): array
+    {
+        return [
+            'enabled' => 0, 'to_call' => strtoupper($callsign), 'at_callsign' => '', 'times' => '0100-2359', 'connect_script' => '',
+            'bulletin_areas' => '', 'hierarchical_routes' => '', 'hr_routes' => '', 'bbs_ha' => '',
+            'interval' => 3600, 'request_reverse' => 0, 'reverse_interval' => 2400,
+            'send_new_without_poll' => 1, 'fbb_blocked' => 1, 'max_block' => 1000,
+            'personal_only' => 0, 'allow_binary' => 1, 'use_b1' => 1, 'use_b2' => 1,
+            'ctrl_z' => 0, 'incoming_timeout' => 120,
+        ];
+    }
+
+    private static function render_forwarding_partner_fields(int $user_id, array $row): void
+    {
+        $base = 'partners[' . $user_id . ']';
+        $text_fields = ['bbs_ha' => __('BBS HA', 'cm-fido')];
+        echo '<table class="form-table" role="presentation"><tbody>';
+        echo '<tr><th scope="row">' . esc_html__('TO', 'cm-fido') . '</th><td><code>' . esc_html((string) $row['to_call']) . '</code><p class="description">' . esc_html__('Derived from this approved packet callsign.', 'cm-fido') . '</p></td></tr>';
+        self::forward_checkbox_row(__('Enable forwarding', 'cm-fido'), $base . '[enabled]', $row['enabled']);
+        foreach ($text_fields as $key => $label) {
+            printf('<tr><th scope="row"><label for="cm-fido-forward-%1$d-%2$s">%3$s</label></th><td><input class="regular-text" id="cm-fido-forward-%1$d-%2$s" name="%4$s[%2$s]" value="%5$s" maxlength="255" /></td></tr>', $user_id, esc_attr($key), esc_html($label), esc_attr($base), esc_attr((string) $row[$key]));
+        }
+        self::forward_textarea_row($user_id, $base, 'at_callsign', __('AT (remote BBS call)', 'cm-fido'), (string) $row['at_callsign'], __('One remote BBS call per line.', 'cm-fido'));
+        self::forward_textarea_row($user_id, $base, 'times', __('Allowed times (HHMM-HHMM)', 'cm-fido'), (string) $row['times'], __('One time window per line using a 24-hour clock, for example 0100-2359.', 'cm-fido'));
+        self::forward_textarea_row($user_id, $base, 'connect_script', __('Connect script', 'cm-fido'), (string) $row['connect_script'], __('Enter the exact remote connection commands, one per line, such as connect and BBS. No script runs until forwarding is implemented.', 'cm-fido'));
+        self::forward_textarea_row($user_id, $base, 'bulletin_areas', __('Bulletin areas for this partner', 'cm-fido'), (string) $row['bulletin_areas'], __('One area tag per line. This controls future area selection for this partner.', 'cm-fido'));
+        self::forward_textarea_row($user_id, $base, 'hierarchical_routes', __('Hierarchical Routes (Flood Bulls)', 'cm-fido'), (string) $row['hierarchical_routes'], __('One route per line, for example GBR.EU.', 'cm-fido'));
+        self::forward_textarea_row($user_id, $base, 'hr_routes', __('HR (Personals and Directed Bulls)', 'cm-fido'), (string) $row['hr_routes'], __('One hierarchical route per line.', 'cm-fido'));
+        foreach ([
+            'interval' => [__('Forwarding interval (seconds)', 'cm-fido'), 60, 604800],
+            'reverse_interval' => [__('Request reverse interval (seconds)', 'cm-fido'), 60, 604800],
+            'max_block' => [__('FBB maximum block size', 'cm-fido'), 1, 65535],
+            'incoming_timeout' => [__('Incoming connect timeout (seconds)', 'cm-fido'), 1, 3600],
+        ] as $key => [$label, $min, $max]) {
+            printf('<tr><th scope="row"><label for="cm-fido-forward-%1$d-%2$s">%3$s</label></th><td><input class="small-text" type="number" min="%4$d" max="%5$d" id="cm-fido-forward-%1$d-%2$s" name="%6$s[%2$s]" value="%7$d" /></td></tr>', $user_id, esc_attr($key), esc_html($label), $min, $max, esc_attr($base), (int) $row[$key]);
+        }
+        foreach ([
+            'request_reverse' => __('Request reverse', 'cm-fido'),
+            'send_new_without_poll' => __('Send new messages without waiting for poll timer', 'cm-fido'),
+            'fbb_blocked' => __('FBB blocked mode', 'cm-fido'),
+            'personal_only' => __('Send Personal Mail only', 'cm-fido'),
+            'allow_binary' => __('Allow binary', 'cm-fido'),
+            'use_b1' => __('Use B1 protocol', 'cm-fido'),
+            'use_b2' => __('Use B2 protocol', 'cm-fido'),
+            'ctrl_z' => __('Send Ctrl/Z instead of /ex in text forwarding', 'cm-fido'),
+        ] as $key => $label) {
+            self::forward_checkbox_row($label, $base . '[' . $key . ']', $row[$key]);
+        }
+        echo '</tbody></table><p class="description">' . esc_html__('BBS partner is the approved callsign shown above. TO is derived from that callsign. Protocol selections and route fields are saved for later forwarding; they do not initiate network activity.', 'cm-fido') . '</p>';
+    }
+
+    private static function forward_checkbox_row(string $label, string $name, $value): void
+    {
+        echo '<tr><th scope="row">' . esc_html($label) . '</th><td><label><input type="checkbox" name="' . esc_attr($name) . '" value="1"' . checked(!empty($value), true, false) . ' /></label></td></tr>';
+    }
+
+    private static function forward_textarea_row(int $user_id, string $base, string $key, string $label, string $value, string $description): void
+    {
+        printf('<tr><th scope="row"><label for="cm-fido-forward-%1$d-%2$s">%3$s</label></th><td><textarea class="large-text code" rows="4" id="cm-fido-forward-%1$d-%2$s" name="%4$s[%2$s]">%5$s</textarea><p class="description">%6$s</p></td></tr>', $user_id, esc_attr($key), esc_html($label), esc_attr($base), esc_textarea($value), esc_html($description));
+    }
+
+    /** Save partner settings only for currently approved BBS-flagged users. */
+    public static function save_forwarding_page(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to manage packet forwarding.', 'cm-fido'), '', ['response' => 403]);
+        }
+        check_admin_referer('cm_fido_save_packet_forwarding');
+        $existing = self::forwarding_partners();
+        $submitted = isset($_POST['partners']) && is_array($_POST['partners']) ? wp_unslash($_POST['partners']) : [];
+        foreach (self::forwarding_partner_profiles() as $profile) {
+            $user_id = (int) $profile->user_id;
+            $key = (string) $user_id;
+            $row = isset($submitted[$key]) && is_array($submitted[$key]) ? $submitted[$key] : [];
+            $clean = self::forwarding_defaults(strtoupper((string) $profile->callsign));
+            foreach (['bbs_ha' => 255] as $field => $max) {
+                $value = self::clean_text($row[$field] ?? '', $max);
+                $clean[$field] = $value;
+            }
+            foreach (['at_callsign' => 1024, 'times' => 1024, 'connect_script' => 2048, 'bulletin_areas' => 4096, 'hierarchical_routes' => 4096, 'hr_routes' => 4096] as $field => $max) {
+                $clean[$field] = self::clean_area($row[$field] ?? '', $max);
+            }
+            $at_calls = preg_split('/\r\n|\r|\n/', $clean['at_callsign']) ?: [];
+            $clean['at_callsign'] = implode("\n", array_values(array_filter(array_map(static function ($call): string { return strtoupper(trim((string) $call)); }, $at_calls), static function (string $call): bool { return $call !== ''; })));
+            $time_rows = preg_split('/\r\n|\r|\n/', $clean['times']) ?: [];
+            $valid_times = [];
+            $invalid_times = false;
+            foreach ($time_rows as $window) {
+                $window = trim($window);
+                if ($window === '') { continue; }
+                if (!preg_match('/^([01][0-9]|2[0-3])[0-5][0-9]-([01][0-9]|2[0-3])[0-5][0-9]$/D', $window)) {
+                    $invalid_times = true;
+                    break;
+                }
+                $valid_times[] = $window;
+            }
+            if ($invalid_times) {
+                wp_safe_redirect(add_query_arg(['page' => self::FORWARDING_PAGE_SLUG, 'saved' => 'error'], admin_url('options-general.php')));
+                exit;
+            }
+            $clean['times'] = implode("\n", $valid_times ?: ['0100-2359']);
+            foreach (['interval' => [60,604800], 'reverse_interval' => [60,604800], 'max_block' => [1,65535], 'incoming_timeout' => [1,3600]] as $field => $limits) {
+                $value = self::bounded_integer($row[$field] ?? null, $limits[0], $limits[1]);
+                if ($value !== null) {
+                    $clean[$field] = $value;
+                }
+            }
+            foreach (['enabled','request_reverse','send_new_without_poll','fbb_blocked','personal_only','allow_binary','use_b1','use_b2','ctrl_z'] as $field) {
+                $clean[$field] = self::checkbox_value($row[$field] ?? null);
+            }
+            $existing[$key] = $clean;
+        }
+        update_option(self::FORWARDING_OPTION, $existing, false);
+        wp_safe_redirect(add_query_arg(['page' => self::FORWARDING_PAGE_SLUG, 'saved' => 1], admin_url('options-general.php')));
+        exit;
     }
 
     /** Register the separate packet-mail configuration option. */
