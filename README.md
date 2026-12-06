@@ -324,6 +324,8 @@ sudo tail -F /var/lib/cm-fido-packet/axip.jsonl | grep --line-buffered 'axip_tem
 
 ## Port 2 terminal services
 
+See the [Terminal User Guide](docs/Terminal-User-Guide.md) for the command reference, including BBS, FIDO, and sysop commands.
+
 ### Install the Telnet service
 
 Enable Amateur Radio Packet Mail and save a valid **NODECALL** in the general settings. Save **Packet Mail Settings → Port 2: Telnet Server** with **TCPPORT**, **FBBPORT**, and **MAXSESSIONS**. From the installed plugin directory, copy and edit the service template:

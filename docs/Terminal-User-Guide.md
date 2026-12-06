@@ -1,0 +1,127 @@
+# Terminal User Guide
+
+Use this guide when connected to a Fido For WordPress station. Type commands at the prompt and press Enter. Command names are case-insensitive. In the syntax below, square brackets mark optional arguments and words such as `tag` and `n` stand for values you supply.
+
+## Connect and sign in
+
+| Transport | How to connect |
+| --- | --- |
+| Telnet | Use the host and TCPPORT supplied by the station operator. Sign in with your imported packet callsign or approved linked WordPress username. Use the packet password or linked WordPress password, where configured. |
+| SSH | Use the host, SSH port, and key supplied by the operator. A mapped key opens the linked packet account. An unmapped key opens the guest menu. |
+| Interactive AX/IP | Connect to the station callsign using your packet client. Follow the station's login prompts when offered. |
+| BPQTermTCP | Use the station's FBBPORT in BPQTermTCP or QtTermTCP and sign in with your packet credentials. Use the client's Monitor menu for the Port 1 trace. |
+
+SSH encrypts the connection. Telnet and BPQTermTCP send credentials in cleartext. For server setup, see [Port 2 terminal services](../README.md#port-2-terminal-services) and [interactive login over AX/IP](../README.md#interactive-login-over-axip).
+
+## Find your way around
+
+```mermaid
+flowchart TD
+    Node["Node prompt"] -->|BBS| Inbox["Packet personal mail"]
+    Inbox -->|AREA tag| Bulletin["Packet bulletins"]
+    Node -->|FIDO| Netmail["FidoNet netmail"]
+    Netmail -->|AREA tag| Echo["FidoNet echomail"]
+    Node -->|CONNECT| Remote["Remote station"]
+```
+
+Use `?` or `HELP` for help in the current menu. In BBS, `AREA -` returns to packet personal mail. In FIDO, `NETMAIL` returns to private netmail. From either mail menu, `NODE` returns to the node prompt and `BYE` or `QUIT` closes the local session. While connected to a remote station, use `/DISCONNECT` to return locally.
+
+## Node commands
+
+| Command | What it does |
+| --- | --- |
+| `?`, `HELP`, `H` | Show node command help. |
+| `INFO`, `I` | Show the station's information text. |
+| `PORTS [1 or 2]`, `P [1 or 2]` | Show configured port names. Port 1 is AX/IP and Port 2 is the terminal service. |
+| `VERSION`, `V` | Show the installed plugin version. |
+| `USERS`, `U` | Show active authenticated terminal users by callsign and transport. Requires an authenticated packet identity. |
+| `NODES`, `N` | Show known NET/ROM destinations by alias with callsign, quality, and next hop. |
+| `NODES C` | Sort destinations by callsign. |
+| `NODES call-or-alias` | Filter by callsign or alias. An exact filter also shows known alternate neighbors. Use `*` or `?` for wildcard matches. |
+| `NODES VIA neighbor` | Show destinations reachable via the specified neighbor. |
+| `LINKS [peer or 1]`, `L [peer or 1]` | Show connected Port 1 links, with direction and link type. Supply a peer to filter the list. |
+| `ROUTES [peer or 1]`, `R [peer or 1]` | Show Port 1 neighbor routes, quality, routed node count, and link state. |
+| `ROUTES V [1]` | Show the route list with counts of received NODES broadcasts. |
+| `STATS`, `S` | Summarize Port 1 peers, connected links, known nodes, accepted frames, and transmitted information frames. |
+| `MHEARD port [pattern]`, `MH port [pattern]`, `M port [pattern]` | Show time elapsed since a station was last heard, as days, hours, minutes, and seconds. |
+| `MHU port [pattern]` | Show the last-heard time in UTC. Both heard commands require a port with MHEARD enabled and accept `*` and `?`. Port 1 tracks heard packet stations. Port 2 tracks authenticated terminal callsigns and transports. |
+| `MON 1` | Over Telnet or SSH, show live Port 1 frame metadata in UTC, including direction, callsigns, frame type, control byte, PID when present, and length. The feed pauses in BBS, FIDO, or a remote connection. |
+| `MON OFF`, `MON 0` | Stop the text monitor. |
+| `CONNECT [1] callsign-or-alias` | Open a remote packet connection through Port 1. `C`, `CON`, and `NC` use the same handler. Use `/DISCONNECT` to cancel a pending connection or return from an open one. |
+| `BBS` | Enter packet personal mail and bulletins. |
+| `FIDO` | Enter FidoNet private netmail and echomail. A guest is prompted to sign in. |
+| `BYE`, `QUIT`, `B`, `Q` | End the local session. |
+
+An approved linked WordPress packet profile is required for `NODES`, `LINKS`, `ROUTES`, `STATS`, `MHEARD`, `MHU`, `MON 1`, and `CONNECT`. The link and route displays depend on the current Port 1 status. The text monitor shows frame headers and lengths. Mail and terminal payloads are excluded. `CHAT` replies that the service is unavailable.
+
+## BBS — packet personal mail and bulletins
+
+Enter `BBS` from the node prompt. A new session starts in personal mail. Packet mailbox, area, and compose commands require an approved linked WordPress packet profile. Bulletin numbers belong to the selected area. Use the personal-mail variants to work with your inbox while a bulletin area remains selected.
+
+| Command | What it does |
+| --- | --- |
+| `?`, `HELP` | Show BBS help. Some BPQ-style entries are listed as pending. |
+| `AREAS` | List enabled bulletin area tags. |
+| `AREA` | Show the selected bulletin area or personal-mail context. |
+| `AREA tag` | Select an enabled bulletin area. |
+| `AREA -` | Return to personal mail. |
+| `L [n or first-last]`, `LR [n or first-last]` | List messages in the current inbox or area. `L` shows newest first and `LR` shows oldest first. |
+| `LL n` | Show the listing row for a message in the current inbox or area. |
+| `LM`, `LP`, `LMP` | List personal messages regardless of the selected area. Each accepts an optional number or range. |
+| `LB [n or first-last]` | List bulletins in the selected area. |
+| `R n`, `RP n` | Read a message in the current context with `R` or read a personal message with `RP`. |
+| `S` | Start a personal message or a bulletin according to the current selection. The personal form accepts the same optional address as `SP`. The bulletin form accepts the same optional route as `SB`. |
+| `SP [CALL[@ROUTE]]` | Compose packet personal mail. If no address is supplied, the terminal prompts for one. Supply a base callsign for new personal mail. |
+| `SB [@ROUTE]` | Compose a bulletin in the selected area. |
+| `SR n [@ROUTE]`, `SRP n [@ROUTE]` | Reply to a message in the current context or reply directly to personal mail. |
+| `HOMEBBS` | Show your profile's Home BBS. Change it in WordPress. |
+| `INFO` | Show station information. |
+| `A` | Clear pending BBS output. |
+| `X` | Toggle expert mode for this session. |
+| `NODE` | Return to the node prompt. |
+| `B`, `BYE`, `QUIT` | Log off. |
+
+Sending personal mail requires **Permit Email**. Posting bulletins requires **Allow Sending Bulls**, an enabled area, and bulletin posting enabled in Packet Mail settings. `CMSPASS` and `POLLRMS` report that CMS and RMS support are deferred.
+
+## FIDO — FidoNet netmail and echomail
+
+Enter `FIDO` from the node prompt. It opens your private netmail inbox. An approved packet identity can use its own FidoNet mailbox without a linked WordPress account. An account linked to WordPress shares mailbox and echomail state with the site.
+
+| Command | What it does |
+| --- | --- |
+| `?`, `HELP` | Show FIDO help. |
+| `NETMAIL` | Select the private inbox and restart the listing at its newest messages. |
+| `AREAS`, `AREAS MORE` | List enabled echomail areas and show your subscriptions. Use `AREAS MORE` for the next page. |
+| `AREA tag` | Select an enabled echomail area and restart its listing. |
+| `SUBSCRIBE`, `UNSUBSCRIBE` | Change your subscription to the selected area. |
+| `L` | List the next 20 messages in the current inbox or echomail area. An asterisk marks unread echomail. |
+| `R n` | Read a message using the number shown by `L` in the current context. Reading an echomail post updates its read state. |
+| `S` | Compose private netmail or post to the selected echomail area. |
+| `REPLY n` | Start a reply to a message in the current inbox or area. |
+| `NODE` | Return to the node prompt. |
+| `BYE`, `QUIT` | Log off. |
+
+For new netmail, enter the recipient's FTN address, name, subject, and message text. The terminal asks for your full name on first send if your mailbox identity has no sender name. Netmail uses the station's configured FTN origin and normal outbound routing. To post or reply in echomail, subscribe to the area first. The area's moderation rules apply.
+
+## Enter and submit a draft
+
+These controls apply in both BBS and FIDO.
+
+| Control | What it does |
+| --- | --- |
+| `/EX` on its own line or **Ctrl-Z** in the message body | Submit the draft. |
+| `/ABORT` on its own line | Discard the draft and return to the mail prompt. |
+
+The draft body accepts UTF-8 and is limited to 16,000 bytes. If delivery status comes back as unknown, check the outbox before resending.
+
+## Sysop commands
+
+These commands require an account with WordPress administrator access. The BBS commands also require an approved linked packet profile.
+
+| Menu | Command | What it does |
+| --- | --- | --- |
+| BBS | `FWD` | Show configured forwarding partners and their enabled or disabled state. Edit forwarding settings in WordPress. |
+| BBS | `EU callsign` | Show the enabled BBS, PMS, expert, personal-mail, and bulletin flags for an approved linked packet user. Edit flags in WordPress. |
+| FIDO | `QUEUE`, `QUEUE MORE` | Show queued or undelivered netmail by ID, destination, status, age, and last error when available. Use `QUEUE MORE` for the next page. The view provides delivery metadata. |
+
+BBS help also identifies `DOHOUSEKEEPING`, `EXPORT`, `IMPORT`, `REROUTEMSGS`, `SETNEXTMESSAGENUMBER`, `SHOWRMSPOLL`, and `UH` as having no terminal handler. `MHEARD <port> CLEAR`, `LINKS RESET`, `NODES ADD`, `NODES DEL`, and `ROUTES <call> <port> <quality>` remain deferred.
