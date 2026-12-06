@@ -288,12 +288,14 @@ final class CM_FIDO_Packet_Bulletins
 
     public static function add_admin_menu(): void
     {
-        add_options_page(
+        add_submenu_page(
+            CM_FIDO_Settings::PAGE_SLUG,
             __('Fido Packet Bulletin Quarantine', 'cm-fido'),
             __('Packet Bulletin Quarantine', 'cm-fido'),
             'manage_options',
             'cm-fido-packet-quarantine',
-            [self::class, 'render_quarantine_admin_page']
+            [self::class, 'render_quarantine_admin_page'],
+            5
         );
     }
 
@@ -348,7 +350,7 @@ final class CM_FIDO_Packet_Bulletins
             echo '</tbody></table>';
 
             if ($pages > 1) {
-                $base_url = add_query_arg('page', 'cm-fido-packet-quarantine', admin_url('options-general.php'));
+                $base_url = add_query_arg('page', 'cm-fido-packet-quarantine', admin_url('admin.php'));
                 echo '<nav class="tablenav"><div class="tablenav-pages">';
                 if ($page > 1) {
                     echo '<a class="button" href="' . esc_url(add_query_arg('paged', $page - 1, $base_url)) . '">' . esc_html__('Newer quarantined bulletins', 'cm-fido') . '</a> ';
@@ -430,7 +432,7 @@ final class CM_FIDO_Packet_Bulletins
         $pages = max(1, (int) ceil($total / $per_page));
         $page = min(max(1, absint($_GET['cm_fido_axip_page'] ?? 1)), $pages);
         $page_rows = array_slice($rows, ($page - 1) * $per_page, $per_page);
-        $base_url = add_query_arg('page', 'cm-fido-packet-quarantine', admin_url('options-general.php'));
+        $base_url = add_query_arg('page', 'cm-fido-packet-quarantine', admin_url('admin.php'));
         echo '<p><code>' . esc_html($resolved_directory) . '</code> · ' . esc_html(sprintf(_n('%s entry', '%s entries', $total, 'cm-fido'), number_format_i18n($total))) . '</p>';
         if (!$page_rows) {
             echo '<p>' . esc_html__('The AX/IP inbound spool is empty.', 'cm-fido') . '</p>';
@@ -464,7 +466,7 @@ final class CM_FIDO_Packet_Bulletins
                         'page' => 'cm-fido-packet-quarantine',
                         'cm_fido_axip_page' => $page,
                         'decode_axip' => (string) $row['record_id'],
-                    ], admin_url('options-general.php'));
+                    ], admin_url('admin.php'));
                     echo '<a class="button" href="' . esc_url($decode_url) . '">' . esc_html__('Decode Packet', 'cm-fido') . '</a>';
                 } else {
                     echo '—';
@@ -523,7 +525,7 @@ final class CM_FIDO_Packet_Bulletins
             $result['error'] === ''
                 ? ['page' => 'cm-fido-packet-quarantine', 'axip_cleanup_removed' => $result['removed']]
                 : ['page' => 'cm-fido-packet-quarantine', 'axip_cleanup_error' => 1],
-            admin_url('options-general.php')
+            admin_url('admin.php')
         );
         wp_safe_redirect($url);
         exit;
@@ -786,7 +788,7 @@ final class CM_FIDO_Packet_Bulletins
         $back_url = add_query_arg([
             'page' => 'cm-fido-packet-quarantine',
             'cm_fido_axip_page' => max(1, absint($_GET['cm_fido_axip_page'] ?? 1)),
-        ], admin_url('options-general.php'));
+        ], admin_url('admin.php'));
         echo '<p><a class="button" href="' . esc_url($back_url) . '">← ' . esc_html__('Back to AX/IP inbound spool', 'cm-fido') . '</a></p>';
         echo '<dl class="cm-fido-axip-record-summary">';
         foreach ([

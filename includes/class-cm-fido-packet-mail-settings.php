@@ -129,20 +129,22 @@ final class CM_FIDO_Packet_Mail_Settings
             return;
         }
         add_submenu_page(
-            'options-general.php',
+            CM_FIDO_Settings::PAGE_SLUG,
             __('Packet Mail Settings', 'cm-fido'),
             __('Packet Mail', 'cm-fido'),
             'manage_options',
             self::PAGE_SLUG,
-            [self::class, 'render_page']
+            [self::class, 'render_page'],
+            2
         );
         add_submenu_page(
-            'options-general.php',
+            CM_FIDO_Settings::PAGE_SLUG,
             __('Packet BBS Forwarding', 'cm-fido'),
             __('Packet BBS Forwarding', 'cm-fido'),
             'manage_options',
             self::FORWARDING_PAGE_SLUG,
-            [self::class, 'render_forwarding_page']
+            [self::class, 'render_forwarding_page'],
+            4
         );
     }
 
@@ -493,12 +495,12 @@ final class CM_FIDO_Packet_Mail_Settings
         $submitted = isset($_POST['partner']) && is_array($_POST['partner']) ? wp_unslash($_POST['partner']) : [];
         $clean = self::sanitize_forwarding_partner($submitted, $call, $stored);
         if (!$clean) {
-            wp_safe_redirect(add_query_arg(['page' => self::FORWARDING_PAGE_SLUG, 'saved' => 'error'], admin_url('options-general.php')));
+            wp_safe_redirect(add_query_arg(['page' => self::FORWARDING_PAGE_SLUG, 'saved' => 'error'], admin_url('admin.php')));
             exit;
         }
         $existing[$key] = $clean;
         update_option(self::FORWARDING_OPTION, $existing, false);
-        wp_safe_redirect(add_query_arg(['page' => self::FORWARDING_PAGE_SLUG, 'saved' => 1], admin_url('options-general.php')));
+        wp_safe_redirect(add_query_arg(['page' => self::FORWARDING_PAGE_SLUG, 'saved' => 1], admin_url('admin.php')));
         exit;
     }
 

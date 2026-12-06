@@ -310,7 +310,7 @@ final class CM_FIDO_BPQ_Import
                 foreach (self::profile_flags($identity->source_flags === null ? null : (int) $identity->source_flags) as $key => $enabled) {
                     if ($enabled && isset($flag_labels[$key])) { $active_flags[] = $flag_labels[$key]; }
                 }
-                $edit_url = add_query_arg(['page' => 'cm-fido-packet-users', 'edit_bpq' => (int) $identity->id], admin_url('options-general.php'));
+                $edit_url = add_query_arg(['page' => 'cm-fido-packet-users', 'edit_bpq' => (int) $identity->id], admin_url('admin.php'));
                 echo '<tr><td><strong>' . esc_html((string) $identity->callsign) . '</strong><br /><a href="' . esc_url($edit_url) . '">' . esc_html__('Edit imported record', 'cm-fido') . '</a></td><td>' . esc_html((string) $identity->full_name) . '</td><td>' . esc_html((string) $identity->home_bbs) . '</td><td>' . esc_html((string) $identity->qra) . '</td><td>' . esc_html((string) $identity->postal_code) . '</td><td>' . esc_html($identity->source_flags === null ? '—' : (string) $identity->source_flags) . '</td><td>';
                 if ($account) {
                     echo '<a href="' . esc_url(get_edit_user_link($linked)) . '">' . esc_html($account->user_login) . '</a>';
@@ -353,7 +353,7 @@ final class CM_FIDO_BPQ_Import
             'number' => 2000,
         ]);
         $notice = sanitize_key((string) ($_GET['bpq_saved'] ?? ''));
-        $back_url = admin_url('options-general.php?page=cm-fido-packet-users');
+        $back_url = admin_url('admin.php?page=cm-fido-packet-users');
         echo '<section class="postbox" style="padding:1rem;margin:1rem 0">';
         echo '<h2>' . esc_html(sprintf(__('Edit imported BPQ user: %s', 'cm-fido'), (string) $identity->callsign)) . '</h2>';
         if ($notice === '1') {
@@ -483,7 +483,7 @@ final class CM_FIDO_BPQ_Import
 
     private static function redirect_identity_editor(int $identity_id, string $status): void
     {
-        wp_safe_redirect(add_query_arg(['page' => 'cm-fido-packet-users', 'edit_bpq' => $identity_id, 'bpq_saved' => $status], admin_url('options-general.php')));
+        wp_safe_redirect(add_query_arg(['page' => 'cm-fido-packet-users', 'edit_bpq' => $identity_id, 'bpq_saved' => $status], admin_url('admin.php')));
         exit;
     }
 
@@ -795,7 +795,7 @@ final class CM_FIDO_BPQ_Import
     private static function finish(array $result): void
     {
         set_transient('cm_fido_bpq_import_result_' . get_current_user_id(), $result, MINUTE_IN_SECONDS);
-        wp_safe_redirect(admin_url('options-general.php?page=cm-fido-packet-users'));
+        wp_safe_redirect(admin_url('admin.php?page=cm-fido-packet-users'));
         exit;
     }
 

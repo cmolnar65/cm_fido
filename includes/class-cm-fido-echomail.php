@@ -149,7 +149,7 @@ final class CM_FIDO_EchoMail
                 ? __('BACKBONE.NA area list refreshed.', 'cm-fido')
                 : __('BACKBONE.NA could not be refreshed. The previous cached list was kept.', 'cm-fido'),
         ], MINUTE_IN_SECONDS);
-        wp_safe_redirect(admin_url('options-general.php?page=cm-fido-echomail'));
+        wp_safe_redirect(admin_url('admin.php?page=cm-fido-echomail'));
         exit;
     }
 
@@ -513,7 +513,7 @@ final class CM_FIDO_EchoMail
             'SELECT COUNT(*) FROM ' . self::quarantine_table() . ' WHERE area_tag=%s AND reason=\'unknown_area\'',
             $area_tag
         ));
-        $url = admin_url('options-general.php?page=cm-fido-echomail');
+        $url = admin_url('admin.php?page=cm-fido-echomail');
         if ($count > 0) {
             $subject = sprintf(__('Unknown echomail area: %s', 'cm-fido'), $area_tag);
             $body = sprintf(
@@ -1922,7 +1922,15 @@ final class CM_FIDO_EchoMail
 
     public static function add_admin_menu(): void
     {
-        add_options_page(__('Fido Echomail Areas', 'cm-fido'), __('Fido Echomail Areas', 'cm-fido'), 'manage_options', 'cm-fido-echomail', [self::class, 'render_admin_page']);
+        add_submenu_page(
+            CM_FIDO_Settings::PAGE_SLUG,
+            __('Fido Echomail Areas', 'cm-fido'),
+            __('Echomail Areas', 'cm-fido'),
+            'manage_options',
+            'cm-fido-echomail',
+            [self::class, 'render_admin_page'],
+            1
+        );
     }
 
     public static function render_admin_page(): void
@@ -2113,7 +2121,7 @@ final class CM_FIDO_EchoMail
             'type' => !empty($result['success']) ? 'success' : 'error',
             'message' => (string) ($result['message'] ?? __('The AreaFix request could not be queued.', 'cm-fido')),
         ], MINUTE_IN_SECONDS);
-        wp_safe_redirect(admin_url('options-general.php?page=cm-fido-echomail'));
+        wp_safe_redirect(admin_url('admin.php?page=cm-fido-echomail'));
         exit;
     }
 
@@ -2210,7 +2218,7 @@ final class CM_FIDO_EchoMail
                 wp_die(esc_html__('Area could not be added. The area tag may already be in use.', 'cm-fido'), '', ['response' => 400]);
             }
         }
-        wp_safe_redirect(admin_url('options-general.php?page=cm-fido-echomail'));
+        wp_safe_redirect(admin_url('admin.php?page=cm-fido-echomail'));
         exit;
     }
 
@@ -2267,7 +2275,7 @@ final class CM_FIDO_EchoMail
                 self::schedule_outbound_queue();
             }
         }
-        wp_safe_redirect(admin_url('options-general.php?page=cm-fido-echomail'));
+        wp_safe_redirect(admin_url('admin.php?page=cm-fido-echomail'));
         exit;
     }
 
@@ -2344,7 +2352,7 @@ final class CM_FIDO_EchoMail
         if ($unknown_area_tag !== null) {
             self::refresh_unknown_area_notice($unknown_area_tag);
         }
-        wp_safe_redirect(admin_url('options-general.php?page=cm-fido-echomail'));
+        wp_safe_redirect(admin_url('admin.php?page=cm-fido-echomail'));
         exit;
     }
 
@@ -2363,7 +2371,7 @@ final class CM_FIDO_EchoMail
             wp_die(esc_html__('Unknown-area quarantine records could not be deleted.', 'cm-fido'), '', ['response' => 500]);
         }
         self::refresh_unknown_area_notice($tag);
-        wp_safe_redirect(admin_url('options-general.php?page=cm-fido-echomail'));
+        wp_safe_redirect(admin_url('admin.php?page=cm-fido-echomail'));
         exit;
     }
 

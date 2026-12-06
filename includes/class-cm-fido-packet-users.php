@@ -901,12 +901,13 @@ final class CM_FIDO_Packet_Users
             return;
         }
         add_submenu_page(
-            'options-general.php',
+            CM_FIDO_Settings::PAGE_SLUG,
             __('Packet Users', 'cm-fido'),
             __('Packet Users', 'cm-fido'),
             'manage_options',
             'cm-fido-packet-users',
-            [self::class, 'render_admin_page']
+            [self::class, 'render_admin_page'],
+            3
         );
     }
 
@@ -1065,7 +1066,7 @@ final class CM_FIDO_Packet_Users
         $data['aprs_mail_for_ssid'] = self::clean_text((string) wp_unslash($_POST['aprs_mail_for_ssid'] ?? ''), 2);
         $data['updated_at'] = current_time('mysql', true);
         $wpdb->update(self::profiles_table(), $data, ['user_id' => $user_id]);
-        wp_safe_redirect(admin_url('options-general.php?page=cm-fido-packet-users'));
+        wp_safe_redirect(admin_url('admin.php?page=cm-fido-packet-users'));
         exit;
     }
 
@@ -1136,7 +1137,7 @@ final class CM_FIDO_Packet_Users
             $identity = CM_FIDO_BPQ_Import::find_identity((string) $pending->callsign);
             CM_FIDO_BPQ_Import::adopt_echo_reader((int) ($identity->id ?? 0), $user_id);
         }
-        wp_safe_redirect(admin_url('options-general.php?page=cm-fido-packet-users'));
+        wp_safe_redirect(admin_url('admin.php?page=cm-fido-packet-users'));
         exit;
     }
 
@@ -1161,7 +1162,7 @@ final class CM_FIDO_Packet_Users
             'rejected_at' => $approved ? null : current_time('mysql', true),
             'updated_at' => current_time('mysql', true),
         ], ['user_id' => $user_id]);
-        wp_safe_redirect(admin_url('options-general.php?page=cm-fido-packet-users'));
+        wp_safe_redirect(admin_url('admin.php?page=cm-fido-packet-users'));
         exit;
     }
 

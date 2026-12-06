@@ -18,6 +18,7 @@ final class CM_FIDO_Settings
     const MAPPINGS_OPTION_NAME = 'cm_fido_user_mappings';
     const OPTION_GROUP = 'cm_fido_settings_group';
     const PAGE_SLUG = 'cm-fido-settings';
+    private static string $admin_page_hook = '';
     private const POLL_CRON_HOOK = 'cm_fido_scheduled_binkp_poll';
 
     /**
@@ -28,6 +29,7 @@ final class CM_FIDO_Settings
     public static function init(): void
     {
         add_action('admin_menu', [self::class, 'add_menu']);
+        add_action('admin_init', [self::class, 'redirect_legacy_admin_page']);
         add_action('admin_init', [self::class, 'register_settings']);
         add_action('admin_post_cm_fido_save_nodes', [self::class, 'save_nodes']);
         add_action('admin_post_cm_fido_save_routes', [self::class, 'save_routes']);
@@ -72,13 +74,49 @@ final class CM_FIDO_Settings
      */
     public static function add_menu(): void
     {
-        add_options_page(
+        self::$admin_page_hook = add_menu_page(
             __('Fido For WordPress', 'cm-fido'),
-            __('Fido For WordPress', 'cm-fido'),
+            __('CM-FidoPacket', 'cm-fido'),
             'manage_options',
             self::PAGE_SLUG,
-            [self::class, 'render_page']
+            [self::class, 'render_page'],
+            'dashicons-networking'
         );
+        add_submenu_page(
+            self::PAGE_SLUG,
+            __('Fido For WordPress', 'cm-fido'),
+            __('General Settings', 'cm-fido'),
+            'manage_options',
+            self::PAGE_SLUG
+        );
+    }
+
+    public static function admin_page_hook(): string
+    {
+        return self::$admin_page_hook;
+    }
+
+    /** Route bookmarks for the former Settings submenu to the same plugin screen. */
+    public static function redirect_legacy_admin_page(): void
+    {
+        global $pagenow;
+
+        $page = isset($_GET['page']) && is_string($_GET['page']) ? wp_unslash($_GET['page']) : '';
+        if ($pagenow !== 'options-general.php' || ($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET'
+            || !current_user_can('manage_options') || !in_array($page, [
+                self::PAGE_SLUG,
+                'cm-fido-echomail',
+                CM_FIDO_Packet_Mail_Settings::PAGE_SLUG,
+                'cm-fido-packet-users',
+                CM_FIDO_Packet_Mail_Settings::FORWARDING_PAGE_SLUG,
+                'cm-fido-packet-quarantine',
+            ], true)) {
+            return;
+        }
+
+        $args = map_deep(wp_unslash($_GET), 'sanitize_text_field');
+        wp_safe_redirect(add_query_arg(urlencode_deep($args), admin_url('admin.php')));
+        exit;
     }
 
     /**
@@ -1154,7 +1192,7 @@ final class CM_FIDO_Settings
      */
     public static function card_url(string $card): string
     {
-        return add_query_arg(['page' => self::PAGE_SLUG, 'card' => $card], admin_url('options-general.php')) . '#cm-fido-' . $card;
+        return add_query_arg(['page' => self::PAGE_SLUG, 'card' => $card], admin_url('admin.php')) . '#cm-fido-' . $card;
     }
 
     private static function open_card(string $card, string $label, string $active): void

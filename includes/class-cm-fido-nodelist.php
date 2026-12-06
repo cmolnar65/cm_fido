@@ -228,7 +228,7 @@ final class CM_FIDO_Nodelist
     /** Load the small script used to search the directory from peer settings. */
     public static function enqueue_admin_script(string $hook_suffix): void
     {
-        if ($hook_suffix !== 'settings_page_' . CM_FIDO_Settings::PAGE_SLUG) {
+        if ($hook_suffix !== CM_FIDO_Settings::admin_page_hook()) {
             return;
         }
         wp_enqueue_script(
