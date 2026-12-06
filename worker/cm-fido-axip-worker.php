@@ -19,6 +19,7 @@ const CM_FIDO_AXIP_SPOOL_CLEANUP_INTERVAL = 900;
 
 require_once dirname(__DIR__) . '/includes/class-cm-fido-axip-spool-control.php';
 require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
+require_once __DIR__ . '/cm-fido-ax25-frame.php';
 require_once __DIR__ . '/class-cm-fido-axip-tcp.php';
 require_once __DIR__ . '/class-cm-fido-ax25-terminal-bridge.php';
 require_once __DIR__ . '/class-cm-fido-packet-terminal-auth.php';
@@ -246,23 +247,7 @@ function cm_fido_axip_build_nodes_frame(string $localCall, string $payload): ?st
 
 function cm_fido_axip_decode_address(string $field): ?string
 {
-    if (strlen($field) !== 7) {
-        return null;
-    }
-    $call = '';
-    for ($index = 0; $index < 6; $index++) {
-        $character = chr(ord($field[$index]) >> 1);
-        if (!preg_match('/^[A-Z0-9 ]$/', $character)) {
-            return null;
-        }
-        $call .= $character;
-    }
-    $call = rtrim($call);
-    if ($call === '' || !preg_match('/^[A-Z0-9]{1,6}$/', $call)) {
-        return null;
-    }
-    $ssid = (ord($field[6]) >> 1) & 0x0F;
-    return $call . ($ssid > 0 ? '-' . $ssid : '');
+    return cm_fido_ax25_decode_address($field);
 }
 
 /** Validate the AX.25 FCS and address chain; return only safe frame metadata. */
@@ -275,35 +260,7 @@ function cm_fido_axip_inspect_frame(string $datagram): array
     if (cm_fido_axip_crc($datagram) !== CM_FIDO_AXIP_FCS_RESIDUE) {
         cm_fido_axip_fail('AX.25 frame FCS check failed.');
     }
-    $frame = substr($datagram, 0, -2);
-    $offset = 0;
-    $addresses = [];
-    $extension = false;
-    while (!$extension && count($addresses) < CM_FIDO_AXIP_MAX_ADDRESSES) {
-        if (strlen($frame) < $offset + 7) {
-            cm_fido_axip_fail('AX.25 address chain is truncated.');
-        }
-        $field = substr($frame, $offset, 7);
-        $address = cm_fido_axip_decode_address($field);
-        if ($address === null) {
-            cm_fido_axip_fail('AX.25 address field is invalid.');
-        }
-        $addresses[] = $address;
-        $extension = (ord($field[6]) & 1) === 1;
-        $offset += 7;
-    }
-    if (!$extension || count($addresses) < 2 || strlen($frame) <= $offset) {
-        cm_fido_axip_fail('AX.25 frame has an incomplete address or control field.');
-    }
-    return [
-        'frame' => $frame,
-        'frame_bytes' => strlen($frame),
-        'destination' => $addresses[0],
-        'source' => $addresses[1],
-        'digipeaters' => array_slice($addresses, 2),
-        'control' => ord($frame[$offset]),
-        'address_count' => count($addresses),
-    ];
+    return cm_fido_ax25_inspect_frame(substr($datagram, 0, -2), CM_FIDO_AXIP_MAX_ADDRESSES);
 }
 
 function cm_fido_axip_callsign(string $value): ?string

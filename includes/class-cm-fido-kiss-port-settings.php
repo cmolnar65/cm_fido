@@ -24,6 +24,23 @@ final class CM_FIDO_KISS_Port_Settings
         return $ports;
     }
 
+    public static function stateDirectory(): string
+    {
+        return defined('CM_FIDO_KISS_STATE_DIR') ? (string) CM_FIDO_KISS_STATE_DIR : '/var/lib/cm-fido-kiss';
+    }
+
+    private static function liveStatus(): array
+    {
+        $path = self::stateDirectory() . '/status.json';
+        $contents = @file_get_contents($path, false, null, 0, 524288);
+        $snapshot = is_string($contents) ? json_decode($contents, true) : null;
+        $updated = is_array($snapshot) && is_string($snapshot['updated_at'] ?? null) ? strtotime($snapshot['updated_at']) : false;
+        if ($updated === false || $updated < time() - 10 || empty($snapshot['running']) || !is_array($snapshot['ports'] ?? null)) {
+            return [];
+        }
+        return array_column(array_filter($snapshot['ports'], 'is_array'), null, 'port');
+    }
+
     private static function numberFields(): array
     {
         return [
@@ -96,7 +113,7 @@ final class CM_FIDO_KISS_Port_Settings
         $label = sanitize_text_field(self::text($input, 'id'));
         $port['id'] = wp_html_excerpt($label, 80);
 
-        foreach (['enabled', 'apply_kiss_settings', 'fulldup'] as $key) {
+        foreach (['enabled', 'listen_only', 'apply_kiss_settings', 'fulldup'] as $key) {
             $port[$key] = self::text($input, $key) === '1' ? 1 : 0;
         }
         $digiflag = self::text($input, 'digiflag');
@@ -177,10 +194,11 @@ final class CM_FIDO_KISS_Port_Settings
                     <p><?php echo esc_html($notice['error'] !== '' ? $notice['error'] : __('KISS port settings saved.', 'cm-fido')); ?></p>
                 </div>
             <?php endif; ?>
-            <p><?php esc_html_e('Configure each remote Dire Wolf TCP KISS channel as a logical Port 3 or higher. These cards save settings for the planned KISS worker.', 'cm-fido'); ?></p>
+            <p><?php esc_html_e('Configure each remote Dire Wolf TCP KISS channel as a logical Port 3 or higher. The KISS receive worker loads saved cards when it starts.', 'cm-fido'); ?></p>
             <?php
+            $status = self::liveStatus();
             foreach ($ports as $port) {
-                self::renderCard($port);
+                self::renderCard($port, false, $status[$port['portnum']] ?? []);
             }
             for ($next = 3; $next <= 255 && isset($ports[$next]); $next++) {
                 // Select the first unassigned logical port.
@@ -193,7 +211,7 @@ final class CM_FIDO_KISS_Port_Settings
         <?php
     }
 
-    private static function renderCard(array $port, bool $new = false): void
+    private static function renderCard(array $port, bool $new = false, array $status = []): void
     {
         $original = $new ? 0 : (int) $port['portnum'];
         $prefix = 'cm-fido-kiss-' . $original . '-';
@@ -210,6 +228,9 @@ final class CM_FIDO_KISS_Port_Settings
                 <?php wp_nonce_field(self::ACTION); ?>
                 <p><label><input type="checkbox" name="kiss_port[enabled]" value="1" <?php checked(!empty($port['enabled'])); ?>> <?php esc_html_e('Enable this KISS port', 'cm-fido'); ?></label></p>
 
+                <p><label><input type="checkbox" name="kiss_port[listen_only]" value="1" <?php checked(!empty($port['listen_only'])); ?>> <?php esc_html_e('Listen only', 'cm-fido'); ?></label></p>
+                <p class="description"><?php esc_html_e('Receive and log AX.25 traffic while suppressing outbound frames and modem settings on this KISS channel.', 'cm-fido'); ?></p>
+
                 <h3><?php esc_html_e('Connection', 'cm-fido'); ?></h3>
                 <?php self::renderNumber($prefix, 'portnum', $port); ?>
                 <p><label for="<?php echo esc_attr($prefix . 'id'); ?>"><?php esc_html_e('Port label (ID)', 'cm-fido'); ?></label>
@@ -220,6 +241,9 @@ final class CM_FIDO_KISS_Port_Settings
                 self::renderNumber($prefix, 'tcpport', $port);
                 self::renderNumber($prefix, 'channel', $port);
                 ?>
+                <?php if (!$new) {
+                    self::renderStatus($port, $status);
+                } ?>
                 <p><strong><?php esc_html_e('MHEARD', 'cm-fido'); ?></strong> <?php esc_html_e('Persistent heard logging is required for every KISS port.', 'cm-fido'); ?></p>
 
                 <h3><?php esc_html_e('AX.25 link and timing', 'cm-fido'); ?></h3>
@@ -255,6 +279,41 @@ final class CM_FIDO_KISS_Port_Settings
             </form>
         </details>
         <?php
+    }
+
+    private static function renderStatus(array $port, array $status): void
+    {
+        if ($status !== [] && (($status['host'] ?? '') !== $port['host']
+            || ($status['tcpport'] ?? null) !== $port['tcpport'] || ($status['channel'] ?? null) !== $port['channel']
+            || ($status['listen_only'] ?? null) !== !empty($port['listen_only']) || empty($port['enabled']))) {
+            echo '<p>' . esc_html__('The worker is still using an earlier configuration for this port. Restart the KISS worker.', 'cm-fido') . '</p>';
+            return;
+        }
+        $states = [
+            'waiting' => __('Waiting to retry', 'cm-fido'),
+            'resolving' => __('Resolving hostname', 'cm-fido'),
+            'connecting' => __('Connecting', 'cm-fido'),
+            'connected' => __('Connected', 'cm-fido'),
+        ];
+        $state = empty($port['enabled']) ? __('Disabled', 'cm-fido')
+            : ($states[$status['connection_state'] ?? ''] ?? __('No recent worker status', 'cm-fido'));
+        ?>
+        <p><strong><?php esc_html_e('Connection status', 'cm-fido'); ?></strong> <?php echo esc_html($state); ?></p>
+        <?php if (!empty($status['resolved_address'])): ?>
+            <p><?php echo esc_html(sprintf(__('Resolved address: %s', 'cm-fido'), $status['resolved_address'])); ?></p>
+        <?php endif; ?>
+        <?php if (isset($status['retry_in_seconds'])): ?>
+            <p><?php echo esc_html(sprintf(__('Next retry in %d seconds at the time of the snapshot.', 'cm-fido'), $status['retry_in_seconds'])); ?></p>
+        <?php endif; ?>
+        <?php if (!empty($status['last_error'])): ?>
+            <p><?php echo esc_html($status['last_error']); ?></p>
+        <?php endif; ?>
+        <?php if (!empty($status['last_heard']['source'])): ?>
+            <p><?php echo esc_html(sprintf(__('Last heard: %1$s at %2$s', 'cm-fido'), $status['last_heard']['source'], $status['last_heard']['received_at'])); ?></p>
+        <?php endif; ?>
+        <?php if (!empty($status['mheard_error'])): ?>
+            <p><?php echo esc_html($status['mheard_error']); ?></p>
+        <?php endif;
     }
 
     private static function renderNumber(string $prefix, string $key, array $port): void

@@ -1,0 +1,24 @@
+[Unit]
+Description=Fido For WordPress TCP KISS receive worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+UMask=0027
+StateDirectory=cm-fido-kiss
+StateDirectoryMode=0750
+Environment=WP_ROOT=/var/www/wordpress
+Environment=WP_SERVER_NAME=example.com
+ExecStart=/usr/bin/php /var/www/wordpress/wp-content/plugins/cm_fido/worker/cm-fido-kiss-worker.php
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

@@ -181,6 +181,7 @@ Save the settings in WordPress first. Restart only the installed services that u
 | **General Settings** — scheduled poll interval, outbound netmail routes, nodelist updates, recipient mappings, or BBS home page | No listener restart for these settings alone. WordPress uses them during requests or scheduled work. If the same save also changes inbound peer credentials, restart BinkP as above. |
 | **Packet Mail** — Port 1 listener ports, MAPs, NET/ROM or INP3 options, AX.25 timers, or raw-IP settings | `cm-fido-axip`. If you also change a port name or heard setting displayed by the terminals, restart `cm-fido-telnet` as well. |
 | **Packet Mail** — shared station callsign, alias, welcome or information text, port labels, or MHEARD on either port | Both `cm-fido-axip` and `cm-fido-telnet` if installed. They each load settings for their terminal entry points. |
+| **Packet Mail** — KISS port cards, including Listen only and modem parameter settings | Restart `cm-fido-kiss` after saving. |
 | **Packet Mail** — Port 2 **TCPPORT**, **FBBPORT**, **MAXSESSIONS**, **LOGGING**, or **CloseOnDisconnect** | `cm-fido-telnet`. It also serves the local bridge used by SSH. |
 | **Packet Mail** — Packet Chat enabled or direct BBS or Chat destination callsigns | Restart `cm-fido-axip` and `cm-fido-telnet` where installed. Reconnect existing SSH terminal sessions. WordPress applies the chat setting on the next request. |
 | **Packet Mail** — BPQ Chat link mode, alias, or peer list | Restart `cm-fido-axip`. |
@@ -233,7 +234,25 @@ For the HF example, choose logical **Port 4**, enter a label and the Dire Wolf h
 
 Set the AX.25 link timers and window per port. **FRACK** and **RESPTIME** are in milliseconds. The KISS modem timing fields use 10 ms increments. Leave **Apply these KISS parameters on each connection** unchecked to use the values configured in Dire Wolf. MHEARD is a persistent logging requirement for every KISS port and has no off switch.
 
-This stage saves and validates the cards. TCP connections, DNS reconnection, RF operation, and MHEARD recording will be added with the KISS worker.
+**Listen only** receives and logs frames on that logical port and suppresses all writes for its KISS channel, including parameter commands. Another enabled channel on the same TCP endpoint can still use its own settings. Listen only controls this worker. Other applications connected to Dire Wolf are configured separately.
+
+### Install the TCP KISS receive worker
+
+The service uses the existing KISS cards, makes outbound TCP connections to Dire Wolf, and uses no inbound listener. Use a private network or VPN for a remote modem. Hostname lookups use the Linux system resolver through `/usr/bin/getent` and PHP `proc_open`. The worker resolves a hostname at startup and before each reconnect cycle. A healthy connection stays on its current address. The system resolver's DNS cache still applies.
+
+From the installed plugin directory, copy the unit and set the service's WordPress path, site hostname, worker path, and service account.
+
+```sh
+sudo cp worker/cm-fido-kiss.service /etc/systemd/system/cm-fido-kiss.service
+sudoedit /etc/systemd/system/cm-fido-kiss.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now cm-fido-kiss
+sudo journalctl -u cm-fido-kiss -n 30 --no-pager
+```
+
+The unit creates `/var/lib/cm-fido-kiss` for the service account. Keep the worker and WordPress on accounts that can share read access to the status file. To relocate state, define `CM_FIDO_KISS_STATE_DIR` in `wp-config.php` and provide a writable directory outside the web root. The command-line `--state-dir` override is for running a standalone worker when a separate state path is needed.
+
+Open the port card for the current connection state and resolved address, or read `/var/lib/cm-fido-kiss/status.json`. Frame counters start at worker startup. Each logical port has its own append-only `mheard-port-<port>.jsonl` file with UTC timestamps, source and destination callsigns, and digipeater path. The history survives worker restarts and has no automatic expiration. The worker receives AX.25 and can send standard KISS parameter commands on eligible channels. Connected-mode operation, terminal port integration, and RF forwarding are later stages.
 
 ## WordPress administration screens
 

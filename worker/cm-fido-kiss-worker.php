@@ -1,0 +1,225 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/cm-fido-ax25-frame.php';
+require_once __DIR__ . '/class-cm-fido-kiss-tcp.php';
+
+if (PHP_SAPI !== 'cli') {
+    exit(1);
+}
+
+function cm_fido_kiss_log(string $event, array $fields = []): void
+{
+    fwrite(STDERR, json_encode(['time' => gmdate('c'), 'event' => $event] + $fields, JSON_INVALID_UTF8_SUBSTITUTE) . "\n");
+}
+
+function cm_fido_kiss_append(string $file, array $record): bool
+{
+    $line = json_encode($record, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) . "\n";
+    $out = @fopen($file, 'c+b');
+    if ($out === false) {
+        return false;
+    }
+    // The worker lock ensures that no second worker is appending in this directory.
+    if (fseek($out, 0, SEEK_END) !== 0 || ($end = ftell($out)) === false) {
+        fclose($out);
+        return false;
+    }
+    $ok = @fwrite($out, $line) === strlen($line) && @fflush($out);
+    if (!$ok) {
+        @ftruncate($out, $end);
+    }
+    fclose($out);
+    return $ok;
+}
+
+function cm_fido_kiss_last_heard(string $file, int $port): ?array
+{
+    $in = @fopen($file, 'rb');
+    if ($in === false) {
+        return null;
+    }
+    $stat = fstat($in);
+    $offset = max(0, ($stat['size'] ?? 0) - 8192);
+    $tail = fseek($in, $offset) === 0 ? fread($in, 8192) : false;
+    fclose($in);
+    if (!is_string($tail)) {
+        return null;
+    }
+    $lines = explode("\n", $tail);
+    if ($offset > 0) {
+        array_shift($lines);
+    }
+    foreach (array_reverse($lines) as $line) {
+        $record = json_decode($line, true);
+        if (is_array($record) && ($record['port'] ?? null) === $port
+            && isset($record['source'], $record['received_at'])) {
+            return $record;
+        }
+    }
+    return null;
+}
+
+function cm_fido_kiss_receive(string $directory, array &$ports, int $port, string $bytes): void
+{
+    $state = &$ports[$port];
+    try {
+        // Dire Wolf presents AX.25 bytes without the RF FCS.
+        $frame = cm_fido_ax25_inspect_frame($bytes);
+    } catch (RuntimeException $error) {
+        $state['rejected_frames']++;
+        return;
+    }
+    $state['received_frames']++;
+    $frame['received_at'] = gmdate('c');
+    $frame['port'] = $port;
+    $frame['channel'] = $state['channel'];
+    unset($frame['frame']);
+    $state['last_heard'] = $frame;
+    $error = cm_fido_kiss_append($directory . '/mheard-port-' . $port . '.jsonl', $frame)
+        ? null : 'Could not append to the MHEARD log.';
+    if ($error !== null && $state['mheard_error'] === null) {
+        cm_fido_kiss_log('mheard_write_failed', ['port' => $port, 'error' => $error]);
+    }
+    $state['mheard_error'] = $error;
+}
+
+function cm_fido_kiss_run(array $options): void
+{
+    $wp = $options['wp-path'] ?? (getenv('WP_ROOT') ?: dirname(__DIR__, 4));
+    $root = realpath($wp);
+    if ($root === false || !is_file($root . '/wp-load.php')) {
+        throw new RuntimeException('Set WP_ROOT or --wp-path to the directory containing wp-load.php.');
+    }
+    $server = $options['server-name'] ?? (getenv('WP_SERVER_NAME') ?: 'localhost');
+    $_SERVER['SERVER_NAME'] = $_SERVER['HTTP_HOST'] = $server;
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    $_SERVER['REQUEST_URI'] = '/';
+    $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+    $_SERVER['HTTPS'] = 'on';
+    require_once $root . '/wp-load.php';
+
+    if (!class_exists('CM_FIDO_KISS_Port_Settings')) {
+        throw new RuntimeException('Activate Fido For WordPress before starting the KISS worker.');
+    }
+    $system = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
+    if (empty($system['enable_packet_mail'])) {
+        cm_fido_kiss_log('packet_mail_disabled');
+        return;
+    }
+    $configured = CM_FIDO_KISS_Port_Settings::ports();
+    $directory = realpath($options['state-dir'] ?? CM_FIDO_KISS_Port_Settings::stateDirectory());
+    if ($directory === false || !is_dir($directory) || !is_writable($directory)
+        || $directory === $root || strpos($directory, $root . DIRECTORY_SEPARATOR) === 0) {
+        throw new RuntimeException('The KISS state directory must exist, be writable, and be outside WordPress.');
+    }
+    $lock = @fopen($directory . '/worker.lock', 'c');
+    if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
+        throw new RuntimeException('Could not lock the KISS state directory. Check for another worker.');
+    }
+
+    $groups = $ports = [];
+    foreach ($configured as $port) {
+        if (empty($port['enabled'])) {
+            continue;
+        }
+        $number = $port['portnum'];
+        $endpoint = $port['host'] . '/' . $port['tcpport'];
+        $channel = $port['channel'];
+        if (isset($groups[$endpoint][$channel])) {
+            throw new RuntimeException('Duplicate KISS endpoint and channel in stored configuration.');
+        }
+        $groups[$endpoint][$channel] = $port;
+        $ports[$number] = [
+            'port' => $number,
+            'id' => $port['id'],
+            'channel' => $channel,
+            'listen_only' => !empty($port['listen_only']),
+            'received_frames' => 0,
+            'rejected_frames' => 0,
+            'last_heard' => cm_fido_kiss_last_heard($directory . '/mheard-port-' . $number . '.jsonl', $number),
+            'mheard_error' => null,
+        ];
+    }
+    $connections = [];
+    $groupStatus = [];
+    foreach ($groups as $endpoint => $channels) {
+        $first = reset($channels);
+        $connections[$endpoint] = new CM_FIDO_KISS_TCP($first['host'], $first['tcpport'], $channels);
+    }
+
+    $stop = false;
+    if (function_exists('pcntl_async_signals')) {
+        pcntl_async_signals(true);
+        $handler = static function () use (&$stop): void {
+            $stop = true;
+        };
+        pcntl_signal(SIGTERM, $handler);
+        pcntl_signal(SIGINT, $handler);
+    }
+    $receive = static function (int $port, string $bytes) use ($directory, &$ports): void {
+        cm_fido_kiss_receive($directory, $ports, $port, $bytes);
+    };
+
+    $nextStatus = 0.0;
+    $statusError = false;
+    cm_fido_kiss_log('worker_started', ['ports' => array_keys($ports)]);
+    try {
+        do {
+            foreach ($connections as $endpoint => $connection) {
+                $now = hrtime(true) / 1e9;
+                $connection->tick($now, $receive);
+                $status = $connection->status($now);
+                $previous = $groupStatus[$endpoint] ?? [];
+                if (($previous['connection_state'] ?? null) !== $status['connection_state']
+                    || ($previous['last_error'] ?? null) !== $status['last_error']) {
+                    cm_fido_kiss_log('tcp_state', $status);
+                }
+                $groupStatus[$endpoint] = $status;
+            }
+            $now = hrtime(true) / 1e9;
+            if ($now >= $nextStatus || $stop) {
+                $snapshot = [];
+                foreach ($groups as $endpoint => $channels) {
+                    foreach ($channels as $port) {
+                        $snapshot[] = $ports[$port['portnum']] + $groupStatus[$endpoint];
+                    }
+                }
+                usort($snapshot, static fn(array $a, array $b): int => $a['port'] <=> $b['port']);
+                $statusPath = $directory . '/status.json';
+                $temporary = $statusPath . '.tmp';
+                $data = json_encode([
+                    'updated_at' => gmdate('c'), 'running' => !$stop && $connections !== [], 'ports' => $snapshot,
+                ], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+                $ok = @file_put_contents($temporary, $data . "\n") === strlen($data) + 1 && @rename($temporary, $statusPath);
+                if (!$ok && !$statusError) {
+                    cm_fido_kiss_log('status_write_failed');
+                }
+                $statusError = !$ok;
+                $nextStatus = $now + 1;
+            }
+            if (!$stop && $connections !== []) {
+                usleep(20000);
+            }
+        } while (!$stop && $connections !== []);
+    } finally {
+        foreach ($connections as $connection) {
+            $connection->close();
+        }
+        fclose($lock);
+        cm_fido_kiss_log('worker_stopped');
+    }
+}
+
+try {
+    umask(0027);
+    $options = getopt('', ['wp-path:', 'server-name:', 'state-dir:', 'help']);
+    if (isset($options['help'])) {
+        fwrite(STDOUT, "Usage: php cm-fido-kiss-worker.php [--wp-path=PATH] [--server-name=HOST] [--state-dir=PATH]\n");
+        exit(0);
+    }
+    cm_fido_kiss_run($options);
+} catch (Throwable $error) {
+    cm_fido_kiss_log('worker_error', ['error' => $error->getMessage()]);
+    exit(1);
+}
