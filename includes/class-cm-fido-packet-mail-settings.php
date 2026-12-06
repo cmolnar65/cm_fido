@@ -92,6 +92,20 @@ final class CM_FIDO_Packet_Mail_Settings
                     'netrom_crosslink' => 0,
                 ]],
             ],
+            'port2' => [
+                'portnum' => 2,
+                'port_id' => 'Telnet Server',
+                'driver' => 'TELNET',
+                'logging' => 1,
+                'cms' => 1,
+                'cmscall' => '',
+                'cmspass' => '',
+                'sshprt' => 8022,
+                'tcpport' => 8010,
+                'fbbport' => 8011,
+                'maxsessions' => 10,
+                'close_on_disconnect' => 1,
+            ],
         ];
     }
 
@@ -454,6 +468,19 @@ final class CM_FIDO_Packet_Mail_Settings
             return $old;
         }
 
+        // Each card submits only its own branch of the combined option.
+        $section = $input['settings_section'] ?? '';
+        if ($section === 'port1' || $section === 'port2') {
+            if (!isset($input[$section]) || !is_array($input[$section])) {
+                add_settings_error(self::OPTION_NAME, 'invalid_packet_port', __('The port settings were not saved because the submitted data was invalid.', 'cm-fido'));
+                return $old;
+            }
+            $old[$section] = $section === 'port1'
+                ? self::sanitize_port1($input[$section], $old[$section])
+                : self::sanitize_port2($input[$section], $old[$section]);
+            return $old;
+        }
+
         $clean = $old;
         foreach (['nodecall' => 9, 'locator' => 40, 'nodealias' => 10, 'mapcomment' => 250] as $key => $max) {
             $clean[$key] = self::clean_text($input[$key] ?? '', $max);
@@ -496,8 +523,18 @@ final class CM_FIDO_Packet_Mail_Settings
             $clean['idinterval'] = $interval;
         }
 
-        $port_input = isset($input['port1']) && is_array($input['port1']) ? $input['port1'] : [];
-        $port = $old['port1'];
+        // Keep compatibility with callers submitting the full settings array.
+        if (isset($input['port1']) && is_array($input['port1'])) {
+            $clean['port1'] = self::sanitize_port1($input['port1'], $old['port1']);
+        }
+        if (isset($input['port2']) && is_array($input['port2'])) {
+            $clean['port2'] = self::sanitize_port2($input['port2'], $old['port2']);
+        }
+        return $clean;
+    }
+
+    private static function sanitize_port1(array $port_input, array $port): array
+    {
         $port['portnum'] = 1;
         foreach (['port_id' => 80, 'type' => 40, 'dllname' => 80, 'quality' => 16, 'maxframe' => 16, 'frack' => 16, 'paclen' => 16, 'resptime' => 16, 'retries' => 16, 'unproto' => 64, 'bcall' => 16] as $key => $max) {
             $port[$key] = self::clean_text($port_input[$key] ?? '', $max);
@@ -517,9 +554,57 @@ final class CM_FIDO_Packet_Mail_Settings
         $port['broadcasts'] = self::clean_text_rows($port_input['broadcasts'] ?? [], 16, 100, true);
         $port['udp_ports'] = self::clean_udp_ports($port_input['udp_ports'] ?? []);
         $port['maps'] = self::clean_maps($port_input['maps'] ?? []);
-        $clean['port1'] = $port;
+        return $port;
+    }
 
-        return $clean;
+    private static function sanitize_port2(array $input, array $port): array
+    {
+        $port['portnum'] = 2;
+        $port['driver'] = 'TELNET';
+        $port['port_id'] = self::clean_text($input['port_id'] ?? '', 80);
+        foreach (['logging', 'cms', 'close_on_disconnect'] as $key) {
+            $port[$key] = self::checkbox_value($input[$key] ?? null);
+        }
+        $callsign = is_string($input['cmscall'] ?? null) ? strtoupper(trim($input['cmscall'])) : null;
+        if ($callsign === '' || ($callsign !== null && preg_match('/^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$/D', $callsign))) {
+            $port['cmscall'] = $callsign;
+        } else {
+            add_settings_error(self::OPTION_NAME, 'invalid_cmscall', __('CMSCALL must be blank or a callsign with an optional SSID from 0 to 15. The previous value was kept.', 'cm-fido'));
+        }
+
+        $listeners = [];
+        foreach (['sshprt' => 1, 'tcpport' => 1, 'fbbport' => 0] as $key => $minimum) {
+            $value = self::bounded_integer($input[$key] ?? null, $minimum, 65535);
+            if ($value === null) {
+                add_settings_error(self::OPTION_NAME, 'invalid_' . $key, sprintf(__('The value for %s is invalid. The previous value was kept.', 'cm-fido'), strtoupper($key)));
+            }
+            $listeners[$key] = $value ?? $port[$key];
+        }
+        $active_ports = array_filter($listeners);
+        if (count($active_ports) === count(array_unique($active_ports))) {
+            $port = array_replace($port, $listeners);
+        } else {
+            add_settings_error(self::OPTION_NAME, 'duplicate_port2_listeners', __('SSHPRT, TCPPORT, and any enabled FBBPORT must use different ports. The previous listener ports were kept.', 'cm-fido'));
+        }
+
+        $maxsessions = self::bounded_integer($input['maxsessions'] ?? null, 1, 26);
+        if ($maxsessions === null) {
+            add_settings_error(self::OPTION_NAME, 'invalid_maxsessions', __('MAXSESSIONS must be between 1 and 26. The previous value was kept.', 'cm-fido'));
+        } else {
+            $port['maxsessions'] = $maxsessions;
+        }
+
+        $password = $input['cmspass'] ?? '';
+        if (self::checkbox_value($input['clear_cmspass'] ?? null)) {
+            $port['cmspass'] = '';
+        } elseif ($password !== '') {
+            if (is_string($password) && strlen($password) <= 255 && !preg_match('/[\x00-\x1F\x7F]/', $password)) {
+                $port['cmspass'] = $password;
+            } else {
+                add_settings_error(self::OPTION_NAME, 'invalid_cmspass', __('CMSPASS must be a single line of up to 255 bytes. The previous value was kept.', 'cm-fido'));
+            }
+        }
+        return $port;
     }
 
     private static function clean_text($value, int $max): string
@@ -676,40 +761,85 @@ final class CM_FIDO_Packet_Mail_Settings
                     <?php self::render_checkbox_row('Don’t allow unknown users', 'dont_allow_unknown_users', $settings['dont_allow_unknown_users'], __('Store the unknown-user policy.', 'cm-fido')); ?>
                     <?php self::render_checkbox_row('Enable Event Reporting', 'enable_event_reporting', $settings['enable_event_reporting'], __('Store the BBS event reporting setting.', 'cm-fido')); ?>
                 </tbody></table>
-                <p><?php echo esc_html__('Port and digi configuration stays in the Port 1 section below. This page stores BBS options; settings for features not yet implemented do not activate those features.', 'cm-fido'); ?></p>
-
-                <h2><?php echo esc_html__('Port 1: AX/IP/UDP Link', 'cm-fido'); ?></h2>
-                <p><?php echo esc_html__('Port number is fixed at 1 for this initial page. The remaining directives from the supplied Port 1 block are visible below, including fields that may not be used.', 'cm-fido'); ?></p>
-                <table class="form-table" role="presentation"><tbody>
-                    <tr><th scope="row"><?php echo esc_html__('PORTNUM', 'cm-fido'); ?></th><td><code>1</code><input type="hidden" name="<?php echo esc_attr(self::OPTION_NAME . '[port1][portnum]'); ?>" value="1" /></td></tr>
-                    <?php self::render_port_text_row('ID', 'port_id', $port['port_id'], 80); ?>
-                    <?php self::render_port_text_row('TYPE', 'type', $port['type'], 40); ?>
-                    <?php self::render_port_text_row('DLLNAME', 'dllname', $port['dllname'], 80); ?>
-                    <?php self::render_port_text_row('QUALITY', 'quality', $port['quality'], 16); ?>
-                    <?php self::render_port_rows('MINQUAL', 'minqual', $port['minqual'], __('This directive appears more than once in the reference block.', 'cm-fido')); ?>
-                    <?php self::render_port_text_row('MAXFRAME', 'maxframe', $port['maxframe'], 16); ?>
-                    <?php self::render_port_text_row('FRACK', 'frack', $port['frack'], 16, __('SABM retry timeout in milliseconds. Defaults to 5000 ms when blank.', 'cm-fido')); ?>
-                    <?php self::render_port_text_row('PACLEN', 'paclen', $port['paclen'], 16); ?>
-                    <?php self::render_port_text_row('RESPTIME', 'resptime', $port['resptime'], 16); ?>
-                    <?php self::render_port_text_row('RETRIES', 'retries', $port['retries'], 16, __('Maximum SABM retransmissions in one attempt cycle. Defaults to 5 when blank.', 'cm-fido')); ?>
-                    <?php self::render_checkbox_row('Automatic link initiation', 'auto_connect', $port['auto_connect'], __('Initiate an AX.25 link to every enabled UDP MAP peer and reconnect after a link closes.', 'cm-fido'), true); ?>
-                    <?php self::render_port_number_row('Link retry delay (seconds)', 'reconnect_delay', (int) $port['reconnect_delay'], 10, 86400, __('After FRACK retries are exhausted or a link closes, wait this long before starting a new SABM attempt cycle. FRACK sets the interval within a cycle; RETRIES sets its retry count.', 'cm-fido')); ?>
-                    <?php self::render_port_text_row('UNPROTO', 'unproto', $port['unproto'], 64); ?>
-                    <?php self::render_port_text_row('BCALL', 'bcall', $port['bcall'], 16); ?>
-                    <?php self::render_checkbox_row('CONFIG block', 'config_enabled', $port['config_enabled'], __('Include the driver configuration block.', 'cm-fido'), true); ?>
-                    <?php self::render_udp_ports($port['udp_ports']); ?>
-                    <?php self::render_checkbox_row('MHEARD', 'mheard', $port['mheard'], __('Enable the AX/IP port heard list.', 'cm-fido'), true); ?>
-                    <?php self::render_checkbox_row('ALLOWINP3', 'allow_inp3', $port['allow_inp3'], __('Accept INP3 RTT requests from connected peers. Defaults off.', 'cm-fido'), true); ?>
-                    <?php self::render_checkbox_row('ENABLEINP3', 'enable_inp3', $port['enable_inp3'], __('Send periodic INP3 RTT probes to connected peers. Also accepts and replies to their requests. Defaults off.', 'cm-fido'), true); ?>
-                    <?php self::render_port_rows('BROADCAST', 'broadcasts', $port['broadcasts'], __('Callsigns listed here receive AX/IP broadcasts.', 'cm-fido'), true); ?>
-                </tbody></table>
-
-                <h3><?php echo esc_html__('MAP entries', 'cm-fido'); ?></h3>
-                <p><?php echo esc_html__('Each entry can be disabled without removing its saved values. BPQAXIP accepts a callsign and IP address or host, with optional UDP or TCP transport, port, KEEPALIVE, and B broadcast flag. NET/ROM crosslink sends one standards-format L3RTT I-frame after the AX.25 link connects; enable it only for peers that should become NET/ROM neighbours. It does not enable periodic INP3 probes. New entries start enabled with B checked and crosslink off.', 'cm-fido'); ?></p>
-                <?php self::render_maps($port['maps']); ?>
-                <?php submit_button(__('Save Packet Mail settings', 'cm-fido')); ?>
+                <?php submit_button(__('Save general Packet Mail settings', 'cm-fido')); ?>
             </form>
+
+            <details class="postbox">
+                <summary class="inside"><?php echo esc_html__('Port 1: AX/IP/UDP Link', 'cm-fido'); ?></summary>
+                <form class="inside" action="options.php" method="post">
+                    <?php settings_fields(self::OPTION_GROUP); ?>
+                    <input type="hidden" name="<?php echo esc_attr(self::OPTION_NAME . '[settings_section]'); ?>" value="port1" />
+                    <table class="form-table" role="presentation"><tbody>
+                        <tr><th scope="row"><?php echo esc_html__('PORTNUM', 'cm-fido'); ?></th><td><code>1</code><input type="hidden" name="<?php echo esc_attr(self::OPTION_NAME . '[port1][portnum]'); ?>" value="1" /></td></tr>
+                        <?php self::render_port_text_row('ID', 'port_id', $port['port_id'], 80); ?>
+                        <?php self::render_port_text_row('TYPE', 'type', $port['type'], 40); ?>
+                        <?php self::render_port_text_row('DLLNAME', 'dllname', $port['dllname'], 80); ?>
+                        <?php self::render_port_text_row('QUALITY', 'quality', $port['quality'], 16); ?>
+                        <?php self::render_port_rows('MINQUAL', 'minqual', $port['minqual'], __('This directive appears more than once in the reference block.', 'cm-fido')); ?>
+                        <?php self::render_port_text_row('MAXFRAME', 'maxframe', $port['maxframe'], 16); ?>
+                        <?php self::render_port_text_row('FRACK', 'frack', $port['frack'], 16, __('SABM retry timeout in milliseconds. Defaults to 5000 ms when blank.', 'cm-fido')); ?>
+                        <?php self::render_port_text_row('PACLEN', 'paclen', $port['paclen'], 16); ?>
+                        <?php self::render_port_text_row('RESPTIME', 'resptime', $port['resptime'], 16); ?>
+                        <?php self::render_port_text_row('RETRIES', 'retries', $port['retries'], 16, __('Maximum SABM retransmissions in one attempt cycle. Defaults to 5 when blank.', 'cm-fido')); ?>
+                        <?php self::render_checkbox_row('Automatic link initiation', 'auto_connect', $port['auto_connect'], __('Initiate an AX.25 link to every enabled UDP MAP peer and reconnect after a link closes.', 'cm-fido'), 'port1'); ?>
+                        <?php self::render_port_number_row('Link retry delay (seconds)', 'reconnect_delay', (int) $port['reconnect_delay'], 10, 86400, __('After FRACK retries are exhausted or a link closes, wait this long before starting a new SABM attempt cycle. FRACK sets the interval within a cycle; RETRIES sets its retry count.', 'cm-fido')); ?>
+                        <?php self::render_port_text_row('UNPROTO', 'unproto', $port['unproto'], 64); ?>
+                        <?php self::render_port_text_row('BCALL', 'bcall', $port['bcall'], 16); ?>
+                        <?php self::render_checkbox_row('CONFIG block', 'config_enabled', $port['config_enabled'], __('Include the driver configuration block.', 'cm-fido'), 'port1'); ?>
+                        <?php self::render_udp_ports($port['udp_ports']); ?>
+                        <?php self::render_checkbox_row('MHEARD', 'mheard', $port['mheard'], __('Enable the AX/IP port heard list.', 'cm-fido'), 'port1'); ?>
+                        <?php self::render_checkbox_row('ALLOWINP3', 'allow_inp3', $port['allow_inp3'], __('Accept INP3 RTT requests from connected peers. Defaults off.', 'cm-fido'), 'port1'); ?>
+                        <?php self::render_checkbox_row('ENABLEINP3', 'enable_inp3', $port['enable_inp3'], __('Send periodic INP3 RTT probes to connected peers. Also accepts and replies to their requests. Defaults off.', 'cm-fido'), 'port1'); ?>
+                        <?php self::render_port_rows('BROADCAST', 'broadcasts', $port['broadcasts'], __('Callsigns listed here receive AX/IP broadcasts.', 'cm-fido'), true); ?>
+                    </tbody></table>
+
+                    <h3><?php echo esc_html__('MAP entries', 'cm-fido'); ?></h3>
+                    <p><?php echo esc_html__('Each entry can be disabled without removing its saved values. BPQAXIP accepts a callsign and IP address or host, with optional UDP or TCP transport, port, KEEPALIVE, and B broadcast flag. NET/ROM crosslink sends one standards-format L3RTT I-frame after the AX.25 link connects; enable it only for peers that should become NET/ROM neighbours. It does not enable periodic INP3 probes. New entries start enabled with B checked and crosslink off.', 'cm-fido'); ?></p>
+                    <?php self::render_maps($port['maps']); ?>
+                    <?php submit_button(__('Save Port 1', 'cm-fido')); ?>
+                </form>
+            </details>
+
+            <?php self::render_port2_card($settings['port2']); ?>
         </div>
+        <?php
+    }
+
+    private static function render_port2_card(array $port): void
+    {
+        ?>
+        <details class="postbox">
+            <summary class="inside"><?php echo esc_html__('Port 2: Telnet Server', 'cm-fido'); ?></summary>
+            <form class="inside" action="options.php" method="post">
+                <?php settings_fields(self::OPTION_GROUP); ?>
+                <input type="hidden" name="<?php echo esc_attr(self::OPTION_NAME . '[settings_section]'); ?>" value="port2" />
+                <p><?php echo esc_html__('These settings prepare Port 2 for a future terminal worker. Saving this card does not start listeners or enable the CMS gateway.', 'cm-fido'); ?></p>
+                <table class="form-table" role="presentation"><tbody>
+                    <tr><th scope="row"><?php echo esc_html__('PORTNUM', 'cm-fido'); ?></th><td><code>2</code></td></tr>
+                    <?php self::render_port_text_row('ID', 'port_id', $port['port_id'], 80, '', 'port2'); ?>
+                    <tr><th scope="row"><?php echo esc_html__('DRIVER', 'cm-fido'); ?></th><td><code>TELNET</code></td></tr>
+                    <?php self::render_checkbox_row('LOGGING', 'logging', $port['logging'], __('Log terminal session events.', 'cm-fido'), 'port2'); ?>
+                    <?php self::render_checkbox_row('CMS', 'cms', $port['cms'], __('Save the gateway preference for future Winlink CMS support.', 'cm-fido'), 'port2'); ?>
+                    <?php self::render_port_text_row('CMSCALL', 'cmscall', $port['cmscall'], 9, __('Secure CMS gateway callsign. Leave blank to use NODECALL.', 'cm-fido'), 'port2'); ?>
+                    <tr>
+                        <th scope="row"><label for="cm-fido-port2-cmspass"><?php echo esc_html__('CMSPASS', 'cm-fido'); ?></label></th>
+                        <td>
+                            <input class="regular-text" id="cm-fido-port2-cmspass" name="<?php echo esc_attr(self::OPTION_NAME . '[port2][cmspass]'); ?>" type="password" maxlength="255" autocomplete="new-password" />
+                            <p class="description"><?php echo esc_html($port['cmspass'] !== ''
+                                ? __('A password is saved in plain text. Leave this field empty to keep it.', 'cm-fido')
+                                : __('No password is saved. A new password is stored in plain text.', 'cm-fido')); ?></p>
+                            <label><input type="checkbox" name="<?php echo esc_attr(self::OPTION_NAME . '[port2][clear_cmspass]'); ?>" value="1" /> <?php echo esc_html__('Clear the saved CMS password', 'cm-fido'); ?></label>
+                        </td>
+                    </tr>
+                    <?php self::render_port_number_row('SSHPRT', 'sshprt', $port['sshprt'], 1, 65535, __('Port for SSH access.', 'cm-fido'), 'port2'); ?>
+                    <?php self::render_port_number_row('TCPPORT', 'tcpport', $port['tcpport'], 1, 65535, __('Port for Telnet access.', 'cm-fido'), 'port2'); ?>
+                    <?php self::render_port_number_row('FBBPORT', 'fbbport', $port['fbbport'], 0, 65535, __('Optional port for future BPQTermTCP monitoring. Use 0 to disable it.', 'cm-fido'), 'port2'); ?>
+                    <?php self::render_port_number_row('MAXSESSIONS', 'maxsessions', $port['maxsessions'], 1, 26, __('Maximum simultaneous Telnet and SSH sessions combined.', 'cm-fido'), 'port2'); ?>
+                    <?php self::render_checkbox_row('CloseOnDisconnect', 'close_on_disconnect', $port['close_on_disconnect'], __('Close the terminal session when the connected node disconnects.', 'cm-fido'), 'port2'); ?>
+                </tbody></table>
+                <?php submit_button(__('Save Port 2', 'cm-fido')); ?>
+            </form>
+        </details>
         <?php
     }
 
@@ -721,28 +851,28 @@ final class CM_FIDO_Packet_Mail_Settings
         echo '<p class="description">' . esc_html($description) . '</p></td></tr>';
     }
 
-    private static function render_port_text_row(string $label, string $key, string $value, int $max, string $description = ''): void
+    private static function render_port_text_row(string $label, string $key, string $value, int $max, string $description = '', string $port = 'port1'): void
     {
-        $name = self::OPTION_NAME . '[port1][' . $key . ']';
-        echo '<tr><th scope="row"><label for="cm-fido-port1-' . esc_attr($key) . '">' . esc_html($label) . '</label></th><td>';
-        printf('<input id="cm-fido-port1-%1$s" class="regular-text" name="%2$s" type="text" maxlength="%3$d" value="%4$s" />', esc_attr($key), esc_attr($name), $max, esc_attr($value));
+        $name = self::OPTION_NAME . '[' . $port . '][' . $key . ']';
+        echo '<tr><th scope="row"><label for="cm-fido-' . esc_attr($port) . '-' . esc_attr($key) . '">' . esc_html($label) . '</label></th><td>';
+        printf('<input id="cm-fido-%5$s-%1$s" class="regular-text" name="%2$s" type="text" maxlength="%3$d" value="%4$s" />', esc_attr($key), esc_attr($name), $max, esc_attr($value), esc_attr($port));
         if ($description !== '') {
             echo '<p class="description">' . esc_html($description) . '</p>';
         }
         echo '</td></tr>';
     }
 
-    private static function render_port_number_row(string $label, string $key, int $value, int $min, int $max, string $description): void
+    private static function render_port_number_row(string $label, string $key, int $value, int $min, int $max, string $description, string $port = 'port1'): void
     {
-        $name = self::OPTION_NAME . '[port1][' . $key . ']';
-        echo '<tr><th scope="row"><label for="cm-fido-port1-' . esc_attr($key) . '">' . esc_html($label) . '</label></th><td>';
-        printf('<input id="cm-fido-port1-%1$s" class="small-text" name="%2$s" type="number" min="%3$d" max="%4$d" value="%5$d" />', esc_attr($key), esc_attr($name), $min, $max, $value);
+        $name = self::OPTION_NAME . '[' . $port . '][' . $key . ']';
+        echo '<tr><th scope="row"><label for="cm-fido-' . esc_attr($port) . '-' . esc_attr($key) . '">' . esc_html($label) . '</label></th><td>';
+        printf('<input id="cm-fido-%6$s-%1$s" class="small-text" name="%2$s" type="number" min="%3$d" max="%4$d" value="%5$d" />', esc_attr($key), esc_attr($name), $min, $max, $value, esc_attr($port));
         echo '<p class="description">' . esc_html($description) . '</p></td></tr>';
     }
 
-    private static function render_checkbox_row(string $label, string $key, $value, string $description, bool $port = false): void
+    private static function render_checkbox_row(string $label, string $key, $value, string $description, string $port = ''): void
     {
-        $base = self::OPTION_NAME . ($port ? '[port1][' : '[');
+        $base = self::OPTION_NAME . ($port === '' ? '[' : '[' . $port . '][');
         $name = $base . $key . ']';
         $id = 'cm-fido-packet-' . sanitize_html_class($key);
         echo '<tr><th scope="row">' . esc_html($label) . '</th><td><label>';
