@@ -438,6 +438,8 @@ function cm_fido_axip_load_config(): array
             'ipv6' => !$raw && $tcp_mode === '' && $ipv6_available,
             'raw' => $raw,
             'tcp_mode' => $tcp_mode,
+            'source_port' => (int) ($row['source_port'] ?? 0),
+            'no_update' => !empty($row['no_update']),
             'broadcast' => !empty($row['broadcast']),
             'keepalive' => !$raw && $tcp_mode === '' && $keepalive > 0 ? (int) (ceil($keepalive / 10) * 10) : 0,
             'netrom_crosslink' => !empty($row['netrom_crosslink']),
@@ -895,8 +897,15 @@ function cm_fido_axip_run(array $options): int
             return true;
         }
         $listener = null;
+        // BPQ prefers the MAP source port, defaulting to the configured UDP destination port.
+        // If that port is not bound on this family, use the first compatible UDP listener.
+        $source_port = (int) $peers[$peer_call]['source_port'] ?: (int) $peers[$peer_call]['port'];
         foreach ($sockets as $candidate) {
-            if (isset($candidate['raw_socket']) === $raw && (bool) $candidate['ipv6'] === $ipv6) {
+            if (isset($candidate['raw_socket']) !== $raw || (bool) $candidate['ipv6'] !== $ipv6) {
+                continue;
+            }
+            $listener = $listener ?? $candidate;
+            if ($raw || (int) $candidate['port'] === $source_port) {
                 $listener = $candidate;
                 break;
             }
@@ -1129,7 +1138,7 @@ function cm_fido_axip_run(array $options): int
                 $monitor->record($frame, false);
                 $peer = &$peers[$callsign];
                 $previous = $peer['endpoint'];
-                if ($tcp_peer === null) {
+                if ($tcp_peer === null && !$peer['no_update']) {
                     $peer['endpoint'] = ['address' => $remote_address, 'port' => $remote_port];
                     $peer['learned_endpoint'] = !$raw;
                 }
@@ -1162,7 +1171,7 @@ function cm_fido_axip_run(array $options): int
                     'digipeater_count' => count($frame['digipeaters']),
                     'queue_id' => $queue_id,
                 ];
-                if ($tcp_peer === null && is_array($previous) && ($previous['address'] !== $remote_address || $previous['port'] !== $remote_port)) {
+                if ($peer['endpoint'] !== $previous) {
                     $event['map_endpoint_updated'] = true;
                 }
                 cm_fido_axip_log($event, $log_path, $options['syslog']);

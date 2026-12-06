@@ -739,6 +739,7 @@ final class CM_FIDO_Packet_Mail_Settings
                 $protocol = '';
             }
             $port = self::bounded_integer($row['port'] ?? null, 1, 65535);
+            $source_port = self::bounded_integer($row['source_port'] ?? null, 1, 65535);
             $keepalive = self::bounded_integer($row['keepalive'] ?? null, 1, 86400);
             $clean[] = [
                 'enabled' => self::checkbox_value($row['enabled'] ?? null),
@@ -746,6 +747,8 @@ final class CM_FIDO_Packet_Mail_Settings
                 'address' => self::clean_text($row['address'] ?? '', 253),
                 'port' => $port === null ? '' : (string) $port,
                 'protocol' => $protocol,
+                'source_port' => $source_port === null ? '' : (string) $source_port,
+                'no_update' => self::checkbox_value($row['no_update'] ?? null),
                 'keepalive' => $keepalive === null ? '' : (string) $keepalive,
                 'broadcast' => self::checkbox_value($row['broadcast'] ?? null),
                 'netrom_crosslink' => self::checkbox_value($row['netrom_crosslink'] ?? null),
@@ -1003,7 +1006,7 @@ final class CM_FIDO_Packet_Mail_Settings
         $target = 'cm-fido-map-rows';
         $template = 'cm-fido-map-template';
         echo '<table class="widefat striped" style="max-width:1200px"><thead><tr>';
-        foreach (['Enabled', 'Callsign', 'IP / domain', 'Port', 'Protocol', 'KEEPALIVE', 'B flag', 'NET/ROM crosslink', ''] as $heading) {
+        foreach (['Enabled', 'Callsign', 'IP / domain', 'Port', 'Protocol', 'SOURCEPORT', 'NOUPDATE', 'KEEPALIVE', 'B flag', 'NET/ROM crosslink', ''] as $heading) {
             echo '<th scope="col">' . esc_html($heading) . '</th>';
         }
         echo '</tr></thead><tbody id="' . esc_attr($target) . '" data-next-index="' . count($maps) . '">';
@@ -1011,6 +1014,7 @@ final class CM_FIDO_Packet_Mail_Settings
             self::render_map_row((string) $index, is_array($map) ? $map : []);
         }
         echo '</tbody></table><p><button type="button" class="button" data-add-row="' . esc_attr($target) . '" data-template="' . esc_attr($template) . '">' . esc_html__('Add MAP entry', 'cm-fido') . '</button></p>';
+        echo '<p class="description">' . esc_html__('SOURCEPORT selects an existing local UDP listener for outgoing frames. NOUPDATE keeps received frames from changing the configured destination. DNS refresh still applies.', 'cm-fido') . '</p>';
         echo '<template id="' . esc_attr($template) . '">';
         self::render_map_row('__INDEX__', ['enabled' => 1, 'callsign' => '', 'address' => '', 'port' => '', 'protocol' => '', 'keepalive' => '', 'broadcast' => 1, 'netrom_crosslink' => 0]);
         echo '</template>';
@@ -1052,6 +1056,8 @@ final class CM_FIDO_Packet_Mail_Settings
             echo '<option value="' . esc_attr($value) . '"' . selected($protocol, $value, false) . '>' . esc_html($label) . '</option>';
         }
         echo '</select></td>';
+        echo '<td><input class="small-text" type="number" min="1" max="65535" aria-label="' . esc_attr__('SOURCEPORT', 'cm-fido') . '" name="' . esc_attr($base . '[source_port]') . '" value="' . esc_attr((string) ($map['source_port'] ?? '')) . '" /></td>';
+        echo '<td><label><input type="checkbox" name="' . esc_attr($base . '[no_update]') . '" value="1"' . checked(!empty($map['no_update']), true, false) . ' /> ' . esc_html__('Enable', 'cm-fido') . '</label></td>';
         echo '<td><input class="small-text" type="number" min="1" max="86400" name="' . esc_attr($base . '[keepalive]') . '" value="' . esc_attr((string) ($map['keepalive'] ?? '')) . '" /></td>';
         echo '<td><label><input type="checkbox" name="' . esc_attr($base . '[broadcast]') . '" value="1"' . checked(!empty($map['broadcast']), true, false) . ' /> B</label></td>';
         echo '<td><label><input type="checkbox" name="' . esc_attr($base . '[netrom_crosslink]') . '" value="1"' . checked(!empty($map['netrom_crosslink']), true, false) . ' /> ' . esc_html__('Enable', 'cm-fido') . '</label></td>';
