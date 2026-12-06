@@ -835,7 +835,7 @@ final class CM_FIDO_Packet_Mail_Settings
                         <?php self::render_port_text_row('PACLEN', 'paclen', $port['paclen'], 16); ?>
                         <?php self::render_port_text_row('RESPTIME', 'resptime', $port['resptime'], 16); ?>
                         <?php self::render_port_text_row('RETRIES', 'retries', $port['retries'], 16, __('Maximum SABM retransmissions in one attempt cycle. Defaults to 5 when blank.', 'cm-fido')); ?>
-                        <?php self::render_checkbox_row('Automatic link initiation', 'auto_connect', $port['auto_connect'], __('Initiate an AX.25 link to every enabled UDP or Raw IP MAP peer and reconnect after a link closes.', 'cm-fido'), 'port1'); ?>
+                        <?php self::render_checkbox_row('Automatic link initiation', 'auto_connect', $port['auto_connect'], __('Initiate an AX.25 link to enabled UDP, Raw IP, and ready TCP MAP peers and reconnect after a link closes.', 'cm-fido'), 'port1'); ?>
                         <?php self::render_port_number_row('Link retry delay (seconds)', 'reconnect_delay', (int) $port['reconnect_delay'], 10, 86400, __('After FRACK retries are exhausted or a link closes, wait this long before starting a new SABM attempt cycle. FRACK sets the interval within a cycle; RETRIES sets its retry count.', 'cm-fido')); ?>
                         <?php self::render_port_text_row('UNPROTO', 'unproto', $port['unproto'], 64); ?>
                         <?php self::render_port_text_row('BCALL', 'bcall', $port['bcall'], 16); ?>

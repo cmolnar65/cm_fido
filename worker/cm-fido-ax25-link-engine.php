@@ -410,6 +410,21 @@ final class CM_FIDO_AX25_Link_Engine
         return true;
     }
 
+    /** Drop sequence and application state when its underlying TCP stream closes. */
+    public function transportClosed(string $peerCall, callable $log): void
+    {
+        if (!isset($this->links[$peerCall])) {
+            return;
+        }
+        $previous = $this->links[$peerCall];
+        $link = $this->emptyLink();
+        $link['last_heard'] = $previous['last_heard'];
+        $link['last_heard_unix'] = $previous['last_heard_unix'];
+        $link['next_connect_at'] = microtime(true);
+        $this->links[$peerCall] = $link;
+        $log(['event' => 'ax25_link_disconnected', 'peer' => $peerCall, 'reason' => 'tcp_transport_closed']);
+    }
+
     /** Close an application-managed forwarding session after its FBB exchange. */
     public function disconnectPeer(string $peerCall, callable $send, callable $log, bool $waitForDelivery = false): bool
     {

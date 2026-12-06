@@ -2,13 +2,13 @@
 
 Source review dated December 6, 2026. Baselines: [Fido For WordPress develop](https://github.com/cmolnar65/cm_fido/commit/d046749afe750b47bf6cfdd553ac0e97d46dfca4) and [LinBPQ 6.0.26.1](https://github.com/g8bpq/linbpq/commit/228047d76f410e13a564fb00787516f69b96ff44).
 
-This comparison includes IP-based packet networking (AX/IP and AX/UDP), NET/ROM over those links, terminal access, and BBS mail operations. It excludes over-the-air packet networking, radio interfaces, TNCs, modems, and RF-specific digipeating. The findings describe source-level coverage. Interoperability and deployment were not tested.
+This comparison includes IP-based packet networking (AX/IP and AX/UDP), NET/ROM over those links, terminal access, and BBS mail operations. It excludes over-the-air packet networking, radio interfaces, TNCs, modems, and RF-specific digipeating. The findings describe source-level coverage and include a follow-up update for AX/TCP support. Interoperability and deployment were not tested.
 
 ## AX/IP and NET/ROM
 
 | LinBPQ capability | Fido For WordPress today | Missing or partial |
 | --- | --- | --- |
-| AX/IP transport and configured MAP peers | IPv4 raw protocol 93, AX/UDP, explicit MAP peers, UDP keepalives, broadcast selection, and automatic AX.25 link initiation are implemented. | LinBPQ's TCP-Master/TCP-Slave transports and the full MAP directive set, including per-peer `SOURCEPORT` and `NOUPDATE` behavior, are not implemented in the worker. |
+| AX/IP transport and configured MAP peers | IPv4 raw protocol 93, AX/UDP, TCP-Master, TCP-Slave, explicit MAP peers, UDP keepalives, broadcast selection, and automatic AX.25 link initiation are implemented. | Remaining MAP directives include per-peer `SOURCEPORT` and `NOUPDATE` behavior. TCP interoperability remains to be verified against live peers. |
 | Automatic mapping and compatibility options | Configured peers use callsign and endpoint handling. Interactive logins have their own path. | LinBPQ's `AUTOADDMAP`, `AUTOADDQUIET`, and `DONTCHECKSOURCECALL` modes have no equivalent. These are compatibility gaps, not prerequisites for static MAP feeds. Any future dynamic admission policy needs to preserve the trust boundary for forwarding. |
 | General NET/ROM node routing | NODES advertisements, learned neighbors and routes, selected INP3/RTT behavior, live status, and outbound terminal circuits through learned next hops are implemented. | Full switched NET/ROM transit behavior and LinBPQ's integrated INP3 route preference and alternate-route handling were not established in the reviewed paths. Validate transit and failover separately from outbound terminal access before declaring parity. |
 | Operator node controls | Read-only terminal and web visibility includes nodes, routes, links, and heard stations. | `MHEARD <port> CLEAR`, `LINKS RESET`, `NODES ADD` / `NODES DEL`, and `ROUTES <call> <port> <quality>` remain deferred for review. |
