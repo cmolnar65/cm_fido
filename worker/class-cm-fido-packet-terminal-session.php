@@ -296,6 +296,8 @@ final class CM_FIDO_Packet_Terminal_Session
                 }
             } elseif ($this->loginStage !== '') {
                 $this->loginInput($this->line);
+            } elseif ($this->bpqTerm && strncmp($this->line, str_repeat('\\', 4), 4) === 0) {
+                $this->configureTrace(substr($this->line, 4));
             } elseif ($this->draft !== null) {
                 $this->composeInput($this->line);
             } else {
@@ -388,10 +390,6 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function dispatch(string $line): void
     {
-        if ($this->bpqTerm && substr($line, 0, 4) === str_repeat('\\', 4)) {
-            $this->configureTrace(substr($line, 4));
-            return;
-        }
         if (is_resource($this->remote)) {
             if (strcasecmp(trim($line), '/DISCONNECT') === 0) {
                 $this->closeRemote();
@@ -991,19 +989,21 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         $wasEnabled = !empty($this->traceOptions);
-        $mask = hexdec(substr($parts[0], -1));
+        $mask = (int) hexdec(substr($parts[0], -1));
+        $tx_options = (int) hexdec(substr($parts[1], -2));
         $this->traceOptions = ($mask & 1) ? [
-            'tx' => ((int) hexdec(substr($parts[1], -1)) & 1) !== 0,
+            'tx' => ($tx_options & 1) !== 0,
+            'local_time' => ($tx_options & 0x80) !== 0,
             'control' => (bool) hexdec($parts[2]),
             'nodes' => (bool) hexdec($parts[3]),
-            'colour' => (bool) hexdec($parts[4]),
             'ui' => (bool) hexdec($parts[5] ?? '0'),
         ] : [];
         if (!$wasEnabled) {
             $this->traceGeneration = null;
         }
         if (hexdec($parts[7] ?? '0') === 1) {
-            $this->output .= "\xFF\xFF" . '1|1 AX/IP/UDP|';
+            $port_name = trim((string) preg_replace('/[^\x20-\x7E]|\|/', ' ', (string) ($this->station['port1_id'] ?? '')));
+            $this->output .= "\xFF\xFF" . '1|1 ' . ($port_name !== '' ? substr($port_name, 0, 30) : 'AX/IP') . '|';
         }
     }
 
@@ -1050,14 +1050,17 @@ final class CM_FIDO_Packet_Terminal_Session
             }
             $kind = $event['nodes'] ? 'NODES' : ($event['ui'] ? 'UI' : ($event['information'] ? 'I' : 'Control'));
             $pid = (int) $event['pid'];
+            $timestamp = (int) $event['time'];
+            $clock = $this->traceOptions['local_time'] ? wp_date('H:i:s', $timestamp) : gmdate('H:i:s', $timestamp);
             $text = sprintf(
-                "%s %s 1 %s>%s %s ctl=%02X%s len=%d\r",
-                gmdate('H:i:s', (int) $event['time']), $event['tx'] ? 'T' : 'R',
+                "%s %s 1 %s>%s %s ctl=%02X%s len=%d",
+                $clock, $event['tx'] ? 'T' : 'R',
                 $event['from'], $event['to'], $kind, $control,
                 $pid >= 0 ? sprintf(' pid=%02X', $pid) : '', $event['length']
             );
-            $colour = $this->traceOptions['colour'] ? "\x1B" . ($event['tx'] ? "\x5B" : "\x11") : '';
-            $this->output .= "\xFF" . $colour . self::cleanOutput(rtrim($text, "\r")) . "\r\xFE";
+            // LinBPQ includes the direction selector inside each monitor record.
+            $selector = $event['tx'] ? "\x5B" : "\x11";
+            $this->output .= "\xFF\x1B" . $selector . self::cleanOutput($text) . "\r\xFE";
         }
     }
 

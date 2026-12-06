@@ -37,12 +37,18 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
     $clients = [];
     $nextId = 0;
     $lastMonitorRead = 0;
-    $monitorPath = getenv('CM_FIDO_PORT1_MONITOR') ?: '/var/lib/cm-fido-packet/ax25-monitor.json';
+    $monitorPath = getenv('CM_FIDO_PORT1_MONITOR') ?: dirname($station['status_path']) . '/ax25-monitor.json';
     while (true) {
         $now = time();
         foreach ($clients as $key => $client) {
+            if ($client['session']->output === '') {
+                $clients[$key]['last_write'] = $now;
+                $client['last_write'] = $now;
+            }
             $client['session']->tick();
-            if (($now - $client['session']->lastInput >= CM_FIDO_TELNET_IDLE_SECONDS)
+            if (($now - $client['session']->lastInput >= CM_FIDO_TELNET_IDLE_SECONDS
+                    && !$client['session']->wantsMonitor())
+                || ($now - $client['last_write'] >= 30 && $client['session']->output !== '')
                 || ($client['session']->closing && $client['session']->output === '')) {
                 $client['session']->end();
                 fclose($client['socket']);
@@ -99,6 +105,7 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
                 $clients[(int) $accepted] = [
                     'socket' => $accepted,
                     'id' => ++$nextId,
+                    'last_write' => $now,
                     'session' => new CM_FIDO_Packet_Terminal_Session(
                         $station, $listenerType === 'telnet', (string) preg_replace('/:\d+$/D', '', $remote ?? ''),
                         false, $listenerType === 'bpqterm'
@@ -120,6 +127,7 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
                 }
             } elseif ($input === false || feof($socket)) {
                 $session->closing = true;
+                $session->output = '';
             }
         }
 
@@ -134,6 +142,7 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
                 $session->output = '';
             } elseif ($written > 0) {
                 $session->output = substr($session->output, $written);
+                $clients[(int) $socket]['last_write'] = $now;
             }
         }
     }
@@ -190,6 +199,7 @@ try {
         'info' => (string) $config['infomsg'],
         'port_id' => (string) $port['port_id'],
         'port1_id' => (string) $config['port1']['port_id'],
+        'status_path' => getenv('CM_FIDO_PORT1_STATUS') ?: '/var/lib/cm-fido-packet/ax25-link-status.json',
         'mheard' => !empty($config['port1']['mheard']),
         'version' => (string) CM_FIDO_VERSION,
         'close_on_disconnect' => !empty($port['close_on_disconnect']),
@@ -205,7 +215,9 @@ try {
     $monitorPort = filter_var($port['fbbport'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 65535]]);
     if ($monitorPort === false) {
         fwrite(STDERR, "BPQTermTCP listener disabled: save a valid FBBPORT.\n");
-    } elseif ($monitorPort > 0) {
+    } elseif ($monitorPort === 0) {
+        fwrite(STDOUT, "BPQTermTCP listener disabled (FBBPORT=0).\n");
+    } else {
         $monitorAddress = 'tcp://' . (strpos($bind, ':') === false ? $bind : '[' . $bind . ']') . ':' . $monitorPort;
         $monitorListener = @stream_socket_server($monitorAddress, $errno, $error);
         if ($monitorListener === false) {

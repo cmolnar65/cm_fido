@@ -375,8 +375,8 @@ Connect with `ssh -p 8022 cm-fido-terminal@your-host` (use the saved port if dif
 ### Enable BPQTermTCP monitoring
 
 1. Set **FBBPORT** to the desired TCP port, normally **8011**, then restart `cm-fido-telnet`. A value of **0** disables this listener. Telnet, SSH, and BPQTermTCP share **MAXSESSIONS**.
-2. Run the updated `cm-fido-axip` worker to publish Port 1 monitor data. After deploying this update, restart both workers. By default the monitor file is `/var/lib/cm-fido-packet/ax25-monitor.json`. With a custom Port 1 status path the file is placed beside that status file. Set `CM_FIDO_PORT1_MONITOR` in both service environments if you want an explicit shared path.
-3. In BPQTermTCP, set the host and **FBBPORT**, then enter the packet callsign or linked WordPress username and its password. Select **Port 1** in the Monitor menu. The client and listener use BPQTermTCP's own sign-on and monitor framing on this port.
+2. Run the updated `cm-fido-axip` worker to publish Port 1 monitor data. After deploying this update, restart both workers. By default the monitor file is `/var/lib/cm-fido-packet/ax25-monitor.json`. With a custom Port 1 status path the file is placed beside that status file. For a custom Port 1 status path, set `CM_FIDO_PORT1_STATUS` in the Port 2 service to that same status path, or set `CM_FIDO_PORT1_MONITOR` in both services to an explicit monitor path.
+3. In BPQTermTCP, set the host and **FBBPORT**, then enter the packet callsign or linked WordPress username and its password. Select **Port 1** in the Monitor menu. Use the dedicated FBBPORT in BPQTermTCP or QtTermTCP; use TCPPORT for a normal Telnet client. The client and listener use BPQTermTCP's own sign-on and monitor framing on this port.
 
 Port 1 monitoring requires an approved linked packet profile. The monitor shows callsigns, direction, control and PID values, and frame lengths for configured MAP activity. Credentials, mail bodies, terminal payloads, and non-MAP login sessions are excluded. TX, control, NODES, and UI-only filters apply. Sessions on **FBBPORT** send credentials without encryption.
 
