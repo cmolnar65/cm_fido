@@ -87,6 +87,9 @@ final class CM_FIDO_Packet_Terminal_Session
     private int $telnetState = 0;
     private int $negotiation = 0;
     private bool $telnetEcho = false;
+    private bool $terminalTypeRequested = false;
+    private ?string $terminalType = null;
+    private string $telnetSubnegotiation = '';
 
     public function __construct(array $station, bool $telnet = true, string $endpoint = '', bool $packet = false, bool $bpqTerm = false)
     {
@@ -99,7 +102,8 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->awaitingIdentity = !$telnet && !$packet && !$bpqTerm;
         if ($telnet || $packet || $bpqTerm) {
             if ($telnet) {
-                $this->output = "\xFF\xFB\x03\xFF\xFB\x01"; // WILL SUPPRESS-GO-AHEAD, WILL ECHO
+                // WILL SUPPRESS-GO-AHEAD, WILL ECHO, DO TERMINAL-TYPE.
+                $this->output = "\xFF\xFB\x03\xFF\xFB\x01\xFF\xFD\x18";
             }
             $this->loginStage = 'username';
             if (!$bpqTerm) {
@@ -158,6 +162,11 @@ final class CM_FIDO_Packet_Terminal_Session
         }
     }
 
+    public function terminalType(): ?string
+    {
+        return $this->terminalType;
+    }
+
     private function consumeTelnet(int $byte): bool
     {
         // Telnet control sequences may span multiple socket reads.
@@ -170,6 +179,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 break;
             case 1:
                 if ($byte === 250) {
+                    $this->telnetSubnegotiation = '';
                     $this->telnetState = 3;
                 } elseif ($byte >= 251 && $byte <= 254) {
                     $this->telnetState = 2;
@@ -194,6 +204,13 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->output .= "\xFF\xFC\x01";
                 } elseif ($this->negotiation === 253 && $byte !== 3) {
                     $this->output .= "\xFF\xFC" . chr($byte);
+                } elseif ($this->negotiation === 251 && $byte === 24) {
+                    if (!$this->terminalTypeRequested && $this->terminalType === null) {
+                        $this->terminalTypeRequested = true;
+                        $this->output .= "\xFF\xFA\x18\x01\xFF\xF0"; // TERMINAL-TYPE SEND.
+                    }
+                } elseif ($this->negotiation === 252 && $byte === 24) {
+                    $this->terminalTypeRequested = false;
                 } elseif ($this->negotiation === 251) {
                     $this->output .= "\xFF\xFE" . chr($byte);
                 }
@@ -202,10 +219,28 @@ final class CM_FIDO_Packet_Terminal_Session
             case 3:
                 if ($byte === 255) {
                     $this->telnetState = 4;
+                } elseif (strlen($this->telnetSubnegotiation) < 43) {
+                    $this->telnetSubnegotiation .= chr($byte);
                 }
                 break;
             case 4:
-                $this->telnetState = $byte === 240 ? 0 : 3;
+                if ($byte === 240) {
+                    $this->telnetState = 0;
+                    if ($this->terminalTypeRequested && substr($this->telnetSubnegotiation, 0, 2) === "\x18\x00") {
+                        $this->terminalTypeRequested = false;
+                        $type = substr($this->telnetSubnegotiation, 2);
+                        if (preg_match('/^[A-Za-z0-9][A-Za-z0-9._+-]{0,39}$/D', $type)) {
+                            $this->terminalType = $type;
+                        }
+                    }
+                    $this->telnetSubnegotiation = '';
+                } else {
+                    // Escaped IAC or malformed data makes this reply unsuitable as a name.
+                    if (strlen($this->telnetSubnegotiation) < 43) {
+                        $this->telnetSubnegotiation .= "\xFF";
+                    }
+                    $this->telnetState = 3;
+                }
                 break;
         }
         return true;

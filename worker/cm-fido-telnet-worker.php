@@ -23,10 +23,11 @@ function cm_fido_telnet_load_wordpress(string $path, string $serverName): void
     require_once $root . '/wp-load.php';
 }
 
-function cm_fido_telnet_log(bool $enabled, string $event, int $id = 0): void
+function cm_fido_telnet_log(bool $enabled, string $event, int $id = 0, ?string $terminalType = null): void
 {
     if ($enabled) {
-        fwrite(STDOUT, gmdate('c') . ' ' . $event . ($id > 0 ? ' session=' . $id : '') . "\n");
+        fwrite(STDOUT, gmdate('c') . ' ' . $event . ($id > 0 ? ' session=' . $id : '')
+            . ($terminalType !== null ? ' terminal_type=' . $terminalType : '') . "\n");
     }
 }
 
@@ -107,10 +108,16 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
                 continue;
             }
 
-            $session = $clients[(int) $socket]['session'];
+            $client = $clients[(int) $socket];
+            $session = $client['session'];
             $input = @fread($socket, 4096);
             if ($input !== false && $input !== '') {
+                $previousType = $session->terminalType();
                 $session->receive($input);
+                $terminalType = $session->terminalType();
+                if ($previousType === null && $terminalType !== null) {
+                    cm_fido_telnet_log($logging, 'terminal_type_reported', $client['id'], $terminalType);
+                }
             } elseif ($input === false || feof($socket)) {
                 $session->closing = true;
             }
