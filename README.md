@@ -342,7 +342,19 @@ Approved linked users can run `NODES [call-or-alias]`, `NODES VIA neighbour`, `L
 
 `CONNECT [1] callsign` connects to an idle direct AX/IP MAP peer. It also accepts a learned alias if the alias resolves to one enabled direct peer. Forwarding partners and links already in use are reserved. A peer held by automatic link initiation is also in use. Type `/DISCONNECT` to return to the local prompt. If the remote node disconnects, `CloseOnDisconnect` controls whether the SSH terminal closes or returns to the local prompt.
 
-In `BBS`, mapped users can list their own personal mail with `L` or `LM` and open it with `R number`. `LB [area]` lists enabled bulletin areas or messages and `R area number` reads a bulletin. Terminal mail is read-only. Sysop actions and send, delete, or account changes remain in WordPress. Use `journalctl -u cm-fido-ssh -u cm-fido-telnet` to inspect startup and session events.
+### Use packet mail from the terminal
+
+Enter `BBS`, then `?` for the mail menu. The terminal starts in the personal inbox.
+
+| Command | What it does |
+| --- | --- |
+| `AREAS`, `AREA tag`, `AREA -` | List enabled bulletin areas, select one, or return to personal mail. |
+| `L [n or n-n]`, `LR`, `R n` | List or read messages in the current inbox or area. `LR` lists oldest first. |
+| `LB`, `LP`, `RP n` | List bulletins in the selected area, list personal mail, or read a personal message even when an area is selected. |
+| `S`, `SP [CALL[@ROUTE]]`, `SB [@ROUTE]` | Compose in the current inbox or area, send personal mail, or post to the selected area. |
+| `SR n [@ROUTE]`, `SRP n [@ROUTE]` | Reply in the current inbox or area, or reply to personal mail directly. |
+
+Use `/EX` or Ctrl-Z to submit the draft, or `/ABORT` to discard it. The terminal and the WordPress Packet Personal Mail and Packet Bulletin compose pages use the same send backend. Personal mail requires **Permit Email**. Bulletin posting requires **Allow Sending Bulls**, an enabled area, and bulletin posting enabled in Packet Mail Settings. Existing local delivery and forwarding rules apply. Bulletin message numbers are scoped to the selected area, and personal mail is scoped to the authenticated user.
 
 ## Packet Station home page
 

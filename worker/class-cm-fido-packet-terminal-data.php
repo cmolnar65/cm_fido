@@ -199,9 +199,30 @@ final class CM_FIDO_Packet_Terminal_Data
         return self::listing($rows, 'No matching nodes.');
     }
 
-    public static function mail(int $user, string $command, string $argument): ?string
+    /** Select an enabled bulletin area or return to personal mail with AREA -. */
+    public static function area(int $user, string $argument, string &$area): string
     {
-        if (!in_array($command, ['L', 'LR', 'LM', 'LP', 'LMP', 'LB', 'R', 'HOMEBBS'], true)) {
+        if (!CM_FIDO_Packet_Users::terminal_profile($user)) {
+            return 'Sign in as an approved linked packet user.';
+        }
+        if ($argument === '-') {
+            $area = '';
+            return 'Personal mail selected.';
+        }
+        if ($argument === '') {
+            return $area === '' ? 'Personal mail selected.' : 'Bulletin area: ' . $area;
+        }
+        $tag = strtoupper($argument);
+        if (!preg_match('/^[A-Z0-9][A-Z0-9_.-]{0,63}$/D', $tag) || !CM_FIDO_Packet_Bulletins::find_enabled_area($tag)) {
+            return 'Bulletin area unavailable. Use AREAS to list enabled areas.';
+        }
+        $area = $tag;
+        return 'Bulletin area selected: ' . $area;
+    }
+
+    public static function mail(int $user, string $command, string $argument, string $area): ?string
+    {
+        if (!in_array($command, ['AREAS', 'L', 'LR', 'LL', 'LM', 'LP', 'LMP', 'LB', 'R', 'RP', 'HOMEBBS'], true)) {
             return null;
         }
         $profile = CM_FIDO_Packet_Users::terminal_profile($user);
@@ -211,56 +232,158 @@ final class CM_FIDO_Packet_Terminal_Data
         if ($command === 'HOMEBBS') {
             return $argument === '' ? 'Home BBS: ' . ($profile->home_bbs ?: '(unset)') : 'Set your home BBS in the WordPress packet profile.';
         }
-        if ($command === 'LB') {
-            return self::bulletins($argument);
+        if ($command === 'AREAS') {
+            global $wpdb;
+            $table = CM_FIDO_Packet_Bulletins::areas_table();
+            $rows = (array) $wpdb->get_col("SELECT area_tag FROM {$table} WHERE enabled=1 ORDER BY area_tag LIMIT 200");
+            return $argument === '' ? self::listing($rows, 'No bulletin areas.') . "\nAREA tag selects an area."
+                : 'Use AREAS without an argument.';
         }
-        if ($command === 'R') {
-            if (preg_match('/^([A-Z0-9][A-Z0-9_.-]{0,63}) +([1-9][0-9]{0,9})$/iD', $argument, $parts)) {
-                return self::bulletins($parts[1], (int) $parts[2]);
-            }
+        $selected = in_array($command, ['LM', 'LP', 'LMP', 'RP'], true) ? '' : $area;
+        if ($command === 'LB' && $selected === '') {
+            return 'Select a bulletin area with AREA tag. Use AREAS to list enabled areas.';
+        }
+        if ($command === 'R' || $command === 'RP') {
             if (!preg_match('/^[1-9][0-9]{0,9}$/D', $argument)) {
-                return 'R number reads personal mail. R area number reads a bulletin.';
+                return 'Use ' . $command . ' message-number. Bulletin numbers refer to the selected AREA.';
             }
-            $message = CM_FIDO_Packet_Users::terminal_personal_message($user, (int) $argument);
-            return $message ? $message[0] . "\n\n" . substr($message[1], 0, 16000) : 'Personal message unavailable.';
+            $message = self::message($user, $selected, (int) $argument);
+            return $message ? 'From: ' . $message['from'] . "\nSubject: " . $message['subject']
+                . "\n\n" . substr($message['body'], 0, 16000) : 'Message unavailable in this mailbox or area.';
         }
-        if ($argument !== '') {
-            return 'Use L, LR, LM or LP without arguments to list personal mail.';
+
+        $first = 1;
+        $last = PHP_INT_MAX;
+        if ($argument !== '' || $command === 'LL') {
+            if (!preg_match('/^([1-9][0-9]{0,9})(?:-([1-9][0-9]{0,9}))?$/D', $argument, $range)) {
+                return 'Use ' . $command . ' [message-number or first-last].';
+            }
+            $first = (int) $range[1];
+            $last = (int) ($range[2] ?? $range[1]);
+            if ($first > $last) {
+                return 'The ending message number must be at least the starting number.';
+            }
         }
         $rows = [];
-        foreach (CM_FIDO_Packet_Users::terminal_personal_inbox($user, $command === 'LR') as $message) {
+        $oldest = $command === 'LR';
+        if ($selected !== '') {
+            global $wpdb;
+            $areas = CM_FIDO_Packet_Bulletins::areas_table();
+            $bulletins = CM_FIDO_Packet_Bulletins::bulletins_table();
+            $order = $oldest ? 'ASC' : 'DESC';
+            $messages = $wpdb->get_results($wpdb->prepare(
+                "SELECT b.message_number AS id,b.from_field,b.subject FROM {$bulletins} b INNER JOIN {$areas} a ON a.id=b.area_id WHERE a.enabled=1 AND a.area_tag=%s AND b.message_number BETWEEN %d AND %d ORDER BY b.message_number {$order} LIMIT 50",
+                $selected, $first, $last
+            ));
+            $empty = 'No matching bulletins in ' . $selected . '.';
+        } else {
+            $messages = CM_FIDO_Packet_Users::terminal_personal_inbox($user, $oldest, $first, $last);
+            $empty = 'No matching personal messages.';
+        }
+        foreach ((array) $messages as $message) {
             $rows[] = sprintf('%d %-10s %s', $message->id, $message->from_field, $message->subject);
         }
-        return self::listing($rows, 'No personal mail.');
+        return self::listing($rows, $empty);
     }
 
-    private static function bulletins(string $area, int $number = 0): string
+    /** Prepare a new or reply draft using only the caller's mailbox or selected area. */
+    public static function draft(int $user, string $command, string $argument, string $area)
     {
+        $profile = CM_FIDO_Packet_Users::terminal_profile($user);
+        if (!$profile) {
+            return 'Sign in as an approved linked packet user.';
+        }
+        $selected = in_array($command, ['SP', 'SRP'], true) ? '' : $area;
+        if ($command === 'SB' && $selected === '') {
+            return 'Select a bulletin area with AREA tag before composing.';
+        }
+        if ($selected !== '') {
+            if (!CM_FIDO_Packet_Bulletins::find_enabled_area($selected)) {
+                return 'The selected bulletin area is unavailable.';
+            }
+            if (!CM_FIDO_Packet_Bulletins::user_can_compose_bulletins($user)) {
+                return 'Your packet profile cannot post bulletins.';
+            }
+        } elseif (empty($profile->permit_email)) {
+            return 'Your packet profile cannot send personal mail.';
+        }
+
+        $draft = ['area' => $selected, 'recipient' => '', 'route' => '', 'subject' => '', 'body' => '', 'stage' => 'subject'];
+        if ($command === 'SR' || $command === 'SRP') {
+            if (!preg_match('/^([1-9][0-9]{0,9})(?: +@([^\s@]{1,128}))?$/D', $argument, $reply)) {
+                return 'Use ' . $command . ' message-number [@route].';
+            }
+            $message = self::message($user, $selected, (int) $reply[1]);
+            if (!$message) {
+                return 'Message unavailable in this mailbox or area.';
+            }
+            $draft['route'] = strtoupper($reply[2] ?? '');
+            $subject = $message['subject'];
+            $draft['subject'] = strncasecmp($subject, 'Re:', 3) === 0 ? $subject : 'Re: ' . $subject;
+            $draft['subject'] = wp_check_invalid_utf8(substr($draft['subject'], 0, 255), true) ?: 'Re: packet message';
+            $draft['stage'] = 'body';
+            if ($selected === '') {
+                $address = self::address($message['from'], true);
+                if ($address === null) {
+                    return 'The original sender has no usable packet callsign. Use SP to address a new message.';
+                }
+                $draft['recipient'] = $address[0];
+                $draft['route'] = $draft['route'] !== '' ? $draft['route'] : $address[1];
+            }
+            return $draft;
+        }
+
+        if ($selected !== '') {
+            if ($argument !== '' && !preg_match('/^@([^\s@]{1,128})$/D', $argument, $route)) {
+                return 'Use ' . $command . ' [@route] to post in the selected area.';
+            }
+            $draft['route'] = strtoupper($route[1] ?? '');
+            return $draft;
+        }
+        if ($argument === '') {
+            $draft['stage'] = 'recipient';
+            return $draft;
+        }
+        $address = self::address($argument);
+        if ($address === null) {
+            return 'Enter a base callsign, optionally followed by @route.';
+        }
+        [$draft['recipient'], $draft['route']] = $address;
+        return $draft;
+    }
+
+    public static function address(string $input, bool $reply = false): ?array
+    {
+        if (!preg_match('/^([A-Z0-9]{1,6})(?:-([0-9]|1[0-5]))?(?:@([^\s@]{1,128}))?$/iD', trim($input), $parts)
+            || (!$reply && ($parts[2] ?? '') !== '')) {
+            return null;
+        }
+        return [strtoupper($parts[1]), strtoupper($parts[3] ?? '')];
+    }
+
+    public static function submit(int $user, array $draft)
+    {
+        if (!CM_FIDO_Packet_Users::terminal_profile($user)) {
+            return new WP_Error('packet_terminal_sign_in', __('Sign in as an approved linked packet user.', 'cm-fido'));
+        }
+        return $draft['area'] === ''
+            ? CM_FIDO_Packet_Users::submit_personal($user, $draft['recipient'], $draft['route'], $draft['subject'], $draft['body'])
+            : CM_FIDO_Packet_Bulletins::submit_bulletin($user, $draft['area'], $draft['route'], $draft['subject'], $draft['body']);
+    }
+
+    private static function message(int $user, string $area, int $number): array
+    {
+        if ($area === '') {
+            return CM_FIDO_Packet_Users::terminal_personal_message($user, $number);
+        }
         global $wpdb;
         $areas = CM_FIDO_Packet_Bulletins::areas_table();
         $bulletins = CM_FIDO_Packet_Bulletins::bulletins_table();
-        if ($area === '') {
-            $rows = (array) $wpdb->get_col("SELECT area_tag FROM {$areas} WHERE enabled=1 ORDER BY area_tag LIMIT 200");
-            return self::listing($rows, 'No bulletin areas.') . "\nLB area lists messages.";
-        }
-        if (!preg_match('/^[A-Z0-9][A-Z0-9_.-]{0,63}$/iD', $area)) {
-            return 'Invalid bulletin area.';
-        }
-        if ($number > 0) {
-            $message = $wpdb->get_row($wpdb->prepare(
-                "SELECT b.subject,b.body FROM {$bulletins} b INNER JOIN {$areas} a ON a.id=b.area_id WHERE a.enabled=1 AND a.area_tag=%s AND b.message_number=%d LIMIT 1",
-                strtoupper($area), $number
-            ));
-            return $message ? (string) $message->subject . "\n\n" . substr((string) $message->body, 0, 16000) : 'Bulletin unavailable.';
-        }
-        $rows = [];
-        foreach ((array) $wpdb->get_results($wpdb->prepare(
-            "SELECT b.message_number,b.subject FROM {$bulletins} b INNER JOIN {$areas} a ON a.id=b.area_id WHERE a.enabled=1 AND a.area_tag=%s ORDER BY b.message_number DESC LIMIT 50",
-            strtoupper($area)
-        )) as $message) {
-            $rows[] = sprintf('%d %s', $message->message_number, $message->subject);
-        }
-        return self::listing($rows, 'No bulletins in that area.');
+        $message = $wpdb->get_row($wpdb->prepare(
+            "SELECT b.subject,b.body,b.from_field FROM {$bulletins} b INNER JOIN {$areas} a ON a.id=b.area_id WHERE a.enabled=1 AND a.area_tag=%s AND b.message_number=%d LIMIT 1",
+            $area, $number
+        ));
+        return $message ? ['subject' => (string) $message->subject, 'body' => (string) $message->body, 'from' => (string) $message->from_field] : [];
     }
 
     private static function listing(array $rows, string $empty): string

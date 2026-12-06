@@ -7,6 +7,8 @@ final class CM_FIDO_Packet_Terminal_Session
     private const NODE_HELP = 'BBS CONNECT BYE INFO NODES LINKS PORTS ROUTES USERS MHEARD MHU STATS VERSION';
     private const MAIL_HELP = [
         'A - Abort pending output',
+        'AREAS - List enabled bulletin areas',
+        'AREA tag - Select an area; AREA - returns to personal mail',
         'B - Log off',
         'CMSPASS - Set the CMS password (deferred)',
         'D n - Mark NTS traffic delivered (pending)',
@@ -15,12 +17,10 @@ final class CM_FIDO_Packet_Terminal_Session
         'I call - Search the white pages by callsign, with optional wildcards (pending)',
         'I@ bbs / IZ zip / IH route - Search by BBS, postcode, or hierarchical route (pending)',
         'K n / KM - Delete a message or your read messages (pending)',
-        'L / LR / LM / LP - List your personal messages (LR sorts oldest first)',
-        'LM / L> call / L< call / L@ bbs - List mine, to, from, or routed via (pending)',
-        'LL n / L n-n - List one message or a range (pending)',
+        'L [n or n-n] / LR - List the current area or personal inbox; LR sorts oldest first',
+        'LL n - List one message',
+        'LP / LM - List personal mail; LB lists the selected bulletin area',
         'LN LY LH LK LF L$ LD - Filter by message status (pending)',
-        'LB [area] - List bulletin areas or messages; LT / LC (pending)',
-        'List filters can be combined, for example LMP, LMN, or LB< G8BPQ.',
         'LISTFILES / FILES - List files (pending)',
         'N name - Set your name (pending)',
         'NODE - Return to the node prompt',
@@ -28,10 +28,12 @@ final class CM_FIDO_Packet_Terminal_Session
         'PASS - Set your BBS password (pending)',
         'POLLRMS - Manage RMS polling preferences (deferred)',
         'Q location - Set your QTH (pending)',
-        'R n - Read personal mail; R area n - Read a bulletin; RM / RMR (pending)',
+        'R n - Read in the current area or inbox; RP n always reads personal mail',
         'READ name - Read a file (pending)',
-        'S / SP / SB / ST - Send personal mail, a bulletin, or NTS traffic (pending)',
-        'SR n / SC n - Reply to or copy a message (pending)',
+        'S - Compose in the current area or inbox',
+        'SP [call[@route]] - Send personal mail; SB [@route] posts to the current area',
+        'SR n [@route] - Reply in the current area or inbox; SRP n replies to personal mail',
+        'End a draft with /EX or Ctrl-Z. /ABORT cancels it.',
         'X - Toggle expert mode for this session',
         'YAPP - Download a file using YAPP (pending)',
     ];
@@ -64,6 +66,8 @@ final class CM_FIDO_Packet_Terminal_Session
     private string $loginName = '';
     private int $loginFailures = 0;
     private bool $mail = false;
+    private string $bulletinArea = '';
+    private ?array $draft = null;
     private bool $expert = false;
     private int $userId = 0;
     private string $callsign = '';
@@ -209,17 +213,38 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             }
         }
+        if ($byte === "\x1A" && ($this->draft['stage'] ?? '') === 'body') {
+            if ($this->lineTooLong) {
+                $this->printLine('Line too long. Enter it again before sending.');
+            } else {
+                if ($this->line !== '') {
+                    if (!$this->appendDraftLine($this->line)) {
+                        $this->line = '';
+                        return;
+                    }
+                }
+                $this->composeInput('/EX');
+            }
+            $this->line = '';
+            $this->lineTooLong = false;
+            return;
+        }
         if ($byte === "\r" || $byte === "\n") {
             $this->afterCr = $byte === "\r";
             if ($this->lineTooLong) {
                 if ($this->loginStage !== '') {
                     $this->loginFailed();
+                } elseif ($this->draft !== null) {
+                    $this->printLine('Line too long. Enter it again.');
+                    $this->composePrompt();
                 } else {
                     $this->printLine('Command too long.');
                     $this->prompt();
                 }
             } elseif ($this->loginStage !== '') {
                 $this->loginInput($this->line);
+            } elseif ($this->draft !== null) {
+                $this->composeInput($this->line);
             } else {
                 $this->dispatch($this->line);
             }
@@ -227,7 +252,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->lineTooLong = false;
         } elseif ($byte === "\x08" || $byte === "\x7F") {
             $this->line = substr($this->line, 0, -1);
-        } elseif (ord($byte) >= 32 && (ord($byte) <= 126 || ($this->loginStage !== '' && ord($byte) >= 128)) && !$this->lineTooLong) {
+        } elseif (ord($byte) >= 32 && (ord($byte) <= 126 || (($this->loginStage !== '' || $this->draft !== null) && ord($byte) >= 128)) && !$this->lineTooLong) {
             if (strlen($this->line) >= 512) {
                 $this->lineTooLong = true;
             } else {
@@ -344,7 +369,7 @@ final class CM_FIDO_Packet_Terminal_Session
         } else {
             $this->dispatchNode($command, $argument);
         }
-        if (!is_resource($this->remote)) {
+        if (!is_resource($this->remote) && $this->draft === null) {
             $this->prompt();
         }
     }
@@ -451,6 +476,27 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->expert = !$this->expert;
                 $this->printLine($this->expert ? 'Expert mode on.' : 'Expert mode off.');
                 return;
+            case 'AREA':
+                $this->printLine(CM_FIDO_Packet_Terminal_Data::area($this->userId, $argument, $this->bulletinArea));
+                return;
+            case 'S':
+            case 'SP':
+            case 'SB':
+            case 'SR':
+            case 'SRP':
+                $draft = CM_FIDO_Packet_Terminal_Data::draft($this->userId, $command, $argument, $this->bulletinArea);
+                if (!is_array($draft)) {
+                    $this->printLine($draft);
+                    return;
+                }
+                $this->draft = $draft;
+                $target = $draft['area'] !== '' ? $draft['area'] : $draft['recipient'];
+                $this->printLine($target !== '' ? 'Compose to ' . $target . ($draft['route'] !== '' ? '@' . $draft['route'] : '') : 'Compose personal mail');
+                if ($draft['subject'] !== '') {
+                    $this->printLine('Subject: ' . $draft['subject']);
+                }
+                $this->composePrompt();
+                return;
             case 'CMSPASS':
             case 'POLLRMS':
                 $this->printLine('CMS and RMS support are deferred.');
@@ -461,7 +507,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->printLine($sysop);
             return;
         }
-        $result = CM_FIDO_Packet_Terminal_Data::mail($this->userId, $command, $argument);
+        $result = CM_FIDO_Packet_Terminal_Data::mail($this->userId, $command, $argument, $this->bulletinArea);
         if ($result !== null) {
             $this->printLine($result);
             return;
@@ -470,6 +516,89 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->printLine($listCommand || in_array($command, self::MAIL_PENDING, true)
             ? 'This BBS command is unavailable in the guest terminal.'
             : 'Unknown BBS command. Enter ? for help.');
+    }
+
+    private function composePrompt(): void
+    {
+        if ($this->draft['stage'] === 'recipient') {
+            $this->output .= 'To (CALL or CALL@ROUTE): ';
+        } elseif ($this->draft['stage'] === 'subject') {
+            $this->output .= 'Subject: ';
+        } else {
+            $this->printLine('Enter message text. /EX or Ctrl-Z sends; /ABORT cancels.');
+        }
+    }
+
+    private function appendDraftLine(string $line): bool
+    {
+        $newLine = $line . "\r\n";
+        if (preg_match('//u', $newLine) !== 1) {
+            $this->printLine('Enter this line as UTF-8 text.');
+        } elseif (strlen($this->draft['body']) + strlen($newLine) > 16000) {
+            $this->printLine('Draft limit reached. Use /EX to send the saved lines, or /ABORT.');
+        } else {
+            $this->draft['body'] .= $newLine;
+            return true;
+        }
+        return false;
+    }
+
+    private function composeInput(string $line): void
+    {
+        $control = strtoupper(trim($line));
+        if ($control === '/ABORT') {
+            $this->draft = null;
+            $this->printLine('Draft discarded.');
+            $this->prompt();
+            return;
+        }
+        if ($this->draft['stage'] === 'recipient') {
+            $address = CM_FIDO_Packet_Terminal_Data::address($line);
+            if ($address === null) {
+                $this->printLine('Enter a base callsign, optionally followed by @route.');
+            } else {
+                [$this->draft['recipient'], $this->draft['route']] = $address;
+                $this->draft['stage'] = 'subject';
+            }
+            $this->composePrompt();
+            return;
+        }
+        if ($this->draft['stage'] === 'subject') {
+            $subject = sanitize_text_field($line);
+            if ($subject === '' || strlen($subject) > 255 || preg_match('//u', $subject) !== 1) {
+                $this->printLine('Enter a subject of up to 255 bytes.');
+            } else {
+                $this->draft['subject'] = $subject;
+                $this->draft['stage'] = 'body';
+            }
+            $this->composePrompt();
+            return;
+        }
+        if ($control !== '/EX') {
+            $this->appendDraftLine($line);
+            return;
+        }
+        if (trim($this->draft['body']) === '') {
+            $this->printLine('Enter a message before sending.');
+            return;
+        }
+
+        $draft = $this->draft;
+        $this->draft = null;
+        try {
+            $result = CM_FIDO_Packet_Terminal_Data::submit($this->userId, $draft);
+        } catch (Throwable $error) {
+            $this->printLine('Delivery status is unknown. Check the packet outbox before resending.');
+            $this->prompt();
+            return;
+        }
+        if (is_wp_error($result)) {
+            $this->draft = $draft;
+            $this->printLine($result->get_error_message() . ' Use /EX to retry or /ABORT to discard the draft.');
+            return;
+        }
+        $this->printLine($result);
+        $this->prompt();
     }
 
     private function configureTrace(string $line): void

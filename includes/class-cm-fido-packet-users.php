@@ -309,7 +309,7 @@ final class CM_FIDO_Packet_Users
         return $profile && empty($profile->excluded) ? $profile : null;
     }
 
-    public static function terminal_personal_inbox(int $user_id, bool $oldest_first): array
+    public static function terminal_personal_inbox(int $user_id, bool $oldest_first, int $first = 1, int $last = PHP_INT_MAX): array
     {
         if (!self::terminal_profile($user_id)) {
             return [];
@@ -318,15 +318,19 @@ final class CM_FIDO_Packet_Users
         $order = $oldest_first ? 'ASC' : 'DESC';
         $table = CM_FIDO_Packet_Bulletins::deferred_table();
         return (array) $wpdb->get_results($wpdb->prepare(
-            "SELECT id,from_field,subject FROM {$table} WHERE message_type=%s AND recipient_user_id=%d AND recipient_status=%s ORDER BY received_at {$order},id {$order} LIMIT 50",
-            'P', $user_id, 'approved'
+            "SELECT id,from_field,subject FROM {$table} WHERE message_type=%s AND recipient_user_id=%d AND recipient_status=%s AND id BETWEEN %d AND %d ORDER BY received_at {$order},id {$order} LIMIT 50",
+            'P', $user_id, 'approved', $first, $last
         ));
     }
 
     public static function terminal_personal_message(int $user_id, int $message_id): array
     {
         $message = self::terminal_profile($user_id) ? self::personal_message_for_user($message_id, $user_id) : null;
-        return $message ? [(string) $message->subject, self::personal_message_body((string) $message->raw_message)] : [];
+        return $message ? [
+            'subject' => (string) $message->subject,
+            'body' => self::personal_message_body((string) $message->raw_message),
+            'from' => (string) $message->from_field,
+        ] : [];
     }
 
     private static function personal_received_date(string $received_at): string
@@ -496,35 +500,43 @@ final class CM_FIDO_Packet_Users
         }
         check_admin_referer('cm_fido_packet_personal_send');
         $user_id = get_current_user_id();
+        $result = self::submit_personal(
+            $user_id,
+            (string) wp_unslash($_POST['to_callsign'] ?? ''),
+            (string) wp_unslash($_POST['at_route'] ?? ''),
+            (string) wp_unslash($_POST['subject'] ?? ''),
+            (string) wp_unslash($_POST['body'] ?? '')
+        );
+        self::set_compose_notice($user_id, is_wp_error($result) ? 'error' : 'success', is_wp_error($result) ? $result->get_error_message() : $result);
+        self::redirect_personal_compose();
+    }
+
+    /** Validate and submit personal mail from the web or an authenticated terminal. */
+    public static function submit_personal(int $user_id, string $recipient, string $route, string $subject, string $body)
+    {
         $sender = self::approved_sender_for_user($user_id);
         if (!$sender || empty($sender['profile']->permit_email)) {
-            self::set_compose_notice($user_id, 'error', __('An approved packet profile with Permit Email enabled is required to send.', 'cm-fido'));
-            self::redirect_personal_compose();
+            return new WP_Error('packet_personal_forbidden', __('An approved packet profile with Permit Email enabled is required to send.', 'cm-fido'));
         }
         $settings = get_option(CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Settings::defaults());
         if (!is_array($settings) || empty($settings['enable_packet_mail'])) {
-            self::set_compose_notice($user_id, 'error', __('Packet mail is currently disabled.', 'cm-fido'));
-            self::redirect_personal_compose();
+            return new WP_Error('packet_mail_disabled', __('Packet mail is currently disabled.', 'cm-fido'));
         }
 
-        $recipient = strtoupper(trim(sanitize_text_field((string) wp_unslash($_POST['to_callsign'] ?? ''))));
-        $route = strtoupper(trim(sanitize_text_field((string) wp_unslash($_POST['at_route'] ?? ''))));
+        $recipient = strtoupper(trim(sanitize_text_field($recipient)));
+        $route = strtoupper(trim(sanitize_text_field($route)));
         $route = ltrim($route, '@');
-        $subject = sanitize_text_field((string) wp_unslash($_POST['subject'] ?? ''));
-        $body = (string) wp_unslash($_POST['body'] ?? '');
+        $subject = sanitize_text_field($subject);
         if ($recipient === '' || strlen($recipient) > 128 || preg_match('/[\\s@]/', $recipient) || preg_match('/-[0-9]{1,2}$/', $recipient)) {
-            self::set_compose_notice($user_id, 'error', __('Enter a valid base callsign without an SSID.', 'cm-fido'));
-            self::redirect_personal_compose();
+            return new WP_Error('packet_personal_recipient', __('Enter a valid base callsign without an SSID.', 'cm-fido'));
         }
         if (strlen($route) > 128 || preg_match('/[\\r\\n\\x00]/', $route) || $subject === '' || $body === '' || trim($body) === '' || strpos($body, "\0") !== false) {
-            self::set_compose_notice($user_id, 'error', __('Enter a subject and message, and check the optional Home BBS route.', 'cm-fido'));
-            self::redirect_personal_compose();
+            return new WP_Error('packet_personal_content', __('Enter a subject and message, and check the optional Home BBS route.', 'cm-fido'));
         }
 
         $bid = self::generate_personal_bid();
         if (is_wp_error($bid)) {
-            self::set_compose_notice($user_id, 'error', $bid->get_error_message());
-            self::redirect_personal_compose();
+            return $bid;
         }
         $message_date = gmdate('d M y H:i:s') . ' UTC';
         $to_header = $recipient . ($route !== '' ? '@' . $route : '');
@@ -551,8 +563,7 @@ final class CM_FIDO_Packet_Users
             'raw_message' => $raw_message,
         ]);
         if (is_wp_error($queued)) {
-            self::set_compose_notice($user_id, 'error', $queued->get_error_message());
-            self::redirect_personal_compose();
+            return $queued;
         }
 
         global $wpdb;
@@ -567,9 +578,8 @@ final class CM_FIDO_Packet_Users
                 ? __('Message delivered to the recipient’s private packet inbox.', 'cm-fido')
                 : ($state === 'ready_local'
                     ? __('Message saved in the private packet outbox for local delivery.', 'cm-fido')
-                    : __('Message saved in the private packet outbox. Remote forwarding is not active yet.', 'cm-fido')));
-        self::set_compose_notice($user_id, 'success', $notice);
-        self::redirect_personal_compose();
+                    : __('Message saved in the private packet outbox for forwarding.', 'cm-fido')));
+        return $notice;
     }
 
     private static function generate_personal_bid()

@@ -894,7 +894,7 @@ final class CM_FIDO_Packet_Bulletins
         exit;
     }
 
-    private static function find_enabled_area(string $tag)
+    public static function find_enabled_area(string $tag)
     {
         global $wpdb;
         return $wpdb->get_row($wpdb->prepare(
@@ -1037,10 +1037,15 @@ final class CM_FIDO_Packet_Bulletins
 
     private static function current_user_can_compose_bulletins(): bool
     {
+        return self::user_can_compose_bulletins(get_current_user_id());
+    }
+
+    public static function user_can_compose_bulletins(int $user_id): bool
+    {
         if (!class_exists('CM_FIDO_Packet_Users')) {
             return false;
         }
-        $sender = CM_FIDO_Packet_Users::approved_sender_for_user(get_current_user_id());
+        $sender = CM_FIDO_Packet_Users::approved_sender_for_user($user_id);
         $settings = get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, CM_FIDO_Packet_Mail_Settings::defaults());
         return is_array($sender)
             && !empty($sender['profile']->allow_sending_bulls)
@@ -1100,36 +1105,45 @@ final class CM_FIDO_Packet_Bulletins
         }
         check_admin_referer('cm_fido_packet_bulletin_send');
         $user_id = get_current_user_id();
-        if (!self::current_user_can_compose_bulletins()) {
-            self::set_bulletin_compose_notice($user_id, 'error', __('An approved packet profile with Allow Sending Bulls is required to post.', 'cm-fido'));
-            self::redirect_bulletin_compose();
+        $area_tag = (string) wp_unslash($_POST['area_tag'] ?? '');
+        $result = self::submit_bulletin(
+            $user_id,
+            $area_tag,
+            (string) wp_unslash($_POST['at_route'] ?? ''),
+            (string) wp_unslash($_POST['subject'] ?? ''),
+            (string) wp_unslash($_POST['body'] ?? '')
+        );
+        self::set_bulletin_compose_notice($user_id, is_wp_error($result) ? 'error' : 'success', is_wp_error($result) ? $result->get_error_message() : $result);
+        self::redirect_bulletin_compose(is_wp_error($result) ? '' : strtoupper(trim(sanitize_text_field($area_tag))));
+    }
+
+    /** Validate and submit a local bulletin and its private forwarding entry. */
+    public static function submit_bulletin(int $user_id, string $area_tag, string $route, string $subject, string $body)
+    {
+        if (!self::user_can_compose_bulletins($user_id)) {
+            return new WP_Error('packet_bulletin_forbidden', __('An approved packet profile with Allow Sending Bulls is required to post.', 'cm-fido'));
         }
         $settings = get_option(CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Settings::defaults());
         if (!is_array($settings) || empty($settings['enable_packet_mail'])) {
-            self::set_bulletin_compose_notice($user_id, 'error', __('Packet mail is currently disabled.', 'cm-fido'));
-            self::redirect_bulletin_compose();
+            return new WP_Error('packet_mail_disabled', __('Packet mail is currently disabled.', 'cm-fido'));
         }
 
-        $area_tag = strtoupper(trim(sanitize_text_field((string) wp_unslash($_POST['area_tag'] ?? ''))));
+        $area_tag = strtoupper(trim(sanitize_text_field($area_tag)));
         $area = preg_match('/^[A-Z0-9][A-Z0-9_.-]{0,63}$/D', $area_tag) ? self::find_enabled_area($area_tag) : null;
-        $route = strtoupper(trim(sanitize_text_field((string) wp_unslash($_POST['at_route'] ?? ''))));
+        $route = strtoupper(trim(sanitize_text_field($route)));
         $route = ltrim($route, '@');
-        $subject = sanitize_text_field((string) wp_unslash($_POST['subject'] ?? ''));
-        $body = (string) wp_unslash($_POST['body'] ?? '');
+        $subject = sanitize_text_field($subject);
         if (!$area || strlen($route) > 128 || preg_match('/[\\r\\n\\x00]/', $route) || $subject === '' || strlen($subject) > 255 || $body === '' || trim($body) === '' || strpos($body, "\0") !== false) {
-            self::set_bulletin_compose_notice($user_id, 'error', __('Select an existing enabled area, enter a subject and message, and check the optional route.', 'cm-fido'));
-            self::redirect_bulletin_compose();
+            return new WP_Error('packet_bulletin_content', __('Select an existing enabled area, enter a subject and message, and check the optional route.', 'cm-fido'));
         }
 
         $sender = CM_FIDO_Packet_Users::approved_sender_for_user($user_id);
         if (!$sender) {
-            self::set_bulletin_compose_notice($user_id, 'error', __('An approved packet callsign is required to post.', 'cm-fido'));
-            self::redirect_bulletin_compose();
+            return new WP_Error('packet_sender_not_approved', __('An approved packet callsign is required to post.', 'cm-fido'));
         }
         $bid = self::generate_bulletin_bid();
         if (is_wp_error($bid)) {
-            self::set_bulletin_compose_notice($user_id, 'error', $bid->get_error_message());
-            self::redirect_bulletin_compose();
+            return $bid;
         }
         $message_date = gmdate('d M y H:i:s') . ' UTC';
         $to_header = $area_tag . ($route !== '' ? '@' . $route : '');
@@ -1157,8 +1171,7 @@ final class CM_FIDO_Packet_Bulletins
             'publish_local_bulletin' => true,
         ]);
         if (is_wp_error($queued)) {
-            self::set_bulletin_compose_notice($user_id, 'error', $queued->get_error_message());
-            self::redirect_bulletin_compose();
+            return $queued;
         }
 
         global $wpdb;
@@ -1166,8 +1179,7 @@ final class CM_FIDO_Packet_Bulletins
             'SELECT message_number FROM ' . self::bulletins_table() . ' WHERE bid_key=%s LIMIT 1',
             $bid
         ));
-        self::set_bulletin_compose_notice($user_id, 'success', sprintf(__('Bulletin %1$s #%2$s was posted locally and saved in the private forwarding queue.', 'cm-fido'), $area_tag, number_format_i18n($number)));
-        self::redirect_bulletin_compose($area_tag);
+        return sprintf(__('Bulletin %1$s #%2$s was posted locally and saved in the private forwarding queue.', 'cm-fido'), $area_tag, number_format_i18n($number));
     }
 
     private static function generate_bulletin_bid()
