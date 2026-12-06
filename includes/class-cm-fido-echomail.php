@@ -2054,8 +2054,17 @@ final class CM_FIDO_EchoMail
             $header = base64_decode((string) ($payload['raw_header'] ?? ''), true);
             $body = base64_decode((string) ($payload['raw_body'] ?? ''), true);
             if ($area && is_string($header) && is_string($body)) {
-                $record = self::parse_message($header, $body);
-                if ($record['is_echo'] && $record['reason'] === '') {
+                try {
+                    $packed = CM_FIDO_Packed_Message::read($header . $body . "\0", 0, self::MAX_MESSAGE_BYTES);
+                } catch (RuntimeException $error) {
+                    $packed = null;
+                }
+                // Old quarantine rows contain padded headers. New rows retain the original wire bytes.
+                // Keep the entry if the stored header and body boundaries cannot be recovered.
+                $record = $packed !== null && $packed['raw_header'] === $header && $packed['body'] === $body
+                    ? self::parse_message($packed['header'], $packed['body'])
+                    : null;
+                if ($record !== null && $record['is_echo'] && $record['reason'] === '') {
                     $saved = self::store_message($record, $area, ['status' => 'published', 'source_type' => 'inbound', 'packet_sha256' => (string) $item->packet_sha256, 'packet_source' => (string) $item->packet_source, 'packet_destination' => (string) $item->packet_destination]);
                     if ($saved === 'stored' || $saved === 'duplicate') {
                         $wpdb->delete(self::quarantine_table(), ['id' => $id]);
