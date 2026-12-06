@@ -813,7 +813,7 @@ final class CM_FIDO_Packet_Mail_Settings
             <form class="inside" action="options.php" method="post">
                 <?php settings_fields(self::OPTION_GROUP); ?>
                 <input type="hidden" name="<?php echo esc_attr(self::OPTION_NAME . '[settings_section]'); ?>" value="port2" />
-                <p><?php echo esc_html__('These settings prepare Port 2 for a future terminal worker. Saving this card does not start listeners or enable the CMS gateway.', 'cm-fido'); ?></p>
+                <p><?php echo esc_html__('The Port 2 worker uses these settings at startup. Manage the service separately. CMS and BPQTermTCP are reserved for future use.', 'cm-fido'); ?></p>
                 <table class="form-table" role="presentation"><tbody>
                     <tr><th scope="row"><?php echo esc_html__('PORTNUM', 'cm-fido'); ?></th><td><code>2</code></td></tr>
                     <?php self::render_port_text_row('ID', 'port_id', $port['port_id'], 80, '', 'port2'); ?>

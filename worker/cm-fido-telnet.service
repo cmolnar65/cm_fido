@@ -1,0 +1,22 @@
+[Unit]
+Description=Fido For WordPress Port 2 Telnet terminal
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/
+Environment=WP_ROOT=/var/www/wordpress
+Environment=WP_SERVER_NAME=example.com
+ExecStart=/usr/bin/php /var/www/wordpress/wp-content/plugins/cm_fido/worker/cm-fido-telnet-worker.php
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
