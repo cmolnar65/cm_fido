@@ -328,7 +328,17 @@ A packet user without a linked WordPress account or saved name supplies a **Full
 
 After updating the plugin, restart `cm-fido-telnet` and `cm-fido-axip` so their existing worker processes load the new terminal commands.
 
-For a deployment check, open `FIDO` over each enabled transport with a linked user and an approved packet-only user. Read an echo and confirm its read state on the web for the linked user. Subscribe and post in a moderated area, then confirm the post stays pending until approved. Link the packet-only account and confirm it can still open its earlier netmail and echomail state. Try `QUEUE` with a sysop and an ordinary user, and confirm the node's `BBS` packet-mail menu still opens.
+#### Terminal mail verification checklist
+
+Run these checks on a test installation with a cooperating FTN peer and test accounts.
+
+1. **Transports and packet mail.** Open `FIDO` over Telnet, SSH, and interactive AX/IP. Check that a guest needs a personal login and that a mapped SSH key opens only its assigned account. Return with `NODE`, open `BBS`, and read and send packet personal mail and a bulletin using the existing packet workflow.
+2. **First-send name.** Sign in as an approved, unlinked packet user with an empty Name field. Start a netmail draft and enter a full name when prompted. Confirm the saved profile uses that name, a second draft skips the prompt, and a delivered message shows the full name and configured local FTN origin.
+3. **Username and full-name delivery.** Send two distinct inbound netmails to the local FTN address, one addressed to the WordPress username and one to the same account's profile Name. For example, `cmolnar` and `Chris Molnar` should both appear in the `cmolnar` inbox.
+4. **Duplicate names.** Give two test accounts the same full name. Send netmail from one account and have the expected peer reply with a `REPLY` reference to that outgoing `MSGID`. Confirm delivery only to the originating mailbox. Send a separate message to the shared name without a reference and confirm it remains unmatched for sysop review. Repeat with a mismatched source address and confirm it also remains unmatched.
+5. **Account linking.** Receive and queue netmail as a packet-only user. Subscribe to an echo and read a post. Link the packet identity to an existing WordPress account and reconnect. Confirm the previous inbox and queued mail appear in the terminal and web views alongside the account's existing mail, and check echomail subscription and reading progress.
+6. **Sysop access.** Log in as the same linked administrator once with the packet password and once with the WordPress password. Confirm both sessions open the administrator's own inbox and can use `QUEUE` for delivery metadata. Confirm an ordinary user cannot use `QUEUE` and that it provides no way to open another user's message.
+7. **Echomail moderation.** In a moderated area, verify posting requires subscription. Subscribe and submit a post or reply. Confirm it remains pending and hidden from readers until approved through the web moderation queue. Read the published post in the terminal and confirm the linked user's reading progress is reflected on the web.
 
 ### Enable SSH on Port 2
 
