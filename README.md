@@ -446,6 +446,12 @@ Use `/EX` or Ctrl-Z to submit the draft, or `/ABORT` to discard it. The terminal
 
 When **Enable Amateur Radio Packet Mail** is active, the default Fido BBS home page includes a **Packet Station** card, and the separate station landing page is available at `/cm-fido/packet/`. It uses the configured Port 1 `NODECALL` as the station callsign. Visitors see the station identity and a login prompt; signed-in users can open the live packet route table or NET/ROM node directory at `/cm-fido/packet/nodes/`. The station's **Communications** section links to the logged-in bulletin browser at `/cm-fido/packet/bulletins/`, with area and numbered message pages. Personal Mail and NTS are shown as future sections; deferred private messages are not exposed there. The node directory sorts learned nodes by alias or callsign, and its **Nodes with traffic** view lists destinations seen in connected-mode NET/ROM I-frames. Selecting a node opens its detail page with learned neighbour routes. Frame totals and observed NODES counts are runtime values for the current learned-route cache; per-node RTT, BPQ software identity, and hop count are shown as unavailable because the current NODES route advertisements do not supply those values. Disabling Amateur Radio Packet Mail hides the BBS card and returns a 404 for packet station pages.
 
+### Packet Chat
+
+When enabled, **Communications → Chat** opens `/cm-fido/packet/chat/` for signed-in WordPress users. Choose a topic, send a message to that topic or to an online user, and scroll the conversation to read earlier messages. Terminal users can join the same topics with `CHAT [topic]` after signing in. **General** is the default topic.
+
+See [Packet Chat setup](docs/INSTALL.md#6-set-up-packet-chat) for enabling local chat, optional application callsigns, worker restarts, and optional BPQ peer linking. See the [Terminal User Guide](docs/Terminal-User-Guide.md#packet-chat) for chat commands.
+
 ## Requirements
 
 - WordPress 6.2 or later

@@ -197,15 +197,33 @@ sudo systemctl restart cm-fido-axip cm-fido-telnet
 sudo systemctl status cm-fido-axip cm-fido-telnet --no-pager
 ```
 
-To enable local chat, select **Enable Packet Chat** in **CM-FidoPacket → Packet Mail**. The default application slots are 1 for BBS and 2 for Chat. To accept direct Port 1 application connects, enter distinct **BBS destination** and **Chat destination** callsigns, such as `KO4YAW-1` and `KO4YAW-2`. Blank destinations leave direct application connects disabled. The node prompt, packet portal and chat page continue to use the station configuration and WordPress login as usual. A direct application connect requires the terminal login before opening the BBS or Chat.
-
-#### Link to one BPQ Chat peer
-
-Enable **Link to BPQ Chat** after configuring **Chat destination** and **Chat alias**. Add an enabled Port 1 MAP for the remote **Chat application callsign**. Its endpoint must reach the remote node. Add that same callsign to **Chat link peers**, followed by **OUT** if this station initiates or **IN** if the remote station initiates. On the LinBPQ side, list the local chat alias and application callsign under **Other Chat Nodes** and configure its AX/IP path back to that callsign. Arrange for the initiating side to connect directly to the other side's Chat application. This release uses direct AX.25 over a MAP and accepts one active linked circuit. Additional OUT entries are fallback peers.
-
-Users with authenticated packet callsigns are visible to the linked chat network, and their topic messages can be exchanged with it. WordPress users without a packet callsign remain local. Direct messages sent to remote callsigns pass through the BPQ chat network. Use the Port 1 log to see `bpq_chat_link_ready`, `bpq_chat_link_closed`, and missing MAP events. A configured chat peer uses the Chat destination for the link protocol. It can use the station's normal node destination to log in as a terminal user.
-
 A Port 2 restart closes active menu sessions. A Port 1 restart drops its live links. After changing a systemd unit or drop-in, run `sudo systemctl daemon-reload` before restarting that service. After installing updated plugin code, restart the installed PHP workers that use it so they load the new files.
+
+## 6. Set up Packet Chat
+
+### Enable local web and terminal chat
+
+1. In **CM-FidoPacket → General Settings**, enable **Amateur Radio Packet Mail** if it is off.
+2. In **CM-FidoPacket → Packet Mail → Packet Chat**, select **Enable Packet Chat** and save. Chat is off by default. The web page and terminal use the same conversations and online user list.
+3. Restart the installed packet workers using the [restart table](#5-restart-services-after-configuration-changes). Chat uses the existing workers and WordPress.
+4. Sign in to WordPress and open **Packet Station → Communications → Chat** at `/cm-fido/packet/chat/`. At the node prompt, sign in with credentials accepted by the terminal and enter `CHAT`. Both open **General** by default.
+
+Any signed-in WordPress user can use local web chat. A user with an approved linked packet profile is displayed by callsign. Other WordPress users are displayed by name with a **Web** label. A terminal user can sign in with an accepted imported BPQ account or a linked WordPress account.
+
+### Optional direct Port 1 application callsigns
+
+The default application slots are **1 for BBS** and **2 for Chat**. Set **BBS destination** and **Chat destination** to distinct callsigns, such as `KO4YAW-1` and `KO4YAW-2`, and keep both distinct from the station's `NODECALL`. The destination callsign is configured separately from the application slot. A connection to either destination prompts for the terminal login before opening that application. Leave a destination blank if you only want access through the node prompt or the web page.
+
+### Optional BPQ Chat peer link
+
+1. Configure **Chat destination** and **Chat alias** and select **Link to BPQ Chat**.
+2. Add an enabled Port 1 MAP for the remote **Chat application callsign** and its transport endpoint. Under **Chat link peers**, enter that callsign followed by **OUT** if this station initiates the link or **IN** if the remote station initiates.
+3. On the LinBPQ side, list this station's chat alias and Chat destination as `ALIAS:CALLSIGN` under **Other Chat Nodes**. Configure its AX/IP path back to the local Chat destination. The initiating side opens a direct AX.25 connection to the other side's Chat application. One link can be active at a time. Extra **OUT** entries are fallback peers.
+4. Save and restart `cm-fido-axip`. In the Port 1 log, look for `bpq_chat_link_ready`. Use `bpq_chat_link_closed` and `bpq_chat_peer_missing_map` when diagnosing a link that fails to open or stay up.
+
+Users with authenticated packet callsigns can exchange topic messages through a linked BPQ network. Web users without a packet callsign stay local. Direct messages addressed to linked callsigns pass through the BPQ network. An allowlisted peer uses the Chat destination for the link protocol and can log in as a terminal user through the normal node destination.
+
+The site operator verified that messages sent in both directions between the WordPress page and the terminal appear in the same order on both. That check covered local chat. BPQ peer interoperability requires a separate check.
 
 ## WordPress administration screens
 
@@ -215,7 +233,7 @@ Open the **CM-FidoPacket** menu in the WordPress dashboard as an administrator. 
 | --- | --- |
 | **General Settings** | Configure station identity, optional BBS home page, FTN AKAs, BinkP port and inbound directory, node authentication and polling, nodelist, netmail routes, FTN recipient mappings, and the packet feature switch. |
 | **Echomail Areas** | Create and manage FTN areas, enable posting and moderation options, set the uplink, send AreaFix requests, and review incoming quarantine. |
-| **Packet Mail** | Configure packet identity and BBS defaults, Port 1 AX/IP listeners and MAPs, Port 2 terminal listeners, and related packet settings. |
+| **Packet Mail** | Configure packet identity and BBS defaults, Port 1 AX/IP listeners and MAPs, Port 2 terminal listeners, Packet Chat, and BPQ Chat peer links. |
 | **Packet Users** | Approve callsign profiles, set packet permissions and flags, and import or link BPQ users. |
 | **Packet BBS Forwarding** | Review and configure packet BBS forwarding partners, timing, and routes. |
 | **Packet Bulletin Quarantine** | Review quarantined bulletins and inspect or clean supported records in the inbound AX/IP spool. |
@@ -235,4 +253,5 @@ The paths below are relative to the WordPress site's public URL. If the routes r
 | `/cm-fido/packet/white-pages/` | Search packet callsigns, names, and Home BBS routing information. |
 | `/cm-fido/packet/bulletins/` | Packet bulletin area directory. Open `<tag>/` for an area, `<tag>/<number>/` for an individual bulletin, or `compose/` to post with permission. |
 | `/cm-fido/packet/personal/` | Private packet personal mail. Append `<id>/` to read a message or `compose/` to send with permission. |
+| `/cm-fido/packet/chat/` | Signed-in web chat with shared topics, online users, and direct messages. Requires Packet Chat to be enabled. |
 | `/cm-fido/packet/profile/` | Request or manage your packet callsign profile and see its approval status. |

@@ -22,6 +22,7 @@ flowchart TD
     Node -->|FIDO| Netmail["FidoNet netmail"]
     Netmail -->|AREA tag| Echo["FidoNet echomail"]
     Node -->|CONNECT| Remote["Remote station"]
+    Node -->|CHAT| Chat["Packet Chat"]
 ```
 
 Use `?` or `HELP` for help in the current menu. In BBS, `AREA -` returns to packet personal mail. In FIDO, `NETMAIL` returns to private netmail. From either mail menu, `NODE` returns to the node prompt and `BYE` or `QUIT` closes the local session. While connected to a remote station, use `/DISCONNECT` to return locally.
@@ -49,14 +50,17 @@ Use `?` or `HELP` for help in the current menu. In BBS, `AREA -` returns to pack
 | `MON OFF`, `MON 0` | Stop the text monitor. |
 | `CONNECT [1] callsign-or-alias` | Open a remote packet connection through Port 1. `C`, `CON`, and `NC` use the same handler. Use `/DISCONNECT` to cancel a pending connection or return from an open one. |
 | `BBS` | Enter packet personal mail and bulletins. |
+| `CHAT [topic]` | Join Packet Chat after signing in. With no topic, start in General. |
 | `FIDO` | Enter FidoNet private netmail and echomail. A guest is prompted to sign in. |
 | `BYE`, `QUIT`, `B`, `Q` | End the local session. |
 
-An approved linked WordPress packet profile is required for `NODES`, `LINKS`, `ROUTES`, `STATS`, `MHEARD`, `MHU`, `MON 1`, and `CONNECT`. The link and route displays depend on the current Port 1 status. The text monitor shows frame headers and lengths. Mail and terminal payloads are excluded. When Packet Chat is enabled, a signed-in terminal user can enter `CHAT [topic]`. Imported BPQ credentials accepted by the terminal are sufficient for chat.
+An approved linked WordPress packet profile is required for `NODES`, `LINKS`, `ROUTES`, `STATS`, `MHEARD`, `MHU`, `MON 1`, and `CONNECT`. The link and route displays depend on the current Port 1 status. The text monitor shows frame headers and lengths. Mail and terminal payloads are excluded.
 
-### Packet Chat
+## Packet Chat
 
-Type a message and press Enter to send it to the current topic. The default topic is **General**. The same conversations are available to signed-in WordPress users at `/cm-fido/packet/chat/`.
+After signing in, enter `CHAT` at the node prompt to join **General**, or enter a topic directly, such as `CHAT Colorado`. An imported BPQ account accepted by the station or a linked WordPress terminal account can use chat. An SSH guest session must sign in through an authenticated entry point before using chat.
+
+At the `CHAT>` prompt, type a message and press Enter to send it to the current topic. New messages can arrive while you wait at the prompt. Signed-in WordPress users share the conversation at `/cm-fido/packet/chat/` and can scroll up to read earlier messages.
 
 | Command | Action |
 | --- | --- |
@@ -67,7 +71,9 @@ Type a message and press Enter to send it to the current topic. The default topi
 | `/B` | Return to the node prompt. |
 | `/QUIT` | Disconnect. |
 
-If an administrator configures a separate Port 1 Chat callsign, connecting to it prompts for your terminal login and then opens Chat.
+For example, enter `/T Colorado` to switch topics, then `/U` to see who is there. Enter `/S CALL text` to send to an online callsign. Direct messages are marked **[Direct]** and are visible in chat to the sender and recipient. Messages addressed to linked BPQ callsigns travel through the BPQ chat network.
+
+If an administrator configures a separate Port 1 Chat callsign, connect to it and complete the terminal login to enter Chat directly. See the [Packet Chat setup guide](INSTALL.md#6-set-up-packet-chat) for station configuration.
 
 ## BBS — packet personal mail and bulletins
 
