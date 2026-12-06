@@ -158,8 +158,8 @@ final class CM_FIDO_BPQ_Import
         $forward_count = (int) $wpdb->get_var('SELECT COUNT(*) FROM ' . self::forwarding_table());
         echo '<section class="postbox" style="padding:1rem;margin:1rem 0"><h2>' . esc_html__('Import LinBPQ Users and Forwarding', 'cm-fido') . '</h2>';
         echo '<p>' . esc_html(sprintf(__('Stored packet identities: %1$d · Forwarding configurations: %2$d', 'cm-fido'), $user_count, $forward_count)) . '</p>';
-        echo '<p>' . esc_html__('Choose the LinBPQ linmail.cfg file. User and forwarding imports are separate so you can review the users before importing forwarding. Existing values are filled only when blank; imported settings are not activated by this import.', 'cm-fido')) . '</p>';
-        echo '<p>' . esc_html__('Imported BPQ passwords are encrypted using the WordPress AUTH_KEY, SECURE_AUTH_KEY, AUTH_SALT, SECURE_AUTH_SALT, and NONCE_SALT constants. Keep those values stable or existing imported passwords cannot be decrypted. Plaintext passwords are not shown or logged.', 'cm-fido')) . '</p>';
+        echo '<p>' . esc_html__('Choose the LinBPQ linmail.cfg file. User and forwarding imports are separate so you can review the users before importing forwarding. Existing values are filled only when blank; imported settings are not activated by this import.', 'cm-fido') . '</p>';
+        echo '<p>' . esc_html__('Imported BPQ passwords are encrypted using the WordPress AUTH_KEY, SECURE_AUTH_KEY, AUTH_SALT, SECURE_AUTH_SALT, and NONCE_SALT constants. Keep those values stable or existing imported passwords cannot be decrypted. Plaintext passwords are not shown or logged.', 'cm-fido') . '</p>';
         self::render_upload_form('cm_fido_bpq_import_users', __('Import Users', 'cm-fido'));
         self::render_upload_form('cm_fido_bpq_import_forwarding', __('Import Forwarding', 'cm-fido'));
         echo '</section>';
