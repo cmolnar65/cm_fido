@@ -334,9 +334,11 @@ final class CM_FIDO_BPQ_Import
             if ($close === null) { continue; }
             $raw = substr($section, $open + 1, $close - $open - 1);
             $settings = [];
-            if (preg_match_all('/^\s*([A-Za-z][A-Za-z0-9_]*)\s*=\s*(?:"((?:\\\\.|[^"\\\\])*)"|(-?[0-9]+))\s*;?\s*$/m', $raw, $fields, PREG_SET_ORDER)) {
+            if (preg_match_all('/^\s*([A-Za-z][A-Za-z0-9_]*)\s*=\s*(?:"((?:\\\\.|[^"\\\\])*)"|(-?[0-9]+))\s*;?\s*$/m', $raw, $fields, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL)) {
                 foreach ($fields as $field) {
-                    $settings[$field[1]] = $field[2] !== '' ? stripcslashes($field[2]) : (int) $field[3];
+                    $settings[$field[1]] = $field[2] !== null
+                        ? stripcslashes($field[2])
+                        : (int) ($field[3] ?? 0);
                 }
             }
             if (!$settings) { continue; }
