@@ -142,6 +142,19 @@ final class CM_FIDO_Packet_Mail_Settings
         return is_array($value) ? $value : [];
     }
 
+    /** Return imported BPQ forwarding records for administrator review only. */
+    private static function imported_forwarding_records(): array
+    {
+        global $wpdb;
+        $table = $wpdb->prefix . 'cm_fido_bpq_forwarding';
+        $found = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)));
+        if ($found !== $table) {
+            return [];
+        }
+        $rows = $wpdb->get_results("SELECT callsign,settings_json,enabled,imported_at,updated_at FROM {$table} ORDER BY callsign_key ASC LIMIT 5000");
+        return is_array($rows) ? $rows : [];
+    }
+
     /** Return the saved partner rows in the shape used by packet route selection. */
     public static function configured_outgoing_routes(): array
     {
@@ -202,6 +215,49 @@ final class CM_FIDO_Packet_Mail_Settings
                     <?php endforeach; ?>
                     <?php submit_button(__('Save Packet BBS Forwarding', 'cm-fido')); ?>
                 </form>
+            <?php endif; ?>
+            <?php $imported_records = self::imported_forwarding_records(); ?>
+            <hr />
+            <h2><?php echo esc_html__('Imported LinBPQ Forwarding (inactive)', 'cm-fido'); ?></h2>
+            <p><?php echo esc_html__('These records are read from the cm_fido_bpq_forwarding table and are shown for review. Importing them does not enable forwarding or add them to the active forwarding routes above.', 'cm-fido'); ?></p>
+            <?php if (!$imported_records) : ?>
+                <p><?php echo esc_html__('No imported LinBPQ forwarding records were found.', 'cm-fido'); ?></p>
+            <?php else : ?>
+                <table class="widefat striped"><thead><tr>
+                    <th><?php echo esc_html__('Callsign', 'cm-fido'); ?></th>
+                    <th><?php echo esc_html__('Imported status', 'cm-fido'); ?></th>
+                    <th><?php echo esc_html__('Configuration details', 'cm-fido'); ?></th>
+                </tr></thead><tbody>
+                <?php foreach ($imported_records as $record) :
+                    $config = json_decode((string) $record->settings_json, true);
+                    $config = is_array($config) ? $config : [];
+                ?>
+                    <tr>
+                        <td><strong><?php echo esc_html((string) $record->callsign); ?></strong></td>
+                        <td><?php echo esc_html__('Stored only — inactive', 'cm-fido'); ?><br /><span class="description"><?php echo esc_html(sprintf(__('Source Enabled value: %s', 'cm-fido'), !empty($record->enabled) ? __('Yes', 'cm-fido') : __('No', 'cm-fido'))); ?></span></td>
+                        <td>
+                            <details>
+                                <summary><?php echo esc_html__('View imported settings', 'cm-fido'); ?></summary>
+                                <?php if ($config) : ?>
+                                    <table class="widefat striped" style="margin-top:.75rem"><tbody>
+                                    <?php foreach ($config as $key => $value) :
+                                        $display_value = is_scalar($value) ? (string) $value : (string) wp_json_encode($value);
+                                        if (preg_match('/pass(word)?|secret|credential/i', (string) $key)) {
+                                            $display_value = __('Stored in the imported record; hidden here.', 'cm-fido');
+                                        }
+                                    ?>
+                                        <tr><th scope="row"><?php echo esc_html((string) $key); ?></th><td><span style="white-space:pre-wrap"><?php echo esc_html($display_value); ?></span></td></tr>
+                                    <?php endforeach; ?>
+                                    </tbody></table>
+                                <?php else : ?>
+                                    <p><?php echo esc_html__('The imported settings could not be decoded for display.', 'cm-fido'); ?></p>
+                                <?php endif; ?>
+                                <p class="description"><?php echo esc_html(sprintf(__('Imported %1$s · Updated %2$s', 'cm-fido'), (string) $record->imported_at, (string) $record->updated_at)); ?></p>
+                            </details>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody></table>
             <?php endif; ?>
         </div>
         <?php
