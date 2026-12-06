@@ -210,6 +210,11 @@ final class CM_FIDO_Packet_Users
         $path = CM_FIDO_DIR . 'assets/cm-fido-netmail.css';
         $version = is_file($path) ? (string) filemtime($path) : CM_FIDO_VERSION;
         wp_enqueue_style('cm-fido-netmail', CM_FIDO_URL . 'assets/cm-fido-netmail.css', [], $version);
+        if ($route === 'packet-personal-compose') {
+            $asset = 'assets/cm-fido-packet-white-pages.js';
+            $script_version = is_file(CM_FIDO_DIR . $asset) ? (string) filemtime(CM_FIDO_DIR . $asset) : CM_FIDO_VERSION;
+            wp_enqueue_script('cm-fido-packet-white-pages', CM_FIDO_URL . $asset, [], $script_version, true);
+        }
     }
 
     public static function dispatch_route(): void
@@ -481,12 +486,18 @@ final class CM_FIDO_Packet_Users
             return;
         }
 
-        echo '<div class="cm-fido-compose-context">' . esc_html__('Messages to a callsign without a local mapping may include a Home BBS route. If there is no route, the message is accepted into a private pending-mapping queue. Message forwarding is not active yet.', 'cm-fido') . '</div>';
+        echo '<div class="cm-fido-compose-context">' . esc_html__('Messages to a callsign without a local mapping may include a Home BBS route. If there is no route, the message is accepted into a private pending-mapping queue.', 'cm-fido') . '</div>';
         echo '<form class="cm-fido-compose-form" action="' . esc_url(admin_url('admin-post.php')) . '" method="post">';
         echo '<input type="hidden" name="action" value="cm_fido_packet_personal_send" />';
         wp_nonce_field('cm_fido_packet_personal_send');
         echo '<label>' . esc_html__('To callsign', 'cm-fido') . '<input type="text" name="to_callsign" maxlength="128" autocomplete="off" required /><small>' . esc_html__('Enter the recipient’s base callsign without an SSID. International callsign formats, including /, are accepted.', 'cm-fido') . '</small></label>';
         echo '<label>' . esc_html__('Home BBS / @ route (optional)', 'cm-fido') . '<input type="text" name="at_route" maxlength="128" autocomplete="off" /><small>' . esc_html__('Enter a remote Home BBS when known. Leave blank to hold a message for an unmapped callsign until it can be mapped.', 'cm-fido') . '</small></label>';
+        echo '<div data-packet-white-pages data-url="' . esc_url(admin_url('admin-ajax.php')) . '" data-nonce="' . esc_attr(wp_create_nonce('cm_fido_packet_white_pages')) . '"';
+        echo ' data-empty="' . esc_attr__('No White Pages entries found.', 'cm-fido') . '" data-error="' . esc_attr__('White Pages lookup failed. Check the callsign and try again.', 'cm-fido') . '"';
+        echo ' data-selected="' . esc_attr__('Home BBS filled in.', 'cm-fido') . '">';
+        echo '<label>' . esc_html__('White Pages callsign', 'cm-fido') . '<input type="text" data-wp-callsign maxlength="6" autocomplete="off" /></label>';
+        echo '<button type="button" class="cm-fido-mail-button" data-wp-search>' . esc_html__('Find Home BBS', 'cm-fido') . '</button>';
+        echo '<p role="status" data-wp-status></p><ul data-wp-results hidden></ul></div>';
         echo '<label>' . esc_html__('Subject', 'cm-fido') . '<input type="text" name="subject" maxlength="255" required /></label>';
         echo '<label>' . esc_html__('Message', 'cm-fido') . '<textarea name="body" rows="14" required></textarea></label>';
         echo '<div class="cm-fido-compose-actions"><button class="cm-fido-mail-button cm-fido-mail-primary" type="submit">' . esc_html__('Save to packet outbox', 'cm-fido') . '</button></div>';

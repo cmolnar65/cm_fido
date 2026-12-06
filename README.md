@@ -370,3 +370,10 @@ When **Enable Amateur Radio Packet Mail** is active, the default Fido BBS home p
 
 The implementation follows BinkP `SYS`, `ZYZ`, `LOC`, `NDL`, `TIME`, `VER`, optional `PHN`, `ADR`, CRAM-MD5, and file-batch commands; FTN Type-2/Type-2+ packet addressing; and echomail `AREA`, `MSGID`, `REPLY`, `SEEN-BY`, `PATH`, and origin conventions. The echomail export format follows the FTS-0004 EchoMail specification and FTS-0009 message identification conventions. The plugin imports validated private netmail, imports authenticated echomail into configured areas, and transmits queued private netmail and published local echomail.
 
+
+
+### Packet White Pages
+
+The AX/IP FBB receiver imports directory entries from messages addressed to `WP`. Each entry records a callsign and its Home BBS route. A newer `/U` record can change the active route. A newer non-definitive change is kept as a candidate. Local WordPress packet profiles and account mappings are separate. The receiver logs the BID, peer, and record counts under `packet_white_pages_processed`. Locally addressed private updates are consumed by the directory. WP bulletins continue through the normal bulletin receive path after the directory update.
+
+On **Packet Personal Mail → Compose**, use **Find Home BBS** to search by callsign or prefix. Choose a result to fill the optional **Home BBS / @ route** field. The address remains editable and uses normal forwarding rules. An empty route keeps the existing pending-mapping behavior for unmapped callsigns.

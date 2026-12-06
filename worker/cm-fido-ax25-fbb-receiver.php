@@ -721,10 +721,22 @@ final class CM_FIDO_AX25_FBB_Receiver
         [$subject, $body] = !empty($proposal['b2'])
             ? [(string) ($proposal['subject'] ?? ''), (string) ($proposal['body'] ?? '')]
             : self::splitSubject($rawMessage);
+        $destination = explode('@', strtoupper(trim((string) ($proposal['to'] ?? ''))), 2)[0];
+        $whitePages = $destination === 'WP' && in_array($type, ['P', 'B'], true);
+        $privateUpdate = false;
+        if ($whitePages && $type === 'P') {
+            $packetSettings = get_option('cm_fido_packet_mail_config', []);
+            $local = explode('-', strtoupper((string) ($packetSettings['nodecall'] ?? '')), 2)[0];
+            $via = explode('.', strtoupper(trim((string) ($proposal['at'] ?? ''))), 2)[0];
+            $privateUpdate = $via === '' || $via === $local;
+        }
         $existing = $wpdb->get_row($wpdb->prepare(
             'SELECT storage_type, storage_id, state, source_map_peer FROM ' . CM_FIDO_Packet_Bulletins::bids_table() . ' WHERE bid_key = %s',
             $bidKey
         ), ARRAY_A);
+        if ($privateUpdate && ($existing['storage_type'] ?? '') === 'white_pages' && ($existing['state'] ?? '') === 'stored') {
+            return true;
+        }
         if (is_array($existing) && in_array((string) ($existing['state'] ?? ''), ['pending_toss', 'deferred'], true)) {
             $table = (string) ($existing['storage_type'] ?? '') === 'incoming'
                 ? CM_FIDO_Packet_Bulletins::incoming_table()
@@ -745,7 +757,12 @@ final class CM_FIDO_AX25_FBB_Receiver
             if ($wpdb->query('START TRANSACTION') === false) {
                 throw new RuntimeException('Could not begin FBB storage transaction.');
             }
-            if ($type === 'B') {
+            $wpCounts = $whitePages ? CM_FIDO_Packet_White_Pages::apply_message($body, $peerCall, $bidKey) : null;
+            if ($privateUpdate) {
+                $ok = 1;
+                $storageType = 'white_pages';
+                $state = 'stored';
+            } elseif ($type === 'B') {
                 $ok = $wpdb->insert(CM_FIDO_Packet_Bulletins::incoming_table(), [
                     'bid_key' => $bidKey,
                     'message_type' => $type,
@@ -792,7 +809,7 @@ final class CM_FIDO_AX25_FBB_Receiver
                 $wpdb->query('ROLLBACK');
                 return false;
             }
-            $storageId = (int) $wpdb->insert_id;
+            $storageId = $privateUpdate ? 0 : (int) $wpdb->insert_id;
             $updated = $wpdb->update(CM_FIDO_Packet_Bulletins::bids_table(), [
                 'message_type' => $type,
                 'storage_type' => $storageType,
@@ -806,6 +823,12 @@ final class CM_FIDO_AX25_FBB_Receiver
             }
             if ($wpdb->query('COMMIT') === false) {
                 throw new RuntimeException('Could not commit FBB storage transaction.');
+            }
+            if ($wpCounts !== null) {
+                ($this->log)(['event' => 'packet_white_pages_processed', 'peer' => $peerCall, 'bid' => $bidKey] + $wpCounts);
+            }
+            if ($privateUpdate) {
+                return true;
             }
             if ($type === 'B') {
                 if (!$this->tossIncomingBulletin($storageId)) {

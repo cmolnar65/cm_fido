@@ -24,6 +24,7 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-settings.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-mail-settings.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-bulletins.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-users.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-white-pages.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-bpq-import.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-nodelist.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-binkp-client.php';
@@ -36,6 +37,7 @@ register_activation_hook(CM_FIDO_FILE, static function (): void {
     CM_FIDO_EchoMail::activate();
     CM_FIDO_Packet_Bulletins::activate();
     CM_FIDO_Packet_Users::activate();
+    CM_FIDO_Packet_White_Pages::install();
 });
 register_deactivation_hook(CM_FIDO_FILE, static function (): void {
     CM_FIDO_Nodelist::deactivate();
@@ -52,5 +54,7 @@ add_action('plugins_loaded', static function (): void {
     CM_FIDO_EchoMail::init();
     CM_FIDO_Packet_Bulletins::init();
     CM_FIDO_Packet_Users::init();
+    add_action('init', [CM_FIDO_Packet_White_Pages::class, 'install'], 1);
+    add_action('wp_ajax_cm_fido_packet_white_pages', [CM_FIDO_Packet_White_Pages::class, 'search_ajax']);
     CM_FIDO_BPQ_Import::init();
 });
