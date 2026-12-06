@@ -56,6 +56,10 @@ final class CM_FIDO_Packet_Terminal_Session
     private array $station;
     private bool $telnet;
     private bool $packet;
+    private bool $bpqTerm;
+    private array $traceOptions = [];
+    private ?string $traceGeneration = null;
+    private int $traceSequence = 0;
     private string $endpoint;
     private string $loginStage = '';
     private string $loginName = '';
@@ -77,20 +81,23 @@ final class CM_FIDO_Packet_Terminal_Session
     private int $telnetState = 0;
     private int $negotiation = 0;
 
-    public function __construct(array $station, bool $telnet = true, string $endpoint = '', bool $packet = false)
+    public function __construct(array $station, bool $telnet = true, string $endpoint = '', bool $packet = false, bool $bpqTerm = false)
     {
         $this->station = $station;
         $this->telnet = $telnet;
         $this->packet = $packet;
+        $this->bpqTerm = $bpqTerm;
         $this->endpoint = $endpoint;
         $this->lastInput = time();
-        $this->awaitingIdentity = !$telnet && !$packet;
-        if ($telnet || $packet) {
+        $this->awaitingIdentity = !$telnet && !$packet && !$bpqTerm;
+        if ($telnet || $packet || $bpqTerm) {
             if ($telnet) {
                 $this->output = "\xFF\xFB\x03"; // WILL SUPPRESS-GO-AHEAD
             }
             $this->loginStage = 'username';
-            $this->output .= 'Login: ';
+            if (!$bpqTerm) {
+                $this->output .= 'Login: ';
+            }
         }
     }
 
@@ -100,7 +107,7 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($this->station['welcome'] !== '') {
             $this->printLine($this->station['welcome']);
         }
-        $this->printLine($this->userId > 0 || $this->telnet || $this->packet ? 'Enter ? for node commands.' : 'Guest terminal. Enter ? for node commands.');
+        $this->printLine($this->userId > 0 || $this->telnet || $this->packet || $this->bpqTerm ? 'Enter ? for node commands.' : 'Guest terminal. Enter ? for node commands.');
         $this->prompt();
     }
 
@@ -228,13 +235,26 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function loginInput(string $line): void
     {
+        if ($this->loginStage === 'bpq-marker') {
+            if (strcasecmp($line, 'BPQTermTCP') !== 0) {
+                $this->printLine('Expected BPQTermTCP sign-on.');
+                $this->closing = true;
+                return;
+            }
+            $this->loginStage = '';
+            $this->printLine('Connected to TelnetServer');
+            $this->greet();
+            return;
+        }
         if ($this->loginStage === 'username') {
             $this->loginName = trim($line);
             $this->loginStage = 'password';
             if ($this->telnet) {
                 $this->output .= "\xFF\xFB\x01"; // Tell the client to suppress local echo.
             }
-            $this->output .= 'Password: ';
+            if (!$this->bpqTerm) {
+                $this->output .= 'Password: ';
+            }
             return;
         }
         try {
@@ -251,6 +271,10 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->loginName = $this->loginStage = '';
         $this->userId = $account['user_id'];
         $this->expert = $account['expert'];
+        if ($this->bpqTerm) {
+            $this->loginStage = 'bpq-marker';
+            return;
+        }
         $this->printLine('');
         $this->greet();
     }
@@ -260,7 +284,7 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->restoreTelnetEcho();
         $this->loginName = '';
         $this->printLine("\nLogin incorrect.");
-        if (++$this->loginFailures >= 3) {
+        if ($this->bpqTerm || ++$this->loginFailures >= 3) {
             $this->closing = true;
         } else {
             $this->loginStage = 'username';
@@ -277,6 +301,10 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function dispatch(string $line): void
     {
+        if ($this->bpqTerm && substr($line, 0, 4) === str_repeat('\\', 4)) {
+            $this->configureTrace(substr($line, 4));
+            return;
+        }
         if (is_resource($this->remote)) {
             if (strcasecmp(trim($line), '/DISCONNECT') === 0) {
                 $this->closeRemote();
@@ -407,6 +435,95 @@ final class CM_FIDO_Packet_Terminal_Session
             : 'Unknown BBS command. Enter ? for help.');
     }
 
+    private function configureTrace(string $line): void
+    {
+        $parts = preg_split('/\s+/', trim($line));
+        if (count($parts) < 5 || count($parts) > 8) {
+            return;
+        }
+        foreach ($parts as $part) {
+            if (!preg_match('/^[0-9a-f]{1,16}$/iD', $part)) {
+                return;
+            }
+        }
+        if (!CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
+            $this->traceOptions = [];
+            if (hexdec($parts[7] ?? '0') === 1) {
+                $this->output .= "\xFF\xFF" . '0|';
+            }
+            return;
+        }
+        $wasEnabled = !empty($this->traceOptions);
+        $mask = hexdec(substr($parts[0], -1));
+        $this->traceOptions = ($mask & 1) ? [
+            'tx' => ((int) hexdec(substr($parts[1], -1)) & 1) !== 0,
+            'control' => (bool) hexdec($parts[2]),
+            'nodes' => (bool) hexdec($parts[3]),
+            'colour' => (bool) hexdec($parts[4]),
+            'ui' => (bool) hexdec($parts[5] ?? '0'),
+        ] : [];
+        if (!$wasEnabled) {
+            $this->traceGeneration = null;
+        }
+        if (hexdec($parts[7] ?? '0') === 1) {
+            $this->output .= "\xFF\xFF" . '1|1 AX/IP/UDP|';
+        }
+    }
+
+    public function wantsMonitor(): bool
+    {
+        return $this->bpqTerm && !$this->closing && $this->traceOptions !== [];
+    }
+
+    public function monitor(array $snapshot): void
+    {
+        if (!$this->wantsMonitor()) {
+            return;
+        }
+        $generation = (string) $snapshot['generation'];
+        $latest = (int) $snapshot['latest'];
+        if ($this->traceGeneration === null) {
+            $this->traceGeneration = $generation;
+            $this->traceSequence = $latest;
+            return;
+        }
+        if ($this->traceGeneration !== $generation) {
+            $this->traceGeneration = $generation;
+            $this->traceSequence = 0;
+        }
+        if ($latest <= $this->traceSequence) {
+            return;
+        }
+        if (!CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
+            $this->traceOptions = [];
+            return;
+        }
+        $after = $this->traceSequence;
+        $this->traceSequence = $latest;
+        foreach ($snapshot['events'] as $event) {
+            if ((int) $event['seq'] <= $after || strlen($this->output) >= 16384) {
+                continue;
+            }
+            $control = (int) $event['control'];
+            if (($event['tx'] && !$this->traceOptions['tx'])
+                || ($event['nodes'] && !$this->traceOptions['nodes'])
+                || (!$event['ui'] && $this->traceOptions['ui'])
+                || (!$event['information'] && !$event['ui'] && ($control & 0xEF) !== 0x87 && !$this->traceOptions['control'])) {
+                continue;
+            }
+            $kind = $event['nodes'] ? 'NODES' : ($event['ui'] ? 'UI' : ($event['information'] ? 'I' : 'Control'));
+            $pid = (int) $event['pid'];
+            $text = sprintf(
+                "%s %s 1 %s>%s %s ctl=%02X%s len=%d\r",
+                gmdate('H:i:s', (int) $event['time']), $event['tx'] ? 'T' : 'R',
+                $event['from'], $event['to'], $kind, $control,
+                $pid >= 0 ? sprintf(' pid=%02X', $pid) : '', $event['length']
+            );
+            $colour = $this->traceOptions['colour'] ? "\x1B" . ($event['tx'] ? "\x5B" : "\x11") : '';
+            $this->output .= "\xFF" . $colour . self::cleanOutput(rtrim($text, "\r")) . "\r\xFE";
+        }
+    }
+
     private function connectRemote(string $argument): void
     {
         if (!CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
@@ -479,8 +596,11 @@ final class CM_FIDO_Packet_Terminal_Session
                 $input = substr($input, 1);
             }
             $this->remoteCr = substr($input, -1) === "\r";
+            if ($this->bpqTerm) {
+                $input = str_replace(["\xFE", "\xFF"], '', $input);
+            }
             $text = self::cleanOutput(str_replace(["\r\n", "\r"], "\n", $input));
-            $end = $this->packet ? "\r" : ($this->telnet ? "\r\n" : "\n");
+            $end = ($this->packet || $this->bpqTerm) ? "\r" : ($this->telnet ? "\r\n" : "\n");
             $this->output .= str_replace("\n", $end, $text);
         }
     }
@@ -521,8 +641,9 @@ final class CM_FIDO_Packet_Terminal_Session
     private function printLine(string $text): void
     {
         $text = str_replace(["\r\n", "\r"], "\n", $text);
+        $text = $this->bpqTerm ? str_replace(["\xFE", "\xFF"], '', $text) : $text;
         $text = self::cleanOutput($text);
-        $end = $this->telnet ? "\r\n" : ($this->packet ? "\r" : "\n");
+        $end = $this->telnet ? "\r\n" : (($this->packet || $this->bpqTerm) ? "\r" : "\n");
         $this->output .= str_replace("\n", $end, $text) . $end;
     }
 

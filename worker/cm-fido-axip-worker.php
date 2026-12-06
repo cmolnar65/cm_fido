@@ -22,6 +22,7 @@ require_once __DIR__ . '/class-cm-fido-packet-terminal-auth.php';
 require_once __DIR__ . '/class-cm-fido-packet-terminal-data.php';
 require_once __DIR__ . '/class-cm-fido-packet-terminal-session.php';
 require_once __DIR__ . '/class-cm-fido-axip-login.php';
+require_once __DIR__ . '/class-cm-fido-axip-monitor.php';
 require_once __DIR__ . '/cm-fido-ax25-fbb-receiver.php';
 require_once __DIR__ . '/cm-fido-ax25-fbb-forwarder.php';
 require_once __DIR__ . '/cm-fido-netrom-route-engine.php';
@@ -752,6 +753,8 @@ function cm_fido_axip_run(array $options): int
     }
     cm_fido_axip_resolve_peers($peers, $options['syslog'], $log_path);
     $sockets = cm_fido_axip_open_sockets($config['listeners']);
+    $monitor = new CM_FIDO_AXIP_Monitor(getenv('CM_FIDO_PORT1_MONITOR') ?: dirname($status_path) . '/ax25-monitor.json');
+    $monitor->publish();
     $link_engine = new CM_FIDO_AX25_Link_Engine(
         (string) $config['nodecall'],
         1,
@@ -776,7 +779,7 @@ function cm_fido_axip_run(array $options): int
         5,
         (string) $config['nodealias']
     );
-    $send_link_frame = static function (string $peer_call, string $frame, ?array &$diagnostics = null) use (&$peers, $sockets): bool {
+    $send_link_frame = static function (string $peer_call, string $frame, ?array &$diagnostics = null) use (&$peers, $sockets, $monitor): bool {
         $diagnostics = [
             'failure_reason' => null,
             'endpoint_address' => null,
@@ -815,6 +818,11 @@ function cm_fido_axip_run(array $options): int
         $sent_bytes = @stream_socket_sendto($socket, $frame, 0, $target);
         $diagnostics['bytes_sent'] = is_int($sent_bytes) ? $sent_bytes : null;
         if ($sent_bytes === strlen($frame)) {
+            try {
+                $monitor->record(cm_fido_axip_inspect_frame($frame), true);
+            } catch (RuntimeException $error) {
+                // Monitoring must not change the outcome of an already-sent datagram.
+            }
             return true;
         }
         $diagnostics['failure_reason'] = $sent_bytes === false ? 'udp_send_failed' : 'udp_short_send';
@@ -950,6 +958,7 @@ function cm_fido_axip_run(array $options): int
                         }
                         cm_fido_axip_fail('AX.25 source call did not match an enabled UDP MAP peer or a unique endpoint-verified basecall alias.');
                     }
+                    $monitor->record($frame, false);
                     $peer = &$peers[$callsign];
                     $previous = $peer['endpoint'];
                     $peer['endpoint'] = ['address' => $remote_address, 'port' => $remote_port];
@@ -1090,6 +1099,7 @@ function cm_fido_axip_run(array $options): int
             $last_forwarding_routes_refresh = $now;
         }
         $interactive_login->tick();
+        $monitor->publish();
         if ($terminal_bridge !== null) {
             $terminal_bridge->tick($link_engine, $peers, $scheduled_peers + $fbb_forwarder->activePeers(), $send_link_frame, $log_link_event);
         }

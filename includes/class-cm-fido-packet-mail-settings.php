@@ -813,7 +813,7 @@ final class CM_FIDO_Packet_Mail_Settings
             <form class="inside" action="options.php" method="post">
                 <?php settings_fields(self::OPTION_GROUP); ?>
                 <input type="hidden" name="<?php echo esc_attr(self::OPTION_NAME . '[settings_section]'); ?>" value="port2" />
-                <p><?php echo esc_html__('The Port 2 worker uses these settings at startup. Manage the service separately. CMS and BPQTermTCP are reserved for future use.', 'cm-fido'); ?></p>
+                <p><?php echo esc_html__('The Port 2 worker uses these settings at startup. Manage the service separately. CMS gateway operation remains deferred.', 'cm-fido'); ?></p>
                 <table class="form-table" role="presentation"><tbody>
                     <tr><th scope="row"><?php echo esc_html__('PORTNUM', 'cm-fido'); ?></th><td><code>2</code></td></tr>
                     <?php self::render_port_text_row('ID', 'port_id', $port['port_id'], 80, '', 'port2'); ?>
@@ -838,8 +838,8 @@ final class CM_FIDO_Packet_Mail_Settings
                             : __('Local bridge socket unavailable. See the server setup instructions.', 'cm-fido'));
                     ?></td></tr>
                     <?php self::render_port_number_row('TCPPORT', 'tcpport', $port['tcpport'], 1, 65535, __('Port for Telnet access.', 'cm-fido'), 'port2'); ?>
-                    <?php self::render_port_number_row('FBBPORT', 'fbbport', $port['fbbport'], 0, 65535, __('Optional port for future BPQTermTCP monitoring. Use 0 to disable it.', 'cm-fido'), 'port2'); ?>
-                    <?php self::render_port_number_row('MAXSESSIONS', 'maxsessions', $port['maxsessions'], 1, 26, __('Maximum simultaneous Telnet and SSH sessions combined.', 'cm-fido'), 'port2'); ?>
+                    <?php self::render_port_number_row('FBBPORT', 'fbbport', $port['fbbport'], 0, 65535, __('Optional TCP port for BPQTermTCP access and Port 1 frame monitoring. Use 0 to disable it.', 'cm-fido'), 'port2'); ?>
+                    <?php self::render_port_number_row('MAXSESSIONS', 'maxsessions', $port['maxsessions'], 1, 26, __('Maximum simultaneous Telnet, SSH, and BPQTermTCP sessions combined.', 'cm-fido'), 'port2'); ?>
                     <?php self::render_checkbox_row('CloseOnDisconnect', 'close_on_disconnect', $port['close_on_disconnect'], __('Close the terminal session when the connected node disconnects.', 'cm-fido'), 'port2'); ?>
                 </tbody></table>
                 <?php submit_button(__('Save Port 2', 'cm-fido')); ?>

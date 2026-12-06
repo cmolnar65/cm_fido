@@ -282,13 +282,31 @@ Accepted frames are written as individual JSON queue records in `/var/lib/cm-fid
 
 The worker also recognizes `BBS` (case-insensitive) on an established connected-mode link, which supports BPQ nodes whose connect script enters the mailbox with that command. It replies with a BPQ-style SID advertising **B2** (which includes B1 CRC and LZHUF support) and **F** (FBB forwarding), followed by the prompt `de <NODECALL without SSID>\r\n`—for example, `NODECALL=KO4YAW-7` produces `de KO4YAW>`. It accepts standard `FA` (compressed B1) and `FB` (uncompressed fallback) proposals and `FC EM` B2 proposals, up to five messages per proposal block. Binary records are checked for valid headers, bounded sizes, and FBB block checksums; B1 payloads are CRC checked, size checked, and LZHUF decoded. B2 payloads additionally require a matching `MID`, a supported `Type` (Bulletin, Private, or Traffic), and an exact `Body` byte count. Nonzero restart offsets are rejected until safe resume support exists. A completed bulletin with a valid area tag and BID is stored with the next per-area message number; a new area is created from that incoming message when needed. Invalid bulletin content or area tags are quarantined without creating an area, and a missing-BID bulletin is quarantined after completion. The complete original message, B2 headers, and `@` route metadata are retained. A BID is reserved globally before acceptance; a duplicate is rejected in the proposal response, logged with its source MAP peer, and never stored. Complete bulletin rows that cannot yet be tossed remain durably pending for retry. Personal and NTS messages stay in the private deferred-message table for their future handlers. FBB session buffers are checkpointed under the configured AX/IP spool directory while a transfer is active. If the AX.25 link restarts before a message is complete, its frame records remain in the spool and its in-flight BID reservation is released so the peer can retry from the beginning; no incomplete record is marked processed.
 
-## Port 2 Telnet terminal
+## Port 2 terminal services
 
-Save **Packet Mail Settings → Port 2: Telnet Server** and set a valid **NODECALL** in the general settings. Copy `worker/cm-fido-telnet.service` to `/etc/systemd/system/cm-fido-telnet.service` and adjust the WordPress root, plugin path, host name, and service account for the server. Run `sudo systemctl daemon-reload` and `sudo systemctl enable --now cm-fido-telnet`. Restart the service after updating its settings. Use `journalctl -u cm-fido-telnet` for startup and session events.
+### Install the Telnet service
+
+Enable Amateur Radio Packet Mail and save a valid **NODECALL** in the general settings. Save **Packet Mail Settings → Port 2: Telnet Server** with **TCPPORT**, **FBBPORT**, and **MAXSESSIONS**. From the installed plugin directory, copy and edit the service template:
+
+```sh
+sudo cp worker/cm-fido-telnet.service /etc/systemd/system/cm-fido-telnet.service
+sudoedit /etc/systemd/system/cm-fido-telnet.service
+```
+
+Set `WP_ROOT` to the directory containing `wp-load.php`, `WP_SERVER_NAME` to the site's host name, and `ExecStart` to the correct PHP CLI executable and installed `worker/cm-fido-telnet-worker.php` path. Use the same unprivileged `User` and `Group` as Port 1 when you want monitoring or the terminal handoff. The template can keep `WorkingDirectory=/`.
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now cm-fido-telnet
+sudo systemctl status cm-fido-telnet --no-pager
+telnet 127.0.0.1 8010
+```
+
+Use the saved **TCPPORT** if it differs from 8010. Restart `cm-fido-telnet` after deploying new worker files or changing Port 2 settings. See startup and session events with `sudo journalctl -u cm-fido-telnet -n 50 --no-pager`.
 
 The service listens on `TCPPORT`, with IPv4 bind address `0.0.0.0` by default. Set `CM_FIDO_TELNET_BIND` in the service environment to select another IPv4 or IPv6 address. Each caller gets an independent terminal state. Once `MAXSESSIONS` is reached, new clients receive a busy response. Idle sessions expire after 15 minutes. With `LOGGING` enabled, the journal records session open, close, and capacity events without recording terminal input.
 
-Enter `?` at the node prompt, `BBS` to enter the mail menu, and `?` there for the BBS command list. `NODE` returns to the node, and `BYE` closes the terminal. BBS expert mode is session-local. Telnet asks for a username and password before showing the menu. Use the imported BPQ callsign or the approved linked WordPress username. The imported packet password and the linked WordPress password are both accepted when available. Telnet carries credentials in cleartext over the network; use SSH where you need encrypted transport. An approved imported identity without a linked WordPress account gets user-level menus without access to private WordPress mail. BPQTermTCP and CMS remain deferred.
+Enter `?` at the node prompt, `BBS` to enter the mail menu, and `?` there for the BBS command list. `NODE` returns to the node, and `BYE` closes the terminal. BBS expert mode is session-local. Telnet asks for a username and password before showing the menu. Use the imported BPQ callsign or the approved linked WordPress username. The imported packet password and the linked WordPress password are both accepted when available. Telnet carries credentials in cleartext over the network; use SSH where you need encrypted transport. An approved imported identity without a linked WordPress account gets user-level menus without access to private WordPress mail. CMS gateway operation remains deferred.
 
 ### Enable SSH on Port 2
 
@@ -298,9 +316,17 @@ On a Debian-style systemd host with OpenSSH Server installed, first install and 
 sudo sh worker/setup-cm-fido-ssh.sh /path/to/operator.pub
 ```
 
-The setup reads **SSHPRT** from WordPress and starts a dedicated `cm-fido-ssh` service with its own host key. It provisions the `cm-fido-terminal` account for key-only menu access and installs a drop-in for the Telnet worker's local bridge. The host's existing SSH service keeps its configuration. Pass an authorized-keys file containing one public key per line to replace the terminal's key list. Run setup again without a key file after changing **SSHPRT** or if you need to reapply the configuration. For a nonstandard WordPress layout, run the setup with `sudo WP_ROOT=/path/to/wordpress WP_SERVER_NAME=example.com sh ...`.
+The setup reads **SSHPRT** from WordPress and starts a dedicated `cm-fido-ssh` service with its own host key. It provisions the `cm-fido-terminal` account for key-only menu access and installs a drop-in for the Telnet worker's local bridge. The host's existing SSH service keeps its configuration. Pass an authorized-keys file containing one public key per line to replace the terminal's key list. Run setup again without a key file after changing **SSHPRT** or if you need to reapply the configuration. For a nonstandard WordPress layout or host name, use `sudo WP_ROOT=/path/to/wordpress WP_SERVER_NAME=example.com sh worker/setup-cm-fido-ssh.sh /path/to/operator.pub`. Use `sudo systemctl status cm-fido-ssh --no-pager` to check the listener and `sudo journalctl -u cm-fido-ssh -u cm-fido-telnet -n 50 --no-pager` to diagnose startup.
 
-Connect with `ssh -p 8022 cm-fido-terminal@your-host` (use the saved port if different). SSH opens the same menu as Telnet and shares its **MAXSESSIONS** cap. Unmapped keys open the guest terminal. To associate a key with an approved WordPress packet user, prefix its line in the root-managed authorized-keys file with `environment="CM_FIDO_PACKET_USER_ID=123"`, substituting the WordPress user ID. Pass that file to the setup script. Only the dedicated sshd accepts this key option. The terminal confirms the linked packet profile and never uses the SSH account name as a WordPress identity.
+Connect with `ssh -p 8022 cm-fido-terminal@your-host` (use the saved port if different). SSH opens the same menu as Telnet and shares the Port 2 **MAXSESSIONS** cap. Unmapped keys open the guest terminal. To associate a key with an approved WordPress packet user, prefix its line in the root-managed authorized-keys file with `environment="CM_FIDO_PACKET_USER_ID=123"`, substituting the WordPress user ID. Pass that file to the setup script. Only the dedicated sshd accepts this key option. The terminal confirms the linked packet profile and never uses the SSH account name as a WordPress identity.
+
+### Enable BPQTermTCP monitoring
+
+1. Set **FBBPORT** to the desired TCP port, normally **8011**, then restart `cm-fido-telnet`. A value of **0** disables this listener. Telnet, SSH, and BPQTermTCP share **MAXSESSIONS**.
+2. Run the updated `cm-fido-axip` worker to publish Port 1 monitor data. After deploying this update, restart both workers. By default the monitor file is `/var/lib/cm-fido-packet/ax25-monitor.json`. With a custom Port 1 status path the file is placed beside that status file. Set `CM_FIDO_PORT1_MONITOR` in both service environments if you want an explicit shared path.
+3. In BPQTermTCP, set the host and **FBBPORT**, then enter the packet callsign or linked WordPress username and its password. Select **Port 1** in the Monitor menu. The client and listener use BPQTermTCP's own sign-on and monitor framing on this port.
+
+Port 1 monitoring requires an approved linked packet profile. The monitor shows callsigns, direction, control and PID values, and frame lengths for configured MAP activity. Credentials, mail bodies, terminal payloads, and non-MAP login sessions are excluded. TX, control, NODES, and UI-only filters apply. Sessions on **FBBPORT** send credentials without encryption.
 
 ### Interactive login for non-MAP AX/IP stations
 
