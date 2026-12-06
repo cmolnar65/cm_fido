@@ -79,11 +79,50 @@ final class CM_FIDO_Packet_Terminal_Data
         return count($resolved) === 1 ? (string) array_key_first($resolved) : $target;
     }
 
+    /** Each heard-capable port supplies its own snapshot path and enabled setting. */
+    public static function heard(string $command, string $argument, array $ports): string
+    {
+        if (!preg_match('/^([1-9][0-9]{0,2})(?: +([A-Z0-9*?-]{1,12}))?$/iD', trim($argument), $parts)) {
+            return 'Use ' . $command . ' port [callsign pattern], for example ' . $command . ' 1.';
+        }
+        $port = (int) $parts[1];
+        if (!array_key_exists($port, $ports)) {
+            return "Invalid port $port.";
+        }
+        if ($ports[$port] === null) {
+            return "Port $port does not maintain a heard list.";
+        }
+        if (empty($ports[$port]['enabled'])) {
+            return "MHEARD is disabled on Port $port.";
+        }
+        $status = self::status($ports[$port]['path']);
+        if ($status === null) {
+            return "Port $port live status is unavailable.";
+        }
+        $pattern = strtoupper($parts[2] ?? '*');
+        $peers = (array) ($status['peers'] ?? []);
+        uasort($peers, static function (array $a, array $b): int {
+            return strcmp((string) ($b['last_heard'] ?? ''), (string) ($a['last_heard'] ?? ''));
+        });
+        $rows = [];
+        $now = time();
+        foreach ($peers as $peer) {
+            $heard = strtotime((string) ($peer['last_heard'] ?? ''));
+            if ($heard === false || !fnmatch($pattern, (string) $peer['callsign'])) {
+                continue;
+            }
+            $elapsed = max(0, $now - $heard);
+            $when = $command === 'MHU'
+                ? gmdate('M d H:i:s', $heard) . ' UTC'
+                : sprintf('%02d:%s', intdiv($elapsed, 86400), gmdate('H:i:s', $elapsed));
+            $rows[] = sprintf('%-10s %s', $peer['callsign'], $when);
+        }
+        $heading = $command === 'MHU' ? 'UTC' : 'elapsed DD:HH:MM:SS';
+        return "Heard list for Port $port ($heading)\n" . self::listing($rows, 'No matching stations heard.');
+    }
+
     public static function topology(string $command, string $argument, string $path = ''): string
     {
-        if ($command === 'MHEARD' && !preg_match('/^1(?: +[A-Z0-9*?-]{1,12})?$/iD', $argument)) {
-            return 'Use MHEARD 1 [callsign pattern].';
-        }
         $status = self::status($path);
         if ($status === null) {
             return 'Port 1 live status is unavailable.';
@@ -109,20 +148,6 @@ final class CM_FIDO_Packet_Terminal_Data
                 }
             }
             return self::listing($rows, 'No matching links.');
-        }
-        if ($command === 'MHEARD') {
-            [, $pattern] = array_pad(explode(' ', preg_replace('/ +/', ' ', $target), 2), 2, '*');
-            uasort($peers, static function (array $a, array $b): int {
-                return strcmp((string) ($b['last_heard'] ?? ''), (string) ($a['last_heard'] ?? ''));
-            });
-            $rows = [];
-            foreach ($peers as $peer) {
-                $heard = strtotime((string) ($peer['last_heard'] ?? ''));
-                if ($heard !== false && fnmatch($pattern, (string) $peer['callsign'])) {
-                    $rows[] = sprintf('%-10s %s UTC', $peer['callsign'], gmdate('Y-m-d H:i:s', $heard));
-                }
-            }
-            return self::listing($rows, 'No matching stations heard on Port 1.');
         }
         if ($command === 'ROUTES') {
             $rows = [];

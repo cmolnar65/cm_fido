@@ -4,7 +4,7 @@ declare(strict_types=1);
 /** Terminal state for one Port 2 connection. */
 final class CM_FIDO_Packet_Terminal_Session
 {
-    private const NODE_HELP = 'BBS CONNECT BYE INFO NODES LINKS PORTS ROUTES USERS MHEARD STATS VERSION';
+    private const NODE_HELP = 'BBS CONNECT BYE INFO NODES LINKS PORTS ROUTES USERS MHEARD MHU STATS VERSION';
     private const MAIL_HELP = [
         'A - Abort pending output',
         'B - Log off',
@@ -357,21 +357,27 @@ final class CM_FIDO_Packet_Terminal_Session
             case '?':
             case 'HELP':
                 $this->printLine(self::NODE_HELP);
+                $this->printLine('MHEARD port [callsign pattern] shows elapsed time. MHU port [callsign pattern] shows UTC.');
                 $this->printLine('HELP or ? shows these commands. CHAT is not available.');
                 return;
             case 'NODES':
             case 'LINKS':
             case 'ROUTES':
-            case 'MHEARD':
-            case 'MHU':
             case 'STATS':
                 if (!CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
                     $this->printLine('Sign in as an approved linked packet user.');
-                } elseif (($command === 'MHEARD' || $command === 'MHU') && empty($this->station['mheard'])) {
-                    $this->printLine('MHEARD is disabled on Port 1.');
                 } else {
-                    $this->printLine(CM_FIDO_Packet_Terminal_Data::topology($command === 'MHU' ? 'MHEARD' : $command, $argument, (string) ($this->station['status_path'] ?? '')));
+                    $this->printLine(CM_FIDO_Packet_Terminal_Data::topology($command, $argument, (string) ($this->station['status_path'] ?? '')));
                 }
+                return;
+            case 'MHEARD':
+            case 'MHU':
+                $this->printLine(CM_FIDO_Packet_Users::terminal_profile($this->userId)
+                    ? CM_FIDO_Packet_Terminal_Data::heard($command, $argument, [
+                        1 => ['enabled' => !empty($this->station['mheard']), 'path' => (string) ($this->station['status_path'] ?? '')],
+                        2 => null,
+                    ])
+                    : 'Sign in as an approved linked packet user.');
                 return;
             case 'USERS':
                 if ($this->callsign === '') {
