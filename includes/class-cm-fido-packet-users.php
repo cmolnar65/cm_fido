@@ -298,6 +298,37 @@ final class CM_FIDO_Packet_Users
         return $separator === false ? $raw_message : substr($raw_message, $separator + $separator_length);
     }
 
+    /** Resolve a terminal identity without changing WordPress's global current user. */
+    public static function terminal_profile(int $user_id): ?object
+    {
+        if ($user_id < 1 || !get_userdata($user_id) || !user_can($user_id, 'read')) {
+            return null;
+        }
+        $approved = self::approved_sender_for_user($user_id);
+        $profile = $approved['profile'] ?? null;
+        return $profile && empty($profile->excluded) ? $profile : null;
+    }
+
+    public static function terminal_personal_inbox(int $user_id, bool $oldest_first): array
+    {
+        if (!self::terminal_profile($user_id)) {
+            return [];
+        }
+        global $wpdb;
+        $order = $oldest_first ? 'ASC' : 'DESC';
+        $table = CM_FIDO_Packet_Bulletins::deferred_table();
+        return (array) $wpdb->get_results($wpdb->prepare(
+            "SELECT id,from_field,subject FROM {$table} WHERE message_type=%s AND recipient_user_id=%d AND recipient_status=%s ORDER BY received_at {$order},id {$order} LIMIT 50",
+            'P', $user_id, 'approved'
+        ));
+    }
+
+    public static function terminal_personal_message(int $user_id, int $message_id): array
+    {
+        $message = self::terminal_profile($user_id) ? self::personal_message_for_user($message_id, $user_id) : null;
+        return $message ? [(string) $message->subject, self::personal_message_body((string) $message->raw_message)] : [];
+    }
+
     private static function personal_received_date(string $received_at): string
     {
         if ($received_at === '' || strtotime($received_at . ' UTC') === false) {

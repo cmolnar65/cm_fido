@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/class-cm-fido-packet-terminal-session.php';
+require_once __DIR__ . '/class-cm-fido-packet-terminal-data.php';
 
 const CM_FIDO_TELNET_IDLE_SECONDS = 900;
 
@@ -35,8 +36,10 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
     while (true) {
         $now = time();
         foreach ($clients as $key => $client) {
+            $client['session']->tick();
             if (($now - $client['session']->lastInput >= CM_FIDO_TELNET_IDLE_SECONDS)
                 || ($client['session']->closing && $client['session']->output === '')) {
+                $client['session']->closeRemote();
                 fclose($client['socket']);
                 unset($clients[$key]);
                 cm_fido_telnet_log($logging, 'terminal_closed', $client['id']);
@@ -54,7 +57,7 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
             }
         }
         $except = null;
-        if (@stream_select($read, $write, $except, 1) === false) {
+        if (@stream_select($read, $write, $except, 0, 250000) === false) {
             throw new RuntimeException('Could not wait for Port 2 socket activity.');
         }
 
@@ -157,6 +160,7 @@ try {
         'info' => (string) $config['infomsg'],
         'port_id' => (string) $port['port_id'],
         'version' => (string) CM_FIDO_VERSION,
+        'close_on_disconnect' => !empty($port['close_on_disconnect']),
     ];
     $address = 'tcp://' . (strpos($bind, ':') === false ? $bind : '[' . $bind . ']') . ':' . $number;
     $listener = @stream_socket_server($address, $errno, $error);

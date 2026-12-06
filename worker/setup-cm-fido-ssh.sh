@@ -41,13 +41,18 @@ elif [ ! -s "$config_dir/authorized_keys" ]; then
     exit 1
 fi
 
+if [ -e /nonexistent ] || [ -L /nonexistent ]; then
+    echo "The terminal account requires /nonexistent to be absent." >&2
+    exit 1
+fi
 if ! getent group "$account" >/dev/null; then
     groupadd --system "$account"
 fi
 if ! id "$account" >/dev/null 2>&1; then
     useradd --system --gid "$account" --home-dir /nonexistent --no-create-home --shell /bin/sh "$account"
-elif [ "$(id -gn "$account")" != "$account" ] || [ "$(id -u "$account")" = 0 ]; then
-    echo "The existing $account account must use its dedicated primary group." >&2
+elif [ "$(id -gn "$account")" != "$account" ] || [ "$(id -u "$account")" = 0 ] ||
+    [ "$(getent passwd "$account" | cut -d: -f6)" != /nonexistent ] || [ -e /nonexistent ]; then
+    echo "The existing $account account must use its dedicated primary group and have no home directory." >&2
     exit 1
 fi
 
@@ -70,7 +75,7 @@ AuthenticationMethods publickey
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitRootLogin no
-PermitUserEnvironment no
+PermitUserEnvironment CM_FIDO_PACKET_USER_ID
 PermitUserRC no
 UsePAM yes
 DisableForwarding yes

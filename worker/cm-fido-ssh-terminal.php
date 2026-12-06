@@ -18,7 +18,9 @@ if ($socket === false) {
 foreach ([STDIN, STDOUT, $socket] as $stream) {
     stream_set_blocking($stream, false);
 }
-$toWorker = '';
+// Only the dedicated sshd's root-managed key options supply this mapping.
+$identity = (string) getenv('CM_FIDO_PACKET_USER_ID');
+$toWorker = (preg_match('/^[1-9][0-9]{0,17}$/D', $identity) ? $identity : '0') . "\n";
 $toTerminal = '';
 $terminalOpen = true;
 $workerOpen = true;

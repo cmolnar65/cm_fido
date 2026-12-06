@@ -10,16 +10,16 @@ final class CM_FIDO_Packet_Terminal_Session
         'B - Log off',
         'CMSPASS - Set the CMS password (deferred)',
         'D n - Mark NTS traffic delivered (pending)',
-        'HOMEBBS - View or set your home BBS (pending)',
+        'HOMEBBS - View your home BBS',
         'INFO - Show station information',
         'I call - Search the white pages by callsign, with optional wildcards (pending)',
         'I@ bbs / IZ zip / IH route - Search by BBS, postcode, or hierarchical route (pending)',
         'K n / KM - Delete a message or your read messages (pending)',
-        'L / LR - List new messages, newest or oldest first (pending)',
+        'L / LR / LM / LP - List your personal messages (LR sorts oldest first)',
         'LM / L> call / L< call / L@ bbs - List mine, to, from, or routed via (pending)',
         'LL n / L n-n - List one message or a range (pending)',
         'LN LY LH LK LF L$ LD - Filter by message status (pending)',
-        'LB LP LT / LC - Filter by type or list active bulletin destinations (pending)',
+        'LB [area] - List bulletin areas or messages; LT / LC (pending)',
         'List filters can be combined, for example LMP, LMN, or LB< G8BPQ.',
         'LISTFILES / FILES - List files (pending)',
         'N name - Set your name (pending)',
@@ -28,7 +28,7 @@ final class CM_FIDO_Packet_Terminal_Session
         'PASS - Set your BBS password (pending)',
         'POLLRMS - Manage RMS polling preferences (deferred)',
         'Q location - Set your QTH (pending)',
-        'R n / RM / RMR - Read a message or new mail to you (pending)',
+        'R n - Read personal mail; R area n - Read a bulletin; RM / RMR (pending)',
         'READ name - Read a file (pending)',
         'S / SP / SB / ST - Send personal mail, a bulletin, or NTS traffic (pending)',
         'SR n / SC n - Reply to or copy a message (pending)',
@@ -57,6 +57,15 @@ final class CM_FIDO_Packet_Terminal_Session
     private bool $telnet;
     private bool $mail = false;
     private bool $expert = false;
+    private int $userId = 0;
+    private bool $awaitingIdentity;
+    private string $identity = '';
+    private $remote = null;
+    private string $remoteInput = '';
+    private string $remoteOutput = '';
+    private bool $remoteConnected = false;
+    private bool $remoteCr = false;
+    private int $connectDeadline = 0;
     private string $line = '';
     private bool $lineTooLong = false;
     private bool $afterCr = false;
@@ -68,20 +77,49 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->station = $station;
         $this->telnet = $telnet;
         $this->lastInput = time();
+        $this->awaitingIdentity = !$telnet;
+        if ($telnet) {
+            $this->greet();
+        }
+    }
+
+    private function greet(): void
+    {
         if ($this->telnet) {
             $this->output = "\xFF\xFB\x03"; // WILL SUPPRESS-GO-AHEAD
         }
-        $this->printLine($station['node'] . ' packet node');
-        if ($station['welcome'] !== '') {
-            $this->printLine($station['welcome']);
+        $this->printLine($this->station['node'] . ' packet node');
+        if ($this->station['welcome'] !== '') {
+            $this->printLine($this->station['welcome']);
         }
-        $this->printLine('Guest terminal. Enter ? for node commands.');
+        $this->printLine($this->userId > 0 ? 'Enter ? for node commands.' : 'Guest terminal. Enter ? for node commands.');
         $this->prompt();
     }
 
     public function receive(string $bytes): void
     {
         $this->lastInput = time();
+        if ($this->awaitingIdentity) {
+            $this->identity .= $bytes;
+            $end = strpos($this->identity, "\n");
+            if ($end === false && strlen($this->identity) <= 24) {
+                return;
+            }
+            $id = $end === false ? '' : substr($this->identity, 0, $end);
+            if (!preg_match('/^[0-9]{1,18}$/D', $id)) {
+                $this->closing = true;
+                return;
+            }
+            $profile = CM_FIDO_Packet_Users::terminal_profile((int) $id);
+            if ($profile) {
+                $this->userId = (int) $id;
+                $this->expert = !empty($profile->expert);
+            }
+            $bytes = substr($this->identity, $end + 1);
+            $this->identity = '';
+            $this->awaitingIdentity = false;
+            $this->greet();
+        }
         foreach (str_split($bytes) as $byte) {
             if ($this->closing) {
                 return;
@@ -155,7 +193,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printLine('Command too long.');
                 $this->prompt();
             } else {
-                $this->dispatch(trim($this->line));
+                $this->dispatch($this->line);
             }
             $this->line = '';
             $this->lineTooLong = false;
@@ -172,7 +210,22 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function dispatch(string $line): void
     {
-        [$word] = explode(' ', $line, 2);
+        if (is_resource($this->remote)) {
+            if (strcasecmp(trim($line), '/DISCONNECT') === 0) {
+                $this->closeRemote();
+                $this->printLine('Disconnected.');
+                $this->prompt();
+            } elseif (!$this->remoteConnected) {
+                $this->printLine('Connecting. Use /DISCONNECT to cancel.');
+            } elseif (strlen($this->remoteOutput) < 8192) {
+                $this->remoteOutput .= $line . "\r";
+            } else {
+                $this->printLine('Port 1 output is busy.');
+            }
+            return;
+        }
+        [$word, $argument] = array_pad(explode(' ', trim($line), 2), 2, '');
+        $argument = trim($argument);
         $command = strtoupper($word);
         if (!$this->mail) {
             $aliases = [
@@ -188,14 +241,16 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         if ($this->mail) {
-            $this->dispatchMail($command);
+            $this->dispatchMail($command, $argument);
         } else {
-            $this->dispatchNode($command);
+            $this->dispatchNode($command, $argument);
         }
-        $this->prompt();
+        if (!is_resource($this->remote)) {
+            $this->prompt();
+        }
     }
 
-    private function dispatchNode(string $command): void
+    private function dispatchNode(string $command, string $argument): void
     {
         switch ($command) {
             case '':
@@ -203,7 +258,18 @@ final class CM_FIDO_Packet_Terminal_Session
             case '?':
             case 'HELP':
                 $this->printLine(self::NODE_HELP);
-                $this->printLine('VERSION and HELP are also available. Node links and applications require further setup.');
+                $this->printLine('VERSION and HELP are also available. Connect with a mapped SSH key to use Port 1.');
+                return;
+            case 'NODES':
+            case 'LINKS':
+            case 'ROUTES':
+                $this->printLine(CM_FIDO_Packet_Users::terminal_profile($this->userId)
+                    ? CM_FIDO_Packet_Terminal_Data::topology($command, $argument)
+                    : 'Use an SSH key assigned to an approved packet user.');
+                return;
+            case 'CONNECT':
+            case 'NC':
+                $this->connectRemote($argument);
                 return;
             case 'BBS':
                 $this->mail = true;
@@ -228,7 +294,7 @@ final class CM_FIDO_Packet_Terminal_Session
             : 'Unknown node command. Enter ? for help.');
     }
 
-    private function dispatchMail(string $command): void
+    private function dispatchMail(string $command, string $argument): void
     {
         switch ($command) {
             case '':
@@ -255,10 +321,118 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printLine('CMS and RMS support are deferred.');
                 return;
         }
+        $result = CM_FIDO_Packet_Terminal_Data::mail($this->userId, $command, $argument);
+        if ($result !== null) {
+            $this->printLine($result);
+            return;
+        }
         $listCommand = preg_match('/^L[RM<>@LNYHKF$DBPTC]*$/D', $command) === 1;
         $this->printLine($listCommand || in_array($command, self::MAIL_PENDING, true)
             ? 'This BBS command is unavailable in the guest terminal.'
             : 'Unknown BBS command. Enter ? for help.');
+    }
+
+    private function connectRemote(string $argument): void
+    {
+        if (!CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
+            $this->printLine('Use an SSH key assigned to an approved packet user.');
+            return;
+        }
+        if (!preg_match('/^(?:1 +)?([A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?)$/iD', $argument, $parts)) {
+            $this->printLine('Use CONNECT [1] callsign for an idle direct AX/IP MAP peer.');
+            return;
+        }
+        $path = getenv('CM_FIDO_PORT1_TERMINAL_SOCKET') ?: '/run/cm-fido-port1/terminal.sock';
+        $this->remote = @stream_socket_client('unix://' . $path, $errno, $error, 0.2);
+        if ($this->remote === false) {
+            $this->printLine('Port 1 terminal bridge is unavailable.');
+            return;
+        }
+        stream_set_blocking($this->remote, false);
+        $this->remoteOutput = strtoupper($parts[1]) . "\n";
+        $this->connectDeadline = time() + 50;
+        $this->printLine('Connecting. Use /DISCONNECT to cancel.');
+    }
+
+    public function tick(): void
+    {
+        if ($this->awaitingIdentity && time() - $this->lastInput >= 5) {
+            $this->closing = true;
+        }
+        if (!is_resource($this->remote) || $this->closing) {
+            return;
+        }
+        if ($this->remoteOutput !== '') {
+            $written = @fwrite($this->remote, $this->remoteOutput);
+            if ($written === false) {
+                $this->remoteEnded();
+                return;
+            }
+            $this->remoteOutput = substr($this->remoteOutput, $written);
+        }
+        if (strlen($this->output) >= 32768) {
+            return;
+        }
+        $input = @fread($this->remote, 4096);
+        if ($input === false || ($input === '' && feof($this->remote))) {
+            $this->remoteEnded();
+            return;
+        }
+        if (!$this->remoteConnected) {
+            $this->remoteInput .= $input;
+            $end = strpos($this->remoteInput, "\n");
+            if ($end === false) {
+                if (strlen($this->remoteInput) > 256 || time() >= $this->connectDeadline) {
+                    $this->remoteEnded();
+                }
+                return;
+            }
+            $response = substr($this->remoteInput, 0, $end);
+            if ($response !== 'OK') {
+                $this->remoteEnded($response);
+                return;
+            }
+            $input = substr($this->remoteInput, $end + 1);
+            $this->remoteInput = '';
+            $this->remoteConnected = true;
+            $this->printLine('Connected on Port 1. Use /DISCONNECT to return.');
+        }
+        if ($input !== '') {
+            $this->lastInput = time();
+            if ($this->remoteCr && strncmp($input, "\n", 1) === 0) {
+                $input = substr($input, 1);
+            }
+            $this->remoteCr = substr($input, -1) === "\r";
+            $this->output .= self::cleanOutput(str_replace(["\r\n", "\r"], "\n", $input));
+        }
+    }
+
+    private function remoteEnded(string $message = ''): void
+    {
+        $wasConnected = $this->remoteConnected;
+        $this->closeRemote();
+        $this->printLine("\n" . ($message !== '' ? $message : ($wasConnected ? 'Remote node disconnected.' : 'Port 1 connection failed.')));
+        if ($wasConnected && $this->station['close_on_disconnect']) {
+            $this->closing = true;
+        } else {
+            $this->prompt();
+        }
+    }
+
+    public function closeRemote(): void
+    {
+        if (is_resource($this->remote)) {
+            fclose($this->remote);
+        }
+        $this->remote = null;
+        $this->remoteInput = $this->remoteOutput = '';
+        $this->remoteConnected = $this->remoteCr = false;
+    }
+
+    private static function cleanOutput(string $text): string
+    {
+        // Keep text and spacing; discard remote terminal escape/control bytes.
+        return (string) preg_replace('/[\x00-\x08\x0B-\x1F\x7F]/', '', $text);
     }
 
     private function printInfo(): void
@@ -269,6 +443,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private function printLine(string $text): void
     {
         $text = str_replace(["\r\n", "\r"], "\n", $text);
+        $text = self::cleanOutput($text);
         $this->output .= $this->telnet ? str_replace("\n", "\r\n", $text) . "\r\n" : $text . "\n";
     }
 

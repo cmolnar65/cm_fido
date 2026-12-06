@@ -337,6 +337,32 @@ final class CM_FIDO_AX25_Link_Engine
         return $peerCall !== '' && ($this->links[$peerCall]['state'] ?? '') === 'connected';
     }
 
+    public function isConnecting(string $peerCall): bool
+    {
+        return ($this->links[self::normalizeCall($peerCall)]['state'] ?? '') === 'connecting';
+    }
+
+    public function terminalQueueReady(string $peerCall): bool
+    {
+        $link = $this->links[self::normalizeCall($peerCall)] ?? [];
+        return ($link['state'] ?? '') === 'connected' && count($link['application_queue'] ?? []) < 16;
+    }
+
+    /** Cancel a terminal-owned link, including an outstanding connection attempt. */
+    public function releaseTerminalPeer(string $peerCall, callable $send, callable $log): void
+    {
+        $peerCall = self::normalizeCall($peerCall);
+        if (!$this->isConnected($peerCall) && !$this->isConnecting($peerCall)) {
+            return;
+        }
+        $send($peerCall, $this->buildCommandFrame($peerCall, 0x53));
+        $this->links[$peerCall]['state'] = 'disconnected';
+        $this->links[$peerCall]['connect_sent_at'] = null;
+        $this->links[$peerCall]['next_connect_at'] = microtime(true) + $this->reconnectDelay;
+        $this->links[$peerCall]['application_queue'] = [];
+        $log(['event' => 'ax25_terminal_link_released', 'peer' => $peerCall]);
+    }
+
     /** Start an on-demand AX.25 connection for an enabled MAP peer. */
     public function connectPeer(string $peerCall, callable $send, callable $log): bool
     {

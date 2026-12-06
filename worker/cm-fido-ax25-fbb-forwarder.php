@@ -31,11 +31,16 @@ final class CM_FIDO_AX25_FBB_Forwarder
         $this->lastAttempt = is_array($saved) ? $saved : [];
     }
 
+    public function activePeers(): array
+    {
+        return $this->sessions;
+    }
+
     /** Check the independent forwarding and reverse poll schedules. */
-    public function tick(array $routes, CM_FIDO_AX25_Link_Engine $links, array $peerCalls, callable $sendFrame): void
+    public function tick(array $routes, CM_FIDO_AX25_Link_Engine $links, array $peerCalls, callable $sendFrame, array $terminalPeers = []): void
     {
         foreach (array_keys($this->disconnectWhenIdle) as $peer) {
-            if ($links->disconnectPeer($peer, $sendFrame, $this->log)) {
+            if (!isset($terminalPeers[$peer]) && $links->disconnectPeer($peer, $sendFrame, $this->log)) {
                 unset($this->disconnectWhenIdle[$peer]);
             }
         }
@@ -53,7 +58,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 continue;
             }
             $peer = $this->mappedPeer($routePeer, $peerCalls);
-            if ($routePeer === '' || $peer === '' || isset($this->sessions[$peer])) {
+            if ($routePeer === '' || $peer === '' || isset($this->sessions[$peer]) || isset($terminalPeers[$peer])) {
                 continue;
             }
             if (!$this->withinTimes((string) ($route['times'] ?? ''), $now)) {

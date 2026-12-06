@@ -288,7 +288,7 @@ Save **Packet Mail Settings → Port 2: Telnet Server** and set a valid **NODECA
 
 The service listens on `TCPPORT`, with IPv4 bind address `0.0.0.0` by default. Set `CM_FIDO_TELNET_BIND` in the service environment to select another IPv4 or IPv6 address. Each guest gets an independent terminal state. Once `MAXSESSIONS` is reached, new clients receive a busy response. Idle sessions expire after 15 minutes. With `LOGGING` enabled, the journal records session open, close, and capacity events without recording terminal input.
 
-Enter `?` at the node prompt, `BBS` to enter the mail menu, and `?` there for the BBS command list. `NODE` returns to the node, and `BYE` closes the terminal. BBS expert mode is session-local. The Telnet worker currently offers guest menus and station information. Private mail, packet topology, and node connections require later session integration. BPQTermTCP and CMS remain deferred.
+Enter `?` at the node prompt, `BBS` to enter the mail menu, and `?` there for the BBS command list. `NODE` returns to the node, and `BYE` closes the terminal. BBS expert mode is session-local. The Telnet worker currently offers guest menus and station information. Private mail, packet topology, and node connections are available to approved packet users through mapped SSH keys. BPQTermTCP and CMS remain deferred.
 
 ### Enable SSH on Port 2
 
@@ -300,7 +300,15 @@ sudo sh worker/setup-cm-fido-ssh.sh /path/to/operator.pub
 
 The setup reads **SSHPRT** from WordPress and starts a dedicated `cm-fido-ssh` service with its own host key. It provisions the `cm-fido-terminal` account for key-only menu access and installs a drop-in for the Telnet worker's local bridge. The host's existing SSH service keeps its configuration. Pass an authorized-keys file containing one public key per line to replace the terminal's key list. Run setup again without a key file after changing **SSHPRT** or if you need to reapply the configuration. For a nonstandard WordPress layout, run the setup with `sudo WP_ROOT=/path/to/wordpress WP_SERVER_NAME=example.com sh ...`.
 
-Connect with `ssh -p 8022 cm-fido-terminal@your-host` (use the saved port if different). SSH opens the same menu as Telnet and shares its **MAXSESSIONS** cap. SSH keys grant access to the guest terminal. WordPress packet-user mapping and private mail permissions are a separate integration. Use `journalctl -u cm-fido-ssh -u cm-fido-telnet` to inspect startup and session events.
+Connect with `ssh -p 8022 cm-fido-terminal@your-host` (use the saved port if different). SSH opens the same menu as Telnet and shares its **MAXSESSIONS** cap. Unmapped keys open the guest terminal. To associate a key with an approved WordPress packet user, prefix its line in the root-managed authorized-keys file with `environment="CM_FIDO_PACKET_USER_ID=123"`, substituting the WordPress user ID. Pass that file to the setup script. Only the dedicated sshd accepts this key option. The terminal confirms the linked packet profile and never uses the SSH account name as a WordPress identity.
+
+### Enable the Port 1 terminal handoff
+
+Install the updated `cm-fido-axip.service` unit, preserving your existing site path, arguments, and service account. The new runtime directory and `CM_FIDO_PORT1_TERMINAL_SOCKET` setting enable the bridge. Port 1 and Port 2 must run under the same unprivileged Unix account. Reload systemd and restart both workers. Re-run the SSH setup script to enable key-to-user mapping. If Port 1 uses a custom status path, set `CM_FIDO_PORT1_STATUS` to that path on the Port 2 service.
+
+Mapped users can run `NODES [call-or-alias]`, `LINKS`, and `ROUTES [call-or-alias]` against Port 1's current snapshot. `CONNECT [1] callsign` connects to an idle direct AX/IP MAP peer by exact callsign. Forwarding partners and links already in use are reserved. A peer held by automatic link initiation is also in use. Type `/DISCONNECT` to return to the local prompt. If the remote node disconnects, `CloseOnDisconnect` controls whether the SSH terminal closes or returns to the local prompt.
+
+In `BBS`, mapped users can list their own personal mail with `L` or `LM` and open it with `R number`. `LB [area]` lists enabled bulletin areas or messages and `R area number` reads a bulletin. Terminal mail is read-only. Sysop actions and send, delete, or account changes remain in WordPress. Use `journalctl -u cm-fido-ssh -u cm-fido-telnet` to inspect startup and session events.
 
 ## Packet Station home page
 
