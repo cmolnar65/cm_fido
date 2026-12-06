@@ -467,15 +467,18 @@ final class CM_FIDO_Packet_Users
         }
 
         global $wpdb;
-        $state = (string) $wpdb->get_var($wpdb->prepare(
-            'SELECT state FROM ' . CM_FIDO_Packet_Bulletins::outgoing_table() . ' WHERE id=%d LIMIT 1',
+        $queued_row = $wpdb->get_row($wpdb->prepare(
+            'SELECT state,state_detail FROM ' . CM_FIDO_Packet_Bulletins::outgoing_table() . ' WHERE id=%d LIMIT 1',
             (int) $queued
         ));
+        $state = is_object($queued_row) ? (string) $queued_row->state : '';
         $notice = $state === 'pending_mapping'
             ? __('Message saved privately and held until the recipient callsign can be mapped.', 'cm-fido')
-            : ($state === 'ready_local'
-                ? __('Message saved in the private packet outbox for local delivery.', 'cm-fido')
-                : __('Message saved in the private packet outbox. Forwarding will begin after the packet forwarding steps are implemented.', 'cm-fido'));
+            : ($state === 'sent' && (string) ($queued_row->state_detail ?? '') === 'delivered_local'
+                ? __('Message delivered to the recipient’s private packet inbox.', 'cm-fido')
+                : ($state === 'ready_local'
+                    ? __('Message saved in the private packet outbox for local delivery.', 'cm-fido')
+                    : __('Message saved in the private packet outbox. Remote forwarding is not active yet.', 'cm-fido')));
         self::set_compose_notice($user_id, 'success', $notice);
         self::redirect_personal_compose();
     }

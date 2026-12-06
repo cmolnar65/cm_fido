@@ -40,6 +40,7 @@ register_deactivation_hook(CM_FIDO_FILE, static function (): void {
     CM_FIDO_Nodelist::deactivate();
     CM_FIDO_Messages::deactivate();
     CM_FIDO_EchoMail::deactivate();
+    CM_FIDO_Packet_Bulletins::deactivate();
 });
 
 add_action('plugins_loaded', static function (): void {

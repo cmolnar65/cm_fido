@@ -18,6 +18,7 @@ final class CM_FIDO_Packet_Bulletins
     private const ROUTE_VERSION = '2';
     private const ROUTE_VERSION_OPTION = 'cm_fido_packet_bulletin_route_version';
     private const PAGE_SIZE = 50;
+    private const OUTGOING_CRON_HOOK = 'cm_fido_process_packet_outgoing_queue';
 
     public static function init(): void
     {
@@ -29,6 +30,237 @@ final class CM_FIDO_Packet_Bulletins
         add_action('admin_post_cm_fido_cleanup_axip_spool', [self::class, 'cleanup_axip_spool_admin']);
         add_action('admin_post_cm_fido_packet_bulletin_send', [self::class, 'send_bulletin']);
         add_action('init', [self::class, 'maybe_install'], 0);
+        add_filter('cron_schedules', [self::class, 'register_outgoing_cron_interval']);
+        add_action('init', [self::class, 'schedule_outgoing_queue'], 20);
+        add_action(self::OUTGOING_CRON_HOOK, [self::class, 'process_outgoing_queue']);
+    }
+
+    public static function deactivate(): void
+    {
+        $timestamp = wp_next_scheduled(self::OUTGOING_CRON_HOOK);
+        while ($timestamp) {
+            wp_unschedule_event($timestamp, self::OUTGOING_CRON_HOOK);
+            $timestamp = wp_next_scheduled(self::OUTGOING_CRON_HOOK);
+        }
+    }
+
+    public static function register_outgoing_cron_interval(array $schedules): array
+    {
+        $schedules['cm_fido_packet_minute'] = [
+            'interval' => 60,
+            'display' => __('Every minute for packet outbox processing', 'cm-fido'),
+        ];
+        return $schedules;
+    }
+
+    public static function schedule_outgoing_queue(): void
+    {
+        $settings = get_option(CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Settings::defaults());
+        if (is_array($settings) && !empty($settings['enable_packet_mail']) && !wp_next_scheduled(self::OUTGOING_CRON_HOOK)) {
+            wp_schedule_event(time() + 60, 'cm_fido_packet_minute', self::OUTGOING_CRON_HOOK);
+        }
+    }
+
+    /** Refresh routes and deliver ready local Personal Mail without network transfer. */
+    public static function process_outgoing_queue(): void
+    {
+        global $wpdb;
+        $settings = get_option(CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Settings::defaults());
+        if (!is_array($settings) || empty($settings['enable_packet_mail'])) {
+            return;
+        }
+        $routes = class_exists('CM_FIDO_Packet_Mail_Settings')
+            ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes()
+            : [];
+        $table = self::outgoing_table();
+        $ids = $wpdb->get_col(
+            "SELECT id FROM {$table} WHERE state IN ('pending_mapping','ready_local','awaiting_route','ready_route','deferred') ORDER BY created_at ASC,id ASC LIMIT 50"
+        );
+        foreach (is_array($ids) ? $ids : [] as $id) {
+            self::process_outgoing_message((int) $id, $routes);
+        }
+    }
+
+    /** Process one queue row under a lock; duplicate cron invocations are safe. */
+    private static function process_outgoing_message(int $outgoing_id, array $routes): void
+    {
+        global $wpdb;
+        $table = self::outgoing_table();
+        if ($wpdb->query('START TRANSACTION') === false) {
+            return;
+        }
+        $row = $wpdb->get_row($wpdb->prepare(
+            "SELECT * FROM {$table} WHERE id=%d AND state IN ('pending_mapping','ready_local','awaiting_route','ready_route','deferred') LIMIT 1 FOR UPDATE",
+            $outgoing_id
+        ));
+        if (!is_object($row)) {
+            $wpdb->query('ROLLBACK');
+            return;
+        }
+
+        $profile_table = $wpdb->prefix . 'cm_fido_packet_users';
+        $profile = $wpdb->get_row($wpdb->prepare(
+            "SELECT callsign,approval_status,permit_email,allow_sending_bulls FROM {$profile_table} WHERE user_id=%d LIMIT 1",
+            (int) $row->from_user_id
+        ));
+        $current_sender = is_object($profile) ? strtoupper(trim((string) $profile->callsign)) : '';
+        $permission = is_object($profile)
+            && (string) $profile->approval_status === 'approved'
+            && $current_sender === strtoupper((string) $row->from_callsign)
+            && ((string) $row->message_type === 'P' ? !empty($profile->permit_email) : !empty($profile->allow_sending_bulls));
+        if (!$permission) {
+            $updated = $wpdb->update($table, [
+                'state' => 'deferred',
+                'state_detail' => 'sender_permission_revoked',
+                'updated_at' => current_time('mysql', true),
+            ], ['id' => $outgoing_id]);
+            if ($updated === false) {
+                $wpdb->query('ROLLBACK');
+                return;
+            }
+            $wpdb->query('COMMIT');
+            return;
+        }
+
+        $resolution = self::resolve_outgoing_route(
+            (string) $row->message_type,
+            (string) $row->to_callsign,
+            (string) $row->route_target,
+            (string) $row->route_lines,
+            $routes,
+            (string) $row->area_tag
+        );
+        if ((string) $resolution['state'] === 'ready_local' && (string) $row->message_type === 'P') {
+            self::deliver_local_personal_message($row, $resolution, $outgoing_id, $table);
+            return;
+        }
+
+        $updated = $wpdb->update($table, [
+            'route_target' => (string) $resolution['route_target'],
+            'route_peer' => (string) $resolution['route_peer'],
+            'recipient_user_id' => (int) $resolution['recipient_user_id'] ?: null,
+            'recipient_status' => (string) $resolution['recipient_status'],
+            'state' => (string) $resolution['state'],
+            'state_detail' => (string) $resolution['reason'],
+            'updated_at' => current_time('mysql', true),
+        ], ['id' => $outgoing_id]);
+        if ($updated === false || $wpdb->query('COMMIT') === false) {
+            $wpdb->query('ROLLBACK');
+        }
+    }
+
+    /** Store a local personal delivery in the private inbox and finish its queue row. */
+    private static function deliver_local_personal_message(object $row, array $resolution, int $outgoing_id, string $outgoing_table): void
+    {
+        global $wpdb;
+        $deferred = self::deferred_table();
+        $bid = strtoupper((string) $row->bid_key);
+        $recipient_id = (int) $resolution['recipient_user_id'];
+        $recipient_call = strtoupper((string) $row->to_callsign);
+        $callsigns_table = $wpdb->prefix . 'cm_fido_packet_callsigns';
+        $profiles_table = $wpdb->prefix . 'cm_fido_packet_users';
+        $claim = $wpdb->get_row($wpdb->prepare(
+            "SELECT user_id,claim_status FROM {$callsigns_table} WHERE callsign_key=%s LIMIT 1 FOR UPDATE",
+            $recipient_call
+        ));
+        $recipient_profile = $wpdb->get_row($wpdb->prepare(
+            "SELECT callsign,approval_status FROM {$profiles_table} WHERE user_id=%d LIMIT 1 FOR UPDATE",
+            $recipient_id
+        ));
+        $recipient_status = is_object($claim)
+            && (int) $claim->user_id === $recipient_id
+            && (string) $claim->claim_status === 'active'
+            && is_object($recipient_profile)
+            && (string) $recipient_profile->approval_status === 'approved'
+            && strtoupper((string) $recipient_profile->callsign) === $recipient_call
+                ? 'approved'
+                : 'pending';
+        $existing = $wpdb->get_row($wpdb->prepare("SELECT id,message_type,recipient_user_id,recipient_callsign,raw_message FROM {$deferred} WHERE bid_key=%s LIMIT 1", $bid));
+        $was_inserted = false;
+        if (is_object($existing)) {
+            $same_message = (string) $existing->message_type === 'P'
+                && (int) $existing->recipient_user_id === $recipient_id
+                && strtoupper((string) $existing->recipient_callsign) === $recipient_call
+                && hash_equals(hash('sha256', (string) $existing->raw_message), hash('sha256', (string) $row->raw_message));
+            if (!$same_message) {
+                $wpdb->update($outgoing_table, ['state' => 'deferred', 'state_detail' => 'local_delivery_conflict', 'updated_at' => current_time('mysql', true)], ['id' => (int) $row->id]);
+                $wpdb->query('COMMIT');
+                return;
+            }
+            $deferred_id = (int) $existing->id;
+            $recipient_updated = $wpdb->update($deferred, ['recipient_status' => $recipient_status], ['id' => $deferred_id]);
+            if ($recipient_updated === false) {
+                $wpdb->query('ROLLBACK');
+                return;
+            }
+        } else {
+            $date = '';
+            if (preg_match('/^DATE:\s*(.+)$/mi', (string) $row->raw_headers, $match)) {
+                $date = trim((string) $match[1]);
+            }
+            if ($date === '') {
+                $date = gmdate('d M y H:i:s', strtotime((string) $row->created_at . ' UTC')) . ' UTC';
+            }
+            $inserted = $wpdb->insert($deferred, [
+                'bid_key' => $bid,
+                'message_type' => 'P',
+                'from_field' => (string) $row->from_callsign,
+                'to_field' => $recipient_call,
+                'at_route' => (string) $row->route_target,
+                'subject' => (string) $row->subject,
+                'message_date' => $date,
+                'raw_headers' => (string) $row->raw_headers,
+                'raw_message' => (string) $row->raw_message,
+                'source_map_peer' => '',
+                'source_bbs' => (string) $row->from_callsign,
+                'recipient_user_id' => $recipient_id,
+                'recipient_callsign' => $recipient_call,
+                'recipient_status' => $recipient_status,
+                'state' => 'delivered_local',
+                'received_at' => current_time('mysql', true),
+                'processed_at' => current_time('mysql', true),
+            ]);
+            if ($inserted !== 1) {
+                $wpdb->query('ROLLBACK');
+                return;
+            }
+            $deferred_id = (int) $wpdb->insert_id;
+            $was_inserted = true;
+        }
+
+        $now = current_time('mysql', true);
+        $queue_updated = $wpdb->update($outgoing_table, [
+            'recipient_user_id' => $recipient_id,
+            'recipient_status' => $recipient_status,
+            'route_target' => '',
+            'route_peer' => '',
+            'state' => 'sent',
+            'state_detail' => 'delivered_local',
+            'sent_at' => $now,
+            'updated_at' => $now,
+        ], ['id' => $outgoing_id]);
+        $bid_updated = $wpdb->update(self::bids_table(), [
+            'storage_type' => 'deferred',
+            'storage_id' => $deferred_id,
+            'state' => 'stored',
+            'updated_at' => $now,
+        ], ['bid_key' => $bid]);
+        if ($queue_updated === false || $bid_updated === false) {
+            $wpdb->query('ROLLBACK');
+            return;
+        }
+        if ($was_inserted) {
+            $users_table = $wpdb->prefix . 'cm_fido_packet_users';
+            $out_count = $wpdb->query($wpdb->prepare("UPDATE {$users_table} SET messages_out=messages_out+1 WHERE user_id=%d", (int) $row->from_user_id));
+            $in_count = $wpdb->query($wpdb->prepare("UPDATE {$users_table} SET messages_in=messages_in+1 WHERE user_id=%d", $recipient_id));
+            if ($out_count === false || $in_count === false) {
+                $wpdb->query('ROLLBACK');
+                return;
+            }
+        }
+        if ($wpdb->query('COMMIT') === false) {
+            $wpdb->query('ROLLBACK');
+        }
     }
 
     public static function activate(): void
@@ -1086,7 +1318,21 @@ final class CM_FIDO_Packet_Bulletins
                 continue;
             }
             $callsign = strtoupper(trim((string) ($route['callsign'] ?? '')));
-            if ($callsign !== '' && self::same_route_system($callsign, $target)) {
+            $direct_match = $callsign !== '' && self::same_route_system($callsign, $target);
+            $partner_route_match = false;
+            if (!$direct_match) {
+                foreach (['at_callsign', 'bbs_ha', 'hr_routes', 'hierarchical_routes'] as $route_field) {
+                    $candidates = preg_split('/\r\n|\r|\n/', (string) ($route[$route_field] ?? '')) ?: [];
+                    foreach ($candidates as $candidate) {
+                        $candidate = trim((string) $candidate);
+                        if ($candidate !== '' && (self::same_route_system($candidate, $target) || self::same_route_path($candidate, $target))) {
+                            $partner_route_match = true;
+                            break 2;
+                        }
+                    }
+                }
+            }
+            if ($direct_match || $partner_route_match) {
                 $peer = $callsign;
                 break;
             }
@@ -1267,6 +1513,12 @@ final class CM_FIDO_Packet_Bulletins
             $wpdb->query('ROLLBACK');
             return new WP_Error('packet_outgoing_commit_failed', __('The packet message was not committed to the private outbox.', 'cm-fido'));
         }
+        if ((string) $resolution['state'] === 'ready_local') {
+            $routes = class_exists('CM_FIDO_Packet_Mail_Settings')
+                ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes()
+                : [];
+            self::process_outgoing_message($outgoing_id, $routes);
+        }
         return $outgoing_id;
     }
 
@@ -1282,7 +1534,7 @@ final class CM_FIDO_Packet_Bulletins
         if (!is_object($row)) {
             return new WP_Error('packet_outgoing_not_found', __('The packet outbox message was not found.', 'cm-fido'));
         }
-        if (!in_array((string) $row->state, ['pending_mapping', 'awaiting_route', 'deferred'], true)) {
+        if (!in_array((string) $row->state, ['pending_mapping', 'ready_local', 'awaiting_route', 'ready_route', 'deferred'], true)) {
             return false;
         }
 
@@ -1355,6 +1607,19 @@ final class CM_FIDO_Packet_Bulletins
             return preg_replace('/-[0-9]{1,2}$/', '', $value) ?? $value;
         };
         return $normalize($left) !== '' && $normalize($left) === $normalize($right);
+    }
+
+    private static function same_route_path(string $left, string $right): bool
+    {
+        $normalize = static function (string $value): string {
+            $value = strtoupper(trim(ltrim($value, '@')));
+            $value = preg_replace('/\s+/', '', $value) ?? $value;
+            $value = str_replace(',', '.', $value);
+            return trim($value, '.');
+        };
+        $left = $normalize($left);
+        $right = $normalize($right);
+        return $left !== '' && $left === $right;
     }
 
     private static function install_tables(): void
