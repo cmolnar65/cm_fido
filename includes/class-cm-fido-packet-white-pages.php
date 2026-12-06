@@ -144,6 +144,68 @@ final class CM_FIDO_Packet_White_Pages
         return $changes;
     }
 
+    public static function render_directory(): void
+    {
+        global $wpdb;
+
+        $query = isset($_GET['wp_search']) && is_string($_GET['wp_search'])
+            ? sanitize_text_field(wp_unslash($_GET['wp_search'])) : '';
+        $page = isset($_GET['wp_page']) && is_scalar($_GET['wp_page']) ? max(1, absint($_GET['wp_page'])) : 1;
+        $page = min($page, intdiv(PHP_INT_MAX, 50));
+        $url = home_url('/cm-fido/packet/white-pages/');
+        $table = self::table();
+        $offset = ($page - 1) * 50;
+        $search = '%' . $wpdb->esc_like($query) . '%';
+        $rows = $query === ''
+            ? $wpdb->get_results($wpdb->prepare("SELECT callsign,name,home_bbs FROM {$table} ORDER BY callsign LIMIT 51 OFFSET %d", $offset), ARRAY_A)
+            : $wpdb->get_results($wpdb->prepare(
+                "SELECT callsign,name,home_bbs FROM {$table} WHERE callsign LIKE %s OR name LIKE %s OR home_bbs LIKE %s ORDER BY callsign LIMIT 51 OFFSET %d",
+                $search, $search, $search, $offset
+            ), ARRAY_A);
+
+        echo '<main class="cm-fido-packet-home cm-fido-packet-white-pages">';
+        echo '<h1 class="cm-fido-packet-node-heading">' . esc_html__('White Pages', 'cm-fido') . '</h1>';
+        echo '<form action="' . esc_url($url) . '" method="get">';
+        echo '<label for="cm-fido-wp-search">' . esc_html__('Callsign, name, or Home BBS', 'cm-fido') . '</label> ';
+        echo '<input type="search" id="cm-fido-wp-search" name="wp_search" maxlength="128" value="' . esc_attr($query) . '" /> ';
+        echo '<button type="submit">' . esc_html__('Search', 'cm-fido') . '</button>';
+        if ($query !== '') {
+            echo ' <a href="' . esc_url($url) . '">' . esc_html__('Clear search', 'cm-fido') . '</a>';
+        }
+        echo '</form>';
+
+        if ($wpdb->last_error !== '') {
+            echo '<p role="status">' . esc_html__('The White Pages directory is temporarily unavailable.', 'cm-fido') . '</p>';
+        } elseif (!$rows) {
+            $notice = $query !== '' ? __('No matching White Pages entries.', 'cm-fido')
+                : ($page > 1 ? __('No entries on this page.', 'cm-fido') : __('No White Pages entries have been received yet.', 'cm-fido'));
+            echo '<p role="status">' . esc_html($notice) . '</p>';
+        } else {
+            echo '<div class="cm-fido-packet-node-neighbours-wrap"><table class="cm-fido-packet-node-neighbours"><thead><tr>';
+            foreach ([__('Callsign', 'cm-fido'), __('Name', 'cm-fido'), __('Home BBS', 'cm-fido')] as $label) {
+                echo '<th scope="col">' . esc_html($label) . '</th>';
+            }
+            echo '</tr></thead><tbody>';
+            foreach (array_slice($rows, 0, 50) as $row) {
+                echo '<tr><th scope="row">' . esc_html($row['callsign']) . '</th><td>'
+                    . esc_html($row['name'] !== '' ? $row['name'] : '—') . '</td><td>' . esc_html($row['home_bbs']) . '</td></tr>';
+            }
+            echo '</tbody></table></div>';
+        }
+        if ($page > 1 || count((array) $rows) > 50) {
+            $args = $query === '' ? [] : ['wp_search' => $query];
+            echo '<nav class="cm-fido-packet-node-sort" aria-label="' . esc_attr__('White Pages pagination', 'cm-fido') . '">';
+            if ($page > 1) {
+                echo '<a class="cm-fido-packet-node-sort-button" href="' . esc_url(add_query_arg($args + ['wp_page' => $page - 1], $url)) . '">' . esc_html__('Previous', 'cm-fido') . '</a>';
+            }
+            if (count((array) $rows) > 50) {
+                echo '<a class="cm-fido-packet-node-sort-button" href="' . esc_url(add_query_arg($args + ['wp_page' => $page + 1], $url)) . '">' . esc_html__('Next', 'cm-fido') . '</a>';
+            }
+            echo '</nav>';
+        }
+        echo '<a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">← ' . esc_html__('Return to packet station', 'cm-fido') . '</a></main>';
+    }
+
     public static function search_ajax(): void
     {
         check_ajax_referer('cm_fido_packet_white_pages');
