@@ -19,6 +19,7 @@ final class CM_FIDO_BPQ_Import
         add_action('init', [self::class, 'maybe_install'], 0);
         add_action('admin_post_cm_fido_bpq_import_users', [self::class, 'import_users']);
         add_action('admin_post_cm_fido_bpq_import_forwarding', [self::class, 'import_forwarding']);
+        add_action('admin_post_cm_fido_bpq_save_identity', [self::class, 'save_identity']);
     }
 
     public static function maybe_install(): void
@@ -243,6 +244,12 @@ final class CM_FIDO_BPQ_Import
         ];
     }
 
+    /** Whether the Packet Users screen is currently showing one imported record. */
+    public static function is_editing_identity(): bool
+    {
+        return current_user_can('manage_options') && absint($_GET['edit_bpq'] ?? 0) > 0;
+    }
+
     public static function render_admin_panel(): void
     {
         if (!current_user_can('manage_options')) {
@@ -256,6 +263,11 @@ final class CM_FIDO_BPQ_Import
                 __('BPQ import finished: %1$d added, %2$d updated with blank fields, %3$d unchanged, %4$d skipped.', 'cm-fido'),
                 (int) $result['added'], (int) $result['updated'], (int) $result['unchanged'], (int) $result['skipped']
             )) . '</p></div>';
+        }
+        $edit_id = absint($_GET['edit_bpq'] ?? 0);
+        if ($edit_id > 0) {
+            self::render_identity_editor($edit_id);
+            return;
         }
         global $wpdb;
         $user_count = (int) $wpdb->get_var('SELECT COUNT(*) FROM ' . self::users_table());
@@ -272,7 +284,7 @@ final class CM_FIDO_BPQ_Import
         self::render_upload_form('cm_fido_bpq_import_forwarding', __('Import Forwarding', 'cm-fido'));
         echo '</section>';
         if ($user_count > 0) {
-            $identities = $wpdb->get_results('SELECT callsign,full_name,home_bbs,qra,postal_code,source_flags,approved,stats_total,stats_last,wordpress_user_id,imported_at,updated_at FROM ' . self::users_table() . ' ORDER BY callsign_key ASC LIMIT 5000');
+            $identities = $wpdb->get_results('SELECT id,callsign,full_name,home_bbs,qra,postal_code,source_flags,approved,stats_total,stats_last,wordpress_user_id,imported_at,updated_at FROM ' . self::users_table() . ' ORDER BY callsign_key ASC LIMIT 5000');
             echo '<h2>' . esc_html__('Imported BPQ Packet Identities', 'cm-fido') . '</h2><table class="widefat striped"><thead><tr>';
             foreach (['Callsign','Name','Home BBS','QRA','ZIP / Postal Code','BPQ Flags','WordPress Account','Details'] as $heading) {
                 echo '<th>' . esc_html__($heading, 'cm-fido') . '</th>';
@@ -294,7 +306,8 @@ final class CM_FIDO_BPQ_Import
                 foreach (self::profile_flags($identity->source_flags === null ? null : (int) $identity->source_flags) as $key => $enabled) {
                     if ($enabled && isset($flag_labels[$key])) { $active_flags[] = $flag_labels[$key]; }
                 }
-                echo '<tr><td>' . esc_html((string) $identity->callsign) . '</td><td>' . esc_html((string) $identity->full_name) . '</td><td>' . esc_html((string) $identity->home_bbs) . '</td><td>' . esc_html((string) $identity->qra) . '</td><td>' . esc_html((string) $identity->postal_code) . '</td><td>' . esc_html($identity->source_flags === null ? '—' : (string) $identity->source_flags) . '</td><td>';
+                $edit_url = add_query_arg(['page' => 'cm-fido-packet-users', 'edit_bpq' => (int) $identity->id], admin_url('options-general.php'));
+                echo '<tr><td><strong>' . esc_html((string) $identity->callsign) . '</strong><br /><a href="' . esc_url($edit_url) . '">' . esc_html__('Edit imported record', 'cm-fido') . '</a></td><td>' . esc_html((string) $identity->full_name) . '</td><td>' . esc_html((string) $identity->home_bbs) . '</td><td>' . esc_html((string) $identity->qra) . '</td><td>' . esc_html((string) $identity->postal_code) . '</td><td>' . esc_html($identity->source_flags === null ? '—' : (string) $identity->source_flags) . '</td><td>';
                 if ($account) {
                     echo '<a href="' . esc_url(get_edit_user_link($linked)) . '">' . esc_html($account->user_login) . '</a>';
                 } else {
@@ -311,6 +324,155 @@ final class CM_FIDO_BPQ_Import
             }
             echo '</tbody></table>';
         }
+    }
+
+    private static function render_identity_editor(int $identity_id): void
+    {
+        global $wpdb;
+        $identity = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::users_table() . ' WHERE id=%d LIMIT 1', $identity_id));
+        if (!is_object($identity)) {
+            echo '<div class="notice notice-error"><p>' . esc_html__('Imported BPQ identity not found.', 'cm-fido') . '</p></div>';
+            return;
+        }
+        $profile_table = $wpdb->prefix . 'cm_fido_packet_users';
+        $suggestion = $wpdb->get_row($wpdb->prepare(
+            "SELECT user_id FROM {$profile_table} WHERE callsign=%s OR requested_callsign=%s ORDER BY (approval_status='approved') DESC LIMIT 1",
+            (string) $identity->callsign,
+            (string) $identity->callsign
+        ));
+        $suggested_user_id = is_object($suggestion) ? (int) $suggestion->user_id : 0;
+        $selected_user_id = (int) ($identity->wordpress_user_id ?? 0);
+        $accounts = get_users([
+            'fields' => ['ID', 'user_login', 'display_name'],
+            'orderby' => 'display_name',
+            'order' => 'ASC',
+            'number' => 2000,
+        ]);
+        $notice = sanitize_key((string) ($_GET['bpq_saved'] ?? ''));
+        $back_url = admin_url('options-general.php?page=cm-fido-packet-users');
+        echo '<section class="postbox" style="padding:1rem;margin:1rem 0">';
+        echo '<h2>' . esc_html(sprintf(__('Edit imported BPQ user: %s', 'cm-fido'), (string) $identity->callsign)) . '</h2>';
+        if ($notice === '1') {
+            echo '<div class="notice notice-success inline"><p>' . esc_html__('Imported BPQ user changes saved.', 'cm-fido') . '</p></div>';
+        } elseif ($notice === 'error') {
+            echo '<div class="notice notice-error inline"><p>' . esc_html__('The imported BPQ user could not be saved. Check the callsign, account link, and field values.', 'cm-fido') . '</p></div>';
+        }
+        echo '<p>' . esc_html__('Linking associates this imported packet identity with an existing WordPress account; it does not change the WordPress password. A callsign match to an existing Packet User profile is preselected as a suggestion.', 'cm-fido') . '</p>';
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+        echo '<input type="hidden" name="action" value="cm_fido_bpq_save_identity" /><input type="hidden" name="identity_id" value="' . esc_attr((string) $identity_id) . '" />';
+        wp_nonce_field('cm_fido_bpq_save_identity_' . $identity_id);
+        echo '<table class="form-table" role="presentation"><tbody>';
+        self::editor_text_row('callsign', __('Callsign', 'cm-fido'), (string) $identity->callsign, 128);
+        self::editor_text_row('full_name', __('Name', 'cm-fido'), (string) $identity->full_name, 128);
+        self::editor_text_row('home_bbs', __('Home BBS', 'cm-fido'), (string) $identity->home_bbs, 128);
+        self::editor_text_row('qra', __('QRA / Grid', 'cm-fido'), (string) $identity->qra, 16);
+        self::editor_text_row('postal_code', __('ZIP / Postal Code', 'cm-fido'), (string) $identity->postal_code, 32);
+        echo '<tr><th scope="row"><label for="cm-fido-bpq-source-flags">' . esc_html__('BPQ source flags', 'cm-fido') . '</label></th><td><input class="regular-text" id="cm-fido-bpq-source-flags" name="source_flags" inputmode="numeric" value="' . esc_attr($identity->source_flags === null ? '' : (string) $identity->source_flags) . '" /><p class="description">' . esc_html__('The imported numeric LinBPQ flags value.', 'cm-fido') . '</p></td></tr>';
+        echo '<tr><th scope="row"><label for="cm-fido-bpq-stats-total">' . esc_html__('Total statistics', 'cm-fido') . '</label></th><td><textarea class="large-text" rows="2" id="cm-fido-bpq-stats-total" name="stats_total">' . esc_textarea((string) ($identity->stats_total ?? '')) . '</textarea></td></tr>';
+        echo '<tr><th scope="row"><label for="cm-fido-bpq-stats-last">' . esc_html__('Last session statistics', 'cm-fido') . '</label></th><td><textarea class="large-text" rows="2" id="cm-fido-bpq-stats-last" name="stats_last">' . esc_textarea((string) ($identity->stats_last ?? '')) . '</textarea></td></tr>';
+        echo '<tr><th scope="row"><label for="cm-fido-bpq-new-password">' . esc_html__('Set BPQ password', 'cm-fido') . '</label></th><td><input class="regular-text" type="password" autocomplete="new-password" id="cm-fido-bpq-new-password" name="bpq_password" value="" /><p class="description">' . esc_html__('Leave blank to keep the current encrypted password. The existing password is never displayed.', 'cm-fido') . '</p></td></tr>';
+        echo '<tr><th scope="row"><label for="cm-fido-bpq-account">' . esc_html__('Linked WordPress account', 'cm-fido') . '</label></th><td><select class="regular-text" id="cm-fido-bpq-account" name="wordpress_user_id"><option value="0">' . esc_html__('Not linked', 'cm-fido') . '</option>';
+        foreach (is_array($accounts) ? $accounts : [] as $account) {
+            $other = $wpdb->get_row($wpdb->prepare(
+                'SELECT callsign FROM ' . self::users_table() . ' WHERE wordpress_user_id=%d AND id<>%d LIMIT 1',
+                (int) $account->ID,
+                $identity_id
+            ));
+            $label = (string) $account->display_name . ' (' . (string) $account->user_login . ')';
+            if (is_object($other)) { $label .= ' — ' . sprintf(__('already linked to %s', 'cm-fido'), (string) $other->callsign); }
+            $value = (int) $account->ID;
+            $selected = $selected_user_id > 0 ? $selected_user_id : $suggested_user_id;
+            echo '<option value="' . esc_attr((string) $value) . '"' . selected($selected, $value, false) . (is_object($other) ? ' disabled="disabled"' : '') . '>' . esc_html($label) . '</option>';
+        }
+        echo '</select><p class="description">' . esc_html__('Only one imported BPQ identity can be linked to each WordPress account.', 'cm-fido') . '</p></td></tr>';
+        echo '<tr><th scope="row">' . esc_html__('Imported identity approval', 'cm-fido') . '</th><td><label><input type="checkbox" name="approved" value="1"' . checked(!empty($identity->approved), true, false) . ' /> ' . esc_html__('Approved for future packet login', 'cm-fido') . '</label></td></tr>';
+        echo '</tbody></table>';
+        submit_button(__('Save imported user', 'cm-fido'));
+        echo '</form><p><a href="' . esc_url($back_url) . '">← ' . esc_html__('Back to Packet Users', 'cm-fido') . '</a></p></section>';
+    }
+
+    private static function editor_text_row(string $key, string $label, string $value, int $max, bool $readonly = false): void
+    {
+        echo '<tr><th scope="row"><label for="cm-fido-bpq-' . esc_attr($key) . '">' . esc_html($label) . '</label></th><td><input class="regular-text" id="cm-fido-bpq-' . esc_attr($key) . '" name="' . esc_attr($key) . '" maxlength="' . esc_attr((string) $max) . '" value="' . esc_attr($value) . '"' . ($readonly ? ' readonly="readonly"' : '') . ' /></td></tr>';
+    }
+
+    public static function save_identity(): void
+    {
+        self::require_admin();
+        $identity_id = absint($_POST['identity_id'] ?? 0);
+        check_admin_referer('cm_fido_bpq_save_identity_' . $identity_id);
+        $identity = self::identity_by_id($identity_id);
+        if (!$identity) {
+            wp_die(esc_html__('Imported BPQ identity not found.', 'cm-fido'), '', ['response' => 404]);
+        }
+        $call = strtoupper(trim(sanitize_text_field((string) wp_unslash($_POST['callsign'] ?? ''))));
+        $name = substr(sanitize_text_field((string) wp_unslash($_POST['full_name'] ?? '')), 0, 128);
+        $home_bbs = strtoupper(substr(sanitize_text_field((string) wp_unslash($_POST['home_bbs'] ?? '')), 0, 128));
+        $qra = strtoupper(substr(sanitize_text_field((string) wp_unslash($_POST['qra'] ?? '')), 0, 16));
+        $postal = substr(sanitize_text_field((string) wp_unslash($_POST['postal_code'] ?? '')), 0, 32);
+        $flags = trim((string) wp_unslash($_POST['source_flags'] ?? ''));
+        $link_user_id = absint($_POST['wordpress_user_id'] ?? 0);
+        if (!self::valid_call($call) || $name === '' || ($flags !== '' && !preg_match('/^\d{1,20}$/', $flags))) {
+            self::redirect_identity_editor($identity_id, 'error');
+        }
+        global $wpdb;
+        $duplicate = $wpdb->get_var($wpdb->prepare('SELECT id FROM ' . self::users_table() . ' WHERE callsign_key=%s AND id<>%d LIMIT 1', $call, $identity_id));
+        if ($duplicate) {
+            self::redirect_identity_editor($identity_id, 'error');
+        }
+        if ($link_user_id > 0) {
+            if (!get_userdata($link_user_id)) {
+                self::redirect_identity_editor($identity_id, 'error');
+            }
+            $other_link = $wpdb->get_var($wpdb->prepare('SELECT id FROM ' . self::users_table() . ' WHERE wordpress_user_id=%d AND id<>%d LIMIT 1', $link_user_id, $identity_id));
+            if ($other_link) {
+                self::redirect_identity_editor($identity_id, 'error');
+            }
+            $profile = $wpdb->get_row($wpdb->prepare('SELECT callsign,requested_callsign FROM ' . $wpdb->prefix . 'cm_fido_packet_users WHERE user_id=%d LIMIT 1', $link_user_id));
+            if (is_object($profile) && (string) $profile->callsign !== '' && strtoupper((string) $profile->callsign) !== $call) {
+                self::redirect_identity_editor($identity_id, 'error');
+            }
+            if (is_object($profile) && (string) $profile->callsign === '' && (string) $profile->requested_callsign !== '' && strtoupper((string) $profile->requested_callsign) !== $call) {
+                self::redirect_identity_editor($identity_id, 'error');
+            }
+        }
+        $data = [
+            'callsign' => $call,
+            'callsign_key' => $call,
+            'full_name' => $name,
+            'home_bbs' => $home_bbs,
+            'qra' => $qra,
+            'postal_code' => $postal,
+            'source_flags' => $flags === '' ? null : $flags,
+            'approved' => !empty($_POST['approved']) ? 1 : 0,
+            'wordpress_user_id' => $link_user_id > 0 ? $link_user_id : null,
+            'updated_at' => current_time('mysql', true),
+        ];
+        $new_password = (string) wp_unslash($_POST['bpq_password'] ?? '');
+        if ($new_password !== '') {
+            $key = self::encryption_key();
+            if ($key === null) {
+                wp_die(esc_html__('BPQ password encryption is unavailable. The record was not changed.', 'cm-fido'), '', ['response' => 500]);
+            }
+            $data['bpq_password_cipher'] = self::encrypt_password($new_password, $key);
+        }
+        if ($wpdb->update(self::users_table(), $data, ['id' => $identity_id]) === false) {
+            self::redirect_identity_editor($identity_id, 'error');
+        }
+        self::redirect_identity_editor($identity_id, '1');
+    }
+
+    private static function identity_by_id(int $identity_id): ?object
+    {
+        global $wpdb;
+        $identity = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::users_table() . ' WHERE id=%d LIMIT 1', $identity_id));
+        return is_object($identity) ? $identity : null;
+    }
+
+    private static function redirect_identity_editor(int $identity_id, string $status): void
+    {
+        wp_safe_redirect(add_query_arg(['page' => 'cm-fido-packet-users', 'edit_bpq' => $identity_id, 'bpq_saved' => $status], admin_url('options-general.php')));
+        exit;
     }
 
     private static function render_upload_form(string $action, string $label): void
