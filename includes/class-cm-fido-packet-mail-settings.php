@@ -215,13 +215,28 @@ final class CM_FIDO_Packet_Mail_Settings
             <p><?php echo esc_html__('Configure scheduled FBB forwarding for approved packet users with the administrator-assigned BBS flag. The AX/IP worker connects to enabled MAP peers, sends queued Personal Mail and selected bulletin areas, and honors each partner’s B1, B2, and uncompressed transfer settings.', 'cm-fido'); ?></p>
             <?php if ($notice === '1') : ?><div class="notice notice-success is-dismissible"><p><?php echo esc_html__('Packet BBS forwarding settings saved.', 'cm-fido'); ?></p></div><?php endif; ?>
             <?php if ($notice === 'error') : ?><div class="notice notice-error"><p><?php echo esc_html__('Forwarding settings could not be saved. Review the fields and try again.', 'cm-fido'); ?></p></div><?php endif; ?>
-            <?php $profiles = self::forwarding_partner_profiles(); ?>
-            <?php $imported_partners = []; ?>
-            <?php foreach ($partners as $partner_key => $partner_row) : ?>
-                <?php if (strpos((string) $partner_key, 'bpq:') === 0 && is_array($partner_row)) { $imported_partners[(string) $partner_key] = $partner_row; } ?>
-            <?php endforeach; ?>
+            <?php
+            $profiles = self::forwarding_partner_profiles();
+            $bbs_user_ids = array_fill_keys(array_map('intval', array_column($profiles, 'user_id')), true);
+            $imported_partners = [];
+            foreach ($partners as $partner_key => $partner_row) {
+                if (strpos((string) $partner_key, 'bpq:') !== 0 || !is_array($partner_row)) {
+                    continue;
+                }
+                $call = (string) ($partner_row['callsign'] ?? substr($partner_key, 4));
+                $identity = CM_FIDO_BPQ_Import::find_identity($call);
+                if (!$identity) {
+                    continue;
+                }
+                $linked_user_id = (int) $identity->wordpress_user_id;
+                $flags = CM_FIDO_BPQ_Import::profile_flags(isset($identity->source_flags) ? (int) $identity->source_flags : null);
+                if ($linked_user_id > 0 ? isset($bbs_user_ids[$linked_user_id]) : !empty($flags['bbs_user'])) {
+                    $imported_partners[(string) $partner_key] = $partner_row;
+                }
+            }
+            ?>
             <?php if (!$profiles && !$imported_partners) : ?>
-                <div class="notice notice-info inline"><p><?php echo esc_html__('No approved BBS-flagged packet users or imported LinBPQ forwarding partners are available.', 'cm-fido'); ?></p></div>
+                <div class="notice notice-info inline"><p><?php echo esc_html__('No forwarding partners with the BBS flag are available.', 'cm-fido'); ?></p></div>
             <?php endif; ?>
             <?php if ($profiles || $imported_partners) : ?>
                     <?php foreach ($profiles as $profile) :
