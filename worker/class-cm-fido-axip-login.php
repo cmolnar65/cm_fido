@@ -14,7 +14,7 @@ final class CM_FIDO_AXIP_Login
         $this->station = $station;
     }
 
-    public function handle(array $frame, array $maps, $socket, string $remote, string $address, bool $verifiedBaseAlias = false): bool
+    public function handle(array $frame, array $maps, $socket, string $remote, string $address, bool $verifiedBaseAlias = false, ?callable $reply = null): bool
     {
         $call = (string) $frame['source'];
         if ($frame['destination'] !== $this->localCall || (int) $frame['address_count'] !== 2 || $call === $this->localCall) {
@@ -40,7 +40,7 @@ final class CM_FIDO_AXIP_Login
             if ($atAddress >= 4) {
                 return false;
             }
-            $send = static function (string $peer, string $datagram) use ($socket, $remote): bool {
+            $send = $reply ?? static function (string $peer, string $datagram) use ($socket, $remote): bool {
                 return @stream_socket_sendto($socket, $datagram, 0, $remote) === strlen($datagram);
             };
             $this->sessions[$call] = [

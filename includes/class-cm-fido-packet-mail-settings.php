@@ -78,6 +78,9 @@ final class CM_FIDO_Packet_Mail_Settings
                 'config_enabled' => 1,
                 'udp_ports' => [['port' => '', 'ipv6' => 0]],
                 'mheard' => 0,
+                'auto_add_map' => 0,
+                'auto_add_quiet' => 0,
+                'dont_check_source_call' => 0,
                 'allow_inp3' => 0,
                 'enable_inp3' => 0,
                 'broadcasts' => ['', '', ''],
@@ -596,6 +599,9 @@ final class CM_FIDO_Packet_Mail_Settings
         }
         $port['config_enabled'] = self::checkbox_value($port_input['config_enabled'] ?? null);
         $port['mheard'] = self::checkbox_value($port_input['mheard'] ?? null);
+        foreach (['auto_add_map', 'auto_add_quiet', 'dont_check_source_call'] as $key) {
+            $port[$key] = self::checkbox_value($port_input[$key] ?? null);
+        }
         $port['allow_inp3'] = self::checkbox_value($port_input['allow_inp3'] ?? null);
         $port['enable_inp3'] = self::checkbox_value($port_input['enable_inp3'] ?? null);
         $port['auto_connect'] = self::checkbox_value($port_input['auto_connect'] ?? null);
@@ -846,6 +852,9 @@ final class CM_FIDO_Packet_Mail_Settings
                         <?php self::render_checkbox_row('CONFIG block', 'config_enabled', $port['config_enabled'], __('Include the driver configuration block.', 'cm-fido'), 'port1'); ?>
                         <?php self::render_udp_ports($port['udp_ports']); ?>
                         <?php self::render_checkbox_row('MHEARD', 'mheard', $port['mheard'], __('Enable the AX/IP port heard list.', 'cm-fido'), 'port1'); ?>
+                        <?php self::render_checkbox_row('AUTOADDMAP', 'auto_add_map', $port['auto_add_map'], __('Learn temporary MAPs from unconfigured UDP or Raw IP stations and include them in outgoing NODES broadcasts. Leave off unless you want dynamic peers.', 'cm-fido'), 'port1'); ?>
+                        <?php self::render_checkbox_row('AUTOADDQUIET', 'auto_add_quiet', $port['auto_add_quiet'], __('Learn temporary MAPs without sending them NODES broadcasts. Takes precedence if both auto-add options are checked.', 'cm-fido'), 'port1'); ?>
+                        <?php self::render_checkbox_row('DONTCHECKSOURCECALL', 'dont_check_source_call', $port['dont_check_source_call'], __('Accept unconfigured UDP or Raw IP stations without learning a MAP. Overrides both auto-add options. Interactive access still requires login.', 'cm-fido'), 'port1'); ?>
                         <?php self::render_checkbox_row('ALLOWINP3', 'allow_inp3', $port['allow_inp3'], __('Accept INP3 RTT requests from connected peers. Defaults off.', 'cm-fido'), 'port1'); ?>
                         <?php self::render_checkbox_row('ENABLEINP3', 'enable_inp3', $port['enable_inp3'], __('Send periodic INP3 RTT probes to connected peers. Also accepts and replies to their requests. Defaults off.', 'cm-fido'), 'port1'); ?>
                         <?php self::render_port_rows('BROADCAST', 'broadcasts', $port['broadcasts'], __('Callsigns listed here receive AX/IP broadcasts.', 'cm-fido'), true); ?>

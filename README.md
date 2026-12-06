@@ -302,6 +302,20 @@ Accepted frames are written as individual JSON queue records in `/var/lib/cm-fid
 
 The worker also recognizes `BBS` (case-insensitive) on an established connected-mode link, which supports BPQ nodes whose connect script enters the mailbox with that command. It replies with a BPQ-style SID advertising **B2** (which includes B1 CRC and LZHUF support) and **F** (FBB forwarding), followed by the prompt `de <NODECALL without SSID>\r\n`—for example, `NODECALL=KO4YAW-7` produces `de KO4YAW>`. It accepts standard `FA` (compressed B1) and `FB` (uncompressed fallback) proposals and `FC EM` B2 proposals, up to five messages per proposal block. Binary records are checked for valid headers, bounded sizes, and FBB block checksums; B1 payloads are CRC checked, size checked, and LZHUF decoded. B2 payloads additionally require a matching `MID`, a supported `Type` (Bulletin, Private, or Traffic), and an exact `Body` byte count. Interrupted B1/B2 transfers can resume when the peer reoffers the same message and the saved compressed prefix matches. The worker validates the resumed block checksum and the CRC of the reassembled message. Uncompressed transfers restart at zero. A completed bulletin with a valid area tag and BID is stored with the next per-area message number; a new area is created from that incoming message when needed. Invalid bulletin content or area tags are quarantined without creating an area, and a missing-BID bulletin is quarantined after completion. The complete original message, B2 headers, and `@` route metadata are retained. A BID is reserved globally before acceptance; a duplicate is rejected in the proposal response, logged with its source MAP peer, and never stored. Complete bulletin rows that cannot yet be tossed remain durably pending for retry. Personal and NTS messages stay in the private deferred-message table for their future handlers. FBB session buffers are checkpointed under the configured AX/IP spool directory while a transfer is active. If the AX.25 link restarts before a message is complete, its frame records remain in the spool and its in-flight BID reservation is released so the peer can reoffer the message; no incomplete record is marked processed.
 
+### Port 1 dynamic MAP admission
+
+All three compatibility switches are off by default. They apply to UDP and raw IPv4 AX/IP. TCP still requires a configured peer.
+
+| Option | Behavior |
+| --- | --- |
+| **AUTOADDMAP** | Learn a temporary MAP from an unconfigured frame's AX.25 source and IP endpoint. Use it for direct terminal connects and include it in the outgoing NODES broadcast cycle. |
+| **AUTOADDQUIET** | Learn the same temporary MAP and allow direct terminal connects without sending NODES broadcasts to it. If both auto-add switches are selected, quiet mode wins. |
+| **DONTCHECKSOURCECALL** | Admit valid unconfigured frames for monitoring, MHEARD, and the isolated interactive login without learning a reply MAP. This overrides both auto-add switches. |
+
+A temporary MAP is held in memory for 15 minutes since last activity, with a limit of 32 entries and four per remote IP. Learned endpoints cannot replace enabled static MAPs. Unconfigured stations can use an interactive login, but cannot inject routes into the trusted NET/ROM table or enter the FBB forwarding or mail spool paths. Promotion to forwarding requires an explicit configured MAP. Identifying a callsign or IP address is not cryptographic authentication.
+
+Forged frames can consume temporary slots. With AUTOADDMAP, a forged source address can also attract outgoing NODES packets, which expose routing information and may reflect traffic to another host. AUTOADDQUIET avoids those broadcasts. DONTCHECKSOURCECALL widens the input processed by the monitor and interactive login. Use these options only on the networks where they are needed, and restrict protocol 93 or the UDP listener at the firewall where practical. Restart `cm-fido-axip` after saving the options.
+
 ## Port 2 terminal services
 
 ### Install the Telnet service

@@ -108,7 +108,7 @@ final class CM_FIDO_Packet_Terminal_Data
             if ($status === null) {
                 return "Port $port live status is unavailable.";
             }
-            $peers = (array) ($status['peers'] ?? []);
+            $peers = array_merge((array) ($status['peers'] ?? []), (array) ($status['heard'] ?? []));
         }
         $pattern = strtoupper($parts[2] ?? '*');
         uasort($peers, static function (array $a, array $b): int {

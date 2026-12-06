@@ -240,7 +240,7 @@ final class CM_FIDO_AX25_Link_Engine
         unset($link);
     }
 
-    public function publish(array $peers, array $listenerPorts, array $routeMetrics = [], array $nodes = []): void
+    public function publish(array $peers, array $listenerPorts, array $routeMetrics = [], array $nodes = [], array $heard = []): void
     {
         $rows = [];
         foreach ($peers as $callsign => $peer) {
@@ -315,6 +315,7 @@ final class CM_FIDO_AX25_Link_Engine
             'port' => $this->portNumber,
             'listener_ports' => array_values(array_unique(array_map('intval', $listenerPorts))),
             'peers' => $rows,
+            'heard' => $heard,
             'nodes' => array_values($nodes),
         ];
         $json = json_encode($snapshot, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
@@ -408,6 +409,12 @@ final class CM_FIDO_AX25_Link_Engine
             $this->links[$peerCall]['application_queue'][] = "\xF0" . $chunk;
         }
         return true;
+    }
+
+    /** Discard retired temporary peer state rather than retaining it in the engine. */
+    public function forgetTemporaryPeer(string $peerCall): void
+    {
+        unset($this->links[$peerCall]);
     }
 
     /** Drop sequence and application state when its underlying TCP stream closes. */

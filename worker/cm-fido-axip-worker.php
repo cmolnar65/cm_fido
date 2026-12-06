@@ -468,6 +468,8 @@ function cm_fido_axip_load_config(): array
         'frack_ms' => $frack_ms === false ? 5000 : (int) $frack_ms,
         'retries' => $retries === false ? 5 : (int) $retries,
         'reconnect_delay' => $reconnect_delay === false ? 300 : (int) $reconnect_delay,
+        'admission' => !empty($port['dont_check_source_call']) ? 'observe'
+            : (!empty($port['auto_add_quiet']) ? 'quiet' : (!empty($port['auto_add_map']) ? 'broadcast' : 'static')),
         'allow_inp3' => !empty($port['allow_inp3']),
         'enable_inp3' => !empty($port['enable_inp3']),
         'netrom_crosslink_peers' => array_keys(array_filter($peers, static function (array $peer): bool { return !empty($peer['netrom_crosslink']); })),
@@ -808,6 +810,8 @@ function cm_fido_axip_run(array $options): int
         return 0;
     }
     $peers = $config['peers'];
+    $learned = [];
+    $heard = [];
     if ($peers === []) {
         cm_fido_axip_log(['event' => 'listener_no_maps'], $log_path, $options['syslog']);
     }
@@ -857,7 +861,7 @@ function cm_fido_axip_run(array $options): int
         5,
         (string) $config['nodealias']
     );
-    $send_link_frame = static function (string $peer_call, string $frame, ?array &$diagnostics = null) use (&$peers, $sockets, $tcp, $monitor): bool {
+    $send_link_frame = static function (string $peer_call, string $frame, ?array &$diagnostics = null) use (&$peers, &$learned, $sockets, $tcp, $monitor): bool {
         $diagnostics = [
             'failure_reason' => null,
             'endpoint_address' => null,
@@ -867,21 +871,22 @@ function cm_fido_axip_run(array $options): int
             'expected_datagram_bytes' => strlen($frame),
             'bytes_sent' => null,
         ];
-        if (!isset($peers[$peer_call])) {
+        $peer = $peers[$peer_call] ?? $learned[$peer_call] ?? null;
+        if ($peer === null) {
             $diagnostics['failure_reason'] = 'peer_not_configured';
             return false;
         }
-        if (!is_array($peers[$peer_call]['endpoint'])) {
+        if (!is_array($peer['endpoint'])) {
             $diagnostics['failure_reason'] = 'peer_endpoint_unavailable';
             return false;
         }
-        $endpoint = $peers[$peer_call]['endpoint'];
+        $endpoint = $peer['endpoint'];
         $diagnostics['endpoint_address'] = (string) ($endpoint['address'] ?? '');
         $diagnostics['endpoint_port'] = (int) ($endpoint['port'] ?? 0);
         $ipv6 = filter_var($endpoint['address'] ?? '', FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
         $diagnostics['address_family'] = $ipv6 ? 'IPv6' : 'IPv4';
-        $raw = !empty($peers[$peer_call]['raw']);
-        $tcp_mode = $peers[$peer_call]['tcp_mode'];
+        $raw = !empty($peer['raw']);
+        $tcp_mode = $peer['tcp_mode'];
         $diagnostics['transport'] = $tcp_mode !== '' ? 'tcp' : ($raw ? 'raw_ip' : 'udp');
         if ($tcp_mode !== '') {
             if (!$tcp->send($peer_call, $frame)) {
@@ -899,7 +904,7 @@ function cm_fido_axip_run(array $options): int
         $listener = null;
         // BPQ prefers the MAP source port, defaulting to the configured UDP destination port.
         // If that port is not bound on this family, use the first compatible UDP listener.
-        $source_port = (int) $peers[$peer_call]['source_port'] ?: (int) $peers[$peer_call]['port'];
+        $source_port = (int) $peer['source_port'] ?: (int) $peer['port'];
         foreach ($sockets as $candidate) {
             if (isset($candidate['raw_socket']) !== $raw || (bool) $candidate['ipv6'] !== $ipv6) {
                 continue;
@@ -1009,6 +1014,7 @@ function cm_fido_axip_run(array $options): int
     $nodes_route_revision = $route_engine->revision();
     cm_fido_axip_log([
         'event' => 'listener_started',
+        'source_admission' => $config['admission'],
         'udp_ports' => array_values(array_unique(array_column($config['listeners'], 'port'))),
         'enabled_udp_maps' => array_keys(array_filter($peers, static fn(array $peer): bool => !$peer['raw'] && $peer['tcp_mode'] === '')),
         'enabled_tcp_master_maps' => array_keys(array_filter($peers, static fn(array $peer): bool => $peer['tcp_mode'] === 'master')),
@@ -1112,6 +1118,69 @@ function cm_fido_axip_run(array $options): int
                 $callsign = $tcp_peer ?? cm_fido_axip_match_map_peer($peers, $source_call, $remote_address, $remote_port, $raw);
                 if ($tcp_peer !== null && $source_call !== $tcp_peer && $source_call !== explode('-', $tcp_peer, 2)[0]) {
                     cm_fido_axip_fail('AX/TCP source callsign did not match the stream’s MAP peer.');
+                }
+                if ($callsign === null && $config['admission'] !== 'static' && $tcp_peer === null
+                    && !isset($peers[$source_call]) && $source_call !== strtoupper((string) $config['nodecall'])) {
+                    $endpoint = ['address' => $remote_address, 'port' => $remote_port];
+                    if (filter_var($remote_address, FILTER_VALIDATE_IP) === false || (!$raw && $remote_port < 1)) {
+                        cm_fido_axip_fail('Unconfigured AX/IP source has no usable endpoint.');
+                    }
+
+                    $existing = $learned[$source_call] ?? null;
+                    if ($existing !== null && ($existing['endpoint'] !== $endpoint || $existing['raw'] !== $raw)) {
+                        cm_fido_axip_fail('Unconfigured AX/IP source conflicts with an active temporary MAP.');
+                    }
+                    if ($config['admission'] !== 'observe' && $existing === null && count($learned) < 32) {
+                        $same_address = array_filter($learned, static fn(array $entry): bool => $entry['endpoint']['address'] === $remote_address);
+                        if (count($same_address) < 4) {
+                            $learned[$source_call] = [
+                                'endpoint' => $endpoint,
+                                'raw' => $raw,
+                                'tcp_mode' => '',
+                                'port' => $remote_port,
+                                'source_port' => $listener['port'],
+                                'broadcast' => $config['admission'] === 'broadcast',
+                                'expires' => time() + 900,
+                            ];
+                            $log_link_event(['event' => 'axip_temporary_map_learned', 'peer' => $source_call, 'transport' => $transport]);
+                        }
+                    }
+                    if (isset($learned[$source_call])) {
+                        $learned[$source_call]['expires'] = time() + 900;
+                    }
+                    if (!empty($login_station['mheard'])) {
+                        unset($heard[$source_call]);
+                        $heard[$source_call] = ['callsign' => $source_call, 'last_heard' => gmdate('c')];
+                        if (count($heard) > 128) {
+                            array_shift($heard);
+                        }
+                    }
+
+                    // Dynamic stations never enter configured-peer forwarding, routing, or mail spool handlers.
+                    $monitor->record($frame, false);
+                    if (isset($learned[$source_call]) && $terminal_bridge !== null && $terminal_bridge->owns($source_call)) {
+                        $was_connected = $link_engine->isConnected($source_call);
+                        $link_engine->handle($frame, $source_call, $send_link_frame, $log_link_event,
+                            static function (string $peer, string $bytes) use ($terminal_bridge): void {
+                                $terminal_bridge->information($peer, $bytes);
+                            }
+                        );
+                        $connected = $link_engine->isConnected($source_call);
+                        if ($connected !== $was_connected) {
+                            $terminal_bridge->linkChanged($source_call, $connected);
+                        }
+                    } else {
+                        $reply = $raw ? static function (string $peer, string $data) use ($listener, $remote_address): bool {
+                            return @socket_sendto($listener['raw_socket'], $data, strlen($data), 0, $remote_address, 0) === strlen($data);
+                        } : null;
+                        $interactive_login->handle($frame, $peers, $listener['socket'],
+                            $raw ? 'raw:' . $remote_address : $remote_string, $remote_address, false, $reply);
+                    }
+                    if ($options['once']) {
+                        $interactive_login->tick();
+                        break 2;
+                    }
+                    continue;
                 }
                 if ($raw && $callsign === null) {
                     cm_fido_axip_fail('Raw AX/IP source did not match an enabled MAP callsign and IPv4 address.');
@@ -1290,8 +1359,14 @@ function cm_fido_axip_run(array $options): int
         }
         $interactive_login->tick();
         $monitor->publish();
+        foreach ($learned as $call => $entry) {
+            if ($entry['expires'] <= $now && ($terminal_bridge === null || !$terminal_bridge->owns((string) $call))) {
+                unset($learned[$call]);
+                $link_engine->forgetTemporaryPeer((string) $call);
+            }
+        }
         if ($terminal_bridge !== null) {
-            $terminal_bridge->tick($link_engine, $peers, $scheduled_peers + $fbb_forwarder->activePeers(), $send_link_frame, $log_link_event, [$route_engine, 'nodeEntries'], strtoupper((string) $config['nodecall']));
+            $terminal_bridge->tick($link_engine, $peers + $learned, $scheduled_peers + $fbb_forwarder->activePeers(), $send_link_frame, $log_link_event, [$route_engine, 'nodeEntries'], strtoupper((string) $config['nodecall']));
         }
         $unavailable_tcp = [];
         foreach ($peers as $call => $peer_config) {
@@ -1321,7 +1396,7 @@ function cm_fido_axip_run(array $options): int
         }
         if (!$nodes_cycle_active && $monotonic_now >= $nodes_cycle_due) {
             $nodes_cycle_queue = [];
-            foreach ($peers as $callsign => $peer) {
+            foreach ($peers + $learned as $callsign => $peer) {
                 if (empty($peer['broadcast'])) {
                     continue;
                 }
@@ -1367,7 +1442,7 @@ function cm_fido_axip_run(array $options): int
                 'frame_bytes' => is_string($frame) ? strlen($frame) - 2 : 0,
             ];
             cm_fido_axip_log(array_merge($log_event, $send_diagnostics), $log_path, $options['syslog']);
-            if ($sent) {
+            if ($sent || !isset($peers[$peerCall])) {
                 $nodes_cycle_index++;
             }
             if ($nodes_cycle_index >= count($nodes_cycle_queue)) {
@@ -1379,7 +1454,7 @@ function cm_fido_axip_run(array $options): int
         }
         if ($now - $last_snapshot >= 2) {
             $route_engine->expire($now);
-            $link_engine->publish($peers, $listener_ports, $route_engine->peerMetrics($peers), $route_engine->nodeEntries());
+            $link_engine->publish($peers, $listener_ports, $route_engine->peerMetrics($peers), $route_engine->nodeEntries(), array_values($heard));
             $last_snapshot = $now;
         }
         if ($now - $last_resolution >= 900) {
@@ -1431,7 +1506,7 @@ function cm_fido_axip_run(array $options): int
     }
 
     $route_engine->expire();
-    $link_engine->publish($peers, $listener_ports, $route_engine->peerMetrics($peers), $route_engine->nodeEntries());
+    $link_engine->publish($peers, $listener_ports, $route_engine->peerMetrics($peers), $route_engine->nodeEntries(), array_values($heard));
     foreach ($sockets as $listener) {
         fclose($listener['socket']);
     }
