@@ -209,9 +209,6 @@ final class CM_FIDO_Packet_Mail_Settings
                 <div class="notice notice-info inline"><p><?php echo esc_html__('No approved BBS-flagged packet users or imported LinBPQ forwarding partners are available.', 'cm-fido'); ?></p></div>
             <?php endif; ?>
             <?php if ($profiles || $imported_partners) : ?>
-                <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
-                    <input type="hidden" name="action" value="cm_fido_save_packet_forwarding" />
-                    <?php wp_nonce_field('cm_fido_save_packet_forwarding'); ?>
                     <?php foreach ($profiles as $profile) :
                         $user_id = (int) $profile->user_id;
                         $call = strtoupper((string) $profile->callsign);
@@ -230,10 +227,16 @@ final class CM_FIDO_Packet_Mail_Settings
                                 <span class="description"><?php echo esc_html(sprintf(__('Home BBS: %s', 'cm-fido'), (string) $profile->home_bbs)); ?></span>
                                 <span class="<?php echo $enabled ? 'notice-success' : 'notice-warning'; ?>" style="font-weight:600"><?php echo esc_html($enabled ? __('Enabled', 'cm-fido') : __('Disabled', 'cm-fido')); ?></span>
                             </summary>
+                            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                                <input type="hidden" name="action" value="cm_fido_save_packet_forwarding" />
+                                <input type="hidden" name="partner_key" value="<?php echo esc_attr((string) $user_id); ?>" />
+                                <?php wp_nonce_field('cm_fido_save_packet_forwarding_' . $user_id); ?>
                             <div style="padding-top:.75rem">
                                 <p><?php echo esc_html(sprintf(__('WordPress user ID: %d', 'cm-fido'), $user_id)); ?></p>
                                 <?php self::render_forwarding_partner_fields((string) $user_id, $row); ?>
                             </div>
+                                <?php submit_button(__('Save this partner', 'cm-fido'), 'secondary'); ?>
+                            </form>
                         </details>
                     <?php endforeach; ?>
                     <?php if ($imported_partners) : ?>
@@ -253,6 +256,10 @@ final class CM_FIDO_Packet_Mail_Settings
                                     <span class="description"><?php echo esc_html(sprintf(__('Source Enabled: %s', 'cm-fido'), !empty($row['source_enabled']) ? __('Yes', 'cm-fido') : __('No', 'cm-fido'))); ?></span>
                                     <span style="font-weight:600"><?php echo esc_html($enabled ? __('Enabled', 'cm-fido') : __('Disabled', 'cm-fido')); ?></span>
                                 </summary>
+                                <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                                    <input type="hidden" name="action" value="cm_fido_save_packet_forwarding" />
+                                    <input type="hidden" name="partner_key" value="<?php echo esc_attr($partner_key); ?>" />
+                                    <?php wp_nonce_field('cm_fido_save_packet_forwarding_' . $partner_key); ?>
                                 <div style="padding-top:.75rem">
                                     <p><?php echo esc_html__('This station does not need a WordPress account. Imported partners start disabled; enabling here allows the worker to poll or forward with this station.', 'cm-fido'); ?></p>
                                     <?php self::render_forwarding_partner_fields($partner_key, $row); ?>
@@ -269,11 +276,11 @@ final class CM_FIDO_Packet_Mail_Settings
                                         </details>
                                     <?php endif; ?>
                                 </div>
+                                    <?php submit_button(__('Save this partner', 'cm-fido'), 'secondary'); ?>
+                                </form>
                             </details>
                         <?php endforeach; ?>
                     <?php endif; ?>
-                    <?php submit_button(__('Save Packet BBS Forwarding', 'cm-fido')); ?>
-                </form>
             <?php endif; ?>
         </div>
         <?php
@@ -294,7 +301,7 @@ final class CM_FIDO_Packet_Mail_Settings
 
     private static function render_forwarding_partner_fields(string $partner_key, array $row): void
     {
-        $base = 'partners[' . $partner_key . ']';
+        $base = 'partner';
         $id_key = sanitize_html_class($partner_key);
         $text_fields = ['bbs_ha' => __('BBS HA', 'cm-fido')];
         echo '<table class="form-table" role="presentation"><tbody>';
@@ -382,32 +389,40 @@ final class CM_FIDO_Packet_Mail_Settings
         if (!current_user_can('manage_options')) {
             wp_die(esc_html__('You do not have permission to manage packet forwarding.', 'cm-fido'), '', ['response' => 403]);
         }
-        check_admin_referer('cm_fido_save_packet_forwarding');
+        $key = sanitize_text_field((string) wp_unslash($_POST['partner_key'] ?? ''));
+        if (strpos($key, 'bpq:') === 0) {
+            $call = strtoupper(substr($key, 4));
+            if ($call === '' || $key !== 'bpq:' . $call) {
+                wp_die(esc_html__('Invalid imported forwarding partner.', 'cm-fido'), '', ['response' => 400]);
+            }
+            $nonce_action = 'cm_fido_save_packet_forwarding_' . $key;
+        } elseif (ctype_digit($key) && (int) $key > 0) {
+            $user_id = (int) $key;
+            $profile = null;
+            foreach (self::forwarding_partner_profiles() as $candidate) {
+                if ((int) $candidate->user_id === $user_id) { $profile = $candidate; break; }
+            }
+            if (!$profile) {
+                wp_die(esc_html__('Approved BBS packet user not found.', 'cm-fido'), '', ['response' => 404]);
+            }
+            $call = strtoupper((string) $profile->callsign);
+            $nonce_action = 'cm_fido_save_packet_forwarding_' . $user_id;
+        } else {
+            wp_die(esc_html__('Invalid forwarding partner.', 'cm-fido'), '', ['response' => 400]);
+        }
+        check_admin_referer($nonce_action);
         $existing = self::forwarding_partners();
-        $submitted = isset($_POST['partners']) && is_array($_POST['partners']) ? wp_unslash($_POST['partners']) : [];
-        foreach (self::forwarding_partner_profiles() as $profile) {
-            $user_id = (int) $profile->user_id;
-            $key = (string) $user_id;
-            $row = isset($submitted[$key]) && is_array($submitted[$key]) ? $submitted[$key] : [];
-            $clean = self::sanitize_forwarding_partner($row, strtoupper((string) $profile->callsign), $existing[$key] ?? []);
-            if (!$clean) {
-                wp_safe_redirect(add_query_arg(['page' => self::FORWARDING_PAGE_SLUG, 'saved' => 'error'], admin_url('options-general.php')));
-                exit;
-            }
-            $existing[$key] = $clean;
+        if (strpos($key, 'bpq:') === 0 && (!isset($existing[$key]) || !is_array($existing[$key]))) {
+            wp_die(esc_html__('Imported forwarding partner not found.', 'cm-fido'), '', ['response' => 404]);
         }
-        foreach ($existing as $key => $stored) {
-            if (strpos((string) $key, 'bpq:') !== 0 || !is_array($stored)) { continue; }
-            $call = strtoupper(trim((string) ($stored['callsign'] ?? substr((string) $key, 4))));
-            if ($call === '') { continue; }
-            $row = isset($submitted[$key]) && is_array($submitted[$key]) ? $submitted[$key] : [];
-            $clean = self::sanitize_forwarding_partner($row, $call, $stored);
-            if (!$clean) {
-                wp_safe_redirect(add_query_arg(['page' => self::FORWARDING_PAGE_SLUG, 'saved' => 'error'], admin_url('options-general.php')));
-                exit;
-            }
-            $existing[$key] = $clean;
+        $stored = isset($existing[$key]) && is_array($existing[$key]) ? $existing[$key] : [];
+        $submitted = isset($_POST['partner']) && is_array($_POST['partner']) ? wp_unslash($_POST['partner']) : [];
+        $clean = self::sanitize_forwarding_partner($submitted, $call, $stored);
+        if (!$clean) {
+            wp_safe_redirect(add_query_arg(['page' => self::FORWARDING_PAGE_SLUG, 'saved' => 'error'], admin_url('options-general.php')));
+            exit;
         }
+        $existing[$key] = $clean;
         update_option(self::FORWARDING_OPTION, $existing, false);
         wp_safe_redirect(add_query_arg(['page' => self::FORWARDING_PAGE_SLUG, 'saved' => 1], admin_url('options-general.php')));
         exit;

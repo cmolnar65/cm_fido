@@ -149,6 +149,10 @@ final class CM_FIDO_BPQ_Import
             if (!is_scalar($candidate)) { return $default; }
             return in_array(strtolower(trim((string) $candidate)), ['1','yes','true','on'], true) ? 1 : 0;
         };
+        $route_text = static function ($candidate) use ($text): string {
+            $route = $text($candidate);
+            return $route === '0' ? '' : $route;
+        };
         $source_enabled = $flag($value(['Enabled'], $source_enabled), $source_enabled ? 1 : 0);
         return [
             'partner_type' => 'linbpq',
@@ -156,25 +160,25 @@ final class CM_FIDO_BPQ_Import
             'to_call' => $call,
             'enabled' => 0,
             'source_enabled' => $source_enabled,
-            'at_callsign' => strtoupper($text($value(['ATCalls','ATCall','AT']))),
+            'at_callsign' => strtoupper($route_text($value(['ATCalls','ATCall','AT']))),
             'times' => $text($value(['Times','FWDTimes','ForwardingTimes'], '0100-2359')),
             'connect_script' => $text($value(['ConnectScript','Connect'])) ,
-            'bulletin_areas' => strtoupper($text($value(['HierarchicalRoutes','HRoutes','FloodBullRoutes','BullRoutes']))),
-            'hierarchical_routes' => strtoupper($text($value(['HierarchicalRoutes','HRoutes','FloodBullRoutes','BullRoutes']))),
-            'hr_routes' => strtoupper($text($value(['HR','HRRoute','HRRoutes','PersonalRoutes']))),
+            'bulletin_areas' => strtoupper($route_text($value(['BulletinAreas','FwdAreas','ForwardingAreas','Areas']))),
+            'hierarchical_routes' => strtoupper($route_text($value(['HierarchicalRoutes','HRoutes','FloodBullRoutes','BullRoutes']))),
+            'hr_routes' => strtoupper($route_text($value(['HRoutesP','HR','HRRoute','HRRoutesP','PersonalRoutes']))),
             'bbs_ha' => strtoupper($text($value(['BBSHA','BBS_HA']))),
-            'interval' => $integer($value(['Interval','ForwardingInterval','FWDInterval']), 3600, 60, 604800),
+            'interval' => $integer($value(['Interval','ForwardingInterval','FwdInterval']), 3600, 60, 604800),
             'request_reverse' => $flag($value(['RequestReverse','RequestReverseForwarding','ReverseRequest'])),
             'reverse_interval' => $integer($value(['ReverseInterval','RequestReverseInterval','RevFwdInterval']), 2400, 60, 604800),
-            'send_new_without_poll' => $flag($value(['SendNewWithoutPoll','SendNewMsgs','SendNewMessages']), 1),
-            'fbb_blocked' => $flag($value(['FBBBlocked','BlockedMode']), 1),
-            'max_block' => $integer($value(['MaxBlock','MaxBlockSize']), 1000, 1, 65535),
-            'personal_only' => $flag($value(['PersonalOnly','SendPersonalOnly','SendPersonalMailOnly'])),
-            'allow_binary' => $flag($value(['AllowBinary']), 1),
-            'use_b1' => $flag($value(['UseB1','B1']), 1),
-            'use_b2' => $flag($value(['UseB2','B2']), 1),
+            'send_new_without_poll' => $flag($value(['SendNewWithoutPoll','SendNewMsgs','SendNewMessages','FWDNewImmediately']), 1),
+            'fbb_blocked' => $flag($value(['FBBBlocked','BlockedMode','AllowBlocked']), 1),
+            'max_block' => $integer($value(['MaxBlock','MaxBlockSize','MaxFBBBlock']), 1000, 1, 65535),
+            'personal_only' => $flag($value(['PersonalOnly','SendPersonalOnly','SendPersonalMailOnly','FWDPersonalsOnly'])),
+            'allow_binary' => $flag($value(['AllowBinary','AllowCompressed']), 1),
+            'use_b1' => $flag($value(['UseB1','UseB1Protocol','B1']), 1),
+            'use_b2' => $flag($value(['UseB2','UseB2Protocol','B2']), 1),
             'ctrl_z' => $flag($value(['CtrlZ','SendCtrlZ'])),
-            'incoming_timeout' => $integer($value(['IncomingTimeout','IncomingConnectTimeout']), 120, 1, 3600),
+            'incoming_timeout' => $integer($value(['IncomingTimeout','IncomingConnectTimeout','ConTimeout']), 120, 1, 3600),
             'source_settings' => $settings,
             'source_raw_block' => $raw_block,
             'imported_at' => $imported_at,
@@ -706,14 +710,10 @@ final class CM_FIDO_BPQ_Import
             $call = strtoupper((string) ($record['callsign'] ?? ''));
             if (!self::valid_call($call)) { $counts['skipped']++; continue; }
             $key = 'bpq:' . $call;
-            if (isset($partners[$key]) && is_array($partners[$key])) {
-                $counts['unchanged']++;
-                continue;
-            }
             $now = current_time('mysql', true);
             $settings = json_decode((string) ($record['settings_json'] ?? ''), true);
             $settings = is_array($settings) ? $settings : [];
-            $partners[$key] = self::forwarding_partner_from_bpq(
+            $imported = self::forwarding_partner_from_bpq(
                 $call,
                 $settings,
                 (string) ($record['raw_block'] ?? ''),
@@ -721,7 +721,22 @@ final class CM_FIDO_BPQ_Import
                 $now,
                 $now
             );
-            $counts['added']++;
+            if (isset($partners[$key]) && is_array($partners[$key])) {
+                $existing = $partners[$key];
+                // Reimports refresh the complete BPQ source record and mapped values,
+                // while keeping the local enable switch and local bulletin-area selection.
+                $imported['enabled'] = !empty($existing['enabled']) ? 1 : 0;
+                $imported['bulletin_areas'] = (string) ($existing['bulletin_areas'] ?? '');
+                if ($imported === $existing) {
+                    $counts['unchanged']++;
+                    continue;
+                }
+                $partners[$key] = $imported;
+                $counts['updated']++;
+            } else {
+                $partners[$key] = $imported;
+                $counts['added']++;
+            }
         }
         if (update_option(self::FORWARDING_OPTION, $partners, false) === false
             && get_option(self::FORWARDING_OPTION, []) !== $partners) {
