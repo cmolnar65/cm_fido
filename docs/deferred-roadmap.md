@@ -24,3 +24,10 @@ Do not begin this step until the user resumes it.
 - **FBB nonzero restart offsets:** The receiver currently rejects nonzero restart offsets. Safe offset/resume semantics remain a separate deferred capability; incomplete transfer records must remain recoverable.
 - **Poll RMS user option:** The per-user Poll RMS option is recorded for future use but is not included in the current user profile implementation.
 - **Winlink CMS gateway:** Defer gateway connections, CMS authentication, and Winlink mail exchange. Include `CMS`, `CMSCALL`, and `CMSPASS` in the Port 2 settings as configuration only. Store `CMSPASS` as plain text as requested, mask it in the admin form, and exclude it from logs. It is a separate credential from the user's WordPress password.
+
+## Terminal sysop commands — on hold for review
+
+- **BBS:** Evaluate `DOHOUSEKEEPING`, `EXPORT`, `IMPORT`, `REROUTEMSGS`, `SETNEXTMESSAGENUMBER`, `SHOWRMSPOLL`, and `UH ALL` / `UH <message numbers>`. Also evaluate whether `FWD` and `EU <callsign>` should support changes from the terminal. Their existing terminal handlers display forwarding partners and user flags.
+- **Node:** Evaluate `MHEARD <port> CLEAR`, `LINKS RESET`, `NODES ADD` / `NODES DEL`, and `ROUTES <call> <port> <quality>`.
+
+Implementation is on hold until the sysop commands have been reviewed and selected.
