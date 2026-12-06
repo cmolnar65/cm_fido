@@ -1,6 +1,6 @@
 # Deferred and temporarily skipped work
 
-This file records packet-mail features that are intentionally incomplete or on hold. Update their status here when work resumes so the current scope is clear across development sessions.
+This file records features that are intentionally incomplete or on hold. Update their status here when work resumes so the current scope is clear across development sessions.
 
 ## Automatic onward FBB forwarding — on hold
 
@@ -11,6 +11,14 @@ Scheduled FBB delivery of locally queued packet mail and bulletins is implemente
 - **NTS handling:** Keep NTS traffic in private deferred storage until its delivery and user-facing handling are implemented.
 - **Poll RMS user option:** The per-user Poll RMS option is recorded for future use but is not included in the current user profile implementation.
 - **Winlink CMS gateway:** Defer gateway connections, CMS authentication, and Winlink mail exchange.
+
+## BPQ IPv4 gateway (`IPGATEWAY`) — on hold
+
+Revisit when there is a specific IPv4 host or subnet to reach across an AX.25 link. The gateway would route IPv4 traffic to those destinations. Station discovery, packet mail, FBB forwarding, and terminal access already have their own paths.
+
+Start with opt-in static IPv4-over-AX.25 datagram routing on Port 1. Confirm the packet peer, the destination prefix, the IPv4 next hop, and the return path before configuring routes. Consider dynamic AX.25 ARP, AMPRNet IP-in-IP (`44ENCAP`), and SNMP separately if needed.
+
+[LinBPQ gateway source](https://github.com/g8bpq/linbpq/blob/228047d76f410e13a564fb00787516f69b96ff44/IPCode.c)
 
 ## Terminal sysop commands — on hold for review
 
