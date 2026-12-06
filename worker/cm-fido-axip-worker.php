@@ -1142,7 +1142,17 @@ function cm_fido_axip_run(array $options): int
                                 'broadcast' => $config['admission'] === 'broadcast',
                                 'expires' => time() + 900,
                             ];
-                            $log_link_event(['event' => 'axip_temporary_map_learned', 'peer' => $source_call, 'transport' => $transport]);
+                            $log_link_event([
+                                'event' => 'axip_temporary_map_learned',
+                                'peer' => $source_call,
+                                'transport' => $transport,
+                                'listener_port' => $listener['port'],
+                                'remote_address' => $remote_address,
+                                'remote_port' => $raw ? null : $remote_port,
+                                'mode' => $config['admission'] === 'broadcast' ? 'AUTOADDMAP' : 'AUTOADDQUIET',
+                                'nodes_broadcast' => $learned[$source_call]['broadcast'],
+                                'expires_at' => gmdate('c', $learned[$source_call]['expires']),
+                            ]);
                         }
                     }
                     if (isset($learned[$source_call])) {
@@ -1363,6 +1373,7 @@ function cm_fido_axip_run(array $options): int
             if ($entry['expires'] <= $now && ($terminal_bridge === null || !$terminal_bridge->owns((string) $call))) {
                 unset($learned[$call]);
                 $link_engine->forgetTemporaryPeer((string) $call);
+                $log_link_event(['event' => 'axip_temporary_map_expired', 'peer' => (string) $call]);
             }
         }
         if ($terminal_bridge !== null) {

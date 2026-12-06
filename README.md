@@ -316,6 +316,12 @@ A temporary MAP is held in memory for 15 minutes since last activity, with a lim
 
 Forged frames can consume temporary slots. With AUTOADDMAP, a forged source address can also attract outgoing NODES packets, which expose routing information and may reflect traffic to another host. AUTOADDQUIET avoids those broadcasts. DONTCHECKSOURCECALL widens the input processed by the monitor and interactive login. Use these options only on the networks where they are needed, and restrict protocol 93 or the UDP listener at the firewall where practical. Restart `cm-fido-axip` after saving the options.
 
+Each new temporary MAP logs `axip_temporary_map_learned` with the callsign, endpoint, transport, admission mode, broadcast setting, and initial expiration. Activity refreshes the expiry without repeating the discovery entry. An `axip_temporary_map_expired` event identifies a retired entry.
+
+```bash
+sudo tail -F /var/lib/cm-fido-packet/axip.jsonl | grep --line-buffered 'axip_temporary_map_'
+```
+
 ## Port 2 terminal services
 
 ### Install the Telnet service
