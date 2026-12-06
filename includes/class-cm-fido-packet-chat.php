@@ -218,6 +218,8 @@ final class CM_FIDO_Packet_Chat
         if ($enabled) {
             $asset = 'assets/cm-fido-packet-chat.js';
             wp_enqueue_script('cm-fido-packet-chat', CM_FIDO_URL . $asset, [], (string) filemtime(CM_FIDO_DIR . $asset), true);
+            $style = 'assets/cm-fido-packet-chat.css';
+            wp_enqueue_style('cm-fido-packet-chat', CM_FIDO_URL . $style, [], (string) filemtime(CM_FIDO_DIR . $style));
         }
         CM_FIDO_Page_Layout::header();
         ?>
@@ -235,15 +237,19 @@ final class CM_FIDO_Packet_Chat
                     <datalist id="cm-fido-chat-topics"></datalist>
                     <button><?php esc_html_e('Join', 'cm-fido'); ?></button>
                 </form>
-                <h2 data-topic-heading>General</h2>
+                <h2 id="cm-fido-chat-topic-heading" data-topic-heading>General</h2>
                 <p data-chat-status role="status"></p>
-                <ul data-messages role="log" style="max-height:40vh;overflow:auto"></ul>
+                <ul class="cm-fido-chat-conversation" data-messages role="log" aria-labelledby="cm-fido-chat-topic-heading" tabindex="0"></ul>
                 <form data-message-form>
                     <label><?php esc_html_e('Send to', 'cm-fido'); ?>
                         <select name="recipient"><option value=""><?php esc_html_e('Current topic', 'cm-fido'); ?></option></select>
                     </label>
-                    <label><?php esc_html_e('Message', 'cm-fido'); ?> <input name="message" maxlength="400" required></label>
-                    <button><?php esc_html_e('Send', 'cm-fido'); ?></button>
+                    <div class="cm-fido-chat-compose">
+                        <label for="cm-fido-chat-message"><?php esc_html_e('Message', 'cm-fido'); ?></label>
+                        <input id="cm-fido-chat-message" name="message" maxlength="400" autocomplete="off"
+                            placeholder="<?php esc_attr_e('Type your message…', 'cm-fido'); ?>" required>
+                        <button type="submit"><?php esc_html_e('Send', 'cm-fido'); ?></button>
+                    </div>
                 </form>
                 <h2><?php esc_html_e('Online in this topic', 'cm-fido'); ?></h2>
                 <ul data-users></ul>
