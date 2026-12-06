@@ -219,12 +219,22 @@ final class CM_FIDO_Packet_Mail_Settings
                         $defaults = self::forwarding_defaults($call);
                         $row = array_replace($defaults, $row);
                         $row['to_call'] = $call;
+                        $enabled = !empty($row['enabled']);
+                        $card_style = $enabled
+                            ? 'padding:.65rem 1rem;margin:.5rem 0;background:#eaf5ff;border-color:#72aee6;'
+                            : 'padding:.65rem 1rem;margin:.5rem 0;background:#fff;';
                     ?>
-                        <section class="postbox" style="padding:1rem;margin:1rem 0">
-                            <h2><?php echo esc_html($call . ' — ' . (string) $profile->full_name); ?></h2>
-                            <p><?php echo esc_html(sprintf(__('WordPress user ID %1$d · Home BBS: %2$s', 'cm-fido'), $user_id, (string) $profile->home_bbs)); ?></p>
-                            <?php self::render_forwarding_partner_fields((string) $user_id, $row); ?>
-                        </section>
+                        <details class="postbox" style="<?php echo esc_attr($card_style); ?>">
+                            <summary style="cursor:pointer;display:flex;align-items:center;gap:.75rem;flex-wrap:wrap">
+                                <strong><?php echo esc_html($call . ' — ' . (string) $profile->full_name); ?></strong>
+                                <span class="description"><?php echo esc_html(sprintf(__('Home BBS: %s', 'cm-fido'), (string) $profile->home_bbs)); ?></span>
+                                <span class="<?php echo $enabled ? 'notice-success' : 'notice-warning'; ?>" style="font-weight:600"><?php echo esc_html($enabled ? __('Enabled', 'cm-fido') : __('Disabled', 'cm-fido')); ?></span>
+                            </summary>
+                            <div style="padding-top:.75rem">
+                                <p><?php echo esc_html(sprintf(__('WordPress user ID: %d', 'cm-fido'), $user_id)); ?></p>
+                                <?php self::render_forwarding_partner_fields((string) $user_id, $row); ?>
+                            </div>
+                        </details>
                     <?php endforeach; ?>
                     <?php if ($imported_partners) : ?>
                         <h2><?php echo esc_html__('Imported LinBPQ Partners', 'cm-fido'); ?></h2>
@@ -232,24 +242,34 @@ final class CM_FIDO_Packet_Mail_Settings
                         <?php foreach ($imported_partners as $partner_key => $row) :
                             $call = strtoupper((string) ($row['callsign'] ?? substr($partner_key, 4)));
                             $row = array_replace(self::forwarding_defaults($call), $row);
+                            $enabled = !empty($row['enabled']);
+                            $card_style = $enabled
+                                ? 'padding:.65rem 1rem;margin:.5rem 0;background:#eaf5ff;border-color:#72aee6;'
+                                : 'padding:.65rem 1rem;margin:.5rem 0;background:#fff;';
                         ?>
-                            <section class="postbox" style="padding:1rem;margin:1rem 0">
-                                <h2><?php echo esc_html($call . ' — ' . __('Imported LinBPQ partner', 'cm-fido')); ?></h2>
-                                <p><?php echo esc_html(sprintf(__('Source Enabled value: %1$s. Runtime forwarding remains disabled until Enable forwarding is checked below.', 'cm-fido'), !empty($row['source_enabled']) ? __('Yes', 'cm-fido') : __('No', 'cm-fido'))); ?></p>
-                                <?php self::render_forwarding_partner_fields($partner_key, $row); ?>
-                                <?php if (!empty($row['source_settings']) && is_array($row['source_settings'])) : ?>
-                                    <details><summary><?php echo esc_html__('View all imported BPQ fields', 'cm-fido'); ?></summary>
-                                        <table class="widefat striped" style="margin-top:.75rem"><tbody>
-                                        <?php foreach ($row['source_settings'] as $source_key => $source_value) :
-                                            $display_value = is_scalar($source_value) ? (string) $source_value : (string) wp_json_encode($source_value);
-                                            if (preg_match('/pass(word)?|secret|credential/i', (string) $source_key)) { $display_value = __('Stored in the imported record; hidden here.', 'cm-fido'); }
-                                        ?>
-                                            <tr><th scope="row"><?php echo esc_html((string) $source_key); ?></th><td><span style="white-space:pre-wrap"><?php echo esc_html($display_value); ?></span></td></tr>
-                                        <?php endforeach; ?>
-                                        </tbody></table>
-                                    </details>
-                                <?php endif; ?>
-                            </section>
+                            <details class="postbox" style="<?php echo esc_attr($card_style); ?>">
+                                <summary style="cursor:pointer;display:flex;align-items:center;gap:.75rem;flex-wrap:wrap">
+                                    <strong><?php echo esc_html($call . ' — ' . __('Imported LinBPQ partner', 'cm-fido')); ?></strong>
+                                    <span class="description"><?php echo esc_html(sprintf(__('Source Enabled: %s', 'cm-fido'), !empty($row['source_enabled']) ? __('Yes', 'cm-fido') : __('No', 'cm-fido'))); ?></span>
+                                    <span style="font-weight:600"><?php echo esc_html($enabled ? __('Enabled', 'cm-fido') : __('Disabled', 'cm-fido')); ?></span>
+                                </summary>
+                                <div style="padding-top:.75rem">
+                                    <p><?php echo esc_html__('This station does not need a WordPress account. Imported partners start disabled; enabling here allows the worker to poll or forward with this station.', 'cm-fido'); ?></p>
+                                    <?php self::render_forwarding_partner_fields($partner_key, $row); ?>
+                                    <?php if (!empty($row['source_settings']) && is_array($row['source_settings'])) : ?>
+                                        <details><summary><?php echo esc_html__('View all imported BPQ fields', 'cm-fido'); ?></summary>
+                                            <table class="widefat striped" style="margin-top:.75rem"><tbody>
+                                            <?php foreach ($row['source_settings'] as $source_key => $source_value) :
+                                                $display_value = is_scalar($source_value) ? (string) $source_value : (string) wp_json_encode($source_value);
+                                                if (preg_match('/pass(word)?|secret|credential/i', (string) $source_key)) { $display_value = __('Stored in the imported record; hidden here.', 'cm-fido'); }
+                                            ?>
+                                                <tr><th scope="row"><?php echo esc_html((string) $source_key); ?></th><td><span style="white-space:pre-wrap"><?php echo esc_html($display_value); ?></span></td></tr>
+                                            <?php endforeach; ?>
+                                            </tbody></table>
+                                        </details>
+                                    <?php endif; ?>
+                                </div>
+                            </details>
                         <?php endforeach; ?>
                     <?php endif; ?>
                     <?php submit_button(__('Save Packet BBS Forwarding', 'cm-fido')); ?>
