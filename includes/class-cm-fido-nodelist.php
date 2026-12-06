@@ -763,7 +763,7 @@ final class CM_FIDO_Nodelist
     /** Redirect to the plugin settings page. */
     private static function redirect_to_settings(): void
     {
-        wp_safe_redirect(add_query_arg('page', CM_FIDO_Settings::PAGE_SLUG, admin_url('options-general.php')));
+        wp_safe_redirect(CM_FIDO_Settings::card_url('nodelist'));
         exit;
     }
 
@@ -792,8 +792,6 @@ final class CM_FIDO_Nodelist
         $entry_count = $table_exists ? (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table}") : 0;
         $config = self::config();
         ?>
-        <hr />
-        <h2><?php echo esc_html__('FidoNet nodelist', 'cm-fido'); ?></h2>
         <p><?php echo esc_html__('The full distribution nodelist is downloaded, CRC-checked, parsed, and stored in its own indexed database table. It is separate from remote-node credentials and passwords.', 'cm-fido'); ?></p>
         <table class="widefat striped" style="max-width: 900px">
             <tbody>

@@ -177,6 +177,26 @@ final class CM_FIDO_Settings
             return $clean;
         }
 
+        $card = $input['_card'] ?? '';
+        if (!in_array($card, ['', 'identity', 'binkp', 'packet-mail'], true)) {
+            add_settings_error(self::OPTION_NAME, 'invalid_section', __('The settings section was not recognized.', 'cm-fido'));
+            return $clean;
+        }
+        if ($card === '' || $card === 'identity') {
+            $clean = self::sanitize_identity($input, $clean);
+        }
+        if ($card === '' || $card === 'binkp') {
+            $clean = self::sanitize_binkp($input, $clean);
+        }
+        if ($card === '' || $card === 'packet-mail') {
+            $enable = $input['enable_packet_mail'] ?? null;
+            $clean['enable_packet_mail'] = is_scalar($enable) && (string) $enable === '1' ? 1 : 0;
+        }
+        return $clean;
+    }
+
+    private static function sanitize_identity(array $input, array $clean): array
+    {
         foreach (['bbs_name', 'sysop_name', 'location_city', 'location_state', 'location_country'] as $key) {
             $clean[$key] = sanitize_text_field((string) ($input[$key] ?? ''));
         }
@@ -220,14 +240,14 @@ final class CM_FIDO_Settings
             }
         }
         $clean['additional_akas'] = implode("\n", $additional);
+        return $clean;
+    }
 
+    private static function sanitize_binkp(array $input, array $clean): array
+    {
         $accept_unauthenticated_netmail = $input['accept_unauthenticated_netmail'] ?? null;
         $clean['accept_unauthenticated_netmail'] = is_scalar($accept_unauthenticated_netmail)
             && (string) $accept_unauthenticated_netmail === '1' ? 1 : 0;
-
-        $enable_packet_mail = $input['enable_packet_mail'] ?? null;
-        $clean['enable_packet_mail'] = is_scalar($enable_packet_mail)
-            && (string) $enable_packet_mail === '1' ? 1 : 0;
 
         $hostname = strtolower(trim((string) ($input['binkp_hostname'] ?? '')));
         if ($hostname === '' || self::is_valid_hostname($hostname)) {
@@ -605,7 +625,7 @@ final class CM_FIDO_Settings
             }
         }
 
-        wp_safe_redirect(add_query_arg('page', self::PAGE_SLUG, admin_url('options-general.php')));
+        wp_safe_redirect(self::card_url('node-credentials'));
         exit;
     }
 
@@ -744,7 +764,7 @@ final class CM_FIDO_Settings
                 CM_FIDO_Messages::routes_updated();
             }
         }
-        wp_safe_redirect(add_query_arg('page', self::PAGE_SLUG, admin_url('options-general.php')));
+        wp_safe_redirect(self::card_url('outbound-routes'));
         exit;
     }
 
@@ -779,8 +799,6 @@ final class CM_FIDO_Settings
         }
         $row_count = max(3, count($routes) + 1);
         ?>
-        <hr />
-        <h2><?php echo esc_html__('Outbound netmail routes', 'cm-fido'); ?></h2>
         <p><?php echo esc_html__('A route maps the final recipient address to a configured BinkP next hop. Rules are checked from most specific to least specific: exact address, net, zone, then default. A matching explicit rule takes precedence over direct delivery. Without a matching rule, an enabled peer whose AKA equals the recipient can be used directly. If the recipient is listed in your local zone, the plugin can then select its Hub or net Host from the nodelist when that system is an enabled peer.', 'cm-fido'); ?></p>
         <p><?php echo esc_html__('For a zone gateway, set Message routing AKA to the gateway address when that system expects the message header to be routed to the gate. Leave it blank for ordinary routing; INTL always retains the final destination and local origin.', 'cm-fido'); ?></p>
         <?php if ($nodes === []) : ?>
@@ -864,8 +882,6 @@ final class CM_FIDO_Settings
 
         $row_count = max(3, count($nodes) + 1);
         ?>
-        <hr />
-        <h2><?php echo esc_html__('Remote-node credentials', 'cm-fido'); ?></h2>
         <p><?php echo esc_html__('Add each remote FTN peer address, connection endpoint, and its independent BinkP, packet, and AreaFix credentials. This supports private/test nodes that are not in the public nodelist. If the endpoint is left blank, the plugin uses the listed BinkP endpoint when available. Enabled peers can be used for direct delivery or selected as next hops in Outbound netmail routes.', 'cm-fido'); ?></p>
         <p class="description"><?php echo esc_html__('Password values are stored in a non-autoloaded WordPress option and never displayed after saving. Leave a password field blank to keep its current value. Use Clear to remove a saved value. The listener uses BinkP session passwords for CRAM-MD5; packet passwords are reserved for packet exchange. AreaFix passwords are sent only in the subject of AreaFix netmail requests.', 'cm-fido'); ?></p>
         <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
@@ -986,7 +1002,7 @@ final class CM_FIDO_Settings
             update_option(self::MAPPINGS_OPTION_NAME, $clean, false);
             self::set_mapping_notice('success', [__('FTN recipient mappings saved.', 'cm-fido')]);
         }
-        wp_safe_redirect(add_query_arg('page', self::PAGE_SLUG, admin_url('options-general.php')));
+        wp_safe_redirect(self::card_url('recipient-mappings'));
         exit;
     }
 
@@ -1023,8 +1039,6 @@ final class CM_FIDO_Settings
         }
         $row_count = max(4, count($mappings) + 2);
         ?>
-        <hr />
-        <h2><?php echo esc_html__('FTN recipient to WordPress user mappings', 'cm-fido'); ?></h2>
         <p><?php echo esc_html__('Map the name in an incoming FTN To field to one WordPress account. Explicit mappings take precedence over username or unique display-name matching. Add Sysop here to deliver Sysop mail to the administrator account you choose; Sysop may only be mapped to an administrator. Without that mapping, Sysop mail remains visible to administrators only.', 'cm-fido'); ?></p>
         <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
             <input type="hidden" name="action" value="cm_fido_save_user_mappings" />
@@ -1109,6 +1123,39 @@ final class CM_FIDO_Settings
      *
      * @return void
      */
+    public static function card_url(string $card): string
+    {
+        return add_query_arg(['page' => self::PAGE_SLUG, 'card' => $card], admin_url('options-general.php')) . '#cm-fido-' . $card;
+    }
+
+    private static function open_card(string $card, string $label, string $active): void
+    {
+        echo '<details class="postbox" id="cm-fido-' . esc_attr($card) . '"' . ($card === $active ? ' open' : '') . '>';
+        echo '<summary class="inside" style="cursor:pointer;font-weight:600;padding:8px 0">' . esc_html($label) . '</summary><div class="inside">';
+    }
+
+    private static function render_setting_card(string $card, string $section, string $active): void
+    {
+        global $wp_settings_sections;
+        $definition = $wp_settings_sections[self::PAGE_SLUG][$section];
+        self::open_card($card, $definition['title'], $active);
+        if ($active === $card) {
+            settings_errors();
+        }
+        echo '<form action="options.php" method="post">';
+        echo '<input type="hidden" name="option_page" value="' . esc_attr(self::OPTION_GROUP) . '" />';
+        echo '<input type="hidden" name="action" value="update" />';
+        echo '<input type="hidden" name="_wp_http_referer" value="' . esc_url(self::card_url($card)) . '" />';
+        echo '<input type="hidden" name="_wpnonce" value="' . esc_attr(wp_create_nonce(self::OPTION_GROUP . '-options')) . '" />';
+        echo '<input type="hidden" name="' . esc_attr(self::OPTION_NAME . '[_card]') . '" value="' . esc_attr($card) . '" />';
+        call_user_func($definition['callback'], $definition);
+        echo '<table class="form-table" role="presentation">';
+        do_settings_fields(self::PAGE_SLUG, $section);
+        echo '</table>';
+        submit_button(__('Save this section', 'cm-fido'), 'primary', 'save-' . $card);
+        echo '</form></div></details>';
+    }
+
     public static function render_page(): void
     {
         if (!current_user_can('manage_options')) {
@@ -1124,30 +1171,33 @@ final class CM_FIDO_Settings
             [$settings['primary_aka']],
             preg_split('/\r\n|\n|\r/', (string) $settings['additional_akas'])
         ));
+        $active_card = isset($_GET['card']) && is_string($_GET['card']) ? sanitize_key(wp_unslash($_GET['card'])) : 'identity';
         $ready = $settings['bbs_name'] !== '' && $settings['sysop_name'] !== '' && $settings['primary_aka'] !== '' &&
             $settings['location_city'] !== '' && $settings['location_state'] !== '' && $settings['location_country'] !== '';
         ?>
         <div class="wrap cm-fido-settings">
             <h1><?php echo esc_html__('Fido For WordPress', 'cm-fido'); ?></h1>
             <p><?php echo esc_html__('Initial system identity settings for the FidoNet mail integration.', 'cm-fido'); ?></p>
-            <?php settings_errors(self::OPTION_NAME); ?>
             <div class="notice <?php echo $ready ? 'notice-success' : 'notice-info'; ?> inline">
                 <p><strong><?php echo $ready ? esc_html__('System identity is ready for protocol work.', 'cm-fido') : esc_html__('Complete the required identity fields before using this system for FTN traffic.', 'cm-fido'); ?></strong></p>
             </div>
-            <form action="options.php" method="post">
-                <?php
-                settings_fields(self::OPTION_GROUP);
-                do_settings_sections(self::PAGE_SLUG);
-                submit_button(__('Save system settings', 'cm-fido'));
-                ?>
-            </form>
-            <?php self::render_user_mappings(); ?>
-            <?php self::render_nodes_editor(); ?>
-            <?php self::render_routes_editor(); ?>
-            <?php CM_FIDO_Nodelist::render_admin_panel(); ?>
-            <?php self::render_nodelist_poll_panel(); ?>
-            <hr />
-            <h2><?php echo esc_html__('Generated protocol values', 'cm-fido'); ?></h2>
+            <?php
+            self::render_setting_card('identity', 'cm_fido_identity', $active_card);
+            self::render_setting_card('binkp', 'cm_fido_binkp', $active_card);
+            self::render_setting_card('packet-mail', 'cm_fido_packet_mail', $active_card);
+            foreach ([
+                'recipient-mappings' => [__('FTN recipient to WordPress user mappings', 'cm-fido'), [self::class, 'render_user_mappings']],
+                'node-credentials' => [__('Remote-node credentials', 'cm-fido'), [self::class, 'render_nodes_editor']],
+                'outbound-routes' => [__('Outbound netmail routes', 'cm-fido'), [self::class, 'render_routes_editor']],
+                'nodelist' => [__('FidoNet nodelist', 'cm-fido'), [CM_FIDO_Nodelist::class, 'render_admin_panel']],
+                'nodelist-poll' => [__('Poll a nodelist node', 'cm-fido'), [self::class, 'render_nodelist_poll_panel']],
+            ] as $card => [$label, $render]) {
+                self::open_card($card, $label, $active_card);
+                $render();
+                echo '</div></details>';
+            }
+            self::open_card('protocol-values', __('Generated protocol values', 'cm-fido'), $active_card);
+            ?>
             <table class="widefat striped" style="max-width: 900px">
                 <tbody>
                     <tr><th scope="row"><?php echo esc_html__('LOC', 'cm-fido'); ?></th><td><?php echo esc_html($location !== '' ? $location : __('Not configured', 'cm-fido')); ?></td></tr>
@@ -1161,6 +1211,7 @@ final class CM_FIDO_Settings
                 </tbody>
             </table>
             <p class="description" style="max-width: 900px"><?php echo esc_html__('BinkP SYS, ZYZ, LOC, NDL, TIME, VER, and ADR values come from these settings. Outbound routes map final recipients to enabled BinkP peers; connection and packet passwords remain per peer. Echo area tags, SEEN-BY, and PATH remain area- and message-specific.', 'cm-fido'); ?></p>
+            </div></details>
         </div>
         <?php
     }
@@ -1187,9 +1238,7 @@ final class CM_FIDO_Settings
             delete_transient($notice_key);
         }
         ?>
-        <section id="cm-fido-nodelist-poll" class="cm-fido-nodelist-poll">
-            <hr />
-            <h2><?php echo esc_html__('Poll a nodelist node', 'cm-fido'); ?></h2>
+        <section class="cm-fido-nodelist-poll">
             <p><?php echo esc_html__('Connect to an exact active node using its current nodelist IBN and INA values. The session announces the primary AKA and every additional local AKA, receives and validates offered packets, and sends the node any matching queued netmail. The connection uses IPv4.', 'cm-fido'); ?></p>
             <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
                 <input type="hidden" name="action" value="cm_fido_poll_node" />
@@ -1265,7 +1314,7 @@ final class CM_FIDO_Settings
                 'details' => [],
             ], MINUTE_IN_SECONDS);
         }
-        wp_safe_redirect(add_query_arg('page', self::PAGE_SLUG, admin_url('options-general.php')) . '#cm-fido-nodelist-poll');
+        wp_safe_redirect(self::card_url('nodelist-poll'));
         exit;
     }
 
