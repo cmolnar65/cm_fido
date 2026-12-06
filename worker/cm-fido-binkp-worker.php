@@ -265,6 +265,7 @@ function cm_fido_binkp_load_system(array $options): array
             'enabled' => isset($node['enabled']) && (string) $node['enabled'] === '1',
             'binkp_password' => $password,
             'packet_password' => strtoupper(trim((string) ($node['packet_password'] ?? ''))),
+            'auto_add_echo_areas' => !empty($node['auto_add_echo_areas']),
         ];
     }
 
@@ -690,7 +691,9 @@ function cm_fido_binkp_receive_packet_file($stream, array $offer, string $receiv
         $echomail_import = ['status' => 'not_eligible', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'area_counts' => []];
         if (class_exists('CM_FIDO_EchoMail') && ($inspection['status'] ?? '') === 'validated_pending_toss') {
             try {
-                $echomail_import = CM_FIDO_EchoMail::import_packet($final_path, $inspection, $authenticated);
+                $auto_add_uplink = !empty($peer['enabled']) && !empty($peer['auto_add_echo_areas'])
+                    ? (string) $peer['address'] : '';
+                $echomail_import = CM_FIDO_EchoMail::import_packet($final_path, $inspection, $authenticated, $auto_add_uplink);
             } catch (Throwable $error) {
                 $echomail_import = ['status' => 'error', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'area_counts' => [], 'reason' => cm_fido_binkp_clean_text($error->getMessage(), 200)];
             }

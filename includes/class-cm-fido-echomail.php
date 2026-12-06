@@ -406,7 +406,7 @@ final class CM_FIDO_EchoMail
     }
 
     /** Parse and toss echomail from an authenticated, packet-validated Type-2 packet. */
-    public static function import_packet(string $path, array $inspection, bool $authenticated): array
+    public static function import_packet(string $path, array $inspection, bool $authenticated, string $auto_add_uplink = ''): array
     {
         if (!$authenticated || (string) ($inspection['status'] ?? '') !== 'validated_pending_toss') {
             return ['status' => 'not_eligible', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'area_counts' => []];
@@ -426,6 +426,8 @@ final class CM_FIDO_EchoMail
 
         $result = ['status' => 'complete', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'errors' => 0, 'skipped_netmail' => 0, 'sysop_notifications' => 0, 'notification_errors' => 0, 'area_counts' => []];
         $unknown_area_tags = [];
+        $result['auto_added_areas'] = [];
+        $auto_add_uplink = self::normalize_peer_address($auto_add_uplink) ?: '';
         foreach ($records as $record) {
             if (!$record['is_echo']) {
                 $result['skipped_netmail']++;
@@ -447,6 +449,12 @@ final class CM_FIDO_EchoMail
                 continue;
             }
             $area = self::find_area_by_tag($record['area_tag'], true);
+            if (!$area && $auto_add_uplink !== '') {
+                [$area, $created] = self::auto_add_area($area_tag, $auto_add_uplink);
+                if ($created) {
+                    $result['auto_added_areas'][] = $area_tag;
+                }
+            }
             if (!$area) {
                 if (self::quarantine_message($record, 'unknown_area', $packet_hash, $packet_source, $packet_destination)) {
                     $result['quarantined']++;
@@ -725,6 +733,27 @@ final class CM_FIDO_EchoMail
             throw new RuntimeException('Packet ended inside a 16-bit field.');
         }
         return (int) unpack('vvalue', substr($bytes, $offset, 2))['value'];
+    }
+
+    /** Create only a missing area. A concurrent creator keeps its chosen uplink. */
+    private static function auto_add_area(string $tag, string $uplink): array
+    {
+        global $wpdb;
+        if (self::normalize_area_tag($tag) !== $tag || self::find_area_by_tag($tag)) {
+            return [self::find_area_by_tag($tag, true), false];
+        }
+
+        $table = self::areas_table();
+        $now = current_time('mysql', true);
+        $inserted = $wpdb->query($wpdb->prepare(
+            "INSERT INTO {$table} (area_tag,display_name,description,enabled,uplink_address,created_at,updated_at)
+             VALUES (%s,%s,'',1,%s,%s,%s) ON DUPLICATE KEY UPDATE id=id",
+            $tag, $tag, $uplink, $now, $now
+        ));
+        if ($inserted === false) {
+            return [null, false];
+        }
+        return [self::find_area_by_tag($tag, true), $inserted === 1];
     }
 
     private static function find_area_by_tag(string $tag, bool $enabled_only = false)

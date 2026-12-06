@@ -608,6 +608,7 @@ final class CM_FIDO_Settings
                 'enabled' => isset($row['enabled']) && (string) $row['enabled'] === '1',
                 'binkp_password' => $session_password,
                 'packet_password' => $packet_password,
+                'auto_add_echo_areas' => isset($row['auto_add_echo_areas']) && (string) $row['auto_add_echo_areas'] === '1',
                 'areafix_name' => $areafix_name,
                 'areafix_password' => $areafix_password,
                 'endpoint_host' => $endpoint_host,
@@ -909,7 +910,11 @@ final class CM_FIDO_Settings
                         $has_areafix_password = !empty($node['areafix_password']);
                         ?>
                         <tr>
-                            <td><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][enabled]" value="1" <?php checked(!$is_saved || !empty($node['enabled'])); ?> /></td>
+                            <td>
+                                <label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][enabled]" value="1" <?php checked(!$is_saved || !empty($node['enabled'])); ?> /> <?php echo esc_html__('Enabled', 'cm-fido'); ?></label>
+                                <p><label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][auto_add_echo_areas]" value="1" <?php checked(!empty($node['auto_add_echo_areas'])); ?> /> <?php echo esc_html__('Auto-add echomail areas', 'cm-fido'); ?></label></p>
+                                <p class="description"><?php echo esc_html__('Create missing areas from verified echomail and use this peer as their uplink.', 'cm-fido'); ?></p>
+                            </td>
                             <td>
                                 <input type="text" class="regular-text cm-fido-peer-address" maxlength="128" name="nodes[<?php echo (int) $index; ?>][address]" value="<?php echo esc_attr($address); ?>" placeholder="1:999/998" />
                                 <p style="margin: 6px 0 2px"><label><?php echo esc_html__('DNS name or IP', 'cm-fido'); ?><br /><input type="text" class="regular-text cm-fido-peer-host" maxlength="253" name="nodes[<?php echo (int) $index; ?>][endpoint_host]" value="<?php echo esc_attr((string) ($node['endpoint_host'] ?? '')); ?>" placeholder="ko4yaw.duckdns.org" /></label></p>
