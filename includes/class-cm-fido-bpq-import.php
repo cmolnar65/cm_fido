@@ -8,8 +8,10 @@ defined('ABSPATH') || exit;
 
 final class CM_FIDO_BPQ_Import
 {
-    private const DB_VERSION = '2';
+    private const DB_VERSION = '3';
     private const DB_VERSION_OPTION = 'cm_fido_bpq_import_db_version';
+    private const FORWARDING_OPTION = 'cm_fido_packet_forwarding_partners';
+    private const FORWARDING_MIGRATION_OPTION = 'cm_fido_bpq_forwarding_migrated';
     private const MAX_FILE_BYTES = 5242880;
 
     public static function init(): void
@@ -21,48 +23,34 @@ final class CM_FIDO_BPQ_Import
 
     public static function maybe_install(): void
     {
-        if (get_option(self::DB_VERSION_OPTION) === self::DB_VERSION) {
-            return;
+        if (get_option(self::DB_VERSION_OPTION) !== self::DB_VERSION) {
+            global $wpdb;
+            require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+            $collate = $wpdb->get_charset_collate();
+            $users = self::users_table();
+            dbDelta("CREATE TABLE {$users} (
+                id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+                callsign varchar(128) NOT NULL,
+                callsign_key varchar(128) NOT NULL,
+                full_name varchar(128) NOT NULL DEFAULT '',
+                home_bbs varchar(128) NOT NULL DEFAULT '',
+                qra varchar(16) NOT NULL DEFAULT '',
+                postal_code varchar(32) NOT NULL DEFAULT '',
+                bpq_password_cipher longtext NULL,
+                source_flags bigint(20) unsigned NULL,
+                approved tinyint(1) unsigned NOT NULL DEFAULT 1,
+                stats_total text NULL,
+                stats_last text NULL,
+                wordpress_user_id bigint(20) unsigned NULL,
+                imported_at datetime NOT NULL,
+                updated_at datetime NOT NULL,
+                PRIMARY KEY  (id),
+                UNIQUE KEY callsign_key (callsign_key),
+                UNIQUE KEY wordpress_user_id (wordpress_user_id)
+            ) {$collate};");
+            update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);
         }
-        global $wpdb;
-        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
-        $collate = $wpdb->get_charset_collate();
-        $users = self::users_table();
-        $forwarding = self::forwarding_table();
-        dbDelta("CREATE TABLE {$users} (
-            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-            callsign varchar(128) NOT NULL,
-            callsign_key varchar(128) NOT NULL,
-            full_name varchar(128) NOT NULL DEFAULT '',
-            home_bbs varchar(128) NOT NULL DEFAULT '',
-            qra varchar(16) NOT NULL DEFAULT '',
-            postal_code varchar(32) NOT NULL DEFAULT '',
-            bpq_password_cipher longtext NULL,
-            source_flags bigint(20) unsigned NULL,
-            approved tinyint(1) unsigned NOT NULL DEFAULT 1,
-            stats_total text NULL,
-            stats_last text NULL,
-            wordpress_user_id bigint(20) unsigned NULL,
-            imported_at datetime NOT NULL,
-            updated_at datetime NOT NULL,
-            PRIMARY KEY  (id),
-            UNIQUE KEY callsign_key (callsign_key),
-            UNIQUE KEY wordpress_user_id (wordpress_user_id)
-        ) {$collate};");
-        dbDelta("CREATE TABLE {$forwarding} (
-            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-            callsign varchar(128) NOT NULL,
-            callsign_key varchar(128) NOT NULL,
-            settings_json longtext NOT NULL,
-            raw_block longtext NOT NULL,
-            enabled tinyint(1) unsigned NOT NULL DEFAULT 0,
-            imported_at datetime NOT NULL,
-            updated_at datetime NOT NULL,
-            PRIMARY KEY  (id),
-            UNIQUE KEY callsign_key (callsign_key),
-            KEY enabled (enabled)
-        ) {$collate};");
-        update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);
+        self::migrate_legacy_forwarding_table();
     }
 
     private static function users_table(): string
@@ -71,10 +59,126 @@ final class CM_FIDO_BPQ_Import
         return $wpdb->prefix . 'cm_fido_bpq_users';
     }
 
-    private static function forwarding_table(): string
+    private static function legacy_forwarding_table(): string
     {
         global $wpdb;
         return $wpdb->prefix . 'cm_fido_bpq_forwarding';
+    }
+
+    /** Move older imported forwarding rows into the active partner option. */
+    private static function migrate_legacy_forwarding_table(): void
+    {
+        if (get_option(self::FORWARDING_MIGRATION_OPTION)) {
+            return;
+        }
+        global $wpdb;
+        $table = self::legacy_forwarding_table();
+        $found = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)));
+        if ($found !== $table) {
+            update_option(self::FORWARDING_MIGRATION_OPTION, 1, false);
+            return;
+        }
+        $rows = $wpdb->get_results("SELECT callsign,settings_json,raw_block,enabled,imported_at,updated_at FROM {$table} ORDER BY callsign_key ASC");
+        if (!is_array($rows)) {
+            return;
+        }
+        $partners = get_option(self::FORWARDING_OPTION, []);
+        $partners = is_array($partners) ? $partners : [];
+        $expected = [];
+        foreach ($rows as $row) {
+            $call = strtoupper(trim((string) ($row->callsign ?? '')));
+            if (!self::valid_call($call)) {
+                continue;
+            }
+            $key = 'bpq:' . $call;
+            if (!isset($partners[$key]) || !is_array($partners[$key])) {
+                $settings = json_decode((string) ($row->settings_json ?? ''), true);
+                $settings = is_array($settings) ? $settings : [];
+                $partners[$key] = self::forwarding_partner_from_bpq(
+                    $call,
+                    $settings,
+                    (string) ($row->raw_block ?? ''),
+                    (int) ($row->enabled ?? 0),
+                    (string) ($row->imported_at ?? ''),
+                    (string) ($row->updated_at ?? '')
+                );
+            }
+            $expected[$key] = $partners[$key];
+        }
+        update_option(self::FORWARDING_OPTION, $partners, false);
+        $saved = get_option(self::FORWARDING_OPTION, []);
+        foreach ($expected as $key => $record) {
+            if (!isset($saved[$key]) || !is_array($saved[$key])
+                || (string) ($saved[$key]['source_raw_block'] ?? '') !== (string) ($record['source_raw_block'] ?? '')) {
+                return;
+            }
+        }
+        if ($wpdb->query("DROP TABLE {$table}") === false) {
+            return;
+        }
+        update_option(self::FORWARDING_MIGRATION_OPTION, 1, false);
+    }
+
+    /** Keep every BPQ field while adding the normalized fields used by forwarding. */
+    private static function forwarding_partner_from_bpq(string $call, array $settings, string $raw_block, int $source_enabled, string $imported_at, string $updated_at): array
+    {
+        $normalized = [];
+        foreach ($settings as $name => $value) {
+            $normalized[strtolower((string) preg_replace('/[^A-Za-z0-9]/', '', (string) $name))] = $value;
+        }
+        $value = static function (array $aliases, $default = '') use ($normalized) {
+            foreach ($aliases as $alias) {
+                $key = strtolower((string) preg_replace('/[^A-Za-z0-9]/', '', $alias));
+                if (array_key_exists($key, $normalized)) {
+                    return $normalized[$key];
+                }
+            }
+            return $default;
+        };
+        $text = static function ($candidate, string $default = ''): string {
+            return is_scalar($candidate) ? trim((string) $candidate) : $default;
+        };
+        $integer = static function ($candidate, int $default, int $minimum, int $maximum): int {
+            if (!is_scalar($candidate) || !preg_match('/^-?\d+$/', (string) $candidate)) { return $default; }
+            $number = (int) $candidate;
+            return $number >= $minimum && $number <= $maximum ? $number : $default;
+        };
+        $flag = static function ($candidate, int $default = 0): int {
+            if (is_bool($candidate)) { return $candidate ? 1 : 0; }
+            if (!is_scalar($candidate)) { return $default; }
+            return in_array(strtolower(trim((string) $candidate)), ['1','yes','true','on'], true) ? 1 : 0;
+        };
+        $source_enabled = $flag($value(['Enabled'], $source_enabled), $source_enabled ? 1 : 0);
+        return [
+            'partner_type' => 'linbpq',
+            'callsign' => $call,
+            'to_call' => $call,
+            'enabled' => 0,
+            'source_enabled' => $source_enabled,
+            'at_callsign' => strtoupper($text($value(['ATCalls','ATCall','AT']))),
+            'times' => $text($value(['Times','FWDTimes','ForwardingTimes'], '0100-2359')),
+            'connect_script' => $text($value(['ConnectScript','Connect'])) ,
+            'bulletin_areas' => strtoupper($text($value(['HierarchicalRoutes','HRoutes','FloodBullRoutes','BullRoutes']))),
+            'hierarchical_routes' => strtoupper($text($value(['HierarchicalRoutes','HRoutes','FloodBullRoutes','BullRoutes']))),
+            'hr_routes' => strtoupper($text($value(['HR','HRRoute','HRRoutes','PersonalRoutes']))),
+            'bbs_ha' => strtoupper($text($value(['BBSHA','BBS_HA']))),
+            'interval' => $integer($value(['Interval','ForwardingInterval','FWDInterval']), 3600, 60, 604800),
+            'request_reverse' => $flag($value(['RequestReverse','RequestReverseForwarding','ReverseRequest'])),
+            'reverse_interval' => $integer($value(['ReverseInterval','RequestReverseInterval','RevFwdInterval']), 2400, 60, 604800),
+            'send_new_without_poll' => $flag($value(['SendNewWithoutPoll','SendNewMsgs','SendNewMessages']), 1),
+            'fbb_blocked' => $flag($value(['FBBBlocked','BlockedMode']), 1),
+            'max_block' => $integer($value(['MaxBlock','MaxBlockSize']), 1000, 1, 65535),
+            'personal_only' => $flag($value(['PersonalOnly','SendPersonalOnly','SendPersonalMailOnly'])),
+            'allow_binary' => $flag($value(['AllowBinary']), 1),
+            'use_b1' => $flag($value(['UseB1','B1']), 1),
+            'use_b2' => $flag($value(['UseB2','B2']), 1),
+            'ctrl_z' => $flag($value(['CtrlZ','SendCtrlZ'])),
+            'incoming_timeout' => $integer($value(['IncomingTimeout','IncomingConnectTimeout']), 120, 1, 3600),
+            'source_settings' => $settings,
+            'source_raw_block' => $raw_block,
+            'imported_at' => $imported_at,
+            'source_updated_at' => $updated_at,
+        ];
     }
 
     public static function find_identity(string $call): ?object
@@ -155,7 +259,11 @@ final class CM_FIDO_BPQ_Import
         }
         global $wpdb;
         $user_count = (int) $wpdb->get_var('SELECT COUNT(*) FROM ' . self::users_table());
-        $forward_count = (int) $wpdb->get_var('SELECT COUNT(*) FROM ' . self::forwarding_table());
+        $partners = get_option(self::FORWARDING_OPTION, []);
+        $forward_count = 0;
+        foreach (is_array($partners) ? $partners : [] as $partner_key => $partner) {
+            if (strpos((string) $partner_key, 'bpq:') === 0 && is_array($partner)) { $forward_count++; }
+        }
         echo '<section class="postbox" style="padding:1rem;margin:1rem 0"><h2>' . esc_html__('Import LinBPQ Users and Forwarding', 'cm-fido') . '</h2>';
         echo '<p>' . esc_html(sprintf(__('Stored packet identities: %1$d · Forwarding configurations: %2$d', 'cm-fido'), $user_count, $forward_count)) . '</p>';
         echo '<p>' . esc_html__('Choose the LinBPQ linmail.cfg file. User and forwarding imports are separate so you can review the users before importing forwarding. Existing values are filled only when blank; imported settings are not activated by this import.', 'cm-fido') . '</p>';
@@ -429,23 +537,33 @@ final class CM_FIDO_BPQ_Import
 
     private static function store_forwarding(array $records): array
     {
-        global $wpdb;
-        $table = self::forwarding_table();
+        $partners = get_option(self::FORWARDING_OPTION, []);
+        $partners = is_array($partners) ? $partners : [];
         $counts = ['added' => 0, 'updated' => 0, 'unchanged' => 0, 'skipped' => 0];
-        $wpdb->query('START TRANSACTION');
-        try {
-            foreach ($records as $record) {
-                $existing = $wpdb->get_row($wpdb->prepare("SELECT id FROM {$table} WHERE callsign_key=%s FOR UPDATE", $record['callsign_key']));
-                if ($existing) { $counts['unchanged']++; continue; }
-                $now = current_time('mysql', true);
-                $record['imported_at'] = $now;
-                $record['updated_at'] = $now;
-                if ($wpdb->insert($table, $record) === false) { $counts['skipped']++; } else { $counts['added']++; }
+        foreach ($records as $record) {
+            $call = strtoupper((string) ($record['callsign'] ?? ''));
+            if (!self::valid_call($call)) { $counts['skipped']++; continue; }
+            $key = 'bpq:' . $call;
+            if (isset($partners[$key]) && is_array($partners[$key])) {
+                $counts['unchanged']++;
+                continue;
             }
-            $wpdb->query('COMMIT');
-        } catch (Throwable $error) {
-            $wpdb->query('ROLLBACK');
-            wp_die(esc_html__('The BPQ forwarding import failed. No partial import was retained.', 'cm-fido'), '', ['response' => 500]);
+            $now = current_time('mysql', true);
+            $settings = json_decode((string) ($record['settings_json'] ?? ''), true);
+            $settings = is_array($settings) ? $settings : [];
+            $partners[$key] = self::forwarding_partner_from_bpq(
+                $call,
+                $settings,
+                (string) ($record['raw_block'] ?? ''),
+                (int) ($record['enabled'] ?? 0),
+                $now,
+                $now
+            );
+            $counts['added']++;
+        }
+        if (update_option(self::FORWARDING_OPTION, $partners, false) === false
+            && get_option(self::FORWARDING_OPTION, []) !== $partners) {
+            wp_die(esc_html__('The BPQ forwarding import could not be saved. The previous forwarding settings were retained.', 'cm-fido'), '', ['response' => 500]);
         }
         return $counts;
     }
