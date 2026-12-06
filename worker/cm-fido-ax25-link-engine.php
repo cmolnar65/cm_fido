@@ -337,6 +337,21 @@ final class CM_FIDO_AX25_Link_Engine
         return $peerCall !== '' && ($this->links[$peerCall]['state'] ?? '') === 'connected';
     }
 
+    /** Start an on-demand AX.25 connection for an enabled MAP peer. */
+    public function connectPeer(string $peerCall, callable $send, callable $log): bool
+    {
+        $peerCall = self::normalizeCall($peerCall);
+        if ($peerCall === '' || $peerCall === $this->localCall) {
+            return false;
+        }
+        $link = $this->links[$peerCall] ?? null;
+        if (is_array($link) && in_array(($link['state'] ?? ''), ['connecting', 'connected'], true)) {
+            return true;
+        }
+        $this->startConnection($peerCall, microtime(true), $send, $log);
+        return ($this->links[$peerCall]['state'] ?? '') === 'connecting';
+    }
+
     /** Queue PID 0xF0 application bytes on an established AX.25 link. */
     public function sendApplication(string $peerCall, string $bytes): bool
     {
@@ -347,6 +362,24 @@ final class CM_FIDO_AX25_Link_Engine
         foreach (str_split($bytes, 180) as $chunk) {
             $this->links[$peerCall]['application_queue'][] = "\xF0" . $chunk;
         }
+        return true;
+    }
+
+    /** Close an application-managed forwarding session after its FBB exchange. */
+    public function disconnectPeer(string $peerCall, callable $send, callable $log): bool
+    {
+        $peerCall = self::normalizeCall($peerCall);
+        if ($peerCall === '' || ($this->links[$peerCall]['state'] ?? '') !== 'connected') {
+            return false;
+        }
+        if (!$send($peerCall, $this->buildCommandFrame($peerCall, 0x53))) {
+            $log(['event' => 'ax25_link_disconnect_send_failed', 'peer' => $peerCall]);
+            return false;
+        }
+        $this->links[$peerCall]['state'] = 'disconnected';
+        $this->links[$peerCall]['connect_sent_at'] = null;
+        $this->links[$peerCall]['next_connect_at'] = microtime(true) + $this->reconnectDelay;
+        $log(['event' => 'ax25_link_disconnected', 'peer' => $peerCall, 'reason' => 'local_forwarding_complete']);
         return true;
     }
 

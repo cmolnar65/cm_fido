@@ -18,6 +18,7 @@ const CM_FIDO_AXIP_SPOOL_CLEANUP_INTERVAL = 900;
 
 require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
 require_once __DIR__ . '/cm-fido-ax25-fbb-receiver.php';
+require_once __DIR__ . '/cm-fido-ax25-fbb-forwarder.php';
 require_once __DIR__ . '/cm-fido-netrom-route-engine.php';
 
 if (PHP_SAPI !== 'cli') {
@@ -817,12 +818,28 @@ function cm_fido_axip_run(array $options): int
     $log_link_event = static function (array $event) use ($log_path, $options): void {
         cm_fido_axip_log($event, $log_path, $options['syslog']);
     };
-    $send_fbb_text = static function (string $peer_call, string $text) use ($link_engine, $log_link_event): void {
+    $send_fbb_text = static function (string $peer_call, string $text) use ($link_engine, $log_link_event): bool {
         if (!$link_engine->sendApplication($peer_call, $text)) {
             $log_link_event(['event' => 'packet_fbb_response_queued_failed', 'peer' => $peer_call]);
+            return false;
         }
+        return true;
     };
     $fbb_receiver = new CM_FIDO_AX25_FBB_Receiver((string) $config['nodecall'], $spool, $send_fbb_text, $log_link_event);
+    $bbs_call = explode('-', strtoupper((string) $config['nodecall']), 2)[0];
+    $fbb_forwarder = new CM_FIDO_AX25_FBB_Forwarder(
+        $bbs_call,
+        $send_fbb_text,
+        $log_link_event,
+        static function (string $peer_call) use ($fbb_receiver): void {
+            $fbb_receiver->beginFbbConversation($peer_call);
+        }
+    );
+    $forwarding_routes = class_exists('CM_FIDO_Packet_Mail_Settings')
+        ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes()
+        : [];
+    $last_forwarding_routes_refresh = time();
+    $last_forwarder_tick = 0.0;
     $listener_ports = array_column($config['listeners'], 'port');
     $link_engine->publish($peers, $listener_ports, [], $route_engine->nodeEntries());
     $last_snapshot = time();
@@ -941,8 +958,13 @@ function cm_fido_axip_run(array $options): int
                         }
                     }
                     $fbb_handled_ids = [];
-                    $on_information = static function (string $peer_call, string $information) use ($fbb_receiver, $queue_id, &$fbb_handled_ids): void {
-                        $fbb_handled_ids = array_merge($fbb_handled_ids, $fbb_receiver->handleInformation($peer_call, $information, $queue_id));
+                    $on_information = static function (string $peer_call, string $information) use ($fbb_receiver, $fbb_forwarder, $queue_id, &$fbb_handled_ids): void {
+                        // An outbound FBB session owns its peer's text response.
+                        // Pass reverse proposals and binary records to the receive
+                        // state machine so simultaneous/reverse mail stays intact.
+                        if (!$fbb_forwarder->handleInformation($peer_call, $information)) {
+                            $fbb_handled_ids = array_merge($fbb_handled_ids, $fbb_receiver->handleInformation($peer_call, $information, $queue_id));
+                        }
                     };
                     $was_connected = $link_engine->isConnected($callsign);
                     $is_inbound_sabm = (((int) ($frame['control'] ?? -1) & 0xEF) === 0x2F);
@@ -954,6 +976,7 @@ function cm_fido_axip_run(array $options): int
                         // Treat every inbound SABM as a fresh application session
                         // so the caller receives IDMSG before sending BBS.
                         $fbb_receiver->onLinkConnected($callsign);
+                        $fbb_forwarder->onLinkConnected($callsign);
                         $idmsg = preg_replace('/\\r\\n?|\\n/', "\\r", (string) ($config['idmsg'] ?? ''));
                         $idmsg = is_string($idmsg) ? $idmsg : '';
                         if (trim($idmsg, "\\r") !== '') {
@@ -968,6 +991,9 @@ function cm_fido_axip_run(array $options): int
                         }
                     } elseif (!$was_connected && $is_connected) {
                         $fbb_receiver->onLinkConnected($callsign);
+                        $fbb_forwarder->onLinkConnected($callsign);
+                    } elseif ($was_connected && !$is_connected) {
+                        $fbb_forwarder->onLinkDisconnected($callsign, 'link_disconnected');
                     }
                     if ($link_engine->isConnected($callsign)) {
                         $route_engine->handleTraffic($frame);
@@ -1010,6 +1036,16 @@ function cm_fido_axip_run(array $options): int
         $link_engine->tick($send_link_frame, $log_link_event, array_keys($peers));
         $now = time();
         $monotonic_now = microtime(true);
+        if ($now - $last_forwarding_routes_refresh >= 60) {
+            $forwarding_routes = class_exists('CM_FIDO_Packet_Mail_Settings')
+                ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes()
+                : [];
+            $last_forwarding_routes_refresh = $now;
+        }
+        if ($monotonic_now - $last_forwarder_tick >= 5.0) {
+            $last_forwarder_tick = $monotonic_now;
+            $fbb_forwarder->tick($forwarding_routes, $link_engine, array_keys($peers), $send_link_frame);
+        }
         if ($route_engine->revision() !== $nodes_route_revision) {
             $nodes_route_revision = $route_engine->revision();
             $nodes_cycle_active = false;

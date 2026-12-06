@@ -151,6 +151,22 @@ final class CM_FIDO_AX25_FBB_Receiver
         ]);
     }
 
+    /** Prepare the inbound parser for an FBB reverse exchange on an outbound link. */
+    public function beginFbbConversation(string $peerCall): void
+    {
+        $peerCall = self::normalizeCall($peerCall);
+        if ($peerCall === '') {
+            return;
+        }
+        $state = $this->loadSession($peerCall);
+        $state['peer'] = $peerCall;
+        $state['active'] = true;
+        $state['greeted'] = true;
+        $state['phase'] = 'fbb';
+        $state['updated_at'] = gmdate('c');
+        $this->saveSession($peerCall, $state);
+    }
+
     private function consumeCommandBytes(array &$state, string $bytes, string $peerCall): void
     {
         $buffer = base64_decode((string) ($state['line_buffer'] ?? ''), true);

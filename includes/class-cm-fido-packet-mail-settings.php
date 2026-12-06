@@ -176,7 +176,7 @@ final class CM_FIDO_Packet_Mail_Settings
         ?>
         <div class="wrap cm-fido-packet-mail-settings">
             <h1><?php echo esc_html__('Packet BBS Forwarding', 'cm-fido'); ?></h1>
-            <p><?php echo esc_html__('Configure forwarding parameters for approved packet users with the administrator-assigned BBS flag. These records are configuration only: they do not start polling or transmit messages.', 'cm-fido'); ?></p>
+            <p><?php echo esc_html__('Configure scheduled FBB forwarding for approved packet users with the administrator-assigned BBS flag. The AX/IP worker connects to enabled MAP peers, sends queued Personal Mail and selected bulletin areas, and honors each partner’s B1, B2, and uncompressed transfer settings.', 'cm-fido'); ?></p>
             <?php if ($notice === '1') : ?><div class="notice notice-success is-dismissible"><p><?php echo esc_html__('Packet BBS forwarding settings saved.', 'cm-fido'); ?></p></div><?php endif; ?>
             <?php if ($notice === 'error') : ?><div class="notice notice-error"><p><?php echo esc_html__('Forwarding settings could not be saved. Review the fields and try again.', 'cm-fido'); ?></p></div><?php endif; ?>
             <?php $profiles = self::forwarding_partner_profiles(); ?>
@@ -232,8 +232,8 @@ final class CM_FIDO_Packet_Mail_Settings
         }
         self::forward_textarea_row($user_id, $base, 'at_callsign', __('AT (remote BBS call)', 'cm-fido'), (string) $row['at_callsign'], __('One remote BBS call per line.', 'cm-fido'));
         self::forward_textarea_row($user_id, $base, 'times', __('Allowed times (HHMM-HHMM)', 'cm-fido'), (string) $row['times'], __('One time window per line using a 24-hour clock, for example 0100-2359.', 'cm-fido'));
-        self::forward_textarea_row($user_id, $base, 'connect_script', __('Connect script', 'cm-fido'), (string) $row['connect_script'], __('Enter the exact remote connection commands, one per line, such as connect and BBS. No script runs until forwarding is implemented.', 'cm-fido'));
-        self::forward_textarea_row($user_id, $base, 'bulletin_areas', __('Bulletin areas for this partner', 'cm-fido'), (string) $row['bulletin_areas'], __('One area tag per line. This controls future area selection for this partner.', 'cm-fido'));
+        self::forward_textarea_row($user_id, $base, 'connect_script', __('Connect script', 'cm-fido'), (string) $row['connect_script'], __('Saved for future route types. Direct AX/IP MAP forwarding opens the AX.25 link and enters BBS automatically; this text is not executed.', 'cm-fido'));
+        self::forward_textarea_row($user_id, $base, 'bulletin_areas', __('Bulletin areas for this partner', 'cm-fido'), (string) $row['bulletin_areas'], __('One area tag per line. Only bulletins in these areas may be sent to this partner.', 'cm-fido'));
         self::forward_textarea_row($user_id, $base, 'hierarchical_routes', __('Hierarchical Routes (Flood Bulls)', 'cm-fido'), (string) $row['hierarchical_routes'], __('One route per line, for example GBR.EU.', 'cm-fido'));
         self::forward_textarea_row($user_id, $base, 'hr_routes', __('HR (Personals and Directed Bulls)', 'cm-fido'), (string) $row['hr_routes'], __('One hierarchical route per line.', 'cm-fido'));
         foreach ([
@@ -256,7 +256,7 @@ final class CM_FIDO_Packet_Mail_Settings
         ] as $key => $label) {
             self::forward_checkbox_row($label, $base . '[' . $key . ']', $row[$key]);
         }
-        echo '</tbody></table><p class="description">' . esc_html__('BBS partner is the approved callsign shown above. TO is derived from that callsign. Protocol selections and route fields are saved for later forwarding; they do not initiate network activity.', 'cm-fido') . '</p>';
+        echo '</tbody></table><p class="description">' . esc_html__('BBS partner is the approved callsign shown above. TO is derived from that callsign and matched to an enabled AX/IP MAP peer. Bulletin area selection is enforced when forwarding.', 'cm-fido') . '</p>';
     }
 
     private static function forward_checkbox_row(string $label, string $name, $value): void

@@ -1,0 +1,486 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/class-cm-fido-fbb-encoder.php';
+
+/** Scheduled outbound FBB sessions over the existing AX.25/AXIP link engine. */
+final class CM_FIDO_AX25_FBB_Forwarder
+{
+    private array $sessions = [];
+    private array $lastAttempt = [];
+    private array $disconnectWhenIdle = [];
+    private array $unsupportedSettingsLogged = [];
+    private string $bbsCall;
+    private string $sid;
+    private CM_FIDO_FBB_Encoder $encoder;
+    private $sendText;
+    private $log;
+    private $prepareIncoming;
+
+    public function __construct(string $bbsCall, callable $sendText, callable $log, ?callable $prepareIncoming = null)
+    {
+        $this->bbsCall = strtoupper(trim($bbsCall));
+        $this->sendText = $sendText;
+        $this->log = $log;
+        $this->prepareIncoming = $prepareIncoming;
+        $this->encoder = new CM_FIDO_FBB_Encoder();
+        $config = get_option('cm_fido_packet_mail_config', []);
+        $node = strtoupper(trim((string) ($config['nodecall'] ?? '')));
+        $this->sid = '[CMFIDO-' . substr($node !== '' ? $node : 'PACKET', 0, 10) . '-B2F]';
+        $saved = get_option('cm_fido_packet_forwarding_runtime', []);
+        $this->lastAttempt = is_array($saved) ? $saved : [];
+    }
+
+    /** Check partner schedules and start one queued message per due session. */
+    public function tick(array $routes, CM_FIDO_AX25_Link_Engine $links, array $peerCalls, callable $sendFrame): void
+    {
+        foreach (array_keys($this->disconnectWhenIdle) as $peer) {
+            if ($links->disconnectPeer($peer, $sendFrame, $this->log)) {
+                unset($this->disconnectWhenIdle[$peer]);
+            }
+        }
+        $now = current_time('timestamp');
+        foreach ($routes as $route) {
+            if (!is_array($route) || empty($route['enabled'])) {
+                continue;
+            }
+            $routePeer = strtoupper(trim((string) ($route['callsign'] ?? '')));
+            if (empty($route['fbb_blocked'])) {
+                if ($routePeer !== '' && empty($this->unsupportedSettingsLogged[$routePeer])) {
+                    ($this->log)(['event' => 'packet_fbb_outbound_disabled', 'peer' => $routePeer, 'reason' => 'fbb_blocked_mode_required']);
+                    $this->unsupportedSettingsLogged[$routePeer] = true;
+                }
+                continue;
+            }
+            $peer = $this->mappedPeer($routePeer, $peerCalls);
+            if ($routePeer === '' || $peer === '' || isset($this->sessions[$peer])) {
+                continue;
+            }
+            if (!$this->withinTimes((string) ($route['times'] ?? ''), $now)) {
+                continue;
+            }
+            $message = $this->nextMessage($routePeer, $route, $routes);
+            $last = (int) ($this->lastAttempt[$peer] ?? 0);
+            $interval = max(60, (int) ($route['interval'] ?? 3600));
+            if (!$message && empty($route['request_reverse'])) {
+                continue;
+            }
+            if (!$message && $last > 0 && $now - $last < max(60, (int) ($route['reverse_interval'] ?? $interval))) {
+                continue;
+            }
+            if (empty($route['send_new_without_poll']) && $message && $last > 0 && $now - $last < $interval) {
+                continue;
+            }
+            // Do not attach a BBS forwarding conversation to an unrelated
+            // AX.25 link that BPQ or another user already established.
+            if ($links->isConnected($peer)) {
+                continue;
+            }
+            $this->lastAttempt[$peer] = $now;
+            update_option('cm_fido_packet_forwarding_runtime', $this->lastAttempt, false);
+            $this->sessions[$peer] = [
+                'partner' => $route,
+                'message' => $message,
+                'phase' => 'connecting',
+                'buffer' => '',
+                'started_at' => microtime(true),
+                'sent_payload' => false,
+                'remote_sid' => '',
+            ];
+            if (!$links->connectPeer($peer, $sendFrame, $this->log)) {
+                unset($this->sessions[$peer]);
+                ($this->log)(['event' => 'packet_fbb_outbound_connect_rejected', 'peer' => $peer]);
+                continue;
+            }
+            ($this->log)(['event' => 'packet_fbb_outbound_session_started', 'peer' => $peer, 'message_queued' => (bool) $message]);
+        }
+        foreach ($this->sessions as $peer => $session) {
+            $sessionTimeout = max(30, (int) ($session['partner']['incoming_timeout'] ?? 120));
+            if (!empty($session['sent_payload'])) {
+                // Large blocked transfers can take longer than the connect
+                // timeout; allow time for the remote FBB final acknowledgement.
+                $sessionTimeout = max($sessionTimeout, 1800);
+            }
+            if (microtime(true) - (float) $session['started_at'] > $sessionTimeout) {
+                $this->fail($peer, 'session_timeout');
+            }
+        }
+    }
+
+    public function onLinkConnected(string $peer): void
+    {
+        if (!isset($this->sessions[$peer])) {
+            return;
+        }
+        $this->sessions[$peer]['phase'] = 'waiting_idmsg';
+        $this->sessions[$peer]['started_at'] = microtime(true);
+    }
+
+    /** Process outbound FBB text responses. Incoming proposals remain with the receiver. */
+    public function handleInformation(string $peer, string $bytes): bool
+    {
+        if (!isset($this->sessions[$peer])) {
+            return false;
+        }
+        if (preg_match('/[\x00-\x08\x0E-\x1F\x7F]/', $bytes)) {
+            return false;
+        }
+        $state = &$this->sessions[$peer];
+        if ($state['phase'] === 'reverse_receive') {
+            $reverseBuffer = (string) ($state['reverse_buffer'] ?? '') . $bytes;
+            while (($position = strcspn($reverseBuffer, "\r\n")) < strlen($reverseBuffer)) {
+                $line = trim(substr($reverseBuffer, 0, $position));
+                $delimiter = $reverseBuffer[$position];
+                $reverseBuffer = substr($reverseBuffer, $position + 1);
+                if ($delimiter === "\r" && isset($reverseBuffer[0]) && $reverseBuffer[0] === "\n") {
+                    $reverseBuffer = substr($reverseBuffer, 1);
+                }
+                if (strcasecmp($line, 'FQ') === 0) {
+                    $this->disconnectWhenIdle[$peer] = true;
+                    unset($state);
+                    unset($this->sessions[$peer]);
+                    return false;
+                }
+            }
+            $state['reverse_buffer'] = substr($reverseBuffer, -4096);
+            unset($state);
+            return false;
+        }
+        $state['started_at'] = microtime(true);
+        if ($state['phase'] === 'connecting') {
+            unset($state);
+            return true;
+        }
+        $state['buffer'] .= $bytes;
+        if (strlen($state['buffer']) > 65536) {
+            unset($state);
+            $this->fail($peer, 'text_buffer_limit');
+            return true;
+        }
+        while (($position = strcspn($state['buffer'], "\r\n")) < strlen($state['buffer'])) {
+            $line = trim(substr($state['buffer'], 0, $position));
+            $delimiter = $state['buffer'][$position];
+            $state['buffer'] = substr($state['buffer'], $position + 1);
+            if ($delimiter === "\r" && isset($state['buffer'][0]) && $state['buffer'][0] === "\n") {
+                $state['buffer'] = substr($state['buffer'], 1);
+            }
+            if ($line === '') {
+                continue;
+            }
+            if (preg_match('/^(?:FA|FB|FC|F>)\b/i', $line)) {
+                unset($state);
+                return false;
+            }
+            if ($state['phase'] === 'waiting_idmsg') {
+                ($this->sendText)($peer, "BBS\r");
+                $state['phase'] = 'waiting_prompt';
+                continue;
+            }
+            if (preg_match('/^\[([^\]]+)\]$/', $line, $match)) {
+                $state['remote_sid'] = (string) $match[1];
+                continue;
+            }
+            if ($state['phase'] === 'waiting_prompt' && preg_match('/^de\s+[^>]{1,64}>/i', $line)) {
+                if (!(($this->sendText)($peer, $this->sid . "\r"))) {
+                    unset($state);
+                    $this->fail($peer, 'sid_send_failed');
+                    return true;
+                }
+                $this->sendProposal($peer, $state);
+                continue;
+            }
+            if ($state['phase'] === 'proposal_sent' && preg_match('/^FS\s*(.*)$/i', $line, $match)) {
+                $reply = trim((string) $match[1]);
+                if (isset($state['message']) && $reply !== '' && $reply[0] === '+') {
+                    $this->sendMessage($peer, $state);
+                } elseif (isset($state['message']) && $reply !== '' && $reply[0] === '=') {
+                    $this->markRemoteDuplicate($peer, $state['message']);
+                    ($this->sendText)($peer, "FQ\r");
+                    $state['phase'] = 'finished';
+                } else {
+                    if (isset($state['message'])) {
+                        $this->deferMessage($state['message'], 'remote_rejected');
+                    }
+                    ($this->sendText)($peer, "FQ\r");
+                    $state['phase'] = 'finished';
+                }
+                continue;
+            }
+            if ($state['phase'] === 'message_sent' && strcasecmp($line, 'FF') === 0) {
+                $this->finishMessage($peer, $state, 'forwarded');
+                ($this->log)(['event' => 'packet_fbb_outbound_message_accepted', 'peer' => $peer]);
+                ($this->sendText)($peer, "FQ\r");
+                $state['phase'] = 'finished';
+                continue;
+            }
+            if (strcasecmp($line, 'FQ') === 0) {
+                $this->disconnectWhenIdle[$peer] = true;
+                unset($state);
+                unset($this->sessions[$peer]);
+                return true;
+            }
+        }
+        $handled = true;
+        unset($state);
+        return $handled;
+    }
+
+    public function onLinkDisconnected(string $peer, string $reason): void
+    {
+        if (isset($this->sessions[$peer])) {
+            $this->fail($peer, $reason);
+        }
+        unset($this->disconnectWhenIdle[$peer]);
+    }
+
+    private function sendProposal(string $peer, array &$state): void
+    {
+        $row = $state['message'] ?? null;
+        if (!is_object($row)) {
+            if (!empty($state['partner']['request_reverse'])) {
+                if (is_callable($this->prepareIncoming)) {
+                    ($this->prepareIncoming)($peer);
+                }
+                ($this->sendText)($peer, "FF\r");
+                $state['reverse_buffer'] = '';
+                $state['phase'] = 'reverse_receive';
+            } else {
+                ($this->sendText)($peer, "FQ\r");
+                $state['phase'] = 'finished';
+            }
+            return;
+        }
+        $route = $state['partner'];
+        $raw = (string) $row->raw_message;
+        $bid = strtoupper((string) $row->bid_key);
+        $type = (string) $row->message_type;
+        $from = strtoupper((string) $row->from_callsign);
+        $to = $type === 'B' ? strtoupper((string) $row->area_tag) : strtoupper((string) $row->to_callsign);
+        $at = strtoupper(trim((string) $row->route_target));
+        if ($bid === '' || strlen($bid) > 12) {
+            $this->deferMessage($row, 'fbb_header_field_too_long');
+            ($this->sendText)($peer, "FQ\r");
+            $state['phase'] = 'finished';
+            return;
+        }
+        $sid = strtoupper((string) $state['remote_sid']);
+        $b2 = !empty($route['allow_binary']) && !empty($route['use_b2']) && strpos($sid, 'B2') !== false;
+        $b1 = !empty($route['allow_binary']) && !empty($route['use_b1']) && (strpos($sid, 'B1') !== false || strpos($sid, 'B2') !== false);
+        if (!$b2 && (strlen($from) > 6 || strlen($to) > 6 || strlen($at) > 40)) {
+            $this->deferMessage($row, 'fbb_header_field_too_long');
+            ($this->sendText)($peer, "FQ\r");
+            $state['phase'] = 'finished';
+            return;
+        }
+        try {
+            if ($b2) {
+                $encoded = $this->encoder->encode($raw, true, true);
+                $line = 'FC EM ' . $bid . ' ' . strlen($raw) . ' ' . strlen($encoded) . " 0\r";
+                $state['wire_format'] = 'FC';
+            } elseif ($b1) {
+                $encoded = $this->encoder->encode($raw, true, true);
+                $line = 'FA ' . $type . ' ' . $from . ' ' . ($at !== '' ? $at : $this->bbsCall) . ' ' . $to . ' ' . $bid . ' ' . strlen($raw) . "\r";
+                $state['wire_format'] = 'FA';
+            } else {
+                $encoded = $this->encoder->encode($raw, false, false);
+                $line = 'FB ' . $type . ' ' . $from . ' ' . ($at !== '' ? $at : $this->bbsCall) . ' ' . $to . ' ' . $bid . ' ' . strlen($raw) . "\r";
+                $state['wire_format'] = 'FB';
+            }
+        } catch (Throwable $error) {
+            $this->deferMessage($row, 'fbb_encode_failed');
+            ($this->log)(['event' => 'packet_fbb_outbound_encode_failed', 'peer' => $peer, 'reason' => $error->getMessage()]);
+            ($this->sendText)($peer, "FQ\r");
+            $state['phase'] = 'finished';
+            return;
+        }
+        if (!$this->sendEncoded($peer, $line, $encoded)) {
+            $this->fail($peer, 'proposal_send_failed');
+            return;
+        }
+        $state['wire_payload'] = $encoded;
+        $state['proposal_line'] = $line;
+        $state['phase'] = 'proposal_sent';
+        $state['started_at'] = microtime(true);
+    }
+
+    private function sendEncoded(string $peer, string $proposal, string $encoded): bool
+    {
+        $sum = array_sum(array_values(unpack('C*', $proposal)));
+        $check = (-$sum) & 0xFF;
+        return (bool) ($this->sendText)($peer, $proposal . sprintf('F> %02X', $check) . "\r");
+    }
+
+    private function sendMessage(string $peer, array &$state): void
+    {
+        $title = substr((string) ($state['message']->subject ?? 'message'), 0, 240);
+        $header = $title . "\0" . '000000' . "\0";
+        $bytes = "\x01" . chr(strlen($header)) . $header;
+        $payload = (string) $state['wire_payload'];
+        $sum = 0;
+        for ($offset = 0, $length = strlen($payload); $offset < $length; $offset += 250) {
+            $chunk = substr($payload, $offset, 250);
+            $sum = ($sum + array_sum(array_values(unpack('C*', $chunk)))) & 0xFF;
+            $bytes .= "\x02" . chr(strlen($chunk)) . $chunk;
+        }
+        $bytes .= "\x04" . chr((- $sum) & 0xFF);
+        if (!$this->markInTransfer($state['message'])) {
+            $this->fail($peer, 'outbox_reservation_failed');
+            return;
+        }
+        if (!(($this->sendText)($peer, $bytes))) {
+            $this->fail($peer, 'payload_queue_failed');
+            return;
+        }
+        $state['sent_payload'] = true;
+        $state['phase'] = 'message_sent';
+        $state['started_at'] = microtime(true);
+    }
+
+    private function nextMessage(string $peer, array $route, array $configuredRoutes)
+    {
+        global $wpdb;
+        if (!class_exists('CM_FIDO_Packet_Bulletins')) {
+            return null;
+        }
+        $table = CM_FIDO_Packet_Bulletins::outgoing_table();
+        $profiles = $wpdb->prefix . 'cm_fido_packet_users';
+        $types = !empty($route['personal_only']) ? ['P'] : ['P', 'B'];
+        $marks = implode(',', array_fill(0, count($types), '%s'));
+        $args = array_merge([$peer], $types);
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT q.* FROM {$table} q INNER JOIN {$profiles} p ON p.user_id=q.from_user_id WHERE q.route_peer=%s AND q.message_type IN ({$marks}) AND q.state='ready_route' AND p.approval_status='approved' AND p.callsign=q.from_callsign AND ((q.message_type='P' AND p.permit_email=1) OR (q.message_type='B' AND p.allow_sending_bulls=1)) ORDER BY q.created_at ASC,q.id ASC LIMIT 50",
+            ...$args
+        ));
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            if ((string) $row->message_type === 'B'
+                && !in_array(strtoupper((string) $row->area_tag), (array) ($route['bulletin_routes'] ?? []), true)) {
+                continue;
+            }
+            $currentRoute = CM_FIDO_Packet_Bulletins::resolve_outgoing_route(
+                (string) $row->message_type,
+                (string) $row->to_callsign,
+                (string) $row->route_target,
+                (string) $row->route_lines,
+                $configuredRoutes,
+                (string) $row->area_tag
+            );
+            if ((string) ($currentRoute['state'] ?? '') !== 'ready_route'
+                || strtoupper((string) ($currentRoute['route_peer'] ?? '')) !== strtoupper($peer)) {
+                continue;
+            }
+            if ($this->routeContainsPeer((string) $row->route_lines, $peer)
+                || $this->routeContainsPeer((string) $row->route_lines, (string) $row->route_target)) {
+                continue;
+            }
+            return $row;
+        }
+        return null;
+    }
+
+    private function mappedPeer(string $routePeer, array $peerCalls): string
+    {
+        $routePeer = strtoupper(trim($routePeer));
+        foreach ($peerCalls as $candidate) {
+            $candidate = strtoupper(trim((string) $candidate));
+            if ($candidate === $routePeer) {
+                return $candidate;
+            }
+        }
+        $routeBase = preg_replace('/-\d{1,2}$/', '', $routePeer);
+        foreach ($peerCalls as $candidate) {
+            $candidate = strtoupper(trim((string) $candidate));
+            if (preg_replace('/-\d{1,2}$/', '', $candidate) === $routeBase) {
+                return $candidate;
+            }
+        }
+        return '';
+    }
+
+    private function routeContainsPeer(string $routeLines, string $peer): bool
+    {
+        $peerBase = preg_replace('/-\d{1,2}$/', '', strtoupper(trim($peer)));
+        foreach (preg_split('/[\r\n\s,]+/', strtoupper($routeLines)) ?: [] as $token) {
+            $token = trim($token, " .;:/@\t");
+            if ($token === '') {
+                continue;
+            }
+            if ($token === strtoupper($peer) || preg_replace('/-\d{1,2}$/', '', $token) === $peerBase) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private function markRemoteDuplicate(string $peer, object $row): void
+    {
+        global $wpdb;
+        $now = current_time('mysql', true);
+        $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), [
+            'state' => 'sent', 'state_detail' => 'remote_duplicate', 'sent_at' => $now, 'updated_at' => $now,
+        ], ['id' => (int) $row->id, 'state' => 'ready_route']);
+        ($this->log)(['event' => 'packet_fbb_outbound_duplicate_skipped', 'peer' => $peer, 'bid' => (string) $row->bid_key]);
+    }
+
+    private function markInTransfer(object $row): bool
+    {
+        global $wpdb;
+        return $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), ['state' => 'in_transfer', 'state_detail' => 'fbb_transfer_started', 'updated_at' => current_time('mysql', true)], ['id' => (int) $row->id, 'state' => 'ready_route']) === 1;
+    }
+
+    private function finishMessage(string $peer, array $state, string $detail): void
+    {
+        if (!isset($state['message']) || !is_object($state['message'])) {
+            return;
+        }
+        global $wpdb;
+        $row = $state['message'];
+        $now = current_time('mysql', true);
+        $updated = $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), [
+            'state' => 'sent', 'state_detail' => $detail, 'sent_at' => $now, 'updated_at' => $now,
+        ], ['id' => (int) $row->id, 'state' => 'in_transfer']);
+        if ($updated !== false && (string) $detail === 'forwarded') {
+            $wpdb->update(CM_FIDO_Packet_Bulletins::bids_table(), ['state' => 'forwarded', 'updated_at' => $now], ['bid_key' => (string) $row->bid_key]);
+        }
+        ($this->log)(['event' => 'packet_fbb_outbound_message_finished', 'peer' => $peer, 'result' => $detail]);
+    }
+
+    private function deferMessage(object $row, string $reason): void
+    {
+        global $wpdb;
+        $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), ['state' => 'deferred', 'state_detail' => $reason, 'updated_at' => current_time('mysql', true)], ['id' => (int) $row->id]);
+    }
+
+    private function fail(string $peer, string $reason): void
+    {
+        $state = $this->sessions[$peer] ?? [];
+        $this->disconnectWhenIdle[$peer] = true;
+        if (!empty($state['sent_payload']) && isset($state['message']) && is_object($state['message'])) {
+            $this->deferMessage($state['message'], 'fbb_' . $reason);
+        } elseif (isset($state['message']) && is_object($state['message'])) {
+            global $wpdb;
+            $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), ['state' => 'ready_route', 'state_detail' => 'fbb_' . $reason, 'updated_at' => current_time('mysql', true)], ['id' => (int) $state['message']->id, 'state' => 'in_transfer']);
+        }
+        ($this->log)(['event' => 'packet_fbb_outbound_session_failed', 'peer' => $peer, 'reason' => $reason]);
+        unset($this->sessions[$peer]);
+    }
+
+    private function withinTimes(string $windows, int $timestamp): bool
+    {
+        $windows = trim($windows);
+        if ($windows === '') {
+            return true;
+        }
+        $now = (int) wp_date('Hi', $timestamp);
+        foreach (preg_split('/\r\n|\r|\n/', $windows) ?: [] as $window) {
+            if (!preg_match('/^(\d{4})-(\d{4})$/', trim($window), $match)) {
+                continue;
+            }
+            $start = (int) $match[1];
+            $end = (int) $match[2];
+            if (($start <= $end && $now >= $start && $now <= $end) || ($start > $end && ($now >= $start || $now <= $end))) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
