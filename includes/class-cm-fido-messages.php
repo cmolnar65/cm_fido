@@ -1272,9 +1272,9 @@ final class CM_FIDO_Messages
         if (in_array($route, ['packet-home', 'packet-routes', 'packet-nodes', 'packet-node', 'packet-white-pages'], true) && empty(get_option(CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Settings::defaults())['enable_packet_mail'])) {
             status_header(404);
             nocache_headers();
-            get_header();
+            CM_FIDO_Page_Layout::header();
             echo '<main class="cm-fido-packet-home"><div class="cm-fido-packet-content"><section class="cm-fido-packet-pages"><h1>' . esc_html__('Packet station unavailable', 'cm-fido') . '</h1><p>' . esc_html__('Amateur Radio Packet Mail is currently disabled.', 'cm-fido') . '</p></section></div></main>';
-            get_footer();
+            CM_FIDO_Page_Layout::footer();
             exit;
         }
         $message = null;
@@ -1314,7 +1314,7 @@ final class CM_FIDO_Messages
             }
         }
         nocache_headers();
-        get_header();
+        CM_FIDO_Page_Layout::header();
         if ($route === 'packet-home') {
             self::render_packet_home();
         } elseif ($route === 'packet-routes') {
@@ -1340,7 +1340,7 @@ final class CM_FIDO_Messages
             }
             echo '</div>';
         }
-        get_footer();
+        CM_FIDO_Page_Layout::footer();
         exit;
     }
 

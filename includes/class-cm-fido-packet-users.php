@@ -228,9 +228,9 @@ final class CM_FIDO_Packet_Users
             if (!is_array($settings) || empty($settings['enable_packet_mail'])) {
                 status_header(404);
                 nocache_headers();
-                get_header();
+                CM_FIDO_Page_Layout::header();
                 echo '<main class="cm-fido-packet-home"><div class="cm-fido-packet-content"><section class="cm-fido-packet-pages"><h1>' . esc_html__('Packet station unavailable', 'cm-fido') . '</h1><p>' . esc_html__('Amateur Radio Packet Mail is currently disabled.', 'cm-fido') . '</p></section></div></main>';
-                get_footer();
+                CM_FIDO_Page_Layout::footer();
                 exit;
             }
             $show_all_personal = current_user_can('manage_options')
@@ -240,7 +240,7 @@ final class CM_FIDO_Packet_Users
                 : null;
             status_header($route === 'packet-personal-message' && !$message ? 404 : 200);
             nocache_headers();
-            get_header();
+            CM_FIDO_Page_Layout::header();
             if ($route === 'packet-personal-message') {
                 self::render_personal_message($message, $show_all_personal);
             } elseif ($route === 'packet-personal-compose') {
@@ -248,7 +248,7 @@ final class CM_FIDO_Packet_Users
             } else {
                 self::render_personal_inbox($show_all_personal);
             }
-            get_footer();
+            CM_FIDO_Page_Layout::footer();
             exit;
         }
 
@@ -262,16 +262,16 @@ final class CM_FIDO_Packet_Users
         if (!is_array($settings) || empty($settings['enable_packet_mail'])) {
             status_header(404);
             nocache_headers();
-            get_header();
+            CM_FIDO_Page_Layout::header();
             echo '<main class="cm-fido-packet-home"><div class="cm-fido-packet-content"><section class="cm-fido-packet-pages"><h1>' . esc_html__('Packet station unavailable', 'cm-fido') . '</h1><p>' . esc_html__('Amateur Radio Packet Mail is currently disabled.', 'cm-fido') . '</p></section></div></main>';
-            get_footer();
+            CM_FIDO_Page_Layout::footer();
             exit;
         }
         status_header(200);
         nocache_headers();
-        get_header();
+        CM_FIDO_Page_Layout::header();
         self::render_profile();
-        get_footer();
+        CM_FIDO_Page_Layout::footer();
         exit;
     }
 

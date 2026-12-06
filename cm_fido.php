@@ -20,6 +20,7 @@ define('CM_FIDO_FILE', __FILE__);
 define('CM_FIDO_DIR', plugin_dir_path(__FILE__));
 define('CM_FIDO_URL', plugin_dir_url(__FILE__));
 
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-page-layout.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-settings.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-mail-settings.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-bulletins.php';

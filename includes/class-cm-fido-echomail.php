@@ -910,7 +910,7 @@ final class CM_FIDO_EchoMail
             status_header($area || $route === 'echomail-groups' ? 200 : 404);
         }
         nocache_headers();
-        get_header();
+        CM_FIDO_Page_Layout::header();
         echo '<div class="cm-fido-netmail cm-fido-echomail">';
         if ($route === 'echomail-groups') {
             self::render_groups();
@@ -926,7 +926,7 @@ final class CM_FIDO_EchoMail
             self::render_compose($area);
         }
         echo '</div>';
-        get_footer();
+        CM_FIDO_Page_Layout::footer();
         exit;
     }
 

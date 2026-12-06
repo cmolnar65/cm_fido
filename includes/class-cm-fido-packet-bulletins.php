@@ -863,9 +863,9 @@ final class CM_FIDO_Packet_Bulletins
         if (empty($settings['enable_packet_mail'])) {
             status_header(404);
             nocache_headers();
-            get_header();
+            CM_FIDO_Page_Layout::header();
             echo '<main class="cm-fido-packet-home"><div class="cm-fido-packet-content"><section class="cm-fido-packet-pages"><h1>' . esc_html__('Packet station unavailable', 'cm-fido') . '</h1><p>' . esc_html__('Amateur Radio Packet Mail is currently disabled.', 'cm-fido') . '</p></section></div></main>';
-            get_footer();
+            CM_FIDO_Page_Layout::footer();
             exit;
         }
 
@@ -886,7 +886,7 @@ final class CM_FIDO_Packet_Bulletins
             status_header(404);
         }
         nocache_headers();
-        get_header();
+        CM_FIDO_Page_Layout::header();
         echo '<div class="cm-fido-netmail cm-fido-echomail cm-fido-packet-bulletins">';
         if ($route === 'packet-bulletin-compose') {
             self::render_bulletin_compose();
@@ -900,7 +900,7 @@ final class CM_FIDO_Packet_Bulletins
             self::render_message($area, $message);
         }
         echo '</div>';
-        get_footer();
+        CM_FIDO_Page_Layout::footer();
         exit;
     }
 
