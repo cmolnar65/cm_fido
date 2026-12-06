@@ -7,11 +7,13 @@ final class CM_FIDO_AXIP_Login
     private array $sessions = [];
     private string $localCall;
     private array $station;
+    private string $application;
 
-    public function __construct(string $localCall, array $station)
+    public function __construct(string $localCall, array $station, string $application = '')
     {
         $this->localCall = $localCall;
         $this->station = $station;
+        $this->application = $application;
     }
 
     public function handle(array $frame, array $maps, $socket, string $remote, string $address, bool $verifiedBaseAlias = false, ?callable $reply = null): bool
@@ -46,7 +48,7 @@ final class CM_FIDO_AXIP_Login
             $this->sessions[$call] = [
                 'remote' => $remote, 'socket' => $socket, 'address' => $address, 'send' => $send,
                 'link' => new CM_FIDO_AX25_Link_Engine($this->localCall, 1, ''),
-                'terminal' => new CM_FIDO_Packet_Terminal_Session($this->station, false, $address, true),
+                'terminal' => new CM_FIDO_Packet_Terminal_Session($this->station, false, $address, true, false, $this->application),
                 'close_by' => null,
             ];
         }
@@ -56,7 +58,7 @@ final class CM_FIDO_AXIP_Login
         }
         if ($sabm && $session['link']->isConnected($call)) {
             $session['terminal']->end();
-            $session['terminal'] = new CM_FIDO_Packet_Terminal_Session($this->station, false, $address, true);
+            $session['terminal'] = new CM_FIDO_Packet_Terminal_Session($this->station, false, $address, true, false, $this->application);
             $session['close_by'] = null;
         }
         $terminal = $session['terminal'];
@@ -70,6 +72,16 @@ final class CM_FIDO_AXIP_Login
             unset($this->sessions[$call]);
         }
         return true;
+    }
+
+    public function transportClosed(string $remote): void
+    {
+        foreach ($this->sessions as $call => $session) {
+            if ($session['remote'] === $remote) {
+                $session['terminal']->end();
+                unset($this->sessions[$call]);
+            }
+        }
     }
 
     public function tick(): void

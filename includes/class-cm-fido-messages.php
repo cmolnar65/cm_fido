@@ -220,7 +220,7 @@ final class CM_FIDO_Messages
     /** Load netmail styles only on the plugin's front-end routes. */
     public static function enqueue_assets(): void
     {
-        if (!in_array((string) get_query_var('cm_fido_route'), ['bbs-home', 'packet-home', 'packet-routes', 'packet-nodes', 'packet-node', 'packet-white-pages', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true)) {
+        if (!in_array((string) get_query_var('cm_fido_route'), ['bbs-home', 'packet-home', 'packet-routes', 'packet-nodes', 'packet-node', 'packet-white-pages', 'packet-chat', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true)) {
             return;
         }
         $style_path = CM_FIDO_DIR . 'assets/cm-fido-netmail.css';
@@ -1884,6 +1884,9 @@ final class CM_FIDO_Messages
             echo '<section class="cm-fido-packet-pages cm-fido-packet-communications"><div><p class="cm-fido-packet-section-label">' . esc_html__('Packet station', 'cm-fido') . '</p><h2>' . esc_html__('Communications', 'cm-fido') . '</h2><p>' . esc_html__('Read bulletins carried over the packet network.', 'cm-fido') . '</p></div><div class="cm-fido-packet-page-cards">';
             echo '<a class="cm-fido-packet-page-card" href="' . esc_url(home_url('/cm-fido/packet/bulletins/')) . '"><span class="cm-fido-packet-page-icon" aria-hidden="true">✉</span><span class="cm-fido-packet-page-title">' . esc_html__('Bulletins', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('Browse public packet bulletin areas and messages.', 'cm-fido') . '</span></a>';
             echo '<a class="cm-fido-packet-page-card" href="' . esc_url(home_url('/cm-fido/packet/personal/')) . '"><span class="cm-fido-packet-page-icon" aria-hidden="true">⌑</span><span class="cm-fido-packet-page-title">' . esc_html__('Personal Mail', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('Read private packet messages assigned to your approved callsign.', 'cm-fido') . '</span></a>';
+            if (CM_FIDO_Packet_Chat::enabled()) {
+                echo '<a class="cm-fido-packet-page-card" href="' . esc_url(home_url('/cm-fido/packet/chat/')) . '"><span class="cm-fido-packet-page-title">' . esc_html__('Chat', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('Chat with connected packet and web users.', 'cm-fido') . '</span></a>';
+            }
             echo '<div class="cm-fido-packet-page-card cm-fido-packet-coming-card" aria-disabled="true"><span class="cm-fido-packet-page-icon" aria-hidden="true">⌁</span><span class="cm-fido-packet-page-title">' . esc_html__('NTS', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('National Traffic System messages are not available here yet.', 'cm-fido') . '</span><span class="cm-fido-packet-coming">' . esc_html__('Coming later', 'cm-fido') . '</span></div>';
             echo '</div></section>';
         }

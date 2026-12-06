@@ -1,0 +1,259 @@
+<?php
+declare(strict_types=1);
+
+defined('ABSPATH') || exit;
+
+final class CM_FIDO_Packet_Chat
+{
+    private const SCHEMA = 'cm_fido_packet_chat_schema';
+    private const CLEANUP = 'cm_fido_packet_chat_cleanup';
+
+    public static function init(): void
+    {
+        add_action('init', [self::class, 'routes']);
+        add_action('wp_loaded', [self::class, 'install']);
+        add_action('template_redirect', [self::class, 'page'], 8);
+        add_action('wp_ajax_cm_fido_packet_chat', [self::class, 'ajax']);
+        add_action(self::CLEANUP, [self::class, 'cleanup']);
+    }
+
+    public static function routes(): void
+    {
+        add_rewrite_rule('^cm-fido/packet/chat/?$', 'index.php?cm_fido_route=packet-chat', 'top');
+    }
+
+    public static function enabled(): bool
+    {
+        $system = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
+        $packet = (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
+        return !empty($system['enable_packet_mail']) && !empty($packet['chat_enabled']);
+    }
+
+    private static function table(string $suffix): string
+    {
+        global $wpdb;
+        return $wpdb->prefix . 'cm_fido_chat_' . $suffix;
+    }
+
+    public static function install(): void
+    {
+        if (!self::enabled() || get_option(self::SCHEMA) === '1') {
+            return;
+        }
+        global $wpdb;
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        $charset = $wpdb->get_charset_collate();
+        $sessions = self::table('sessions');
+        $messages = self::table('messages');
+        dbDelta("CREATE TABLE $sessions (
+            session_id char(64) NOT NULL,
+            actor char(64) NOT NULL,
+            label varchar(100) NOT NULL,
+            topic varchar(32) NOT NULL,
+            seen bigint unsigned NOT NULL,
+            PRIMARY KEY  (session_id),
+            KEY seen (seen)
+        ) $charset;");
+        dbDelta("CREATE TABLE $messages (
+            id bigint unsigned NOT NULL AUTO_INCREMENT,
+            sender char(64) NOT NULL,
+            recipient char(64) NOT NULL DEFAULT '',
+            label varchar(100) NOT NULL,
+            topic varchar(32) NOT NULL,
+            body varchar(400) NOT NULL,
+            sent bigint unsigned NOT NULL,
+            PRIMARY KEY  (id),
+            KEY topic_id (topic,id),
+            KEY sender_sent (sender,sent),
+            KEY recipient_id (recipient,id),
+            KEY sent (sent)
+        ) $charset;");
+        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($sessions))) !== $sessions
+            || $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($messages))) !== $messages) {
+            return;
+        }
+        if (!wp_next_scheduled(self::CLEANUP)) {
+            wp_schedule_event(time() + HOUR_IN_SECONDS, 'hourly', self::CLEANUP);
+        }
+        flush_rewrite_rules(false);
+        update_option(self::SCHEMA, '1', false);
+    }
+
+    public static function deactivate(): void
+    {
+        wp_clear_scheduled_hook(self::CLEANUP);
+        delete_option(self::SCHEMA);
+    }
+
+    public static function cleanup(): void
+    {
+        global $wpdb;
+        $wpdb->query($wpdb->prepare('DELETE FROM ' . self::table('sessions') . ' WHERE seen < %d', time() - 60));
+        $wpdb->query($wpdb->prepare('DELETE FROM ' . self::table('messages') . ' WHERE sent < %d', time() - HOUR_IN_SECONDS));
+    }
+
+    public static function topic(string $value): ?string
+    {
+        $value = strtolower(trim($value));
+        return preg_match('/^[a-z0-9][a-z0-9 _-]{0,31}$/D', $value) ? $value : null;
+    }
+
+    public static function label(string $value): string
+    {
+        return wp_html_excerpt(trim(preg_replace('/\p{Cc}/u', '', wp_strip_all_tags(wp_check_invalid_utf8($value)))), 90);
+    }
+
+    public static function actor(int $userId, int $packetId = 0): string
+    {
+        return hash_hmac('sha256', $userId > 0 ? 'wp:' . $userId : 'bpq:' . $packetId, wp_salt('auth'));
+    }
+
+    public static function touch(string $session, string $actor, string $label, string $topic): bool
+    {
+        global $wpdb;
+        return $wpdb->replace(self::table('sessions'), [
+            'session_id' => $session, 'actor' => $actor, 'label' => $label, 'topic' => $topic, 'seen' => time(),
+        ], ['%s', '%s', '%s', '%s', '%d']) !== false;
+    }
+
+    public static function leave(string $session): void
+    {
+        global $wpdb;
+        $wpdb->delete(self::table('sessions'), ['session_id' => $session], ['%s']);
+    }
+
+    public static function presence(): array
+    {
+        global $wpdb;
+        return $wpdb->get_results($wpdb->prepare(
+            'SELECT DISTINCT topic, label, actor FROM ' . self::table('sessions') . ' WHERE seen >= %d ORDER BY topic, label LIMIT 500',
+            time() - 60
+        ), ARRAY_A) ?: [];
+    }
+
+    public static function send(string $sender, string $label, string $topic, string $body, string $recipient = ''): ?string
+    {
+        global $wpdb;
+        $body = trim($body);
+        if ($body === '' || strlen($body) > 400 || !preg_match('//u', $body) || preg_match('/\p{Cc}/u', $body)) {
+            return __('Enter a single line of chat text up to 400 bytes.', 'cm-fido');
+        }
+        if ($recipient !== '' && ($recipient === $sender || !in_array($recipient, array_column(self::presence(), 'actor'), true))) {
+            return __('Choose a different, online chat recipient.', 'cm-fido');
+        }
+        $table = self::table('messages');
+        $now = time();
+        if ((int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $table WHERE sender = %s AND sent >= %d", $sender, $now - 10)) >= 8) {
+            return __('Please wait before sending another message.', 'cm-fido');
+        }
+        if (!$wpdb->insert($table, compact('sender', 'recipient', 'label', 'topic', 'body') + ['sent' => $now], ['%s', '%s', '%s', '%s', '%s', '%d'])) {
+            return __('The message could not be sent.', 'cm-fido');
+        }
+        return null;
+    }
+
+    public static function messages(string $actor, string $topic, int $after, bool $recent = false): array
+    {
+        global $wpdb;
+        $table = self::table('messages');
+        $order = $recent ? 'DESC LIMIT 25' : 'ASC LIMIT 50';
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT id, label, body, IF(recipient = '', 0, 1) AS direct FROM $table
+            WHERE id > %d AND sent >= %d AND ((recipient = '' AND topic = %s)
+                OR (recipient <> '' AND (sender = %s OR recipient = %s))) ORDER BY id $order",
+            $after, time() - HOUR_IN_SECONDS, $topic, $actor, $actor
+        ), ARRAY_A) ?: [];
+        return $recent ? array_reverse($rows) : $rows;
+    }
+
+    private static function post(string $key): string
+    {
+        return isset($_POST[$key]) && is_string($_POST[$key]) ? wp_unslash($_POST[$key]) : '';
+    }
+
+    public static function ajax(): void
+    {
+        if (!is_user_logged_in() || !self::enabled()) {
+            wp_send_json_error(__('Chat is unavailable.', 'cm-fido'), 403);
+        }
+        check_ajax_referer('cm_fido_packet_chat');
+        $tab = self::post('tab');
+        $topic = self::topic(self::post('topic'));
+        if (!preg_match('/^[a-f0-9]{32}$/D', $tab) || $topic === null) {
+            wp_send_json_error(__('Choose a valid topic.', 'cm-fido'), 400);
+        }
+        $user = wp_get_current_user();
+        $profile = CM_FIDO_Packet_Users::terminal_profile((int) $user->ID);
+        $label = $profile ? (string) $profile->callsign : self::label($user->display_name . ' (Web)');
+        $session = hash('sha256', $user->ID . ':' . wp_get_session_token() . ':' . $tab);
+        $actor = self::actor((int) $user->ID);
+        if (!self::touch($session, $actor, $label, $topic)) {
+            wp_send_json_error(__('Chat is temporarily unavailable.', 'cm-fido'), 503);
+        }
+        if (self::post('send') === '1') {
+            $error = self::send($actor, $label, $topic, self::post('body'), self::post('recipient'));
+            if ($error !== null) {
+                wp_send_json_error($error, 400);
+            }
+        }
+        $after = max(0, (int) self::post('after'));
+        wp_send_json_success([
+            'actor' => $actor,
+            'messages' => self::messages($actor, $topic, $after, self::post('recent') === '1'),
+            'presence' => self::presence(),
+        ]);
+    }
+
+    public static function page(): void
+    {
+        if (get_query_var('cm_fido_route') !== 'packet-chat') {
+            return;
+        }
+        if (!is_user_logged_in()) {
+            auth_redirect();
+        }
+        $enabled = self::enabled();
+        status_header($enabled ? 200 : 404);
+        nocache_headers();
+        if ($enabled) {
+            $asset = 'assets/cm-fido-packet-chat.js';
+            wp_enqueue_script('cm-fido-packet-chat', CM_FIDO_URL . $asset, [], (string) filemtime(CM_FIDO_DIR . $asset), true);
+        }
+        CM_FIDO_Page_Layout::header();
+        ?>
+        <main class="cm-fido-packet-home">
+            <a href="<?php echo esc_url(home_url('/cm-fido/packet/')); ?>"><?php esc_html_e('Packet Station', 'cm-fido'); ?></a>
+            <h1><?php esc_html_e('Packet Chat', 'cm-fido'); ?></h1>
+            <?php if ($enabled): ?>
+            <section data-packet-chat data-url="<?php echo esc_url(admin_url('admin-ajax.php')); ?>"
+                data-nonce="<?php echo esc_attr(wp_create_nonce('cm_fido_packet_chat')); ?>"
+                data-tab="<?php echo esc_attr(bin2hex(random_bytes(16))); ?>">
+                <form data-topic-form>
+                    <label><?php esc_html_e('Topic', 'cm-fido'); ?>
+                        <input name="topic" value="General" maxlength="32" list="cm-fido-chat-topics" required>
+                    </label>
+                    <datalist id="cm-fido-chat-topics"></datalist>
+                    <button><?php esc_html_e('Join', 'cm-fido'); ?></button>
+                </form>
+                <h2 data-topic-heading>General</h2>
+                <p data-chat-status role="status"></p>
+                <ul data-messages role="log" style="max-height:40vh;overflow:auto"></ul>
+                <form data-message-form>
+                    <label><?php esc_html_e('Send to', 'cm-fido'); ?>
+                        <select name="recipient"><option value=""><?php esc_html_e('Current topic', 'cm-fido'); ?></option></select>
+                    </label>
+                    <label><?php esc_html_e('Message', 'cm-fido'); ?> <input name="message" maxlength="400" required></label>
+                    <button><?php esc_html_e('Send', 'cm-fido'); ?></button>
+                </form>
+                <h2><?php esc_html_e('Online in this topic', 'cm-fido'); ?></h2>
+                <ul data-users></ul>
+            </section>
+            <?php else: ?>
+                <p><?php esc_html_e('Packet Chat is currently unavailable.', 'cm-fido'); ?></p>
+            <?php endif; ?>
+        </main>
+        <?php
+        CM_FIDO_Page_Layout::footer();
+        exit;
+    }
+}

@@ -986,6 +986,14 @@ function cm_fido_axip_run(array $options): int
         'close_on_disconnect' => false,
     ];
     $interactive_login = new CM_FIDO_AXIP_Login((string) $config['nodecall'], $login_station);
+    $application_logins = [];
+    foreach (['BBS' => 'bbs_appl_call', 'CHAT' => 'chat_appl_call'] as $application => $key) {
+        $destination = (string) ($packet_config[$key] ?? '');
+        if ($destination !== '' && $destination !== strtoupper((string) $config['nodecall'])
+            && ($application !== 'CHAT' || CM_FIDO_Packet_Chat::enabled())) {
+            $application_logins[$destination] = new CM_FIDO_AXIP_Login($destination, $login_station, $application);
+        }
+    }
     $fbb_forwarder = new CM_FIDO_AX25_FBB_Forwarder(
         $bbs_call,
         $send_fbb_text,
@@ -1055,6 +1063,9 @@ function cm_fido_axip_run(array $options): int
         }
         $frames = $tcp->service($read, $write, $peers, microtime(true));
         foreach ($tcp->takeClosed() as $peer_call) {
+            foreach ($application_logins as $application_login) {
+                $application_login->transportClosed('tcp:' . $peer_call);
+            }
             $link_engine->transportClosed($peer_call, $log_link_event);
             if ($transit !== null) {
                 $transit->resetPeer($peer_call);
@@ -1129,6 +1140,35 @@ function cm_fido_axip_run(array $options): int
                 $callsign = $tcp_peer ?? cm_fido_axip_match_map_peer($peers, $source_call, $remote_address, $remote_port, $raw);
                 if ($tcp_peer !== null && $source_call !== $tcp_peer && $source_call !== explode('-', $tcp_peer, 2)[0]) {
                     cm_fido_axip_fail('AX/TCP source callsign did not match the stream’s MAP peer.');
+                }
+                $application_login = $application_logins[$frame['destination']] ?? null;
+                if ($application_login !== null) {
+                    // Addressed login circuits have their own link state and never enter the FBB spool.
+                    $verified_map = $callsign !== null && ($tcp_peer !== null
+                        || in_array($remote_address, (array) $peers[$callsign]['resolved'], true));
+                    if (($callsign !== null || $raw) && !$verified_map) {
+                        cm_fido_axip_fail('Application connection did not match the configured MAP endpoint.');
+                    }
+                    $reply = null;
+                    $remote = $remote_string;
+                    if ($tcp_peer !== null) {
+                        $remote = 'tcp:' . $tcp_peer;
+                        $reply = static function (string $peer, string $data) use ($tcp, $tcp_peer): bool {
+                            return $tcp->send($tcp_peer, $data);
+                        };
+                    } elseif ($raw) {
+                        $remote = 'raw:' . $remote_address;
+                        $reply = static function (string $peer, string $data) use ($listener, $remote_address): bool {
+                            return @socket_sendto($listener['raw_socket'], $data, strlen($data), 0, $remote_address, 0) === strlen($data);
+                        };
+                    }
+                    $application_login->handle($frame, $verified_map ? [] : $peers, $listener['socket'] ?? null,
+                        $remote, $remote_address, false, $reply);
+                    if ($options['once']) {
+                        $application_login->tick();
+                        break 2;
+                    }
+                    continue;
                 }
                 if ($callsign === null && $config['admission'] !== 'static' && $tcp_peer === null
                     && !isset($peers[$source_call]) && $source_call !== strtoupper((string) $config['nodecall'])) {
@@ -1396,6 +1436,9 @@ function cm_fido_axip_run(array $options): int
             $last_forwarding_routes_refresh = $now;
         }
         $interactive_login->tick();
+        foreach ($application_logins as $application_login) {
+            $application_login->tick();
+        }
         $monitor->publish();
         foreach ($learned as $call => $entry) {
             if ($entry['expires'] <= $now && ($terminal_bridge === null || !$terminal_bridge->owns((string) $call))) {

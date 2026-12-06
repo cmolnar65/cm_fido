@@ -52,7 +52,22 @@ Use `?` or `HELP` for help in the current menu. In BBS, `AREA -` returns to pack
 | `FIDO` | Enter FidoNet private netmail and echomail. A guest is prompted to sign in. |
 | `BYE`, `QUIT`, `B`, `Q` | End the local session. |
 
-An approved linked WordPress packet profile is required for `NODES`, `LINKS`, `ROUTES`, `STATS`, `MHEARD`, `MHU`, `MON 1`, and `CONNECT`. The link and route displays depend on the current Port 1 status. The text monitor shows frame headers and lengths. Mail and terminal payloads are excluded. `CHAT` replies that the service is unavailable.
+An approved linked WordPress packet profile is required for `NODES`, `LINKS`, `ROUTES`, `STATS`, `MHEARD`, `MHU`, `MON 1`, and `CONNECT`. The link and route displays depend on the current Port 1 status. The text monitor shows frame headers and lengths. Mail and terminal payloads are excluded. When Packet Chat is enabled, a signed-in terminal user can enter `CHAT [topic]`. Imported BPQ credentials accepted by the terminal are sufficient for chat.
+
+### Packet Chat
+
+Type a message and press Enter to send it to the current topic. The default topic is **General**. The same conversations are available to signed-in WordPress users at `/cm-fido/packet/chat/`.
+
+| Command | Action |
+| --- | --- |
+| `/H` | Show chat commands. |
+| `/U` | List online users in the current topic. |
+| `/T [topic]` | List active topics or join the named topic. |
+| `/S CALL text` | Send a direct message to an online callsign. |
+| `/B` | Return to the node prompt. |
+| `/QUIT` | Disconnect. |
+
+If an administrator configures a separate Port 1 Chat callsign, connecting to it prompts for your terminal login and then opens Chat.
 
 ## BBS — packet personal mail and bulletins
 

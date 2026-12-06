@@ -1,0 +1,106 @@
+(() => {
+    const chat = document.querySelector('[data-packet-chat]');
+    if (!chat) return;
+
+    const topicForm = chat.querySelector('[data-topic-form]');
+    const messageForm = chat.querySelector('[data-message-form]');
+    const message = messageForm.elements.message;
+    const recipient = messageForm.elements.recipient;
+    const messages = chat.querySelector('[data-messages]');
+    const status = chat.querySelector('[data-chat-status]');
+    const users = chat.querySelector('[data-users]');
+    const topics = chat.querySelector('datalist');
+    const heading = chat.querySelector('[data-topic-heading]');
+    let topic = 'general';
+    let after = '0';
+    let recent = true;
+    let busy = false;
+    let submissionError = '';
+
+    function addText(parent, tag, value) {
+        const item = document.createElement(tag);
+        item.textContent = value;
+        parent.append(item);
+    }
+
+    async function refresh({ body, nextTopic } = {}) {
+        if (busy) return;
+        busy = true;
+        const submitButtons = [topicForm, messageForm].map(form => form.querySelector('button'));
+        submitButtons.forEach(button => { button.disabled = true; });
+        const submitting = body !== undefined || nextTopic !== undefined;
+        const changing = nextTopic !== undefined && nextTopic !== topic;
+        if (submitting) submissionError = '';
+        const requestedTopic = changing ? nextTopic : topic;
+        try {
+            const params = new URLSearchParams({
+                action: 'cm_fido_packet_chat',
+                _ajax_nonce: chat.dataset.nonce,
+                tab: chat.dataset.tab,
+                topic: requestedTopic,
+                after: changing ? '0' : after,
+                recent: recent || changing ? '1' : '0',
+            });
+            if (body !== undefined) {
+                params.set('send', '1');
+                params.set('body', body);
+                params.set('recipient', recipient.value);
+            }
+            const reply = await fetch(chat.dataset.url, { method: 'POST', body: params, credentials: 'same-origin' });
+            const result = await reply.json();
+            if (!result.success) throw new Error(result.data || 'Chat is unavailable. Reload to sign in again.');
+            if (changing) {
+                messages.replaceChildren();
+                after = '0';
+                topic = requestedTopic;
+                heading.textContent = topic === 'general' ? 'General' : topic;
+            }
+            if (body !== undefined && message.value === body) message.value = '';
+            const atBottom = messages.scrollHeight - messages.scrollTop <= messages.clientHeight + 32;
+            for (const entry of result.data.messages) {
+                addText(messages, 'li', (Number(entry.direct) ? '[Direct] ' : '') + entry.label + ': ' + entry.body);
+                after = String(entry.id);
+            }
+            while (messages.children.length > 150) messages.firstElementChild.remove();
+            if (atBottom || changing || body !== undefined) messages.scrollTop = messages.scrollHeight;
+            users.replaceChildren();
+            topics.replaceChildren();
+            const activeTopics = new Set(['general']);
+            const availableRecipients = new Map();
+            for (const member of result.data.presence) {
+                activeTopics.add(member.topic);
+                if (member.actor !== result.data.actor) availableRecipients.set(member.actor, member.label);
+                if (member.topic === topic) addText(users, 'li', member.label);
+            }
+            const selectedRecipient = recipient.value;
+            for (const option of Array.from(recipient.options).slice(1)) option.remove();
+            for (const [actor, label] of availableRecipients) recipient.add(new Option(label, actor));
+            if (selectedRecipient && availableRecipients.has(selectedRecipient)) recipient.value = selectedRecipient;
+            if (selectedRecipient && !availableRecipients.has(selectedRecipient)) {
+                recipient.add(new Option('Recipient offline', selectedRecipient));
+                recipient.value = selectedRecipient;
+            }
+            for (const name of activeTopics) addText(topics, 'option', name);
+            recent = false;
+            status.textContent = submissionError;
+        } catch (error) {
+            const notice = error instanceof SyntaxError ? 'Chat is unavailable. Reload to sign in again.' : error.message;
+            if (submitting) submissionError = notice;
+            status.textContent = notice;
+        } finally {
+            busy = false;
+            submitButtons.forEach(button => { button.disabled = false; });
+        }
+    }
+
+    topicForm.addEventListener('submit', event => {
+        event.preventDefault();
+        refresh({ nextTopic: topicForm.elements.topic.value.trim().toLowerCase() });
+    });
+    messageForm.addEventListener('submit', event => {
+        event.preventDefault();
+        refresh({ body: message.value });
+    });
+    refresh();
+    window.setInterval(() => refresh(), 3000);
+})();

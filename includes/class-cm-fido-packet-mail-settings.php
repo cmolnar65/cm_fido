@@ -45,6 +45,10 @@ final class CM_FIDO_Packet_Mail_Settings
             'h_route' => '#NCO.CO.USA.NOAM',
             'redirect_bbs_to_sysop' => 0,
             'bbs_appl_no' => 1,
+            'bbs_appl_call' => '',
+            'chat_appl_no' => 2,
+            'chat_appl_call' => '',
+            'chat_enabled' => 0,
             'streams' => 15,
             'send_system_msgs_to_sysop' => 1,
             'refuse_bulls' => 0,
@@ -578,6 +582,32 @@ final class CM_FIDO_Packet_Mail_Settings
             }
         }
 
+        if (array_key_exists('chat_appl_no', $input)) {
+            $slot = self::bounded_integer($input['chat_appl_no'], 1, 32);
+            if ($slot === null) {
+                add_settings_error(self::OPTION_NAME, 'invalid_chat_slot', __('Chat application number must be between 1 and 32.', 'cm-fido'));
+                return $old;
+            }
+            $clean['chat_appl_no'] = $slot;
+            $clean['chat_enabled'] = self::checkbox_value($input['chat_enabled'] ?? null);
+        }
+        foreach (['bbs_appl_call', 'chat_appl_call'] as $key) {
+            if (!array_key_exists($key, $input)) {
+                continue;
+            }
+            $call = is_string($input[$key]) ? strtoupper(trim($input[$key])) : '!';
+            if ($call !== '' && (!preg_match('/^[A-Z0-9]{1,6}(?:-(?:[1-9]|1[0-5]))?$/D', $call) || $call === $clean['nodecall'])) {
+                add_settings_error(self::OPTION_NAME, 'invalid_application_call', __('Enter a valid application callsign distinct from NODECALL, or leave it blank.', 'cm-fido'));
+                return $old;
+            }
+            $clean[$key] = $call;
+        }
+        if ($clean['chat_enabled'] && ($clean['chat_appl_no'] === $clean['bbs_appl_no']
+            || ($clean['chat_appl_call'] !== '' && $clean['chat_appl_call'] === $clean['bbs_appl_call']))) {
+            add_settings_error(self::OPTION_NAME, 'duplicate_application', __('BBS and Chat must use distinct application numbers and destination callsigns.', 'cm-fido'));
+            return $old;
+        }
+
         $interval = self::bounded_integer($input['idinterval'] ?? null, 0, 1440);
         if ($interval === null) {
             add_settings_error(self::OPTION_NAME, 'invalid_idinterval', __('IDINTERVAL must be between 0 and 1440 minutes; the previous value was kept.', 'cm-fido'));
@@ -805,6 +835,13 @@ final class CM_FIDO_Packet_Mail_Settings
                     <?php self::render_textarea_row('INFOMSG', 'infomsg', $settings['infomsg'], 5, __('Text returned by the node INFO command.', 'cm-fido')); ?>
                 </tbody></table>
 
+                <h2><?php echo esc_html__('Packet Chat', 'cm-fido'); ?></h2>
+                <table class="form-table" role="presentation"><tbody>
+                    <?php self::render_checkbox_row('Enable Packet Chat', 'chat_enabled', $settings['chat_enabled'], __('Allow signed-in users to chat on the packet portal and at the terminal.', 'cm-fido')); ?>
+                    <?php self::render_number_row('Chat APPL No', 'chat_appl_no', $settings['chat_appl_no'], 1, 32, __('BPQ-compatible application slot.', 'cm-fido')); ?>
+                    <?php self::render_text_row('Chat destination', 'chat_appl_call', $settings['chat_appl_call'], 9, __('Optional Port 1 application callsign, for example KO4YAW-2. Blank disables direct Chat access.', 'cm-fido')); ?>
+                </tbody></table>
+
                 <h2><?php echo esc_html__('BBS-wide settings', 'cm-fido'); ?></h2>
                 <p><?php echo esc_html__('These settings apply to the BBS/mail service and are stored separately from Port 1. BBS CALL is derived from the base portion of NODECALL. SYSOP CALL is independent and may be different.', 'cm-fido'); ?></p>
                 <table class="form-table" role="presentation"><tbody>
@@ -817,6 +854,7 @@ final class CM_FIDO_Packet_Mail_Settings
                     <?php self::render_text_row('H Route', 'h_route', $settings['h_route'], 128, __('Hierarchical route advertised or used by BBS mail.', 'cm-fido')); ?>
                     <?php self::render_checkbox_row('Redirect messages to BBS CALL to SYSOP CALL', 'redirect_bbs_to_sysop', $settings['redirect_bbs_to_sysop'], __('Store this policy for BBS message handling.', 'cm-fido')); ?>
                     <?php self::render_number_row('BBS APPL No', 'bbs_appl_no', $settings['bbs_appl_no'], 1, 255, __('BBS application number.', 'cm-fido')); ?>
+                    <?php self::render_text_row('BBS destination', 'bbs_appl_call', $settings['bbs_appl_call'], 9, __('Optional Port 1 application callsign, for example KO4YAW-1. Blank disables direct BBS access.', 'cm-fido')); ?>
                     <?php self::render_number_row('Streams', 'streams', $settings['streams'], 1, 255, __('Maximum BBS streams.', 'cm-fido')); ?>
                     <?php self::render_checkbox_row('Send System Msgs to SYSOP CALL', 'send_system_msgs_to_sysop', $settings['send_system_msgs_to_sysop'], __('Store system-message routing preference.', 'cm-fido')); ?>
                     <?php self::render_checkbox_row('Refuse Bulls', 'refuse_bulls', $settings['refuse_bulls'], __('Store the BBS bulletin refusal setting.', 'cm-fido')); ?>

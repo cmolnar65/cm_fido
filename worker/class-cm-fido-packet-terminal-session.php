@@ -69,6 +69,13 @@ final class CM_FIDO_Packet_Terminal_Session
     private string $loginName = '';
     private int $loginFailures = 0;
     private bool $mail = false;
+    private string $chatSession = '';
+    private string $chatActor = '';
+    private string $chatTopic = 'general';
+    private int $chatAfter = 0;
+    private int $chatNextPoll = 0;
+    private int $chatNextPresence = 0;
+    private string $initialApplication;
     private string $bulletinArea = '';
     private array $whitePagesResults = [];
     private ?array $draft = null;
@@ -104,9 +111,10 @@ final class CM_FIDO_Packet_Terminal_Session
     private ?string $terminalType = null;
     private string $telnetSubnegotiation = '';
 
-    public function __construct(array $station, bool $telnet = true, string $endpoint = '', bool $packet = false, bool $bpqTerm = false)
+    public function __construct(array $station, bool $telnet = true, string $endpoint = '', bool $packet = false, bool $bpqTerm = false, string $initialApplication = '')
     {
         $this->station = $station;
+        $this->initialApplication = $initialApplication;
         $this->telnet = $telnet;
         $this->packet = $packet;
         $this->bpqTerm = $bpqTerm;
@@ -318,7 +326,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->output .= "\x08 \x08";
                 }
             }
-        } elseif (ord($byte) >= 32 && (ord($byte) <= 126 || (($this->loginStage !== '' || $this->draft !== null) && ord($byte) >= 128)) && !$this->lineTooLong) {
+        } elseif (ord($byte) >= 32 && (ord($byte) <= 126 || (($this->loginStage !== '' || $this->draft !== null || $this->chatSession !== '') && ord($byte) >= 128)) && !$this->lineTooLong) {
             if (strlen($this->line) >= 512) {
                 $this->lineTooLong = true;
             } else {
@@ -373,7 +381,14 @@ final class CM_FIDO_Packet_Terminal_Session
         if (!$this->telnet) {
             $this->printLine('');
         }
-        if ($this->fidoLogin) {
+        if ($this->initialApplication !== '') {
+            $application = $this->initialApplication;
+            $this->initialApplication = '';
+            $this->dispatchNode($application, '');
+            if (!$this->closing) {
+                $this->prompt();
+            }
+        } elseif ($this->fidoLogin) {
             $this->fidoLogin = false;
             $this->openFido();
             $this->prompt();
@@ -396,6 +411,13 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function dispatch(string $line): void
     {
+        if ($this->chatSession !== '') {
+            $this->dispatchChat($line);
+            if (!$this->closing) {
+                $this->prompt();
+            }
+            return;
+        }
         if (is_resource($this->remote)) {
             if (strcasecmp(trim($line), '/DISCONNECT') === 0) {
                 $this->closeRemote();
@@ -448,7 +470,9 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printLine(self::NODE_HELP);
                 $this->printLine('MHEARD port [callsign pattern] shows elapsed time. MHU port [callsign pattern] shows UTC.');
                 $this->printLine('MON 1 monitors Port 1 frame headers. MON OFF stops monitoring.');
-                $this->printLine('HELP or ? shows these commands. CHAT is not available.');
+                if (CM_FIDO_Packet_Chat::enabled()) {
+                    $this->printLine('CHAT [topic] - Join packet chat');
+                }
                 return;
             case 'FIDO':
                 if ($this->userId === 0 && $this->packetId === 0) {
@@ -505,7 +529,15 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printLine($users ? "Active terminal users:\n" . implode("\n", $users) : 'No active terminal users reported.');
                 return;
             case 'CHAT':
-                $this->printLine('CHAT is not available.');
+                if (!CM_FIDO_Packet_Chat::enabled()) {
+                    $this->printLine('CHAT is not available.');
+                    return;
+                }
+                if ($this->userId === 0 && $this->packetId === 0) {
+                    $this->printLine('Sign in to use CHAT.');
+                    return;
+                }
+                $this->joinChat($argument === '' ? 'general' : $argument);
                 return;
             case 'CONNECT':
             case 'NC':
@@ -540,6 +572,115 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->printLine(in_array($command, self::NODE_PENDING, true)
             ? 'This node command is not available on this station.'
             : 'Unknown node command. Enter ? for help.');
+    }
+
+    private function joinChat(string $name): void
+    {
+        $topic = CM_FIDO_Packet_Chat::topic($name);
+        if ($topic === null) {
+            $this->printLine('Use a topic of up to 32 letters, numbers, spaces, hyphens or underscores.');
+            return;
+        }
+        $session = $this->chatSession ?: bin2hex(random_bytes(32));
+        $actor = CM_FIDO_Packet_Chat::actor($this->userId, $this->packetId);
+        if (!CM_FIDO_Packet_Chat::touch($session, $actor, $this->callsign, $topic)) {
+            $this->printLine('Chat is temporarily unavailable.');
+            return;
+        }
+        $this->chatSession = $session;
+        $this->chatActor = $actor;
+        $this->chatTopic = $topic;
+        $this->chatAfter = 0;
+        $this->chatNextPresence = time() + 15;
+        $this->printLine('Joined ' . ($topic === 'general' ? 'General' : $topic) . '. Enter /H for chat commands.');
+        $this->readChat(true);
+    }
+
+    private function dispatchChat(string $line): void
+    {
+        $line = trim($line);
+        if ($line === '') {
+            return;
+        }
+        if ($line[0] !== '/') {
+            $error = CM_FIDO_Packet_Chat::send($this->chatActor, $this->callsign, $this->chatTopic, $line);
+            if ($error !== null) {
+                $this->printLine($error);
+            }
+            return;
+        }
+        [$command, $argument] = array_pad(preg_split('/ +/', $line, 2), 2, '');
+        switch (strtoupper($command)) {
+            case '/H':
+            case '/?':
+                $this->printLine('/U users, /T [topic] topics or join, /S CALL text, /B return to node, /QUIT disconnect');
+                break;
+            case '/U':
+                $names = [];
+                foreach (CM_FIDO_Packet_Chat::presence() as $entry) {
+                    if ($entry['topic'] === $this->chatTopic) {
+                        $names[] = $entry['label'];
+                    }
+                }
+                $this->printLine('Online: ' . implode(', ', $names));
+                break;
+            case '/T':
+                if ($argument !== '') {
+                    $this->joinChat($argument);
+                    break;
+                }
+                $topics = array_column(CM_FIDO_Packet_Chat::presence(), 'topic');
+                $this->printLine('Topics: ' . implode(', ', array_unique(array_merge(['general'], $topics))));
+                break;
+            case '/S':
+                [$call, $body] = array_pad(preg_split('/ +/', trim($argument), 2), 2, '');
+                $recipients = [];
+                foreach (CM_FIDO_Packet_Chat::presence() as $entry) {
+                    if (strcasecmp($entry['label'], $call) === 0) {
+                        $recipients[$entry['actor']] = true;
+                    }
+                }
+                if (count($recipients) !== 1) {
+                    $this->printLine('Enter one online callsign. Use /S CALL text.');
+                    break;
+                }
+                $error = CM_FIDO_Packet_Chat::send($this->chatActor, $this->callsign, $this->chatTopic, $body, (string) array_key_first($recipients));
+                if ($error !== null) {
+                    $this->printLine($error);
+                }
+                break;
+            case '/B':
+                $this->leaveChat();
+                break;
+            case '/QUIT':
+                $this->leaveChat();
+                $this->printLine('73');
+                $this->closing = true;
+                break;
+            default:
+                $this->printLine('Unknown chat command. Enter /H for help.');
+        }
+    }
+
+    private function readChat(bool $recent = false): void
+    {
+        $this->chatNextPoll = time() + 2;
+        $messages = CM_FIDO_Packet_Chat::messages($this->chatActor, $this->chatTopic, $this->chatAfter, $recent);
+        foreach ($messages as $entry) {
+            $this->printLine((empty($entry['direct']) ? '' : '[Direct] ') . $entry['label'] . ': ' . $entry['body']);
+            $this->chatAfter = (int) $entry['id'];
+        }
+        if ($messages && !$recent) {
+            $this->prompt();
+        }
+    }
+
+    private function leaveChat(): void
+    {
+        if ($this->chatSession !== '') {
+            CM_FIDO_Packet_Chat::leave($this->chatSession);
+            $this->chatSession = '';
+        }
     }
 
     private function fidoOwner(): ?array
@@ -1222,6 +1363,7 @@ final class CM_FIDO_Packet_Terminal_Session
 
     public function end(): void
     {
+        $this->leaveChat();
         $this->recordPort2Heard();
         $this->closeRemote();
         if ($this->presenceId !== '') {
@@ -1233,6 +1375,21 @@ final class CM_FIDO_Packet_Terminal_Session
     public function tick(): void
     {
         $this->refreshPresence();
+        if ($this->chatSession !== '' && !$this->closing) {
+            $now = time();
+            if ($now >= $this->chatNextPresence) {
+                $this->chatNextPresence = $now + 15;
+                if (!CM_FIDO_Packet_Chat::enabled()
+                    || !CM_FIDO_Packet_Chat::touch($this->chatSession, $this->chatActor, $this->callsign, $this->chatTopic)) {
+                    $this->leaveChat();
+                    $this->printLine('CHAT is not available.');
+                    $this->prompt();
+                }
+            }
+            if ($this->chatSession !== '' && $now >= $this->chatNextPoll && $this->output === '' && $this->line === '') {
+                $this->readChat();
+            }
+        }
         if (($this->awaitingIdentity && time() - $this->lastInput >= 5)
             || ($this->loginStage !== '' && time() - $this->lastInput >= 60)) {
             $this->closing = true;
@@ -1334,6 +1491,10 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function prompt(): void
     {
+        if ($this->chatSession !== '') {
+            $this->output .= 'CHAT> ';
+            return;
+        }
         $this->output .= $this->fido ? 'FIDO> ' : ($this->mail ? 'de ' . $this->station['bbs'] . '> ' : $this->station['node'] . '} ');
     }
 }
