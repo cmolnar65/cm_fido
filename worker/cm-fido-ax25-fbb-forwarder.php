@@ -206,7 +206,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 $state['remote_sid'] = (string) $match[1];
                 continue;
             }
-            if ($state['phase'] === 'waiting_prompt' && preg_match('/^de\s+[^>]{1,64}>/i', $line)) {
+            if ($state['phase'] === 'waiting_prompt' && preg_match('/^(?:[A-Z0-9-]{1,9}\s+)?de\s+[A-Z0-9-]{1,9}(?:\s+BBS)?>/i', $line)) {
                 if (!(($this->sendText)($peer, $this->sid . "\r"))) {
                     unset($state);
                     $this->fail($peer, 'sid_send_failed');

@@ -499,7 +499,7 @@ final class CM_FIDO_Packet_Bulletins
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="cm-fido-axip-cleanup-form">';
         wp_nonce_field('cm_fido_cleanup_axip_spool');
         echo '<input type="hidden" name="action" value="cm_fido_cleanup_axip_spool" />';
-        echo '<p>' . esc_html__('Clean safe old records: temporary files older than one hour, processed debug records older than seven days, and recognized beacons, L3RTT probes, or handled control frames older than 24 hours. Records tied to an active FBB session and uncertain frames are kept.', 'cm-fido') . '</p>';
+        echo '<p>' . esc_html__('Clean safe old records: temporary files older than one hour, processed debug records older than seven days, and confirmed L3RTT and XID frames immediately, and other recognized beacons or handled control frames older than 24 hours. Records tied to an active FBB session and uncertain frames are kept.', 'cm-fido') . '</p>';
         submit_button(__('Clean safe old records', 'cm-fido'), 'secondary', 'submit', false);
         echo '</form>';
 
@@ -571,13 +571,15 @@ final class CM_FIDO_Packet_Bulletins
             } elseif (preg_match('/^([0-9]{14}-[a-f0-9]{16})\.json$/D', $name, $matches)) {
                 $record = self::read_axip_spool_record($directory, $name);
                 $received = is_array($record) ? strtotime((string) ($record['received_at'] ?? '')) : false;
-                if (!is_array($record) || $received === false || $now - $received < DAY_IN_SECONDS) {
+                if (!is_array($record)) {
                     continue;
                 }
                 $id = $matches[1];
-                if (is_array($session_protection)
-                    && !self::axip_record_is_session_protected($record, $id, $session_protection)
-                    && self::axip_record_is_safe_old_frame($record)) {
+                if (self::axip_record_is_safe_old_frame($record, true)
+                    || ($received !== false && $now - $received >= DAY_IN_SECONDS
+                        && is_array($session_protection)
+                        && !self::axip_record_is_session_protected($record, $id, $session_protection)
+                        && self::axip_record_is_safe_old_frame($record))) {
                     $remove = true;
                 }
             }
@@ -636,7 +638,7 @@ final class CM_FIDO_Packet_Bulletins
     }
 
     /** Only stale frames known to be non-mail beacons or handled link controls are removed. */
-    private static function axip_record_is_safe_old_frame(array $record): bool
+    private static function axip_record_is_safe_old_frame(array $record, bool $control_only = false): bool
     {
         $frame = base64_decode((string) ($record['frame_base64'] ?? ''), true);
         $decoded = is_string($frame) ? self::decode_ax25_frame($frame) : null;
@@ -651,6 +653,9 @@ final class CM_FIDO_Packet_Bulletins
         $pid = $decoded['pid'];
         if (CM_FIDO_AXIP_Spool_Control::is_disposable($frame, $control, $address_count, $destination, $local_call)) {
             return true;
+        }
+        if ($control_only) {
+            return false;
         }
         if ($destination === 'ID' && ($control & 0x03) === 0x03) {
             return true;
