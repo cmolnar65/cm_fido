@@ -744,7 +744,7 @@ function cm_fido_binkp_send_data_bytes($stream, string $bytes): void
 function cm_fido_binkp_claim_outbound_packets(array $remote_akas, array $system, array $peer, bool $authenticated): array
 {
     global $wpdb;
-    if (!class_exists('CM_FIDO_BinkP_Client')) {
+    if (!class_exists('CM_FIDO_BinkP_Client') || !class_exists('CM_FIDO_Messages')) {
         return [];
     }
     $canonical_akas = [];
@@ -794,20 +794,37 @@ function cm_fido_binkp_claim_outbound_packets(array $remote_akas, array $system,
         if (count($packets) >= CM_FIDO_BINKP_MAX_SESSION_FILES) {
             break;
         }
-        $group_rows = array_slice($group_rows, 0, 100);
         $messages = [];
+        $sendable_rows = [];
         foreach ($group_rows as $row) {
+            $recipient = cm_fido_binkp_canonical_address((string) $row->recipient_address);
+            $subject = CM_FIDO_Messages::outgoing_wire_subject(
+                (string) $row->subject,
+                (string) $row->recipient_address,
+                $authenticated && $recipient === $transport
+            );
+            if ($subject === null) {
+                continue;
+            }
+            $sendable_rows[] = $row;
             $messages[] = [
                 'recipient_address' => (string) $row->recipient_address,
                 'message_address' => (string) ($row->message_address ?? ''),
                 'to_name' => (string) $row->to_name,
                 'from_name' => (string) $row->from_name,
-                'subject' => (string) $row->subject,
+                'subject' => $subject,
                 'body' => (string) $row->body,
                 'msgid' => (string) $row->msgid,
                 'crash_direct' => (string) ($row->delivery_mode ?? 'normal') === 'crash_direct',
             ];
+            if (count($sendable_rows) === 100) {
+                break;
+            }
         }
+        if ($sendable_rows === []) {
+            continue;
+        }
+        $group_rows = $sendable_rows;
         try {
             $packet = CM_FIDO_BinkP_Client::build_packet([
                 'address' => $transport,

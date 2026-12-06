@@ -688,15 +688,10 @@ final class CM_FIDO_Messages
                 self::finish_outgoing((int) $claimed_row->id, 'failed', __('The WordPress sender account no longer exists.', 'cm-fido'));
                 continue;
             }
-            $subject = (string) $claimed_row->subject;
-            if ($subject === self::AREFIX_SUBJECT_MARKER) {
-                $areafix_node = self::find_enabled_node((string) $claimed_row->recipient_address);
-                $areafix_password = trim((string) ($areafix_node['areafix_password'] ?? ''));
-                if ($areafix_password === '') {
-                    self::finish_outgoing((int) $claimed_row->id, 'failed', __('The saved AreaFix password is no longer available for this peer.', 'cm-fido'));
-                    continue;
-                }
-                $subject = $areafix_password;
+            $subject = self::outgoing_wire_subject((string) $claimed_row->subject, (string) $claimed_row->recipient_address);
+            if ($subject === null) {
+                self::finish_outgoing((int) $claimed_row->id, 'failed', __('The saved AreaFix password is no longer available for this peer.', 'cm-fido'));
+                continue;
             }
             $messages[] = [
                 'recipient_address' => self::canonical_aka((string) ($claimed_row->recipient_address ?? '')) ?: (string) ($claimed_row->next_hop_address ?: $claimed_row->remote_address),
@@ -1105,6 +1100,20 @@ final class CM_FIDO_Messages
         $value = wp_strip_all_tags($value, true);
         $value = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $value) ?? '';
         return trim(preg_replace('/\s+/', ' ', $value) ?? '');
+    }
+
+    /** Resolve a queued subject for packet generation. Null means it cannot be sent. */
+    public static function outgoing_wire_subject(string $subject, string $recipient_address, bool $allow_areafix = true): ?string
+    {
+        if ($subject !== self::AREFIX_SUBJECT_MARKER) {
+            return $subject;
+        }
+        if (!$allow_areafix) {
+            return null;
+        }
+        $node = self::find_enabled_node($recipient_address);
+        $password = trim((string) ($node['areafix_password'] ?? ''));
+        return $password !== '' ? $password : null;
     }
 
     /** Keep the private AreaFix credential marker readable without exposing the password. */
