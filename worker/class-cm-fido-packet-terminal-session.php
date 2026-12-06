@@ -86,6 +86,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private bool $afterCr = false;
     private int $telnetState = 0;
     private int $negotiation = 0;
+    private bool $telnetEcho = false;
 
     public function __construct(array $station, bool $telnet = true, string $endpoint = '', bool $packet = false, bool $bpqTerm = false)
     {
@@ -98,7 +99,7 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->awaitingIdentity = !$telnet && !$packet && !$bpqTerm;
         if ($telnet || $packet || $bpqTerm) {
             if ($telnet) {
-                $this->output = "\xFF\xFB\x03"; // WILL SUPPRESS-GO-AHEAD
+                $this->output = "\xFF\xFB\x03\xFF\xFB\x01"; // WILL SUPPRESS-GO-AHEAD, WILL ECHO
             }
             $this->loginStage = 'username';
             if (!$bpqTerm) {
@@ -186,7 +187,12 @@ final class CM_FIDO_Packet_Terminal_Session
                 }
                 break;
             case 2:
-                if ($this->negotiation === 253 && $byte !== 3 && !($byte === 1 && $this->loginStage === 'password')) {
+                if ($byte === 1 && $this->negotiation === 253) {
+                    $this->telnetEcho = true;
+                } elseif ($byte === 1 && $this->negotiation === 254 && $this->telnetEcho) {
+                    $this->telnetEcho = false;
+                    $this->output .= "\xFF\xFC\x01";
+                } elseif ($this->negotiation === 253 && $byte !== 3) {
                     $this->output .= "\xFF\xFC" . chr($byte);
                 } elseif ($this->negotiation === 251) {
                     $this->output .= "\xFF\xFE" . chr($byte);
@@ -229,8 +235,12 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->lineTooLong = false;
             return;
         }
+        $echo = $this->telnetEcho && $this->loginStage !== 'password';
         if ($byte === "\r" || $byte === "\n") {
             $this->afterCr = $byte === "\r";
+            if ($this->telnet) {
+                $this->output .= "\r\n";
+            }
             if ($this->lineTooLong) {
                 if ($this->loginStage !== '') {
                     $this->loginFailed();
@@ -251,12 +261,20 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->line = '';
             $this->lineTooLong = false;
         } elseif ($byte === "\x08" || $byte === "\x7F") {
-            $this->line = substr($this->line, 0, -1);
+            if ($this->line !== '') {
+                $this->line = substr($this->line, 0, -1);
+                if ($echo) {
+                    $this->output .= "\x08 \x08";
+                }
+            }
         } elseif (ord($byte) >= 32 && (ord($byte) <= 126 || (($this->loginStage !== '' || $this->draft !== null) && ord($byte) >= 128)) && !$this->lineTooLong) {
             if (strlen($this->line) >= 512) {
                 $this->lineTooLong = true;
             } else {
                 $this->line .= $byte;
+                if ($echo) {
+                    $this->output .= $byte;
+                }
             }
         }
     }
@@ -277,9 +295,6 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($this->loginStage === 'username') {
             $this->loginName = trim($line);
             $this->loginStage = 'password';
-            if ($this->telnet) {
-                $this->output .= "\xFF\xFB\x01"; // Tell the client to suppress local echo.
-            }
             if (!$this->bpqTerm) {
                 $this->output .= 'Password: ';
             }
@@ -295,7 +310,6 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->loginFailed();
             return;
         }
-        $this->restoreTelnetEcho();
         $this->loginName = $this->loginStage = '';
         $this->userId = $account['user_id'];
         $this->callsign = $account['callsign'];
@@ -304,27 +318,21 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->loginStage = 'bpq-marker';
             return;
         }
-        $this->printLine('');
+        if (!$this->telnet) {
+            $this->printLine('');
+        }
         $this->greet();
     }
 
     private function loginFailed(): void
     {
-        $this->restoreTelnetEcho();
         $this->loginName = '';
-        $this->printLine("\nLogin incorrect.");
+        $this->printLine($this->telnet ? 'Login incorrect.' : "\nLogin incorrect.");
         if ($this->bpqTerm || ++$this->loginFailures >= 3) {
             $this->closing = true;
         } else {
             $this->loginStage = 'username';
             $this->output .= 'Login: ';
-        }
-    }
-
-    private function restoreTelnetEcho(): void
-    {
-        if ($this->telnet && $this->loginStage === 'password') {
-            $this->output .= "\xFF\xFC\x01";
         }
     }
 
