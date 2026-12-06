@@ -952,12 +952,22 @@ function cm_fido_axip_run(array $options): int
                     $source_call = (string) $frame['source'];
                     $base_event['source_callsign'] = $source_call;
                     $callsign = cm_fido_axip_match_map_peer($peers, $source_call, $remote_address, $remote_port);
-                    if ($callsign === null || !isset($peers[$callsign])) {
-                        if ($interactive_login->handle($frame, $peers, $listener['socket'], $remote_string, $remote_address)) {
+                    // LinBPQ can initiate a user circuit with its base callsign
+                    // while its configured node SSID keeps a separate AX.25 link.
+                    $verified_base_alias = $callsign !== null && $source_call !== $callsign
+                        && $source_call === explode('-', $callsign, 2)[0]
+                        && $frame['destination'] === strtoupper((string) $config['nodecall'])
+                        && (int) $frame['address_count'] === 2;
+                    if ($verified_base_alias || $callsign === null || !isset($peers[$callsign])) {
+                        if ($interactive_login->handle($frame, $peers, $listener['socket'], $remote_string, $remote_address, $verified_base_alias)) {
                             if ($options['once']) {
                                 $interactive_login->tick();
                                 break 2;
                             }
+                            continue;
+                        }
+                        if ($verified_base_alias) {
+                            // A stray base-callsign control frame must not change the node link.
                             continue;
                         }
                         cm_fido_axip_fail('AX.25 source call did not match an enabled UDP MAP peer or a unique endpoint-verified basecall alias.');

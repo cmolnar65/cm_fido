@@ -14,7 +14,7 @@ final class CM_FIDO_AXIP_Login
         $this->station = $station;
     }
 
-    public function handle(array $frame, array $maps, $socket, string $remote, string $address): bool
+    public function handle(array $frame, array $maps, $socket, string $remote, string $address, bool $verifiedBaseAlias = false): bool
     {
         $call = (string) $frame['source'];
         if ($frame['destination'] !== $this->localCall || (int) $frame['address_count'] !== 2 || $call === $this->localCall) {
@@ -22,7 +22,7 @@ final class CM_FIDO_AXIP_Login
         }
         $base = explode('-', $call, 2)[0];
         foreach (array_keys($maps) as $configured) {
-            if (explode('-', $configured, 2)[0] === $base) {
+            if ($configured === $call || (!$verifiedBaseAlias && explode('-', $configured, 2)[0] === $base)) {
                 return false;
             }
         }

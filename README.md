@@ -328,9 +328,9 @@ Connect with `ssh -p 8022 cm-fido-terminal@your-host` (use the saved port if dif
 
 Port 1 monitoring requires an approved linked packet profile. The monitor shows callsigns, direction, control and PID values, and frame lengths for configured MAP activity. Credentials, mail bodies, terminal payloads, and non-MAP login sessions are excluded. TX, control, NODES, and UI-only filters apply. Sessions on **FBBPORT** send credentials without encryption.
 
-### Interactive login for non-MAP AX/IP stations
+### Interactive login over AX/IP
 
-A direct AX.25 connection addressed to the configured NODECALL from a station outside the MAP table starts an isolated terminal login. Use the same username and password rules as Telnet. These sessions have separate limits and never enter the MAP, FBB forwarding, route advertisement, or packet spool paths. AX/IP does not encrypt credentials.
+A direct AX.25 connection addressed to the configured NODECALL from a station outside the MAP table starts an isolated terminal login. An endpoint-verified base callsign can also start an interactive login separately from its configured MAP callsign with an SSID, for example `KO4YAW` alongside `KO4YAW-15`. The configured node uses its full MAP callsign for forwarding. Use the same username and password rules as Telnet. These sessions have separate limits and never enter the MAP, FBB forwarding, route advertisement, or packet spool paths. AX/IP does not encrypt credentials.
 
 A linked, approved WordPress user with Manage Options can see the BBS sysop menu. `FWD` reviews forwarding partners and `EU callsign` reviews user flags. Administrative changes are made in WordPress. Unlinked imported accounts and linked non-admin users get user-level commands.
 
