@@ -18,7 +18,7 @@ final class CM_FIDO_KISS_TCP
     private float $deadline = 0;
     private float $nextAttempt = 0;
     private int $retryDelay = 1;
-    private string $parameters = '';
+    private string $output = '';
     private string $frame = '';
     private bool $inFrame = false;
     private bool $escaped = false;
@@ -148,6 +148,9 @@ final class CM_FIDO_KISS_TCP
             $socket = @socket_import_stream($this->socket);
             if ($socket !== false) {
                 @socket_set_option($socket, SOL_SOCKET, SO_KEEPALIVE, 1);
+                if (defined('TCP_NODELAY')) {
+                    @socket_set_option($socket, SOL_TCP, TCP_NODELAY, 1);
+                }
                 foreach (['TCP_KEEPIDLE' => 30, 'TCP_KEEPINTVL' => 10, 'TCP_KEEPCNT' => 3] as $key => $seconds) {
                     if (defined($key)) {
                         @socket_set_option($socket, SOL_TCP, constant($key), $seconds);
@@ -170,8 +173,7 @@ final class CM_FIDO_KISS_TCP
                 5 => $port['fulldup'],
             ];
             foreach ($values as $command => $value) {
-                $data = chr(($channel << 4) | $command) . chr($value);
-                $this->parameters .= "\xC0" . strtr($data, ["\xC0" => "\xDB\xDC", "\xDB" => "\xDB\xDD"]) . "\xC0";
+                $this->queue($channel, $command, chr($value), $now);
             }
         }
         $this->deadline = $now + 5;
@@ -187,18 +189,52 @@ final class CM_FIDO_KISS_TCP
         if ($bytes !== '') {
             $this->decode($bytes, $receive);
         }
-        if ($this->parameters === '') {
+        if ($this->output === '') {
             return;
         }
-        $written = @fwrite($this->socket, $this->parameters);
+        $written = @fwrite($this->socket, $this->output);
         if ($written === false || ($written === 0 && $now >= $this->deadline)) {
-            $this->retry($now, 'KISS parameter write failed or timed out.');
+            $this->retry($now, 'TCP KISS write failed or timed out.');
             return;
         }
-        $this->parameters = substr($this->parameters, $written);
+        $this->output = substr($this->output, $written);
         if ($written > 0) {
             $this->deadline = $now + 5;
         }
+    }
+
+    public function connected(): bool
+    {
+        return $this->state === 'connected';
+    }
+
+    public function sendFrame(int $channel, string $frame): bool
+    {
+        if (strlen($frame) < 15 || strlen($frame) > 4095) {
+            return false;
+        }
+        // Reserve room for supervisory and control frames during a data burst.
+        if ((ord($frame[14]) & 1) === 0 && strlen($this->output) > 8192) {
+            return false;
+        }
+        return $this->queue($channel, 0, $frame, hrtime(true) / 1e9);
+    }
+
+    private function queue(int $channel, int $command, string $payload, float $now): bool
+    {
+        if (!$this->connected() || !isset($this->channels[$channel]) || !empty($this->channels[$channel]['listen_only'])) {
+            return false;
+        }
+        $data = chr(($channel << 4) | $command) . $payload;
+        $packet = "\xC0" . strtr($data, ["\xC0" => "\xDB\xDC", "\xDB" => "\xDB\xDD"]) . "\xC0";
+        if (strlen($this->output) + strlen($packet) > 16384) {
+            return false;
+        }
+        if ($this->output === '') {
+            $this->deadline = $now + 5;
+        }
+        $this->output .= $packet;
+        return true;
     }
 
     private function decode(string $bytes, callable $receive): void
@@ -271,7 +307,7 @@ final class CM_FIDO_KISS_TCP
         }
         $this->socket = null;
         $this->inFrame = $this->escaped = false;
-        $this->frame = $this->parameters = '';
+        $this->frame = $this->output = '';
     }
 
     public function close(): void

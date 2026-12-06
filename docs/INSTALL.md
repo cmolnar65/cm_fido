@@ -252,7 +252,15 @@ sudo journalctl -u cm-fido-kiss -n 30 --no-pager
 
 The unit creates `/var/lib/cm-fido-kiss` for the service account. Keep the worker and WordPress on accounts that can share read access to the status file. To relocate state, define `CM_FIDO_KISS_STATE_DIR` in `wp-config.php` and provide a writable directory outside the web root. The command-line `--state-dir` override is for running a standalone worker when a separate state path is needed.
 
-Open the port card for the current connection state and resolved address, or read `/var/lib/cm-fido-kiss/status.json`. Frame counters start at worker startup. Each logical port has its own append-only `mheard-port-<port>.jsonl` file with UTC timestamps, source and destination callsigns, and digipeater path. The history survives worker restarts and has no automatic expiration. The worker receives AX.25 and can send standard KISS parameter commands on eligible channels. Connected-mode operation, terminal port integration, and RF forwarding are later stages.
+Open the port card for the current connection state and resolved address, or read `/var/lib/cm-fido-kiss/status.json`. Frame counters start at worker startup. Each logical port has its own append-only `mheard-port-<port>.jsonl` file with UTC timestamps, source and destination callsigns, and digipeater path. The history survives worker restarts and has no automatic expiration. The worker receives AX.25 and can send standard KISS parameter commands on eligible channels. The status file also lists active direct AX.25 links and their outstanding and queued frames. RF forwarding and terminal commands for the new ports are later stages.
+
+### Direct AX.25 on KISS ports
+
+Each enabled KISS port with **Listen only** off uses the configured **NODECALL** and its own modulo-8 link engine. The engine uses the card's **PACLEN**, **MAXFRAME**, **FRACK**, **RESPTIME**, and **RETRIES**. AX.25 timers use a monotonic clock. FRACK starts when the worker queues a frame for the modem. Dire Wolf controls channel access and PTT, so allow for modem queueing and RF turnaround when setting FRACK.
+
+After installing the updated service unit, run `sudo systemctl daemon-reload` and restart `cm-fido-kiss`. The unit creates an owner-only Unix socket at `/run/cm-fido-kiss/port-<number>.sock` for each transmit-capable port. A manual worker can use `CM_FIDO_KISS_SOCKET_DIR` to select an existing private directory. Its default is the state directory.
+
+The local socket uses a single newline-terminated request. Send the remote callsign to start a direct connection, or `LISTEN CALLSIGN` to wait for a direct connection from that specific station. Wait for `OK` before sending application bytes. `ERR` indicates failure. Unclaimed RF connections are logged through MHEARD and have no local application attached. These private sockets are for the service account. WordPress and terminal port selection will be integrated separately.
 
 ## WordPress administration screens
 

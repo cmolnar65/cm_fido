@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/cm-fido-ax25-frame.php';
 require_once __DIR__ . '/class-cm-fido-kiss-tcp.php';
+require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
+require_once __DIR__ . '/class-cm-fido-ax25-terminal-bridge.php';
 
 if (PHP_SAPI !== 'cli') {
     exit(1);
@@ -60,7 +62,7 @@ function cm_fido_kiss_last_heard(string $file, int $port): ?array
     return null;
 }
 
-function cm_fido_kiss_receive(string $directory, array &$ports, int $port, string $bytes): void
+function cm_fido_kiss_receive(string $directory, array &$ports, int $port, string $bytes): ?array
 {
     $state = &$ports[$port];
     try {
@@ -68,20 +70,22 @@ function cm_fido_kiss_receive(string $directory, array &$ports, int $port, strin
         $frame = cm_fido_ax25_inspect_frame($bytes);
     } catch (RuntimeException $error) {
         $state['rejected_frames']++;
-        return;
+        return null;
     }
     $state['received_frames']++;
-    $frame['received_at'] = gmdate('c');
-    $frame['port'] = $port;
-    $frame['channel'] = $state['channel'];
-    unset($frame['frame']);
-    $state['last_heard'] = $frame;
-    $error = cm_fido_kiss_append($directory . '/mheard-port-' . $port . '.jsonl', $frame)
+    $record = $frame;
+    $record['received_at'] = gmdate('c');
+    $record['port'] = $port;
+    $record['channel'] = $state['channel'];
+    unset($record['frame']);
+    $state['last_heard'] = $record;
+    $error = cm_fido_kiss_append($directory . '/mheard-port-' . $port . '.jsonl', $record)
         ? null : 'Could not append to the MHEARD log.';
     if ($error !== null && $state['mheard_error'] === null) {
         cm_fido_kiss_log('mheard_write_failed', ['port' => $port, 'error' => $error]);
     }
     $state['mheard_error'] = $error;
+    return $frame;
 }
 
 function cm_fido_kiss_run(array $options): void
@@ -148,6 +152,50 @@ function cm_fido_kiss_run(array $options): void
         $connections[$endpoint] = new CM_FIDO_KISS_TCP($first['host'], $first['tcpport'], $channels);
     }
 
+    $packet = (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
+    $local = preg_replace('/-0$/D', '', strtoupper(trim((string) ($packet['nodecall'] ?? ''))));
+    $validCall = preg_match('/^[A-Z0-9]{1,6}(?:-(?:[1-9]|1[0-5]))?$/D', $local) === 1;
+    $socketDirectory = realpath(getenv('CM_FIDO_KISS_SOCKET_DIR') ?: $directory);
+    $circuits = [];
+    foreach ($groups as $endpoint => $channels) {
+        foreach ($channels as $channel => $port) {
+            $number = $port['portnum'];
+            $ports[$number]['links'] = [];
+            if (!empty($port['listen_only'])) {
+                continue;
+            }
+            if (!$validCall || $socketDirectory === false || !is_dir($socketDirectory)
+                || !is_writable($socketDirectory) || $socketDirectory === $root
+                || strpos($socketDirectory, $root . DIRECTORY_SEPARATOR) === 0) {
+                cm_fido_kiss_log('direct_link_unavailable', ['port' => $number, 'error' => 'Set NODECALL and a writable socket directory outside WordPress.']);
+                continue;
+            }
+            $path = $socketDirectory . '/port-' . $number . '.sock';
+            try {
+                $timeout = (int) ceil($port['frack'] * ($port['retries'] + 1) / 1000) + 5;
+                $bridge = new CM_FIDO_AX25_Terminal_Bridge($path, true, max(30, $timeout));
+            } catch (RuntimeException $error) {
+                cm_fido_kiss_log('direct_link_unavailable', ['port' => $number, 'error' => $error->getMessage()]);
+                continue;
+            }
+            $link = new CM_FIDO_AX25_Link_Engine($local, $number, '', false, false, '', 240, false,
+                $port['frack'], $port['retries'], 300, [], $port);
+            $connection = $connections[$endpoint];
+            $circuits[$number] = [
+                'endpoint' => $endpoint,
+                'path' => $path,
+                'bridge' => $bridge,
+                'link' => $link,
+                'send' => static function (string $peer, string $frame) use ($connection, $channel): bool {
+                    return $connection->sendFrame($channel, $frame);
+                },
+                'log' => static function (array $event) use ($number): void {
+                    cm_fido_kiss_log($event['event'], ['port' => $number] + $event);
+                },
+            ];
+        }
+    }
+
     $stop = false;
     if (function_exists('pcntl_async_signals')) {
         pcntl_async_signals(true);
@@ -157,8 +205,28 @@ function cm_fido_kiss_run(array $options): void
         pcntl_signal(SIGTERM, $handler);
         pcntl_signal(SIGINT, $handler);
     }
-    $receive = static function (int $port, string $bytes) use ($directory, &$ports): void {
-        cm_fido_kiss_receive($directory, $ports, $port, $bytes);
+    $receive = static function (int $port, string $bytes) use ($directory, $local, &$ports, $circuits): void {
+        $frame = cm_fido_kiss_receive($directory, $ports, $port, $bytes);
+        if ($frame === null || !isset($circuits[$port]) || $frame['destination'] !== $local || $frame['address_count'] !== 2) {
+            return;
+        }
+        $circuit = $circuits[$port];
+        $peer = $frame['source'];
+        $bridge = $circuit['bridge'];
+        if (!$bridge->owns($peer)) {
+            return;
+        }
+        $link = $circuit['link'];
+        $wasConnected = $link->isConnected($peer);
+        $reset = $wasConnected && $link->kissHasTraffic($peer) && ($frame['control'] & 0xEF) === 0x2F;
+        $link->handle($frame, $peer, $circuit['send'], $circuit['log'], [$bridge, 'information']);
+        $connected = $link->isConnected($peer);
+        if ($reset || $connected !== $wasConnected) {
+            $bridge->linkChanged($peer, $connected, $reset);
+            if ($reset) {
+                $link->releaseTerminalPeer($peer, $circuit['send'], $circuit['log']);
+            }
+        }
     };
 
     $nextStatus = 0.0;
@@ -168,7 +236,16 @@ function cm_fido_kiss_run(array $options): void
         do {
             foreach ($connections as $endpoint => $connection) {
                 $now = hrtime(true) / 1e9;
+                $wasConnected = $connection->connected();
                 $connection->tick($now, $receive);
+                if ($wasConnected && !$connection->connected()) {
+                    foreach ($groups[$endpoint] as $port) {
+                        $number = $port['portnum'];
+                        if (isset($circuits[$number])) {
+                            $circuits[$number]['link']->resetKissTransport();
+                        }
+                    }
+                }
                 $status = $connection->status($now);
                 $previous = $groupStatus[$endpoint] ?? [];
                 if (($previous['connection_state'] ?? null) !== $status['connection_state']
@@ -176,6 +253,13 @@ function cm_fido_kiss_run(array $options): void
                     cm_fido_kiss_log('tcp_state', $status);
                 }
                 $groupStatus[$endpoint] = $status;
+            }
+            foreach ($circuits as $port => $circuit) {
+                $link = $circuit['link'];
+                $bridge = $circuit['bridge'];
+                $link->tick($circuit['send'], $circuit['log']);
+                $bridge->tick($link, [], [], $circuit['send'], $circuit['log'], null, $local);
+                $ports[$port]['links'] = $link->kissLinkStatus();
             }
             $now = hrtime(true) / 1e9;
             if ($now >= $nextStatus || $stop) {
@@ -205,6 +289,9 @@ function cm_fido_kiss_run(array $options): void
     } finally {
         foreach ($connections as $connection) {
             $connection->close();
+        }
+        foreach ($circuits as $circuit) {
+            @unlink($circuit['path']);
         }
         fclose($lock);
         cm_fido_kiss_log('worker_stopped');

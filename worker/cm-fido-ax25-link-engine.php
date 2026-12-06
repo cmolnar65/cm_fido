@@ -1,8 +1,10 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/class-cm-fido-ax25-kiss-window.php';
+
 /**
- * AX.25 connected-mode engine for direct AX/IP MAP peers.
+ * AX.25 connected-mode engine for direct AX/IP and TCP KISS circuits.
  *
  * It handles modulo-8 SABM/UA, DISC, I and supervisory frames, plus a bounded
  * stop-and-wait path for opt-in INP3 RTT control messages. Application
@@ -25,9 +27,11 @@ final class CM_FIDO_AX25_Link_Engine
     private $maxConnectRetries;
     private $reconnectDelay;
     private $netromCrosslinkPeers;
+    private array $kiss;
 
-    public function __construct(string $localCall, int $portNumber, string $statusPath, bool $allowInp3 = false, bool $enableInp3 = false, string $nodeAlias = '', int $probeInterval = 240, bool $autoConnect = false, int $frackMilliseconds = 5000, int $maxConnectRetries = 5, int $reconnectDelay = 300, array $netromCrosslinkPeers = [])
+    public function __construct(string $localCall, int $portNumber, string $statusPath, bool $allowInp3 = false, bool $enableInp3 = false, string $nodeAlias = '', int $probeInterval = 240, bool $autoConnect = false, int $frackMilliseconds = 5000, int $maxConnectRetries = 5, int $reconnectDelay = 300, array $netromCrosslinkPeers = [], array $kiss = [])
     {
+        $this->kiss = $kiss;
         $this->localCall = self::normalizeCall($localCall);
         $this->portNumber = max(1, min(255, $portNumber));
         $this->statusPath = $statusPath;
@@ -37,8 +41,8 @@ final class CM_FIDO_AX25_Link_Engine
         $this->nodeAlias = substr(trim($nodeAlias), 0, 6);
         $this->probeInterval = max(60, min(3600, $probeInterval));
         $this->autoConnect = $autoConnect;
-        $this->frackMilliseconds = max(100, min(60000, $frackMilliseconds));
-        $this->maxConnectRetries = max(0, min(20, $maxConnectRetries));
+        $this->frackMilliseconds = $kiss !== [] ? (int) $kiss['frack'] : max(100, min(60000, $frackMilliseconds));
+        $this->maxConnectRetries = $kiss !== [] ? (int) $kiss['retries'] : max(0, min(20, $maxConnectRetries));
         $this->reconnectDelay = max(10, min(86400, $reconnectDelay));
         $this->netromCrosslinkPeers = array_values(array_unique(array_filter(array_map(
             static function ($peer): string { return self::normalizeCall((string) $peer); },
@@ -128,6 +132,9 @@ final class CM_FIDO_AX25_Link_Engine
             $link['netrom_outbound_acknowledged_at'] = '';
             $link['pending_i_netrom'] = false;
             $link['netrom_frames_received'] = 0;
+            if ($this->kiss !== []) {
+                $link['kiss_window'] = $this->newKissWindow();
+            }
             $log(['event' => 'ax25_link_connected', 'peer' => $peerCall, 'direction' => 'outbound', 'port' => $this->portNumber]);
             unset($link);
             return;
@@ -186,6 +193,22 @@ final class CM_FIDO_AX25_Link_Engine
             $link['next_inp3_probe'] = microtime(true) + 2.0;
             $this->reply($peerCall, $link, 0x63 | ($pollFinal ? 0x10 : 0), $send, $log);
             unset($link);
+            return;
+        }
+
+        if ($this->kiss !== [] && ($link['kiss_window'] ?? null) !== null && $link['state'] === 'connected') {
+            if (($control & 1) === 0 || ($control & 3) === 1) {
+                $valid = $link['kiss_window']->receive($raw, $this->clock(),
+                    static function (string $bytes) use ($onInformation, $peerCall): void {
+                        if ($onInformation !== null) {
+                            $onInformation($peerCall, $bytes);
+                        }
+                    });
+                if (!$valid) {
+                    $this->releaseTerminalPeer($peerCall, $send, $log);
+                    $log(['event' => 'kiss_invalid_ack', 'peer' => $peerCall]);
+                }
+            }
             return;
         }
 
@@ -391,6 +414,9 @@ final class CM_FIDO_AX25_Link_Engine
     public function terminalQueueReady(string $peerCall): bool
     {
         $link = $this->links[self::normalizeCall($peerCall)] ?? [];
+        if ($this->kiss !== []) {
+            return ($link['state'] ?? '') === 'connected' && isset($link['kiss_window']) && $link['kiss_window']->ready();
+        }
         return ($link['state'] ?? '') === 'connected' && count($link['application_queue'] ?? []) < 16;
     }
 
@@ -420,7 +446,7 @@ final class CM_FIDO_AX25_Link_Engine
         if (is_array($link) && in_array(($link['state'] ?? ''), ['connecting', 'connected'], true)) {
             return true;
         }
-        $this->startConnection($peerCall, microtime(true), $send, $log);
+        $this->startConnection($peerCall, $this->clock(), $send, $log);
         return ($this->links[$peerCall]['state'] ?? '') === 'connecting';
     }
 
@@ -430,6 +456,9 @@ final class CM_FIDO_AX25_Link_Engine
         $peerCall = self::normalizeCall($peerCall);
         if ($peerCall === '' || $bytes === '' || ($this->links[$peerCall]['state'] ?? '') !== 'connected') {
             return false;
+        }
+        if ($this->kiss !== []) {
+            return $this->links[$peerCall]['kiss_window']->queue($bytes);
         }
         foreach (str_split($bytes, 180) as $chunk) {
             $this->links[$peerCall]['application_queue'][] = "\xF0" . $chunk;
@@ -483,6 +512,10 @@ final class CM_FIDO_AX25_Link_Engine
     /** Run connection and link timers and, when enabled, originate an INP3 probe. */
     public function tick(callable $send, callable $log, array $peerCalls = [], array $scheduledPeers = []): void
     {
+        if ($this->kiss !== []) {
+            $this->tickKiss($send, $log);
+            return;
+        }
         $now = microtime(true);
         if ($this->autoConnect) {
             foreach ($peerCalls as $configuredCall) {
@@ -585,6 +618,91 @@ final class CM_FIDO_AX25_Link_Engine
         unset($link);
     }
 
+    private function clock(): float
+    {
+        return $this->kiss === [] ? microtime(true) : hrtime(true) / 1e9;
+    }
+
+    private function newKissWindow(): CM_FIDO_AX25_KISS_Window
+    {
+        return new CM_FIDO_AX25_KISS_Window((int) $this->kiss['maxframe'], (int) $this->kiss['paclen'],
+            $this->frackMilliseconds / 1000, (int) $this->kiss['resptime'] / 1000, $this->maxConnectRetries);
+    }
+
+    private function kissSender(string $peer, callable $send): callable
+    {
+        return function (int $control, string $payload, bool $command) use ($peer, $send): bool {
+            $header = self::encodeAddress($peer, false, $command) . self::encodeAddress($this->localCall, true, !$command);
+            return $send($peer, $header . chr($control) . $payload);
+        };
+    }
+
+    private function addFcs(string $body): string
+    {
+        if ($this->kiss !== []) {
+            return $body;
+        }
+        $fcs = (~cm_fido_axip_crc($body)) & 0xFFFF;
+        return $body . chr($fcs & 0xFF) . chr(($fcs >> 8) & 0xFF);
+    }
+
+    public function applicationReadLimit(): int
+    {
+        return $this->kiss === [] ? 180 : min(180, (int) $this->kiss['paclen'] * 4);
+    }
+
+    public function resetKissTransport(): void
+    {
+        if ($this->kiss !== []) {
+            $this->links = [];
+        }
+    }
+
+    public function kissHasTraffic(string $peer): bool
+    {
+        return isset($this->links[$peer]['kiss_window']) && $this->links[$peer]['kiss_window']->hadInformation();
+    }
+
+    public function kissLinkStatus(): array
+    {
+        $rows = [];
+        foreach ($this->links as $peer => $link) {
+            $rows[] = [
+                'peer' => (string) $peer, 'state' => $link['state'], 'direction' => $link['direction'],
+                'outstanding' => isset($link['kiss_window']) ? $link['kiss_window']->pending() : 0,
+                'queued' => isset($link['kiss_window']) ? $link['kiss_window']->queued() : 0,
+            ];
+        }
+        return $rows;
+    }
+
+    private function tickKiss(callable $send, callable $log): void
+    {
+        $now = $this->clock();
+        foreach ($this->links as $call => &$link) {
+            $peer = (string) $call;
+            if ($link['state'] === 'connecting') {
+                if ($now - $link['connect_sent_at'] >= $this->frackMilliseconds / 1000) {
+                    if ($link['connect_retries'] >= $this->maxConnectRetries) {
+                        $log(['event' => 'ax25_link_initiation_exhausted', 'peer' => $peer]);
+                        unset($this->links[$call]);
+                    } elseif ($send($peer, $this->buildCommandFrame($peer, 0x3F))) {
+                        $link['connect_retries']++;
+                        $link['connect_sent_at'] = $now;
+                    }
+                }
+            } elseif ($link['state'] === 'connected') {
+                if (!$link['kiss_window']->tick($now, $this->kissSender($peer, $send))) {
+                    $log(['event' => 'ax25_information_timeout', 'peer' => $peer]);
+                    $this->releaseTerminalPeer($peer, $send, $log);
+                }
+            } else {
+                unset($this->links[$call]);
+            }
+        }
+        unset($link);
+    }
+
     private function startConnection(string $peerCall, float $now, callable $send, callable $log): void
     {
         $link = $this->emptyLink();
@@ -603,6 +721,9 @@ final class CM_FIDO_AX25_Link_Engine
             $log(['event' => 'ax25_link_initiation_sent', 'peer' => $peerCall, 'port' => $this->portNumber]);
         } else {
             $log(['event' => 'ax25_link_initiation_send_failed', 'peer' => $peerCall, 'retry' => 0]);
+            if ($this->kiss !== []) {
+                return;
+            }
         }
         $this->links[$peerCall] = $link;
     }
@@ -650,6 +771,9 @@ final class CM_FIDO_AX25_Link_Engine
         $link['application_queue'] = [];
         $link['connect_sent_at'] = null;
         $link['next_connect_at'] = null;
+        if ($this->kiss !== []) {
+            $link['kiss_window'] = $this->newKissWindow();
+        }
         return $link;
     }
 
@@ -933,8 +1057,7 @@ final class CM_FIDO_AX25_Link_Engine
         $destination = self::encodeAddress($peerCall, false, false);
         $source = self::encodeAddress($this->localCall, true, true);
         $body = $destination . $source . chr($control & 0xFF);
-        $fcs = (~cm_fido_axip_crc($body)) & 0xFFFF;
-        return $body . chr($fcs & 0xFF) . chr(($fcs >> 8) & 0xFF);
+        return $this->addFcs($body);
     }
 
     private function buildCommandFrame(string $peerCall, int $control): string
@@ -942,8 +1065,7 @@ final class CM_FIDO_AX25_Link_Engine
         $destination = self::encodeAddress($peerCall, false, true);
         $source = self::encodeAddress($this->localCall, true, false);
         $body = $destination . $source . chr($control & 0xFF);
-        $fcs = (~cm_fido_axip_crc($body)) & 0xFFFF;
-        return $body . chr($fcs & 0xFF) . chr(($fcs >> 8) & 0xFF);
+        return $this->addFcs($body);
     }
 
     private static function encodeAddress(string $callsign, bool $last, bool $command): string

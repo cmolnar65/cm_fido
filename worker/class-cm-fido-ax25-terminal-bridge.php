@@ -10,9 +10,13 @@ final class CM_FIDO_AX25_Terminal_Bridge
     private array $clients = [];
     private array $owners = [];
     private int $lastCircuitId = 0;
+    private bool $directKiss;
+    private int $connectTimeout;
 
-    public function __construct(string $path)
+    public function __construct(string $path, bool $directKiss = false, int $connectTimeout = 45)
     {
+        $this->directKiss = $directKiss;
+        $this->connectTimeout = $connectTimeout;
         if (is_link($path) || (file_exists($path) && (filetype($path) !== 'socket' || !unlink($path)))) {
             throw new RuntimeException('Cannot replace the Port 1 terminal socket.');
         }
@@ -23,6 +27,11 @@ final class CM_FIDO_AX25_Terminal_Bridge
             throw new RuntimeException('Cannot open the Port 1 terminal socket: ' . $error);
         }
         stream_set_blocking($this->listener, false);
+    }
+
+    private function clock(): float
+    {
+        return $this->directKiss ? hrtime(true) / 1e9 : time();
     }
 
     public function owns(string $peer): bool
@@ -43,7 +52,7 @@ final class CM_FIDO_AX25_Terminal_Bridge
         }
         if (strlen($this->clients[$key]['output']) + strlen($bytes) > 65536) {
             $this->clients[$key]['closing'] = true;
-            $this->clients[$key]['deadline'] = time() + 5;
+            $this->clients[$key]['deadline'] = $this->clock() + 5;
         } elseif (!$this->clients[$key]['closing']) {
             $this->clients[$key]['output'] .= $bytes;
         }
@@ -63,9 +72,10 @@ final class CM_FIDO_AX25_Terminal_Bridge
             }
             unset($this->owners[$peer]);
             $client['closing'] = true;
-            $client['deadline'] = time() + 5;
+            $client['deadline'] = $this->clock() + 5;
         } elseif (!$client['connected']) {
             $client['connected'] = true;
+            $client['listening'] = false;
             $client['output'] = "OK\n" . $client['output'];
         }
     }
@@ -116,7 +126,7 @@ final class CM_FIDO_AX25_Terminal_Bridge
             } else {
                 $this->clients[(int) $socket] = [
                     'socket' => $socket, 'peer' => '', 'input' => '', 'output' => '',
-                    'connected' => false, 'closing' => false, 'deadline' => time() + 45, 'netrom' => null,
+                    'connected' => false, 'closing' => false, 'deadline' => $this->clock() + $this->connectTimeout, 'netrom' => null, 'listening' => false,
                 ];
             }
         }
@@ -136,20 +146,20 @@ final class CM_FIDO_AX25_Terminal_Bridge
                         $client['output'] = 'ERR ' . ($circuit->error ?: 'NET/ROM circuit closed') . "\n";
                     }
                     $client['closing'] = true;
-                    $client['deadline'] = time() + 5;
+                    $client['deadline'] = $this->clock() + 5;
                 }
             }
             if ($client['closing'] && $circuit !== null && $circuit->hasCloseReply()) {
                 $circuit->tick($links);
             }
-            if (!$client['closing'] && !$client['connected'] && time() >= $client['deadline']) {
+            if (!$client['closing'] && !$client['connected'] && $this->clock() >= $client['deadline']) {
                 $client['output'] = "ERR Connection timed out\n";
                 $client['closing'] = true;
             }
             if (!$client['closing'] && $peer !== '' && isset($scheduled[$peer])) {
                 $client['closing'] = true;
-                $client['deadline'] = time() + 5;
-            } elseif (!$client['closing'] && $peer !== '' && !$links->isConnected($peer) && !$links->isConnecting($peer)) {
+                $client['deadline'] = $this->clock() + 5;
+            } elseif (!$client['closing'] && $peer !== '' && !$client['listening'] && !$links->isConnected($peer) && !$links->isConnecting($peer)) {
                 $this->linkChanged($peer, false);
             }
             if (!$client['closing'] && $peer !== '' && !$client['connected']) {
@@ -170,7 +180,7 @@ final class CM_FIDO_AX25_Terminal_Bridge
             }
 
             if (!$client['closing'] && ($circuit !== null ? $circuit->ready() : ($peer === '' || ($client['connected'] && $links->terminalQueueReady($peer))))) {
-                $bytes = @fread($client['socket'], $circuit !== null ? 159 : ($peer === '' ? 64 : 180));
+                $bytes = @fread($client['socket'], $circuit !== null ? 159 : ($peer === '' ? 64 : $links->applicationReadLimit()));
                 if ($bytes === false || ($bytes === '' && feof($client['socket']))) {
                     $client['closing'] = true;
                     $client['output'] = '';
@@ -179,7 +189,9 @@ final class CM_FIDO_AX25_Terminal_Bridge
                 } elseif ($bytes !== '' && $peer === '') {
                     $client['input'] .= $bytes;
                     if (strpos($client['input'], "\n") !== false || strlen($client['input']) >= 32) {
-                        $parts = preg_split('/ +/', trim($client['input']), 2);
+                        $request = trim($client['input']);
+                        $listen = $this->directKiss && strpos($request, 'LISTEN ') === 0;
+                        $parts = preg_split('/ +/', $listen ? trim(substr($request, 7)) : $request, 2);
                         $target = preg_replace('/-0$/D', '', $parts[0]);
                         $user = preg_replace('/-0$/D', '', $parts[1] ?? explode('-', $local, 2)[0]);
                         if (!preg_match('/^[A-Z0-9]{1,6}(?:-(?:[1-9]|1[0-5]))?$/D', $target)
@@ -193,17 +205,19 @@ final class CM_FIDO_AX25_Terminal_Bridge
                         while (in_array($index, $slots, true)) {
                             $index++;
                         }
-                        $client['netrom'] = $local !== '' ? $this->startNetrom($links, $target, $user, $nodes !== null ? $nodes() : [], $local, $index) : null;
+                        $client['netrom'] = !$this->directKiss && $local !== '' ? $this->startNetrom($links, $target, $user, $nodes !== null ? $nodes() : [], $local, $index) : null;
                         if ($client['netrom'] !== null) {
                             continue;
                         }
-                        if (!isset($peers[$target]) || isset($scheduled[$target]) || isset($this->owners[$target])
+                        if ((!$this->directKiss && !isset($peers[$target])) || ($this->directKiss && $target === $local)
+                            || isset($scheduled[$target]) || isset($this->owners[$target])
                             || $links->isConnected($target) || $links->isConnecting($target)
-                            || !$links->connectPeer($target, $send, $log)) {
+                            || (!$listen && !$links->connectPeer($target, $send, $log))) {
                             $client['output'] = "ERR Peer unavailable for a terminal connection\n";
                             $client['closing'] = true;
                         } else {
                             $client['peer'] = $target;
+                            $client['listening'] = $listen;
                             $this->owners[$target] = $key;
                         }
                     }
@@ -213,7 +227,7 @@ final class CM_FIDO_AX25_Terminal_Bridge
             }
 
             if ($client['closing'] && (($client['output'] === '' && ($circuit === null || !$circuit->hasCloseReply()))
-                || time() >= $client['deadline'])) {
+                || $this->clock() >= $client['deadline'])) {
                 if ($circuit !== null) {
                     $circuit->disconnect($links);
                 }

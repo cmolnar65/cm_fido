@@ -10,6 +10,9 @@ Group=www-data
 UMask=0027
 StateDirectory=cm-fido-kiss
 StateDirectoryMode=0750
+RuntimeDirectory=cm-fido-kiss
+RuntimeDirectoryMode=0700
+Environment=CM_FIDO_KISS_SOCKET_DIR=/run/cm-fido-kiss
 Environment=WP_ROOT=/var/www/wordpress
 Environment=WP_SERVER_NAME=example.com
 ExecStart=/usr/bin/php /var/www/wordpress/wp-content/plugins/cm_fido/worker/cm-fido-kiss-worker.php
