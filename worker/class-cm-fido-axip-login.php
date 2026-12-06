@@ -1,0 +1,109 @@
+<?php
+declare(strict_types=1);
+
+/** Temporary AX.25 links for interactive callers outside the configured MAP table. */
+final class CM_FIDO_AXIP_Login
+{
+    private array $sessions = [];
+    private string $localCall;
+    private array $station;
+
+    public function __construct(string $localCall, array $station)
+    {
+        $this->localCall = $localCall;
+        $this->station = $station;
+    }
+
+    public function handle(array $frame, array $maps, $socket, string $remote, string $address): bool
+    {
+        $call = (string) $frame['source'];
+        if ($frame['destination'] !== $this->localCall || (int) $frame['address_count'] !== 2 || $call === $this->localCall) {
+            return false;
+        }
+        $base = explode('-', $call, 2)[0];
+        foreach (array_keys($maps) as $configured) {
+            if (explode('-', $configured, 2)[0] === $base) {
+                return false;
+            }
+        }
+        $sabm = (((int) $frame['control'] & 0xEF) === 0x2F);
+        if (!isset($this->sessions[$call])) {
+            if (!$sabm || count($this->sessions) >= 26 || $address === '' || $remote === '') {
+                return false;
+            }
+            $atAddress = 0;
+            foreach ($this->sessions as $session) {
+                if ($session['address'] === $address) {
+                    $atAddress++;
+                }
+            }
+            if ($atAddress >= 4) {
+                return false;
+            }
+            $send = static function (string $peer, string $datagram) use ($socket, $remote): bool {
+                return @stream_socket_sendto($socket, $datagram, 0, $remote) === strlen($datagram);
+            };
+            $this->sessions[$call] = [
+                'remote' => $remote, 'socket' => $socket, 'address' => $address, 'send' => $send,
+                'link' => new CM_FIDO_AX25_Link_Engine($this->localCall, 1, ''),
+                'terminal' => new CM_FIDO_Packet_Terminal_Session($this->station, false, $address, true),
+                'close_by' => null,
+            ];
+        }
+        $session = &$this->sessions[$call];
+        if ($session['remote'] !== $remote || $session['socket'] !== $socket) {
+            return false;
+        }
+        if ($sabm && $session['link']->isConnected($call)) {
+            $session['terminal']->closeRemote();
+            $session['terminal'] = new CM_FIDO_Packet_Terminal_Session($this->station, false, $address, true);
+            $session['close_by'] = null;
+        }
+        $terminal = $session['terminal'];
+        $session['link']->handle($frame, $call, $session['send'], [self::class, 'discardLog'],
+            static function (string $peer, string $bytes) use ($terminal): void {
+                $terminal->receive($bytes);
+            }
+        );
+        if (!$session['link']->isConnected($call)) {
+            $terminal->closeRemote();
+            unset($this->sessions[$call]);
+        }
+        return true;
+    }
+
+    public function tick(): void
+    {
+        foreach ($this->sessions as $call => &$session) {
+            $terminal = $session['terminal'];
+            $link = $session['link'];
+            $terminal->tick();
+            if (time() - $terminal->lastInput >= 900) {
+                $terminal->closing = true;
+            }
+            if ($terminal->output !== '' && $link->terminalQueueReady($call)) {
+                $chunk = substr($terminal->output, 0, 180);
+                if ($link->sendApplication($call, $chunk)) {
+                    $terminal->output = substr($terminal->output, strlen($chunk));
+                }
+            }
+            $link->tick($session['send'], [self::class, 'discardLog']);
+            if ($terminal->closing && $session['close_by'] === null) {
+                $session['close_by'] = time() + 15;
+            }
+            if (!$link->isConnected($call)
+                || ($terminal->closing && $terminal->output === '' && $link->disconnectPeer($call, $session['send'], [self::class, 'discardLog'], true))
+                || ($session['close_by'] !== null && time() >= $session['close_by'])) {
+                $link->releaseTerminalPeer($call, $session['send'], [self::class, 'discardLog']);
+                $terminal->closeRemote();
+                unset($this->sessions[$call]);
+            }
+        }
+        unset($session);
+    }
+
+    public static function discardLog(array $event): void
+    {
+        // The temporary login transport never logs or spools terminal traffic.
+    }
+}

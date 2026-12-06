@@ -18,6 +18,10 @@ const CM_FIDO_AXIP_SPOOL_CLEANUP_INTERVAL = 900;
 
 require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
 require_once __DIR__ . '/class-cm-fido-ax25-terminal-bridge.php';
+require_once __DIR__ . '/class-cm-fido-packet-terminal-auth.php';
+require_once __DIR__ . '/class-cm-fido-packet-terminal-data.php';
+require_once __DIR__ . '/class-cm-fido-packet-terminal-session.php';
+require_once __DIR__ . '/class-cm-fido-axip-login.php';
 require_once __DIR__ . '/cm-fido-ax25-fbb-receiver.php';
 require_once __DIR__ . '/cm-fido-ax25-fbb-forwarder.php';
 require_once __DIR__ . '/cm-fido-netrom-route-engine.php';
@@ -828,6 +832,17 @@ function cm_fido_axip_run(array $options): int
     };
     $fbb_receiver = new CM_FIDO_AX25_FBB_Receiver((string) $config['nodecall'], $spool, $send_fbb_text, $log_link_event);
     $bbs_call = explode('-', strtoupper((string) $config['nodecall']), 2)[0];
+    $packet_config = (array) get_option('cm_fido_packet_mail_config', []);
+    $login_station = [
+        'node' => ($config['nodealias'] !== '' ? $config['nodealias'] . ':' : '') . $config['nodecall'],
+        'bbs' => $bbs_call,
+        'welcome' => (string) ($packet_config['ctext'] ?? ''),
+        'info' => (string) ($packet_config['infomsg'] ?? ''),
+        'port_id' => (string) ($packet_config['port2']['port_id'] ?? 'Telnet Server'),
+        'version' => (string) CM_FIDO_VERSION,
+        'close_on_disconnect' => false,
+    ];
+    $interactive_login = new CM_FIDO_AXIP_Login((string) $config['nodecall'], $login_station);
     $fbb_forwarder = new CM_FIDO_AX25_FBB_Forwarder(
         $bbs_call,
         $send_fbb_text,
@@ -926,6 +941,13 @@ function cm_fido_axip_run(array $options): int
                     $base_event['source_callsign'] = $source_call;
                     $callsign = cm_fido_axip_match_map_peer($peers, $source_call, $remote_address, $remote_port);
                     if ($callsign === null || !isset($peers[$callsign])) {
+                        if ($interactive_login->handle($frame, $peers, $listener['socket'], $remote_string, $remote_address)) {
+                            if ($options['once']) {
+                                $interactive_login->tick();
+                                break 2;
+                            }
+                            continue;
+                        }
                         cm_fido_axip_fail('AX.25 source call did not match an enabled UDP MAP peer or a unique endpoint-verified basecall alias.');
                     }
                     $peer = &$peers[$callsign];
@@ -1067,6 +1089,7 @@ function cm_fido_axip_run(array $options): int
             $scheduled_peers = $fbb_forwarder->scheduledPeers($forwarding_routes, $peer_calls);
             $last_forwarding_routes_refresh = $now;
         }
+        $interactive_login->tick();
         if ($terminal_bridge !== null) {
             $terminal_bridge->tick($link_engine, $peers, $scheduled_peers + $fbb_forwarder->activePeers(), $send_link_frame, $log_link_event);
         }

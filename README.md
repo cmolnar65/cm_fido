@@ -286,9 +286,9 @@ The worker also recognizes `BBS` (case-insensitive) on an established connected-
 
 Save **Packet Mail Settings → Port 2: Telnet Server** and set a valid **NODECALL** in the general settings. Copy `worker/cm-fido-telnet.service` to `/etc/systemd/system/cm-fido-telnet.service` and adjust the WordPress root, plugin path, host name, and service account for the server. Run `sudo systemctl daemon-reload` and `sudo systemctl enable --now cm-fido-telnet`. Restart the service after updating its settings. Use `journalctl -u cm-fido-telnet` for startup and session events.
 
-The service listens on `TCPPORT`, with IPv4 bind address `0.0.0.0` by default. Set `CM_FIDO_TELNET_BIND` in the service environment to select another IPv4 or IPv6 address. Each guest gets an independent terminal state. Once `MAXSESSIONS` is reached, new clients receive a busy response. Idle sessions expire after 15 minutes. With `LOGGING` enabled, the journal records session open, close, and capacity events without recording terminal input.
+The service listens on `TCPPORT`, with IPv4 bind address `0.0.0.0` by default. Set `CM_FIDO_TELNET_BIND` in the service environment to select another IPv4 or IPv6 address. Each caller gets an independent terminal state. Once `MAXSESSIONS` is reached, new clients receive a busy response. Idle sessions expire after 15 minutes. With `LOGGING` enabled, the journal records session open, close, and capacity events without recording terminal input.
 
-Enter `?` at the node prompt, `BBS` to enter the mail menu, and `?` there for the BBS command list. `NODE` returns to the node, and `BYE` closes the terminal. BBS expert mode is session-local. The Telnet worker currently offers guest menus and station information. Private mail, packet topology, and node connections are available to approved packet users through mapped SSH keys. BPQTermTCP and CMS remain deferred.
+Enter `?` at the node prompt, `BBS` to enter the mail menu, and `?` there for the BBS command list. `NODE` returns to the node, and `BYE` closes the terminal. BBS expert mode is session-local. Telnet asks for a username and password before showing the menu. Use the imported BPQ callsign or the approved linked WordPress username. The imported packet password and the linked WordPress password are both accepted when available. Telnet carries credentials in cleartext over the network; use SSH where you need encrypted transport. An approved imported identity without a linked WordPress account gets user-level menus without access to private WordPress mail. BPQTermTCP and CMS remain deferred.
 
 ### Enable SSH on Port 2
 
@@ -301,6 +301,12 @@ sudo sh worker/setup-cm-fido-ssh.sh /path/to/operator.pub
 The setup reads **SSHPRT** from WordPress and starts a dedicated `cm-fido-ssh` service with its own host key. It provisions the `cm-fido-terminal` account for key-only menu access and installs a drop-in for the Telnet worker's local bridge. The host's existing SSH service keeps its configuration. Pass an authorized-keys file containing one public key per line to replace the terminal's key list. Run setup again without a key file after changing **SSHPRT** or if you need to reapply the configuration. For a nonstandard WordPress layout, run the setup with `sudo WP_ROOT=/path/to/wordpress WP_SERVER_NAME=example.com sh ...`.
 
 Connect with `ssh -p 8022 cm-fido-terminal@your-host` (use the saved port if different). SSH opens the same menu as Telnet and shares its **MAXSESSIONS** cap. Unmapped keys open the guest terminal. To associate a key with an approved WordPress packet user, prefix its line in the root-managed authorized-keys file with `environment="CM_FIDO_PACKET_USER_ID=123"`, substituting the WordPress user ID. Pass that file to the setup script. Only the dedicated sshd accepts this key option. The terminal confirms the linked packet profile and never uses the SSH account name as a WordPress identity.
+
+### Interactive login for non-MAP AX/IP stations
+
+A direct AX.25 connection addressed to the configured NODECALL from a station outside the MAP table starts an isolated terminal login. Use the same username and password rules as Telnet. These sessions have separate limits and never enter the MAP, FBB forwarding, route advertisement, or packet spool paths. AX/IP does not encrypt credentials.
+
+A linked, approved WordPress user with Manage Options can see the BBS sysop menu. `FWD` reviews forwarding partners and `EU callsign` reviews user flags. Administrative changes are made in WordPress. Unlinked imported accounts and linked non-admin users get user-level commands.
 
 ### Enable the Port 1 terminal handoff
 

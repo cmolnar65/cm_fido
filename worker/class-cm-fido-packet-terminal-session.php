@@ -55,6 +55,11 @@ final class CM_FIDO_Packet_Terminal_Session
     public int $lastInput;
     private array $station;
     private bool $telnet;
+    private bool $packet;
+    private string $endpoint;
+    private string $loginStage = '';
+    private string $loginName = '';
+    private int $loginFailures = 0;
     private bool $mail = false;
     private bool $expert = false;
     private int $userId = 0;
@@ -72,27 +77,30 @@ final class CM_FIDO_Packet_Terminal_Session
     private int $telnetState = 0;
     private int $negotiation = 0;
 
-    public function __construct(array $station, bool $telnet = true)
+    public function __construct(array $station, bool $telnet = true, string $endpoint = '', bool $packet = false)
     {
         $this->station = $station;
         $this->telnet = $telnet;
+        $this->packet = $packet;
+        $this->endpoint = $endpoint;
         $this->lastInput = time();
-        $this->awaitingIdentity = !$telnet;
-        if ($telnet) {
-            $this->greet();
+        $this->awaitingIdentity = !$telnet && !$packet;
+        if ($telnet || $packet) {
+            if ($telnet) {
+                $this->output = "\xFF\xFB\x03"; // WILL SUPPRESS-GO-AHEAD
+            }
+            $this->loginStage = 'username';
+            $this->output .= 'Login: ';
         }
     }
 
     private function greet(): void
     {
-        if ($this->telnet) {
-            $this->output = "\xFF\xFB\x03"; // WILL SUPPRESS-GO-AHEAD
-        }
         $this->printLine($this->station['node'] . ' packet node');
         if ($this->station['welcome'] !== '') {
             $this->printLine($this->station['welcome']);
         }
-        $this->printLine($this->userId > 0 ? 'Enter ? for node commands.' : 'Guest terminal. Enter ? for node commands.');
+        $this->printLine($this->userId > 0 || $this->telnet || $this->packet ? 'Enter ? for node commands.' : 'Guest terminal. Enter ? for node commands.');
         $this->prompt();
     }
 
@@ -155,12 +163,16 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->telnetState = 0;
                     if ($byte === 245) { // IAC AO
                         $this->output = '';
-                        $this->prompt();
+                        if ($this->loginStage !== '') {
+                            $this->output .= $this->loginStage === 'password' ? 'Password: ' : 'Login: ';
+                        } else {
+                            $this->prompt();
+                        }
                     }
                 }
                 break;
             case 2:
-                if ($this->negotiation === 253 && $byte !== 3) {
+                if ($this->negotiation === 253 && $byte !== 3 && !($byte === 1 && $this->loginStage === 'password')) {
                     $this->output .= "\xFF\xFC" . chr($byte);
                 } elseif ($this->negotiation === 251) {
                     $this->output .= "\xFF\xFE" . chr($byte);
@@ -190,8 +202,14 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($byte === "\r" || $byte === "\n") {
             $this->afterCr = $byte === "\r";
             if ($this->lineTooLong) {
-                $this->printLine('Command too long.');
-                $this->prompt();
+                if ($this->loginStage !== '') {
+                    $this->loginFailed();
+                } else {
+                    $this->printLine('Command too long.');
+                    $this->prompt();
+                }
+            } elseif ($this->loginStage !== '') {
+                $this->loginInput($this->line);
             } else {
                 $this->dispatch($this->line);
             }
@@ -199,12 +217,61 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->lineTooLong = false;
         } elseif ($byte === "\x08" || $byte === "\x7F") {
             $this->line = substr($this->line, 0, -1);
-        } elseif (ord($byte) >= 32 && ord($byte) <= 126 && !$this->lineTooLong) {
+        } elseif (ord($byte) >= 32 && (ord($byte) <= 126 || ($this->loginStage !== '' && ord($byte) >= 128)) && !$this->lineTooLong) {
             if (strlen($this->line) >= 512) {
                 $this->lineTooLong = true;
             } else {
                 $this->line .= $byte;
             }
+        }
+    }
+
+    private function loginInput(string $line): void
+    {
+        if ($this->loginStage === 'username') {
+            $this->loginName = trim($line);
+            $this->loginStage = 'password';
+            if ($this->telnet) {
+                $this->output .= "\xFF\xFB\x01"; // Tell the client to suppress local echo.
+            }
+            $this->output .= 'Password: ';
+            return;
+        }
+        try {
+            $account = CM_FIDO_Packet_Terminal_Auth::authenticate($this->loginName, $line, $this->endpoint);
+        } catch (Throwable $error) {
+            // A credential or WordPress authentication error stays inside the login flow.
+            $account = null;
+        }
+        if (!$account) {
+            $this->loginFailed();
+            return;
+        }
+        $this->restoreTelnetEcho();
+        $this->loginName = $this->loginStage = '';
+        $this->userId = $account['user_id'];
+        $this->expert = $account['expert'];
+        $this->printLine('');
+        $this->greet();
+    }
+
+    private function loginFailed(): void
+    {
+        $this->restoreTelnetEcho();
+        $this->loginName = '';
+        $this->printLine("\nLogin incorrect.");
+        if (++$this->loginFailures >= 3) {
+            $this->closing = true;
+        } else {
+            $this->loginStage = 'username';
+            $this->output .= 'Login: ';
+        }
+    }
+
+    private function restoreTelnetEcho(): void
+    {
+        if ($this->telnet && $this->loginStage === 'password') {
+            $this->output .= "\xFF\xFC\x01";
         }
     }
 
@@ -258,14 +325,14 @@ final class CM_FIDO_Packet_Terminal_Session
             case '?':
             case 'HELP':
                 $this->printLine(self::NODE_HELP);
-                $this->printLine('VERSION and HELP are also available. Connect with a mapped SSH key to use Port 1.');
+                $this->printLine('VERSION and HELP are also available. Approved linked packet users can use Port 1.');
                 return;
             case 'NODES':
             case 'LINKS':
             case 'ROUTES':
                 $this->printLine(CM_FIDO_Packet_Users::terminal_profile($this->userId)
                     ? CM_FIDO_Packet_Terminal_Data::topology($command, $argument)
-                    : 'Use an SSH key assigned to an approved packet user.');
+                    : 'Sign in as an approved linked packet user.');
                 return;
             case 'CONNECT':
             case 'NC':
@@ -302,6 +369,9 @@ final class CM_FIDO_Packet_Terminal_Session
             case '?':
             case 'HELP':
                 $this->printLine(implode("\n", self::MAIL_HELP));
+                if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
+                    $this->printLine(CM_FIDO_Packet_Terminal_Data::sysopHelp());
+                }
                 return;
             case 'A':
                 $this->output = '';
@@ -320,6 +390,11 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'POLLRMS':
                 $this->printLine('CMS and RMS support are deferred.');
                 return;
+        }
+        $sysop = CM_FIDO_Packet_Terminal_Data::sysop($this->userId, $command, $argument);
+        if ($sysop !== null) {
+            $this->printLine($sysop);
+            return;
         }
         $result = CM_FIDO_Packet_Terminal_Data::mail($this->userId, $command, $argument);
         if ($result !== null) {
@@ -356,7 +431,8 @@ final class CM_FIDO_Packet_Terminal_Session
 
     public function tick(): void
     {
-        if ($this->awaitingIdentity && time() - $this->lastInput >= 5) {
+        if (($this->awaitingIdentity && time() - $this->lastInput >= 5)
+            || ($this->loginStage !== '' && time() - $this->lastInput >= 60)) {
             $this->closing = true;
         }
         if (!is_resource($this->remote) || $this->closing) {
@@ -403,7 +479,9 @@ final class CM_FIDO_Packet_Terminal_Session
                 $input = substr($input, 1);
             }
             $this->remoteCr = substr($input, -1) === "\r";
-            $this->output .= self::cleanOutput(str_replace(["\r\n", "\r"], "\n", $input));
+            $text = self::cleanOutput(str_replace(["\r\n", "\r"], "\n", $input));
+            $end = $this->packet ? "\r" : ($this->telnet ? "\r\n" : "\n");
+            $this->output .= str_replace("\n", $end, $text);
         }
     }
 
@@ -444,7 +522,8 @@ final class CM_FIDO_Packet_Terminal_Session
     {
         $text = str_replace(["\r\n", "\r"], "\n", $text);
         $text = self::cleanOutput($text);
-        $this->output .= $this->telnet ? str_replace("\n", "\r\n", $text) . "\r\n" : $text . "\n";
+        $end = $this->telnet ? "\r\n" : ($this->packet ? "\r" : "\n");
+        $this->output .= str_replace("\n", $end, $text) . $end;
     }
 
     private function prompt(): void

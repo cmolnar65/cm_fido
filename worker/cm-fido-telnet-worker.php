@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/class-cm-fido-packet-terminal-session.php';
 require_once __DIR__ . '/class-cm-fido-packet-terminal-data.php';
+require_once __DIR__ . '/class-cm-fido-packet-terminal-auth.php';
 
 const CM_FIDO_TELNET_IDLE_SECONDS = 900;
 
@@ -64,7 +65,7 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
         foreach ($read as $socket) {
             $listenerType = array_search($socket, $listeners, true);
             if ($listenerType !== false) {
-                $accepted = @stream_socket_accept($socket, 0);
+                $accepted = @stream_socket_accept($socket, 0, $remote);
                 if ($accepted === false) {
                     continue;
                 }
@@ -78,7 +79,7 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
                 $clients[(int) $accepted] = [
                     'socket' => $accepted,
                     'id' => ++$nextId,
-                    'session' => new CM_FIDO_Packet_Terminal_Session($station, $listenerType === 'telnet'),
+                    'session' => new CM_FIDO_Packet_Terminal_Session($station, $listenerType === 'telnet', (string) preg_replace('/:\d+$/D', '', $remote ?? '')),
                 ];
                 cm_fido_telnet_log($logging, 'terminal_opened_' . $listenerType, $nextId);
                 continue;

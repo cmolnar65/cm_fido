@@ -4,6 +4,56 @@ declare(strict_types=1);
 /** Read the same Port 1 snapshot and packet mail stores used by WordPress. */
 final class CM_FIDO_Packet_Terminal_Data
 {
+    private const SYSOP_COMMANDS = [
+        'DOHOUSEKEEPING', 'EU', 'EXPORT', 'FWD', 'IMPORT', 'REROUTEMSGS',
+        'SETNEXTMESSAGENUMBER', 'SHOWRMSPOLL', 'UH',
+    ];
+
+    public static function isSysop(int $user): bool
+    {
+        return CM_FIDO_Packet_Users::terminal_profile($user) !== null && user_can($user, 'manage_options');
+    }
+
+    public static function sysopHelp(): string
+    {
+        return "Sysop commands:\nFWD - Review forwarding partners\nEU callsign - Review packet user flags\n"
+            . "DOHOUSEKEEPING EXPORT IMPORT REROUTEMSGS SETNEXTMESSAGENUMBER SHOWRMSPOLL UH - no terminal handler";
+    }
+
+    public static function sysop(int $user, string $command, string $argument): ?string
+    {
+        if (!in_array($command, self::SYSOP_COMMANDS, true) || !self::isSysop($user)) {
+            return null;
+        }
+        if ($command === 'FWD') {
+            $rows = [];
+            foreach (CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes() as $partner) {
+                $rows[] = sprintf('%-10s %s', $partner['callsign'], empty($partner['enabled']) ? 'Disabled' : 'Enabled');
+            }
+            return self::listing(array_slice($rows, 0, 100), 'No forwarding partners.') . "\nChange forwarding settings in WordPress.";
+        }
+        if ($command === 'EU') {
+            $mapping = CM_FIDO_Packet_Users::resolve_personal_recipient(strtoupper($argument));
+            $profile = CM_FIDO_Packet_Users::terminal_profile((int) ($mapping['user_id'] ?? 0));
+            if (!$profile) {
+                return 'Use EU callsign for an approved linked packet user.';
+            }
+            $flags = [
+                'bbs_user' => 'BBS', 'pms_user' => 'PMS', 'expert' => 'EXPERT',
+                'permit_email' => 'PERSONAL', 'allow_sending_bulls' => 'BULLETINS',
+            ];
+            $enabled = [];
+            foreach ($flags as $key => $label) {
+                if (!empty($profile->$key)) {
+                    $enabled[] = $label;
+                }
+            }
+            $summary = $enabled ? implode(' ', $enabled) : 'No enabled flags shown';
+            return $profile->callsign . ': ' . $summary . "\nChange user flags in WordPress.";
+        }
+        return 'This Sysop command has no terminal handler.';
+    }
+
     public static function topology(string $command, string $argument): string
     {
         $path = getenv('CM_FIDO_PORT1_STATUS') ?: '/var/lib/cm-fido-packet/ax25-link-status.json';
@@ -52,7 +102,7 @@ final class CM_FIDO_Packet_Terminal_Data
         }
         $profile = CM_FIDO_Packet_Users::terminal_profile($user);
         if (!$profile) {
-            return 'Use an SSH key assigned to an approved packet user.';
+            return 'Sign in as an approved linked packet user.';
         }
         if ($command === 'HOMEBBS') {
             return $argument === '' ? 'Home BBS: ' . ($profile->home_bbs ?: '(unset)') : 'Set your home BBS in the WordPress packet profile.';
