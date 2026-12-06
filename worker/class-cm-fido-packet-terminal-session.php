@@ -740,8 +740,18 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->printLine('Sign in as an approved linked packet user.');
             return;
         }
-        if (!preg_match('/^(?:1 +)?([A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?)$/iD', $argument, $parts)) {
-            $this->printLine('Use CONNECT [1] callsign for a NET/ROM destination or idle direct AX/IP peer.');
+        if (!preg_match('/^(?:1 +)?([!-~](?:[ -~]{0,7}[!-~])?)$/D', $argument, $parts)) {
+            $this->printLine('Use CONNECT [1] callsign-or-alias.');
+            return;
+        }
+        $requested = strtoupper($parts[1]);
+        $target = CM_FIDO_Packet_Terminal_Data::connectTarget($requested, (string) ($this->station['status_path'] ?? ''));
+        if ($target === null) {
+            $this->printLine('Multiple nodes use that alias. Use NODES to look up the callsign.');
+            return;
+        }
+        if (!preg_match('/^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$/D', $target)) {
+            $this->printLine('Unknown node alias. Use NODES to look up the destination.');
             return;
         }
         $path = getenv('CM_FIDO_PORT1_TERMINAL_SOCKET') ?: '/run/cm-fido-port1/terminal.sock';
@@ -751,9 +761,11 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         stream_set_blocking($this->remote, false);
-        $this->remoteOutput = CM_FIDO_Packet_Terminal_Data::connectTarget(strtoupper($parts[1]), (string) ($this->station['status_path'] ?? '')) . ' ' . strtoupper((string) $profile->callsign) . "\n";
+        $this->remoteOutput = $target . ' ' . strtoupper((string) $profile->callsign) . "\n";
         $this->connectDeadline = time() + 50;
-        $this->printLine('Connecting. Use /DISCONNECT to cancel.');
+        $this->printLine($target !== $requested
+            ? 'Connecting to ' . $requested . ' (' . $target . '). Use /DISCONNECT to cancel.'
+            : 'Connecting. Use /DISCONNECT to cancel.');
     }
 
     private function refreshPresence(): void

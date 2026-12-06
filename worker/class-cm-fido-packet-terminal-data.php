@@ -63,7 +63,7 @@ final class CM_FIDO_Packet_Terminal_Data
         return $updated !== false && time() - $updated <= 120 ? $status : null;
     }
 
-    public static function connectTarget(string $target, string $path = ''): string
+    public static function connectTarget(string $target, string $path = ''): ?string
     {
         $status = self::status($path);
         $peers = (array) ($status['peers'] ?? []);
@@ -72,11 +72,17 @@ final class CM_FIDO_Packet_Terminal_Data
         }
         $resolved = [];
         foreach ((array) ($status['nodes'] ?? []) as $node) {
-            if (strcasecmp((string) $node['alias'], $target) === 0 && isset($peers[$node['callsign']])) {
+            if ($node['callsign'] === $target) {
+                return $target;
+            }
+            if (strcasecmp((string) $node['alias'], $target) === 0) {
                 $resolved[$node['callsign']] = true;
             }
         }
-        return count($resolved) === 1 ? (string) array_key_first($resolved) : $target;
+        if (count($resolved) > 1) {
+            return null;
+        }
+        return array_key_first($resolved) ?? $target;
     }
 
     /** Each heard-capable port supplies its own snapshot path and enabled setting. */
