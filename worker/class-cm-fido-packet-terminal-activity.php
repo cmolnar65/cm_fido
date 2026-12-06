@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-/** Short-lived node presence shared by the Port 1 and Port 2 workers. */
+/** Terminal presence and Port 2 heard history shared by both workers. */
 final class CM_FIDO_Packet_Terminal_Activity
 {
     public static function presence(string $id, string $call, string $transport): bool
@@ -26,7 +26,7 @@ final class CM_FIDO_Packet_Terminal_Activity
     public static function users(): array
     {
         $users = [];
-        foreach (self::read() as $entry) {
+        foreach (self::read(self::path()) as $entry) {
             if ($entry['expires'] > time()) {
                 $users[] = $entry['call'] . ' ' . $entry['transport'];
             }
@@ -35,9 +35,39 @@ final class CM_FIDO_Packet_Terminal_Activity
         return $users;
     }
 
-    private static function read(): array
+    /** Store only the latest authenticated activity per callsign across Port 2 transports. */
+    public static function recordHeard(string $call, string $transport, int $heard): bool
     {
-        $bytes = @file_get_contents(self::path(), false, null, 0, 32768);
+        if (!preg_match('/^[A-Z0-9]{1,6}(?:-[0-9]{1,2})?$/D', $call)
+            || !in_array($transport, ['Telnet', 'SSH', 'BPQTermTCP'], true)) {
+            return false;
+        }
+        $result = self::mutate(self::heardPath(), static function (array &$state) use ($call, $transport, $heard): bool {
+            $when = gmdate('c', $heard);
+            if (($state[$call]['last_heard'] ?? '') >= $when) {
+                return false;
+            }
+            $state[$call] = ['callsign' => $call, 'transport' => $transport, 'last_heard' => $when];
+            uasort($state, static fn(array $left, array $right): int => strcmp($right['last_heard'], $left['last_heard']));
+            $state = array_slice($state, 0, 128, true);
+            return true;
+        });
+        return $result !== null;
+    }
+
+    public static function heardRows(): array
+    {
+        return self::read(self::heardPath());
+    }
+
+    private static function heardPath(): string
+    {
+        return getenv('CM_FIDO_PORT2_MHEARD') ?: '/var/lib/cm-fido-packet/port2-mheard.json';
+    }
+
+    private static function read(string $path): array
+    {
+        $bytes = @file_get_contents($path, false, null, 0, 32768);
         $state = is_string($bytes) ? json_decode($bytes, true) : null;
         return is_array($state) ? $state : [];
     }
@@ -49,7 +79,15 @@ final class CM_FIDO_Packet_Terminal_Activity
 
     private static function update(callable $change)
     {
-        $path = self::path();
+        return self::mutate(self::path(), static function (array &$state) use ($change): bool {
+            $now = time();
+            $state = array_filter($state, static fn(array $entry): bool => $entry['expires'] > $now);
+            return $change($state);
+        });
+    }
+
+    private static function mutate(string $path, callable $change): ?bool
+    {
         $mask = umask(0077);
         try {
             $lock = @fopen($path . '.lock', 'c');
@@ -60,11 +98,7 @@ final class CM_FIDO_Packet_Terminal_Activity
                 if (!flock($lock, LOCK_EX | LOCK_NB)) {
                     return null;
                 }
-                $state = self::read();
-                $now = time();
-                $state = array_filter($state, static function (array $entry) use ($now): bool {
-                    return $entry['expires'] > $now;
-                });
+                $state = self::read($path);
                 if (!$change($state)) {
                     return false;
                 }

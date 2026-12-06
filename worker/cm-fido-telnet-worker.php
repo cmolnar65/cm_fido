@@ -201,6 +201,7 @@ try {
         'port1_id' => (string) $config['port1']['port_id'],
         'status_path' => getenv('CM_FIDO_PORT1_STATUS') ?: '/var/lib/cm-fido-packet/ax25-link-status.json',
         'mheard' => !empty($config['port1']['mheard']),
+        'port2_mheard' => !empty($port['mheard']),
         'version' => (string) CM_FIDO_VERSION,
         'close_on_disconnect' => !empty($port['close_on_disconnect']),
     ];

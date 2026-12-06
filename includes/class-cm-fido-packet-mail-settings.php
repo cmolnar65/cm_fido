@@ -103,6 +103,7 @@ final class CM_FIDO_Packet_Mail_Settings
                 'sshprt' => 8022,
                 'tcpport' => 8010,
                 'fbbport' => 8011,
+                'mheard' => 0,
                 'maxsessions' => 10,
                 'close_on_disconnect' => 1,
             ],
@@ -616,7 +617,7 @@ final class CM_FIDO_Packet_Mail_Settings
         $port['portnum'] = 2;
         $port['driver'] = 'TELNET';
         $port['port_id'] = self::clean_text($input['port_id'] ?? '', 80);
-        foreach (['logging', 'cms', 'close_on_disconnect'] as $key) {
+        foreach (['logging', 'cms', 'mheard', 'close_on_disconnect'] as $key) {
             $port[$key] = self::checkbox_value($input[$key] ?? null);
         }
         $callsign = is_string($input['cmscall'] ?? null) ? strtoupper(trim($input['cmscall'])) : null;
@@ -896,6 +897,7 @@ final class CM_FIDO_Packet_Mail_Settings
                     ?></td></tr>
                     <?php self::render_port_number_row('TCPPORT', 'tcpport', $port['tcpport'], 1, 65535, __('Port for Telnet access.', 'cm-fido'), 'port2'); ?>
                     <?php self::render_port_number_row('FBBPORT', 'fbbport', $port['fbbport'], 0, 65535, __('Optional TCP port for BPQTermTCP access and Port 1 frame monitoring. Use 0 to disable it.', 'cm-fido'), 'port2'); ?>
+                    <?php self::render_checkbox_row('MHEARD', 'mheard', $port['mheard'], __('Track authenticated Telnet, SSH, and BPQTermTCP callsigns for the Port 2 heard list.', 'cm-fido'), 'port2'); ?>
                     <?php self::render_port_number_row('MAXSESSIONS', 'maxsessions', $port['maxsessions'], 1, 26, __('Maximum simultaneous Telnet, SSH, and BPQTermTCP sessions combined.', 'cm-fido'), 'port2'); ?>
                     <?php self::render_checkbox_row('CloseOnDisconnect', 'close_on_disconnect', $port['close_on_disconnect'], __('Close the terminal session when the connected node disconnects.', 'cm-fido'), 'port2'); ?>
                 </tbody></table>

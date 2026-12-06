@@ -967,6 +967,7 @@ function cm_fido_axip_run(array $options): int
         'port_id' => (string) ($packet_config['port2']['port_id'] ?? 'Telnet Server'),
         'port1_id' => (string) ($packet_config['port1']['port_id'] ?? ''),
         'mheard' => !empty($packet_config['port1']['mheard']),
+        'port2_mheard' => !empty($packet_config['port2']['mheard']),
         'status_path' => $status_path,
         'version' => (string) CM_FIDO_VERSION,
         'close_on_disconnect' => false,

@@ -101,12 +101,16 @@ final class CM_FIDO_Packet_Terminal_Data
         if (empty($ports[$port]['enabled'])) {
             return "MHEARD is disabled on Port $port.";
         }
-        $status = self::status($ports[$port]['path']);
-        if ($status === null) {
-            return "Port $port live status is unavailable.";
+        if (isset($ports[$port]['rows'])) {
+            $peers = ($ports[$port]['rows'])();
+        } else {
+            $status = self::status($ports[$port]['path']);
+            if ($status === null) {
+                return "Port $port live status is unavailable.";
+            }
+            $peers = (array) ($status['peers'] ?? []);
         }
         $pattern = strtoupper($parts[2] ?? '*');
-        $peers = (array) ($status['peers'] ?? []);
         uasort($peers, static function (array $a, array $b): int {
             return strcmp((string) ($b['last_heard'] ?? ''), (string) ($a['last_heard'] ?? ''));
         });
@@ -121,7 +125,7 @@ final class CM_FIDO_Packet_Terminal_Data
             $when = $command === 'MHU'
                 ? gmdate('M d H:i:s', $heard) . ' UTC'
                 : sprintf('%02d:%s', intdiv($elapsed, 86400), gmdate('H:i:s', $elapsed));
-            $rows[] = sprintf('%-10s %s', $peer['callsign'], $when);
+            $rows[] = sprintf('%-10s %s%s', $peer['callsign'], $when, isset($peer['transport']) ? '  ' . $peer['transport'] : '');
         }
         $heading = $command === 'MHU' ? 'UTC' : 'elapsed DD:HH:MM:SS';
         return "Heard list for Port $port ($heading)\n" . self::listing($rows, 'No matching stations heard.');

@@ -81,6 +81,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private string $callsign = '';
     private string $presenceId = '';
     private int $nextPresence = 0;
+    private int $lastRecordedHeard = 0;
     private bool $awaitingIdentity;
     private string $identity = '';
     private $remote = null;
@@ -122,6 +123,7 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function greet(): void
     {
+        $this->recordPort2Heard();
         $this->printLine($this->station['node'] . ' packet node');
         if ($this->station['welcome'] !== '') {
             $this->printLine($this->station['welcome']);
@@ -467,7 +469,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printLine(CM_FIDO_Packet_Users::terminal_profile($this->userId)
                     ? CM_FIDO_Packet_Terminal_Data::heard($command, $argument, [
                         1 => ['enabled' => !empty($this->station['mheard']), 'path' => (string) ($this->station['status_path'] ?? '')],
-                        2 => null,
+                        2 => ['enabled' => !empty($this->station['port2_mheard']), 'rows' => [CM_FIDO_Packet_Terminal_Activity::class, 'heardRows']],
                     ])
                     : 'Sign in as an approved linked packet user.');
                 return;
@@ -1107,13 +1109,33 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($this->presenceId === '') {
             $this->presenceId = bin2hex(random_bytes(12));
         }
-        $transport = $this->packet ? 'AX/IP' : ($this->bpqTerm ? 'BPQTermTCP' : ($this->telnet ? 'Telnet' : 'SSH'));
+        $transport = $this->transportName();
         $saved = CM_FIDO_Packet_Terminal_Activity::presence($this->presenceId, $this->callsign, $transport);
-        $this->nextPresence = time() + ($saved ? 15 : 1);
+        $heard_saved = $this->recordPort2Heard();
+        $this->nextPresence = time() + ($saved && $heard_saved ? 15 : 1);
+    }
+
+    private function transportName(): string
+    {
+        return $this->packet ? 'AX/IP' : ($this->bpqTerm ? 'BPQTermTCP' : ($this->telnet ? 'Telnet' : 'SSH'));
+    }
+
+    private function recordPort2Heard(): bool
+    {
+        if ($this->packet || empty($this->station['port2_mheard']) || $this->callsign === ''
+            || $this->loginStage !== '' || $this->lastInput <= $this->lastRecordedHeard) {
+            return true;
+        }
+        if (!CM_FIDO_Packet_Terminal_Activity::recordHeard($this->callsign, $this->transportName(), $this->lastInput)) {
+            return false;
+        }
+        $this->lastRecordedHeard = $this->lastInput;
+        return true;
     }
 
     public function end(): void
     {
+        $this->recordPort2Heard();
         $this->closeRemote();
         if ($this->presenceId !== '') {
             CM_FIDO_Packet_Terminal_Activity::leave($this->presenceId);
