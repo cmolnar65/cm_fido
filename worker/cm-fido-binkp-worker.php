@@ -631,7 +631,6 @@ function cm_fido_binkp_receive_packet_file($stream, array $offer, string $receiv
     @chmod($temporary_path, 0640);
     $received = 0;
     try {
-        cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_GET, $offer['name'] . ' ' . $offer['size'] . ' ' . $offer['mtime'] . ' 0');
         while ($received < $offer['size']) {
             $frame = cm_fido_binkp_read_frame($stream);
             if ($frame['type'] === 'command') {
@@ -907,8 +906,11 @@ function cm_fido_binkp_finish_outbound_packet(array $packet, string $status, str
 /** Offer packets, receive any peer offers, and complete both sides of a BinkP batch. */
 function cm_fido_binkp_receive_files($stream, array &$event, array $system, array $options, array $peer, bool $authenticated): array
 {
-    $files = [];
+    $event['received_files'] = [];
+    $files = &$event['received_files'];
     $session_bytes = 0;
+    $skipped_bytes = 0;
+    $skipped_remaining = 0;
     $event['file_exchange'] = true;
     $outbound = cm_fido_binkp_claim_outbound_packets($event['remote_akas'], $system, $peer, $authenticated);
     $outbound_by_name = [];
@@ -925,7 +927,13 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
     while (true) {
         $frame = cm_fido_binkp_read_frame($stream);
         if ($frame['type'] !== 'command') {
-            cm_fido_binkp_fail('Unexpected data frame outside an active M_FILE transfer.');
+            $length = strlen($frame['argument']);
+            if ($length === 0 || $length > $skipped_remaining || $skipped_bytes + $length > CM_FIDO_BINKP_MAX_SESSION_BYTES) {
+                cm_fido_binkp_fail('Unexpected data frame outside an active M_FILE transfer.');
+            }
+            $skipped_remaining -= $length;
+            $skipped_bytes += $length;
+            continue;
         }
         $id = $frame['id'];
         $argument = $frame['argument'];
@@ -934,6 +942,7 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
             continue;
         }
         if ($id === CM_FIDO_BINKP_FILE) {
+            $skipped_remaining = 0;
             $offer = cm_fido_binkp_parse_file_offer($argument);
             $extension = strtolower(pathinfo($offer['name'], PATHINFO_EXTENSION));
             $reason = '';
@@ -949,6 +958,8 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
                 $reason = 'The 25 MiB per-session receive limit has been reached.';
             }
             if ($reason !== '') {
+                // The sender may already have put file data on the wire before seeing M_SKIP.
+                $skipped_remaining = max(0, $offer['size'] - $offer['offset']);
                 cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_SKIP, $offer['name'] . ' ' . $offer['size'] . ' ' . $offer['mtime']);
                 $files[] = [
                     'remote_filename' => $offer['name'],
@@ -971,6 +982,7 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
             continue;
         }
         if ($id === CM_FIDO_BINKP_EOB) {
+            $skipped_remaining = 0;
             $event['sent_files'] = array_map(static function (array $packet): array {
                 return [
                     'remote_filename' => $packet['filename'],
