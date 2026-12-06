@@ -161,7 +161,31 @@ sudo tail -n 30 /var/lib/cm-fido/handshakes.jsonl
 sudo tail -n 30 /var/lib/cm-fido-packet/axip.jsonl
 ```
 
-On plugin upgrades, restart the installed PHP workers whose code or settings changed. A Port 2 restart closes active menu sessions. The dedicated SSH daemon needs a restart when its own configuration or keys are changed through setup. After editing systemd units, run `sudo systemctl daemon-reload` before restarting them.
+## 5. Restart services after configuration changes
+
+Save the settings in WordPress first. Restart only the installed services that use the changed settings.
+
+| Configuration change | What to restart |
+| --- | --- |
+| **General Settings** — local FTN AKAs, BinkP port, inbound directory, BBS or sysop identity shown in the BinkP greeting, inbound authentication policy, or peer credentials used by the listener | `cm-fido-binkp`. The listener loads these values at startup. A port specified in its unit overrides the WordPress port. |
+| **General Settings** — scheduled poll interval, outbound netmail routes, nodelist updates, recipient mappings, or BBS home page | No listener restart for these settings alone. WordPress uses them during requests or scheduled work. If the same save also changes inbound peer credentials, restart BinkP as above. |
+| **Packet Mail** — Port 1 listener ports, MAPs, NET/ROM or INP3 options, AX.25 timers, or raw-IP settings | `cm-fido-axip`. If you also change a port name or heard setting displayed by the terminals, restart `cm-fido-telnet` as well. |
+| **Packet Mail** — shared station callsign, alias, welcome or information text, port labels, or MHEARD on either port | Both `cm-fido-axip` and `cm-fido-telnet` if installed. They each load settings for their terminal entry points. |
+| **Packet Mail** — Port 2 **TCPPORT**, **FBBPORT**, **MAXSESSIONS**, **LOGGING**, or **CloseOnDisconnect** | `cm-fido-telnet`. It also serves the local bridge used by SSH. |
+| **Packet Mail** — **SSHPRT** | Re-run `setup-cm-fido-ssh.sh` without a key file after saving the port. It regenerates the dedicated SSH configuration and restarts both `cm-fido-telnet` and `cm-fido-ssh`. |
+| **Packet BBS Forwarding** — partner routing or schedules | Port 1 re-reads forwarding routes on its 60-second refresh cycle. Restart `cm-fido-axip` if you need to apply the saved settings immediately. |
+| **Echomail Areas** or **Packet Users** — area or moderation settings, callsign approvals, and user permissions | No listener restart for routine edits. Reconnect a terminal session after changing its account link or sign-in identity. |
+
+When turning **Enable Amateur Radio Packet Mail** off, stop and disable the installed packet services, including `cm-fido-ssh` if configured. When turning it back on, save the packet configuration and use `systemctl enable --now` for the services you use, as shown above.
+
+For example, after saving a shared packet station change:
+
+```sh
+sudo systemctl restart cm-fido-axip cm-fido-telnet
+sudo systemctl status cm-fido-axip cm-fido-telnet --no-pager
+```
+
+A Port 2 restart closes active menu sessions. A Port 1 restart drops its live links. After changing a systemd unit or drop-in, run `sudo systemctl daemon-reload` before restarting that service. After installing updated plugin code, restart the installed PHP workers that use it so they load the new files.
 
 ## WordPress administration screens
 
