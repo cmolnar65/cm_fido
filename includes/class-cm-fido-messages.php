@@ -2060,7 +2060,7 @@ final class CM_FIDO_Messages
         echo '</div><div><dt>' . esc_html__('Received', 'cm-fido') . '</dt><dd>' . esc_html($received) . '</dd></div>';
         if ($admin) { echo '<div><dt>' . esc_html__('Delivery', 'cm-fido') . '</dt><dd>' . esc_html($message->recipient_status) . '</dd></div>'; }
         echo '</dl>';
-        if ($message->is_unverified) { echo '<p class="cm-fido-message-warning">' . esc_html__('The sender session was not authenticated. Review this message before acting on it.', 'cm-fido') . '</p>'; }
+        if ($message->is_unverified) { echo '<p class="cm-fido-message-warning">' . esc_html__('The BinkP session or the FTN packet password could not be verified. Review this message before acting on it.', 'cm-fido') . '</p>'; }
         echo '<div class="cm-fido-message-body">' . esc_html($message->body) . '</div>';
         echo '</article>';
         $reply_url = add_query_arg('reply_to', (int) $message->id, home_url('/cm-fido/netmail/compose/'));

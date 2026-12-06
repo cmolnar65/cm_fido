@@ -572,7 +572,14 @@ function cm_fido_binkp_inspect_packet(string $path, array $system, array $remote
             $reason = 'Packet password does not match the configured remote-node packet password.';
         } elseif (!$authenticated || !$packet_password_matches) {
             $status = 'quarantined_unverified';
-            $reason = 'Missing BinkP and/or packet password; only eligible private netmail may be imported as unverified.';
+            if (!$authenticated && !$packet_password_matches) {
+                $reason = 'BinkP session was not authenticated and the configured FTN packet password was missing.';
+            } elseif (!$authenticated) {
+                $reason = 'BinkP session was not authenticated.';
+            } else {
+                $reason = 'BinkP session was authenticated, but the configured FTN packet password was missing.';
+            }
+            $reason .= ' Only eligible private netmail may be imported as unverified.';
         }
 
         return [
