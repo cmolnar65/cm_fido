@@ -1184,6 +1184,7 @@ final class CM_FIDO_EchoMail
             <input type="hidden" name="area_id" value="<?php echo esc_attr((string) $area->id); ?>" />
             <input type="hidden" name="parent_id" value="<?php echo esc_attr((string) ($original ? $original->id : 0)); ?>" />
             <?php wp_nonce_field('cm_fido_echo_submit_' . (int) $area->id); ?>
+            <p><?php echo esc_html(sprintf(__('From: %s', 'cm-fido'), CM_FIDO_Messages::sender_name(wp_get_current_user()))); ?></p>
             <label><?php esc_html_e('Subject (up to 72 bytes)', 'cm-fido'); ?><input type="text" name="subject" maxlength="72" required value="<?php echo esc_attr($subject); ?>" /></label>
             <label><?php esc_html_e('Message', 'cm-fido'); ?><textarea name="body" rows="12" maxlength="65536" required><?php echo esc_textarea($quoted); ?></textarea></label>
             <button class="cm-fido-mail-button cm-fido-mail-primary" type="submit"><?php esc_html_e('Post message', 'cm-fido'); ?></button>
@@ -1347,7 +1348,7 @@ final class CM_FIDO_EchoMail
             $subject = 'RE: ' . $subject;
         }
         $user = wp_get_current_user();
-        $author = self::limit_utf8_bytes(self::clean_text((string) ($user->display_name ?: $user->user_login), 72), 36);
+        $author = CM_FIDO_Messages::sender_name($user);
         $settings = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
         $origin = trim((string) ($settings['primary_aka'] ?? ''));
         $bbs_name = self::clean_text((string) ($settings['bbs_name'] ?? ''), 160);

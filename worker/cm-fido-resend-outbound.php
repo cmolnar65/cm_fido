@@ -284,6 +284,7 @@ $message = [
     'subject' => (string) $row->subject,
     'body' => (string) $row->body,
     'msgid' => (string) $row->msgid,
+    'reply_msgid' => (string) ($row->reply_msgid ?? ''),
     'crash_direct' => true,
 ];
 

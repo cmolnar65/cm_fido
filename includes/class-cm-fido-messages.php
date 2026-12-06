@@ -11,7 +11,7 @@ require_once __DIR__ . '/class-cm-fido-packed-message.php';
 
 final class CM_FIDO_Messages
 {
-    private const DB_VERSION = '5';
+    private const DB_VERSION = '6';
     private const DB_VERSION_OPTION = 'cm_fido_messages_db_version';
     private const ROUTE_VERSION_OPTION = 'cm_fido_messages_route_version';
     private const OUTBOUND_CRON_HOOK = 'cm_fido_process_outbound_queue';
@@ -126,6 +126,7 @@ final class CM_FIDO_Messages
         $sql = "CREATE TABLE {$table} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             recipient_user_id bigint(20) unsigned NULL,
+            recipient_packet_id bigint(20) unsigned NULL,
             recipient_status varchar(24) NOT NULL DEFAULT 'unmatched',
             to_name varchar(36) NOT NULL DEFAULT '',
             from_name varchar(36) NOT NULL DEFAULT '',
@@ -145,6 +146,7 @@ final class CM_FIDO_Messages
             PRIMARY KEY  (id),
             UNIQUE KEY dedupe_key (dedupe_key),
             KEY recipient_received (recipient_user_id, received_at),
+            KEY recipient_packet (recipient_packet_id),
             KEY received_at (received_at),
             KEY packet_sha256 (packet_sha256)
         ) {$collate};";
@@ -153,6 +155,7 @@ final class CM_FIDO_Messages
         $outbox_sql = "CREATE TABLE {$outbox} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             sender_user_id bigint(20) unsigned NOT NULL,
+            sender_packet_id bigint(20) unsigned NULL,
             recipient_address varchar(128) NOT NULL DEFAULT '',
             next_hop_address varchar(128) NOT NULL DEFAULT '',
             route_id varchar(36) NOT NULL DEFAULT '',
@@ -167,6 +170,7 @@ final class CM_FIDO_Messages
             attempts smallint(5) unsigned NOT NULL DEFAULT 0,
             last_error text NOT NULL,
             msgid varchar(255) NOT NULL,
+            reply_msgid varchar(255) NOT NULL DEFAULT '',
             packet_filename varchar(128) NOT NULL DEFAULT '',
             packet_sha256 char(64) NOT NULL DEFAULT '',
             packet_bytes bigint(20) unsigned NOT NULL DEFAULT 0,
@@ -175,6 +179,8 @@ final class CM_FIDO_Messages
             sent_at datetime NULL,
             PRIMARY KEY  (id),
             KEY sender_created (sender_user_id,created_at),
+            KEY sender_packet (sender_packet_id),
+            KEY msgid (msgid(191)),
             KEY status_updated (status,updated_at),
             KEY next_hop_address (next_hop_address),
             KEY remote_address (remote_address)
@@ -282,7 +288,9 @@ final class CM_FIDO_Messages
                 $to = self::clean_field(self::decode_text($to, $parsed['charset']), 36);
                 $from = self::clean_field(self::decode_text($from, $parsed['charset']), 36);
                 $subject = self::clean_field(self::decode_text($subject, $parsed['charset']), 72);
-                $route = self::resolve_recipient($to);
+                $origin = self::message_address($parsed['intl_from'], self::address_parts(preg_replace('/@.*$/', '', $packet_source))[0], self::u16le($header, 6), self::u16le($header, 2), $parsed['fmpt']);
+                $destination = self::message_address($parsed['intl_to'], self::address_parts(preg_replace('/@.*$/', '', $packet_destination))[0], self::u16le($header, 8), self::u16le($header, 4), $parsed['topt']);
+                $route = self::resolve_recipient($to, $unverified ? '' : $parsed['reply_msgid'], $origin, $destination, true);
                 if ($unverified) {
                     if ($accept_unauthenticated_netmail) {
                         if (($route['status'] ?? '') !== 'user' || (int) ($route['user_id'] ?? 0) < 1) {
@@ -302,12 +310,9 @@ final class CM_FIDO_Messages
                 $dedupe_key = $msgid !== ''
                     ? hash('sha256', 'msgid:' . strtolower(trim($msgid)))
                     : hash('sha256', 'packet:' . $packet_hash . ':' . $message_index);
-                $source_parts = self::address_parts($packet_source);
-                $destination_parts = self::address_parts($packet_destination);
-                $origin = self::message_address($parsed['intl_from'], $source_parts[0], self::u16le($header, 6), self::u16le($header, 2), $parsed['fmpt']);
-                $destination = self::message_address($parsed['intl_to'], $destination_parts[0], self::u16le($header, 8), self::u16le($header, 4), $parsed['topt']);
                 $record = [
                     'recipient_user_id' => $route['user_id'],
+                    'recipient_packet_id' => $route['packet_id'] ?? null,
                     'recipient_status' => $route['status'],
                     'to_name' => $to,
                     'from_name' => $from,
@@ -325,7 +330,7 @@ final class CM_FIDO_Messages
                     'is_private' => 1,
                     'is_unverified' => $unverified ? 1 : 0,
                 ];
-                $formats = ['%d','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%d','%d'];
+                $formats = ['%d','%d','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%d','%d'];
                 $inserted = $wpdb->insert($table, $record, $formats);
                 if ($inserted === false) {
                     if (stripos((string) $wpdb->last_error, 'duplicate') !== false) {
@@ -353,70 +358,78 @@ final class CM_FIDO_Messages
         }
         check_admin_referer('cm_fido_send_netmail');
         $user_id = get_current_user_id();
-        $address = self::canonical_aka(sanitize_text_field((string) wp_unslash($_POST['recipient_address'] ?? '')));
-        $to_name = self::outbound_field((string) wp_unslash($_POST['to_name'] ?? ''));
-        $subject = self::outbound_field((string) wp_unslash($_POST['subject'] ?? ''));
-        $body = sanitize_textarea_field((string) wp_unslash($_POST['body'] ?? ''));
-        $body = str_replace("\0", '', $body);
-        if ($address === null || $to_name === '' || strlen($to_name) > 36 || $subject === '' || strlen($subject) > 72 || trim($body) === '' || strlen($body) > self::MAX_OUTBOUND_BODY_BYTES) {
-            self::set_compose_notice(__('Please enter a valid final FTN recipient address, recipient name, subject of at most 72 bytes, and message body of 1–65,536 bytes.', 'cm-fido'), 'error');
+        $owner = ['user_id' => $user_id, 'packet_id' => 0];
+        $reply = self::find_message(absint($_POST['reply_to'] ?? 0));
+        $result = self::queue_netmail($owner, [
+            'address' => (string) wp_unslash($_POST['recipient_address'] ?? ''),
+            'recipient' => (string) wp_unslash($_POST['to_name'] ?? ''),
+            'subject' => (string) wp_unslash($_POST['subject'] ?? ''),
+            'body' => (string) wp_unslash($_POST['body'] ?? ''),
+        ], (string) wp_unslash($_POST['crash_direct'] ?? '') === '1', $reply);
+        if (is_wp_error($result)) {
+            self::set_compose_notice($result->get_error_message(), 'error');
             self::redirect_to_compose();
         }
-        $delivery_mode = (string) wp_unslash($_POST['crash_direct'] ?? '') === '1' ? 'crash_direct' : 'normal';
-        $route = $delivery_mode === 'crash_direct'
-            ? self::resolve_direct_peer($address)
-            : self::resolve_outbound_route($address);
+        self::set_mail_notice($result, 'success');
+        self::redirect_to_inbox();
+    }
 
-        $user = wp_get_current_user();
-        $from_name = self::truncate_utf8(self::outbound_field((string) ($user->display_name ?: $user->user_login)), 36);
+    /** Queue mail for an already authenticated mailbox owner. */
+    public static function queue_netmail(array $owner, array $draft, bool $crash_direct = false, ?object $reply = null)
+    {
+        $address = self::canonical_aka(sanitize_text_field($draft['address']));
+        $to_name = self::outbound_field($draft['recipient']);
+        $subject = self::outbound_field($draft['subject']);
+        $body = str_replace("\0", '', sanitize_textarea_field($draft['body']));
+        if ($address === null || $to_name === '' || strlen($to_name) > 36 || $subject === '' || strlen($subject) > 72 || trim($body) === '' || strlen($body) > self::MAX_OUTBOUND_BODY_BYTES || $subject === self::AREFIX_SUBJECT_MARKER) {
+            return new WP_Error('invalid_netmail', __('Enter a valid FTN address, recipient name of up to 36 bytes, subject of up to 72 bytes, and body of 1–65,536 bytes.', 'cm-fido'));
+        }
+        $from_name = self::terminal_sender_name($owner);
         if ($from_name === '') {
-            $from_name = 'WordPress user';
+            return new WP_Error('missing_name', __('A sender name is required.', 'cm-fido'));
         }
         $settings = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
         $origin = self::canonical_aka((string) $settings['primary_aka']);
         if ($origin === null) {
-            self::set_compose_notice(__('The site administrator has not configured a valid primary FTN address.', 'cm-fido'), 'error');
-            self::redirect_to_compose();
+            return new WP_Error('missing_origin', __('The site administrator has not configured a valid primary FTN address.', 'cm-fido'));
         }
-        $msgid = preg_replace('/@[^@]+$/', '', $origin) . ' ' . gmdate('YmdHis') . '.' . bin2hex(random_bytes(6));
+        $route = $crash_direct ? self::resolve_direct_peer($address) : self::resolve_outbound_route($address);
+        $reply_msgid = $reply && self::canonical_aka((string) $reply->origin_address) === $address
+            && self::normalize_name((string) $reply->from_name) === self::normalize_name($to_name)
+            ? self::clean_field((string) $reply->msgid, 255) : '';
         global $wpdb;
         $now = current_time('mysql', true);
         $inserted = $wpdb->insert(self::outbox_table_name(), [
-            'sender_user_id' => $user_id,
+            'sender_user_id' => $owner['user_id'],
+            'sender_packet_id' => $owner['packet_id'] ?: null,
             'recipient_address' => $address,
-            'next_hop_address' => $route !== null ? $route['next_hop_address'] : '',
-            'remote_address' => $route !== null ? $route['next_hop_address'] : '',
-            'route_id' => $route !== null ? $route['route_id'] : '',
-            'message_address' => $route !== null ? $route['message_address'] : '',
-            'delivery_mode' => $delivery_mode,
+            'next_hop_address' => $route['next_hop_address'] ?? '',
+            'remote_address' => $route['next_hop_address'] ?? '',
+            'route_id' => $route['route_id'] ?? '',
+            'message_address' => $route['message_address'] ?? '',
+            'delivery_mode' => $crash_direct ? 'crash_direct' : 'normal',
             'to_name' => $to_name,
             'from_name' => $from_name,
             'subject' => $subject,
             'body' => $body,
-            'status' => $route !== null ? 'queued' : ($delivery_mode === 'crash_direct' ? 'awaiting_direct' : 'awaiting_route'),
+            'status' => $route !== null ? 'queued' : ($crash_direct ? 'awaiting_direct' : 'awaiting_route'),
             'attempts' => 0,
-            'last_error' => $route !== null ? '' : ($delivery_mode === 'crash_direct'
+            'last_error' => $route !== null ? '' : ($crash_direct
                 ? __('No active exact nodelist node with a BinkP endpoint (IBN and INA) is available for this recipient.', 'cm-fido')
                 : __('No outbound route is configured for this destination. An administrator must add a route before delivery.', 'cm-fido')),
-            'msgid' => $msgid,
+            'msgid' => explode('@', $origin, 2)[0] . ' ' . gmdate('YmdHis') . '.' . bin2hex(random_bytes(6)),
+            'reply_msgid' => $reply_msgid,
             'created_at' => $now,
             'updated_at' => $now,
-        ], ['%d','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%d','%s','%s','%s','%s']);
+        ]);
         if ($inserted === false) {
-            self::set_compose_notice(__('The message could not be added to the outgoing queue.', 'cm-fido'), 'error');
-            self::redirect_to_compose();
+            return new WP_Error('queue_failed', __('The message could not be added to the outgoing queue.', 'cm-fido'));
         }
         if ($route !== null) {
             self::schedule_outbound_queue();
-            self::set_mail_notice($delivery_mode === 'crash_direct'
-                ? __('Crash / Direct netmail was queued for a direct connection to the recipient node.', 'cm-fido')
-                : __('Netmail was queued for delivery. Its status appears in your Sent and queued messages list.', 'cm-fido'), 'success');
-        } else {
-            self::set_mail_notice($delivery_mode === 'crash_direct'
-                ? __('Crash / Direct netmail was saved and is waiting for a direct BinkP endpoint for the recipient.', 'cm-fido')
-                : __('Netmail was saved and is awaiting an administrator-configured route. It will be queued when a route becomes available.', 'cm-fido'), 'success');
+            return __('Netmail was queued for delivery.', 'cm-fido');
         }
-        self::redirect_to_inbox();
+        return __('Netmail was saved and is awaiting a usable route.', 'cm-fido');
     }
 
     /** Queue an administrator-requested AreaFix command without storing its password in the outbox. */
@@ -465,7 +478,7 @@ final class CM_FIDO_Messages
             return ['success' => false, 'message' => __('Configure a valid primary FTN address before sending AreaFix requests.', 'cm-fido')];
         }
         $user = wp_get_current_user();
-        $from_name = self::truncate_utf8(self::outbound_field((string) ($user->display_name ?: $user->user_login)), 36);
+        $from_name = self::sender_name($user);
         if ($from_name === '') {
             $from_name = 'Sysop';
         }
@@ -512,7 +525,7 @@ final class CM_FIDO_Messages
         $admin = current_user_can('manage_options');
         $where = $admin
             ? $wpdb->prepare('id=%d AND status=%s', $id, 'failed')
-            : $wpdb->prepare('id=%d AND sender_user_id=%d AND status=%s', $id, get_current_user_id(), 'failed');
+            : $wpdb->prepare('id=%d AND status=%s', $id, 'failed') . ' AND ' . self::owner_where('sender', get_current_user_id());
         $result = $wpdb->query("UPDATE {$table} SET status='queued',last_error='',updated_at='" . esc_sql(current_time('mysql', true)) . "' WHERE {$where}");
         if ($result === 1) {
             self::schedule_outbound_queue();
@@ -540,7 +553,7 @@ final class CM_FIDO_Messages
         global $wpdb;
         $where = current_user_can('manage_options')
             ? $wpdb->prepare('id=%d', $id)
-            : $wpdb->prepare('id=%d AND recipient_user_id=%d', $id, get_current_user_id());
+            : $wpdb->prepare('id=%d', $id) . ' AND ' . self::owner_where('recipient', get_current_user_id());
         $deleted = $wpdb->query('DELETE FROM ' . self::table_name() . ' WHERE ' . $where);
         if ($deleted === 1) {
             self::set_mail_notice(__('Netmail message deleted.', 'cm-fido'), 'success');
@@ -569,7 +582,7 @@ final class CM_FIDO_Messages
         $admin = current_user_can('manage_options');
         $where = $admin
             ? $wpdb->prepare('id=%d AND status<>%s', $id, 'sending')
-            : $wpdb->prepare('id=%d AND sender_user_id=%d AND status<>%s', $id, get_current_user_id(), 'sending');
+            : $wpdb->prepare('id=%d AND status<>%s', $id, 'sending') . ' AND ' . self::owner_where('sender', get_current_user_id());
         $deleted = $wpdb->query('DELETE FROM ' . self::outbox_table_name() . ' WHERE ' . $where);
         if ($deleted === 1) {
             self::set_mail_notice(__('Outgoing netmail message deleted.', 'cm-fido'), 'success');
@@ -684,8 +697,8 @@ final class CM_FIDO_Messages
         $messages = [];
         $sendable_rows = [];
         foreach ($claimed_rows as $claimed_row) {
-            if (!get_userdata((int) $claimed_row->sender_user_id)) {
-                self::finish_outgoing((int) $claimed_row->id, 'failed', __('The WordPress sender account no longer exists.', 'cm-fido'));
+            if (!self::mailbox_owner((int) $claimed_row->sender_user_id, (int) ($claimed_row->sender_packet_id ?? 0))) {
+                self::finish_outgoing((int) $claimed_row->id, 'failed', __('The sender account is no longer available.', 'cm-fido'));
                 continue;
             }
             $subject = self::outgoing_wire_subject((string) $claimed_row->subject, (string) $claimed_row->recipient_address);
@@ -701,6 +714,7 @@ final class CM_FIDO_Messages
                 'subject' => $subject,
                 'body' => (string) $claimed_row->body,
                 'msgid' => (string) $claimed_row->msgid,
+                'reply_msgid' => (string) ($claimed_row->reply_msgid ?? ''),
                 'crash_direct' => (string) ($claimed_row->delivery_mode ?? 'normal') === 'crash_direct',
             ];
             $sendable_rows[] = $claimed_row;
@@ -767,7 +781,7 @@ final class CM_FIDO_Messages
         exit;
     }
 
-    private static function canonical_aka(string $address): ?string
+    public static function canonical_aka(string $address): ?string
     {
         if (!preg_match('/^(\d{1,5}):(\d{1,5})\/(\d{1,5})(?:\.(\d{1,5}))?(?:@([A-Za-z0-9._-]{1,64}))?$/', trim($address), $m)) {
             return null;
@@ -1150,7 +1164,7 @@ final class CM_FIDO_Messages
     {
         $lines = preg_split('/\r/', $body) ?: [];
         $visible = [];
-        $meta = ['msgid' => '', 'intl_to' => '', 'intl_from' => '', 'fmpt' => 0, 'topt' => 0, 'charset' => '', 'is_echo' => false];
+        $meta = ['msgid' => '', 'reply_msgid' => '', 'intl_to' => '', 'intl_from' => '', 'fmpt' => 0, 'topt' => 0, 'charset' => '', 'is_echo' => false];
         foreach ($lines as $line) {
             if (stripos($line, 'AREA:') === 0 || stripos($line, "\x01AREA:") === 0) {
                 $meta['is_echo'] = true;
@@ -1159,6 +1173,7 @@ final class CM_FIDO_Messages
             if (isset($line[0]) && $line[0] === "\x01") {
                 $kludge = trim(substr($line, 1));
                 if (preg_match('/^MSGID:\s*(.+)$/i', $kludge, $m)) { $meta['msgid'] = trim($m[1]); }
+                elseif (preg_match('/^REPLY:\s*(.+)$/i', $kludge, $m)) { $meta['reply_msgid'] = trim($m[1]); }
                 elseif (preg_match('/^INTL\s+(\S+)\s+(\S+)/i', $kludge, $m)) { $meta['intl_to'] = $m[1]; $meta['intl_from'] = $m[2]; }
                 elseif (preg_match('/^FMPT\s+(\d+)/i', $kludge, $m)) { $meta['fmpt'] = (int) $m[1]; }
                 elseif (preg_match('/^TOPT\s+(\d+)/i', $kludge, $m)) { $meta['topt'] = (int) $m[1]; }
@@ -1213,8 +1228,83 @@ final class CM_FIDO_Messages
         return function_exists('mb_strtolower') ? mb_strtolower($value, 'UTF-8') : strtolower($value);
     }
 
-    /** Resolve login before display name; non-unique names stay admin-only. */
-    private static function resolve_recipient(string $name): array
+    /** Re-resolve a packet identity so link and approval changes take effect during a session. */
+    public static function mailbox_owner(int $user_id, int $packet_id): ?array
+    {
+        if ($packet_id > 0) {
+            $identity = CM_FIDO_BPQ_Import::identity_by_id($packet_id);
+            if (!$identity || empty($identity->approved) || ((int) $identity->source_flags & 1) !== 0) {
+                return null;
+            }
+            $user_id = (int) $identity->wordpress_user_id;
+        }
+        if ($user_id > 0 && get_userdata($user_id)) {
+            return ['user_id' => $user_id, 'packet_id' => 0];
+        }
+        return $user_id === 0 && $packet_id > 0 ? ['user_id' => 0, 'packet_id' => $packet_id] : null;
+    }
+
+    private static function owner_where(string $column, int $user_id, int $packet_id = 0): string
+    {
+        global $wpdb;
+        if ($user_id > 0) {
+            $identities = CM_FIDO_BPQ_Import::users_table();
+            return $wpdb->prepare("({$column}_user_id=%d OR {$column}_packet_id IN (SELECT id FROM {$identities} WHERE wordpress_user_id=%d AND approved=1 AND (COALESCE(source_flags,0) & 1)=0))", $user_id, $user_id);
+        }
+        return $packet_id > 0 ? $wpdb->prepare("{$column}_packet_id=%d", $packet_id) : '1=0';
+    }
+
+    public static function terminal_inbox(array $owner, int $before): array
+    {
+        global $wpdb;
+        $where = self::owner_where('recipient', $owner['user_id'], $owner['packet_id']);
+        return $wpdb->get_results($wpdb->prepare('SELECT id,from_name,subject FROM ' . self::table_name() . " WHERE {$where} AND id<%d ORDER BY id DESC LIMIT 20", $before)) ?: [];
+    }
+
+    public static function terminal_message(array $owner, int $id): ?object
+    {
+        global $wpdb;
+        $where = self::owner_where('recipient', $owner['user_id'], $owner['packet_id']);
+        return $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::table_name() . " WHERE {$where} AND id=%d", $id));
+    }
+
+    public static function terminal_sender_name(array $owner): string
+    {
+        if ($owner['user_id'] > 0) {
+            $user = get_userdata($owner['user_id']);
+            return $user ? self::sender_name($user) : '';
+        }
+        $identity = CM_FIDO_BPQ_Import::identity_by_id($owner['packet_id']);
+        return $identity ? self::wire_name((string) $identity->full_name) : '';
+    }
+
+    public static function save_terminal_sender_name(int $packet_id, string $name): bool
+    {
+        global $wpdb;
+        $name = self::truncate_utf8(self::outbound_field($name), 128);
+        if ($name === '' || in_array(self::normalize_name($name), ['sysop', 'areafix'], true)) {
+            return false;
+        }
+        $updated = $wpdb->query($wpdb->prepare(
+            'UPDATE ' . CM_FIDO_BPQ_Import::users_table() . " SET full_name=%s,updated_at=%s WHERE id=%d AND wordpress_user_id IS NULL AND full_name='' AND approved=1 AND (COALESCE(source_flags,0) & 1)=0",
+            $name, current_time('mysql', true), $packet_id
+        ));
+        return $updated === 1;
+    }
+
+    public static function sender_name(WP_User $user): string
+    {
+        $full_name = trim((string) $user->first_name . ' ' . (string) $user->last_name);
+        return self::wire_name($full_name ?: ($user->display_name ?: $user->user_login));
+    }
+
+    private static function wire_name(string $name): string
+    {
+        return self::truncate_utf8(self::outbound_field($name), 36);
+    }
+
+    /** Resolve explicit mappings and logins first, then match names to distinct mailboxes. */
+    private static function resolve_recipient(string $name, string $reply = '', string $origin = '', string $destination = '', bool $include_packet = false): array
     {
         $needle = self::normalize_name($name);
         if ($needle === '') { return ['status' => 'unmatched', 'user_id' => null]; }
@@ -1234,17 +1324,57 @@ final class CM_FIDO_Messages
             }
         }
         if (strcasecmp(trim($name), 'Sysop') === 0) { return ['status' => 'sysop', 'user_id' => null]; }
-        $users = get_users(['fields' => ['ID', 'user_login', 'display_name'], 'number' => 0]);
-        foreach ($users as $user) {
-            if (self::normalize_name((string) $user->user_login) === $needle) {
-                return ['status' => 'user', 'user_id' => (int) $user->ID];
-            }
-        }
+        $users = get_users();
         $matches = [];
         foreach ($users as $user) {
-            if (self::normalize_name((string) $user->display_name) === $needle) { $matches[(int) $user->ID] = true; }
+            $id = (int) $user->ID;
+            if (self::normalize_name((string) $user->user_login) === $needle) {
+                return ['status' => 'user', 'user_id' => $id];
+            }
+            if (in_array($needle, [self::normalize_name(self::sender_name($user)), self::normalize_name((string) $user->display_name)], true)) {
+                $matches['user:' . $id] = ['status' => 'user', 'user_id' => $id];
+            }
         }
-        if (count($matches) === 1) { return ['status' => 'user', 'user_id' => (int) array_key_first($matches)]; }
+        global $wpdb;
+        if ($include_packet && class_exists('CM_FIDO_BPQ_Import')) {
+            $identities = $wpdb->get_results('SELECT id, full_name, wordpress_user_id FROM ' . CM_FIDO_BPQ_Import::users_table() . ' WHERE approved=1 AND (COALESCE(source_flags,0) & 1)=0');
+            foreach ($identities as $identity) {
+                if (self::normalize_name(self::wire_name((string) $identity->full_name)) !== $needle) {
+                    continue;
+                }
+                $user_id = (int) $identity->wordpress_user_id;
+                if ($user_id > 0) {
+                    if (get_userdata($user_id)) {
+                        $matches['user:' . $user_id] = ['status' => 'user', 'user_id' => $user_id];
+                    }
+                } else {
+                    $matches['packet:' . $identity->id] = ['status' => 'packet', 'user_id' => null, 'packet_id' => (int) $identity->id];
+                }
+            }
+        }
+        if (count($matches) === 1) {
+            return reset($matches);
+        }
+        if (count($matches) > 1 && $reply !== '' && strlen($reply) <= 255 && $origin !== '' && $destination !== '') {
+            $rows = $wpdb->get_results($wpdb->prepare(
+                'SELECT sender_user_id,sender_packet_id,recipient_address,from_name,msgid FROM ' . self::outbox_table_name() . " WHERE msgid=%s AND status='sent' LIMIT 2",
+                $reply
+            ));
+            if (count($rows) === 1) {
+                $row = $rows[0];
+                $target = self::canonical_aka((string) $row->recipient_address);
+                $aka = explode(' ', (string) $row->msgid, 2)[0];
+                $owner = self::mailbox_owner((int) $row->sender_user_id, (int) $row->sender_packet_id);
+                if ($owner && hash_equals((string) $row->msgid, $reply)
+                    && explode('@', (string) $target, 2)[0] === $origin && $aka === $destination
+                    && self::normalize_name((string) $row->from_name) === $needle) {
+                    $key = $owner['user_id'] ? 'user:' . $owner['user_id'] : 'packet:' . $owner['packet_id'];
+                    if (isset($matches[$key])) {
+                        return $matches[$key];
+                    }
+                }
+            }
+        }
         return ['status' => count($matches) > 1 ? 'ambiguous' : 'unmatched', 'user_id' => null];
     }
 
@@ -1726,7 +1856,7 @@ final class CM_FIDO_Messages
         $view_all = $admin && sanitize_key((string) ($_GET['cm_fido_inbox_view'] ?? '')) === 'all';
         $page = max(1, (int) ($_GET['cm_fido_page'] ?? 1));
         $per_page = 50;
-        $where = $view_all ? '1=1' : $wpdb->prepare('recipient_user_id = %d', get_current_user_id());
+        $where = $view_all ? '1=1' : self::owner_where('recipient', get_current_user_id());
         $inbox_url = home_url('/cm-fido/netmail/');
         if ($view_all) {
             $inbox_url = add_query_arg('cm_fido_inbox_view', 'all', $inbox_url);
@@ -1824,7 +1954,7 @@ final class CM_FIDO_Messages
             }
         }
         $user = wp_get_current_user();
-        $from = $user->display_name !== '' ? $user->display_name : $user->user_login;
+        $from = self::sender_name($user);
         echo '<a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/netmail/')) . '">← ' . esc_html__('Back to inbox', 'cm-fido') . '</a>';
         echo '<header class="cm-fido-mail-heading"><h1>' . esc_html__('Compose netmail', 'cm-fido') . '</h1><p class="cm-fido-mail-admin-note">' . esc_html__('Enter the final recipient’s FTN address. The system will use a direct peer or an administrator-configured route as the BinkP next hop.', 'cm-fido') . '</p></header>';
         if ($context_notice !== '') {
@@ -1834,6 +1964,7 @@ final class CM_FIDO_Messages
         <form class="cm-fido-compose-form" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
             <input type="hidden" name="action" value="cm_fido_send_netmail" />
             <?php wp_nonce_field('cm_fido_send_netmail'); ?>
+            <input type="hidden" name="reply_to" value="<?php echo (int) $reply_id; ?>" />
             <label>
                 <span><?php echo esc_html__('Final recipient FTN address', 'cm-fido'); ?></span>
                 <input type="text" name="recipient_address" maxlength="128" value="<?php echo esc_attr($selected_address); ?>" placeholder="2:451/666" required autocomplete="off" />
@@ -1878,7 +2009,7 @@ final class CM_FIDO_Messages
         global $wpdb;
         $table = self::outbox_table_name();
         $admin = current_user_can('manage_options');
-        $where = $admin ? '1=1' : $wpdb->prepare('sender_user_id=%d', get_current_user_id());
+        $where = $admin ? '1=1' : self::owner_where('sender', get_current_user_id());
         $inbox_view = $admin && sanitize_key((string) ($_GET['cm_fido_inbox_view'] ?? '')) === 'all' ? 'all' : '';
         $outbox_url = home_url('/cm-fido/netmail/');
         if ($inbox_view === 'all') {
@@ -2032,7 +2163,8 @@ final class CM_FIDO_Messages
         if ($admin) {
             return $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table} WHERE id=%d", $id));
         }
-        return $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table} WHERE id=%d AND recipient_user_id=%d", $id, get_current_user_id()));
+        $where = self::owner_where('recipient', get_current_user_id());
+        return $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table} WHERE id=%d AND {$where}", $id));
     }
 
     /** Return an outgoing message only to its sender or a site administrator. */
@@ -2044,11 +2176,8 @@ final class CM_FIDO_Messages
         if (current_user_can('manage_options')) {
             return $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table} WHERE id=%d", $id));
         }
-        return $wpdb->get_row($wpdb->prepare(
-            "SELECT * FROM {$table} WHERE id=%d AND sender_user_id=%d",
-            $id,
-            get_current_user_id()
-        ));
+        $where = self::owner_where('sender', get_current_user_id());
+        return $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table} WHERE id=%d AND {$where}", $id));
     }
 
     private static function render_message($message): void
@@ -2141,7 +2270,7 @@ final class CM_FIDO_Messages
     }
 
     /** Add a safe reply prefix without repeating common localized prefixes. */
-    private static function reply_subject(string $subject): string
+    public static function reply_subject(string $subject): string
     {
         $subject = self::outbound_field($subject);
         if ($subject === '') {

@@ -54,7 +54,7 @@ final class CM_FIDO_BPQ_Import
         self::migrate_legacy_forwarding_table();
     }
 
-    private static function users_table(): string
+    public static function users_table(): string
     {
         global $wpdb;
         return $wpdb->prefix . 'cm_fido_bpq_users';
@@ -466,7 +466,7 @@ final class CM_FIDO_BPQ_Import
         self::redirect_identity_editor($identity_id, '1');
     }
 
-    private static function identity_by_id(int $identity_id): ?object
+    public static function identity_by_id(int $identity_id): ?object
     {
         global $wpdb;
         $identity = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::users_table() . ' WHERE id=%d LIMIT 1', $identity_id));

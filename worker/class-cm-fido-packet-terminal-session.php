@@ -4,7 +4,7 @@ declare(strict_types=1);
 /** Terminal state for one Port 2 connection. */
 final class CM_FIDO_Packet_Terminal_Session
 {
-    private const NODE_HELP = 'BBS CONNECT BYE INFO NODES LINKS PORTS ROUTES USERS MHEARD MHU STATS VERSION';
+    private const NODE_HELP = 'BBS FIDO CONNECT BYE INFO NODES LINKS PORTS ROUTES USERS MHEARD MHU STATS VERSION';
     private const MAIL_HELP = [
         'A - Abort pending output',
         'AREAS - List enabled bulletin areas',
@@ -70,6 +70,10 @@ final class CM_FIDO_Packet_Terminal_Session
     private ?array $draft = null;
     private bool $expert = false;
     private int $userId = 0;
+    private int $packetId = 0;
+    private bool $fido = false;
+    private bool $fidoLogin = false;
+    private int $netmailBefore = PHP_INT_MAX;
     private string $callsign = '';
     private string $presenceId = '';
     private int $nextPresence = 0;
@@ -347,6 +351,7 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         $this->loginName = $this->loginStage = '';
         $this->userId = $account['user_id'];
+        $this->packetId = $account['packet_id'];
         $this->callsign = $account['callsign'];
         $this->expert = $account['expert'];
         if ($this->bpqTerm) {
@@ -356,7 +361,13 @@ final class CM_FIDO_Packet_Terminal_Session
         if (!$this->telnet) {
             $this->printLine('');
         }
-        $this->greet();
+        if ($this->fidoLogin) {
+            $this->fidoLogin = false;
+            $this->openFido();
+            $this->prompt();
+        } else {
+            $this->greet();
+        }
     }
 
     private function loginFailed(): void
@@ -394,7 +405,7 @@ final class CM_FIDO_Packet_Terminal_Session
         [$word, $argument] = array_pad(preg_split('/ +/', trim($line), 2), 2, '');
         $argument = trim($argument);
         $command = strtoupper($word);
-        if (!$this->mail) {
+        if (!$this->mail && !$this->fido) {
             $aliases = [
                 'B' => 'BYE', 'C' => 'CONNECT', 'CON' => 'CONNECT', 'H' => 'HELP', 'I' => 'INFO',
                 'L' => 'LINKS', 'M' => 'MHEARD', 'MH' => 'MHEARD', 'N' => 'NODES', 'P' => 'PORTS',
@@ -407,12 +418,14 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->closing = true;
             return;
         }
-        if ($this->mail) {
+        if ($this->fido) {
+            $this->dispatchFido($command, $argument);
+        } elseif ($this->mail) {
             $this->dispatchMail($command, $argument);
         } else {
             $this->dispatchNode($command, $argument);
         }
-        if (!is_resource($this->remote) && $this->draft === null) {
+        if (!is_resource($this->remote) && $this->draft === null && $this->loginStage === '') {
             $this->prompt();
         }
     }
@@ -427,6 +440,15 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printLine(self::NODE_HELP);
                 $this->printLine('MHEARD port [callsign pattern] shows elapsed time. MHU port [callsign pattern] shows UTC.');
                 $this->printLine('HELP or ? shows these commands. CHAT is not available.');
+                return;
+            case 'FIDO':
+                if ($this->userId === 0 && $this->packetId === 0) {
+                    $this->fidoLogin = true;
+                    $this->loginStage = 'username';
+                    $this->output .= 'Login: ';
+                } else {
+                    $this->openFido();
+                }
                 return;
             case 'NODES':
             case 'LINKS':
@@ -492,6 +514,98 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->printLine(in_array($command, self::NODE_PENDING, true)
             ? 'This node command is not available on this station.'
             : 'Unknown node command. Enter ? for help.');
+    }
+
+    private function fidoOwner(): ?array
+    {
+        $owner = CM_FIDO_Messages::mailbox_owner($this->userId, $this->packetId);
+        return $owner && $owner['user_id'] === $this->userId ? $owner : null;
+    }
+
+    private function openFido(): void
+    {
+        if (!$this->fidoOwner()) {
+            $this->printLine('FidoNet mailbox unavailable. Reconnect and sign in again.');
+            return;
+        }
+        $this->fido = true;
+        $this->netmailBefore = PHP_INT_MAX;
+        $this->printLine('FidoNet netmail. Enter ? for commands.');
+    }
+
+    private function dispatchFido(string $command, string $argument): void
+    {
+        if ($command === 'NODE') {
+            $this->fido = false;
+            return;
+        }
+        $owner = $this->fidoOwner();
+        if (!$owner) {
+            $this->fido = false;
+            $this->printLine('FidoNet mailbox unavailable. Reconnect and sign in again.');
+            return;
+        }
+        switch ($command) {
+            case '':
+                return;
+            case '?':
+            case 'HELP':
+                $this->printLine('NETMAIL - Open inbox from newest; L - List next 20; R n - Read; S - Send; REPLY n - Reply; NODE - Return to node; BYE - Log off');
+                return;
+            case 'NETMAIL':
+                $this->netmailBefore = PHP_INT_MAX;
+                $this->printLine('Netmail inbox. Use L to list messages.');
+                return;
+            case 'L':
+                $rows = CM_FIDO_Messages::terminal_inbox($owner, $this->netmailBefore);
+                foreach ($rows as $row) {
+                    $this->printLine($row->id . '  ' . $row->from_name . '  ' . $row->subject);
+                    $this->netmailBefore = (int) $row->id;
+                }
+                if (!$rows) {
+                    $this->printLine('No more netmail. NETMAIL returns to the newest messages.');
+                }
+                return;
+            case 'R':
+            case 'REPLY':
+                $message = ctype_digit($argument) ? CM_FIDO_Messages::terminal_message($owner, (int) $argument) : null;
+                if (!$message) {
+                    $this->printLine('Netmail message unavailable.');
+                    return;
+                }
+                if ($command === 'R') {
+                    $this->printLine('From: ' . $message->from_name . '  ' . $message->origin_address);
+                    $this->printLine('Subject: ' . $message->subject);
+                    if (!empty($message->is_unverified)) {
+                        $this->printLine('Sender verification incomplete.');
+                    }
+                    $this->printLine(wp_check_invalid_utf8(substr((string) $message->body, 0, 16000), true));
+                    if (strlen((string) $message->body) > 16000) {
+                        $this->printLine('[Message shortened for the terminal]');
+                    }
+                    return;
+                }
+                // Fall through to the shared draft entry point.
+            case 'S':
+                $reply = $message ?? null;
+                if ($reply && CM_FIDO_Messages::canonical_aka((string) $reply->origin_address) === null) {
+                    $this->printLine('The sender has no usable FTN address.');
+                    return;
+                }
+                $this->draft = [
+                    'fido' => true,
+                    'stage' => CM_FIDO_Messages::terminal_sender_name($owner) === '' ? 'name' : ($reply ? 'subject' : 'address'),
+                    'address' => (string) ($reply->origin_address ?? ''),
+                    'recipient' => (string) ($reply->from_name ?? ''),
+                    'subject' => $reply ? CM_FIDO_Messages::reply_subject((string) $reply->subject) : '',
+                    'body' => '',
+                    'reply' => $reply,
+                ];
+                $this->composePrompt();
+                return;
+            default:
+                $this->printLine('Unknown FidoNet command. Enter ? for help.');
+        }
     }
 
     private function dispatchMail(string $command, string $argument): void
@@ -563,7 +677,14 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function composePrompt(): void
     {
-        if ($this->draft['stage'] === 'recipient') {
+        if (!empty($this->draft['fido']) && $this->draft['stage'] !== 'body') {
+            $this->output .= match ($this->draft['stage']) {
+                'name' => 'Full Name: ',
+                'address' => 'Destination FTN address: ',
+                'recipient' => 'To name: ',
+                'subject' => $this->draft['subject'] === '' ? 'Subject: ' : 'Subject [' . self::cleanOutput($this->draft['subject']) . ']: ',
+            };
+        } elseif ($this->draft['stage'] === 'recipient') {
             $this->output .= 'To (CALL or CALL@ROUTE): ';
         } elseif ($this->draft['stage'] === 'subject') {
             $this->output .= 'Subject: ';
@@ -593,6 +714,10 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->draft = null;
             $this->printLine('Draft discarded.');
             $this->prompt();
+            return;
+        }
+        if (!empty($this->draft['fido']) && $this->draft['stage'] !== 'body') {
+            $this->fidoDraftField($line);
             return;
         }
         if ($this->draft['stage'] === 'recipient') {
@@ -629,9 +754,16 @@ final class CM_FIDO_Packet_Terminal_Session
         $draft = $this->draft;
         $this->draft = null;
         try {
-            $result = CM_FIDO_Packet_Terminal_Data::submit($this->userId, $draft);
+            if (!empty($draft['fido'])) {
+                $owner = $this->fidoOwner();
+                $result = $owner
+                    ? CM_FIDO_Messages::queue_netmail($owner, $draft, false, $draft['reply'])
+                    : new WP_Error('mailbox_unavailable', 'Mailbox unavailable. Reconnect and sign in again.');
+            } else {
+                $result = CM_FIDO_Packet_Terminal_Data::submit($this->userId, $draft);
+            }
         } catch (Throwable $error) {
-            $this->printLine('Delivery status is unknown. Check the packet outbox before resending.');
+            $this->printLine('Delivery status is unknown. Check the outbox before resending.');
             $this->prompt();
             return;
         }
@@ -642,6 +774,55 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         $this->printLine($result);
         $this->prompt();
+    }
+
+    private function fidoDraftField(string $line): void
+    {
+        $value = sanitize_text_field($line);
+        switch ($this->draft['stage']) {
+            case 'name':
+                $owner = $this->fidoOwner();
+                if (!$owner) {
+                    $this->draft = null;
+                    $this->printLine('Mailbox unavailable. Reconnect and sign in again.');
+                    $this->prompt();
+                    return;
+                }
+                if (strlen($value) > 128 || (!CM_FIDO_Messages::save_terminal_sender_name($owner['packet_id'], $value)
+                    && CM_FIDO_Messages::terminal_sender_name($owner) === '')) {
+                    $this->printLine('Enter a full name of up to 128 bytes.');
+                } else {
+                    $this->draft['stage'] = $this->draft['reply'] ? 'subject' : 'address';
+                }
+                break;
+            case 'address':
+                $address = CM_FIDO_Messages::canonical_aka($value);
+                if ($address === null) {
+                    $this->printLine('Enter a valid FTN address.');
+                } else {
+                    $this->draft['address'] = $address;
+                    $this->draft['stage'] = 'recipient';
+                }
+                break;
+            case 'recipient':
+                if ($value === '' || strlen($value) > 36) {
+                    $this->printLine('Enter a recipient name of up to 36 bytes.');
+                } else {
+                    $this->draft['recipient'] = $value;
+                    $this->draft['stage'] = 'subject';
+                }
+                break;
+            case 'subject':
+                $value = $value !== '' ? $value : $this->draft['subject'];
+                if ($value === '' || strlen($value) > 72) {
+                    $this->printLine('Enter a subject of up to 72 bytes.');
+                } else {
+                    $this->draft['subject'] = $value;
+                    $this->draft['stage'] = 'body';
+                }
+                break;
+        }
+        $this->composePrompt();
     }
 
     private function configureTrace(string $line): void
@@ -894,6 +1075,6 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function prompt(): void
     {
-        $this->output .= $this->mail ? 'de ' . $this->station['bbs'] . '> ' : $this->station['node'] . '} ';
+        $this->output .= $this->fido ? 'FIDO> ' : ($this->mail ? 'de ' . $this->station['bbs'] . '> ' : $this->station['node'] . '} ');
     }
 }

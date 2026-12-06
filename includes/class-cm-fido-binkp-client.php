@@ -730,6 +730,10 @@ final class CM_FIDO_BinkP_Client
                 $control .= "\x01TOPT " . $final_parts['point'] . "\r\x01FMPT " . $origin_parts['point'] . "\r";
             }
             $control .= "\x01MSGID: " . (string) ($message['msgid'] ?? '') . "\r";
+            $reply = (string) ($message['reply_msgid'] ?? '');
+            if ($reply !== '' && strlen($reply) <= 255 && !preg_match('/[\x00-\x1f\x7f]/', $reply)) {
+                $control .= "\x01REPLY: " . $reply . "\r";
+            }
             $control .= "\x01PID: Fido For WordPress " . CM_FIDO_VERSION . "\r\x01CHRS: UTF-8 4\r";
             $body = str_replace(["\0", "\r\n", "\n", "\r"], ['', "\r", "\r", "\r"], (string) ($message['body'] ?? ''));
             $header .= $message_header . $control . $body . "\r\0";

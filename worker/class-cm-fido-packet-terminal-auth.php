@@ -68,6 +68,7 @@ final class CM_FIDO_Packet_Terminal_Auth
         }
         return [
             'user_id' => $userId,
+            'packet_id' => (int) ($identity->id ?? 0),
             'callsign' => (string) ($profile->callsign ?? $identity->callsign_key ?? ''),
             'expert' => $profile ? !empty($profile->expert) : false,
         ];

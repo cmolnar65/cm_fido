@@ -922,6 +922,9 @@ function cm_fido_binkp_claim_outbound_packets(array $remote_akas, array $system,
         $messages = [];
         $sendable_rows = [];
         foreach ($group_rows as $row) {
+            if (!CM_FIDO_Messages::mailbox_owner((int) $row->sender_user_id, (int) ($row->sender_packet_id ?? 0))) {
+                continue;
+            }
             $recipient = cm_fido_binkp_canonical_address((string) $row->recipient_address);
             $subject = CM_FIDO_Messages::outgoing_wire_subject(
                 (string) $row->subject,
@@ -940,6 +943,7 @@ function cm_fido_binkp_claim_outbound_packets(array $remote_akas, array $system,
                 'subject' => $subject,
                 'body' => (string) $row->body,
                 'msgid' => (string) $row->msgid,
+                'reply_msgid' => (string) ($row->reply_msgid ?? ''),
                 'crash_direct' => (string) ($row->delivery_mode ?? 'normal') === 'crash_direct',
             ];
             if (count($sendable_rows) === 100) {
