@@ -181,22 +181,28 @@ final class CM_FIDO_Packet_Terminal_Data
         $rows = [];
         foreach ($nodes as $node) {
             $neighbours = (array) ($node['neighbours'] ?? []);
+            // The snapshot lists neighbours by descending route quality.
+            $route = $neighbours[0] ?? [];
             if ($via !== '') {
-                if (!in_array($via, array_column($neighbours, 'call'), true)) {
+                $matches = array_column($neighbours, null, 'call');
+                if (!isset($matches[$via])) {
                     continue;
                 }
+                $route = $matches[$via];
             } elseif ($target !== '' && !$byCall && !fnmatch($target, (string) $node['callsign'])
                 && !fnmatch($target, strtoupper((string) $node['alias']))) {
                 continue;
             }
-            $rows[] = sprintf('%-6s %-10s %s', $node['alias'], $node['callsign'], $node['quality'] ?? '-');
+            $rows[] = sprintf('%-6s %-10s %7s  %s', $node['alias'], $node['callsign'], $route['quality'] ?? $node['quality'] ?? '-', $route['call'] ?? '-');
             if ($target !== '' && !$byCall && $via === '' && strpbrk($target, '*?') === false) {
                 foreach ($neighbours as $route) {
                     $rows[] = sprintf('  via %-10s port %d quality %d', $route['call'], $route['port'], $route['quality']);
                 }
             }
         }
-        return self::listing($rows, 'No matching nodes.');
+        return $rows
+            ? sprintf('%-6s %-10s %7s  %s', 'ALIAS', 'CALLSIGN', 'QUALITY', 'VIA') . "\n" . self::listing($rows, '')
+            : 'No matching nodes.';
     }
 
     /** Select an enabled bulletin area or return to personal mail with AREA -. */
