@@ -2,6 +2,8 @@
 
 Initial plugin and host-side BinkP receive listener for connecting WordPress to FidoNet-style private mail and echomail.
 
+Start with [INSTALL](docs/INSTALL.md) for post-activation setup, systemd services, and a map of the WordPress screens.
+
 ## Current scope
 
 - Administrator-only system identity settings under **CM-FidoPacket → General Settings**.

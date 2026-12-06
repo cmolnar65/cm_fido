@@ -1,0 +1,194 @@
+# INSTALL — Fido For WordPress
+
+Start here after uploading and activating a current `cm_fido` ZIP in WordPress. This guide uses a Linux host with systemd, WordPress under `/var/www/wordpress`, PHP CLI at `/usr/bin/php`, and the unprivileged account `www-data`. Substitute your actual paths, hostname, account, and ports throughout. The ZIP supplies the worker scripts and service templates. WordPress activation creates plugin data structures. Linux listeners start separately.
+
+## 1. Check the host and save the station identity
+
+1. Find the directory containing `wp-load.php` and confirm the installed plugin directory. If you use a custom WordPress content directory, use the actual plugin path in every unit and command.
+2. Check the PHP executable and extensions used by the services. Use PHP 8.x for this installation with the terminal workers. PHP must be able to load WordPress and connect to its database. Enable the PHP ZIP extension on both CLI and the web PHP runtime if the site receives ZIP echomail bundles through the listener or polls. Raw IPv4 AX/IP also requires the CLI sockets extension.
+3. In **CM-FidoPacket → General Settings**, save the BBS name, sysop, assigned FTN AKA, location, BinkP port, and inbound packet directory. Under **FTN recipient to WordPress user mappings**, map the exact FTN name `Sysop` to a WordPress administrator so private Sysop mail and quarantine notices reach that inbox.
+4. For FidoNet mail, configure peer credentials and outbound routes in **General Settings**. Update the nodelist there when using nodelist lookup. Set up echomail areas and uplinks in **Echomail Areas**. Keep WordPress scheduled tasks running if you use scheduled polls or outbound processing.
+
+```sh
+command -v php
+/usr/bin/php -v
+/usr/bin/php -m
+test -f /var/www/wordpress/wp-load.php
+test -f /var/www/wordpress/wp-content/plugins/cm_fido/cm_fido.php
+```
+
+## 2. Create the private state directories
+
+For the defaults shown below, create the directories for the features you plan to use. Use the same unprivileged account for WordPress and the workers in these examples. Port 1 and Port 2 must share the service account when using the terminal bridge and monitor. For a customized deployment, ensure both the relevant worker and WordPress can access the state they share. Keep state outside the web root.
+
+```sh
+# FidoNet / BinkP
+sudo install -d -o www-data -g www-data -m 0750 \
+  /var/lib/cm-fido /var/lib/cm-fido/inbound
+
+# Packet Port 1 and Port 2
+sudo install -d -o www-data -g www-data -m 0750 \
+  /var/lib/cm-fido-packet /var/lib/cm-fido-packet/ax25-inbound
+```
+
+| Location | Purpose |
+| --- | --- |
+| `/var/lib/cm-fido/inbound/` | Staged inbound BinkP packets and bundles. Use the same path in General Settings if you follow this example. |
+| `/var/lib/cm-fido/handshakes.jsonl` | BinkP receive worker session log. |
+| `/var/lib/cm-fido-packet/ax25-inbound/` | Validated inbound AX.25 frame spool. |
+| `/var/lib/cm-fido-packet/axip.jsonl` | AX/IP worker event log. |
+| `/var/lib/cm-fido-packet/ax25-link-status.json` | Live Port 1 status used by the route, node, and terminal views. |
+| `/var/lib/cm-fido-packet/ax25-monitor.json` | Port 1 frame metadata for terminal monitoring. |
+| `/var/lib/cm-fido-packet/terminal-activity.json` and `port2-mheard.json` in the same directory | Terminal presence and optional Port 2 heard history. |
+| `/run/cm-fido-port1/terminal.sock` | Local socket for outbound Port 1 terminal connections. systemd creates the parent runtime directory when AX/IP starts. |
+
+The workers create their files as needed. If you customize paths, use corresponding settings or service arguments and update any consumer of the same file. See the [Port 1 terminal handoff](../README.md#enable-the-port-1-terminal-handoff) for shared path overrides.
+
+## 3. Install and start the services you need
+
+| Service | Start it when you need |
+| --- | --- |
+| `cm-fido-binkp` | Inbound FidoNet BinkP connections. |
+| `cm-fido-axip` | Packet Port 1, including UDP, raw IPv4, or AX/TCP links and associated packet processing. |
+| `cm-fido-telnet` | Packet Port 2 menu sessions through Telnet, SSH, or BPQTermTCP. |
+| `cm-fido-ssh` | Optional key-only SSH access to the menu, through the Port 2 worker. The setup script installs this unit. |
+
+Use the copy commands for fresh installations. For upgrades with existing units, merge template changes into your installed units so site-specific paths and drop-ins remain in place. A systemd reload is needed after unit or drop-in edits. Plugin or WordPress settings changes alone can be picked up by restarting the affected worker.
+
+### BinkP
+
+```sh
+cd /var/www/wordpress/wp-content/plugins/cm_fido
+sudo cp worker/cm-fido-binkp.service /etc/systemd/system/cm-fido-binkp.service
+sudoedit /etc/systemd/system/cm-fido-binkp.service
+```
+
+In the unit, set `WP_SERVER_NAME` to the site's hostname and update `ExecStart` for your installed PHP and worker paths. Adjust `User` and `Group` if needed. The supplied unit binds IPv4 on all interfaces and uses the saved BinkP port, normally TCP 24554.
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now cm-fido-binkp
+sudo systemctl status cm-fido-binkp --no-pager
+sudo journalctl -u cm-fido-binkp -n 50 --no-pager
+```
+
+### Packet Port 1 — AX/IP
+
+Turn on **Enable Amateur Radio Packet Mail** in **General Settings**. In **Packet Mail**, save your station callsign, Port 1 listener ports, and upstream MAP entries. Choose the transport for each peer. For UDP, coordinate the port with the other station. For AX/TCP, configure complementary TCP-Master and TCP-Slave modes. Start with the documented defaults for dynamic admission, switching, and INP3 preference unless you intend to enable those features.
+
+```sh
+cd /var/www/wordpress/wp-content/plugins/cm_fido
+sudo cp worker/cm-fido-axip.service /etc/systemd/system/cm-fido-axip.service
+sudoedit /etc/systemd/system/cm-fido-axip.service
+```
+
+Set `WP_SERVER_NAME`, the PHP and worker paths in `ExecStart`, and the service account. The supplied unit uses `RuntimeDirectory=cm-fido-port1`, mode `0700`, and sets `CM_FIDO_PORT1_TERMINAL_SOCKET=/run/cm-fido-port1/terminal.sock` for the terminal bridge.
+
+For raw IPv4 MAPs only, confirm sockets support, then edit a systemd drop-in.
+
+```sh
+/usr/bin/php --ri sockets
+sudo systemctl edit cm-fido-axip
+```
+
+```ini
+[Service]
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+```
+
+Keep the worker under its unprivileged account. The network path must carry IPv4 protocol 93 for raw AX/IP. For UDP and AX/TCP, see the [Port 1 transport notes](../README.md#amateur-radio-packet-udp-listener-ax25-links-and-netrom-routes).
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now cm-fido-axip
+sudo systemctl status cm-fido-axip --no-pager
+sudo journalctl -u cm-fido-axip -n 50 --no-pager
+```
+
+### Packet Port 2 — Telnet and BPQTermTCP
+
+In **Packet Mail → Port 2: Telnet Server**, save **TCPPORT**, **FBBPORT**, and **MAXSESSIONS**. Typical values are 8010 for Telnet and 8011 for BPQTermTCP. Set **FBBPORT** to `0` to disable that listener. Monitoring uses Port 1 data when `cm-fido-axip` is running.
+
+```sh
+cd /var/www/wordpress/wp-content/plugins/cm_fido
+sudo cp worker/cm-fido-telnet.service /etc/systemd/system/cm-fido-telnet.service
+sudoedit /etc/systemd/system/cm-fido-telnet.service
+```
+
+Set `WP_ROOT` to the directory containing `wp-load.php`, set `WP_SERVER_NAME`, and update `ExecStart` for your PHP and worker paths. Use the Port 1 service account for shared state and the terminal bridge. The example bind address is all IPv4 interfaces. To limit the listener to a specific address, set `CM_FIDO_TELNET_BIND` in the unit environment. Telnet and BPQTermTCP transmit credentials without encryption.
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now cm-fido-telnet
+sudo systemctl status cm-fido-telnet --no-pager
+sudo journalctl -u cm-fido-telnet -n 50 --no-pager
+telnet 127.0.0.1 8010
+```
+
+Use the configured address and port for the connection check. Sign in, enter `?`, then `BYE`. For BPQTermTCP use a compatible client pointed at FBBPORT. See the [Terminal User Guide](Terminal-User-Guide.md) for commands and account requirements.
+
+### Optional SSH terminal access
+
+On a Debian-style systemd host, install OpenSSH Server and first configure `cm-fido-telnet`. Save **SSHPRT** in the Port 2 settings. Supply the operator's **public key** or an authorized-keys file. The script configures the dedicated menu-only SSH service, installs its local Port 2 bridge, and starts it. Preserve the complete key list when replacing that file. See the [SSH setup and key mapping notes](../README.md#enable-ssh-on-port-2).
+
+```sh
+cd /var/www/wordpress/wp-content/plugins/cm_fido
+sudo WP_ROOT=/var/www/wordpress WP_SERVER_NAME=example.com \
+  sh worker/setup-cm-fido-ssh.sh /path/to/operator.pub
+sudo systemctl status cm-fido-ssh cm-fido-telnet --no-pager
+sudo journalctl -u cm-fido-ssh -u cm-fido-telnet -n 50 --no-pager
+```
+
+From a client with the matching private key, run `ssh -p 8022 cm-fido-terminal@example.com`, substituting your saved SSH port and hostname.
+
+## 4. Open the required network paths and verify
+
+Open only the listeners you intend to reach. Apply the equivalent filter on your host and at any provider firewall or router. For example, on a UFW host where you intend to accept public BinkP and a Port 1 UDP listener at 10093:
+
+```sh
+sudo ufw allow 24554/tcp
+sudo ufw allow 10093/udp
+sudo ss -ltnup
+```
+
+For AX/TCP Slave, allow the configured **local TCP** listener port from the intended peer. A TCP-Master row initiates the connection to the configured remote port. If you make terminal listeners reachable remotely, allow only the intended TCP ports and sources. For raw IPv4, use the firewall's protocol-number rule for 93.
+
+Check the service journal and confirm the configured listener addresses and ports. Use a cooperating peer to confirm BinkP traffic and Port 1 links.
+
+```sh
+sudo tail -n 30 /var/lib/cm-fido/handshakes.jsonl
+sudo tail -n 30 /var/lib/cm-fido-packet/axip.jsonl
+```
+
+On plugin upgrades, restart the installed PHP workers whose code or settings changed. A Port 2 restart closes active menu sessions. The dedicated SSH daemon needs a restart when its own configuration or keys are changed through setup. After editing systemd units, run `sudo systemctl daemon-reload` before restarting them.
+
+## WordPress administration screens
+
+Open the **CM-FidoPacket** menu in the WordPress dashboard as an administrator. Packet Mail, Packet Users, and Packet BBS Forwarding appear after you enable Amateur Radio Packet Mail.
+
+| Screen | Purpose |
+| --- | --- |
+| **General Settings** | Configure station identity, optional BBS home page, FTN AKAs, BinkP port and inbound directory, node authentication and polling, nodelist, netmail routes, FTN recipient mappings, and the packet feature switch. |
+| **Echomail Areas** | Create and manage FTN areas, enable posting and moderation options, set the uplink, send AreaFix requests, and review incoming quarantine. |
+| **Packet Mail** | Configure packet identity and BBS defaults, Port 1 AX/IP listeners and MAPs, Port 2 terminal listeners, and related packet settings. |
+| **Packet Users** | Approve callsign profiles, set packet permissions and flags, and import or link BPQ users. |
+| **Packet BBS Forwarding** | Review and configure packet BBS forwarding partners, timing, and routes. |
+| **Packet Bulletin Quarantine** | Review quarantined bulletins and inspect or clean supported records in the inbound AX/IP spool. |
+
+## Visitor and operator pages
+
+The paths below are relative to the WordPress site's public URL. If the routes return 404 after activation, check that WordPress pretty permalinks work and save **Settings → Permalinks** to refresh the rewrite rules. Packet routes require the packet feature to be enabled. Mail and posting views enforce the appropriate login and account permissions.
+
+| Path | Purpose |
+| --- | --- |
+| `/cm-fido/` | BBS landing page, with links to netmail, echomail, and the Packet Station when enabled. |
+| `/cm-fido/netmail/` | Private FidoNet inbox and outbound status. Use `compose/` for a new message, `<id>/` for an inbox message, and `outgoing/<id>/` for an outbound item. |
+| `/cm-fido/echomail/` | Echomail group directory and subscriptions. An area opens at `<tag>/`, a post at `<tag>/<number>/`, a thread at `<tag>/thread/<number>/`, and the composer at `<tag>/new/`. |
+| `/cm-fido/packet/` | Packet Station home and navigation. |
+| `/cm-fido/packet/routes/` | Live Port 1 link and neighbor route status. |
+| `/cm-fido/packet/nodes/` | NET/ROM node directory. Append the node callsign to open its route detail. |
+| `/cm-fido/packet/white-pages/` | Search packet callsigns, names, and Home BBS routing information. |
+| `/cm-fido/packet/bulletins/` | Packet bulletin area directory. Open `<tag>/` for an area, `<tag>/<number>/` for an individual bulletin, or `compose/` to post with permission. |
+| `/cm-fido/packet/personal/` | Private packet personal mail. Append `<id>/` to read a message or `compose/` to send with permission. |
+| `/cm-fido/packet/profile/` | Request or manage your packet callsign profile and see its approval status. |
