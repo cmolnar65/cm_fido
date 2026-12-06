@@ -13,7 +13,7 @@ defined('ABSPATH') || exit;
 
 final class CM_FIDO_Packet_Bulletins
 {
-    private const DB_VERSION = '3';
+    private const DB_VERSION = '4';
     private const DB_VERSION_OPTION = 'cm_fido_packet_mail_db_version';
     private const ROUTE_VERSION = '1';
     private const ROUTE_VERSION_OPTION = 'cm_fido_packet_bulletin_route_version';
@@ -838,6 +838,304 @@ final class CM_FIDO_Packet_Bulletins
         return $wpdb->prefix . 'cm_fido_packet_message_events';
     }
 
+    /** Private outbound queue for packet Personal and bulletin messages. */
+    public static function outgoing_table(): string
+    {
+        global $wpdb;
+        return $wpdb->prefix . 'cm_fido_packet_outgoing_messages';
+    }
+
+    /** Queue lifecycle shared by Personal and bulletin sends. */
+    public static function outgoing_states(): array
+    {
+        return ['pending_mapping', 'ready_local', 'awaiting_route', 'ready_route', 'in_transfer', 'deferred', 'sent', 'failed'];
+    }
+
+    /**
+     * Resolve a packet recipient before queueing. A local callsign mapping
+     * always wins; remote mail needs an explicit/configured BBS route.
+     *
+     * @param array<int,array<string,mixed>> $configured_routes Admin BBS routes.
+     * @return array<string,mixed>
+     */
+    public static function resolve_outgoing_route(string $message_type, string $recipient, string $explicit_route = '', string $route_lines = '', array $configured_routes = [], string $area_tag = ''): array
+    {
+        $message_type = strtoupper(trim($message_type));
+        $recipient = strtoupper(trim($recipient));
+        $explicit_route = strtoupper(trim(ltrim($explicit_route, '@')));
+
+        if ($message_type === 'P' && $recipient !== '' && class_exists('CM_FIDO_Packet_Users')) {
+            $local = CM_FIDO_Packet_Users::resolve_personal_recipient($recipient);
+            if (!empty($local['user_id'])) {
+                return [
+                    'state' => 'ready_local',
+                    'recipient_user_id' => (int) $local['user_id'],
+                    'recipient_status' => (string) $local['status'],
+                    'route_target' => '',
+                    'route_peer' => '',
+                    'reason' => '',
+                ];
+            }
+        }
+
+        $target = $explicit_route;
+        if ($target === '' && $message_type === 'P') {
+            // This is deliberately not inferred from a WordPress username.
+            // An unmapped callsign without a Home BBS stays private for mapping.
+            return [
+                'state' => 'pending_mapping',
+                'recipient_user_id' => 0,
+                'recipient_status' => 'unmapped',
+                'route_target' => '',
+                'route_peer' => '',
+                'reason' => 'recipient_unmapped_no_route',
+            ];
+        }
+
+        if ($target === '' && $message_type === 'B') {
+            $target = self::configured_bulletin_route($area_tag, $configured_routes);
+        }
+        if ($target === '') {
+            return [
+                'state' => 'awaiting_route',
+                'recipient_user_id' => 0,
+                'recipient_status' => $message_type === 'P' ? 'unmapped' : '',
+                'route_target' => '',
+                'route_peer' => '',
+                'reason' => 'route_not_selected',
+            ];
+        }
+
+        $peer = '';
+        foreach ($configured_routes as $route) {
+            if (!is_array($route) || empty($route['enabled'])) {
+                continue;
+            }
+            $callsign = strtoupper(trim((string) ($route['callsign'] ?? '')));
+            if ($callsign !== '' && self::same_route_system($callsign, $target)) {
+                $peer = $callsign;
+                break;
+            }
+        }
+
+        // A message must never be sent back to a system already named in its
+        // routing history. Preserve the original route lines separately.
+        if (self::route_contains_system($route_lines, $target) || ($peer !== '' && self::route_contains_system($route_lines, $peer))) {
+            return [
+                'state' => 'deferred',
+                'recipient_user_id' => 0,
+                'recipient_status' => $message_type === 'P' ? 'unmapped' : '',
+                'route_target' => $target,
+                'route_peer' => $peer,
+                'reason' => 'route_loop_prevented',
+            ];
+        }
+
+        return [
+            'state' => $peer === '' ? 'awaiting_route' : 'ready_route',
+            'recipient_user_id' => 0,
+            'recipient_status' => $message_type === 'P' ? 'unmapped' : '',
+            'route_target' => $target,
+            'route_peer' => $peer,
+            'reason' => $peer === '' ? 'route_peer_not_configured' : '',
+        ];
+    }
+
+    /**
+     * Add one fully composed message to the private packet outbox and reserve
+     * its BID globally so a copy returning from a peer is recognized as a
+     * duplicate. This is a storage API for the later compose/forward steps.
+     *
+     * @param array<string,mixed> $message
+     * @param array<int,array<string,mixed>> $configured_routes
+     * @return int|WP_Error Outbox ID, or a safe error for validation/duplicate.
+     */
+    public static function enqueue_outgoing_message(array $message, array $configured_routes = [])
+    {
+        global $wpdb;
+
+        $type = strtoupper(trim((string) ($message['message_type'] ?? '')));
+        $bid = strtoupper(trim((string) ($message['bid'] ?? '')));
+        $from_user_id = absint($message['from_user_id'] ?? 0);
+        $from_call = strtoupper(trim((string) ($message['from_callsign'] ?? '')));
+        $to_call = strtoupper(trim((string) ($message['to_callsign'] ?? '')));
+        $route_value = trim((string) ($message['route_target'] ?? ''));
+        if ($route_value === '') {
+            $route_value = trim((string) ($message['at_route'] ?? ''));
+        }
+        if ($route_value === '') {
+            $route_value = trim((string) ($message['home_bbs'] ?? ''));
+        }
+        $route = strtoupper(trim(ltrim((string) $route_value, '@')));
+        $route_lines = (string) ($message['route_lines'] ?? '');
+        $area_tag = strtoupper(trim((string) ($message['area_tag'] ?? '')));
+        $raw_message = (string) ($message['raw_message'] ?? '');
+
+        if (!in_array($type, ['P', 'B'], true) || $bid === '' || strlen($bid) > 64 || $from_user_id < 1 || $from_call === '' || $raw_message === '') {
+            return new WP_Error('invalid_packet_outgoing_message', __('The packet message is incomplete or invalid.', 'cm-fido'));
+        }
+        if (($type === 'P' && $to_call === '') || ($type === 'B' && $area_tag === '')) {
+            return new WP_Error('invalid_packet_outgoing_destination', __('A Personal recipient or bulletin area is required.', 'cm-fido'));
+        }
+
+        $sender = CM_FIDO_Packet_Users::resolve_personal_recipient($from_call);
+        if ((int) ($sender['user_id'] ?? 0) !== $from_user_id || (string) ($sender['status'] ?? '') !== 'approved') {
+            return new WP_Error('packet_sender_not_approved', __('An approved packet callsign is required to send packet messages.', 'cm-fido'));
+        }
+
+        $profile_table = $wpdb->prefix . 'cm_fido_packet_users';
+        $profile = $wpdb->get_row($wpdb->prepare(
+            "SELECT approval_status, permit_email, allow_sending_bulls FROM {$profile_table} WHERE user_id=%d LIMIT 1",
+            $from_user_id
+        ));
+        $allowed = is_object($profile)
+            && (string) $profile->approval_status === 'approved'
+            && ($type === 'P' ? !empty($profile->permit_email) : !empty($profile->allow_sending_bulls));
+        if (!$allowed) {
+            return new WP_Error('packet_sender_not_permitted', __('This packet profile is not approved to send this message type.', 'cm-fido'));
+        }
+
+        $resolution = self::resolve_outgoing_route($type, $to_call, $route, $route_lines, $configured_routes, $area_tag);
+        $now = current_time('mysql', true);
+        $outgoing = self::outgoing_table();
+        $bids = self::bids_table();
+        if ($wpdb->query('START TRANSACTION') === false) {
+            return new WP_Error('packet_outgoing_transaction_failed', __('The packet outbox could not start a storage transaction.', 'cm-fido'));
+        }
+        $inserted = $wpdb->insert($outgoing, [
+            'bid_key' => $bid,
+            'message_type' => $type,
+            'from_user_id' => $from_user_id,
+            'from_callsign' => $from_call,
+            'to_callsign' => $to_call,
+            'area_tag' => $area_tag,
+            'route_target' => (string) $resolution['route_target'],
+            'route_peer' => (string) $resolution['route_peer'],
+            'route_lines' => $route_lines,
+            'subject' => sanitize_text_field((string) ($message['subject'] ?? '')),
+            'raw_headers' => (string) ($message['raw_headers'] ?? ''),
+            'raw_message' => $raw_message,
+            'recipient_user_id' => (int) $resolution['recipient_user_id'] ?: null,
+            'recipient_status' => (string) $resolution['recipient_status'],
+            'state' => (string) $resolution['state'],
+            'state_detail' => (string) $resolution['reason'],
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        if ($inserted !== 1) {
+            $wpdb->query('ROLLBACK');
+            return new WP_Error('packet_outgoing_store_failed', __('The packet message could not be stored in the private outbox.', 'cm-fido'));
+        }
+        $outgoing_id = (int) $wpdb->insert_id;
+        $bid_inserted = $wpdb->insert($bids, [
+            'bid_key' => $bid,
+            'message_type' => $type,
+            'storage_type' => 'outgoing',
+            'storage_id' => $outgoing_id,
+            'state' => 'queued',
+            'source_map_peer' => '',
+            'source_bbs' => '',
+            'received_at' => $now,
+            'updated_at' => $now,
+        ]);
+        if ($bid_inserted !== 1) {
+            $wpdb->query('ROLLBACK');
+            return new WP_Error('packet_bid_already_used', __('That BID is already in use; the message was not queued.', 'cm-fido'));
+        }
+        if ($wpdb->query('COMMIT') === false) {
+            $wpdb->query('ROLLBACK');
+            return new WP_Error('packet_outgoing_commit_failed', __('The packet message was not committed to the private outbox.', 'cm-fido'));
+        }
+        return $outgoing_id;
+    }
+
+    /** Re-resolve a held message after callsign mapping or partner routes change. */
+    public static function refresh_outgoing_resolution(int $outgoing_id, array $configured_routes = [])
+    {
+        global $wpdb;
+
+        $row = $wpdb->get_row($wpdb->prepare(
+            'SELECT id, message_type, to_callsign, route_target, area_tag, route_lines, state FROM ' . self::outgoing_table() . ' WHERE id=%d LIMIT 1',
+            $outgoing_id
+        ));
+        if (!is_object($row)) {
+            return new WP_Error('packet_outgoing_not_found', __('The packet outbox message was not found.', 'cm-fido'));
+        }
+        if (!in_array((string) $row->state, ['pending_mapping', 'awaiting_route', 'deferred'], true)) {
+            return false;
+        }
+
+        $resolution = self::resolve_outgoing_route(
+            (string) $row->message_type,
+            (string) $row->to_callsign,
+            (string) $row->route_target,
+            (string) $row->route_lines,
+            $configured_routes,
+            (string) $row->area_tag
+        );
+        $updated = $wpdb->update(self::outgoing_table(), [
+            'recipient_user_id' => (int) $resolution['recipient_user_id'] ?: null,
+            'recipient_status' => (string) $resolution['recipient_status'],
+            'route_target' => (string) $resolution['route_target'],
+            'route_peer' => (string) $resolution['route_peer'],
+            'state' => (string) $resolution['state'],
+            'state_detail' => (string) $resolution['reason'],
+            'updated_at' => current_time('mysql', true),
+        ], ['id' => $outgoing_id, 'state' => (string) $row->state]);
+        if ($updated === false) {
+            return new WP_Error('packet_outgoing_resolution_failed', __('The packet outbox route could not be refreshed.', 'cm-fido'));
+        }
+        return $updated === 1;
+    }
+
+    /** Choose the first enabled BBS partner advertising a bulletin route. */
+    private static function configured_bulletin_route(string $area_tag, array $configured_routes): string
+    {
+        $area_tag = strtoupper(trim($area_tag));
+        if ($area_tag === '') {
+            return '';
+        }
+        foreach ($configured_routes as $route) {
+            if (!is_array($route) || empty($route['enabled'])) {
+                continue;
+            }
+            $call = strtoupper(trim((string) ($route['callsign'] ?? '')));
+            $areas = $route['bulletin_routes'] ?? [];
+            $areas = is_array($areas) ? array_map(static function ($area): string { return strtoupper(trim((string) $area)); }, $areas) : [];
+            if ($call !== '' && in_array($area_tag, $areas, true)) {
+                return $call;
+            }
+        }
+        return '';
+    }
+
+    private static function route_contains_system(string $route_lines, string $system): bool
+    {
+        foreach (self::route_tokens($route_lines) as $token) {
+            if (self::same_route_system($token, $system)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** @return array<int,string> */
+    private static function route_tokens(string $route_lines): array
+    {
+        preg_match_all('/[A-Z0-9]+(?:\\/[A-Z0-9]+)*(?:-[0-9]{1,2})?/', strtoupper($route_lines), $matches);
+        return isset($matches[0]) ? array_values(array_unique($matches[0])) : [];
+    }
+
+    private static function same_route_system(string $left, string $right): bool
+    {
+        $normalize = static function (string $value): string {
+            $value = strtoupper(trim($value));
+            $value = preg_replace('/\\.[A-Z0-9.]+$/', '', $value) ?? $value;
+            return preg_replace('/-[0-9]{1,2}$/', '', $value) ?? $value;
+        };
+        return $normalize($left) !== '' && $normalize($left) === $normalize($right);
+    }
+
     private static function install_tables(): void
     {
         global $wpdb;
@@ -850,6 +1148,7 @@ final class CM_FIDO_Packet_Bulletins
         $deferred = self::deferred_table();
         $quarantine = self::quarantine_table();
         $events = self::events_table();
+        $outgoing = self::outgoing_table();
 
         dbDelta("CREATE TABLE {$areas} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -991,6 +1290,39 @@ final class CM_FIDO_Packet_Bulletins
             KEY bid_occurred (bid_key,occurred_at),
             KEY source_occurred (source_map_peer,occurred_at),
             KEY event_occurred (event_type,occurred_at)
+        ) {$collate};");
+
+        // Outbound packet messages have their own private queue and state
+        // machine. The FTN netmail outbox is intentionally not reused here.
+        dbDelta("CREATE TABLE {$outgoing} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            bid_key varchar(64) NOT NULL,
+            message_type char(1) NOT NULL,
+            from_user_id bigint(20) unsigned NOT NULL,
+            from_callsign varchar(128) NOT NULL DEFAULT '',
+            to_callsign varchar(128) NOT NULL DEFAULT '',
+            area_tag varchar(64) NOT NULL DEFAULT '',
+            route_target varchar(128) NOT NULL DEFAULT '',
+            route_peer varchar(16) NOT NULL DEFAULT '',
+            route_lines longtext NOT NULL,
+            subject varchar(255) NOT NULL DEFAULT '',
+            raw_headers longtext NOT NULL,
+            raw_message longblob NOT NULL,
+            recipient_user_id bigint(20) unsigned NULL DEFAULT NULL,
+            recipient_status varchar(16) NOT NULL DEFAULT '',
+            state varchar(24) NOT NULL DEFAULT 'awaiting_route',
+            state_detail varchar(64) NOT NULL DEFAULT '',
+            attempts int(10) unsigned NOT NULL DEFAULT 0,
+            last_error text NOT NULL,
+            created_at datetime NOT NULL,
+            updated_at datetime NOT NULL,
+            sent_at datetime NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY outgoing_bid (bid_key),
+            KEY state_created (state,created_at),
+            KEY recipient_state (to_callsign(64),state),
+            KEY route_state (route_peer,state),
+            KEY sender_created (from_user_id,created_at)
         ) {$collate};");
 
         update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);
