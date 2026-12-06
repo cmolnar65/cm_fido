@@ -982,6 +982,13 @@ function cm_fido_axip_run(array $options): int
                         && (int) ($frame['address_count'] ?? 0) === 2
                         && (((int) ($frame['control'] ?? -1) & 1) === 0)
                         && substr((string) $frame['frame'], 15, 1) === "\xF0";
+                    $netrom_circuit = $terminal_bridge !== null
+                        && $frame['destination'] === strtoupper((string) $config['nodecall'])
+                        && (int) $frame['address_count'] === 2 && (((int) $frame['control'] & 1) === 0)
+                        && substr((string) $frame['frame'], 15, 1) === "\xCF"
+                        ? $terminal_bridge->netromCircuit($callsign, substr((string) $frame['frame'], 16))
+                        : null;
+                    $terminal_data = $terminal_data || $netrom_circuit !== null;
                     $queue_id = $terminal_data ? '' : cm_fido_axip_spool($spool, $frame, $peer, [$remote_address, $remote_port], (string) $listener['port']);
                     $peer['last_seen'] = time();
                     $peer['accepted_frames_received'] = (int) ($peer['accepted_frames_received'] ?? 0) + 1;
@@ -1033,7 +1040,10 @@ function cm_fido_axip_run(array $options): int
                     };
                     $was_connected = $link_engine->isConnected($callsign);
                     $is_inbound_sabm = (((int) ($frame['control'] ?? -1) & 0xEF) === 0x2F);
-                    $link_engine->handle($frame, $callsign, $send_link_frame, $log_link_event, $on_information);
+                    $on_netrom = $netrom_circuit === null ? null : static function (string $peer_call, string $information) use ($netrom_circuit): void {
+                        $netrom_circuit->receive($information);
+                    };
+                    $link_engine->handle($frame, $callsign, $send_link_frame, $log_link_event, $on_information, $on_netrom);
                     $is_connected = $link_engine->isConnected($callsign);
                     if ($terminal_bridge !== null && ($was_connected !== $is_connected || ($is_inbound_sabm && $is_connected))) {
                         $terminal_bridge->linkChanged($callsign, $is_connected, $is_inbound_sabm);
@@ -1115,7 +1125,7 @@ function cm_fido_axip_run(array $options): int
         $interactive_login->tick();
         $monitor->publish();
         if ($terminal_bridge !== null) {
-            $terminal_bridge->tick($link_engine, $peers, $scheduled_peers + $fbb_forwarder->activePeers(), $send_link_frame, $log_link_event);
+            $terminal_bridge->tick($link_engine, $peers, $scheduled_peers + $fbb_forwarder->activePeers(), $send_link_frame, $log_link_event, [$route_engine, 'nodeEntries'], strtoupper((string) $config['nodecall']));
         }
         $link_engine->tick($send_link_frame, $log_link_event, $peer_calls, $scheduled_peers);
         if ($monotonic_now - $last_forwarder_tick >= 5.0) {

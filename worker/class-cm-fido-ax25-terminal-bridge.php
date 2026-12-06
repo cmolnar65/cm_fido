@@ -1,12 +1,15 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/class-cm-fido-netrom-terminal-circuit.php';
+
 /** Port 1 end of the private, local terminal link interface. */
 final class CM_FIDO_AX25_Terminal_Bridge
 {
     private $listener;
     private array $clients = [];
     private array $owners = [];
+    private int $lastCircuitId = 0;
 
     public function __construct(string $path)
     {
@@ -67,7 +70,42 @@ final class CM_FIDO_AX25_Terminal_Bridge
         }
     }
 
-    public function tick(CM_FIDO_AX25_Link_Engine $links, array $peers, array $scheduled, callable $send, callable $log): void
+    public function netromCircuit(string $peer, string $bytes): ?CM_FIDO_NETROM_Terminal_Circuit
+    {
+        foreach ($this->clients as $client) {
+            $circuit = $client['netrom'];
+            if ($circuit !== null && $circuit->matches($peer, $bytes)) {
+                return $circuit;
+            }
+        }
+        return null;
+    }
+
+    private function startNetrom(CM_FIDO_AX25_Link_Engine $links, string $target, string $user, array $nodes, string $local, int $index): ?CM_FIDO_NETROM_Terminal_Circuit
+    {
+        if ($target === $local) {
+            return null;
+        }
+        $peer = $links->isNetromLink($target) && !$this->owns($target) ? $target : '';
+        foreach ($nodes as $node) {
+            if ($peer !== '' || $node['callsign'] !== $target) {
+                continue;
+            }
+            foreach ($node['neighbours'] as $entry) {
+                if ($links->isNetromLink($entry['call']) && !$this->owns($entry['call'])) {
+                    $peer = $entry['call'];
+                    break;
+                }
+            }
+        }
+        if ($peer === '') {
+            return null;
+        }
+        $this->lastCircuitId = ($this->lastCircuitId % 255) + 1;
+        return new CM_FIDO_NETROM_Terminal_Circuit($local, $target, $peer, $user, $index, $this->lastCircuitId);
+    }
+
+    public function tick(CM_FIDO_AX25_Link_Engine $links, array $peers, array $scheduled, callable $send, callable $log, ?callable $nodes = null, string $local = ''): void
     {
         $socket = @stream_socket_accept($this->listener, 0);
         if ($socket !== false) {
@@ -78,13 +116,32 @@ final class CM_FIDO_AX25_Terminal_Bridge
             } else {
                 $this->clients[(int) $socket] = [
                     'socket' => $socket, 'peer' => '', 'input' => '', 'output' => '',
-                    'connected' => false, 'closing' => false, 'deadline' => time() + 45,
+                    'connected' => false, 'closing' => false, 'deadline' => time() + 45, 'netrom' => null,
                 ];
             }
         }
 
         foreach ($this->clients as $key => &$client) {
             $peer = $client['peer'];
+            $circuit = $client['netrom'];
+            if ($circuit !== null && !$client['closing']) {
+                $circuit->tick($links);
+                $client['connected'] = $circuit->connected;
+                if ($circuit->output !== '') {
+                    $client['output'] .= $circuit->output;
+                    $circuit->output = '';
+                }
+                if ($circuit->closed || strlen($client['output']) > 65536) {
+                    if (!$client['connected']) {
+                        $client['output'] = 'ERR ' . ($circuit->error ?: 'NET/ROM circuit closed') . "\n";
+                    }
+                    $client['closing'] = true;
+                    $client['deadline'] = time() + 5;
+                }
+            }
+            if ($client['closing'] && $circuit !== null && $circuit->hasCloseReply()) {
+                $circuit->tick($links);
+            }
             if (!$client['closing'] && !$client['connected'] && time() >= $client['deadline']) {
                 $client['output'] = "ERR Connection timed out\n";
                 $client['closing'] = true;
@@ -112,15 +169,34 @@ final class CM_FIDO_AX25_Terminal_Bridge
                 }
             }
 
-            if (!$client['closing'] && ($peer === '' || ($client['connected'] && $links->terminalQueueReady($peer)))) {
-                $bytes = @fread($client['socket'], $peer === '' ? 64 : 180);
+            if (!$client['closing'] && ($circuit !== null ? $circuit->ready() : ($peer === '' || ($client['connected'] && $links->terminalQueueReady($peer))))) {
+                $bytes = @fread($client['socket'], $circuit !== null ? 159 : ($peer === '' ? 64 : 180));
                 if ($bytes === false || ($bytes === '' && feof($client['socket']))) {
                     $client['closing'] = true;
                     $client['output'] = '';
+                } elseif ($bytes !== '' && $circuit !== null) {
+                    $circuit->write($bytes);
                 } elseif ($bytes !== '' && $peer === '') {
                     $client['input'] .= $bytes;
                     if (strpos($client['input'], "\n") !== false || strlen($client['input']) >= 32) {
-                        $target = trim($client['input']);
+                        $parts = preg_split('/ +/', trim($client['input']), 2);
+                        $target = preg_replace('/-0$/D', '', $parts[0]);
+                        $user = preg_replace('/-0$/D', '', $parts[1] ?? explode('-', $local, 2)[0]);
+                        if (!preg_match('/^[A-Z0-9]{1,6}(?:-(?:[1-9]|1[0-5]))?$/D', $target)
+                            || !preg_match('/^[A-Z0-9]{1,6}(?:-(?:[1-9]|1[0-5]))?$/D', $user)) {
+                            $client['output'] = "ERR Invalid packet callsign\n";
+                            $client['closing'] = true;
+                            continue;
+                        }
+                        $slots = array_column(array_filter(array_column($this->clients, 'netrom')), 'index');
+                        $index = 0;
+                        while (in_array($index, $slots, true)) {
+                            $index++;
+                        }
+                        $client['netrom'] = $local !== '' ? $this->startNetrom($links, $target, $user, $nodes !== null ? $nodes() : [], $local, $index) : null;
+                        if ($client['netrom'] !== null) {
+                            continue;
+                        }
                         if (!isset($peers[$target]) || isset($scheduled[$target]) || isset($this->owners[$target])
                             || $links->isConnected($target) || $links->isConnecting($target)
                             || !$links->connectPeer($target, $send, $log)) {
@@ -136,7 +212,11 @@ final class CM_FIDO_AX25_Terminal_Bridge
                 }
             }
 
-            if ($client['closing'] && ($client['output'] === '' || time() >= $client['deadline'])) {
+            if ($client['closing'] && (($client['output'] === '' && ($circuit === null || !$circuit->hasCloseReply()))
+                || time() >= $client['deadline'])) {
+                if ($circuit !== null) {
+                    $circuit->disconnect($links);
+                }
                 if (($this->owners[$peer] ?? null) === $key) {
                     unset($this->owners[$peer]);
                     $links->releaseTerminalPeer($peer, $send, $log);

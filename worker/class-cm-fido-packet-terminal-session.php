@@ -735,12 +735,13 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function connectRemote(string $argument): void
     {
-        if (!CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
-            $this->printLine('Use an SSH key assigned to an approved packet user.');
+        $profile = CM_FIDO_Packet_Users::terminal_profile($this->userId);
+        if (!$profile) {
+            $this->printLine('Sign in as an approved linked packet user.');
             return;
         }
         if (!preg_match('/^(?:1 +)?([A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?)$/iD', $argument, $parts)) {
-            $this->printLine('Use CONNECT [1] callsign for an idle direct AX/IP MAP peer.');
+            $this->printLine('Use CONNECT [1] callsign for a NET/ROM destination or idle direct AX/IP peer.');
             return;
         }
         $path = getenv('CM_FIDO_PORT1_TERMINAL_SOCKET') ?: '/run/cm-fido-port1/terminal.sock';
@@ -750,7 +751,7 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         stream_set_blocking($this->remote, false);
-        $this->remoteOutput = CM_FIDO_Packet_Terminal_Data::connectTarget(strtoupper($parts[1]), (string) ($this->station['status_path'] ?? '')) . "\n";
+        $this->remoteOutput = CM_FIDO_Packet_Terminal_Data::connectTarget(strtoupper($parts[1]), (string) ($this->station['status_path'] ?? '')) . ' ' . strtoupper((string) $profile->callsign) . "\n";
         $this->connectDeadline = time() + 50;
         $this->printLine('Connecting. Use /DISCONNECT to cancel.');
     }

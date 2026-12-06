@@ -46,7 +46,7 @@ final class CM_FIDO_AX25_Link_Engine
         ))));
     }
 
-    public function handle(array $frame, string $peerCall, callable $send, callable $log, ?callable $onInformation = null): void
+    public function handle(array $frame, string $peerCall, callable $send, callable $log, ?callable $onInformation = null, ?callable $onNetrom = null): void
     {
         $peerCall = self::normalizeCall($peerCall);
         if ($peerCall === '' || $this->localCall === '' || $peerCall === $this->localCall) {
@@ -211,6 +211,8 @@ final class CM_FIDO_AX25_Link_Engine
                 $this->handleNetromInformation($peerCall, $link, $raw, $send, $log);
                 if ($onInformation !== null && strlen($raw) >= 16 && ord($raw[15]) === 0xF0) {
                     $onInformation($peerCall, substr($raw, 16));
+                } elseif ($onNetrom !== null && strlen($raw) >= 36 && ord($raw[15]) === 0xCF) {
+                    $onNetrom($peerCall, substr($raw, 16));
                 }
             } elseif ($ns === (($link['vr'] + 7) & 0x07)) {
                 // Duplicate retransmission: acknowledge the last accepted frame again.
@@ -340,6 +342,23 @@ final class CM_FIDO_AX25_Link_Engine
     public function isConnecting(string $peerCall): bool
     {
         return ($this->links[self::normalizeCall($peerCall)]['state'] ?? '') === 'connecting';
+    }
+
+    public function isNetromLink(string $peerCall): bool
+    {
+        $link = $this->links[self::normalizeCall($peerCall)] ?? [];
+        return ($link['state'] ?? '') === 'connected'
+            && (!empty($link['netrom_seen']) || !empty($link['netrom_outbound_acknowledged']));
+    }
+
+    public function queueTerminalNetrom(string $peerCall, string $packet): bool
+    {
+        $peerCall = self::normalizeCall($peerCall);
+        if (!$this->terminalQueueReady($peerCall) || strlen($packet) > 179) {
+            return false;
+        }
+        $this->links[$peerCall]['application_queue'][] = "\xCF" . $packet;
+        return true;
     }
 
     public function terminalQueueReady(string $peerCall): bool
