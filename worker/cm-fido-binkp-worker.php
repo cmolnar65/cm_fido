@@ -5,8 +5,8 @@ declare(strict_types=1);
  * BinkP listener with bounded packet receipt and queued-netmail delivery.
  *
  * This listener authenticates configured peers with BinkP CRAM-MD5, optionally
- * accepts unverified private netmail, and receives raw .pkt
- * files into private storage. Eligible netmail and echomail are tossed separately.
+ * accepts unverified private netmail, and receives raw packets and ZIP bundles
+ * into private storage. Eligible netmail and echomail are tossed separately.
  */
 
 require_once __DIR__ . '/cm-fido-binkp-packet-lifecycle.php';
@@ -29,6 +29,8 @@ const CM_FIDO_BINKP_MAX_INBOUND_FILE = 10485760;
 const CM_FIDO_BINKP_MAX_SESSION_BYTES = 26214400;
 const CM_FIDO_BINKP_MAX_SESSION_FILES = 10;
 const CM_FIDO_BINKP_MAX_PACKET_MESSAGES = 2000;
+const CM_FIDO_BINKP_MAX_BUNDLE_PACKETS = 100;
+const CM_FIDO_BINKP_MAX_SESSION_EXPANDED_BYTES = 104857600;
 
 if (PHP_SAPI !== 'cli' && !defined('CM_FIDO_BINKP_LIBRARY_ONLY')) {
     fwrite(STDERR, "This worker can only run from the command line.\n");
@@ -617,12 +619,13 @@ function cm_fido_binkp_parse_file_offer(string $argument): array
     ];
 }
 
-/** Receive an accepted packet file into a random temporary name, then validate it. */
-function cm_fido_binkp_receive_packet_file($stream, array $offer, string $receive_directory, array $system, array &$event, array $peer, bool $authenticated, int &$session_bytes): array
+/** Stage a complete transfer before acknowledging receipt and processing its contents. */
+function cm_fido_binkp_receive_file($stream, array $offer, bool $bundle, array $system, array &$event, array $peer, bool $authenticated, int &$session_bytes, int &$expanded_bytes): array
 {
+    $receive_directory = $system['receive_directory'];
     $id = gmdate('YmdHis') . '-' . bin2hex(random_bytes(8));
     $temporary_path = $receive_directory . DIRECTORY_SEPARATOR . '.cm-fido-' . $id . '.part';
-    $final_name = 'inbound-' . $id . '.pkt';
+    $final_name = 'inbound-' . $id . ($bundle ? '.bundle' : '.pkt');
     $final_path = $receive_directory . DIRECTORY_SEPARATOR . $final_name;
     $handle = @fopen($temporary_path, 'x+b');
     if ($handle === false) {
@@ -673,49 +676,10 @@ function cm_fido_binkp_receive_packet_file($stream, array $offer, string $receiv
         // cannot hold the peer's BinkP transfer open or trigger a retry.
         cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_GOT, $offer['name'] . ' ' . $offer['size'] . ' ' . $offer['mtime']);
 
-        $accept_unauthenticated_netmail = !empty($system['accept_unauthenticated_netmail']);
-        $inspection = cm_fido_binkp_inspect_packet($final_path, $system, $event['remote_akas'], $peer, $authenticated, $accept_unauthenticated_netmail);
-        $echomail_received_by_area = [];
-        if (class_exists('CM_FIDO_EchoMail') && method_exists('CM_FIDO_EchoMail', 'count_packet_areas')) {
-            $echomail_received_by_area = CM_FIDO_EchoMail::count_packet_areas($final_path);
+        if ($bundle) {
+            return cm_fido_binkp_process_bundle($final_path, $offer, $system, $event, $peer, $expanded_bytes);
         }
-        $netmail_import = ['status' => 'not_eligible', 'imported' => 0];
-        if (class_exists('CM_FIDO_Messages') && in_array($inspection['status'] ?? '', ['validated_pending_toss', 'quarantined_unverified'], true)) {
-            try {
-                $netmail_import = CM_FIDO_Messages::import_packet($final_path, $inspection, $authenticated, $accept_unauthenticated_netmail);
-            } catch (Throwable $error) {
-                $netmail_import = ['status' => 'error', 'imported' => 0, 'reason' => cm_fido_binkp_clean_text($error->getMessage(), 200)];
-            }
-        }
-        $echomail_import = ['status' => 'not_eligible', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'area_counts' => []];
-        if (class_exists('CM_FIDO_EchoMail') && ($inspection['status'] ?? '') === 'validated_pending_toss') {
-            try {
-                $auto_add_uplink = !empty($peer['enabled']) && !empty($peer['auto_add_echo_areas'])
-                    ? (string) $peer['address'] : '';
-                $echomail_import = CM_FIDO_EchoMail::import_packet($final_path, $inspection, $authenticated, $auto_add_uplink);
-            } catch (Throwable $error) {
-                $echomail_import = ['status' => 'error', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'area_counts' => [], 'reason' => cm_fido_binkp_clean_text($error->getMessage(), 200)];
-            }
-        }
-        $packet_sha256 = hash_file('sha256', $final_path);
-        $processing_complete = cm_fido_binkp_packet_processing_complete($inspection, $netmail_import, $echomail_import) && is_string($packet_sha256);
-        $packet_cleanup = cm_fido_binkp_delete_processed_packet($final_path, $processing_complete);
-        $record = array_merge([
-            'remote_filename' => $offer['name'],
-            'stored_filename' => $final_name,
-            'size' => $received,
-            'sha256' => $packet_sha256,
-            'remote_mtime' => $offer['mtime'],
-            'authenticated_session' => $authenticated,
-        ], $inspection, [
-            'netmail_import' => $netmail_import,
-            'echomail_import' => $echomail_import,
-            'echomail_received_by_area' => $echomail_received_by_area,
-            'processing_status' => $processing_complete ? 'complete' : 'incomplete',
-            'packet_deleted' => $packet_cleanup['deleted'],
-            'packet_delete_reason' => $packet_cleanup['reason'],
-        ]);
-        return $record;
+        return cm_fido_binkp_process_staged_packet($final_path, $offer, $system, $event, $peer, $authenticated);
     } catch (Throwable $error) {
         if (is_resource($handle)) {
             fclose($handle);
@@ -725,6 +689,168 @@ function cm_fido_binkp_receive_packet_file($stream, array $offer, string $receiv
         }
         throw $error;
     }
+}
+
+/** Use the same validation and tossing rules for standalone and bundled packets. */
+function cm_fido_binkp_process_staged_packet(string $final_path, array $offer, array $system, array $event, array $peer, bool $authenticated): array
+{
+    $final_name = basename($final_path);
+    $accept_unauthenticated_netmail = !empty($system['accept_unauthenticated_netmail']);
+    $inspection = cm_fido_binkp_inspect_packet($final_path, $system, $event['remote_akas'], $peer, $authenticated, $accept_unauthenticated_netmail);
+    $echomail_received_by_area = [];
+    if (class_exists('CM_FIDO_EchoMail') && method_exists('CM_FIDO_EchoMail', 'count_packet_areas')) {
+        $echomail_received_by_area = CM_FIDO_EchoMail::count_packet_areas($final_path);
+    }
+    $netmail_import = ['status' => 'not_eligible', 'imported' => 0];
+    if (class_exists('CM_FIDO_Messages') && in_array($inspection['status'] ?? '', ['validated_pending_toss', 'quarantined_unverified'], true)) {
+        try {
+            $netmail_import = CM_FIDO_Messages::import_packet($final_path, $inspection, $authenticated, $accept_unauthenticated_netmail);
+        } catch (Throwable $error) {
+            $netmail_import = ['status' => 'error', 'imported' => 0, 'reason' => cm_fido_binkp_clean_text($error->getMessage(), 200)];
+        }
+    }
+    $echomail_import = ['status' => 'not_eligible', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'area_counts' => []];
+    if (class_exists('CM_FIDO_EchoMail') && ($inspection['status'] ?? '') === 'validated_pending_toss') {
+        try {
+            $auto_add_uplink = !empty($peer['enabled']) && !empty($peer['auto_add_echo_areas'])
+                ? (string) $peer['address'] : '';
+            $echomail_import = CM_FIDO_EchoMail::import_packet($final_path, $inspection, $authenticated, $auto_add_uplink);
+        } catch (Throwable $error) {
+            $echomail_import = ['status' => 'error', 'imported' => 0, 'duplicates' => 0, 'quarantined' => 0, 'area_counts' => [], 'reason' => cm_fido_binkp_clean_text($error->getMessage(), 200)];
+        }
+    }
+    $packet_sha256 = hash_file('sha256', $final_path);
+    $processing_complete = cm_fido_binkp_packet_processing_complete($inspection, $netmail_import, $echomail_import) && is_string($packet_sha256);
+    $packet_cleanup = cm_fido_binkp_delete_processed_packet($final_path, $processing_complete);
+    $record = array_merge([
+        'remote_filename' => $offer['name'],
+        'stored_filename' => $final_name,
+        'size' => $offer['size'],
+        'sha256' => $packet_sha256,
+        'remote_mtime' => $offer['mtime'],
+        'authenticated_session' => $authenticated,
+    ], $inspection, [
+        'netmail_import' => $netmail_import,
+        'echomail_import' => $echomail_import,
+        'echomail_received_by_area' => $echomail_received_by_area,
+        'processing_status' => $processing_complete ? 'complete' : 'incomplete',
+        'packet_deleted' => $packet_cleanup['deleted'],
+        'packet_delete_reason' => $packet_cleanup['reason'],
+    ]);
+    return $record;
+}
+
+/** Extract a single bounded packet under a generated name and verify its CRC. */
+function cm_fido_binkp_extract_bundle_packet(ZipArchive $zip, array $entry, string $directory): string
+{
+    $source = $zip->getStream($entry['name']);
+    if ($source === false) {
+        cm_fido_binkp_fail('Could not open a packet inside the ZIP bundle.');
+    }
+    $path = $directory . DIRECTORY_SEPARATOR . 'inbound-' . gmdate('YmdHis') . '-' . bin2hex(random_bytes(8));
+    $temporary = $path . '.part';
+    $target = null;
+    try {
+        $target = @fopen($temporary, 'x+b');
+        if ($target === false) {
+            cm_fido_binkp_fail('Could not create a staging file for a bundled packet.');
+        }
+        @chmod($temporary, 0640);
+        $size = (int) $entry['size'];
+        if (@stream_copy_to_stream($source, $target, $size + 1) !== $size || !fflush($target)) {
+            cm_fido_binkp_fail('Bundled packet size does not match its ZIP entry.');
+        }
+        if (hash_file('crc32b', $temporary) !== sprintf('%08x', $entry['crc'] & 0xffffffff)) {
+            cm_fido_binkp_fail('Bundled packet failed its ZIP CRC check.');
+        }
+        if (!@rename($temporary, $path . '.pkt')) {
+            cm_fido_binkp_fail('Could not finalize a staged bundled packet.');
+        }
+        return $path . '.pkt';
+    } finally {
+        fclose($source);
+        if (is_resource($target)) {
+            fclose($target);
+        }
+        if (is_file($temporary)) {
+            @unlink($temporary);
+        }
+    }
+}
+
+/** Keep the original bundle whenever a member cannot be extracted or fully processed. */
+function cm_fido_binkp_process_bundle(string $path, array $offer, array $system, array $event, array $peer, int &$expanded_bytes): array
+{
+    $record = [
+        'remote_filename' => $offer['name'],
+        'stored_filename' => basename($path),
+        'size' => $offer['size'],
+        'sha256' => hash_file('sha256', $path),
+        'remote_mtime' => $offer['mtime'],
+        'authenticated_session' => true,
+        'status' => 'staged_bundle',
+        'processing_status' => 'incomplete',
+        'bundle_deleted' => false,
+        'bundle_packets' => [],
+    ];
+    $zip = new ZipArchive();
+    if (@$zip->open($path, ZipArchive::CHECKCONS) !== true) {
+        $record['reason'] = 'Could not open the bundle as a supported ZIP archive.';
+        return $record;
+    }
+    try {
+        if ($zip->numFiles < 1 || $zip->numFiles > CM_FIDO_BINKP_MAX_BUNDLE_PACKETS) {
+            cm_fido_binkp_fail('ZIP bundle has an invalid packet count.');
+        }
+        $entries = [];
+        $total = 0;
+        for ($index = 0; $index < $zip->numFiles; $index++) {
+            $entry = $zip->statIndex($index);
+            if ($entry === false || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,123}\\.pkt$/iD', $entry['name'])) {
+                cm_fido_binkp_fail('ZIP bundle contains an entry other than a top-level packet.');
+            }
+            $key = strtolower($entry['name']);
+            if (isset($entries[$key]) || $entry['size'] < 60 || $entry['size'] > CM_FIDO_BINKP_MAX_INBOUND_FILE) {
+                cm_fido_binkp_fail('ZIP bundle contains a duplicate name or an out-of-range packet size.');
+            }
+            $entries[$key] = $entry;
+            $total += $entry['size'];
+        }
+        if ($expanded_bytes + $total > CM_FIDO_BINKP_MAX_SESSION_EXPANDED_BYTES) {
+            cm_fido_binkp_fail('ZIP bundles exceeded the session expansion limit.');
+        }
+        $expanded_bytes += $total;
+
+        $complete = is_string($record['sha256']);
+        foreach ($entries as $entry) {
+            try {
+                $packet_path = cm_fido_binkp_extract_bundle_packet($zip, $entry, dirname($path));
+                $packet = cm_fido_binkp_process_staged_packet($packet_path, [
+                    'name' => $entry['name'],
+                    'size' => $entry['size'],
+                    'mtime' => $offer['mtime'],
+                ], $system, $event, $peer, true);
+                $record['bundle_packets'][] = $packet;
+                $complete = $complete && $packet['processing_status'] === 'complete';
+            } catch (Throwable $error) {
+                $record['bundle_packets'][] = [
+                    'remote_filename' => $entry['name'],
+                    'processing_status' => 'incomplete',
+                    'reason' => 'Could not extract or process this bundled packet.',
+                ];
+                $complete = false;
+            }
+        }
+        $record['processing_status'] = $complete ? 'complete' : 'incomplete';
+    } catch (Throwable $error) {
+        $record['reason'] = cm_fido_binkp_clean_text($error->getMessage(), 200);
+    } finally {
+        $zip->close();
+    }
+    $cleanup = cm_fido_binkp_delete_processed_packet($path, $record['processing_status'] === 'complete');
+    $record['bundle_deleted'] = $cleanup['deleted'];
+    $record['bundle_delete_reason'] = $cleanup['reason'];
+    return $record;
 }
 
 /** Send data frames without exceeding the BinkP frame limit. */
@@ -909,6 +1035,7 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
     $event['received_files'] = [];
     $files = &$event['received_files'];
     $session_bytes = 0;
+    $expanded_bytes = 0;
     $skipped_bytes = 0;
     $skipped_remaining = 0;
     $event['file_exchange'] = true;
@@ -945,9 +1072,12 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
             $skipped_remaining = 0;
             $offer = cm_fido_binkp_parse_file_offer($argument);
             $extension = strtolower(pathinfo($offer['name'], PATHINFO_EXTENSION));
+            $bundle = $extension === 'zip' || preg_match('/^(?:mo|tu|we|th|fr|sa|su)[a-z0-9]$/D', $extension) === 1;
             $reason = '';
-            if ($extension !== 'pkt') {
-                $reason = 'Only uncompressed .pkt files are accepted in this receive phase.';
+            if ($bundle && (!$authenticated || !class_exists('ZipArchive'))) {
+                $reason = 'ZIP bundles require an authenticated session and the PHP zip extension.';
+            } elseif (!$bundle && $extension !== 'pkt') {
+                $reason = 'Only .pkt files and ZIP echomail bundles are accepted.';
             } elseif ($offer['offset'] !== 0) {
                 $reason = 'Resumed or partial packet transfers are not supported.';
             } elseif ($offer['size'] < 60 || $offer['size'] > CM_FIDO_BINKP_MAX_INBOUND_FILE) {
@@ -969,15 +1099,16 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
                 ];
                 continue;
             }
-            $files[] = cm_fido_binkp_receive_packet_file(
+            $files[] = cm_fido_binkp_receive_file(
                 $stream,
                 $offer,
-                $system['receive_directory'],
+                $bundle,
                 $system,
                 $event,
                 $peer,
                 $authenticated,
-                $session_bytes
+                $session_bytes,
+                $expanded_bytes
             );
             continue;
         }
@@ -1393,7 +1524,13 @@ function cm_fido_binkp_syslog_event(array $event, bool $enabled): void
     }
     $netmail_count = 0;
     $echomail_by_area = [];
+    $packets = [];
     foreach (($event['received_files'] ?? []) as $file) {
+        foreach (($file['bundle_packets'] ?? [$file]) as $packet) {
+            $packets[] = $packet;
+        }
+    }
+    foreach ($packets as $file) {
         if (!is_array($file)) {
             continue;
         }
