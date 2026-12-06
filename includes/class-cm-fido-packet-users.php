@@ -8,7 +8,7 @@ defined('ABSPATH') || exit;
 
 final class CM_FIDO_Packet_Users
 {
-    private const DB_VERSION = '1';
+    private const DB_VERSION = '3';
     private const DB_VERSION_OPTION = 'cm_fido_packet_users_db_version';
     private const ROUTE_VERSION = '3';
     private const ROUTE_VERSION_OPTION = 'cm_fido_packet_users_route_version';
@@ -126,6 +126,7 @@ final class CM_FIDO_Packet_Users
             city_state varchar(128) NOT NULL DEFAULT '',
             postal_code varchar(32) NOT NULL DEFAULT '',
             home_bbs varchar(128) NOT NULL DEFAULT '',
+            qra varchar(16) NOT NULL DEFAULT '',
             approval_status varchar(16) NOT NULL DEFAULT 'pending',
             expert tinyint(1) unsigned NOT NULL DEFAULT 0,
             hold_messages tinyint(1) unsigned NOT NULL DEFAULT 0,
@@ -174,6 +175,7 @@ final class CM_FIDO_Packet_Users
             callsign varchar(128) NOT NULL,
             callsign_key varchar(128) NOT NULL,
             claim_status varchar(16) NOT NULL DEFAULT 'pending',
+            claim_reason varchar(32) NOT NULL DEFAULT '',
             created_at datetime NOT NULL,
             PRIMARY KEY  (id),
             UNIQUE KEY callsign_key (callsign_key),
@@ -617,11 +619,14 @@ final class CM_FIDO_Packet_Users
         self::render_profile_field('city_state', __('City / State', 'cm-fido'), (string) ($profile->city_state ?? ''), 128, '', true);
         self::render_profile_field('postal_code', __('ZIP / Postal Code', 'cm-fido'), (string) ($profile->postal_code ?? ''), 32, __('Letters and numbers are accepted.', 'cm-fido'), true);
         self::render_profile_field('home_bbs', __('Home BBS', 'cm-fido'), (string) ($profile->home_bbs ?? ''), 128, __('Letters will be changed to uppercase.', 'cm-fido'), true);
+        self::render_profile_field('qra', __('QRA / Grid Locator', 'cm-fido'), (string) ($profile->qra ?? ''), 16, __('Optional Maidenhead locator.', 'cm-fido'), false);
         echo '<fieldset><legend>' . esc_html__('User preferences', 'cm-fido') . '</legend>';
         self::render_user_checkbox('expert', __('Expert', 'cm-fido'), !empty($profile->expert));
         self::render_user_checkbox('hold_messages', __('Hold Messages', 'cm-fido'), !empty($profile->hold_messages));
         echo '</fieldset>';
-        echo '<p><strong>' . esc_html__('Authentication', 'cm-fido') . '</strong> ' . esc_html__('Use your WordPress account password. This profile does not create or store a separate packet password.', 'cm-fido') . '</p>';
+        echo '<p><strong>' . esc_html__('Imported BPQ callsign', 'cm-fido') . '</strong> ' . esc_html__('To link an imported callsign, enter its BPQ packet password. Your WordPress password remains unchanged. If you cannot remember the BPQ password, select administrator review; the callsign stays pending until reviewed.', 'cm-fido') . '</p>';
+        echo '<p><label for="cm-fido-bpq-password">' . esc_html__('BPQ packet password', 'cm-fido') . '</label><br /><input class="regular-text" id="cm-fido-bpq-password" name="bpq_password" type="password" autocomplete="off" maxlength="128" value="" /></p>';
+        echo '<p><label><input type="checkbox" name="bpq_password_forgotten" value="1" /> ' . esc_html__('I cannot remember the BPQ password; request administrator review.', 'cm-fido') . '</label></p>';
         submit_button(__('Save and submit for approval', 'cm-fido'));
         echo '</form>';
         echo '<a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">← ' . esc_html__('Return to Packet Station', 'cm-fido') . '</a>';
@@ -655,6 +660,9 @@ final class CM_FIDO_Packet_Users
         $city_state = self::clean_text((string) wp_unslash($_POST['city_state'] ?? ''), 128);
         $postal = self::clean_text((string) wp_unslash($_POST['postal_code'] ?? ''), 32);
         $home_bbs = strtoupper(self::clean_text((string) wp_unslash($_POST['home_bbs'] ?? ''), 128));
+        $qra = strtoupper(self::clean_text((string) wp_unslash($_POST['qra'] ?? ''), 16));
+        $bpq_password = (string) wp_unslash($_POST['bpq_password'] ?? '');
+        $bpq_password_forgotten = !empty($_POST['bpq_password_forgotten']);
         if ($call === '' || $name === '' || $city_state === '' || $postal === '' || $home_bbs === '') {
             self::set_notice($user_id, 'error', __('Please complete all packet profile fields.', 'cm-fido'));
             self::redirect_profile();
@@ -671,16 +679,57 @@ final class CM_FIDO_Packet_Users
             self::redirect_profile();
         }
 
+        $imported_identity = class_exists('CM_FIDO_BPQ_Import') ? CM_FIDO_BPQ_Import::find_identity($call) : null;
+        $verified_imported_identity = false;
+        $manual_bpq_review = false;
+        if ($imported_identity) {
+            $identity_owner = (int) ($imported_identity->wordpress_user_id ?? 0);
+            if ($identity_owner > 0 && $identity_owner !== $user_id) {
+                self::set_notice($user_id, 'error', __('That imported BPQ callsign is already linked to a WordPress account.', 'cm-fido'));
+                self::redirect_profile();
+            }
+            if ($identity_owner === $user_id) {
+                $verified_imported_identity = true;
+            } elseif ($bpq_password_forgotten || $bpq_password === '') {
+                $manual_bpq_review = true;
+            } else {
+                $attempt_key = 'cm_fido_bpq_claim_' . $user_id . '_' . substr(hash('sha256', $call), 0, 20);
+                $attempts = (int) get_transient($attempt_key);
+                if ($attempts >= 5) {
+                    self::set_notice($user_id, 'error', __('Too many BPQ password attempts. Try again later or request administrator review.', 'cm-fido'));
+                    self::redirect_profile();
+                }
+                if (CM_FIDO_BPQ_Import::verify_identity_password($imported_identity, $bpq_password)) {
+                    delete_transient($attempt_key);
+                    $verified_imported_identity = true;
+                } else {
+                    set_transient($attempt_key, $attempts + 1, 15 * MINUTE_IN_SECONDS);
+                    self::set_notice($user_id, 'error', __('The BPQ password could not be verified. You may try again or request administrator review.', 'cm-fido'));
+                    self::redirect_profile();
+                }
+            }
+            if ($verified_imported_identity && is_object($active) && !$same_active) {
+                // A user has one packet callsign; changing an already linked
+                // identity still requires administrator approval.
+                $verified_imported_identity = false;
+                $manual_bpq_review = true;
+            }
+        }
+
         $now = current_time('mysql', true);
         $data = [
             'full_name' => $name,
             'city_state' => $city_state,
             'postal_code' => $postal,
             'home_bbs' => $home_bbs,
+            'qra' => $qra !== '' ? $qra : (string) ($imported_identity->qra ?? ''),
             'expert' => !empty($_POST['expert']) ? 1 : 0,
             'hold_messages' => !empty($_POST['hold_messages']) ? 1 : 0,
             'updated_at' => $now,
         ];
+        if ($verified_imported_identity && !$profile && class_exists('CM_FIDO_BPQ_Import')) {
+            $data = array_merge(CM_FIDO_BPQ_Import::profile_flags($imported_identity->source_flags === null ? null : (int) $imported_identity->source_flags), $data);
+        }
         $wpdb->query('START TRANSACTION');
         try {
             if ($same_active) {
@@ -691,7 +740,10 @@ final class CM_FIDO_Packet_Users
                 $data['callsign'] = (string) $active->callsign;
             } else {
                 if (is_object($pending) && (string) $pending->callsign_key === $call) {
-                    $data['requested_callsign'] = (string) $pending->callsign;
+                    $claim_status = ($verified_imported_identity && !$manual_bpq_review) ? 'active' : 'pending';
+                    $claim_reason = $manual_bpq_review ? 'bpq_password_forgotten' : '';
+                    $wpdb->update(self::callsigns_table(), ['claim_status' => $claim_status, 'claim_reason' => $claim_reason], ['id' => (int) $pending->id]);
+                    $data['requested_callsign'] = $manual_bpq_review ? (string) $pending->callsign : '';
                 } else {
                     if (is_object($pending)) {
                         $wpdb->delete(self::callsigns_table(), ['id' => (int) $pending->id], ['%d']);
@@ -700,15 +752,19 @@ final class CM_FIDO_Packet_Users
                         'user_id' => $user_id,
                         'callsign' => $call,
                         'callsign_key' => $call,
-                        'claim_status' => 'pending',
+                        'claim_status' => ($verified_imported_identity && !$manual_bpq_review) ? 'active' : 'pending',
+                        'claim_reason' => $manual_bpq_review ? 'bpq_password_forgotten' : '',
                         'created_at' => $now,
                     ]);
                     if ($inserted === false) {
                         throw new RuntimeException('Callsign claim could not be saved.');
                     }
-                    $data['requested_callsign'] = $call;
+                    $data['requested_callsign'] = ($verified_imported_identity && !$manual_bpq_review) ? '' : $call;
                 }
-                if (is_object($active)) {
+                if ($verified_imported_identity && !$manual_bpq_review) {
+                    $data['callsign'] = $call;
+                    $data['requested_callsign'] = '';
+                } elseif (is_object($active)) {
                     $data['callsign'] = (string) $active->callsign;
                 } else {
                     $data['callsign'] = '';
@@ -716,7 +772,13 @@ final class CM_FIDO_Packet_Users
             }
 
             if ($profile) {
-                if (!is_object($active)) {
+                if ($verified_imported_identity && !$manual_bpq_review) {
+                    $data['approval_status'] = 'approved';
+                    $data['approved_at'] = $now;
+                    $data['approved_by'] = null;
+                    $data['submitted_at'] = $now;
+                    $data['rejected_at'] = null;
+                } elseif (!is_object($active)) {
                     $data['approval_status'] = 'pending';
                     $data['submitted_at'] = $now;
                     $data['rejected_at'] = null;
@@ -728,12 +790,16 @@ final class CM_FIDO_Packet_Users
             } else {
                 $inserted = $wpdb->insert(self::profiles_table(), array_merge($data, [
                     'user_id' => $user_id,
-                    'approval_status' => 'pending',
+                    'approval_status' => ($verified_imported_identity && !$manual_bpq_review) ? 'approved' : 'pending',
                     'submitted_at' => $now,
+                    'approved_at' => ($verified_imported_identity && !$manual_bpq_review) ? $now : null,
                 ]));
                 if ($inserted === false) {
                     throw new RuntimeException('Packet profile could not be created.');
                 }
+            }
+            if ($verified_imported_identity && !$manual_bpq_review && !CM_FIDO_BPQ_Import::link_identity($call, $user_id)) {
+                throw new RuntimeException('Imported BPQ identity could not be linked.');
             }
             $wpdb->query('COMMIT');
         } catch (Throwable $error) {
@@ -742,7 +808,12 @@ final class CM_FIDO_Packet_Users
             self::redirect_profile();
         }
 
-        self::set_notice($user_id, 'success', __('Packet profile saved and submitted for review.', 'cm-fido'));
+        $success_message = $manual_bpq_review
+            ? __('Packet profile saved. Your imported BPQ callsign is awaiting administrator review because its password was not verified.', 'cm-fido')
+            : ($verified_imported_identity
+                ? __('Packet profile saved and imported BPQ callsign linked.', 'cm-fido')
+                : __('Packet profile saved and submitted for review.', 'cm-fido'));
+        self::set_notice($user_id, 'success', $success_message);
         self::redirect_profile();
     }
 
@@ -792,7 +863,10 @@ final class CM_FIDO_Packet_Users
         global $wpdb;
         $profiles = $wpdb->get_results('SELECT * FROM ' . self::profiles_table() . ' ORDER BY submitted_at DESC,id DESC LIMIT 100');
         echo '<div class="wrap"><h1>' . esc_html__('Packet Users', 'cm-fido') . '</h1>';
-        echo '<p>' . esc_html__('WordPress accounts remain the login authority. Packet profile passwords are not stored. The BBS, SYSOP, exclusion, and forwarding flags are administrator-controlled.', 'cm-fido') . '</p>';
+        echo '<p>' . esc_html__('WordPress accounts remain the web login authority. Imported BPQ packet passwords are encrypted for future packet login and account ownership checks. The BBS, SYSOP, exclusion, and forwarding flags are administrator-controlled.', 'cm-fido') . '</p>';
+        if (class_exists('CM_FIDO_BPQ_Import')) {
+            CM_FIDO_BPQ_Import::render_admin_panel();
+        }
         if (!$profiles) {
             echo '<p>' . esc_html__('No packet user profiles have been submitted.', 'cm-fido') . '</p></div>';
             return;
@@ -814,7 +888,16 @@ final class CM_FIDO_Packet_Users
             if ($pending_call !== '') {
                 echo '<p><strong>' . esc_html($current_call !== '' ? __('Requested callsign:', 'cm-fido') : __('Submitted callsign:', 'cm-fido')) . '</strong> ' . esc_html($pending_call) . '</p>';
             }
-            echo '<p>' . esc_html((string) $profile->full_name) . ' · ' . esc_html((string) $profile->city_state) . ' · ' . esc_html((string) $profile->postal_code) . ' · ' . esc_html((string) $profile->home_bbs) . '</p>';
+            echo '<p>' . esc_html((string) $profile->full_name) . ' · ' . esc_html((string) $profile->city_state) . ' · ' . esc_html((string) $profile->postal_code) . ' · ' . esc_html((string) $profile->home_bbs) . ' · ' . esc_html((string) ($profile->qra ?? '')) . '</p>';
+            if ($pending_call !== '') {
+                $pending_claim = $wpdb->get_row($wpdb->prepare(
+                    'SELECT claim_reason FROM ' . self::callsigns_table() . ' WHERE user_id=%d AND callsign_key=%s AND claim_status=%s LIMIT 1',
+                    (int) $profile->user_id, $pending_call, 'pending'
+                ));
+                if (is_object($pending_claim) && (string) $pending_claim->claim_reason === 'bpq_password_forgotten') {
+                    echo '<p><strong>' . esc_html__('Manual BPQ ownership review requested: the user could not verify the imported password.', 'cm-fido') . '</strong></p>';
+                }
+            }
             echo '<p>' . esc_html(sprintf(__('Connects In %1$d · Out %2$d | Messages In %3$d · Out %4$d | Rejects In %5$d · Out %6$d | Bytes In %7$d · Out %8$d | Last Connect %9$s | Last Listed %10$d', 'cm-fido'),
                 (int) $profile->connects_in,(int) $profile->connects_out,(int) $profile->messages_in,(int) $profile->messages_out,(int) $profile->rejects_in,(int) $profile->rejects_out,(int) $profile->bytes_in,(int) $profile->bytes_out,(string) ($profile->last_connect_at ?? '—'),(int) $profile->last_listed
             )) . '</p>';
@@ -834,6 +917,37 @@ final class CM_FIDO_Packet_Users
             echo '</section>';
         }
         echo '</div>';
+    }
+
+    /** Fill only empty fields on an already linked WordPress packet profile. */
+    public static function fill_imported_profile_fields(array $record): void
+    {
+        global $wpdb;
+        $call = self::clean_call((string) ($record['callsign'] ?? ''));
+        if ($call === '') { return; }
+        $claim = $wpdb->get_row($wpdb->prepare(
+            'SELECT user_id FROM ' . self::callsigns_table() . ' WHERE callsign_key=%s LIMIT 1',
+            $call
+        ));
+        if (!is_object($claim)) { return; }
+        $profile = self::profile_for_user((int) $claim->user_id);
+        if (!$profile) { return; }
+        $values = [
+            'full_name' => (string) ($record['full_name'] ?? ''),
+            'home_bbs' => (string) ($record['home_bbs'] ?? ''),
+            'postal_code' => (string) ($record['postal_code'] ?? ''),
+            'qra' => (string) ($record['qra'] ?? ''),
+        ];
+        $updates = [];
+        foreach ($values as $field => $value) {
+            if ((string) ($profile->{$field} ?? '') === '' && $value !== '') {
+                $updates[$field] = $value;
+            }
+        }
+        if ($updates) {
+            $updates['updated_at'] = current_time('mysql', true);
+            $wpdb->update(self::profiles_table(), $updates, ['user_id' => (int) $claim->user_id]);
+        }
     }
 
     private static function render_admin_flags(object $profile): void
@@ -912,7 +1026,7 @@ final class CM_FIDO_Packet_Users
         }
         $wpdb->query('START TRANSACTION');
         $wpdb->delete(self::callsigns_table(), ['user_id' => $user_id, 'claim_status' => 'active'], ['%d','%s']);
-        $updated_claim = $wpdb->update(self::callsigns_table(), ['claim_status' => 'active'], ['id' => (int) $pending->id], ['%s'], ['%d']);
+        $updated_claim = $wpdb->update(self::callsigns_table(), ['claim_status' => 'active', 'claim_reason' => ''], ['id' => (int) $pending->id], ['%s','%s'], ['%d']);
         $first_approval = $profile->approval_status !== 'approved';
         $data = [
             'callsign' => (string) $pending->callsign,
@@ -946,6 +1060,17 @@ final class CM_FIDO_Packet_Users
         if ($updated_claim === false || $updated === false || $released_personal === false) {
             $wpdb->query('ROLLBACK');
             wp_die(esc_html__('The packet profile could not be approved.', 'cm-fido'), '', ['response' => 500]);
+        }
+        if (class_exists('CM_FIDO_BPQ_Import')) {
+            if (!CM_FIDO_BPQ_Import::unlink_other_identities($user_id, (string) $pending->callsign)) {
+                $wpdb->query('ROLLBACK');
+                wp_die(esc_html__('The previous imported BPQ identity could not be unlinked.', 'cm-fido'), '', ['response' => 500]);
+            }
+            if (CM_FIDO_BPQ_Import::find_identity((string) $pending->callsign)
+                && !CM_FIDO_BPQ_Import::link_identity((string) $pending->callsign, $user_id)) {
+                $wpdb->query('ROLLBACK');
+                wp_die(esc_html__('That imported BPQ identity is already linked to another WordPress account.', 'cm-fido'), '', ['response' => 409]);
+            }
         }
         $wpdb->query('COMMIT');
         wp_safe_redirect(admin_url('options-general.php?page=cm-fido-packet-users'));

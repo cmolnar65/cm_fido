@@ -24,6 +24,7 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-settings.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-mail-settings.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-bulletins.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-users.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-bpq-import.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-nodelist.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-binkp-client.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-messages.php';
@@ -51,4 +52,5 @@ add_action('plugins_loaded', static function (): void {
     CM_FIDO_EchoMail::init();
     CM_FIDO_Packet_Bulletins::init();
     CM_FIDO_Packet_Users::init();
+    CM_FIDO_BPQ_Import::init();
 });
