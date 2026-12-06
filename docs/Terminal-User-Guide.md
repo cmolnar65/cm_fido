@@ -74,6 +74,8 @@ Enter `BBS` from the node prompt. A new session starts in personal mail. Packet 
 | `SP [CALL[@ROUTE]]` | Compose packet personal mail. If no address is supplied, the terminal prompts for one. Supply a base callsign for new personal mail. |
 | `SB [@ROUTE]` | Compose a bulletin in the selected area. |
 | `SR n [@ROUTE]`, `SRP n [@ROUTE]` | Reply to a message in the current context or reply directly to personal mail. |
+| `WP name`, `WP callsign` | Search White Pages by full or partial name or callsign. Shows up to 50 numbered matches with callsign, name, and Home BBS. |
+| `SWP line` | Start a packet personal-mail draft to a result from your latest `WP` search. The callsign and Home BBS are filled in. Requires **Permit Email**. |
 | `HOMEBBS` | Show your profile's Home BBS. Change it in WordPress. |
 | `INFO` | Show station information. |
 | `A` | Clear pending BBS output. |

@@ -13,6 +13,8 @@ final class CM_FIDO_Packet_Terminal_Session
         'CMSPASS - Set the CMS password (deferred)',
         'D n - Mark NTS traffic delivered (pending)',
         'HOMEBBS - View your home BBS',
+        'WP name or callsign - Search White Pages',
+        'SWP n - Compose personal mail to a White Pages result',
         'INFO - Show station information',
         'I call - Search the white pages by callsign, with optional wildcards (pending)',
         'I@ bbs / IZ zip / IH route - Search by BBS, postcode, or hierarchical route (pending)',
@@ -68,6 +70,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private int $loginFailures = 0;
     private bool $mail = false;
     private string $bulletinArea = '';
+    private array $whitePagesResults = [];
     private ?array $draft = null;
     private bool $expert = false;
     private int $userId = 0;
@@ -787,6 +790,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             case 'NODE':
                 $this->mail = false;
+                $this->whitePagesResults = [];
                 return;
             case 'INFO':
                 $this->printInfo();
@@ -798,6 +802,24 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'AREA':
                 $this->printLine(CM_FIDO_Packet_Terminal_Data::area($this->userId, $argument, $this->bulletinArea));
                 return;
+            case 'WP':
+                $this->searchWhitePages($argument);
+                return;
+            case 'SWP':
+                if (!CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
+                    $this->printLine('Sign in as an approved linked packet user.');
+                    return;
+                }
+                $match = preg_match('/^[1-9][0-9]?$/D', $argument)
+                    ? ($this->whitePagesResults[(int) $argument - 1] ?? null) : null;
+                if ($match === null) {
+                    $this->printLine('Use SWP with a line number from your latest WP search.');
+                    return;
+                }
+                $command = 'SP';
+                $argument = $match['callsign'] . '@' . $match['home_bbs'];
+                // Use the same address parsing and send permissions as SP.
+                // Fall through to the shared packet draft entry point.
             case 'S':
             case 'SP':
             case 'SB':
@@ -835,6 +857,38 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->printLine($listCommand || in_array($command, self::MAIL_PENDING, true)
             ? 'This BBS command is unavailable in the guest terminal.'
             : 'Unknown BBS command. Enter ? for help.');
+    }
+
+    private function searchWhitePages(string $argument): void
+    {
+        $this->whitePagesResults = [];
+        if (!CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
+            $this->printLine('Sign in as an approved linked packet user.');
+            return;
+        }
+        $query = sanitize_text_field($argument);
+        if ($query === '' || strlen($query) > 128) {
+            $this->printLine('Use WP name or WP callsign (up to 128 bytes).');
+            return;
+        }
+        $rows = CM_FIDO_Packet_White_Pages::terminal_lookup($query);
+        if ($rows === null) {
+            $this->printLine('White Pages are temporarily unavailable.');
+            return;
+        }
+        if ($rows === []) {
+            $this->printLine('No White Pages matches.');
+            return;
+        }
+        $this->whitePagesResults = array_slice($rows, 0, 50);
+        $this->printLine('Line  Callsign  Name  Home BBS');
+        foreach ($this->whitePagesResults as $index => $row) {
+            $this->printLine(sprintf('%4d  %-8s  %s  %s', $index + 1, $row['callsign'], $row['name'] ?: '-', $row['home_bbs']));
+        }
+        if (count($rows) > 50) {
+            $this->printLine('Showing the first 50 matches. Narrow your search for more specific results.');
+        }
+        $this->printLine('Use SWP line to start personal mail to a result.');
     }
 
     private function composePrompt(): void
