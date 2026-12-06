@@ -2,6 +2,16 @@
 
 Start here after uploading and activating a current `cm_fido` ZIP in WordPress. This guide uses a Linux host with systemd, WordPress under `/var/www/wordpress`, PHP CLI at `/usr/bin/php`, and the unprivileged account `www-data`. Substitute your actual paths, hostname, account, and ports throughout. The ZIP supplies the worker scripts and service templates. WordPress activation creates plugin data structures. Linux listeners start separately.
 
+## Packet-only installation
+
+A packet-only station can leave the FidoNet AKA, BinkP peer credentials, FTN mappings, netmail routes, and echomail areas blank. In **CM-FidoPacket → General Settings**, turn on **Enable Amateur Radio Packet Mail**. In **Packet Mail**, save the station's packet callsign (**NODECALL**) and configure the ports you use. Skip the FidoNet setup in step 1, the BinkP directories in step 2, and the BinkP service in step 3.
+
+- Start `cm-fido-axip` for Port 1 packet links and forwarding.
+- Start `cm-fido-telnet` for Port 2 terminal sessions. Set up `cm-fido-ssh` only if you want SSH access.
+- Leave `cm-fido-binkp` disabled. If started without a primary FTN address, it exits with a configuration error.
+
+Packet bulletins, packet personal mail, White Pages, and the terminal `BBS` menu work without an FTN address. The FidoNet web pages and terminal `FIDO` menu can still appear. Sending FidoNet netmail or AreaFix requests requires a valid primary FTN address.
+
 ## 1. Check the host and save the station identity
 
 1. Find the directory containing `wp-load.php` and confirm the installed plugin directory. If you use a custom WordPress content directory, use the actual plugin path in every unit and command.
