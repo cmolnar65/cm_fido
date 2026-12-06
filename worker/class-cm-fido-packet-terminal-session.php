@@ -4,7 +4,7 @@ declare(strict_types=1);
 /** Terminal state for one Port 2 connection. */
 final class CM_FIDO_Packet_Terminal_Session
 {
-    private const NODE_HELP = 'BBS FIDO CONNECT BYE INFO NODES LINKS PORTS ROUTES USERS MHEARD MHU STATS VERSION';
+    private const NODE_HELP = 'BBS FIDO CONNECT BYE INFO NODES LINKS PORTS ROUTES USERS MHEARD MHU MON STATS VERSION';
     private const MAIL_HELP = [
         'A - Abort pending output',
         'AREAS - List enabled bulletin areas',
@@ -59,6 +59,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private bool $packet;
     private bool $bpqTerm;
     private array $traceOptions = [];
+    private bool $textMonitor = false;
     private ?string $traceGeneration = null;
     private int $traceSequence = 0;
     private string $endpoint;
@@ -443,6 +444,7 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'HELP':
                 $this->printLine(self::NODE_HELP);
                 $this->printLine('MHEARD port [callsign pattern] shows elapsed time. MHU port [callsign pattern] shows UTC.');
+                $this->printLine('MON 1 monitors Port 1 frame headers. MON OFF stops monitoring.');
                 $this->printLine('HELP or ? shows these commands. CHAT is not available.');
                 return;
             case 'FIDO':
@@ -452,6 +454,23 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->output .= 'Login: ';
                 } else {
                     $this->openFido();
+                }
+                return;
+            case 'MON':
+                $setting = strtoupper($argument);
+                if ($setting === 'OFF' || $setting === '0') {
+                    $this->textMonitor = false;
+                    $this->printLine('Monitor off.');
+                } elseif ($setting !== '1') {
+                    $this->printLine('Use MON 1 or MON OFF. Only Port 1 has a frame monitor.');
+                } elseif ($this->packet || $this->bpqTerm) {
+                    $this->printLine('Use MON over Telnet or SSH. BPQTermTCP has its own monitor controls.');
+                } elseif (!CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
+                    $this->printLine('Sign in as an approved linked packet user.');
+                } else {
+                    $this->textMonitor = true;
+                    $this->traceGeneration = null;
+                    $this->printLine('Monitoring Port 1 in UTC. Use MON OFF to stop.');
                 }
                 return;
             case 'NODES':
@@ -1014,9 +1033,23 @@ final class CM_FIDO_Packet_Terminal_Session
         return $this->bpqTerm && !$this->closing && $this->traceOptions !== [];
     }
 
+    public function wantsTextMonitor(): bool
+    {
+        return $this->textMonitor && !$this->closing;
+    }
+
     public function monitor(array $snapshot): void
     {
-        if (!$this->wantsMonitor()) {
+        if (!$this->wantsMonitor() && !$this->wantsTextMonitor()) {
+            return;
+        }
+        if ($this->textMonitor && ($this->mail || $this->fido || $this->loginStage !== '' || is_resource($this->remote))) {
+            $this->traceGeneration = null;
+            return;
+        }
+        if (!CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
+            $this->traceOptions = [];
+            $this->textMonitor = false;
             return;
         }
         $generation = (string) $snapshot['generation'];
@@ -1033,10 +1066,6 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($latest <= $this->traceSequence) {
             return;
         }
-        if (!CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
-            $this->traceOptions = [];
-            return;
-        }
         $after = $this->traceSequence;
         $this->traceSequence = $latest;
         foreach ($snapshot['events'] as $event) {
@@ -1044,22 +1073,26 @@ final class CM_FIDO_Packet_Terminal_Session
                 continue;
             }
             $control = (int) $event['control'];
-            if (($event['tx'] && !$this->traceOptions['tx'])
+            if (!$this->textMonitor && (($event['tx'] && !$this->traceOptions['tx'])
                 || ($event['nodes'] && !$this->traceOptions['nodes'])
                 || (!$event['ui'] && $this->traceOptions['ui'])
-                || (!$event['information'] && !$event['ui'] && ($control & 0xEF) !== 0x87 && !$this->traceOptions['control'])) {
+                || (!$event['information'] && !$event['ui'] && ($control & 0xEF) !== 0x87 && !$this->traceOptions['control']))) {
                 continue;
             }
             $kind = $event['nodes'] ? 'NODES' : ($event['ui'] ? 'UI' : ($event['information'] ? 'I' : 'Control'));
             $pid = (int) $event['pid'];
             $timestamp = (int) $event['time'];
-            $clock = $this->traceOptions['local_time'] ? wp_date('H:i:s', $timestamp) : gmdate('H:i:s', $timestamp);
+            $clock = !empty($this->traceOptions['local_time']) ? wp_date('H:i:s', $timestamp) : gmdate('H:i:s', $timestamp);
             $text = sprintf(
                 "%s %s 1 %s>%s %s ctl=%02X%s len=%d",
                 $clock, $event['tx'] ? 'T' : 'R',
                 $event['from'], $event['to'], $kind, $control,
                 $pid >= 0 ? sprintf(' pid=%02X', $pid) : '', $event['length']
             );
+            if ($this->textMonitor) {
+                $this->printLine($text);
+                continue;
+            }
             // LinBPQ includes the direction selector inside each monitor record.
             $selector = $event['tx'] ? "\x5B" : "\x11";
             $this->output .= "\xFF\x1B" . $selector . self::cleanOutput($text) . "\r\xFE";

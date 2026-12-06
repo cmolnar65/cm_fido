@@ -57,10 +57,10 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
             }
         }
 
-        if (isset($listeners['bpqterm']) && $now !== $lastMonitorRead) {
+        if ($now !== $lastMonitorRead) {
             $lastMonitorRead = $now;
             $subscribers = array_filter($clients, static function (array $client): bool {
-                return $client['session']->wantsMonitor();
+                return $client['session']->wantsMonitor() || $client['session']->wantsTextMonitor();
             });
             if ($subscribers) {
                 $json = @file_get_contents($monitorPath, false, null, 0, 65536);

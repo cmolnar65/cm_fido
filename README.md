@@ -348,6 +348,8 @@ The service listens on `TCPPORT`, with IPv4 bind address `0.0.0.0` by default. S
 
 Enter `?` at the node prompt, `BBS` to enter the mail menu, and `?` there for the BBS command list. `NODE` returns to the node, and `BYE` closes the terminal. BBS expert mode is session-local. Telnet asks for a username and password before showing the menu. Use the imported BPQ callsign or the approved linked WordPress username. The imported packet password and the linked WordPress password are both accepted when available. Telnet carries credentials in cleartext over the network; use SSH where you need encrypted transport. An approved imported identity without a linked WordPress account gets user-level menus and its own FidoNet mailbox. CMS gateway operation remains deferred.
 
+At the node prompt, approved linked packet users can use `MON 1` over Telnet or SSH to watch live Port 1 AX.25 frame metadata in UTC. Each line shows direction, callsigns, frame type, control byte, PID where present, and length. `MON OFF` (or `MON 0`) stops the feed. The display pauses while in BBS, FIDO, or an outbound terminal connection. BPQTermTCP clients use their own monitor controls.
+
 ### FidoNet terminal mail
 
 Enter `FIDO` at the node prompt over Telnet, SSH, or an interactive AX/IP session. A guest terminal prompts for a personal login. The menu opens your own netmail. `BBS` opens the packet mailbox from the node prompt.
