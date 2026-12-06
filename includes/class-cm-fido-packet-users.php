@@ -866,6 +866,10 @@ final class CM_FIDO_Packet_Users
         echo '<p>' . esc_html__('WordPress accounts remain the web login authority. Imported BPQ packet passwords are encrypted for future packet login and account ownership checks. The BBS, SYSOP, exclusion, and forwarding flags are administrator-controlled.', 'cm-fido') . '</p>';
         if (class_exists('CM_FIDO_BPQ_Import')) {
             CM_FIDO_BPQ_Import::render_admin_panel();
+            if (CM_FIDO_BPQ_Import::is_editing_identity()) {
+                echo '</div>';
+                return;
+            }
         }
         if (!$profiles) {
             echo '<p>' . esc_html__('No packet user profiles have been submitted.', 'cm-fido') . '</p></div>';
