@@ -10,7 +10,7 @@ final class CM_FIDO_Packet_Users
 {
     private const DB_VERSION = '1';
     private const DB_VERSION_OPTION = 'cm_fido_packet_users_db_version';
-    private const ROUTE_VERSION = '2';
+    private const ROUTE_VERSION = '3';
     private const ROUTE_VERSION_OPTION = 'cm_fido_packet_users_route_version';
     private const ROUTE = 'packet-profile';
 
@@ -23,6 +23,7 @@ final class CM_FIDO_Packet_Users
         add_action('wp_enqueue_scripts', [self::class, 'enqueue_assets'], 100);
         add_action('admin_menu', [self::class, 'add_admin_menu']);
         add_action('admin_post_cm_fido_packet_profile_save', [self::class, 'save_profile']);
+        add_action('admin_post_cm_fido_packet_personal_send', [self::class, 'send_personal']);
         add_action('admin_post_cm_fido_packet_user_approve', [self::class, 'approve_profile']);
         add_action('admin_post_cm_fido_packet_user_reject', [self::class, 'reject_profile']);
         add_action('admin_post_cm_fido_packet_user_flags', [self::class, 'save_admin_flags']);
@@ -92,6 +93,20 @@ final class CM_FIDO_Packet_Users
             'callsign' => (string) $claim->callsign,
             'status' => $approved ? 'approved' : 'pending',
         ];
+    }
+
+    /** Return the approved packet identity and profile for an account. */
+    public static function approved_sender_for_user(int $user_id): ?array
+    {
+        $profile = self::profile_for_user($user_id);
+        if (!$profile || (string) $profile->approval_status !== 'approved' || (string) $profile->callsign === '') {
+            return null;
+        }
+        $mapping = self::resolve_personal_recipient((string) $profile->callsign);
+        if ((int) ($mapping['user_id'] ?? 0) !== $user_id || (string) ($mapping['status'] ?? '') !== 'approved') {
+            return null;
+        }
+        return ['profile' => $profile, 'callsign' => (string) $mapping['callsign']];
     }
 
     private static function install_tables(): void
@@ -172,6 +187,7 @@ final class CM_FIDO_Packet_Users
     public static function register_routes(): void
     {
         add_rewrite_rule('^cm-fido/packet/profile/?$', 'index.php?cm_fido_packet_profile=1', 'top');
+        add_rewrite_rule('^cm-fido/packet/personal/compose/?$', 'index.php?cm_fido_route=packet-personal-compose', 'top');
         add_rewrite_rule('^cm-fido/packet/personal/([0-9]+)/?$', 'index.php?cm_fido_route=packet-personal-message&cm_fido_packet_personal_id=$matches[1]', 'top');
         add_rewrite_rule('^cm-fido/packet/personal/?$', 'index.php?cm_fido_route=packet-personal', 'top');
     }
@@ -186,7 +202,7 @@ final class CM_FIDO_Packet_Users
     public static function enqueue_assets(): void
     {
         $route = (string) get_query_var('cm_fido_route');
-        if (!get_query_var('cm_fido_packet_profile') && !in_array($route, ['packet-personal', 'packet-personal-message'], true)) {
+        if (!get_query_var('cm_fido_packet_profile') && !in_array($route, ['packet-personal', 'packet-personal-message', 'packet-personal-compose'], true)) {
             return;
         }
         $path = CM_FIDO_DIR . 'assets/cm-fido-netmail.css';
@@ -197,7 +213,7 @@ final class CM_FIDO_Packet_Users
     public static function dispatch_route(): void
     {
         $route = (string) get_query_var('cm_fido_route');
-        if (in_array($route, ['packet-personal', 'packet-personal-message'], true)) {
+        if (in_array($route, ['packet-personal', 'packet-personal-message', 'packet-personal-compose'], true)) {
             if (!is_user_logged_in()) {
                 auth_redirect();
             }
@@ -218,6 +234,8 @@ final class CM_FIDO_Packet_Users
             get_header();
             if ($route === 'packet-personal-message') {
                 self::render_personal_message($message);
+            } elseif ($route === 'packet-personal-compose') {
+                self::render_personal_compose();
             } else {
                 self::render_personal_inbox();
             }
@@ -294,6 +312,12 @@ final class CM_FIDO_Packet_Users
         ));
         echo '<main class="cm-fido-netmail cm-fido-packet-personal">';
         echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">← ' . esc_html__('Packet station', 'cm-fido') . '</a><h1>' . esc_html__('Personal Mail', 'cm-fido') . '</h1><p>' . esc_html__('Private packet messages addressed to your approved callsign.', 'cm-fido') . '</p></header>';
+        $sender = self::approved_sender_for_user($user_id);
+        if ($sender && !empty($sender['profile']->permit_email)) {
+            echo '<p><a class="cm-fido-mail-button" href="' . esc_url(home_url('/cm-fido/packet/personal/compose/')) . '">' . esc_html__('Compose Personal Mail', 'cm-fido') . '</a></p>';
+        } elseif (!$sender || empty($sender['profile']->permit_email)) {
+            echo '<p class="cm-fido-compose-context">' . esc_html__('To send packet Personal Mail, complete your packet profile and wait for administrator approval.', 'cm-fido') . ' <a href="' . esc_url(home_url('/cm-fido/packet/profile/')) . '">' . esc_html__('Packet profile', 'cm-fido') . '</a></p>';
+        }
         if (!$rows) {
             echo '<div class="cm-fido-mail-empty">' . esc_html__('No Personal Mail is available in your inbox.', 'cm-fido') . '</div>';
         } else {
@@ -341,6 +365,146 @@ final class CM_FIDO_Packet_Users
             echo '<details class="cm-fido-personal-raw"><summary>' . esc_html__('Message headers', 'cm-fido') . '</summary><pre>' . esc_html((string) $message->raw_headers) . '</pre></details>';
         }
         echo '</article></main>';
+    }
+
+    private static function render_personal_compose(): void
+    {
+        $user_id = get_current_user_id();
+        $sender = self::approved_sender_for_user($user_id);
+        $notice_key = 'cm_fido_packet_compose_notice_' . $user_id;
+        $notice = get_transient($notice_key);
+        if (is_array($notice)) {
+            delete_transient($notice_key);
+        }
+
+        echo '<main class="cm-fido-netmail cm-fido-packet-personal">';
+        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/packet/personal/')) . '">← ' . esc_html__('Back to Personal Mail', 'cm-fido') . '</a><h1>' . esc_html__('Compose Personal Mail', 'cm-fido') . '</h1><p>' . esc_html__('Send a private, one-to-one packet message.', 'cm-fido') . '</p></header>';
+        if (is_array($notice) && isset($notice['message'])) {
+            echo '<p class="' . esc_attr(($notice['type'] ?? '') === 'success' ? 'cm-fido-compose-success' : 'cm-fido-compose-error') . '" role="status">' . esc_html((string) $notice['message']) . '</p>';
+        }
+        if (!$sender || empty($sender['profile']->permit_email)) {
+            echo '<div class="cm-fido-compose-context">' . esc_html__('Packet sending requires an approved packet profile with Permit Email enabled by an administrator.', 'cm-fido') . '</div>';
+            echo '<p><a class="cm-fido-mail-button" href="' . esc_url(home_url('/cm-fido/packet/profile/')) . '">' . esc_html__('View packet profile', 'cm-fido') . '</a></p></main>';
+            return;
+        }
+
+        echo '<div class="cm-fido-compose-context">' . esc_html__('Messages to a callsign without a local mapping may include a Home BBS route. If there is no route, the message is accepted into a private pending-mapping queue. Message forwarding is not active yet.', 'cm-fido') . '</div>';
+        echo '<form class="cm-fido-compose-form" action="' . esc_url(admin_url('admin-post.php')) . '" method="post">';
+        echo '<input type="hidden" name="action" value="cm_fido_packet_personal_send" />';
+        wp_nonce_field('cm_fido_packet_personal_send');
+        echo '<label>' . esc_html__('To callsign', 'cm-fido') . '<input type="text" name="to_callsign" maxlength="128" autocomplete="off" required /><small>' . esc_html__('Enter the recipient’s base callsign without an SSID. International callsign formats, including /, are accepted.', 'cm-fido') . '</small></label>';
+        echo '<label>' . esc_html__('Home BBS / @ route (optional)', 'cm-fido') . '<input type="text" name="at_route" maxlength="128" autocomplete="off" /><small>' . esc_html__('Enter a remote Home BBS when known. Leave blank to hold a message for an unmapped callsign until it can be mapped.', 'cm-fido') . '</small></label>';
+        echo '<label>' . esc_html__('Subject', 'cm-fido') . '<input type="text" name="subject" maxlength="255" required /></label>';
+        echo '<label>' . esc_html__('Message', 'cm-fido') . '<textarea name="body" rows="14" required></textarea></label>';
+        echo '<div class="cm-fido-compose-actions"><button class="cm-fido-mail-button cm-fido-mail-primary" type="submit">' . esc_html__('Save to packet outbox', 'cm-fido') . '</button></div>';
+        echo '</form></main>';
+    }
+
+    public static function send_personal(): void
+    {
+        if (!is_user_logged_in()) {
+            auth_redirect();
+        }
+        check_admin_referer('cm_fido_packet_personal_send');
+        $user_id = get_current_user_id();
+        $sender = self::approved_sender_for_user($user_id);
+        if (!$sender || empty($sender['profile']->permit_email)) {
+            self::set_compose_notice($user_id, 'error', __('An approved packet profile with Permit Email enabled is required to send.', 'cm-fido'));
+            self::redirect_personal_compose();
+        }
+        $settings = get_option(CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Settings::defaults());
+        if (!is_array($settings) || empty($settings['enable_packet_mail'])) {
+            self::set_compose_notice($user_id, 'error', __('Packet mail is currently disabled.', 'cm-fido'));
+            self::redirect_personal_compose();
+        }
+
+        $recipient = strtoupper(trim(sanitize_text_field((string) wp_unslash($_POST['to_callsign'] ?? ''))));
+        $route = strtoupper(trim(sanitize_text_field((string) wp_unslash($_POST['at_route'] ?? ''))));
+        $route = ltrim($route, '@');
+        $subject = sanitize_text_field((string) wp_unslash($_POST['subject'] ?? ''));
+        $body = (string) wp_unslash($_POST['body'] ?? '');
+        if ($recipient === '' || strlen($recipient) > 128 || preg_match('/[\\s@]/', $recipient) || preg_match('/-[0-9]{1,2}$/', $recipient)) {
+            self::set_compose_notice($user_id, 'error', __('Enter a valid base callsign without an SSID.', 'cm-fido'));
+            self::redirect_personal_compose();
+        }
+        if (strlen($route) > 128 || preg_match('/[\\r\\n\\x00]/', $route) || $subject === '' || $body === '' || trim($body) === '' || strpos($body, "\0") !== false) {
+            self::set_compose_notice($user_id, 'error', __('Enter a subject and message, and check the optional Home BBS route.', 'cm-fido'));
+            self::redirect_personal_compose();
+        }
+
+        $bid = self::generate_personal_bid();
+        if (is_wp_error($bid)) {
+            self::set_compose_notice($user_id, 'error', $bid->get_error_message());
+            self::redirect_personal_compose();
+        }
+        $message_date = gmdate('d M y H:i:s') . ' UTC';
+        $to_header = $recipient . ($route !== '' ? '@' . $route : '');
+        $headers = implode("\r\n", [
+            'MID: ' . $bid,
+            'TO: ' . $to_header,
+            'FROM: ' . (string) $sender['callsign'],
+            'SUBJECT: ' . $subject,
+            'DATE: ' . $message_date,
+            'TYPE: PRIVATE',
+            'BODY: ' . strlen($body),
+        ]);
+        $raw_message = $headers . "\r\n\r\n" . $body;
+        $queued = CM_FIDO_Packet_Bulletins::enqueue_outgoing_message([
+            'message_type' => 'P',
+            'bid' => $bid,
+            'from_user_id' => $user_id,
+            'from_callsign' => (string) $sender['callsign'],
+            'to_callsign' => $recipient,
+            'route_target' => $route,
+            'subject' => $subject,
+            'message_date' => $message_date,
+            'raw_headers' => $headers,
+            'raw_message' => $raw_message,
+        ]);
+        if (is_wp_error($queued)) {
+            self::set_compose_notice($user_id, 'error', $queued->get_error_message());
+            self::redirect_personal_compose();
+        }
+
+        global $wpdb;
+        $state = (string) $wpdb->get_var($wpdb->prepare(
+            'SELECT state FROM ' . CM_FIDO_Packet_Bulletins::outgoing_table() . ' WHERE id=%d LIMIT 1',
+            (int) $queued
+        ));
+        $notice = $state === 'pending_mapping'
+            ? __('Message saved privately and held until the recipient callsign can be mapped.', 'cm-fido')
+            : ($state === 'ready_local'
+                ? __('Message saved in the private packet outbox for local delivery.', 'cm-fido')
+                : __('Message saved in the private packet outbox. Forwarding will begin after the packet forwarding steps are implemented.', 'cm-fido'));
+        self::set_compose_notice($user_id, 'success', $notice);
+        self::redirect_personal_compose();
+    }
+
+    private static function generate_personal_bid()
+    {
+        global $wpdb;
+        for ($attempt = 0; $attempt < 5; $attempt++) {
+            $bid = 'CM' . strtoupper(wp_generate_password(10, false, false));
+            $exists = $wpdb->get_var($wpdb->prepare(
+                'SELECT bid_key FROM ' . CM_FIDO_Packet_Bulletins::bids_table() . ' WHERE bid_key=%s LIMIT 1',
+                $bid
+            ));
+            if (!$exists) {
+                return $bid;
+            }
+        }
+        return new WP_Error('packet_bid_generation_failed', __('A unique packet BID could not be generated. Please try again.', 'cm-fido'));
+    }
+
+    private static function set_compose_notice(int $user_id, string $type, string $message): void
+    {
+        set_transient('cm_fido_packet_compose_notice_' . $user_id, ['type' => $type, 'message' => $message], MINUTE_IN_SECONDS);
+    }
+
+    private static function redirect_personal_compose(): void
+    {
+        wp_safe_redirect(home_url('/cm-fido/packet/personal/compose/'));
+        exit;
     }
 
     private static function profile_for_user(int $user_id): ?object
