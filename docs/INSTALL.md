@@ -183,6 +183,7 @@ Save the settings in WordPress first. Restart only the installed services that u
 | **Packet Mail** — shared station callsign, alias, welcome or information text, port labels, or MHEARD on either port | Both `cm-fido-axip` and `cm-fido-telnet` if installed. They each load settings for their terminal entry points. |
 | **Packet Mail** — Port 2 **TCPPORT**, **FBBPORT**, **MAXSESSIONS**, **LOGGING**, or **CloseOnDisconnect** | `cm-fido-telnet`. It also serves the local bridge used by SSH. |
 | **Packet Mail** — Packet Chat enabled or direct BBS or Chat destination callsigns | Restart `cm-fido-axip` and `cm-fido-telnet` where installed. Reconnect existing SSH terminal sessions. WordPress applies the chat setting on the next request. |
+| **Packet Mail** — BPQ Chat link mode, alias, or peer list | Restart `cm-fido-axip`. |
 | **Packet Mail** — **SSHPRT** | Re-run `setup-cm-fido-ssh.sh` without a key file after saving the port. It regenerates the dedicated SSH configuration and restarts both `cm-fido-telnet` and `cm-fido-ssh`. |
 | **Packet BBS Forwarding** — partner routing or schedules | Port 1 re-reads forwarding routes on its 60-second refresh cycle. Restart `cm-fido-axip` if you need to apply the saved settings immediately. |
 | **Echomail Areas** or **Packet Users** — area or moderation settings, callsign approvals, and user permissions | No listener restart for routine edits. Reconnect a terminal session after changing its account link or sign-in identity. |
@@ -197,6 +198,12 @@ sudo systemctl status cm-fido-axip cm-fido-telnet --no-pager
 ```
 
 To enable local chat, select **Enable Packet Chat** in **CM-FidoPacket → Packet Mail**. The default application slots are 1 for BBS and 2 for Chat. To accept direct Port 1 application connects, enter distinct **BBS destination** and **Chat destination** callsigns, such as `KO4YAW-1` and `KO4YAW-2`. Blank destinations leave direct application connects disabled. The node prompt, packet portal and chat page continue to use the station configuration and WordPress login as usual. A direct application connect requires the terminal login before opening the BBS or Chat.
+
+#### Link to one BPQ Chat peer
+
+Enable **Link to BPQ Chat** after configuring **Chat destination** and **Chat alias**. Add an enabled Port 1 MAP for the remote **Chat application callsign**. Its endpoint must reach the remote node. Add that same callsign to **Chat link peers**, followed by **OUT** if this station initiates or **IN** if the remote station initiates. On the LinBPQ side, list the local chat alias and application callsign under **Other Chat Nodes** and configure its AX/IP path back to that callsign. Arrange for the initiating side to connect directly to the other side's Chat application. This release uses direct AX.25 over a MAP and accepts one active linked circuit. Additional OUT entries are fallback peers.
+
+Users with authenticated packet callsigns are visible to the linked chat network, and their topic messages can be exchanged with it. WordPress users without a packet callsign remain local. Direct messages sent to remote callsigns pass through the BPQ chat network. Use the Port 1 log to see `bpq_chat_link_ready`, `bpq_chat_link_closed`, and missing MAP events. A configured chat peer uses the Chat destination for the link protocol. It can use the station's normal node destination to log in as a terminal user.
 
 A Port 2 restart closes active menu sessions. A Port 1 restart drops its live links. After changing a systemd unit or drop-in, run `sudo systemctl daemon-reload` before restarting that service. After installing updated plugin code, restart the installed PHP workers that use it so they load the new files.
 

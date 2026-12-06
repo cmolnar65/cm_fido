@@ -37,7 +37,7 @@ final class CM_FIDO_Packet_Chat
 
     public static function install(): void
     {
-        if (!self::enabled() || get_option(self::SCHEMA) === '1') {
+        if (!self::enabled() || get_option(self::SCHEMA) === '2') {
             return;
         }
         global $wpdb;
@@ -48,6 +48,7 @@ final class CM_FIDO_Packet_Chat
         dbDelta("CREATE TABLE $sessions (
             session_id char(64) NOT NULL,
             actor char(64) NOT NULL,
+            remote_node varchar(9) NOT NULL DEFAULT '',
             label varchar(100) NOT NULL,
             topic varchar(32) NOT NULL,
             seen bigint unsigned NOT NULL,
@@ -69,14 +70,15 @@ final class CM_FIDO_Packet_Chat
             KEY sent (sent)
         ) $charset;");
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($sessions))) !== $sessions
-            || $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($messages))) !== $messages) {
+            || $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($messages))) !== $messages
+            || $wpdb->get_var("SHOW COLUMNS FROM $sessions WHERE Field = 'remote_node'") !== 'remote_node') {
             return;
         }
         if (!wp_next_scheduled(self::CLEANUP)) {
             wp_schedule_event(time() + HOUR_IN_SECONDS, 'hourly', self::CLEANUP);
         }
         flush_rewrite_rules(false);
-        update_option(self::SCHEMA, '1', false);
+        update_option(self::SCHEMA, '2', false);
     }
 
     public static function deactivate(): void
@@ -108,12 +110,13 @@ final class CM_FIDO_Packet_Chat
         return hash_hmac('sha256', $userId > 0 ? 'wp:' . $userId : 'bpq:' . $packetId, wp_salt('auth'));
     }
 
-    public static function touch(string $session, string $actor, string $label, string $topic): bool
+    public static function touch(string $session, string $actor, string $label, string $topic, string $remoteNode = ''): bool
     {
         global $wpdb;
         return $wpdb->replace(self::table('sessions'), [
-            'session_id' => $session, 'actor' => $actor, 'label' => $label, 'topic' => $topic, 'seen' => time(),
-        ], ['%s', '%s', '%s', '%s', '%d']) !== false;
+            'session_id' => $session, 'actor' => $actor, 'label' => $label, 'topic' => $topic,
+            'remote_node' => $remoteNode, 'seen' => time(),
+        ], ['%s', '%s', '%s', '%s', '%s', '%d']) !== false;
     }
 
     public static function leave(string $session): void
@@ -122,11 +125,12 @@ final class CM_FIDO_Packet_Chat
         $wpdb->delete(self::table('sessions'), ['session_id' => $session], ['%s']);
     }
 
-    public static function presence(): array
+    public static function presence(bool $localOnly = false): array
     {
         global $wpdb;
+        $local = $localOnly ? " AND remote_node = ''" : '';
         return $wpdb->get_results($wpdb->prepare(
-            'SELECT DISTINCT topic, label, actor FROM ' . self::table('sessions') . ' WHERE seen >= %d ORDER BY topic, label LIMIT 500',
+            'SELECT DISTINCT topic, label, actor FROM ' . self::table('sessions') . " WHERE seen >= %d$local ORDER BY topic, label LIMIT 500",
             time() - 60
         ), ARRAY_A) ?: [];
     }
@@ -164,6 +168,21 @@ final class CM_FIDO_Packet_Chat
             $after, time() - HOUR_IN_SECONDS, $topic, $actor, $actor
         ), ARRAY_A) ?: [];
         return $recent ? array_reverse($rows) : $rows;
+    }
+
+    public static function linkCursor(): int
+    {
+        global $wpdb;
+        return (int) $wpdb->get_var('SELECT MAX(id) FROM ' . self::table('messages'));
+    }
+
+    public static function linkMessages(int $after): array
+    {
+        global $wpdb;
+        return $wpdb->get_results($wpdb->prepare(
+            'SELECT id, sender, recipient, topic, body FROM ' . self::table('messages') . ' WHERE id > %d ORDER BY id LIMIT 50',
+            $after
+        ), ARRAY_A) ?: [];
     }
 
     private static function post(string $key): string

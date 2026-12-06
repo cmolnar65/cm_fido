@@ -49,6 +49,9 @@ final class CM_FIDO_Packet_Mail_Settings
             'chat_appl_no' => 2,
             'chat_appl_call' => '',
             'chat_enabled' => 0,
+            'chat_link_enabled' => 0,
+            'chat_link_alias' => '',
+            'chat_link_peers' => '',
             'streams' => 15,
             'send_system_msgs_to_sysop' => 1,
             'refuse_bulls' => 0,
@@ -608,6 +611,25 @@ final class CM_FIDO_Packet_Mail_Settings
             return $old;
         }
 
+        if (array_key_exists('chat_link_peers', $input)) {
+            $alias = is_string($input['chat_link_alias'] ?? null) ? strtoupper(trim($input['chat_link_alias'])) : '';
+            $linkEnabled = $clean['chat_enabled'] ? self::checkbox_value($input['chat_link_enabled'] ?? null) : 0;
+            $peers = is_string($input['chat_link_peers']) ? self::chat_link_peers($input['chat_link_peers']) : null;
+            if (($alias !== '' && !preg_match('/^[A-Z0-9]{1,6}$/D', $alias)) || $peers === null
+                || ($linkEnabled && (!$clean['chat_enabled'] || $clean['chat_appl_call'] === '' || $alias === '' || $peers === []
+                    || isset($peers[$clean['chat_appl_call']]) || isset($peers[$clean['nodecall']])))) {
+                add_settings_error(self::OPTION_NAME, 'invalid_chat_links', __('Chat linking requires a Chat destination, an alias of up to six letters or numbers, and distinct peer callsigns with IN or OUT directions.', 'cm-fido'));
+                return $old;
+            }
+            $clean['chat_link_enabled'] = $linkEnabled;
+            $clean['chat_link_alias'] = $alias;
+            $rows = [];
+            foreach ($peers as $call => $direction) {
+                $rows[] = $call . ' ' . $direction;
+            }
+            $clean['chat_link_peers'] = implode("\n", $rows);
+        }
+
         $interval = self::bounded_integer($input['idinterval'] ?? null, 0, 1440);
         if ($interval === null) {
             add_settings_error(self::OPTION_NAME, 'invalid_idinterval', __('IDINTERVAL must be between 0 and 1440 minutes; the previous value was kept.', 'cm-fido'));
@@ -623,6 +645,22 @@ final class CM_FIDO_Packet_Mail_Settings
             $clean['port2'] = self::sanitize_port2($input['port2'], $old['port2']);
         }
         return $clean;
+    }
+
+    public static function chat_link_peers(string $text): ?array
+    {
+        $peers = [];
+        foreach (preg_split('/\R/', trim(strtoupper($text))) as $line) {
+            if (trim($line) === '') {
+                continue;
+            }
+            if (!preg_match('/^([A-Z0-9]{1,6}(?:-(?:[1-9]|1[0-5]))?)[ \t]+(IN|OUT)$/D', trim($line), $match)
+                || isset($peers[$match[1]]) || count($peers) >= 8) {
+                return null;
+            }
+            $peers[$match[1]] = $match[2];
+        }
+        return $peers;
     }
 
     private static function sanitize_port1(array $port_input, array $port): array
@@ -840,6 +878,9 @@ final class CM_FIDO_Packet_Mail_Settings
                     <?php self::render_checkbox_row('Enable Packet Chat', 'chat_enabled', $settings['chat_enabled'], __('Allow signed-in users to chat on the packet portal and at the terminal.', 'cm-fido')); ?>
                     <?php self::render_number_row('Chat APPL No', 'chat_appl_no', $settings['chat_appl_no'], 1, 32, __('BPQ-compatible application slot.', 'cm-fido')); ?>
                     <?php self::render_text_row('Chat destination', 'chat_appl_call', $settings['chat_appl_call'], 9, __('Optional Port 1 application callsign, for example KO4YAW-2. Blank disables direct Chat access.', 'cm-fido')); ?>
+                    <?php self::render_checkbox_row('Link to BPQ Chat', 'chat_link_enabled', $settings['chat_link_enabled'], __('Exchange chat with one configured BPQ peer at a time over a Port 1 MAP.', 'cm-fido')); ?>
+                    <?php self::render_text_row('Chat alias', 'chat_link_alias', $settings['chat_link_alias'], 6, __('Chat application alias, for example YAWCHT.', 'cm-fido')); ?>
+                    <?php self::render_textarea_row('Chat link peers', 'chat_link_peers', $settings['chat_link_peers'], 4, __('One enabled MAP callsign per line, followed by IN or OUT. IN accepts a connection and OUT initiates a connection. Up to eight entries, one active link.', 'cm-fido')); ?>
                 </tbody></table>
 
                 <h2><?php echo esc_html__('BBS-wide settings', 'cm-fido'); ?></h2>

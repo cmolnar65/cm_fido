@@ -26,6 +26,7 @@ require_once __DIR__ . '/class-cm-fido-packet-terminal-data.php';
 require_once __DIR__ . '/class-cm-fido-packet-terminal-activity.php';
 require_once __DIR__ . '/class-cm-fido-packet-terminal-session.php';
 require_once __DIR__ . '/class-cm-fido-axip-login.php';
+require_once __DIR__ . '/class-cm-fido-bpq-chat-link.php';
 require_once __DIR__ . '/class-cm-fido-axip-monitor.php';
 require_once __DIR__ . '/cm-fido-ax25-fbb-receiver.php';
 require_once __DIR__ . '/cm-fido-ax25-fbb-forwarder.php';
@@ -986,6 +987,21 @@ function cm_fido_axip_run(array $options): int
         'close_on_disconnect' => false,
     ];
     $interactive_login = new CM_FIDO_AXIP_Login((string) $config['nodecall'], $login_station);
+    $chat_link = null;
+    $chat_call = (string) ($packet_config['chat_appl_call'] ?? '');
+    if (CM_FIDO_Packet_Chat::enabled() && !empty($packet_config['chat_link_enabled']) && $chat_call !== '') {
+        $chat_peers = CM_FIDO_Packet_Mail_Settings::chat_link_peers((string) ($packet_config['chat_link_peers'] ?? '')) ?? [];
+        foreach (array_diff_key($chat_peers, $peers) as $peer => $direction) {
+            cm_fido_axip_log(['event' => 'bpq_chat_peer_missing_map', 'peer' => $peer], $log_path, $options['syslog']);
+        }
+        $chat_peers = array_intersect_key($chat_peers, $peers);
+        if ($chat_peers !== []) {
+            $chat_link = new CM_FIDO_BPQ_Chat_Link($chat_call, (string) $packet_config['chat_link_alias'], $chat_peers,
+                $send_link_frame, static function (array $event) use ($log_path, $options): void {
+                    cm_fido_axip_log($event, $log_path, $options['syslog']);
+                });
+        }
+    }
     $application_logins = [];
     foreach (['BBS' => 'bbs_appl_call', 'CHAT' => 'chat_appl_call'] as $application => $key) {
         $destination = (string) ($packet_config[$key] ?? '');
@@ -1063,6 +1079,9 @@ function cm_fido_axip_run(array $options): int
         }
         $frames = $tcp->service($read, $write, $peers, microtime(true));
         foreach ($tcp->takeClosed() as $peer_call) {
+            if ($chat_link !== null) {
+                $chat_link->transportClosed($peer_call);
+            }
             foreach ($application_logins as $application_login) {
                 $application_login->transportClosed('tcp:' . $peer_call);
             }
@@ -1140,6 +1159,18 @@ function cm_fido_axip_run(array $options): int
                 $callsign = $tcp_peer ?? cm_fido_axip_match_map_peer($peers, $source_call, $remote_address, $remote_port, $raw);
                 if ($tcp_peer !== null && $source_call !== $tcp_peer && $source_call !== explode('-', $tcp_peer, 2)[0]) {
                     cm_fido_axip_fail('AX/TCP source callsign did not match the stream’s MAP peer.');
+                }
+                if ($chat_link !== null && $chat_link->accepts($frame['destination'], $source_call)) {
+                    if ($callsign !== $source_call || ($tcp_peer === null
+                        && !in_array($remote_address, (array) $peers[$source_call]['resolved'], true))) {
+                        cm_fido_axip_fail('BPQ Chat peer did not match its configured MAP endpoint.');
+                    }
+                    $chat_link->handle($frame, $source_call);
+                    if ($options['once']) {
+                        $chat_link->tick();
+                        break 2;
+                    }
+                    continue;
                 }
                 $application_login = $application_logins[$frame['destination']] ?? null;
                 if ($application_login !== null) {
@@ -1436,6 +1467,9 @@ function cm_fido_axip_run(array $options): int
             $last_forwarding_routes_refresh = $now;
         }
         $interactive_login->tick();
+        if ($chat_link !== null) {
+            $chat_link->tick();
+        }
         foreach ($application_logins as $application_login) {
             $application_login->tick();
         }
