@@ -1067,7 +1067,7 @@ final class CM_FIDO_EchoMail
             return;
         }
         echo '<article class="cm-fido-message-view' . ($unread ? ' cm-fido-echo-unread' : '') . '"><header><p class="cm-fido-field-label">' . esc_html($area->area_tag . ' · #' . $message->message_number) . '</p><h1>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'cm-fido')) . '</h1><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'cm-fido'), $message->author_name, get_date_from_gmt($message->created_at, get_option('date_format') . ' ' . get_option('time_format')))) . '</p></header>';
-        echo '<div class="cm-fido-message-body">' . nl2br(esc_html((string) $message->body), false) . '</div>';
+        echo '<div class="cm-fido-message-body">' . esc_html((string) $message->body) . '</div>';
         if (self::can_post($area)) {
             echo '<p><a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('reply_to', (int) $message->id, self::compose_url((string) $area->area_tag))) . '">' . esc_html__('Reply', 'cm-fido') . '</a></p>';
         } elseif (!self::is_subscribed((int) $area->id)) {
@@ -1134,7 +1134,7 @@ final class CM_FIDO_EchoMail
         echo '<header class="cm-fido-mail-heading cm-fido-echo-thread-heading' . ($has_unread ? ' cm-fido-echo-unread' : '') . '"><p class="cm-fido-field-label">' . esc_html($area->area_tag) . ' · ' . esc_html(sprintf(_n('%s message', '%s messages', count($messages), 'cm-fido'), number_format_i18n(count($messages)))) . '</p><h1>' . esc_html($messages[0]->subject !== '' ? $messages[0]->subject : __('(no subject)', 'cm-fido')) . '</h1></header>';
         foreach ($messages as $message) {
             $unread = (int) $message->message_number > $last_read;
-            echo '<article class="cm-fido-message-view cm-fido-echo-thread-message' . ($unread ? ' cm-fido-echo-unread' : '') . '"><header><p class="cm-fido-field-label">' . esc_html($area->area_tag . ' · #' . $message->message_number) . '</p><h2>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'cm-fido')) . '</h2><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'cm-fido'), $message->author_name, get_date_from_gmt($message->created_at, get_option('date_format') . ' ' . get_option('time_format')))) . '</p></header><div class="cm-fido-message-body">' . nl2br(esc_html((string) $message->body), false) . '</div>';
+            echo '<article class="cm-fido-message-view cm-fido-echo-thread-message' . ($unread ? ' cm-fido-echo-unread' : '') . '"><header><p class="cm-fido-field-label">' . esc_html($area->area_tag . ' · #' . $message->message_number) . '</p><h2>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'cm-fido')) . '</h2><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'cm-fido'), $message->author_name, get_date_from_gmt($message->created_at, get_option('date_format') . ' ' . get_option('time_format')))) . '</p></header><div class="cm-fido-message-body">' . esc_html((string) $message->body) . '</div>';
             if (self::can_post($area)) {
                 echo '<p class="cm-fido-echo-reply-link"><a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('reply_to', (int) $message->id, self::compose_url((string) $area->area_tag))) . '">' . esc_html__('Reply', 'cm-fido') . '</a></p>';
             }
