@@ -210,9 +210,17 @@ final class CM_FIDO_AX25_FBB_Forwarder
             }
             if ($state['phase'] === 'proposal_sent' && preg_match('/^FS\s*(.*)$/i', $line, $match)) {
                 $reply = trim((string) $match[1]);
-                if (isset($state['message']) && $reply !== '' && $reply[0] === '+') {
+                if (isset($state['message']) && preg_match('/^[!A]([0-9]{1,6})$/iD', $reply, $restart)) {
+                    $offset = (int) $restart[1];
+                    if (!in_array($state['wire_format'], ['FA', 'FC'], true) || $offset < 6
+                        || $offset > strlen($state['wire_payload'])) {
+                        $this->fail($peer, 'invalid_restart_offset');
+                    } else {
+                        $this->sendMessage($peer, $state, $offset);
+                    }
+                } elseif (isset($state['message']) && in_array(strtoupper($reply), ['+', 'Y', 'H'], true)) {
                     $this->sendMessage($peer, $state);
-                } elseif (isset($state['message']) && $reply !== '' && $reply[0] === '=') {
+                } elseif (isset($state['message']) && in_array(strtoupper($reply), ['-', 'N'], true)) {
                     $this->markRemoteDuplicate($peer, $state['message']);
                     $this->finishSending($peer, $state);
                 } else {
@@ -230,6 +238,11 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 continue;
             }
             if (strcasecmp($line, 'FQ') === 0) {
+                if (!empty($state['sent_payload'])) {
+                    unset($state);
+                    $this->fail($peer, 'remote_quit_before_ack');
+                    return true;
+                }
                 $this->disconnectWhenIdle[$peer] = true;
                 unset($state);
                 unset($this->sessions[$peer]);
@@ -341,13 +354,20 @@ final class CM_FIDO_AX25_FBB_Forwarder
         return (bool) ($this->sendText)($peer, $proposal . sprintf('F> %02X', $check) . "\r");
     }
 
-    private function sendMessage(string $peer, array &$state): void
+    private function sendMessage(string $peer, array &$state, int $restart = 0): void
     {
         $title = substr((string) ($state['message']->subject ?? 'message'), 0, 240);
-        $header = $title . "\0" . '000000' . "\0";
+        $header = $title . "\0" . sprintf('%06d', $restart) . "\0";
         $bytes = "\x01" . chr(strlen($header)) . $header;
         $payload = (string) $state['wire_payload'];
         $sum = 0;
+        if ($restart > 0) {
+            // LinBPQ expects the repeated CRC/size header in its own STX record.
+            $prefix = substr($payload, 0, 6);
+            $bytes .= "\x02\x06" . $prefix;
+            $sum = array_sum(array_values(unpack('C*', $prefix))) & 0xFF;
+            $payload = substr($payload, $restart);
+        }
         for ($offset = 0, $length = strlen($payload); $offset < $length; $offset += 250) {
             $chunk = substr($payload, $offset, 250);
             $sum = ($sum + array_sum(array_values(unpack('C*', $chunk)))) & 0xFF;
@@ -569,7 +589,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
     {
         $state = $this->sessions[$peer] ?? [];
         $this->disconnectWhenIdle[$peer] = true;
-        if (!empty($state['sent_payload']) && isset($state['message']) && is_object($state['message'])) {
+        if (!empty($state['sent_payload']) && isset($state['message']) && is_object($state['message'])
+            && (!in_array($state['wire_format'] ?? '', ['FA', 'FC'], true)
+                || !in_array($reason, ['session_timeout', 'link_disconnected', 'remote_quit_before_ack'], true))) {
             $this->deferMessage($state['message'], 'fbb_' . $reason);
         } elseif (isset($state['message']) && is_object($state['message'])) {
             global $wpdb;

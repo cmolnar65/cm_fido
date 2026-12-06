@@ -138,6 +138,7 @@ final class CM_FIDO_AX25_FBB_Receiver
         // A new AX.25 connection starts a new FBB conversation. Drop only
         // incomplete BID reservations; their validated frame records remain
         // in the AX/IP spool so the transfer can be recovered or retried.
+        $this->saveRestart($peerCall, $state);
         $this->releaseReservations($proposals);
         $fresh = $this->emptySession($peerCall);
         if (!$this->saveSession($peerCall, $fresh)) {
@@ -425,15 +426,6 @@ final class CM_FIDO_AX25_FBB_Receiver
             $this->sendLine($peerCall, "FS \r");
             return;
         }
-        $reply = '';
-        $accepted = [];
-        foreach ($proposals as $index => $proposal) {
-            $mark = (string) ($proposal['mark'] ?? '-');
-            $reply .= $mark;
-            if (!empty($proposal['accepted'])) {
-                $accepted[] = $index;
-            }
-        }
         $checksum = trim(substr($line, 2));
         if ($checksum !== '' && !preg_match('/^[0-9A-Fa-f]{1,4}$/', $checksum)) {
             ($this->log)(['event' => 'packet_fbb_bad_checksum_field', 'peer' => $peerCall]);
@@ -452,6 +444,23 @@ final class CM_FIDO_AX25_FBB_Receiver
             $state['proposal_checksum'] = 0;
             $state['active'] = false;
             return;
+        }
+        $reply = '';
+        $accepted = [];
+        foreach ($proposals as $index => $proposal) {
+            if (empty($proposal['accepted'])) {
+                $reply .= $proposal['mark'] ?? '-';
+                continue;
+            }
+            $prefix = $this->loadRestart($peerCall, $proposal);
+            if ($prefix !== '') {
+                $proposal['restart_offset'] = strlen($prefix);
+                $state['proposals'][$index] = $proposal;
+                $reply .= '!' . $proposal['restart_offset'];
+            } else {
+                $reply .= '+';
+            }
+            $accepted[] = $index;
         }
         $this->sendLine($peerCall, 'FS ' . $reply . "\r");
         if ($accepted === []) {
@@ -492,6 +501,7 @@ final class CM_FIDO_AX25_FBB_Receiver
         $state['binary_checksum'] = 0;
         $state['binary_title'] = '';
         $state['binary_header_received'] = false;
+        $state['restart_header'] = '';
         $state['receiving'] = true;
         $state['phase'] = 'receiving';
     }
@@ -533,6 +543,7 @@ final class CM_FIDO_AX25_FBB_Receiver
                         return;
                     }
                     $state['binary_payload'] = '';
+                    $state['restart_header'] = '';
                     $state['binary_checksum'] = 0;
                     $state['binary_header_received'] = true;
                     continue;
@@ -541,8 +552,25 @@ final class CM_FIDO_AX25_FBB_Receiver
                     $this->rejectCurrentTransfer($state, $peerCall, 'data_before_binary_header');
                     return;
                 }
-                $state['binary_payload'] = (string) ($state['binary_payload'] ?? '') . $data;
                 $state['binary_checksum'] = ((int) ($state['binary_checksum'] ?? 0) + array_sum(array_values(unpack('C*', $data)))) & 0xFF;
+                $proposal = (array) ($state['current_proposal'] ?? []);
+                $restart = (int) ($proposal['restart_offset'] ?? 0);
+                if ($restart > 0 && $state['binary_payload'] === '') {
+                    $data = (string) base64_decode((string) ($state['restart_header'] ?? ''), true) . $data;
+                    if (strlen($data) < 6) {
+                        $state['restart_header'] = base64_encode($data);
+                        continue;
+                    }
+                    $prefix = $this->loadRestart($peerCall, $proposal);
+                    if (strlen($prefix) !== $restart || !hash_equals(substr($prefix, 0, 6), substr($data, 0, 6))) {
+                        $this->rejectCurrentTransfer($state, $peerCall, 'restart_prefix_mismatch');
+                        return;
+                    }
+                    $state['binary_payload'] = $prefix;
+                    $state['restart_header'] = '';
+                    $data = substr($data, 6);
+                }
+                $state['binary_payload'] .= $data;
                 if (strlen((string) $state['binary_payload']) > self::MAX_MESSAGE_BYTES + 65536) {
                     $this->rejectCurrentTransfer($state, $peerCall, 'encoded_payload_limit');
                     return;
@@ -592,6 +620,7 @@ final class CM_FIDO_AX25_FBB_Receiver
                     $this->rejectCurrentTransfer($state, $peerCall, 'decode_or_validation_failed');
                     return;
                 }
+                $this->forgetRestart($peerCall, (array) ($state['current_proposal'] ?? []));
                 $state['receive_index'] = (int) ($state['receive_index'] ?? 0) + 1;
                 $this->startNextMessage($state);
                 continue;
@@ -612,12 +641,13 @@ final class CM_FIDO_AX25_FBB_Receiver
             return false;
         }
         $nul = strpos($header, "\0");
-        if ($nul === false || strlen($header) < $nul + 8) {
+        if ($nul === false) {
             return false;
         }
         $title = substr($header, 0, $nul);
-        $offsetText = substr($header, $nul + 1, 6);
-        if ($header[$nul + 7] !== "\0" || !ctype_digit($offsetText) || (int) $offsetText !== 0) {
+        $offsetText = substr($header, $nul + 1);
+        if (strlen($offsetText) > 7 || !preg_match('/^ *([0-9]{1,6})\x00$/D', $offsetText, $fields)
+            || (int) $fields[1] !== (int) ($state['current_proposal']['restart_offset'] ?? 0)) {
             return false;
         }
         $state['binary_title'] = self::limit($title, 255);
@@ -679,6 +709,7 @@ final class CM_FIDO_AX25_FBB_Receiver
 
     private function rejectCurrentTransfer(array &$state, string $peerCall, string $reason): void
     {
+        $this->forgetRestart($peerCall, (array) ($state['current_proposal'] ?? []));
         $this->releaseReservations((array) ($state['proposals'] ?? []));
         ($this->log)(['event' => 'packet_fbb_transfer_rejected', 'peer' => $peerCall, 'reason' => $reason]);
         $this->sendLine($peerCall, "FQ\r");
@@ -1201,6 +1232,66 @@ final class CM_FIDO_AX25_FBB_Receiver
         @chmod($path, 0640);
         $this->sessions[$peerCall] = $state;
         return true;
+    }
+
+    /** One bounded restart checkpoint per peer, keyed to the exact message proposal. */
+    private function restartKey(array $proposal): string
+    {
+        if (empty($proposal['b1_crc']) || empty($proposal['bid_key'])) {
+            return '';
+        }
+        unset($proposal['restart_offset']);
+        return hash('sha256', serialize($proposal));
+    }
+
+    private function loadRestart(string $peerCall, array $proposal): string
+    {
+        $key = $this->restartKey($proposal);
+        if ($key === '') {
+            return '';
+        }
+        $path = $this->sessionPath($peerCall) . '.restart';
+        $mtime = @filemtime($path);
+        if ($mtime === false || time() - $mtime > 2 * 86400) {
+            return '';
+        }
+        $data = @file_get_contents($path, false, null, 0, 1000064);
+        if (!is_string($data) || strlen($data) < 70 || strlen($data) > 1000063 || !hash_equals($key, substr($data, 0, 64))) {
+            return '';
+        }
+        $prefix = substr($data, 64);
+        if (isset($proposal['compressed_size']) && strlen($prefix) > (int) $proposal['compressed_size'] + 6) {
+            return '';
+        }
+        return $prefix;
+    }
+
+    private function saveRestart(string $peerCall, array $state): void
+    {
+        $payload = (string) ($state['binary_payload'] ?? '');
+        $key = $this->restartKey((array) ($state['current_proposal'] ?? []));
+        if (empty($state['receiving']) || $key === '' || strlen($payload) < 6) {
+            return;
+        }
+        $path = $this->sessionPath($peerCall) . '.restart';
+        $temporary = $path . '.tmp.' . getmypid();
+        $data = $key . substr($payload, 0, 999999);
+        if (@file_put_contents($temporary, $data, LOCK_EX) === strlen($data)) {
+            @chmod($temporary, 0640);
+            if (@rename($temporary, $path)) {
+                clearstatcache(true, $path);
+                return;
+            }
+        }
+        @unlink($temporary);
+        ($this->log)(['event' => 'packet_fbb_restart_checkpoint_failed', 'peer' => $peerCall]);
+    }
+
+    private function forgetRestart(string $peerCall, array $proposal): void
+    {
+        if ($this->loadRestart($peerCall, $proposal) !== '') {
+            @unlink($this->sessionPath($peerCall) . '.restart');
+        }
     }
 
     private function sessionPath(string $peerCall): string

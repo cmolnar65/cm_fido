@@ -2,27 +2,15 @@
 
 This file records packet-mail features that are intentionally incomplete or on hold. Update their status here when work resumes so the current scope is clear across development sessions.
 
-## Step 7: Outbound FBB forwarding — on hold
+## Automatic onward FBB forwarding — on hold
 
-Outbound FBB forwarding is intentionally paused at the user's request and has not been implemented. Keep it as the final packet-mail roadmap step.
-
-When resumed, the planned work includes:
-
-- Per-partner bulletin area and route selection.
-- B1 compressed, B2, and uncompressed proposal/transfer options.
-- Preserve each bulletin's complete raw content and routing lines.
-- Never forward a bulletin back to any system named in its routing lines.
-- Never store or pass on duplicate BIDs.
-
-Do not begin this step until the user resumes it.
+Scheduled FBB delivery of locally queued packet mail and bulletins is implemented. The remaining work is to queue received bulletins for eligible downstream partners while preserving raw content and routing lines and enforcing loop and BID checks.
 
 ## Other deferred packet-mail work
 
-- **Personal and NTS handling:** Keep these messages in the private deferred queue. Do not expose or deliver them through user-facing mail until their handlers and callsign mapping are defined.
-- **Local bulletin posting:** Bulletin pages are read-only for now. Local posting rights and behavior remain deferred.
-- **FBB nonzero restart offsets:** The receiver currently rejects nonzero restart offsets. Safe offset/resume semantics remain a separate deferred capability; incomplete transfer records must remain recoverable.
+- **NTS handling:** Keep NTS traffic in private deferred storage until its delivery and user-facing handling are implemented.
 - **Poll RMS user option:** The per-user Poll RMS option is recorded for future use but is not included in the current user profile implementation.
-- **Winlink CMS gateway:** Defer gateway connections, CMS authentication, and Winlink mail exchange. Include `CMS`, `CMSCALL`, and `CMSPASS` in the Port 2 settings as configuration only. Store `CMSPASS` as plain text as requested, mask it in the admin form, and exclude it from logs. It is a separate credential from the user's WordPress password.
+- **Winlink CMS gateway:** Defer gateway connections, CMS authentication, and Winlink mail exchange.
 
 ## Terminal sysop commands — on hold for review
 
