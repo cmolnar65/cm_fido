@@ -192,6 +192,16 @@ final class CM_FIDO_NETROM_Route_Engine
     }
 
     /** Return a monotonic revision that changes only when learned routes change. */
+    /** Return classic routes in descending quality order for next-hop selection. */
+    public function rankedNeighbours(string $destination): array
+    {
+        $candidates = $this->routes[$destination] ?? [];
+        uksort($candidates, static function (string $left, string $right) use ($candidates): int {
+            return $candidates[$right]['quality'] <=> $candidates[$left]['quality'] ?: strcmp($left, $right);
+        });
+        return array_keys($candidates);
+    }
+
     public function revision(): int
     {
         return $this->routeRevision;

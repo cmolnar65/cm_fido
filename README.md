@@ -400,6 +400,14 @@ Connect with `ssh -p 8022 cm-fido-terminal@your-host` (use the saved port if dif
 
 Port 1 monitoring requires an approved linked packet profile. The monitor shows callsigns, direction, control and PID values, and frame lengths for configured MAP activity. Credentials, mail bodies, terminal payloads, and non-MAP login sessions are excluded. TX, control, NODES, and UI-only filters apply. Sessions on **FBBPORT** send credentials without encryption.
 
+### NET/ROM transit on Port 1
+
+**Enable NET/ROM transit** defaults to off. With it enabled, only enabled static MAP peers with **Allow transit** checked can send or receive switched traffic. UDP ingress for these peers must match a resolved address on the MAP row. Temporary MAPs remain ineligible. Restart `cm-fido-axip` after changing these settings.
+
+Start with two known MAP peers and leave **Prefer INP3 routes** off to use classic NODES quality. Enable **Prefer INP3 routes** along with **ALLOWINP3** and **ENABLEINP3** when introducing INP3 peers. Transit prefers direct eligible destinations, then fresh measured INP3 candidates when configured, with classic NODES candidates as fallback. A failed next-hop connection can fall back before the packet is handed to AX.25. AX.25 owns delivery and retries after that handoff.
+
+The worker leaves locally terminated circuits and their `CONNECT` route selection on the existing path. Active FBB and direct terminal sessions take priority on shared links. The AX/IP log records `netrom_transit_route_selected` and `netrom_transit_dropped` events.
+
 ### Interactive login over AX/IP
 
 A direct AX.25 connection addressed to the configured NODECALL from a station outside the MAP table starts an isolated terminal login. An endpoint-verified base callsign can also start an interactive login separately from its configured MAP callsign with an SSID, for example `KO4YAW` alongside `KO4YAW-15`. The configured node uses its full MAP callsign for forwarding. Use the same username and password rules as Telnet. These sessions have separate limits and never enter the MAP, FBB forwarding, route advertisement, or packet spool paths. AX/IP does not encrypt credentials.

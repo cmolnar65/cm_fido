@@ -180,6 +180,7 @@ final class CM_FIDO_AX25_Link_Engine
             $link['queued_information'] = null;
             $link['application_queue'] = [];
             $link['srtt'] = null;
+            $link['inp3_rtt_at'] = 0;
             $link['remote_srtt'] = null;
             $link['last_rtt'] = null;
             $link['next_inp3_probe'] = microtime(true) + 2.0;
@@ -211,7 +212,7 @@ final class CM_FIDO_AX25_Link_Engine
                 $this->handleNetromInformation($peerCall, $link, $raw, $send, $log);
                 if ($onInformation !== null && strlen($raw) >= 16 && ord($raw[15]) === 0xF0) {
                     $onInformation($peerCall, substr($raw, 16));
-                } elseif ($onNetrom !== null && strlen($raw) >= 36 && ord($raw[15]) === 0xCF) {
+                } elseif ($onNetrom !== null && strlen($raw) >= 17 && ord($raw[15]) === 0xCF) {
                     $onNetrom($peerCall, substr($raw, 16));
                 }
             } elseif ($ns === (($link['vr'] + 7) & 0x07)) {
@@ -350,6 +351,31 @@ final class CM_FIDO_AX25_Link_Engine
         $link = $this->links[self::normalizeCall($peerCall)] ?? [];
         return ($link['state'] ?? '') === 'connected'
             && (!empty($link['netrom_seen']) || !empty($link['netrom_outbound_acknowledged']));
+    }
+
+    /** Use an idle AX.25 transmit window without competing with queued mail or terminal data. */
+    public function sendTransitNetrom(string $peer, string $packet, callable $send, callable $log): bool
+    {
+        if (strlen($packet) > 256 || !$this->transitWindowReady($peer)) {
+            return false;
+        }
+        return $this->sendInformation($peer, $this->links[$peer], "\xCF" . $packet, $send, $log, true);
+    }
+
+    public function transitWindowReady(string $peer): bool
+    {
+        $link = $this->links[$peer] ?? [];
+        return $this->isConnected($peer) && empty($link['application_queue'])
+            && empty($link['queued_information']) && empty($link['pending_i_frame']) && empty($link['remote_busy']);
+    }
+
+    public function inp3NeighbourCost(string $peer): ?int
+    {
+        $link = $this->links[$peer] ?? [];
+        if (!$this->isConnected($peer) || time() - (int) ($link['inp3_rtt_at'] ?? 0) > $this->probeInterval + 180) {
+            return null;
+        }
+        return max(1, intdiv((int) $link['srtt'], 2));
     }
 
     public function queueTerminalNetrom(string $peerCall, string $packet): bool
@@ -601,6 +627,7 @@ final class CM_FIDO_AX25_Link_Engine
         $link['info_frames_sent'] = 0;
         $link['rtt_replies_received'] = 0;
         $link['srtt'] = null;
+        $link['inp3_rtt_at'] = 0;
         $link['remote_srtt'] = null;
         $link['last_rtt'] = null;
         $link['next_inp3_probe'] = microtime(true) + 2.0;
@@ -728,6 +755,7 @@ final class CM_FIDO_AX25_Link_Engine
                 return;
             }
             $link['last_rtt'] = $elapsedTicks;
+            $link['inp3_rtt_at'] = time();
             $link['srtt'] = $link['srtt'] === null ? $elapsedTicks : (int) floor(((int) $link['srtt'] * 80 + $elapsedTicks * 20) / 100);
             $link['rtt_replies_received']++;
             $link['pending_rtt_id'] = null;

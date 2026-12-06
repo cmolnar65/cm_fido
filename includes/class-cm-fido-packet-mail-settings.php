@@ -83,6 +83,8 @@ final class CM_FIDO_Packet_Mail_Settings
                 'dont_check_source_call' => 0,
                 'allow_inp3' => 0,
                 'enable_inp3' => 0,
+                'netrom_transit' => 0,
+                'prefer_inp3_routes' => 0,
                 'broadcasts' => ['', '', ''],
                 'maps' => [[
                     'enabled' => 1,
@@ -604,6 +606,8 @@ final class CM_FIDO_Packet_Mail_Settings
         }
         $port['allow_inp3'] = self::checkbox_value($port_input['allow_inp3'] ?? null);
         $port['enable_inp3'] = self::checkbox_value($port_input['enable_inp3'] ?? null);
+        $port['netrom_transit'] = self::checkbox_value($port_input['netrom_transit'] ?? null);
+        $port['prefer_inp3_routes'] = self::checkbox_value($port_input['prefer_inp3_routes'] ?? null);
         $port['auto_connect'] = self::checkbox_value($port_input['auto_connect'] ?? null);
         $reconnect_delay = self::bounded_integer($port_input['reconnect_delay'] ?? null, 10, 86400);
         if ($reconnect_delay === null) {
@@ -759,6 +763,7 @@ final class CM_FIDO_Packet_Mail_Settings
                 'keepalive' => $keepalive === null ? '' : (string) $keepalive,
                 'broadcast' => self::checkbox_value($row['broadcast'] ?? null),
                 'netrom_crosslink' => self::checkbox_value($row['netrom_crosslink'] ?? null),
+                'allow_transit' => self::checkbox_value($row['allow_transit'] ?? null),
             ];
         }
         return $clean;
@@ -857,6 +862,8 @@ final class CM_FIDO_Packet_Mail_Settings
                         <?php self::render_checkbox_row('DONTCHECKSOURCECALL', 'dont_check_source_call', $port['dont_check_source_call'], __('Accept unconfigured UDP or Raw IP stations without learning a MAP. Overrides both auto-add options. Interactive access still requires login.', 'cm-fido'), 'port1'); ?>
                         <?php self::render_checkbox_row('ALLOWINP3', 'allow_inp3', $port['allow_inp3'], __('Accept INP3 RTT requests from connected peers. Defaults off.', 'cm-fido'), 'port1'); ?>
                         <?php self::render_checkbox_row('ENABLEINP3', 'enable_inp3', $port['enable_inp3'], __('Send periodic INP3 RTT probes to connected peers. Also accepts and replies to their requests. Defaults off.', 'cm-fido'), 'port1'); ?>
+                        <?php self::render_checkbox_row('Enable NET/ROM transit', 'netrom_transit', $port['netrom_transit'], __('Switch NET/ROM packets between configured MAP peers that allow transit. Defaults off.', 'cm-fido'), 'port1'); ?>
+                        <?php self::render_checkbox_row('Prefer INP3 routes', 'prefer_inp3_routes', $port['prefer_inp3_routes'], __('Enable INP3 route exchange and prefer fresh measured routes among transit peers. Enable ENABLEINP3 for periodic RTT measurement. Defaults off.', 'cm-fido'), 'port1'); ?>
                         <?php self::render_port_rows('BROADCAST', 'broadcasts', $port['broadcasts'], __('Callsigns listed here receive AX/IP broadcasts.', 'cm-fido'), true); ?>
                     </tbody></table>
 
@@ -1017,7 +1024,7 @@ final class CM_FIDO_Packet_Mail_Settings
         $target = 'cm-fido-map-rows';
         $template = 'cm-fido-map-template';
         echo '<table class="widefat striped" style="max-width:1200px"><thead><tr>';
-        foreach (['Enabled', 'Callsign', 'IP / domain', 'Port', 'Protocol', 'SOURCEPORT', 'NOUPDATE', 'KEEPALIVE', 'B flag', 'NET/ROM crosslink', ''] as $heading) {
+        foreach (['Enabled', 'Callsign', 'IP / domain', 'Port', 'Protocol', 'SOURCEPORT', 'NOUPDATE', 'KEEPALIVE', 'B flag', 'NET/ROM crosslink', 'Allow transit', ''] as $heading) {
             echo '<th scope="col">' . esc_html($heading) . '</th>';
         }
         echo '</tr></thead><tbody id="' . esc_attr($target) . '" data-next-index="' . count($maps) . '">';
@@ -1072,6 +1079,7 @@ final class CM_FIDO_Packet_Mail_Settings
         echo '<td><input class="small-text" type="number" min="1" max="86400" name="' . esc_attr($base . '[keepalive]') . '" value="' . esc_attr((string) ($map['keepalive'] ?? '')) . '" /></td>';
         echo '<td><label><input type="checkbox" name="' . esc_attr($base . '[broadcast]') . '" value="1"' . checked(!empty($map['broadcast']), true, false) . ' /> B</label></td>';
         echo '<td><label><input type="checkbox" name="' . esc_attr($base . '[netrom_crosslink]') . '" value="1"' . checked(!empty($map['netrom_crosslink']), true, false) . ' /> ' . esc_html__('Enable', 'cm-fido') . '</label></td>';
+        echo '<td><label><input type="checkbox" name="' . esc_attr($base . '[allow_transit]') . '" value="1"' . checked(!empty($map['allow_transit']), true, false) . ' /> ' . esc_html__('Enable', 'cm-fido') . '</label></td>';
         echo '<td><button type="button" class="button-link-delete" data-remove-row>' . esc_html__('Remove', 'cm-fido') . '</button></td></tr>';
     }
 }
