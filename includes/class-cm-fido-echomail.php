@@ -1068,6 +1068,17 @@ final class CM_FIDO_EchoMail
             echo '<div class="cm-fido-mail-empty">' . esc_html__('That echomail message is not available.', 'cm-fido') . '</div>';
             return;
         }
+        $navigation = null;
+        if (!self::groups_threads((int) $area->id)) {
+            $navigation = [
+                (string) $area->area_tag,
+                self::adjacent_message_number((int) $area->id, (int) $message->message_number, 'previous'),
+                self::adjacent_message_number((int) $area->id, (int) $message->message_number, 'next')
+            ];
+        }
+        if ($navigation !== null) {
+            self::render_message_navigation(...$navigation);
+        }
         echo '<article class="cm-fido-message-view' . ($unread ? ' cm-fido-echo-unread' : '') . '"><header><p class="cm-fido-field-label">' . esc_html($area->area_tag . ' · #' . $message->message_number) . '</p><h1>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'cm-fido')) . '</h1><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'cm-fido'), $message->author_name, get_date_from_gmt($message->created_at, get_option('date_format') . ' ' . get_option('time_format')))) . '</p></header>';
         echo '<div class="cm-fido-message-body">' . esc_html((string) $message->body) . '</div>';
         if (self::can_post($area)) {
@@ -1076,12 +1087,8 @@ final class CM_FIDO_EchoMail
             echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Subscribe to this group before replying.', 'cm-fido') . '</p>';
         }
         echo '</article>';
-        if (!self::groups_threads((int) $area->id)) {
-            self::render_message_navigation(
-                (string) $area->area_tag,
-                self::adjacent_message_number((int) $area->id, (int) $message->message_number, 'previous'),
-                self::adjacent_message_number((int) $area->id, (int) $message->message_number, 'next')
-            );
+        if ($navigation !== null) {
+            self::render_message_navigation(...$navigation);
         }
     }
 
