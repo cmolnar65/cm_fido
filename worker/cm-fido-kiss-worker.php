@@ -5,6 +5,7 @@ require_once __DIR__ . '/cm-fido-ax25-frame.php';
 require_once __DIR__ . '/class-cm-fido-kiss-tcp.php';
 require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
 require_once __DIR__ . '/class-cm-fido-ax25-terminal-bridge.php';
+require_once __DIR__ . '/class-cm-fido-axip-monitor.php';
 
 if (PHP_SAPI !== 'cli') {
     exit(1);
@@ -122,7 +123,7 @@ function cm_fido_kiss_run(array $options): void
         throw new RuntimeException('Could not lock the KISS state directory. Check for another worker.');
     }
 
-    $groups = $ports = [];
+    $groups = $ports = $monitors = [];
     foreach ($configured as $port) {
         if (empty($port['enabled'])) {
             continue;
@@ -134,6 +135,7 @@ function cm_fido_kiss_run(array $options): void
             throw new RuntimeException('Duplicate KISS endpoint and channel in stored configuration.');
         }
         $groups[$endpoint][$channel] = $port;
+        $monitors[$number] = new CM_FIDO_AXIP_Monitor(CM_FIDO_KISS_Port_Status::monitorPath($number, $directory));
         $ports[$number] = [
             'port' => $number,
             'id' => $port['id'],
@@ -155,7 +157,7 @@ function cm_fido_kiss_run(array $options): void
     $packet = (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
     $local = preg_replace('/-0$/D', '', strtoupper(trim((string) ($packet['nodecall'] ?? ''))));
     $validCall = preg_match('/^[A-Z0-9]{1,6}(?:-(?:[1-9]|1[0-5]))?$/D', $local) === 1;
-    $socketDirectory = realpath(getenv('CM_FIDO_KISS_SOCKET_DIR') ?: $directory);
+    $socketDirectory = realpath(CM_FIDO_KISS_Port_Status::socketDirectory($directory));
     $circuits = [];
     foreach ($groups as $endpoint => $channels) {
         foreach ($channels as $channel => $port) {
@@ -186,8 +188,12 @@ function cm_fido_kiss_run(array $options): void
                 'path' => $path,
                 'bridge' => $bridge,
                 'link' => $link,
-                'send' => static function (string $peer, string $frame) use ($connection, $channel): bool {
-                    return $connection->sendFrame($channel, $frame);
+                'send' => static function (string $peer, string $frame) use ($connection, $channel, $monitors, $number): bool {
+                    if (!$connection->sendFrame($channel, $frame)) {
+                        return false;
+                    }
+                    $monitors[$number]->record(cm_fido_ax25_inspect_frame($frame), true);
+                    return true;
                 },
                 'log' => static function (array $event) use ($number): void {
                     cm_fido_kiss_log($event['event'], ['port' => $number] + $event);
@@ -205,9 +211,13 @@ function cm_fido_kiss_run(array $options): void
         pcntl_signal(SIGTERM, $handler);
         pcntl_signal(SIGINT, $handler);
     }
-    $receive = static function (int $port, string $bytes) use ($directory, $local, &$ports, $circuits): void {
+    $receive = static function (int $port, string $bytes) use ($directory, $local, &$ports, $circuits, $monitors): void {
         $frame = cm_fido_kiss_receive($directory, $ports, $port, $bytes);
-        if ($frame === null || !isset($circuits[$port]) || $frame['destination'] !== $local || $frame['address_count'] !== 2) {
+        if ($frame === null) {
+            return;
+        }
+        $monitors[$port]->record($frame, false);
+        if (!isset($circuits[$port]) || $frame['destination'] !== $local || $frame['address_count'] !== 2) {
             return;
         }
         $circuit = $circuits[$port];
@@ -263,6 +273,9 @@ function cm_fido_kiss_run(array $options): void
             }
             $now = hrtime(true) / 1e9;
             if ($now >= $nextStatus || $stop) {
+                foreach ($monitors as $monitor) {
+                    $monitor->publish();
+                }
                 $snapshot = [];
                 foreach ($groups as $endpoint => $channels) {
                     foreach ($channels as $port) {

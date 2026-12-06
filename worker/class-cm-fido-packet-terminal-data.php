@@ -101,7 +101,10 @@ final class CM_FIDO_Packet_Terminal_Data
         if (empty($ports[$port]['enabled'])) {
             return "MHEARD is disabled on Port $port.";
         }
-        if (isset($ports[$port]['rows'])) {
+        $pattern = strtoupper($parts[2] ?? '*');
+        if (!empty($ports[$port]['kiss_log'])) {
+            $peers = CM_FIDO_KISS_Port_Status::heardRows($port, $pattern);
+        } elseif (isset($ports[$port]['rows'])) {
             $peers = ($ports[$port]['rows'])();
         } else {
             $status = self::status($ports[$port]['path']);
@@ -110,7 +113,6 @@ final class CM_FIDO_Packet_Terminal_Data
             }
             $peers = array_merge((array) ($status['peers'] ?? []), (array) ($status['heard'] ?? []));
         }
-        $pattern = strtoupper($parts[2] ?? '*');
         uasort($peers, static function (array $a, array $b): int {
             return strcmp((string) ($b['last_heard'] ?? ''), (string) ($a['last_heard'] ?? ''));
         });
@@ -128,7 +130,8 @@ final class CM_FIDO_Packet_Terminal_Data
             $rows[] = sprintf('%-10s %s%s', $peer['callsign'], $when, isset($peer['transport']) ? '  ' . $peer['transport'] : '');
         }
         $heading = $command === 'MHU' ? 'UTC' : 'elapsed DD:HH:MM:SS';
-        return "Heard list for Port $port ($heading)\n" . self::listing($rows, 'No matching stations heard.');
+        $scope = !empty($ports[$port]['kiss_log']) ? 'Recent heard list' : 'Heard list';
+        return "$scope for Port $port ($heading)\n" . self::listing($rows, 'No matching stations heard.');
     }
 
     public static function topology(string $command, string $argument, string $path = ''): string

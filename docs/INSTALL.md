@@ -252,7 +252,7 @@ sudo journalctl -u cm-fido-kiss -n 30 --no-pager
 
 The unit creates `/var/lib/cm-fido-kiss` for the service account. Keep the worker and WordPress on accounts that can share read access to the status file. To relocate state, define `CM_FIDO_KISS_STATE_DIR` in `wp-config.php` and provide a writable directory outside the web root. The command-line `--state-dir` override is for running a standalone worker when a separate state path is needed.
 
-Open the port card for the current connection state and resolved address, or read `/var/lib/cm-fido-kiss/status.json`. Frame counters start at worker startup. Each logical port has its own append-only `mheard-port-<port>.jsonl` file with UTC timestamps, source and destination callsigns, and digipeater path. The history survives worker restarts and has no automatic expiration. The worker receives AX.25 and can send standard KISS parameter commands on eligible channels. The status file also lists active direct AX.25 links and their outstanding and queued frames. RF forwarding and terminal commands for the new ports are later stages.
+Open the port card for the current connection state and resolved address, or read `/var/lib/cm-fido-kiss/status.json`. Frame counters start at worker startup. Each logical port has its own append-only `mheard-port-<port>.jsonl` file with UTC timestamps, source and destination callsigns, and digipeater path. The history survives worker restarts and has no automatic expiration. The worker receives AX.25 and can send standard KISS parameter commands on eligible channels. The status file also lists active direct AX.25 links and their outstanding and queued frames. RF forwarding over KISS is a later stage.
 
 ### Direct AX.25 on KISS ports
 
@@ -260,7 +260,9 @@ Each enabled KISS port with **Listen only** off uses the configured **NODECALL**
 
 After installing the updated service unit, run `sudo systemctl daemon-reload` and restart `cm-fido-kiss`. The unit creates an owner-only Unix socket at `/run/cm-fido-kiss/port-<number>.sock` for each transmit-capable port. A manual worker can use `CM_FIDO_KISS_SOCKET_DIR` to select an existing private directory. Its default is the state directory.
 
-The local socket uses a single newline-terminated request. Send the remote callsign to start a direct connection, or `LISTEN CALLSIGN` to wait for a direct connection from that specific station. Wait for `OK` before sending application bytes. `ERR` indicates failure. Unclaimed RF connections are logged through MHEARD and have no local application attached. These private sockets are for the service account. WordPress and terminal port selection will be integrated separately.
+The local socket uses a single newline-terminated request. Send the remote callsign to start a direct connection, or `LISTEN CALLSIGN` to wait for a direct connection from that specific station. Wait for `OK` before sending application bytes. `ERR` indicates failure. Unclaimed RF connections are logged through MHEARD and have no local application attached. These private sockets are for the service account. The normal packet terminal uses these sockets when an approved linked user enters `CONNECT <port> <callsign>`. The KISS worker and terminal service need the same Unix account and socket directory. With a custom directory, set `CM_FIDO_KISS_SOCKET_DIR` in both service environments or define the constant in `wp-config.php` for both workers. A service environment value takes precedence. When deploying terminal support, restart the installed `cm-fido-kiss`, `cm-fido-telnet`, and `cm-fido-axip` services so their workers load the updated code.
+
+Open **Packet Station → KISS Ports** at `/cm-fido/packet/kiss/` to view configured ports and modem status. Select a port to view its recent MHEARD entries and frame headers. Details require an approved linked packet profile. Use **Refresh port status** for a new snapshot, or `MON <port>` over Telnet or SSH for streaming updates. A transmit header indicates a frame queued to Dire Wolf. The readout does not measure RF keying or delivery.
 
 ## WordPress administration screens
 
@@ -285,6 +287,7 @@ The paths below are relative to the WordPress site's public URL. If the routes r
 | `/cm-fido/netmail/` | Private FidoNet inbox and outbound status. Use `compose/` for a new message, `<id>/` for an inbox message, and `outgoing/<id>/` for an outbound item. |
 | `/cm-fido/echomail/` | Echomail group directory and subscriptions. An area opens at `<tag>/`, a post at `<tag>/<number>/`, a thread at `<tag>/thread/<number>/`, and the composer at `<tag>/new/`. |
 | `/cm-fido/packet/` | Packet Station home and navigation. |
+| `/cm-fido/packet/kiss/` | Configured KISS ports, modem status, recent MHEARD, and frame headers. |
 | `/cm-fido/packet/routes/` | Live Port 1 link and neighbor route status. |
 | `/cm-fido/packet/nodes/` | NET/ROM node directory. Append the node callsign to open its route detail. |
 | `/cm-fido/packet/white-pages/` | Search packet callsigns, names, and Home BBS routing information. |

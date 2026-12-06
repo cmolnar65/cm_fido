@@ -33,7 +33,7 @@ Use `?` or `HELP` for help in the current menu. In BBS, `AREA -` returns to pack
 | --- | --- |
 | `?`, `HELP`, `H` | Show node command help. |
 | `INFO`, `I` | Show the station's information text. |
-| `PORTS [1 or 2]`, `P [1 or 2]` | Show configured port names. Port 1 is AX/IP and Port 2 is the terminal service. |
+| `PORTS [port]`, `P [port]` | List configured ports or show a single port. Port 1 is AX/IP, Port 2 is the terminal service, and configured KISS ports start at 3. |
 | `VERSION`, `V` | Show the installed plugin version. |
 | `USERS`, `U` | Show active authenticated terminal users by callsign and transport. Requires an authenticated packet identity. |
 | `NODES`, `N` | Show known NET/ROM destinations by alias with callsign, quality, and next hop. |
@@ -45,16 +45,22 @@ Use `?` or `HELP` for help in the current menu. In BBS, `AREA -` returns to pack
 | `ROUTES V [1]` | Show the route list with counts of received NODES broadcasts. |
 | `STATS`, `S` | Summarize Port 1 peers, connected links, known nodes, accepted frames, and transmitted information frames. |
 | `MHEARD port [pattern]`, `MH port [pattern]`, `M port [pattern]` | Show time elapsed since a station was last heard, as days, hours, minutes, and seconds. |
-| `MHU port [pattern]` | Show the last-heard time in UTC. Both heard commands require a port with MHEARD enabled and accept `*` and `?`. Port 1 tracks heard packet stations. Port 2 tracks authenticated terminal callsigns and transports. |
-| `MON 1` | Over Telnet or SSH, show live Port 1 frame metadata in UTC, including direction, callsigns, frame type, control byte, PID when present, and length. The feed pauses in BBS, FIDO, or a remote connection. |
+| `MHU port [pattern]` | Show the last-heard time in UTC. Both heard commands require a port with MHEARD enabled and accept `*` and `?`. Port 1 tracks heard packet stations. Port 2 tracks authenticated terminal callsigns and transports. KISS ports show recent stations from their persistent per-port logs. |
+| `MON port` | Over Telnet or SSH, show live frame headers on Port 1 or an enabled KISS port. Shows UTC, direction, callsigns, frame type, control byte, PID when present, and length. The feed pauses in BBS, FIDO, or a remote connection. |
 | `MON OFF`, `MON 0` | Stop the text monitor. |
-| `CONNECT [1] callsign-or-alias` | Open a remote packet connection through Port 1. `C`, `CON`, and `NC` use the same handler. Use `/DISCONNECT` to cancel a pending connection or return from an open one. |
+| `CONNECT [port] callsign-or-alias` | With no port, use Port 1 and its callsign or alias lookup. Specify an enabled transmit-capable KISS port and an exact callsign for a direct AX.25 connection. `C`, `CON`, and `NC` use the same handler. Use `/DISCONNECT` to cancel or return. |
 | `BBS` | Enter packet personal mail and bulletins. |
 | `CHAT [topic]` | Join Packet Chat after signing in. With no topic, start in General. |
 | `FIDO` | Enter FidoNet private netmail and echomail. A guest is prompted to sign in. |
 | `BYE`, `QUIT`, `B`, `Q` | End the local session. |
 
-An approved linked WordPress packet profile is required for `NODES`, `LINKS`, `ROUTES`, `STATS`, `MHEARD`, `MHU`, `MON 1`, and `CONNECT`. The link and route displays depend on the current Port 1 status. The text monitor shows frame headers and lengths. Mail and terminal payloads are excluded.
+An approved linked WordPress packet profile is required for `NODES`, `LINKS`, `ROUTES`, `STATS`, `MHEARD`, `MHU`, `MON`, and `CONNECT`. The link and route displays depend on the current Port 1 status. The text monitor shows frame headers and lengths. Mail and terminal payloads are excluded.
+
+## KISS radio ports
+
+For a configured Port 4, use `PORTS 4` for modem status, `MHEARD 4` for elapsed heard times, or `MHU 4 KO4*` to filter the recent log and show UTC timestamps. On Telnet or SSH, use `MON 4` to watch the frame headers and `MON OFF` to stop.
+
+Use `CONNECT 4 CALLSIGN` for a direct radio connection from the station's configured **NODECALL**. The modem must be connected, and **Listen only** must be off. Listen-only ports still provide MHEARD and monitoring. The MHEARD view shows the latest matching records from the recent part of the log. The worker retains the full per-port JSONL history. For the web view, open **Packet Station → KISS Ports** and select a port.
 
 ## Packet Chat
 

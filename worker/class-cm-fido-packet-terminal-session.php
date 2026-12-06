@@ -62,6 +62,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private bool $bpqTerm;
     private array $traceOptions = [];
     private bool $textMonitor = false;
+    private int $textMonitorPort = 1;
     private ?string $traceGeneration = null;
     private int $traceSequence = 0;
     private string $endpoint;
@@ -100,7 +101,8 @@ final class CM_FIDO_Packet_Terminal_Session
     private string $remoteOutput = '';
     private bool $remoteConnected = false;
     private bool $remoteCr = false;
-    private int $connectDeadline = 0;
+    private float $connectDeadline = 0;
+    private int $remotePort = 1;
     private string $line = '';
     private bool $lineTooLong = false;
     private bool $afterCr = false;
@@ -469,7 +471,7 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'HELP':
                 $this->printLine(self::NODE_HELP);
                 $this->printLine('MHEARD port [callsign pattern] shows elapsed time. MHU port [callsign pattern] shows UTC.');
-                $this->printLine('MON 1 monitors Port 1 frame headers. MON OFF stops monitoring.');
+                $this->printLine('MON port monitors frame headers on Port 1 or a KISS port. MON OFF stops monitoring.');
                 if (CM_FIDO_Packet_Chat::enabled()) {
                     $this->printLine('CHAT [topic] - Join packet chat');
                 }
@@ -488,16 +490,18 @@ final class CM_FIDO_Packet_Terminal_Session
                 if ($setting === 'OFF' || $setting === '0') {
                     $this->textMonitor = false;
                     $this->printLine('Monitor off.');
-                } elseif ($setting !== '1') {
-                    $this->printLine('Use MON 1 or MON OFF. Only Port 1 has a frame monitor.');
+                } elseif (!preg_match('/^[1-9][0-9]{0,2}$/D', $setting)
+                    || ($setting !== '1' && empty(CM_FIDO_KISS_Port_Settings::ports()[(int) $setting]['enabled']))) {
+                    $this->printLine('Use MON 1, MON <enabled KISS port>, or MON OFF.');
                 } elseif ($this->packet || $this->bpqTerm) {
                     $this->printLine('Use MON over Telnet or SSH. BPQTermTCP has its own monitor controls.');
                 } elseif (!CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
                     $this->printLine('Sign in as an approved linked packet user.');
                 } else {
                     $this->textMonitor = true;
+                    $this->textMonitorPort = (int) $setting;
                     $this->traceGeneration = null;
-                    $this->printLine('Monitoring Port 1 in UTC. Use MON OFF to stop.');
+                    $this->printLine('Monitoring Port ' . $this->textMonitorPort . ' in UTC. Use MON OFF to stop.');
                 }
                 return;
             case 'NODES':
@@ -516,7 +520,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     ? CM_FIDO_Packet_Terminal_Data::heard($command, $argument, [
                         1 => ['enabled' => !empty($this->station['mheard']), 'path' => (string) ($this->station['status_path'] ?? '')],
                         2 => ['enabled' => !empty($this->station['port2_mheard']), 'rows' => [CM_FIDO_Packet_Terminal_Activity::class, 'heardRows']],
-                    ])
+                    ] + array_fill_keys(array_keys(CM_FIDO_KISS_Port_Settings::ports()), ['enabled' => true, 'kiss_log' => true]))
                     : 'Sign in as an approved linked packet user.');
                 return;
             case 'USERS':
@@ -554,15 +558,22 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printInfo();
                 return;
             case 'PORTS':
-                if ($argument !== '' && $argument !== '1' && $argument !== '2') {
-                    $this->printLine('Use PORTS [1|2].');
-                    return;
+                $rows = [
+                    1 => '1 ' . (($this->station['port1_id'] ?? '') ?: 'AX/IP/UDP'),
+                    2 => '2 ' . ($this->station['port_id'] ?: 'Telnet Server'),
+                ];
+                $status = CM_FIDO_KISS_Port_Settings::liveStatus();
+                foreach (CM_FIDO_KISS_Port_Settings::ports() as $number => $port) {
+                    $running = CM_FIDO_KISS_Port_Status::current($port, $status);
+                    $rows[$number] = sprintf('%d %s [%s%s]', $number, $port['id'] ?: 'TCP KISS',
+                        CM_FIDO_KISS_Port_Status::stateLabel($port, $running), !empty($port['listen_only']) ? ', Listen only' : '');
                 }
-                if ($argument !== '2') {
-                    $this->printLine('1 ' . (($this->station['port1_id'] ?? '') ?: 'AX/IP/UDP'));
-                }
-                if ($argument !== '1') {
-                    $this->printLine('2 ' . ($this->station['port_id'] ?: 'Telnet Server'));
+                if ($argument === '') {
+                    $this->printLine(implode("\n", $rows));
+                } elseif (preg_match('/^[1-9][0-9]{0,2}$/D', $argument) && isset($rows[(int) $argument])) {
+                    $this->printLine($rows[(int) $argument]);
+                } else {
+                    $this->printLine('Use PORTS [port].');
                 }
                 return;
             case 'VERSION':
@@ -1233,6 +1244,14 @@ final class CM_FIDO_Packet_Terminal_Session
         return $this->textMonitor && !$this->closing;
     }
 
+    public function monitorPort(): ?int
+    {
+        if ($this->wantsTextMonitor()) {
+            return $this->textMonitorPort;
+        }
+        return $this->wantsMonitor() ? 1 : null;
+    }
+
     public function monitor(array $snapshot): void
     {
         if (!$this->wantsMonitor() && !$this->wantsTextMonitor()) {
@@ -1279,8 +1298,8 @@ final class CM_FIDO_Packet_Terminal_Session
             $timestamp = (int) $event['time'];
             $clock = !empty($this->traceOptions['local_time']) ? wp_date('H:i:s', $timestamp) : gmdate('H:i:s', $timestamp);
             $text = sprintf(
-                "%s %s 1 %s>%s %s ctl=%02X%s len=%d",
-                $clock, $event['tx'] ? 'T' : 'R',
+                "%s %s %d %s>%s %s ctl=%02X%s len=%d",
+                $clock, $event['tx'] ? 'T' : 'R', $this->monitorPort() ?? 1,
                 $event['from'], $event['to'], $kind, $control,
                 $pid >= 0 ? sprintf(' pid=%02X', $pid) : '', $event['length']
             );
@@ -1301,32 +1320,60 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->printLine('Sign in as an approved linked packet user.');
             return;
         }
-        if (!preg_match('/^(?:1 +)?([!-~](?:[ -~]{0,7}[!-~])?)$/D', $argument, $parts)) {
-            $this->printLine('Use CONNECT [1] callsign-or-alias.');
+        $portNumber = 1;
+        if (preg_match('/^([1-9][0-9]{0,2}) +(.+)$/D', $argument, $explicit)) {
+            $portNumber = (int) $explicit[1];
+            $argument = $explicit[2];
+        }
+        if (!preg_match('/^[!-~](?:[ -~]{0,7}[!-~])?$/D', $argument)) {
+            $this->printLine('Use CONNECT [port] callsign. Port 1 also accepts node aliases.');
             return;
         }
-        $requested = strtoupper($parts[1]);
-        $target = CM_FIDO_Packet_Terminal_Data::connectTarget($requested, (string) ($this->station['status_path'] ?? ''));
-        if ($target === null) {
-            $this->printLine('Multiple nodes use that alias. Use NODES to look up the callsign.');
-            return;
+        $requested = strtoupper($argument);
+        $target = $requested;
+        $timeout = 50;
+        if ($portNumber === 1) {
+            $target = CM_FIDO_Packet_Terminal_Data::connectTarget($requested, (string) ($this->station['status_path'] ?? ''));
+            if ($target === null) {
+                $this->printLine('Multiple nodes use that alias. Use NODES to look up the callsign.');
+                return;
+            }
+            $path = getenv('CM_FIDO_PORT1_TERMINAL_SOCKET') ?: '/run/cm-fido-port1/terminal.sock';
+        } else {
+            $port = CM_FIDO_KISS_Port_Settings::ports()[$portNumber] ?? [];
+            if (empty($port['enabled'])) {
+                $this->printLine('That port is unavailable for a connection. Use PORTS to list packet ports.');
+                return;
+            }
+            if (!empty($port['listen_only'])) {
+                $this->printLine('Port ' . $portNumber . ' is listen only.');
+                return;
+            }
+            $status = CM_FIDO_KISS_Port_Status::current($port, CM_FIDO_KISS_Port_Settings::liveStatus());
+            if (($status['connection_state'] ?? '') !== 'connected') {
+                $this->printLine('Port ' . $portNumber . ' is not connected to its KISS modem.');
+                return;
+            }
+            $timeout = max(30, (int) ceil($port['frack'] * ($port['retries'] + 1) / 1000) + 5) + 5;
+            $path = CM_FIDO_KISS_Port_Status::socketPath($portNumber);
         }
         if (!preg_match('/^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$/D', $target)) {
-            $this->printLine('Unknown node alias. Use NODES to look up the destination.');
+            $this->printLine($portNumber === 1 ? 'Unknown node alias. Use NODES to look up the destination.' : 'Use a valid AX.25 callsign on KISS ports.');
             return;
         }
-        $path = getenv('CM_FIDO_PORT1_TERMINAL_SOCKET') ?: '/run/cm-fido-port1/terminal.sock';
         $this->remote = @stream_socket_client('unix://' . $path, $errno, $error, 0.2);
         if ($this->remote === false) {
-            $this->printLine('Port 1 terminal bridge is unavailable.');
+            $this->printLine('Port ' . $portNumber . ' terminal bridge is unavailable.');
             return;
         }
         stream_set_blocking($this->remote, false);
         $this->remoteOutput = $target . ' ' . strtoupper((string) $profile->callsign) . "\n";
-        $this->connectDeadline = time() + 50;
+        $this->remotePort = $portNumber;
+        $this->connectDeadline = $this->remoteClock() + $timeout;
         $this->printLine($target !== $requested
             ? 'Connecting to ' . $requested . ' (' . $target . '). Use /DISCONNECT to cancel.'
-            : 'Connecting. Use /DISCONNECT to cancel.');
+            : ($portNumber === 1 ? 'Connecting. Use /DISCONNECT to cancel.'
+                : 'Connecting on Port ' . $portNumber . '. Use /DISCONNECT to cancel.'));
     }
 
     private function refreshPresence(): void
@@ -1417,7 +1464,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->remoteInput .= $input;
             $end = strpos($this->remoteInput, "\n");
             if ($end === false) {
-                if (strlen($this->remoteInput) > 256 || time() >= $this->connectDeadline) {
+                if (strlen($this->remoteInput) > 256 || $this->remoteClock() >= $this->connectDeadline) {
                     $this->remoteEnded();
                 }
                 return;
@@ -1430,7 +1477,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $input = substr($this->remoteInput, $end + 1);
             $this->remoteInput = '';
             $this->remoteConnected = true;
-            $this->printLine('Connected on Port 1. Use /DISCONNECT to return.');
+            $this->printLine('Connected on Port ' . $this->remotePort . '. Use /DISCONNECT to return.');
         }
         if ($input !== '') {
             $this->lastInput = time();
@@ -1445,6 +1492,11 @@ final class CM_FIDO_Packet_Terminal_Session
             $end = ($this->packet || $this->bpqTerm) ? "\r" : ($this->telnet ? "\r\n" : "\n");
             $this->output .= str_replace("\n", $end, $text);
         }
+    }
+
+    private function remoteClock(): float
+    {
+        return $this->remotePort === 1 ? time() : hrtime(true) / 1e9;
     }
 
     private function remoteEnded(string $message = ''): void

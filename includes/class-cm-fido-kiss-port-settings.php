@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-kiss-port-status.php';
+
 /** Persistent configuration for KISS-over-TCP logical ports. */
 final class CM_FIDO_KISS_Port_Settings
 {
@@ -29,7 +31,7 @@ final class CM_FIDO_KISS_Port_Settings
         return defined('CM_FIDO_KISS_STATE_DIR') ? (string) CM_FIDO_KISS_STATE_DIR : '/var/lib/cm-fido-kiss';
     }
 
-    private static function liveStatus(): array
+    public static function liveStatus(): array
     {
         $path = self::stateDirectory() . '/status.json';
         $contents = @file_get_contents($path, false, null, 0, 524288);

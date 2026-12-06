@@ -59,16 +59,19 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
 
         if ($now !== $lastMonitorRead) {
             $lastMonitorRead = $now;
-            $subscribers = array_filter($clients, static function (array $client): bool {
-                return $client['session']->wantsMonitor() || $client['session']->wantsTextMonitor();
-            });
-            if ($subscribers) {
-                $json = @file_get_contents($monitorPath, false, null, 0, 65536);
-                $snapshot = is_string($json) ? json_decode($json, true) : null;
-                if (is_array($snapshot) && isset($snapshot['generation'], $snapshot['latest']) && is_array($snapshot['events'] ?? null)) {
-                    foreach ($subscribers as $client) {
-                        $client['session']->monitor($snapshot);
-                    }
+            $snapshots = [];
+            foreach ($clients as $client) {
+                $session = $client['session'];
+                $port = $session->monitorPort();
+                if ($port === null) {
+                    continue;
+                }
+                if (!array_key_exists($port, $snapshots)) {
+                    $path = $port === 1 ? $monitorPath : CM_FIDO_KISS_Port_Status::monitorPath($port);
+                    $snapshots[$port] = CM_FIDO_KISS_Port_Status::monitorSnapshot($path);
+                }
+                if ($snapshots[$port] !== null) {
+                    $session->monitor($snapshots[$port]);
                 }
             }
         }
