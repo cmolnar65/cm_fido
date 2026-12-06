@@ -262,7 +262,17 @@ sudo systemctl disable --now cm-fido-binkp
 
 Packet mail is an optional feature and is off by default. Enable **Enable Amateur Radio Packet Mail** under **Settings → Fido For WordPress**, then configure **Packet Mail**. The service reads the saved Port 1 UDP listener ports and enabled MAP rows; it does not change or share the BinkP listener.
 
-Configure peer MAP rows with **Protocol = UDP**. A blank protocol is BPQAXIP raw IP protocol 93, and TCP-Master/TCP-Slave are separate transports; those rows are not handled by this UDP worker. If a UDP MAP port is blank, the first configured UDP listener port is used. The MAP **B / Broadcast** checkbox controls whether the worker sends NET/ROM NODES route announcements to that peer. **NET/ROM crosslink** is a separate per-peer, default-off option. When selected, the worker sends one standard L3RTT NET/ROM I-frame after the AX.25 connection is established. This is an activation packet only; it does not enable recurring INP3 probes. Select it only for a mapped NET/ROM-capable peer.
+Configure UDP peers with **Protocol = UDP** and raw AX/IP peers with **Protocol = Raw IP**. Raw IP uses IPv4 protocol 93 and has no port. TCP-Master and TCP-Slave require a separate transport. If a UDP MAP port is blank, the first configured UDP listener port is used. The MAP **B / Broadcast** checkbox controls whether the worker sends NET/ROM NODES route announcements to that peer. **NET/ROM crosslink** is a separate per-peer, default-off option. When selected, the worker sends one standard L3RTT NET/ROM I-frame after the AX.25 connection is established. This is an activation packet only; it does not enable recurring INP3 probes. Select it only for a mapped NET/ROM-capable peer.
+
+For Raw IP, enable the CLI PHP `sockets` extension and grant only the AX/IP worker service `CAP_NET_RAW`. On systemd, create /etc/systemd/system/cm-fido-axip.service.d/raw-ip.conf with the following settings.
+
+```ini
+[Service]
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+```
+
+Run `sudo systemctl daemon-reload` and `sudo systemctl restart cm-fido-axip`. Keep the service's unprivileged user. The IPv4 path and firewall must pass IP protocol 93 in both directions, and the remote MAP must point back to your reachable IPv4 address. UDP port forwarding only applies to UDP peers. The worker logs `raw_ip_listener_unavailable` if opening the raw socket fails and keeps configured UDP listeners running. Look for `raw_ip_listening: true` in the startup record and `frame_validated_queued` with `transport: raw_ip` for received frames.
 
 Install the plugin, then copy `worker/cm-fido-axip.service` to `/etc/systemd/system/cm-fido-axip.service`. Replace the plugin path, PHP CLI path, service account, and `WP_SERVER_NAME` for the host. The unit runs independently from `cm-fido-binkp.service` as the unprivileged `www-data` account. Its default logs and frame queue are outside the web root under `/var/lib/cm-fido-packet`.
 
