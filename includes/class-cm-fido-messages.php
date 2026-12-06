@@ -7,6 +7,8 @@
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-packed-message.php';
+
 final class CM_FIDO_Messages
 {
     private const DB_VERSION = '5';
@@ -257,22 +259,15 @@ final class CM_FIDO_Messages
                 if ($type === 0) {
                     break;
                 }
-                if ($type !== 2 || $position + 178 > $length) {
-                    throw new RuntimeException('Invalid packed message header during netmail import.');
-                }
-                $header = substr($bytes, $position, 178);
-                $body_start = $position + 178;
-                $body_end = strpos($bytes, "\0", $body_start);
-                if ($body_end === false || $body_end - $body_start > self::MAX_BODY_BYTES) {
-                    throw new RuntimeException('Invalid packed message body during netmail import.');
-                }
-                $raw_body = substr($bytes, $body_start, $body_end - $body_start);
+                $packed = CM_FIDO_Packed_Message::read($bytes, $position, self::MAX_BODY_BYTES);
+                $header = $packed['header'];
+                $raw_body = $packed['body'];
                 $attrs = self::u16le($header, 10);
                 $to = self::fixed_string($header, 34, 36);
                 $from = self::fixed_string($header, 70, 36);
                 $subject = self::fixed_string($header, 106, 72);
                 $message_index++;
-                $position = $body_end + 1;
+                $position = $packed['next'];
 
                 $parsed = self::parse_body($raw_body);
                 if ($parsed['is_echo']) {

@@ -7,6 +7,8 @@
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-packed-message.php';
+
 final class CM_FIDO_BinkP_Client
 {
     private const M_NUL = 0;
@@ -455,9 +457,9 @@ final class CM_FIDO_BinkP_Client
             }
             $message_header = pack('v7', 2, $origin_parts['node'], $destination_parts['node'], $origin_parts['net'], $destination_parts['net'], 0, 0);
             $message_header .= self::fixed($message_date !== '' ? $message_date : $date, 20);
-            $message_header .= self::fixed('All', 36);
-            $message_header .= self::fixed($author, 36);
-            $message_header .= self::fixed($subject, 72);
+            $message_header .= CM_FIDO_Packed_Message::encode_text_field('All', 36);
+            $message_header .= CM_FIDO_Packed_Message::encode_text_field($author, 36);
+            $message_header .= CM_FIDO_Packed_Message::encode_text_field($subject, 72);
 
             $seen_by = $origin_parts['net'] . '/' . $origin_parts['node'];
             $uplink_seen_by = $destination_parts['net'] . '/' . $destination_parts['node'];
@@ -720,9 +722,9 @@ final class CM_FIDO_BinkP_Client
             }
             $message_header = pack('v7', 2, $origin_parts['node'], $message_destination_parts['node'], $origin_parts['net'], $message_destination_parts['net'], $attributes, 0);
             $message_header .= self::fixed((string) ($message['date'] ?? $date), 20);
-            $message_header .= self::fixed((string) ($message['to_name'] ?? ''), 36);
-            $message_header .= self::fixed((string) ($message['from_name'] ?? ''), 36);
-            $message_header .= self::fixed((string) ($message['subject'] ?? ''), 72);
+            $message_header .= CM_FIDO_Packed_Message::encode_text_field((string) ($message['to_name'] ?? ''), 36);
+            $message_header .= CM_FIDO_Packed_Message::encode_text_field((string) ($message['from_name'] ?? ''), 36);
+            $message_header .= CM_FIDO_Packed_Message::encode_text_field((string) ($message['subject'] ?? ''), 72);
             $control = "\x01INTL " . self::address_core($final_destination) . ' ' . self::address_core($origin) . "\r";
             if ($final_parts['point'] > 0 || $origin_parts['point'] > 0) {
                 $control .= "\x01TOPT " . $final_parts['point'] . "\r\x01FMPT " . $origin_parts['point'] . "\r";

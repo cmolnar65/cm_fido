@@ -10,6 +10,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/cm-fido-binkp-packet-lifecycle.php';
+require_once dirname(__DIR__) . '/includes/class-cm-fido-packed-message.php';
 
 const CM_FIDO_BINKP_NUL = 0;
 const CM_FIDO_BINKP_ADR = 1;
@@ -536,18 +537,11 @@ function cm_fido_binkp_inspect_packet(string $path, array $system, array $remote
                 $terminated = $position === $length - 2;
                 break;
             }
-            if ($message_type !== 2 || $position + 178 > $length) {
-                cm_fido_binkp_fail('A packed message header is invalid or truncated.');
-            }
-            $message_header = substr($bytes, $position, 178);
+            $packed = CM_FIDO_Packed_Message::read($bytes, $position, 1048576);
+            $message_header = $packed['header'];
             $attributes = cm_fido_binkp_u16le($message_header, 10);
             $to = cm_fido_binkp_fixed_string($message_header, 34, 36);
-            $body_start = $position + 178;
-            $body_end = strpos($bytes, "\0", $body_start);
-            if ($body_end === false || $body_end - $body_start > 1048576) {
-                cm_fido_binkp_fail('A packed message body is missing its terminator or exceeds 1 MiB.');
-            }
-            $body = substr($bytes, $body_start, $body_end - $body_start);
+            $body = $packed['body'];
             $has_area = (bool) preg_match('/(?:^|\r)\x01?AREA:[^\r\n]*/i', $body);
             if ($has_area) {
                 $echo_count++;
@@ -559,7 +553,7 @@ function cm_fido_binkp_inspect_packet(string $path, array $system, array $remote
             if ($message_count > CM_FIDO_BINKP_MAX_PACKET_MESSAGES) {
                 cm_fido_binkp_fail('Packet contains more than 2,000 messages.');
             }
-            $position = $body_end + 1;
+            $position = $packed['next'];
         }
         if (!$terminated) {
             cm_fido_binkp_fail('Packet terminator is missing or has trailing data.');

@@ -9,6 +9,8 @@
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-packed-message.php';
+
 final class CM_FIDO_EchoMail
 {
     private const DB_VERSION = '3';
@@ -537,24 +539,15 @@ final class CM_FIDO_EchoMail
                 $terminated = ($position === $length - 2);
                 break;
             }
-            if ($type !== 2 || $position + 178 > $length) {
-                throw new RuntimeException('Packed message header is invalid or truncated.');
-            }
-            $header = substr($bytes, $position, 178);
-            $body_start = $position + 178;
-            $body_end = strpos($bytes, "\0", $body_start);
-            if ($body_end === false || $body_end - $body_start > self::MAX_MESSAGE_BYTES) {
-                throw new RuntimeException('Packed message body is missing its terminator or too large.');
-            }
-            $raw_body = substr($bytes, $body_start, $body_end - $body_start);
-            $record = self::parse_message($header, $raw_body);
-            $record['raw_header'] = base64_encode($header);
-            $record['raw_body'] = base64_encode($raw_body);
+            $packed = CM_FIDO_Packed_Message::read($bytes, $position, self::MAX_MESSAGE_BYTES);
+            $record = self::parse_message($packed['header'], $packed['body']);
+            $record['raw_header'] = base64_encode($packed['raw_header']);
+            $record['raw_body'] = base64_encode($packed['body']);
             $records[] = $record;
             if (count($records) > self::MAX_PACKET_MESSAGES) {
                 throw new RuntimeException('Packet contains too many messages.');
             }
-            $position = $body_end + 1;
+            $position = $packed['next'];
         }
         if (!$terminated) {
             throw new RuntimeException('Packet terminator is missing or packet has trailing data.');
