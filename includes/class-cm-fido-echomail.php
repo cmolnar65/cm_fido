@@ -47,6 +47,7 @@ final class CM_FIDO_EchoMail
         add_action('admin_post_cm_fido_echo_submit', [self::class, 'submit_post']);
         add_action('admin_post_cm_fido_echo_subscribe', [self::class, 'subscription_action']);
         add_action('admin_post_cm_fido_echo_view_mode', [self::class, 'view_mode_action']);
+        add_action('admin_post_cm_fido_echo_mark_all_read', [self::class, 'mark_all_read_action']);
     }
 
     public static function activate(): void
@@ -1021,6 +1022,7 @@ final class CM_FIDO_EchoMail
         }
         self::subscription_form($area);
         self::view_mode_form((int) $area->id, $grouped);
+        self::mark_all_read_form((int) $area->id);
         if (!empty($area->moderated)) {
             echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Local posts in this area require moderator approval. Imported network messages remain visible as received.', 'cm-fido') . '</p>';
         }
@@ -1294,6 +1296,83 @@ final class CM_FIDO_EchoMail
             'INSERT INTO ' . self::user_state_table() . ' (user_id,area_id,subscribed,last_read_message_number,updated_at) VALUES (%d,%d,0,%d,%s) ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST(last_read_message_number,VALUES(last_read_message_number)),updated_at=VALUES(updated_at)',
             $reader_id ?? get_current_user_id(), $area_id, $message_number, $now
         ));
+    }
+
+    private static function mark_all_read_form(int $area_id): void
+    {
+        ?>
+        <button type="button" class="cm-fido-mail-button" onclick="this.nextElementSibling.showModal()"><?php esc_html_e('Mark All Read', 'cm-fido'); ?></button>
+        <dialog aria-labelledby="cm-fido-mark-all-read-title">
+            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                <input type="hidden" name="action" value="cm_fido_echo_mark_all_read" />
+                <input type="hidden" name="area_id" value="<?php echo (int) $area_id; ?>" />
+                <?php wp_nonce_field('cm_fido_echo_mark_all_read_' . $area_id); ?>
+                <h2 id="cm-fido-mark-all-read-title"><?php esc_html_e('Are you sure?', 'cm-fido'); ?></h2>
+                <p><?php esc_html_e('Mark all published messages in this area as read?', 'cm-fido'); ?></p>
+                <button type="button" class="cm-fido-mail-button" autofocus onclick="this.closest('dialog').close()"><?php esc_html_e('Cancel', 'cm-fido'); ?></button>
+                <button type="submit" class="cm-fido-mail-button cm-fido-mail-primary"><?php esc_html_e('Continue', 'cm-fido'); ?></button>
+            </form>
+        </dialog>
+        <?php
+    }
+
+    public static function mark_all_read_action(): void
+    {
+        if (!is_user_logged_in()) {
+            auth_redirect();
+        }
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+            wp_die(esc_html__('Use the Mark All Read button in the echomail area.', 'cm-fido'), '', ['response' => 405]);
+        }
+        $area_id = absint($_POST['area_id'] ?? 0);
+        check_admin_referer('cm_fido_echo_mark_all_read_' . $area_id);
+        $area = self::get_area_by_id($area_id);
+        if (!$area || !$area->enabled) {
+            wp_die(esc_html__('That echomail group is not available.', 'cm-fido'), '', ['response' => 404]);
+        }
+
+        global $wpdb;
+        $messages = self::messages_table();
+        $user_id = get_current_user_id();
+        $now = current_time('mysql', true);
+        $latest = $wpdb->get_var($wpdb->prepare(
+            "SELECT COALESCE(MAX(message_number),0) FROM {$messages} WHERE area_id=%d AND status='published'",
+            $area_id
+        ));
+        if ($latest === null || ((int) $latest > 0 && !self::save_area_read_state($user_id, $area_id, (int) $latest, $now))) {
+            wp_die(esc_html__('The read status could not be saved. Please try again.', 'cm-fido'), '', ['response' => 500]);
+        }
+        wp_safe_redirect(self::area_url((string) $area->area_tag));
+        exit;
+    }
+
+    private static function save_area_read_state(int $user_id, int $area_id, int $latest, string $now): bool
+    {
+        global $wpdb;
+        $messages = self::messages_table();
+        $threads = self::thread_state_table();
+        $state = self::user_state_table();
+        if ($wpdb->query('START TRANSACTION') === false) {
+            return false;
+        }
+        $saved = $wpdb->query($wpdb->prepare(
+            "INSERT INTO {$threads} (user_id,area_id,thread_root_number,last_read_message_number,updated_at)
+             SELECT %d,m.area_id,m.thread_root_number,MAX(m.message_number),%s
+             FROM {$messages} m WHERE m.area_id=%d AND m.status='published' AND m.message_number<=%d
+             GROUP BY m.area_id,m.thread_root_number
+             ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST({$threads}.last_read_message_number,VALUES(last_read_message_number)),updated_at=VALUES(updated_at)",
+            $user_id, $now, $area_id, $latest
+        )) !== false && $wpdb->query($wpdb->prepare(
+            "INSERT INTO {$state} (user_id,area_id,subscribed,last_read_message_number,updated_at)
+             VALUES (%d,%d,0,%d,%s)
+             ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST(last_read_message_number,VALUES(last_read_message_number)),updated_at=VALUES(updated_at)",
+            $user_id, $area_id, $latest, $now
+        )) !== false;
+        if (!$saved || $wpdb->query('COMMIT') === false) {
+            $wpdb->query('ROLLBACK');
+            return false;
+        }
+        return true;
     }
 
     public static function view_mode_action(): void
