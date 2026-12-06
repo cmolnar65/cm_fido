@@ -912,8 +912,6 @@ final class CM_FIDO_Settings
                         <tr>
                             <td>
                                 <label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][enabled]" value="1" <?php checked(!$is_saved || !empty($node['enabled'])); ?> /> <?php echo esc_html__('Enabled', 'cm-fido'); ?></label>
-                                <p><label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][auto_add_echo_areas]" value="1" <?php checked(!empty($node['auto_add_echo_areas'])); ?> /> <?php echo esc_html__('Auto-add echomail areas', 'cm-fido'); ?></label></p>
-                                <p class="description"><?php echo esc_html__('Create missing areas from verified echomail and use this peer as their uplink.', 'cm-fido'); ?></p>
                             </td>
                             <td>
                                 <input type="text" class="regular-text cm-fido-peer-address" maxlength="128" name="nodes[<?php echo (int) $index; ?>][address]" value="<?php echo esc_attr($address); ?>" placeholder="1:999/998" />
@@ -941,6 +939,8 @@ final class CM_FIDO_Settings
                                 <label><?php echo esc_html__('Netmail recipient', 'cm-fido'); ?><br /><input type="text" class="regular-text" maxlength="36" name="nodes[<?php echo (int) $index; ?>][areafix_name]" value="<?php echo esc_attr((string) ($node['areafix_name'] ?? 'AreaFix')); ?>" /></label>
                                 <label><?php echo esc_html__('AreaFix password', 'cm-fido'); ?><br /><input type="password" class="regular-text" maxlength="72" name="nodes[<?php echo (int) $index; ?>][areafix_password]" value="" autocomplete="new-password" placeholder="<?php echo $has_areafix_password ? esc_attr__('Saved; leave blank to keep', 'cm-fido') : esc_attr__('Not set', 'cm-fido'); ?>" /></label>
                                 <label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][clear_areafix_password]" value="1" /> <?php echo esc_html__('Clear', 'cm-fido'); ?></label>
+                                <p><label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][auto_add_echo_areas]" value="1" <?php checked(!empty($node['auto_add_echo_areas'])); ?> /> <?php echo esc_html__('Auto-add echomail areas', 'cm-fido'); ?></label></p>
+                                <p class="description"><?php echo esc_html__('Create missing areas from verified echomail and use this peer as their uplink.', 'cm-fido'); ?></p>
                             </td>
                             <td><?php if ($is_saved) : ?><label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][remove]" value="1" /> <?php echo esc_html__('Remove node', 'cm-fido'); ?></label><?php endif; ?></td>
                         </tr>
