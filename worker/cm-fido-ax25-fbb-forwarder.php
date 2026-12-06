@@ -68,14 +68,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
             if ($links->isConnected($peer)) {
                 continue;
             }
-            $last = $this->lastAttempt[$peer] ?? [];
-            if (!is_array($last)) {
-                // Older workers stored a shared timestamp with the site offset applied.
-                $legacy = (int) $last - (current_time('timestamp') - $now);
-                $last = ['forward' => $legacy, 'reverse' => $legacy];
-            }
-            $interval = max(60, (int) ($route['interval'] ?? 3600));
-            $reverseInterval = max(60, (int) ($route['reverse_interval'] ?? $interval));
+            [$last, $interval, $reverseInterval] = $this->schedule($route, $peer, $now);
             $forwardDue = $now - (int) ($last['forward'] ?? 0) >= $interval;
             $reverseDue = !empty($route['request_reverse'])
                 && $now - (int) ($last['reverse'] ?? 0) >= $reverseInterval;
@@ -429,6 +422,74 @@ final class CM_FIDO_AX25_FBB_Forwarder
             }
         }
         return $scheduled;
+    }
+
+    private function schedule(array $route, string $peer, int $now): array
+    {
+        $last = $this->lastAttempt[$peer] ?? [];
+        if (!is_array($last)) {
+            $legacy = (int) $last - (current_time('timestamp') - $now);
+            $last = ['forward' => $legacy, 'reverse' => $legacy];
+        }
+        $interval = max(60, (int) ($route['interval'] ?? 3600));
+        return [$last, $interval, max(60, (int) ($route['reverse_interval'] ?? $interval))];
+    }
+
+    /** Publish status metadata only. Dates represent eligibility, subject to link availability. */
+    public function partnerStatus(array $routes, array $peerCalls, CM_FIDO_AX25_Link_Engine $links, CM_FIDO_AX25_FBB_Receiver $receiver, int $now): array
+    {
+        $status = [];
+        $windowDue = [];
+        foreach ($routes as $route) {
+            $call = strtoupper(trim((string) ($route['callsign'] ?? '')));
+            $peer = $this->mappedPeer($call, $peerCalls);
+            $entry = ['peer' => $peer, 'state' => 'idle', 'next_poll' => null];
+            if (empty($route['enabled'])) {
+                $entry['state'] = 'disabled';
+            } elseif ($peer === '') {
+                $entry['state'] = 'unmapped';
+            } else {
+                $phase = $this->sessions[$peer]['phase'] ?? '';
+                if ($phase === 'connecting') {
+                    $entry['state'] = 'connecting';
+                } elseif ($phase === 'reverse_receive') {
+                    $entry['state'] = 'receiving';
+                } elseif ($phase !== '' && $phase !== 'finished') {
+                    $entry['state'] = 'forwarding';
+                } elseif ($links->isConnected($peer)) {
+                    $entry['state'] = $receiver->hasActiveConversation($peer) ? 'receiving' : 'connected';
+                } elseif (empty($route['fbb_blocked'])) {
+                    $entry['state'] = 'blocked_mode_required';
+                }
+                if (!empty($route['fbb_blocked'])) {
+                    [$last, $interval, $reverseInterval] = $this->schedule($route, $peer, $now);
+                    $due = (int) ($last['forward'] ?? 0) + $interval;
+                    if (!empty($route['request_reverse'])) {
+                        $due = min($due, (int) ($last['reverse'] ?? 0) + $reverseInterval);
+                    }
+                    $due = max($now, $due);
+                    $windows = (string) ($route['times'] ?? '');
+                    if ($this->withinTimes($windows, $due)) {
+                        $entry['next_poll'] = $due;
+                    } else {
+                        $from = (intdiv($due, 60) + 1) * 60;
+                        if (!isset($windowDue[$from]) || !array_key_exists($windows, $windowDue[$from])) {
+                            $windowDue[$from][$windows] = null;
+                            // Scan in real elapsed minutes so overnight and DST windows use the same rules as tick().
+                            for ($time = $from; $time < $from + 26 * 3600; $time += 60) {
+                                if ($this->withinTimes($windows, $time)) {
+                                    $windowDue[$from][$windows] = $time;
+                                    break;
+                                }
+                            }
+                        }
+                        $entry['next_poll'] = $windowDue[$from][$windows];
+                    }
+                }
+            }
+            $status[$call] = $entry;
+        }
+        return $status;
     }
 
     private function mappedPeer(string $routePeer, array $peerCalls): string

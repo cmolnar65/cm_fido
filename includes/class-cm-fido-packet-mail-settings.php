@@ -207,6 +207,7 @@ final class CM_FIDO_Packet_Mail_Settings
             wp_die(esc_html__('Enable Amateur Radio Packet Mail to open packet forwarding settings.', 'cm-fido'));
         }
         $partners = self::forwarding_partners();
+        $status = get_option('cm_fido_packet_forwarding_status', []);
         $notice = sanitize_key((string) ($_GET['saved'] ?? ''));
         ?>
         <div class="wrap cm-fido-packet-mail-settings">
@@ -241,6 +242,7 @@ final class CM_FIDO_Packet_Mail_Settings
                                 <span class="description"><?php echo esc_html(sprintf(__('Home BBS: %s', 'cm-fido'), (string) $profile->home_bbs)); ?></span>
                                 <span class="<?php echo $enabled ? 'notice-success' : 'notice-warning'; ?>" style="font-weight:600"><?php echo esc_html($enabled ? __('Enabled', 'cm-fido') : __('Disabled', 'cm-fido')); ?></span>
                             </summary>
+                            <?php self::render_forwarding_status($call, $enabled, (array) $status); ?>
                             <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                                 <input type="hidden" name="action" value="cm_fido_save_packet_forwarding" />
                                 <input type="hidden" name="partner_key" value="<?php echo esc_attr((string) $user_id); ?>" />
@@ -270,6 +272,7 @@ final class CM_FIDO_Packet_Mail_Settings
                                     <span class="description"><?php echo esc_html(sprintf(__('Source Enabled: %s', 'cm-fido'), !empty($row['source_enabled']) ? __('Yes', 'cm-fido') : __('No', 'cm-fido'))); ?></span>
                                     <span style="font-weight:600"><?php echo esc_html($enabled ? __('Enabled', 'cm-fido') : __('Disabled', 'cm-fido')); ?></span>
                                 </summary>
+                                <?php self::render_forwarding_status($call, $enabled, (array) $status); ?>
                                 <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                                     <input type="hidden" name="action" value="cm_fido_save_packet_forwarding" />
                                     <input type="hidden" name="partner_key" value="<?php echo esc_attr($partner_key); ?>" />
@@ -297,6 +300,42 @@ final class CM_FIDO_Packet_Mail_Settings
                     <?php endif; ?>
             <?php endif; ?>
         </div>
+        <?php
+    }
+
+    private static function render_forwarding_status(string $call, bool $enabled, array $snapshot): void
+    {
+        $entry = (array) ($snapshot['partners'][strtoupper(trim($call))] ?? []);
+        $history = (array) ($snapshot['history'][$entry['peer'] ?? $call] ?? []);
+        $fresh = (int) ($snapshot['published_at'] ?? 0) >= time() - 45;
+        $labels = [
+            'idle' => __('Idle', 'cm-fido'),
+            'connecting' => __('Connecting', 'cm-fido'),
+            'connected' => __('Connected', 'cm-fido'),
+            'receiving' => __('Receiving', 'cm-fido'),
+            'forwarding' => __('Forwarding', 'cm-fido'),
+            'unmapped' => __('No enabled MAP peer', 'cm-fido'),
+            'blocked_mode_required' => __('Polling requires FBB blocked mode', 'cm-fido'),
+        ];
+        $state = !$enabled ? __('Disabled', 'cm-fido') : ($fresh
+            ? ($labels[$entry['state'] ?? ''] ?? __('Waiting for worker update', 'cm-fido'))
+            : __('Worker status unavailable', 'cm-fido'));
+        $date = static function (int $timestamp): string {
+            return wp_date(get_option('date_format') . ' ' . get_option('time_format'), $timestamp);
+        };
+        $connected = (int) ($history['connected_at'] ?? 0);
+        $transferred = (int) ($history['transferred_at'] ?? 0);
+        $due = $enabled && $fresh ? (int) ($entry['next_poll'] ?? 0) : 0;
+        $last_transfer = $transferred > 0
+            ? sprintf(($history['direction'] ?? '') === 'sent' ? __('%s (sent)', 'cm-fido') : __('%s (received)', 'cm-fido'), $date($transferred))
+            : __('None recorded', 'cm-fido');
+        ?>
+        <p class="description">
+            <?php echo esc_html(sprintf(__('Status: %s', 'cm-fido'), $state)); ?> ·
+            <?php echo esc_html(sprintf(__('Last connected: %s', 'cm-fido'), $connected > 0 ? $date($connected) : __('None recorded', 'cm-fido'))); ?> ·
+            <?php echo esc_html(sprintf(__('Last successful transfer: %s', 'cm-fido'), $last_transfer)); ?> ·
+            <?php echo esc_html(sprintf(__('Next poll due: %s', 'cm-fido'), $due > 0 ? ($due <= time() ? __('Due now', 'cm-fido') : $date($due)) : __('Unavailable', 'cm-fido'))); ?>
+        </p>
         <?php
     }
 

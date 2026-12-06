@@ -18,7 +18,6 @@ Do not begin this step until the user resumes it.
 
 ## Other deferred packet-mail work
 
-- **Packet forwarding partner card status:** On the administrator-only forwarding settings cards, show the last successful connection, the last successful message transfer with its direction (sent or received), and the current status. Empty polls should leave the transfer timestamp alone, and stale active states should expire. Show the next poll due when the schedule can be determined.
 - **Personal and NTS handling:** Keep these messages in the private deferred queue. Do not expose or deliver them through user-facing mail until their handlers and callsign mapping are defined.
 - **Local bulletin posting:** Bulletin pages are read-only for now. Local posting rights and behavior remain deferred.
 - **FBB nonzero restart offsets:** The receiver currently rejects nonzero restart offsets. Safe offset/resume semantics remain a separate deferred capability; incomplete transfer records must remain recoverable.

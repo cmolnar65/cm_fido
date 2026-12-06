@@ -152,6 +152,12 @@ final class CM_FIDO_AX25_FBB_Receiver
     }
 
     /** Prepare the inbound parser for an FBB reverse exchange on an outbound link. */
+    public function hasActiveConversation(string $peerCall): bool
+    {
+        $session = $this->sessions[$peerCall] ?? [];
+        return !empty($session['active']) && (int) strtotime((string) ($session['updated_at'] ?? '')) >= time() - 120;
+    }
+
     public function beginFbbConversation(string $peerCall): void
     {
         $peerCall = self::normalizeCall($peerCall);
@@ -824,6 +830,7 @@ final class CM_FIDO_AX25_FBB_Receiver
             if ($wpdb->query('COMMIT') === false) {
                 throw new RuntimeException('Could not commit FBB storage transaction.');
             }
+            ($this->log)(['event' => 'packet_fbb_inbound_message_committed', 'peer' => $peerCall]);
             if ($wpCounts !== null) {
                 ($this->log)(['event' => 'packet_white_pages_processed', 'peer' => $peerCall, 'bid' => $bidKey] + $wpCounts);
             }

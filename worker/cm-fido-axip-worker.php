@@ -899,8 +899,21 @@ function cm_fido_axip_run(array $options): int
         $diagnostics['failure_reason'] = $diagnostics['transport'] . ($sent_bytes === false ? '_send_failed' : '_short_send');
         return false;
     };
-    $log_link_event = static function (array $event) use ($log_path, $options): void {
+    $forwarding_status = get_option('cm_fido_packet_forwarding_status', []);
+    $forwarding_history = array_intersect_key((array) ($forwarding_status['history'] ?? []), $peers);
+    $log_link_event = static function (array $event) use ($log_path, $options, &$forwarding_history, &$peers): void {
         cm_fido_axip_log($event, $log_path, $options['syslog']);
+        $peer = (string) ($event['peer'] ?? '');
+        if (!isset($peers[$peer])) {
+            return;
+        }
+        if ($event['event'] === 'ax25_link_connected') {
+            $forwarding_history[$peer]['connected_at'] = time();
+        } elseif ($event['event'] === 'packet_fbb_inbound_message_committed'
+            || ($event['event'] === 'packet_fbb_outbound_message_finished' && ($event['result'] ?? '') === 'forwarded')) {
+            $forwarding_history[$peer]['transferred_at'] = time();
+            $forwarding_history[$peer]['direction'] = $event['event'] === 'packet_fbb_inbound_message_committed' ? 'received' : 'sent';
+        }
     };
     $send_fbb_text = static function (string $peer_call, string $text) use ($link_engine, $log_link_event): bool {
         if (!$link_engine->sendApplication($peer_call, $text)) {
@@ -940,6 +953,7 @@ function cm_fido_axip_run(array $options): int
     $scheduled_peers = $fbb_forwarder->scheduledPeers($forwarding_routes, $peer_calls);
     $last_forwarding_routes_refresh = time();
     $last_forwarder_tick = 0.0;
+    $last_forwarding_status = 0;
     $terminal_path = getenv('CM_FIDO_PORT1_TERMINAL_SOCKET');
     $terminal_bridge = null;
     if (is_string($terminal_path) && $terminal_path !== '') {
@@ -1218,6 +1232,14 @@ function cm_fido_axip_run(array $options): int
         if ($monotonic_now - $last_forwarder_tick >= 5.0) {
             $last_forwarder_tick = $monotonic_now;
             $fbb_forwarder->tick($forwarding_routes, $link_engine, $peer_calls, $send_link_frame, $terminal_bridge !== null ? $terminal_bridge->reservedPeers() : []);
+        }
+        if ($now - $last_forwarding_status >= 10) {
+            update_option('cm_fido_packet_forwarding_status', [
+                'published_at' => $now,
+                'history' => $forwarding_history,
+                'partners' => $fbb_forwarder->partnerStatus($forwarding_routes, $peer_calls, $link_engine, $fbb_receiver, $now),
+            ], false);
+            $last_forwarding_status = $now;
         }
         if ($route_engine->revision() !== $nodes_route_revision) {
             $nodes_route_revision = $route_engine->revision();
