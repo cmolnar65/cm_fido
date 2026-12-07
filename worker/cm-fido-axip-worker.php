@@ -1452,7 +1452,14 @@ function cm_fido_axip_run(array $options): int
         $link_engine->tick($send_link_frame, $log_link_event, $peer_calls, $scheduled_peers + $unavailable_tcp);
         if ($monotonic_now - $last_forwarder_tick >= 5.0) {
             $last_forwarder_tick = $monotonic_now;
-            $fbb_forwarder->tick($forwarding_routes, $link_engine, $peer_calls, $send_link_frame, ($terminal_bridge !== null ? $terminal_bridge->reservedPeers() : []) + $unavailable_tcp);
+            $fbb_forwarder->tick(
+                $forwarding_routes,
+                $link_engine,
+                $peer_calls,
+                $send_link_frame,
+                ($terminal_bridge !== null ? $terminal_bridge->reservedPeers() : []) + $unavailable_tcp,
+                [$fbb_receiver, 'hasActiveConversation']
+            );
         }
         if ($transit !== null) {
             $busy = $fbb_forwarder->activePeers() + $unavailable_tcp;
