@@ -1008,7 +1008,7 @@ final class CM_FIDO_Packet_Bulletins
         foreach ($rows as $row) {
             $number = (int) $row->message_number;
             $date = self::format_received((string) $row->received_at);
-            echo '<li class="cm-fido-message-row cm-fido-echo-list-row cm-fido-echo-single-row"><span class="cm-fido-echo-message-number">' . esc_html(sprintf(__('Msg #%s', 'cm-fido'), number_format_i18n($number))) . '</span><a class="cm-fido-message-subject" href="' . esc_url(self::message_url($tag, $number)) . '"><span class="cm-fido-echo-subject-text">' . esc_html($row->subject !== '' ? (string) $row->subject : __('(no subject)', 'cm-fido')) . '</span></a><time class="cm-fido-message-date" datetime="' . esc_attr(gmdate('c', strtotime((string) $row->received_at . ' UTC'))) . '">' . esc_html($date) . '</time><span class="cm-fido-echo-sender" title="' . esc_attr((string) $row->from_field) . '">' . esc_html((string) $row->from_field) . '</span></li>';
+            echo '<li class="cm-fido-message-row cm-fido-echo-list-row cm-fido-echo-single-row"><span class="cm-fido-echo-message-number">' . esc_html(sprintf(__('Msg #%s', 'cm-fido'), number_format_i18n($number))) . '</span><a class="cm-fido-message-subject" href="' . esc_url(self::message_url($tag, $number)) . '"><span class="cm-fido-echo-subject-text">' . esc_html(self::display_bulletin_subject((string) $row->subject)) . '</span></a><time class="cm-fido-message-date" datetime="' . esc_attr(gmdate('c', strtotime((string) $row->received_at . ' UTC'))) . '">' . esc_html($date) . '</time><span class="cm-fido-echo-sender" title="' . esc_attr((string) $row->from_field) . '">' . esc_html((string) $row->from_field) . '</span></li>';
         }
         echo '</ul>';
         if ($page > 1 || count($rows) === self::PAGE_SIZE) {
@@ -1023,6 +1023,13 @@ final class CM_FIDO_Packet_Bulletins
         }
     }
 
+    private static function display_bulletin_subject(string $subject): string
+    {
+        return $subject === '' || preg_match('/^R:\d{6}\/\d{4}/i', $subject)
+            ? __('(no subject)', 'cm-fido')
+            : $subject;
+    }
+
     private static function render_message($area, $message): void
     {
         $tag = (string) $area->area_tag;
@@ -1031,7 +1038,7 @@ final class CM_FIDO_Packet_Bulletins
             echo '<div class="cm-fido-mail-empty">' . esc_html__('That bulletin message is not available.', 'cm-fido') . '</div>';
             return;
         }
-        $subject = (string) $message->subject !== '' ? (string) $message->subject : __('(no subject)', 'cm-fido');
+        $subject = self::display_bulletin_subject((string) $message->subject);
         echo '<article class="cm-fido-message-view"><header><p class="cm-fido-field-label">' . esc_html($tag . ' · #' . (int) $message->message_number) . '</p><h1>' . esc_html($subject) . '</h1><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'cm-fido'), (string) $message->from_field, (string) $message->message_date)) . '</p></header>';
         echo '<dl class="cm-fido-message-meta"><div><dt>' . esc_html__('Received', 'cm-fido') . '</dt><dd>' . esc_html(self::format_received((string) $message->received_at)) . '</dd></div><div><dt>' . esc_html__('Area', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->to_area) . '</dd></div><div><dt>' . esc_html__('BID', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->bid_key) . '</dd></div>';
         if ((string) $message->source_map_peer !== '') {

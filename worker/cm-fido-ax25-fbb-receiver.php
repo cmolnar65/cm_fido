@@ -626,6 +626,10 @@ final class CM_FIDO_AX25_FBB_Receiver
                             'decoded_bytes' => strlen($decoded),
                         ]);
                     }
+                    if (($proposal['type'] ?? '') === 'B' && empty($proposal['b2'])) {
+                        // Classic FBB carries the title in the binary header, outside the compressed body.
+                        $proposal['binary_subject'] = trim((string) ($state['binary_title'] ?? ''));
+                    }
                     if (!$this->storeCompletedMessage($proposal, $decoded, $peerCall)) {
                         ($this->log)(['event' => 'packet_fbb_message_store_failed', 'peer' => $peerCall, 'message_type' => (string) ($proposal['type'] ?? '')]);
                         $this->rejectCurrentTransfer($state, $peerCall, 'storage_failed');
@@ -753,11 +757,17 @@ final class CM_FIDO_AX25_FBB_Receiver
         if (!in_array($type, ['B', 'P', 'T'], true)) {
             return false;
         }
+        [$subject, $body] = !empty($proposal['b2'])
+            ? [(string) ($proposal['subject'] ?? ''), (string) ($proposal['body'] ?? '')]
+            : self::splitSubject($rawMessage);
+        if (isset($proposal['binary_subject'])) {
+            $subject = wp_check_invalid_utf8($proposal['binary_subject'], true);
+            $body = $rawMessage;
+        }
         if ($bidKey === '') {
             if ($type !== 'B') {
                 return false;
             }
-            [$subject, $body] = self::splitSubject($rawMessage);
             $quarantined = $wpdb->insert(CM_FIDO_Packet_Bulletins::quarantine_table(), [
                 'message_type' => $type,
                 'bid' => '',
@@ -784,9 +794,6 @@ final class CM_FIDO_AX25_FBB_Receiver
             ($this->log)(['event' => 'packet_fbb_missing_bid_quarantined', 'peer' => $peerCall, 'message_type' => $type]);
             return true;
         }
-        [$subject, $body] = !empty($proposal['b2'])
-            ? [(string) ($proposal['subject'] ?? ''), (string) ($proposal['body'] ?? '')]
-            : self::splitSubject($rawMessage);
         $destination = explode('@', strtoupper(trim((string) ($proposal['to'] ?? ''))), 2)[0];
         $whitePages = $destination === 'WP' && in_array($type, ['P', 'B'], true);
         $privateUpdate = false;
@@ -975,8 +982,13 @@ final class CM_FIDO_AX25_FBB_Receiver
                     throw new RuntimeException('Stored B2 envelope is not a bulletin.');
                 }
             } else {
-                [$proposal['subject'], $proposal['body']] = self::splitSubject($rawMessage);
-                $proposal['raw_headers'] = self::extractHeaderText((string) $proposal['body']);
+                [$firstLine, $body] = self::splitSubject($rawMessage);
+                // Older senders can repeat the title at the start of the payload.
+                // A routing line belongs to the body even if an older import used it as the subject.
+                $legacyTitle = $firstLine !== '' && $firstLine === (string) ($row['subject'] ?? '')
+                    && !preg_match('/^R:\d{6}\/\d{4}/i', $firstLine);
+                $proposal['body'] = $legacyTitle ? $body : $rawMessage;
+                $proposal['raw_headers'] = self::extractHeaderText($proposal['body']);
             }
             $proposal['from'] = (string) ($row['from_field'] ?? ($proposal['from'] ?? ''));
             $proposal['to'] = (string) ($row['to_field'] ?? ($proposal['to'] ?? ''));
