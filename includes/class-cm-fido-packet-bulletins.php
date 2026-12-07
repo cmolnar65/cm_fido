@@ -15,7 +15,7 @@ require_once __DIR__ . '/class-cm-fido-axip-spool-control.php';
 
 final class CM_FIDO_Packet_Bulletins
 {
-    private const DB_VERSION = '4';
+    private const DB_VERSION = '5';
     private const DB_VERSION_OPTION = 'cm_fido_packet_mail_db_version';
     private const ROUTE_VERSION = '2';
     private const ROUTE_VERSION_OPTION = 'cm_fido_packet_bulletin_route_version';
@@ -71,6 +71,7 @@ final class CM_FIDO_Packet_Bulletins
         if (!is_array($settings) || empty($settings['enable_packet_mail'])) {
             return;
         }
+        self::backfill_bulletin_dates();
         $routes = class_exists('CM_FIDO_Packet_Mail_Settings')
             ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes()
             : [];
@@ -943,6 +944,87 @@ final class CM_FIDO_Packet_Bulletins
         return home_url('/cm-fido/packet/bulletins/' . rawurlencode($tag) . '/' . $number . '/');
     }
 
+    /** Resolve an effective UTC date while preserving the local receipt date. */
+    public static function bulletin_date_fields(string $date, string $routingBody, string $received): array
+    {
+        $utc = new DateTimeZone('UTC');
+        $parse = static function (string $format, string $value) use ($utc): ?DateTimeImmutable {
+            $parsed = DateTimeImmutable::createFromFormat('!' . $format, $value, $utc);
+            return $parsed !== false && $parsed->format($format) === $value ? $parsed : null;
+        };
+
+        $date = trim(str_replace("\0", '', $date));
+        foreach (['Y/m/d H:i', 'Y/m/d H:i:s', 'd M y H:i:s \U\T\C'] as $format) {
+            $posted = $parse($format, $date);
+            if ($posted !== null && (int) $posted->format('Y') >= 1000) {
+                return ['message_date_utc' => $posted->format('Y-m-d H:i:s'), 'message_date_source' => 'message'];
+            }
+        }
+
+        $oldest = null;
+        $receiptYear = (int) substr($received, 0, 4);
+        foreach (preg_split('/\r\n|\n|\r/', ltrim($routingBody, "\r\n")) ?: [] as $line) {
+            if (stripos($line, 'R:') !== 0) {
+                break;
+            }
+            if (!preg_match('/^R:\s*(\d{2}|\d{4})(\d{4})\/(\d{4})Z(?=\s|@|$)/i', $line, $match)) {
+                continue;
+            }
+            $year = (int) $match[1];
+            if (strlen($match[1]) === 2) {
+                $year += intdiv($receiptYear, 100) * 100;
+                if ($year > $receiptYear + 1) {
+                    $year -= 100;
+                }
+            }
+            $hop = $year >= 1000 ? $parse('Ymd Hi', sprintf('%04d%s %s', $year, $match[2], $match[3])) : null;
+            if ($hop !== null && ($oldest === null || $hop < $oldest)) {
+                $oldest = $hop;
+            }
+        }
+        return $oldest !== null
+            ? ['message_date_utc' => $oldest->format('Y-m-d H:i:s'), 'message_date_source' => 'routing']
+            : ['message_date_utc' => $received, 'message_date_source' => 'received'];
+    }
+
+    private static function backfill_bulletin_dates(?int $areaId = null): void
+    {
+        global $wpdb;
+        $table = self::bulletins_table();
+        $filter = $areaId === null ? '' : $wpdb->prepare(' AND area_id = %d', $areaId);
+        $rows = $wpdb->get_results(
+            "SELECT id, subject, message_date, raw_message, received_at FROM {$table}
+             WHERE message_date_utc IS NULL{$filter} ORDER BY id LIMIT 100",
+            ARRAY_A
+        );
+        foreach ((array) $rows as $row) {
+            $raw = ltrim((string) $row['raw_message'], "\r\n");
+            $firstLine = substr($raw, 0, strcspn($raw, "\r\n"));
+            $headers = preg_split('/\r\n\r\n|\n\n|\r\r/', $raw, 2)[0];
+            $isB2 = preg_match('/^MID\s*:/im', $headers) && preg_match('/^TYPE\s*:/im', $headers)
+                && preg_match('/^BODY\s*:/im', $headers);
+            if (stripos($firstLine, 'R:') !== 0 && trim($firstLine) === (string) $row['subject']) {
+                $raw = substr($raw, strlen($firstLine));
+            }
+            $wpdb->update($table, self::bulletin_date_fields(
+                (string) $row['message_date'],
+                $isB2 ? '' : $raw,
+                (string) $row['received_at']
+            ), ['id' => (int) $row['id'], 'message_date_utc' => null]);
+        }
+    }
+
+    private static function bulletin_date_label(string $source): string
+    {
+        if ($source === 'message') {
+            return __('Posted', 'cm-fido');
+        }
+        if ($source === 'routing') {
+            return __('Earliest routing date', 'cm-fido');
+        }
+        return __('Received', 'cm-fido');
+    }
+
     private static function format_received(string $received_at): string
     {
         if ($received_at === '' || strtotime($received_at . ' UTC') === false) {
@@ -987,15 +1069,16 @@ final class CM_FIDO_Packet_Bulletins
     {
         global $wpdb;
         $page = max(1, absint(get_query_var('cm_fido_bulletin_page')));
+        self::backfill_bulletin_dates((int) $area->id);
         $rows = $wpdb->get_results($wpdb->prepare(
-            'SELECT id,message_number,from_field,subject,received_at FROM ' . self::bulletins_table() . ' WHERE area_id=%d ORDER BY message_number DESC LIMIT %d OFFSET %d',
+            'SELECT id,message_number,from_field,subject,received_at,message_date_utc,message_date_source FROM ' . self::bulletins_table() . ' WHERE area_id=%d ORDER BY COALESCE(message_date_utc,received_at) DESC, message_number DESC LIMIT %d OFFSET %d',
             (int) $area->id,
             self::PAGE_SIZE,
             ($page - 1) * self::PAGE_SIZE
         ));
         $tag = (string) $area->area_tag;
         echo '<a class="cm-fido-mail-back" href="' . esc_url(self::areas_url()) . '">← ' . esc_html__('All bulletin areas', 'cm-fido') . '</a>';
-        echo '<header class="cm-fido-mail-heading"><div class="cm-fido-mail-title-row"><div><span class="cm-fido-field-label">' . esc_html($tag) . '</span><h1>' . esc_html($area->display_name !== '' ? (string) $area->display_name : $tag) . '</h1></div></div><p>' . esc_html__('Public packet bulletins, newest first.', 'cm-fido') . '</p></header>';
+        echo '<header class="cm-fido-mail-heading"><div class="cm-fido-mail-title-row"><div><span class="cm-fido-field-label">' . esc_html($tag) . '</span><h1>' . esc_html($area->display_name !== '' ? (string) $area->display_name : $tag) . '</h1></div></div><p>' . esc_html__('Public packet bulletins, newest message date first.', 'cm-fido') . '</p></header>';
         if (self::current_user_can_compose_bulletins()) {
             $compose_url = add_query_arg('area', $tag, home_url('/cm-fido/packet/bulletins/compose/'));
             echo '<p><a class="cm-fido-mail-button" href="' . esc_url($compose_url) . '">' . esc_html__('Compose a bulletin in this area', 'cm-fido') . '</a></p>';
@@ -1007,8 +1090,10 @@ final class CM_FIDO_Packet_Bulletins
         echo '<ul class="cm-fido-message-list">';
         foreach ($rows as $row) {
             $number = (int) $row->message_number;
-            $date = self::format_received((string) $row->received_at);
-            echo '<li class="cm-fido-message-row cm-fido-echo-list-row cm-fido-echo-single-row"><span class="cm-fido-echo-message-number">' . esc_html(sprintf(__('Msg #%s', 'cm-fido'), number_format_i18n($number))) . '</span><a class="cm-fido-message-subject" href="' . esc_url(self::message_url($tag, $number)) . '"><span class="cm-fido-echo-subject-text">' . esc_html(self::display_bulletin_subject((string) $row->subject)) . '</span></a><time class="cm-fido-message-date" datetime="' . esc_attr(gmdate('c', strtotime((string) $row->received_at . ' UTC'))) . '">' . esc_html($date) . '</time><span class="cm-fido-echo-sender" title="' . esc_attr((string) $row->from_field) . '">' . esc_html((string) $row->from_field) . '</span></li>';
+            $dateUtc = (string) ($row->message_date_utc ?? $row->received_at);
+            $date = self::format_received($dateUtc);
+            $dateLabel = self::bulletin_date_label((string) ($row->message_date_source ?? ''));
+            echo '<li class="cm-fido-message-row cm-fido-echo-list-row cm-fido-echo-single-row"><span class="cm-fido-echo-message-number">' . esc_html(sprintf(__('Msg #%s', 'cm-fido'), number_format_i18n($number))) . '</span><a class="cm-fido-message-subject" href="' . esc_url(self::message_url($tag, $number)) . '"><span class="cm-fido-echo-subject-text">' . esc_html(self::display_bulletin_subject((string) $row->subject)) . '</span></a><time class="cm-fido-message-date" datetime="' . esc_attr(gmdate('c', strtotime($dateUtc . ' UTC'))) . '" title="' . esc_attr($dateLabel) . '">' . esc_html($date) . '</time><span class="cm-fido-echo-sender" title="' . esc_attr((string) $row->from_field) . '">' . esc_html((string) $row->from_field) . '</span></li>';
         }
         echo '</ul>';
         if ($page > 1 || count($rows) === self::PAGE_SIZE) {
@@ -1039,8 +1124,12 @@ final class CM_FIDO_Packet_Bulletins
             return;
         }
         $subject = self::display_bulletin_subject((string) $message->subject);
-        echo '<article class="cm-fido-message-view"><header><p class="cm-fido-field-label">' . esc_html($tag . ' · #' . (int) $message->message_number) . '</p><h1>' . esc_html($subject) . '</h1><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'cm-fido'), (string) $message->from_field, (string) $message->message_date)) . '</p></header>';
+        echo '<article class="cm-fido-message-view"><header><p class="cm-fido-field-label">' . esc_html($tag . ' · #' . (int) $message->message_number) . '</p><h1>' . esc_html($subject) . '</h1><p>' . esc_html(sprintf(__('From %s', 'cm-fido'), (string) $message->from_field)) . '</p></header>';
         echo '<dl class="cm-fido-message-meta"><div><dt>' . esc_html__('Received', 'cm-fido') . '</dt><dd>' . esc_html(self::format_received((string) $message->received_at)) . '</dd></div><div><dt>' . esc_html__('Area', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->to_area) . '</dd></div><div><dt>' . esc_html__('BID', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->bid_key) . '</dd></div>';
+        if (!empty($message->message_date_utc) && in_array($message->message_date_source, ['message', 'routing'], true)) {
+            echo '<div><dt>' . esc_html(self::bulletin_date_label($message->message_date_source))
+                . '</dt><dd>' . esc_html(self::format_received($message->message_date_utc)) . '</dd></div>';
+        }
         if ((string) $message->source_map_peer !== '') {
             echo '<div><dt>' . esc_html__('Source peer', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->source_map_peer) . '</dd></div>';
         }
@@ -1493,7 +1582,7 @@ final class CM_FIDO_Packet_Bulletins
                 'source_bbs' => $from_call,
                 'received_at' => $now,
                 'created_at' => $now,
-            ]);
+            ] + self::bulletin_date_fields((string) ($message['message_date'] ?? ''), '', $now));
             if ($bulletin_inserted !== 1) {
                 $wpdb->query('ROLLBACK');
                 return new WP_Error('packet_bulletin_store_failed', __('The bulletin could not be stored in its area.', 'cm-fido'));
@@ -1691,6 +1780,8 @@ final class CM_FIDO_Packet_Bulletins
             at_route varchar(255) NOT NULL DEFAULT '',
             subject varchar(255) NOT NULL DEFAULT '',
             message_date varchar(64) NOT NULL DEFAULT '',
+            message_date_utc datetime DEFAULT NULL,
+            message_date_source varchar(8) NOT NULL DEFAULT '',
             body longtext NOT NULL,
             raw_headers longtext NOT NULL,
             raw_message longblob NOT NULL,
@@ -1702,6 +1793,7 @@ final class CM_FIDO_Packet_Bulletins
             UNIQUE KEY area_message_number (area_id,message_number),
             UNIQUE KEY bulletin_bid (bid_key),
             KEY area_received (area_id,received_at),
+            KEY message_date_backfill (message_date_utc,id),
             KEY area_subject (area_id,subject(100))
         ) {$collate};");
 

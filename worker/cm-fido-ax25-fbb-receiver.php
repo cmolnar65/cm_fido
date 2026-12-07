@@ -1153,7 +1153,11 @@ final class CM_FIDO_AX25_FBB_Receiver
                 'source_bbs' => self::limit($sourceBbs, 32),
                 'received_at' => (string) ($row['received_at'] ?? $now),
                 'created_at' => $now,
-            ]);
+            ] + CM_FIDO_Packet_Bulletins::bulletin_date_fields(
+                (string) ($proposal['message_date'] ?? ''),
+                $looksLikeB2 ? '' : (string) ($proposal['body'] ?? ''),
+                (string) ($row['received_at'] ?? $now)
+            ));
             if ($inserted !== 1) {
                 throw new RuntimeException('Could not store bulletin.');
             }
