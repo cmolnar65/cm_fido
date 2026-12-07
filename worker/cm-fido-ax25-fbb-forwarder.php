@@ -12,7 +12,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
     private array $disconnectWhenIdle = [];
     private array $unsupportedSettingsLogged = [];
     private string $bbsCall;
-    private string $sid;
+    private string $sidPrefix;
     private CM_FIDO_FBB_Encoder $encoder;
     private $sendText;
     private $log;
@@ -30,7 +30,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
         $this->encoder = new CM_FIDO_FBB_Encoder();
         $config = get_option('cm_fido_packet_mail_config', []);
         $node = strtoupper(trim((string) ($config['nodecall'] ?? '')));
-        $this->sid = '[CMFIDO-' . substr($node !== '' ? $node : 'PACKET', 0, 10) . '-B2F]';
+        $this->sidPrefix = '[CMFIDO-' . substr($node !== '' ? $node : 'PACKET', 0, 10) . '-';
         $saved = get_option('cm_fido_packet_forwarding_runtime', []);
         $this->lastAttempt = is_array($saved) ? $saved : [];
     }
@@ -38,6 +38,12 @@ final class CM_FIDO_AX25_FBB_Forwarder
     public function activePeers(): array
     {
         return $this->sessions;
+    }
+
+    public function reverseFormats(string $peer): ?array
+    {
+        $state = $this->sessions[$peer] ?? [];
+        return ($state['phase'] ?? '') === 'reverse_receive' ? $state['formats'] : null;
     }
 
     /** Check the independent forwarding and reverse poll schedules. */
@@ -102,7 +108,12 @@ final class CM_FIDO_AX25_FBB_Forwarder
             }
             unset($this->pollDeferrals[$peer]);
 
+            $binary = !empty($route['allow_binary']);
             $this->sessions[$peer] = [
+                'formats' => [
+                    'FA' => $binary && !empty($route['use_b1']),
+                    'FC' => $binary && !empty($route['use_b2']),
+                ],
                 'partner' => $route,
                 'message' => $message,
                 'reverse_due' => $reverseDue,
@@ -321,12 +332,15 @@ final class CM_FIDO_AX25_FBB_Forwarder
             }
             if ($state['phase'] === 'waiting_prompt' && (($line === '>' && $state['remote_sid'] !== '')
                 || preg_match('/^(?:[A-Z0-9-]{1,9}\s+)?de\s+[A-Z0-9-]{1,9}(?:\s+BBS)?>/i', $line))) {
-                if (!(($this->sendText)($peer, $this->sid . "\r"))) {
+                $formats = $state['formats'];
+                $flags = $formats['FC'] ? 'B2F' : ($formats['FA'] ? 'B1F' : 'F');
+                $sid = $this->sidPrefix . $flags . ']';
+                if (!(($this->sendText)($peer, $sid . "\r"))) {
                     unset($state);
                     $this->fail($peer, 'sid_send_failed');
                     return true;
                 }
-                ($this->log)(['event' => 'packet_fbb_outbound_mailbox_ready', 'peer' => $peer]);
+                ($this->log)(['event' => 'packet_fbb_outbound_mailbox_ready', 'peer' => $peer, 'local_sid' => $sid, 'remote_sid' => $state['remote_sid']]);
                 $this->sendProposal($peer, $state);
                 continue;
             }
@@ -417,7 +431,6 @@ final class CM_FIDO_AX25_FBB_Forwarder
             $this->finishSending($peer, $state);
             return;
         }
-        $route = $state['partner'];
         $raw = (string) $row->raw_message;
         $bid = strtoupper((string) $row->bid_key);
         $type = (string) $row->message_type;
@@ -431,8 +444,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
             return;
         }
         $sid = strtoupper((string) $state['remote_sid']);
-        $b2 = !empty($route['allow_binary']) && !empty($route['use_b2']) && strpos($sid, 'B2') !== false;
-        $b1 = !empty($route['allow_binary']) && !empty($route['use_b1']) && (strpos($sid, 'B1') !== false || strpos($sid, 'B2') !== false);
+        $b2 = $state['formats']['FC'] && strpos($sid, 'B2') !== false;
+        $b1 = $state['formats']['FA'] && (strpos($sid, 'B1') !== false || strpos($sid, 'B2') !== false);
         if (!$b2 && (strlen($from) > 6 || strlen($to) > 6 || strlen($at) > 40)) {
             $this->deferMessage($row, 'fbb_header_field_too_long');
             ($this->sendText)($peer, "FQ\r");

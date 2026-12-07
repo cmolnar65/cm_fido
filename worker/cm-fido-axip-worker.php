@@ -1332,8 +1332,9 @@ function cm_fido_axip_run(array $options): int
                     // An outbound FBB session owns its peer's text response.
                     // Pass reverse proposals and binary records to the receive
                     // state machine so simultaneous/reverse mail stays intact.
+                    $formats = $fbb_forwarder->reverseFormats($peer_call);
                     if (!$fbb_forwarder->handleInformation($peer_call, $information)) {
-                        $fbb_handled_ids = array_merge($fbb_handled_ids, $fbb_receiver->handleInformation($peer_call, $information, $queue_id));
+                        $fbb_handled_ids = array_merge($fbb_handled_ids, $fbb_receiver->handleInformation($peer_call, $information, $queue_id, $formats));
                     }
                 };
                 $was_connected = $link_engine->isConnected($callsign);
@@ -1350,8 +1351,9 @@ function cm_fido_axip_run(array $options): int
                     && $fbb_forwarder->matchesNetrom($callsign, substr((string) $frame['frame'], 16))) {
                     $on_netrom = static function (string $peer_call, string $information) use ($fbb_forwarder, $fbb_receiver, $queue_id, &$fbb_handled_ids): void {
                         $text = $fbb_forwarder->receiveNetrom($peer_call, $information);
+                        $formats = $fbb_forwarder->reverseFormats($peer_call);
                         if ($text !== '' && !$fbb_forwarder->handleInformation($peer_call, $text)) {
-                            $fbb_handled_ids = array_merge($fbb_handled_ids, $fbb_receiver->handleInformation($peer_call, $text, $queue_id));
+                            $fbb_handled_ids = array_merge($fbb_handled_ids, $fbb_receiver->handleInformation($peer_call, $text, $queue_id, $formats));
                         }
                     };
                 } elseif (isset($transit_peers[$callsign])) {
