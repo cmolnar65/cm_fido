@@ -741,10 +741,14 @@ function cm_fido_axip_cleanup_spool(string $spool, string $local_call, int $now 
         }
     }
     foreach (glob($spool . '/*.json') ?: [] as $path) {
-        if (substr($path, -15) === '.processed.json') {
+        if (!preg_match('/^[0-9]{14}-[a-f0-9]{16}\.json$/D', basename($path))
+            || is_link($path) || !is_file($path)) {
             continue;
         }
-        $bytes = @file_get_contents($path);
+        $bytes = @file_get_contents($path, false, null, 65537);
+        if (!is_string($bytes) || strlen($bytes) > 65536) {
+            continue;
+        }
         $record = is_string($bytes) ? json_decode($bytes, true) : null;
         if (!is_array($record)) {
             continue;
@@ -755,7 +759,16 @@ function cm_fido_axip_cleanup_spool(string $spool, string $local_call, int $now 
             continue;
         }
         $receivedAt = strtotime((string) ($record['received_at'] ?? ''));
-        if ($receivedAt !== false && $now - $receivedAt >= 86400 && cm_fido_axip_legacy_record_is_handled($record, $local_call) && @unlink($path)) {
+        $frame = base64_decode((string) ($record['frame_base64'] ?? ''), true);
+        $disposable = is_string($frame) && CM_FIDO_AXIP_Spool_Control::is_disposable(
+            $frame,
+            (int) ($record['control'] ?? -1),
+            (int) ($record['address_count'] ?? (2 + count((array) ($record['digipeaters'] ?? [])))),
+            (string) ($record['destination'] ?? ''),
+            $local_call
+        );
+        if (($disposable || ($receivedAt !== false && $now - $receivedAt >= 86400
+            && cm_fido_axip_legacy_record_is_handled($record, $local_call))) && @unlink($path)) {
             $removed['legacy']++;
         }
     }

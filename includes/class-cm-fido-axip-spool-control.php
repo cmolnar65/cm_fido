@@ -15,7 +15,27 @@ final class CM_FIDO_AXIP_Spool_Control
             return true;
         }
 
-        if (($control & 0x01) !== 0 || strlen($frame) !== 272 || ord($frame[15]) !== 0xCF) {
+        if (($control & 0x01) !== 0 || strlen($frame) < 36 || ord($frame[15]) !== 0xCF) {
+            return false;
+        }
+
+        // NET/ROM transport controls have fixed lengths and no mailbox data.
+        // AX/IP strips the FCS before saving the frame.
+        $opcode = ord($frame[35]);
+        $length = strlen($frame);
+        switch ($opcode & 0x0F) {
+            case 1: // Connect request, optionally with the BPQ timeout.
+                return $opcode === 1 && in_array($length, [51, 53], true);
+            case 2: // Connect acknowledgment, optionally with the BPQ TTL.
+                return ($opcode & 0x7F) === 2 && in_array($length, [37, 38], true);
+            case 3: // Disconnect request.
+            case 4: // Disconnect acknowledgment.
+                return $opcode <= 4 && $length === 36;
+            case 6: // Information acknowledgment, with optional transport flags.
+                return ($opcode & 0x1F) === 6 && $length === 36;
+        }
+
+        if ($length !== 272) {
             return false;
         }
 
