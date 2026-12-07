@@ -39,7 +39,7 @@ final class CM_FIDO_Packet_Terminal_Activity
     public static function recordHeard(string $call, string $transport, int $heard): bool
     {
         if (!preg_match('/^[A-Z0-9]{1,6}(?:-[0-9]{1,2})?$/D', $call)
-            || !in_array($transport, ['Telnet', 'SSH', 'BPQTermTCP'], true)) {
+            || !in_array($transport, ['Telnet', 'SSH', 'BPQTermTCP', 'Web'], true)) {
             return false;
         }
         $result = self::mutate(self::heardPath(), static function (array &$state) use ($call, $transport, $heard): bool {

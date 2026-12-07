@@ -26,6 +26,7 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-mail-settings.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-bulletins.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-users.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-chat.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-web-terminal.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-white-pages.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-bpq-import.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-nodelist.php';
@@ -58,6 +59,7 @@ add_action('plugins_loaded', static function (): void {
     CM_FIDO_Packet_Bulletins::init();
     CM_FIDO_Packet_Users::init();
     CM_FIDO_Packet_Chat::init();
+    CM_FIDO_Web_Terminal::init();
     add_action('init', [CM_FIDO_Packet_White_Pages::class, 'install'], 1);
     add_action('wp_ajax_cm_fido_packet_white_pages', [CM_FIDO_Packet_White_Pages::class, 'search_ajax']);
     CM_FIDO_BPQ_Import::init();

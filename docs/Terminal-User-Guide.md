@@ -6,12 +6,15 @@ Use this guide when connected to a Fido For WordPress station. Type commands at 
 
 | Transport | How to connect |
 | --- | --- |
+| Web Terminal | Sign in to WordPress with an approved linked packet profile. Choose **Terminal** on the BBS home to open a new tab. Enter commands at the local node prompt and use **Disconnect**, `BYE`, or close the tab when finished. |
 | Telnet | Use the host and TCPPORT supplied by the station operator. Sign in with your imported packet callsign or approved linked WordPress username. Use the packet password or linked WordPress password, where configured. |
 | SSH | Use the host, SSH port, and key supplied by the operator. A mapped key opens the linked packet account. An unmapped key opens the guest menu. |
 | Interactive AX/IP | Connect to the station callsign using your packet client. Follow the station's login prompts when offered. |
 | BPQTermTCP | Use the station's FBBPORT in BPQTermTCP or QtTermTCP and sign in with your packet credentials. Use the client's Monitor menu for the Port 1 trace. |
 
 SSH encrypts the connection. Telnet and BPQTermTCP send credentials in cleartext. For server setup, see [Port 2 terminal services](../README.md#port-2-terminal-services) and [interactive login over AX/IP](../README.md#interactive-login-over-axip).
+
+In the web terminal, press Enter to send the command line and Ctrl-Z to end a draft when the menu supports it. It uses your existing WordPress sign-in. See [Web Terminal setup](INSTALL.md#optional-web-terminal) for station configuration.
 
 ## Find your way around
 
@@ -46,7 +49,7 @@ Use `?` or `HELP` for help in the current menu. In BBS, `AREA -` returns to pack
 | `STATS`, `S` | Summarize Port 1 peers, connected links, known nodes, accepted frames, and transmitted information frames. |
 | `MHEARD port [pattern]`, `MH port [pattern]`, `M port [pattern]` | Show time elapsed since a station was last heard, as days, hours, minutes, and seconds. |
 | `MHU port [pattern]` | Show the last-heard time in UTC. Both heard commands require a port with MHEARD enabled and accept `*` and `?`. Port 1 tracks heard packet stations. Port 2 tracks authenticated terminal callsigns and transports. KISS ports show recent stations from their persistent per-port logs. |
-| `MON port` | Over Telnet or SSH, show live frame headers on Port 1 or an enabled KISS port. Shows UTC, direction, callsigns, frame type, control byte, PID when present, and length. The feed pauses in BBS, FIDO, or a remote connection. |
+| `MON port` | Over Telnet, SSH, or the web terminal, show live frame headers on Port 1 or an enabled KISS port. Shows UTC, direction, callsigns, frame type, control byte, PID when present, and length. The feed pauses in BBS, FIDO, or a remote connection. |
 | `MON OFF`, `MON 0` | Stop the text monitor. |
 | `CONNECT [port] callsign-or-alias` | With no port, use Port 1 and its callsign or alias lookup. Specify an enabled transmit-capable KISS port and an exact callsign for a direct AX.25 connection. `C`, `CON`, and `NC` use the same handler. Use `/DISCONNECT` to cancel or return. |
 | `UNPROTO port [destination[,digipeaters]]` | Send unconnected UI frames on a KISS port where UNPROTO transmission is enabled. |

@@ -5,6 +5,7 @@ require_once __DIR__ . '/class-cm-fido-packet-terminal-session.php';
 require_once __DIR__ . '/class-cm-fido-packet-terminal-data.php';
 require_once __DIR__ . '/class-cm-fido-packet-terminal-activity.php';
 require_once __DIR__ . '/class-cm-fido-packet-terminal-auth.php';
+require_once __DIR__ . '/class-cm-fido-web-terminal-connection.php';
 
 const CM_FIDO_TELNET_IDLE_SECONDS = 900;
 
@@ -35,6 +36,7 @@ function cm_fido_telnet_log(bool $enabled, string $event, int $id = 0, ?string $
 function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $logging): void
 {
     $clients = [];
+    $webClients = [];
     $nextId = 0;
     $lastMonitorRead = 0;
     $monitorPath = getenv('CM_FIDO_PORT1_MONITOR') ?: dirname($station['status_path']) . '/ax25-monitor.json';
@@ -57,11 +59,32 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
             }
         }
 
+        foreach ($webClients as $key => $client) {
+            try {
+                $client['connection']->tick($now);
+            } catch (Throwable $error) {
+                $client['connection']->abort($now);
+                cm_fido_telnet_log($logging, 'terminal_web_session_error', $client['id']);
+            }
+            if ($client['connection']->finished($now)) {
+                $client['connection']->end();
+                fclose($client['socket']);
+                unset($webClients[$key]);
+                cm_fido_telnet_log($logging, 'terminal_closed_web', $client['id']);
+            }
+        }
+
         if ($now !== $lastMonitorRead) {
             $lastMonitorRead = $now;
             $snapshots = [];
-            foreach ($clients as $client) {
-                $session = $client['session'];
+            $sessions = array_column($clients, 'session');
+            foreach ($webClients as $client) {
+                $session = $client['connection']->session();
+                if ($session !== null) {
+                    $sessions[] = $session;
+                }
+            }
+            foreach ($sessions as $session) {
                 $port = $session->monitorPort();
                 if ($port === null) {
                     continue;
@@ -86,6 +109,14 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
                 $write[] = $client['socket'];
             }
         }
+        foreach ($webClients as $client) {
+            if ($client['connection']->wantsRead()) {
+                $read[] = $client['socket'];
+            }
+            if ($client['connection']->wantsWrite()) {
+                $write[] = $client['socket'];
+            }
+        }
         $except = null;
         if (@stream_select($read, $write, $except, 0, 250000) === false) {
             throw new RuntimeException('Could not wait for Port 2 socket activity.');
@@ -99,10 +130,21 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
                     continue;
                 }
                 stream_set_blocking($accepted, false);
-                if (count($clients) >= $limit) {
-                    @fwrite($accepted, $listenerType === 'telnet' ? "No Free Sessions\r\n" : "No Free Sessions\n");
+                if (count($clients) + count($webClients) >= $limit) {
+                    $reply = $listenerType === 'web' ? "HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+                        : ($listenerType === 'telnet' ? "No Free Sessions\r\n" : "No Free Sessions\n");
+                    @fwrite($accepted, $reply);
                     fclose($accepted);
                     cm_fido_telnet_log($logging, 'terminal_capacity_reached');
+                    continue;
+                }
+                if ($listenerType === 'web') {
+                    $webClients[(int) $accepted] = [
+                        'socket' => $accepted,
+                        'id' => ++$nextId,
+                        'connection' => new CM_FIDO_Web_Terminal_Connection($station, $now),
+                    ];
+                    cm_fido_telnet_log($logging, 'terminal_opened_web', $nextId);
                     continue;
                 }
                 $clients[(int) $accepted] = [
@@ -118,6 +160,21 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
                 continue;
             }
 
+            if (isset($webClients[(int) $socket])) {
+                $connection = $webClients[(int) $socket]['connection'];
+                $input = @fread($socket, 4096);
+                if ($input !== false && $input !== '') {
+                    try {
+                        $connection->receive($input, $now);
+                    } catch (Throwable $error) {
+                        $connection->abort($now);
+                        cm_fido_telnet_log($logging, 'terminal_web_input_error', $webClients[(int) $socket]['id']);
+                    }
+                } elseif ($input === false || feof($socket)) {
+                    $connection->abort($now);
+                }
+                continue;
+            }
             $client = $clients[(int) $socket];
             $session = $client['session'];
             $input = @fread($socket, 4096);
@@ -135,6 +192,10 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
         }
 
         foreach ($write as $socket) {
+            if (isset($webClients[(int) $socket])) {
+                $webClients[(int) $socket]['connection']->writeTo($socket, $now);
+                continue;
+            }
             $session = $clients[(int) $socket]['session'];
             if ($session->output === '') {
                 continue;
@@ -252,6 +313,22 @@ try {
         stream_set_blocking($sshListener, false);
         $listeners['ssh'] = $sshListener;
         fwrite(STDOUT, "Port 2 SSH bridge ready\n");
+    }
+    if (!empty($port['web_terminal'])) {
+        $webPort = filter_var(getenv('CM_FIDO_WEB_TERMINAL_PORT') ?: '8024', FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1, 'max_range' => 65535]]);
+        if ($webPort === false) {
+            fwrite(STDERR, "Web terminal unavailable: CM_FIDO_WEB_TERMINAL_PORT is invalid.\n");
+        } else {
+            $webListener = @stream_socket_server('tcp://127.0.0.1:' . $webPort, $errno, $error);
+            if ($webListener === false) {
+                fwrite(STDERR, 'Web terminal listener unavailable: ' . $error . "\n");
+            } else {
+                stream_set_blocking($webListener, false);
+                $listeners['web'] = $webListener;
+                fwrite(STDOUT, "Web terminal listening on 127.0.0.1:$webPort\n");
+            }
+        }
     }
     cm_fido_telnet_run($listeners, $station, $limit, !empty($port['logging']));
 } catch (Throwable $error) {

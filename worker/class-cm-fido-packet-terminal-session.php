@@ -95,6 +95,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private int $nextPresence = 0;
     private int $lastRecordedHeard = 0;
     private bool $awaitingIdentity;
+    private bool $web = false;
     private string $identity = '';
     private $remote = null;
     private string $remoteInput = '';
@@ -114,7 +115,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private ?string $terminalType = null;
     private string $telnetSubnegotiation = '';
 
-    public function __construct(array $station, bool $telnet = true, string $endpoint = '', bool $packet = false, bool $bpqTerm = false, string $initialApplication = '')
+    public function __construct(array $station, bool $telnet = true, string $endpoint = '', bool $packet = false, bool $bpqTerm = false, string $initialApplication = '', int $webUserId = 0)
     {
         $this->station = $station;
         $this->initialApplication = $initialApplication;
@@ -123,6 +124,20 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->bpqTerm = $bpqTerm;
         $this->endpoint = $endpoint;
         $this->lastInput = time();
+        if ($webUserId > 0) {
+            $this->web = true;
+            $this->awaitingIdentity = false;
+            $profile = CM_FIDO_Packet_Users::terminal_profile($webUserId);
+            if (!$profile) {
+                $this->closing = true;
+                return;
+            }
+            $this->userId = $webUserId;
+            $this->callsign = (string) $profile->callsign;
+            $this->expert = !empty($profile->expert);
+            $this->greet();
+            return;
+        }
         $this->awaitingIdentity = !$telnet && !$packet && !$bpqTerm;
         if ($telnet || $packet || $bpqTerm) {
             if ($telnet) {
@@ -1445,6 +1460,9 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function transportName(): string
     {
+        if ($this->web) {
+            return 'Web';
+        }
         return $this->packet ? 'AX/IP' : ($this->bpqTerm ? 'BPQTermTCP' : ($this->telnet ? 'Telnet' : 'SSH'));
     }
 

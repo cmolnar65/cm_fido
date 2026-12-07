@@ -152,6 +152,21 @@ sudo journalctl -u cm-fido-ssh -u cm-fido-telnet -n 50 --no-pager
 
 From a client with the matching private key, run `ssh -p 8022 cm-fido-terminal@example.com`, substituting your saved SSH port and hostname.
 
+### Optional Web Terminal
+
+1. In **CM-FidoPacket → Packet Mail → Port 2**, enable **Web Terminal** and save. The Terminal tile on the default BBS home opens `/cm-fido/terminal/` in a new tab. For a custom BBS home page, add a link to the same route and set it to open in a new tab.
+2. Restart `cm-fido-telnet`. The same worker starts a WebSocket listener on `127.0.0.1:8024`. It shares Port 2's **MAXSESSIONS**. Set `CM_FIDO_WEB_TERMINAL_PORT` in the worker's systemd environment if you need a different local port, and use the same port in the proxy rule.
+3. Add a WebSocket proxy rule to the site's **HTTPS** virtual host and reload the web server after validating its configuration. On Apache with `mod_proxy` and WebSocket proxy support, place this rule before any catch-all proxy rule:
+
+   ```apache
+   ProxyPass "/cm-fido/terminal/socket/" "ws://127.0.0.1:8024/cm-fido/terminal/socket/"
+   ```
+
+   On Debian-based Apache installations, the relevant modules can be enabled with `sudo a2enmod proxy proxy_http proxy_wstunnel`. Validate with `sudo apache2ctl configtest` and reload with `sudo systemctl reload apache2`. For a WordPress installation under a URL subdirectory, include that prefix on both sides of the rule. Forward the browser's `Origin` and `Cookie` headers, and ensure WordPress recognizes the externally served page as HTTPS.
+4. Sign in to WordPress with an approved linked packet profile and choose **Terminal** from `/cm-fido/`. The tab opens the local node prompt. Use **Disconnect**, `BYE`, or close the tab to release the session.
+
+The proxy is the browser entry point. Keep the worker bound to loopback. It accepts the WordPress session ticket only with the matching logged-in cookie and site origin. Check `sudo journalctl -u cm-fido-telnet -n 50 --no-pager` for the listener startup and terminal lifecycle events when Port 2 logging is enabled.
+
 ## 4. Open the required network paths and verify
 
 Open only the listeners you intend to reach. Apply the equivalent filter on your host and at any provider firewall or router. For example, on a UFW host where you intend to accept public BinkP and a Port 1 UDP listener at 10093:
@@ -182,7 +197,7 @@ Save the settings in WordPress first. Restart only the installed services that u
 | **Packet Mail** — Port 1 listener ports, MAPs, NET/ROM or INP3 options, AX.25 timers, or raw-IP settings | `cm-fido-axip`. If you also change a port name or heard setting displayed by the terminals, restart `cm-fido-telnet` as well. |
 | **Packet Mail** — shared station callsign, alias, welcome or information text, port labels, or MHEARD on either port | Both `cm-fido-axip` and `cm-fido-telnet` if installed. They each load settings for their terminal entry points. |
 | **Packet Mail** — KISS port cards, including Listen only and modem parameter settings | Restart `cm-fido-kiss` after saving. |
-| **Packet Mail** — Port 2 **TCPPORT**, **FBBPORT**, **MAXSESSIONS**, **LOGGING**, or **CloseOnDisconnect** | `cm-fido-telnet`. It also serves the local bridge used by SSH. |
+| **Packet Mail** — Port 2 **TCPPORT**, **FBBPORT**, **MAXSESSIONS**, **LOGGING**, **Web Terminal**, or **CloseOnDisconnect** | `cm-fido-telnet`. It also serves the local bridge used by SSH. |
 | **Packet Mail** — Packet Chat enabled or direct BBS or Chat destination callsigns | Restart `cm-fido-axip` and `cm-fido-telnet` where installed. Reconnect existing SSH terminal sessions. WordPress applies the chat setting on the next request. |
 | **Packet Mail** — BPQ Chat link mode, alias, or peer list | Restart `cm-fido-axip`. |
 | **Packet Mail** — **SSHPRT** | Re-run `setup-cm-fido-ssh.sh` without a key file after saving the port. It regenerates the dedicated SSH configuration and restarts both `cm-fido-telnet` and `cm-fido-ssh`. |
