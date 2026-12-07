@@ -617,6 +617,15 @@ final class CM_FIDO_AX25_FBB_Receiver
                         return;
                     }
                 } catch (Throwable $error) {
+                    ($this->log)([
+                        'event' => 'packet_fbb_decode_failed',
+                        'peer' => $peerCall,
+                        'format' => (string) ($proposal['format'] ?? ''),
+                        'bid' => (string) ($proposal['bid_key'] ?? ''),
+                        'encoded_bytes' => strlen($encoded),
+                        'expected_message_bytes' => (int) ($proposal['size'] ?? 0),
+                        'detail' => $error instanceof RuntimeException ? $error->getMessage() : get_class($error),
+                    ]);
                     $this->rejectCurrentTransfer($state, $peerCall, 'decode_or_validation_failed');
                     return;
                 }
@@ -713,7 +722,9 @@ final class CM_FIDO_AX25_FBB_Receiver
         $this->releaseReservations((array) ($state['proposals'] ?? []));
         ($this->log)(['event' => 'packet_fbb_transfer_rejected', 'peer' => $peerCall, 'reason' => $reason]);
         $this->sendLine($peerCall, "FQ\r");
+        $safeQueueIds = (array) ($state['safe_queue_ids'] ?? []);
         $state = $this->emptySession($peerCall);
+        $state['safe_queue_ids'] = $safeQueueIds;
     }
 
     private function storeCompletedMessage(array $proposal, string $rawMessage, string $peerCall): bool
