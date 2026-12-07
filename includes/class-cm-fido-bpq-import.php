@@ -298,18 +298,12 @@ final class CM_FIDO_BPQ_Import
             foreach ($identities as $identity) {
                 $linked = (int) ($identity->wordpress_user_id ?? 0);
                 $account = $linked > 0 ? get_userdata($linked) : false;
-                $flag_labels = [
-                    'excluded' => __('Excluded', 'cm-fido'), 'expert' => __('Expert', 'cm-fido'),
-                    'sysop_user' => __('SYSOP', 'cm-fido'), 'bbs_user' => __('BBS', 'cm-fido'),
-                    'redirect_to_rms' => __('Redirect to RMS', 'cm-fido'), 'pms_user' => __('PMS', 'cm-fido'),
-                    'permit_email' => __('Permit Email', 'cm-fido'), 'hold_messages' => __('Hold Messages', 'cm-fido'),
-                    'include_sysop_msgs_lm' => __('Include SYSOP messages in LM', 'cm-fido'),
-                    'dont_add_winlink' => __('Do not add Winlink flag', 'cm-fido'),
-                    'allow_sending_bulls' => __('Allow sending bulletins', 'cm-fido'), 'nts_mps' => __('NTS MPS', 'cm-fido'),
-                ];
+                $flag_labels = self::imported_flag_fields();
                 $active_flags = [];
-                foreach (self::profile_flags($identity->source_flags === null ? null : (int) $identity->source_flags) as $key => $enabled) {
-                    if ($enabled && isset($flag_labels[$key])) { $active_flags[] = $flag_labels[$key]; }
+                $word = self::low_flag_word($identity->source_flags === null ? null : (string) $identity->source_flags);
+                foreach ($flag_labels as [$bit, $label, $inverted]) {
+                    $enabled = (($word & $bit) !== 0) !== $inverted;
+                    if ($enabled) { $active_flags[] = $label; }
                 }
                 $edit_url = add_query_arg(['page' => 'cm-fido-packet-users', 'edit_bpq' => (int) $identity->id], admin_url('admin.php'));
                 echo '<tr><td><strong>' . esc_html((string) $identity->callsign) . '</strong><br /><a href="' . esc_url($edit_url) . '">' . esc_html__('Edit imported record', 'cm-fido') . '</a></td><td>' . esc_html((string) $identity->full_name) . '</td><td>' . esc_html((string) $identity->home_bbs) . '</td><td>' . esc_html((string) $identity->qra) . '</td><td>' . esc_html((string) $identity->postal_code) . '</td><td>' . esc_html($identity->source_flags === null ? '—' : (string) $identity->source_flags) . '</td><td>';
@@ -362,7 +356,7 @@ final class CM_FIDO_BPQ_Import
         } elseif ($notice === 'error') {
             echo '<div class="notice notice-error inline"><p>' . esc_html__('The imported BPQ user could not be saved. Check the callsign, account link, and field values.', 'cm-fido') . '</p></div>';
         }
-        echo '<p>' . esc_html__('Linking associates this imported packet identity with an existing WordPress account; it does not change the WordPress password. A callsign match to an existing Packet User profile is preselected as a suggestion.', 'cm-fido') . '</p>';
+        echo '<p>' . esc_html__('Linking associates this imported packet identity with an existing WordPress account; it does not change the WordPress password.', 'cm-fido') . '</p>';
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
         echo '<input type="hidden" name="action" value="cm_fido_bpq_save_identity" /><input type="hidden" name="identity_id" value="' . esc_attr((string) $identity_id) . '" />';
         wp_nonce_field('cm_fido_bpq_save_identity_' . $identity_id);
@@ -372,7 +366,7 @@ final class CM_FIDO_BPQ_Import
         self::editor_text_row('home_bbs', __('Home BBS', 'cm-fido'), (string) $identity->home_bbs, 128);
         self::editor_text_row('qra', __('QRA / Grid', 'cm-fido'), (string) $identity->qra, 16);
         self::editor_text_row('postal_code', __('ZIP / Postal Code', 'cm-fido'), (string) $identity->postal_code, 32);
-        echo '<tr><th scope="row"><label for="cm-fido-bpq-source-flags">' . esc_html__('BPQ source flags', 'cm-fido') . '</label></th><td><input class="regular-text" id="cm-fido-bpq-source-flags" name="source_flags" inputmode="numeric" value="' . esc_attr($identity->source_flags === null ? '' : (string) $identity->source_flags) . '" /><p class="description">' . esc_html__('The imported numeric LinBPQ flags value.', 'cm-fido') . '</p></td></tr>';
+        self::render_imported_flags($identity->source_flags === null ? null : (string) $identity->source_flags);
         echo '<tr><th scope="row"><label for="cm-fido-bpq-stats-total">' . esc_html__('Total statistics', 'cm-fido') . '</label></th><td><textarea class="large-text" rows="2" id="cm-fido-bpq-stats-total" name="stats_total">' . esc_textarea((string) ($identity->stats_total ?? '')) . '</textarea></td></tr>';
         echo '<tr><th scope="row"><label for="cm-fido-bpq-stats-last">' . esc_html__('Last session statistics', 'cm-fido') . '</label></th><td><textarea class="large-text" rows="2" id="cm-fido-bpq-stats-last" name="stats_last">' . esc_textarea((string) ($identity->stats_last ?? '')) . '</textarea></td></tr>';
         echo '<tr><th scope="row"><label for="cm-fido-bpq-new-password">' . esc_html__('Set BPQ password', 'cm-fido') . '</label></th><td><input class="regular-text" type="password" autocomplete="new-password" id="cm-fido-bpq-new-password" name="bpq_password" value="" /><p class="description">' . esc_html__('Leave blank to keep the current encrypted password. The existing password is never displayed.', 'cm-fido') . '</p></td></tr>';
@@ -386,14 +380,92 @@ final class CM_FIDO_BPQ_Import
             $label = (string) $account->display_name . ' (' . (string) $account->user_login . ')';
             if (is_object($other)) { $label .= ' — ' . sprintf(__('already linked to %s', 'cm-fido'), (string) $other->callsign); }
             $value = (int) $account->ID;
-            $selected = $selected_user_id > 0 ? $selected_user_id : $suggested_user_id;
-            echo '<option value="' . esc_attr((string) $value) . '"' . selected($selected, $value, false) . (is_object($other) ? ' disabled="disabled"' : '') . '>' . esc_html($label) . '</option>';
+            if ($value === $suggested_user_id && !$selected_user_id && !$other) {
+                $label .= ' — ' . __('Matching packet callsign', 'cm-fido');
+            }
+            echo '<option value="' . esc_attr((string) $value) . '"' . selected($selected_user_id, $value, false) . (is_object($other) ? ' disabled="disabled"' : '') . '>' . esc_html($label) . '</option>';
         }
         echo '</select><p class="description">' . esc_html__('Only one imported BPQ identity can be linked to each WordPress account.', 'cm-fido') . '</p></td></tr>';
         echo '<tr><th scope="row">' . esc_html__('Imported identity approval', 'cm-fido') . '</th><td><label><input type="checkbox" name="approved" value="1"' . checked(!empty($identity->approved), true, false) . ' /> ' . esc_html__('Approved for future packet login', 'cm-fido') . '</label></td></tr>';
         echo '</tbody></table>';
         submit_button(__('Save imported user', 'cm-fido'));
         echo '</form><p><a href="' . esc_url($back_url) . '">← ' . esc_html__('Back to Packet Users', 'cm-fido') . '</a></p></section>';
+    }
+
+    /** LinBPQ's persisted user flag bits, with the bulletin prohibition shown as permission. */
+    private static function imported_flag_fields(): array
+    {
+        return [
+            'bbs_user' => [0x00010, __('BBS', 'cm-fido'), false],
+            'expert' => [0x00004, __('Expert', 'cm-fido'), false],
+            'sysop_user' => [0x00008, __('SYSOP', 'cm-fido'), false],
+            'excluded' => [0x00001, __('Excluded', 'cm-fido'), false],
+            'pms_user' => [0x00800, __('PMS', 'cm-fido'), false],
+            'permit_email' => [0x01000, __('Permit Email', 'cm-fido'), false],
+            'hold_messages' => [0x02000, __('Hold Messages', 'cm-fido'), false],
+            'allow_sending_bulls' => [0x40000, __('Allow sending bulletins', 'cm-fido'), true],
+            'include_sysop_msgs_lm' => [0x08000, __('Include SYSOP messages in LM', 'cm-fido'), false],
+            'redirect_to_rms' => [0x00020, __('Redirect to RMS', 'cm-fido'), false],
+            'poll_rms' => [0x04000, __('Poll RMS', 'cm-fido'), false],
+            'rms_express_user' => [0x10000, __('Winlink Express User', 'cm-fido'), false],
+            'dont_add_winlink' => [0x20000, __('Do not add Winlink flag', 'cm-fido'), false],
+            'nts_mps' => [0x80000, __('NTS MPS', 'cm-fido'), false],
+            'aprs_mail_for' => [0x100000, __('Send APRS notification for new mail', 'cm-fido'), false],
+            'legacy_ggg' => [0x00002, 'F_GGG', false],
+            'legacy_bbb' => [0x00040, 'F_BBB', false],
+            'legacy_ccc' => [0x00080, 'F_CCC', false],
+            'legacy_ddd' => [0x00100, 'F_DDD', false],
+            'legacy_eee' => [0x00200, 'F_EEE', false],
+            'legacy_fff' => [0x00400, 'F_FFF', false],
+        ];
+    }
+
+    /** Read the low 32 bits without casting the stored unsigned bigint to a signed PHP integer. */
+    private static function low_flag_word(?string $flags): int
+    {
+        $word = 0;
+        foreach (str_split((string) $flags) as $digit) {
+            $word = ($word * 10 + (int) $digit) & 0xFFFFFFFF;
+        }
+        return $word;
+    }
+
+    private static function update_imported_flag_word(?string $original, int $word): ?string
+    {
+        $difference = $word - self::low_flag_word($original);
+        if ($difference === 0) {
+            return $original;
+        }
+
+        // Apply the low-word change using decimal chunks so the upper bits survive.
+        $prefix = (int) substr((string) $original, 0, -10);
+        $suffix = (int) substr((string) $original, -10) + $difference;
+        if ($suffix < 0) {
+            --$prefix;
+            $suffix += 10000000000;
+        } elseif ($suffix >= 10000000000) {
+            ++$prefix;
+            $suffix -= 10000000000;
+        }
+        return $prefix > 0 ? sprintf('%d%010d', $prefix, $suffix) : (string) $suffix;
+    }
+
+    private static function render_imported_flags(?string $stored): void
+    {
+        $word = self::low_flag_word($stored);
+        echo '<tr><th scope="row">' . esc_html__('BPQ user flags', 'cm-fido') . '</th><td><fieldset>';
+        echo '<legend class="screen-reader-text">' . esc_html__('BPQ user flags', 'cm-fido') . '</legend>';
+        echo '<input type="hidden" name="edit_bpq_flags" value="1" />';
+        foreach (self::imported_flag_fields() as $key => [$bit, $label, $inverted]) {
+            $enabled = (($word & $bit) !== 0) !== $inverted;
+            printf('<label><input type="checkbox" name="bpq_flags[%1$s]" value="1"%2$s /> %3$s</label><br />',
+                esc_attr($key), checked($enabled, true, false), esc_html($label));
+        }
+        echo '<label for="cm-fido-bpq-aprs-ssid">' . esc_html__('APRS SSID', 'cm-fido') . '</label> ';
+        printf('<input id="cm-fido-bpq-aprs-ssid" name="bpq_aprs_ssid" type="number" min="0" max="15" step="1" value="%d" />',
+            ($word >> 28) & 15);
+        echo '</fieldset><p class="description">' . esc_html__('These settings apply to the imported packet identity. BPQ flags without a CM-Fido equivalent are stored for compatibility.', 'cm-fido') . '</p>';
+        echo '<p>' . esc_html__('Saved numeric BPQ flags', 'cm-fido') . ' <code>' . esc_html($stored ?? '—') . '</code></p></td></tr>';
     }
 
     private static function editor_text_row(string $key, string $label, string $value, int $max, bool $readonly = false): void
@@ -415,9 +487,23 @@ final class CM_FIDO_BPQ_Import
         $home_bbs = strtoupper(substr(sanitize_text_field((string) wp_unslash($_POST['home_bbs'] ?? '')), 0, 128));
         $qra = strtoupper(substr(sanitize_text_field((string) wp_unslash($_POST['qra'] ?? '')), 0, 16));
         $postal = substr(sanitize_text_field((string) wp_unslash($_POST['postal_code'] ?? '')), 0, 32);
-        $flags = trim((string) wp_unslash($_POST['source_flags'] ?? ''));
+        $flags = $identity->source_flags === null ? null : (string) $identity->source_flags;
+        if (isset($_POST['edit_bpq_flags'])) {
+            $submitted = $_POST['bpq_flags'] ?? [];
+            $ssid = $_POST['bpq_aprs_ssid'] ?? '';
+            if (!is_array($submitted) || !is_string($ssid) || !preg_match('/^(?:[0-9]|1[0-5])$/D', $ssid)) {
+                self::redirect_identity_editor($identity_id, 'error');
+            }
+
+            $word = (self::low_flag_word($flags) & ~0xF0000000) | ((int) $ssid << 28);
+            foreach (self::imported_flag_fields() as $key => [$bit, , $inverted]) {
+                $enabled = ($submitted[$key] ?? '') === '1';
+                $word = ($enabled !== $inverted) ? ($word | $bit) : ($word & ~$bit);
+            }
+            $flags = self::update_imported_flag_word($flags, $word);
+        }
         $link_user_id = absint($_POST['wordpress_user_id'] ?? 0);
-        if (!self::valid_call($call) || $name === '' || ($flags !== '' && !preg_match('/^\d{1,20}$/', $flags))) {
+        if (!self::valid_call($call) || $name === '') {
             self::redirect_identity_editor($identity_id, 'error');
         }
         global $wpdb;
@@ -448,7 +534,7 @@ final class CM_FIDO_BPQ_Import
             'home_bbs' => $home_bbs,
             'qra' => $qra,
             'postal_code' => $postal,
-            'source_flags' => $flags === '' ? null : $flags,
+            'source_flags' => $flags,
             'approved' => !empty($_POST['approved']) ? 1 : 0,
             'wordpress_user_id' => $link_user_id > 0 ? $link_user_id : null,
             'updated_at' => current_time('mysql', true),
