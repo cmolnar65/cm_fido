@@ -178,7 +178,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
         if (!isset($this->netrom[$peer]) || $this->netrom[$peer]['circuit']->closed) {
             return false;
         }
-        $this->netrom[$peer]['pending'] .= $bytes;
+        $this->netrom[$peer]['pending'][] = $bytes;
         return true;
     }
 
@@ -192,7 +192,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
             // Use a separate circuit index from the terminal bridge's client slots.
             $this->netrom[$peer] = [
                 'circuit' => new CM_FIDO_NETROM_Terminal_Circuit($local, $peer, $peer, $this->bbsCall, 26, $this->netromId),
-                'pending' => '',
+                'pending' => [],
             ];
             ($this->log)(['event' => 'packet_fbb_netrom_circuit_started', 'peer' => $peer]);
         }
@@ -212,15 +212,22 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 unset($this->netrom[$peer], $this->sessions[$peer], $this->disconnectWhenIdle[$peer]);
                 continue;
             }
-            if ($phase === '' || ($phase === 'finished' && $state['pending'] === '' && $circuit->ready())) {
+            if ($phase === '' || ($phase === 'finished' && $state['pending'] === [] && $circuit->ready())) {
                 $circuit->tick($links);
                 $circuit->disconnect($links);
                 unset($this->netrom[$peer], $this->sessions[$peer], $this->disconnectWhenIdle[$peer]);
                 continue;
             }
-            if ($state['pending'] !== '' && $circuit->ready()) {
-                $circuit->write(substr($state['pending'], 0, 159));
-                $this->netrom[$peer]['pending'] = substr($state['pending'], 159);
+            if ($state['pending'] !== [] && $circuit->ready()) {
+                // Keep the SID and the following FBB command in separate
+                // NET/ROM writes. Wait for the circuit to clear each chunk.
+                $message = $state['pending'][0];
+                $circuit->write(substr($message, 0, 159));
+                if (strlen($message) <= 159) {
+                    array_shift($this->netrom[$peer]['pending']);
+                } else {
+                    $this->netrom[$peer]['pending'][0] = substr($message, 159);
+                }
             }
             $circuit->tick($links);
         }
