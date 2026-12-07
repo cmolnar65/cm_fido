@@ -39,6 +39,49 @@ final class CM_FIDO_BinkP_Client
         ]]);
     }
 
+    /** Reserve a shared serial for echomail, netmail, and AreaFix. */
+    public static function allocate_msgid(string $aka): ?string
+    {
+        global $wpdb;
+        $address = self::normalize_address($aka);
+        if ($address === null) {
+            return null;
+        }
+
+        // Seed the counter once, then reserve a value with a row-locked update.
+        $option = 'cm_fido_ftn_msgid_serial';
+        $seeded = $wpdb->query($wpdb->prepare(
+            "INSERT INTO {$wpdb->options} (option_name,option_value,autoload)
+             VALUES (%s,'0','no') ON DUPLICATE KEY UPDATE option_name=option_name",
+            $option
+        ));
+        if ($seeded === false) {
+            return null;
+        }
+        $updated = $wpdb->query($wpdb->prepare(
+            "UPDATE {$wpdb->options}
+             SET option_value=LAST_INSERT_ID(GREATEST(CAST(option_value AS UNSIGNED)+1, %d))
+             WHERE option_name=%s AND CAST(option_value AS UNSIGNED)<4294967295",
+            time(),
+            $option
+        ));
+        if ($updated !== 1) {
+            return null;
+        }
+        $serial = (string) $wpdb->get_var('SELECT LAST_INSERT_ID()');
+        if (!ctype_digit($serial) || (float) $serial < 1 || (float) $serial > 4294967295) {
+            return null;
+        }
+
+        return self::address_core($address) . ' ' . strtoupper(str_pad(base_convert($serial, 10, 16), 8, '0', STR_PAD_LEFT));
+    }
+
+    public static function valid_msgid(string $value): bool
+    {
+        return !preg_match('/[\x00-\x1F\x7F]/', $value)
+            && preg_match('/^(?:[^\s"]+|"(?:[^"]|"")+") [0-9A-Fa-f]{8}$/D', $value) === 1;
+    }
+
     /** Send redacted connection and transfer metadata to the Linux system log. */
     public static function log_syslog_event(string $event, array $details = [], ?int $priority = null): void
     {
@@ -148,6 +191,11 @@ final class CM_FIDO_BinkP_Client
     {
         if ($messages === [] || count($messages) > self::MAX_BATCH_MESSAGES) {
             throw new RuntimeException('The outbound message batch must contain between 1 and 100 messages.');
+        }
+        foreach ($messages as $message) {
+            if (!is_array($message) || !self::valid_msgid((string) ($message['msgid'] ?? ''))) {
+                throw new RuntimeException('An outbound FTN MSGID must include an eight-digit hexadecimal serial.');
+            }
         }
         $address = self::normalize_address((string) ($node['address'] ?? ''));
         $endpoint = self::resolve_endpoint($node, $address);
@@ -489,7 +537,7 @@ final class CM_FIDO_BinkP_Client
             }
             $tag = strtoupper(trim((string) ($message['area_tag'] ?? '')));
             $msgid = trim((string) ($message['msgid'] ?? ''));
-            if (!preg_match('/^[A-Z0-9][A-Z0-9._-]{0,63}$/D', $tag) || !preg_match('/^\S+\s+\S+$/D', $msgid) || preg_match('/[\x00-\x1F\x7F]/', $msgid)) {
+            if (!preg_match('/^[A-Z0-9][A-Z0-9._-]{0,63}$/D', $tag) || !self::valid_msgid($msgid)) {
                 throw new RuntimeException('An outbound echomail record has an invalid area tag or MSGID.');
             }
             $body = (string) ($message['body'] ?? '');
@@ -503,9 +551,6 @@ final class CM_FIDO_BinkP_Client
                 throw new RuntimeException('An outbound echomail record needs a sender and subject.');
             }
             $reply = trim((string) ($message['reply_msgid'] ?? ''));
-            if ($reply !== '' && (!preg_match('/^\S+\s+\S+$/D', $reply) || preg_match('/[\x00-\x1F\x7F]/', $reply))) {
-                throw new RuntimeException('An outbound echomail REPLY value is invalid.');
-            }
             $message_header = pack('v7', 2, $origin_parts['node'], $destination_parts['node'], $origin_parts['net'], $destination_parts['net'], 0, 0);
             $message_header .= self::fixed($message_date !== '' ? $message_date : $date, 20);
             $message_header .= CM_FIDO_Packed_Message::encode_text_field('All', 36);
@@ -520,7 +565,7 @@ final class CM_FIDO_BinkP_Client
             $path = $origin_parts['net'] . '/' . $origin_parts['node'];
             $text = 'AREA:' . $tag . "\r";
             $text .= "\x01MSGID: " . $msgid . "\r";
-            if ($reply !== '') {
+            if (self::valid_msgid($reply)) {
                 $text .= "\x01REPLY: " . $reply . "\r";
             }
             $text .= "\x01PID: Fido For WordPress " . CM_FIDO_VERSION . "\r";
@@ -760,6 +805,9 @@ final class CM_FIDO_BinkP_Client
             if (!is_array($message)) {
                 throw new RuntimeException('An outbound message in the batch is invalid.');
             }
+            if (!self::valid_msgid((string) ($message['msgid'] ?? ''))) {
+                throw new RuntimeException('An outbound FTN MSGID must include an eight-digit hexadecimal serial.');
+            }
             $final_destination = self::normalize_address((string) ($message['recipient_address'] ?? $destination));
             $message_destination = self::normalize_address((string) ($message['message_address'] ?? '')) ?: $final_destination;
             if ($final_destination === null || $message_destination === null) {
@@ -782,7 +830,7 @@ final class CM_FIDO_BinkP_Client
             }
             $control .= "\x01MSGID: " . (string) ($message['msgid'] ?? '') . "\r";
             $reply = (string) ($message['reply_msgid'] ?? '');
-            if ($reply !== '' && strlen($reply) <= 255 && !preg_match('/[\x00-\x1f\x7f]/', $reply)) {
+            if (strlen($reply) <= 255 && self::valid_msgid($reply)) {
                 $control .= "\x01REPLY: " . $reply . "\r";
             }
             $control .= "\x01PID: Fido For WordPress " . CM_FIDO_VERSION . "\r\x01CHRS: UTF-8 4\r";

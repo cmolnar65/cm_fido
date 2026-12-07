@@ -403,6 +403,10 @@ final class CM_FIDO_Messages
             ? self::clean_field((string) $reply->msgid, 255) : '';
         global $wpdb;
         $now = current_time('mysql', true);
+        $msgid = CM_FIDO_BinkP_Client::allocate_msgid($origin);
+        if ($msgid === null) {
+            return new WP_Error('msgid_unavailable', __('An FTN message serial could not be reserved.', 'cm-fido'));
+        }
         $inserted = $wpdb->insert(self::outbox_table_name(), [
             'sender_user_id' => $owner['user_id'],
             'sender_packet_id' => $owner['packet_id'] ?: null,
@@ -421,7 +425,7 @@ final class CM_FIDO_Messages
             'last_error' => $route !== null ? '' : ($crash_direct
                 ? __('No active exact nodelist node with a BinkP endpoint (IBN and INA) is available for this recipient.', 'cm-fido')
                 : __('No outbound route is configured for this destination. An administrator must add a route before delivery.', 'cm-fido')),
-            'msgid' => explode('@', $origin, 2)[0] . ' ' . gmdate('YmdHis') . '.' . bin2hex(random_bytes(6)),
+            'msgid' => $msgid,
             'reply_msgid' => $reply_msgid,
             'created_at' => $now,
             'updated_at' => $now,
@@ -488,6 +492,10 @@ final class CM_FIDO_Messages
         }
         global $wpdb;
         $now = current_time('mysql', true);
+        $msgid = CM_FIDO_BinkP_Client::allocate_msgid($origin);
+        if ($msgid === null) {
+            return ['success' => false, 'message' => __('An FTN message serial could not be reserved.', 'cm-fido')];
+        }
         $inserted = $wpdb->insert(self::outbox_table_name(), [
             'sender_user_id' => get_current_user_id(),
             'recipient_address' => $address,
@@ -503,7 +511,7 @@ final class CM_FIDO_Messages
             'status' => 'queued',
             'attempts' => 0,
             'last_error' => '',
-            'msgid' => preg_replace('/@[^@]+$/', '', $origin) . ' ' . gmdate('YmdHis') . '.' . bin2hex(random_bytes(6)),
+            'msgid' => $msgid,
             'created_at' => $now,
             'updated_at' => $now,
         ]);
@@ -710,6 +718,10 @@ final class CM_FIDO_Messages
         $messages = [];
         $sendable_rows = [];
         foreach ($claimed_rows as $claimed_row) {
+            if (!CM_FIDO_BinkP_Client::valid_msgid((string) $claimed_row->msgid)) {
+                self::finish_outgoing((int) $claimed_row->id, 'failed', __('The stored FTN MSGID does not have an eight-digit hexadecimal serial.', 'cm-fido'));
+                continue;
+            }
             if (!self::mailbox_owner((int) $claimed_row->sender_user_id, (int) ($claimed_row->sender_packet_id ?? 0))) {
                 self::finish_outgoing((int) $claimed_row->id, 'failed', __('The sender account is no longer available.', 'cm-fido'));
                 continue;

@@ -1467,9 +1467,9 @@ final class CM_FIDO_EchoMail
         $settings = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
         $origin = trim((string) ($settings['primary_aka'] ?? ''));
         $bbs_name = self::clean_text((string) ($settings['bbs_name'] ?? ''), 160);
-        $msgid = self::local_msgid($origin);
-        if ($msgid === '') {
-            return new WP_Error('echo_origin', __('The site administrator must configure a valid local FTN address before posting.', 'cm-fido'));
+        $msgid = CM_FIDO_BinkP_Client::allocate_msgid($origin);
+        if ($msgid === null) {
+            return new WP_Error('echo_msgid', __('A valid local FTN address and an available message serial are required before posting.', 'cm-fido'));
         }
         $origin_line = '* Origin: ' . ($bbs_name !== '' ? $bbs_name : 'Fido For WordPress') . ' (' . $origin . ')';
         $display_body = trim($body . "\n\n--- Fido For WordPress\n" . $origin_line);
@@ -1614,14 +1614,6 @@ final class CM_FIDO_EchoMail
         };
     }
 
-    private static function local_msgid(string $aka): string
-    {
-        if (!preg_match('/^(\d{1,5}:\d{1,5}\/\d{1,5}(?:\.\d{1,5})?)(?:@([A-Za-z0-9._-]+))?$/', trim($aka), $matches)) {
-            return '';
-        }
-        return $matches[1] . ' ' . strtoupper(bin2hex(random_bytes(8)));
-    }
-
     /** Queue a published local post for its area's selected uplink. */
     private static function queue_local_delivery(int $message_id): void
     {
@@ -1732,6 +1724,15 @@ final class CM_FIDO_EchoMail
 
         $claimed = [];
         foreach ($rows as $row) {
+            if (!CM_FIDO_BinkP_Client::valid_msgid((string) $row->msgid)) {
+                $wpdb->update($deliveries, [
+                    'status' => 'failed',
+                    'last_error' => __('The stored FTN MSGID does not have an eight-digit hexadecimal serial.', 'cm-fido'),
+                    'updated_at' => $now,
+                ], ['id' => (int) $row->delivery_id, 'status' => 'queued']);
+                self::refresh_message_network_status((int) $row->message_id);
+                continue;
+            }
             $updated = $wpdb->query($wpdb->prepare(
                 "UPDATE {$deliveries} SET status='sending',attempts=attempts+1,updated_at=%s WHERE id=%d AND status='queued' AND next_attempt_at<=%s",
                 $now,
