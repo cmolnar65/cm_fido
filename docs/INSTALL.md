@@ -286,6 +286,14 @@ Open the **CM-FidoPacket** menu in the WordPress dashboard as an administrator. 
 | **Packet BBS Forwarding** | Review and configure packet BBS forwarding partners, timing, and routes. |
 | **Packet Bulletin Quarantine** | Review quarantined bulletins and inspect or clean supported records in the inbound AX/IP spool. |
 
+## MHEARD history
+
+Open **Packet Station → Station Pages → Display MHeard** with an approved linked packet profile. Select a port, a date, and **UTC** or **Local time**. Local time uses the WordPress site time zone for both the day boundary and the displayed timestamps. The result lists the latest retained observation for each callsign on that date.
+
+- **Port 1** uses retained receive events from `/var/lib/cm-fido-packet/axip.jsonl` and the latest AX/IP snapshot. Older dates depend on the events the worker recorded and which logs are still retained and readable. If the worker uses a custom `--log` path, define `CM_FIDO_PORT1_LOG` in `wp-config.php` with that same absolute path.
+- **Port 2** stores the latest authenticated terminal activity per callsign. Later activity can replace an earlier date's entry. The terminal record is not a multi-day archive.
+- **KISS ports** use their persistent per-port MHEARD logs. Numeric and date-suffixed log rotations are included, including readable gzip archives. A port's retained history remains selectable after its card is removed.
+
 ## Visitor and operator pages
 
 The paths below are relative to the WordPress site's public URL. If the routes return 404 after activation, check that WordPress pretty permalinks work and save **Settings → Permalinks** to refresh the rewrite rules. Packet routes require the packet feature to be enabled. Mail and posting views enforce the appropriate login and account permissions.
@@ -296,6 +304,7 @@ The paths below are relative to the WordPress site's public URL. If the routes r
 | `/cm-fido/netmail/` | Private FidoNet inbox and outbound status. Use `compose/` for a new message, `<id>/` for an inbox message, and `outgoing/<id>/` for an outbound item. |
 | `/cm-fido/echomail/` | Echomail group directory and subscriptions. An area opens at `<tag>/`, a post at `<tag>/<number>/`, a thread at `<tag>/thread/<number>/`, and the composer at `<tag>/new/`. |
 | `/cm-fido/packet/` | Packet Station home and navigation. |
+| `/cm-fido/packet/mheard/` | Heard stations by port and date, in UTC or the site time zone. |
 | `/cm-fido/packet/kiss/` | Configured KISS ports, modem status, recent MHEARD, and frame headers. |
 | `/cm-fido/packet/routes/` | Live Port 1 link and neighbor route status. |
 | `/cm-fido/packet/nodes/` | NET/ROM node directory. Append the node callsign to open its route detail. |
