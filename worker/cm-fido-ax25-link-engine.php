@@ -926,7 +926,8 @@ final class CM_FIDO_AX25_Link_Engine
     {
         $link['next_rtt_id'] = (int) ($link['next_rtt_id'] ?? 0) + 1;
         $rttId = (string) $link['next_rtt_id'];
-        $stamp = sprintf('%10d %10d %10d %10d ', (int) ((hrtime(true) / 10000000) % 4294967296), (int) ($link['srtt'] ?? 0), (int) ($link['last_rtt'] ?? 0), (int) $rttId);
+        $ticks = (int) fmod(hrtime(true) / 10000000, 4294967296);
+        $stamp = sprintf('%10d %10d %10d %10d ', $ticks, (int) ($link['srtt'] ?? 0), (int) ($link['last_rtt'] ?? 0), (int) $rttId);
         $data = str_pad('L3RTT: ' . $stamp, 236, ' ');
         $data = substr_replace($data, str_pad(substr($this->nodeAlias, 0, 6), 7), 51, 7);
         $data = substr_replace($data, str_pad('LEVEL3_V2.1', 12), 58, 12);
