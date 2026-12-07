@@ -341,7 +341,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 || preg_match('/^(?:[A-Z0-9-]{1,9}\s+)?de\s+[A-Z0-9-]{1,9}(?:\s+BBS)?>/i', $line))) {
                 $formats = $state['formats'];
                 $flags = $formats['FC'] ? 'B2F' : ($formats['FA'] ? 'B1F' : 'F');
-                $sid = $this->sidPrefix . $flags . ']';
+                // The trailing $ marks a BBS forwarding SID, as in LinBPQ.
+                $sid = $this->sidPrefix . $flags . '$]';
                 if (!(($this->sendText)($peer, $sid . "\r"))) {
                     unset($state);
                     $this->fail($peer, 'sid_send_failed');
