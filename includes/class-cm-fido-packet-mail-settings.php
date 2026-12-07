@@ -380,7 +380,7 @@ final class CM_FIDO_Packet_Mail_Settings
             'enabled' => 0, 'to_call' => strtoupper($callsign), 'at_callsign' => '', 'times' => '0100-2359', 'connect_script' => '',
             'bulletin_areas' => '', 'hierarchical_routes' => '', 'hr_routes' => '', 'bbs_ha' => '',
             'interval' => 3600, 'request_reverse' => 0, 'reverse_interval' => 2400,
-            'send_new_without_poll' => 1, 'fbb_blocked' => 1, 'max_block' => 1000,
+            'send_new_without_poll' => 1, 'netrom_mailbox' => 0, 'fbb_blocked' => 1, 'max_block' => 1000,
             'personal_only' => 0, 'allow_binary' => 1, 'use_b1' => 1, 'use_b2' => 1,
             'ctrl_z' => 0, 'incoming_timeout' => 120,
         ];
@@ -414,6 +414,7 @@ final class CM_FIDO_Packet_Mail_Settings
         foreach ([
             'request_reverse' => __('Request reverse', 'cm-fido'),
             'send_new_without_poll' => __('Send new messages without waiting for poll timer', 'cm-fido'),
+            'netrom_mailbox' => __('Open mailbox over NET/ROM on the mapped node', 'cm-fido'),
             'fbb_blocked' => __('FBB blocked mode', 'cm-fido'),
             'personal_only' => __('Send Personal Mail only', 'cm-fido'),
             'allow_binary' => __('Allow binary', 'cm-fido'),
@@ -464,7 +465,7 @@ final class CM_FIDO_Packet_Mail_Settings
             $value = self::bounded_integer($submitted[$field] ?? null, $limits[0], $limits[1]);
             if ($value !== null) { $clean[$field] = $value; }
         }
-        foreach (['enabled','request_reverse','send_new_without_poll','fbb_blocked','personal_only','allow_binary','use_b1','use_b2','ctrl_z'] as $field) {
+        foreach (['enabled','request_reverse','send_new_without_poll','netrom_mailbox','fbb_blocked','personal_only','allow_binary','use_b1','use_b2','ctrl_z'] as $field) {
             $clean[$field] = self::checkbox_value($submitted[$field] ?? null);
         }
         return $clean;

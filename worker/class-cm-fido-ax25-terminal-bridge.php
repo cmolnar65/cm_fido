@@ -43,7 +43,13 @@ final class CM_FIDO_AX25_Terminal_Bridge
 
     public function reservedPeers(): array
     {
-        return $this->owners;
+        $reserved = $this->owners;
+        foreach ($this->clients as $client) {
+            if ($client['netrom'] !== null && !$client['netrom']->closed) {
+                $reserved[$client['netrom']->peer] = true;
+            }
+        }
+        return $reserved;
     }
 
     public function information(string $peer, string $bytes): bool

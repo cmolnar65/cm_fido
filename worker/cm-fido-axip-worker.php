@@ -922,7 +922,11 @@ function cm_fido_axip_run(array $options): int
         (string) $config['nodecall'], (string) ($config['nodealias'] ?? ''), !empty($config['prefer_inp3_routes']), $log_link_event
     ) : null;
     $transit_peers = $transit === null ? [] : array_filter($peers, static fn(array $peer): bool => $peer['allow_transit']);
-    $send_fbb_text = static function (string $peer_call, string $text) use ($link_engine, $log_link_event): bool {
+    $fbb_forwarder = null;
+    $send_fbb_text = static function (string $peer_call, string $text) use ($link_engine, $log_link_event, &$fbb_forwarder): bool {
+        if ($fbb_forwarder !== null && $fbb_forwarder->usesNetrom($peer_call)) {
+            return $fbb_forwarder->queueNetromText($peer_call, $text);
+        }
         if (!$link_engine->sendApplication($peer_call, $text)) {
             $log_link_event(['event' => 'packet_fbb_response_queued_failed', 'peer' => $peer_call]);
             return false;
@@ -1322,6 +1326,9 @@ function cm_fido_axip_run(array $options): int
                     if ($terminal_bridge !== null && $terminal_bridge->information($peer_call, $information)) {
                         return;
                     }
+                    if ($fbb_forwarder->usesNetrom($peer_call)) {
+                        return;
+                    }
                     // An outbound FBB session owns its peer's text response.
                     // Pass reverse proposals and binary records to the receive
                     // state machine so simultaneous/reverse mail stays intact.
@@ -1336,6 +1343,16 @@ function cm_fido_axip_run(array $options): int
                 if ($netrom_circuit !== null) {
                     $on_netrom = static function (string $peer_call, string $information) use ($netrom_circuit): void {
                         $netrom_circuit->receive($information);
+                    };
+                } elseif ($frame['destination'] === strtoupper((string) $config['nodecall'])
+                    && (int) $frame['address_count'] === 2 && (((int) $frame['control'] & 1) === 0)
+                    && substr((string) $frame['frame'], 15, 1) === "\xCF"
+                    && $fbb_forwarder->matchesNetrom($callsign, substr((string) $frame['frame'], 16))) {
+                    $on_netrom = static function (string $peer_call, string $information) use ($fbb_forwarder, $fbb_receiver, $queue_id, &$fbb_handled_ids): void {
+                        $text = $fbb_forwarder->receiveNetrom($peer_call, $information);
+                        if ($text !== '' && !$fbb_forwarder->handleInformation($peer_call, $text)) {
+                            $fbb_handled_ids = array_merge($fbb_handled_ids, $fbb_receiver->handleInformation($peer_call, $text, $queue_id));
+                        }
                     };
                 } elseif (isset($transit_peers[$callsign])) {
                     $on_netrom = static function (string $peer_call, string $information) use ($transit, $terminal_bridge, $fbb_forwarder, $fbb_receiver, &$transit_handled): void {
@@ -1449,6 +1466,7 @@ function cm_fido_axip_run(array $options): int
                 $unavailable_tcp[$call] = true;
             }
         }
+        $fbb_forwarder->tickNetrom($link_engine, (string) $config['nodecall']);
         $link_engine->tick($send_link_frame, $log_link_event, $peer_calls, $scheduled_peers + $unavailable_tcp);
         if ($monotonic_now - $last_forwarder_tick >= 5.0) {
             $last_forwarder_tick = $monotonic_now;

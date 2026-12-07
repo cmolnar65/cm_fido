@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/class-cm-fido-fbb-encoder.php';
+require_once __DIR__ . '/class-cm-fido-netrom-terminal-circuit.php';
 
 /** Scheduled outbound FBB sessions over the existing AX.25/AXIP link engine. */
 final class CM_FIDO_AX25_FBB_Forwarder
@@ -17,6 +18,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
     private $log;
     private $prepareIncoming;
     private array $pollDeferrals = [];
+    private array $netrom = [];
+    private int $netromId = 0;
 
     public function __construct(string $bbsCall, callable $sendText, callable $log, ?callable $prepareIncoming = null)
     {
@@ -41,7 +44,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
     public function tick(array $routes, CM_FIDO_AX25_Link_Engine $links, array $peerCalls, callable $sendFrame, array $terminalPeers = [], ?callable $hasInboundConversation = null): void
     {
         foreach (array_keys($this->disconnectWhenIdle) as $peer) {
-            if (!isset($terminalPeers[$peer]) && $links->disconnectPeer($peer, $sendFrame, $this->log)) {
+            if (!isset($this->netrom[$peer]) && !isset($terminalPeers[$peer]) && $links->disconnectPeer($peer, $sendFrame, $this->log)) {
                 unset($this->disconnectWhenIdle[$peer]);
             }
         }
@@ -59,7 +62,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 continue;
             }
             $peer = $this->mappedPeer($routePeer, $peerCalls);
-            if ($routePeer === '' || $peer === '' || isset($this->sessions[$peer])) {
+            if ($routePeer === '' || $peer === '' || isset($this->sessions[$peer]) || isset($this->netrom[$peer])) {
                 continue;
             }
             if (!$this->withinTimes((string) ($route['times'] ?? ''), $now)) {
@@ -81,7 +84,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 $deferred = 'terminal_reserved_or_transport_unavailable';
             } elseif ($hasInboundConversation !== null && $hasInboundConversation($peer)) {
                 $deferred = 'inbound_fbb_active';
-            } elseif ($links->isConnected($peer)) {
+            } elseif (empty($route['netrom_mailbox']) && $links->isConnected($peer)) {
                 if ($hasInboundConversation === null || !$links->disconnectPeer($peer, $sendFrame, $this->log, true)) {
                     $deferred = 'connected_link_not_ready';
                 } else {
@@ -109,7 +112,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 'sent_payload' => false,
                 'remote_sid' => '',
             ];
-            if (!$links->connectPeer($peer, $sendFrame, $this->log)) {
+            if (!$links->isConnected($peer) && !$links->connectPeer($peer, $sendFrame, $this->log)) {
                 unset($this->sessions[$peer]);
                 ($this->log)(['event' => 'packet_fbb_outbound_connect_rejected', 'peer' => $peer]);
                 continue;
@@ -124,10 +127,10 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 $this->lastAttempt[$peer] = $last;
                 update_option('cm_fido_packet_forwarding_runtime', $this->lastAttempt, false);
             }
-            ($this->log)(['event' => 'packet_fbb_outbound_session_started', 'peer' => $peer, 'message_queued' => (bool) $message, 'forward_poll' => $forwardDue, 'reverse_poll' => $reverseDue]);
+            ($this->log)(['event' => 'packet_fbb_outbound_session_started', 'peer' => $peer, 'transport' => empty($route['netrom_mailbox']) ? 'ax25' : 'netrom', 'message_queued' => (bool) $message, 'forward_poll' => $forwardDue, 'reverse_poll' => $reverseDue]);
         }
         foreach ($this->sessions as $peer => $session) {
-            if ($session['phase'] === 'finished' && $links->disconnectPeer($peer, $sendFrame, $this->log, true)) {
+            if ($session['phase'] === 'finished' && !isset($this->netrom[$peer]) && $links->disconnectPeer($peer, $sendFrame, $this->log, true)) {
                 unset($this->sessions[$peer]);
                 continue;
             }
@@ -148,8 +151,90 @@ final class CM_FIDO_AX25_FBB_Forwarder
         if (!isset($this->sessions[$peer])) {
             return;
         }
-        $this->sessions[$peer]['phase'] = 'waiting_idmsg';
+        if (!$this->usesNetrom($peer)) {
+            $this->sessions[$peer]['phase'] = 'waiting_idmsg';
+        }
         $this->sessions[$peer]['started_at'] = microtime(true);
+    }
+
+    public function usesNetrom(string $peer): bool
+    {
+        return isset($this->netrom[$peer]) || !empty($this->sessions[$peer]['partner']['netrom_mailbox']);
+    }
+
+    public function queueNetromText(string $peer, string $bytes): bool
+    {
+        if (!isset($this->netrom[$peer]) || $this->netrom[$peer]['circuit']->closed) {
+            return false;
+        }
+        $this->netrom[$peer]['pending'] .= $bytes;
+        return true;
+    }
+
+    public function tickNetrom(CM_FIDO_AX25_Link_Engine $links, string $local): void
+    {
+        foreach ($this->sessions as $peer => $session) {
+            if (empty($session['partner']['netrom_mailbox']) || isset($this->netrom[$peer]) || !$links->isConnected($peer)) {
+                continue;
+            }
+            $this->netromId = $this->netromId % 255 + 1;
+            // Use a separate circuit index from the terminal bridge's client slots.
+            $this->netrom[$peer] = [
+                'circuit' => new CM_FIDO_NETROM_Terminal_Circuit($local, $peer, $peer, $this->bbsCall, 26, $this->netromId),
+                'pending' => '',
+            ];
+            ($this->log)(['event' => 'packet_fbb_netrom_circuit_started', 'peer' => $peer]);
+        }
+        foreach ($this->netrom as $peer => $state) {
+            $circuit = $state['circuit'];
+            $phase = $this->sessions[$peer]['phase'] ?? '';
+            if ($circuit->closed) {
+                if ($links->isConnected($peer) && $circuit->hasCloseReply()) {
+                    $circuit->tick($links);
+                    if ($circuit->hasCloseReply()) {
+                        continue;
+                    }
+                }
+                if ($phase !== '' && $phase !== 'finished') {
+                    $this->fail($peer, 'netrom_circuit_closed');
+                }
+                unset($this->netrom[$peer], $this->sessions[$peer], $this->disconnectWhenIdle[$peer]);
+                continue;
+            }
+            if ($phase === '' || ($phase === 'finished' && $state['pending'] === '' && $circuit->ready())) {
+                $circuit->tick($links);
+                $circuit->disconnect($links);
+                unset($this->netrom[$peer], $this->sessions[$peer], $this->disconnectWhenIdle[$peer]);
+                continue;
+            }
+            if ($state['pending'] !== '' && $circuit->ready()) {
+                $circuit->write(substr($state['pending'], 0, 159));
+                $this->netrom[$peer]['pending'] = substr($state['pending'], 159);
+            }
+            $circuit->tick($links);
+        }
+    }
+
+    public function matchesNetrom(string $peer, string $bytes): bool
+    {
+        return isset($this->netrom[$peer]) && $this->netrom[$peer]['circuit']->matches($peer, $bytes);
+    }
+
+    public function receiveNetrom(string $peer, string $bytes): string
+    {
+        $circuit = $this->netrom[$peer]['circuit'];
+        $connected = $circuit->connected;
+        $circuit->receive($bytes);
+        $output = $circuit->output;
+        $circuit->output = '';
+        if (!$connected && $circuit->connected && isset($this->sessions[$peer])) {
+            // "OK" is a terminal bridge notification, outside the FBB stream.
+            $this->sessions[$peer]['phase'] = 'waiting_idmsg';
+            $this->sessions[$peer]['started_at'] = microtime(true);
+            ($this->log)(['event' => 'packet_fbb_netrom_circuit_connected', 'peer' => $peer]);
+            return '';
+        }
+        return $output;
     }
 
     /** Process outbound FBB text responses. Incoming proposals remain with the receiver. */
@@ -626,7 +711,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
     private function fail(string $peer, string $reason): void
     {
         $state = $this->sessions[$peer] ?? [];
-        $this->disconnectWhenIdle[$peer] = true;
+        if (!$this->usesNetrom($peer)) {
+            $this->disconnectWhenIdle[$peer] = true;
+        }
         if (!empty($state['sent_payload']) && isset($state['message']) && is_object($state['message'])
             && (!in_array($state['wire_format'] ?? '', ['FA', 'FC'], true)
                 || !in_array($reason, ['session_timeout', 'link_disconnected', 'remote_quit_before_ack'], true))) {
