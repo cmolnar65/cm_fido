@@ -1721,7 +1721,7 @@ final class CM_FIDO_EchoMail
             return;
         }
         $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT d.id AS delivery_id,d.message_id,d.area_id,d.peer_address,d.attempts,m.area_tag,m.author_name,m.subject,m.body,m.msgid,m.reply_msgid,m.ftn_date FROM {$deliveries} d INNER JOIN {$messages_table} m ON m.id=d.message_id INNER JOIN {$areas} a ON a.id=d.area_id WHERE d.peer_address=%s AND d.status='queued' AND d.next_attempt_at<=%s AND a.enabled=1 AND a.uplink_address=d.peer_address AND m.status='published' AND m.source_type='local' ORDER BY d.id ASC LIMIT 100",
+            "SELECT d.id AS delivery_id,d.message_id,d.area_id,d.peer_address,d.attempts,a.area_tag,m.author_name,m.subject,m.body,m.msgid,m.reply_msgid,m.ftn_date FROM {$deliveries} d INNER JOIN {$messages_table} m ON m.id=d.message_id INNER JOIN {$areas} a ON a.id=d.area_id WHERE d.peer_address=%s AND d.status='queued' AND d.next_attempt_at<=%s AND a.enabled=1 AND a.uplink_address=d.peer_address AND m.status='published' AND m.source_type='local' ORDER BY d.id ASC LIMIT 100",
             $peer_address,
             $now
         ));
