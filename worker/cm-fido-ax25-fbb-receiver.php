@@ -1151,8 +1151,19 @@ final class CM_FIDO_AX25_FBB_Receiver
             ($this->log)(['event' => 'packet_fbb_bulletin_tossed', 'peer' => $peerCall, 'bid' => $bidKey, 'area' => $areaTag, 'message_number' => $messageNumber]);
             return true;
         } catch (Throwable $error) {
+            $databaseError = (string) $wpdb->last_error;
+            $connection = $wpdb->dbh;
+            $databaseErrorCode = $connection instanceof mysqli ? mysqli_errno($connection) : 0;
             $wpdb->query('ROLLBACK');
-            ($this->log)(['event' => 'packet_fbb_toss_failed', 'peer' => $peerCall, 'bid' => $bidKey]);
+            ($this->log)([
+                'event' => 'packet_fbb_toss_failed',
+                'peer' => $peerCall,
+                'bid' => $bidKey,
+                'detail' => get_class($error) === RuntimeException::class ? $error->getMessage() : get_class($error),
+                'receiver_line' => $error->getFile() === __FILE__ ? $error->getLine() : null,
+                'database_error' => $databaseError !== '',
+                'database_error_code' => $databaseErrorCode,
+            ]);
             return false;
         }
     }
