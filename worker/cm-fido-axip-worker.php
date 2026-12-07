@@ -982,7 +982,7 @@ function cm_fido_axip_run(array $options): int
         }
     );
     $forwarding_routes = class_exists('CM_FIDO_Packet_Mail_Settings')
-        ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes()
+        ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes(true)
         : [];
     $peer_calls = array_keys($peers);
     $scheduled_peers = $fbb_forwarder->scheduledPeers($forwarding_routes, $peer_calls);
@@ -1439,7 +1439,7 @@ function cm_fido_axip_run(array $options): int
         $monotonic_now = microtime(true);
         if ($now - $last_forwarding_routes_refresh >= 60) {
             $forwarding_routes = class_exists('CM_FIDO_Packet_Mail_Settings')
-                ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes()
+                ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes(true)
                 : [];
             $scheduled_peers = $fbb_forwarder->scheduledPeers($forwarding_routes, $peer_calls);
             $last_forwarding_routes_refresh = $now;
