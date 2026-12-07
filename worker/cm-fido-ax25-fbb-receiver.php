@@ -1109,7 +1109,22 @@ final class CM_FIDO_AX25_FBB_Receiver
             ], ['id' => (int) $area['id']]) !== 1) {
                 throw new RuntimeException('Could not advance bulletin area message number.');
             }
-            $inserted = $wpdb->insert(CM_FIDO_Packet_Bulletins::bulletins_table(), [
+            $bulletinsTable = CM_FIDO_Packet_Bulletins::bulletins_table();
+            $adjustedColumns = [];
+            // Legacy packet text can contain bytes the display columns cannot store.
+            // Keep the original bytes in raw_message for forwarding and inspection.
+            foreach (['body', 'raw_headers'] as $column) {
+                $original = (string) ($proposal[$column] ?? '');
+                $display = $wpdb->strip_invalid_text_for_column($bulletinsTable, $column, $original);
+                if (!is_string($display)) {
+                    throw new RuntimeException('Could not prepare bulletin display text.');
+                }
+                if ($display !== $original) {
+                    $adjustedColumns[] = $column;
+                    $proposal[$column] = $display;
+                }
+            }
+            $inserted = $wpdb->insert($bulletinsTable, [
                 'area_id' => (int) $area['id'],
                 'message_number' => $messageNumber,
                 'bid_key' => $bidKey,
@@ -1147,6 +1162,9 @@ final class CM_FIDO_AX25_FBB_Receiver
             }
             if ($wpdb->query('COMMIT') === false) {
                 throw new RuntimeException('Could not commit bulletin toss.');
+            }
+            if ($adjustedColumns !== []) {
+                ($this->log)(['event' => 'packet_fbb_bulletin_display_text_adjusted', 'peer' => $peerCall, 'bid' => $bidKey, 'columns' => $adjustedColumns]);
             }
             ($this->log)(['event' => 'packet_fbb_bulletin_tossed', 'peer' => $peerCall, 'bid' => $bidKey, 'area' => $areaTag, 'message_number' => $messageNumber]);
             return true;
