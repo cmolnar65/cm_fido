@@ -42,7 +42,7 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private const NODE_PENDING = [
         'MHL', 'MHV', 'MHUV', 'MHLV', 'AXMHEARD', 'STREAMS',
-        'CQ', 'LISTEN', 'L4T1', 'PACLEN', 'IDLETIME', 'UNPROTO', 'DUMP',
+        'CQ', 'LISTEN', 'L4T1', 'PACLEN', 'IDLETIME', 'DUMP',
         'APRS', 'ATTACH', 'RADIO', 'AXRESOLVER', 'TELSTATUS', 'NRR', 'NPING',
         'PING', 'AGWSTATUS', 'ARP', 'NAT', 'IPROUTE', 'UZ7HO', 'QTSM',
     ];
@@ -100,6 +100,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private string $remoteInput = '';
     private string $remoteOutput = '';
     private bool $remoteConnected = false;
+    private bool $remoteUnproto = false;
     private bool $remoteCr = false;
     private float $connectDeadline = 0;
     private int $remotePort = 1;
@@ -278,6 +279,12 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             }
         }
+        if ($byte === "\x1A" && $this->remoteUnproto) {
+            $this->line = '';
+            $this->lineTooLong = false;
+            $this->dispatch('/EX');
+            return;
+        }
         if ($byte === "\x1A" && ($this->draft['stage'] ?? '') === 'body') {
             if ($this->lineTooLong) {
                 $this->printLine('Line too long. Enter it again before sending.');
@@ -421,16 +428,18 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         if (is_resource($this->remote)) {
-            if (strcasecmp(trim($line), '/DISCONNECT') === 0) {
+            $exit = strtoupper(trim($line));
+            if ($exit === '/DISCONNECT' || ($this->remoteUnproto && $exit === '/EX')) {
+                $message = $this->remoteUnproto ? 'Left UNPROTO.' : 'Disconnected.';
                 $this->closeRemote();
-                $this->printLine('Disconnected.');
+                $this->printLine($message);
                 $this->prompt();
             } elseif (!$this->remoteConnected) {
                 $this->printLine('Connecting. Use /DISCONNECT to cancel.');
             } elseif (strlen($this->remoteOutput) < 8192) {
                 $this->remoteOutput .= $line . "\r";
             } else {
-                $this->printLine('Port 1 output is busy.');
+                $this->printLine('Port ' . $this->remotePort . ' output is busy.');
             }
             return;
         }
@@ -472,6 +481,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printLine(self::NODE_HELP);
                 $this->printLine('MHEARD port [callsign pattern] shows elapsed time. MHU port [callsign pattern] shows UTC.');
                 $this->printLine('MON port monitors frame headers on Port 1 or a KISS port. MON OFF stops monitoring.');
+                $this->printLine('UNPROTO port [destination[,digipeaters]] sends UI frames on an enabled KISS port.');
                 if (CM_FIDO_Packet_Chat::enabled()) {
                     $this->printLine('CHAT [topic] - Join packet chat');
                 }
@@ -542,6 +552,9 @@ final class CM_FIDO_Packet_Terminal_Session
                     return;
                 }
                 $this->joinChat($argument === '' ? 'general' : $argument);
+                return;
+            case 'UNPROTO':
+                $this->openUnproto($argument);
                 return;
             case 'CONNECT':
             case 'NC':
@@ -1361,19 +1374,59 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->printLine($portNumber === 1 ? 'Unknown node alias. Use NODES to look up the destination.' : 'Use a valid AX.25 callsign on KISS ports.');
             return;
         }
-        $this->remote = @stream_socket_client('unix://' . $path, $errno, $error, 0.2);
-        if ($this->remote === false) {
-            $this->printLine('Port ' . $portNumber . ' terminal bridge is unavailable.');
+        if (!$this->openRemoteBridge($path, $portNumber, $timeout, $target . ' ' . strtoupper((string) $profile->callsign))) {
             return;
         }
-        stream_set_blocking($this->remote, false);
-        $this->remoteOutput = $target . ' ' . strtoupper((string) $profile->callsign) . "\n";
-        $this->remotePort = $portNumber;
-        $this->connectDeadline = $this->remoteClock() + $timeout;
         $this->printLine($target !== $requested
             ? 'Connecting to ' . $requested . ' (' . $target . '). Use /DISCONNECT to cancel.'
             : ($portNumber === 1 ? 'Connecting. Use /DISCONNECT to cancel.'
                 : 'Connecting on Port ' . $portNumber . '. Use /DISCONNECT to cancel.'));
+    }
+
+    private function openUnproto(string $argument): void
+    {
+        if (!CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
+            $this->printLine('Sign in as an approved linked packet user.');
+            return;
+        }
+        if (!preg_match('/^([1-9][0-9]{0,2})(?: +(.+))?$/D', $argument, $match)) {
+            $this->printLine('Use UNPROTO port [destination[,digipeaters]].');
+            return;
+        }
+        $number = (int) $match[1];
+        $port = CM_FIDO_KISS_Port_Settings::ports()[$number] ?? [];
+        if (empty($port['enabled']) || !empty($port['listen_only']) || empty($port['enable_unproto'])) {
+            $this->printLine('UNPROTO transmission is unavailable on Port ' . $number . '.');
+            return;
+        }
+        $status = CM_FIDO_KISS_Port_Status::current($port, CM_FIDO_KISS_Port_Settings::liveStatus());
+        if (($status['connection_state'] ?? '') !== 'connected') {
+            $this->printLine('Port ' . $number . ' is not connected to its KISS modem.');
+            return;
+        }
+        $path = CM_FIDO_KISS_Port_Settings::parseUnproto($match[2] ?? (string) ($port['unproto'] ?? ''));
+        if ($path === null || $path === []) {
+            $this->printLine('Specify a destination and optional comma-separated digipeater callsigns.');
+            return;
+        }
+        if ($this->openRemoteBridge(CM_FIDO_KISS_Port_Status::socketPath($number), $number, 10, 'UNPROTO ' . implode(',', $path), true)) {
+            $this->printLine('Opening UNPROTO on Port ' . $number . '.');
+        }
+    }
+
+    private function openRemoteBridge(string $path, int $port, int $timeout, string $request, bool $unproto = false): bool
+    {
+        $this->remote = @stream_socket_client('unix://' . $path, $errno, $error, 0.2);
+        if ($this->remote === false) {
+            $this->printLine('Port ' . $port . ' terminal bridge is unavailable.');
+            return false;
+        }
+        stream_set_blocking($this->remote, false);
+        $this->remoteOutput = $request . "\n";
+        $this->remotePort = $port;
+        $this->remoteUnproto = $unproto;
+        $this->connectDeadline = $this->remoteClock() + $timeout;
+        return true;
     }
 
     private function refreshPresence(): void
@@ -1477,7 +1530,9 @@ final class CM_FIDO_Packet_Terminal_Session
             $input = substr($this->remoteInput, $end + 1);
             $this->remoteInput = '';
             $this->remoteConnected = true;
-            $this->printLine('Connected on Port ' . $this->remotePort . '. Use /DISCONNECT to return.');
+            $this->printLine($this->remoteUnproto
+                ? 'UNPROTO on Port ' . $this->remotePort . '. Enter a line to send. Use /EX to return.'
+                : 'Connected on Port ' . $this->remotePort . '. Use /DISCONNECT to return.');
         }
         if ($input !== '') {
             $this->lastInput = time();
@@ -1502,9 +1557,12 @@ final class CM_FIDO_Packet_Terminal_Session
     private function remoteEnded(string $message = ''): void
     {
         $wasConnected = $this->remoteConnected;
+        $unproto = $this->remoteUnproto;
+        $failure = $unproto ? 'UNPROTO closed on Port ' . $this->remotePort . '.'
+            : ($wasConnected ? 'Remote node disconnected.' : 'Port ' . $this->remotePort . ' connection failed.');
         $this->closeRemote();
-        $this->printLine("\n" . ($message !== '' ? $message : ($wasConnected ? 'Remote node disconnected.' : 'Port 1 connection failed.')));
-        if ($wasConnected && $this->station['close_on_disconnect']) {
+        $this->printLine("\n" . ($message !== '' ? $message : $failure));
+        if (!$unproto && $wasConnected && $this->station['close_on_disconnect']) {
             $this->closing = true;
         } else {
             $this->prompt();
@@ -1518,7 +1576,7 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         $this->remote = null;
         $this->remoteInput = $this->remoteOutput = '';
-        $this->remoteConnected = $this->remoteCr = false;
+        $this->remoteConnected = $this->remoteCr = $this->remoteUnproto = false;
     }
 
     private static function cleanOutput(string $text): string

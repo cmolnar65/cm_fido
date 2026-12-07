@@ -49,6 +49,7 @@ Use `?` or `HELP` for help in the current menu. In BBS, `AREA -` returns to pack
 | `MON port` | Over Telnet or SSH, show live frame headers on Port 1 or an enabled KISS port. Shows UTC, direction, callsigns, frame type, control byte, PID when present, and length. The feed pauses in BBS, FIDO, or a remote connection. |
 | `MON OFF`, `MON 0` | Stop the text monitor. |
 | `CONNECT [port] callsign-or-alias` | With no port, use Port 1 and its callsign or alias lookup. Specify an enabled transmit-capable KISS port and an exact callsign for a direct AX.25 connection. `C`, `CON`, and `NC` use the same handler. Use `/DISCONNECT` to cancel or return. |
+| `UNPROTO port [destination[,digipeaters]]` | Send unconnected UI frames on a KISS port where UNPROTO transmission is enabled. |
 | `BBS` | Enter packet personal mail and bulletins. |
 | `CHAT [topic]` | Join Packet Chat after signing in. With no topic, start in General. |
 | `FIDO` | Enter FidoNet private netmail and echomail. A guest is prompted to sign in. |
@@ -61,6 +62,8 @@ An approved linked WordPress packet profile is required for `NODES`, `LINKS`, `R
 For a configured Port 4, use `PORTS 4` for modem status, `MHEARD 4` for elapsed heard times, or `MHU 4 KO4*` to filter the recent log and show UTC timestamps. On Telnet or SSH, use `MON 4` to watch the frame headers and `MON OFF` to stop.
 
 Use `CONNECT 4 CALLSIGN` for a direct radio connection from the station's configured **NODECALL**. The modem must be connected, and **Listen only** must be off. Listen-only ports still provide MHEARD and monitoring. The MHEARD view shows the latest matching records from the recent part of the log. The worker retains the full per-port JSONL history. For the web view, open **Packet Station → KISS Ports** and select a port.
+
+If the station operator enables UNPROTO transmission, `UNPROTO 4` uses Port 4's saved destination and path. `UNPROTO 4 FBB,KO4YAW-1` uses the specified destination and digipeater instead. Wait for the UNPROTO prompt, then type a line and press Enter to queue a UI frame. Each line must fit the port's PACLEN with its carriage return. Enter `/EX` or press Ctrl-Z to return to the node. Listen-only ports do not offer UNPROTO.
 
 ## Packet Chat
 

@@ -12,11 +12,13 @@ final class CM_FIDO_AX25_Terminal_Bridge
     private int $lastCircuitId = 0;
     private bool $directKiss;
     private int $connectTimeout;
+    private ?CM_FIDO_KISS_UI $ui;
 
-    public function __construct(string $path, bool $directKiss = false, int $connectTimeout = 45)
+    public function __construct(string $path, bool $directKiss = false, int $connectTimeout = 45, ?CM_FIDO_KISS_UI $ui = null)
     {
         $this->directKiss = $directKiss;
         $this->connectTimeout = $connectTimeout;
+        $this->ui = $ui;
         if (is_link($path) || (file_exists($path) && (filetype($path) !== 'socket' || !unlink($path)))) {
             throw new RuntimeException('Cannot replace the Port 1 terminal socket.');
         }
@@ -115,6 +117,40 @@ final class CM_FIDO_AX25_Terminal_Bridge
         return new CM_FIDO_NETROM_Terminal_Circuit($local, $target, $peer, $user, $index, $this->lastCircuitId);
     }
 
+    private function openUi(array &$client, string $requested): void
+    {
+        $path = $this->ui !== null ? $this->ui->path($requested) : null;
+        if ($path === null) {
+            $client['output'] = "ERR UNPROTO is disabled or the destination and path are invalid\n";
+            $client['closing'] = true;
+            return;
+        }
+        $client['ui_path'] = $path;
+        $client['input'] = '';
+        $client['connected'] = true;
+        $client['output'] = "OK\n";
+    }
+
+    private function uiInput(array &$client, string $bytes): void
+    {
+        $client['input'] .= $bytes;
+        while (($end = strpos($client['input'], "\r")) !== false) {
+            $line = substr($client['input'], 0, $end);
+            $client['input'] = substr($client['input'], $end + 1);
+            if ($line !== '') {
+                $error = $this->ui->transmit($client['ui_path'], $line);
+                if ($error !== null) {
+                    $client['output'] .= $error . "\r";
+                }
+            }
+        }
+        if (strlen($client['input']) > 255 || strlen($client['output']) >= 16384) {
+            $client['output'] = "ERR UNPROTO buffer limit reached\r";
+            $client['closing'] = true;
+            $client['deadline'] = $this->clock() + 5;
+        }
+    }
+
     public function tick(CM_FIDO_AX25_Link_Engine $links, array $peers, array $scheduled, callable $send, callable $log, ?callable $nodes = null, string $local = ''): void
     {
         $socket = @stream_socket_accept($this->listener, 0);
@@ -126,7 +162,7 @@ final class CM_FIDO_AX25_Terminal_Bridge
             } else {
                 $this->clients[(int) $socket] = [
                     'socket' => $socket, 'peer' => '', 'input' => '', 'output' => '',
-                    'connected' => false, 'closing' => false, 'deadline' => $this->clock() + $this->connectTimeout, 'netrom' => null, 'listening' => false,
+                    'connected' => false, 'closing' => false, 'deadline' => $this->clock() + $this->connectTimeout, 'netrom' => null, 'listening' => false, 'ui_path' => null,
                 ];
             }
         }
@@ -180,16 +216,29 @@ final class CM_FIDO_AX25_Terminal_Bridge
             }
 
             if (!$client['closing'] && ($circuit !== null ? $circuit->ready() : ($peer === '' || ($client['connected'] && $links->terminalQueueReady($peer))))) {
-                $bytes = @fread($client['socket'], $circuit !== null ? 159 : ($peer === '' ? 64 : $links->applicationReadLimit()));
+                $size = $peer === '' ? ($this->directKiss ? 112 : 64) : $links->applicationReadLimit();
+                $bytes = @fread($client['socket'], $circuit !== null ? 159 : $size);
                 if ($bytes === false || ($bytes === '' && feof($client['socket']))) {
                     $client['closing'] = true;
                     $client['output'] = '';
                 } elseif ($bytes !== '' && $circuit !== null) {
                     $circuit->write($bytes);
+                } elseif ($bytes !== '' && $client['ui_path'] !== null) {
+                    $this->uiInput($client, $bytes);
                 } elseif ($bytes !== '' && $peer === '') {
                     $client['input'] .= $bytes;
-                    if (strpos($client['input'], "\n") !== false || strlen($client['input']) >= 32) {
+                    $lineEnd = strpos($client['input'], "\n");
+                    if ($this->directKiss && ($lineEnd === false ? strlen($client['input']) >= 112 : $lineEnd !== strlen($client['input']) - 1)) {
+                        $client['output'] = "ERR Send one request line, then wait for OK\n";
+                        $client['closing'] = true;
+                        continue;
+                    }
+                    if ($lineEnd !== false || (!$this->directKiss && strlen($client['input']) >= 32)) {
                         $request = trim($client['input']);
+                        if ($this->directKiss && ($request === 'UNPROTO' || strpos($request, 'UNPROTO ') === 0)) {
+                            $this->openUi($client, trim(substr($request, 7)));
+                            continue;
+                        }
                         $listen = $this->directKiss && strpos($request, 'LISTEN ') === 0;
                         $parts = preg_split('/ +/', $listen ? trim(substr($request, 7)) : $request, 2);
                         $target = preg_replace('/-0$/D', '', $parts[0]);

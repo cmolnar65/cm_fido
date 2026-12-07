@@ -54,3 +54,14 @@ function cm_fido_ax25_inspect_frame(string $frame, int $maxAddresses = 10): arra
         'address_count' => count($addresses),
     ];
 }
+
+/** Encode a previously validated AX.25 address. */
+function cm_fido_ax25_encode_address(string $call, bool $last, bool $command = false): string
+{
+    [$base, $ssid] = array_pad(explode('-', $call, 2), 2, '0');
+    $field = '';
+    foreach (str_split(str_pad($base, 6)) as $character) {
+        $field .= chr(ord($character) << 1);
+    }
+    return $field . chr(0x60 | ((int) $ssid << 1) | ($last ? 1 : 0) | ($command ? 0x80 : 0));
+}

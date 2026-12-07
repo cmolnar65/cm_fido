@@ -59,7 +59,7 @@ final class CM_FIDO_KISS_Port_Settings
             'slottime' => ['SLOTTIME', 0, 2550, 100, 10, __('Channel access slot interval in milliseconds.', 'cm-fido')],
             'persist' => ['PERSIST', 0, 255, 64, 1, __('Radio channel access persistence byte.', 'cm-fido')],
             'quality' => ['QUALITY', 0, 255, 0, 1, __('Reserved for NET/ROM support. Zero disables NET/ROM on this port.', 'cm-fido')],
-            'digiport' => ['DIGIPORT', 0, 255, 0, 1, __('Reserved for digipeating. Zero uses the receiving port.', 'cm-fido')],
+            'digiport' => ['DIGIPORT', 0, 255, 0, 1, __('Zero uses the receiving KISS port. Otherwise select another enabled transmit-capable KISS port.', 'cm-fido')],
         ];
     }
 
@@ -115,22 +115,32 @@ final class CM_FIDO_KISS_Port_Settings
         $label = sanitize_text_field(self::text($input, 'id'));
         $port['id'] = wp_html_excerpt($label, 80);
 
-        foreach (['enabled', 'listen_only', 'apply_kiss_settings', 'fulldup'] as $key) {
+        foreach (['enabled', 'listen_only', 'apply_kiss_settings', 'fulldup', 'enable_unproto', 'enable_digipeating'] as $key) {
             $port[$key] = self::text($input, $key) === '1' ? 1 : 0;
         }
         $digiflag = self::text($input, 'digiflag');
-        if (!in_array($digiflag, ['0', '1', '-1'], true) || $port['digiport'] === 2 || $port['digiport'] === $port['portnum']) {
-            return new WP_Error('bad_digipeat', __('Select a valid digipeating mode and use DIGIPORT 0 for this port or a different packet port other than Port 2.', 'cm-fido'));
+        if (!in_array($digiflag, ['0', '1', '-1'], true) || $port['digiport'] === 2 || $port['digiport'] === $port['portnum']
+            || ($port['enable_digipeating'] && $port['digiport'] === 1)) {
+            return new WP_Error('bad_digipeat', __('Use a valid digipeating mode and DIGIPORT 0 for this port or another KISS port.', 'cm-fido'));
         }
         $port['digiflag'] = (int) $digiflag;
 
-        $unproto = strtoupper(self::text($input, 'unproto'));
-        $path = $unproto === '' ? [] : array_map('trim', explode(',', $unproto));
-        if (count($path) > 9 || preg_grep('/^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$/D', $path, PREG_GREP_INVERT)) {
+        $path = self::parseUnproto(self::text($input, 'unproto'));
+        if ($path === null) {
             return new WP_Error('bad_unproto', __('UNPROTO accepts a destination callsign and up to eight comma-separated digipeater callsigns.', 'cm-fido'));
         }
         $port['unproto'] = implode(',', $path);
         return $port;
+    }
+
+    public static function parseUnproto(string $text): ?array
+    {
+        $text = strtoupper(trim($text));
+        $path = $text === '' ? [] : array_map('trim', explode(',', $text));
+        if (count($path) > 9 || preg_grep('/^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$/D', $path, PREG_GREP_INVERT)) {
+            return null;
+        }
+        return array_map(static fn(string $call): string => preg_replace('/-0$/D', '', $call), $path);
     }
 
     public static function save(): void
@@ -260,8 +270,9 @@ final class CM_FIDO_KISS_Port_Settings
                 } ?>
                 <p><label><input type="checkbox" name="kiss_port[fulldup]" value="1" <?php checked(!empty($port['fulldup'])); ?>> <?php esc_html_e('Full duplex (FULLDUP)', 'cm-fido'); ?></label></p>
 
-                <h3><?php esc_html_e('Routing and digipeating settings for future use', 'cm-fido'); ?></h3>
+                <h3><?php esc_html_e('RF features', 'cm-fido'); ?></h3>
                 <?php self::renderNumber($prefix, 'quality', $port); ?>
+                <p><label><input type="checkbox" name="kiss_port[enable_digipeating]" value="1" <?php checked(!empty($port['enable_digipeating'])); ?>> <?php esc_html_e('Enable explicit-path digipeating', 'cm-fido'); ?></label></p>
                 <p><label for="<?php echo esc_attr($prefix . 'digiflag'); ?>"><?php esc_html_e('DIGIFLAG', 'cm-fido'); ?></label>
                     <select id="<?php echo esc_attr($prefix . 'digiflag'); ?>" name="kiss_port[digiflag]">
                         <option value="0" <?php selected($port['digiflag'] ?? 0, 0); ?>><?php esc_html_e('Off', 'cm-fido'); ?></option>
@@ -269,6 +280,7 @@ final class CM_FIDO_KISS_Port_Settings
                         <option value="-1" <?php selected($port['digiflag'] ?? 0, -1); ?>><?php esc_html_e('UI frames only', 'cm-fido'); ?></option>
                     </select></p>
                 <?php self::renderNumber($prefix, 'digiport', $port); ?>
+                <p><label><input type="checkbox" name="kiss_port[enable_unproto]" value="1" <?php checked(!empty($port['enable_unproto'])); ?>> <?php esc_html_e('Allow UNPROTO transmission', 'cm-fido'); ?></label></p>
                 <p><label for="<?php echo esc_attr($prefix . 'unproto'); ?>"><?php esc_html_e('UNPROTO destination and path', 'cm-fido'); ?></label>
                     <input type="text" class="regular-text" id="<?php echo esc_attr($prefix . 'unproto'); ?>" name="kiss_port[unproto]" value="<?php echo esc_attr($port['unproto'] ?? ''); ?>" maxlength="89"></p>
 

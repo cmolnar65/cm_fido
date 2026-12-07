@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/cm-fido-ax25-frame.php';
 require_once __DIR__ . '/class-cm-fido-kiss-tcp.php';
+require_once __DIR__ . '/class-cm-fido-kiss-ui.php';
 require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
 require_once __DIR__ . '/class-cm-fido-ax25-terminal-bridge.php';
 require_once __DIR__ . '/class-cm-fido-axip-monitor.php';
@@ -143,6 +144,7 @@ function cm_fido_kiss_run(array $options): void
             'listen_only' => !empty($port['listen_only']),
             'received_frames' => 0,
             'rejected_frames' => 0,
+            'digipeated_frames' => 0,
             'last_heard' => cm_fido_kiss_last_heard($directory . '/mheard-port-' . $number . '.jsonl', $number),
             'mheard_error' => null,
         ];
@@ -158,13 +160,29 @@ function cm_fido_kiss_run(array $options): void
     $local = preg_replace('/-0$/D', '', strtoupper(trim((string) ($packet['nodecall'] ?? ''))));
     $validCall = preg_match('/^[A-Z0-9]{1,6}(?:-(?:[1-9]|1[0-5]))?$/D', $local) === 1;
     $socketDirectory = realpath(CM_FIDO_KISS_Port_Status::socketDirectory($directory));
-    $circuits = [];
+    $circuits = $transmit = $digipeat = [];
     foreach ($groups as $endpoint => $channels) {
         foreach ($channels as $channel => $port) {
             $number = $port['portnum'];
             $ports[$number]['links'] = [];
             if (!empty($port['listen_only'])) {
                 continue;
+            }
+            if ($validCall) {
+                $connection = $connections[$endpoint];
+                $transmit[$number] = static function (string $frame) use ($connection, $channel, $monitors, $number): bool {
+                    if (!$connection->sendFrame($channel, $frame)) {
+                        return false;
+                    }
+                    $monitors[$number]->record(cm_fido_ax25_inspect_frame($frame), true);
+                    return true;
+                };
+                if (!empty($port['enable_digipeating']) && (int) $port['digiflag'] !== 0) {
+                    $digipeat[$number] = [
+                        'target' => (int) $port['digiport'] ?: $number,
+                        'mode' => (int) $port['digiflag'],
+                    ];
+                }
             }
             if (!$validCall || $socketDirectory === false || !is_dir($socketDirectory)
                 || !is_writable($socketDirectory) || $socketDirectory === $root
@@ -175,26 +193,21 @@ function cm_fido_kiss_run(array $options): void
             $path = $socketDirectory . '/port-' . $number . '.sock';
             try {
                 $timeout = (int) ceil($port['frack'] * ($port['retries'] + 1) / 1000) + 5;
-                $bridge = new CM_FIDO_AX25_Terminal_Bridge($path, true, max(30, $timeout));
+                $ui = !empty($port['enable_unproto']) ? new CM_FIDO_KISS_UI($local, (int) $port['paclen'],
+                    (string) ($port['unproto'] ?? ''), $transmit[$number]) : null;
+                $bridge = new CM_FIDO_AX25_Terminal_Bridge($path, true, max(30, $timeout), $ui);
             } catch (RuntimeException $error) {
                 cm_fido_kiss_log('direct_link_unavailable', ['port' => $number, 'error' => $error->getMessage()]);
                 continue;
             }
             $link = new CM_FIDO_AX25_Link_Engine($local, $number, '', false, false, '', 240, false,
                 $port['frack'], $port['retries'], 300, [], $port);
-            $connection = $connections[$endpoint];
             $circuits[$number] = [
                 'endpoint' => $endpoint,
                 'path' => $path,
                 'bridge' => $bridge,
                 'link' => $link,
-                'send' => static function (string $peer, string $frame) use ($connection, $channel, $monitors, $number): bool {
-                    if (!$connection->sendFrame($channel, $frame)) {
-                        return false;
-                    }
-                    $monitors[$number]->record(cm_fido_ax25_inspect_frame($frame), true);
-                    return true;
-                },
+                'send' => static fn(string $peer, string $frame): bool => $transmit[$number]($frame),
                 'log' => static function (array $event) use ($number): void {
                     cm_fido_kiss_log($event['event'], ['port' => $number] + $event);
                 },
@@ -211,12 +224,40 @@ function cm_fido_kiss_run(array $options): void
         pcntl_signal(SIGTERM, $handler);
         pcntl_signal(SIGINT, $handler);
     }
-    $receive = static function (int $port, string $bytes) use ($directory, $local, &$ports, $circuits, $monitors): void {
+    foreach ($digipeat as $source => $policy) {
+        if (!isset($transmit[$policy['target']])) {
+            cm_fido_kiss_log('digipeat_target_unavailable', ['port' => $source, 'target' => $policy['target']]);
+            unset($digipeat[$source]);
+        }
+    }
+    $recentUi = [];
+    $receive = static function (int $port, string $bytes) use ($directory, $local, &$ports, $circuits, $monitors,
+        $digipeat, $transmit, &$recentUi): void {
         $frame = cm_fido_kiss_receive($directory, $ports, $port, $bytes);
         if ($frame === null) {
             return;
         }
         $monitors[$port]->record($frame, false);
+        if (isset($digipeat[$port])) {
+            $policy = $digipeat[$port];
+            $repeat = CM_FIDO_KISS_UI::repeat($frame, $local, $policy['mode']);
+            if ($repeat !== null) {
+                $target = $policy['target'];
+                $ui = ($frame['control'] & 0xEF) === 0x03;
+                $now = hrtime(true) / 1e9;
+                $key = $ui ? hash('sha256', $target . ':' . $repeat) : '';
+                if ((!$ui || ($recentUi[$key] ?? 0) <= $now) && $transmit[$target]($repeat)) {
+                    if ($ui) {
+                        if (count($recentUi) >= 512) {
+                            array_shift($recentUi);
+                        }
+                        $recentUi[$key] = $now + 5;
+                    }
+                    $ports[$port]['digipeated_frames']++;
+                }
+            }
+        }
+
         if (!isset($circuits[$port]) || $frame['destination'] !== $local || $frame['address_count'] !== 2) {
             return;
         }
