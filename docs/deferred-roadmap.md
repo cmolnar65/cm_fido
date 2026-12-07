@@ -8,6 +8,8 @@ Scheduled FBB delivery of locally queued packet mail and bulletins is implemente
 
 ## Other deferred packet-mail work
 
+- **Remote-initiated NET/ROM mailbox circuits:** The worker supports locally initiated mailbox circuits, including reverse polls. Accepting incoming NET/ROM transport connections for FBB mail is pending. Check for an inbound connect request before assuming a remote peer is attempting this mode.
+- **KISS mail and routing:** Direct AX.25 terminal links and optional KISS UI operations are available. NET/ROM and FBB forwarding over KISS are deferred.
 - **NTS handling:** Keep NTS traffic in private deferred storage until its delivery and user-facing handling are implemented.
 - **Poll RMS user option:** The per-user Poll RMS option is recorded for future use but is not included in the current user profile implementation.
 - **Winlink CMS gateway:** Defer gateway connections, CMS authentication, and Winlink mail exchange.

@@ -201,7 +201,7 @@ Save the settings in WordPress first. Restart only the installed services that u
 | **Packet Mail** — Packet Chat enabled or direct BBS or Chat destination callsigns | Restart `cm-fido-axip` and `cm-fido-telnet` where installed. Reconnect existing SSH terminal sessions. WordPress applies the chat setting on the next request. |
 | **Packet Mail** — BPQ Chat link mode, alias, or peer list | Restart `cm-fido-axip`. |
 | **Packet Mail** — **SSHPRT** | Re-run `setup-cm-fido-ssh.sh` without a key file after saving the port. It regenerates the dedicated SSH configuration and restarts both `cm-fido-telnet` and `cm-fido-ssh`. |
-| **Packet BBS Forwarding** — partner routing or schedules | Port 1 re-reads forwarding routes on its 60-second refresh cycle. Restart `cm-fido-axip` if you need to apply the saved settings immediately. |
+| **Packet BBS Forwarding** — partner routing, NET/ROM mailbox mode, or schedules | Port 1 re-reads forwarding routes about once a minute. If the worker continues to use old settings, restart `cm-fido-axip` when Port 1 is idle so it reloads the saved values. |
 | **Echomail Areas** or **Packet Users** — area or moderation settings, callsign approvals, and user permissions | No listener restart for routine edits. Reconnect a terminal session after changing its account link or sign-in identity. |
 
 When turning **Enable Amateur Radio Packet Mail** off, stop and disable the installed packet services, including `cm-fido-ssh` if configured. When turning it back on, save the packet configuration and use `systemctl enable --now` for the services you use, as shown above.
@@ -295,7 +295,7 @@ sudo systemctl status cm-fido-kiss.service --no-pager
 BASH
 ```
 
-If the service exits, check `sudo journalctl -u cm-fido-kiss.service -n 50 --no-pager`.
+Review recent KISS worker events with `sudo journalctl -u cm-fido-kiss.service -n 50 --no-pager`, or follow live events with `sudo journalctl -u cm-fido-kiss.service -f`.
 
 The unit creates `/var/lib/cm-fido-kiss` for the service account. Keep the worker and WordPress on accounts that can share read access to the status file. To relocate state, define `CM_FIDO_KISS_STATE_DIR` in `wp-config.php` and provide a writable directory outside the web root. The command-line `--state-dir` override is for running a standalone worker when a separate state path is needed.
 
@@ -309,7 +309,7 @@ After installing the updated service unit, run `sudo systemctl daemon-reload` an
 
 The local socket uses a single newline-terminated request. Send the remote callsign to start a direct connection, or `LISTEN CALLSIGN` to wait for a direct connection from that specific station. Wait for `OK` before sending application bytes. `ERR` indicates failure. Unclaimed RF connections are logged through MHEARD and have no local application attached. These private sockets are for the service account. The normal packet terminal uses these sockets when an approved linked user enters `CONNECT <port> <callsign>`. The KISS worker and terminal service need the same Unix account and socket directory. With a custom directory, set `CM_FIDO_KISS_SOCKET_DIR` in both service environments or define the constant in `wp-config.php` for both workers. A service environment value takes precedence. When deploying terminal support, restart the installed `cm-fido-kiss`, `cm-fido-telnet`, and `cm-fido-axip` services so their workers load the updated code.
 
-Open **Packet Station → KISS Ports** at `/cm-fido/packet/kiss/` to view configured ports and modem status. Select a port to view its recent MHEARD entries and frame headers. Details require an approved linked packet profile. Use **Refresh port status** for a new snapshot, or `MON <port>` over Telnet or SSH for streaming updates. A transmit header indicates a frame queued to Dire Wolf. The readout does not measure RF keying or delivery.
+Open **Packet Station → KISS Ports** at `/cm-fido/packet/kiss/` to view configured ports and modem status. Select a port to view its recent MHEARD entries and frame headers. Details require an approved linked packet profile. Use **Refresh port status** for a new snapshot, or `MON <port>` over Telnet, SSH, or the Web Terminal for streaming updates. A transmit header indicates a frame queued to Dire Wolf. The readout does not measure RF keying or delivery.
 
 ### Optional KISS digipeating and UNPROTO
 
@@ -319,6 +319,39 @@ Both features start off, including on cards with a previously saved DIGIFLAG or 
 - **Allow UNPROTO transmission** lets an approved linked terminal user send unconnected UI frames. Set an optional default destination and comma-separated path, such as `FBB` or `FBB,KO4YAW-1`. Run `UNPROTO 4` for the saved Port 4 destination or `UNPROTO 4 FBB,KO4YAW-1` to override it. Each completed text line generates one UI frame from **NODECALL**, subject to **PACLEN** including its terminating carriage return. Exit with `/EX`, Ctrl-Z, or `/DISCONNECT`.
 
 `MON <port>` shows received headers and frames queued to the modem. The KISS worker status includes a per-receive-port digipeat count since startup. For a cross-port repeat, the receive port records MHEARD and the destination port shows the transmit header.
+
+## 8. Configure Port 1 BBS forwarding
+
+1. Add the remote node as an enabled Port 1 MAP using its correct callsign and transport. For raw IPv4 use **Raw IP** with the peer address, and verify that IP protocol 93 reaches both ends. **Packet Station → Routes** shows raw IPv4 MAP peers alongside UDP peers.
+2. In **CM-FidoPacket → Packet BBS Forwarding**, enable forwarding and **FBB blocked mode** for the intended partner. Keep its partner callsign and the MAP association correct. The **AT (remote BBS call)** field supplies mail routing information. The mailbox circuit uses the mapped node callsign.
+3. Enable **Open mailbox over NET/ROM on the mapped node** if the peer presents its mailbox through NET/ROM, as in the verified JNOS setup. On N2NOV, the MAP is `N2NOV-7` and the imported partner is `N2NOV`. The circuit can reuse the node's connected AX.25 link. This option does not require enabling NET/ROM transit. For a direct AX.25 mailbox, leave the option off. A peer that opens at a node menu can receive the built-in `BBS` command, while a peer that presents a mailbox SID immediately can enter forwarding directly. The imported **Connect script** is stored for reference.
+4. Enable **Request reverse** to ask the partner for its queued mail. Set the forward and reverse intervals separately and confirm the allowed times in the WordPress site time zone. **Next poll due** shows the earlier eligible schedule. It can show a future time while the current attempt is still running. Active application sessions can defer a due poll. Direct AX.25 polling can reopen an idle peer link before entry. NET/ROM mailbox mode uses a separate circuit and leaves the underlying link available.
+
+### Verify a reverse poll and bulletin import
+
+Use the AX/IP journal to follow one partner, replacing the example callsign with the enabled MAP peer:
+
+```sh
+sudo journalctl -u cm-fido-axip.service --utc --since '10 minutes ago' -f |
+  grep --line-buffered -F 'N2NOV-7' |
+  grep --line-buffered -E 'packet_fbb_|ax25_link_'
+```
+
+| Event | What it verifies |
+| --- | --- |
+| `packet_fbb_outbound_session_started` with `reverse_poll:true` | The worker started a reverse attempt. `transport:netrom` identifies a NET/ROM mailbox attempt. |
+| `packet_fbb_netrom_circuit_connected` and `packet_fbb_outbound_mailbox_ready` | The NET/ROM circuit was accepted and the mailbox handshake reached the point where the worker can send its SID. |
+| `packet_fbb_reverse_requested` | The worker queued `FF` to request queued mail. |
+| `packet_fbb_proposal_accepted` and `packet_fbb_inbound_message_committed` | The worker accepted an offer and committed the completed message locally. |
+| `packet_fbb_bulletin_tossed` or `packet_fbb_bulletin_quarantined` | WordPress assigned an area and number, or recorded a quarantine result. |
+
+`packet_fbb_poll_deferred` reports why a due poll is waiting. `packet_fbb_decode_failed` reports the proposal format and validation detail. `packet_fbb_toss_failed` concerns a completed message already held for import. Keep the inbound queue intact. The worker retries pending bulletin imports at startup and during later receive activity, so a failed import can be retried without requesting the message again.
+
+For a raw-IP problem, check the startup record for `raw_ip_listening:true` and the mapped peer in `enabled_raw_maps`. A host capture can distinguish interface traffic from the worker's frame validation. Filter by the peer's IPv4 address and `ip proto 93`. A NET/ROM connect request from the peer indicates a remotely initiated circuit, while a connect acknowledgment can be the response to our outbound circuit. Current NET/ROM mailbox support covers locally initiated circuits, including receiving bulletins during reverse polls.
+
+### Upgrade bulletin date ordering
+
+After installing updated plugin code, load a WordPress page to apply the bulletin schema update before restarting Port 1. Existing rows are backfilled in batches by bulletin area views and the packet cron. WordPress lists use the B2 posted date when available, the earliest valid leading routing timestamp for classic FBB, or the receipt time as a fallback. Bulletin detail retains **Received**, and existing message numbers and URLs continue to work.
 
 ## WordPress administration screens
 
@@ -351,6 +384,7 @@ The paths below are relative to the WordPress site's public URL. If the routes r
 | `/cm-fido/netmail/` | Private FidoNet inbox and outbound status. Use `compose/` for a new message, `<id>/` for an inbox message, and `outgoing/<id>/` for an outbound item. |
 | `/cm-fido/echomail/` | Echomail group directory and subscriptions. An area opens at `<tag>/`, a post at `<tag>/<number>/`, a thread at `<tag>/thread/<number>/`, and the composer at `<tag>/new/`. |
 | `/cm-fido/packet/` | Packet Station home and navigation. |
+| `/cm-fido/terminal/` | Optional Web Terminal for an approved linked WordPress account. |
 | `/cm-fido/packet/mheard/` | Heard stations by port and date, in UTC or the site time zone. |
 | `/cm-fido/packet/kiss/` | Configured KISS ports, modem status, recent MHEARD, and frame headers. |
 | `/cm-fido/packet/routes/` | Live Port 1 link and neighbor route status. |

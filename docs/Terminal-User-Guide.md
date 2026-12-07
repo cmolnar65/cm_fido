@@ -89,7 +89,7 @@ If an administrator configures a separate Port 1 Chat callsign, connect to it an
 
 ## BBS — packet personal mail and bulletins
 
-Enter `BBS` from the node prompt. A new session starts in personal mail. Packet mailbox, area, and compose commands require an approved linked WordPress packet profile. Bulletin numbers belong to the selected area. Use the personal-mail variants to work with your inbox while a bulletin area remains selected.
+Enter `BBS` from the node prompt. A new session starts in personal mail. Packet mailbox, area, and compose commands require an approved linked WordPress packet profile. Bulletin numbers belong to the selected area. The WordPress list can show a different order because it sorts by message date. Use the area and message number shown on the web page to read the same bulletin with `R n`. Use the personal-mail variants to work with your inbox while a bulletin area remains selected.
 
 | Command | What it does |
 | --- | --- |
@@ -98,7 +98,7 @@ Enter `BBS` from the node prompt. A new session starts in personal mail. Packet 
 | `AREA` | Show the selected bulletin area or personal-mail context. |
 | `AREA tag` | Select an enabled bulletin area. |
 | `AREA -` | Return to personal mail. |
-| `L [n or first-last]`, `LR [n or first-last]` | List messages in the current inbox or area. `L` shows newest first and `LR` shows oldest first. |
+| `L [n or first-last]`, `LR [n or first-last]` | List messages in the current inbox or area. `L` shows highest message number first and `LR` shows lowest first. |
 | `LL n` | Show the listing row for a message in the current inbox or area. |
 | `LM`, `LP`, `LMP` | List personal messages regardless of the selected area. Each accepts an optional number or range. |
 | `LB [n or first-last]` | List bulletins in the selected area. |
