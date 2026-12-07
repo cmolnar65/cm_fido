@@ -176,12 +176,21 @@ final class CM_FIDO_AX25_FBB_Forwarder
             $this->fail($peer, 'text_buffer_limit');
             return true;
         }
-        while (($position = strcspn($state['buffer'], "\r\n")) < strlen($state['buffer'])) {
-            $line = trim(substr($state['buffer'], 0, $position));
-            $delimiter = $state['buffer'][$position];
-            $state['buffer'] = substr($state['buffer'], $position + 1);
-            if ($delimiter === "\r" && isset($state['buffer'][0]) && $state['buffer'][0] === "\n") {
-                $state['buffer'] = substr($state['buffer'], 1);
+        while ($state['buffer'] !== '') {
+            $position = strcspn($state['buffer'], "\r\n");
+            if ($position < strlen($state['buffer'])) {
+                $line = trim(substr($state['buffer'], 0, $position));
+                $delimiter = $state['buffer'][$position];
+                $state['buffer'] = substr($state['buffer'], $position + 1);
+                if ($delimiter === "\r" && isset($state['buffer'][0]) && $state['buffer'][0] === "\n") {
+                    $state['buffer'] = substr($state['buffer'], 1);
+                }
+            } elseif ($state['phase'] === 'waiting_prompt' && $state['remote_sid'] !== '' && trim($state['buffer']) === '>') {
+                // A mailbox can send its bare prompt without a trailing line ending.
+                $line = '>';
+                $state['buffer'] = '';
+            } else {
+                break;
             }
             if ($line === '') {
                 continue;
@@ -189,6 +198,12 @@ final class CM_FIDO_AX25_FBB_Forwarder
             if (preg_match('/^(?:FA|FB|FC|F>)\b/i', $line)) {
                 unset($state);
                 return false;
+            }
+            if ($state['phase'] === 'waiting_idmsg'
+                && preg_match('/^\[([^\[\]\s]+-[A-Z0-9]*F[A-Z0-9]*\$?)\]$/iD', $line, $match)) {
+                $state['remote_sid'] = $match[1];
+                $state['phase'] = 'waiting_prompt';
+                continue;
             }
             if ($state['phase'] === 'waiting_idmsg') {
                 ($this->sendText)($peer, "BBS\r");
@@ -199,7 +214,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 $state['remote_sid'] = (string) $match[1];
                 continue;
             }
-            if ($state['phase'] === 'waiting_prompt' && preg_match('/^(?:[A-Z0-9-]{1,9}\s+)?de\s+[A-Z0-9-]{1,9}(?:\s+BBS)?>/i', $line)) {
+            if ($state['phase'] === 'waiting_prompt' && (($line === '>' && $state['remote_sid'] !== '')
+                || preg_match('/^(?:[A-Z0-9-]{1,9}\s+)?de\s+[A-Z0-9-]{1,9}(?:\s+BBS)?>/i', $line))) {
                 if (!(($this->sendText)($peer, $this->sid . "\r"))) {
                     unset($state);
                     $this->fail($peer, 'sid_send_failed');
