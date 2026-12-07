@@ -134,6 +134,18 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 unset($this->sessions[$peer]);
                 continue;
             }
+            if (empty($session['partner']['netrom_mailbox']) && $session['phase'] === 'waiting_idmsg'
+                && $links->isConnected($peer) && microtime(true) - (float) $session['started_at'] >= 3.0) {
+                // Some nodes accept the link and wait silently for a command.
+                if (!(($this->sendText)($peer, "BBS\r"))) {
+                    $this->fail($peer, 'bbs_command_send_failed');
+                    continue;
+                }
+                $this->sessions[$peer]['phase'] = 'waiting_prompt';
+                $this->sessions[$peer]['started_at'] = microtime(true);
+                ($this->log)(['event' => 'packet_fbb_outbound_bbs_requested', 'peer' => $peer, 'reason' => 'silent_direct_link']);
+                continue;
+            }
             $sessionTimeout = max(30, (int) ($session['partner']['incoming_timeout'] ?? 120));
             if (!empty($session['sent_payload'])) {
                 // Large blocked transfers can take longer than the connect
