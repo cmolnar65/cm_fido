@@ -745,7 +745,7 @@ function cm_fido_axip_cleanup_spool(string $spool, string $local_call, int $now 
             || is_link($path) || !is_file($path)) {
             continue;
         }
-        $bytes = @file_get_contents($path, false, null, 65537);
+        $bytes = @file_get_contents($path, false, null, 0, 65537);
         if (!is_string($bytes) || strlen($bytes) > 65536) {
             continue;
         }
