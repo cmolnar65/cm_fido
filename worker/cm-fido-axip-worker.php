@@ -486,7 +486,9 @@ function cm_fido_axip_open_raw_socket(): array
 function cm_fido_axip_receive_raw(array $listener): ?array
 {
     $packet = $address = '';
-    $length = @socket_recvfrom($listener['raw_socket'], $packet, CM_FIDO_AXIP_MAX_DATAGRAM + 61, 0, $address);
+    // PHP requires the port output parameter for AF_INET, even on a raw socket.
+    $port = 0;
+    $length = @socket_recvfrom($listener['raw_socket'], $packet, CM_FIDO_AXIP_MAX_DATAGRAM + 61, 0, $address, $port);
     if ($length === false || $length < 20 || (ord($packet[0]) >> 4) !== 4 || ord($packet[9]) !== CM_FIDO_AXIP_IP_PROTOCOL) {
         return null;
     }
