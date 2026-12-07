@@ -188,7 +188,7 @@ final class CM_FIDO_Packet_Heard
         ?>
         <main class="cm-fido-packet-home cm-fido-packet-routes">
             <header class="cm-fido-packet-route-heading">
-                <a class="cm-fido-packet-back" href="<?php echo esc_url(home_url('/cm-fido/packet/')); ?>"><?php esc_html_e('Packet Station', 'cm-fido'); ?></a>
+                <a class="cm-fido-packet-back" href="<?php echo esc_url(home_url('/cm-fido/packet/')); ?>"><span aria-hidden="true">←</span> <?php esc_html_e('Back to Packet Station', 'cm-fido'); ?></a>
                 <h1><?php esc_html_e('Display MHeard', 'cm-fido'); ?></h1>
             </header>
             <?php if (!$canRead): ?>
