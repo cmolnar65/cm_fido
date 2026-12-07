@@ -12,7 +12,7 @@ StateDirectoryMode=0750
 WorkingDirectory=/
 Environment=WP_ROOT=/var/www/wordpress
 Environment=WP_SERVER_NAME=example.com
-ExecStart=/usr/bin/php /var/www/wordpress/wp-content/plugins/cm_fido/worker/cm-fido-telnet-worker.php
+ExecStart=/usr/bin/php /var/www/wordpress/wp-content/plugins/cm-fido/worker/cm-fido-telnet-worker.php
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true

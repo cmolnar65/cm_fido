@@ -1,6 +1,12 @@
 # INSTALL — Fido For WordPress
 
-Start here after uploading and activating a current `cm_fido` ZIP in WordPress. This guide uses a Linux host with systemd, WordPress under `/var/www/wordpress`, PHP CLI at `/usr/bin/php`, and the unprivileged account `www-data`. Substitute your actual paths, hostname, account, and ports throughout. The ZIP supplies the worker scripts and service templates. WordPress activation creates plugin data structures. Linux listeners start separately.
+Start here after uploading and activating the current `cm-fido.zip` package in WordPress. This guide uses a Linux host with systemd, WordPress under `/var/www/wordpress`, PHP CLI at `/usr/bin/php`, and the unprivileged account `www-data`. Substitute your actual paths, hostname, account, and ports throughout. The ZIP supplies the worker scripts and service templates. WordPress activation creates plugin data structures. Linux listeners start separately.
+
+## Upgrading from the `cm_fido` plugin directory
+
+WordPress identifies the old and new folders as separate plugin installations. Back up the site and note which Fido services are running. Stop those services, deactivate the old plugin in WordPress, and move its folder outside the WordPress plugins directory. Use deactivation for this migration. The plugin folders are `cm_fido` for the old package and `cm-fido` for the new one.
+
+Upload and activate `cm-fido.zip`. Keep the existing WordPress database and private worker state directories. Update paths in the installed systemd units and any drop-ins, using `sudo SYSTEMD_EDITOR=vi systemctl edit --full <unit>` for a unit or editing its existing drop-in with `vi`. Reload systemd with `sudo systemctl daemon-reload`, then restart the services that were running before the upgrade.
 
 ## Packet-only installation
 
@@ -24,7 +30,7 @@ command -v php
 /usr/bin/php -v
 /usr/bin/php -m
 test -f /var/www/wordpress/wp-load.php
-test -f /var/www/wordpress/wp-content/plugins/cm_fido/cm_fido.php
+test -f /var/www/wordpress/wp-content/plugins/cm-fido/cm_fido.php
 ```
 
 ## 2. Create the private state directories
@@ -68,7 +74,7 @@ Use the copy commands for fresh installations. For upgrades with existing units,
 ### BinkP
 
 ```sh
-cd /var/www/wordpress/wp-content/plugins/cm_fido
+cd /var/www/wordpress/wp-content/plugins/cm-fido
 sudo cp worker/cm-fido-binkp.service /etc/systemd/system/cm-fido-binkp.service
 sudoedit /etc/systemd/system/cm-fido-binkp.service
 ```
@@ -87,7 +93,7 @@ sudo journalctl -u cm-fido-binkp -n 50 --no-pager
 Turn on **Enable Amateur Radio Packet Mail** in **General Settings**. In **Packet Mail**, save your station callsign, Port 1 listener ports, and upstream MAP entries. Choose the transport for each peer. For UDP, coordinate the port with the other station. For AX/TCP, configure complementary TCP-Master and TCP-Slave modes. Start with the documented defaults for dynamic admission, switching, and INP3 preference unless you intend to enable those features.
 
 ```sh
-cd /var/www/wordpress/wp-content/plugins/cm_fido
+cd /var/www/wordpress/wp-content/plugins/cm-fido
 sudo cp worker/cm-fido-axip.service /etc/systemd/system/cm-fido-axip.service
 sudoedit /etc/systemd/system/cm-fido-axip.service
 ```
@@ -121,7 +127,7 @@ sudo journalctl -u cm-fido-axip -n 50 --no-pager
 In **Packet Mail → Port 2: Telnet Server**, save **TCPPORT**, **FBBPORT**, and **MAXSESSIONS**. Typical values are 8010 for Telnet and 8011 for BPQTermTCP. Set **FBBPORT** to `0` to disable that listener. Monitoring uses Port 1 data when `cm-fido-axip` is running.
 
 ```sh
-cd /var/www/wordpress/wp-content/plugins/cm_fido
+cd /var/www/wordpress/wp-content/plugins/cm-fido
 sudo cp worker/cm-fido-telnet.service /etc/systemd/system/cm-fido-telnet.service
 sudoedit /etc/systemd/system/cm-fido-telnet.service
 ```
@@ -143,7 +149,7 @@ Use the configured address and port for the connection check. Sign in, enter `?`
 On a Debian-style systemd host, install OpenSSH Server and first configure `cm-fido-telnet`. Save **SSHPRT** in the Port 2 settings. Supply the operator's **public key** or an authorized-keys file. The script configures the dedicated menu-only SSH service, installs its local Port 2 bridge, and starts it. Preserve the complete key list when replacing that file. See the [SSH setup and key mapping notes](../README.md#enable-ssh-on-port-2).
 
 ```sh
-cd /var/www/wordpress/wp-content/plugins/cm_fido
+cd /var/www/wordpress/wp-content/plugins/cm-fido
 sudo WP_ROOT=/var/www/wordpress WP_SERVER_NAME=example.com \
   sh worker/setup-cm-fido-ssh.sh /path/to/operator.pub
 sudo systemctl status cm-fido-ssh cm-fido-telnet --no-pager
@@ -273,7 +279,7 @@ set -euo pipefail
 cd /var/www/cmolnar.com
 site=cmolnar.com
 wp_root=$(pwd -P)
-worker_dir="$wp_root/wp-content/plugins/cm_fido/worker"
+worker_dir="$wp_root/wp-content/plugins/cm-fido/worker"
 unit=/etc/systemd/system/cm-fido-kiss.service
 
 test -f "$wp_root/wp-load.php"

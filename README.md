@@ -121,7 +121,7 @@ For a one-message Crash / Direct retry, run `worker/cm-fido-resend-outbound.php`
 
 ```sh
 sudo install -d -o www-data -g www-data -m 0700 /var/lib/cm-fido/outbound-retry
-sudo -u www-data php /var/www/cmolnar.com/wp-content/plugins/cm_fido/worker/cm-fido-resend-outbound.php --id=OUTBOX_ID --save-packet=/var/lib/cm-fido/outbound-retry/netmail-OUTBOX_ID.pkt --yes
+sudo -u www-data php /var/www/cmolnar.com/wp-content/plugins/cm-fido/worker/cm-fido-resend-outbound.php --id=OUTBOX_ID --save-packet=/var/lib/cm-fido/outbound-retry/netmail-OUTBOX_ID.pkt --yes
 ```
 
 For a byte-for-byte retry of the newly saved packet, replace `--save-packet=...` with `--packet-file=...` using the same path. Each packet is private mail and is saved mode `0600`; keep it protected. The script reports the IPv4 address and the BinkP phase that failed. A retry may create a duplicate if the remote accepted the earlier packet but its `M_GOT` response was lost.
@@ -233,10 +233,10 @@ The WordPress plugin supplies the PHP worker and a systemd unit template. WordPr
 3. Copy the unit template into systemd:
 
    ```sh
-   sudo cp /var/www/wordpress/wp-content/plugins/cm_fido/worker/cm-fido-binkp.service /etc/systemd/system/cm-fido-binkp.service
+   sudo cp /var/www/wordpress/wp-content/plugins/cm-fido/worker/cm-fido-binkp.service /etc/systemd/system/cm-fido-binkp.service
    ```
 
-   Replace the worker path `/var/www/wordpress/wp-content/plugins/cm_fido/worker/cm-fido-binkp-worker.php` with the installed plugin path. Replace `example.com` with the hostname used by the WordPress site. Adjust `/usr/bin/php`, `User=www-data`, and `Group=www-data` for the host. The worker automatically searches upward from its own installed location for `wp-load.php`, so no WordPress root argument is needed in the service. The service account must be able to read WordPress and write to `/var/lib/cm-fido`.
+   Replace the worker path `/var/www/wordpress/wp-content/plugins/cm-fido/worker/cm-fido-binkp-worker.php` with the installed plugin path. Replace `example.com` with the hostname used by the WordPress site. Adjust `/usr/bin/php`, `User=www-data`, and `Group=www-data` for the host. The worker automatically searches upward from its own installed location for `wp-load.php`, so no WordPress root argument is needed in the service. The service account must be able to read WordPress and write to `/var/lib/cm-fido`.
 4. Start the listener:
 
    ```sh

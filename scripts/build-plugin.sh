@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
-PLUGIN_SLUG="cm_fido"
+PLUGIN_SLUG="cm-fido"
 DIST_DIR="${PROJECT_ROOT}/dist"
 OUTPUT_ZIP="${DIST_DIR}/${PLUGIN_SLUG}.zip"
 
