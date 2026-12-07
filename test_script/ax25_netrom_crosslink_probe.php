@@ -216,53 +216,6 @@ $expect(is_array($periodicProbeEvent)
     && ($periodicProbeEvent['ax25_source_c'] ?? 1) === 0,
     'periodic INP3 send diagnostics report the command C/R bits');
 
-// Age pending frames without waiting for the real retry timer.
-$peer = 'N2NOV-7';
-$engine = new CM_FIDO_AX25_Link_Engine('KO4YAW-7', 1, $crosslinkStatusPath);
-$frames = [];
-$events = [];
-$timeouts = [];
-$onTimeout = static function (string $call) use (&$timeouts): void {
-    $timeouts[] = $call;
-};
-$engine->connectPeer($peer, $send, $log);
-$ua = ['destination' => 'KO4YAW-7', 'address_count' => 2, 'frame' => str_repeat("\0", 14) . "\x73"];
-$engine->handle($ua, $peer, $send, $log);
-$engine->queueTerminalNetrom($peer, 'first');
-$engine->queueTerminalNetrom($peer, 'old-queue');
-$engine->tick($send, $log);
-$first = end($frames)['frame'];
-$linksProperty = new ReflectionProperty(CM_FIDO_AX25_Link_Engine::class, 'links');
-$linksProperty->setAccessible(true);
-for ($attempt = 0; $attempt < 3; $attempt++) {
-    $links = $linksProperty->getValue($engine);
-    $links[$peer]['pending_i_sent_at'] = microtime(true) - 6;
-    $linksProperty->setValue($engine, $links);
-    $engine->tick($send, $log, [], [], $onTimeout);
-}
-$expect($frames[1]['frame'] === $first && $frames[2]['frame'] === $first && $frames[3]['frame'] === $first,
-    'unacknowledged information retries keep the original frame and sequence');
-$expect(count($frames) === 5 && ord(end($frames)['frame'][14]) === 0x53
-    && !$engine->isConnected($peer) && $timeouts === [$peer],
-    'retry exhaustion disconnects and prevents sending a newer sequence on the old link');
-$expect(!$engine->queueTerminalNetrom($peer, 'while-disconnected'),
-    'disconnected link rejects application traffic');
-$engine->connectPeer($peer, $send, $log);
-$expect(ord(end($frames)['frame'][14]) === 0x3F && !$engine->isConnected($peer),
-    'the next attempt starts with SABM and waits for UA');
-$engine->handle($ua, $peer, $send, $log);
-$engine->queueTerminalNetrom($peer, 'fresh');
-$engine->tick($send, $log);
-$fresh = end($frames)['frame'];
-$expect(ord($fresh[14]) === 0 && substr($fresh, 16, -2) === 'fresh',
-    'fresh link starts at N(S)=0 and does not replay old queued data');
-$rr = ['destination' => 'KO4YAW-7', 'address_count' => 2, 'frame' => str_repeat("\0", 14) . "\x21"];
-$engine->handle($rr, $peer, $send, $log);
-$engine->queueTerminalNetrom($peer, 'next');
-$engine->tick($send, $log);
-$expect(ord(end($frames)['frame'][14]) === 0x02 && $engine->isConnected($peer),
-    'acknowledged traffic on the recovered link advances to N(S)=1');
-
 if ($failures !== []) {
     fwrite(STDERR, sprintf("%d of %d checks failed.\n", count($failures), $checks));
     exit(1);

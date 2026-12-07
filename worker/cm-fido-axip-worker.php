@@ -982,7 +982,7 @@ function cm_fido_axip_run(array $options): int
         }
     );
     $forwarding_routes = class_exists('CM_FIDO_Packet_Mail_Settings')
-        ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes(true)
+        ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes()
         : [];
     $peer_calls = array_keys($peers);
     $scheduled_peers = $fbb_forwarder->scheduledPeers($forwarding_routes, $peer_calls);
@@ -1332,9 +1332,8 @@ function cm_fido_axip_run(array $options): int
                     // An outbound FBB session owns its peer's text response.
                     // Pass reverse proposals and binary records to the receive
                     // state machine so simultaneous/reverse mail stays intact.
-                    $formats = $fbb_forwarder->reverseFormats($peer_call);
                     if (!$fbb_forwarder->handleInformation($peer_call, $information)) {
-                        $fbb_handled_ids = array_merge($fbb_handled_ids, $fbb_receiver->handleInformation($peer_call, $information, $queue_id, $formats));
+                        $fbb_handled_ids = array_merge($fbb_handled_ids, $fbb_receiver->handleInformation($peer_call, $information, $queue_id));
                     }
                 };
                 $was_connected = $link_engine->isConnected($callsign);
@@ -1351,9 +1350,8 @@ function cm_fido_axip_run(array $options): int
                     && $fbb_forwarder->matchesNetrom($callsign, substr((string) $frame['frame'], 16))) {
                     $on_netrom = static function (string $peer_call, string $information) use ($fbb_forwarder, $fbb_receiver, $queue_id, &$fbb_handled_ids): void {
                         $text = $fbb_forwarder->receiveNetrom($peer_call, $information);
-                        $formats = $fbb_forwarder->reverseFormats($peer_call);
                         if ($text !== '' && !$fbb_forwarder->handleInformation($peer_call, $text)) {
-                            $fbb_handled_ids = array_merge($fbb_handled_ids, $fbb_receiver->handleInformation($peer_call, $text, $queue_id, $formats));
+                            $fbb_handled_ids = array_merge($fbb_handled_ids, $fbb_receiver->handleInformation($peer_call, $text, $queue_id));
                         }
                     };
                 } elseif (isset($transit_peers[$callsign])) {
@@ -1439,7 +1437,7 @@ function cm_fido_axip_run(array $options): int
         $monotonic_now = microtime(true);
         if ($now - $last_forwarding_routes_refresh >= 60) {
             $forwarding_routes = class_exists('CM_FIDO_Packet_Mail_Settings')
-                ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes(true)
+                ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes()
                 : [];
             $scheduled_peers = $fbb_forwarder->scheduledPeers($forwarding_routes, $peer_calls);
             $last_forwarding_routes_refresh = $now;
@@ -1469,15 +1467,7 @@ function cm_fido_axip_run(array $options): int
             }
         }
         $fbb_forwarder->tickNetrom($link_engine, (string) $config['nodecall']);
-        $link_engine->tick(
-            $send_link_frame,
-            $log_link_event,
-            $peer_calls,
-            $scheduled_peers + $unavailable_tcp,
-            static function (string $peer) use ($fbb_forwarder): void {
-                $fbb_forwarder->onLinkDisconnected($peer, 'link_disconnected');
-            }
-        );
+        $link_engine->tick($send_link_frame, $log_link_event, $peer_calls, $scheduled_peers + $unavailable_tcp);
         if ($monotonic_now - $last_forwarder_tick >= 5.0) {
             $last_forwarder_tick = $monotonic_now;
             $fbb_forwarder->tick(

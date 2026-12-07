@@ -176,20 +176,9 @@ final class CM_FIDO_Packet_Mail_Settings
     }
 
     /** Return the saved partner rows in the shape used by packet route selection. */
-    public static function configured_outgoing_routes(bool $fresh = false): array
+    public static function configured_outgoing_routes(): array
     {
-        global $wpdb;
-        if ($fresh) {
-            // A long-running worker can retain get_option() values in its local cache.
-            $value = $wpdb->get_var($wpdb->prepare(
-                "SELECT option_value FROM {$wpdb->options} WHERE option_name=%s",
-                self::FORWARDING_OPTION
-            ));
-            $saved = maybe_unserialize($value);
-            $saved = is_array($saved) ? $saved : [];
-        } else {
-            $saved = self::forwarding_partners();
-        }
+        $saved = self::forwarding_partners();
         $routes = [];
         $profile_calls = [];
         foreach (self::forwarding_partner_profiles() as $profile) {
