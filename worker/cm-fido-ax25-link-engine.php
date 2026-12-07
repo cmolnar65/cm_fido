@@ -113,6 +113,14 @@ final class CM_FIDO_AX25_Link_Engine
         $link['last_heard_unix'] = $now;
         $link['frames_received']++;
 
+        if ($link['state'] === 'disconnecting' && $unmasked === 0x63 && $pollFinal) {
+            $link['state'] = 'disconnected';
+            $link['next_connect_at'] = microtime(true) + $this->reconnectDelay;
+            $log(['event' => 'ax25_link_disconnected', 'peer' => $peerCall, 'reason' => 'local_forwarding_complete']);
+            unset($link);
+            return;
+        }
+
         if ($unmasked === 0x63 && $link['state'] === 'connecting') { // UA completes an outbound SABM attempt.
             $link['remote_ax25_call'] = $remoteAx25Call;
             $link['state'] = 'connected';
@@ -232,10 +240,12 @@ final class CM_FIDO_AX25_Link_Engine
                 $link['vr'] = ($link['vr'] + 1) & 0x07;
                 $link['remote_busy'] = false;
                 $this->reply($peerCall, $link, (($link['vr'] << 5) | 0x01) | ($pollFinal ? 0x10 : 0), $send, $log);
-                $this->handleNetromInformation($peerCall, $link, $raw, $send, $log);
+                if (empty($link['direct_forwarding'])) {
+                    $this->handleNetromInformation($peerCall, $link, $raw, $send, $log);
+                }
                 if ($onInformation !== null && strlen($raw) >= 16 && ord($raw[15]) === 0xF0) {
                     $onInformation($peerCall, substr($raw, 16));
-                } elseif ($onNetrom !== null && strlen($raw) >= 17 && ord($raw[15]) === 0xCF) {
+                } elseif (empty($link['direct_forwarding']) && $onNetrom !== null && strlen($raw) >= 17 && ord($raw[15]) === 0xCF) {
                     $onNetrom($peerCall, substr($raw, 16));
                 }
             } elseif ($ns === (($link['vr'] + 7) & 0x07)) {
@@ -257,8 +267,19 @@ final class CM_FIDO_AX25_Link_Engine
                 $link['remote_busy'] = false;
             }
             $this->acknowledgeInformation($peerCall, $link, ($control >> 5) & 0x07, $log);
-            if ($pollFinal) {
+            $command = (ord($raw[6]) & 0x80) !== 0 && (ord($raw[13]) & 0x80) === 0;
+            if ($pollFinal && $command) {
                 $this->reply($peerCall, $link, (($link['vr'] << 5) | 0x01 | 0x10), $send, $log);
+            } elseif ($pollFinal && !empty($link['direct_forwarding']) && !empty($link['direct_recovery_poll'])
+                && !empty($link['pending_i_frame']) && empty($link['remote_busy'])) {
+                $pending = (string) $link['pending_i_frame'];
+                $control = ($link['vr'] << 5) | ((int) $link['pending_i_ns'] << 1) | 0x10;
+                $frame = $this->addFcs(substr($pending, 0, 14) . chr($control) . substr($pending, 15, -2));
+                if ($send($peerCall, $frame)) {
+                    $link['pending_i_frame'] = $frame;
+                    $link['pending_i_sent_at'] = microtime(true);
+                    $link['direct_recovery_poll'] = false;
+                }
             }
         }
         unset($link);
@@ -435,8 +456,13 @@ final class CM_FIDO_AX25_Link_Engine
         $log(['event' => 'ax25_terminal_link_released', 'peer' => $peerCall]);
     }
 
+    public function isDisconnecting(string $peerCall): bool
+    {
+        return ($this->links[self::normalizeCall($peerCall)]['state'] ?? '') === 'disconnecting';
+    }
+
     /** Start an on-demand AX.25 connection for an enabled MAP peer. */
-    public function connectPeer(string $peerCall, callable $send, callable $log): bool
+    public function connectPeer(string $peerCall, callable $send, callable $log, bool $directForwarding = false): bool
     {
         $peerCall = self::normalizeCall($peerCall);
         if ($peerCall === '' || $peerCall === $this->localCall) {
@@ -446,7 +472,13 @@ final class CM_FIDO_AX25_Link_Engine
         if (is_array($link) && in_array(($link['state'] ?? ''), ['connecting', 'connected'], true)) {
             return true;
         }
+        if (($link['state'] ?? '') === 'disconnecting') {
+            return false;
+        }
         $this->startConnection($peerCall, $this->clock(), $send, $log);
+        if (isset($this->links[$peerCall])) {
+            $this->links[$peerCall]['direct_forwarding'] = $directForwarding;
+        }
         return ($this->links[$peerCall]['state'] ?? '') === 'connecting';
     }
 
@@ -502,10 +534,10 @@ final class CM_FIDO_AX25_Link_Engine
             $log(['event' => 'ax25_link_disconnect_send_failed', 'peer' => $peerCall]);
             return false;
         }
-        $this->links[$peerCall]['state'] = 'disconnected';
-        $this->links[$peerCall]['connect_sent_at'] = null;
-        $this->links[$peerCall]['next_connect_at'] = microtime(true) + $this->reconnectDelay;
-        $log(['event' => 'ax25_link_disconnected', 'peer' => $peerCall, 'reason' => 'local_forwarding_complete']);
+        $this->links[$peerCall]['state'] = 'disconnecting';
+        $this->links[$peerCall]['disconnect_sent_at'] = microtime(true);
+        $this->links[$peerCall]['disconnect_attempts'] = 1;
+        $log(['event' => 'ax25_link_disconnect_sent', 'peer' => $peerCall]);
         return true;
     }
 
@@ -564,10 +596,39 @@ final class CM_FIDO_AX25_Link_Engine
         }
 
         foreach ($this->links as $peerCall => &$link) {
+            if ($link['state'] === 'disconnecting') {
+                if ($now - $link['disconnect_sent_at'] >= $this->frackMilliseconds / 1000) {
+                    if ($link['disconnect_attempts'] < max(1, $this->maxConnectRetries)) {
+                        $send((string) $peerCall, $this->buildCommandFrame((string) $peerCall, 0x53));
+                        $link['disconnect_attempts']++;
+                        $link['disconnect_sent_at'] = $now;
+                    } else {
+                        $link['state'] = 'disconnected';
+                        $link['next_connect_at'] = $now + $this->reconnectDelay;
+                        $log(['event' => 'ax25_link_disconnected', 'peer' => $peerCall, 'reason' => 'disconnect_timeout']);
+                    }
+                }
+                continue;
+            }
             if (($link['state'] ?? '') !== 'connected') {
                 continue;
             }
-            if (!empty($link['pending_i_frame']) && $now - (float) $link['pending_i_sent_at'] >= 5.0) {
+            $link['direct_forwarding'] = isset($directForwardingPeers[$peerCall]);
+            if ($link['direct_forwarding'] && (!empty($link['netrom_seen']) || !empty($link['netrom_outbound_acknowledged']) || !empty($link['crosslink_probe_sent']))) {
+                $this->disconnectPeer((string) $peerCall, $send, $log);
+                continue;
+            }
+            if ($link['direct_forwarding'] && !empty($link['pending_i_frame'])
+                && $now - (float) $link['pending_i_sent_at'] >= $this->frackMilliseconds / 1000) {
+                if ((int) $link['pending_i_retries'] + 1 >= max(1, $this->maxConnectRetries)) {
+                    $log(['event' => 'ax25_information_timeout', 'peer' => $peerCall]);
+                    $this->disconnectPeer((string) $peerCall, $send, $log);
+                } else {
+                    $this->sendDirectPoll((string) $peerCall, $link, $send);
+                }
+                continue;
+            }
+            if (empty($link['direct_forwarding']) && !empty($link['pending_i_frame']) && $now - (float) $link['pending_i_sent_at'] >= 5.0) {
                 if ((int) $link['pending_i_retries'] < 2) {
                     $link['pending_i_retries']++;
                     $link['retries'] = (int) ($link['retries'] ?? 0) + 1;
@@ -798,6 +859,7 @@ final class CM_FIDO_AX25_Link_Engine
         $link['pending_i_ns'] = null;
         $link['pending_i_netrom'] = false;
         $link['pending_i_retries'] = 0;
+        $link['direct_recovery_poll'] = false;
         if ($pendingNetrom) {
             $link['netrom_outbound_acknowledged'] = true;
             $link['netrom_outbound_acknowledged_at'] = gmdate('c');
@@ -985,6 +1047,17 @@ final class CM_FIDO_AX25_Link_Engine
         return true;
     }
 
+    private function sendDirectPoll(string $peer, array &$link, callable $send): void
+    {
+        $address = self::normalizeCall((string) ($link['remote_ax25_call'] ?? '')) ?: $peer;
+        $control = ((int) $link['vr'] << 5) | 0x11;
+        if ($send($peer, $this->buildCommandFrame($address, $control))) {
+            $link['direct_recovery_poll'] = true;
+        }
+        $link['pending_i_sent_at'] = microtime(true);
+        $link['pending_i_retries']++;
+    }
+
     private function sendInformation(string $peerCall, array &$link, string $payload, callable $send, callable $log, bool $command = false): bool
     {
         if (!empty($link['pending_i_frame']) || !empty($link['remote_busy'])) {
@@ -992,7 +1065,9 @@ final class CM_FIDO_AX25_Link_Engine
         }
         $ns = (int) $link['vs'];
         $nr = (int) $link['vr'];
-        $control = (($nr & 7) << 5) | (($ns & 7) << 1);
+        $direct = !empty($link['direct_forwarding']);
+        $command = $command || $direct;
+        $control = (($nr & 7) << 5) | (($ns & 7) << 1) | ($direct ? 0x10 : 0);
         $remoteCall = self::normalizeCall((string) ($link['remote_ax25_call'] ?? '')) ?: $peerCall;
         $body = self::encodeAddress($remoteCall, false, $command) . self::encodeAddress($this->localCall, true, !$command) . chr($control) . $payload;
         $fcs = (~cm_fido_axip_crc($body)) & 0xFFFF;

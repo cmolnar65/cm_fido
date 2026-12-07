@@ -10,6 +10,7 @@ final class CM_FIDO_NETROM_Terminal_Circuit
     public int $index;
     public bool $connected = false;
     public bool $closed = false;
+    public bool $remoteDisconnect = false;
     public string $output = '';
     public string $error = '';
     private string $local;
@@ -68,6 +69,7 @@ final class CM_FIDO_NETROM_Terminal_Circuit
             return;
         }
         if ($opcode === 3) {
+            $this->remoteDisconnect = true;
             $this->ack = false;
             $this->pending = $this->packet($this->remoteIndex, $this->remoteId, 0, 0, 4);
             $this->closed = true;

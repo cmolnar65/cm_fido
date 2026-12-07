@@ -399,7 +399,7 @@ final class CM_FIDO_Packet_Mail_Settings
         }
         self::forward_textarea_row($partner_key, $base, 'at_callsign', __('AT (remote BBS call)', 'cm-fido'), (string) $row['at_callsign'], __('One remote BBS call per line.', 'cm-fido'));
         self::forward_textarea_row($partner_key, $base, 'times', __('Allowed times (HHMM-HHMM)', 'cm-fido'), (string) $row['times'], __('One time window per line using a 24-hour clock, for example 0100-2359.', 'cm-fido'));
-        self::forward_textarea_row($partner_key, $base, 'connect_script', __('Connect script', 'cm-fido'), (string) $row['connect_script'], __('Saved for future route types. Direct AX/IP MAP forwarding opens the AX.25 link and enters BBS automatically; this text is not executed.', 'cm-fido'));
+        self::forward_textarea_row($partner_key, $base, 'connect_script', __('Connect script', 'cm-fido'), (string) $row['connect_script'], __('Direct AX/IP supports a Port 1 connect to an enabled MAP callsign followed by an optional BBS command. NET/ROM mailbox mode uses the mapped node.', 'cm-fido'));
         self::forward_textarea_row($partner_key, $base, 'bulletin_areas', __('Bulletin areas for this partner', 'cm-fido'), (string) $row['bulletin_areas'], __('One area tag per line. Only bulletins in these areas may be sent to this partner.', 'cm-fido'));
         self::forward_textarea_row($partner_key, $base, 'hierarchical_routes', __('Hierarchical Routes (Flood Bulls)', 'cm-fido'), (string) $row['hierarchical_routes'], __('One route per line, for example GBR.EU.', 'cm-fido'));
         self::forward_textarea_row($partner_key, $base, 'hr_routes', __('HR (Personals and Directed Bulls)', 'cm-fido'), (string) $row['hr_routes'], __('One hierarchical route per line.', 'cm-fido'));

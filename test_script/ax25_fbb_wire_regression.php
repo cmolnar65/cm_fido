@@ -1,0 +1,310 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Offline direct FBB wire regression. The captured failure sent PID CF
+ * before the BBS line. The expected I(P) uses LinBPQ L2Code.c's command
+ * address bits and end-of-window Poll bit for a one-frame send window.
+ */
+require_once dirname(__DIR__) . '/worker/cm-fido-ax25-link-engine.php';
+require_once dirname(__DIR__) . '/worker/cm-fido-ax25-fbb-forwarder.php';
+
+define('CM_FIDO_VERSION', '0.2.0');
+
+function get_option(string $name, $default = false) { return $default; }
+function update_option(string $name, $value, $autoload = null): bool { return true; }
+function wp_date(string $format, ?int $timestamp = null): string { return gmdate($format, $timestamp ?? time()); }
+
+function cm_fido_axip_crc(string $bytes): int
+{
+    $crc = 0xffff;
+    foreach (unpack('C*', $bytes) as $byte) {
+        $crc ^= $byte;
+        for ($bit = 0; $bit < 8; $bit++) {
+            $crc = ($crc & 1) ? (($crc >> 1) ^ 0x8408) : ($crc >> 1);
+        }
+    }
+    return $crc;
+}
+
+function expect(bool $ok, string $description): void
+{
+    if (!$ok) {
+        fwrite(STDERR, "FAIL: {$description}\n");
+        exit(1);
+    }
+    fwrite(STDOUT, "PASS: {$description}\n");
+}
+
+$peer = 'KO4YAW-15';
+$engine = new CM_FIDO_AX25_Link_Engine('KO4YAW-7', 1, '', false, true, 'YAWNOD', 240, false, 5000, 2, 300, [$peer]);
+$frames = [];
+$events = [];
+$writes = [];
+$send = static function (string $call, string $frame) use (&$frames): bool {
+    $frames[] = [$call, $frame];
+    return true;
+};
+$log = static function (array $event) use (&$events): void { $events[] = $event; };
+$sendText = static function (string $call, string $bytes) use ($engine, &$writes): bool {
+    $writes[] = $bytes;
+    return $engine->sendApplication($call, $bytes);
+};
+$forwarder = new CM_FIDO_AX25_FBB_Forwarder('KO4YAW', $sendText, $log);
+$route = [
+    'callsign' => 'KO4YAW',
+    'enabled' => true,
+    'request_reverse' => true,
+    'fbb_blocked' => true,
+    'allow_binary' => true,
+    'use_b1' => true,
+    'use_b2' => false,
+    'connect_script' => "C 1 KO4YAW-15\r\nBBS",
+];
+
+$forwarder->tick([$route], $engine, ['KO4YAW-4', $peer], $send);
+expect($frames[0][0] === $peer && ord($frames[0][1][14]) === 0x3f,
+    'configured C 1 selects the exact admitted MAP peer and sends SABM(P)');
+
+$inbound = static function (int $control): array {
+    return ['source' => 'KO4YAW-15', 'destination' => 'KO4YAW-7', 'address_count' => 2,
+        'frame' => hex2bin('969e68b282ae6e969e68b282aeff') . chr($control)];
+};
+$engine->handle($inbound(0x73), $peer, $send, $log);
+$forwarder->onLinkConnected($peer);
+$engine->tick($send, $log, [], [], $forwarder->activePeers());
+expect($writes === ["BBS\r"], 'the configured BBS step is sent once at connection');
+expect(count($frames) === 2 && bin2hex($frames[1][1]) === '969e68b282aefe969e68b282ae6f10f04242530de99a',
+    'first information frame is the exact AX.25 BBS I(P) command including the FCS');
+
+$links = new ReflectionProperty(CM_FIDO_AX25_Link_Engine::class, 'links');
+$links->setAccessible(true);
+$snapshot = $links->getValue($engine);
+$snapshot[$peer]['pending_i_sent_at'] = microtime(true) - 6.0;
+$links->setValue($engine, $snapshot);
+$engine->tick($send, $log, [], [], $forwarder->activePeers());
+expect(count($frames) === 3 && ord($frames[2][1][14]) === 0x11
+    && (ord($frames[2][1][6]) & 0x80) !== 0 && (ord($frames[2][1][13]) & 0x80) === 0,
+    'a missing I-frame ACK triggers RR(P) command before retransmission');
+$engine->handle($inbound(0x11), $peer, $send, $log);
+expect(count($frames) === 4 && $frames[3] === $frames[1],
+    'RR(F) requesting the old sequence retransmits the original I(P) and FCS');
+$engine->handle($inbound(0x31), $peer, $send, $log);
+$snapshot = $links->getValue($engine);
+$snapshot[$peer]['next_crosslink_probe'] = 0;
+$snapshot[$peer]['next_inp3_probe'] = 0;
+$links->setValue($engine, $snapshot);
+$engine->tick($send, $log, [], [], $forwarder->activePeers());
+expect(count($frames) === 4, 'RR(F) is not answered and due PID CF probes do not enter the direct connection');
+
+$forwarder->handleInformation($peer, "[BPQ-6.0.25.40-B12FWIHJM$]\rConnected to BBS\rde KO4YAW-1>\r");
+expect($writes === ["BBS\r", "[CMFIDO-0.2.0-B1F$]\r", "FF\r"],
+    'B12 offer with B1-only card yields B1 SID followed by FF');
+expect($forwarder->reverseMode($peer) === 'FA', 'the negotiated B1 mode governs the reverse receive turn');
+$negotiate = new ReflectionMethod(CM_FIDO_AX25_FBB_Forwarder::class, 'negotiateMode');
+$negotiate->setAccessible(true);
+$both = array_replace($route, ['use_b2' => true]);
+expect($negotiate->invoke(null, $both, 'BPQ-6.0.25.40-B12FWIHJM$') === 'FC', 'B12 selects B2 when the card permits it');
+expect($negotiate->invoke(null, $both, 'JNOS-2.0r-rc2-B1FHIM$') === 'FA', 'a B1-only offer stays B1 when both are enabled');
+expect($negotiate->invoke(null, $route, 'BPQ-6.0.25.40-B2FWIHJM$') === 'FA', 'B1-only card uses the LinBPQ B2-to-B1 fallback');
+expect($negotiate->invoke(null, $route, 'BPQ-6.0.25.40-F$') === null, 'uncompressed-only peers do not start a binary exchange');
+$forwarder->handleInformation($peer, "FQ\r");
+expect($forwarder->reverseMode($peer) === null
+    && in_array('packet_fbb_reverse_fq_received', array_column($events, 'event'), true),
+    'FQ ends the forwarder reverse turn and is recorded separately from a transport close');
+
+expect(!$engine->disconnectPeer($peer, $send, $log, true),
+    'normal disconnect waits for queued SID and FF data');
+$engine->disconnectPeer($peer, $send, $log);
+expect(ord(end($frames)[1][14]) === 0x53 && !$engine->connectPeer($peer, $send, $log),
+    'DISC(P) must finish before a new SABM(P)');
+$engine->handle($inbound(0x73), $peer, $send, $log);
+expect($engine->connectPeer($peer, $send, $log) && ord(end($frames)[1][14]) === 0x3f,
+    'UA(F) completes disconnect and allows a fresh connect');
+
+function cm_fido_axip_encode_address(string $call, bool $last): string
+{
+    [$base, $ssid] = array_pad(explode('-', $call, 2), 2, '0');
+    $bytes = '';
+    foreach (str_split(str_pad($base, 6)) as $letter) {
+        $bytes .= chr(ord($letter) << 1);
+    }
+    return $bytes . chr(0x60 | ((int) $ssid << 1) | (int) $last);
+}
+
+function cm_fido_axip_decode_address(string $bytes): string
+{
+    $call = '';
+    for ($i = 0; $i < 6; $i++) {
+        $call .= chr(ord($bytes[$i]) >> 1);
+    }
+    $ssid = (ord($bytes[6]) >> 1) & 15;
+    return rtrim($call) . ($ssid ? '-' . $ssid : '');
+}
+
+// Model the remote L4 ACK and disconnect observed in the N2NOV capture.
+$circuit = new CM_FIDO_NETROM_Terminal_Circuit('KO4YAW-7', 'N2NOV-7', 'N2NOV-7', 'KO4YAW', 26, 1);
+$header = cm_fido_axip_encode_address('N2NOV-7', false)
+    . cm_fido_axip_encode_address('KO4YAW-7', false) . "\x0f\x1a\x01";
+$connectAck = $header . "\x07\x02\x02\x01\x0a";
+expect($circuit->matches('N2NOV-7', $connectAck), 'NET/ROM connect ACK matches local endpoint and circuit numbers');
+$circuit->receive($connectAck);
+expect($circuit->connected && $circuit->ready(), 'NET/ROM connect ACK opens the transport circuit');
+$circuit->output = '';
+$circuit->write("FF\r");
+$circuit->receive($header . "\x00\x01\x06");
+expect($circuit->ready() && $circuit->output === '', 'NET/ROM data ACK clears FF but supplies no FBB response');
+$circuit->receive($header . "\x00\x00\x03");
+expect($circuit->closed && $circuit->remoteDisconnect && $circuit->output === '',
+    'a NET/ROM disconnect stays distinct from an FBB FQ');
+
+
+// Stand-in for the WordPress storage API. The production receiver still
+// parses proposals, decodes blocks, and executes its normal toss path.
+function verifyBulletinToss(callable $log): void
+{
+    class wpdb
+    {
+        public int $insert_id = 0;
+        public string $last_error = '';
+        public $dbh = null;
+        public array $rows = [];
+
+        public function prepare(string $sql, ...$args): array { return [$sql, $args]; }
+        public function get_col(string $sql): array { return []; }
+        public function strip_invalid_text_for_column(string $table, string $column, string $text): string { return $text; }
+
+        public function insert(string $table, array $row): int
+        {
+            $this->insert_id++;
+            $this->rows[$table][$this->insert_id] = ['id' => $this->insert_id] + $row;
+            return 1;
+        }
+
+        private function index(string $table, array $where): ?int
+        {
+            foreach ($this->rows[$table] ?? [] as $id => $row) {
+                if ($where === array_intersect_key($row, $where)) {
+                    return $id;
+                }
+            }
+            return null;
+        }
+
+        public function update(string $table, array $data, array $where): int
+        {
+            $id = $this->index($table, $where);
+            if ($id === null) {
+                return 0;
+            }
+            $this->rows[$table][$id] = array_replace($this->rows[$table][$id], $data);
+            return 1;
+        }
+
+        public function delete(string $table, array $where): int
+        {
+            $id = $this->index($table, $where);
+            if ($id === null) {
+                return 0;
+            }
+            unset($this->rows[$table][$id]);
+            return 1;
+        }
+
+        public function query($prepared): int
+        {
+            if (is_string($prepared)) {
+                if (!in_array($prepared, ['START TRANSACTION', 'COMMIT', 'ROLLBACK'], true)) {
+                    throw new RuntimeException('Unexpected query: ' . $prepared);
+                }
+                return 1;
+            }
+            [$sql, $args] = $prepared;
+            if (strpos($sql, 'INSERT IGNORE INTO areas ') === 0) {
+                if ($this->index('areas', ['area_tag' => $args[0]]) !== null) {
+                    return 0;
+                }
+                return $this->insert('areas', ['area_tag' => $args[0], 'next_message_number' => 1]);
+            }
+            throw new RuntimeException('Unexpected query: ' . $sql);
+        }
+
+        public function get_row(array $prepared, $output): ?array
+        {
+            [$sql, $args] = $prepared;
+            if (!preg_match('/FROM (\w+) WHERE (\w+) = %[ds]/', $sql, $match)) {
+                throw new RuntimeException('Unexpected query: ' . $sql);
+            }
+            $id = $this->index($match[1], [$match[2] => $args[0]]);
+            return $id === null ? null : $this->rows[$match[1]][$id];
+        }
+    }
+
+    class CM_FIDO_Packet_Bulletins
+    {
+        public static function bids_table(): string { return 'bids'; }
+        public static function incoming_table(): string { return 'incoming'; }
+        public static function areas_table(): string { return 'areas'; }
+        public static function bulletins_table(): string { return 'bulletins'; }
+        public static function events_table(): string { return 'events'; }
+        public static function bulletin_date_fields(...$args): array { return []; }
+    }
+
+    function current_time(string $format, bool $utc): string { return gmdate('Y-m-d H:i:s'); }
+    function wp_json_encode($value): string { return json_encode($value); }
+    function wp_check_invalid_utf8(string $value, bool $strip): string { return $value; }
+
+    require_once dirname(__DIR__) . '/worker/cm-fido-ax25-fbb-receiver.php';
+    define('ARRAY_A', 'ARRAY_A');
+    global $wpdb;
+    $wpdb = new wpdb();
+    $tmp = sys_get_temp_dir() . '/cm-fido-fbb-fixture-' . bin2hex(random_bytes(6));
+    mkdir($tmp, 0700);
+    $replies = [];
+    $receiver = new CM_FIDO_AX25_FBB_Receiver('KO4YAW-7', $tmp,
+        static function (string $peer, string $bytes) use (&$replies): bool {
+            $replies[] = $bytes;
+            return true;
+        }, $log);
+    $peer = 'KO4YAW-15';
+    $encoder = new CM_FIDO_FBB_Encoder();
+    $queue = 0;
+    $sendToReceiver = static function (string $bytes, string $mode) use ($receiver, $peer, &$queue): void {
+        $receiver->handleInformation($peer, $bytes, sprintf('20261207190000-%016x', ++$queue), $mode);
+    };
+    $body = "Synthetic forwarding fixture.\r\n";
+    try {
+        foreach (['FA' => 'FIXTURE1', 'FC' => 'FIXTURE2'] as $mode => $bid) {
+            $receiver->beginFbbConversation($peer);
+            $message = $mode === 'FA' ? $body : "MID: {$bid}\r\nDate: 2026/12/07 19:00\r\nType: Bulletin\r\nFrom: KO4YAW\r\nTo: TEST@WW\r\nSubject: Wire fixture\r\nBody: " . strlen($body) . "\r\n\r\n" . $body;
+            $payload = $encoder->encode($message, true, true);
+            $proposal = $mode === 'FA'
+                ? "FA B KO4YAW WW TEST {$bid} " . strlen($message) . "\r"
+                : "FC EM {$bid} " . strlen($message) . ' ' . strlen($payload) . " 0\r";
+            $sendToReceiver($proposal . sprintf('F> %02X', -array_sum(unpack('C*', $proposal)) & 0xff) . "\r", $mode);
+            expect(end($replies) === "FS +\r", "{$mode} proposal is accepted in the matching reverse mode");
+            $header = "Wire fixture\0" . "000000\0";
+            $wire = "\x01" . chr(strlen($header)) . $header;
+            foreach (str_split($payload, 250) as $chunk) {
+                $wire .= "\x02" . chr(strlen($chunk)) . $chunk;
+            }
+            $wire .= "\x04" . chr(-array_sum(unpack('C*', $payload)) & 0xff);
+            foreach (str_split($wire, 27) as $chunk) {
+                $sendToReceiver($chunk, $mode);
+            }
+            $bulletins = $wpdb->rows['bulletins'] ?? [];
+            $stored = end($bulletins);
+            expect(($stored['bid_key'] ?? '') === $bid && ($stored['body'] ?? '') === $body
+                && end($replies) === "FF\r", "{$mode} compressed body and BID reach the bulletin store before FF");
+            $sendToReceiver("FQ\r", $mode);
+        }
+    } finally {
+        foreach (glob($tmp . '/.fbb-sessions/*') ?: [] as $path) {
+            unlink($path);
+        }
+        rmdir($tmp . '/.fbb-sessions');
+        rmdir($tmp);
+    }
+}
+
+verifyBulletinToss($log);

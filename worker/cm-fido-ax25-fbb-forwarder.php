@@ -12,7 +12,6 @@ final class CM_FIDO_AX25_FBB_Forwarder
     private array $disconnectWhenIdle = [];
     private array $unsupportedSettingsLogged = [];
     private string $bbsCall;
-    private string $sid;
     private CM_FIDO_FBB_Encoder $encoder;
     private $sendText;
     private $log;
@@ -28,9 +27,6 @@ final class CM_FIDO_AX25_FBB_Forwarder
         $this->log = $log;
         $this->prepareIncoming = $prepareIncoming;
         $this->encoder = new CM_FIDO_FBB_Encoder();
-        $config = get_option('cm_fido_packet_mail_config', []);
-        $node = strtoupper(trim((string) ($config['nodecall'] ?? '')));
-        $this->sid = '[CMFIDO-' . substr($node !== '' ? $node : 'PACKET', 0, 10) . '-B2F]';
         $saved = get_option('cm_fido_packet_forwarding_runtime', []);
         $this->lastAttempt = is_array($saved) ? $saved : [];
     }
@@ -38,6 +34,12 @@ final class CM_FIDO_AX25_FBB_Forwarder
     public function activePeers(): array
     {
         return $this->sessions;
+    }
+
+    public function reverseMode(string $peer): ?string
+    {
+        $session = $this->sessions[$peer] ?? [];
+        return ($session['phase'] ?? '') === 'reverse_receive' ? $session['mode'] : null;
     }
 
     /** Check the independent forwarding and reverse poll schedules. */
@@ -61,8 +63,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 }
                 continue;
             }
-            $peer = $this->mappedPeer($routePeer, $peerCalls);
-            if ($routePeer === '' || $peer === '' || isset($this->sessions[$peer]) || isset($this->netrom[$peer])) {
+            $peer = $this->routeTransportPeer($route, $peerCalls);
+            if ($routePeer === '' || $peer === '' || $links->isDisconnecting($peer)
+                || isset($this->sessions[$peer]) || isset($this->netrom[$peer])) {
                 continue;
             }
             if (!$this->withinTimes((string) ($route['times'] ?? ''), $now)) {
@@ -112,7 +115,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 'sent_payload' => false,
                 'remote_sid' => '',
             ];
-            if (!$links->isConnected($peer) && !$links->connectPeer($peer, $sendFrame, $this->log)) {
+            if (!$links->isConnected($peer) && !$links->connectPeer($peer, $sendFrame, $this->log, empty($route['netrom_mailbox']))) {
                 unset($this->sessions[$peer]);
                 ($this->log)(['event' => 'packet_fbb_outbound_connect_rejected', 'peer' => $peer]);
                 continue;
@@ -134,18 +137,6 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 unset($this->sessions[$peer]);
                 continue;
             }
-            if (empty($session['partner']['netrom_mailbox']) && $session['phase'] === 'waiting_idmsg'
-                && $links->isConnected($peer) && microtime(true) - (float) $session['started_at'] >= 3.0) {
-                // Some nodes accept the link and wait silently for a command.
-                if (!(($this->sendText)($peer, "BBS\r"))) {
-                    $this->fail($peer, 'bbs_command_send_failed');
-                    continue;
-                }
-                $this->sessions[$peer]['phase'] = 'waiting_prompt';
-                $this->sessions[$peer]['started_at'] = microtime(true);
-                ($this->log)(['event' => 'packet_fbb_outbound_bbs_requested', 'peer' => $peer, 'reason' => 'silent_direct_link']);
-                continue;
-            }
             $sessionTimeout = max(30, (int) ($session['partner']['incoming_timeout'] ?? 120));
             if (!empty($session['sent_payload'])) {
                 // Large blocked transfers can take longer than the connect
@@ -163,8 +154,16 @@ final class CM_FIDO_AX25_FBB_Forwarder
         if (!isset($this->sessions[$peer])) {
             return;
         }
-        if (!$this->usesNetrom($peer)) {
-            $this->sessions[$peer]['phase'] = 'waiting_idmsg';
+        if (empty($this->sessions[$peer]['partner']['netrom_mailbox'])) {
+            $steps = self::directConnectSteps((string) ($this->sessions[$peer]['partner']['connect_script'] ?? ''));
+            if (!empty($steps['enter_bbs'])) {
+                if (!(($this->sendText)($peer, "BBS\r"))) {
+                    $this->fail($peer, 'bbs_command_send_failed');
+                    return;
+                }
+                ($this->log)(['event' => 'packet_fbb_outbound_bbs_requested', 'peer' => $peer, 'reason' => 'configured_connect_script']);
+            }
+            $this->sessions[$peer]['phase'] = 'waiting_prompt';
         }
         $this->sessions[$peer]['started_at'] = microtime(true);
     }
@@ -208,7 +207,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     }
                 }
                 if ($phase !== '' && $phase !== 'finished') {
-                    $this->fail($peer, 'netrom_circuit_closed');
+                    $this->fail($peer, $circuit->remoteDisconnect ? 'remote_netrom_disconnect_before_fbb_finish' : 'netrom_circuit_closed');
                 }
                 unset($this->netrom[$peer], $this->sessions[$peer], $this->disconnectWhenIdle[$peer]);
                 continue;
@@ -272,6 +271,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     $reverseBuffer = substr($reverseBuffer, 1);
                 }
                 if (strcasecmp($line, 'FQ') === 0) {
+                    ($this->log)(['event' => 'packet_fbb_reverse_fq_received', 'peer' => $peer]);
                     $this->disconnectWhenIdle[$peer] = true;
                     unset($state);
                     unset($this->sessions[$peer]);
@@ -302,9 +302,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 if ($delimiter === "\r" && isset($state['buffer'][0]) && $state['buffer'][0] === "\n") {
                     $state['buffer'] = substr($state['buffer'], 1);
                 }
-            } elseif ($state['phase'] === 'waiting_prompt' && $state['remote_sid'] !== '' && trim($state['buffer']) === '>') {
-                // A mailbox can send its bare prompt without a trailing line ending.
-                $line = '>';
+            } elseif ($state['phase'] === 'waiting_prompt' && $state['remote_sid'] !== '' && substr(rtrim($state['buffer']), -1) === '>') {
+                // Some mailboxes omit the line ending after their prompt.
+                $line = trim($state['buffer']);
                 $state['buffer'] = '';
             } else {
                 break;
@@ -331,14 +331,25 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 $state['remote_sid'] = (string) $match[1];
                 continue;
             }
-            if ($state['phase'] === 'waiting_prompt' && (($line === '>' && $state['remote_sid'] !== '')
-                || preg_match('/^(?:[A-Z0-9-]{1,9}\s+)?de\s+[A-Z0-9-]{1,9}(?:\s+BBS)?>/i', $line))) {
-                if (!(($this->sendText)($peer, $this->sid . "\r"))) {
+            if ($state['phase'] === 'waiting_prompt' && substr($line, -1) === '>') {
+                if ($state['remote_sid'] === '') {
+                    continue;
+                }
+                $mode = self::negotiateMode($state['partner'], $state['remote_sid']);
+                if ($mode === null) {
+                    unset($state);
+                    $this->fail($peer, 'incompatible_fbb_sid');
+                    return true;
+                }
+                $state['mode'] = $mode;
+                $flags = $mode === 'FC' ? 'B2F' : 'B1F';
+                $sid = '[CMFIDO-' . CM_FIDO_VERSION . '-' . $flags . '$]';
+                if (!(($this->sendText)($peer, $sid . "\r"))) {
                     unset($state);
                     $this->fail($peer, 'sid_send_failed');
                     return true;
                 }
-                ($this->log)(['event' => 'packet_fbb_outbound_mailbox_ready', 'peer' => $peer]);
+                ($this->log)(['event' => 'packet_fbb_outbound_mailbox_ready', 'peer' => $peer, 'local_sid' => $sid, 'remote_sid' => $state['remote_sid'], 'proposal_format' => $mode]);
                 $this->sendProposal($peer, $state);
                 continue;
             }
@@ -429,7 +440,6 @@ final class CM_FIDO_AX25_FBB_Forwarder
             $this->finishSending($peer, $state);
             return;
         }
-        $route = $state['partner'];
         $raw = (string) $row->raw_message;
         $bid = strtoupper((string) $row->bid_key);
         $type = (string) $row->message_type;
@@ -442,9 +452,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
             $state['phase'] = 'finished';
             return;
         }
-        $sid = strtoupper((string) $state['remote_sid']);
-        $b2 = !empty($route['allow_binary']) && !empty($route['use_b2']) && strpos($sid, 'B2') !== false;
-        $b1 = !empty($route['allow_binary']) && !empty($route['use_b1']) && (strpos($sid, 'B1') !== false || strpos($sid, 'B2') !== false);
+        $b2 = $state['mode'] === 'FC';
+        $b1 = $state['mode'] === 'FA';
         if (!$b2 && (strlen($from) > 6 || strlen($to) > 6 || strlen($at) > 40)) {
             $this->deferMessage($row, 'fbb_header_field_too_long');
             ($this->sendText)($peer, "FQ\r");
@@ -571,7 +580,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
             if (empty($route['enabled']) || empty($route['fbb_blocked'])) {
                 continue;
             }
-            $peer = $this->mappedPeer((string) ($route['callsign'] ?? ''), $peerCalls);
+            $peer = $this->routeTransportPeer($route, $peerCalls);
             if ($peer !== '') {
                 $scheduled[$peer] = true;
             }
@@ -597,7 +606,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
         $windowDue = [];
         foreach ($routes as $route) {
             $call = strtoupper(trim((string) ($route['callsign'] ?? '')));
-            $peer = $this->mappedPeer($call, $peerCalls);
+            $peer = $this->routeTransportPeer($route, $peerCalls);
             $entry = ['peer' => $peer, 'state' => 'idle', 'next_poll' => null];
             if (empty($route['enabled'])) {
                 $entry['state'] = 'disabled';
@@ -645,6 +654,62 @@ final class CM_FIDO_AX25_FBB_Forwarder
             $status[$call] = $entry;
         }
         return $status;
+    }
+
+    /** Supported direct script: one Port 1 connect and an optional BBS command. */
+    private static function directConnectSteps(string $script): ?array
+    {
+        $steps = ['peer' => '', 'enter_bbs' => false];
+        foreach (preg_split('/\r\n|\r|\n/', strtoupper($script)) ?: [] as $line) {
+            $line = trim($line);
+            if ($line === '' || in_array($line[0], [';', '#'], true)) {
+                continue;
+            }
+            if ($steps['peer'] === '' && !$steps['enter_bbs']
+                && preg_match('/^(?:C|CONNECT)\s+1\s+([A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?)$/D', $line, $match)) {
+                $steps['peer'] = $match[1];
+            } elseif ($line === 'BBS' && !$steps['enter_bbs']) {
+                $steps['enter_bbs'] = true;
+            } else {
+                return null;
+            }
+        }
+        return $steps;
+    }
+
+    private function routeTransportPeer(array $route, array $peerCalls): string
+    {
+        if (empty($route['netrom_mailbox'])) {
+            $steps = self::directConnectSteps((string) ($route['connect_script'] ?? ''));
+            if ($steps === null) {
+                return '';
+            }
+            if ($steps['peer'] !== '') {
+                return in_array($steps['peer'], $peerCalls, true) ? $steps['peer'] : '';
+            }
+        }
+        return $this->mappedPeer((string) ($route['callsign'] ?? ''), $peerCalls);
+    }
+
+    /** Select the same B1/B2 intersection used by LinBPQ's reply SID. */
+    private static function negotiateMode(array $route, string $sid): ?string
+    {
+        if (!preg_match('/-([A-Z0-9]+\$?)$/iD', $sid, $capabilities)) {
+            return null;
+        }
+        $flags = strtoupper($capabilities[1]);
+        if (strpos($flags, 'F') === false) {
+            return null;
+        }
+        if (!empty($route['allow_binary']) && preg_match('/B(12|1|2)/', $flags, $version)) {
+            if (!empty($route['use_b2']) && strpos($version[1], '2') !== false) {
+                return 'FC';
+            }
+            if (!empty($route['use_b1']) || (!empty($route['use_b2']) && $version[1] === '1')) {
+                return 'FA';
+            }
+        }
+        return null;
     }
 
     private function mappedPeer(string $routePeer, array $peerCalls): string

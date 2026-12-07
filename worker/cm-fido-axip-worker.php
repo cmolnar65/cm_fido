@@ -1332,8 +1332,9 @@ function cm_fido_axip_run(array $options): int
                     // An outbound FBB session owns its peer's text response.
                     // Pass reverse proposals and binary records to the receive
                     // state machine so simultaneous/reverse mail stays intact.
+                    $reverse_mode = $fbb_forwarder->reverseMode($peer_call);
                     if (!$fbb_forwarder->handleInformation($peer_call, $information)) {
-                        $fbb_handled_ids = array_merge($fbb_handled_ids, $fbb_receiver->handleInformation($peer_call, $information, $queue_id));
+                        $fbb_handled_ids = array_merge($fbb_handled_ids, $fbb_receiver->handleInformation($peer_call, $information, $queue_id, $reverse_mode));
                     }
                 };
                 $was_connected = $link_engine->isConnected($callsign);
@@ -1350,8 +1351,9 @@ function cm_fido_axip_run(array $options): int
                     && $fbb_forwarder->matchesNetrom($callsign, substr((string) $frame['frame'], 16))) {
                     $on_netrom = static function (string $peer_call, string $information) use ($fbb_forwarder, $fbb_receiver, $queue_id, &$fbb_handled_ids): void {
                         $text = $fbb_forwarder->receiveNetrom($peer_call, $information);
+                        $reverse_mode = $fbb_forwarder->reverseMode($peer_call);
                         if ($text !== '' && !$fbb_forwarder->handleInformation($peer_call, $text)) {
-                            $fbb_handled_ids = array_merge($fbb_handled_ids, $fbb_receiver->handleInformation($peer_call, $text, $queue_id));
+                            $fbb_handled_ids = array_merge($fbb_handled_ids, $fbb_receiver->handleInformation($peer_call, $text, $queue_id, $reverse_mode));
                         }
                     };
                 } elseif (isset($transit_peers[$callsign])) {
@@ -1471,7 +1473,13 @@ function cm_fido_axip_run(array $options): int
             $fbb_forwarder->activePeers(),
             static fn(array $session): bool => empty($session['partner']['netrom_mailbox'])
         );
+        $connected_direct_peers = array_filter(array_keys($direct_forwarding_peers), [$link_engine, 'isConnected']);
         $link_engine->tick($send_link_frame, $log_link_event, $peer_calls, $scheduled_peers + $unavailable_tcp, $direct_forwarding_peers);
+        foreach ($connected_direct_peers as $peer_call) {
+            if (!$link_engine->isConnected($peer_call)) {
+                $fbb_forwarder->onLinkDisconnected($peer_call, 'link_disconnected');
+            }
+        }
         if ($monotonic_now - $last_forwarder_tick >= 5.0) {
             $last_forwarder_tick = $monotonic_now;
             $fbb_forwarder->tick(

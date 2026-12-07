@@ -46,7 +46,7 @@ final class CM_FIDO_AX25_FBB_Receiver
      * Return spool IDs only after their bytes are durably represented by the
      * session or classified as non-FBB application traffic.
      */
-    public function handleInformation(string $peerCall, string $information, string $queueId): array
+    public function handleInformation(string $peerCall, string $information, string $queueId, ?string $reverseMode = null): array
     {
         $peerCall = self::normalizeCall($peerCall);
         if ($peerCall === '' || $information === '' || !preg_match('/^\d{14}-[a-f0-9]{16}$/D', $queueId) || !class_exists('wpdb')) {
@@ -95,9 +95,9 @@ final class CM_FIDO_AX25_FBB_Receiver
         }
         $state['pending_queue_ids'][] = $queueId;
         if (!empty($state['receiving'])) {
-            $this->consumeMessageBytes($state, $information, $peerCall);
+            $this->consumeMessageBytes($state, $information, $peerCall, $reverseMode);
         } else {
-            $this->consumeCommandBytes($state, $information, $peerCall);
+            $this->consumeCommandBytes($state, $information, $peerCall, $reverseMode);
         }
 
         $pendingCommand = base64_decode((string) ($state['line_buffer'] ?? ''), true);
@@ -178,7 +178,7 @@ final class CM_FIDO_AX25_FBB_Receiver
         $this->saveSession($peerCall, $state);
     }
 
-    private function consumeCommandBytes(array &$state, string $bytes, string $peerCall): void
+    private function consumeCommandBytes(array &$state, string $bytes, string $peerCall, ?string $reverseMode): void
     {
         $buffer = base64_decode((string) ($state['line_buffer'] ?? ''), true);
         if (!is_string($buffer)) {
@@ -233,7 +233,7 @@ final class CM_FIDO_AX25_FBB_Receiver
                     $state['greeted'] = true;
                     $this->sendGreeting($peerCall);
                 }
-                $this->consumeFbbLine($state, $line, $peerCall);
+                $this->consumeFbbLine($state, $line, $peerCall, $reverseMode);
                 continue;
             }
             if (!empty($state['active'])) {
@@ -251,7 +251,7 @@ final class CM_FIDO_AX25_FBB_Receiver
         }
     }
 
-    private function consumeFbbLine(array &$state, string $line, string $peerCall): void
+    private function consumeFbbLine(array &$state, string $line, string $peerCall, ?string $reverseMode): void
     {
         $trimmed = trim($line);
         if (preg_match('/^F(?:B|A|C)\s/i', $trimmed) && count((array) ($state['proposals'] ?? [])) >= self::MAX_PROPOSALS) {
@@ -261,6 +261,14 @@ final class CM_FIDO_AX25_FBB_Receiver
             $state['proposals'] = [];
             $state['proposal_checksum'] = 0;
             $state['active'] = false;
+            return;
+        }
+        if ($reverseMode !== null && preg_match('/^(FA|FB|FC)\s/i', $trimmed, $match)
+            && strtoupper($match[1]) !== $reverseMode) {
+            $state['proposal_checksum'] = ((int) ($state['proposal_checksum'] ?? 0)
+                + array_sum(unpack('C*', $trimmed . "\r"))) & 0xFF;
+            $state['proposals'][] = ['accepted' => false, 'mark' => '=', 'reason' => 'format_not_negotiated'];
+            ($this->log)(['event' => 'packet_fbb_proposal_rejected', 'peer' => $peerCall, 'reason' => 'format_not_negotiated']);
             return;
         }
         if (preg_match('/^F[AB]\s/i', $trimmed)) {
@@ -520,7 +528,7 @@ final class CM_FIDO_AX25_FBB_Receiver
         return false;
     }
 
-    private function consumeMessageBytes(array &$state, string $bytes, string $peerCall): void
+    private function consumeMessageBytes(array &$state, string $bytes, string $peerCall, ?string $reverseMode): void
     {
         $buffer = (string) ($state['record_buffer'] ?? '') . $bytes;
         if (strlen($buffer) > self::MAX_MESSAGE_BYTES + 65536) {
@@ -659,7 +667,7 @@ final class CM_FIDO_AX25_FBB_Receiver
         $state['record_buffer'] = $buffer;
         if (empty($state['receiving']) && $buffer !== '') {
             $state['record_buffer'] = '';
-            $this->consumeCommandBytes($state, $buffer, $peerCall);
+            $this->consumeCommandBytes($state, $buffer, $peerCall, $reverseMode);
         }
     }
 
