@@ -1469,7 +1469,15 @@ function cm_fido_axip_run(array $options): int
             }
         }
         $fbb_forwarder->tickNetrom($link_engine, (string) $config['nodecall']);
-        $link_engine->tick($send_link_frame, $log_link_event, $peer_calls, $scheduled_peers + $unavailable_tcp);
+        $link_engine->tick(
+            $send_link_frame,
+            $log_link_event,
+            $peer_calls,
+            $scheduled_peers + $unavailable_tcp,
+            static function (string $peer) use ($fbb_forwarder): void {
+                $fbb_forwarder->onLinkDisconnected($peer, 'link_disconnected');
+            }
+        );
         if ($monotonic_now - $last_forwarder_tick >= 5.0) {
             $last_forwarder_tick = $monotonic_now;
             $fbb_forwarder->tick(

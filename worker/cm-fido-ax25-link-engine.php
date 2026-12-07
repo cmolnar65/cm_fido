@@ -510,7 +510,7 @@ final class CM_FIDO_AX25_Link_Engine
     }
 
     /** Run connection and link timers and, when enabled, originate an INP3 probe. */
-    public function tick(callable $send, callable $log, array $peerCalls = [], array $scheduledPeers = []): void
+    public function tick(callable $send, callable $log, array $peerCalls = [], array $scheduledPeers = [], ?callable $onLinkTimeout = null): void
     {
         if ($this->kiss !== []) {
             $this->tickKiss($send, $log);
@@ -576,15 +576,27 @@ final class CM_FIDO_AX25_Link_Engine
                         $log(['event' => 'ax25_information_retry', 'peer' => $peerCall, 'retry' => $link['pending_i_retries']]);
                     }
                 } else {
-                    $log(['event' => 'ax25_information_timeout', 'peer' => $peerCall]);
-                    $link['pending_i_frame'] = null;
-                    $link['pending_i_sent_at'] = null;
-                    $link['pending_i_ns'] = null;
-                    $link['pending_i_netrom'] = false;
-                    $link['pending_rtt_id'] = null;
-                    $link['pending_rtt_sent_at'] = null;
-                    $link['next_inp3_probe'] = $now + 60.0;
-                    $link['retries'] = (int) ($link['retries'] ?? 0) + 1;
+                    $log([
+                        'event' => 'ax25_information_timeout',
+                        'peer' => $peerCall,
+                        'unacknowledged_ns' => $link['pending_i_ns'],
+                        'next_send_sequence' => $link['vs'],
+                    ]);
+                    // The peer may still expect the lost N(S). Discard this
+                    // link's queued frames and require SABM/UA before sending again.
+                    if (!$send((string) $peerCall, $this->buildCommandFrame((string) $peerCall, 0x53))) {
+                        $log(['event' => 'ax25_link_disconnect_send_failed', 'peer' => $peerCall]);
+                    }
+                    $reset = $this->emptyLink();
+                    $reset['last_heard'] = $link['last_heard'];
+                    $reset['last_heard_unix'] = $link['last_heard_unix'];
+                    $reset['next_connect_at'] = $now + $this->reconnectDelay;
+                    $link = $reset;
+                    $log(['event' => 'ax25_link_disconnected', 'peer' => $peerCall, 'reason' => 'information_timeout']);
+                    if ($onLinkTimeout !== null) {
+                        $onLinkTimeout((string) $peerCall);
+                    }
+                    continue;
                 }
             }
             if (!empty($link['queued_information']) && empty($link['pending_i_frame']) && empty($link['remote_busy'])) {
