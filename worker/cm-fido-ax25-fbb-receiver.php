@@ -58,6 +58,9 @@ final class CM_FIDO_AX25_FBB_Receiver
         $state = $this->loadSession($peerCall);
         $state['peer'] = $peerCall;
         $state['updated_at'] = gmdate('c');
+        if (($state['phase'] ?? '') === 'rejected') {
+            return [];
+        }
         $state['handled'] = !empty($state['active']);
         $state['safe_queue_ids'] = [];
         $previousBuffer = base64_decode((string) ($state['line_buffer'] ?? ''), true);
@@ -131,7 +134,8 @@ final class CM_FIDO_AX25_FBB_Receiver
         $state = $this->loadSession($peerCall);
         $pendingIds = array_values(array_unique(array_filter((array) ($state['pending_queue_ids'] ?? []), 'is_string')));
         $proposals = (array) ($state['proposals'] ?? []);
-        if (empty($state['active']) && empty($state['receiving']) && $pendingIds === [] && $proposals === []) {
+        if (empty($state['active']) && empty($state['receiving']) && $pendingIds === [] && $proposals === []
+            && ($state['phase'] ?? '') !== 'rejected') {
             return;
         }
 
@@ -595,7 +599,7 @@ final class CM_FIDO_AX25_FBB_Receiver
                 try {
                     $proposal = (array) ($state['current_proposal'] ?? []);
                     $encoded = (string) ($state['binary_payload'] ?? '');
-                    $decoded = CM_FIDO_FBB_Decoder::decode(
+                    $decoded = (new CM_FIDO_FBB_Decoder())->decode(
                         $encoded,
                         !empty($proposal['b1_crc']),
                         !empty($proposal['compressed']),
@@ -725,6 +729,9 @@ final class CM_FIDO_AX25_FBB_Receiver
         $safeQueueIds = (array) ($state['safe_queue_ids'] ?? []);
         $state = $this->emptySession($peerCall);
         $state['safe_queue_ids'] = $safeQueueIds;
+        $state['handled'] = true;
+        // The sender may still have bytes from the rejected block in flight.
+        $state['phase'] = 'rejected';
     }
 
     private function storeCompletedMessage(array $proposal, string $rawMessage, string $peerCall): bool
