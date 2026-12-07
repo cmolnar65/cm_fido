@@ -250,6 +250,38 @@ sudo systemctl enable --now cm-fido-kiss
 sudo journalctl -u cm-fido-kiss -n 30 --no-pager
 ```
 
+For a ready-to-run install, paste this script in a shell on the WordPress server. This example uses `/var/www/cmolnar.com`, `cmolnar.com`, `/usr/bin/php`, and the template's `www-data` account. Change the WordPress path and hostname for another site. Enable and save at least one KISS card first. The script preserves an existing unit and its drop-ins.
+
+```bash
+bash <<'BASH'
+set -euo pipefail
+cd /var/www/cmolnar.com
+site=cmolnar.com
+wp_root=$(pwd -P)
+worker_dir="$wp_root/wp-content/plugins/cm_fido/worker"
+unit=/etc/systemd/system/cm-fido-kiss.service
+
+test -f "$wp_root/wp-load.php"
+test -x /usr/bin/php
+test -r "$worker_dir/cm-fido-kiss-worker.php"
+test -r "$worker_dir/cm-fido-kiss.service"
+
+if sudo test -e "$unit" || sudo test -L "$unit"; then
+    printf '%s\n' "Using the existing $unit"
+else
+    sed -e "s|/var/www/wordpress|$wp_root|g" \
+        -e "s|^Environment=WP_SERVER_NAME=example.com$|Environment=WP_SERVER_NAME=$site|" \
+        "$worker_dir/cm-fido-kiss.service" | sudo tee "$unit" >/dev/null
+fi
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now cm-fido-kiss.service
+sudo systemctl status cm-fido-kiss.service --no-pager
+BASH
+```
+
+If the service exits, check `sudo journalctl -u cm-fido-kiss.service -n 50 --no-pager`.
+
 The unit creates `/var/lib/cm-fido-kiss` for the service account. Keep the worker and WordPress on accounts that can share read access to the status file. To relocate state, define `CM_FIDO_KISS_STATE_DIR` in `wp-config.php` and provide a writable directory outside the web root. The command-line `--state-dir` override is for running a standalone worker when a separate state path is needed.
 
 Open the port card for the current connection state and resolved address, or read `/var/lib/cm-fido-kiss/status.json`. Frame counters start at worker startup. Each logical port has its own append-only `mheard-port-<port>.jsonl` file with UTC timestamps, source and destination callsigns, and digipeater path. The history survives worker restarts and has no automatic expiration. The worker receives AX.25 and can send standard KISS parameter commands on eligible channels. The status file also lists active direct AX.25 links and their outstanding and queued frames. KISS digipeating and unconnected UI transmission are available as separate opt-ins. NET/ROM and FBB forwarding over KISS remain deferred.
