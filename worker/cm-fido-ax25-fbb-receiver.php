@@ -613,7 +613,18 @@ final class CM_FIDO_AX25_FBB_Receiver
                         }
                         $proposal = $this->decodeB2Envelope($decoded, $proposal);
                     } elseif (strlen($decoded) !== (int) ($proposal['size'] ?? -1)) {
-                        throw new RuntimeException('Decoded FBB message size does not match its proposal.');
+                        if (($proposal['format'] ?? '') !== 'FA') {
+                            throw new RuntimeException('Decoded FBB message size does not match its proposal.');
+                        }
+                        // Classic compressed forwarding can add routing lines after the proposal size is calculated.
+                        // The decoder has already checked the B1 CRC and bounded embedded uncompressed size.
+                        ($this->log)([
+                            'event' => 'packet_fbb_fa_size_adjusted',
+                            'peer' => $peerCall,
+                            'bid' => (string) ($proposal['bid_key'] ?? ''),
+                            'proposal_bytes' => (int) ($proposal['size'] ?? 0),
+                            'decoded_bytes' => strlen($decoded),
+                        ]);
                     }
                     if (!$this->storeCompletedMessage($proposal, $decoded, $peerCall)) {
                         ($this->log)(['event' => 'packet_fbb_message_store_failed', 'peer' => $peerCall, 'message_type' => (string) ($proposal['type'] ?? '')]);
