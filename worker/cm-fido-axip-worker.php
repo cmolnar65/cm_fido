@@ -1467,7 +1467,11 @@ function cm_fido_axip_run(array $options): int
             }
         }
         $fbb_forwarder->tickNetrom($link_engine, (string) $config['nodecall']);
-        $link_engine->tick($send_link_frame, $log_link_event, $peer_calls, $scheduled_peers + $unavailable_tcp);
+        $direct_forwarding_peers = array_filter(
+            $fbb_forwarder->activePeers(),
+            static fn(array $session): bool => empty($session['partner']['netrom_mailbox'])
+        );
+        $link_engine->tick($send_link_frame, $log_link_event, $peer_calls, $scheduled_peers + $unavailable_tcp, $direct_forwarding_peers);
         if ($monotonic_now - $last_forwarder_tick >= 5.0) {
             $last_forwarder_tick = $monotonic_now;
             $fbb_forwarder->tick(

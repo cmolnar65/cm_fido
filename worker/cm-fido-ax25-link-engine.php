@@ -510,7 +510,7 @@ final class CM_FIDO_AX25_Link_Engine
     }
 
     /** Run connection and link timers and, when enabled, originate an INP3 probe. */
-    public function tick(callable $send, callable $log, array $peerCalls = [], array $scheduledPeers = []): void
+    public function tick(callable $send, callable $log, array $peerCalls = [], array $scheduledPeers = [], array $directForwardingPeers = []): void
     {
         if ($this->kiss !== []) {
             $this->tickKiss($send, $log);
@@ -599,6 +599,10 @@ final class CM_FIDO_AX25_Link_Engine
                 if (!$this->sendInformation((string) $peerCall, $link, $queuedApplication, $send, $log)) {
                     array_unshift($link['application_queue'], $queuedApplication);
                 }
+            }
+            // Keep node discovery traffic off a direct BBS forwarding link.
+            if (isset($directForwardingPeers[$peerCall])) {
+                continue;
             }
             if (in_array((string) $peerCall, $this->netromCrosslinkPeers, true)
                 && empty($link['netrom_seen'])
