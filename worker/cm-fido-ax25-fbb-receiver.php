@@ -24,7 +24,7 @@ final class CM_FIDO_AX25_FBB_Receiver
     private $sendText;
     private $lastTossAttempt = 0;
 
-    public function __construct(string $localCall, string $spoolDirectory, callable $sendText, callable $log)
+    public function __construct(string $localCall, string $spoolDirectory, callable $sendText, callable $log, private string $sessionNamespace = '')
     {
         $this->localCall = self::normalizeCall($localCall);
         $this->bbsName = self::baseCall($this->localCall);
@@ -161,6 +161,11 @@ final class CM_FIDO_AX25_FBB_Receiver
     {
         $session = $this->sessions[$peerCall] ?? [];
         return !empty($session['active']) && (int) strtotime((string) ($session['updated_at'] ?? '')) >= time() - 120;
+    }
+
+    public function conversationComplete(string $peerCall): bool
+    {
+        return ($this->sessions[self::normalizeCall($peerCall)]['phase'] ?? '') === 'complete';
     }
 
     public function beginFbbConversation(string $peerCall): void
@@ -1378,7 +1383,7 @@ final class CM_FIDO_AX25_FBB_Receiver
 
     private function sessionPath(string $peerCall): string
     {
-        return $this->sessionDirectory . '/' . hash('sha256', $peerCall) . '.json';
+        return $this->sessionDirectory . '/' . hash('sha256', $this->sessionNamespace . $peerCall) . '.json';
     }
 
     private function emptySession(string $peerCall): array

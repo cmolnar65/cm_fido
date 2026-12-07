@@ -16,7 +16,7 @@ final class CM_FIDO_AXIP_Login
         $this->application = $application;
     }
 
-    public function handle(array $frame, array $maps, $socket, string $remote, string $address, bool $verifiedBaseAlias = false, ?callable $reply = null): bool
+    public function handle(array $frame, array $maps, $socket, string $remote, string $address, bool $verifiedBaseAlias = false, ?callable $reply = null, ?callable $openForwarding = null): bool
     {
         $call = (string) $frame['source'];
         if ($frame['destination'] !== $this->localCall || (int) $frame['address_count'] !== 2 || $call === $this->localCall) {
@@ -45,10 +45,11 @@ final class CM_FIDO_AXIP_Login
             $send = $reply ?? static function (string $peer, string $datagram) use ($socket, $remote): bool {
                 return @stream_socket_sendto($socket, $datagram, 0, $remote) === strlen($datagram);
             };
+            $terminal = ($openForwarding !== null ? $openForwarding() : new CM_FIDO_Packet_Terminal_Session($this->station, false, $address, true, false, $this->application));
             $this->sessions[$call] = [
                 'remote' => $remote, 'socket' => $socket, 'address' => $address, 'send' => $send,
                 'link' => new CM_FIDO_AX25_Link_Engine($this->localCall, 1, ''),
-                'terminal' => new CM_FIDO_Packet_Terminal_Session($this->station, false, $address, true, false, $this->application),
+                'terminal' => $terminal,
                 'close_by' => null,
             ];
         }
@@ -57,14 +58,21 @@ final class CM_FIDO_AXIP_Login
             return false;
         }
         if ($sabm && $session['link']->isConnected($call)) {
+            if ($session['terminal'] instanceof CM_FIDO_AXIP_Inbound_FBB && $openForwarding === null) {
+                return false;
+            }
             $session['terminal']->end();
-            $session['terminal'] = new CM_FIDO_Packet_Terminal_Session($this->station, false, $address, true, false, $this->application);
+            $session['terminal'] = ($openForwarding !== null ? $openForwarding() : new CM_FIDO_Packet_Terminal_Session($this->station, false, $address, true, false, $this->application));
             $session['close_by'] = null;
         }
         $terminal = $session['terminal'];
         $session['link']->handle($frame, $call, $session['send'], [self::class, 'discardLog'],
-            static function (string $peer, string $bytes) use ($terminal): void {
-                $terminal->receive($bytes);
+            static function (string $peer, string $bytes) use ($terminal, $frame): void {
+                if ($terminal instanceof CM_FIDO_AXIP_Inbound_FBB) {
+                    $terminal->receive($bytes, $frame);
+                } else {
+                    $terminal->receive($bytes);
+                }
             }
         );
         if (!$session['link']->isConnected($call)) {
@@ -72,6 +80,17 @@ final class CM_FIDO_AXIP_Login
             unset($this->sessions[$call]);
         }
         return true;
+    }
+
+    public function forwardingPeers(): array
+    {
+        $peers = [];
+        foreach ($this->sessions as $source => $session) {
+            if ($session['terminal'] instanceof CM_FIDO_AXIP_Inbound_FBB) {
+                $peers[$session['terminal']->peer] = $source;
+            }
+        }
+        return $peers;
     }
 
     public function transportClosed(string $remote): void

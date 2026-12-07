@@ -27,6 +27,7 @@ require_once __DIR__ . '/class-cm-fido-packet-terminal-data.php';
 require_once __DIR__ . '/class-cm-fido-packet-terminal-activity.php';
 require_once __DIR__ . '/class-cm-fido-packet-terminal-session.php';
 require_once __DIR__ . '/class-cm-fido-axip-login.php';
+require_once __DIR__ . '/class-cm-fido-axip-inbound-fbb.php';
 require_once __DIR__ . '/class-cm-fido-bpq-chat-link.php';
 require_once __DIR__ . '/class-cm-fido-axip-monitor.php';
 require_once __DIR__ . '/cm-fido-ax25-fbb-receiver.php';
@@ -1150,7 +1151,6 @@ function cm_fido_axip_run(array $options): int
                 }
                 $application_login = $application_logins[$frame['destination']] ?? null;
                 if ($application_login !== null) {
-                    // Addressed login circuits have their own link state and never enter the FBB spool.
                     $verified_map = $callsign !== null && ($tcp_peer !== null
                         || in_array($remote_address, (array) $peers[$callsign]['resolved'], true));
                     if (($callsign !== null || $raw) && !$verified_map) {
@@ -1169,8 +1169,35 @@ function cm_fido_axip_run(array $options): int
                             return @socket_sendto($listener['raw_socket'], $data, strlen($data), 0, $remote_address, 0) === strlen($data);
                         };
                     }
+                    $open_forwarding = null;
+                    if ($verified_map && $frame['destination'] === ($packet_config['bbs_appl_call'] ?? '')
+                        && (((int) $frame['control'] & 0xEF) === 0x2F)) {
+                        $route = CM_FIDO_AXIP_Inbound_FBB::eligibleRoute($callsign, $forwarding_routes);
+                        if ($route !== null) {
+                            $existing_source = $application_login->forwardingPeers()[$callsign] ?? $source_call;
+                            if (isset($fbb_forwarder->activePeers()[$callsign])
+                                || $fbb_receiver->hasActiveConversation($callsign) || $existing_source !== $source_call) {
+                                cm_fido_axip_fail('Forwarding partner already has an active conversation.');
+                            }
+                            $map = $peers[$callsign];
+                            $open_forwarding = static function () use ($callsign, $frame, $route, $spool, $map, $remote_address, $remote_port, $listener, $options, $log_link_event): CM_FIDO_AXIP_Inbound_FBB {
+                                return new CM_FIDO_AXIP_Inbound_FBB(
+                                    $callsign, (string) $frame['destination'], $route, $spool,
+                                    static function (array $incoming) use ($spool, $map, $remote_address, $remote_port, $listener): string {
+                                        return cm_fido_axip_spool($spool, $incoming, $map, [$remote_address, $remote_port], (string) $listener['port']);
+                                    },
+                                    static function (string $id) use ($spool, $options, $log_link_event): void {
+                                        if (!cm_fido_axip_finish_spool($spool, $id, (bool) $options['debug_spool'])) {
+                                            $log_link_event(['event' => 'spool_processed_record_cleanup_failed', 'queue_id' => $id]);
+                                        }
+                                    },
+                                    $log_link_event
+                                );
+                            };
+                        }
+                    }
                     $application_login->handle($frame, $verified_map ? [] : $peers, $listener['socket'] ?? null,
-                        $remote, $remote_address, false, $reply);
+                        $remote, $remote_address, false, $reply, $open_forwarding);
                     if ($options['once']) {
                         $application_login->tick();
                         break 2;
@@ -1495,12 +1522,16 @@ function cm_fido_axip_run(array $options): int
         }
         if ($monotonic_now - $last_forwarder_tick >= 5.0) {
             $last_forwarder_tick = $monotonic_now;
+            $inbound_forwarding = [];
+            foreach ($application_logins as $application_login) {
+                $inbound_forwarding += $application_login->forwardingPeers();
+            }
             $fbb_forwarder->tick(
                 $forwarding_routes,
                 $link_engine,
                 $peer_calls,
                 $send_link_frame,
-                ($terminal_bridge !== null ? $terminal_bridge->reservedPeers() : []) + $unavailable_tcp,
+                ($terminal_bridge !== null ? $terminal_bridge->reservedPeers() : []) + $unavailable_tcp + $inbound_forwarding,
                 [$fbb_receiver, 'hasActiveConversation']
             );
         }

@@ -1,0 +1,154 @@
+<?php
+declare(strict_types=1);
+
+/** Mailbox session for an endpoint-verified AX.25 forwarding partner. */
+final class CM_FIDO_AXIP_Inbound_FBB
+{
+    public string $output;
+    public bool $closing = false;
+    public int $lastInput;
+    private string $sidBuffer = '';
+    private array $sidIds = [];
+    private ?string $mode = null;
+    private CM_FIDO_AX25_FBB_Receiver $receiver;
+    private Closure $spool;
+    private Closure $finish;
+    private Closure $log;
+
+    public function __construct(
+        public string $peer,
+        string $destination,
+        private array $route,
+        string $spoolDirectory,
+        callable $spool,
+        callable $finish,
+        callable $log
+    ) {
+        $this->spool = Closure::fromCallable($spool);
+        $this->finish = Closure::fromCallable($finish);
+        $this->log = Closure::fromCallable($log);
+        $this->lastInput = time();
+        $this->receiver = new CM_FIDO_AX25_FBB_Receiver(
+            $destination, $spoolDirectory,
+            function (string $peer, string $line): void {
+                $this->output .= $line;
+                if ($line === "FQ\r") {
+                    $this->closing = true;
+                }
+            },
+            $log,
+            'inbound-application:'
+        );
+        $this->receiver->onLinkConnected($peer);
+        $binary = !empty($route['allow_binary']);
+        $flags = $binary ? 'B' : '';
+        $flags .= $binary && !empty($route['use_b1']) ? '1' : '';
+        $flags .= $binary && !empty($route['use_b2']) ? '2' : '';
+        $sid = '[CMFIDO-' . CM_FIDO_VERSION . '-' . $flags . 'F$]';
+        $this->output = $sid . "\rde " . explode('-', $destination, 2)[0] . ">\r";
+        $log(['event' => 'packet_fbb_inbound_mailbox_opened', 'peer' => $peer,
+            'destination' => $destination, 'local_sid' => $sid]);
+    }
+
+    public static function eligibleRoute(string $peer, array $routes): ?array
+    {
+        global $wpdb;
+        $base = explode('-', $peer, 2)[0];
+        foreach ($routes as $route) {
+            if (strtoupper((string) ($route['callsign'] ?? '')) !== $base
+                || empty($route['enabled']) || empty($route['fbb_blocked'])) {
+                continue;
+            }
+            $profiles = $wpdb->prefix . 'cm_fido_packet_users';
+            $profile = $wpdb->get_var($wpdb->prepare(
+                "SELECT user_id FROM {$profiles} WHERE callsign=%s AND approval_status='approved' AND bbs_user=1 AND excluded=0 LIMIT 1",
+                $base
+            ));
+            if ((int) $profile > 0) {
+                return $route;
+            }
+            $imported = $wpdb->get_row($wpdb->prepare(
+                'SELECT source_flags FROM ' . CM_FIDO_BPQ_Import::users_table()
+                    . ' WHERE callsign_key=%s AND approved=1 AND COALESCE(wordpress_user_id,0)=0 LIMIT 1',
+                $base
+            ));
+            $flags = CM_FIDO_BPQ_Import::profile_flags(isset($imported->source_flags) ? (int) $imported->source_flags : null);
+            if ($imported && !empty($flags['bbs_user']) && empty($flags['excluded'])) {
+                return $route;
+            }
+        }
+        return null;
+    }
+
+    public function receive(string $bytes, array $frame): void
+    {
+        if ($this->closing || $bytes === '') {
+            return;
+        }
+        $this->lastInput = time();
+        $id = ($this->spool)($frame);
+        if ($this->mode === null) {
+            $this->sidBuffer .= $bytes;
+            $this->sidIds[] = $id;
+            $end = strcspn($this->sidBuffer, "\r\n");
+            if ($end === strlen($this->sidBuffer) && $end <= 120) {
+                return;
+            }
+            $sid = substr($this->sidBuffer, 0, $end);
+            $this->mode = $end <= 120 ? $this->negotiate($sid) : null;
+            if ($this->mode === null) {
+                ($this->log)(['event' => 'packet_fbb_inbound_sid_rejected', 'peer' => $this->peer]);
+                $this->output .= "FQ\r";
+                $this->closing = true;
+                return;
+            }
+            ($this->log)(['event' => 'packet_fbb_inbound_sid_negotiated', 'peer' => $this->peer,
+                'proposal_format' => $this->mode]);
+            $this->receiver->beginFbbConversation($this->peer);
+            $bytes = $this->sidBuffer;
+            $this->sidBuffer = '';
+            array_pop($this->sidIds);
+            foreach ($this->sidIds as $sidId) {
+                ($this->finish)($sidId);
+            }
+            $this->sidIds = [];
+        }
+        foreach ($this->receiver->handleInformation($this->peer, $bytes, $id, $this->mode) as $handled) {
+            ($this->finish)($handled);
+        }
+        if ($this->receiver->conversationComplete($this->peer)) {
+            $this->closing = true;
+        }
+    }
+
+    private function negotiate(string $sid): ?string
+    {
+        if (!preg_match('/^\[[^\]\r\n]+-([A-Z0-9]+\$?)\]$/iD', $sid, $match)
+            || stripos($match[1], 'F') === false) {
+            return null;
+        }
+        if (empty($this->route['allow_binary']) || stripos($match[1], 'B') === false) {
+            return 'FB';
+        }
+        if (!preg_match('/B(12|1|2)/i', $match[1], $version)) {
+            return null;
+        }
+        if (!empty($this->route['use_b2']) && strpos($version[1], '2') !== false) {
+            return 'FC';
+        }
+        return !empty($this->route['use_b1']) || !empty($this->route['use_b2']) ? 'FA' : null;
+    }
+
+    public function tick(): void
+    {
+        $timeout = max(1, (int) ($this->route['incoming_timeout'] ?? 120));
+        if (time() - $this->lastInput >= $timeout) {
+            $this->closing = true;
+        }
+    }
+
+    public function end(): void
+    {
+        $this->receiver->onLinkConnected($this->peer);
+    }
+}
