@@ -15,7 +15,7 @@ require_once __DIR__ . '/class-cm-fido-axip-spool-control.php';
 
 final class CM_FIDO_Packet_Bulletins
 {
-    private const DB_VERSION = '5';
+    private const DB_VERSION = '6';
     private const DB_VERSION_OPTION = 'cm_fido_packet_mail_db_version';
     private const ROUTE_VERSION = '2';
     private const ROUTE_VERSION_OPTION = 'cm_fido_packet_bulletin_route_version';
@@ -77,7 +77,7 @@ final class CM_FIDO_Packet_Bulletins
             : [];
         $table = self::outgoing_table();
         $ids = $wpdb->get_col(
-            "SELECT id FROM {$table} WHERE state IN ('pending_mapping','ready_local','awaiting_route','ready_route','deferred') ORDER BY created_at ASC,id ASC LIMIT 50"
+            "SELECT id FROM {$table} WHERE state IN ('pending_mapping','ready_local','awaiting_route','ready_route','deferred') ORDER BY updated_at ASC,id ASC LIMIT 50"
         );
         foreach (is_array($ids) ? $ids : [] as $id) {
             self::process_outgoing_message((int) $id, $routes);
@@ -128,7 +128,7 @@ final class CM_FIDO_Packet_Bulletins
         $resolution = self::resolve_outgoing_route(
             (string) $row->message_type,
             (string) $row->to_callsign,
-            (string) $row->route_target,
+            (string) ($row->authored_route ?? $row->route_target),
             (string) $row->route_lines,
             $routes,
             (string) $row->area_tag
@@ -1390,7 +1390,13 @@ final class CM_FIDO_Packet_Bulletins
         $recipient = strtoupper(trim($recipient));
         $explicit_route = strtoupper(trim(ltrim($explicit_route, '@')));
 
-        if ($message_type === 'P' && $recipient !== '' && class_exists('CM_FIDO_Packet_Users')) {
+        $local_bbs = '';
+        if ($message_type === 'P' && class_exists('CM_FIDO_Packet_Mail_Settings')) {
+            $config = get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
+            $local_bbs = strtoupper(trim((string) ($config['nodecall'] ?? '')));
+        }
+        if ($message_type === 'P' && $recipient !== '' && class_exists('CM_FIDO_Packet_Users')
+            && ($explicit_route === '' || self::same_route_system($local_bbs, $explicit_route))) {
             $local = CM_FIDO_Packet_Users::resolve_personal_recipient($recipient);
             if (!empty($local['user_id'])) {
                 return [
@@ -1405,16 +1411,32 @@ final class CM_FIDO_Packet_Bulletins
         }
 
         $target = $explicit_route;
-        if ($target === '' && $message_type === 'P') {
-            // This is deliberately not inferred from a WordPress username.
-            // An unmapped callsign without a Home BBS stays private for mapping.
+        if ($message_type === 'P') {
+            if ($target === '' && class_exists('CM_FIDO_Packet_White_Pages')) {
+                $target = CM_FIDO_Packet_White_Pages::home_bbs_for_callsign($recipient);
+            }
+            $peer = self::select_personal_forwarding_partner($recipient, $target, $configured_routes);
+            $loop = ($peer !== '' && self::same_route_system($local_bbs, $peer))
+                || ($target !== '' && self::route_contains_system($route_lines, $target))
+                || ($peer !== '' && self::route_contains_system($route_lines, $peer));
+
+            $state = 'ready_route';
+            $reason = '';
+            if ($loop) {
+                $state = 'deferred';
+                $reason = 'route_loop_prevented';
+            } elseif ($peer === '') {
+                $state = $target === '' ? 'pending_mapping' : 'awaiting_route';
+                $reason = $target === '' ? 'recipient_unmapped_no_route' : 'route_peer_not_configured';
+            }
+
             return [
-                'state' => 'pending_mapping',
+                'state' => $state,
                 'recipient_user_id' => 0,
                 'recipient_status' => 'unmapped',
-                'route_target' => '',
-                'route_peer' => '',
-                'reason' => 'recipient_unmapped_no_route',
+                'route_target' => $target,
+                'route_peer' => $peer,
+                'reason' => $reason,
             ];
         }
 
@@ -1597,6 +1619,7 @@ final class CM_FIDO_Packet_Bulletins
             'to_callsign' => $to_call,
             'area_tag' => $area_tag,
             'route_target' => (string) $resolution['route_target'],
+            'authored_route' => $type === 'P' ? $route : null,
             'route_peer' => (string) $resolution['route_peer'],
             'route_lines' => $route_lines,
             'subject' => sanitize_text_field((string) ($message['subject'] ?? '')),
@@ -1648,7 +1671,7 @@ final class CM_FIDO_Packet_Bulletins
         global $wpdb;
 
         $row = $wpdb->get_row($wpdb->prepare(
-            'SELECT id, message_type, to_callsign, route_target, area_tag, route_lines, state FROM ' . self::outgoing_table() . ' WHERE id=%d LIMIT 1',
+            'SELECT id, message_type, to_callsign, route_target, authored_route, area_tag, route_lines, state FROM ' . self::outgoing_table() . ' WHERE id=%d LIMIT 1',
             $outgoing_id
         ));
         if (!is_object($row)) {
@@ -1661,7 +1684,7 @@ final class CM_FIDO_Packet_Bulletins
         $resolution = self::resolve_outgoing_route(
             (string) $row->message_type,
             (string) $row->to_callsign,
-            (string) $row->route_target,
+            (string) ($row->authored_route ?? $row->route_target),
             (string) $row->route_lines,
             $configured_routes,
             (string) $row->area_tag
@@ -1679,6 +1702,57 @@ final class CM_FIDO_Packet_Bulletins
             return new WP_Error('packet_outgoing_resolution_failed', __('The packet outbox route could not be refreshed.', 'cm-fido'));
         }
         return $updated === 1;
+    }
+
+    private static function select_personal_forwarding_partner(string $recipient, string $target, array $routes): string
+    {
+        $routes = array_filter($routes, static function ($route): bool {
+            return is_array($route) && !empty($route['enabled']) && !empty($route['callsign']);
+        });
+        foreach ($routes as $route) {
+            if (in_array($recipient, self::personal_route_entries($route['to_calls'] ?? ''), true)) {
+                return strtoupper(trim((string) $route['callsign']));
+            }
+        }
+        if ($target === '') {
+            return '';
+        }
+
+        $at = explode('.', $target, 2)[0];
+        $hierarchy = explode('.', $target);
+        $best_peer = '';
+        $best_depth = 0;
+        $wildcard_peer = '';
+        $wildcard_length = -1;
+        foreach ($routes as $route) {
+            $call = strtoupper(trim((string) $route['callsign']));
+            $at_rules = self::personal_route_entries($route['at_callsign'] ?? '');
+            if ($call === $at || in_array($at, $at_rules, true)) {
+                return $call;
+            }
+            foreach (self::personal_route_entries($route['hr_routes'] ?? '') as $rule) {
+                $suffix = explode('.', $rule);
+                $depth = count($suffix);
+                if ($depth > $best_depth && array_slice($hierarchy, -$depth) === $suffix) {
+                    $best_peer = $call;
+                    $best_depth = $depth;
+                }
+            }
+            foreach ($at_rules as $rule) {
+                $length = strpos($rule, '*');
+                if ($length !== false && $length > $wildcard_length
+                    && substr($at, 0, $length) === substr($rule, 0, $length)) {
+                    $wildcard_peer = $call;
+                    $wildcard_length = $length;
+                }
+            }
+        }
+        return $best_peer !== '' ? $best_peer : $wildcard_peer;
+    }
+
+    private static function personal_route_entries(string $value): array
+    {
+        return preg_split('/[\s|]+/', strtoupper(trim($value)), -1, PREG_SPLIT_NO_EMPTY) ?: [];
     }
 
     /** Choose the first enabled BBS partner advertising a bulletin route. */
@@ -1912,6 +1986,7 @@ final class CM_FIDO_Packet_Bulletins
             to_callsign varchar(128) NOT NULL DEFAULT '',
             area_tag varchar(64) NOT NULL DEFAULT '',
             route_target varchar(128) NOT NULL DEFAULT '',
+            authored_route varchar(128) DEFAULT NULL,
             route_peer varchar(16) NOT NULL DEFAULT '',
             route_lines longtext NOT NULL,
             subject varchar(255) NOT NULL DEFAULT '',

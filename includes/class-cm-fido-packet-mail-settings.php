@@ -189,6 +189,7 @@ final class CM_FIDO_Packet_Mail_Settings
             $profile_calls[$call] = true;
             $routes[] = array_merge($row, [
                 'callsign' => $call,
+                'to_calls' => self::recipient_rules($row),
                 'enabled' => !empty($row['enabled']),
                 'bulletin_routes' => array_values(array_filter(array_map(static function ($area): string {
                     return strtoupper(trim((string) $area));
@@ -207,6 +208,7 @@ final class CM_FIDO_Packet_Mail_Settings
             $routes[] = array_merge(self::forwarding_defaults($call), $row, [
                 'callsign' => $call,
                 'to_call' => $call,
+                'to_calls' => self::recipient_rules($row),
                 'enabled' => !empty($row['enabled']),
                 'bulletin_routes' => array_values(array_filter(array_map(static function ($area): string {
                     return strtoupper(trim((string) $area));
@@ -294,7 +296,7 @@ final class CM_FIDO_Packet_Mail_Settings
                         <p><?php echo esc_html__('These imported stations do not need WordPress accounts. Each is disabled on import; enable a partner here when you are ready to poll or forward with it.', 'cm-fido'); ?></p>
                         <?php foreach ($imported_partners as $partner_key => $row) :
                             $call = strtoupper((string) ($row['callsign'] ?? substr($partner_key, 4)));
-                            $row = array_replace(self::forwarding_defaults($call), $row);
+                            $row = array_replace(self::forwarding_defaults($call), $row, ['to_calls' => self::recipient_rules($row)]);
                             $enabled = !empty($row['enabled']);
                             $card_style = $enabled
                                 ? 'padding:.65rem 1rem;margin:.5rem 0;background:#eaf5ff;border-color:#72aee6;'
@@ -374,10 +376,15 @@ final class CM_FIDO_Packet_Mail_Settings
     }
 
     /** @return array<string,mixed> */
+    private static function recipient_rules(array $row): string
+    {
+        return (string) ($row['to_calls'] ?? $row['source_settings']['TOCalls'] ?? '');
+    }
+
     private static function forwarding_defaults(string $callsign): array
     {
         return [
-            'enabled' => 0, 'to_call' => strtoupper($callsign), 'at_callsign' => '', 'times' => '0100-2359', 'connect_script' => '',
+            'enabled' => 0, 'to_call' => strtoupper($callsign), 'to_calls' => '', 'at_callsign' => '', 'times' => '0100-2359', 'connect_script' => '',
             'bulletin_areas' => '', 'hierarchical_routes' => '', 'hr_routes' => '', 'bbs_ha' => '',
             'interval' => 3600, 'request_reverse' => 0, 'reverse_interval' => 2400,
             'send_new_without_poll' => 1, 'netrom_mailbox' => 0, 'fbb_blocked' => 1, 'max_block' => 1000,
@@ -397,6 +404,7 @@ final class CM_FIDO_Packet_Mail_Settings
         foreach ($text_fields as $key => $label) {
             printf('<tr><th scope="row"><label for="cm-fido-forward-%1$s-%2$s">%3$s</label></th><td><input class="regular-text" id="cm-fido-forward-%1$s-%2$s" name="%4$s[%2$s]" value="%5$s" maxlength="255" /></td></tr>', esc_attr($id_key), esc_attr($key), esc_html($label), esc_attr($base), esc_attr((string) $row[$key]));
         }
+        self::forward_textarea_row($partner_key, $base, 'to_calls', __('TO (Personal recipients)', 'cm-fido'), self::recipient_rules($row), __('One exact recipient callsign per line. This rule can select the partner even when the message has no Home BBS route.', 'cm-fido'));
         self::forward_textarea_row($partner_key, $base, 'at_callsign', __('AT (remote BBS call)', 'cm-fido'), (string) $row['at_callsign'], __('One remote BBS call per line.', 'cm-fido'));
         self::forward_textarea_row($partner_key, $base, 'times', __('Allowed times (HHMM-HHMM)', 'cm-fido'), (string) $row['times'], __('One time window per line using a 24-hour clock, for example 0100-2359.', 'cm-fido'));
         self::forward_textarea_row($partner_key, $base, 'connect_script', __('Connect script', 'cm-fido'), (string) $row['connect_script'], __('Direct AX/IP supports a Port 1 connect to an enabled MAP callsign followed by an optional BBS command. NET/ROM mailbox mode uses the mapped node.', 'cm-fido'));
@@ -424,7 +432,7 @@ final class CM_FIDO_Packet_Mail_Settings
         ] as $key => $label) {
             self::forward_checkbox_row($label, $base . '[' . $key . ']', $row[$key]);
         }
-        echo '</tbody></table><p class="description">' . esc_html__('BBS partner is the approved callsign shown above. TO is derived from that callsign and matched to an enabled AX/IP MAP peer. Bulletin area selection is enforced when forwarding.', 'cm-fido') . '</p>';
+        echo '</tbody></table><p class="description">' . esc_html__('BBS partner is the approved callsign shown above. The partner must match an enabled AX/IP MAP peer. Bulletin area selection is enforced when forwarding.', 'cm-fido') . '</p>';
     }
 
     private static function forward_checkbox_row(string $label, string $name, $value): void
@@ -445,7 +453,7 @@ final class CM_FIDO_Packet_Mail_Settings
         $clean['callsign'] = strtoupper($callsign);
         $clean['to_call'] = strtoupper($callsign);
         $clean['bbs_ha'] = self::clean_text($submitted['bbs_ha'] ?? '', 255);
-        foreach (['at_callsign' => 1024, 'times' => 1024, 'connect_script' => 2048, 'bulletin_areas' => 4096, 'hierarchical_routes' => 4096, 'hr_routes' => 4096] as $field => $max) {
+        foreach (['to_calls' => 4096, 'at_callsign' => 1024, 'times' => 1024, 'connect_script' => 2048, 'bulletin_areas' => 4096, 'hierarchical_routes' => 4096, 'hr_routes' => 4096] as $field => $max) {
             $clean[$field] = self::clean_area($submitted[$field] ?? '', $max);
         }
         $at_calls = preg_split('/\r\n|\r|\n/', $clean['at_callsign']) ?: [];

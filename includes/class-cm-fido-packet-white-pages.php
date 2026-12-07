@@ -206,6 +206,17 @@ final class CM_FIDO_Packet_White_Pages
         echo '<a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">← ' . esc_html__('Return to packet station', 'cm-fido') . '</a></main>';
     }
 
+    public static function home_bbs_for_callsign(string $callsign): string
+    {
+        global $wpdb;
+        $table = self::table();
+        $route = strtoupper(trim((string) $wpdb->get_var($wpdb->prepare(
+            "SELECT home_bbs FROM {$table} WHERE callsign=%s LIMIT 1",
+            $callsign
+        ))));
+        return strlen($route) <= 128 && preg_match('/^[A-Z0-9#-]+(?:\.[A-Z0-9#-]+)*$/D', $route) ? $route : '';
+    }
+
     /** Search the fields shown in the White Pages directory for a packet terminal. */
     public static function terminal_lookup(string $query): ?array
     {

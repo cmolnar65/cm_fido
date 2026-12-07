@@ -158,6 +158,7 @@ final class CM_FIDO_BPQ_Import
             'partner_type' => 'linbpq',
             'callsign' => $call,
             'to_call' => $call,
+            'to_calls' => strtoupper($route_text($value(['TOCalls']))),
             'enabled' => 0,
             'source_enabled' => $source_enabled,
             'at_callsign' => strtoupper($route_text($value(['ATCalls','ATCall','AT']))),

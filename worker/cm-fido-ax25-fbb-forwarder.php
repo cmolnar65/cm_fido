@@ -453,6 +453,12 @@ final class CM_FIDO_AX25_FBB_Forwarder
             return;
         }
         $b2 = $state['mode'] === 'FC';
+        $proposalAt = $at !== '' ? $at : ($type === 'P' ? (string) $row->route_peer : $this->bbsCall);
+        if ($b2 && $type === 'P' && $at !== '') {
+            $raw = preg_replace_callback('/\A(MID:[^\r\n]*\r?\n)TO:[^\r\n]*/i', static function (array $match) use ($to, $at): string {
+                return $match[1] . 'TO: ' . $to . '@' . $at;
+            }, $raw, 1) ?? $raw;
+        }
         $b1 = $state['mode'] === 'FA';
         if (!$b2 && (strlen($from) > 6 || strlen($to) > 6 || strlen($at) > 40)) {
             $this->deferMessage($row, 'fbb_header_field_too_long');
@@ -467,11 +473,11 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 $state['wire_format'] = 'FC';
             } elseif ($b1) {
                 $encoded = $this->encoder->encode($raw, true, true);
-                $line = 'FA ' . $type . ' ' . $from . ' ' . ($at !== '' ? $at : $this->bbsCall) . ' ' . $to . ' ' . $bid . ' ' . strlen($raw) . "\r";
+                $line = 'FA ' . $type . ' ' . $from . ' ' . $proposalAt . ' ' . $to . ' ' . $bid . ' ' . strlen($raw) . "\r";
                 $state['wire_format'] = 'FA';
             } else {
                 $encoded = $this->encoder->encode($raw, false, false);
-                $line = 'FB ' . $type . ' ' . $from . ' ' . ($at !== '' ? $at : $this->bbsCall) . ' ' . $to . ' ' . $bid . ' ' . strlen($raw) . "\r";
+                $line = 'FB ' . $type . ' ' . $from . ' ' . $proposalAt . ' ' . $to . ' ' . $bid . ' ' . strlen($raw) . "\r";
                 $state['wire_format'] = 'FB';
             }
         } catch (Throwable $error) {
@@ -554,13 +560,14 @@ final class CM_FIDO_AX25_FBB_Forwarder
             $currentRoute = CM_FIDO_Packet_Bulletins::resolve_outgoing_route(
                 (string) $row->message_type,
                 (string) $row->to_callsign,
-                (string) $row->route_target,
+                (string) ($row->authored_route ?? $row->route_target),
                 (string) $row->route_lines,
                 $configuredRoutes,
                 (string) $row->area_tag
             );
             if ((string) ($currentRoute['state'] ?? '') !== 'ready_route'
-                || strtoupper((string) ($currentRoute['route_peer'] ?? '')) !== strtoupper($peer)) {
+                || strtoupper((string) ($currentRoute['route_peer'] ?? '')) !== strtoupper($peer)
+                || (string) $currentRoute['route_target'] !== (string) $row->route_target) {
                 continue;
             }
             if ($this->routeContainsPeer((string) $row->route_lines, $peer)
@@ -752,14 +759,14 @@ final class CM_FIDO_AX25_FBB_Forwarder
         $now = current_time('mysql', true);
         $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), [
             'state' => 'sent', 'state_detail' => 'remote_duplicate', 'sent_at' => $now, 'updated_at' => $now,
-        ], ['id' => (int) $row->id, 'state' => 'ready_route']);
+        ], ['id' => (int) $row->id, 'state' => 'ready_route', 'route_peer' => (string) $row->route_peer, 'route_target' => (string) $row->route_target]);
         ($this->log)(['event' => 'packet_fbb_outbound_duplicate_skipped', 'peer' => $peer, 'bid' => (string) $row->bid_key]);
     }
 
     private function markInTransfer(object $row): bool
     {
         global $wpdb;
-        return $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), ['state' => 'in_transfer', 'state_detail' => 'fbb_transfer_started', 'updated_at' => current_time('mysql', true)], ['id' => (int) $row->id, 'state' => 'ready_route']) === 1;
+        return $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), ['state' => 'in_transfer', 'state_detail' => 'fbb_transfer_started', 'updated_at' => current_time('mysql', true)], ['id' => (int) $row->id, 'state' => 'ready_route', 'route_peer' => (string) $row->route_peer, 'route_target' => (string) $row->route_target]) === 1;
     }
 
     private function finishMessage(string $peer, array $state, string $detail): void
