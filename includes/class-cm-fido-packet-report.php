@@ -41,6 +41,7 @@ final class CM_FIDO_Packet_Report
         $bulletins = CM_FIDO_Packet_Bulletins::bulletins_table();
         $private = CM_FIDO_Packet_Bulletins::deferred_table();
         $outgoing = CM_FIDO_Packet_Bulletins::outgoing_table();
+        $deliveries = CM_FIDO_Packet_Bulletins::bulletin_deliveries_table();
         $rows = [];
 
         foreach (CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes() as $card) {
@@ -59,10 +60,12 @@ final class CM_FIDO_Packet_Report
             ), ARRAY_A);
             $sent = $wpdb->get_row($wpdb->prepare(
                 "SELECT COUNT(CASE WHEN message_type='P' THEN 1 END) AS personal,
-                        COUNT(CASE WHEN message_type='B' THEN 1 END) AS bulletins
+                        COUNT(CASE WHEN message_type='B' THEN 1 END) +
+                        (SELECT COUNT(*) FROM {$deliveries} WHERE route_peer=%s AND state='sent'
+                         AND state_detail='forwarded' AND sent_at >= %s AND sent_at < %s) AS bulletins
                  FROM {$outgoing} WHERE route_peer=%s AND state='sent' AND state_detail='forwarded'
                    AND sent_at >= %s AND sent_at < %s",
-                $call, $start, $end
+                $call, $start, $end, $call, $start, $end
             ), ARRAY_A);
             $failures = [];
             foreach (($events['failures'] ?? []) as $reason => $count) {

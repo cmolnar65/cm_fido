@@ -16,7 +16,7 @@ require_once __DIR__ . '/class-cm-fido-packet-report.php';
 
 final class CM_FIDO_Packet_Bulletins
 {
-    private const DB_VERSION = '6';
+    private const DB_VERSION = '7';
     private const DB_VERSION_OPTION = 'cm_fido_packet_mail_db_version';
     private const ROUTE_VERSION = '2';
     private const ROUTE_VERSION_OPTION = 'cm_fido_packet_bulletin_route_version';
@@ -77,6 +77,17 @@ final class CM_FIDO_Packet_Bulletins
             ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes()
             : [];
         $table = self::outgoing_table();
+        $deliveries = self::bulletin_deliveries_table();
+        $stale = gmdate('Y-m-d H:i:s', time() - 15 * MINUTE_IN_SECONDS);
+        $wpdb->query($wpdb->prepare(
+            "UPDATE {$deliveries} SET state='ready_route',state_detail='transfer_claim_expired',claim_token='',updated_at=%s
+             WHERE state='in_transfer' AND updated_at<%s",
+            current_time('mysql', true), $stale
+        ));
+        $wpdb->query($wpdb->prepare(
+            "UPDATE {$table} SET state='ready_route' WHERE message_type='B' AND state='in_transfer' AND updated_at<%s",
+            $stale
+        ));
         $ids = $wpdb->get_col(
             "SELECT id FROM {$table} WHERE state IN ('pending_mapping','ready_local','awaiting_route','ready_route','deferred') ORDER BY updated_at ASC,id ASC LIMIT 50"
         );
@@ -123,6 +134,13 @@ final class CM_FIDO_Packet_Bulletins
                 return;
             }
             $wpdb->query('COMMIT');
+            return;
+        }
+
+        if ($row->message_type === 'B') {
+            if (!self::sync_bulletin_deliveries($row, $routes) || $wpdb->query('COMMIT') === false) {
+                $wpdb->query('ROLLBACK');
+            }
             return;
         }
 
@@ -1375,6 +1393,12 @@ final class CM_FIDO_Packet_Bulletins
         return $wpdb->prefix . 'cm_fido_packet_outgoing_messages';
     }
 
+    public static function bulletin_deliveries_table(): string
+    {
+        global $wpdb;
+        return $wpdb->prefix . 'cm_fido_packet_bulletin_deliveries';
+    }
+
     /** Queue lifecycle shared by Personal and bulletin sends. */
     public static function outgoing_states(): array
     {
@@ -1465,8 +1489,16 @@ final class CM_FIDO_Packet_Bulletins
             ];
         }
 
-        if ($target === '' && $message_type === 'B') {
-            $target = self::configured_bulletin_route($area_tag, $configured_routes);
+        if ($message_type === 'B') {
+            $partners = self::bulletin_forwarding_partners($area_tag, $target, $route_lines, $configured_routes);
+            return [
+                'state' => $partners ? 'ready_route' : 'awaiting_route',
+                'recipient_user_id' => 0,
+                'recipient_status' => '',
+                'route_target' => $target,
+                'route_peer' => '',
+                'reason' => $partners ? '' : 'no_eligible_bulletin_partner',
+            ];
         }
         if ($target === '') {
             return [
@@ -1555,6 +1587,12 @@ final class CM_FIDO_Packet_Bulletins
         }
         $route = strtoupper(trim(ltrim((string) $route_value, '@')));
         $route_lines = (string) ($message['route_lines'] ?? '');
+        if ($type === 'B') {
+            $route_lines = self::bulletin_route_history($route_lines, (string) ($message['raw_message'] ?? ''));
+            if ($configured_routes === []) {
+                $configured_routes = CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes();
+            }
+        }
         $area_tag = strtoupper(trim((string) ($message['area_tag'] ?? '')));
         $raw_message = (string) ($message['raw_message'] ?? '');
         $publish_local_bulletin = $type === 'B' && !empty($message['publish_local_bulletin']);
@@ -1644,7 +1682,7 @@ final class CM_FIDO_Packet_Bulletins
             'to_callsign' => $to_call,
             'area_tag' => $area_tag,
             'route_target' => (string) $resolution['route_target'],
-            'authored_route' => $type === 'P' ? $route : null,
+            'authored_route' => $route,
             'route_peer' => (string) $resolution['route_peer'],
             'route_lines' => $route_lines,
             'subject' => sanitize_text_field((string) ($message['subject'] ?? '')),
@@ -1662,6 +1700,20 @@ final class CM_FIDO_Packet_Bulletins
             return new WP_Error('packet_outgoing_store_failed', __('The packet message could not be stored in the private outbox.', 'cm-fido'));
         }
         $outgoing_id = (int) $wpdb->insert_id;
+        if ($type === 'B') {
+            $bulletin = (object) [
+                'id' => $outgoing_id,
+                'area_tag' => $area_tag,
+                'route_target' => $route,
+                'authored_route' => $route,
+                'route_lines' => $route_lines,
+                'bid_key' => $bid,
+            ];
+            if (!self::sync_bulletin_deliveries($bulletin, $configured_routes)) {
+                $wpdb->query('ROLLBACK');
+                return new WP_Error('packet_bulletin_delivery_store_failed', __('The bulletin deliveries could not be queued.', 'cm-fido'));
+            }
+        }
         $bid_inserted = $wpdb->insert($bids, [
             'bid_key' => $bid,
             'message_type' => $type,
@@ -1704,6 +1756,11 @@ final class CM_FIDO_Packet_Bulletins
         }
         if (!in_array((string) $row->state, ['pending_mapping', 'ready_local', 'awaiting_route', 'ready_route', 'deferred'], true)) {
             return false;
+        }
+
+        if ($row->message_type === 'B') {
+            self::process_outgoing_message($outgoing_id, $configured_routes ?: CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes());
+            return true;
         }
 
         $resolution = self::resolve_outgoing_route(
@@ -1780,25 +1837,135 @@ final class CM_FIDO_Packet_Bulletins
         return preg_split('/[\s|]+/', strtoupper(trim($value)), -1, PREG_SPLIT_NO_EMPTY) ?: [];
     }
 
-    /** Choose the first enabled BBS partner advertising a bulletin route. */
-    private static function configured_bulletin_route(string $area_tag, array $configured_routes): string
+    /** Select all cards whose area and optional distribution match. */
+    private static function bulletin_forwarding_partners(string $area, string $distribution, string $history, array $routes): array
     {
-        $area_tag = strtoupper(trim($area_tag));
-        if ($area_tag === '') {
-            return '';
-        }
-        foreach ($configured_routes as $route) {
-            if (!is_array($route) || empty($route['enabled'])) {
-                continue;
-            }
-            $call = strtoupper(trim((string) ($route['callsign'] ?? '')));
-            $areas = $route['bulletin_routes'] ?? [];
-            $areas = is_array($areas) ? array_map(static function ($area): string { return strtoupper(trim((string) $area)); }, $areas) : [];
-            if ($call !== '' && in_array($area_tag, $areas, true)) {
-                return $call;
+        $partners = [];
+        foreach ($routes as $route) {
+            if (is_array($route) && self::bulletin_matches_partner($area, $distribution, $history, $route)) {
+                $call = strtoupper(trim((string) $route['callsign']));
+                $partners[$call] = $call;
             }
         }
-        return '';
+        return array_values($partners);
+    }
+
+    public static function bulletin_matches_partner(string $area, string $distribution, string $history, array $route, string $transport_peer = ''): bool
+    {
+        $call = strtoupper(trim((string) ($route['callsign'] ?? '')));
+        if ($call === '' || empty($route['enabled']) || empty($route['fbb_blocked']) || !empty($route['personal_only'])
+            || !in_array(strtoupper(trim($area)), (array) ($route['bulletin_routes'] ?? []), true)) {
+            return false;
+        }
+
+        $at = self::personal_route_entries((string) ($route['at_callsign'] ?? ''));
+        $bbs = (string) ($route['bbs_ha'] ?? '');
+        if ($transport_peer === '' && preg_match('/^\s*(?:C|CONNECT)\s+(?:1\s+)?([A-Z0-9-]+)/i', (string) ($route['connect_script'] ?? ''), $match)) {
+            $transport_peer = $match[1];
+        }
+        foreach (array_merge([$call, $bbs, $transport_peer], $at) as $identity) {
+            if ($identity !== '' && self::bulletin_route_contains_system($history, $identity)) {
+                return false;
+            }
+        }
+
+        $distribution = strtoupper(trim(ltrim($distribution, '@'), " .\t"));
+        if ($distribution === '') {
+            return true;
+        }
+        foreach (array_merge([$call, $bbs], $at) as $identity) {
+            if (self::same_route_path($identity, $distribution)
+                || (strpos($distribution, '.') === false && self::same_route_system($identity, $distribution))) {
+                return true;
+            }
+        }
+        $rules = self::personal_route_entries(
+            (string) ($route['hierarchical_routes'] ?? '') . "\n" . (string) ($route['hr_routes'] ?? '')
+        );
+        foreach ($rules as $rule) {
+            $rule = trim($rule, ' .');
+            if ($rule !== '' && ($distribution === $rule || substr($distribution, -strlen($rule) - 1) === '.' . $rule)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static function bulletin_route_contains_system(string $history, string $identity): bool
+    {
+        foreach (preg_split('/\r\n|\r|\n/', $history) ?: [] as $line) {
+            if (preg_match('/^\s*R:/i', $line)) {
+                if (preg_match('/(?:^|\s)@:?[\t ]*([A-Z0-9-]+)/i', $line, $match)
+                    && self::same_route_system($match[1], $identity)) {
+                    return true;
+                }
+            } elseif (self::route_contains_system($line, $identity)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static function bulletin_route_history(string $stored, string $body): string
+    {
+        preg_match_all('/^R:[^\r\n]*/mi', str_replace("\r", "\n", $body), $routing);
+        $lines = preg_split('/\r\n|\r|\n/', $stored, -1, PREG_SPLIT_NO_EMPTY);
+        return implode("\n", array_unique(array_merge($lines ?: [], $routing[0])));
+    }
+
+    /** Reconcile pending deliveries under the caller's transaction and outbox-row lock. */
+    private static function sync_bulletin_deliveries(object $row, array $routes): bool
+    {
+        global $wpdb;
+        $outgoing = self::outgoing_table();
+        $table = self::bulletin_deliveries_table();
+        $id = (int) $row->id;
+        $now = current_time('mysql', true);
+        $distribution = (string) ($row->authored_route ?? '');
+        if (($row->authored_route ?? null) === null
+            && preg_match('/^TO:[ \t]*[^@\r\n]+@([^\r\n]+)/mi', (string) ($row->raw_headers ?? ''), $match)) {
+            // Older queue rows used route_target for the selected peer. Recover the authored @ from the envelope.
+            $distribution = strtoupper(trim($match[1]));
+        }
+        $history = self::bulletin_route_history((string) $row->route_lines, (string) ($row->raw_message ?? ''));
+        $peers = self::bulletin_forwarding_partners((string) $row->area_tag, $distribution, $history, $routes);
+        $existing = $wpdb->get_results($wpdb->prepare(
+            "SELECT route_peer,state FROM {$table} WHERE outgoing_id=%d FOR UPDATE", $id
+        ), OBJECT_K);
+        if ($wpdb->last_error !== '') {
+            return false;
+        }
+        $finished = 0;
+        foreach ($peers as $peer) {
+            $state = $existing[$peer]->state ?? '';
+            if ($state === 'sent') {
+                ++$finished;
+            } elseif ($state === '') {
+                if ($wpdb->insert($table, [
+                    'outgoing_id' => $id, 'route_peer' => $peer, 'state' => 'ready_route', 'updated_at' => $now,
+                ]) !== 1) {
+                    return false;
+                }
+            } elseif ($state === 'deferred' && $wpdb->update($table, [
+                'state' => 'ready_route', 'claim_token' => '', 'updated_at' => $now,
+            ], ['outgoing_id' => $id, 'route_peer' => $peer, 'state' => 'deferred']) === false) {
+                return false;
+            }
+        }
+        $complete = $peers && $finished === count($peers);
+        if ($wpdb->update($outgoing, [
+            'authored_route' => $distribution,
+            'route_target' => $distribution,
+            'route_peer' => '',
+            'route_lines' => $history,
+            'state' => $complete ? 'sent' : ($peers ? 'ready_route' : 'awaiting_route'),
+            'state_detail' => $complete ? 'bulletin_deliveries_complete' : ($peers ? '' : 'no_eligible_bulletin_partner'),
+            'sent_at' => $complete ? $now : null,
+            'updated_at' => $now,
+        ], ['id' => $id]) === false) {
+            return false;
+        }
+        return true;
     }
 
     private static function route_contains_system(string $route_lines, string $system): bool
@@ -2034,6 +2201,21 @@ final class CM_FIDO_Packet_Bulletins
             KEY sender_created (from_user_id,created_at)
         ) {$collate};");
 
-        update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);
+        $deliveries = self::bulletin_deliveries_table();
+        dbDelta("CREATE TABLE {$deliveries} (
+            outgoing_id bigint(20) unsigned NOT NULL,
+            route_peer varchar(16) NOT NULL,
+            state varchar(24) NOT NULL DEFAULT 'ready_route',
+            state_detail varchar(64) NOT NULL DEFAULT '',
+            claim_token varchar(36) NOT NULL DEFAULT '',
+            updated_at datetime NOT NULL,
+            sent_at datetime NULL,
+            PRIMARY KEY  (outgoing_id,route_peer),
+            KEY peer_state (route_peer,state),
+            KEY state_updated (state,updated_at)
+        ) {$collate};");
+        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($deliveries))) === $deliveries) {
+            update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);
+        }
     }
 }

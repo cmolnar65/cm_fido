@@ -85,7 +85,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
             $reverseDue = !empty($route['request_reverse'])
                 && $now - (int) ($last['reverse'] ?? 0) >= $reverseInterval;
             $message = $forwardDue || !empty($route['send_new_without_poll'])
-                ? $this->nextMessage($routePeer, $route, $routes)
+                ? $this->nextMessage($routePeer, $route, $routes, $peer)
                 : null;
             if (!$forwardDue && !$reverseDue && !$message) {
                 continue;
@@ -577,26 +577,46 @@ final class CM_FIDO_AX25_FBB_Forwarder
         $state['started_at'] = microtime(true);
     }
 
-    private function nextMessage(string $peer, array $route, array $configuredRoutes)
+    private function nextMessage(string $peer, array $route, array $configuredRoutes, string $transportPeer)
     {
         global $wpdb;
         if (!class_exists('CM_FIDO_Packet_Bulletins')) {
             return null;
         }
         $table = CM_FIDO_Packet_Bulletins::outgoing_table();
+        $deliveries = CM_FIDO_Packet_Bulletins::bulletin_deliveries_table();
         $profiles = $wpdb->prefix . 'cm_fido_packet_users';
-        $types = !empty($route['personal_only']) ? ['P'] : ['P', 'B'];
-        $marks = implode(',', array_fill(0, count($types), '%s'));
-        $args = array_merge([$peer], $types);
-        $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT q.* FROM {$table} q INNER JOIN {$profiles} p ON p.user_id=q.from_user_id WHERE q.route_peer=%s AND q.message_type IN ({$marks}) AND q.state='ready_route' AND p.approval_status='approved' AND p.callsign=q.from_callsign AND ((q.message_type='P' AND p.permit_email=1) OR (q.message_type='B' AND p.allow_sending_bulls=1)) ORDER BY q.created_at ASC,q.id ASC LIMIT 50",
-            ...$args
+        $personal = $wpdb->get_results($wpdb->prepare(
+            "SELECT q.* FROM {$table} q INNER JOIN {$profiles} p ON p.user_id=q.from_user_id
+             WHERE q.route_peer=%s AND q.message_type='P' AND q.state='ready_route'
+               AND p.approval_status='approved' AND p.callsign=q.from_callsign AND p.permit_email=1
+             ORDER BY q.created_at,q.id LIMIT 50",
+            $peer
         ));
-        foreach (is_array($rows) ? $rows : [] as $row) {
-            if ((string) $row->message_type === 'B'
-                && !in_array(strtoupper((string) $row->area_tag), (array) ($route['bulletin_routes'] ?? []), true)) {
+        $bulletins = !empty($route['personal_only']) || empty($route['bulletin_routes']) ? [] : $wpdb->get_results($wpdb->prepare(
+            "SELECT q.*,d.route_peer AS delivery_peer FROM {$deliveries} d
+             INNER JOIN {$table} q ON q.id=d.outgoing_id
+             INNER JOIN {$profiles} p ON p.user_id=q.from_user_id
+             WHERE d.route_peer=%s AND d.state='ready_route' AND q.message_type='B' AND q.state='ready_route'
+               AND p.approval_status='approved' AND p.callsign=q.from_callsign AND p.allow_sending_bulls=1
+             ORDER BY q.created_at,q.id LIMIT 50",
+            $peer
+        ));
+        $rows = array_merge((array) $personal, (array) $bulletins);
+        usort($rows, static function (object $a, object $b): int {
+            return strcmp($a->created_at, $b->created_at) ?: ((int) $a->id <=> (int) $b->id);
+        });
+        foreach ($rows as $row) {
+            if (isset($row->delivery_peer)) {
+                if (CM_FIDO_Packet_Bulletins::bulletin_matches_partner(
+                    (string) $row->area_tag, (string) $row->route_target, (string) $row->route_lines, $route, $transportPeer
+                )) {
+                    $row->route_peer = $row->delivery_peer;
+                    return $row;
+                }
                 continue;
             }
+
             $currentRoute = CM_FIDO_Packet_Bulletins::resolve_outgoing_route(
                 (string) $row->message_type,
                 (string) $row->to_callsign,
@@ -793,19 +813,47 @@ final class CM_FIDO_AX25_FBB_Forwarder
         return false;
     }
 
+    /** Update only this partner's delivery, and reject acknowledgments from expired claims. */
+    private function updateBulletinDelivery(object $row, array $changes, string $expected): int
+    {
+        global $wpdb;
+        $where = ['outgoing_id' => (int) $row->id, 'route_peer' => (string) $row->delivery_peer, 'state' => $expected];
+        if ($expected === 'in_transfer') {
+            $where['claim_token'] = (string) ($row->delivery_claim ?? '');
+        }
+        return (int) $wpdb->update(CM_FIDO_Packet_Bulletins::bulletin_deliveries_table(), $changes, $where);
+    }
+
     private function markRemoteDuplicate(string $peer, object $row): void
     {
         global $wpdb;
         $now = current_time('mysql', true);
-        $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), [
-            'state' => 'sent', 'state_detail' => 'remote_duplicate', 'sent_at' => $now, 'updated_at' => $now,
-        ], ['id' => (int) $row->id, 'state' => 'ready_route', 'route_peer' => (string) $row->route_peer, 'route_target' => (string) $row->route_target]);
+        $changes = ['state' => 'sent', 'state_detail' => 'remote_duplicate', 'sent_at' => $now, 'updated_at' => $now];
+        if (isset($row->delivery_peer)) {
+            $this->updateBulletinDelivery($row, $changes, 'ready_route');
+        } else {
+            $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), $changes, [
+                'id' => (int) $row->id, 'state' => 'ready_route', 'route_peer' => (string) $row->route_peer,
+                'route_target' => (string) $row->route_target,
+            ]);
+        }
         ($this->log)(['event' => 'packet_fbb_outbound_duplicate_skipped', 'peer' => $peer, 'bid' => (string) $row->bid_key]);
     }
 
     private function markInTransfer(object $row): bool
     {
         global $wpdb;
+        if (isset($row->delivery_peer)) {
+            $claim = wp_generate_uuid4();
+            $updated = $this->updateBulletinDelivery($row, [
+                'state' => 'in_transfer', 'state_detail' => 'fbb_transfer_started',
+                'claim_token' => $claim, 'updated_at' => current_time('mysql', true),
+            ], 'ready_route');
+            if ($updated === 1) {
+                $row->delivery_claim = $claim;
+            }
+            return $updated === 1;
+        }
         return $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), ['state' => 'in_transfer', 'state_detail' => 'fbb_transfer_started', 'updated_at' => current_time('mysql', true)], ['id' => (int) $row->id, 'state' => 'ready_route', 'route_peer' => (string) $row->route_peer, 'route_target' => (string) $row->route_target]) === 1;
     }
 
@@ -817,10 +865,13 @@ final class CM_FIDO_AX25_FBB_Forwarder
         global $wpdb;
         $row = $state['message'];
         $now = current_time('mysql', true);
-        $updated = $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), [
-            'state' => 'sent', 'state_detail' => $detail, 'sent_at' => $now, 'updated_at' => $now,
-        ], ['id' => (int) $row->id, 'state' => 'in_transfer']);
-        if ($updated !== false && (string) $detail === 'forwarded') {
+        $changes = ['state' => 'sent', 'state_detail' => $detail, 'sent_at' => $now, 'updated_at' => $now];
+        if (isset($row->delivery_peer)) {
+            $updated = $this->updateBulletinDelivery($row, $changes, 'in_transfer');
+        } else {
+            $updated = $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), $changes, ['id' => (int) $row->id, 'state' => 'in_transfer']);
+        }
+        if ($updated === 1 && (string) $detail === 'forwarded') {
             $wpdb->update(CM_FIDO_Packet_Bulletins::bids_table(), ['state' => 'forwarded', 'updated_at' => $now], ['bid_key' => (string) $row->bid_key]);
         }
         ($this->log)(['event' => 'packet_fbb_outbound_message_finished', 'peer' => $peer, 'result' => $detail]);
@@ -829,7 +880,12 @@ final class CM_FIDO_AX25_FBB_Forwarder
     private function deferMessage(object $row, string $reason): void
     {
         global $wpdb;
-        $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), ['state' => 'deferred', 'state_detail' => $reason, 'updated_at' => current_time('mysql', true)], ['id' => (int) $row->id]);
+        $changes = ['state' => 'deferred', 'state_detail' => $reason, 'updated_at' => current_time('mysql', true)];
+        if (isset($row->delivery_peer)) {
+            $this->updateBulletinDelivery($row, $changes, isset($row->delivery_claim) ? 'in_transfer' : 'ready_route');
+        } else {
+            $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), $changes, ['id' => (int) $row->id]);
+        }
     }
 
     private function fail(string $peer, string $reason): void
@@ -844,7 +900,15 @@ final class CM_FIDO_AX25_FBB_Forwarder
             $this->deferMessage($state['message'], 'fbb_' . $reason);
         } elseif (isset($state['message']) && is_object($state['message'])) {
             global $wpdb;
-            $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), ['state' => 'ready_route', 'state_detail' => 'fbb_' . $reason, 'updated_at' => current_time('mysql', true)], ['id' => (int) $state['message']->id, 'state' => 'in_transfer']);
+            $row = $state['message'];
+            $changes = ['state' => 'ready_route', 'state_detail' => 'fbb_' . $reason, 'updated_at' => current_time('mysql', true)];
+            if (isset($row->delivery_peer)) {
+                if (isset($row->delivery_claim)) {
+                    $this->updateBulletinDelivery($row, $changes, 'in_transfer');
+                }
+            } else {
+                $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), $changes, ['id' => (int) $row->id, 'state' => 'in_transfer']);
+            }
         }
         unset($this->sessions[$peer]);
         if (($state['phase'] ?? '') === 'reverse_receive' && is_callable($this->abandonIncoming)) {
