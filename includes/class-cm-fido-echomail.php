@@ -1471,7 +1471,7 @@ final class CM_FIDO_EchoMail
         if ($msgid === null) {
             return new WP_Error('echo_msgid', __('A valid local FTN address and an available message serial are required before posting.', 'cm-fido'));
         }
-        $origin_line = '* Origin: ' . ($bbs_name !== '' ? $bbs_name : 'Fido For WordPress') . ' (' . $origin . ')';
+        $origin_line = ' * Origin: ' . ($bbs_name !== '' ? $bbs_name : 'Fido For WordPress') . ' (' . $origin . ')';
         $display_body = trim($body . "\n\n--- Fido For WordPress\n" . $origin_line);
         $reply_msgid = $parent ? (string) $parent->msgid : '';
         $record = [
