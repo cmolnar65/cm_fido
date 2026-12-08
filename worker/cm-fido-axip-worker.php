@@ -839,7 +839,7 @@ function cm_fido_axip_run(array $options): int
         5,
         (string) $config['nodealias']
     );
-    $send_link_frame = static function (string $peer_call, string $frame, ?array &$diagnostics = null) use (&$peers, &$learned, $sockets, $tcp, $monitor): bool {
+    $send_link_frame = static function (string $peer_call, string $frame, ?array &$diagnostics = null) use (&$peers, &$learned, $sockets, $tcp, $monitor, $log_path, $options): bool {
         $diagnostics = [
             'failure_reason' => null,
             'endpoint_address' => null,
@@ -905,6 +905,22 @@ function cm_fido_axip_run(array $options): int
             $sent_bytes = @stream_socket_sendto($listener['socket'], $frame, 0, $target);
         }
         $diagnostics['bytes_sent'] = is_int($sent_bytes) ? $sent_bytes : null;
+        if ($raw && strlen($frame) >= 41 && (ord($frame[14]) & 1) === 0
+            && ord($frame[15]) === 0xCF && (ord($frame[35]) & 0x0F) === 5) {
+            // Log only our generated SID and empty reverse-turn command, never mailbox text.
+            $control_text = substr($frame, 36, -2);
+            if (preg_match('/^(?:(\[CMFIDO-[A-Za-z0-9.]+-B[12]F\$\]\r)(FF\r)?|(FF\r))$/D', $control_text, $match)) {
+                cm_fido_axip_log([
+                    'event' => 'packet_fbb_raw_netrom_control_send',
+                    'peer' => $peer_call,
+                    'sid' => isset($match[1]) && $match[1] !== '' ? rtrim($match[1], "\r") : null,
+                    'reverse_turn' => !empty($match[2]) || !empty($match[3]),
+                    'netrom_tx' => ord($frame[33]),
+                    'netrom_rx' => ord($frame[34]),
+                    'socket_sent' => $sent_bytes === strlen($frame),
+                ], $log_path, $options['syslog']);
+            }
+        }
         if ($sent_bytes === strlen($frame)) {
             try {
                 $monitor->record(cm_fido_axip_inspect_frame($frame), true);
@@ -1409,7 +1425,20 @@ function cm_fido_axip_run(array $options): int
                     && (int) $frame['address_count'] === 2 && (((int) $frame['control'] & 1) === 0)
                     && substr((string) $frame['frame'], 15, 1) === "\xCF"
                     && $fbb_forwarder->matchesNetrom($callsign, substr((string) $frame['frame'], 16))) {
-                    $on_netrom = static function (string $peer_call, string $information) use ($fbb_forwarder, $fbb_receiver, $queue_id, &$fbb_handled_ids): void {
+                    $on_netrom = static function (string $peer_call, string $information) use ($fbb_forwarder, $fbb_receiver, $queue_id, &$fbb_handled_ids, $raw, $log_link_event): void {
+                        if ($raw && $fbb_forwarder->reverseMode($peer_call) !== null) {
+                            $opcode = ord($information[19]) & 0x0F;
+                            if (in_array($opcode, [3, 4, 5, 6], true)) {
+                                $log_link_event([
+                                    'event' => 'packet_fbb_raw_netrom_reverse_reply',
+                                    'peer' => $peer_call,
+                                    'opcode' => $opcode,
+                                    'netrom_tx' => ord($information[17]),
+                                    'netrom_rx' => ord($information[18]),
+                                    'information_bytes' => strlen($information) - 20,
+                                ]);
+                            }
+                        }
                         $text = $fbb_forwarder->receiveNetrom($peer_call, $information);
                         $reverse_mode = $fbb_forwarder->reverseMode($peer_call);
                         if ($text === '') {
