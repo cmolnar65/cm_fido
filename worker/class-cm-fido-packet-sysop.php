@@ -66,14 +66,17 @@ final class CM_FIDO_Packet_Sysop
                     ? gmdate('Y-m-d H:i:s', (int) $result['time']) . ' UTC - ' . $result['message']
                     : 'No Port 1 sysop result recorded.';
             }
-            return "MHEARD port CLEAR\nLINKS RESET\nNODES ADD [alias:]call quality neighbour 1\nNODES DEL call\nROUTES call 1 quality\nSYSOP STATUS - Last Port 1 action";
+            return "MHEARD port CLEAR\nLINKS RESET\nNODES ADD [alias:]call quality neighbour 1\nNODES DEL call\nROUTES call 1 quality\nPOLLNODES 1 / SENDNODES 1\nSTARTPORT 1 / STOPPORT 1\nSTARTROUTE 1 call / STOPROUTE 1 call\nQUALITY 1 0-255 / FRACK 1 100-60000 / RETRIES 1 0-20\nSYSOP STATUS - Last Port 1 action";
         }
 
         $clear = $command === 'MHEARD' && preg_match('/^([1-9][0-9]{0,2}) +CLEAR$/D', $value, $match);
         $reset = $command === 'LINKS' && $value === 'RESET';
         $nodes = $command === 'NODES' && preg_match('/^(ADD|DEL)(?: |$)/D', $value);
         $route = $command === 'ROUTES' && str_contains($value, ' ');
-        if (!$clear && !$reset && !$nodes && !$route) {
+        $portControl = in_array($command, ['POLLNODES', 'SENDNODES', 'STARTPORT', 'STOPPORT'], true);
+        $routeControl = in_array($command, ['STARTROUTE', 'STOPROUTE'], true);
+        $limits = ['QUALITY' => [0, 255], 'FRACK' => [100, 60000], 'RETRIES' => [0, 20]];
+        if (!$clear && !$reset && !$nodes && !$route && !$portControl && !$routeControl && !isset($limits[$command])) {
             return null;
         }
         if (!CM_FIDO_Packet_Terminal_Data::isSysop($user)) {
@@ -95,7 +98,14 @@ final class CM_FIDO_Packet_Sysop
         }
 
         $call = self::CALL;
-        if ($reset) {
+        if ($portControl && $value === '1') {
+            $request = ['action' => strtolower($command)];
+        } elseif ($routeControl && preg_match("/^1 +($call)$/D", $value, $parts)) {
+            $request = ['action' => strtolower($command), 'peer' => $parts[1]];
+        } elseif (isset($limits[$command]) && preg_match('/^1 +([0-9]{1,5})$/D', $value, $parts)
+            && (int) $parts[1] >= $limits[$command][0] && (int) $parts[1] <= $limits[$command][1]) {
+            $request = ['action' => strtolower($command), 'value' => (int) $parts[1]];
+        } elseif ($reset) {
             $request = ['action' => 'reset'];
         } elseif ($nodes && preg_match("/^ADD +(?:([A-Z0-9]{1,6}):)?($call) +([0-9]{1,3}) +($call) +1$/D", $value, $parts)
             && (int) $parts[3] >= 1 && (int) $parts[3] <= 255) {

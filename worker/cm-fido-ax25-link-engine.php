@@ -505,7 +505,7 @@ final class CM_FIDO_AX25_Link_Engine
     }
 
     /** Drop sequence and application state when its underlying TCP stream closes. */
-    public function transportClosed(string $peerCall, callable $log): void
+    public function transportClosed(string $peerCall, callable $log, string $reason = 'tcp_transport_closed'): void
     {
         if (!isset($this->links[$peerCall])) {
             return;
@@ -516,7 +516,7 @@ final class CM_FIDO_AX25_Link_Engine
         $link['last_heard_unix'] = $previous['last_heard_unix'];
         $link['next_connect_at'] = microtime(true);
         $this->links[$peerCall] = $link;
-        $log(['event' => 'ax25_link_disconnected', 'peer' => $peerCall, 'reason' => 'tcp_transport_closed']);
+        $log(['event' => 'ax25_link_disconnected', 'peer' => $peerCall, 'reason' => $reason]);
     }
 
     /** Close an application-managed forwarding session after its FBB exchange. */
@@ -539,6 +539,12 @@ final class CM_FIDO_AX25_Link_Engine
         $this->links[$peerCall]['disconnect_attempts'] = 1;
         $log(['event' => 'ax25_link_disconnect_sent', 'peer' => $peerCall]);
         return true;
+    }
+
+    public function tunePort1(int $frackMilliseconds, int $retries): void
+    {
+        $this->frackMilliseconds = max(100, min(60000, $frackMilliseconds));
+        $this->maxConnectRetries = max(0, min(20, $retries));
     }
 
     /** Run connection and link timers and, when enabled, originate an INP3 probe. */

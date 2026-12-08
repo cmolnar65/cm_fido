@@ -103,6 +103,16 @@ final class CM_FIDO_AXIP_Login
         }
     }
 
+    public function closeSource(?string $source): void
+    {
+        foreach ($this->sessions as $call => $session) {
+            if ($source === null || $call === $source) {
+                $session['terminal']->end();
+                unset($this->sessions[$call]);
+            }
+        }
+    }
+
     public function tick(): void
     {
         foreach ($this->sessions as $call => &$session) {

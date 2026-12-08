@@ -20,6 +20,7 @@ final class CM_FIDO_NETROM_Route_Engine
     private $trafficFrames = [];
     private $routeRevision = 0;
     private array $qualityOverrides = [];
+    private array $stopped = [];
 
     public function __construct(string $localCall, int $portQuality, int $minimumQuality = 85, int $nodesIntervalMinutes = 15, int $obsolescence = 5, string $localAlias = '')
     {
@@ -38,7 +39,7 @@ final class CM_FIDO_NETROM_Route_Engine
         $raw = (string) ($frame['frame'] ?? '');
         $addressCount = (int) ($frame['address_count'] ?? 0);
         $controlOffset = $addressCount * 7;
-        if ($this->localCall === '' || $peerCall === '' || $peerCall === $this->localCall
+        if ($this->localCall === '' || $peerCall === '' || $peerCall === $this->localCall || isset($this->stopped[$peerCall])
             || !in_array(strtoupper((string) ($frame['destination'] ?? '')), [$this->localCall, 'NODES'], true)
             || $addressCount < 2 || $addressCount > 10 || strlen($raw) < $controlOffset + 2
             || ((ord($raw[$controlOffset]) & 0xEF) !== 0x03)
@@ -339,7 +340,7 @@ final class CM_FIDO_NETROM_Route_Engine
 
     public function addManualNode(string $destination, string $alias, string $peer, int $quality): bool
     {
-        if ($destination === $this->localCall || self::normalizeCall($destination) !== $destination
+        if (isset($this->stopped[$peer]) || $destination === $this->localCall || self::normalizeCall($destination) !== $destination
             || self::normalizeCall($peer) !== $peer || $quality < 1 || $quality > 255) {
             return false;
         }
@@ -360,9 +361,40 @@ final class CM_FIDO_NETROM_Route_Engine
         return true;
     }
 
+    public function setNeighbourStopped(string $peer, bool $stopped): void
+    {
+        if ($stopped) {
+            $this->stopped[$peer] = true;
+            foreach ($this->routes as $destination => $candidates) {
+                unset($this->routes[$destination][$peer]);
+                if ($this->routes[$destination] === []) {
+                    unset($this->routes[$destination]);
+                }
+            }
+        } else {
+            unset($this->stopped[$peer]);
+        }
+        ++$this->routeRevision;
+    }
+
+    public function setPortQuality(int $quality): void
+    {
+        $this->portQuality = $quality;
+        foreach (array_diff_key($this->peers, $this->qualityOverrides) as $peer => $_) {
+            $this->applyNeighbourQuality((string) $peer, $quality);
+        }
+        ++$this->routeRevision;
+    }
+
     public function setNeighbourQuality(string $peer, int $quality): void
     {
         $this->qualityOverrides[$peer] = $quality;
+        $this->applyNeighbourQuality($peer, $quality);
+        ++$this->routeRevision;
+    }
+
+    private function applyNeighbourQuality(string $peer, int $quality): void
+    {
         $this->peers[$peer]['route_quality'] = $quality;
         foreach ($this->routes as $destination => $candidates) {
             $route = $candidates[$peer] ?? null;
@@ -380,7 +412,6 @@ final class CM_FIDO_NETROM_Route_Engine
                 $this->routes[$destination][$peer]['quality'] = $effective;
             }
         }
-        ++$this->routeRevision;
     }
 
     private function storeRoute(string $destination, string $peer, array $route): void

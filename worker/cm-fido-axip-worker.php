@@ -846,7 +846,9 @@ function cm_fido_axip_run(array $options): int
         5,
         (string) $config['nodealias']
     );
-    $send_link_frame = static function (string $peer_call, string $frame, ?array &$diagnostics = null) use (&$peers, &$learned, $sockets, $tcp, $monitor, $log_path, $options): bool {
+    $port_stopped = false;
+    $stopped_maps = [];
+    $send_link_frame = static function (string $peer_call, string $frame, ?array &$diagnostics = null) use (&$peers, &$learned, &$port_stopped, &$stopped_maps, $sockets, $tcp, $monitor, $log_path, $options): bool {
         $diagnostics = [
             'failure_reason' => null,
             'endpoint_address' => null,
@@ -856,6 +858,10 @@ function cm_fido_axip_run(array $options): int
             'expected_datagram_bytes' => strlen($frame),
             'bytes_sent' => null,
         ];
+        if ($port_stopped || isset($stopped_maps[$peer_call])) {
+            $diagnostics['failure_reason'] = 'operator_stopped';
+            return false;
+        }
         $peer = $peers[$peer_call] ?? $learned[$peer_call] ?? null;
         if ($peer === null) {
             $diagnostics['failure_reason'] = 'peer_not_configured';
@@ -1076,8 +1082,10 @@ function cm_fido_axip_run(array $options): int
     $next_log_cleanup = 0;
     $last_maintenance_tick = intdiv(time(), 10);
     $nts_alert_cursor = 0;
+    $next_nodes_poll_reply = 0;
     while (true) {
-        $tcp->connectDue($peers, microtime(true));
+        $active_tcp_maps = $port_stopped ? [] : array_diff_key($peers, $stopped_maps);
+        $tcp->connectDue($active_tcp_maps, microtime(true));
         $read = array_column($sockets, 'socket');
         $write = [];
         $tcp->addSelectStreams($read, $write);
@@ -1093,7 +1101,7 @@ function cm_fido_axip_run(array $options): int
             usleep(100000);
             $read = $write = [];
         }
-        $frames = $tcp->service($read, $write, $peers, microtime(true));
+        $frames = $tcp->service($read, $write, $active_tcp_maps, microtime(true));
         foreach ($tcp->takeClosed() as $peer_call) {
             if ($chat_link !== null) {
                 $chat_link->transportClosed($peer_call);
@@ -1128,7 +1136,7 @@ function cm_fido_axip_run(array $options): int
             }
             $frames[] = compact('listener', 'datagram', 'remote_address', 'remote_port', 'remote_string');
         }
-        foreach ($frames as $received) {
+        foreach ($port_stopped ? [] : $frames as $received) {
             $listener = $received['listener'];
             $raw = isset($listener['raw_socket']);
             $tcp_peer = $received['tcp_peer'] ?? null;
@@ -1173,6 +1181,9 @@ function cm_fido_axip_run(array $options): int
                 $source_call = (string) $frame['source'];
                 $base_event['source_callsign'] = $source_call;
                 $callsign = $tcp_peer ?? cm_fido_axip_match_map_peer($peers, $source_call, $remote_address, $remote_port, $raw);
+                if (isset($stopped_maps[$source_call]) || ($callsign !== null && isset($stopped_maps[$callsign]))) {
+                    continue;
+                }
                 if ($tcp_peer !== null && $source_call !== $tcp_peer && $source_call !== explode('-', $tcp_peer, 2)[0]) {
                     cm_fido_axip_fail('AX/TCP source callsign did not match the stream’s MAP peer.');
                 }
@@ -1408,6 +1419,16 @@ function cm_fido_axip_run(array $options): int
                     $event['map_endpoint_updated'] = true;
                 }
                 cm_fido_axip_log($event, $log_path, $options['syslog']);
+                $nodes_offset = (int) $frame['address_count'] * 7;
+                $nodes_poll = $frame['destination'] === 'NODES'
+                    && strlen($frame['frame'] ?? '') === $nodes_offset + 9
+                    && (ord($frame['frame'][$nodes_offset]) & 0xEF) === 0x03
+                    && substr($frame['frame'], $nodes_offset + 1, 2) === "\xCF\xFE";
+                if ($nodes_poll && !empty($peer['broadcast']) && (int) $config['port_quality'] > 0
+                    && time() >= $next_nodes_poll_reply && !$nodes_cycle_active) {
+                    $nodes_cycle_due = microtime(true);
+                    $next_nodes_poll_reply = time() + 60;
+                }
                 $nodes_handled = $route_engine->handle($frame, $callsign);
                 if ($nodes_handled) {
                     cm_fido_axip_log([
@@ -1576,7 +1597,7 @@ function cm_fido_axip_run(array $options): int
                         'payload_bytes' => max(0, strlen((string) ($frame['frame'] ?? '')) - (7 * (int) ($frame['address_count'] ?? 2)) - 2),
                     ], $log_path, $options['syslog']);
                 }
-                if ($queue_id !== '' && ($netrom_control_handled || cm_fido_axip_frame_is_handled($frame, $nodes_handled, (string) $config['nodecall']))) {
+                if ($queue_id !== '' && ($netrom_control_handled || $nodes_poll || cm_fido_axip_frame_is_handled($frame, $nodes_handled, (string) $config['nodecall']))) {
                     if (!cm_fido_axip_finish_spool($spool, $queue_id, (bool) $options['debug_spool'])) {
                         cm_fido_axip_log([
                             'event' => 'spool_processed_record_cleanup_failed',
@@ -1609,7 +1630,7 @@ function cm_fido_axip_run(array $options): int
             $last_forwarding_routes_refresh = $now;
         }
         $interactive_login->tick();
-        if ($chat_link !== null) {
+        if (!$port_stopped && $chat_link !== null) {
             $chat_link->tick();
         }
         foreach ($application_logins as $application_login) {
@@ -1624,10 +1645,11 @@ function cm_fido_axip_run(array $options): int
             }
         }
         $netrom_inbound->tick($link_engine);
+        $active_maps = $port_stopped ? [] : array_diff_key($peers + $learned, $stopped_maps);
         if ($terminal_bridge !== null) {
-            $terminal_bridge->tick($link_engine, $peers + $learned, $scheduled_peers + $fbb_forwarder->activePeers(), $send_link_frame, $log_link_event, [$route_engine, 'nodeEntries'], strtoupper((string) $config['nodecall']));
+            $terminal_bridge->tick($link_engine, $active_maps, $scheduled_peers + $fbb_forwarder->activePeers(), $send_link_frame, $log_link_event, [$route_engine, 'nodeEntries'], strtoupper((string) $config['nodecall']));
         }
-        $unavailable_tcp = [];
+        $unavailable_tcp = array_fill_keys(array_diff(array_keys($peers), array_keys($active_maps)), true);
         foreach ($peers as $call => $peer_config) {
             if ($peer_config['tcp_mode'] !== '' && !$tcp->isReady($call)) {
                 $unavailable_tcp[$call] = true;
@@ -1689,8 +1711,8 @@ function cm_fido_axip_run(array $options): int
         }
         if (!$nodes_cycle_active && $monotonic_now >= $nodes_cycle_due) {
             $nodes_cycle_queue = [];
-            foreach ($peers + $learned as $callsign => $peer) {
-                if (empty($peer['broadcast'])) {
+            foreach ($active_maps as $callsign => $peer) {
+                if (empty($peer['broadcast']) || (int) $config['port_quality'] === 0) {
                     continue;
                 }
                 $fragments = $route_engine->nodesBroadcastPayloads((string) $callsign);
@@ -1720,6 +1742,9 @@ function cm_fido_axip_run(array $options): int
             if ($peerCall === '') {
                 $send_diagnostics['failure_reason'] = 'empty_peer';
                 $sent = false;
+            } elseif (!isset($active_maps[$peerCall])) {
+                $send_diagnostics['failure_reason'] = 'operator_stopped';
+                $sent = false;
             } elseif (!is_string($frame)) {
                 $send_diagnostics['failure_reason'] = 'nodes_frame_build_failed';
                 $sent = false;
@@ -1735,7 +1760,7 @@ function cm_fido_axip_run(array $options): int
                 'frame_bytes' => is_string($frame) ? strlen($frame) - 2 : 0,
             ];
             cm_fido_axip_log(array_merge($log_event, $send_diagnostics), $log_path, $options['syslog']);
-            if ($sent || !isset($peers[$peerCall])) {
+            if ($sent || !isset($peers[$peerCall], $active_maps[$peerCall])) {
                 $nodes_cycle_index++;
             }
             if ($nodes_cycle_index >= count($nodes_cycle_queue)) {
@@ -1775,6 +1800,85 @@ function cm_fido_axip_run(array $options): int
                             }
                         }
                         $result = "Disconnect requested on $reset idle Port 1 links. Skipped $skipped busy or unavailable links.";
+                    } elseif (in_array($action, ['startport', 'stopport', 'startroute', 'stoproute'], true)) {
+                        $wholePort = $action === 'startport' || $action === 'stopport';
+                        $stop = $action === 'stopport' || $action === 'stoproute';
+                        if (!$wholePort && !isset($peers[$peer])) {
+                            $result = 'An enabled Port 1 MAP neighbour is required.';
+                        } else {
+                            $affected = $wholePort ? array_keys($peers + $learned) : [$peer];
+                            if ($stop) {
+                                foreach ($affected as $call) {
+                                    $link_engine->disconnectPeer((string) $call, $send_link_frame, $log_link_event);
+                                    if ($chat_link !== null) {
+                                        $chat_link->transportClosed((string) $call);
+                                    }
+                                }
+                            }
+                            if ($wholePort) {
+                                $port_stopped = $stop;
+                            } elseif ($stop) {
+                                $stopped_maps[$peer] = true;
+                            } else {
+                                unset($stopped_maps[$peer]);
+                            }
+                            foreach ($affected as $call) {
+                                $route_engine->setNeighbourStopped((string) $call, $port_stopped || isset($stopped_maps[$call]));
+                                if ($stop) {
+                                    $tcp->stopPeer((string) $call, $monotonic_now);
+                                    $link_engine->transportClosed((string) $call, $log_link_event, 'operator_stopped');
+                                    $netrom_inbound->reset((string) $call);
+                                    if ($transit !== null) {
+                                        $transit->resetPeer((string) $call);
+                                    }
+                                    $fbb_forwarder->onLinkDisconnected((string) $call, 'operator_stopped');
+                                }
+                            }
+                            if ($stop) {
+                                $interactive_login->closeSource($wholePort ? null : $peer);
+                                foreach ($application_logins as $application_login) {
+                                    $application_login->closeSource($wholePort ? null : $peer);
+                                }
+                            }
+                            $target = $wholePort ? 'Port 1' : "Port 1 MAP $peer";
+                            $result = $target . ($stop ? ' stopped.' : ($port_stopped ? ' enabled; Port 1 is still stopped.' : ' started.'));
+                            $nodes_route_revision = $route_engine->revision();
+                            $nodes_cycle_active = false;
+                            $nodes_cycle_due = $monotonic_now;
+                        }
+                    } elseif (in_array($action, ['pollnodes', 'sendnodes'], true)) {
+                        if ($port_stopped || (int) $config['port_quality'] === 0) {
+                            $result = 'NODES requires an active Port 1 with nonzero QUALITY.';
+                        } elseif ($action === 'sendnodes') {
+                            $nodes_cycle_active = false;
+                            $nodes_cycle_due = $monotonic_now;
+                            $result = 'Port 1 NODES broadcast scheduled.';
+                        } else {
+                            $payload = "\xFE" . str_pad(substr(strtoupper((string) $config['nodealias']), 0, 6), 6);
+                            $sent = 0;
+                            $eligible = 0;
+                            foreach ($active_maps as $call => $map) {
+                                if (empty($map['broadcast'])) {
+                                    continue;
+                                }
+                                ++$eligible;
+                                $frame = cm_fido_axip_build_nodes_frame((string) $config['nodecall'], $payload);
+                                if ($frame !== null && $send_link_frame((string) $call, $frame)) {
+                                    ++$sent;
+                                }
+                            }
+                            $result = "NODES poll sent to $sent of $eligible active broadcast MAPs.";
+                        }
+                    } elseif (in_array($action, ['frack', 'retries', 'quality'], true)) {
+                        $value = (int) $request['value'];
+                        if ($action === 'quality') {
+                            $config['port_quality'] = $value;
+                            $route_engine->setPortQuality($value);
+                        } else {
+                            $config[$action === 'frack' ? 'frack_ms' : 'retries'] = $value;
+                            $link_engine->tunePort1((int) $config['frack_ms'], (int) $config['retries']);
+                        }
+                        $result = 'Port 1 ' . strtoupper($action) . " set to $value until worker restart.";
                     } elseif ($action === 'delete') {
                         $call = (string) $request['call'];
                         $removed = $route_engine->deleteNode($call);
@@ -1826,7 +1930,7 @@ function cm_fido_axip_run(array $options): int
             $last_maintenance_tick = $tick;
             CM_FIDO_Packet_NTS_Operations::alertBatch($nts_alert_cursor, $now, $log_link_event);
             foreach ($peers as $callsign => &$peer) {
-                if ($peer['keepalive'] < 1 || $peer['endpoint'] === null || $now - $peer['last_keepalive'] < $peer['keepalive']) {
+                if ($port_stopped || isset($stopped_maps[$callsign]) || $peer['keepalive'] < 1 || $peer['endpoint'] === null || $now - $peer['last_keepalive'] < $peer['keepalive']) {
                     continue;
                 }
                 $is_ipv6 = filter_var($peer['endpoint']['address'], FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;

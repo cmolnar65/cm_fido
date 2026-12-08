@@ -188,8 +188,14 @@ Enter `SYSOP` from the Node prompt for syntax. Use `SYSOP STATUS` to see the mos
 | `NODES ADD [alias:]call quality neighbour 1` | Add a live NET/ROM node via an enabled Port 1 MAP neighbour. |
 | `NODES DEL call` | Remove a live node. Later advertisements can teach the route again. |
 | `ROUTES call 1 quality` | Override the live quality of a Port 1 MAP neighbour. Quality 0 suppresses its learned candidates. |
+| `POLLNODES 1` | Send a NET/ROM NODES poll to active Port 1 MAPs with broadcast enabled. |
+| `SENDNODES 1` | Schedule an immediate NODES advertisement using the normal per-peer fragmentation and pacing. |
+| `STOPPORT 1` / `STARTPORT 1` | Pause or resume Port 1 packet traffic. Stopping clears the affected live links and learned routes. The worker remains running so it can accept a start request. |
+| `STOPROUTE 1 call` / `STARTROUTE 1 call` | Suspend or resume traffic for an enabled Port 1 MAP neighbor. This affects all packet traffic using the MAP, including mail and chat. |
+| `QUALITY 1 0-255` | Set the Port 1 default NET/ROM quality. Explicit neighbor quality overrides still apply. Zero disables NODES broadcasts and polls. |
+| `FRACK 1 100-60000` / `RETRIES 1 0-20` | Change Port 1 AX.25 retry timing in milliseconds and the retry count. |
 
-Node and quality changes apply to the running Port 1 worker and reset on restart. BBS and Node maintenance help is shown only to sysops.
+These commands change running Port 1 state and reset on worker restart. A stopped port or MAP interrupts its active sessions. Saved WordPress settings still apply at startup. Port 2 and KISS port settings are managed separately. BBS and Node maintenance help is shown only to sysops.
 
 ### NTS traffic
 

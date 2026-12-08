@@ -51,7 +51,7 @@ final class CM_FIDO_AXIP_TCP
     public function connectDue(array $peers, float $now): void
     {
         foreach ($this->maps as $call => $mode) {
-            if ($mode !== 'master' || isset($this->connections[$call]) || ($this->retryAt[$call] ?? 0) > $now) {
+            if (!isset($peers[$call]) || $mode !== 'master' || isset($this->connections[$call]) || ($this->retryAt[$call] ?? 0) > $now) {
                 continue;
             }
             $addresses = $peers[$call]['resolved'];
@@ -179,6 +179,13 @@ final class CM_FIDO_AXIP_TCP
         return $closed;
     }
 
+    public function stopPeer(string $call, float $now): void
+    {
+        if (isset($this->connections[$call])) {
+            $this->drop($call, 'operator_stopped', $now);
+        }
+    }
+
     public function close(): void
     {
         foreach ($this->connections as $connection) {
@@ -200,7 +207,7 @@ final class CM_FIDO_AXIP_TCP
         [$address, $remotePort] = cm_fido_axip_endpoint($endpoint);
         $matches = [];
         foreach ($this->maps as $call => $mode) {
-            if ($mode === 'slave' && $peers[$call]['port'] === $port && in_array($address, $peers[$call]['resolved'], true)) {
+            if (isset($peers[$call]) && $mode === 'slave' && $peers[$call]['port'] === $port && in_array($address, $peers[$call]['resolved'], true)) {
                 $matches[] = $call;
             }
         }

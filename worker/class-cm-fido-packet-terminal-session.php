@@ -552,6 +552,15 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('Monitoring Port ' . $this->textMonitorPort . ' in UTC. Use MON OFF to stop.');
                 }
                 return;
+            case 'POLLNODES':
+            case 'SENDNODES':
+            case 'STARTPORT':
+            case 'STOPPORT':
+            case 'STARTROUTE':
+            case 'STOPROUTE':
+            case 'QUALITY':
+            case 'FRACK':
+            case 'RETRIES':
             case 'SYSOP':
                 $this->printLine(CM_FIDO_Packet_Sysop::node($this->userId, $command, $argument, $this->station) ?? '');
                 return;

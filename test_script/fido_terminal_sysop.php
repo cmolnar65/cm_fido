@@ -193,6 +193,21 @@ check(CM_FIDO_Packet_Sysop::pendingNodeAction() === null
     'finished worker request is removed and its result is visible to the terminal');
 check(str_contains(CM_FIDO_Packet_Sysop::node(17, 'ROUTES', 'K0ABC 2 10', []), 'Invalid'),
     'route quality rejects a port outside the NET/ROM engine');
+$admin = false;
+check(CM_FIDO_Packet_Sysop::node(17, 'STOPPORT', '1', []) === 'Sysop access required.',
+    'stopping a live port requires sysop access');
+$admin = true;
+foreach (['POLLNODES' => '1', 'SENDNODES' => '1', 'STOPPORT' => '1', 'STARTPORT' => '1',
+    'STOPROUTE' => '1 K0ABC', 'STARTROUTE' => '1 K0ABC', 'FRACK' => '1 2500',
+    'RETRIES' => '1 4', 'QUALITY' => '1 180'] as $command => $args) {
+    CM_FIDO_Packet_Sysop::node(17, $command, $args, []);
+    $action = CM_FIDO_Packet_Sysop::pendingNodeAction();
+    check(($action['action'] ?? '') === strtolower($command), "$command queues a live action");
+    CM_FIDO_Packet_Sysop::finishNodeAction($action, 'Done.', time());
+}
+check(str_contains(CM_FIDO_Packet_Sysop::node(17, 'FRACK', '1 99', []), 'Invalid')
+    && str_contains(CM_FIDO_Packet_Sysop::node(17, 'STOPPORT', '2', []), 'Invalid'),
+    'live commands reject invalid timing and unsupported ports');
 check(str_contains(CM_FIDO_Packet_Sysop::node(17, 'MHEARD', '1 CLEAR', ['mheard' => true]), 'cleared'),
     'clear records a cutoff for the selected port');
 $heard = CM_FIDO_Packet_Terminal_Data::heard('MHEARD', '1', [1 => ['enabled' => true, 'rows' => static fn(): array => [
@@ -206,6 +221,17 @@ check($routeEngine->addManualNode('N0ABC', 'TEST', 'K0ABC', 160), 'route engine 
 $routeEngine->expire(time() + 86400);
 check($routeEngine->rankedNeighbours('N0ABC') === ['K0ABC'], 'manual route survives learned-route expiry');
 check($routeEngine->deleteNode('N0ABC') && $routeEngine->rankedNeighbours('N0ABC') === [], 'node deletion removes the live candidate');
+
+$routeEngine->addManualNode('N0ABC', 'TEST', 'K0ABC', 160);
+$routeEngine->addManualNode('N0ABC', 'TEST', 'K0DEF', 150);
+$routeEngine->setNeighbourStopped('K0ABC', true);
+check($routeEngine->rankedNeighbours('N0ABC') === ['K0DEF']
+    && !$routeEngine->addManualNode('N0ABC', 'TEST', 'K0ABC', 160),
+    'stopping a MAP removes that candidate while retaining alternative routes');
+$routeEngine->setNeighbourStopped('K0ABC', false);
+check($routeEngine->addManualNode('N0ABC', 'TEST', 'K0ABC', 160)
+    && $routeEngine->rankedNeighbours('N0ABC') === ['K0ABC', 'K0DEF'],
+    'restarting a MAP allows its routes to be added again');
 
 final class TerminalArchiveDatabase
 {
