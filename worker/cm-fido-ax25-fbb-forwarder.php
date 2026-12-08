@@ -374,7 +374,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 $flags = $mode === 'FC' ? 'B2F' : 'B1F';
                 $sid = '[CMFIDO-' . CM_FIDO_VERSION . '-' . $flags . 'HIM$]';
                 $opening = $sid . "\r";
-                if (preg_match('/-([A-Z0-9]*I[A-Z0-9]*\$?)$/iD', $state['remote_sid'])) {
+                // LinBPQ uses the ;FW preamble for Winlink exchanges, not merely for I.
+                if (preg_match('/-(?=[A-Z0-9]*I)(?=[A-Z0-9]*W)[A-Z0-9]+\$?$/iD', $state['remote_sid'])) {
                     $callingCall = $this->usesNetrom($peer) ? $this->bbsCall : ($this->localAx25Call ?: $this->bbsCall);
                     $opening = ';FW: ' . $callingCall . "\r" . $opening;
                 }
