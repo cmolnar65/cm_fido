@@ -481,3 +481,36 @@ two-hour alert. Alerts leave the disposition to the traffic handler.
 
 See the [Winlink user and sysop guide](Winlink-User-and-Sysop-Guide.md) for
 individual mailbox setup, gateway setup, and Relay SYNC operation.
+
+### Packet bulletin NNTP reader
+
+Configure **Packet Mail → NNTP reader** and select the Packet bulletin areas
+to expose. Both ports default to zero (disabled). Plain TCP listens only
+on loopback. For remote access, configure the implicit TLS port and absolute
+paths to the certificate chain and private key, then enable remote access
+over TLS. The service account must be able to read the key. Keep key file
+permissions restricted. The listener uses IPv4.
+
+Install the separate worker and update the paths and host in the unit for
+your WordPress installation:
+
+```sh
+sudo cp worker/cm-fido-nntp.service /etc/systemd/system/cm-fido-nntp.service
+sudoedit /etc/systemd/system/cm-fido-nntp.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now cm-fido-nntp.service
+sudo journalctl -u cm-fido-nntp.service -f
+```
+
+Use a port above 1023 with the sample unit, which runs unprivileged. To use
+119 or 563 on a host that restricts low ports, grant only
+`CAP_NET_BIND_SERVICE` to this service with a systemd drop-in or use a
+TLS-capable TCP front end with the plain listener on loopback. Do not expose
+the plain listener directly to remote users. Restart the NNTP service after
+changing settings. Recent listener status appears on the settings card.
+
+In the newsreader, select implicit TLS for the configured TLS port and use a
+WordPress account with the read capability. Subscribe to an enabled
+`packet.*` group. The listener serves Packet bulletins read-only. Article
+numbers stay stable when housekeeping removes old bulletins. FidoNet
+echomail will be added in a later phase.

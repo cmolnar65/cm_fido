@@ -1,0 +1,24 @@
+[Unit]
+Description=Fido For WordPress NNTP Packet bulletin reader
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+StateDirectory=cm-fido-nntp
+StateDirectoryMode=0750
+WorkingDirectory=/
+Environment=WP_ROOT=/var/www/wordpress
+Environment=WP_SERVER_NAME=example.com
+ExecStart=/usr/bin/php /var/www/wordpress/wp-content/plugins/cm-fido/worker/cm-fido-nntp-worker.php
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

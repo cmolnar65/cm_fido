@@ -25,6 +25,7 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-housekeeping.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-page-layout.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-settings.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-mail-settings.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-nntp-settings.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-bulletins.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-nts.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-nts-operations.php';
@@ -63,6 +64,7 @@ add_action('plugins_loaded', static function (): void {
     CM_FIDO_Housekeeping::init();
     CM_FIDO_Settings::init();
     CM_FIDO_Packet_Mail_Settings::init();
+    CM_FIDO_NNTP_Settings::init();
     CM_FIDO_Nodelist::init();
     CM_FIDO_Messages::init();
     CM_FIDO_EchoMail::init();
