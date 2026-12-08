@@ -155,13 +155,29 @@ These commands require an account with WordPress administrator access. The BBS a
 
 | Menu | Command | What it does |
 | --- | --- | --- |
-| BBS | `FWD` | Show configured forwarding partners and their enabled or disabled state. Edit forwarding settings in WordPress. |
+| BBS | `FWD HELP` | Show live forwarding controls. `FWD` lists partners and `FWD call` shows one partner’s settings. |
 | BBS | `EU callsign` | Show the enabled BBS, PMS, expert, personal-mail, and bulletin flags for an approved linked packet user. Edit flags in WordPress. |
 | FIDO | `QUEUE`, `QUEUE MORE` | Show queued or undelivered netmail by ID, destination, status, age, and last error when available. Use `QUEUE MORE` for the next page. The view provides delivery metadata. |
 | FIDO | `ALL` | Open all locally stored netmail, including unassigned messages. |
 | FIDO | `MB login`, `MB #id`, `MB @callsign` | Open a selected WordPress or approved packet mailbox. For example, `MB alice`, `MB #42`, or `MB @N0ABC`. |
 
 In either sysop mailbox view, use `L` to list the next 20 messages and `R n` to read a message. These views are read-only. `NETMAIL` returns to your own inbox.
+
+### Live forwarding
+
+| Command | What it does |
+| --- | --- |
+| `FWD QUEUE [call]` | Show outstanding routed Personal, NTS, and per-partner bulletin deliveries by partner and state. |
+| `FWD call NOW` | Request one immediate FBB cycle using the saved transport and connect script. Includes reverse polling when enabled. |
+| `FWD call seconds` / `FWD call REV seconds` | Save the forwarding or reverse polling interval, from 60 to 604800 seconds. |
+| `FWD call +EN -RE +SE` | Set any combination of forwarding enable (EN), reverse polling (RE), and send new mail without waiting for the poll timer (SE). Use plus to enable and minus to disable each flag. |
+
+For example, `FWD N2NOV REV 1200` saves a 20-minute reverse polling interval.
+The worker reloads saved partner settings within 60 seconds. A poll request
+bypasses the interval timers and honors the saved time window, MAP availability,
+and busy links. It expires after five minutes if a session cannot start.
+Use `NODE`, then `SYSOP STATUS` to see whether the worker accepted the request.
+Check **Packet BBS Forwarding** for the resulting session and transfer status.
 
 ### BBS maintenance
 

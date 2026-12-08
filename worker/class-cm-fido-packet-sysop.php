@@ -124,6 +124,99 @@ final class CM_FIDO_Packet_Sysop
             : 'A Port 1 action is already pending. Use SYSOP STATUS.';
     }
 
+    public static function forwarding(int $user, string $argument): string
+    {
+        $value = strtoupper(trim($argument));
+        if ($value === 'HELP') {
+            return "FWD [call] - List partners or show settings\nFWD QUEUE [call] - Show queued counts\n"
+                . "FWD call NOW - Request a poll\nFWD call seconds / FWD call REV seconds\n"
+                . "FWD call +EN|-EN +RE|-RE +SE|-SE - Change forwarding flags\n"
+                . "SYSOP STATUS at the Node prompt shows the last worker request.";
+        }
+        $routes = CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes(
+            CM_FIDO_Packet_Mail_Settings::fresh_forwarding_partners());
+        [$call, $operation] = array_pad(preg_split('/ +/', $value, 2), 2, '');
+        if ($call === 'QUEUE') {
+            return $operation === '' || preg_match('/^' . self::CALL . '$/D', $operation)
+                ? self::forwardingQueue($operation) : 'Use FWD QUEUE [call].';
+        }
+        if ($call === '') {
+            $lines = [];
+            foreach (array_slice($routes, 0, 100) as $route) {
+                $lines[] = sprintf('%-10s %s', $route['callsign'], empty($route['enabled']) ? 'Disabled' : 'Enabled');
+            }
+            return ($lines ? implode("\n", $lines) : 'No forwarding partners.') . "\nUse FWD HELP for controls.";
+        }
+        $matches = array_values(array_filter($routes, static fn(array $route): bool => $route['callsign'] === $call));
+        if (count($matches) !== 1) {
+            return 'A unique forwarding partner callsign is required.';
+        }
+        $route = $matches[0];
+        if ($operation === '') {
+            return sprintf('%s: forward %d s (%s), reverse %d s (%s), send immediately %s.',
+                $call, (int) ($route['interval'] ?? 3600), empty($route['enabled']) ? 'off' : 'on',
+                (int) ($route['reverse_interval'] ?? 2400), empty($route['request_reverse']) ? 'off' : 'on',
+                empty($route['send_new_without_poll']) ? 'off' : 'on');
+        }
+        if ($operation === 'NOW') {
+            if (empty($route['enabled']) || empty($route['fbb_blocked'])) {
+                return 'Enable forwarding and FBB blocked mode for this partner first.';
+            }
+            $request = ['action' => 'forward_now', 'peer' => $call, 'user' => $user, 'time' => time()];
+            return self::write(self::NODE_REQUEST, $request, true)
+                ? 'Forwarding poll requested. Use NODE, then SYSOP STATUS for the result.'
+                : 'A Port 1 action is already pending. Use NODE, then SYSOP STATUS.';
+        }
+        $fields = [];
+        if (preg_match('/^(?:(REV) +)?([0-9]{1,6})$/D', $operation, $parts)) {
+            $seconds = (int) $parts[2];
+            if ($seconds < 60 || $seconds > 604800) {
+                return 'Use an interval from 60 through 604800 seconds.';
+            }
+            $fields[$parts[1] === 'REV' ? 'reverse_interval' : 'interval'] = $seconds;
+        } elseif (preg_match('/^[+-](?:EN|RE|SE)(?: +[+-](?:EN|RE|SE)){0,2}$/D', $operation)) {
+            $keys = ['EN' => 'enabled', 'RE' => 'request_reverse', 'SE' => 'send_new_without_poll'];
+            foreach (preg_split('/ +/', $operation) as $flag) {
+                $field = $keys[substr($flag, 1)];
+                if (isset($fields[$field])) {
+                    return 'Specify each flag only once.';
+                }
+                $fields[$field] = $flag[0] === '+' ? 1 : 0;
+            }
+        } else {
+            return 'Invalid forwarding command. Use FWD HELP.';
+        }
+        return CM_FIDO_Packet_Mail_Settings::update_forwarding_controls($call, $fields)
+            ? "Forwarding settings saved for $call. The worker refreshes them within 60 seconds."
+            : "Could not save forwarding settings for $call.";
+    }
+
+    private static function forwardingQueue(string $call): string
+    {
+        global $wpdb;
+        $outgoing = CM_FIDO_Packet_Bulletins::outgoing_table();
+        $deliveries = CM_FIDO_Packet_Bulletins::bulletin_deliveries_table();
+        $filter = $call === '' ? '' : $wpdb->prepare(' AND route_peer=%s', $call);
+        $states = "('ready_route','in_transfer','deferred','held')";
+        $rows = $wpdb->get_results("SELECT route_peer, state, SUM(total) AS total FROM (
+            SELECT route_peer,state,COUNT(*) AS total FROM {$outgoing}
+                WHERE route_peer<>'' AND message_type IN ('P','T') AND state IN {$states}{$filter}
+                GROUP BY route_peer,state
+            UNION ALL
+            SELECT route_peer,state,COUNT(*) AS total FROM {$deliveries}
+                WHERE route_peer<>'' AND state IN {$states}{$filter}
+                GROUP BY route_peer,state
+            ) counts GROUP BY route_peer,state ORDER BY route_peer,state LIMIT 100");
+        if (!is_array($rows)) {
+            return 'Forwarding queue unavailable.';
+        }
+        $lines = [];
+        foreach ($rows as $row) {
+            $lines[] = sprintf('%-10s %-12s %d', $row->route_peer, $row->state, $row->total);
+        }
+        return $lines ? implode("\n", $lines) : 'No queued forwarding deliveries.';
+    }
+
     public static function housekeeping(): string
     {
         try {

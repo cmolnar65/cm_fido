@@ -1039,7 +1039,8 @@ function cm_fido_axip_run(array $options): int
         (string) $config['nodecall']
     );
     $forwarding_routes = class_exists('CM_FIDO_Packet_Mail_Settings')
-        ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes()
+        ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes(
+            CM_FIDO_Packet_Mail_Settings::fresh_forwarding_partners())
         : [];
     $peer_calls = array_keys($peers);
     $scheduled_peers = $fbb_forwarder->scheduledPeers($forwarding_routes, $peer_calls);
@@ -1624,7 +1625,8 @@ function cm_fido_axip_run(array $options): int
         $monotonic_now = microtime(true);
         if ($now - $last_forwarding_routes_refresh >= 60) {
             $forwarding_routes = class_exists('CM_FIDO_Packet_Mail_Settings')
-                ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes()
+                ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes(
+                    CM_FIDO_Packet_Mail_Settings::fresh_forwarding_partners())
                 : [];
             $scheduled_peers = $fbb_forwarder->scheduledPeers($forwarding_routes, $peer_calls);
             $last_forwarding_routes_refresh = $now;
@@ -1800,6 +1802,12 @@ function cm_fido_axip_run(array $options): int
                             }
                         }
                         $result = "Disconnect requested on $reset idle Port 1 links. Skipped $skipped busy or unavailable links.";
+                    } elseif ($action === 'forward_now') {
+                        $forwarding_routes = CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes(
+                            CM_FIDO_Packet_Mail_Settings::fresh_forwarding_partners());
+                        $scheduled_peers = $fbb_forwarder->scheduledPeers($forwarding_routes, $peer_calls);
+                        $last_forwarding_routes_refresh = $now;
+                        $result = $fbb_forwarder->requestPoll($peer, $forwarding_routes, $peer_calls, $unavailable_tcp);
                     } elseif (in_array($action, ['startport', 'stopport', 'startroute', 'stoproute'], true)) {
                         $wholePort = $action === 'startport' || $action === 'stopport';
                         $stop = $action === 'stopport' || $action === 'stoproute';

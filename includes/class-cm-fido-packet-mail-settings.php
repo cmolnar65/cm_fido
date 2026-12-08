@@ -183,6 +183,79 @@ final class CM_FIDO_Packet_Mail_Settings
         return is_array($value) ? $value : [];
     }
 
+    /** Read the current option even in a long-running terminal or AX/IP worker. */
+    public static function fresh_forwarding_partners(): array
+    {
+        $value = maybe_unserialize(self::forwarding_option_raw());
+        return is_array($value) ? $value : [];
+    }
+
+    private static function forwarding_option_raw(): ?string
+    {
+        global $wpdb;
+        return $wpdb->get_var($wpdb->prepare(
+            "SELECT option_value FROM {$wpdb->options} WHERE option_name=%s",
+            self::FORWARDING_OPTION
+        ));
+    }
+
+    /** Merge one partner against the latest option, retrying concurrent saves. */
+    private static function change_forwarding_partner(string $key, callable $change): bool
+    {
+        global $wpdb;
+        for ($attempt = 0; $attempt < 4; ++$attempt) {
+            $raw = self::forwarding_option_raw();
+            $saved = maybe_unserialize($raw);
+            $saved = is_array($saved) ? $saved : [];
+            $stored = $saved[$key] ?? null;
+            $row = $change(is_array($stored) ? $stored : null);
+            if (!is_array($row)) {
+                return false;
+            }
+            $saved[$key] = $row;
+            $updated = maybe_serialize($saved);
+            if ($raw === $updated) {
+                return true;
+            }
+            $changed = $raw === null
+                ? $wpdb->query($wpdb->prepare("INSERT IGNORE INTO {$wpdb->options} (option_name,option_value,autoload) VALUES (%s,%s,'no')",
+                    self::FORWARDING_OPTION, $updated))
+                : $wpdb->query($wpdb->prepare("UPDATE {$wpdb->options} SET option_value=%s WHERE option_name=%s AND BINARY option_value=%s",
+                    $updated, self::FORWARDING_OPTION, $raw));
+            if ($changed === 1) {
+                wp_cache_delete(self::FORWARDING_OPTION, 'options');
+                wp_cache_delete('notoptions', 'options');
+                wp_cache_delete('alloptions', 'options');
+                return true;
+            }
+            if ($changed === false) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    public static function update_forwarding_controls(string $call, array $fields): bool
+    {
+        $key = 'bpq:' . $call;
+        $profileKey = null;
+        foreach (self::forwarding_partner_profiles() as $profile) {
+            if (strtoupper((string) $profile->callsign) === $call) {
+                if ($profileKey !== null) {
+                    return false;
+                }
+                $profileKey = (string) (int) $profile->user_id;
+            }
+        }
+        return self::change_forwarding_partner($profileKey ?? $key,
+            static function (?array $stored) use ($profileKey, $call, $fields): ?array {
+                if ($profileKey === null && ($stored === null || strtoupper((string) ($stored['callsign'] ?? $call)) !== $call)) {
+                    return null;
+                }
+                return array_replace($stored ?? self::forwarding_defaults($call), $fields);
+            });
+    }
+
     /** Return the saved partner rows in the shape used by packet route selection. */
     public static function configured_outgoing_routes(?array $saved = null): array
     {
@@ -529,19 +602,17 @@ final class CM_FIDO_Packet_Mail_Settings
             wp_die(esc_html__('Invalid forwarding partner.', 'cm-fido'), '', ['response' => 400]);
         }
         check_admin_referer($nonce_action);
-        $existing = self::forwarding_partners();
-        if (strpos($key, 'bpq:') === 0 && (!isset($existing[$key]) || !is_array($existing[$key]))) {
-            wp_die(esc_html__('Imported forwarding partner not found.', 'cm-fido'), '', ['response' => 404]);
-        }
-        $stored = isset($existing[$key]) && is_array($existing[$key]) ? $existing[$key] : [];
         $submitted = isset($_POST['partner']) && is_array($_POST['partner']) ? wp_unslash($_POST['partner']) : [];
-        $clean = self::sanitize_forwarding_partner($submitted, $call, $stored);
-        if (!$clean) {
+        $saved = self::change_forwarding_partner($key, static function (?array $stored) use ($submitted, $call, $key): ?array {
+            if ($stored === null && strpos($key, 'bpq:') === 0) {
+                return null;
+            }
+            return self::sanitize_forwarding_partner($submitted, $call, $stored ?? []) ?: null;
+        });
+        if (!$saved) {
             wp_safe_redirect(add_query_arg(['page' => self::FORWARDING_PAGE_SLUG, 'saved' => 'error'], admin_url('admin.php')));
             exit;
         }
-        $existing[$key] = $clean;
-        update_option(self::FORWARDING_OPTION, $existing, false);
         wp_safe_redirect(add_query_arg(['page' => self::FORWARDING_PAGE_SLUG, 'saved' => 1], admin_url('admin.php')));
         exit;
     }

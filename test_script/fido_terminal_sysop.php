@@ -178,6 +178,9 @@ check(!str_contains($help($nodeHelp), 'SYSOP') && !str_contains($help($bbsHelp),
 check(CM_FIDO_Packet_Terminal_Data::sysop(17, 'DOHOUSEKEEPING', '') === 'Sysop access required.',
     'typing a hidden housekeeping command does not bypass permissions');
 
+check(CM_FIDO_Packet_Terminal_Data::sysop(17, 'FWD', 'KO4YAW NOW') === 'Sysop access required.',
+    'manual forwarding requires sysop access');
+
 $admin = true;
 check(str_contains($help($nodeHelp), 'SYSOP') && str_contains($help($bbsHelp), 'DOHOUSEKEEPING')
     && str_contains($run('HELP'), 'QUEUE'), 'each privileged help menu advertises its commands to an authorized sysop');

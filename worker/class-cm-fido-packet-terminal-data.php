@@ -19,7 +19,7 @@ final class CM_FIDO_Packet_Terminal_Data
 
     public static function sysopHelp(): string
     {
-        return "Sysop commands:\nFWD - Review forwarding partners\nEU callsign - Review packet user flags\n"
+        return "Sysop commands:\nFWD HELP - Forwarding controls\nEU callsign - Review packet user flags\n"
             . "DOHOUSEKEEPING - Run enabled retention policies\nEXPORT number file - Export a bulletin in the selected AREA\nIMPORT file - Import a bulletin file\nREROUTEMSGS - Run a route refresh\nSETNEXTMESSAGENUMBER [area] number - Advance the area counter\nSHOWRMSPOLL - List imported RMS polling flags\nUH ALL or UH queue-ids - Release holds";
     }
 
@@ -32,11 +32,7 @@ final class CM_FIDO_Packet_Terminal_Data
             return 'Sysop access required.';
         }
         if ($command === 'FWD') {
-            $rows = [];
-            foreach (CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes() as $partner) {
-                $rows[] = sprintf('%-10s %s', $partner['callsign'], empty($partner['enabled']) ? 'Disabled' : 'Enabled');
-            }
-            return self::listing(array_slice($rows, 0, 100), 'No forwarding partners.') . "\nChange forwarding settings in WordPress.";
+            return CM_FIDO_Packet_Sysop::forwarding($user, $argument);
         }
         if ($command === 'EU') {
             $mapping = CM_FIDO_Packet_Users::resolve_personal_recipient(strtoupper($argument));

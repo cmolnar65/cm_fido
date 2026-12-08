@@ -20,6 +20,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
     private $prepareIncoming;
     private $abandonIncoming;
     private array $pollDeferrals = [];
+    private array $manualPolls = [];
     private array $netrom = [];
     private int $netromId = 0;
 
@@ -51,6 +52,33 @@ final class CM_FIDO_AX25_FBB_Forwarder
         return ($this->sessions[$peer]['phase'] ?? '') === 'waiting_reverse_sid_ack';
     }
 
+    public function requestPoll(string $call, array $routes, array $peerCalls, array $unavailable): string
+    {
+        $matches = array_values(array_filter($routes, static fn(array $route): bool => $route['callsign'] === $call));
+        $route = count($matches) === 1 ? $matches[0] : [];
+        if (empty($route['enabled']) || empty($route['fbb_blocked'])) {
+            return 'An enabled FBB forwarding partner is required.';
+        }
+        $peer = $this->routeTransportPeer($route, $peerCalls);
+        if ($peer === '') {
+            return "No usable Port 1 MAP for $call.";
+        }
+        if (isset($unavailable[$peer])) {
+            return "Port 1 transport is stopped or unavailable for $call.";
+        }
+        if (isset($this->sessions[$peer]) || isset($this->netrom[$peer])) {
+            return "A forwarding session is already active on $peer.";
+        }
+        if (!$this->withinTimes((string) ($route['times'] ?? ''), time())) {
+            return "Outside the allowed forwarding times for $call.";
+        }
+        if (isset($this->manualPolls[$call]) && $this->manualPolls[$call] > time()) {
+            return "An immediate poll is already pending for $call.";
+        }
+        $this->manualPolls[$call] = time() + 300;
+        return "Immediate poll scheduled for $call, subject to link availability.";
+    }
+
     /** Check the independent forwarding and reverse poll schedules. */
     public function tick(array $routes, CM_FIDO_AX25_Link_Engine $links, array $peerCalls, callable $sendFrame, array $terminalPeers = [], ?callable $hasInboundConversation = null): void
     {
@@ -60,6 +88,12 @@ final class CM_FIDO_AX25_FBB_Forwarder
             }
         }
         $now = time();
+        foreach ($this->manualPolls as $call => $expires) {
+            if ($expires <= $now) {
+                unset($this->manualPolls[$call]);
+                ($this->log)(['event' => 'packet_fbb_manual_poll_expired', 'partner' => $call]);
+            }
+        }
         foreach ($routes as $route) {
             if (!is_array($route) || empty($route['enabled'])) {
                 continue;
@@ -81,9 +115,10 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 continue;
             }
             [$last, $interval, $reverseInterval] = $this->schedule($route, $peer, $now);
-            $forwardDue = $now - (int) ($last['forward'] ?? 0) >= $interval;
+            $manual = isset($this->manualPolls[$routePeer]);
+            $forwardDue = $manual || $now - (int) ($last['forward'] ?? 0) >= $interval;
             $reverseDue = !empty($route['request_reverse'])
-                && $now - (int) ($last['reverse'] ?? 0) >= $reverseInterval;
+                && ($manual || $now - (int) ($last['reverse'] ?? 0) >= $reverseInterval);
             $message = $forwardDue || !empty($route['send_new_without_poll'])
                 ? $this->nextMessage($routePeer, $route, $routes, $peer)
                 : null;
@@ -129,6 +164,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 ($this->log)(['event' => 'packet_fbb_outbound_connect_rejected', 'peer' => $peer]);
                 continue;
             }
+            unset($this->manualPolls[$routePeer]);
             if ($forwardDue) {
                 $last['forward'] = $now;
             }
@@ -139,7 +175,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 $this->lastAttempt[$peer] = $last;
                 update_option('cm_fido_packet_forwarding_runtime', $this->lastAttempt, false);
             }
-            ($this->log)(['event' => 'packet_fbb_outbound_session_started', 'peer' => $peer, 'transport' => empty($route['netrom_mailbox']) ? 'ax25' : 'netrom', 'message_queued' => (bool) $message, 'forward_poll' => $forwardDue, 'reverse_poll' => $reverseDue]);
+            ($this->log)(['event' => 'packet_fbb_outbound_session_started', 'peer' => $peer, 'transport' => empty($route['netrom_mailbox']) ? 'ax25' : 'netrom', 'message_queued' => (bool) $message, 'forward_poll' => $forwardDue, 'reverse_poll' => $reverseDue, 'manual_poll' => $manual]);
         }
         foreach ($this->sessions as $peer => $session) {
             if ($session['phase'] === 'finished' && !isset($this->netrom[$peer]) && $links->disconnectPeer($peer, $sendFrame, $this->log, true)) {
@@ -766,7 +802,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     if (!empty($route['request_reverse'])) {
                         $due = min($due, (int) ($last['reverse'] ?? 0) + $reverseInterval);
                     }
-                    $due = max($now, $due);
+                    $due = ($this->manualPolls[$call] ?? 0) > $now ? $now : max($now, $due);
                     $windows = (string) ($route['times'] ?? '');
                     if ($this->withinTimes($windows, $due)) {
                         $entry['next_poll'] = $due;

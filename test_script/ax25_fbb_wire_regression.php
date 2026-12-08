@@ -62,6 +62,31 @@ $route = [
     'connect_script' => "C 1 KO4YAW-15\r\nBBS",
 ];
 
+$pollEngine = new CM_FIDO_AX25_Link_Engine('KO4YAW-7', 1, '', false, false);
+$pollForwarder = new CM_FIDO_AX25_FBB_Forwarder('KO4YAW', $sendText, $log);
+$lastAttempt = new ReflectionProperty(CM_FIDO_AX25_FBB_Forwarder::class, 'lastAttempt');
+if (PHP_VERSION_ID < 80100) {
+    $lastAttempt->setAccessible(true);
+}
+$lastAttempt->setValue($pollForwarder, [$peer => ['forward' => time(), 'reverse' => time()]]);
+$pollForwarder->tick([$route], $pollEngine, [$peer], $send);
+expect($pollForwarder->activePeers() === [], 'recent polls suppress ordinary forwarding');
+expect(str_contains($pollForwarder->requestPoll('KO4YAW', [$route], [$peer], [$peer => true]), 'unavailable'),
+    'manual request rejects a stopped transport');
+expect(str_contains($pollForwarder->requestPoll('KO4YAW', [$route + ['times' => 'invalid']], [$peer], []), 'Outside'),
+    'manual request honors the forwarding window');
+expect(str_contains($pollForwarder->requestPoll('KO4YAW', [$route], [$peer], []), 'scheduled'),
+    'sysop can request an immediate forwarding cycle');
+$pollForwarder->tick([$route], $pollEngine, [$peer], $send, [$peer => true]);
+expect($pollForwarder->activePeers() === [], 'a reserved peer defers the manual forwarding cycle');
+$pollForwarder->tick([$route], $pollEngine, [$peer], $send);
+expect(!empty($pollForwarder->activePeers()[$peer]['reverse_due'])
+    && !empty(end($events)['manual_poll']), 'manual poll bypasses elapsed timers and includes configured reverse poll');
+expect(str_contains($pollForwarder->requestPoll('KO4YAW', [$route], [$peer], []), 'already active'),
+    'manual request cannot start a parallel session on the same transport');
+$frames = [];
+$events = [];
+
 $forwarder->tick([$route], $engine, ['KO4YAW-4', $peer], $send);
 expect($frames[0][0] === $peer && ord($frames[0][1][14]) === 0x3f,
     'configured C 1 selects the exact admitted MAP peer and sends SABM(P)');
