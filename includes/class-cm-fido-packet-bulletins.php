@@ -1395,12 +1395,19 @@ final class CM_FIDO_Packet_Bulletins
         $explicit_route = strtoupper(trim(ltrim($explicit_route, '@')));
 
         $local_bbs = '';
+        $local_addresses = [];
+        $explicit_bbs = explode('.', $explicit_route, 2)[0];
         if ($message_type === 'P' && class_exists('CM_FIDO_Packet_Mail_Settings')) {
             $config = get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
             $local_bbs = strtoupper(trim((string) ($config['nodecall'] ?? '')));
+            $local_addresses = array_filter([
+                $local_bbs,
+                explode('-', $local_bbs, 2)[0],
+                strtoupper(trim((string) ($config['bbs_appl_call'] ?? ''))),
+            ]);
         }
         if ($message_type === 'P' && $recipient !== '' && class_exists('CM_FIDO_Packet_Users')
-            && ($explicit_route === '' || self::same_route_system($local_bbs, $explicit_route))) {
+            && ($explicit_route === '' || in_array($explicit_bbs, $local_addresses, true))) {
             $local = CM_FIDO_Packet_Users::resolve_personal_recipient($recipient);
             if (!empty($local['user_id'])) {
                 return [
@@ -1420,7 +1427,21 @@ final class CM_FIDO_Packet_Bulletins
                 $target = CM_FIDO_Packet_White_Pages::home_bbs_for_callsign($recipient);
             }
             $peer = self::select_personal_forwarding_partner($recipient, $target, $configured_routes);
-            $loop = ($peer !== '' && self::same_route_system($local_bbs, $peer))
+            $local_partner = $peer !== '' && self::same_route_system($local_bbs, $peer);
+            if ($local_partner && preg_match('/-\d{1,2}$/D', $explicit_bbs)
+                && !in_array($explicit_bbs, $local_addresses, true)) {
+                // A same-base partner can be a distinct station, but only an
+                // exact configured AT rule can override the self-forward guard.
+                foreach ($configured_routes as $card) {
+                    if (!is_array($card) || empty($card['enabled'])
+                        || strtoupper(trim((string) ($card['callsign'] ?? ''))) !== $peer) {
+                        continue;
+                    }
+                    $local_partner = !in_array($explicit_bbs, self::personal_route_entries((string) ($card['at_callsign'] ?? '')), true);
+                    break;
+                }
+            }
+            $loop = $local_partner
                 || ($target !== '' && self::route_contains_system($route_lines, $target))
                 || ($peer !== '' && self::route_contains_system($route_lines, $peer));
 
