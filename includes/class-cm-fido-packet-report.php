@@ -182,6 +182,8 @@ final class CM_FIDO_Packet_Report
             echo '<p>' . esc_html__('The AX/IP spool directory is unavailable.', 'cm-fido') . '</p>';
         } else {
             $counts = [];
+            $pending = [];
+            $protection = CM_FIDO_Packet_Bulletins::axip_session_protection(self::SPOOL . '/.fbb-sessions');
             while (($name = readdir($directory)) !== false) {
                 $path = self::SPOOL . '/' . $name;
                 if (is_link($path) || !is_file($path)) {
@@ -198,12 +200,33 @@ final class CM_FIDO_Packet_Report
                         $key = __('Unreadable, oversized, or invalid spool record', 'cm-fido');
                     } else {
                         $frame = base64_decode($record['frame_base64'], true);
-                        if (!is_string($frame) || strlen($frame) < 15) {
+                        $decoded = is_string($frame) ? CM_FIDO_Packet_Bulletins::decode_ax25_frame($frame) : null;
+                        if ($decoded === null) {
                             $key = __('Invalid AX.25 frame encoding or length', 'cm-fido');
                         } else {
                             $key = (string) ($record['processing_result'] ?? '');
+                            if ($key === '' && !str_ends_with($name, '.processed.json')) {
+                                $peer = strtoupper((string) ($record['peer_callsign'] ?? ''));
+                                $peer = preg_match('/^[A-Z0-9-]{1,16}$/D', $peer) ? $peer : __('Unknown peer', 'cm-fido');
+                                $type = self::pending_frame_type($decoded);
+                                $timestamp = strtotime((string) ($record['received_at'] ?? ''));
+                                if ($timestamp === false) {
+                                    $fallback = DateTimeImmutable::createFromFormat('!YmdHis', substr($name, 0, 14), new DateTimeZone('UTC'));
+                                    $timestamp = $fallback ? $fallback->getTimestamp() : null;
+                                }
+                                $group = $pending[$peer][$type] ?? ['count' => 0, 'oldest' => null, 'recovery' => 0];
+                                ++$group['count'];
+                                if ($timestamp !== null && ($group['oldest'] === null || $timestamp < $group['oldest'])) {
+                                    $group['oldest'] = $timestamp;
+                                }
+                                if (isset($protection['queue_ids'][substr($name, 0, -5)])) {
+                                    ++$group['recovery'];
+                                }
+                                $pending[$peer][$type] = $group;
+                                continue;
+                            }
                             if ($key === '') {
-                                $key = __('Pending frame', 'cm-fido');
+                                $key = __('Processed debug record', 'cm-fido');
                             }
                         }
                     }
@@ -211,7 +234,24 @@ final class CM_FIDO_Packet_Report
                 $counts[$key] = ($counts[$key] ?? 0) + 1;
             }
             closedir($directory);
-            self::count_table($counts);
+            if ($counts) {
+                self::count_table($counts);
+            }
+            echo '<h3>' . esc_html__('Pending frames by peer and type', 'cm-fido') . '</h3><p>'
+                . esc_html__('Recovery references count frame IDs in saved FBB sessions. Frame types describe observed traffic and do not determine whether a file can be removed.', 'cm-fido')
+                . '</p>';
+            $rows = [];
+            ksort($pending);
+            foreach ($pending as $peer => $types) {
+                uasort($types, static fn(array $left, array $right): int => $right['count'] <=> $left['count']);
+                foreach ($types as $type => $group) {
+                    $rows[] = [$peer, $type, $group['count'],
+                        $group['oldest'] === null ? '—' : gmdate('Y-m-d H:i:s', $group['oldest']),
+                        $protection === null ? '—' : $group['recovery']];
+                }
+            }
+            self::table([__('Peer', 'cm-fido'), __('Frame type', 'cm-fido'), __('Count', 'cm-fido'),
+                __('Oldest received (UTC)', 'cm-fido'), __('FBB recovery references', 'cm-fido')], $rows);
         }
 
         echo '<h2>' . esc_html__('Packet rejections logged today', 'cm-fido') . '</h2>';
@@ -224,6 +264,63 @@ final class CM_FIDO_Packet_Report
         self::table([__('Message type', 'cm-fido'), __('Reason', 'cm-fido'), __('Count', 'cm-fido')],
             $wpdb->get_results('SELECT message_type,reason,COUNT(*) FROM ' . CM_FIDO_Packet_Bulletins::quarantine_table()
                 . ' GROUP BY message_type,reason ORDER BY COUNT(*) DESC,message_type,reason', ARRAY_N));
+    }
+
+    private static function pending_frame_type(array $frame): string
+    {
+        $control = $frame['control'];
+        $pid = $frame['pid'];
+        $payload = $frame['payload'];
+        if (($control & 1) !== 0) {
+            if (($control & 0xEF) === 0x03 && $pid === 0xCF) {
+                if ($payload !== '' && $payload[0] === "\xFF") {
+                    return __('NET/ROM NODES broadcast', 'cm-fido');
+                }
+                if (strlen($payload) === 7 && $payload[0] === "\xFE") {
+                    return __('NET/ROM NODES request', 'cm-fido');
+                }
+                return __('NET/ROM UI frame', 'cm-fido');
+            }
+            return (string) $frame['type'];
+        }
+        if ($pid === 0xCF) {
+            if (strlen($payload) < 20) {
+                return __('Short NET/ROM frame', 'cm-fido');
+            }
+            $rtt = "\x98\x66\xA4\xA8\xA8\x40"; // AX.25-shifted L3RTT.
+            if (substr($payload, 0, 6) === $rtt || substr($payload, 7, 6) === $rtt) {
+                return __('NET/ROM L3RTT probe or echo', 'cm-fido');
+            }
+            $opcode = ord($payload[19]) & 0x0F;
+            $controls = [
+                1 => __('NET/ROM connect request', 'cm-fido'),
+                2 => __('NET/ROM connect acknowledgment', 'cm-fido'),
+                3 => __('NET/ROM disconnect request', 'cm-fido'),
+                4 => __('NET/ROM disconnect acknowledgment', 'cm-fido'),
+                6 => __('NET/ROM information acknowledgment', 'cm-fido'),
+            ];
+            if ($opcode !== 5) {
+                return $controls[$opcode] ?? sprintf(__('NET/ROM opcode 0x%X', 'cm-fido'), $opcode);
+            }
+            $payload = substr($payload, 20);
+            $transport = 'NET/ROM';
+        } elseif ($pid === 0xF0) {
+            $transport = 'AX.25';
+        } else {
+            return $pid === null ? __('AX.25 I-frame without PID', 'cm-fido')
+                : sprintf(__('AX.25 I-frame PID 0x%02X', 'cm-fido'), $pid);
+        }
+
+        if ($payload === '' || preg_match('/[^\x09\x0A\x0D\x20-\x7E]/', $payload)) {
+            return sprintf(__('%s information data', 'cm-fido'), $transport);
+        }
+        if (preg_match('/(?:^|[\r\n])(?:\[[^\]\r\n]+-[A-Z0-9]+\$?\](?=[\r\n]|$)|(?:Welcome|Hello)\b|de [A-Z0-9-]+>)/i', $payload)) {
+            return sprintf(__('%s mailbox SID, greeting, or prompt', 'cm-fido'), $transport);
+        }
+        if (preg_match('/(?:^|[\r\n])(?:F[ABCSFQ](?=[ \r\n]|$)|F>)/i', $payload)) {
+            return sprintf(__('%s FBB command', 'cm-fido'), $transport);
+        }
+        return sprintf(__('%s application text', 'cm-fido'), $transport);
     }
 
     private static function count_table(array $counts): void

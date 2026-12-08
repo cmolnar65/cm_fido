@@ -598,7 +598,7 @@ final class CM_FIDO_Packet_Bulletins
     }
 
     /** Load FBB session queue references so cleanup never deletes recoverable frames. */
-    private static function axip_session_protection(string $directory): ?array
+    public static function axip_session_protection(string $directory): ?array
     {
         if (!is_dir($directory)) {
             return ['queue_ids' => [], 'active_peers' => []];
@@ -715,7 +715,7 @@ final class CM_FIDO_Packet_Bulletins
     }
 
     /** Decode AX.25 addresses, control/PID and information bytes for display only. */
-    private static function decode_ax25_frame(string $frame): ?array
+    public static function decode_ax25_frame(string $frame): ?array
     {
         $length = strlen($frame);
         if ($length < 15 || $length > 4096) {
