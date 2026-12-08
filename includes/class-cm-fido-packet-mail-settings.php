@@ -919,9 +919,9 @@ final class CM_FIDO_Packet_Mail_Settings
                     <?php self::render_checkbox_row('Enable Packet Chat', 'chat_enabled', $settings['chat_enabled'], __('Allow signed-in users to chat on the packet portal and at the terminal.', 'cm-fido')); ?>
                     <?php self::render_number_row('Chat APPL No', 'chat_appl_no', $settings['chat_appl_no'], 1, 32, __('BPQ-compatible application slot.', 'cm-fido')); ?>
                     <?php self::render_text_row('Chat destination', 'chat_appl_call', $settings['chat_appl_call'], 9, __('Optional Port 1 application callsign, for example KO4YAW-2. Blank disables direct Chat access.', 'cm-fido')); ?>
-                    <?php self::render_checkbox_row('Link to BPQ Chat', 'chat_link_enabled', $settings['chat_link_enabled'], __('Exchange chat with one configured BPQ peer at a time over a Port 1 MAP.', 'cm-fido')); ?>
+                    <?php self::render_checkbox_row('Link to BPQ Chat', 'chat_link_enabled', $settings['chat_link_enabled'], __('Exchange chat with multiple configured BPQ peers over Port 1 MAPs.', 'cm-fido')); ?>
                     <?php self::render_text_row('Chat alias', 'chat_link_alias', $settings['chat_link_alias'], 6, __('Chat application alias, for example YAWCHT.', 'cm-fido')); ?>
-                    <?php self::render_textarea_row('Chat link peers', 'chat_link_peers', $settings['chat_link_peers'], 4, __('One enabled MAP callsign per line, followed by IN or OUT. IN accepts a connection and OUT initiates a connection. Up to eight entries, one active link.', 'cm-fido')); ?>
+                    <?php self::render_textarea_row('Chat link peers', 'chat_link_peers', $settings['chat_link_peers'], 4, __('One enabled MAP callsign per line, followed by IN or OUT. IN accepts a connection and OUT initiates a connection. Up to eight simultaneous peers.', 'cm-fido')); ?>
                 </tbody></table>
 
                 <h2><?php echo esc_html__('BBS-wide settings', 'cm-fido'); ?></h2>

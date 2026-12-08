@@ -275,12 +275,12 @@ The default application slots are **1 for BBS** and **2 for Chat**. Set **BBS de
 
 1. Configure **Chat destination** and **Chat alias** and select **Link to BPQ Chat**.
 2. Add an enabled Port 1 MAP for the remote **Chat application callsign** and its transport endpoint. Under **Chat link peers**, enter that callsign followed by **OUT** if this station initiates the link or **IN** if the remote station initiates.
-3. On the LinBPQ side, list this station's chat alias and Chat destination as `ALIAS:CALLSIGN` under **Other Chat Nodes**. Configure its AX/IP path back to the local Chat destination. The initiating side opens a direct AX.25 connection to the other side's Chat application. One link can be active at a time. Extra **OUT** entries are fallback peers.
+3. On the LinBPQ side, list this station's chat alias and Chat destination as `ALIAS:CALLSIGN` under **Other Chat Nodes**. Configure its AX/IP path back to the local Chat destination. The initiating side opens a direct AX.25 connection to the other side's Chat application. Up to eight configured peers can link simultaneously. Each **OUT** entry is an independent connection. Arrange the BPQ Chat links as a tree, with a single path between chat nodes.
 4. Save and restart `cm-fido-axip`. In the Port 1 log, look for `bpq_chat_link_ready`. Use `bpq_chat_link_closed` and `bpq_chat_peer_missing_map` when diagnosing a link that fails to open or stay up.
 
-Users with authenticated packet callsigns can exchange topic messages through a linked BPQ network. Web users without a packet callsign stay local. Direct messages addressed to linked callsigns pass through the BPQ network. An allowlisted peer uses the Chat destination for the link protocol and can log in as a terminal user through the normal node destination.
+Users with authenticated packet callsigns can exchange topic messages through a linked BPQ network. Web users without a packet callsign stay local. Topic messages are relayed to the other linked peers, and direct messages are routed only to the peer serving the recipient. A peer disconnect removes the presence learned through that peer while the other links stay active. An allowlisted peer uses the Chat destination for the link protocol and can log in as a terminal user through the normal node destination.
 
-The site operator verified that messages sent in both directions between the WordPress page and the terminal appear in the same order on both. That check covered local chat. BPQ peer interoperability requires a separate check.
+The site operator verified that messages sent in both directions between the WordPress page and the terminal appear in the same order on both. That check covered local chat. For multi-peer verification, bring up two peer links, check for a ready event for each, and test topic messages and direct messages in both directions. Disconnect one peer and confirm the other link remains active and the disconnected branch disappears from chat presence.
 
 ## 7. Configure KISS ports
 

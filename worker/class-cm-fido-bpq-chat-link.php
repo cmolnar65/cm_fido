@@ -1,12 +1,85 @@
 <?php
 declare(strict_types=1);
 
-/** A leaf BPQ Chat node on one dedicated AX.25 circuit. */
+/** The BPQ Chat node owns a separate circuit and route state for each peer. */
 final class CM_FIDO_BPQ_Chat_Link
 {
+    private array $circuits = [];
+
+    public function __construct(string $call, string $alias, array $peers, callable $send, callable $log)
+    {
+        foreach ($peers as $peer => $direction) {
+            $this->circuits[$peer] = new CM_FIDO_BPQ_Chat_Circuit($this, $call, $alias,
+                (string) $peer, $direction, $send, $log);
+        }
+    }
+
+    public function accepts(string $destination, string $source): bool
+    {
+        return isset($this->circuits[$source]) && $this->circuits[$source]->accepts($destination);
+    }
+
+    public function handle(array $frame, string $source): void
+    {
+        $this->circuits[$source]->handle($frame, $source);
+    }
+
+    public function transportClosed(string $peer): void
+    {
+        if (isset($this->circuits[$peer])) {
+            $this->circuits[$peer]->transportClosed($peer);
+        }
+    }
+
+    public function tick(): void
+    {
+        foreach ($this->circuits as $circuit) {
+            $circuit->tick();
+        }
+    }
+
+    public function route(string $node): ?CM_FIDO_BPQ_Chat_Circuit
+    {
+        foreach ($this->circuits as $circuit) {
+            if (isset($circuit->nodes()[$node])) {
+                return $circuit;
+            }
+        }
+        return null;
+    }
+
+    public function topology(CM_FIDO_BPQ_Chat_Circuit $except): array
+    {
+        $nodes = $users = [];
+        foreach ($this->circuits as $circuit) {
+            if ($circuit !== $except) {
+                $nodes += $circuit->nodes();
+                $users += $circuit->users();
+            }
+        }
+        return [$nodes, $users];
+    }
+
+    public function relay(CM_FIDO_BPQ_Chat_Circuit $source, string $line, ?CM_FIDO_BPQ_Chat_Circuit $destination = null): void
+    {
+        foreach ($this->circuits as $circuit) {
+            if ($circuit !== $source && ($destination === null || $destination === $circuit)) {
+                $circuit->relay($line);
+            }
+        }
+    }
+}
+
+/** One independent AX.25 circuit and its BPQ Chat protocol state. */
+final class CM_FIDO_BPQ_Chat_Circuit
+{
+    private CM_FIDO_BPQ_Chat_Link $network;
     private string $call;
     private string $alias;
-    private array $peers;
+    private string $configuredPeer;
+    private string $direction;
+    private array $advertisedNodes = [];
+    private array $advertisedUsers = [];
     private CM_FIDO_AX25_Link_Engine $link;
     private $send;
     private $log;
@@ -19,25 +92,46 @@ final class CM_FIDO_BPQ_Chat_Link
     private int $nextSync = 0;
     private int $nextPresence = 0;
     private int $cursor = 0;
-    private array $retry = [];
+    private int $retryAt = 0;
     private array $nodes = [];
     private array $remoteUsers = [];
     private array $localUsers = [];
     private array $duplicates = [];
 
-    public function __construct(string $call, string $alias, array $peers, callable $send, callable $log)
+    public function __construct(CM_FIDO_BPQ_Chat_Link $network, string $call, string $alias,
+        string $peer, string $direction, callable $send, callable $log)
     {
+        $this->network = $network;
         $this->call = $call;
         $this->alias = $alias;
-        $this->peers = $peers;
+        $this->configuredPeer = $peer;
+        $this->direction = $direction;
         $this->link = new CM_FIDO_AX25_Link_Engine($call, 1, '', false, false, '', 240, true);
         $this->send = $send;
         $this->log = $log;
     }
 
-    public function accepts(string $destination, string $source): bool
+    public function accepts(string $destination): bool
     {
-        return $destination === $this->call && isset($this->peers[$source]);
+        return $destination === $this->call;
+    }
+
+    public function nodes(): array
+    {
+        return $this->state === 'linked' ? $this->nodes : [];
+    }
+
+    public function users(): array
+    {
+        return $this->state === 'linked' ? $this->remoteUsers : [];
+    }
+
+    public function relay(string $line): void
+    {
+        if ($this->state === 'linked') {
+            $this->syncTopology();
+            $this->queue($line . "\r");
+        }
     }
 
     public function handle(array $frame, string $source): void
@@ -47,7 +141,7 @@ final class CM_FIDO_BPQ_Chat_Link
         }
         $sabm = ((int) $frame['control'] & 0xef) === 0x2f;
         if ($this->peer === '') {
-            if (!$sabm || $this->peers[$source] !== 'IN') {
+            if (!$sabm || $this->direction !== 'IN') {
                 return;
             }
             $this->begin($source, 'inbound');
@@ -92,16 +186,12 @@ final class CM_FIDO_BPQ_Chat_Link
     {
         $now = time();
         if ($this->peer === '') {
-            foreach ($this->peers as $call => $direction) {
-                $call = (string) $call;
-                if ($direction !== 'OUT' || ($this->retry[$call] ?? 0) > $now) {
-                    continue;
-                }
-                $this->begin($call, 'outbound');
-                if (!$this->link->connectPeer($call, $this->send, [$this, 'linkEvent'])) {
+            if ($this->direction === 'OUT' && $this->retryAt <= $now
+                && $this->network->route($this->configuredPeer) === null) {
+                $this->begin($this->configuredPeer, 'outbound');
+                if (!$this->link->connectPeer($this->peer, $this->send, [$this, 'linkEvent'])) {
                     $this->drop('connect_failed');
                 }
-                break;
             }
             return;
         }
@@ -144,7 +234,7 @@ final class CM_FIDO_BPQ_Chat_Link
         $peer = $this->peer;
         $this->link->releaseTerminalPeer($peer, $this->send, [$this, 'linkEvent']);
         $this->link->forgetTemporaryPeer($peer);
-        $this->retry[$peer] = time() + 60;
+        $this->retryAt = time() + 60;
         $this->clearState();
         $this->peer = $this->state = '';
         ($this->log)(['event' => 'bpq_chat_link_closed', 'peer' => $peer, 'reason' => $reason]);
@@ -157,6 +247,7 @@ final class CM_FIDO_BPQ_Chat_Link
         }
         $this->input = $this->output = '';
         $this->remoteUsers = $this->localUsers = $this->nodes = $this->duplicates = [];
+        $this->advertisedNodes = $this->advertisedUsers = [];
     }
 
     private function queue(string $bytes): void
@@ -226,10 +317,10 @@ final class CM_FIDO_BPQ_Chat_Link
             return;
         }
         if ($type === 'N') {
-            if ($call === $this->call) {
-                $this->state = 'failed';
-            } elseif (count($this->nodes) < 128) {
-                $this->nodes[$call] = true;
+            // LinBPQ also advertises the receiving node during its initial snapshot.
+            if ($call !== $this->call && $this->network->route($call) === null && count($this->nodes) < 128) {
+                $alias = explode(' ', $data, 2)[0];
+                $this->nodes[$call] = preg_match('/^[A-Za-z0-9_-]{1,12}$/D', $alias) ? $alias : $call;
             }
             return;
         }
@@ -249,19 +340,27 @@ final class CM_FIDO_BPQ_Chat_Link
 
         $actor = hash('sha256', 'bpq-chat:' . $node . ':' . $call);
         if ($type === 'J' && !isset($this->remoteUsers[$actor]) && count($this->remoteUsers) < 350) {
-            $this->remoteUsers[$actor] = ['node' => $node, 'call' => $call, 'topic' => 'general'];
+            $identity = strpos($data, ' ') !== false && !preg_match('/[\x00-\x1f\x7f]/', $data)
+                ? $data : $call . ' -';
+            $this->remoteUsers[$actor] = [
+                'node' => $node, 'call' => $call, 'topic' => 'general', 'identity' => $identity,
+            ];
             $this->touchRemote($actor);
         } elseif ($type === 'L') {
             $this->removeUser($actor);
         } elseif (isset($this->remoteUsers[$actor])) {
-            $this->userRecord($actor, $type, $data);
+            $this->userRecord($actor, $type, $data, $line);
         }
     }
 
     private function linked(): void
     {
+        if ($this->network->route($this->peer) !== null) {
+            $this->state = 'failed';
+            return;
+        }
         $this->state = 'linked';
-        $this->nodes = [$this->peer => true];
+        $this->nodes = [$this->peer => $this->peer];
         $this->cursor = CM_FIDO_Packet_Chat::linkCursor();
         $this->deadline = time() + 180;
         $this->nextPoll = time() + 60;
@@ -289,7 +388,7 @@ final class CM_FIDO_BPQ_Chat_Link
         }
     }
 
-    private function userRecord(string $actor, string $type, string $data): void
+    private function userRecord(string $actor, string $type, string $data, string $line): void
     {
         if ($type === 'T') {
             $topic = CM_FIDO_Packet_Chat::topic($data);
@@ -303,17 +402,33 @@ final class CM_FIDO_BPQ_Chat_Link
             return;
         }
         $recipient = '';
+        $destination = null;
         if ($type === 'S') {
             [$target, $data] = array_pad(explode(' ', $data, 2), 2, '');
-            $matches = array_keys(array_filter($this->localUsers, static function (array $user) use ($target): bool {
-                return strcasecmp($user['call'], $target) === 0;
-            }));
-            if (count($matches) !== 1) {
+            $target = strtoupper($target);
+            $matches = array_filter($this->localUsers, static function (array $user) use ($target): bool {
+                return $user['call'] === $target;
+            });
+            if (count($matches) === 1) {
+                $recipient = (string) array_key_first($matches);
+            } elseif (!$matches) {
+                [, $users] = $this->network->topology($this);
+                $matches = array_filter($users, static function (array $user) use ($target): bool {
+                    return $user['call'] === $target;
+                });
+                if (count($matches) === 1) {
+                    $destination = $this->network->route(reset($matches)['node']);
+                }
+            }
+            if ($recipient === '' && $destination === null) {
                 return;
             }
-            $recipient = $matches[0];
         }
-        $key = hash('sha256', $actor . "\0" . $recipient . "\0" . $data);
+        $data = trim($data);
+        if ($data === '' || strlen($data) > 400 || !preg_match('//u', $data) || preg_match('/\p{Cc}/u', $data)) {
+            return;
+        }
+        $key = hash('sha256', $actor . "\0" . $type . "\0" . ($target ?? '') . "\0" . $data);
         $now = time();
         if (($this->duplicates[$key] ?? 0) > $now) {
             return;
@@ -323,11 +438,43 @@ final class CM_FIDO_BPQ_Chat_Link
         }
         $this->duplicates[$key] = $now + 5;
         $user = $this->remoteUsers[$actor];
-        CM_FIDO_Packet_Chat::send($actor, $user['call'], $user['topic'], $data, $recipient);
+        if ($destination !== null) {
+            $this->network->relay($this, $line, $destination);
+        } elseif (CM_FIDO_Packet_Chat::send($actor, $user['call'], $user['topic'], $data, $recipient) === null
+            && $type === 'D') {
+            $this->network->relay($this, $line);
+        }
+    }
+
+    private function syncTopology(): void
+    {
+        [$nodes, $users] = $this->network->topology($this);
+        foreach (array_diff_key($this->advertisedUsers, $users) as $user) {
+            $this->queue("\x01L" . $user['node'] . ' ' . $user['call'] . ' ' . $user['identity'] . "\r");
+        }
+        foreach (array_diff_key($this->advertisedNodes, $nodes) as $node => $alias) {
+            $this->record('Q', $node . ' ' . $alias);
+        }
+        foreach (array_diff_key($nodes, $this->advertisedNodes) as $node => $alias) {
+            $this->record('N', $node . ' ' . $alias);
+        }
+        foreach ($users as $actor => $user) {
+            $previous = $this->advertisedUsers[$actor] ?? null;
+            $origin = $user['node'] . ' ' . $user['call'];
+            if ($previous === null) {
+                $this->queue("\x01J" . $origin . ' ' . $user['identity'] . "\r");
+            }
+            if (($previous['topic'] ?? null) !== $user['topic']) {
+                $this->queue("\x01T" . $origin . ' ' . $this->wireTopic($user['topic']) . "\r");
+            }
+        }
+        $this->advertisedNodes = $nodes;
+        $this->advertisedUsers = $users;
     }
 
     private function sync(): void
     {
+        $this->syncTopology();
         $current = [];
         $calls = [];
         foreach (CM_FIDO_Packet_Chat::presence(true) as $member) {
