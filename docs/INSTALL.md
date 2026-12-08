@@ -221,6 +221,19 @@ sudo systemctl status cm-fido-axip cm-fido-telnet --no-pager
 
 A Port 2 restart closes active menu sessions. A Port 1 restart drops its live links. After changing a systemd unit or drop-in, run `sudo systemctl daemon-reload` before restarting that service. After installing updated plugin code, restart the installed PHP workers that use it so they load the new files.
 
+To restart all installed Fido workers after deploying a build, run the helper
+from the repository checkout:
+
+```sh
+/home/cmolnar/code/cm_fido/scripts/fido-worker-restart.sh
+```
+
+It discovers worker units from the service templates in the checkout, skips
+uninstalled or masked units, and shows the status of every worker it tried to
+restart. The script runs from the Git checkout because release ZIPs exclude
+the `scripts/` directory.
+
+
 ## 6. Set up Packet Chat
 
 ### Enable local web and terminal chat
