@@ -1,0 +1,286 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/class-cm-fido-fbb-decoder.php';
+
+final class CM_FIDO_Winlink_B2
+{
+    public const MAX_BYTES = 1048576;
+
+    /** Eight-digit Winlink response, compatible with LinBPQ CMSAuth.c. */
+    public static function response(string $challenge, string $secret): string
+    {
+        $seed = hex2bin('4dc565cebef95dc833f35ded475eef8a446c46b9e189d910337ac130c2c3c6afaca946543d3e68ba72343da84281c0d0bbf9e8c12971292df0101de4d0e43d14');
+        if (!preg_match('/^[!-~]{1,64}$/D', $challenge) || !preg_match('/^[!-~]{1,128}$/D', $secret)) {
+            throw new RuntimeException('Invalid Winlink challenge or credential format.');
+        }
+        $number = unpack('V', md5($challenge . $secret . $seed, true))[1] & 0x3fffffff;
+        return substr(sprintf('%010d', $number), -8);
+    }
+
+    public static function envelope(string $raw, string $mid): array
+    {
+        $end = strpos($raw, "\r\n\r\n");
+        if ($end === false || $end > 16384 || strlen($raw) > self::MAX_BYTES) {
+            throw new RuntimeException('Invalid Winlink envelope.');
+        }
+        $headers = [];
+        foreach (explode("\r\n", substr($raw, 0, $end)) as $index => $line) {
+            if (!preg_match('/^([A-Za-z][A-Za-z0-9-]*):[ \t]*([^\x00-\x08\x0a-\x1f\x7f]*)$/D', $line, $match)) {
+                throw new RuntimeException('Invalid Winlink header.');
+            }
+            $key = strtoupper($match[1]);
+            if (($index === 0 && $key !== 'MID')
+                || (isset($headers[$key]) && in_array($key, ['MID', 'BODY', 'FROM', 'TYPE', 'SUBJECT'], true))) {
+                throw new RuntimeException('Invalid Winlink header order or duplicate.');
+            }
+            $headers[$key][] = trim($match[2]);
+        }
+        $bodySize = $headers['BODY'][0] ?? '';
+        if (strtoupper($headers['MID'][0] ?? '') !== strtoupper($mid)
+            || !ctype_digit($bodySize) || strlen($bodySize) > 7
+            || empty($headers['FROM'][0]) || empty($headers['TO'][0])) {
+            throw new RuntimeException('Invalid Winlink message identifier, routing, or body size.');
+        }
+        $data = substr($raw, $end + 4);
+        $offset = (int) $bodySize;
+        if ($offset > strlen($data)) {
+            throw new RuntimeException('Truncated Winlink body.');
+        }
+        $body = substr($data, 0, $offset);
+        $files = [];
+        foreach ($headers['FILE'] ?? [] as $file) {
+            if (!preg_match('/^([0-9]{1,7}) (.{1,255})$/D', $file, $match)
+                || substr($data, $offset, 2) !== "\r\n") {
+                throw new RuntimeException('Invalid Winlink attachment framing.');
+            }
+            $offset += 2;
+            $length = (int) $match[1];
+            if ($offset + $length > strlen($data)) {
+                throw new RuntimeException('Truncated Winlink attachment.');
+            }
+            $files[] = ['name' => $match[2], 'data' => substr($data, $offset, $length)];
+            $offset += $length;
+        }
+        if (!in_array(substr($data, $offset), ['', "\r\n"], true)) {
+            throw new RuntimeException('Unexpected data after Winlink message.');
+        }
+        return ['headers' => $headers, 'body' => $body, 'files' => $files];
+    }
+
+    public static function addressedTo(array $headers, string $call, array $ssids): bool
+    {
+        $allowed = [];
+        foreach ($ssids as $ssid) {
+            $allowed[] = $call . ($ssid ? '-' . $ssid : '');
+        }
+        foreach (array_merge($headers['TO'] ?? [], $headers['CC'] ?? []) as $address) {
+            $address = preg_replace('/^(?:SMTP:)?([A-Z0-9-]+)(?:@WINLINK\.ORG)?$/D', '$1', strtoupper($address));
+            if (in_array($address, $allowed, true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static function checksum(string $bytes): int
+    {
+        $sum = 0;
+        for ($offset = 0, $size = strlen($bytes); $offset < $size; ++$offset) {
+            $sum = ($sum + ord($bytes[$offset])) & 255;
+        }
+        return (-$sum) & 255;
+    }
+}
+
+/** One receive-only session over a byte-transparent Winlink TCP endpoint. */
+final class CM_FIDO_Winlink_Poll
+{
+    private $stream;
+    private bool $skipLf = false;
+    private int $deadline;
+
+    public function __construct($stream)
+    {
+        $this->stream = $stream;
+        stream_set_timeout($stream, 15);
+        $this->deadline = time() + 120;
+    }
+
+    public function receive(string $call, string $secret, array $ssids, callable $exists, callable $store): int
+    {
+        $sid = false;
+        $challenge = '';
+        $loggedCall = false;
+        $loggedPassword = false;
+        for ($i = 0; $i < 120; ++$i) {
+            $line = $this->line($sid);
+            $line = ltrim($line);
+            if (preg_match('/^Callsign *: *$/iD', $line) && !$loggedCall) {
+                $loggedCall = true;
+                $this->write($call . "\r");
+            } elseif (preg_match('/^Password *: *$/iD', $line) && !$loggedPassword) {
+                $loggedPassword = true;
+                $this->write("CMSTELNET\r");
+            } elseif (preg_match('/^;PQ: ([!-~]{1,64})$/D', $line, $match)) {
+                $challenge = $match[1];
+            } elseif (preg_match('/^\[[^\]\r\n]+-B2[A-Z0-9]*F[A-Z0-9]*\$?\]$/iD', $line)) {
+                $sid = true;
+            } elseif ($sid && substr(rtrim($line), -1) === '>') {
+                if ($challenge === '') {
+                    throw new RuntimeException('Winlink account challenge missing.');
+                }
+                $response = CM_FIDO_Winlink_B2::response($challenge, $secret);
+                $addresses = [$call];
+                foreach ($ssids as $ssid) {
+                    if ($ssid > 0) {
+                        $addresses[] = $call . '-' . $ssid . '|' . $response;
+                    }
+                }
+                $this->write(implode("\r", [';FW: ' . implode(' ', $addresses), '[CMFIDO-0.2.0-B2FHM$]', ';PR: ' . $response, 'FF', '']));
+                return $this->blocks($exists, $store);
+            }
+        }
+        throw new RuntimeException('Winlink login did not complete.');
+    }
+
+    private function blocks(callable $exists, callable $store): int
+    {
+        $count = 0;
+        $proposals = [];
+        $wire = '';
+        for ($lineCount = 0; $lineCount < 200; ++$lineCount) {
+            $line = $this->line();
+            if ($line === '' || $line[0] === ';') {
+                continue;
+            }
+            if (!$proposals && ($line === 'FF' || $line === 'FQ')) {
+                if ($line === 'FF') {
+                    $this->write("FQ\r");
+                }
+                return $count;
+            }
+            if (preg_match('/^FC (EM|CM) ([A-Z0-9_\-]{1,12}) ([0-9]{1,7}) ([0-9]{1,7})(?: 0)?$/iD', $line, $p) && count($proposals) < 5) {
+                $proposals[] = [strtoupper($p[1]) === 'EM', strtoupper($p[2]), (int) $p[3], (int) $p[4]];
+                $wire .= $line . "\r";
+                continue;
+            }
+            if (!$proposals || !preg_match('/^F> ([0-9A-F]{2})$/iD', $line, $check)
+                || hexdec($check[1]) !== CM_FIDO_Winlink_B2::checksum($wire)) {
+                throw new RuntimeException('Unexpected Winlink proposal or block checksum.');
+            }
+            $accept = [];
+            $marks = '';
+            foreach ($proposals as [$message, $mid, $size, $compressed]) {
+                if (!$message || $size < 1 || $size > CM_FIDO_Winlink_B2::MAX_BYTES
+                    || $compressed < 6 || $compressed > CM_FIDO_Winlink_B2::MAX_BYTES + 65536) {
+                    $marks .= '=';
+                } elseif ($exists($mid)) {
+                    $marks .= '-';
+                } else {
+                    $marks .= '+';
+                    $accept[] = [$mid, $size, $compressed];
+                }
+            }
+            $this->write('FS ' . $marks . "\r");
+            foreach ($accept as [$mid, $size, $compressed]) {
+                $raw = $this->payload($size, $compressed);
+                $parsed = CM_FIDO_Winlink_B2::envelope($raw, $mid);
+                if (!$store($mid, $raw, $parsed)) {
+                    throw new RuntimeException('Winlink message storage failed.');
+                }
+                ++$count;
+            }
+            $proposals = [];
+            $wire = '';
+            $this->write("FF\r");
+        }
+        throw new RuntimeException('Winlink session line limit exceeded.');
+    }
+
+    private function payload(int $size, int $compressed): string
+    {
+        $header = $this->data(2);
+        if ($header[0] !== "\x01" || ord($header[1]) < 8) {
+            throw new RuntimeException('Invalid Winlink transfer header.');
+        }
+        $this->data(ord($header[1]));
+        $payload = '';
+        while (true) {
+            $type = $this->data(1);
+            $byte = ord($this->data(1));
+            if ($type === "\x04") {
+                if (strlen($payload) !== $compressed || $byte !== CM_FIDO_Winlink_B2::checksum($payload)) {
+                    throw new RuntimeException('Invalid Winlink transfer size or checksum.');
+                }
+                break;
+            }
+            $length = $byte ?: 256;
+            if ($type !== "\x02" || strlen($payload) + $length > $compressed) {
+                throw new RuntimeException('Invalid Winlink data block.');
+            }
+            $payload .= $this->data($length);
+        }
+        $raw = (new CM_FIDO_FBB_Decoder())->decode($payload, true, true, $size);
+        if (strlen($raw) !== $size) {
+            throw new RuntimeException('Invalid Winlink uncompressed length.');
+        }
+        return $raw;
+    }
+
+    private function line(bool $openingPrompt = false): string
+    {
+        $line = '';
+        while (strlen($line) < 4096) {
+            $byte = $this->data(1);
+            if (($byte === "\n" || $byte === "\0") && $line === '') {
+                continue;
+            }
+            if ($byte === "\r" || $byte === "\n") {
+                $this->skipLf = $byte === "\r";
+                return $line;
+            }
+            $line .= $byte;
+            if (($openingPrompt && $byte === '>' && $line[0] !== ';') || preg_match('/^(?:Callsign|Password) *: *$/iD', ltrim($line))) {
+                return $line;
+            }
+        }
+        throw new RuntimeException('Winlink line length exceeded.');
+    }
+
+    private function data(int $length): string
+    {
+        if ($this->skipLf) {
+            $this->skipLf = false;
+            // Binary begins with SOH, so a preceding LF belongs to the text delimiter.
+            $first = $this->read(1);
+            if ($first !== "\n") {
+                return $first . $this->read($length - 1);
+            }
+        }
+        return $this->read($length);
+    }
+
+    private function read(int $length): string
+    {
+        $bytes = '';
+        while (strlen($bytes) < $length) {
+            $next = time() < $this->deadline ? fread($this->stream, $length - strlen($bytes)) : false;
+            if (!is_string($next) || $next === '') {
+                throw new RuntimeException('Winlink connection closed or timed out.');
+            }
+            $bytes .= $next;
+        }
+        return $bytes;
+    }
+
+    private function write(string $bytes): void
+    {
+        for ($offset = 0; $offset < strlen($bytes); $offset += $written) {
+            $written = time() < $this->deadline ? fwrite($this->stream, substr($bytes, $offset)) : false;
+            if (!$written) {
+                throw new RuntimeException('Winlink connection write failed.');
+            }
+        }
+    }
+}

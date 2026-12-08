@@ -10,7 +10,7 @@ final class CM_FIDO_Packet_Terminal_Session
         'AREAS - List enabled bulletin areas',
         'AREA tag - Select an area; AREA - returns to personal mail',
         'B - Log off',
-        'CMSPASS - Set the CMS password (deferred)',
+        'CMSPASS - Winlink credential settings location',
         'HOMEBBS - View your home BBS',
         'WP name or callsign - Search White Pages',
         'SWP n - Compose personal mail to a White Pages result',
@@ -27,7 +27,7 @@ final class CM_FIDO_Packet_Terminal_Session
         'NODE - Return to the node prompt',
         'OP n - Set the number of lines per page (pending)',
         'PASS - Set your BBS password (pending)',
-        'POLLRMS - Manage RMS polling preferences (deferred)',
+        'POLLRMS - Show your RMS polling status',
         'Q location - Set your QTH (pending)',
         'R n - Read in the current area or inbox; RP n always reads personal mail',
         'READ name - Read a file (pending)',
@@ -107,6 +107,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private int $remotePort = 1;
     private string $line = '';
     private bool $lineTooLong = false;
+    private ?CM_FIDO_Winlink_Gateway $winlinkGateway = null;
     private bool $afterCr = false;
     private int $telnetState = 0;
     private int $negotiation = 0;
@@ -191,6 +192,23 @@ final class CM_FIDO_Packet_Terminal_Session
             if ($this->closing) {
                 return;
             }
+            if ($this->winlinkGateway !== null) {
+                if ($this->afterCr) {
+                    $this->afterCr = false;
+                    if ($byte === "\n" || $byte === "\0") {
+                        continue;
+                    }
+                }
+                $literalIac = $this->telnetState === 1 && $byte === "\xff";
+                if (!$this->consumeTelnet(ord($byte)) || $literalIac) {
+                    try {
+                        $this->winlinkGateway->input($byte);
+                    } catch (RuntimeException $error) {
+                        $this->closing = true;
+                    }
+                }
+                continue;
+            }
             if (!$this->telnet || !$this->consumeTelnet(ord($byte))) {
                 $this->acceptCharacter($byte);
             }
@@ -242,6 +260,8 @@ final class CM_FIDO_Packet_Terminal_Session
                 } elseif ($byte === 1 && $this->negotiation === 254 && $this->telnetEcho) {
                     $this->telnetEcho = false;
                     $this->output .= "\xFF\xFC\x01";
+                } elseif ($this->winlinkGateway !== null && $byte === 0 && in_array($this->negotiation, [251, 253], true)) {
+                    // Binary mode was offered in both directions when the CMS bridge opened.
                 } elseif ($this->negotiation === 253 && $byte !== 3) {
                     $this->output .= "\xFF\xFC" . chr($byte);
                 } elseif ($this->negotiation === 251 && $byte === 24) {
@@ -481,7 +501,7 @@ final class CM_FIDO_Packet_Terminal_Session
         } else {
             $this->dispatchNode($command, $argument);
         }
-        if (!is_resource($this->remote) && $this->draft === null && $this->loginStage === '') {
+        if ($this->winlinkGateway === null && !is_resource($this->remote) && $this->draft === null && $this->loginStage === '') {
             $this->prompt();
         }
     }
@@ -589,6 +609,19 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             case 'CONNECT':
             case 'NC':
+                if (strcasecmp($argument, 'CMS') === 0 && $this->telnet && $this->callsign !== '' && class_exists('CM_FIDO_Winlink')) {
+                    try {
+                        $this->winlinkGateway = CM_FIDO_Winlink::gateway($this->callsign);
+                        $this->output .= "\xff\xfb\x00\xff\xfd\x00";
+                        if ($this->telnetEcho) {
+                            $this->telnetEcho = false;
+                            $this->output .= "\xff\xfc\x01";
+                        }
+                    } catch (RuntimeException $error) {
+                        $this->printLine('Winlink CMS gateway is unavailable.');
+                    }
+                    return;
+                }
                 $this->connectRemote($argument);
                 return;
             case 'BBS':
@@ -1143,8 +1176,11 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->composePrompt();
                 return;
             case 'CMSPASS':
+                $this->printLine('Set your Winlink credential in the WordPress Packet profile.');
+                return;
             case 'POLLRMS':
-                $this->printLine('CMS and RMS support are deferred.');
+                $this->printLine($this->callsign !== '' && class_exists('CM_FIDO_Winlink')
+                    ? CM_FIDO_Winlink::pollStatus($this->callsign) : 'Sign in to view RMS polling status.');
                 return;
         }
         $sysop = CM_FIDO_Packet_Terminal_Data::sysop($this->userId, $command, $argument, $this->bulletinArea);
@@ -1607,6 +1643,7 @@ final class CM_FIDO_Packet_Terminal_Session
 
     public function end(): void
     {
+        $this->winlinkGateway?->close();
         $this->leaveChat();
         $this->recordPort2Heard();
         $this->closeRemote();
@@ -1618,6 +1655,16 @@ final class CM_FIDO_Packet_Terminal_Session
 
     public function tick(): void
     {
+        if ($this->winlinkGateway !== null) {
+            try {
+                $bytes = $this->winlinkGateway->tick(strlen($this->output) < 32768);
+                $this->output .= str_replace("\xff", "\xff\xff", $bytes);
+            } catch (RuntimeException $error) {
+                $this->winlinkGateway->close();
+                $this->closing = true;
+            }
+            return;
+        }
         $this->refreshPresence();
         if ($this->chatSession !== '' && !$this->closing) {
             $now = time();

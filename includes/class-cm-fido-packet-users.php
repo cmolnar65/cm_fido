@@ -930,6 +930,7 @@ final class CM_FIDO_Packet_Users
         echo '<p><label><input type="checkbox" name="bpq_password_forgotten" value="1" /> ' . esc_html__('I cannot remember the BPQ password; request administrator review.', 'cm-fido') . '</label></p>';
         submit_button(__('Save and submit for approval', 'cm-fido'));
         echo '</form>';
+        CM_FIDO_Winlink::renderAccount((string) ($profile->callsign ?? ''));
         echo '<a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">← ' . esc_html__('Return to Packet Station', 'cm-fido') . '</a>';
         echo '</main>';
     }
@@ -1223,6 +1224,7 @@ final class CM_FIDO_Packet_Users
                 echo '</form>';
             }
             self::render_admin_flags($profile);
+            CM_FIDO_Winlink::renderAccount((string) $profile->callsign);
             echo '</section>';
         }
         echo '</div>';

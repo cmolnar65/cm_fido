@@ -998,6 +998,7 @@ final class CM_FIDO_Packet_Mail_Settings
                 </form>
             </details>
 
+            <?php CM_FIDO_Winlink::renderSettings(); ?>
             <?php self::render_port2_card($settings['port2']); ?>
             <?php CM_FIDO_KISS_Port_Settings::render(); ?>
         </div>

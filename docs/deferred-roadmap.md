@@ -14,8 +14,8 @@ Database housekeeping and file retention are implemented. Production verificatio
 
 - **KISS mail and routing:** Direct AX.25 terminal links and optional KISS UI operations are available. NET/ROM and FBB forwarding over KISS are deferred.
 - **NTS handling:** Private operator review, local disposition, and opt-in FBB push/pickup are implemented. Verify classic, B1, and B2 against LinBPQ before production use. Verify deadline alerts, alternate-net handoff, and linked service-radiogram review on the deployed build.
-- **Poll RMS user option:** The per-user Poll RMS option is recorded for future use but is not included in the current user profile implementation.
-- **Winlink CMS gateway:** Defer gateway connections, CMS authentication, and Winlink mail exchange.
+- **Winlink mailbox polling:** Receive-only per-account polling, credentials, and a private inbox are available for isolated interoperability testing. Add outbound B2F, durable restart offsets, and Winlink redirect policies after receive validation.
+- **Winlink gateway and Hybrid:** Direct Telnet CMS bridging and connection-failure relay fallback are implemented for authorized interoperability testing. RMS application access over AX.25, Relay SYNC, and native radio-only Hybrid participation remain open.
 
 ## BPQ IPv4 gateway (`IPGATEWAY`) — on hold
 

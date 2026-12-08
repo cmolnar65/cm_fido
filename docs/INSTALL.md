@@ -459,3 +459,40 @@ deadlines. The local relay timer starts at receipt. An attempted delivery
 satisfies that timer and leaves the end-to-end deadline active. The published
 ARRL Priority timing table and its relay footnote differ. Fido uses the earlier
 two-hour alert. Alerts leave the disposition to the traffic handler.
+
+### Winlink mailbox polling and CMS gateway
+
+Open **Packet Mail → Winlink CMS and RMS** after updating the plugin. Opening
+WordPress administration installs the Winlink account and mailbox tables.
+Mailbox polling and the system-wide gateway have separate enable switches,
+TCP endpoints, and credentials.
+
+For a receive-only evaluation, enable per-account polling and set the
+authorized mailbox endpoint. In the approved user's WordPress Packet profile
+or the imported BPQ identity editor, enable RMS polling, enter that account's
+Winlink password, and choose additional SSIDs if needed. The base callsign is
+always included. A linked imported identity uses the approved WordPress
+identity's Winlink account. Linking a previously standalone BPQ identity
+leaves its prior credentials and mailbox isolated from the new account.
+
+Poll one specific callsign from the server with the installed plugin path:
+
+```sh
+php /var/www/cmolnar.com/wp-content/plugins/cm-fido/worker/cm-fido-winlink-poll.php \
+  --wp-path=/var/www/cmolnar.com --call=KO4YAW
+```
+
+The poller only requests the selected account and its configured SSIDs. It
+accepts mail explicitly addressed in To or Cc to that account and acknowledges
+a transfer block after durable storage. If a message does not name the
+configured mailbox, the session stops without acknowledging that block.
+Read the inbox and download attachments from the same WordPress profile or
+authorized imported-user editor. The terminal `POLLRMS` command shows status.
+
+For an authorized gateway evaluation, configure the CMS gateway endpoint,
+callsign, and gateway secret in the same system card. Use `CONNECT CMS` from
+an authenticated direct Telnet session. The gateway offers Telnet binary
+mode. The optional external Relay is used on a primary TCP connection failure
+when the gateway is configured for plain TCP. The gateway does not downgrade
+a TLS connection to the plain Relay endpoint. The CMS secret is separate
+from mailbox passwords. Older Port 2 CMS fields do not activate the gateway.

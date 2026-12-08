@@ -389,7 +389,9 @@ final class CM_FIDO_BPQ_Import
         echo '<tr><th scope="row">' . esc_html__('Imported identity approval', 'cm-fido') . '</th><td><label><input type="checkbox" name="approved" value="1"' . checked(!empty($identity->approved), true, false) . ' /> ' . esc_html__('Approved for future packet login', 'cm-fido') . '</label></td></tr>';
         echo '</tbody></table>';
         submit_button(__('Save imported user', 'cm-fido'));
-        echo '</form><p><a href="' . esc_url($back_url) . '">← ' . esc_html__('Back to Packet Users', 'cm-fido') . '</a></p></section>';
+        echo '</form>';
+        CM_FIDO_Winlink::renderAccount((string) $identity->callsign);
+        echo '<p><a href="' . esc_url($back_url) . '">← ' . esc_html__('Back to Packet Users', 'cm-fido') . '</a></p></section>';
     }
 
     /** LinBPQ's persisted user flag bits, with the bulletin prohibition shown as permission. */
