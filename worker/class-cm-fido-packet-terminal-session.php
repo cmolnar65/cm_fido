@@ -86,6 +86,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private bool $fido = false;
     private bool $fidoLogin = false;
     private int $netmailBefore = PHP_INT_MAX;
+    private ?array $netmailAuditMailbox = null;
     private string $fidoArea = '';
     private int $echoBefore = PHP_INT_MAX;
     private string $echoAreaAfter = '';
@@ -735,6 +736,7 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         $this->fido = true;
+        $this->netmailAuditMailbox = null;
         $this->netmailBefore = PHP_INT_MAX;
         $this->fidoArea = $this->echoAreaAfter = '';
         $this->queueAfter = 0;
@@ -763,12 +765,18 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printLine('L - List next 20; R n - Read; S - Send or post; REPLY n - Reply; NODE - Return to node; BYE - Log off');
                 if (user_can($owner['user_id'], 'manage_options')) {
                     $this->printLine('QUEUE [MORE] - List queued and undelivered netmail');
+                    $this->printLine('ALL - View all local netmail; MB login, #id, or @call - View a user mailbox (read-only)');
                 }
                 return;
             case 'QUEUE':
                 $this->showFidoQueue($owner['user_id'], $argument);
                 return;
+            case 'ALL':
+            case 'MB':
+                $this->openFidoAudit($owner['user_id'], $command, $argument);
+                return;
             case 'NETMAIL':
+                $this->netmailAuditMailbox = null;
                 $this->fidoArea = '';
                 $this->netmailBefore = PHP_INT_MAX;
                 $this->printLine('Netmail inbox. Use L to list messages.');
@@ -794,6 +802,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('Echomail area unavailable. Use AREAS to list enabled areas.');
                     return;
                 }
+                $this->netmailAuditMailbox = null;
                 $this->fidoArea = (string) $area->area_tag;
                 $this->echoBefore = PHP_INT_MAX;
                 $this->printLine('Echomail area ' . $this->fidoArea . '. Use L to list messages.');
@@ -814,13 +823,20 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->dispatchFidoEcho($owner, $command, $argument);
                     return;
                 }
-                $rows = CM_FIDO_Messages::terminal_inbox($owner, $this->netmailBefore);
+                $rows = $this->netmailAuditMailbox === null
+                    ? CM_FIDO_Messages::terminal_inbox($owner, $this->netmailBefore)
+                    : CM_FIDO_Messages::terminal_audit_inbox($owner['user_id'], $this->netmailAuditMailbox, $this->netmailBefore);
+                if ($rows === null) {
+                    $this->printLine('Sysop mailbox unavailable. Use NETMAIL to return to your inbox.');
+                    return;
+                }
                 foreach ($rows as $row) {
-                    $this->printLine($row->id . '  ' . $row->from_name . '  ' . $row->subject);
+                    $recipient = $this->netmailAuditMailbox !== null ? ' -> ' . $row->to_name : '';
+                    $this->printLine($row->id . '  ' . $row->from_name . $recipient . '  ' . $row->subject);
                     $this->netmailBefore = (int) $row->id;
                 }
                 if (!$rows) {
-                    $this->printLine('No more netmail. NETMAIL returns to the newest messages.');
+                    $this->printLine('No more netmail. NETMAIL returns to your inbox.');
                 }
                 return;
             case 'R':
@@ -829,13 +845,25 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->dispatchFidoEcho($owner, $command, $argument);
                     return;
                 }
-                $message = ctype_digit($argument) ? CM_FIDO_Messages::terminal_message($owner, (int) $argument) : null;
+                if ($command === 'REPLY' && $this->netmailAuditMailbox !== null) {
+                    $this->printLine('Sysop mailbox views are read-only. Use NETMAIL to return to your inbox.');
+                    return;
+                }
+                $message = null;
+                if (ctype_digit($argument)) {
+                    $message = $this->netmailAuditMailbox === null
+                        ? CM_FIDO_Messages::terminal_message($owner, (int) $argument)
+                        : CM_FIDO_Messages::terminal_audit_message($owner['user_id'], $this->netmailAuditMailbox, (int) $argument);
+                }
                 if (!$message) {
                     $this->printLine('Netmail message unavailable.');
                     return;
                 }
                 if ($command === 'R') {
                     $this->printLine('From: ' . $message->from_name . '  ' . $message->origin_address);
+                    if ($this->netmailAuditMailbox !== null) {
+                        $this->printLine('To: ' . $message->to_name);
+                    }
                     $this->printLine('Subject: ' . $message->subject);
                     if (!empty($message->is_unverified)) {
                         $this->printLine('Sender verification incomplete.');
@@ -847,6 +875,10 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'S':
                 if ($this->fidoArea !== '') {
                     $this->dispatchFidoEcho($owner, $command, $argument);
+                    return;
+                }
+                if ($this->netmailAuditMailbox !== null) {
+                    $this->printLine('Sysop mailbox views are read-only. Use NETMAIL to return to your inbox.');
                     return;
                 }
                 $reply = $message ?? null;
@@ -868,6 +900,52 @@ final class CM_FIDO_Packet_Terminal_Session
             default:
                 $this->printLine('Unknown FidoNet command. Enter ? for help.');
         }
+    }
+
+    private function openFidoAudit(int $actor, string $command, string $argument): void
+    {
+        if ($actor < 1 || !user_can($actor, 'manage_options')) {
+            $this->printLine('Sysop access required.');
+            return;
+        }
+        $mailbox = [];
+        $label = 'All local netmail';
+        if ($command === 'MB') {
+            if ($argument === '') {
+                $this->printLine('Use MB login, MB #id, or MB @callsign.');
+                return;
+            }
+            if (preg_match('/^@([A-Z0-9]{1,6})$/iD', $argument, $call)) {
+                $callsign = strtoupper($call[1]);
+                $claim = CM_FIDO_Packet_Users::resolve_personal_recipient($callsign);
+                if ($claim['status'] === 'approved') {
+                    $mailbox = CM_FIDO_Messages::mailbox_owner((int) $claim['user_id'], 0);
+                } elseif ($claim['status'] === 'unmapped') {
+                    $identity = CM_FIDO_BPQ_Import::find_identity($callsign);
+                    $mailbox = $identity ? CM_FIDO_Messages::mailbox_owner(0, (int) $identity->id) : null;
+                } else {
+                    $mailbox = null;
+                }
+                $label = 'Netmail mailbox for ' . $callsign;
+            } else {
+                $user = preg_match('/^#[1-9][0-9]*$/D', $argument)
+                    ? get_userdata((int) substr($argument, 1))
+                    : get_user_by('login', $argument);
+                $mailbox = $user ? CM_FIDO_Messages::mailbox_owner((int) $user->ID, 0) : null;
+                $label = $user ? 'Netmail mailbox for ' . $user->user_login : '';
+            }
+            if ($mailbox === null) {
+                $this->printLine('User mailbox unavailable.');
+                return;
+            }
+        } elseif ($argument !== '') {
+            $this->printLine('Use ALL to open all local netmail.');
+            return;
+        }
+        $this->fidoArea = '';
+        $this->netmailAuditMailbox = $mailbox;
+        $this->netmailBefore = PHP_INT_MAX;
+        $this->printLine($label . ' (read-only). Use L to list, R n to read, or NETMAIL to return to your inbox.');
     }
 
     private function showFidoQueue(int $userId, string $argument): void

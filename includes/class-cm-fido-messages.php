@@ -1300,7 +1300,7 @@ final class CM_FIDO_Messages
         return $packet_id > 0 ? $wpdb->prepare("{$column}_packet_id=%d", $packet_id) : '1=0';
     }
 
-    /** A terminal sysop can see delivery metadata without opening other users' messages. */
+    /** List terminal sysop delivery metadata. */
     public static function terminal_queue(int $user_id, int $after): ?array
     {
         if ($user_id < 1 || !user_can($user_id, 'manage_options')) {
@@ -1326,6 +1326,42 @@ final class CM_FIDO_Messages
         global $wpdb;
         $where = self::owner_where('recipient', $owner['user_id'], $owner['packet_id']);
         return $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::table_name() . " WHERE {$where} AND id=%d", $id));
+    }
+
+    private static function terminal_audit_where(int $actor, array $mailbox): ?string
+    {
+        if ($actor < 1 || !user_can($actor, 'manage_options')) {
+            return null;
+        }
+        if ($mailbox === []) {
+            return '1=1';
+        }
+        $owner = self::mailbox_owner($mailbox['user_id'], $mailbox['packet_id']);
+        return $owner === $mailbox ? self::owner_where('recipient', $owner['user_id'], $owner['packet_id']) : null;
+    }
+
+    /** Read-only terminal view of locally stored netmail. An empty selector includes all recipients. */
+    public static function terminal_audit_inbox(int $actor, array $mailbox, int $before): ?array
+    {
+        global $wpdb;
+        $where = self::terminal_audit_where($actor, $mailbox);
+        if ($where === null) {
+            return null;
+        }
+        return $wpdb->get_results($wpdb->prepare(
+            'SELECT id,from_name,to_name,subject FROM ' . self::table_name() . " WHERE {$where} AND id<%d ORDER BY id DESC LIMIT 20",
+            $before
+        )) ?: [];
+    }
+
+    public static function terminal_audit_message(int $actor, array $mailbox, int $id): ?object
+    {
+        global $wpdb;
+        $where = self::terminal_audit_where($actor, $mailbox);
+        return $where === null ? null : $wpdb->get_row($wpdb->prepare(
+            'SELECT * FROM ' . self::table_name() . " WHERE {$where} AND id=%d",
+            $id
+        ));
     }
 
     public static function terminal_sender_name(array $owner): string

@@ -27,12 +27,7 @@ Start with opt-in static IPv4-over-AX.25 datagram routing on Port 1. Confirm the
 
 ## Terminal sysop commands — on hold for review
 
-- **BBS:** Evaluate `DOHOUSEKEEPING`, `EXPORT`, `IMPORT`, `REROUTEMSGS`, `SETNEXTMESSAGENUMBER`, `SHOWRMSPOLL`, and `UH ALL` / `UH <message numbers>`. Also evaluate whether `FWD` and `EU <callsign>` should support changes from the terminal. Their existing terminal handlers display forwarding partners and user flags.
+- **BBS:** Evaluate `DOHOUSEKEEPING`, `EXPORT`, `IMPORT`, `REROUTEMSGS`, `SETNEXTMESSAGENUMBER`, `SHOWRMSPOLL`, and `UH ALL` / `UH <message numbers>`. `FWD` and `EU <callsign>` are display-only. Changes to forwarding and user flags are made in WordPress.
 - **Node:** Evaluate `MHEARD <port> CLEAR`, `LINKS RESET`, `NODES ADD` / `NODES DEL`, and `ROUTES <call> <port> <quality>`.
 
 Implementation is on hold until the sysop commands have been reviewed and selected.
-
-## FidoNet terminal netmail access
-
-- **View all netmail:** Defer a terminal command that allows sysops to open all local netmail messages.
-- **View another user's mailbox:** Defer selecting and opening an individual user's mailbox from the terminal. The current sysop queue view exposes delivery metadata.

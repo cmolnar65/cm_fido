@@ -158,5 +158,9 @@ These commands require an account with WordPress administrator access. The BBS c
 | BBS | `FWD` | Show configured forwarding partners and their enabled or disabled state. Edit forwarding settings in WordPress. |
 | BBS | `EU callsign` | Show the enabled BBS, PMS, expert, personal-mail, and bulletin flags for an approved linked packet user. Edit flags in WordPress. |
 | FIDO | `QUEUE`, `QUEUE MORE` | Show queued or undelivered netmail by ID, destination, status, age, and last error when available. Use `QUEUE MORE` for the next page. The view provides delivery metadata. |
+| FIDO | `ALL` | Open all locally stored netmail, including unassigned messages. |
+| FIDO | `MB login`, `MB #id`, `MB @callsign` | Open a selected WordPress or approved packet mailbox. For example, `MB alice`, `MB #42`, or `MB @N0ABC`. |
+
+In either sysop mailbox view, use `L` to list the next 20 messages and `R n` to read a message. These views are read-only. `NETMAIL` returns to your own inbox.
 
 BBS help also identifies `DOHOUSEKEEPING`, `EXPORT`, `IMPORT`, `REROUTEMSGS`, `SETNEXTMESSAGENUMBER`, `SHOWRMSPOLL`, and `UH` as having no terminal handler. `MHEARD <port> CLEAR`, `LINKS RESET`, `NODES ADD`, `NODES DEL`, and `ROUTES <call> <port> <quality>` remain deferred.
