@@ -12,6 +12,7 @@
 defined('ABSPATH') || exit;
 
 require_once __DIR__ . '/class-cm-fido-axip-spool-control.php';
+require_once __DIR__ . '/class-cm-fido-packet-report.php';
 
 final class CM_FIDO_Packet_Bulletins
 {
@@ -289,6 +290,9 @@ final class CM_FIDO_Packet_Bulletins
 
     public static function add_admin_menu(): void
     {
+        add_submenu_page(CM_FIDO_Settings::PAGE_SLUG, __('Packet Report', 'cm-fido'),
+            __('Packet Report', 'cm-fido'), 'manage_options', 'cm-fido-packet-report',
+            [CM_FIDO_Packet_Report::class, 'render']);
         add_submenu_page(
             CM_FIDO_Settings::PAGE_SLUG,
             __('Fido Packet Bulletin Quarantine', 'cm-fido'),
