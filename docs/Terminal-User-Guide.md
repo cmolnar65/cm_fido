@@ -200,3 +200,14 @@ Enter the digital subject, the radiogram with both BT separators, and then
 and `LD` lists locally delivered traffic. `DT n` accepts traffic for local
 delivery. Use `D n` after confirming local delivery. Use the WordPress NTS
 Traffic page to release a radiogram to FBB or record an undeliverable outcome.
+
+Use the WordPress NTS Traffic detail page to record delivery attempts,
+confirmed delivery details, or an accepted handoff to another net. Record the
+accepting station, circuit or net, mode, and actual UTC time for a handoff.
+An accepted handoff closes waiting packet relay and leaves any active FBB
+transfer alone.
+
+The detail page shows HX instructions and can link an operator-entered service
+radiogram to the original traffic. Verify the digital destination and address
+the service report to the original station of origin at the same precedence.
+Saving creates a review item. Release it separately from the NTS workspace.

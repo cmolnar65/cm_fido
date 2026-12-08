@@ -1064,6 +1064,7 @@ function cm_fido_axip_run(array $options): int
     $last_spool_cleanup = time() - CM_FIDO_AXIP_SPOOL_CLEANUP_INTERVAL;
     $next_log_cleanup = 0;
     $last_maintenance_tick = intdiv(time(), 10);
+    $nts_alert_cursor = 0;
     while (true) {
         $tcp->connectDue($peers, microtime(true));
         $read = array_column($sockets, 'socket');
@@ -1805,6 +1806,7 @@ function cm_fido_axip_run(array $options): int
         $tick = intdiv($now, 10);
         if ($tick > $last_maintenance_tick) {
             $last_maintenance_tick = $tick;
+            CM_FIDO_Packet_NTS_Operations::alertBatch($nts_alert_cursor, $now, $log_link_event);
             foreach ($peers as $callsign => &$peer) {
                 if ($peer['keepalive'] < 1 || $peer['endpoint'] === null || $now - $peer['last_keepalive'] < $peer['keepalive']) {
                     continue;

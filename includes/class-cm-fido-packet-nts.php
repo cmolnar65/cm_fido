@@ -64,23 +64,27 @@ final class CM_FIDO_Packet_NTS
         add_action('admin_menu', static function (): void {
             add_submenu_page(CM_FIDO_Settings::PAGE_SLUG, 'NTS Traffic', 'NTS Traffic', 'manage_options', 'cm-fido-nts', [self::class, 'page']);
         });
+        add_action('admin_init', [CM_FIDO_Packet_NTS_Operations::class, 'install']);
+        add_action('admin_notices', [CM_FIDO_Packet_NTS_Operations::class, 'notice']);
         add_action('admin_post_cm_fido_nts_action', [self::class, 'adminAction']);
     }
 
-    public static function rows(int $id = 0): array
+    public static function rows(int $id = 0, bool $attention = false, int $offset = 0): array
     {
         global $wpdb;
         $traffic = CM_FIDO_Packet_Bulletins::deferred_table();
         $queue = CM_FIDO_Packet_Bulletins::outgoing_table();
+        $filter = $attention && get_option('cm_fido_packet_nts_ops_schema') === '1'
+            ? ' AND ' . CM_FIDO_Packet_NTS_Operations::activeAlertCondition() : '';
         return (array) $wpdb->get_results($wpdb->prepare(
             "SELECT t.*,q.state AS relay_state,q.state_detail AS relay_detail,q.route_peer,q.sent_at
              FROM {$traffic} t LEFT JOIN {$queue} q ON q.bid_key=t.bid_key AND q.message_type='T'
-             WHERE t.message_type='T' AND (%d=0 OR t.id=%d)
-             ORDER BY t.received_at DESC,t.id DESC LIMIT 100", $id, $id
+             WHERE t.message_type='T' AND (%d=0 OR t.id=%d){$filter}
+             ORDER BY t.received_at DESC,t.id DESC LIMIT 100 OFFSET %d", $id, $id, $offset
         ));
     }
 
-    public static function originate(int $actor, string $address, string $subject, string $body)
+    public static function originate(int $actor, string $address, string $subject, string $body, int $serviceFor = 0)
     {
         global $wpdb;
         $profile = CM_FIDO_Packet_Users::terminal_profile($actor);
@@ -98,6 +102,23 @@ final class CM_FIDO_Packet_NTS
         if ($wpdb->query('START TRANSACTION') === false) {
             return new WP_Error('nts_storage', 'Unable to start traffic storage.');
         }
+        if ($serviceFor > 0) {
+            $original = $wpdb->get_row($wpdb->prepare(
+                'SELECT raw_message FROM ' . CM_FIDO_Packet_Bulletins::deferred_table() . " WHERE id=%d AND message_type='T' FOR UPDATE",
+                $serviceFor
+            ));
+            $reference = $original ? CM_FIDO_Packet_NTS_Operations::preamble($original->raw_message) : [];
+            $service = CM_FIDO_Packet_NTS_Operations::preamble($body);
+            $addressBlock = explode("\nBT", str_replace("\r", '', strtoupper($body)), 2)[0];
+            $addressLines = preg_split('/\n/', $addressBlock);
+            array_shift($addressLines);
+            if (empty($reference['origin']) || !preg_match('/^SVC +/i', $body)
+                || ($service['precedence'] ?? '') !== $reference['precedence']
+                || !preg_match('/\b' . preg_quote($reference['origin'], '/') . '\b/', implode("\n", $addressLines))) {
+                $wpdb->query('ROLLBACK');
+                return new WP_Error('nts_service_invalid', 'Use an SVC preamble with the original precedence and put the original station of origin in the addressee block.');
+            }
+        }
         $stored = $wpdb->insert(CM_FIDO_Packet_Bulletins::deferred_table(), [
             'bid_key' => $bid, 'message_type' => 'T', 'from_field' => $from,
             'to_field' => strtoupper($destination[1]), 'at_route' => strtoupper($destination[2]), 'subject' => $subject,
@@ -108,7 +129,9 @@ final class CM_FIDO_Packet_NTS
         if ($stored !== 1 || $wpdb->insert(CM_FIDO_Packet_Bulletins::bids_table(), [
             'bid_key' => $bid, 'message_type' => 'T', 'storage_type' => 'deferred', 'storage_id' => $id,
             'state' => 'deferred', 'received_at' => $now, 'updated_at' => $now,
-        ]) !== 1 || $wpdb->query('COMMIT') === false) {
+        ]) !== 1 || ($serviceFor > 0 && !CM_FIDO_Packet_NTS_Operations::record(
+            $serviceFor, $actor, 'service_draft', 'Service traffic #' . $id . ' · BID ' . $bid
+        )) || $wpdb->query('COMMIT') === false) {
             $wpdb->query('ROLLBACK');
             return new WP_Error('nts_storage', 'Traffic could not be stored.');
         }
@@ -244,13 +267,19 @@ final class CM_FIDO_Packet_NTS
         check_admin_referer('cm_fido_nts_action');
         $id = absint($_POST['id'] ?? 0);
         $operation = sanitize_key($_POST['operation'] ?? 'relay');
-        if ($operation === 'originate') {
+        if (in_array($operation, ['originate', 'service_draft'], true)) {
             $result = self::originate(get_current_user_id(), trim((string) wp_unslash($_POST['address'] ?? '')),
-                trim((string) wp_unslash($_POST['subject'] ?? '')), (string) wp_unslash($_POST['body'] ?? ''));
+                trim((string) wp_unslash($_POST['subject'] ?? '')), (string) wp_unslash($_POST['body'] ?? ''), $operation === 'service_draft' ? $id : 0);
             if (is_wp_error($result)) {
                 wp_die(esc_html($result->get_error_message()), '', ['response' => 400, 'back_link' => true]);
             }
             $ok = true;
+        } elseif (in_array($operation, ['handoff', 'cancel', 'attempt', 'filing', 'service_sent', 'delivered', 'undeliverable'], true)) {
+            $fields = [];
+            foreach (['occurred', 'note', 'station', 'mode', 'net'] as $field) {
+                $fields[$field] = isset($_POST[$field]) && is_string($_POST[$field]) ? wp_unslash($_POST[$field]) : '';
+            }
+            $ok = CM_FIDO_Packet_NTS_Operations::save($id, get_current_user_id(), $operation, $fields);
         } else {
             $ok = $operation === 'relay' ? self::release($id) : self::disposition($id, get_current_user_id(), $operation);
         }
@@ -264,6 +293,8 @@ final class CM_FIDO_Packet_NTS
             return;
         }
         $id = absint($_GET['traffic'] ?? 0);
+        $filterAlerts = !$id && !empty($_GET['attention']);
+        $page = $id ? 0 : min(1000000, absint($_GET['nts_page'] ?? 0));
         echo '<div class="wrap"><h1>NTS Traffic</h1>';
         if (isset($_GET['queued'])) {
             echo '<p>' . (absint($_GET['queued']) ? 'Traffic updated.' : 'Could not update this traffic. Check the routing address, message, and current state.') . '</p>';
@@ -278,17 +309,23 @@ final class CM_FIDO_Packet_NTS
             submit_button('Save for review');
             echo '</form></details>';
         }
-        foreach (self::rows($id) as $row) {
+        $rows = self::rows($id, $filterAlerts, $page * 100);
+        echo '<p><a href="' . esc_url(admin_url('admin.php?page=cm-fido-nts')) . '">All NTS traffic</a> · ';
+        echo '<a href="' . esc_url(admin_url('admin.php?page=cm-fido-nts&attention=1')) . '">Active alerts</a></p>';
+        if (!$rows) {
+            echo '<p>No traffic records in this view.</p>';
+        }
+        foreach ($rows as $row) {
             $url = add_query_arg(['page' => 'cm-fido-nts', 'traffic' => (int) $row->id], admin_url('admin.php'));
             echo '<p><a href="' . esc_url($url) . '">' . esc_html('#' . $row->id . ' ' . $row->subject) . '</a> ';
             $precedence = self::precedence((string) $row->raw_message);
             $outcome = $row->relay_state === 'sent'
                 ? ($row->relay_detail === 'remote_duplicate' ? 'peer reported duplicate BID' : 'relayed to ' . $row->route_peer)
-                : ($row->relay_state ?? $row->state);
+                : ($row->state === 'relayed_net' ? 'relayed on an alternate net' : ($row->relay_state ?? $row->state));
             $label = [0 => 'Precedence unverified', 1 => 'Routine', 2 => 'Certified', 3 => 'Welfare', 4 => 'Priority', 5 => 'Emergency'][$precedence];
             $destination = explode('@', $row->to_field, 2)[0] . '@' . $row->at_route;
             $attention = in_array($precedence, [4, 5], true) && $row->relay_state !== 'sent'
-                && !in_array($row->state, ['delivered', 'undeliverable'], true);
+                && !in_array($row->state, ['delivered', 'undeliverable', 'relayed_net', 'cancelled'], true);
             echo esc_html($destination . ' — ' . $label . ' — ' . $outcome);
             if ($attention) {
                 echo ' <strong>Operator attention</strong>';
@@ -302,7 +339,6 @@ final class CM_FIDO_Packet_NTS
                 echo '<pre style="white-space:pre-wrap">' . esc_html((string) $row->raw_message) . '</pre>';
                 $actions = $row->relay_state !== null ? [] : match ($row->state) {
                     'pending' => ['relay' => 'Queue for relay', 'local_delivery' => 'Accept for local delivery'],
-                    'local_delivery' => ['delivered' => 'Record confirmed delivery', 'undeliverable' => 'Record as undeliverable'],
                     default => [],
                 };
                 if ($actions) {
@@ -314,6 +350,16 @@ final class CM_FIDO_Packet_NTS
                     }
                     echo '</form>';
                 }
+                CM_FIDO_Packet_NTS_Operations::render($row);
+            }
+        }
+        if (!$id) {
+            $paging = ['page' => 'cm-fido-nts', 'attention' => (int) $filterAlerts];
+            if ($page > 0) {
+                echo '<a href="' . esc_url(add_query_arg($paging + ['nts_page' => $page - 1], admin_url('admin.php'))) . '">Newer records</a> ';
+            }
+            if (count($rows) === 100) {
+                echo '<a href="' . esc_url(add_query_arg($paging + ['nts_page' => $page + 1], admin_url('admin.php'))) . '">Older records</a>';
             }
         }
         echo '</div>';

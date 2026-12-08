@@ -921,7 +921,11 @@ final class CM_FIDO_AX25_FBB_Forwarder
             }
             return $updated === 1;
         }
-        return $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), ['state' => 'in_transfer', 'state_detail' => 'fbb_transfer_started', 'updated_at' => current_time('mysql', true)], ['id' => (int) $row->id, 'state' => 'ready_route', 'route_peer' => (string) $row->route_peer, 'route_target' => (string) $row->route_target]) === 1;
+        $claimed = $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), ['state' => 'in_transfer', 'state_detail' => 'fbb_transfer_started', 'updated_at' => current_time('mysql', true)], ['id' => (int) $row->id, 'state' => 'ready_route', 'route_peer' => (string) $row->route_peer, 'route_target' => (string) $row->route_target]) === 1;
+        if ($claimed && ($row->message_type ?? '') === 'T') {
+            $row->nts_claimed = true;
+        }
+        return $claimed;
     }
 
     private function finishMessage(string $peer, array $state, string $detail): void
@@ -953,7 +957,12 @@ final class CM_FIDO_AX25_FBB_Forwarder
         if (isset($row->delivery_peer)) {
             $this->updateBulletinDelivery($row, $changes, isset($row->delivery_claim) ? 'in_transfer' : 'ready_route');
         } else {
-            $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), $changes, ['id' => (int) $row->id]);
+            $where = ['id' => (int) $row->id];
+            if (($row->message_type ?? '') === 'T') {
+                $where['state'] = !empty($row->nts_claimed) ? 'in_transfer' : 'ready_route';
+                $where['route_peer'] = (string) $row->route_peer;
+            }
+            $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), $changes, $where);
         }
     }
 

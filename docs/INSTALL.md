@@ -446,3 +446,16 @@ and traffic-handler coverage have been verified.
 zero. It applies to locally confirmed delivery and positive FBB relay
 acknowledgments. Unresolved traffic and remote duplicate responses remain
 available for review.
+
+Open WordPress administration after updating so the NTS operator-history table
+can be installed, then restart the AX/IP worker. Pending traffic is scanned in
+batches on its maintenance tick. Check **NTS Traffic → Active alerts** and the
+AX/IP journal for `packet_nts_operator_alert`. The journal contains only the
+local record number, alert type, precedence and UTC deadline. Alerts are
+visible in WordPress and the existing worker log destination.
+
+Enter the verified filing time in UTC to calculate the end-to-end and HXB
+deadlines. The local relay timer starts at receipt. An attempted delivery
+satisfies that timer and leaves the end-to-end deadline active. The published
+ARRL Priority timing table and its relay footnote differ. Fido uses the earlier
+two-hour alert. Alerts leave the disposition to the traffic handler.
