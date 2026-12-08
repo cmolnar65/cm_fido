@@ -242,15 +242,25 @@ final class CM_FIDO_Packet_Users
             if ($message && self::owns_personal_message($message, get_current_user_id())) {
                 self::mark_personal_read(get_current_user_id(), (int) $message->id);
             }
-            status_header($route === 'packet-personal-message' && !$message ? 404 : 200);
+            $show_all_outgoing = current_user_can('manage_options') && ($_GET['outbox_view'] ?? '') === 'all';
+            $outgoing_page = max(1, absint($_GET['outbox_page'] ?? 1));
+            $show_outgoing_message = $route === 'packet-personal' && isset($_GET['outgoing']);
+            if ($show_outgoing_message) {
+                $outgoing_id = is_scalar($_GET['outgoing']) ? absint($_GET['outgoing']) : 0;
+                $message = self::outgoing_personal_message($outgoing_id, $show_all_outgoing);
+            }
+            $show_message = $route === 'packet-personal-message' || $show_outgoing_message;
+            status_header($show_message && !$message ? 404 : 200);
             nocache_headers();
             CM_FIDO_Page_Layout::header();
             if ($route === 'packet-personal-message') {
                 self::render_personal_message($message, $show_all_personal);
             } elseif ($route === 'packet-personal-compose') {
                 self::render_personal_compose();
+            } elseif ($show_outgoing_message) {
+                self::render_outgoing_personal_message($message, $show_all_personal, $show_all_outgoing, $outgoing_page);
             } else {
-                self::render_personal_inbox($show_all_personal);
+                self::render_personal_inbox($show_all_personal, $show_all_outgoing, $outgoing_page);
             }
             CM_FIDO_Page_Layout::footer();
             exit;
@@ -443,7 +453,7 @@ final class CM_FIDO_Packet_Users
         return get_date_from_gmt($received_at, get_option('date_format') . ' ' . get_option('time_format'));
     }
 
-    private static function render_personal_inbox(bool $show_all = false): void
+    private static function render_personal_inbox(bool $show_all, bool $show_all_outgoing, int $outgoing_page): void
     {
         global $wpdb;
         $table = CM_FIDO_Packet_Bulletins::deferred_table();
@@ -509,23 +519,156 @@ final class CM_FIDO_Packet_Users
             if ($pages > 1) {
                 echo '<nav class="cm-fido-echo-message-navigation" aria-label="' . esc_attr__('Personal Mail pages', 'cm-fido') . '">';
                 if ($page > 1) {
-                    $newer_url = add_query_arg('paged', $page - 1, home_url('/cm-fido/packet/personal/'));
-                    if ($show_all) {
-                        $newer_url = add_query_arg('view', 'all', $newer_url);
-                    }
+                    $newer_url = add_query_arg('paged', $page - 1, self::personal_outbox_url($show_all, $show_all_outgoing, $outgoing_page));
                     echo '<a class="cm-fido-mail-button" href="' . esc_url($newer_url) . '">' . esc_html__('← Newer messages', 'cm-fido') . '</a>';
                 }
                 if ($page < $pages) {
-                    $older_url = add_query_arg('paged', $page + 1, home_url('/cm-fido/packet/personal/'));
-                    if ($show_all) {
-                        $older_url = add_query_arg('view', 'all', $older_url);
-                    }
+                    $older_url = add_query_arg('paged', $page + 1, self::personal_outbox_url($show_all, $show_all_outgoing, $outgoing_page));
                     echo '<a class="cm-fido-mail-button" href="' . esc_url($older_url) . '">' . esc_html__('Older messages →', 'cm-fido') . '</a>';
                 }
                 echo '</nav>';
             }
         }
+        self::render_personal_outbox($show_all, $show_all_outgoing, $outgoing_page);
         echo '</main>';
+    }
+
+    private static function outgoing_personal_scope(bool $show_all): string
+    {
+        global $wpdb;
+        return $show_all && current_user_can('manage_options')
+            ? "message_type='P'"
+            : $wpdb->prepare("message_type='P' AND from_user_id=%d", get_current_user_id());
+    }
+
+    private static function outgoing_personal_message(int $message_id, bool $show_all): ?object
+    {
+        global $wpdb;
+        $table = CM_FIDO_Packet_Bulletins::outgoing_table();
+        $scope = self::outgoing_personal_scope($show_all);
+        return $wpdb->get_row($wpdb->prepare(
+            "SELECT * FROM {$table} WHERE {$scope} AND id=%d LIMIT 1",
+            $message_id
+        ));
+    }
+
+    private static function personal_outbox_url(bool $show_all_incoming, bool $show_all_outgoing, int $page = 1): string
+    {
+        $args = [];
+        if ($show_all_incoming) {
+            $args['view'] = 'all';
+        }
+        if ($show_all_outgoing) {
+            $args['outbox_view'] = 'all';
+        }
+        if ($page > 1) {
+            $args['outbox_page'] = $page;
+        }
+        return add_query_arg($args, home_url('/cm-fido/packet/personal/'));
+    }
+
+    private static function outgoing_personal_status(object $row): string
+    {
+        $labels = [
+            'pending_mapping' => __('Awaiting recipient mapping', 'cm-fido'),
+            'ready_local' => __('Queued for local delivery', 'cm-fido'),
+            'awaiting_route' => __('Awaiting route', 'cm-fido'),
+            'ready_route' => __('Queued for forwarding', 'cm-fido'),
+            'in_transfer' => __('In transfer', 'cm-fido'),
+            'deferred' => __('Deferred', 'cm-fido'),
+            'sent' => __('Sent', 'cm-fido'),
+            'failed' => __('Failed', 'cm-fido'),
+        ];
+        if ($row->state === 'sent' && $row->state_detail === 'delivered_local') {
+            return __('Delivered locally', 'cm-fido');
+        }
+        return $labels[$row->state] ?? (string) $row->state;
+    }
+
+    private static function render_personal_outbox(bool $show_all_incoming, bool $show_all, int $page): void
+    {
+        global $wpdb;
+        $table = CM_FIDO_Packet_Bulletins::outgoing_table();
+        $scope = self::outgoing_personal_scope($show_all);
+        $per_page = 10;
+        $pages = max(1, (int) ceil((int) $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE {$scope}") / $per_page));
+        $page = min($page, $pages);
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT id,from_callsign,to_callsign,subject,state,state_detail,created_at,sent_at
+             FROM {$table} WHERE {$scope} ORDER BY COALESCE(sent_at,created_at) DESC,id DESC LIMIT %d OFFSET %d",
+            $per_page, ($page - 1) * $per_page
+        ));
+        $url = self::personal_outbox_url($show_all_incoming, $show_all, $page);
+        echo '<section class="cm-fido-outbox" id="packet-personal-outbox"><h2>' . esc_html__('Sent and queued messages', 'cm-fido') . '</h2>';
+        if (current_user_can('manage_options')) {
+            $switch_url = self::personal_outbox_url($show_all_incoming, !$show_all);
+            echo '<p><a class="cm-fido-mail-button" href="' . esc_url($switch_url . '#packet-personal-outbox') . '">'
+                . esc_html($show_all ? __('My outgoing personal mail', 'cm-fido') : __('See all outgoing personal mail', 'cm-fido')) . '</a></p>';
+        }
+        if (!$rows) {
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('No outgoing Personal Mail yet.', 'cm-fido') . '</div></section>';
+            return;
+        }
+        echo '<ul class="cm-fido-message-list">';
+        foreach ($rows as $row) {
+            $subject = $row->subject !== '' ? (string) $row->subject : __('(no subject)', 'cm-fido');
+            $message_url = add_query_arg('outgoing', (int) $row->id, $url);
+            $address = $show_all
+                ? sprintf(__('From %1$s to %2$s', 'cm-fido'), $row->from_callsign, $row->to_callsign)
+                : sprintf(__('To %s', 'cm-fido'), $row->to_callsign);
+            echo '<li class="cm-fido-message-row cm-fido-outbox-row"><div class="cm-fido-message-summary">';
+            echo '<span class="cm-fido-field-label">' . esc_html($address) . '</span><a class="cm-fido-message-subject" href="'
+                . esc_url($message_url) . '">' . esc_html($subject) . '</a><p>' . esc_html(self::outgoing_personal_status($row)) . '</p></div>';
+            echo '<div class="cm-fido-message-date">' . esc_html(self::personal_received_date((string) ($row->sent_at ?: $row->created_at))) . '</div></li>';
+        }
+        echo '</ul>';
+        if ($pages > 1) {
+            echo '<nav class="cm-fido-echo-message-navigation" aria-label="' . esc_attr__('Outgoing Personal Mail pages', 'cm-fido') . '">';
+            if ($page > 1) {
+                $newer_url = self::personal_outbox_url($show_all_incoming, $show_all, $page - 1);
+                echo '<a class="cm-fido-mail-button" href="' . esc_url($newer_url . '#packet-personal-outbox') . '">' . esc_html__('← Newer messages', 'cm-fido') . '</a>';
+            }
+            if ($page < $pages) {
+                $older_url = self::personal_outbox_url($show_all_incoming, $show_all, $page + 1);
+                echo '<a class="cm-fido-mail-button" href="' . esc_url($older_url . '#packet-personal-outbox') . '">' . esc_html__('Older messages →', 'cm-fido') . '</a>';
+            }
+            echo '</nav>';
+        }
+        echo '</section>';
+    }
+
+    private static function render_outgoing_personal_message(?object $message, bool $show_all_incoming, bool $show_all, int $page): void
+    {
+        $url = self::personal_outbox_url($show_all_incoming, $show_all, $page);
+        echo '<main class="cm-fido-netmail cm-fido-packet-personal"><a class="cm-fido-mail-back" href="'
+            . esc_url($url . '#packet-personal-outbox') . '">← ' . esc_html__('Back to sent and queued messages', 'cm-fido') . '</a>';
+        if (!$message) {
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('That Personal Mail message is not available.', 'cm-fido') . '</div></main>';
+            return;
+        }
+        $subject = $message->subject !== '' ? (string) $message->subject : __('(no subject)', 'cm-fido');
+        echo '<article class="cm-fido-message-card"><header class="cm-fido-message-header"><div><p class="cm-fido-message-eyebrow">'
+            . esc_html__('Outgoing packet Personal Mail', 'cm-fido') . '</p><h1>' . esc_html($subject) . '</h1></div>';
+        echo '<span class="cm-fido-mail-badge">' . esc_html(self::outgoing_personal_status($message)) . '</span></header>';
+        $fields = [
+            __('From', 'cm-fido') => (string) $message->from_callsign,
+            __('To', 'cm-fido') => (string) $message->to_callsign,
+            __('Home BBS', 'cm-fido') => (string) $message->route_target,
+            __('Forwarding partner', 'cm-fido') => (string) $message->route_peer,
+            __('Created', 'cm-fido') => self::personal_received_date((string) $message->created_at),
+            __('Sent', 'cm-fido') => self::personal_received_date((string) $message->sent_at),
+        ];
+        echo '<dl class="cm-fido-message-meta">';
+        foreach ($fields as $label => $value) {
+            if ($value !== '') {
+                echo '<div><dt>' . esc_html($label) . '</dt><dd>' . esc_html($value) . '</dd></div>';
+            }
+        }
+        echo '</dl>';
+        if ($message->last_error !== '') {
+            echo '<p class="cm-fido-outbox-error">' . esc_html((string) $message->last_error) . '</p>';
+        }
+        echo '<div class="cm-fido-message-body">' . esc_html(self::personal_message_body((string) $message->raw_message)) . '</div></article></main>';
     }
 
     private static function render_personal_message(?object $message, bool $show_admin_all = false): void
