@@ -1725,6 +1725,53 @@ function cm_fido_axip_run(array $options): int
             }
         }
         if ($now - $last_snapshot >= 2) {
+            $request = CM_FIDO_Packet_Sysop::pendingNodeAction();
+            if (is_array($request)) {
+                $actor = (int) ($request['user'] ?? 0);
+                $action = (string) ($request['action'] ?? '');
+                $peer = (string) ($request['peer'] ?? '');
+                $result = 'Port 1 action expired or sysop access was revoked.';
+                if ($now - (int) ($request['time'] ?? 0) <= 30 && CM_FIDO_Packet_Terminal_Data::isSysop($actor)) {
+                    if ($action === 'reset') {
+                        $busy = $fbb_forwarder->activePeers() + $netrom_inbound->peers() + $unavailable_tcp;
+                        if ($terminal_bridge !== null) {
+                            $busy += $terminal_bridge->reservedPeers();
+                        }
+                        foreach ($application_logins as $application_login) {
+                            $busy += $application_login->forwardingPeers();
+                        }
+                        $reset = 0;
+                        $skipped = 0;
+                        foreach ($peer_calls as $call) {
+                            if (!$link_engine->isConnected($call)) {
+                                continue;
+                            }
+                            if (isset($busy[$call]) || $fbb_forwarder->usesNetrom($call) || $fbb_receiver->hasActiveConversation($call)
+                                || !$link_engine->disconnectPeer($call, $send_link_frame, $log_link_event, true)) {
+                                ++$skipped;
+                            } else {
+                                ++$reset;
+                            }
+                        }
+                        $result = "Disconnect requested on $reset idle Port 1 links. Skipped $skipped busy or unavailable links.";
+                    } elseif ($action === 'delete') {
+                        $call = (string) $request['call'];
+                        $removed = $route_engine->deleteNode($call);
+                        $removedInp3 = $transit !== null && $transit->deleteNode($call);
+                        $result = $removed || $removedInp3 ? 'Node removed.' : 'Node was not present.';
+                    } elseif (isset($peers[$peer]) && $action === 'add') {
+                        $result = $route_engine->addManualNode((string) $request['call'], (string) $request['alias'], $peer, (int) $request['quality'])
+                            ? 'Manual node added.' : 'Could not add the node.';
+                    } elseif (isset($peers[$peer]) && $action === 'quality' && (int) $request['quality'] >= 0 && (int) $request['quality'] <= 255) {
+                        $route_engine->setNeighbourQuality($peer, (int) $request['quality']);
+                        $result = "Port 1 route quality updated for $peer.";
+                    } else {
+                        $result = 'An enabled Port 1 MAP neighbour is required.';
+                    }
+                }
+                CM_FIDO_Packet_Sysop::finishNodeAction($request, $result, $now);
+                $log_link_event(['event' => 'packet_sysop_node_action', 'action' => $action, 'user_id' => $actor, 'result' => $result]);
+            }
             $route_engine->expire($now);
             $link_engine->publish($peers, $listener_ports, $route_engine->peerMetrics($peers), $route_engine->nodeEntries(), array_values($heard));
             $last_snapshot = $now;

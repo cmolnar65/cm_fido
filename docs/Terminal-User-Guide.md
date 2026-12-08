@@ -151,7 +151,7 @@ The draft body accepts UTF-8 and is limited to 16,000 bytes. If delivery status 
 
 ## Sysop commands
 
-These commands require an account with WordPress administrator access. The BBS commands also require an approved linked packet profile.
+These commands require an account with WordPress administrator access. The BBS and Node maintenance commands also require an approved linked packet profile.
 
 | Menu | Command | What it does |
 | --- | --- | --- |
@@ -163,4 +163,30 @@ These commands require an account with WordPress administrator access. The BBS c
 
 In either sysop mailbox view, use `L` to list the next 20 messages and `R n` to read a message. These views are read-only. `NETMAIL` returns to your own inbox.
 
-BBS help also identifies `DOHOUSEKEEPING`, `EXPORT`, `IMPORT`, `REROUTEMSGS`, `SETNEXTMESSAGENUMBER`, `SHOWRMSPOLL`, and `UH` as having no terminal handler. `MHEARD <port> CLEAR`, `LINKS RESET`, `NODES ADD`, `NODES DEL`, and `ROUTES <call> <port> <quality>` remain deferred.
+### BBS maintenance
+
+| Command | What it does |
+| --- | --- |
+| `DOHOUSEKEEPING` | Responds `Not Enabled`. |
+| `EXPORT number filename` | Export a bulletin from the selected `AREA` to a new BPQ text file. |
+| `IMPORT filename` | Import BPQ `SB` bulletins into existing enabled areas. The import preserves the BID and bypasses duplicate BIDs. Archive imports are local and do not forward automatically. |
+| `REROUTEMSGS` | Re-evaluate the pending packet outbox and bulletin delivery routes. |
+| `SETNEXTMESSAGENUMBER [area] number` | Advance an enabled area's next bulletin number. Omitting the area uses the selected `AREA`. |
+| `SHOWRMSPOLL` | Show imported approved users flagged for Poll RMS. CMS polling remains inactive. |
+| `UH ALL` / `UH id [id ...]` | Release held outbound messages or partner deliveries by outgoing queue ID. An explicit FBB refusal (`FS R` or `FS E`) places the affected delivery on hold. |
+
+Archive filenames are resolved within the sysop exchange directory, which defaults to `/var/lib/cm-fido-packet/exchange`. Use regular files of up to 1 MiB. `EXPORT` refuses an existing filename. `IMPORT` accepts up to 50 bulletins per file.
+
+### Node maintenance
+
+Enter `SYSOP` from the Node prompt for syntax. Use `SYSOP STATUS` to see the most recent queued Port 1 operation's result.
+
+| Command | What it does |
+| --- | --- |
+| `MHEARD port CLEAR` | Clear the terminal heard list for an enabled port. Historical logs remain available. |
+| `LINKS RESET` | Ask Port 1 to disconnect idle MAP links. Active forwarding, terminal sessions, and pending AX.25 transmissions are skipped. |
+| `NODES ADD [alias:]call quality neighbour 1` | Add a live NET/ROM node via an enabled Port 1 MAP neighbour. |
+| `NODES DEL call` | Remove a live node. Later advertisements can teach the route again. |
+| `ROUTES call 1 quality` | Override the live quality of a Port 1 MAP neighbour. Quality 0 suppresses its learned candidates. |
+
+Node and quality changes apply to the running Port 1 worker and reset on restart. BBS and Node maintenance help is shown only to sysops.

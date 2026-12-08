@@ -19,6 +19,7 @@ final class CM_FIDO_NETROM_Route_Engine
     private $peers = [];
     private $trafficFrames = [];
     private $routeRevision = 0;
+    private array $qualityOverrides = [];
 
     public function __construct(string $localCall, int $portQuality, int $minimumQuality = 85, int $nodesIntervalMinutes = 15, int $obsolescence = 5, string $localAlias = '')
     {
@@ -53,15 +54,16 @@ final class CM_FIDO_NETROM_Route_Engine
         $now = time();
         $this->peers[$peerCall]['last_nodes_heard'] = $now;
         $this->peers[$peerCall]['remote_quality'] = $this->peers[$peerCall]['remote_quality'] ?? null;
-        $this->peers[$peerCall]['route_quality'] = $this->portQuality > 0 ? $this->portQuality : null;
+        $portQuality = $this->qualityOverrides[$peerCall] ?? $this->portQuality;
+        $this->peers[$peerCall]['route_quality'] = $portQuality > 0 ? $portQuality : null;
         $this->peers[$peerCall]['broadcasts_received'] = (int) ($this->peers[$peerCall]['broadcasts_received'] ?? 0) + 1;
 
-        if ($this->portQuality > 0 && $this->portQuality >= $this->minimumQuality) {
+        if ($portQuality > 0 && $portQuality >= $this->minimumQuality) {
             $this->storeRoute($peerCall, $peerCall, [
                 'alias' => self::decodeAlias(substr($payload, 1, 6)),
                 'next_hop' => $peerCall,
-                'advertised_quality' => $this->portQuality,
-                'quality' => $this->portQuality,
+                'advertised_quality' => $portQuality,
+                'quality' => $portQuality,
                 'last_heard' => $now,
             ]);
         }
@@ -91,14 +93,14 @@ final class CM_FIDO_NETROM_Route_Engine
 
             // A next hop of our own callsign would route the learned path back
             // into us. Keep the advertisement out of our candidate table.
-            if ($nextHop === $this->localCall || $this->portQuality === 0) {
+            if ($nextHop === $this->localCall || $portQuality === 0) {
                 continue;
             }
 
             if ($advertisedQuality === 255) {
                 $advertisedQuality = 254;
             }
-            $effectiveQuality = (int) floor((($this->portQuality * $advertisedQuality) + 128) / 256);
+            $effectiveQuality = (int) floor((($portQuality * $advertisedQuality) + 128) / 256);
             if ($effectiveQuality < $this->minimumQuality || $effectiveQuality < 1) {
                 continue;
             }
@@ -141,7 +143,7 @@ final class CM_FIDO_NETROM_Route_Engine
         $maxAge = $this->nodesInterval * $this->obsolescence;
         foreach ($this->routes as $destination => &$candidates) {
             foreach ($candidates as $peer => $route) {
-                if ($now - (int) ($route['last_heard'] ?? 0) >= $maxAge) {
+                if (empty($route['manual']) && $now - (int) ($route['last_heard'] ?? 0) >= $maxAge) {
                     unset($candidates[$peer]);
                     $this->routeRevision++;
                 }
@@ -335,9 +337,58 @@ final class CM_FIDO_NETROM_Route_Engine
         return $fragments;
     }
 
+    public function addManualNode(string $destination, string $alias, string $peer, int $quality): bool
+    {
+        if ($destination === $this->localCall || self::normalizeCall($destination) !== $destination
+            || self::normalizeCall($peer) !== $peer || $quality < 1 || $quality > 255) {
+            return false;
+        }
+        $this->storeRoute($destination, $peer, [
+            'alias' => $alias, 'next_hop' => $peer, 'advertised_quality' => $quality,
+            'quality' => $quality, 'last_heard' => time(), 'manual' => true,
+        ]);
+        return true;
+    }
+
+    public function deleteNode(string $call): bool
+    {
+        if (!isset($this->routes[$call]) && !isset($this->trafficFrames[$call])) {
+            return false;
+        }
+        unset($this->routes[$call], $this->trafficFrames[$call]);
+        ++$this->routeRevision;
+        return true;
+    }
+
+    public function setNeighbourQuality(string $peer, int $quality): void
+    {
+        $this->qualityOverrides[$peer] = $quality;
+        $this->peers[$peer]['route_quality'] = $quality;
+        foreach ($this->routes as $destination => $candidates) {
+            $route = $candidates[$peer] ?? null;
+            if ($route === null || !empty($route['manual'])) {
+                continue;
+            }
+            $effective = $destination === $peer ? $quality
+                : intdiv($quality * (int) $route['advertised_quality'] + 128, 256);
+            if ($effective < max(1, $this->minimumQuality)) {
+                unset($this->routes[$destination][$peer]);
+                if ($this->routes[$destination] === []) {
+                    unset($this->routes[$destination]);
+                }
+            } else {
+                $this->routes[$destination][$peer]['quality'] = $effective;
+            }
+        }
+        ++$this->routeRevision;
+    }
+
     private function storeRoute(string $destination, string $peer, array $route): void
     {
         $previous = $this->routes[$destination][$peer] ?? null;
+        if (!empty($previous['manual']) && empty($route['manual'])) {
+            return;
+        }
         $route['observations'] = (int) ($previous['observations'] ?? 0) + 1;
         $changed = !is_array($previous);
         foreach (['alias', 'next_hop', 'advertised_quality', 'quality'] as $key) {

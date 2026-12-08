@@ -495,6 +495,9 @@ final class CM_FIDO_Packet_Terminal_Session
             case '?':
             case 'HELP':
                 $this->printLine(self::NODE_HELP);
+                if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
+                    $this->printLine('SYSOP - Show node maintenance commands');
+                }
                 $this->printLine('MHEARD port [callsign pattern] shows elapsed time. MHU port [callsign pattern] shows UTC.');
                 $this->printLine('MON port monitors frame headers on Port 1 or a KISS port. MON OFF stops monitoring.');
                 $this->printLine('UNPROTO port [destination[,digipeaters]] sends UI frames on an enabled KISS port.');
@@ -530,10 +533,18 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('Monitoring Port ' . $this->textMonitorPort . ' in UTC. Use MON OFF to stop.');
                 }
                 return;
+            case 'SYSOP':
+                $this->printLine(CM_FIDO_Packet_Sysop::node($this->userId, $command, $argument, $this->station) ?? '');
+                return;
             case 'NODES':
             case 'LINKS':
             case 'ROUTES':
             case 'STATS':
+                $maintenance = CM_FIDO_Packet_Sysop::node($this->userId, $command, $argument, $this->station);
+                if ($maintenance !== null) {
+                    $this->printLine($maintenance);
+                    return;
+                }
                 if (!CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
                     $this->printLine('Sign in as an approved linked packet user.');
                 } else {
@@ -542,6 +553,11 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             case 'MHEARD':
             case 'MHU':
+                $maintenance = CM_FIDO_Packet_Sysop::node($this->userId, $command, $argument, $this->station);
+                if ($maintenance !== null) {
+                    $this->printLine($maintenance);
+                    return;
+                }
                 $this->printLine(CM_FIDO_Packet_Users::terminal_profile($this->userId)
                     ? CM_FIDO_Packet_Terminal_Data::heard($command, $argument, [
                         1 => ['enabled' => !empty($this->station['mheard']), 'path' => (string) ($this->station['status_path'] ?? '')],
@@ -1101,7 +1117,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printLine('CMS and RMS support are deferred.');
                 return;
         }
-        $sysop = CM_FIDO_Packet_Terminal_Data::sysop($this->userId, $command, $argument);
+        $sysop = CM_FIDO_Packet_Terminal_Data::sysop($this->userId, $command, $argument, $this->bulletinArea);
         if ($sysop !== null) {
             $this->printLine($sysop);
             return;

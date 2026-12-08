@@ -333,6 +333,10 @@ Both features start off, including on cards with a previously saved DIGIFLAG or 
 3. Enable **Open mailbox over NET/ROM on the mapped node** if the peer presents its mailbox through NET/ROM, as in the verified JNOS setup. On N2NOV, the MAP is `N2NOV-7` and the imported partner is `N2NOV`. The circuit can reuse the node's connected AX.25 link. This option does not require enabling NET/ROM transit. For a direct AX.25 mailbox, leave the option off. A peer that opens at a node menu can receive the built-in `BBS` command, while a peer that presents a mailbox SID immediately can enter forwarding directly. The imported **Connect script** is stored for reference.
 4. Enable **Request reverse** to ask the partner for its queued mail. Set the forward and reverse intervals separately and confirm the allowed times in the WordPress site time zone. **Next poll due** shows the earlier eligible schedule. It can show a future time while the current attempt is still running. Active application sessions can defer a due poll. Direct AX.25 polling can reopen an idle peer link before entry. NET/ROM mailbox mode uses a separate circuit and leaves the underlying link available.
 
+### Optional terminal bulletin exchange
+
+For sysop `IMPORT` and `EXPORT`, create a private exchange directory owned by the account running the terminal worker. The default is `/var/lib/cm-fido-packet/exchange`. Set the absolute path with `CM_FIDO_PACKET_EXCHANGE_DIR` in `wp-config.php` if needed. Give write access only to accounts that maintain bulletin archives.
+
 ### Relay received packet bulletins
 
 Enable **Forward received bulletins** on each intended downstream forwarding card. The card must already be enabled for blocked FBB forwarding and list the bulletin area. An explicit distribution must match the partner's routing filters. A newly accepted bulletin keeps its original BID, carries the original body and routing lines, and adds one local `R:` hop. The ingress peer and partners already in the trace are skipped. Each destination has its own delivery and acknowledgment.

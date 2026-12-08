@@ -576,6 +576,7 @@ final class CM_FIDO_Packet_Users
             'ready_route' => __('Queued for forwarding', 'cm-fido'),
             'in_transfer' => __('In transfer', 'cm-fido'),
             'deferred' => __('Deferred', 'cm-fido'),
+            'held' => __('Held', 'cm-fido'),
             'sent' => __('Sent', 'cm-fido'),
             'failed' => __('Failed', 'cm-fido'),
         ];

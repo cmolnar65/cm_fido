@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/class-cm-fido-packet-sysop.php';
+require_once __DIR__ . '/class-cm-fido-packet-sysop-archive.php';
+
 /** Read the same Port 1 snapshot and packet mail stores used by WordPress. */
 final class CM_FIDO_Packet_Terminal_Data
 {
@@ -17,13 +20,16 @@ final class CM_FIDO_Packet_Terminal_Data
     public static function sysopHelp(): string
     {
         return "Sysop commands:\nFWD - Review forwarding partners\nEU callsign - Review packet user flags\n"
-            . "DOHOUSEKEEPING EXPORT IMPORT REROUTEMSGS SETNEXTMESSAGENUMBER SHOWRMSPOLL UH - no terminal handler";
+            . "DOHOUSEKEEPING - Not Enabled\nEXPORT number file - Export a bulletin in the selected AREA\nIMPORT file - Import a bulletin file\nREROUTEMSGS - Run a route refresh\nSETNEXTMESSAGENUMBER [area] number - Advance the area counter\nSHOWRMSPOLL - List imported RMS polling flags\nUH ALL or UH queue-ids - Release holds";
     }
 
-    public static function sysop(int $user, string $command, string $argument): ?string
+    public static function sysop(int $user, string $command, string $argument, string $area = ''): ?string
     {
-        if (!in_array($command, self::SYSOP_COMMANDS, true) || !self::isSysop($user)) {
+        if (!in_array($command, self::SYSOP_COMMANDS, true)) {
             return null;
+        }
+        if (!self::isSysop($user)) {
+            return 'Sysop access required.';
         }
         if ($command === 'FWD') {
             $rows = [];
@@ -51,7 +57,14 @@ final class CM_FIDO_Packet_Terminal_Data
             $summary = $enabled ? implode(' ', $enabled) : 'No enabled flags shown';
             return $profile->callsign . ': ' . $summary . "\nChange user flags in WordPress.";
         }
-        return 'This Sysop command has no terminal handler.';
+        return match ($command) {
+            'DOHOUSEKEEPING' => 'Not Enabled',
+            'REROUTEMSGS' => CM_FIDO_Packet_Sysop::reroute(),
+            'SETNEXTMESSAGENUMBER' => CM_FIDO_Packet_Sysop::nextNumber($area, $argument),
+            'SHOWRMSPOLL' => CM_FIDO_Packet_Sysop::rms(),
+            'UH' => CM_FIDO_Packet_Sysop::unhold($argument),
+            'EXPORT', 'IMPORT' => CM_FIDO_Packet_Sysop_Archive::run($command, $area, $argument),
+        };
     }
 
     private static function status(string $path): ?array
@@ -118,9 +131,10 @@ final class CM_FIDO_Packet_Terminal_Data
         });
         $rows = [];
         $now = time();
+        $cutoff = CM_FIDO_Packet_Sysop::heardCutoff($port);
         foreach ($peers as $peer) {
             $heard = strtotime((string) ($peer['last_heard'] ?? ''));
-            if ($heard === false || !fnmatch($pattern, (string) $peer['callsign'])) {
+            if ($heard === false || $heard <= $cutoff || !fnmatch($pattern, (string) $peer['callsign'])) {
                 continue;
             }
             $elapsed = max(0, $now - $heard);

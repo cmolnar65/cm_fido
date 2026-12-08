@@ -1,0 +1,183 @@
+<?php
+declare(strict_types=1);
+
+/** Packet terminal maintenance shared by the terminal and Port 1 worker. */
+final class CM_FIDO_Packet_Sysop
+{
+    public const NODE_REQUEST = 'cm_fido_packet_node_request';
+    public const NODE_RESULT = 'cm_fido_packet_node_result';
+    private const HEARD_CUTOFFS = 'cm_fido_packet_heard_cutoffs';
+    private const CALL = '[A-Z0-9]{1,6}(?:-(?:[1-9]|1[0-5]))?';
+
+    // The terminal and AX/IP worker can be long-lived processes with separate
+    // WordPress option caches. Read these cross-worker controls from the DB.
+    private static function read(string $key)
+    {
+        global $wpdb;
+        $value = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name=%s", $key));
+        return $value === null ? null : maybe_unserialize($value);
+    }
+
+    private static function write(string $key, $value, bool $once = false): bool
+    {
+        global $wpdb;
+        $sql = $once
+            ? "INSERT IGNORE INTO {$wpdb->options} (option_name,option_value,autoload) VALUES (%s,%s,'no')"
+            : "INSERT INTO {$wpdb->options} (option_name,option_value,autoload) VALUES (%s,%s,'no')
+               ON DUPLICATE KEY UPDATE option_value=VALUES(option_value)";
+        $result = $wpdb->query($wpdb->prepare($sql, $key, maybe_serialize($value)));
+        return $once ? $result === 1 : $result !== false;
+    }
+
+    public static function pendingNodeAction(): ?array
+    {
+        $request = self::read(self::NODE_REQUEST);
+        return is_array($request) ? $request : null;
+    }
+
+    public static function finishNodeAction(array $request, string $message, int $time): void
+    {
+        global $wpdb;
+        self::write(self::NODE_RESULT, ['message' => $message, 'time' => $time]);
+        $wpdb->query($wpdb->prepare(
+            "DELETE FROM {$wpdb->options} WHERE option_name=%s AND option_value=%s",
+            self::NODE_REQUEST, maybe_serialize($request)
+        ));
+    }
+
+    public static function heardCutoff(int $port): int
+    {
+        return (int) self::read(self::HEARD_CUTOFFS . '_' . $port);
+    }
+
+    public static function node(int $user, string $command, string $argument, array $station): ?string
+    {
+        $value = strtoupper(trim($argument));
+        if ($command === 'SYSOP') {
+            if (!CM_FIDO_Packet_Terminal_Data::isSysop($user)) {
+                return 'Sysop access required.';
+            }
+            if ($value === 'STATUS') {
+                if (self::pendingNodeAction() !== null) {
+                    return 'A Port 1 action is pending.';
+                }
+                $result = (array) self::read(self::NODE_RESULT);
+                return isset($result['message'], $result['time'])
+                    ? gmdate('Y-m-d H:i:s', (int) $result['time']) . ' UTC - ' . $result['message']
+                    : 'No Port 1 sysop result recorded.';
+            }
+            return "MHEARD port CLEAR\nLINKS RESET\nNODES ADD [alias:]call quality neighbour 1\nNODES DEL call\nROUTES call 1 quality\nSYSOP STATUS - Last Port 1 action";
+        }
+
+        $clear = $command === 'MHEARD' && preg_match('/^([1-9][0-9]{0,2}) +CLEAR$/D', $value, $match);
+        $reset = $command === 'LINKS' && $value === 'RESET';
+        $nodes = $command === 'NODES' && preg_match('/^(ADD|DEL)(?: |$)/D', $value);
+        $route = $command === 'ROUTES' && str_contains($value, ' ');
+        if (!$clear && !$reset && !$nodes && !$route) {
+            return null;
+        }
+        if (!CM_FIDO_Packet_Terminal_Data::isSysop($user)) {
+            return 'Sysop access required.';
+        }
+        if ($clear) {
+            $port = (int) $match[1];
+            $enabled = match ($port) {
+                1 => !empty($station['mheard']),
+                2 => !empty($station['port2_mheard']),
+                default => !empty(CM_FIDO_KISS_Port_Settings::ports()[$port]['enabled']),
+            };
+            if (!$enabled) {
+                return "MHEARD is unavailable on Port $port.";
+            }
+            $now = time();
+            return self::write(self::HEARD_CUTOFFS . '_' . $port, $now)
+                ? "Terminal heard list cleared on Port $port." : 'Could not clear the terminal heard list.';
+        }
+
+        $call = self::CALL;
+        if ($reset) {
+            $request = ['action' => 'reset'];
+        } elseif ($nodes && preg_match("/^ADD +(?:([A-Z0-9]{1,6}):)?($call) +([0-9]{1,3}) +($call) +1$/D", $value, $parts)
+            && (int) $parts[3] >= 1 && (int) $parts[3] <= 255) {
+            $request = ['action' => 'add', 'alias' => $parts[1], 'call' => $parts[2], 'quality' => (int) $parts[3], 'peer' => $parts[4]];
+        } elseif ($nodes && preg_match("/^DEL +($call)$/D", $value, $parts)) {
+            $request = ['action' => 'delete', 'call' => $parts[1]];
+        } elseif ($route && preg_match("/^($call) +1 +([0-9]{1,3})$/D", $value, $parts) && (int) $parts[2] <= 255) {
+            $request = ['action' => 'quality', 'peer' => $parts[1], 'quality' => (int) $parts[2]];
+        } else {
+            return 'Invalid Port 1 command. Use SYSOP for syntax.';
+        }
+
+        $request += ['user' => $user, 'time' => time()];
+        return self::write(self::NODE_REQUEST, $request, true)
+            ? 'Port 1 action queued. Use SYSOP STATUS for the result.'
+            : 'A Port 1 action is already pending. Use SYSOP STATUS.';
+    }
+
+    public static function reroute(): string
+    {
+        $count = CM_FIDO_Packet_Bulletins::process_outgoing_queue(true);
+        return sprintf('Routing pass processed %d queued messages.', $count);
+    }
+
+    public static function nextNumber(string $area, string $argument): string
+    {
+        global $wpdb;
+        if (!preg_match('/^(?:([A-Z0-9][A-Z0-9_.-]{0,63}) +)?([1-9][0-9]{0,9})$/iD', $argument, $parts)) {
+            return 'Use SETNEXTMESSAGENUMBER [area] number.';
+        }
+        $tag = strtoupper($parts[1] !== '' ? $parts[1] : $area);
+        if ($tag === '') {
+            return 'Select a bulletin AREA or supply an area tag.';
+        }
+        $number = (int) $parts[2];
+        $table = CM_FIDO_Packet_Bulletins::areas_table();
+        $changed = $wpdb->query($wpdb->prepare(
+            "UPDATE {$table} SET next_message_number=%d,updated_at=%s WHERE area_tag=%s AND enabled=1 AND next_message_number<%d",
+            $number, current_time('mysql', true), $tag, $number
+        ));
+        return $changed === 1 ? "$tag next bulletin number: $number." : 'Use an enabled area and a number above its current next number.';
+    }
+
+    public static function rms(): string
+    {
+        global $wpdb;
+        $table = CM_FIDO_BPQ_Import::users_table();
+        $calls = $wpdb->get_col("SELECT callsign_key FROM {$table} WHERE approved=1 AND (COALESCE(source_flags,0) & 16385)=16384 ORDER BY callsign_key LIMIT 200");
+        return "Imported Poll RMS flags (CMS polling inactive):\n" . ($calls ? implode(' ', $calls) : 'None.');
+    }
+
+    public static function unhold(string $argument): string
+    {
+        global $wpdb;
+        $value = strtoupper(trim($argument));
+        if ($value !== 'ALL' && !preg_match('/^[1-9][0-9]{0,9}(?: +[1-9][0-9]{0,9}){0,49}$/D', $value)) {
+            return 'Use UH ALL or UH followed by outgoing queue IDs.';
+        }
+        $ids = $value === 'ALL' ? '' : ' AND id IN (' . implode(',', array_map('intval', preg_split('/ +/', $value))) . ')';
+        $deliveries = CM_FIDO_Packet_Bulletins::bulletin_deliveries_table();
+        $outgoing = CM_FIDO_Packet_Bulletins::outgoing_table();
+        // Release held work for normal route evaluation. Leave in-flight,
+        // completed, expired, and quarantined messages outside this operation.
+        if ($wpdb->query('START TRANSACTION') === false) {
+            return 'Could not start the hold release.';
+        }
+        $messages = $wpdb->query($wpdb->prepare(
+            "UPDATE {$outgoing} SET state='awaiting_route',state_detail='',updated_at=%s WHERE state='held'{$ids}",
+            current_time('mysql', true)
+        ));
+        $deliveryIds = str_replace(' AND id IN', ' AND outgoing_id IN', $ids);
+        $partners = $wpdb->query($wpdb->prepare(
+            "UPDATE {$deliveries} SET state='deferred',state_detail='',claim_token='',updated_at=%s WHERE state='held'{$deliveryIds}",
+            current_time('mysql', true)
+        ));
+        if ($messages === false || $partners === false || $wpdb->query('COMMIT') === false) {
+            $wpdb->query('ROLLBACK');
+            return 'Could not release all selected holds.';
+        }
+        if ($messages || $partners) {
+            self::reroute();
+        }
+        return sprintf('Released %d held messages and %d held partner deliveries.', $messages, $partners);
+    }
+}

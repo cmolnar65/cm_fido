@@ -8,7 +8,7 @@ Newly received bulletins can be queued for matching downstream cards with **Forw
 
 ## Bulletin delivery housekeeping — deferred
 
-Add a configurable maximum queue age for pending deliveries to persistently unavailable peers. Expire the individual delivery without deleting the stored bulletin, its BID or routing history, or another partner's delivery record. Leave in-flight deliveries alone and keep expired deliveries from being recreated during reconciliation.
+Add a configurable maximum queue age for pending deliveries to persistently unavailable peers. Expire the individual delivery without deleting the stored bulletin, its BID or routing history, or another partner's delivery record. Leave in-flight deliveries alone and keep expired deliveries from being recreated during reconciliation. The terminal command `DOHOUSEKEEPING` responds `Not Enabled` until housekeeping is implemented.
 
 ## Other deferred packet-mail work
 
@@ -24,10 +24,3 @@ Revisit when there is a specific IPv4 host or subnet to reach across an AX.25 li
 Start with opt-in static IPv4-over-AX.25 datagram routing on Port 1. Confirm the packet peer, the destination prefix, the IPv4 next hop, and the return path before configuring routes. Consider dynamic AX.25 ARP, AMPRNet IP-in-IP (`44ENCAP`), and SNMP separately if needed.
 
 [LinBPQ gateway source](https://github.com/g8bpq/linbpq/blob/228047d76f410e13a564fb00787516f69b96ff44/IPCode.c)
-
-## Terminal sysop commands — on hold for review
-
-- **BBS:** Evaluate `DOHOUSEKEEPING`, `EXPORT`, `IMPORT`, `REROUTEMSGS`, `SETNEXTMESSAGENUMBER`, `SHOWRMSPOLL`, and `UH ALL` / `UH <message numbers>`. `FWD` and `EU <callsign>` are display-only. Changes to forwarding and user flags are made in WordPress.
-- **Node:** Evaluate `MHEARD <port> CLEAR`, `LINKS RESET`, `NODES ADD` / `NODES DEL`, and `ROUTES <call> <port> <quality>`.
-
-Implementation is on hold until the sysop commands have been reviewed and selected.

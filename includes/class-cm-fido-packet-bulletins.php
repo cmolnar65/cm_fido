@@ -65,12 +65,12 @@ final class CM_FIDO_Packet_Bulletins
     }
 
     /** Refresh routes and deliver ready local Personal Mail without network transfer. */
-    public static function process_outgoing_queue(): void
+    public static function process_outgoing_queue(bool $all = false): int
     {
         global $wpdb;
         $settings = get_option(CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Settings::defaults());
         if (!is_array($settings) || empty($settings['enable_packet_mail'])) {
-            return;
+            return 0;
         }
         self::backfill_bulletin_dates();
         $routes = class_exists('CM_FIDO_Packet_Mail_Settings')
@@ -88,12 +88,35 @@ final class CM_FIDO_Packet_Bulletins
             "UPDATE {$table} SET state='ready_route' WHERE message_type='B' AND state='in_transfer' AND updated_at<%s",
             $stale
         ));
-        $ids = $wpdb->get_col(
-            "SELECT id FROM {$table} WHERE state IN ('pending_mapping','ready_local','awaiting_route','ready_route','deferred') ORDER BY updated_at ASC,id ASC LIMIT 50"
-        );
-        foreach (is_array($ids) ? $ids : [] as $id) {
-            self::process_outgoing_message((int) $id, $routes);
+        $states = "('pending_mapping','ready_local','awaiting_route','ready_route','deferred')";
+        if (!$all) {
+            $ids = (array) $wpdb->get_col(
+                "SELECT id FROM {$table} WHERE state IN {$states} ORDER BY updated_at ASC,id ASC LIMIT 50"
+            );
+            foreach ($ids as $id) {
+                self::process_outgoing_message((int) $id, $routes);
+            }
+            return count($ids);
         }
+
+        $last = (int) $wpdb->get_var("SELECT MAX(id) FROM {$table}");
+        $cursor = 0;
+        $count = 0;
+        while ($cursor < $last) {
+            $ids = (array) $wpdb->get_col($wpdb->prepare(
+                "SELECT id FROM {$table} WHERE id>%d AND id<=%d AND state IN {$states} ORDER BY id LIMIT 50",
+                $cursor, $last
+            ));
+            if (!$ids) {
+                break;
+            }
+            foreach ($ids as $id) {
+                $cursor = (int) $id;
+                self::process_outgoing_message($cursor, $routes);
+                ++$count;
+            }
+        }
+        return $count;
     }
 
     /** Process one queue row under a lock; duplicate cron invocations are safe. */
@@ -1410,7 +1433,7 @@ final class CM_FIDO_Packet_Bulletins
     /** Queue lifecycle shared by Personal and bulletin sends. */
     public static function outgoing_states(): array
     {
-        return ['pending_mapping', 'ready_local', 'awaiting_route', 'ready_route', 'in_transfer', 'deferred', 'sent', 'failed'];
+        return ['pending_mapping', 'ready_local', 'awaiting_route', 'ready_route', 'in_transfer', 'deferred', 'held', 'sent', 'failed'];
     }
 
     /**

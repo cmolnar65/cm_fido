@@ -166,3 +166,20 @@ if (PHP_VERSION_ID < 80100) {
 }
 expect_same([$sync->invoke(null, $row, $relayRoutes), count($wpdb->deliveries[1]), $wpdb->deliveries[1]['K7EK']['state']],
     [true, 2, 'sent'], 'queue reconciliation does not duplicate a delivery or reset an acknowledged peer');
+
+$sessions = new ReflectionProperty($forwarder, 'sessions');
+if (PHP_VERSION_ID < 80100) {
+    $sessions->setAccessible(true);
+}
+$second = (object) ($wpdb->outbox['RELAY1'] + ['delivery_peer' => 'GB7RJJ']);
+foreach (['=' => 'deferred', 'E' => 'held'] as $reply => $expected) {
+    $sessions->setValue($forwarder, ['GB7RJJ-7' => [
+        'phase' => 'proposal_sent', 'message' => $second, 'buffer' => '',
+    ]]);
+    $forwarder->handleInformation('GB7RJJ-7', "FS $reply\r");
+    expect_same([$wpdb->deliveries[1]['GB7RJJ']['state'], $wpdb->deliveries[1]['K7EK']['state']],
+        [$expected, 'sent'], "FS $reply handles only its own delivery");
+    $sync->invoke(null, $row, $relayRoutes);
+    expect_same([$wpdb->deliveries[1]['GB7RJJ']['state']],
+        [$expected === 'held' ? 'held' : 'ready_route'], "FS $reply retains the correct retry policy");
+}

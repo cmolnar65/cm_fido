@@ -34,6 +34,19 @@ final class CM_FIDO_NETROM_Transit
         unset($this->inp3[$peer], $this->capable[$peer], $this->advertised[$peer], $this->next_advertisement[$peer]);
     }
 
+    public function deleteNode(string $call): bool
+    {
+        $removed = false;
+        foreach ($this->inp3 as &$routes) {
+            if (isset($routes[$call])) {
+                unset($routes[$call]);
+                $removed = true;
+            }
+        }
+        unset($routes, $this->selected[$call]);
+        return $removed;
+    }
+
     /** Return whether this PID-CF payload belongs to transit/control rather than local application delivery. */
     public function receive(string $peer, string $packet, bool $busy): bool
     {

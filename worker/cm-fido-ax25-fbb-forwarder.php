@@ -410,7 +410,10 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     $this->finishSending($peer, $state);
                 } else {
                     if (isset($state['message'])) {
-                        $this->deferMessage($state['message'], 'remote_rejected');
+                        // BPQ's R/E responses are explicit refusals. Keep
+                        // temporary responses such as =/L on the existing retry path.
+                        $reason = in_array(strtoupper($reply), ['R', 'E'], true) ? 'remote_refused' : 'remote_rejected';
+                        $this->deferMessage($state['message'], $reason);
                     }
                     $this->finishSending($peer, $state);
                 }
@@ -894,7 +897,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
     private function deferMessage(object $row, string $reason): void
     {
         global $wpdb;
-        $changes = ['state' => 'deferred', 'state_detail' => $reason, 'updated_at' => current_time('mysql', true)];
+        $changes = ['state' => $reason === 'remote_refused' ? 'held' : 'deferred',
+            'state_detail' => $reason, 'updated_at' => current_time('mysql', true)];
         if (isset($row->delivery_peer)) {
             $this->updateBulletinDelivery($row, $changes, isset($row->delivery_claim) ? 'in_transfer' : 'ready_route');
         } else {

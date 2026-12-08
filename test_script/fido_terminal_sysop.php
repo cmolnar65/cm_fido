@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 define('ABSPATH', __DIR__);
 require_once dirname(__DIR__) . '/includes/class-cm-fido-messages.php';
+require_once dirname(__DIR__) . '/includes/class-cm-fido-packet-bulletins.php';
 require_once dirname(__DIR__) . '/worker/class-cm-fido-packet-terminal-session.php';
 
 final class CM_FIDO_BPQ_Import
@@ -17,6 +18,7 @@ final class CM_FIDO_BPQ_Import
 
 final class CM_FIDO_Packet_Users
 {
+    public static function terminal_profile(int $id): ?object { return $id === 17 ? (object) [] : null; }
     public static function resolve_personal_recipient(string $call): array
     {
         return $call === 'K0ABC' ? ['status' => 'approved', 'user_id' => 23] : ['status' => 'unmapped'];
@@ -44,14 +46,40 @@ function user_can(int $id, string $capability): bool
 final class TerminalMailboxDatabase
 {
     public string $prefix = 'test_';
+    public string $options = 'test_options';
     public array $queries = [];
+    private array $optionRows = [];
 
-    public function prepare(string $query, int ...$args): string
+    public function prepare(string $query, ...$args): string
     {
         foreach ($args as $arg) {
-            $query = preg_replace('/%d/', (string) $arg, $query, 1);
+            $query = is_int($arg) ? preg_replace('/%d/', (string) $arg, $query, 1)
+                : preg_replace_callback('/%s/', static fn(): string => "'" . $arg . "'", $query, 1);
         }
         return $query;
+    }
+
+    public function get_var(string $query): ?string
+    {
+        preg_match("/option_name='([^']+)'/", $query, $match);
+        return $this->optionRows[$match[1]] ?? null;
+    }
+
+    public function query(string $sql): int
+    {
+        if (preg_match("/VALUES \('([^']+)','([^']*)','no'\)/", $sql, $values)) {
+            if (str_starts_with($sql, 'INSERT IGNORE') && isset($this->optionRows[$values[1]])) {
+                return 0;
+            }
+            $this->optionRows[$values[1]] = $values[2];
+            return 1;
+        }
+        if (preg_match("/WHERE option_name='([^']+)' AND option_value='([^']+)'/", $sql, $values)
+            && ($this->optionRows[$values[1]] ?? null) === $values[2]) {
+            unset($this->optionRows[$values[1]]);
+            return 1;
+        }
+        return 0;
     }
 
     public function get_results(string $query): array
@@ -120,3 +148,129 @@ check(str_contains($run('L'), 'Sysop mailbox unavailable') && str_contains($run(
 check(str_contains($run('ALL'), 'Sysop access required') && str_contains($run('MB', 'alice'), 'Sysop access required'), 'non-sysop cannot select either privileged view');
 $run('NETMAIL');
 check(str_contains($run('L'), 'Own message') && str_contains($run('R', '31'), 'unavailable'), 'NETMAIL restores the signed-in mailbox and its access checks');
+
+require_once dirname(__DIR__) . '/worker/class-cm-fido-packet-terminal-data.php';
+require_once dirname(__DIR__) . '/worker/cm-fido-netrom-route-engine.php';
+
+final class CM_FIDO_Packet_Chat
+{
+    public static function enabled(): bool { return false; }
+}
+
+function maybe_serialize($value): string { return is_array($value) ? serialize($value) : (string) $value; }
+function maybe_unserialize(string $value) { return str_starts_with($value, 'a:') ? unserialize($value, ['allowed_classes' => false]) : $value; }
+function current_time(string $format, bool $utc): string { return '2026-12-08 15:00:00'; }
+
+$nodeHelp = new ReflectionMethod($session, 'dispatchNode');
+$bbsHelp = new ReflectionMethod($session, 'dispatchMail');
+foreach ([$nodeHelp, $bbsHelp] as $method) {
+    if (PHP_VERSION_ID < 80100) {
+        $method->setAccessible(true);
+    }
+}
+$help = static function (ReflectionMethod $menu) use ($session, $output): string {
+    $output->setValue($session, '');
+    $menu->invoke($session, 'HELP', '');
+    return $output->getValue($session);
+};
+check(!str_contains($help($nodeHelp), 'SYSOP') && !str_contains($help($bbsHelp), 'DOHOUSEKEEPING')
+    && !str_contains($run('HELP'), 'QUEUE'), 'ordinary help hides Node, BBS and FIDO sysop commands');
+check(CM_FIDO_Packet_Terminal_Data::sysop(17, 'DOHOUSEKEEPING', '') === 'Sysop access required.',
+    'typing a hidden housekeeping command does not bypass permissions');
+
+$admin = true;
+check(str_contains($help($nodeHelp), 'SYSOP') && str_contains($help($bbsHelp), 'DOHOUSEKEEPING')
+    && str_contains($run('HELP'), 'QUEUE'), 'each privileged help menu advertises its commands to an authorized sysop');
+check(CM_FIDO_Packet_Terminal_Data::sysop(17, 'DOHOUSEKEEPING', '') === 'Not Enabled',
+    'housekeeping returns the exact disabled response');
+check(str_contains(CM_FIDO_Packet_Sysop::node(17, 'NODES', 'ADD TEST:N0ABC 160 K0ABC 1', []), 'queued')
+    && CM_FIDO_Packet_Sysop::pendingNodeAction()['peer'] === 'K0ABC', 'manual add is queued for the Port 1 worker');
+check(str_contains(CM_FIDO_Packet_Sysop::node(17, 'LINKS', 'RESET', []), 'already pending'),
+    'a second mutating node command cannot overwrite a pending request');
+CM_FIDO_Packet_Sysop::finishNodeAction(CM_FIDO_Packet_Sysop::pendingNodeAction(), 'Manual node added.', time());
+check(CM_FIDO_Packet_Sysop::pendingNodeAction() === null
+    && str_contains(CM_FIDO_Packet_Sysop::node(17, 'SYSOP', 'STATUS', []), 'Manual node added.'),
+    'finished worker request is removed and its result is visible to the terminal');
+check(str_contains(CM_FIDO_Packet_Sysop::node(17, 'ROUTES', 'K0ABC 2 10', []), 'Invalid'),
+    'route quality rejects a port outside the NET/ROM engine');
+check(str_contains(CM_FIDO_Packet_Sysop::node(17, 'MHEARD', '1 CLEAR', ['mheard' => true]), 'cleared'),
+    'clear records a cutoff for the selected port');
+$heard = CM_FIDO_Packet_Terminal_Data::heard('MHEARD', '1', [1 => ['enabled' => true, 'rows' => static fn(): array => [
+    ['callsign' => 'OLD', 'last_heard' => gmdate('c', time() - 5)],
+    ['callsign' => 'NEW', 'last_heard' => gmdate('c', time() + 1)],
+]]]);
+check(!str_contains($heard, 'OLD') && str_contains($heard, 'NEW') && CM_FIDO_Packet_Sysop::heardCutoff(2) === 0,
+    'heard clear hides only earlier rows on the selected port');
+$routeEngine = new CM_FIDO_NETROM_Route_Engine('KO4YAW-7', 192);
+check($routeEngine->addManualNode('N0ABC', 'TEST', 'K0ABC', 160), 'route engine accepts a manual Port 1 candidate');
+$routeEngine->expire(time() + 86400);
+check($routeEngine->rankedNeighbours('N0ABC') === ['K0ABC'], 'manual route survives learned-route expiry');
+check($routeEngine->deleteNode('N0ABC') && $routeEngine->rankedNeighbours('N0ABC') === [], 'node deletion removes the live candidate');
+
+final class TerminalArchiveDatabase
+{
+    public string $prefix = 'test_';
+    public int $insert_id = 0;
+    public array $bids = [];
+    public array $messages = [];
+    public int $next = 1;
+
+    public function prepare(string $sql, ...$args): array { return [$sql, $args]; }
+    public function query($sql): int { return 1; }
+    public function get_var(array $query): ?string
+    {
+        return isset($this->bids[$query[1][0]]) ? $query[1][0] : null;
+    }
+    public function get_row(array $query): ?object
+    {
+        if (str_contains($query[0], 'SELECT b.*')) {
+            return isset($this->messages[$query[1][1]]) ? (object) $this->messages[$query[1][1]] : null;
+        }
+        return (object) ['id' => 3, 'next_message_number' => $this->next];
+    }
+    public function insert(string $table, array $values): int
+    {
+        if ($table === CM_FIDO_Packet_Bulletins::bids_table()) {
+            if (isset($this->bids[$values['bid_key']])) {
+                return 0;
+            }
+            $this->bids[$values['bid_key']] = $values;
+        } else {
+            $this->messages[$values['message_number']] = $values;
+        }
+        ++$this->insert_id;
+        return 1;
+    }
+    public function update(string $table, array $data, array $where): int
+    {
+        if (isset($data['next_message_number'])) {
+            $this->next = $data['next_message_number'];
+        }
+        return 1;
+    }
+    public function strip_invalid_text_for_column(string $table, string $column, string $text): string { return $text; }
+}
+
+$wpdb = new TerminalArchiveDatabase();
+$directory = sys_get_temp_dir() . '/cm-fido-sysop-' . bin2hex(random_bytes(6));
+mkdir($directory, 0700);
+define('CM_FIDO_PACKET_EXCHANGE_DIR', $directory);
+try {
+    file_put_contents($directory . '/in.txt', "SB TEST @ WW < K0ABC \$ARCH1\r\nSubject\r\nBody\r\n/EX\r\n");
+    check(str_contains(CM_FIDO_Packet_Terminal_Data::sysop(17, 'IMPORT', 'in.txt'), 'imported: 1')
+        && $wpdb->messages[1]['raw_message'] === "Body\r\n" && $wpdb->messages[1]['bid_key'] === 'ARCH1',
+        'BPQ archive import stores the body and original BID');
+    check(str_contains(CM_FIDO_Packet_Terminal_Data::sysop(17, 'IMPORT', 'in.txt'), 'Duplicate BIDs: 1')
+        && count($wpdb->messages) === 1, 'archive replay does not duplicate the bulletin');
+    check(str_contains(CM_FIDO_Packet_Terminal_Data::sysop(17, 'EXPORT', '1 out.txt', 'TEST'), 'exported')
+        && file_get_contents($directory . '/out.txt') === file_get_contents($directory . '/in.txt'),
+        'archive export uses the selected area and preserves the BPQ text representation');
+    check(str_contains(CM_FIDO_Packet_Terminal_Data::sysop(17, 'EXPORT', '1 out.txt', 'TEST'), 'unused filename')
+        && str_contains(CM_FIDO_Packet_Terminal_Data::sysop(17, 'IMPORT', '../in.txt'), 'local exchange filename'),
+        'archive commands refuse overwrite and path traversal');
+} finally {
+    foreach (glob($directory . '/*') ?: [] as $file) {
+        unlink($file);
+    }
+    rmdir($directory);
+}
