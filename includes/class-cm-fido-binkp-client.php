@@ -570,7 +570,10 @@ final class CM_FIDO_BinkP_Client
             }
             $text .= "\x01PID: Fido For WordPress " . CM_FIDO_VERSION . "\r";
             $text .= "\x01CHRS: UTF-8 4\r";
-            $text .= str_replace(["\r\n", "\n", "\r"], "\r", $body) . "\r";
+            $body = str_replace(["\r\n", "\n"], "\r", $body);
+            // Older local posts already in the queue used a footer without the leading space.
+            $body = preg_replace('/(\r--- Fido For WordPress\r)\* Origin: (?=[^\r]+\r*\z)/', '$1 * Origin: ', $body) ?? $body;
+            $text .= $body . "\r";
             $text .= 'SEEN-BY: ' . $seen_by . "\r";
             $text .= "\x01PATH: " . $path . "\r";
             $packet .= $message_header . $text . "\0";
