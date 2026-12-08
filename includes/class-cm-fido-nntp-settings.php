@@ -52,6 +52,12 @@ final class CM_FIDO_NNTP_Settings
             wp_die(esc_html__('Use distinct ports and configure a certificate and key for TLS. Remote access requires a TLS port.', 'cm-fido'),
                 '', ['response' => 400, 'back_link' => true]);
         }
+        foreach (self::listeners($settings) as $listener) {
+            if (!self::portAccessible($listener, self::liveStatus())) {
+                wp_die(esc_html(sprintf(__('NNTP cannot use TCP port %1$d on %2$s. Check for a port conflict, listener permissions, or a local firewall rule. The settings were not saved.', 'cm-fido'),
+                    $listener['port'], $listener['bind'])), '', ['response' => 400, 'back_link' => true]);
+            }
+        }
         $settings['areas'] = self::selectedAreas('areas', self::eligibleAreas());
         $settings['echo_enabled'] = ($_POST['echo_enabled'] ?? '') === '1' ? 1 : 0;
         $settings['echo_areas'] = self::selectedAreas('echo_areas', self::eligibleEchoAreas());
@@ -78,15 +84,10 @@ final class CM_FIDO_NNTP_Settings
     public static function render(): void
     {
         $settings = self::settings();
-        $statusPath = self::statusPath();
-        $status = [];
-        if (is_file($statusPath) && !is_link($statusPath)) {
-            $json = @file_get_contents($statusPath, false, null, 0, 4096);
-            $status = is_string($json) ? (array) json_decode($json, true) : [];
-        }
+        $status = self::liveStatus();
         echo '<details class="postbox" style="padding:1rem"><summary><strong>' . esc_html__('NNTP reader', 'cm-fido') . '</strong></summary>';
         echo '<p>' . esc_html__('Select areas to publish to authenticated newsreaders. Restart the NNTP service after saving.', 'cm-fido') . '</p>';
-        if (!empty($status['at']) && (int) $status['at'] >= time() - 90) {
+        if ($status) {
             echo '<p>' . esc_html(sprintf(__('Worker listening on %s', 'cm-fido'), implode(', ', (array) ($status['listeners'] ?? [])))) . '</p>';
         } else {
             echo '<p>' . esc_html__('No recent NNTP worker status.', 'cm-fido') . '</p>';
@@ -97,7 +98,7 @@ final class CM_FIDO_NNTP_Settings
             echo '<p><label>' . esc_html($label) . ' <input type="number" name="' . esc_attr($field)
                 . '" min="0" max="65535" value="' . (int) $settings[$field] . '"></label></p>';
         }
-        echo '<p>' . esc_html__('Use 0 to disable a listener.', 'cm-fido') . '</p>';
+        echo '<p>' . esc_html__('Use 0 to disable a listener. Saving checks local port access. External firewall and router access must be checked from the newsreader.', 'cm-fido') . '</p>';
         echo '<p><label><input type="checkbox" name="remote" value="1"' . checked(1, $settings['remote'], false)
             . '> ' . esc_html__('Enable remote access over TLS', 'cm-fido') . '</label></p>';
         foreach (['cert' => 'TLS certificate chain path', 'key' => 'TLS private key path'] as $field => $label) {
@@ -121,6 +122,71 @@ final class CM_FIDO_NNTP_Settings
                 . esc_html($area->area_tag . ' ' . $area->display_name) . '</label><br>';
         }
         echo '</fieldset>';
+    }
+
+    public static function listeners(array $settings): array
+    {
+        $listeners = [];
+        foreach (['port' => false, 'tls_port' => true] as $field => $tls) {
+            $port = (int) $settings[$field];
+            if (!$port) {
+                continue;
+            }
+            $bind = $tls && !empty($settings['remote']) ? '0.0.0.0' : '127.0.0.1';
+            $listeners[] = ['port' => $port, 'bind' => $bind, 'tls' => $tls,
+                'label' => $bind . ':' . $port . ($tls ? ' (TLS)' : '')];
+        }
+        return $listeners;
+    }
+
+    public static function portAccessible(array $listener, array $status): bool
+    {
+        $port = (int) $listener['port'];
+        if ($port < 1 || $port > 65535) {
+            return false;
+        }
+        $socket = @stream_socket_server('tcp://' . $listener['bind'] . ':' . $port, $code, $error);
+        if ($socket !== false) {
+            try {
+                $probe = @stream_socket_client('tcp://127.0.0.1:' . $port, $code, $error, 0.75);
+                if ($probe === false) {
+                    return false;
+                }
+                fclose($probe);
+                return true;
+            } finally {
+                fclose($socket);
+            }
+        }
+        if (!in_array($listener['label'], (array) ($status['listeners'] ?? []), true)) {
+            return false;
+        }
+        // The local status names the exact listener. Check its live greeting
+        // before accepting an already occupied port. This probe sends no credentials.
+        $context = stream_context_create(['ssl' => ['verify_peer' => false, 'verify_peer_name' => false]]);
+        $scheme = $listener['tls'] ? 'tls://' : 'tcp://';
+        $probe = @stream_socket_client($scheme . '127.0.0.1:' . $port, $code, $error, 0.75, STREAM_CLIENT_CONNECT, $context);
+        if ($probe === false) {
+            return false;
+        }
+        try {
+            stream_set_timeout($probe, 1);
+            $greeting = @fgets($probe, 128);
+            return $greeting === "201 Packet NNTP reader ready\r\n";
+        } finally {
+            fclose($probe);
+        }
+    }
+
+    private static function liveStatus(): array
+    {
+        $path = self::statusPath();
+        if (!is_file($path) || is_link($path)) {
+            return [];
+        }
+        $json = @file_get_contents($path, false, null, 0, 4096);
+        $status = is_string($json) ? (array) json_decode($json, true) : [];
+        return (int) ($status['at'] ?? 0) >= time() - 90 ? $status : [];
     }
 
     public static function statusPath(): string

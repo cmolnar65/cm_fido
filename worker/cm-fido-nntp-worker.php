@@ -35,18 +35,16 @@ try {
     }
     $config = CM_FIDO_NNTP_Settings::settings();
     $listeners = [];
-    foreach (['port' => false, 'tls_port' => true] as $field => $tls) {
-        $port = (int) $config[$field];
-        if ($port === 0) {
-            continue;
-        }
+    foreach (CM_FIDO_NNTP_Settings::listeners($config) as $listener) {
+        $port = $listener['port'];
+        $tls = $listener['tls'];
         if ($port < 1 || $port > 65535) {
             throw new RuntimeException('Invalid NNTP listener port.');
         }
         if ($tls && (!extension_loaded('openssl') || !is_readable($config['cert']) || !is_readable($config['key']))) {
             throw new RuntimeException('The NNTP TLS listener needs OpenSSL and a readable certificate and key.');
         }
-        $bind = $tls && !empty($config['remote']) ? '0.0.0.0' : '127.0.0.1';
+        $bind = $listener['bind'];
         $context = stream_context_create($tls ? ['ssl' => [
             'local_cert' => $config['cert'], 'local_pk' => $config['key'],
             'disable_compression' => true, 'verify_peer' => false,
@@ -57,7 +55,7 @@ try {
             throw new RuntimeException('Unable to bind NNTP on ' . $bind . ':' . $port . '.');
         }
         stream_set_blocking($socket, false);
-        $listeners[(int) $socket] = ['socket' => $socket, 'tls' => $tls, 'label' => $bind . ':' . $port . ($tls ? ' (TLS)' : '')];
+        $listeners[(int) $socket] = ['socket' => $socket, 'tls' => $tls, 'label' => $listener['label']];
     }
     if (!$listeners) {
         fwrite(STDOUT, "NNTP is disabled. Configure a listener port in Packet Settings.\n");
