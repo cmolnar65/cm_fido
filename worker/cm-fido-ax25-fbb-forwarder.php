@@ -312,7 +312,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
             if ($line === '') {
                 continue;
             }
-            if (preg_match('/^(?:FA|FB|FC|F>)\b/i', $line)) {
+            if (preg_match('/^(?:(?:FA|FB|FC)(?:\s|$)|F>)/i', $line)) {
                 unset($state);
                 return false;
             }

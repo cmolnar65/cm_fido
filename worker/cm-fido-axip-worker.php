@@ -1375,6 +1375,8 @@ function cm_fido_axip_run(array $options): int
                     $reverse_mode = $fbb_forwarder->reverseMode($peer_call);
                     if (!$fbb_forwarder->handleInformation($peer_call, $information)) {
                         $fbb_handled_ids = array_merge($fbb_handled_ids, $fbb_receiver->handleInformation($peer_call, $information, $queue_id, $reverse_mode));
+                    } elseif (preg_match('/[\r\n]$/D', $information)) {
+                        $fbb_handled_ids[] = $queue_id;
                     }
                 };
                 $was_connected = $link_engine->isConnected($callsign);
@@ -1392,8 +1394,13 @@ function cm_fido_axip_run(array $options): int
                     $on_netrom = static function (string $peer_call, string $information) use ($fbb_forwarder, $fbb_receiver, $queue_id, &$fbb_handled_ids): void {
                         $text = $fbb_forwarder->receiveNetrom($peer_call, $information);
                         $reverse_mode = $fbb_forwarder->reverseMode($peer_call);
-                        if ($text !== '' && !$fbb_forwarder->handleInformation($peer_call, $text)) {
+                        if ($text === '') {
+                            return;
+                        }
+                        if (!$fbb_forwarder->handleInformation($peer_call, $text)) {
                             $fbb_handled_ids = array_merge($fbb_handled_ids, $fbb_receiver->handleInformation($peer_call, $text, $queue_id, $reverse_mode));
+                        } elseif (preg_match('/[\r\n]$/D', $text)) {
+                            $fbb_handled_ids[] = $queue_id;
                         }
                     };
                 } elseif (isset($transit_peers[$callsign])) {

@@ -5,8 +5,17 @@ final class CM_FIDO_AXIP_Spool_Control
 {
     public static function is_disposable(string $frame, int $control, int $address_count, string $destination, string $local_call): bool
     {
-        if ($local_call === '' || strcasecmp($destination, $local_call) !== 0
-            || $address_count !== 2 || strlen($frame) < 15 || ord($frame[14]) !== $control) {
+        if ($address_count !== 2 || strlen($frame) < 15 || ord($frame[14]) !== $control) {
+            return false;
+        }
+
+        // Match the short NODES request separately from local connected traffic.
+        if (strcasecmp($destination, 'NODES') === 0 && ($control & 0xEF) === 0x03) {
+            return strlen($frame) === 23 && substr($frame, 15, 2) === "\xCF\xFE"
+                && preg_match('/^[A-Z0-9# ]{6}$/D', substr($frame, 17)) === 1;
+        }
+
+        if ($local_call === '' || strcasecmp($destination, $local_call) !== 0) {
             return false;
         }
 
@@ -32,10 +41,11 @@ final class CM_FIDO_AXIP_Spool_Control
             case 4: // Disconnect acknowledgment.
                 return $opcode <= 4 && $length === 36;
             case 6: // Information acknowledgment, with optional transport flags.
-                return ($opcode & 0x1F) === 6 && $length === 36;
+                return ($opcode & 0x1F) === 6
+                    && ($length === 36 || ($length === 37 && $frame[36] === "\x00"));
         }
 
-        if ($length !== 272) {
+        if (!in_array($length, [135, 272], true)) {
             return false;
         }
 
