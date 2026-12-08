@@ -310,6 +310,34 @@ expect(strpos($parsed[0]['body'], 'Visible text') !== false && strpos($parsed[0]
 expect(strpos($parsed[0]['body'], ' * Origin: Test BBS') !== false, 'origin line remains readable message text');
 expect($parsed[0]['reply_msgid'] === '1:2/3 1234ABCD', 'REPLY kludge is retained for thread linkage');
 
+require_once dirname(__DIR__) . '/includes/class-cm-fido-binkp-client.php';
+if (!defined('CM_FIDO_VERSION')) {
+    define('CM_FIDO_VERSION', 'test');
+}
+foreach (["\n", "\r\n", "\r"] as $newline) {
+    foreach (['', ' '] as $leading_space) {
+        $packet = CM_FIDO_BinkP_Client::build_echomail_packet(
+            ['address' => '1:2/4'],
+            ['primary_aka' => '1:2/3'],
+            [[
+                'area_tag' => 'FIDO.TEST',
+                'author_name' => 'Test Sender',
+                'subject' => 'Origin spacing',
+                'msgid' => '1:2/3 ABCD1234',
+                'body' => implode($newline, [
+                    'Visible text',
+                    '* Origin: Example inside the message',
+                    '--- Fido For WordPress',
+                    $leading_space . '* Origin: Test BBS (1:2/3)',
+                ]),
+            ]]
+        );
+        expect(strpos($packet, "\r--- Fido For WordPress\r * Origin: Test BBS (1:2/3)\rSEEN-BY:") !== false
+            && strpos($packet, "\r* Origin: Example inside the message\r") !== false,
+            'outbound packet uses one leading space on the local origin line and preserves body text');
+    }
+}
+
 $first = toss(packet_bytes(packed_message($echo_body)));
 expect($first['imported'] === 1 && count($wpdb->messages) === 1, 'validated echomail imports into its own store');
 expect($wpdb->messages[0]['message_number'] === 1 && $wpdb->messages[0]['area_id'] === 1, 'message number is assigned within its area');
