@@ -89,3 +89,93 @@ expect($run('POST') === "440 Posting prohibited\r\n" && str_starts_with($run('QU
 expect(CM_FIDO_NNTP_Packet::name('GENERAL', 7) === 'packet.general'
     && CM_FIDO_NNTP_Packet::name('XID.7', 8) === 'packet.xid.8'
     && CM_FIDO_NNTP_Packet::name('OTHER..GROUP', 9) === 'packet.xid.9', 'group mapping avoids collisions with reserved fallback names');
+
+require_once dirname(__DIR__) . '/worker/class-cm-fido-nntp-catalog.php';
+require_once dirname(__DIR__) . '/worker/class-cm-fido-nntp-echomail.php';
+
+final class CM_FIDO_EchoMail
+{
+    public static function areas_table(): string { return 'echo_areas'; }
+    public static function messages_table(): string { return 'echo_messages'; }
+}
+
+final class EchoFixtureDatabase
+{
+    public array $queries = [];
+
+    public function prepare(string $sql, ...$args): string
+    {
+        $index = 0;
+        return preg_replace_callback('/%[ds]/', static function (array $match) use ($args, &$index): string {
+            $value = $args[$index++];
+            return $match[0] === '%d' ? (string) (int) $value : "'" . str_replace("'", "''", (string) $value) . "'";
+        }, $sql);
+    }
+
+    public function get_results(string $sql): array
+    {
+        $this->queries[] = $sql;
+        if (str_contains($sql, 'COUNT(')) {
+            return [(object) ['id' => 7, 'area_tag' => 'FIDOTEST', 'display_name' => 'Fixture', 'created_at' => '2026-12-08 00:00:00',
+                'total' => 3, 'first_number' => 4, 'last_number' => 9, 'next_message_number' => 10]];
+        }
+        return [$this->message(9)];
+    }
+
+    public function get_row(string $sql): ?object
+    {
+        $this->queries[] = $sql;
+        if (str_contains($sql, 'dead') || str_contains($sql, 'b.message_number = 5')) {
+            return null;
+        }
+        if (str_contains($sql, 'AND id=101')) {
+            return $this->message(4);
+        }
+        if (str_contains($sql, "msgid='1:104/125 00CC'")) {
+            return $this->message(7);
+        }
+        if (str_contains($sql, 'AND id=666')) {
+            return null;
+        }
+        return $this->message(9);
+    }
+
+    private function message(int $number): object
+    {
+        return (object) ['id' => [4 => 101, 7 => 102, 9 => 103][$number], 'area_id' => 7, 'area_tag' => 'FIDOTEST',
+            'message_number' => $number, 'author_name' => 'Fixture Author', 'subject' => 'Echo fixture',
+            'created_at' => '2026-12-08 01:00:00', 'body' => '.',
+            'parent_id' => [4 => 0, 7 => 101, 9 => 666][$number], 'reply_msgid' => $number === 9 ? '1:104/125 00CC' : '',
+            'dedupe_key' => str_repeat([4 => 'a', 7 => 'b', 9 => 'c'][$number], 64)];
+    }
+}
+
+$wpdb = new EchoFixtureDatabase();
+$echo = new CM_FIDO_NNTP_Echomail([7], 'fixture.invalid');
+$catalog = new CM_FIDO_NNTP_Catalog(['packet' => $source, 'fidonet' => $echo]);
+$session = new CM_FIDO_NNTP_Session($catalog, static fn(string $user, string $pass): bool => true);
+$run = static fn(string $line): string => implode('', iterator_to_array($session->command($line), false));
+$run('AUTHINFO USER fixture');
+$run('AUTHINFO PASS fixture');
+$groups = $run('LIST ACTIVE');
+expect(str_contains($groups, "packet.general 9 4 n\r\n") && str_contains($groups, "fidonet.fidotest 9 4 n\r\n"),
+    'Packet and FidoNet groups coexist with the same underlying area ID');
+$run('GROUP packet.general');
+expect(str_starts_with($run('STAT 4'), '223 4 <packet.71@fixture.invalid>'), 'adding FidoNet preserves the existing Packet article ID');
+$run('GROUP fidonet.fidotest');
+$root = '<fidonet.' . str_repeat('a', 64) . '@fixture.invalid>';
+$parent = '<fidonet.' . str_repeat('b', 64) . '@fixture.invalid>';
+$child = '<fidonet.' . str_repeat('c', 64) . '@fixture.invalid>';
+$article = $run('ARTICLE 9');
+expect(str_starts_with($article, "220 9 {$child}") && str_contains($article, "Newsgroups: fidonet.fidotest")
+    && str_contains($article, "References: {$root}\r\n {$parent}\r\n"), 'FidoNet resolves a reply MSGID and emits the published ancestor chain');
+expect(str_contains($run('OVER 9'), "\t{$child}\t{$root} {$parent}\t"),
+    'FidoNet overview includes the same references for newsreader threading');
+expect(str_starts_with($run('HEAD ' . $child), "221 0 {$child}")
+    && $run('ARTICLE <fidonet.' . str_repeat('dead', 16) . '@fixture.invalid>') === "430 No such article\r\n",
+    'Message-ID lookup reports missing or unpublished echo articles as unavailable');
+expect(str_contains(implode("\n", $wpdb->queries), "b.status='published' AND b.message_number IS NOT NULL")
+    && str_contains(implode("\n", $wpdb->queries), 'a.id IN (7)'),
+    'FidoNet queries enforce the enrollment and published-message filters');
+$packetOnly = new CM_FIDO_NNTP_Catalog(['packet' => $source]);
+expect($packetOnly->article(null, $child) === null, 'disabled FidoNet source cannot be bypassed by direct Message-ID');

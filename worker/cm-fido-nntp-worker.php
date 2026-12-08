@@ -6,6 +6,8 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 require_once __DIR__ . '/class-cm-fido-nntp-packet.php';
+require_once __DIR__ . '/class-cm-fido-nntp-echomail.php';
+require_once __DIR__ . '/class-cm-fido-nntp-catalog.php';
 require_once __DIR__ . '/class-cm-fido-nntp-session.php';
 
 $options = getopt('', ['wp-path:', 'help']);
@@ -64,7 +66,11 @@ try {
     $labels = array_column($listeners, 'label');
     fwrite(STDOUT, 'NNTP listening on ' . implode(', ', $labels) . "\n");
     $domain = (string) wp_parse_url(home_url(), PHP_URL_HOST);
-    $source = new CM_FIDO_NNTP_Packet((array) $config['areas'], $domain);
+    $sources = ['packet' => new CM_FIDO_NNTP_Packet((array) $config['areas'], $domain)];
+    if (!empty($config['echo_enabled'])) {
+        $sources['fidonet'] = new CM_FIDO_NNTP_Echomail((array) $config['echo_areas'], $domain);
+    }
+    $source = new CM_FIDO_NNTP_Catalog($sources);
     $clients = [];
     $attempts = [];
     $nextStatus = 0;

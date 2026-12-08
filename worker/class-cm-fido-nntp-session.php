@@ -193,7 +193,7 @@ final class CM_FIDO_NNTP_Session
         $this->current = $group['count'] ? $group['first'] : null;
         yield "211 {$group['count']} {$group['first']} {$group['last']} {$name}\r\n";
         if ($command === 'LISTGROUP') {
-            foreach ($this->source->range($group['id'], $bounds[0], $bounds[1], false) as $row) {
+            foreach ($this->source->range($group['id'], $bounds[0], $bounds[1], false, $group['network'] ?? 'packet') as $row) {
                 yield $row->message_number . "\r\n";
             }
             yield ".\r\n";
@@ -218,7 +218,7 @@ final class CM_FIDO_NNTP_Session
             return;
         }
         $row = $this->source->article($group['id'] ?? null, $selector === '' ? (string) $this->current : $selector,
-            $command === 'NEXT' ? '>' : ($command === 'LAST' ? '<' : '='));
+            $command === 'NEXT' ? '>' : ($command === 'LAST' ? '<' : '='), $group['network'] ?? 'packet');
         if (!$row) {
             yield $byId ? "430 No such article\r\n" : match ($command) {
                 'NEXT' => "421 No next article\r\n",
@@ -232,7 +232,7 @@ final class CM_FIDO_NNTP_Session
             $this->current = $number;
         }
         $code = ['ARTICLE' => 220, 'HEAD' => 221, 'BODY' => 222][$command] ?? 223;
-        yield $code . ' ' . $number . ' ' . $this->source->messageId((int) $row->id) . "\r\n";
+        yield $code . ' ' . $number . ' ' . ($row->nntp_id ?? $this->source->messageId((int) $row->id)) . "\r\n";
         if ($code === 223) {
             return;
         }
@@ -275,7 +275,7 @@ final class CM_FIDO_NNTP_Session
             return;
         }
         $started = false;
-        foreach ($this->source->range($group['id'], $bounds[0], $bounds[1], true) as $row) {
+        foreach ($this->source->range($group['id'], $bounds[0], $bounds[1], true, $group['network'] ?? 'packet') as $row) {
             if (!$started) {
                 yield "224 Overview follows\r\n";
                 $started = true;
@@ -303,26 +303,45 @@ final class CM_FIDO_NNTP_Session
         $headers = $this->headers($row);
         $body = self::body($row);
         return implode("\t", [$number, substr($headers[0], 9), substr($headers[1], 6), substr($headers[2], 6),
-            substr($headers[3], 12), '', strlen(implode("\r\n", $headers)) + 4 + strlen($body), substr_count($body, "\r\n")]) . "\r\n";
+            substr($headers[3], 12), implode(' ', $row->nntp_references ?? []), strlen(implode("\r\n", $headers)) + 4 + strlen($body), substr_count($body, "\r\n")]) . "\r\n";
     }
 
     private function headers(object $row): array
     {
         $from = self::field((string) $row->from_field);
         $author = preg_replace('/[^a-z0-9_-]/i', '', explode('@', $from, 2)[0]) ?: 'packet';
-        $id = $this->source->messageId((int) $row->id);
+        $id = ($row->nntp_id ?? $this->source->messageId((int) $row->id));
         $domain = substr($id, strpos($id, '@') + 1, -1);
         $date = strtotime(($row->message_date_utc ?: $row->received_at) . ' UTC');
-        $subject = self::field((string) $row->subject);
-        if (preg_match('/[^\x20-\x7e]/', $subject)) {
-            preg_match_all('/.{1,15}/us', $subject, $segments);
-            $subject = $segments[0] ? implode(' ', array_map(static fn(string $s): string =>
-                '=?UTF-8?B?' . base64_encode($s) . '?=', $segments[0])) : '(unavailable subject)';
+        $subject = self::encodedField((string) $row->subject);
+        $address = $author . '@' . $domain;
+        if (isset($row->nntp_author)) {
+            $display = self::encodedField($row->nntp_author);
+            if ($display !== '' && !str_starts_with($display, '=?UTF-8?')) {
+                $display = '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], $display) . '"';
+            }
+            $address = ($display === '' ? '' : $display . ' ') . '<echomail@' . $domain . '>';
         }
-        return ['Subject: ' . $subject, 'From: ' . $author . '@' . $domain,
+        $headers = ['Subject: ' . $subject, 'From: ' . $address,
             'Date: ' . gmdate('D, d M Y H:i:s +0000', $date === false ? 0 : $date),
-            'Message-ID: ' . $id, 'Newsgroups: ' . CM_FIDO_NNTP_Packet::name($row->area_tag, (int) $row->area_id),
+            'Message-ID: ' . $id,
+            'Newsgroups: ' . ($row->nntp_group ?? CM_FIDO_NNTP_Packet::name($row->area_tag, (int) $row->area_id)),
             'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: 8bit'];
+        if (!empty($row->nntp_references)) {
+            $headers[] = 'References: ' . implode("\r\n ", $row->nntp_references);
+        }
+        return $headers;
+    }
+
+    private static function encodedField(string $value): string
+    {
+        $value = self::field($value);
+        if (!preg_match('/[^\x20-\x7e]/', $value)) {
+            return $value;
+        }
+        preg_match_all('/.{1,15}/us', $value, $segments);
+        return $segments[0] ? implode(' ', array_map(static fn(string $s): string =>
+            '=?UTF-8?B?' . base64_encode($s) . '?=', $segments[0])) : '';
     }
 
     private static function field(string $field): string

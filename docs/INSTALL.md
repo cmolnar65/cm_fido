@@ -482,7 +482,7 @@ two-hour alert. Alerts leave the disposition to the traffic handler.
 See the [Winlink user and sysop guide](Winlink-User-and-Sysop-Guide.md) for
 individual mailbox setup, gateway setup, and Relay SYNC operation.
 
-### Packet bulletin NNTP reader
+### NNTP reader for Packet and FidoNet
 
 Configure **Packet Mail → NNTP reader** and select the Packet bulletin areas
 to expose. Both ports default to zero (disabled). Plain TCP listens only
@@ -511,6 +511,14 @@ changing settings. Recent listener status appears on the settings card.
 
 In the newsreader, select implicit TLS for the configured TLS port and use a
 WordPress account with the read capability. Subscribe to an enabled
-`packet.*` group. The listener serves Packet bulletins read-only. Article
-numbers stay stable when housekeeping removes old bulletins. FidoNet
-echomail will be added in a later phase.
+`packet.*` group. To add FidoNet, select **Enable FidoNet echomail reading**,
+choose the echo areas in the same settings card, save, and restart
+`cm-fido-nntp.service`. Refresh the group list in the newsreader and subscribe
+to a `fidonet.*` group. FidoNet defaults to off and each area requires explicit
+selection. The same WordPress login applies to both networks.
+
+Both sources are read-only. Articles retain their native per-area numbers.
+FidoNet replies reference published parents from the same area, including
+parents found by FTN reply MSGID. Hidden or unpublished messages and private
+mail stay out of the catalog. Adding FidoNet preserves existing Packet group
+names, numbers, and article IDs.

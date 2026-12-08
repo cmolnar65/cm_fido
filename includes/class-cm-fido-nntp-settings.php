@@ -8,7 +8,7 @@ final class CM_FIDO_NNTP_Settings
     public static function settings(): array
     {
         return (array) get_option(self::OPTION, []) + [
-            'port' => 0, 'tls_port' => 0, 'remote' => 0, 'cert' => '', 'key' => '', 'areas' => [],
+            'port' => 0, 'tls_port' => 0, 'remote' => 0, 'cert' => '', 'key' => '', 'areas' => [], 'echo_enabled' => 0, 'echo_areas' => [],
         ];
     }
 
@@ -52,13 +52,27 @@ final class CM_FIDO_NNTP_Settings
             wp_die(esc_html__('Use distinct ports and configure a certificate and key for TLS. Remote access requires a TLS port.', 'cm-fido'),
                 '', ['response' => 400, 'back_link' => true]);
         }
-        $allowed = array_map(static fn(object $row): int => (int) $row->id, self::eligibleAreas());
-        $posted = is_array($_POST['areas'] ?? null) ? $_POST['areas'] : [];
-        $selected = array_map('intval', array_filter($posted, static fn($value): bool => is_string($value) && ctype_digit($value)));
-        $settings['areas'] = array_values(array_intersect($allowed, $selected));
+        $settings['areas'] = self::selectedAreas('areas', self::eligibleAreas());
+        $settings['echo_enabled'] = ($_POST['echo_enabled'] ?? '') === '1' ? 1 : 0;
+        $settings['echo_areas'] = self::selectedAreas('echo_areas', self::eligibleEchoAreas());
         update_option(self::OPTION, $settings, false);
         wp_safe_redirect(wp_get_referer() ?: admin_url());
         exit;
+    }
+
+    private static function eligibleEchoAreas(): array
+    {
+        global $wpdb;
+        return (array) $wpdb->get_results('SELECT id,area_tag,display_name FROM '
+            . CM_FIDO_EchoMail::areas_table() . ' WHERE enabled=1 ORDER BY area_tag');
+    }
+
+    private static function selectedAreas(string $field, array $areas): array
+    {
+        $allowed = array_map(static fn(object $row): int => (int) $row->id, $areas);
+        $posted = is_array($_POST[$field] ?? null) ? $_POST[$field] : [];
+        $selected = array_map('intval', array_filter($posted, static fn($value): bool => is_string($value) && ctype_digit($value)));
+        return array_values(array_intersect($allowed, $selected));
     }
 
     public static function render(): void
@@ -71,7 +85,7 @@ final class CM_FIDO_NNTP_Settings
             $status = is_string($json) ? (array) json_decode($json, true) : [];
         }
         echo '<details class="postbox" style="padding:1rem"><summary><strong>' . esc_html__('NNTP reader', 'cm-fido') . '</strong></summary>';
-        echo '<p>' . esc_html__('Select Packet bulletin areas to publish to authenticated newsreaders. Restart the NNTP service after saving.', 'cm-fido') . '</p>';
+        echo '<p>' . esc_html__('Select areas to publish to authenticated newsreaders. Restart the NNTP service after saving.', 'cm-fido') . '</p>';
         if (!empty($status['at']) && (int) $status['at'] >= time() - 90) {
             echo '<p>' . esc_html(sprintf(__('Worker listening on %s', 'cm-fido'), implode(', ', (array) ($status['listeners'] ?? [])))) . '</p>';
         } else {
@@ -90,15 +104,23 @@ final class CM_FIDO_NNTP_Settings
             echo '<p><label>' . esc_html($label) . ' <input class="regular-text" name="' . esc_attr($field)
                 . '" value="' . esc_attr($settings[$field]) . '"></label></p>';
         }
-        echo '<fieldset><legend>' . esc_html__('Packet bulletin areas', 'cm-fido') . '</legend>';
-        foreach (self::eligibleAreas() as $area) {
-            echo '<label><input type="checkbox" name="areas[]" value="' . (int) $area->id . '"'
-                . checked(in_array((int) $area->id, (array) $settings['areas'], true), true, false) . '> '
+        self::renderAreas('areas', __('Packet bulletin areas', 'cm-fido'), (array) $settings['areas'], self::eligibleAreas());
+        echo '<p><label><input type="checkbox" name="echo_enabled" value="1"' . checked(1, $settings['echo_enabled'], false)
+            . '> ' . esc_html__('Enable FidoNet echomail reading', 'cm-fido') . '</label></p>';
+        self::renderAreas('echo_areas', __('FidoNet echomail areas', 'cm-fido'), (array) $settings['echo_areas'], self::eligibleEchoAreas());
+        submit_button(__('Save NNTP settings', 'cm-fido'));
+        echo '</form></details>';
+    }
+
+    private static function renderAreas(string $field, string $label, array $selected, array $areas): void
+    {
+        echo '<fieldset><legend>' . esc_html($label) . '</legend>';
+        foreach ($areas as $area) {
+            echo '<label><input type="checkbox" name="' . esc_attr($field) . '[]" value="' . (int) $area->id . '"'
+                . checked(in_array((int) $area->id, $selected, true), true, false) . '> '
                 . esc_html($area->area_tag . ' ' . $area->display_name) . '</label><br>';
         }
         echo '</fieldset>';
-        submit_button(__('Save NNTP settings', 'cm-fido'));
-        echo '</form></details>';
     }
 
     public static function statusPath(): string

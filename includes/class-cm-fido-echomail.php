@@ -165,13 +165,13 @@ final class CM_FIDO_EchoMail
         }
     }
 
-    private static function areas_table(): string
+    public static function areas_table(): string
     {
         global $wpdb;
         return $wpdb->prefix . 'cm_fido_echo_areas';
     }
 
-    private static function messages_table(): string
+    public static function messages_table(): string
     {
         global $wpdb;
         return $wpdb->prefix . 'cm_fido_echo_messages';
