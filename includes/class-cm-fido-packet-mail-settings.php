@@ -388,7 +388,7 @@ final class CM_FIDO_Packet_Mail_Settings
             'bulletin_areas' => '', 'hierarchical_routes' => '', 'hr_routes' => '', 'bbs_ha' => '',
             'interval' => 3600, 'request_reverse' => 0, 'reverse_interval' => 2400,
             'send_new_without_poll' => 1, 'netrom_mailbox' => 0, 'fbb_blocked' => 1, 'max_block' => 1000,
-            'personal_only' => 0, 'allow_binary' => 1, 'use_b1' => 1, 'use_b2' => 1,
+            'personal_only' => 0, 'forward_received_bulletins' => 0, 'allow_binary' => 1, 'use_b1' => 1, 'use_b2' => 1,
             'ctrl_z' => 0, 'incoming_timeout' => 120,
         ];
     }
@@ -425,6 +425,7 @@ final class CM_FIDO_Packet_Mail_Settings
             'netrom_mailbox' => __('Open mailbox over NET/ROM on the mapped node', 'cm-fido'),
             'fbb_blocked' => __('FBB blocked mode', 'cm-fido'),
             'personal_only' => __('Send Personal Mail only', 'cm-fido'),
+            'forward_received_bulletins' => __('Forward received bulletins', 'cm-fido'),
             'allow_binary' => __('Allow binary', 'cm-fido'),
             'use_b1' => __('Use B1 protocol', 'cm-fido'),
             'use_b2' => __('Use B2 protocol', 'cm-fido'),
@@ -473,7 +474,7 @@ final class CM_FIDO_Packet_Mail_Settings
             $value = self::bounded_integer($submitted[$field] ?? null, $limits[0], $limits[1]);
             if ($value !== null) { $clean[$field] = $value; }
         }
-        foreach (['enabled','request_reverse','send_new_without_poll','netrom_mailbox','fbb_blocked','personal_only','allow_binary','use_b1','use_b2','ctrl_z'] as $field) {
+        foreach (['enabled','request_reverse','send_new_without_poll','netrom_mailbox','fbb_blocked','personal_only','forward_received_bulletins','allow_binary','use_b1','use_b2','ctrl_z'] as $field) {
             $clean[$field] = self::checkbox_value($submitted[$field] ?? null);
         }
         return $clean;

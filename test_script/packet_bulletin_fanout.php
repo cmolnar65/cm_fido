@@ -42,3 +42,127 @@ expect_same($select->invoke(null, 'TEST', 'WW', 'R:261207/2110Z @:N2NOV.#RICH.NY
     'only the routing station, not the BID, suppresses a delivery');
 expect_same($select->invoke(null, 'TEST', 'N2NOV-7', '', $routes), ['N2NOV'],
     'a directed bulletin can match the card AT address');
+
+require_once dirname(__DIR__) . '/worker/cm-fido-ax25-fbb-forwarder.php';
+define('OBJECT_K', 'OBJECT_K');
+
+function current_time(string $type, bool $utc): string { return '2026-12-08 14:00:00'; }
+function sanitize_text_field(string $value): string { return trim($value); }
+function get_option(string $key, $default = false) { return $default; }
+function wp_generate_uuid4(): string { return 'test-claim'; }
+
+final class FanoutDatabase
+{
+    public string $prefix = 'test_';
+    public string $last_error = '';
+    public int $insert_id = 0;
+    public array $outbox = [];
+    public array $deliveries = [];
+    public int $bidUpdates = 0;
+
+    public function insert(string $table, array $values): int
+    {
+        if ($table === CM_FIDO_Packet_Bulletins::outgoing_table()) {
+            if (isset($this->outbox[$values['bid_key']])) {
+                return 0;
+            }
+            $this->outbox[$values['bid_key']] = $values + ['id' => ++$this->insert_id];
+            return 1;
+        }
+        $this->deliveries[$values['outgoing_id']][$values['route_peer']] = $values;
+        return 1;
+    }
+    public function prepare(string $sql, ...$args): array { return $args; }
+    public function get_results(array $ids, string $format): array
+    {
+        return array_map(static fn(array $row): object => (object) $row, $this->deliveries[$ids[0]] ?? []);
+    }
+    public function update(string $table, array $changes, array $where): int
+    {
+        if ($table === CM_FIDO_Packet_Bulletins::bids_table()) {
+            ++$this->bidUpdates;
+            return 1;
+        }
+        if ($table === CM_FIDO_Packet_Bulletins::outgoing_table()) {
+            foreach ($this->outbox as &$row) {
+                if ($row['id'] === $where['id']) {
+                    $row = array_replace($row, $changes);
+                    return 1;
+                }
+            }
+            return 0;
+        }
+        $row = &$this->deliveries[$where['outgoing_id']][$where['route_peer']];
+        if ($where !== array_intersect_key($row, $where)) {
+            return 0;
+        }
+        $row = array_replace($row, $changes);
+        return 1;
+    }
+}
+
+$wpdb = new FanoutDatabase();
+$card['forward_received_bulletins'] = true;
+$relayRoutes = [
+    ['callsign' => 'N2NOV'] + $card,
+    ['callsign' => 'K7EK'] + $card,
+    ['callsign' => 'GB7RJJ'] + $card,
+    ['callsign' => 'KE0GB', 'connect_script' => "C 1 KE0GB-7\nBBS"] + $card,
+    ['callsign' => 'NC8Q', 'forward_received_bulletins' => false] + $card,
+];
+$body = "R:261207/2110Z 42@KE0GB-7.CO.USA.NOAM\r\nPrivate fixture bytes: \x82\r\n";
+$message = [
+    'bid' => 'RELAY1', 'area' => 'TEST', 'distribution' => 'WW', 'from' => 'TESTER',
+    'subject' => 'Fixture', 'date' => '2026/12/07 21:10', 'source_peer' => 'N2NOV-7',
+    'body' => $body, 'b2_headers' => '',
+];
+expect_same([CM_FIDO_Packet_Bulletins::queue_received_bulletin($message, 'KO4YAW-7', $relayRoutes)], [true],
+    'the received bulletin queues under its original BID');
+expect_same(array_keys($wpdb->deliveries[1]), ['K7EK', 'GB7RJJ'],
+    'relay skips the ingress, a numbered routing hop, and a partner without opt-in');
+expect_same([CM_FIDO_Packet_Bulletins::queue_received_bulletin(array_replace($message, [
+    'bid' => 'RELAY2', 'body' => "R:261208/1400Z @:KO4YAW-1\r\n" . $body,
+]), 'KO4YAW-7', $relayRoutes), count($wpdb->outbox)], [true, 1], 'a return loop never enters the relay queue');
+
+$row = (object) ($wpdb->outbox['RELAY1'] + ['delivery_peer' => 'K7EK']);
+$raw = $row->raw_message;
+[$headers, $wireBody] = explode("\r\n\r\n", $raw, 2);
+expect_same([substr($wireBody, strpos($wireBody, "\r\n") + 2), substr_count($wireBody, '@:KO4YAW-7'),
+    str_contains($headers, "To: TEST@WW\r\n"), str_ends_with($headers, 'Body: ' . strlen($wireBody))],
+    [$body, 1, true, true], 'the wire body retains the exact original bytes with one new routing hop');
+
+$message['bid'] = 'RELAY3';
+$message['b2_headers'] = "MID: RELAY3\nType: Bulletin\nTo: TEST@WW\nFrom: TESTER\nDate: 2026/12/07 21:10\nSubject: Fixture\nX-Test: keep\nBody: " . strlen($body);
+expect_same([CM_FIDO_Packet_Bulletins::queue_received_bulletin($message, 'KO4YAW-7', $relayRoutes)], [true],
+    'a received B2 envelope queues without changing its BID');
+[$b2Headers, $b2Body] = explode("\r\n\r\n", $wpdb->outbox['RELAY3']['raw_message'], 2);
+expect_same([str_contains($b2Headers, "X-Test: keep\r\n"), str_ends_with($b2Headers, 'Body: ' . strlen($b2Body)),
+    substr($b2Body, strpos($b2Body, "\r\n") + 2)], [true, true, $body],
+    'B2 relay preserves extension headers and updates the exact body size');
+
+$forwarder = new CM_FIDO_AX25_FBB_Forwarder('KO4YAW', static fn(): bool => true, static function (): void {});
+$encoder = new CM_FIDO_FBB_Encoder();
+$offer = new ReflectionMethod($forwarder, 'sendProposal');
+$claim = new ReflectionMethod($forwarder, 'markInTransfer');
+$finish = new ReflectionMethod($forwarder, 'finishMessage');
+foreach ([$offer, $claim, $finish] as $method) {
+    if (PHP_VERSION_ID < 80100) {
+        $method->setAccessible(true);
+    }
+}
+foreach (['FA' => $wireBody, 'FB' => $wireBody, 'FC' => $raw] as $mode => $wire) {
+    $state = ['message' => $row, 'mode' => $mode];
+    $offer->invokeArgs($forwarder, ['K7EK-6', &$state]);
+    expect_same([str_contains($state['proposal_line'], ' RELAY1 '), $state['wire_payload']],
+        [true, $encoder->encode($wire, $mode !== 'FB', $mode !== 'FB')], "{$mode} offers the original BID and the correct body or B2 envelope");
+}
+expect_same([$claim->invoke($forwarder, $row)], [true], 'the first peer claims only its own relay delivery');
+$finish->invoke($forwarder, 'K7EK-6', ['message' => $row], 'forwarded');
+expect_same([$wpdb->deliveries[1]['K7EK']['state'], $wpdb->deliveries[1]['GB7RJJ']['state'], $wpdb->bidUpdates],
+    ['sent', 'ready_route', 0], 'the acknowledgment leaves the other peer pending and the received BID untouched');
+$sync = new ReflectionMethod(CM_FIDO_Packet_Bulletins::class, 'sync_bulletin_deliveries');
+if (PHP_VERSION_ID < 80100) {
+    $sync->setAccessible(true);
+}
+expect_same([$sync->invoke(null, $row, $relayRoutes), count($wpdb->deliveries[1]), $wpdb->deliveries[1]['K7EK']['state']],
+    [true, 2, 'sent'], 'queue reconciliation does not duplicate a delivery or reset an acknowledged peer');

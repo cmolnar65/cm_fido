@@ -2,9 +2,13 @@
 
 This file records features that are intentionally incomplete or on hold. Update their status here when work resumes so the current scope is clear across development sessions.
 
-## Automatic onward FBB forwarding — on hold
+## Onward FBB forwarding — live verification pending
 
-Scheduled FBB delivery of locally queued packet mail and bulletins is implemented. The remaining work is to queue received bulletins for eligible downstream partners while preserving raw content and routing lines and enforcing loop and BID checks.
+Newly received bulletins can be queued for matching downstream cards with **Forward received bulletins** enabled. Verify delivery to two live feeds, independent acknowledgments, and routing-history loop prevention before closing this item.
+
+## Bulletin delivery housekeeping — deferred
+
+Add a configurable maximum queue age for pending deliveries to persistently unavailable peers. Expire the individual delivery without deleting the stored bulletin, its BID or routing history, or another partner's delivery record. Leave in-flight deliveries alone and keep expired deliveries from being recreated during reconciliation.
 
 ## Other deferred packet-mail work
 

@@ -243,8 +243,19 @@ function verifyBulletinToss(callable $log): void
         }
     }
 
+    class CM_FIDO_Packet_Mail_Settings
+    {
+        public static function configured_outgoing_routes(): array { return []; }
+    }
+
     class CM_FIDO_Packet_Bulletins
     {
+        public static array $relays = [];
+        public static function queue_received_bulletin(array $message, string $local, array $routes): bool
+        {
+            self::$relays[] = $message;
+            return true;
+        }
         public static function bids_table(): string { return 'bids'; }
         public static function incoming_table(): string { return 'incoming'; }
         public static function areas_table(): string { return 'areas'; }
@@ -299,6 +310,9 @@ function verifyBulletinToss(callable $log): void
             $stored = end($bulletins);
             expect(($stored['bid_key'] ?? '') === $bid && ($stored['body'] ?? '') === $body
                 && end($replies) === "FF\r", "{$mode} compressed body and BID reach the bulletin store before FF");
+            $relay = end(CM_FIDO_Packet_Bulletins::$relays);
+            expect($relay['bid'] === $bid && $relay['body'] === $body && $relay['source_peer'] === $peer,
+                "{$mode} receive toss passes the original body, BID and ingress identity to the relay queue");
             $sendToReceiver("FQ\r", $mode);
         }
     } finally {

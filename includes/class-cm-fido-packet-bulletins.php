@@ -113,6 +113,14 @@ final class CM_FIDO_Packet_Bulletins
             return;
         }
 
+        // Received bulletins have a stored BID and no local WordPress author.
+        if ($row->message_type === 'B' && (int) $row->from_user_id === 0) {
+            if (!self::sync_bulletin_deliveries($row, $routes) || $wpdb->query('COMMIT') === false) {
+                $wpdb->query('ROLLBACK');
+            }
+            return;
+        }
+
         $profile_table = $wpdb->prefix . 'cm_fido_packet_users';
         $profile = $wpdb->get_row($wpdb->prepare(
             "SELECT callsign,approval_status,permit_email,allow_sending_bulls FROM {$profile_table} WHERE user_id=%d LIMIT 1",
@@ -1837,12 +1845,82 @@ final class CM_FIDO_Packet_Bulletins
         return preg_split('/[\s|]+/', strtoupper(trim($value)), -1, PREG_SPLIT_NO_EMPTY) ?: [];
     }
 
+    /**
+     * Queue an accepted received bulletin under the caller's toss transaction.
+     * The stored bulletin and queue share a BID; only the toss owns the BID row.
+     */
+    public static function queue_received_bulletin(array $message, string $local, array $routes): bool
+    {
+        global $wpdb;
+        $body = $message['body'];
+        $area = $message['area'];
+        $distribution = strtoupper(trim($message['distribution']));
+        $history = self::bulletin_route_history('', $body);
+        if (strlen($distribution) > 128 || preg_match('/[\x00-\x20\x7f]/', $distribution)
+            || self::bulletin_route_contains_system($history, $local)) {
+            return true;
+        }
+        // Ingress identities are used for loop checks even when the sender
+        // supplied no routing trace. They are not written into the wire body.
+        $history = $history . "\n" . $message['source_peer'];
+        $history = preg_replace('/[^\x20-\x7e\r\n\t]/', '', $history) ?? '';
+        if (!self::bulletin_forwarding_partners($area, $distribution, $history, $routes, true)) {
+            return true;
+        }
+
+        $now = current_time('mysql', true);
+        $bid = $message['bid'];
+        $subject = sanitize_text_field($message['subject']);
+        $from = sanitize_text_field($message['from']);
+        $body = 'R:' . gmdate('ymd/Hi') . 'Z @:' . $local . ' $:' . $bid . "\r\n" . $body;
+        $headers = $message['b2_headers'];
+        if ($headers !== '') {
+            // Preserve the original B2 headers, with the body length updated
+            // for the local hop. Normalize only envelope line endings.
+            $headers = preg_replace('/^[ \t]*BODY[ \t]*:[^\r\n]*/mi', 'Body: ' . strlen($body), $headers) ?? $headers;
+            $headers = str_replace("\n", "\r\n", str_replace("\r\n", "\n", $headers));
+        } else {
+            $headers = implode("\r\n", [
+                'MID: ' . $bid,
+                'Date: ' . $message['date'],
+                'Type: Bulletin',
+                'From: ' . $from,
+                'To: ' . $area . ($distribution === '' ? '' : '@' . $distribution),
+                'Subject: ' . $subject,
+                'Body: ' . strlen($body),
+            ]);
+        }
+        $raw = $headers . "\r\n\r\n" . $body;
+        $row = [
+            'bid_key' => $bid,
+            'message_type' => 'B',
+            'from_user_id' => 0,
+            'from_callsign' => $from,
+            'to_callsign' => $area,
+            'area_tag' => $area,
+            'authored_route' => $distribution,
+            'route_target' => $distribution,
+            'route_lines' => $history,
+            'subject' => $subject,
+            'raw_headers' => '',
+            'raw_message' => $raw,
+            'state' => 'awaiting_route',
+            'last_error' => '',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ];
+        if ($wpdb->insert(self::outgoing_table(), $row) !== 1) {
+            return false;
+        }
+        return self::sync_bulletin_deliveries((object) ($row + ['id' => (int) $wpdb->insert_id]), $routes);
+    }
+
     /** Select all cards whose area and optional distribution match. */
-    private static function bulletin_forwarding_partners(string $area, string $distribution, string $history, array $routes): array
+    private static function bulletin_forwarding_partners(string $area, string $distribution, string $history, array $routes, bool $received = false): array
     {
         $partners = [];
         foreach ($routes as $route) {
-            if (is_array($route) && self::bulletin_matches_partner($area, $distribution, $history, $route)) {
+            if (is_array($route) && self::bulletin_matches_partner($area, $distribution, $history, $route, '', $received)) {
                 $call = strtoupper(trim((string) $route['callsign']));
                 $partners[$call] = $call;
             }
@@ -1850,10 +1928,11 @@ final class CM_FIDO_Packet_Bulletins
         return array_values($partners);
     }
 
-    public static function bulletin_matches_partner(string $area, string $distribution, string $history, array $route, string $transport_peer = ''): bool
+    public static function bulletin_matches_partner(string $area, string $distribution, string $history, array $route, string $transport_peer = '', bool $received = false): bool
     {
         $call = strtoupper(trim((string) ($route['callsign'] ?? '')));
         if ($call === '' || empty($route['enabled']) || empty($route['fbb_blocked']) || !empty($route['personal_only'])
+            || ($received && empty($route['forward_received_bulletins']))
             || !in_array(strtoupper(trim($area)), (array) ($route['bulletin_routes'] ?? []), true)) {
             return false;
         }
@@ -1895,7 +1974,7 @@ final class CM_FIDO_Packet_Bulletins
     {
         foreach (preg_split('/\r\n|\r|\n/', $history) ?: [] as $line) {
             if (preg_match('/^\s*R:/i', $line)) {
-                if (preg_match('/(?:^|\s)@:?[\t ]*([A-Z0-9-]+)/i', $line, $match)
+                if (preg_match('/@:?[\t ]*([A-Z0-9-]+)/i', $line, $match)
                     && self::same_route_system($match[1], $identity)) {
                     return true;
                 }
@@ -1927,8 +2006,10 @@ final class CM_FIDO_Packet_Bulletins
             // Older queue rows used route_target for the selected peer. Recover the authored @ from the envelope.
             $distribution = strtoupper(trim($match[1]));
         }
-        $history = self::bulletin_route_history((string) $row->route_lines, (string) ($row->raw_message ?? ''));
-        $peers = self::bulletin_forwarding_partners((string) $row->area_tag, $distribution, $history, $routes);
+        $received = isset($row->from_user_id) && (int) $row->from_user_id === 0;
+        $history = $received ? (string) $row->route_lines
+            : self::bulletin_route_history((string) $row->route_lines, (string) ($row->raw_message ?? ''));
+        $peers = self::bulletin_forwarding_partners((string) $row->area_tag, $distribution, $history, $routes, $received);
         $existing = $wpdb->get_results($wpdb->prepare(
             "SELECT route_peer,state FROM {$table} WHERE outgoing_id=%d FOR UPDATE", $id
         ), OBJECT_K);

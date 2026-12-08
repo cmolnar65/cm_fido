@@ -1135,6 +1135,7 @@ final class CM_FIDO_AX25_FBB_Receiver
                 throw new RuntimeException('Could not advance bulletin area message number.');
             }
             $bulletinsTable = CM_FIDO_Packet_Bulletins::bulletins_table();
+            $wireBody = $looksLikeB2 ? $proposal['body'] : $rawMessage;
             $adjustedColumns = [];
             // Legacy packet text can contain bytes the display columns cannot store.
             // Keep the original bytes in raw_message for forwarding and inspection.
@@ -1175,6 +1176,20 @@ final class CM_FIDO_AX25_FBB_Receiver
                 throw new RuntimeException('Could not store bulletin.');
             }
             $bulletinId = (int) $wpdb->insert_id;
+            if (class_exists('CM_FIDO_Packet_Mail_Settings')
+                && !CM_FIDO_Packet_Bulletins::queue_received_bulletin([
+                    'bid' => $bidKey,
+                    'area' => $areaTag,
+                    'from' => (string) ($proposal['from'] ?? ''),
+                    'distribution' => (string) ($proposal['at'] ?? ''),
+                    'subject' => (string) ($proposal['subject'] ?? ''),
+                    'date' => (string) ($proposal['message_date'] ?: gmdate('Y/m/d H:i', strtotime(($row['received_at'] ?? $now) . ' UTC') ?: time())),
+                    'source_peer' => $peerCall,
+                    'body' => $wireBody,
+                    'b2_headers' => $looksLikeB2 ? $headerText : '',
+                ], $this->localCall, CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes())) {
+                throw new RuntimeException('Could not queue received bulletin deliveries.');
+            }
             if ($wpdb->update(CM_FIDO_Packet_Bulletins::bids_table(), [
                 'storage_type' => 'bulletin',
                 'storage_id' => $bulletinId,

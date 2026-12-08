@@ -333,6 +333,12 @@ Both features start off, including on cards with a previously saved DIGIFLAG or 
 3. Enable **Open mailbox over NET/ROM on the mapped node** if the peer presents its mailbox through NET/ROM, as in the verified JNOS setup. On N2NOV, the MAP is `N2NOV-7` and the imported partner is `N2NOV`. The circuit can reuse the node's connected AX.25 link. This option does not require enabling NET/ROM transit. For a direct AX.25 mailbox, leave the option off. A peer that opens at a node menu can receive the built-in `BBS` command, while a peer that presents a mailbox SID immediately can enter forwarding directly. The imported **Connect script** is stored for reference.
 4. Enable **Request reverse** to ask the partner for its queued mail. Set the forward and reverse intervals separately and confirm the allowed times in the WordPress site time zone. **Next poll due** shows the earlier eligible schedule. It can show a future time while the current attempt is still running. Active application sessions can defer a due poll. Direct AX.25 polling can reopen an idle peer link before entry. NET/ROM mailbox mode uses a separate circuit and leaves the underlying link available.
 
+### Relay received packet bulletins
+
+Enable **Forward received bulletins** on each intended downstream forwarding card. The card must already be enabled for blocked FBB forwarding and list the bulletin area. An explicit distribution must match the partner's routing filters. A newly accepted bulletin keeps its original BID, carries the original body and routing lines, and adds one local `R:` hop. The ingress peer and partners already in the trace are skipped. Each destination has its own delivery and acknowledgment.
+
+This setting defaults off. Turning it on applies to newly accepted bulletins with eligible downstream partners. Previously stored bulletins are not backfilled.
+
 ### Receive over a peer-initiated NET/ROM mailbox circuit
 
 An approved BBS user with an enabled forwarding card and **FBB blocked mode** can open a NET/ROM circuit to the configured **BBS destination** over its endpoint-verified Port 1 MAP link. The same partner can target **NODECALL** when **Open mailbox over NET/ROM on the mapped node** is enabled on its card. The peer's NET/ROM source and originating node must match its verified AX.25 source. NET/ROM transit is independent of this mailbox and can be left disabled.

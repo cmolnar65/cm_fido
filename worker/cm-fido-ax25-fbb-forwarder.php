@@ -493,6 +493,16 @@ final class CM_FIDO_AX25_FBB_Forwarder
             return;
         }
         $b2 = $state['mode'] === 'FC';
+        $received = $type === 'B' && isset($row->from_user_id) && (int) $row->from_user_id === 0;
+        if ($received && !$b2) {
+            $separator = strpos($raw, "\r\n\r\n");
+            if ($separator === false) {
+                $this->deferMessage($row, 'invalid_relay_envelope');
+                $this->finishSending($peer, $state);
+                return;
+            }
+            $raw = substr($raw, $separator + 4);
+        }
         $proposalAt = $at !== '' ? $at : ($type === 'P' ? (string) $row->route_peer : $this->bbsCall);
         if ($b2 && $type === 'P' && $at !== '') {
             $raw = preg_replace_callback('/\A(MID:[^\r\n]*\r?\n)TO:[^\r\n]*/i', static function (array $match) use ($to, $at): string {
@@ -500,7 +510,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
             }, $raw, 1) ?? $raw;
         }
         $b1 = $state['mode'] === 'FA';
-        if (!$b2 && (strlen($from) > 6 || strlen($to) > 6 || strlen($at) > 40)) {
+        if (!$b2 && (strlen($from) > 6 || strlen($to) > 6 || strlen($at) > 40
+            || ($received && !preg_match('/^[A-Z0-9]+$/D', $from)))) {
             $this->deferMessage($row, 'fbb_header_field_too_long');
             ($this->sendText)($peer, "FQ\r");
             $state['phase'] = 'finished';
@@ -596,11 +607,13 @@ final class CM_FIDO_AX25_FBB_Forwarder
         $bulletins = !empty($route['personal_only']) || empty($route['bulletin_routes']) ? [] : $wpdb->get_results($wpdb->prepare(
             "SELECT q.*,d.route_peer AS delivery_peer FROM {$deliveries} d
              INNER JOIN {$table} q ON q.id=d.outgoing_id
-             INNER JOIN {$profiles} p ON p.user_id=q.from_user_id
+             LEFT JOIN {$profiles} p ON p.user_id=q.from_user_id
              WHERE d.route_peer=%s AND d.state='ready_route' AND q.message_type='B' AND q.state='ready_route'
-               AND p.approval_status='approved' AND p.callsign=q.from_callsign AND p.allow_sending_bulls=1
+               AND ((q.from_user_id=0 AND %d=1)
+                   OR (q.from_user_id<>0 AND p.approval_status='approved' AND p.callsign=q.from_callsign AND p.allow_sending_bulls=1))
              ORDER BY q.created_at,q.id LIMIT 50",
-            $peer
+            $peer,
+            !empty($route['forward_received_bulletins']) ? 1 : 0
         ));
         $rows = array_merge((array) $personal, (array) $bulletins);
         usort($rows, static function (object $a, object $b): int {
@@ -609,7 +622,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
         foreach ($rows as $row) {
             if (isset($row->delivery_peer)) {
                 if (CM_FIDO_Packet_Bulletins::bulletin_matches_partner(
-                    (string) $row->area_tag, (string) $row->route_target, (string) $row->route_lines, $route, $transportPeer
+                    (string) $row->area_tag, (string) $row->route_target, (string) $row->route_lines, $route, $transportPeer, (int) $row->from_user_id === 0
                 )) {
                     $row->route_peer = $row->delivery_peer;
                     return $row;
@@ -871,7 +884,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
         } else {
             $updated = $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), $changes, ['id' => (int) $row->id, 'state' => 'in_transfer']);
         }
-        if ($updated === 1 && (string) $detail === 'forwarded') {
+        if ($updated === 1 && (string) $detail === 'forwarded'
+            && !((string) $row->message_type === 'B' && isset($row->from_user_id) && (int) $row->from_user_id === 0)) {
             $wpdb->update(CM_FIDO_Packet_Bulletins::bids_table(), ['state' => 'forwarded', 'updated_at' => $now], ['bid_key' => (string) $row->bid_key]);
         }
         ($this->log)(['event' => 'packet_fbb_outbound_message_finished', 'peer' => $peer, 'result' => $detail]);
