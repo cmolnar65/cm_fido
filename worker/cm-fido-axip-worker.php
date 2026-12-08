@@ -1011,6 +1011,16 @@ function cm_fido_axip_run(array $options): int
             $application_logins[$destination] = new CM_FIDO_AXIP_Login($destination, $login_station, $application);
         }
     }
+    $winlink = CM_FIDO_Winlink::settings();
+    $rms_application = (string) $winlink['rms_call'];
+    if (!empty($winlink['gateway']) && $rms_application !== ''
+        && $rms_application !== strtoupper((string) $config['nodecall'])
+        && !isset($application_logins[$rms_application])) {
+        require_once __DIR__ . '/class-cm-fido-winlink-gateway.php';
+        $application_logins[$rms_application] = new CM_FIDO_AXIP_Login($rms_application, $login_station, 'RMS');
+    } else {
+        $rms_application = '';
+    }
     $fbb_forwarder = new CM_FIDO_AX25_FBB_Forwarder(
         $bbs_call,
         $send_fbb_text,
@@ -1198,6 +1208,12 @@ function cm_fido_axip_run(array $options): int
                         };
                     }
                     $open_forwarding = null;
+                    if ($frame['destination'] === $rms_application) {
+                        if (!$verified_map) {
+                            cm_fido_axip_fail('RMS requires a configured and verified MAP endpoint.');
+                        }
+                        $open_forwarding = static fn(): CM_FIDO_Winlink_AX25 => new CM_FIDO_Winlink_AX25($source_call);
+                    }
                     $bbs_connect = $frame['destination'] === ($packet_config['bbs_appl_call'] ?? '')
                         && (((int) $frame['control'] & 0xEF) === 0x2F);
                     if ($bbs_connect) {

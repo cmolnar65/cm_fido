@@ -794,6 +794,13 @@ final class CM_FIDO_Packet_Users
             return new WP_Error('packet_personal_content', __('Enter a subject and message, and check the optional Home BBS route.', 'cm-fido'));
         }
 
+        if (class_exists('CM_FIDO_Winlink')) {
+            $redirect = CM_FIDO_Winlink::redirectPersonal((string) $sender['callsign'], $recipient, $route, $subject, $body);
+            if ($redirect !== null) {
+                return $redirect;
+            }
+        }
+
         $bid = self::generate_personal_bid();
         if (is_wp_error($bid)) {
             return $bid;

@@ -119,3 +119,53 @@ final class CM_FIDO_Winlink_Gateway
         }
     }
 }
+
+/** Binary application circuit for a MAP-bound AX.25 caller. */
+final class CM_FIDO_Winlink_AX25
+{
+    public string $output = '';
+    public bool $closing = false;
+    public int $lastInput;
+    private ?CM_FIDO_Winlink_Gateway $gateway = null;
+
+    public function __construct(string $call)
+    {
+        $this->lastInput = time();
+        try {
+            $this->gateway = CM_FIDO_Winlink::gateway(explode('-', $call, 2)[0]);
+        } catch (RuntimeException $error) {
+            $this->output = "RMS unavailable\r";
+            $this->closing = true;
+        }
+    }
+
+    public function receive(string $bytes): void
+    {
+        if ($this->closing) {
+            return;
+        }
+        $this->lastInput = time();
+        try {
+            $this->gateway->input($bytes);
+        } catch (RuntimeException $error) {
+            $this->closing = true;
+        }
+    }
+
+    public function tick(): void
+    {
+        if ($this->closing) {
+            return;
+        }
+        try {
+            $this->output .= $this->gateway->tick(strlen($this->output) < 32768);
+        } catch (RuntimeException $error) {
+            $this->closing = true;
+        }
+    }
+
+    public function end(): void
+    {
+        $this->gateway?->close();
+    }
+}

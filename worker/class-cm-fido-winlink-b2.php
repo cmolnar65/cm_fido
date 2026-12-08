@@ -107,7 +107,7 @@ final class CM_FIDO_Winlink_Poll
         $this->deadline = time() + 120;
     }
 
-    public function receive(string $call, string $secret, array $ssids, callable $exists, callable $store): int
+    public function receive(string $call, string $secret, array $ssids, callable $exists, callable $store, ?callable $checkpoint = null, ?array $outgoing = null, ?callable $outcome = null): int
     {
         $sid = false;
         $challenge = '';
@@ -137,14 +137,76 @@ final class CM_FIDO_Winlink_Poll
                         $addresses[] = $call . '-' . $ssid . '|' . $response;
                     }
                 }
-                $this->write(implode("\r", [';FW: ' . implode(' ', $addresses), '[CMFIDO-0.2.0-B2FHM$]', ';PR: ' . $response, 'FF', '']));
-                return $this->blocks($exists, $store);
+                $this->write(implode("\r", [';FW: ' . implode(' ', $addresses), '[CMFIDO-0.2.0-B2FHM$]', ';PR: ' . $response, '']));
+                if ($outgoing && $outcome) {
+                    $this->sendOne($outgoing, $outcome);
+                }
+                $this->write("FF\r");
+                return $this->blocks($exists, $store, $checkpoint);
             }
         }
         throw new RuntimeException('Winlink login did not complete.');
     }
 
-    private function blocks(callable $exists, callable $store): int
+    private function sendOne(array $message, callable $outcome): void
+    {
+        $payload = $message['payload'];
+        $proposal = 'FC EM ' . $message['mid'] . ' ' . $message['size'] . ' ' . strlen($payload) . " 0\r";
+        $this->write($proposal . sprintf("F> %02X\r", CM_FIDO_Winlink_B2::checksum($proposal)));
+        $response = $this->reply();
+        if (!preg_match('/^FS +([+YH\-=LNER]|[!A][0-9]{1,6})$/iD', $response, $match)) {
+            throw new RuntimeException('Winlink did not acknowledge the proposal.');
+        }
+        $mark = strtoupper($match[1]);
+        if ($mark === '-' || $mark === 'N') {
+            $outcome('peer_duplicate');
+            return;
+        }
+        if ($mark === '=' || $mark === 'L') {
+            $outcome('deferred');
+            return;
+        }
+        if ($mark === 'R' || $mark === 'E') {
+            $outcome('refused');
+            return;
+        }
+        $offset = strlen($mark) > 1 ? (int) substr($mark, 1) : 0;
+        if ((strlen($mark) > 1 && $offset < 6) || $offset >= strlen($payload)) {
+            throw new RuntimeException('Invalid outbound Winlink restart offset.');
+        }
+        $title = substr($message['subject'], 0, 240);
+        $header = $title . "\0" . sprintf('%06d', $offset) . "\0";
+        $this->write("\x01" . chr(strlen($header)) . $header);
+        $wire = '';
+        if ($offset) {
+            $prefix = substr($payload, 0, 6);
+            $this->write("\x02\x06" . $prefix);
+            $wire = $prefix;
+        }
+        for ($pos = $offset, $size = strlen($payload); $pos < $size; $pos += 250) {
+            $chunk = substr($payload, $pos, 250);
+            $this->write("\x02" . chr(strlen($chunk)) . $chunk);
+            $wire .= $chunk;
+        }
+        $this->write("\x04" . chr(CM_FIDO_Winlink_B2::checksum($wire)));
+        if ($this->reply() !== 'FF') {
+            throw new RuntimeException('Winlink transfer acknowledgment unavailable. The MID remains queued.');
+        }
+        $outcome('sent');
+    }
+
+    private function reply(): string
+    {
+        for ($i = 0; $i < 30; ++$i) {
+            $line = $this->line();
+            if ($line !== '' && $line[0] !== ';') {
+                return $line;
+            }
+        }
+        throw new RuntimeException('No Winlink reply.');
+    }
+
+    private function blocks(callable $exists, callable $store, ?callable $checkpoint = null): int
     {
         $count = 0;
         $proposals = [];
@@ -178,16 +240,27 @@ final class CM_FIDO_Winlink_Poll
                 } elseif ($exists($mid)) {
                     $marks .= '-';
                 } else {
-                    $marks .= '+';
-                    $accept[] = [$mid, $size, $compressed];
+                    $key = $mid . ':' . $size . ':' . $compressed;
+                    $prefix = $checkpoint ? (string) $checkpoint($key, null) : '';
+                    if (strlen($prefix) < 6 || strlen($prefix) >= $compressed || strlen($prefix) > 999999) {
+                        $prefix = '';
+                    }
+                    $marks .= $prefix === '' ? '+' : '!' . strlen($prefix);
+                    $accept[] = [$mid, $size, $compressed, $key, $prefix];
                 }
             }
             $this->write('FS ' . $marks . "\r");
-            foreach ($accept as [$mid, $size, $compressed]) {
-                $raw = $this->payload($size, $compressed);
+            foreach ($accept as [$mid, $size, $compressed, $key, $prefix]) {
+                $save = $checkpoint ? static function (string $bytes) use ($checkpoint, $key): void {
+                    $checkpoint($key, $bytes);
+                } : null;
+                $raw = $this->payload($size, $compressed, $prefix, $save);
                 $parsed = CM_FIDO_Winlink_B2::envelope($raw, $mid);
                 if (!$store($mid, $raw, $parsed)) {
                     throw new RuntimeException('Winlink message storage failed.');
+                }
+                if ($save) {
+                    $save('');
                 }
                 ++$count;
             }
@@ -198,34 +271,82 @@ final class CM_FIDO_Winlink_Poll
         throw new RuntimeException('Winlink session line limit exceeded.');
     }
 
-    private function payload(int $size, int $compressed): string
+    private function payload(int $size, int $compressed, string $prefix, ?callable $save): string
     {
         $header = $this->data(2);
         if ($header[0] !== "\x01" || ord($header[1]) < 8) {
             throw new RuntimeException('Invalid Winlink transfer header.');
         }
-        $this->data(ord($header[1]));
-        $payload = '';
+        $fields = explode("\0", $this->data(ord($header[1])));
+        if (!preg_match('/^ *[0-9]{1,6}$/D', $fields[1] ?? '') || (int) $fields[1] !== strlen($prefix)) {
+            if ($prefix !== '' && $save) {
+                $save('');
+            }
+            throw new RuntimeException('Winlink restart offset did not match.');
+        }
+        $payload = $prefix;
+        $repeat = '';
+        $checkingPrefix = $prefix !== '';
+        $sum = 0;
         while (true) {
             $type = $this->data(1);
             $byte = ord($this->data(1));
             if ($type === "\x04") {
-                if (strlen($payload) !== $compressed || $byte !== CM_FIDO_Winlink_B2::checksum($payload)) {
+                if ($checkingPrefix || !in_array(strlen($payload), [$compressed, $compressed + 6], true)
+                    || (($sum + $byte) & 255) !== 0) {
+                    if ($save) {
+                        $save('');
+                    }
                     throw new RuntimeException('Invalid Winlink transfer size or checksum.');
                 }
                 break;
             }
             $length = $byte ?: 256;
-            if ($type !== "\x02" || strlen($payload) + $length > $compressed) {
+            if ($type !== "\x02" || strlen($payload) + $length > $compressed + 12) {
+                if ($save) {
+                    $save('');
+                }
                 throw new RuntimeException('Invalid Winlink data block.');
             }
-            $payload .= $this->data($length);
+            $data = $this->data($length);
+            $sum = ($sum - CM_FIDO_Winlink_B2::checksum($data)) & 255;
+            if ($checkingPrefix) {
+                $repeat .= $data;
+                if (strlen($repeat) < 6) {
+                    continue;
+                }
+                if (!hash_equals(substr($prefix, 0, 6), substr($repeat, 0, 6))) {
+                    if ($save) {
+                        $save('');
+                    }
+                    throw new RuntimeException('Winlink restart fingerprint did not match.');
+                }
+                $data = substr($repeat, 6);
+                $checkingPrefix = false;
+            }
+            $payload .= $data;
+            if (strlen($payload) > $compressed + 6) {
+                if ($save) {
+                    $save('');
+                }
+                throw new RuntimeException('Winlink transfer exceeded its proposal.');
+            }
+            if ($save && strlen($payload) >= 6 && strlen($payload) <= 999999) {
+                $save($payload);
+            }
         }
-        $raw = (new CM_FIDO_FBB_Decoder())->decode($payload, true, true, $size);
-        if (strlen($raw) !== $size) {
-            throw new RuntimeException('Invalid Winlink uncompressed length.');
+        try {
+            $raw = (new CM_FIDO_FBB_Decoder())->decode($payload, true, true, $size);
+            if (strlen($raw) !== $size) {
+                throw new RuntimeException('Invalid Winlink uncompressed length.');
+            }
+            return $raw;
+        } catch (RuntimeException $error) {
+            if ($save) {
+                $save('');
+            }
+            throw $error;
         }
-        return $raw;
     }
 
     private function line(bool $openingPrompt = false): string

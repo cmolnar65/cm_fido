@@ -5,9 +5,9 @@ declare(strict_types=1);
 if (PHP_SAPI !== 'cli') {
     exit;
 }
-$options = getopt('', ['wp-path:', 'call:', 'help']);
+$options = getopt('', ['wp-path:', 'call:', 'send', 'relay-sync', 'help']);
 if (isset($options['help'])) {
-    echo "Usage: php worker/cm-fido-winlink-poll.php --wp-path=/path/to/wordpress --call=CALLSIGN\n";
+    echo "Usage: php worker/cm-fido-winlink-poll.php --wp-path=/path/to/wordpress --call=CALLSIGN [--send | --relay-sync]\n";
     exit;
 }
 $path = is_string($options['wp-path'] ?? null) ? rtrim($options['wp-path'], '/') . '/wp-load.php' : '';
@@ -22,7 +22,14 @@ if (!class_exists('CM_FIDO_Winlink')) {
     exit(1);
 }
 try {
-    echo 'Winlink messages received: ' . CM_FIDO_Winlink::poll($call) . "\n";
+    if (isset($options['send'], $options['relay-sync'])) {
+        throw new RuntimeException('Choose either --send or --relay-sync.');
+    }
+    if (isset($options['relay-sync'])) {
+        echo 'Winlink Relay SYNC status: ' . CM_FIDO_Winlink::relaySync($call) . "\n";
+    } else {
+        echo 'Winlink messages received: ' . CM_FIDO_Winlink::poll($call, isset($options['send'])) . "\n";
+    }
 } catch (RuntimeException $error) {
     fwrite(STDERR, $error->getMessage() . "\n");
     exit(1);
