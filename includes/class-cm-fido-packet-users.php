@@ -23,6 +23,7 @@ final class CM_FIDO_Packet_Users
         add_action('wp_enqueue_scripts', [self::class, 'enqueue_assets'], 100);
         add_action('admin_menu', [self::class, 'add_admin_menu']);
         add_action('admin_post_cm_fido_packet_profile_save', [self::class, 'save_profile']);
+        add_action('admin_post_cm_fido_packet_personal_delete', [self::class, 'delete_personal']);
         add_action('admin_post_cm_fido_packet_personal_send', [self::class, 'send_personal']);
         add_action('admin_post_cm_fido_packet_user_approve', [self::class, 'approve_profile']);
         add_action('admin_post_cm_fido_packet_user_reject', [self::class, 'reject_profile']);
@@ -238,6 +239,9 @@ final class CM_FIDO_Packet_Users
             $message = $route === 'packet-personal-message'
                 ? self::personal_message_for_user(absint(get_query_var('cm_fido_packet_personal_id')), get_current_user_id(), $show_all_personal)
                 : null;
+            if ($message && self::owns_personal_message($message, get_current_user_id())) {
+                self::mark_personal_read(get_current_user_id(), (int) $message->id);
+            }
             status_header($route === 'packet-personal-message' && !$message ? 404 : 200);
             nocache_headers();
             CM_FIDO_Page_Layout::header();
@@ -289,7 +293,88 @@ final class CM_FIDO_Packet_Users
                 $message_id, 'P', $user_id, 'approved'
             ));
         }
-        return is_object($row) ? $row : null;
+        return is_object($row) && !get_user_meta($user_id, '_cm_fido_personal_deleted_' . $message_id, true) ? $row : null;
+    }
+
+    private static function owns_personal_message(object $message, int $user_id): bool
+    {
+        return $user_id > 0 && (int) $message->recipient_user_id === $user_id
+            && $message->recipient_status === 'approved';
+    }
+
+    private static function mark_personal_read(int $user_id, int $message_id): void
+    {
+        update_user_meta($user_id, '_cm_fido_personal_read_' . $message_id, 1);
+    }
+
+    /** Mailbox state belongs to the recipient. Keep the stored packet and its BID. */
+    private static function without_personal_flag(int $user_id, string $flag): string
+    {
+        global $wpdb;
+        $table = CM_FIDO_Packet_Bulletins::deferred_table();
+        return $wpdb->prepare(
+            "NOT EXISTS (SELECT 1 FROM {$wpdb->usermeta} AS mailbox_state
+                WHERE mailbox_state.user_id=%d AND mailbox_state.meta_key=CONCAT(%s, {$table}.id))",
+            $user_id, '_cm_fido_personal_' . $flag . '_'
+        );
+    }
+
+    public static function delete_personal(): void
+    {
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+            wp_die(esc_html__('This action requires POST.', 'cm-fido'), '', ['response' => 405]);
+        }
+        $message_id = absint($_POST['message_id'] ?? 0);
+        check_admin_referer('cm_fido_packet_personal_delete_' . $message_id);
+
+        $user_id = get_current_user_id();
+        $message = self::personal_message_for_user($message_id, $user_id);
+        if (!$message || !self::owns_personal_message($message, $user_id)) {
+            wp_die(esc_html__('That Personal Mail message is not available.', 'cm-fido'), '', ['response' => 404]);
+        }
+
+        $deleted_key = '_cm_fido_personal_deleted_' . $message_id;
+        if (!update_user_meta($user_id, $deleted_key, 1) && !get_user_meta($user_id, $deleted_key, true)) {
+            wp_die(esc_html__('Could not delete the message. Please try again.', 'cm-fido'), '', ['response' => 500]);
+        }
+
+        $url = home_url('/cm-fido/packet/personal/');
+        if (($_POST['from_message'] ?? '') === '1') {
+            global $wpdb;
+            $table = CM_FIDO_Packet_Bulletins::deferred_table();
+            $visible = self::without_personal_flag($user_id, 'deleted');
+            $unread = self::without_personal_flag($user_id, 'read');
+            $next_id = (int) $wpdb->get_var($wpdb->prepare(
+                "SELECT id FROM {$table} WHERE message_type=%s AND recipient_user_id=%d AND recipient_status=%s
+                 AND id<>%d AND {$visible} AND {$unread} ORDER BY received_at DESC,id DESC LIMIT 1",
+                'P', $user_id, 'approved', $message_id
+            ));
+            if ($next_id > 0) {
+                wp_safe_redirect(home_url('/cm-fido/packet/personal/' . $next_id . '/'), 303);
+                exit;
+            }
+        } elseif (absint($_POST['paged'] ?? 1) > 1) {
+            $url = add_query_arg('paged', absint($_POST['paged']), $url);
+        }
+        if (current_user_can('manage_options') && ($_POST['view'] ?? '') === 'all') {
+            $url = add_query_arg('view', 'all', $url);
+        }
+        wp_safe_redirect($url, 303);
+        exit;
+    }
+
+    private static function render_personal_delete(int $message_id, bool $from_message, bool $show_all, int $page = 1): void
+    {
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+        echo '<input type="hidden" name="action" value="cm_fido_packet_personal_delete">';
+        echo '<input type="hidden" name="message_id" value="' . esc_attr((string) $message_id) . '">';
+        echo '<input type="hidden" name="from_message" value="' . ($from_message ? '1' : '0') . '">';
+        echo '<input type="hidden" name="paged" value="' . esc_attr((string) $page) . '">';
+        if ($show_all) {
+            echo '<input type="hidden" name="view" value="all">';
+        }
+        wp_nonce_field('cm_fido_packet_personal_delete_' . $message_id, '_wpnonce', false);
+        echo '<button type="submit" class="cm-fido-mail-button">' . esc_html__('Delete message', 'cm-fido') . '</button></form>';
     }
 
     private static function personal_message_body(string $raw_message): string
@@ -322,8 +407,9 @@ final class CM_FIDO_Packet_Users
         global $wpdb;
         $order = $oldest_first ? 'ASC' : 'DESC';
         $table = CM_FIDO_Packet_Bulletins::deferred_table();
+        $visible = self::without_personal_flag($user_id, 'deleted');
         return (array) $wpdb->get_results($wpdb->prepare(
-            "SELECT id,from_field,subject FROM {$table} WHERE message_type=%s AND recipient_user_id=%d AND recipient_status=%s AND id BETWEEN %d AND %d ORDER BY received_at {$order},id {$order} LIMIT 50",
+            "SELECT id,from_field,subject FROM {$table} WHERE message_type=%s AND recipient_user_id=%d AND recipient_status=%s AND id BETWEEN %d AND %d AND {$visible} ORDER BY received_at {$order},id {$order} LIMIT 50",
             'P', $user_id, 'approved', $first, $last
         ));
     }
@@ -331,6 +417,9 @@ final class CM_FIDO_Packet_Users
     public static function terminal_personal_message(int $user_id, int $message_id): array
     {
         $message = self::terminal_profile($user_id) ? self::personal_message_for_user($message_id, $user_id) : null;
+        if ($message) {
+            self::mark_personal_read($user_id, $message_id);
+        }
         return $message ? [
             'subject' => (string) $message->subject,
             'body' => self::personal_message_body((string) $message->raw_message),
@@ -357,6 +446,7 @@ final class CM_FIDO_Packet_Users
         $where = $show_all
             ? $wpdb->prepare('message_type=%s', 'P')
             : $wpdb->prepare('message_type=%s AND recipient_user_id=%d AND recipient_status=%s', 'P', $user_id, 'approved');
+        $where .= ' AND ' . self::without_personal_flag($user_id, 'deleted');
         $total = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE {$where}");
         $pages = max(1, (int) ceil($total / $per_page));
         $page = min($page, $pages);
@@ -401,7 +491,11 @@ final class CM_FIDO_Packet_Users
                     $status = (string) ($row->recipient_status ?? 'unmapped');
                     $summary .= ' · ' . sprintf(__('Account: %1$s (%2$s)', 'cm-fido'), $mapping, $status);
                 }
-                echo '<li class="cm-fido-message-row"><div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html((string) $row->from_field) . '</span><a class="cm-fido-message-subject" href="' . esc_url($url) . '">' . esc_html($subject) . '</a><p>' . esc_html($summary) . '</p></div><div class="cm-fido-message-date">' . esc_html($received) . '</div></li>';
+                echo '<li class="cm-fido-message-row"><div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html((string) $row->from_field) . '</span><a class="cm-fido-message-subject" href="' . esc_url($url) . '">' . esc_html($subject) . '</a><p>' . esc_html($summary) . '</p></div><div class="cm-fido-message-date">' . esc_html($received);
+                if (self::owns_personal_message($row, $user_id)) {
+                    self::render_personal_delete((int) $row->id, false, $show_all, $page);
+                }
+                echo '</div></li>';
             }
             echo '</ul>';
             if ($pages > 1) {
@@ -461,6 +555,9 @@ final class CM_FIDO_Packet_Users
         }
         if ($show_admin_all) {
             echo '<details class="cm-fido-personal-raw"><summary>' . esc_html__('Complete received message', 'cm-fido') . '</summary><pre>' . esc_html((string) $message->raw_message) . '</pre></details>';
+        }
+        if (self::owns_personal_message($message, get_current_user_id())) {
+            self::render_personal_delete((int) $message->id, true, $show_admin_all);
         }
         echo '</article></main>';
     }
