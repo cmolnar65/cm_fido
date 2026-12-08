@@ -936,6 +936,9 @@ final class CM_FIDO_EchoMail
         } else {
             status_header($area || $route === 'echomail-groups' ? 200 : 404);
         }
+        if ($route === 'echomail-area' && $area) {
+            CM_FIDO_Page_Layout::save_message_filter('echo', self::area_url((string) $area->area_tag));
+        }
         nocache_headers();
         CM_FIDO_Page_Layout::header();
         echo '<div class="cm-fido-netmail cm-fido-echomail">';
@@ -996,7 +999,9 @@ final class CM_FIDO_EchoMail
     {
         global $wpdb;
         $page = max(1, absint(get_query_var('cm_fido_echo_page')));
-        $grouped = self::groups_threads((int) $area->id);
+        $thread_view = self::groups_threads((int) $area->id);
+        $unread_only = CM_FIDO_Page_Layout::unread_only('echo');
+        $grouped = $thread_view && !$unread_only;
         if ($grouped) {
             $rows = $wpdb->get_results($wpdb->prepare(
                 'SELECT root.id,root.message_number,root.thread_root_number,root.author_name,root.subject,MAX(m.created_at) AS latest_created_at,MAX(m.message_number) AS latest_number,COUNT(*) AS message_count,SUM(CASE WHEN m.message_number>COALESCE(ts.last_read_message_number,0) THEN 1 ELSE 0 END) AS unread_count
@@ -1009,7 +1014,8 @@ final class CM_FIDO_EchoMail
             ));
         } else {
             $rows = $wpdb->get_results($wpdb->prepare(
-                'SELECT m.id,m.message_number,m.thread_root_number,m.author_name,m.subject,m.created_at,CASE WHEN m.message_number>COALESCE(ts.last_read_message_number,0) THEN 1 ELSE 0 END AS is_unread FROM ' . self::messages_table() . ' m LEFT JOIN ' . self::thread_state_table() . ' ts ON ts.user_id=%d AND ts.area_id=m.area_id AND ts.thread_root_number=m.thread_root_number WHERE m.area_id=%d AND m.status=\'published\' AND m.message_number IS NOT NULL ORDER BY m.message_number DESC LIMIT %d OFFSET %d',
+                'SELECT m.id,m.message_number,m.thread_root_number,m.author_name,m.subject,m.created_at,CASE WHEN m.message_number>COALESCE(ts.last_read_message_number,0) THEN 1 ELSE 0 END AS is_unread FROM ' . self::messages_table() . ' m LEFT JOIN ' . self::thread_state_table() . ' ts ON ts.user_id=%d AND ts.area_id=m.area_id AND ts.thread_root_number=m.thread_root_number WHERE m.area_id=%d AND m.status=\'published\' AND m.message_number IS NOT NULL'
+                . ($unread_only ? ' AND m.message_number>COALESCE(ts.last_read_message_number,0)' : '') . ' ORDER BY m.message_number DESC LIMIT %d OFFSET %d',
                 get_current_user_id(), (int) $area->id, self::PAGE_SIZE, ($page - 1) * self::PAGE_SIZE
             ));
         }
@@ -1023,45 +1029,54 @@ final class CM_FIDO_EchoMail
             echo '<p>' . esc_html($area->description) . '</p>';
         }
         self::subscription_form($area);
-        self::view_mode_form((int) $area->id, $grouped);
+        self::view_mode_form((int) $area->id, $thread_view);
         self::mark_all_read_form((int) $area->id);
+        CM_FIDO_Page_Layout::message_filter(self::area_url((string) $area->area_tag), $unread_only);
         if (!empty($area->moderated)) {
             echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Local posts in this area require moderator approval. Imported network messages remain visible as received.', 'cm-fido') . '</p>';
         }
         echo '</header>';
         self::render_moderation_queue($area);
         if (!$rows) {
-            echo '<div class="cm-fido-mail-empty">' . esc_html__('There are no published messages in this group yet.', 'cm-fido') . '</div>';
-            return;
+            echo '<div class="cm-fido-mail-empty">' . esc_html($unread_only ? __('No unread messages on this page.', 'cm-fido') : __('There are no published messages on this page.', 'cm-fido')) . '</div>';
         }
-        echo '<ul class="cm-fido-message-list">';
-        foreach ($rows as $row) {
-            $url = $grouped ? self::thread_url((string) $area->area_tag, (int) $row->thread_root_number) : self::message_url((string) $area->area_tag, (int) $row->message_number);
-            $created_at = $grouped ? $row->latest_created_at : $row->created_at;
-            $created = get_date_from_gmt($created_at, get_option('date_format') . ' ' . get_option('time_format'));
-            $unread = $grouped ? (int) $row->unread_count > 0 : !empty($row->is_unread);
-            $row_type = $grouped ? 'cm-fido-echo-group-row' : 'cm-fido-echo-single-row';
-            echo '<li class="cm-fido-message-row cm-fido-echo-list-row ' . esc_attr($row_type . ($unread ? ' cm-fido-echo-unread' : '')) . '">';
-            echo '<span class="cm-fido-echo-message-number">' . esc_html(sprintf(__('Msg #%s', 'cm-fido'), number_format_i18n((int) $row->message_number))) . '</span>';
-            echo '<a class="cm-fido-message-subject" href="' . esc_url($url) . '">';
-            if ($grouped) {
-                echo '<span class="cm-fido-echo-expand-icon" aria-hidden="true">&#9662;</span>';
+        if ($rows) {
+            echo '<ul class="cm-fido-message-list">';
+            foreach ($rows as $row) {
+                $url = $grouped ? self::thread_url((string) $area->area_tag, (int) $row->thread_root_number) : self::message_url((string) $area->area_tag, (int) $row->message_number);
+                $created_at = $grouped ? $row->latest_created_at : $row->created_at;
+                $created = get_date_from_gmt($created_at, get_option('date_format') . ' ' . get_option('time_format'));
+                $unread = $grouped ? (int) $row->unread_count > 0 : !empty($row->is_unread);
+                $row_type = $grouped ? 'cm-fido-echo-group-row' : 'cm-fido-echo-single-row';
+                echo '<li class="cm-fido-message-row cm-fido-echo-list-row ' . esc_attr($row_type . ($unread ? ' cm-fido-echo-unread' : '')) . '">';
+                echo '<span class="cm-fido-echo-message-number">' . esc_html(sprintf(__('Msg #%s', 'cm-fido'), number_format_i18n((int) $row->message_number))) . '</span>';
+                echo '<a class="cm-fido-message-subject" href="' . esc_url($url) . '">';
+                if ($grouped) {
+                    echo '<span class="cm-fido-echo-expand-icon" aria-hidden="true">&#9662;</span>';
+                }
+                echo '<span class="cm-fido-echo-subject-text">' . esc_html($row->subject !== '' ? $row->subject : __('(no subject)', 'cm-fido')) . '</span></a>';
+                if ($grouped) {
+                    $count = (int) $row->message_count;
+                    $count_label = sprintf(_n('%s message in conversation', '%s messages in conversation', $count, 'cm-fido'), number_format_i18n($count));
+                    echo '<span class="cm-fido-echo-message-count" aria-label="' . esc_attr($count_label) . '" title="' . esc_attr($count_label) . '">' . esc_html(number_format_i18n($count)) . '</span>';
+                }
+                echo '<time class="cm-fido-message-date">' . esc_html($created) . '</time>';
+                if (!$grouped) {
+                    echo '<span class="cm-fido-echo-sender" title="' . esc_attr((string) $row->author_name) . '">' . esc_html($row->author_name) . '</span>';
+                }
+                echo '</li>';
             }
-            echo '<span class="cm-fido-echo-subject-text">' . esc_html($row->subject !== '' ? $row->subject : __('(no subject)', 'cm-fido')) . '</span></a>';
-            if ($grouped) {
-                $count = (int) $row->message_count;
-                $count_label = sprintf(_n('%s message in conversation', '%s messages in conversation', $count, 'cm-fido'), number_format_i18n($count));
-                echo '<span class="cm-fido-echo-message-count" aria-label="' . esc_attr($count_label) . '" title="' . esc_attr($count_label) . '">' . esc_html(number_format_i18n($count)) . '</span>';
-            }
-            echo '<time class="cm-fido-message-date">' . esc_html($created) . '</time>';
-            if (!$grouped) {
-                echo '<span class="cm-fido-echo-sender" title="' . esc_attr((string) $row->author_name) . '">' . esc_html($row->author_name) . '</span>';
-            }
-            echo '</li>';
+            echo '</ul>';
         }
-        echo '</ul>';
-        if (count($rows) === self::PAGE_SIZE) {
-            echo '<nav class="cm-fido-mail-pagination"><a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('cm_fido_echo_page', $page + 1, self::area_url((string) $area->area_tag))) . '">' . esc_html($grouped ? __('Older conversations', 'cm-fido') : __('Older messages', 'cm-fido')) . '</a></nav>';
+        if ($page > 1 || count($rows) === self::PAGE_SIZE) {
+            echo '<nav class="cm-fido-mail-pagination">';
+            if ($page > 1) {
+                echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('cm_fido_echo_page', $page - 1, self::area_url((string) $area->area_tag))) . '">' . esc_html__('Newer messages', 'cm-fido') . '</a>';
+            }
+            if (count($rows) === self::PAGE_SIZE) {
+                echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('cm_fido_echo_page', $page + 1, self::area_url((string) $area->area_tag))) . '">' . esc_html($grouped ? __('Older conversations', 'cm-fido') : __('Older messages', 'cm-fido')) . '</a>';
+            }
+            echo '</nav>';
         }
     }
 

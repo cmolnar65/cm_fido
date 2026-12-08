@@ -365,7 +365,7 @@ Both features start off, including on cards with a previously saved DIGIFLAG or 
 
 1. Add the remote node as an enabled Port 1 MAP using its correct callsign and transport. For raw IPv4 use **Raw IP** with the peer address, and verify that IP protocol 93 reaches both ends. **Packet Station → Routes** shows raw IPv4 MAP peers alongside UDP peers.
 2. In **CM-FidoPacket → Packet BBS Forwarding**, enable forwarding and **FBB blocked mode** for the intended partner. Keep its partner callsign and the MAP association correct. The **AT (remote BBS call)** field supplies mail routing information. The mailbox circuit uses the mapped node callsign.
-3. Enable **Open mailbox over NET/ROM on the mapped node** if the peer presents its mailbox through NET/ROM, as in the verified JNOS setup. On N2NOV, the MAP is `N2NOV-7` and the imported partner is `N2NOV`. The circuit can reuse the node's connected AX.25 link. This option does not require enabling NET/ROM transit. For a direct AX.25 mailbox, leave the option off. A peer that opens at a node menu can receive the built-in `BBS` command, while a peer that presents a mailbox SID immediately can enter forwarding directly. The imported **Connect script** is stored for reference.
+3. Enable **Open mailbox over NET/ROM on the mapped node** if the peer presents its mailbox through NET/ROM, as in the verified JNOS setup. On N2NOV, the MAP is `N2NOV-7` and the imported partner is `N2NOV`. The circuit can reuse the node's connected AX.25 link. This option does not require enabling NET/ROM transit. For a direct AX.25 mailbox, leave the option off. A peer that opens at a node menu can receive the built-in `BBS` command, while a peer that presents a mailbox SID immediately can enter forwarding directly. The **Connect script** can run a sequence of remote mailbox or node commands.
 4. Enable **Request reverse** to ask the partner for its queued mail. Set the forward and reverse intervals separately and confirm the allowed times in the WordPress site time zone. **Next poll due** shows the earlier eligible schedule. It can show a future time while the current attempt is still running. Active application sessions can defer a due poll. Direct AX.25 polling can reopen an idle peer link before entry. NET/ROM mailbox mode uses a separate circuit and leaves the underlying link available.
 
 ### Optional terminal bulletin exchange
@@ -387,6 +387,41 @@ The shared log days apply to the active AX/IP, BinkP, and KISS MHEARD JSONL file
 Enable **Forward received bulletins** on each intended downstream forwarding card. The card must already be enabled for blocked FBB forwarding and list the bulletin area. An explicit distribution must match the partner's routing filters. A newly accepted bulletin keeps its original BID, carries the original body and routing lines, and adds one local `R:` hop. The ingress peer and partners already in the trace are skipped. Each destination has its own delivery and acknowledgment.
 
 This setting defaults off. Turning it on applies to newly accepted bulletins with eligible downstream partners. Previously stored bulletins are not backfilled.
+
+The Packet bulletin area index shows total and unread counts for the signed-in
+user. **Show All** and **Show Unread** are remembered separately for Packet
+bulletins and Echomail during the current WordPress sign-in. Opening a Packet
+bulletin marks that bulletin read. Existing bulletins start unread when this
+feature is first installed. The Echomail unread list shows individual unread
+messages, and the all-messages view can still group conversations.
+
+### BPQ forwarding scripts and MBL
+
+Connect scripts accept one command per line. For direct AX/IP, an initial
+`C 1 CALLSIGN` selects an enabled Port 1 MAP. On a NET/ROM mailbox circuit,
+commands run after the circuit opens to the mapped peer. Subsequent commands
+are sent to the remote station in order, retaining their case. Intermediate
+commands wait for a connection banner, an OK response, or a prompt ending in
+`>`. Use `EXPECT text` for a different prompt, `DELAY seconds` for a delay
+up to 60 seconds, and `SKIPPROMPT` before a command to send it without
+waiting for its reply. `TIMES HHMM-HHMM` selects the first matching script
+time band in the WordPress site time zone. `MSGTYPE BPT` selects bulletin,
+personal, and traffic messages. Include `R` to request reverse polling.
+Blank lines and lines starting
+with `;` or `#` are ignored. The forwarding card's allowed times also apply.
+
+Add `TEXTFORWARDING` to select legacy MBL for a partner. Keep **FBB blocked
+mode** enabled to admit the card to the current forwarding worker. Fido uses
+a text SID and sends `SP`, `SB`, or `ST` offers, preserving each message's
+BID. The **Send Ctrl/Z** setting selects Ctrl-Z instead of `/ex`.
+**Request reverse** enables pickup on an outbound poll; the
+receiving side also accepts MBL on the configured BBS application from
+endpoint-verified, approved partners. Test with a cooperating peer before
+using the mode for production mail.
+
+BPQ local radio and modem commands, script `ELSE` reconnect branches, and
+`MSGTYPE` per-type size overrides are outside the implemented script syntax.
+An unsupported local directive prevents the worker from running that script.
 
 ### Receive over a peer-initiated NET/ROM mailbox circuit
 

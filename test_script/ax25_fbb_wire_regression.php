@@ -87,6 +87,39 @@ expect(str_contains($pollForwarder->requestPoll('KO4YAW', [$route], [$peer], [])
 $frames = [];
 $events = [];
 
+$scriptRoute = array_replace($route, ['connect_script' => "C 1 KO4YAW-15\r\nC W1BBS\r\nEXPECT login:\r\nMyCall\r\nBBS"]);
+$scriptWrites = [];
+$scriptSender = new CM_FIDO_AX25_FBB_Forwarder('KO4YAW',
+    static function (string $call, string $bytes) use (&$scriptWrites): bool {
+        $scriptWrites[] = $bytes;
+        return true;
+    }, $log);
+$scriptEngine = new CM_FIDO_AX25_Link_Engine('KO4YAW-7', 1, '');
+$scriptSender->tick([$scriptRoute], $scriptEngine, [$peer], static fn(): bool => true);
+$scriptSender->onLinkConnected($peer);
+expect($scriptWrites === ["C W1BBS\r"], 'script sends the remote connect command after AX.25 connects');
+$scriptSender->handleInformation($peer, 'login:');
+expect($scriptWrites === ["C W1BBS\r", "MyCall\r"], 'script matches a fragmented or unterminated login prompt without uppercasing commands');
+$scriptSender->handleInformation($peer, "OK\r");
+expect(end($scriptWrites) === "BBS\r", 'script advances after the remote OK');
+expect(CM_FIDO_AX25_FBB_Forwarder::connectSteps("C 1 KO4YAW-15\nATTACH 7") === null,
+    'unsupported local radio commands are rejected rather than passed to the peer');
+
+$mblWrites = [];
+$mblSender = new CM_FIDO_AX25_FBB_Forwarder('KO4YAW',
+    static function (string $call, string $bytes) use (&$mblWrites): bool {
+        $mblWrites[] = $bytes;
+        return true;
+    }, $log);
+$mblEngine = new CM_FIDO_AX25_Link_Engine('KO4YAW-7', 1, '');
+$mblRoute = array_replace($route, ['connect_script' => "C 1 KO4YAW-15\nTEXTFORWARDING"]);
+$mblSender->tick([$mblRoute], $mblEngine, [$peer], static fn(): bool => true);
+$mblSender->onLinkConnected($peer);
+$mblSender->handleInformation($peer, "[BPQ-6.0.26.1-HM$]\rde KO4YAW>\r");
+$mblSender->handleInformation($peer, ">\r");
+expect($mblWrites === ["[CMFIDO-0.2.0-HM$]\r", "F>\r"] && $mblSender->reverseMode($peer) === 'MBL',
+    'a text-only script negotiates MBL and requests the reverse turn');
+
 $forwarder->tick([$route], $engine, ['KO4YAW-4', $peer], $send);
 expect($frames[0][0] === $peer && ord($frames[0][1][14]) === 0x3f,
     'configured C 1 selects the exact admitted MAP peer and sends SABM(P)');
@@ -204,6 +237,9 @@ function verifyBulletinToss(callable $log): void
 
         public function insert(string $table, array $row): int
         {
+            if ($table === 'bids' && $this->index('bids', ['bid_key' => $row['bid_key']]) !== null) {
+                return 0;
+            }
             $this->insert_id++;
             $this->rows[$table][$this->insert_id] = ['id' => $this->insert_id] + $row;
             return 1;
@@ -339,6 +375,21 @@ function verifyBulletinToss(callable $log): void
             expect($relay['bid'] === $bid && $relay['body'] === $body && $relay['source_peer'] === $peer,
                 "{$mode} receive toss passes the original body, BID and ingress identity to the relay queue");
             $sendToReceiver("FQ\r", $mode);
+        }
+        foreach (['/ex' => 'MBLFIX1', "\x1a" => 'MBLFIX2'] as $ending => $bid) {
+            $receiver->beginFbbConversation($peer);
+            $sendToReceiver("SB TEST @ WW < KO4YAW \$$bid\r", 'MBL');
+            expect(end($replies) === "OK\r", 'MBL accepts a valid text offer with a new BID');
+            $sendToReceiver("MBL fixture\rSynthetic body\r", 'MBL');
+            $sendToReceiver($ending . "\r", 'MBL');
+            $bulletins = $wpdb->rows['bulletins'] ?? [];
+            $stored = end($bulletins);
+            expect(($stored['bid_key'] ?? '') === $bid && ($stored['subject'] ?? '') === 'MBL fixture'
+                && str_contains($stored['body'] ?? '', 'Synthetic body') && end($replies) === "F>\r",
+                'MBL stores the bulletin before acknowledging the completed text');
+            $sendToReceiver("SB TEST @ WW < KO4YAW \$$bid\r", 'MBL');
+            expect(in_array("NO - BID\rF>\r", $replies, true), 'MBL rejects a duplicate BID');
+            $sendToReceiver("*** DONE\r", 'MBL');
         }
     } finally {
         foreach (glob($tmp . '/.fbb-sessions/*') ?: [] as $path) {

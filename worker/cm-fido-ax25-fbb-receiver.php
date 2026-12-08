@@ -67,7 +67,7 @@ final class CM_FIDO_AX25_FBB_Receiver
         if (!is_string($previousBuffer)) {
             $previousBuffer = '';
         }
-        if (empty($state['active']) && empty($state['receiving']) && empty($state['proposals'])
+        if (!in_array($reverseMode, ['MBL', 'MBL-IN'], true) && empty($state['active']) && empty($state['receiving']) && empty($state['proposals'])
             && !self::couldStartSession($previousBuffer . $information)) {
             // A PID F0 frame that cannot begin an FBB session is unrelated
             // application traffic (for example a BPQ monitor/beacon banner).
@@ -94,7 +94,9 @@ final class CM_FIDO_AX25_FBB_Receiver
             return $discarded_ids;
         }
         $state['pending_queue_ids'][] = $queueId;
-        if (!empty($state['receiving'])) {
+        if ($reverseMode === 'MBL' || $reverseMode === 'MBL-IN') {
+            $this->consumeMbl($state, $information, $peerCall, $reverseMode === 'MBL-IN');
+        } elseif (!empty($state['receiving'])) {
             $this->consumeMessageBytes($state, $information, $peerCall, $reverseMode);
         } else {
             $this->consumeCommandBytes($state, $information, $peerCall, $reverseMode);
@@ -183,6 +185,85 @@ final class CM_FIDO_AX25_FBB_Receiver
         $state['phase'] = 'fbb';
         $state['updated_at'] = gmdate('c');
         $this->saveSession($peerCall, $state);
+    }
+
+    private function consumeMbl(array &$state, string $bytes, string $peerCall, bool $inbound): void
+    {
+        $buffer = (string) base64_decode((string) $state['line_buffer'], true) . $bytes;
+        $state['active'] = $state['handled'] = true;
+        $prompt = $inbound ? ">\r" : "F>\r";
+        while ($buffer !== '') {
+            $receiving = $state['proposals'] !== [];
+            $length = strcspn($buffer, $receiving ? "\r\n\x1a" : "\r\n");
+            if ($length === strlen($buffer)) {
+                break;
+            }
+            $line = substr($buffer, 0, $length);
+            $delimiter = $buffer[$length];
+            $buffer = substr($buffer, $length + 1);
+            if ($delimiter === "\r" && ($buffer[0] ?? '') === "\n") {
+                $buffer = substr($buffer, 1);
+            }
+            if ($receiving) {
+                $raw = (string) base64_decode((string) $state['current_message'], true);
+                if (strcasecmp(trim($line), '/ex') === 0 || $delimiter === "\x1a") {
+                    if ($delimiter === "\x1a" && $line !== '') {
+                        $raw .= $line . "\r\n";
+                    }
+                    if (!$this->storeCompletedMessage($state['proposals'][0], $raw, $peerCall)) {
+                        $state['phase'] = 'rejected';
+                        $this->sendLine($peerCall, "NO - STORE FAILED\r");
+                        return;
+                    }
+                    $state['proposals'] = [];
+                    $state['current_message'] = '';
+                    $this->sendLine($peerCall, $prompt);
+                } elseif (strlen($raw) + strlen($line) + 2 <= self::MAX_MESSAGE_BYTES) {
+                    $state['current_message'] = base64_encode($raw . $line . "\r\n");
+                } else {
+                    $state['phase'] = 'rejected';
+                    $this->sendLine($peerCall, "NO - MESSAGE TOO LARGE\r");
+                    return;
+                }
+                continue;
+            }
+            $line = trim($line);
+            if ($line === '') {
+                continue;
+            }
+            if (strcasecmp($line, '*** DONE') === 0 || strcasecmp($line, 'B') === 0
+                || ($inbound && strcasecmp($line, 'F>') === 0)) {
+                $state['phase'] = 'complete';
+                $state['active'] = false;
+                $buffer = '';
+                if ($inbound && strcasecmp($line, 'F>') === 0
+                    && ($this->onReverseRequest === null || !($this->onReverseRequest)())) {
+                    $this->sendLine($peerCall, "*** DONE\r");
+                }
+                break;
+            }
+            if (preg_match('/^S([BPT])? +([A-Z0-9]{1,6})(?: +@ +([A-Z0-9.#_-]{1,40}))? +< +([A-Z0-9]{1,6}) +\$([A-Z0-9_-]{1,12})$/iD', $line, $parts)) {
+                [, $type, $to, $at, $from, $bid] = array_map('strtoupper', $parts);
+                $type = $type !== '' ? $type : 'P';
+                $bid = self::canonicalBid($bid);
+                if ($bid !== '' && $this->reserveBid($bid, $type, $peerCall, $from)) {
+                    $state['proposals'] = [['accepted' => true, 'type' => $type, 'to' => $to, 'at' => $at,
+                        'from' => $from, 'bid_key' => $bid, 'format' => 'MBL']];
+                    $this->sendLine($peerCall, "OK\r");
+                } else {
+                    $this->sendLine($peerCall, "NO - BID\r" . $prompt);
+                }
+            } elseif (stripos($line, 'S') === 0) {
+                $this->sendLine($peerCall, "NO - INVALID OFFER\r" . $prompt);
+            }
+        }
+        if (strlen($buffer) > self::MAX_MESSAGE_BYTES
+            || ($state['proposals'] !== [] && strlen((string) base64_decode($state['current_message'], true)) + strlen($buffer) > self::MAX_MESSAGE_BYTES)) {
+            $state['phase'] = 'rejected';
+            $this->sendLine($peerCall, "NO - MESSAGE TOO LARGE\r");
+            return;
+        }
+        $state['line_buffer'] = base64_encode($buffer);
     }
 
     private function consumeCommandBytes(array &$state, string $bytes, string $peerCall, ?string $reverseMode): void

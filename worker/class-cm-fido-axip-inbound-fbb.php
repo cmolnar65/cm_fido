@@ -34,6 +34,8 @@ final class CM_FIDO_AXIP_Inbound_FBB
         $this->finish = Closure::fromCallable($finish);
         $this->log = Closure::fromCallable($log);
         $this->lastInput = time();
+        $script = CM_FIDO_AX25_FBB_Forwarder::connectSteps((string) ($route['connect_script'] ?? ''));
+        $text = !empty($script['mbl']);
         $this->receiver = new CM_FIDO_AX25_FBB_Receiver(
             $destination, $spoolDirectory,
             function (string $peer, string $line): void {
@@ -44,15 +46,19 @@ final class CM_FIDO_AXIP_Inbound_FBB
             },
             $log,
             $sessionNamespace,
-            empty($route['forward_nts']) || empty($route['nts_pickup_only']) ? null : function () use ($destination, $log): bool {
+            !$text && (empty($route['forward_nts']) || empty($route['nts_pickup_only'])) ? null : function () use ($destination, $log): bool {
                 $sender = new CM_FIDO_AX25_FBB_Forwarder($destination, function (string $peer, string $bytes): bool {
                     $this->output .= $bytes;
-                    if ($bytes === "FQ\r") {
+                    if ($bytes === "FQ\r" || $bytes === "*** DONE\r") {
                         $this->closing = true;
                     }
                     return true;
                 }, $log);
-                if (!$sender->beginTrafficPickup($this->peer, $this->mode, $this->route, CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes())) {
+                $routes = CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes();
+                $started = $this->mode === 'MBL-IN'
+                    ? $sender->beginMblPickup($this->peer, $this->route, $routes)
+                    : $sender->beginTrafficPickup($this->peer, $this->mode, $this->route, $routes);
+                if (!$started) {
                     return false;
                 }
                 $this->pickup = $sender;
@@ -64,7 +70,7 @@ final class CM_FIDO_AXIP_Inbound_FBB
         $flags = $binary ? 'B' : '';
         $flags .= $binary && !empty($route['use_b1']) ? '1' : '';
         $flags .= $binary && !empty($route['use_b2']) ? '2' : '';
-        $sid = '[CMFIDO-' . CM_FIDO_VERSION . '-' . $flags . 'FHIM$]';
+        $sid = '[CMFIDO-' . CM_FIDO_VERSION . '-' . ($text ? 'HM$]' : $flags . 'FHIM$]');
         $this->output = $sid . "\rde " . explode('-', $destination, 2)[0] . ">\r";
         $log(['event' => 'packet_fbb_inbound_mailbox_opened', 'peer' => $peer,
             'destination' => $destination, 'local_sid' => $sid]);
@@ -150,6 +156,9 @@ final class CM_FIDO_AXIP_Inbound_FBB
             ($this->log)(['event' => 'packet_fbb_inbound_sid_negotiated', 'peer' => $this->peer,
                 'proposal_format' => $this->mode]);
             $this->receiver->beginFbbConversation($this->peer);
+            if ($this->mode === 'MBL-IN') {
+                $this->output .= ">\r";
+            }
             $bytes = $this->sidBuffer;
             $this->sidBuffer = '';
             array_pop($this->sidIds);
@@ -168,6 +177,12 @@ final class CM_FIDO_AXIP_Inbound_FBB
 
     private function negotiate(string $sid): ?string
     {
+        $script = CM_FIDO_AX25_FBB_Forwarder::connectSteps((string) ($this->route['connect_script'] ?? ''));
+        if (!empty($script['mbl'])) {
+            return preg_match('/^\[[^\]\r\n]+-[A-Z0-9]*\$?\]$/iD', $sid)
+                && !preg_match('/-([A-Z0-9]*F[A-Z0-9]*)\$?\]$/iD', $sid) ? 'MBL-IN' : null;
+        }
+
         if (!preg_match('/^\[[^\]\r\n]+-([A-Z0-9]+\$?)\]$/iD', $sid, $match)
             || stripos($match[1], 'F') === false) {
             return null;
