@@ -76,6 +76,7 @@ final class CM_FIDO_Housekeeping
             if (!empty($ftn['enable_packet_mail'])) {
                 self::expire_deliveries($packet, $preview, $now, $result);
                 self::prune_packet($packet, $preview, $now, $result);
+                self::packet_non_delivery($packet, $preview, $now, $result);
             }
             self::prune_ftn($ftn, $preview, $now, $result);
         } catch (RuntimeException $error) {
@@ -239,6 +240,156 @@ final class CM_FIDO_Housekeeping
                 "DELETE FROM {$bids} WHERE {$eligible} ORDER BY received_at LIMIT " . self::BATCH, $cutoff
             ));
         }
+    }
+
+    private static function packet_non_delivery(array $policy, bool $preview, int $now, array &$result): void
+    {
+        global $wpdb;
+        $nts_days = (int) ($policy['nts_unresolved_retention_days'] ?? 0);
+        $wait = (int) ($policy['packet_non_delivery_wait_days'] ?? 0);
+        if ($nts_days < 1 && $wait < 1) {
+            return;
+        }
+        $private = CM_FIDO_Packet_Bulletins::deferred_table();
+        $outbox = CM_FIDO_Packet_Bulletins::outgoing_table();
+        $routes = CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes();
+        $stamp = gmdate('Y-m-d H:i:s', $now);
+        if ($nts_days > 0) {
+            $condition = "t.message_type='T' AND t.state IN ('pending','local_delivery','undeliverable')
+                AND t.received_at<=%s AND NOT EXISTS (SELECT 1 FROM {$outbox} q WHERE q.bid_key=t.bid_key
+                    AND q.message_type='T' AND q.state IN ('in_transfer','sent','cancelled'))";
+            $ids = $wpdb->get_col($wpdb->prepare(
+                "SELECT t.id FROM {$private} t WHERE {$condition} ORDER BY t.received_at,t.id LIMIT " . self::BATCH,
+                gmdate('Y-m-d H:i:s', $now - $nts_days * DAY_IN_SECONDS)
+            ));
+            self::check_read('Could not find expired unresolved NTS traffic.');
+            $result['counts']['packet_nts_unresolved_removed'] = $preview ? count($ids) : 0;
+            $result['counts']['packet_nts_sender_notices_queued'] = 0;
+            $result['counts']['packet_nts_notice_blocked'] = 0;
+            if (!$preview) {
+                foreach ($ids as $id) {
+                    self::write('START TRANSACTION');
+                    try {
+                        $row = $wpdb->get_row($wpdb->prepare(
+                            "SELECT * FROM {$private} WHERE id=%d AND message_type='T'
+                            AND state IN ('pending','local_delivery','undeliverable') FOR UPDATE", $id
+                        ));
+                        self::check_read('Could not lock expired NTS traffic.');
+                        if (!$row) {
+                            continue;
+                        }
+                        $queue = $wpdb->get_row($wpdb->prepare(
+                            "SELECT id,state FROM {$outbox} WHERE bid_key=%s AND message_type='T' FOR UPDATE", $row->bid_key
+                        ));
+                        self::check_read('Could not lock expired NTS forwarding state.');
+                        if ($queue && in_array($queue->state, ['in_transfer', 'sent', 'cancelled'], true)) {
+                            continue;
+                        }
+                        $notify = !empty($policy['nts_notify_sender']);
+                        if ($notify) {
+                            [$recipient, $route] = array_pad(explode('@', strtoupper(trim($row->from_field)), 2), 2, '');
+                            if ($route === '' && $row->source_map_peer !== '') {
+                                $route = explode('-', strtoupper($row->source_map_peer), 2)[0];
+                            }
+                            $body = CM_FIDO_Packet_NTS::radiogram($row->raw_message);
+                            if (!self::queue_sender_notice($recipient, $route, $row->bid_key, $body, $policy, $routes, $stamp, true)) {
+                                ++$result['counts']['packet_nts_notice_blocked'];
+                                continue;
+                            }
+                        }
+                        if ($queue) {
+                            self::write($wpdb->prepare("DELETE FROM {$outbox} WHERE id=%d", $queue->id));
+                        }
+                        self::write($wpdb->prepare("DELETE FROM {$private} WHERE id=%d", $id));
+                        self::write('COMMIT');
+                        ++$result['counts']['packet_nts_unresolved_removed'];
+                        if ($notify) {
+                            ++$result['counts']['packet_nts_sender_notices_queued'];
+                        }
+                    } finally {
+                        $wpdb->query('ROLLBACK');
+                    }
+                }
+            }
+        }
+
+        if ($wait < 1) {
+            return;
+        }
+        $pending = "message_type='P' AND from_user_id>0 AND non_delivery_notified_at IS NULL
+            AND state IN ('pending_mapping','ready_local','awaiting_route','ready_route','deferred','held','failed')";
+        $ids = $wpdb->get_col($wpdb->prepare(
+            "SELECT id FROM {$outbox} WHERE {$pending} AND created_at<=%s ORDER BY created_at,id LIMIT " . self::BATCH,
+            gmdate('Y-m-d H:i:s', $now - $wait * DAY_IN_SECONDS)
+        ));
+        self::check_read('Could not find overdue Packet Personal Mail.');
+        $result['counts']['packet_personal_sender_notices_queued'] = $preview ? count($ids) : 0;
+        if ($preview) {
+            return;
+        }
+        foreach ($ids as $id) {
+            self::write('START TRANSACTION');
+            try {
+                $row = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$outbox} WHERE id=%d AND {$pending} FOR UPDATE", $id));
+                self::check_read('Could not lock overdue Packet Personal Mail.');
+                if (!$row) {
+                    continue;
+                }
+                $owner = CM_FIDO_Packet_Users::resolve_personal_recipient($row->from_callsign);
+                if (($owner['status'] ?? '') !== 'approved' || (int) $owner['user_id'] !== (int) $row->from_user_id
+                    || !self::queue_sender_notice($row->from_callsign, '', $row->bid_key, '', $policy, $routes, $stamp, false)) {
+                    continue;
+                }
+                self::write($wpdb->prepare("UPDATE {$outbox} SET non_delivery_notified_at=%s WHERE id=%d", $stamp, $id));
+                self::write('COMMIT');
+                ++$result['counts']['packet_personal_sender_notices_queued'];
+            } finally {
+                $wpdb->query('ROLLBACK');
+            }
+        }
+    }
+
+    private static function queue_sender_notice(string $to, string $route, string $original, string $message,
+        array $policy, array $routes, string $stamp, bool $nts): bool
+    {
+        global $wpdb;
+        $from = explode('-', strtoupper((string) ($policy['nodecall'] ?? '')), 2)[0];
+        if (!preg_match('/^[A-Z0-9]{1,6}$/D', $from) || !preg_match('/^[A-Z0-9]{1,6}$/D', $to)
+            || ($route !== '' && !preg_match('/^[A-Z0-9.-]{1,40}$/D', $route))
+            || ($nts && $message === '') || strlen($message) > 1040000) {
+            return false;
+        }
+        $resolution = CM_FIDO_Packet_Bulletins::resolve_outgoing_route('P', $to, $route, '', $routes);
+        if (($resolution['state'] === 'ready_local' && $resolution['recipient_status'] !== 'approved')
+            || !in_array($resolution['state'], ['ready_local', 'ready_route'], true)) {
+            return false;
+        }
+        $bid = 'D' . strtoupper(substr(hash('sha256', ($nts ? 'NTS:' : 'PERSONAL:') . $original), 0, 11));
+        $subject = $nts ? 'Undeliverable NTS traffic' : 'Packet Personal Mail undelivered';
+        $body = $nts ? "NTS traffic {$original} expired without delivery.\r\n\r\nOriginal radiogram follows.\r\n\r\n" . $message
+            : "Packet Personal Mail {$original} has not been delivered yet. It remains in your outbox.\r\n";
+        $headers = implode("\r\n", ['MID: ' . $bid, 'To: ' . $to . ($route === '' ? '' : '@' . $route),
+            'From: ' . $from, 'Subject: ' . $subject, 'Date: ' . gmdate('Y/m/d H:i', strtotime($stamp . ' UTC')),
+            'Type: Private', 'Body: ' . strlen($body)]);
+        if ($wpdb->insert(CM_FIDO_Packet_Bulletins::bids_table(), [
+            'bid_key' => $bid, 'message_type' => 'P', 'storage_type' => 'outgoing',
+            'state' => 'stored', 'received_at' => $stamp, 'updated_at' => $stamp,
+        ]) !== 1) {
+            self::check_read('Could not reserve Packet non-delivery notice BID.');
+            return false;
+        }
+        if ($wpdb->insert(CM_FIDO_Packet_Bulletins::outgoing_table(), [
+            'bid_key' => $bid, 'message_type' => 'P', 'from_user_id' => 0, 'from_callsign' => $from,
+            'to_callsign' => $to, 'area_tag' => 'SYSTEM-NONDELIVERY', 'authored_route' => $route,
+            'route_target' => $resolution['route_target'], 'route_peer' => $resolution['route_peer'],
+            'route_lines' => '', 'subject' => $subject, 'raw_headers' => $headers,
+            'raw_message' => $headers . "\r\n\r\n" . $body, 'state' => $resolution['state'],
+            'last_error' => '', 'created_at' => $stamp, 'updated_at' => $stamp,
+        ]) !== 1) {
+            self::check_read('Could not store Packet non-delivery notice.');
+            return false;
+        }
+        return true;
     }
 
     private static function prune_ftn(array $policy, bool $preview, int $now, array &$result): void

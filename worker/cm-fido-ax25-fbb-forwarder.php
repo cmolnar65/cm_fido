@@ -497,7 +497,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
         }
         $b2 = $state['mode'] === 'FC';
         $received = $type === 'B' && isset($row->from_user_id) && (int) $row->from_user_id === 0;
-        if (($received || $type === 'T') && !$b2) {
+        if (($received || $type === 'T' || ($type === 'P' && ($row->area_tag ?? '') === 'SYSTEM-NONDELIVERY')) && !$b2) {
             $separator = strpos($raw, "\r\n\r\n");
             if ($separator === false) {
                 $this->deferMessage($row, 'invalid_relay_envelope');
@@ -645,9 +645,10 @@ final class CM_FIDO_AX25_FBB_Forwarder
         $deliveries = CM_FIDO_Packet_Bulletins::bulletin_deliveries_table();
         $profiles = $wpdb->prefix . 'cm_fido_packet_users';
         $personal = $wpdb->get_results($wpdb->prepare(
-            "SELECT q.* FROM {$table} q INNER JOIN {$profiles} p ON p.user_id=q.from_user_id
+            "SELECT q.* FROM {$table} q LEFT JOIN {$profiles} p ON p.user_id=q.from_user_id
              WHERE q.route_peer=%s AND q.message_type='P' AND q.state='ready_route'
-               AND p.approval_status='approved' AND p.callsign=q.from_callsign AND p.permit_email=1
+               AND ((q.from_user_id=0 AND q.area_tag='SYSTEM-NONDELIVERY')
+                    OR (p.approval_status='approved' AND p.callsign=q.from_callsign AND p.permit_email=1))
              ORDER BY q.created_at,q.id LIMIT 50",
             $peer
         ));

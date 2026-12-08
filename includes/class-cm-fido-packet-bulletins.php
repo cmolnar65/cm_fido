@@ -16,7 +16,7 @@ require_once __DIR__ . '/class-cm-fido-packet-report.php';
 
 final class CM_FIDO_Packet_Bulletins
 {
-    private const DB_VERSION = '8';
+    private const DB_VERSION = '9';
     private const DB_VERSION_OPTION = 'cm_fido_packet_mail_db_version';
     private const ROUTE_VERSION = '2';
     private const ROUTE_VERSION_OPTION = 'cm_fido_packet_bulletin_route_version';
@@ -157,10 +157,12 @@ final class CM_FIDO_Packet_Bulletins
             (int) $row->from_user_id
         ));
         $current_sender = is_object($profile) ? strtoupper(trim((string) $profile->callsign)) : '';
-        $permission = is_object($profile)
+        $system_notice = $row->message_type === 'P' && (int) $row->from_user_id === 0
+            && $row->area_tag === 'SYSTEM-NONDELIVERY';
+        $permission = $system_notice || (is_object($profile)
             && (string) $profile->approval_status === 'approved'
             && $current_sender === strtoupper((string) $row->from_callsign)
-            && ((string) $row->message_type === 'P' ? !empty($profile->permit_email) : !empty($profile->allow_sending_bulls));
+            && ((string) $row->message_type === 'P' ? !empty($profile->permit_email) : !empty($profile->allow_sending_bulls)));
         if (!$permission) {
             $updated = $wpdb->update($table, [
                 'state' => 'deferred',
@@ -2310,6 +2312,7 @@ final class CM_FIDO_Packet_Bulletins
             state_detail varchar(64) NOT NULL DEFAULT '',
             attempts int(10) unsigned NOT NULL DEFAULT 0,
             last_error text NOT NULL,
+            non_delivery_notified_at datetime NULL,
             created_at datetime NOT NULL,
             updated_at datetime NOT NULL,
             sent_at datetime NULL,
@@ -2337,7 +2340,8 @@ final class CM_FIDO_Packet_Bulletins
             KEY peer_queue_age (route_peer,state,queued_at),
             KEY state_updated (state,updated_at)
         ) {$collate};");
-        if ($wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM ' . $deliveries . ' LIKE %s', $wpdb->esc_like('expired_at'))) === 'expired_at'
+        if ($wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM ' . $outgoing . ' LIKE %s', $wpdb->esc_like('non_delivery_notified_at'))) === 'non_delivery_notified_at'
+            && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM ' . $deliveries . ' LIKE %s', $wpdb->esc_like('expired_at'))) === 'expired_at'
             && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM ' . $deliveries . ' LIKE %s', $wpdb->esc_like('queued_at'))) === 'queued_at'
             && $wpdb->query($wpdb->prepare("UPDATE {$deliveries} SET queued_at=%s WHERE queued_at IS NULL", current_time('mysql', true))) !== false) {
             update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);

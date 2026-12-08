@@ -53,6 +53,9 @@ final class CM_FIDO_Packet_Mail_Settings
             'packet_retention_days' => 0,
             'bid_retention_days' => 0,
             'nts_closed_retention_days' => 0,
+            'nts_unresolved_retention_days' => 0,
+            'nts_notify_sender' => 0,
+            'packet_non_delivery_wait_days' => 0,
             'delivery_retention_days' => 0,
             'chat_appl_no' => 2,
             'chat_appl_call' => '',
@@ -597,7 +600,7 @@ final class CM_FIDO_Packet_Mail_Settings
         foreach ([
             'redirect_bbs_to_sysop', 'send_system_msgs_to_sysop', 'refuse_bulls',
             'enable_fbb_ui', 'dont_hold_new_user_messages',
-            'dont_add_winlink_flag_on_new_users', 'dont_request_name',
+            'dont_add_winlink_flag_on_new_users', 'dont_request_name', 'nts_notify_sender',
             'dont_request_home_bbs', 'dont_check_from_call',
             'allow_kill_t_messages', 'forward_messages_to_bbs_call',
             'dont_allow_unknown_users', 'enable_event_reporting',
@@ -617,7 +620,7 @@ final class CM_FIDO_Packet_Mail_Settings
             }
         }
 
-        foreach (['packet_retention_messages', 'packet_retention_days', 'bid_retention_days', 'delivery_retention_days', 'nts_closed_retention_days'] as $key) {
+        foreach (['packet_retention_messages', 'packet_retention_days', 'bid_retention_days', 'delivery_retention_days', 'nts_closed_retention_days', 'nts_unresolved_retention_days', 'packet_non_delivery_wait_days'] as $key) {
             if (array_key_exists($key, $input)) {
                 $clean[$key] = CM_FIDO_Housekeeping::sanitize_limit($input[$key], (int) $clean[$key], $key, self::OPTION_NAME);
             }
@@ -938,6 +941,9 @@ final class CM_FIDO_Packet_Mail_Settings
                     <?php self::render_number_row('Max packet message age (days)', 'packet_retention_days', $settings['packet_retention_days'], 0, 36500, __('Use 0 to leave this limit unset.', 'cm-fido')); ?>
                     <?php self::render_number_row('Packet BID retention (days)', 'bid_retention_days', $settings['bid_retention_days'], 0, 36500, __('Only unreferenced BIDs can expire. Use 0 to retain them indefinitely.', 'cm-fido')); ?>
                     <?php self::render_number_row('Closed NTS retention (days)', 'nts_closed_retention_days', $settings['nts_closed_retention_days'], 0, 36500, __('Applies to confirmed local delivery and acknowledged relay. Zero retains closed traffic indefinitely.', 'cm-fido')); ?>
+                    <?php self::render_number_row('Unresolved NTS retention (days)', 'nts_unresolved_retention_days', $settings['nts_unresolved_retention_days'], 0, 36500, __('Age from receipt or local entry. Zero disables expiration.', 'cm-fido')); ?>
+                    <?php self::render_checkbox_row('Notify sender when unresolved NTS expires', 'nts_notify_sender', $settings['nts_notify_sender'], __('Queue a private notice including the original radiogram before removing it.', 'cm-fido')); ?>
+                    <?php self::render_number_row('Personal mail non-delivery notice wait (days)', 'packet_non_delivery_wait_days', $settings['packet_non_delivery_wait_days'], 0, 36500, __('Notify the local sender once if queued Packet Personal Mail has not cleared. Zero disables notices.', 'cm-fido')); ?>
                     <?php self::render_number_row('Pending bulletin delivery age (days)', 'delivery_retention_days', $settings['delivery_retention_days'], 0, 36500, __('Site default for per-partner expiration. Use 0 to disable the default.', 'cm-fido')); ?>
                     <?php self::render_number_row('Streams', 'streams', $settings['streams'], 1, 255, __('Maximum BBS streams.', 'cm-fido')); ?>
                     <?php self::render_checkbox_row('Send System Msgs to SYSOP CALL', 'send_system_msgs_to_sysop', $settings['send_system_msgs_to_sysop'], __('Store system-message routing preference.', 'cm-fido')); ?>

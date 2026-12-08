@@ -165,3 +165,92 @@ try {
     }
     rmdir($directory);
 }
+
+require_once dirname(__DIR__) . '/includes/class-cm-fido-packet-nts.php';
+
+function get_option(string $key, $default = false)
+{
+    return $key === 'packet' ? ['nodecall' => 'N0HUB-7'] : $default;
+}
+
+final class CM_FIDO_Packet_Users
+{
+    public static function resolve_personal_recipient(string $call): array
+    {
+        return $call === 'N0ABC' ? ['status' => 'approved', 'user_id' => 18] : [];
+    }
+}
+
+final class NoticeDatabase
+{
+    public string $prefix = 'test_';
+    public string $last_error = '';
+    public array $writes = [];
+    public bool $active = false;
+    public bool $rejectNotice = false;
+    public bool $notified = false;
+
+    public function prepare(string $sql, ...$args): string { return $sql; }
+    public function get_col(string $sql): array
+    {
+        return str_contains($sql, 'non_delivery_notified_at') ? ($this->notified ? [] : [2]) : [1];
+    }
+    public function get_row(string $sql): ?object
+    {
+        if (str_contains($sql, 'SELECT id,state FROM')) {
+            return (object) ['id' => 4, 'state' => $this->active ? 'in_transfer' : 'held'];
+        }
+        if (str_contains($sql, 'non_delivery_notified_at')) {
+            return (object) ['from_callsign' => 'N0ABC', 'from_user_id' => 18, 'bid_key' => 'ORIGINAL-P'];
+        }
+        return (object) ['from_field' => 'N0ABC', 'source_map_peer' => '', 'bid_key' => 'ORIGINAL-T',
+            'raw_message' => "R: ROUTING-FIXTURE\r\nOPAQUE-INPUT-BYTES"];
+    }
+    public function insert(string $table, array $row): int|false
+    {
+        $this->writes[] = [$table, $row];
+        return $this->rejectNotice && isset($row['raw_message']) ? false : 1;
+    }
+    public function query(string $statement): int
+    {
+        $this->writes[] = $statement;
+        if (str_contains($statement, 'SET non_delivery_notified_at')) {
+            $this->notified = true;
+        }
+        return 1;
+    }
+}
+
+$expire = new ReflectionMethod(CM_FIDO_Housekeeping::class, 'packet_non_delivery');
+$policy = ['nodecall' => 'N0HUB-7', 'nts_unresolved_retention_days' => 30, 'nts_notify_sender' => 1];
+$now = time();
+$wpdb = new NoticeDatabase();
+$result = ['counts' => []];
+$expire->invokeArgs(null, [$policy, true, $now, &$result]);
+expect($result['counts']['packet_nts_unresolved_removed'] === 1 && !$wpdb->writes, 'NTS expiration preview writes nothing');
+
+$wpdb->active = true;
+$expire->invokeArgs(null, [$policy, false, $now, &$result]);
+expect($result['counts']['packet_nts_unresolved_removed'] === 0 && $wpdb->writes === ['START TRANSACTION', 'ROLLBACK'],
+    'NTS expiration cannot remove a live claim');
+
+$wpdb = new NoticeDatabase();
+$wpdb->rejectNotice = true;
+$expire->invokeArgs(null, [$policy, false, $now, &$result]);
+expect($result['counts']['packet_nts_notice_blocked'] === 1 && !in_array('COMMIT', $wpdb->writes, true)
+    && !str_contains(json_encode($wpdb->writes), 'DELETE FROM'), 'failed notice storage preserves the radiogram');
+
+$wpdb = new NoticeDatabase();
+$expire->invokeArgs(null, [$policy, false, $now, &$result]);
+$notice = $wpdb->writes[2][1];
+expect($notice['to_callsign'] === 'N0ABC' && $notice['area_tag'] === 'SYSTEM-NONDELIVERY'
+    && str_ends_with($notice['raw_message'], "R: ROUTING-FIXTURE\r\nOPAQUE-INPUT-BYTES")
+    && str_contains($wpdb->writes[3], 'DELETE FROM') && in_array('COMMIT', $wpdb->writes, true),
+    'private notice keeps original bytes and is written before deletion');
+$wpdb = new NoticeDatabase();
+$policy = ['nodecall' => 'N0HUB', 'packet_non_delivery_wait_days' => 5];
+$expire->invokeArgs(null, [$policy, false, $now, &$result]);
+$written = $wpdb->writes;
+$expire->invokeArgs(null, [$policy, false, $now, &$result]);
+expect($written === $wpdb->writes && $wpdb->notified && !str_contains(json_encode($written), 'DELETE FROM'),
+    'overdue personal mail generates one notice and stays in the queue');

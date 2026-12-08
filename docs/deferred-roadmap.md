@@ -8,7 +8,7 @@ Newly received bulletins can be queued for matching downstream cards with **Forw
 
 ## Housekeeping verification and future policies
 
-Database housekeeping and file retention are implemented. Production verification is pending for expiry of a stale partner delivery, preservation of other feeds and in-flight claims, and safe cleanup on both mail systems. Future policy work includes NTS and unattended non-delivery notices.
+Database housekeeping and file retention are implemented. Production verification is pending for expiry of a stale partner delivery, preservation of other feeds and in-flight claims, and safe cleanup on both mail systems. Verify unresolved NTS expiration with and without a sender notice, retention when the notice cannot be queued, and one-time overdue Packet Personal Mail notices.
 
 ## Other deferred packet-mail work
 

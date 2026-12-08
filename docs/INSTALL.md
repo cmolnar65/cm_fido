@@ -427,6 +427,23 @@ The paths below are relative to the WordPress site's public URL. If the routes r
 | `/cm-fido/packet/chat/` | Signed-in web chat with shared topics, online users, and direct messages. Requires Packet Chat to be enabled. |
 | `/cm-fido/packet/profile/` | Request or manage your packet callsign profile and see its approval status. |
 
+### Packet non-delivery housekeeping
+
+In **Packet Mail → BBS-wide settings**, set **Unresolved NTS retention (days)**
+to expire unresolved traffic measured from receipt or local entry. Zero
+disables expiry. Enable **Notify sender when unresolved NTS expires** to queue
+a private Packet message to the sender containing the original radiogram.
+Housekeeping removes the radiogram and its inactive relay queue entry only
+after the notice is saved. If it cannot find a return route, it retains the
+radiogram for later review. An active transfer or completed relay prevents
+this expiry. Closed NTS traffic uses its own retention setting.
+
+Set **Personal mail non-delivery notice wait (days)** to queue one private
+notice to the local sender after Packet Personal Mail has been in the outbox
+for that many days without delivery. Zero disables the notices. The original
+message stays in the outbox. The Packet Report housekeeping preview shows
+candidates and regular runs report removals and queued notices.
+
 ### Packet NTS traffic
 
 **CM-FidoPacket → NTS Traffic** is an administrator workspace for the private
