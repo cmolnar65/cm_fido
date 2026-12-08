@@ -549,7 +549,7 @@ final class CM_FIDO_Packet_Users
             echo '<div><dt>' . esc_html__('Mapping status', 'cm-fido') . '</dt><dd>' . esc_html((string) ($message->recipient_status ?? 'unmapped')) . '</dd></div>';
             echo '<div><dt>' . esc_html__('BID', 'cm-fido') . '</dt><dd>' . esc_html((string) ($message->bid_key ?? '')) . '</dd></div>';
         }
-        echo '</dl><div class="cm-fido-message-body">' . nl2br(esc_html(self::personal_message_body((string) $message->raw_message)), false) . '</div>';
+        echo '</dl><div class="cm-fido-message-body">' . esc_html(self::personal_message_body((string) $message->raw_message)) . '</div>';
         if ((string) $message->raw_headers !== '') {
             echo '<details class="cm-fido-personal-raw"><summary>' . esc_html__('Message headers', 'cm-fido') . '</summary><pre>' . esc_html((string) $message->raw_headers) . '</pre></details>';
         }
