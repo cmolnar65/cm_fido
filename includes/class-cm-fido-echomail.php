@@ -1599,6 +1599,20 @@ final class CM_FIDO_EchoMail
         return $message;
     }
 
+    /** NNTP area access is checked by its catalog, independently of web subscriptions. */
+    public static function nntp_submit(int $user, int $areaId, string $subject, string $body, int $parentId)
+    {
+        global $wpdb;
+        $area = $wpdb->get_row($wpdb->prepare(
+            'SELECT * FROM ' . self::areas_table() . ' WHERE id=%d AND enabled=1', $areaId
+        ));
+        $owner = user_can($user, 'read') ? CM_FIDO_Messages::mailbox_owner($user, 0) : null;
+        if (!$area || !$owner) {
+            return new WP_Error('echo_nntp_unavailable', __('Echomail posting is unavailable.', 'cm-fido'));
+        }
+        return self::submit_local_post($owner, $area, $subject, $body, $parentId);
+    }
+
     public static function terminal_submit(array $owner, array $draft)
     {
         $area = self::terminal_area($draft['echo_area']);

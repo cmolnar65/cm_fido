@@ -6,7 +6,7 @@ class CM_FIDO_NNTP_Packet
 {
     protected string $domain;
 
-    public function __construct(private array $areas, string $domain)
+    public function __construct(private array $areas, string $domain, private bool $exclude = false, private array $readOnly = [])
     {
         $this->domain = preg_match('/^[a-z0-9.-]+$/iD', $domain) ? strtolower($domain) : 'packet.invalid';
         $this->areas = array_values(array_unique(array_filter(array_map('intval', $areas), static fn(int $id): bool => $id > 0)));
@@ -32,25 +32,26 @@ class CM_FIDO_NNTP_Packet
     public function groups(): array
     {
         global $wpdb;
-        if (!$this->areas || !$this->enabled()) {
+        if ((!$this->areas && !$this->exclude) || !$this->enabled()) {
             return [];
         }
         $areas = $this->areaTable();
         $messages = $this->messageTable();
-        $ids = implode(',', $this->areas);
+        $allowed = $this->areaCondition();
         $visible = $this->visible();
         $rows = $wpdb->get_results(
             "SELECT a.id,a.area_tag,a.display_name,a.created_at,a.next_message_number,COUNT(b.id) AS total,
                 MIN(b.message_number) AS first_number,MAX(b.message_number) AS last_number
              FROM {$areas} a LEFT JOIN {$messages} b ON b.area_id=a.id AND {$visible}
-             WHERE a.id IN ({$ids}) AND a.enabled=1
+             WHERE {$allowed} AND a.enabled=1
              GROUP BY a.id,a.area_tag,a.display_name,a.created_at,a.next_message_number ORDER BY a.area_tag"
         );
         $groups = [];
         foreach ((array) $rows as $row) {
             $name = static::name($row->area_tag, (int) $row->id);
             $groups[$name] = [
-                'id' => (int) $row->id, 'name' => $name, 'description' => (string) $row->display_name, 'created_at' => (string) $row->created_at,
+                'id' => (int) $row->id, 'name' => $name, 'tag' => $row->area_tag,
+                'read_only' => in_array((int) $row->id, $this->readOnly, true), 'description' => (string) $row->display_name, 'created_at' => (string) $row->created_at,
                 'count' => (int) $row->total, 'first' => (int) ($row->first_number ?? $row->next_message_number),
                 'last' => (int) ($row->last_number ?? ((int) $row->next_message_number - 1)),
             ];
@@ -63,10 +64,10 @@ class CM_FIDO_NNTP_Packet
         global $wpdb;
         $messages = $this->messageTable();
         $areas = $this->areaTable();
-        if (!$this->areas || !$this->enabled()) {
+        if ((!$this->areas && !$this->exclude) || !$this->enabled()) {
             return null;
         }
-        $ids = implode(',', $this->areas);
+        $allowed = $this->areaCondition();
         $visible = $this->visible();
         if ($selector !== '' && $selector[0] === '<') {
             $match = $this->findMessageId($selector);
@@ -81,7 +82,7 @@ class CM_FIDO_NNTP_Packet
         }
         $order = $direction === '<' ? 'DESC' : 'ASC';
         $row = $wpdb->get_row("SELECT b.*,a.area_tag FROM {$messages} b INNER JOIN {$areas} a ON a.id=b.area_id
-            WHERE {$visible} AND a.enabled=1 AND a.id IN ({$ids}) AND {$match}
+            WHERE {$visible} AND a.enabled=1 AND {$allowed} AND {$match}
             ORDER BY b.message_number {$order} LIMIT 1");
         return $row ? $this->decorate($row) : null;
     }
@@ -90,7 +91,7 @@ class CM_FIDO_NNTP_Packet
     public function range(int $area, int $start, int $end, bool $withBody): iterable
     {
         global $wpdb;
-        if (!in_array($area, $this->areas, true) || !$this->enabled()) {
+        if (in_array($area, $this->areas, true) === $this->exclude || !$this->enabled()) {
             return;
         }
         $messages = $this->messageTable();
@@ -112,6 +113,14 @@ class CM_FIDO_NNTP_Packet
                 break;
             }
         }
+    }
+
+    private function areaCondition(): string
+    {
+        if (!$this->areas) {
+            return $this->exclude ? '1=1' : '1=0';
+        }
+        return 'a.id ' . ($this->exclude ? 'NOT IN' : 'IN') . ' (' . implode(',', $this->areas) . ')';
     }
 
     protected function areaTable(): string

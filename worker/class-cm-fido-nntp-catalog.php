@@ -33,6 +33,39 @@ final class CM_FIDO_NNTP_Catalog
         return isset($this->sources[$network]) ? $this->sources[$network]->range($area, $start, $end, $withBody) : [];
     }
 
+    public function postingAvailable(): bool
+    {
+        foreach ($this->groups() as $group) {
+            if (($group['read_only'] ?? true) === false) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public function post(int $user, string $groupName, string $subject, string $body, array $references): bool
+    {
+        $group = $this->groups()[$groupName] ?? null;
+        if (!$group || ($group['read_only'] ?? true) !== false || $user < 1 || !user_can($user, 'read')) {
+            return false;
+        }
+        if ($group['network'] === 'packet') {
+            return !is_wp_error(CM_FIDO_Packet_Bulletins::submit_bulletin($user, $group['tag'], '', $subject, $body));
+        }
+        $parentId = 0;
+        foreach (array_reverse($references) as $reference) {
+            if (!str_starts_with($reference, '<fidonet.')) {
+                continue;
+            }
+            $parent = $this->sources['fidonet']->article(null, $reference);
+            if ($parent && (int) $parent->area_id === (int) $group['id']) {
+                $parentId = (int) $parent->id;
+                break;
+            }
+        }
+        return !is_wp_error(CM_FIDO_EchoMail::nntp_submit($user, (int) $group['id'], $subject, $body, $parentId));
+    }
+
     public function messageId(int $id): string
     {
         return $this->sources['packet']->messageId($id);

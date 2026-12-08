@@ -158,7 +158,7 @@ $run = static fn(string $line): string => implode('', iterator_to_array($session
 $run('AUTHINFO USER fixture');
 $run('AUTHINFO PASS fixture');
 $groups = $run('LIST ACTIVE');
-expect(str_contains($groups, "packet.general 9 4 n\r\n") && str_contains($groups, "fidonet.fidotest 9 4 n\r\n"),
+expect(str_contains($groups, "packet.general 9 4 n\r\n") && str_contains($groups, "fidonet.fidotest 9 4 y\r\n"),
     'Packet and FidoNet groups coexist with the same underlying area ID');
 $run('GROUP packet.general');
 expect(str_starts_with($run('STAT 4'), '223 4 <packet.71@fixture.invalid>'), 'adding FidoNet preserves the existing Packet article ID');
@@ -179,3 +179,49 @@ expect(str_contains(implode("\n", $wpdb->queries), "b.status='published' AND b.m
     'FidoNet queries enforce the enrollment and published-message filters');
 $packetOnly = new CM_FIDO_NNTP_Catalog(['packet' => $source]);
 expect($packetOnly->article(null, $child) === null, 'disabled FidoNet source cannot be bypassed by direct Message-ID');
+
+final class PostingFixture
+{
+    public array $attempts = [];
+
+    public function postingAvailable(): bool { return true; }
+
+    public function post(int $user, string $group, string $subject, string $body, array $references): bool
+    {
+        $this->attempts[] = [$user, $group, $subject, $body, $references];
+        return $group === 'packet.writable';
+    }
+}
+
+$posting = new PostingFixture();
+$session = new CM_FIDO_NNTP_Session($posting, static fn(): int => 71);
+$run = static fn(string $line): string => implode('', iterator_to_array($session->command($line), false));
+expect(str_starts_with($session->greeting(), '200 ') && $run('POST') === "480 Authentication required\r\n",
+    'posting-capable listener requires authentication before article input');
+$run('AUTHINFO USER fixture');
+$run('AUTHINFO PASS fixture');
+expect($run('POST') === "340 Send article\r\n" && $session->lineLimit() === 999, 'POST switches to article input');
+foreach (['Newsgroups: packet.writable', 'Subject: Fixture', 'From: forged@example.invalid', '', '..', '.'] as $line) {
+    $result = $run($line);
+}
+expect($result === "240 Article accepted\r\n" && $posting->attempts === [[71, 'packet.writable', 'Fixture', ".\r\n", []]],
+    'POST uses the authenticated identity and reverses dot stuffing');
+$run('POST');
+foreach (['Newsgroups: packet.read-only', 'Subject: Fixture', '', '..', '.'] as $line) {
+    $result = $run($line);
+}
+expect(str_starts_with($result, '441 ') && $session->lineLimit() === 511, 'denied group returns to command mode');
+$run('POST');
+foreach (['Newsgroups: packet.writable,fidonet.fidotest', 'Subject: Fixture', '', '..', '.'] as $line) {
+    $result = $run($line);
+}
+expect(str_starts_with($result, '441 ') && count($posting->attempts) === 2, 'cross-posts are rejected before any submission');
+
+$wpdb = new EchoFixtureDatabase();
+$automatic = new CM_FIDO_NNTP_Echomail([8, 9], 'fixture.invalid', true, [10]);
+$group = $automatic->groups()['fidonet.fidotest'];
+expect(str_contains($wpdb->queries[0], 'a.id NOT IN (8,9)') && !$group['read_only'],
+    'unlisted enabled areas are approved and writable by default');
+$automatic = new CM_FIDO_NNTP_Echomail([], 'fixture.invalid', true, [7]);
+expect($automatic->groups()['fidonet.fidotest']['read_only'],
+    'a per-area NNTP read-only flag does not remove the group');

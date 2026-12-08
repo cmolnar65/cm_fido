@@ -64,9 +64,9 @@ try {
     $labels = array_column($listeners, 'label');
     fwrite(STDOUT, 'NNTP listening on ' . implode(', ', $labels) . "\n");
     $domain = (string) wp_parse_url(home_url(), PHP_URL_HOST);
-    $sources = ['packet' => new CM_FIDO_NNTP_Packet((array) $config['areas'], $domain)];
+    $sources = ['packet' => new CM_FIDO_NNTP_Packet((array) $config['packet_excluded'], $domain, true, (array) $config['packet_read_only'])];
     if (!empty($config['echo_enabled'])) {
-        $sources['fidonet'] = new CM_FIDO_NNTP_Echomail((array) $config['echo_areas'], $domain);
+        $sources['fidonet'] = new CM_FIDO_NNTP_Echomail((array) $config['fidonet_excluded'], $domain, true, (array) $config['fidonet_read_only']);
     }
     $source = new CM_FIDO_NNTP_Catalog($sources);
     $clients = [];
@@ -119,26 +119,26 @@ try {
                 }
                 stream_set_blocking($connection, false);
                 $tls = $listeners[$id]['tls'];
-                $clients[(int) $connection] = [
-                    'socket' => $connection, 'tls' => $tls, 'ip' => $ip, 'last' => $now,
-                    'input' => '', 'output' => $tls ? '' : "201 Packet NNTP reader ready\r\n", 'response' => null,
-                    'session' => new CM_FIDO_NNTP_Session($source, static function (string $name, string $pass) use (&$attempts, $ip): bool {
+                $session = new CM_FIDO_NNTP_Session($source, static function (string $name, string $pass) use (&$attempts, $ip): int {
                         $now = time();
                         $rate = $attempts[$ip] ?? ['until' => 0, 'count' => 0];
                         if ($rate['until'] <= $now) {
                             $rate = ['until' => $now + 60, 'count' => 0];
                         }
                         if ($rate['count'] >= 6 || (count($attempts) >= 4096 && !isset($attempts[$ip]))) {
-                            return false;
+                            return 0;
                         }
                         $attempts[$ip] = ['until' => $rate['until'], 'count' => $rate['count'] + 1];
                         $user = wp_authenticate($name, $pass);
                         if (is_wp_error($user) || !user_can($user, 'read')) {
-                            return false;
+                            return 0;
                         }
                         unset($attempts[$ip]);
-                        return true;
-                    }),
+                        return (int) $user->ID;
+                });
+                $clients[(int) $connection] = [
+                    'socket' => $connection, 'tls' => $tls, 'ip' => $ip, 'last' => $now,
+                    'input' => '', 'output' => $tls ? '' : $session->greeting(), 'response' => null, 'session' => $session,
                 ];
                 continue;
             }
@@ -151,7 +151,7 @@ try {
                     | (defined('STREAM_CRYPTO_METHOD_TLSv1_3_SERVER') ? STREAM_CRYPTO_METHOD_TLSv1_3_SERVER : 0));
                 if ($result === true) {
                     $client['tls'] = false;
-                    $client['output'] = "201 Packet NNTP reader ready\r\n";
+                    $client['output'] = $client['session']->greeting();
                     $client['last'] = $now;
                 } elseif ($result === false) {
                     fclose($socket);
@@ -177,14 +177,20 @@ try {
             }
             if ($client['response'] === null && strlen($client['output']) < 4096 && !$client['session']->closing) {
                 $end = strpos($client['input'], "\n");
-                if (($end === false && strlen($client['input']) > 511) || ($end !== false && $end > 511)) {
+                $limit = $client['session']->lineLimit();
+                if (($end === false && strlen($client['input']) > $limit) || ($end !== false && $end > $limit)) {
                     $client['session']->closing = true;
                     $client['output'] .= "501 Command too long\r\n";
                 } elseif ($end !== false) {
                     $line = rtrim(substr($client['input'], 0, $end), "\r");
                     $client['input'] = substr($client['input'], $end + 1);
-                    if ($end === 0 || preg_match('/[\x00-\x08\x0a-\x1f\x7f]/', $line)) {
-                        $client['output'] .= "501 Invalid command\r\n";
+                    if (($end === 0 && $limit === 511) || preg_match('/[\x00-\x08\x0a-\x1f\x7f]/', $line)) {
+                        if ($limit === 511) {
+                            $client['output'] .= "501 Invalid command\r\n";
+                        } else {
+                            $client['session']->closing = true;
+                            $client['output'] .= "441 Invalid article data\r\n";
+                        }
                     } else {
                         $client['response'] = $client['session']->command($line);
                     }

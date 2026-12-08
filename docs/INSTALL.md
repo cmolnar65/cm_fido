@@ -532,10 +532,23 @@ WordPress account with the read capability. Subscribe to an enabled
 `packet.*` group. To add FidoNet, select **Enable FidoNet echomail reading**,
 choose the echo areas in the same settings card, save, and restart
 `cm-fido-nntp.service`. Refresh the group list in the newsreader and subscribe
-to a `fidonet.*` group. FidoNet defaults to off and each area requires explicit
-selection. The same WordPress login applies to both networks.
+to a `fidonet.*` group. FidoNet defaults to off. The same WordPress login applies to both networks.
 
-Both sources are read-only. Articles retain their native per-area numbers.
+New enabled areas are approved for NNTP automatically, with **Read only
+(NNTP)** unchecked. Existing NNTP approvals are preserved on upgrade and
+existing areas retain their read-only behavior until changed. Use **Approve
+for NNTP** to remove an area from the catalog, or **Read only (NNTP)** to
+prevent posting while keeping the area readable. These controls do not
+change web access or web posting.
+
+Authenticated readers can post plain-text articles to one writable group at
+a time. Packet posting requires an approved packet profile with **Allow
+Sending Bulls**. FidoNet submissions follow existing moderation; NNTP
+posting does not require a web subscription. The server uses the signed-in
+user's identity, and existing Packet and FidoNet submission paths handle
+routing and forwarding.
+
+Articles retain their native per-area numbers.
 FidoNet replies reference published parents from the same area, including
 parents found by FTN reply MSGID. Hidden or unpublished messages and private
 mail stay out of the catalog. Adding FidoNet preserves existing Packet group

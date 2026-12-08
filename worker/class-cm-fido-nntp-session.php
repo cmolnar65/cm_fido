@@ -9,6 +9,23 @@ final class CM_FIDO_NNTP_Session
     private bool $authenticated = false;
     private ?string $group = null;
     private ?int $current = null;
+    private int $userId = 0;
+    private ?string $postData = null;
+
+    public function lineLimit(): int
+    {
+        return $this->postData === null ? 511 : 999;
+    }
+
+    public function greeting(): string
+    {
+        return ($this->supportsPosting() ? '200' : '201') . " Packet NNTP reader ready\r\n";
+    }
+
+    private function supportsPosting(): bool
+    {
+        return method_exists($this->source, 'postingAvailable') && $this->source->postingAvailable();
+    }
 
     public function __construct(private object $source, private Closure $authenticate)
     {
@@ -16,6 +33,10 @@ final class CM_FIDO_NNTP_Session
 
     public function command(string $line): iterable
     {
+        if ($this->postData !== null) {
+            yield from $this->postLine($line);
+            return;
+        }
         $line = trim($line, " \t");
         [$command, $argument] = array_pad(preg_split('/[ \t]+/', $line, 2), 2, '');
         $command = strtoupper($command);
@@ -26,11 +47,11 @@ final class CM_FIDO_NNTP_Session
         }
         if ($command === 'CAPABILITIES') {
             yield "101 Capability list follows\r\nVERSION 2\r\nREADER\r\nOVER MSGID\r\nLIST ACTIVE NEWSGROUPS OVERVIEW.FMT\r\n"
-                . ($this->authenticated ? '' : "AUTHINFO USER\r\n") . ".\r\n";
+                . ($this->authenticated ? '' : "AUTHINFO USER\r\n") . ($this->supportsPosting() ? "POST\r\n" : '') . ".\r\n";
             return;
         }
         if ($command === 'MODE' && strcasecmp($argument, 'READER') === 0) {
-            yield "201 Reader mode, posting prohibited\r\n";
+            yield $this->greeting();
             return;
         }
         if ($command === 'AUTHINFO') {
@@ -43,7 +64,18 @@ final class CM_FIDO_NNTP_Session
             return;
         }
         if ($command === 'POST') {
-            yield "440 Posting prohibited\r\n";
+            if ($argument !== '') {
+                yield "501 Unexpected POST argument\r\n";
+            } elseif (!$this->supportsPosting()) {
+                yield "440 Posting prohibited\r\n";
+            } elseif (!$this->authenticated) {
+                yield "480 Authentication required\r\n";
+            } elseif ($this->userId < 1) {
+                yield "440 Posting prohibited\r\n";
+            } else {
+                $this->postData = '';
+                yield "340 Send article\r\n";
+            }
             return;
         }
         if (!$this->authenticated) {
@@ -96,7 +128,9 @@ final class CM_FIDO_NNTP_Session
         if (strcasecmp($type, 'PASS') === 0 && $this->user !== null && $value !== '') {
             $user = $this->user;
             $this->user = null;
-            $this->authenticated = ($this->authenticate)($user, $value);
+            $identity = ($this->authenticate)($user, $value);
+            $this->authenticated = (bool) $identity;
+            $this->userId = is_int($identity) ? $identity : 0;
             if (!$this->authenticated) {
                 $this->closing = true;
                 return "481 Authentication rejected\r\n";
@@ -105,6 +139,74 @@ final class CM_FIDO_NNTP_Session
         }
         $this->user = null;
         return "501 Invalid AUTHINFO sequence\r\n";
+    }
+
+    private function postLine(string $line): iterable
+    {
+        if ($line !== '.') {
+            if (str_starts_with($line, '..')) {
+                $line = substr($line, 1);
+            }
+            if (strlen($this->postData) + strlen($line) + 2 > 81920) {
+                $this->closing = true;
+                $this->postData = null;
+                yield "441 Article exceeds size limit\r\n";
+                return;
+            }
+            $this->postData .= $line . "\r\n";
+            return;
+        }
+
+        $data = $this->postData;
+        $this->postData = null;
+        [$rawHeaders, $body] = array_pad(explode("\r\n\r\n", $data, 2), 2, '');
+        if (strlen($rawHeaders) > 16384 || trim($body) === '') {
+            yield "441 Invalid article headers or body\r\n";
+            return;
+        }
+        $headers = [];
+        foreach (explode("\r\n", preg_replace('/\r\n[ \t]+/', ' ', $rawHeaders)) as $header) {
+            if (!preg_match('/^([A-Z0-9-]+):[ \t]*(.*)$/iD', $header, $match)) {
+                yield "441 Invalid article header\r\n";
+                return;
+            }
+            $field = strtolower($match[1]);
+            if (isset($headers[$field])) {
+                yield "441 Duplicate article header\r\n";
+                return;
+            }
+            $headers[$field] = trim($match[2]);
+        }
+        $group = strtolower($headers['newsgroups'] ?? '');
+        $subject = $headers['subject'] ?? '';
+        $type = $headers['content-type'] ?? 'text/plain';
+        $encoding = strtolower($headers['content-transfer-encoding'] ?? '8bit');
+        if (!preg_match('/^(?:packet|fidonet)\.[a-z0-9_+.-]+$/D', $group) || $subject === ''
+            || !preg_match('~^text/plain(?:\s*;\s*charset\s*=\s*"? (?:utf-8|us-ascii) "?)?$~ixD', $type)
+            || !in_array($encoding, ['7bit', '8bit', 'quoted-printable', 'base64'], true)) {
+            yield "441 Supply one newsgroup, a subject, and a UTF-8 plain-text body\r\n";
+            return;
+        }
+        if ($encoding === 'base64') {
+            $body = base64_decode($body, true);
+        } elseif ($encoding === 'quoted-printable') {
+            $body = quoted_printable_decode($body);
+        }
+        if (function_exists('iconv_mime_decode') && str_contains($subject, '=?')) {
+            $decodedSubject = @iconv_mime_decode($subject, 0, 'UTF-8');
+            if (is_string($decodedSubject)) {
+                $subject = $decodedSubject;
+            }
+        }
+        if (!is_string($body) || !preg_match('//u', $body) || strlen($body) > 65536
+            || preg_match('/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/', $body)
+            || preg_match('/[\x00-\x1f\x7f]/', $subject)) {
+            yield "441 Invalid article text\r\n";
+            return;
+        }
+        preg_match_all('/<[^<>\s]{1,250}>/', $headers['references'] ?? '', $references);
+        $posted = $this->source->post($this->userId, $group, $subject, $body, array_slice($references[0], -16));
+        yield $posted ? "240 Article accepted\r\n" : "441 Posting denied or article invalid\r\n";
     }
 
     private function listGroups(string $argument): iterable
@@ -124,7 +226,8 @@ final class CM_FIDO_NNTP_Session
             if ($pattern !== '' && !self::matches($name, $pattern)) {
                 continue;
             }
-            yield $type === 'ACTIVE' ? "{$name} {$group['last']} {$group['first']} n\r\n"
+            $mode = !isset($group['read_only']) || $group['read_only'] ? 'n' : 'y';
+            yield $type === 'ACTIVE' ? "{$name} {$group['last']} {$group['first']} {$mode}\r\n"
                 : $name . ' ' . self::field($group['description']) . "\r\n";
         }
         yield ".\r\n";
@@ -151,7 +254,8 @@ final class CM_FIDO_NNTP_Session
         yield "231 New groups follow\r\n";
         foreach ($this->source->groups() as $name => $group) {
             if (!empty($group['created_at']) && $group['created_at'] > $time->format('Y-m-d H:i:s')) {
-                yield "{$name} {$group['last']} {$group['first']} n\r\n";
+                $mode = !isset($group['read_only']) || $group['read_only'] ? 'n' : 'y';
+                yield "{$name} {$group['last']} {$group['first']} {$mode}\r\n";
             }
         }
         yield ".\r\n";

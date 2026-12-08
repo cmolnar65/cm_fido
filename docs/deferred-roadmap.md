@@ -12,7 +12,7 @@ Database housekeeping and file retention are implemented. Production verificatio
 
 ## Other deferred packet-mail work
 
-- **NNTP:** Verify read-only Packet bulletin and FidoNet echomail access with a live newsreader, including FidoNet reply threading and stable Packet article IDs.
+- **NNTP:** Verify Packet and FidoNet NNTP access with a live newsreader, including per-area posting controls, FidoNet reply threading and stable Packet article IDs.
 - **KISS mail and routing:** Direct AX.25 terminal links and optional KISS UI operations are available. NET/ROM and FBB forwarding over KISS are deferred.
 - **NTS handling:** Private operator review, local disposition, and opt-in FBB push/pickup are implemented. Verify classic, B1, and B2 against LinBPQ before production use. Verify deadline alerts, alternate-net handoff, and linked service-radiogram review on the deployed build.
 - **Winlink mailbox polling:** Per-account polling, durable restart offsets, outbound B2F, and opt-in redirect policies are implemented. Verify them against an authorized Winlink endpoint.
