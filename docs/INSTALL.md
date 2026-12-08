@@ -498,16 +498,17 @@ individual mailbox setup, gateway setup, and Relay SYNC operation.
 ### NNTP reader for Packet and FidoNet
 
 Configure **Packet Mail → NNTP reader** and select the Packet bulletin areas
-to expose. Both ports default to zero (disabled). Saving checks whether WordPress can
-bind each proposed port and reach it over loopback, or whether the existing
-NNTP worker already answers on that exact listener. A failed check leaves the
-saved settings in place. To change the bind address of a running listener on
-the same port, stop the NNTP service before saving. Test outside firewall
-and router access separately from the newsreader. Plain TCP listens only
-on loopback. For remote access, configure the implicit TLS port and absolute
-paths to the certificate chain and private key, then enable remote access
-over TLS. The service account must be able to read the key. Keep key file
-permissions restricted. The listener uses IPv4.
+to expose. Both ports default to zero (disabled). Each listener has its own bind
+address, which defaults to `127.0.0.1`. Use `0.0.0.0` to listen on all IPv4
+interfaces, `::` for the IPv6 wildcard, or enter a specific address assigned
+to the server. Use the TLS listener for connections over the network, with
+absolute paths to its certificate chain and private key. The service account
+must be able to read the key.
+
+Saving tests a local connection to the configured endpoint. A failed check
+leaves the previous settings saved. To change the address of a running
+listener on the same port, stop the NNTP service before saving. Test outside
+firewall and router access separately from the newsreader.
 
 Install the separate worker and update the paths and host in the unit for
 your WordPress installation:

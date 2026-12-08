@@ -12,6 +12,7 @@ final class CM_FIDO_NNTP_Settings
             'port' => 0, 'tls_port' => 0, 'remote' => 0, 'cert' => '', 'key' => '', 'echo_enabled' => 0,
             'packet_excluded' => [], 'fidonet_excluded' => [], 'packet_read_only' => [], 'fidonet_read_only' => [],
         ];
+        $settings += ['bind' => '127.0.0.1', 'tls_bind' => empty($settings['remote']) ? '127.0.0.1' : '0.0.0.0'];
         // Preserve explicit selections and the read-only behavior of existing areas.
         // Defaults for later area IDs are approved and writable through NNTP.
         if (!isset($settings['area_policy'])) {
@@ -64,7 +65,14 @@ final class CM_FIDO_NNTP_Settings
             }
             $settings[$field] = (int) $value;
         }
-        $settings['remote'] = ($_POST['remote'] ?? '') === '1' ? 1 : 0;
+        foreach (['bind', 'tls_bind'] as $field) {
+            $value = is_string($_POST[$field] ?? null) ? trim(wp_unslash($_POST[$field])) : '';
+            if (filter_var($value, FILTER_VALIDATE_IP) === false) {
+                wp_die(esc_html__('Enter a valid IPv4 or IPv6 bind address for each NNTP listener.', 'cm-fido'),
+                    '', ['response' => 400, 'back_link' => true]);
+            }
+            $settings[$field] = inet_ntop(inet_pton($value));
+        }
         foreach (['cert', 'key'] as $field) {
             $value = is_string($_POST[$field] ?? null) ? trim(wp_unslash($_POST[$field])) : '';
             if ($value !== '' && ($value[0] !== '/' || strlen($value) > 1024 || preg_match('/[\x00-\x1f\x7f]/', $value))) {
@@ -73,9 +81,8 @@ final class CM_FIDO_NNTP_Settings
             $settings[$field] = $value;
         }
         if (($settings['port'] && $settings['port'] === $settings['tls_port'])
-            || ($settings['remote'] && !$settings['tls_port'])
             || ($settings['tls_port'] && (!$settings['cert'] || !$settings['key']))) {
-            wp_die(esc_html__('Use distinct ports and configure a certificate and key for TLS. Remote access requires a TLS port.', 'cm-fido'),
+            wp_die(esc_html__('Use distinct ports and configure a certificate and key for TLS.', 'cm-fido'),
                 '', ['response' => 400, 'back_link' => true]);
         }
         foreach (self::listeners($settings) as $listener) {
@@ -129,13 +136,13 @@ final class CM_FIDO_NNTP_Settings
         }
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="cm_fido_nntp_save">';
         wp_nonce_field('cm_fido_nntp_save');
-        foreach (['port' => 'Plain TCP port (loopback only)', 'tls_port' => 'Implicit TLS port'] as $field => $label) {
-            echo '<p><label>' . esc_html($label) . ' <input type="number" name="' . esc_attr($field)
+        foreach (['port' => ['Plain TCP', 'bind'], 'tls_port' => ['Implicit TLS', 'tls_bind']] as $field => [$label, $bind]) {
+            echo '<p><label>' . esc_html($label . ' bind address') . ' <input name="' . esc_attr($bind)
+                . '" maxlength="45" required value="' . esc_attr($settings[$bind]) . '"></label> ';
+            echo '<label>' . esc_html($label . ' port') . ' <input type="number" name="' . esc_attr($field)
                 . '" min="0" max="65535" value="' . (int) $settings[$field] . '"></label></p>';
         }
-        echo '<p>' . esc_html__('Use 0 to disable a listener. Saving checks local port access. External firewall and router access must be checked from the newsreader.', 'cm-fido') . '</p>';
-        echo '<p><label><input type="checkbox" name="remote" value="1"' . checked(1, $settings['remote'], false)
-            . '> ' . esc_html__('Enable remote access over TLS', 'cm-fido') . '</label></p>';
+        echo '<p>' . esc_html__('Use 127.0.0.1 for local IPv4, 0.0.0.0 for all IPv4 interfaces, or enter a local IPv4 or IPv6 address. Use 0 as the port to disable a listener. Use TLS for an externally reachable listener. Saving checks local access.', 'cm-fido') . '</p>';
         foreach (['cert' => 'TLS certificate chain path', 'key' => 'TLS private key path'] as $field => $label) {
             echo '<p><label>' . esc_html($label) . ' <input class="regular-text" name="' . esc_attr($field)
                 . '" value="' . esc_attr($settings[$field]) . '"></label></p>';
@@ -173,11 +180,18 @@ final class CM_FIDO_NNTP_Settings
             if (!$port) {
                 continue;
             }
-            $bind = $tls && !empty($settings['remote']) ? '0.0.0.0' : '127.0.0.1';
-            $listeners[] = ['port' => $port, 'bind' => $bind, 'tls' => $tls,
-                'label' => $bind . ':' . $port . ($tls ? ' (TLS)' : '')];
+            $bind = $settings[$tls ? 'tls_bind' : 'bind'] ?? ($tls && !empty($settings['remote']) ? '0.0.0.0' : '127.0.0.1');
+            $endpoint = self::endpoint($bind, $port);
+            $probe = ['0.0.0.0' => '127.0.0.1', '::' => '::1'][$bind] ?? $bind;
+            $listeners[] = ['port' => $port, 'bind' => $bind, 'tls' => $tls, 'endpoint' => $endpoint,
+                'probe' => self::endpoint($probe, $port), 'label' => $endpoint . ($tls ? ' (TLS)' : '')];
         }
         return $listeners;
+    }
+
+    private static function endpoint(string $address, int $port): string
+    {
+        return (str_contains($address, ':') ? '[' . $address . ']' : $address) . ':' . $port;
     }
 
     public static function portAccessible(array $listener, array $status): bool
@@ -186,10 +200,10 @@ final class CM_FIDO_NNTP_Settings
         if ($port < 1 || $port > 65535) {
             return false;
         }
-        $socket = @stream_socket_server('tcp://' . $listener['bind'] . ':' . $port, $code, $error);
+        $socket = @stream_socket_server('tcp://' . $listener['endpoint'], $code, $error);
         if ($socket !== false) {
             try {
-                $probe = @stream_socket_client('tcp://127.0.0.1:' . $port, $code, $error, 0.75);
+                $probe = @stream_socket_client('tcp://' . $listener['probe'], $code, $error, 0.75);
                 if ($probe === false) {
                     return false;
                 }
@@ -206,7 +220,7 @@ final class CM_FIDO_NNTP_Settings
         // before accepting an already occupied port. This probe sends no credentials.
         $context = stream_context_create(['ssl' => ['verify_peer' => false, 'verify_peer_name' => false]]);
         $scheme = $listener['tls'] ? 'tls://' : 'tcp://';
-        $probe = @stream_socket_client($scheme . '127.0.0.1:' . $port, $code, $error, 0.75, STREAM_CLIENT_CONNECT, $context);
+        $probe = @stream_socket_client($scheme . $listener['probe'], $code, $error, 0.75, STREAM_CLIENT_CONNECT, $context);
         if ($probe === false) {
             return false;
         }

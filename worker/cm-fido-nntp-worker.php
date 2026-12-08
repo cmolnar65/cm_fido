@@ -44,15 +44,15 @@ try {
         if ($tls && (!extension_loaded('openssl') || !is_readable($config['cert']) || !is_readable($config['key']))) {
             throw new RuntimeException('The NNTP TLS listener needs OpenSSL and a readable certificate and key.');
         }
-        $bind = $listener['bind'];
+        $endpoint = $listener['endpoint'];
         $context = stream_context_create($tls ? ['ssl' => [
             'local_cert' => $config['cert'], 'local_pk' => $config['key'],
             'disable_compression' => true, 'verify_peer' => false,
         ]] : []);
-        $socket = @stream_socket_server('tcp://' . $bind . ':' . $port, $code, $error,
+        $socket = @stream_socket_server('tcp://' . $endpoint, $code, $error,
             STREAM_SERVER_BIND | STREAM_SERVER_LISTEN, $context);
         if (!$socket) {
-            throw new RuntimeException('Unable to bind NNTP on ' . $bind . ':' . $port . '.');
+            throw new RuntimeException('Unable to bind NNTP on ' . $endpoint . '.');
         }
         stream_set_blocking($socket, false);
         $listeners[(int) $socket] = ['socket' => $socket, 'tls' => $tls, 'label' => $listener['label']];
@@ -112,7 +112,7 @@ try {
                 if (!$connection) {
                     continue;
                 }
-                $ip = explode(':', (string) $remote, 2)[0];
+                $ip = trim(substr((string) $remote, 0, strrpos((string) $remote, ':') ?: 0), '[]');
                 if (count($clients) >= 24 || count(array_filter($clients, static fn(array $c): bool => $c['ip'] === $ip)) >= 6) {
                     fclose($connection);
                     continue;
