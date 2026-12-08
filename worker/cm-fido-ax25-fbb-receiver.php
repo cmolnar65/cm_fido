@@ -639,7 +639,7 @@ final class CM_FIDO_AX25_FBB_Receiver
                             'decoded_bytes' => strlen($decoded),
                         ]);
                     }
-                    if (($proposal['type'] ?? '') === 'B' && empty($proposal['b2'])) {
+                    if (in_array($proposal['type'] ?? '', ['B', 'P'], true) && empty($proposal['b2'])) {
                         // Classic FBB carries the title in the binary header, outside the compressed body.
                         $proposal['binary_subject'] = trim((string) ($state['binary_title'] ?? ''));
                     }
