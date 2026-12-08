@@ -345,7 +345,7 @@ In **General Settings → FidoNet message retention**, set the count and age for
 
 Save policies, then use **Packet Report → Housekeeping → Preview saved retention policies**. The preview shows the next batch without deleting mail. Turn on **Enable scheduled and manual housekeeping** in **General Settings → Shared log and spool retention** when ready. WordPress runs a bounded batch hourly. The report and terminal command can run a batch manually.
 
-The shared log days apply to the active AX/IP, BinkP, and KISS MHEARD JSONL files. The shared spool days apply to processed AX/IP records, recognized disposable frames, and abandoned temporary writes. Complete BinkP files retained for validation or recovery, unfinished FBB data, and unrecognized files are protected. File retention runs in the workers using their configured paths. Zero leaves their existing file cleanup behavior in effect. Systemd journal retention is managed separately.
+The shared log days apply to the active AX/IP, BinkP, and KISS MHEARD JSONL files. The shared spool days apply to processed AX/IP records, recognized disposable frames, and abandoned temporary writes. Complete BinkP files retained for validation or recovery, unfinished FBB data, and unrecognized files are protected. File retention runs in the workers using their configured paths. Zero leaves their existing file cleanup behavior in effect. The AX/IP worker also clears empty FBB session files during spool cleanup and preserves incomplete frames and restart checkpoints. Systemd journal retention is managed separately.
 
 ### Relay received packet bulletins
 

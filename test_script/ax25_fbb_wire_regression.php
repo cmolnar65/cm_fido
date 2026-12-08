@@ -465,3 +465,42 @@ function verifyInboundNetrom(callable $log): void
 }
 
 verifyInboundNetrom($log);
+
+require_once dirname(__DIR__) . '/worker/cm-fido-ax25-fbb-receiver.php';
+$spoolRoot = sys_get_temp_dir() . '/cm-fido-empty-session-' . bin2hex(random_bytes(8));
+$sessionDir = $spoolRoot . '/.fbb-sessions';
+mkdir($sessionDir, 0700, true);
+$now = time();
+$idle = ['phase' => 'idle', 'pending_queue_ids' => []];
+$cases = [
+    'empty' => $idle,
+    'active' => ['active' => true] + $idle,
+    'pending' => ['pending_queue_ids' => ['20261208172100-1234567890abcdef']] + $idle,
+    'payload' => ['binary_payload_base64' => 'AA=='] + $idle,
+    'partial-command' => ['line_buffer' => 'Rg=='] + $idle,
+    'newly-written' => $idle,
+];
+$paths = [];
+try {
+    foreach ($cases as $name => $state) {
+        $paths[$name] = $sessionDir . '/' . hash('sha256', $name) . '.json';
+        file_put_contents($paths[$name], json_encode($state));
+        touch($paths[$name], $name === 'newly-written' ? $now : $now - 180);
+    }
+    $restart = $paths['empty'] . '.restart';
+    file_put_contents($restart, 'checkpoint');
+    $paths['checkpoint'] = $restart;
+    expect(CM_FIDO_AX25_FBB_Receiver::cleanupEmptySessions($spoolRoot, $now) === 1
+        && !is_file($paths['empty']), 'housekeeping clears an old empty FBB session');
+    unset($paths['empty']);
+    expect(count(array_filter($paths, 'is_file')) === count($paths),
+        'housekeeping retains active state, spool references, partial bytes, recent state and restart checkpoints');
+} finally {
+    foreach ($paths as $path) {
+        if (is_file($path)) {
+            unlink($path);
+        }
+    }
+    rmdir($sessionDir);
+    rmdir($spoolRoot);
+}

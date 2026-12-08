@@ -732,7 +732,8 @@ function cm_fido_axip_cleanup_spool(string $spool, string $local_call, int $now 
 {
     $now = $now > 0 ? $now : time();
     $retention = $retention_days > 0 ? $retention_days * 86400 : 0;
-    $removed = ['temporary' => 0, 'processed' => 0, 'legacy' => 0];
+    $removed = ['temporary' => 0, 'processed' => 0, 'legacy' => 0,
+        'empty_fbb_sessions' => CM_FIDO_AX25_FBB_Receiver::cleanupEmptySessions($spool, $now)];
     foreach (glob($spool . '/*.tmp') ?: [] as $path) {
         $modified = @filemtime($path);
         if (!is_link($path) && $modified !== false && $now - $modified >= ($retention ?: 3600) && @unlink($path)) {
@@ -1815,6 +1816,7 @@ function cm_fido_axip_run(array $options): int
                     'temporary_removed' => $cleanup['temporary'],
                     'processed_removed' => $cleanup['processed'],
                     'legacy_removed' => $cleanup['legacy'],
+                    'empty_fbb_sessions_removed' => $cleanup['empty_fbb_sessions'],
                 ], $log_path, $options['syslog']);
             }
             $last_spool_cleanup = $now;

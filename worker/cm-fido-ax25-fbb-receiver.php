@@ -149,11 +149,13 @@ final class CM_FIDO_AX25_FBB_Receiver
             $this->sessions[$peerCall] = $fresh;
             ($this->log)(['event' => 'packet_fbb_session_reset_persist_failed', 'peer' => $peerCall]);
         }
-        ($this->log)([
-            'event' => 'packet_fbb_incomplete_retained',
-            'peer' => $peerCall,
-            'spool_record_count' => count($pendingIds),
-        ]);
+        if ($pendingIds !== []) {
+            ($this->log)([
+                'event' => 'packet_fbb_incomplete_retained',
+                'peer' => $peerCall,
+                'spool_record_count' => count($pendingIds),
+            ]);
+        }
     }
 
     /** Prepare the inbound parser for an FBB reverse exchange on an outbound link. */
@@ -301,7 +303,9 @@ final class CM_FIDO_AX25_FBB_Receiver
                 $pendingCount = count((array) ($state['pending_queue_ids'] ?? []));
                 $state = $this->emptySession($peerCall);
                 $state['safe_queue_ids'] = $safeQueueIds;
-                ($this->log)(['event' => 'packet_fbb_incomplete_retained', 'peer' => $peerCall, 'spool_record_count' => $pendingCount]);
+                if ($pendingCount > 0) {
+                    ($this->log)(['event' => 'packet_fbb_incomplete_retained', 'peer' => $peerCall, 'spool_record_count' => $pendingCount]);
+                }
                 return;
             }
             $state['active'] = false;
@@ -320,7 +324,9 @@ final class CM_FIDO_AX25_FBB_Receiver
                 $pendingCount = count((array) ($state['pending_queue_ids'] ?? []));
                 $state = $this->emptySession($peerCall);
                 $state['safe_queue_ids'] = $safeQueueIds;
-                ($this->log)(['event' => 'packet_fbb_incomplete_retained', 'peer' => $peerCall, 'spool_record_count' => $pendingCount]);
+                if ($pendingCount > 0) {
+                    ($this->log)(['event' => 'packet_fbb_incomplete_retained', 'peer' => $peerCall, 'spool_record_count' => $pendingCount]);
+                }
                 return;
             }
             $state['active'] = false;
@@ -1321,6 +1327,13 @@ final class CM_FIDO_AX25_FBB_Receiver
             unset($state[$field]);
         }
         $path = $this->sessionPath($peerCall);
+        if (self::isEmptySession($state)) {
+            if ((is_file($path) || is_link($path)) && !@unlink($path)) {
+                return false;
+            }
+            $this->sessions[$peerCall] = $state;
+            return true;
+        }
         if (!is_dir($this->sessionDirectory) && !@mkdir($this->sessionDirectory, 0750, true)) {
             return false;
         }
@@ -1336,6 +1349,49 @@ final class CM_FIDO_AX25_FBB_Receiver
         @chmod($path, 0640);
         $this->sessions[$peerCall] = $state;
         return true;
+    }
+
+    private static function isEmptySession(array $state): bool
+    {
+        if (!in_array($state['phase'] ?? '', ['idle', 'complete'], true)
+            || ($state['pending_queue_ids'] ?? null) !== []
+            || !empty($state['active']) || !empty($state['receiving'])) {
+            return false;
+        }
+        foreach (['proposals', 'current_proposal', 'accepted_indexes', 'line_buffer', 'restart_header',
+            'current_message_base64', 'record_buffer_base64', 'binary_payload_base64'] as $field) {
+            if (isset($state[$field]) && $state[$field] !== [] && $state[$field] !== '') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Sweep historic empty parser state without touching frame or restart files. */
+    public static function cleanupEmptySessions(string $spool, int $now): int
+    {
+        $removed = 0;
+        foreach (glob(rtrim($spool, '/') . '/.fbb-sessions/*.json') ?: [] as $path) {
+            if (is_link($path) || !is_file($path) || !preg_match('/^[a-f0-9]{64}\.json$/D', basename($path))) {
+                continue;
+            }
+            $stat = @stat($path);
+            if (!$stat || $now - $stat['mtime'] < 120 || $stat['size'] > 8192) {
+                continue;
+            }
+            $json = @file_get_contents($path, false, null, 0, 8193);
+            $state = is_string($json) ? json_decode($json, true) : null;
+            if (!is_array($state) || !self::isEmptySession($state)) {
+                continue;
+            }
+            clearstatcache(true, $path);
+            $current = @lstat($path);
+            if ($current && $current['ino'] === $stat['ino'] && $current['dev'] === $stat['dev']
+                && $current['mtime'] === $stat['mtime'] && @unlink($path)) {
+                ++$removed;
+            }
+        }
+        return $removed;
     }
 
     /** One bounded restart checkpoint per peer, keyed to the exact message proposal. */
