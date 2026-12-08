@@ -377,6 +377,14 @@ final class CM_FIDO_Packet_Users
         echo '<button type="submit" class="cm-fido-mail-button">' . esc_html__('Delete message', 'cm-fido') . '</button></form>';
     }
 
+    private static function display_personal_subject(string $subject): string
+    {
+        // Older classic FBB imports could store the first routing line as the title.
+        return $subject === '' || preg_match('/^R:\d{6}\/\d{4}/i', $subject)
+            ? __('(no subject)', 'cm-fido')
+            : $subject;
+    }
+
     private static function personal_message_body(string $raw_message): string
     {
         $separator = strpos($raw_message, "\r\n\r\n");
@@ -421,7 +429,7 @@ final class CM_FIDO_Packet_Users
             self::mark_personal_read($user_id, $message_id);
         }
         return $message ? [
-            'subject' => (string) $message->subject,
+            'subject' => self::display_personal_subject((string) $message->subject),
             'body' => self::personal_message_body((string) $message->raw_message),
             'from' => (string) $message->from_field,
         ] : [];
@@ -477,7 +485,7 @@ final class CM_FIDO_Packet_Users
         } else {
             echo '<ul class="cm-fido-message-list">';
             foreach ($rows as $row) {
-                $subject = (string) $row->subject !== '' ? (string) $row->subject : __('(no subject)', 'cm-fido');
+                $subject = self::display_personal_subject((string) $row->subject);
                 $received = self::personal_received_date((string) $row->received_at);
                 $url = home_url('/cm-fido/packet/personal/' . (int) $row->id . '/');
                 if ($show_all) {
@@ -533,7 +541,7 @@ final class CM_FIDO_Packet_Users
             echo '<div class="cm-fido-mail-empty">' . esc_html__('That Personal Mail message is not available.', 'cm-fido') . '</div></main>';
             return;
         }
-        $subject = (string) $message->subject !== '' ? (string) $message->subject : __('(no subject)', 'cm-fido');
+        $subject = self::display_personal_subject((string) $message->subject);
         echo '<article class="cm-fido-message-card"><header class="cm-fido-message-header"><div><p class="cm-fido-message-eyebrow">' . esc_html__('Private packet Personal Mail', 'cm-fido') . '</p><h1>' . esc_html($subject) . '</h1></div></header>';
         echo '<dl class="cm-fido-message-meta"><div><dt>' . esc_html__('From', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->from_field) . '</dd></div><div><dt>' . esc_html__('To', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->to_field) . '</dd></div><div><dt>' . esc_html__('Received', 'cm-fido') . '</dt><dd>' . esc_html(self::personal_received_date((string) $message->received_at)) . '</dd></div><div><dt>' . esc_html__('Message date', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->message_date) . '</dd></div>';
         if ((string) $message->source_map_peer !== '') {
