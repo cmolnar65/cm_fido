@@ -909,12 +909,13 @@ function cm_fido_axip_run(array $options): int
             && ord($frame[15]) === 0xCF && (ord($frame[35]) & 0x0F) === 5) {
             // Log only our generated SID and empty reverse-turn command, never mailbox text.
             $control_text = substr($frame, 36, -2);
-            if (preg_match('/^(?:(\[CMFIDO-[A-Za-z0-9.]+-B[12]FHM\$\]\r)(FF\r)?|(FF\r))$/D', $control_text, $match)) {
+            if (preg_match('/^(?:(?:;FW: ([A-Z0-9-]+)\r)?(\[CMFIDO-[A-Za-z0-9.]+-B[12]FHIM\$\]\r)(FF\r)?|(FF\r))$/D', $control_text, $match)) {
                 cm_fido_axip_log([
                     'event' => 'packet_fbb_raw_netrom_control_send',
                     'peer' => $peer_call,
-                    'sid' => isset($match[1]) && $match[1] !== '' ? rtrim($match[1], "\r") : null,
-                    'reverse_turn' => !empty($match[2]) || !empty($match[3]),
+                    'calling_station' => ($match[1] ?? '') ?: null,
+                    'sid' => !empty($match[2]) ? rtrim($match[2], "\r") : null,
+                    'reverse_turn' => !empty($match[3]) || !empty($match[4]),
                     'netrom_tx' => ord($frame[33]),
                     'netrom_rx' => ord($frame[34]),
                     'socket_sent' => $sent_bytes === strlen($frame),
@@ -1010,7 +1011,8 @@ function cm_fido_axip_run(array $options): int
         static function (string $peer_call) use ($fbb_receiver): void {
             $fbb_receiver->beginFbbConversation($peer_call);
         },
-        [$fbb_receiver, 'onLinkConnected']
+        [$fbb_receiver, 'onLinkConnected'],
+        (string) $config['nodecall']
     );
     $forwarding_routes = class_exists('CM_FIDO_Packet_Mail_Settings')
         ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes()
@@ -1202,7 +1204,7 @@ function cm_fido_axip_run(array $options): int
                                 cm_fido_axip_fail('Forwarding partner already has an active conversation.');
                             }
                             $map = $peers[$callsign];
-                            $open_forwarding = static function () use ($callsign, $frame, $route, $spool, $map, $remote_address, $remote_port, $listener, $options, $log_link_event): CM_FIDO_AXIP_Inbound_FBB {
+                            $open_forwarding = static function () use ($callsign, $source_call, $frame, $route, $spool, $map, $remote_address, $remote_port, $listener, $options, $log_link_event): CM_FIDO_AXIP_Inbound_FBB {
                                 return new CM_FIDO_AXIP_Inbound_FBB(
                                     $callsign, (string) $frame['destination'], $route, $spool,
                                     static function (array $incoming) use ($spool, $map, $remote_address, $remote_port, $listener): string {
@@ -1213,7 +1215,8 @@ function cm_fido_axip_run(array $options): int
                                             $log_link_event(['event' => 'spool_processed_record_cleanup_failed', 'queue_id' => $id]);
                                         }
                                     },
-                                    $log_link_event
+                                    $log_link_event,
+                                    $source_call
                                 );
                             };
                         }

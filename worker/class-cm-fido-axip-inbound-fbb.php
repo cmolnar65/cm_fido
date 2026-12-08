@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/class-cm-fido-fbb-calling-station.php';
+
 /** Mailbox session for an endpoint-verified AX.25 forwarding partner. */
 final class CM_FIDO_AXIP_Inbound_FBB
 {
@@ -8,6 +10,7 @@ final class CM_FIDO_AXIP_Inbound_FBB
     public bool $closing = false;
     public int $lastInput;
     private string $sidBuffer = '';
+    private bool $callerVerified = false;
     private array $sidIds = [];
     private ?string $mode = null;
     private CM_FIDO_AX25_FBB_Receiver $receiver;
@@ -22,7 +25,8 @@ final class CM_FIDO_AXIP_Inbound_FBB
         string $spoolDirectory,
         callable $spool,
         callable $finish,
-        callable $log
+        callable $log,
+        private string $transportCall
     ) {
         $this->spool = Closure::fromCallable($spool);
         $this->finish = Closure::fromCallable($finish);
@@ -44,7 +48,7 @@ final class CM_FIDO_AXIP_Inbound_FBB
         $flags = $binary ? 'B' : '';
         $flags .= $binary && !empty($route['use_b1']) ? '1' : '';
         $flags .= $binary && !empty($route['use_b2']) ? '2' : '';
-        $sid = '[CMFIDO-' . CM_FIDO_VERSION . '-' . $flags . 'FHM$]';
+        $sid = '[CMFIDO-' . CM_FIDO_VERSION . '-' . $flags . 'FHIM$]';
         $this->output = $sid . "\rde " . explode('-', $destination, 2)[0] . ">\r";
         $log(['event' => 'packet_fbb_inbound_mailbox_opened', 'peer' => $peer,
             'destination' => $destination, 'local_sid' => $sid]);
@@ -90,11 +94,27 @@ final class CM_FIDO_AXIP_Inbound_FBB
         if ($this->mode === null) {
             $this->sidBuffer .= $bytes;
             $this->sidIds[] = $id;
-            $end = strcspn($this->sidBuffer, "\r\n");
-            if ($end === strlen($this->sidBuffer) && $end <= 120) {
-                return;
+            while (true) {
+                $end = strcspn($this->sidBuffer, "\r\n");
+                if ($end === strlen($this->sidBuffer) && $end <= 120) {
+                    return;
+                }
+                $sid = substr($this->sidBuffer, 0, $end);
+                if ($end > 120 || !CM_FIDO_FBB_Calling_Station::isCommand($sid)) {
+                    break;
+                }
+                if ($this->callerVerified || !CM_FIDO_FBB_Calling_Station::matches($sid, $this->transportCall)) {
+                    ($this->log)(['event' => 'packet_fbb_inbound_calling_station_rejected', 'peer' => $this->peer,
+                        'reason' => 'calling_station_id_mismatch_or_duplicate']);
+                    $this->output .= "FQ\r";
+                    $this->closing = true;
+                    return;
+                }
+                $this->callerVerified = true;
+                ($this->log)(['event' => 'packet_fbb_inbound_calling_station_verified', 'peer' => $this->peer]);
+                $length = $this->sidBuffer[$end] === "\r" && ($this->sidBuffer[$end + 1] ?? '') === "\n" ? 2 : 1;
+                $this->sidBuffer = substr($this->sidBuffer, $end + $length);
             }
-            $sid = substr($this->sidBuffer, 0, $end);
             $this->mode = $end <= 120 ? $this->negotiate($sid) : null;
             if ($this->mode === null) {
                 ($this->log)(['event' => 'packet_fbb_inbound_sid_rejected', 'peer' => $this->peer]);

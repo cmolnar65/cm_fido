@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/class-cm-fido-fbb-calling-station.php';
+
 require_once __DIR__ . '/class-cm-fido-fbb-encoder.php';
 require_once __DIR__ . '/class-cm-fido-netrom-terminal-circuit.php';
 
@@ -21,7 +23,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
     private array $netrom = [];
     private int $netromId = 0;
 
-    public function __construct(string $bbsCall, callable $sendText, callable $log, ?callable $prepareIncoming = null, ?callable $abandonIncoming = null)
+    public function __construct(string $bbsCall, callable $sendText, callable $log, ?callable $prepareIncoming = null, ?callable $abandonIncoming = null, private string $localAx25Call = '')
     {
         $this->bbsCall = strtoupper(trim($bbsCall));
         $this->sendText = $sendText;
@@ -333,6 +335,16 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 unset($state);
                 return false;
             }
+            if (in_array($state['phase'], ['waiting_idmsg', 'waiting_prompt'], true)
+                && CM_FIDO_FBB_Calling_Station::isCommand($line)) {
+                if (!CM_FIDO_FBB_Calling_Station::matches($line, $peer)) {
+                    unset($state);
+                    $this->fail($peer, 'remote_calling_station_id_mismatch');
+                    return true;
+                }
+                ($this->log)(['event' => 'packet_fbb_remote_calling_station_verified', 'peer' => $peer]);
+                continue;
+            }
             if ($state['phase'] === 'waiting_idmsg'
                 && preg_match('/^\[([^\[\]\s]+-[A-Z0-9]*F[A-Z0-9]*\$?)\]$/iD', $line, $match)) {
                 $state['remote_sid'] = $match[1];
@@ -360,8 +372,13 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 }
                 $state['mode'] = $mode;
                 $flags = $mode === 'FC' ? 'B2F' : 'B1F';
-                $sid = '[CMFIDO-' . CM_FIDO_VERSION . '-' . $flags . 'HM$]';
-                if (!(($this->sendText)($peer, $sid . "\r"))) {
+                $sid = '[CMFIDO-' . CM_FIDO_VERSION . '-' . $flags . 'HIM$]';
+                $opening = $sid . "\r";
+                if (preg_match('/-([A-Z0-9]*I[A-Z0-9]*\$?)$/iD', $state['remote_sid'])) {
+                    $callingCall = $this->usesNetrom($peer) ? $this->bbsCall : ($this->localAx25Call ?: $this->bbsCall);
+                    $opening = ';FW: ' . $callingCall . "\r" . $opening;
+                }
+                if (!(($this->sendText)($peer, $opening))) {
                     unset($state);
                     $this->fail($peer, 'sid_send_failed');
                     return true;

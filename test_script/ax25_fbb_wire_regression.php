@@ -98,9 +98,12 @@ $engine->tick($send, $log, [], [], $forwarder->activePeers());
 expect(count($frames) === 4, 'RR(F) is not answered and due PID CF probes do not enter the direct connection');
 
 $forwarder->handleInformation($peer, "[BPQ-6.0.25.40-B12FWIHJM$]\rConnected to BBS\rde KO4YAW-1>\r");
-expect($writes === ["BBS\r", "[CMFIDO-0.2.0-B1FHM$]\r", "FF\r"],
+expect($writes === ["BBS\r", ";FW: KO4YAW\r[CMFIDO-0.2.0-B1FHIM$]\r", "FF\r"],
     'B12 offer with B1-only card yields B1 SID followed by FF');
 expect($forwarder->reverseMode($peer) === 'FA', 'the negotiated B1 mode governs the reverse receive turn');
+expect(CM_FIDO_FBB_Calling_Station::matches(';FW: N2NOV', 'N2NOV-7'), 'a bare claim matches the verified station');
+expect(!CM_FIDO_FBB_Calling_Station::matches(';FW: N2NOV-1', 'N2NOV-7'), 'a different claimed SSID cannot substitute for the transport SSID');
+expect(!CM_FIDO_FBB_Calling_Station::matches(';FW: N2NOV OTHER', 'N2NOV-7'), 'additional polling identities are not accepted');
 $negotiate = new ReflectionMethod(CM_FIDO_AX25_FBB_Forwarder::class, 'negotiateMode');
 $negotiate->setAccessible(true);
 $both = array_replace($route, ['use_b2' => true]);
