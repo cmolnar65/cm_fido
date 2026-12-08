@@ -572,7 +572,7 @@ final class CM_FIDO_Packet_Users
             'message_date' => $message_date,
             'raw_headers' => $headers,
             'raw_message' => $raw_message,
-        ]);
+        ], CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes());
         if (is_wp_error($queued)) {
             return $queued;
         }
