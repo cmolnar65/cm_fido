@@ -507,33 +507,8 @@ final class CM_FIDO_BinkP_Client
         }
         $origin_parts = self::address_parts($origin);
         $destination_parts = self::address_parts($destination);
-        $password = strtoupper((string) ($node['packet_password'] ?? ''));
-        if (strlen($password) > 8 || !preg_match('/^[A-Z0-9]*$/', $password)) {
-            throw new RuntimeException('The FTN packet password must be at most eight letters or digits.');
-        }
-
         $now = time();
-        $packet = str_repeat("\0", 58);
-        $packet = substr_replace($packet, pack('v', $origin_parts['node']), 0, 2);
-        $packet = substr_replace($packet, pack('v', $destination_parts['node']), 2, 2);
-        $packet = substr_replace($packet, pack('v', (int) gmdate('Y', $now)), 4, 2);
-        $packet = substr_replace($packet, pack('v', (int) gmdate('n', $now) - 1), 6, 2);
-        $packet = substr_replace($packet, pack('v', (int) gmdate('j', $now)), 8, 2);
-        $packet = substr_replace($packet, pack('v', (int) gmdate('G', $now)), 10, 2);
-        $packet = substr_replace($packet, pack('v', (int) gmdate('i', $now)), 12, 2);
-        $packet = substr_replace($packet, pack('v', (int) gmdate('s', $now)), 14, 2);
-        $packet = substr_replace($packet, pack('v', 2), 18, 2);
-        $packet = substr_replace($packet, pack('v', $origin_parts['net']), 20, 2);
-        $packet = substr_replace($packet, pack('v', $destination_parts['net']), 22, 2);
-        $packet = substr_replace($packet, self::fixed($password, 8), 26, 8);
-        $packet = substr_replace($packet, pack('v', $origin_parts['zone']), 34, 2);
-        $packet = substr_replace($packet, pack('v', $destination_parts['zone']), 36, 2);
-        $packet = substr_replace($packet, pack('v', $origin_parts['zone']), 46, 2);
-        $packet = substr_replace($packet, pack('v', $destination_parts['zone']), 48, 2);
-        $packet = substr_replace($packet, pack('v', $origin_parts['point']), 50, 2);
-        $packet = substr_replace($packet, pack('v', $destination_parts['point']), 52, 2);
-
-        $date = gmdate('d M y  H:i:s', $now);
+        $packet = self::packet_header($origin_parts, $destination_parts, (string) ($node['packet_password'] ?? ''), $now);
         foreach ($messages as $message) {
             if (!is_array($message)) {
                 throw new RuntimeException('An outbound echomail record is invalid.');
@@ -549,13 +524,12 @@ final class CM_FIDO_BinkP_Client
             }
             $author = self::clean((string) ($message['author_name'] ?? ''), 36);
             $subject = self::clean((string) ($message['subject'] ?? ''), 72);
-            $message_date = self::clean((string) ($message['ftn_date'] ?? ''), 20);
             if ($author === '' || $subject === '') {
                 throw new RuntimeException('An outbound echomail record needs a sender and subject.');
             }
             $reply = trim((string) ($message['reply_msgid'] ?? ''));
             $message_header = pack('v7', 2, $origin_parts['node'], $destination_parts['node'], $origin_parts['net'], $destination_parts['net'], 0, 0);
-            $message_header .= self::fixed($message_date !== '' ? $message_date : $date, 20);
+            $message_header .= self::packed_date((string) ($message['ftn_date'] ?? ''), $now);
             $message_header .= CM_FIDO_Packed_Message::encode_text_field('All', 36);
             $message_header .= CM_FIDO_Packed_Message::encode_text_field($author, 36);
             $message_header .= CM_FIDO_Packed_Message::encode_text_field($subject, 72);
@@ -574,8 +548,13 @@ final class CM_FIDO_BinkP_Client
             $text .= "\x01PID: Fido For WordPress " . CM_FIDO_VERSION . "\r";
             $text .= "\x01CHRS: UTF-8 4\r";
             $body = str_replace(["\r\n", "\n"], "\r", $body);
-            // Older local posts already in the queue used a footer without the leading space.
-            $body = preg_replace('/(\r--- Fido For WordPress\r)\* Origin: (?=[^\r]+\r*\z)/', '$1 * Origin: ', $body) ?? $body;
+            // Rebuild only the final generated footer, including footers in older queued posts.
+            $body = rtrim($body, "\r");
+            $body = preg_replace_callback(
+                '/(\r--- Fido For WordPress\r) ?\* Origin: (.*) \(([0-9]{1,5}:[0-9]{1,5}\/[0-9]{1,5}(?:\.[0-9]{1,5})?)(?:@[A-Za-z0-9._-]+)?\)\z/',
+                static fn(array $match): string => $match[1] . self::echomail_origin_line($match[2], $match[3]),
+                $body
+            ) ?? $body;
             $text .= $body . "\r";
             $text .= 'SEEN-BY: ' . $seen_by . "\r";
             $text .= "\x01PATH: " . $path . "\r";
@@ -781,32 +760,8 @@ final class CM_FIDO_BinkP_Client
     {
         $origin_parts = self::address_parts($origin);
         $destination_parts = self::address_parts($destination);
-        $password = strtoupper($packet_password);
-        if (strlen($password) > 8 || !preg_match('/^[A-Z0-9]*$/', $password)) {
-            throw new RuntimeException('The FTN packet password must be at most eight letters or digits.');
-        }
         $now = time();
-        $header = str_repeat("\0", 58);
-        $header = substr_replace($header, pack('v', $origin_parts['node']), 0, 2);
-        $header = substr_replace($header, pack('v', $destination_parts['node']), 2, 2);
-        $header = substr_replace($header, pack('v', (int) gmdate('Y', $now)), 4, 2);
-        $header = substr_replace($header, pack('v', (int) gmdate('n', $now) - 1), 6, 2);
-        $header = substr_replace($header, pack('v', (int) gmdate('j', $now)), 8, 2);
-        $header = substr_replace($header, pack('v', (int) gmdate('G', $now)), 10, 2);
-        $header = substr_replace($header, pack('v', (int) gmdate('i', $now)), 12, 2);
-        $header = substr_replace($header, pack('v', (int) gmdate('s', $now)), 14, 2);
-        $header = substr_replace($header, pack('v', 2), 18, 2);
-        $header = substr_replace($header, pack('v', $origin_parts['net']), 20, 2);
-        $header = substr_replace($header, pack('v', $destination_parts['net']), 22, 2);
-        $header = substr_replace($header, self::fixed($password, 8), 26, 8);
-        $header = substr_replace($header, pack('v', $origin_parts['zone']), 34, 2);
-        $header = substr_replace($header, pack('v', $destination_parts['zone']), 36, 2);
-        $header = substr_replace($header, pack('v', $origin_parts['zone']), 46, 2);
-        $header = substr_replace($header, pack('v', $destination_parts['zone']), 48, 2);
-        $header = substr_replace($header, pack('v', $origin_parts['point']), 50, 2);
-        $header = substr_replace($header, pack('v', $destination_parts['point']), 52, 2);
-
-        $date = gmdate('d M y  H:i:s', $now);
+        $header = self::packet_header($origin_parts, $destination_parts, $packet_password, $now);
         foreach ($messages as $message) {
             if (!is_array($message)) {
                 throw new RuntimeException('An outbound message in the batch is invalid.');
@@ -826,13 +781,16 @@ final class CM_FIDO_BinkP_Client
                 $attributes |= 0x0002; // Crash.
             }
             $message_header = pack('v7', 2, $origin_parts['node'], $message_destination_parts['node'], $origin_parts['net'], $message_destination_parts['net'], $attributes, 0);
-            $message_header .= self::fixed((string) ($message['date'] ?? $date), 20);
+            $message_header .= self::packed_date((string) ($message['date'] ?? ''), $now);
             $message_header .= CM_FIDO_Packed_Message::encode_text_field((string) ($message['to_name'] ?? ''), 36);
             $message_header .= CM_FIDO_Packed_Message::encode_text_field((string) ($message['from_name'] ?? ''), 36);
             $message_header .= CM_FIDO_Packed_Message::encode_text_field((string) ($message['subject'] ?? ''), 72);
-            $control = "\x01INTL " . self::address_core($final_destination) . ' ' . self::address_core($origin) . "\r";
-            if ($final_parts['point'] > 0 || $origin_parts['point'] > 0) {
-                $control .= "\x01TOPT " . $final_parts['point'] . "\r\x01FMPT " . $origin_parts['point'] . "\r";
+            $control = "\x01INTL " . self::node_address($final_parts) . ' ' . self::node_address($origin_parts) . "\r";
+            if ($final_parts['point'] > 0) {
+                $control .= "\x01TOPT " . $final_parts['point'] . "\r";
+            }
+            if ($origin_parts['point'] > 0) {
+                $control .= "\x01FMPT " . $origin_parts['point'] . "\r";
             }
             $control .= "\x01MSGID: " . (string) ($message['msgid'] ?? '') . "\r";
             $reply = (string) ($message['reply_msgid'] ?? '');
@@ -844,6 +802,69 @@ final class CM_FIDO_BinkP_Client
             $header .= $message_header . $control . $body . "\r\0";
         }
         return $header . "\0\0";
+    }
+
+    private static function packet_header(array $origin_parts, array $destination_parts, string $packet_password, int $now): string
+    {
+        $password = strtoupper($packet_password);
+        if (strlen($password) > 8 || !preg_match('/^[A-Z0-9]*$/', $password)) {
+            throw new RuntimeException('The FTN packet password must be at most eight letters or digits.');
+        }
+        $header = str_repeat("\0", 58);
+        $header = substr_replace($header, pack('v', $origin_parts['node']), 0, 2);
+        $header = substr_replace($header, pack('v', $destination_parts['node']), 2, 2);
+        $header = substr_replace($header, pack('v', (int) gmdate('Y', $now)), 4, 2);
+        $header = substr_replace($header, pack('v', (int) gmdate('n', $now) - 1), 6, 2);
+        $header = substr_replace($header, pack('v', (int) gmdate('j', $now)), 8, 2);
+        $header = substr_replace($header, pack('v', (int) gmdate('G', $now)), 10, 2);
+        $header = substr_replace($header, pack('v', (int) gmdate('i', $now)), 12, 2);
+        $header = substr_replace($header, pack('v', (int) gmdate('s', $now)), 14, 2);
+        $header = substr_replace($header, pack('v', 2), 18, 2);
+        $header = substr_replace($header, pack('v', $origin_parts['point'] > 0 ? 0xffff : $origin_parts['net']), 20, 2);
+        $header = substr_replace($header, pack('v', $destination_parts['net']), 22, 2);
+        $header = substr_replace($header, self::fixed($password, 8), 26, 8);
+        $header = substr_replace($header, pack('v', $origin_parts['zone']), 34, 2);
+        $header = substr_replace($header, pack('v', $destination_parts['zone']), 36, 2);
+        // FSC-0048 uses AuxNet for the boss net of a packet sent by a point.
+        $header = substr_replace($header, pack('v', $origin_parts['point'] > 0 ? $origin_parts['net'] : 0), 38, 2);
+        $header = substr_replace($header, pack('v', 0x0100), 40, 2); // Byte-swapped validation copy.
+        $header = substr_replace($header, pack('v', 0x0001), 44, 2); // Type-2+ capability.
+        $header = substr_replace($header, pack('v', $origin_parts['zone']), 46, 2);
+        $header = substr_replace($header, pack('v', $destination_parts['zone']), 48, 2);
+        $header = substr_replace($header, pack('v', $origin_parts['point']), 50, 2);
+        $header = substr_replace($header, pack('v', $destination_parts['point']), 52, 2);
+
+        return $header;
+    }
+
+    private static function packed_date(string $value, int $now): string
+    {
+        // Accept the single-space form from older data, then write the FTS-0001 spelling.
+        $value = preg_replace('/^(\d{2} [A-Z][a-z]{2} \d{2}) +/', '$1  ', trim($value)) ?? '';
+        $parsed = strlen($value) === 19 && strpos($value, "\0") === false
+            ? \DateTimeImmutable::createFromFormat('!d M y  H:i:s', $value, new \DateTimeZone('UTC'))
+            : false;
+        if (!$parsed || $parsed->format('d M y  H:i:s') !== $value) {
+            $value = gmdate('d M y  H:i:s', $now);
+        }
+        return $value . "\0";
+    }
+
+    private static function node_address(array $parts): string
+    {
+        return $parts['zone'] . ':' . $parts['net'] . '/' . $parts['node'];
+    }
+
+    public static function echomail_origin_line(string $name, string $address): string
+    {
+        $prefix = ' * Origin: ';
+        $suffix = ' (' . self::address_core($address) . ')';
+        // Keep the complete address and conservatively fit the line in 79 wire bytes.
+        $name = self::clean($name, 79 - strlen($prefix . $suffix));
+        while ($name !== '' && preg_match('//u', $name) !== 1) {
+            $name = substr($name, 0, -1);
+        }
+        return $prefix . rtrim($name !== '' ? $name : 'Fido For WordPress') . $suffix;
     }
 
     private static function address_parts(string $address): array
@@ -871,6 +892,13 @@ final class CM_FIDO_BinkP_Client
     private static function clean(string $value, int $length): string
     {
         $value = preg_replace('/[\x00-\x1F\x7F]+/', ' ', strip_tags($value)) ?? '';
-        return substr(trim(preg_replace('/\s+/', ' ', $value) ?? ''), 0, $length);
+        $value = trim(preg_replace('/\s+/', ' ', $value) ?? '');
+        $truncated = substr($value, 0, $length);
+        if (strlen($value) > $length && preg_match('//u', $value) === 1) {
+            while (preg_match('//u', $truncated) !== 1) {
+                $truncated = substr($truncated, 0, -1);
+            }
+        }
+        return $truncated;
     }
 }

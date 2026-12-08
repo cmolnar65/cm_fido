@@ -226,6 +226,7 @@ function packed_message(string $body, string $from = 'Test Sender', string $subj
 {
     $header = str_repeat("\0", 178);
     $header = substr_replace($header, pack('v', 2), 0, 2);
+    $header = substr_replace($header, str_pad('All', 36, "\0"), 34, 36);
     $header = substr_replace($header, str_pad($from, 36, "\0"), 70, 36);
     $header = substr_replace($header, str_pad($subject, 72, "\0"), 106, 72);
     $header = substr_replace($header, str_pad('01 Jan 26  12:00:00', 20, "\0"), 14, 20);
@@ -337,6 +338,104 @@ foreach (["\n", "\r\n", "\r"] as $newline) {
             'outbound packet uses one leading space on the local origin line and preserves body text');
     }
 }
+
+// Walk the outbound bytes independently of the plugin's packed-message reader.
+$wire_records = static function (string $packet): array {
+    $position = 58;
+    $records = [];
+    while (substr($packet, $position, 2) === "\x02\0") {
+        $date = substr($packet, $position + 14, 20);
+        $position += 34;
+        $fields = [];
+        foreach ([36, 36, 72, strlen($packet)] as $limit) {
+            $end = strpos($packet, "\0", $position);
+            if ($end === false || $end - $position >= $limit) {
+                throw new RuntimeException('Invalid field boundary in outbound packet.');
+            }
+            $fields[] = substr($packet, $position, $end - $position);
+            $position = $end + 1;
+        }
+        $records[] = [$date, ...$fields];
+    }
+    expect(substr($packet, $position) === "\0\0", 'packet terminator immediately follows the last message');
+    return $records;
+};
+
+$node = ['address' => '1:2/4.7'];
+$system = ['primary_aka' => '1:2/3.5'];
+$long_body = str_repeat('abcd', 10000);
+$long_name = 'A' . str_repeat('é', 50);
+$point_echo = [
+    'area_tag' => 'FIDO.TEST', 'author_name' => $long_name, 'subject' => $long_name,
+    'msgid' => '1:2/3.5 ABCD1234', 'ftn_date' => '01 Jan 26 12:00:00',
+    'body' => "Test\n--- Fido For WordPress\n* Origin: {$long_name} (1:2/3.5@fidonet)\n",
+];
+$point_netmail = [
+    'to_name' => 'Test Recipient', 'from_name' => 'Test Sender', 'subject' => 'Private test',
+    'msgid' => '1:2/3.5 ABCD1236', 'date' => '01 Jan 26  12:00:00',
+    'recipient_address' => '3:4/5.9', 'body' => $long_body,
+];
+$echo_packet = CM_FIDO_BinkP_Client::build_echomail_packet($node, $system, [
+    $point_echo, array_replace($point_echo, ['msgid' => '1:2/3.5 ABCD1235']),
+]);
+$netmail_packet = CM_FIDO_BinkP_Client::build_packet($node, $system, [
+    $point_netmail, array_replace($point_netmail, ['msgid' => '1:2/3.5 ABCD1237', 'recipient_address' => '3:4/5', 'body' => 'Second record']),
+]);
+foreach ([$echo_packet, $netmail_packet] as $packet) {
+    expect(substr($packet, 18, 6) === pack('v3', 2, 0xffff, 2)
+        && substr($packet, 38, 4) === pack('v2', 2, 0x0100)
+        && substr($packet, 44, 10) === pack('v5', 1, 1, 1, 5, 7),
+        'Type-2+ point packet advertises capability, validation, boss net and point numbers');
+}
+$records = $wire_records($echo_packet);
+expect(count($records) === 2 && $records[0][0] === "01 Jan 26  12:00:00\0" && $records[1][0] === $records[0][0]
+    && $records[0][1] === 'All' && preg_match('//u', $records[0][2]) === 1 && preg_match('//u', $records[0][3]) === 1
+    && strpos($records[0][4], "AREA:FIDO.TEST\r\x01MSGID: 1:2/3.5 ABCD1234\r") === 0,
+    'two echomail records have exact dates, UTF-8 header fields and an AREA first line');
+$footer = array_values(array_filter(explode("\r", $records[0][4]), static fn(string $line): bool => str_starts_with($line, ' * Origin: ')));
+expect(count($footer) === 1 && strlen($footer[0]) <= 79 && preg_match('//u', $footer[0]) === 1
+    && str_ends_with($footer[0], ' (1:2/3.5)')
+    && str_ends_with($records[0][4], $footer[0] . "\rSEEN-BY: 2/3 2/4\r\x01PATH: 2/3\r"),
+    'queued origin footer has one leading space, a byte-safe name and the full point address');
+$records = $wire_records($netmail_packet);
+expect(count($records) === 2 && $records[0][0] === "01 Jan 26  12:00:00\0"
+    && array_slice($records[0], 1, 3) === ['Test Recipient', 'Test Sender', 'Private test']
+    && substr($netmail_packet, 58, 14) === pack('v7', 2, 3, 5, 2, 4, 1, 0)
+    && str_starts_with($records[0][4], "\x01INTL 3:4/5 1:2/3\r\x01TOPT 9\r\x01FMPT 5\r")
+    && str_ends_with($records[0][4], $long_body . "\r")
+    && str_starts_with($records[1][4], "\x01INTL 3:4/5 1:2/3\r\x01FMPT 5\r")
+    && str_ends_with($records[1][4], "Second record\r"),
+    'routed point netmail preserves 3D INTL, nonzero point kludges and both message boundaries');
+
+define('CM_FIDO_BINKP_LIBRARY_ONLY', true);
+require_once dirname(__DIR__) . '/worker/cm-fido-binkp-worker.php';
+$path = tempnam(sys_get_temp_dir(), 'cm-fido-point-packet-');
+try {
+    file_put_contents($path, $netmail_packet);
+    $inspection = cm_fido_binkp_inspect_packet($path, ['akas' => ['1:2/4.7']], ['1:2/3.5'], [], true);
+    expect($inspection['status'] === 'validated_pending_toss' && $inspection['packet_source'] === '1:2/3.5@fidonet',
+        'inbound inspection recovers the point source from the validated Type-2+ AuxNet');
+} finally {
+    unlink($path);
+}
+
+$stream = fopen('php://memory', 'w+b');
+$send_data = new ReflectionMethod(CM_FIDO_BinkP_Client::class, 'send_data');
+if (PHP_VERSION_ID < 80100) {
+    $send_data->setAccessible(true);
+}
+$send_data->invoke(null, $stream, $netmail_packet);
+rewind($stream);
+$reassembled = '';
+$frames = 0;
+while (strlen($frame_header = fread($stream, 2)) === 2) {
+    $length = unpack('n', $frame_header)[1];
+    $reassembled .= fread($stream, $length);
+    ++$frames;
+}
+fclose($stream);
+expect($frames > 1 && $reassembled === $netmail_packet,
+    'BinkP data frames reassemble byte-for-byte across a long netmail body');
 
 $first = toss(packet_bytes(packed_message($echo_body)));
 expect($first['imported'] === 1 && count($wpdb->messages) === 1, 'validated echomail imports into its own store');

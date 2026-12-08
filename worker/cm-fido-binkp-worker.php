@@ -491,11 +491,19 @@ function cm_fido_binkp_inspect_packet(string $path, array $system, array $remote
         if ($dest_zone === 0) {
             $dest_zone = cm_fido_binkp_u16le($bytes, 36);
         }
+        $orig_net = cm_fido_binkp_u16le($bytes, 20);
+        $orig_point = cm_fido_binkp_u16le($bytes, 50);
+        $capabilities = cm_fido_binkp_u16le($bytes, 44);
+        $validation = cm_fido_binkp_u16le($bytes, 40);
+        if ($orig_net === 0xffff && $orig_point !== 0 && ($capabilities & 1) !== 0
+            && $validation === (($capabilities & 0xff) << 8 | ($capabilities >> 8))) {
+            $orig_net = cm_fido_binkp_u16le($bytes, 38);
+        }
         $source = cm_fido_binkp_packet_address(
             $orig_zone,
-            cm_fido_binkp_u16le($bytes, 20),
+            $orig_net,
             cm_fido_binkp_u16le($bytes, 0),
-            cm_fido_binkp_u16le($bytes, 50)
+            $orig_point
         );
         $destination = cm_fido_binkp_packet_address(
             $dest_zone,
