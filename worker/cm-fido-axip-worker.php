@@ -34,6 +34,7 @@ require_once __DIR__ . '/cm-fido-ax25-fbb-receiver.php';
 require_once __DIR__ . '/cm-fido-ax25-fbb-forwarder.php';
 require_once __DIR__ . '/cm-fido-netrom-route-engine.php';
 require_once __DIR__ . '/class-cm-fido-netrom-transit.php';
+require_once __DIR__ . '/class-cm-fido-netrom-inbound-fbb.php';
 
 if (PHP_SAPI !== 'cli') {
     fwrite(STDERR, "This worker can only run from the command line.\n");
@@ -999,6 +1000,7 @@ function cm_fido_axip_run(array $options): int
                 });
         }
     }
+    $netrom_inbound = new CM_FIDO_NETROM_Inbound_FBB((string) $config['nodecall'], (string) ($packet_config['bbs_appl_call'] ?? ''));
     $application_logins = [];
     foreach (['BBS' => 'bbs_appl_call', 'CHAT' => 'chat_appl_call'] as $application => $key) {
         $destination = (string) ($packet_config[$key] ?? '');
@@ -1203,7 +1205,8 @@ function cm_fido_axip_run(array $options): int
                         if ($route !== null) {
                             $existing_source = $application_login->forwardingPeers()[$callsign] ?? $source_call;
                             if (isset($fbb_forwarder->activePeers()[$callsign])
-                                || $fbb_receiver->hasActiveConversation($callsign) || $existing_source !== $source_call) {
+                                || $fbb_receiver->hasActiveConversation($callsign) || isset($netrom_inbound->peers()[$callsign])
+                                || $existing_source !== $source_call) {
                                 cm_fido_axip_fail('Forwarding partner already has an active conversation.');
                             }
                             $map = $peers[$callsign];
@@ -1421,16 +1424,16 @@ function cm_fido_axip_run(array $options): int
                 };
                 $was_connected = $link_engine->isConnected($callsign);
                 $is_inbound_sabm = (((int) ($frame['control'] ?? -1) & 0xEF) === 0x2F);
-                $transit_handled = false;
+                $netrom_control_handled = false;
                 $on_netrom = null;
+                $local_netrom = $frame['destination'] === strtoupper((string) $config['nodecall'])
+                    && (int) $frame['address_count'] === 2 && (((int) $frame['control'] & 1) === 0)
+                    && substr((string) $frame['frame'], 15, 1) === "\xCF";
                 if ($netrom_circuit !== null) {
                     $on_netrom = static function (string $peer_call, string $information) use ($netrom_circuit): void {
                         $netrom_circuit->receive($information);
                     };
-                } elseif ($frame['destination'] === strtoupper((string) $config['nodecall'])
-                    && (int) $frame['address_count'] === 2 && (((int) $frame['control'] & 1) === 0)
-                    && substr((string) $frame['frame'], 15, 1) === "\xCF"
-                    && $fbb_forwarder->matchesNetrom($callsign, substr((string) $frame['frame'], 16))) {
+                } elseif ($local_netrom && $fbb_forwarder->matchesNetrom($callsign, substr((string) $frame['frame'], 16))) {
                     $on_netrom = static function (string $peer_call, string $information) use ($fbb_forwarder, $fbb_receiver, $queue_id, &$fbb_handled_ids, $raw, $log_link_event): void {
                         if ($raw && ($fbb_forwarder->reverseMode($peer_call) !== null || $fbb_forwarder->isAwaitingReverseSidAck($peer_call))) {
                             $opcode = ord($information[19]) & 0x0F;
@@ -1456,15 +1459,55 @@ function cm_fido_axip_run(array $options): int
                             $fbb_handled_ids[] = $queue_id;
                         }
                     };
-                } elseif (isset($transit_peers[$callsign])) {
-                    $on_netrom = static function (string $peer_call, string $information) use ($transit, $terminal_bridge, $fbb_forwarder, $fbb_receiver, &$transit_handled): void {
-                        $busy = isset($fbb_forwarder->activePeers()[$peer_call]) || $fbb_receiver->hasActiveConversation($peer_call)
-                            || ($terminal_bridge !== null && $terminal_bridge->owns($peer_call));
-                        $transit_handled = $transit->receive($peer_call, $information, $busy);
+                } elseif ($local_netrom) {
+                    $verified_source = $tcp_peer !== null || in_array($remote_address, (array) $peer['resolved'], true)
+                        ? $source_call : '';
+                    $open_mailbox = static function (string $destination, string $source) use (
+                        $callsign, $terminal_bridge, $fbb_forwarder, $fbb_receiver, $application_logins,
+                        $forwarding_routes, $spool, $options, $log_link_event, $packet_config, $config
+                    ): ?CM_FIDO_AXIP_Inbound_FBB {
+                        $direct = $application_logins[$packet_config['bbs_appl_call'] ?? ''] ?? null;
+                        if (($terminal_bridge !== null && isset($terminal_bridge->reservedPeers()[$callsign]))
+                            || isset($fbb_forwarder->activePeers()[$callsign]) || $fbb_forwarder->usesNetrom($callsign)
+                            || $fbb_receiver->hasActiveConversation($callsign)
+                            || ($direct !== null && isset($direct->forwardingPeers()[$callsign]))) {
+                            return null;
+                        }
+                        $route = CM_FIDO_AXIP_Inbound_FBB::eligibleRoute($callsign, $forwarding_routes);
+                        if ($route === null || ($destination === $config['nodecall'] && empty($route['netrom_mailbox']))) {
+                            return null;
+                        }
+                        return new CM_FIDO_AXIP_Inbound_FBB(
+                            $callsign, $destination, $route, $spool,
+                            static fn(array $record): string => $record['queue_id'],
+                            static function (string $id) use ($spool, $options, $log_link_event): void {
+                                if (!cm_fido_axip_finish_spool($spool, $id, (bool) $options['debug_spool'])) {
+                                    $log_link_event(['event' => 'spool_processed_record_cleanup_failed', 'queue_id' => $id]);
+                                }
+                            },
+                            static fn(array $event) => $log_link_event($event + ['transport' => 'netrom']),
+                            $source, 'inbound-netrom:'
+                        );
+                    };
+                    $on_netrom = static function (string $peer_call, string $information) use (
+                        $netrom_inbound, $link_engine, $verified_source, $queue_id, $open_mailbox,
+                        $transit, $transit_peers, $terminal_bridge, $fbb_forwarder, $fbb_receiver, &$netrom_control_handled
+                    ): void {
+                        $handled = $netrom_inbound->receive($link_engine, $peer_call, $verified_source, $information, $queue_id, $open_mailbox);
+                        if ($handled !== null) {
+                            $netrom_control_handled = $handled;
+                        } elseif (isset($transit_peers[$peer_call])) {
+                            $busy = isset($fbb_forwarder->activePeers()[$peer_call]) || $fbb_receiver->hasActiveConversation($peer_call)
+                                || ($terminal_bridge !== null && $terminal_bridge->owns($peer_call));
+                            $netrom_control_handled = $transit->receive($peer_call, $information, $busy);
+                        }
                     };
                 }
                 $link_engine->handle($frame, $callsign, $send_link_frame, $log_link_event, $on_information, $on_netrom);
                 $is_connected = $link_engine->isConnected($callsign);
+                if ($is_inbound_sabm || ($was_connected && !$is_connected)) {
+                    $netrom_inbound->reset($callsign);
+                }
                 if (isset($transit_peers[$callsign]) && ($is_inbound_sabm || $was_connected && !$is_connected)) {
                     $transit->resetPeer($callsign);
                 }
@@ -1512,7 +1555,7 @@ function cm_fido_axip_run(array $options): int
                         'payload_bytes' => max(0, strlen((string) ($frame['frame'] ?? '')) - (7 * (int) ($frame['address_count'] ?? 2)) - 2),
                     ], $log_path, $options['syslog']);
                 }
-                if ($queue_id !== '' && ($transit_handled || cm_fido_axip_frame_is_handled($frame, $nodes_handled, (string) $config['nodecall']))) {
+                if ($queue_id !== '' && ($netrom_control_handled || cm_fido_axip_frame_is_handled($frame, $nodes_handled, (string) $config['nodecall']))) {
                     if (!cm_fido_axip_finish_spool($spool, $queue_id, (bool) $options['debug_spool'])) {
                         cm_fido_axip_log([
                             'event' => 'spool_processed_record_cleanup_failed',
@@ -1559,6 +1602,7 @@ function cm_fido_axip_run(array $options): int
                 $log_link_event(['event' => 'axip_temporary_map_expired', 'peer' => (string) $call]);
             }
         }
+        $netrom_inbound->tick($link_engine);
         if ($terminal_bridge !== null) {
             $terminal_bridge->tick($link_engine, $peers + $learned, $scheduled_peers + $fbb_forwarder->activePeers(), $send_link_frame, $log_link_event, [$route_engine, 'nodeEntries'], strtoupper((string) $config['nodecall']));
         }
@@ -1591,7 +1635,7 @@ function cm_fido_axip_run(array $options): int
                 $link_engine,
                 $peer_calls,
                 $send_link_frame,
-                ($terminal_bridge !== null ? $terminal_bridge->reservedPeers() : []) + $unavailable_tcp + $inbound_forwarding,
+                ($terminal_bridge !== null ? $terminal_bridge->reservedPeers() : []) + $unavailable_tcp + $inbound_forwarding + $netrom_inbound->peers(),
                 [$fbb_receiver, 'hasActiveConversation']
             );
         }

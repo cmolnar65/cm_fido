@@ -26,7 +26,8 @@ final class CM_FIDO_AXIP_Inbound_FBB
         callable $spool,
         callable $finish,
         callable $log,
-        private string $transportCall
+        private string $transportCall,
+        string $sessionNamespace = 'inbound-application:'
     ) {
         $this->spool = Closure::fromCallable($spool);
         $this->finish = Closure::fromCallable($finish);
@@ -41,7 +42,7 @@ final class CM_FIDO_AXIP_Inbound_FBB
                 }
             },
             $log,
-            'inbound-application:'
+            $sessionNamespace
         );
         $this->receiver->onLinkConnected($peer);
         $binary = !empty($route['allow_binary']);
@@ -159,10 +160,14 @@ final class CM_FIDO_AXIP_Inbound_FBB
         return !empty($this->route['use_b1']) || !empty($this->route['use_b2']) ? 'FA' : null;
     }
 
+    public function inactivityTimeout(): int
+    {
+        return max(1, (int) ($this->route['incoming_timeout'] ?? 120));
+    }
+
     public function tick(): void
     {
-        $timeout = max(1, (int) ($this->route['incoming_timeout'] ?? 120));
-        if (time() - $this->lastInput >= $timeout) {
+        if (time() - $this->lastInput >= $this->inactivityTimeout()) {
             $this->closing = true;
         }
     }

@@ -311,3 +311,143 @@ function verifyBulletinToss(callable $log): void
 }
 
 verifyBulletinToss($log);
+
+function verifyInboundNetrom(callable $log): void
+{
+    require_once dirname(__DIR__) . '/worker/class-cm-fido-netrom-inbound-fbb.php';
+    global $wpdb;
+
+    $peer = 'KO4YAW-15';
+    $node = 'KO4YAW-7';
+    $bbs = 'KO4YAW-1';
+    $links = new CM_FIDO_AX25_Link_Engine($node, 1, '');
+    $mailboxes = new CM_FIDO_NETROM_Inbound_FBB($node, $bbs);
+    $frames = [];
+    $send = static function (string $peer, string $frame) use (&$frames): bool {
+        $frames[] = $frame;
+        return true;
+    };
+    $linkState = new ReflectionProperty(CM_FIDO_AX25_Link_Engine::class, 'links');
+    if (PHP_VERSION_ID < 80100) {
+        $linkState->setAccessible(true);
+    }
+    $outer = cm_fido_axip_encode_address($node, false) . cm_fido_axip_encode_address($peer, true);
+    $frame = static fn(int $control, string $data = ''): array => [
+        'source' => $peer, 'destination' => $node, 'address_count' => 2,
+        'frame' => $outer . chr($control) . $data,
+    ];
+    $links->handle($frame(0x3f), $peer, $send, $log);
+    $tmp = sys_get_temp_dir() . '/cm-fido-netrom-fixture-' . bin2hex(random_bytes(6));
+    mkdir($tmp, 0700);
+    $opens = 0;
+    $finished = [];
+    $open = static function (string $destination, string $source) use ($peer, $tmp, $log, &$opens, &$finished): CM_FIDO_AXIP_Inbound_FBB {
+        ++$opens;
+        return new CM_FIDO_AXIP_Inbound_FBB(
+            $peer, $destination, ['allow_binary' => true, 'use_b1' => true], $tmp,
+            static fn(array $frame): string => $frame['queue_id'],
+            static function (string $id) use (&$finished): void { $finished[] = $id; },
+            $log, $source, 'inbound-netrom:'
+        );
+    };
+    $queue = 0;
+    $inject = static function (string $packet, string $verifiedSource) use (
+        $frame, $links, $linkState, $peer, $send, $log, $mailboxes, $open, &$queue
+    ): ?bool {
+        $state = $linkState->getValue($links)[$peer];
+        $result = null;
+        $links->handle($frame(($state['vs'] << 5) | ($state['vr'] << 1) | 0x10, "\xCF" . $packet),
+            $peer, $send, $log, null,
+            static function (string $peer, string $bytes) use ($mailboxes, $links, $verifiedSource, $open, &$queue, &$result): void {
+                $result = $mailboxes->receive($links, $peer, $verifiedSource, $bytes, sprintf('20261208190000-%016x', ++$queue), $open);
+            });
+        return $result;
+    };
+    $drain = static function () use ($frame, $links, $linkState, $peer, $send, $log, $mailboxes, &$frames): array {
+        $start = count($frames);
+        for ($i = 0; $i < 3; ++$i) {
+            $mailboxes->tick($links);
+            $links->tick($send, $log);
+            $state = $linkState->getValue($links)[$peer];
+            $links->handle($frame(($state['vs'] << 5) | 1), $peer, $send, $log);
+        }
+        return array_values(array_map(
+            static fn(string $wire): string => substr($wire, 16, -2),
+            array_filter(array_slice($frames, $start), static fn(string $wire): bool => ($wire[15] ?? '') === "\xCF")
+        ));
+    };
+    $network = cm_fido_axip_encode_address($peer, false) . cm_fido_axip_encode_address($bbs, false) . "\x0f";
+    $request = $network . "\x07\x02\0\0\x01\x04" . cm_fido_axip_encode_address('KO4YAW', false)
+        . cm_fido_axip_encode_address($peer, false) . pack('v', 15);
+    try {
+        expect($inject($request, '') === true && $opens === 0, 'unverified MAP endpoint cannot open an inbound NET/ROM mailbox');
+        $spoofed = substr_replace($request, cm_fido_axip_encode_address('N2NOV-7', false), 28, 7);
+        expect($inject($spoofed, $peer) === true && $opens === 0, 'a routed caller cannot borrow the MAP neighbour identity');
+        $transit = substr_replace($request, cm_fido_axip_encode_address('N2NOV-7', false), 7, 7);
+        expect($inject($transit, $peer) === null && $opens === 0, 'a different NET/ROM destination remains available to transit');
+        expect($inject($request, $peer) === true && $opens === 1, 'in-sequence AX.25 PID CF connect opens the inbound FBB mailbox');
+        $packets = $drain();
+        expect(cm_fido_axip_decode_address(substr($packets[0], 0, 7)) === $bbs
+            && substr($packets[0], 15) === "\x07\x02\x1b\x01\x02\x01"
+            && substr($packets[1], 19) === "\x05[CMFIDO-0.2.0-B1FHIM$]\rde KO4YAW>\r",
+            'NET/ROM CONNECT ACK echoes remote identifiers and precedes the B1 FBB greeting');
+        $inject($request, $peer);
+        expect($opens === 1 && $drain() === [$packets[0]], 'duplicate NET/ROM connect repeats the ACK without reopening the mailbox');
+        $incoming = $network . "\x1b\x01";
+        expect($inject($network . "\x1b\x02\0\x01\x05FF\r", $peer) === null, 'wrong circuit ID cannot reach FBB');
+        expect($inject($incoming . "\0\x01\x05[BPQ-6.0-B1FHIM$]\r", $peer) === false,
+            'inbound SID reaches the FBB parser with its staged frame ID');
+        $drain();
+        $body = "NET/ROM bulletin fixture.\r\n";
+        $proposal = 'FA B KO4YAW WW TEST NETROM1 ' . strlen($body) . "\r";
+        $proposal .= sprintf("F> %02X\r", -array_sum(unpack('C*', $proposal)) & 0xff);
+        $inject($incoming . "\x01\x01\x05" . $proposal, $peer);
+        $packets = $drain();
+        expect(str_ends_with(end($packets), "FS +\r"), 'remote NET/ROM B1 proposal is accepted');
+        $payload = (new CM_FIDO_FBB_Encoder())->encode($body, true, true);
+        $header = "NET/ROM fixture\0" . "000000\0";
+        $message = "\x01" . chr(strlen($header)) . $header . "\x02" . chr(strlen($payload)) . $payload
+            . "\x04" . chr(-array_sum(unpack('C*', $payload)) & 0xff);
+        $durableBefore = count($finished);
+        $inject($incoming . "\x02\x02\x05" . substr($message, 0, 27), $peer);
+        expect(count($finished) === $durableBefore, 'partial NET/ROM FBB data retains its staged frame');
+        $inject($incoming . "\x02\x02\x05" . substr($message, 0, 27), $peer);
+        expect(count($finished) === $durableBefore, 'duplicate L4 data is acknowledged without replaying partial FBB bytes');
+        $inject($incoming . "\x03\x02\x05" . substr($message, 27), $peer);
+        $packets = $drain();
+        $bulletins = $wpdb->rows['bulletins'] ?? [];
+        $stored = end($bulletins);
+        expect(($stored['bid_key'] ?? '') === 'NETROM1' && ($stored['body'] ?? '') === $body
+            && str_ends_with(end($packets), "FF\r") && count($finished) > $durableBefore,
+            'fragmented NET/ROM B1 data is committed before FBB confirms completion and releases staged frames');
+        $inject($incoming . "\x04\x03\x05FF\r", $peer);
+        $packets = $drain();
+        expect(str_ends_with(end($packets), "FQ\r") && isset($mailboxes->peers()[$peer]),
+            'FBB quit drains before the local circuit closes');
+        $inject($incoming . "\0\x04\x06", $peer);
+        $packets = $drain();
+        expect(substr(end($packets), 15) === "\x07\x02\0\0\x03"
+            && $mailboxes->peers() === [] && $links->isConnected($peer),
+            'closing inbound NET/ROM releases only the circuit and leaves AX.25 connected');
+        $nodeRequest = substr_replace($request, cm_fido_axip_encode_address($node, false), 7, 7);
+        expect($inject($nodeRequest, $peer) === true && $opens === 2, 'a fresh authorized NODECALL circuit can open on the same AX.25 link');
+        $packets = $drain();
+        expect(cm_fido_axip_decode_address(substr($packets[0], 0, 7)) === $node
+            && substr($packets[0], 17, 2) === "\x1b\x02", 'a new circuit has a fresh ID and answers from the requested NODECALL');
+        $nodeNetwork = substr_replace($network, cm_fido_axip_encode_address($node, false), 7, 7);
+        $inject($nodeNetwork . "\x1b\x02\0\0\x03", $peer);
+        $packets = $drain();
+        expect(substr(end($packets), 15) === "\x07\x02\0\0\x04"
+            && $mailboxes->peers() === [] && $links->isConnected($peer),
+            'remote NET/ROM disconnect is acknowledged and leaves AX.25 connected');
+    } finally {
+        $mailboxes->reset($peer);
+        foreach (glob($tmp . '/.fbb-sessions/*') ?: [] as $path) {
+            unlink($path);
+        }
+        rmdir($tmp . '/.fbb-sessions');
+        rmdir($tmp);
+    }
+}
+
+verifyInboundNetrom($log);

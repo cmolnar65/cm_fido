@@ -333,6 +333,12 @@ Both features start off, including on cards with a previously saved DIGIFLAG or 
 3. Enable **Open mailbox over NET/ROM on the mapped node** if the peer presents its mailbox through NET/ROM, as in the verified JNOS setup. On N2NOV, the MAP is `N2NOV-7` and the imported partner is `N2NOV`. The circuit can reuse the node's connected AX.25 link. This option does not require enabling NET/ROM transit. For a direct AX.25 mailbox, leave the option off. A peer that opens at a node menu can receive the built-in `BBS` command, while a peer that presents a mailbox SID immediately can enter forwarding directly. The imported **Connect script** is stored for reference.
 4. Enable **Request reverse** to ask the partner for its queued mail. Set the forward and reverse intervals separately and confirm the allowed times in the WordPress site time zone. **Next poll due** shows the earlier eligible schedule. It can show a future time while the current attempt is still running. Active application sessions can defer a due poll. Direct AX.25 polling can reopen an idle peer link before entry. NET/ROM mailbox mode uses a separate circuit and leaves the underlying link available.
 
+### Receive over a peer-initiated NET/ROM mailbox circuit
+
+An approved BBS user with an enabled forwarding card and **FBB blocked mode** can open a NET/ROM circuit to the configured **BBS destination** over its endpoint-verified Port 1 MAP link. The same partner can target **NODECALL** when **Open mailbox over NET/ROM on the mapped node** is enabled on its card. The peer's NET/ROM source and originating node must match its verified AX.25 source. NET/ROM transit is independent of this mailbox and can be left disabled.
+
+An accepted circuit sends the FBB SID and prompt and uses the card's existing receive negotiation, BID checks, and spool handling. The receive turn does not start a scheduled reverse poll. Check for `packet_fbb_inbound_mailbox_opened` with `transport:netrom`, followed by `packet_fbb_inbound_sid_negotiated` and, for mail accepted and saved, `packet_fbb_inbound_message_committed`. The peer must already be able to reach the chosen callsign over NET/ROM.
+
 ### Verify a reverse poll and bulletin import
 
 Use the AX/IP journal to follow one partner, replacing the example callsign with the enabled MAP peer:
@@ -353,7 +359,7 @@ sudo journalctl -u cm-fido-axip.service --utc --since '10 minutes ago' -f |
 
 `packet_fbb_poll_deferred` reports why a due poll is waiting. `packet_fbb_decode_failed` reports the proposal format and validation detail. `packet_fbb_toss_failed` concerns a completed message already held for import. Keep the inbound queue intact. The worker retries pending bulletin imports at startup and during later receive activity, so a failed import can be retried without requesting the message again.
 
-For a raw-IP problem, check the startup record for `raw_ip_listening:true` and the mapped peer in `enabled_raw_maps`. A host capture can distinguish interface traffic from the worker's frame validation. Filter by the peer's IPv4 address and `ip proto 93`. A NET/ROM connect request from the peer indicates a remotely initiated circuit, while a connect acknowledgment can be the response to our outbound circuit. Current NET/ROM mailbox support covers locally initiated circuits, including receiving bulletins during reverse polls.
+For a raw-IP problem, check the startup record for `raw_ip_listening:true` and the mapped peer in `enabled_raw_maps`. A host capture can distinguish interface traffic from the worker's frame validation. Filter by the peer's IPv4 address and `ip proto 93`. A NET/ROM connect request from the peer indicates a remotely initiated circuit, while a connect acknowledgment can be the response to our outbound circuit. Locally initiated circuits can receive bulletins during reverse polls.
 
 ### Upgrade bulletin date ordering
 

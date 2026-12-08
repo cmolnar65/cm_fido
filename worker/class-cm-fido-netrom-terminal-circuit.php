@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-/** One outbound NET/ROM level-4 circuit carried by an existing AX.25 link. */
+/** One NET/ROM level-4 circuit carried by an existing AX.25 link. */
 final class CM_FIDO_NETROM_Terminal_Circuit
 {
     public string $peer;
@@ -33,6 +33,27 @@ final class CM_FIDO_NETROM_Terminal_Circuit
         $this->id = $id;
         $this->pending = $this->packet($index, $id, 0, 0, 1,
             "\x01" . cm_fido_axip_encode_address($user, false) . cm_fido_axip_encode_address($local, false) . pack('v', 15));
+    }
+
+    public static function acceptInbound(string $local, string $peer, string $source, int $id, string $request): self
+    {
+        // Inbound FBB uses its own circuit index, outside the outbound FBB slot.
+        $circuit = new self($local, $source, $peer, $local, 27, $id);
+        $circuit->remoteIndex = ord($request[15]);
+        $circuit->remoteId = ord($request[16]);
+        $circuit->connected = true;
+        $circuit->pending = '';
+        return $circuit;
+    }
+
+    public function acknowledgeConnect(CM_FIDO_AX25_Link_Engine $links, string $request): bool
+    {
+        if ($this->closed || ord($request[15]) !== $this->remoteIndex || ord($request[16]) !== $this->remoteId) {
+            return false;
+        }
+        // A one-frame receive window matches the stop-and-wait circuit.
+        return $links->queueTerminalNetrom($this->peer,
+            $this->packet($this->remoteIndex, $this->remoteId, $this->index, $this->id, 2, "\x01"));
     }
 
     public function matches(string $peer, string $bytes): bool
