@@ -1426,7 +1426,7 @@ function cm_fido_axip_run(array $options): int
                     && substr((string) $frame['frame'], 15, 1) === "\xCF"
                     && $fbb_forwarder->matchesNetrom($callsign, substr((string) $frame['frame'], 16))) {
                     $on_netrom = static function (string $peer_call, string $information) use ($fbb_forwarder, $fbb_receiver, $queue_id, &$fbb_handled_ids, $raw, $log_link_event): void {
-                        if ($raw && $fbb_forwarder->reverseMode($peer_call) !== null) {
+                        if ($raw && ($fbb_forwarder->reverseMode($peer_call) !== null || $fbb_forwarder->isAwaitingReverseSidAck($peer_call))) {
                             $opcode = ord($information[19]) & 0x0F;
                             if (in_array($opcode, [3, 4, 5, 6], true)) {
                                 $log_link_event([

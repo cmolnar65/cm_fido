@@ -44,6 +44,11 @@ final class CM_FIDO_AX25_FBB_Forwarder
         return ($session['phase'] ?? '') === 'reverse_receive' ? $session['mode'] : null;
     }
 
+    public function isAwaitingReverseSidAck(string $peer): bool
+    {
+        return ($this->sessions[$peer]['phase'] ?? '') === 'waiting_reverse_sid_ack';
+    }
+
     /** Check the independent forwarding and reverse poll schedules. */
     public function tick(array $routes, CM_FIDO_AX25_Link_Engine $links, array $peerCalls, callable $sendFrame, array $terminalPeers = [], ?callable $hasInboundConversation = null): void
     {
@@ -209,7 +214,11 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     }
                 }
                 if ($phase !== '' && $phase !== 'finished') {
-                    $this->fail($peer, $circuit->remoteDisconnect ? 'remote_netrom_disconnect_before_fbb_finish' : 'netrom_circuit_closed');
+                    $reason = $circuit->remoteDisconnect ? 'remote_netrom_disconnect_before_fbb_finish' : 'netrom_circuit_closed';
+                    if ($circuit->remoteDisconnect && $phase === 'waiting_reverse_sid_ack') {
+                        $reason = 'remote_netrom_disconnect_before_reverse_turn';
+                    }
+                    $this->fail($peer, $reason);
                 }
                 unset($this->netrom[$peer], $this->sessions[$peer], $this->disconnectWhenIdle[$peer]);
                 continue;
@@ -219,6 +228,12 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 $circuit->disconnect($links);
                 unset($this->netrom[$peer], $this->sessions[$peer], $this->disconnectWhenIdle[$peer]);
                 continue;
+            }
+            if ($phase === 'waiting_reverse_sid_ack' && $state['pending'] === '' && $circuit->ready()) {
+                ($this->log)(['event' => 'packet_fbb_reverse_sid_acknowledged', 'peer' => $peer]);
+                $this->finishSending($peer, $this->sessions[$peer]);
+                // Reload the queue because finishSending() queued the reverse turn.
+                $state = $this->netrom[$peer];
             }
             if ($state['pending'] !== '' && $circuit->ready()) {
                 $circuit->write(substr($state['pending'], 0, 159));
@@ -352,7 +367,12 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     return true;
                 }
                 ($this->log)(['event' => 'packet_fbb_outbound_mailbox_ready', 'peer' => $peer, 'local_sid' => $sid, 'remote_sid' => $state['remote_sid'], 'proposal_format' => $mode]);
-                $this->sendProposal($peer, $state);
+                if ($mode === 'FA' && $this->usesNetrom($peer) && !empty($state['reverse_due']) && empty($state['message'])) {
+                    // Keep this B1 reverse-only SID in a separate acknowledged NET/ROM frame.
+                    $state['phase'] = 'waiting_reverse_sid_ack';
+                } else {
+                    $this->sendProposal($peer, $state);
+                }
                 continue;
             }
             if ($state['phase'] === 'proposal_sent' && preg_match('/^FS\s*(.*)$/i', $line, $match)) {
