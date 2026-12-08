@@ -62,6 +62,11 @@ final class CM_FIDO_Settings
             'receive_directory' => '/var/lib/cm-fido/inbound',
             'accept_unauthenticated_netmail' => 0,
             'enable_packet_mail' => 0,
+            'ftn_retention_messages' => 0,
+            'ftn_retention_days' => 0,
+            'housekeeping_enabled' => 0,
+            'log_retention_days' => 0,
+            'spool_retention_days' => 0,
             'binkp_phn' => '',
             'ndl_capabilities' => '115200,TCP,BINKP',
         ];
@@ -165,6 +170,15 @@ final class CM_FIDO_Settings
         self::add_field('binkp_phn', __('PHN contact value (optional)', 'cm-fido'), 'text', 'cm_fido_binkp', 120);
         self::add_field('ndl_capabilities', __('NDL capability string', 'cm-fido'), 'text', 'cm_fido_binkp', 120);
 
+        add_settings_section('cm_fido_ftn_retention', __('FidoNet message retention', 'cm-fido'), '__return_empty_string', self::PAGE_SLUG);
+        self::add_field('ftn_retention_messages', __('Max messages to keep per mailbox or echomail area', 'cm-fido'), 'retention', 'cm_fido_ftn_retention');
+        self::add_field('ftn_retention_days', __('Max message age in days', 'cm-fido'), 'retention', 'cm_fido_ftn_retention');
+
+        add_settings_section('cm_fido_shared_retention', __('Shared log and spool retention', 'cm-fido'), '__return_empty_string', self::PAGE_SLUG);
+        self::add_field('housekeeping_enabled', __('Enable scheduled and manual housekeeping', 'cm-fido'), 'checkbox', 'cm_fido_shared_retention');
+        self::add_field('log_retention_days', __('Packet and BinkP file log retention (days)', 'cm-fido'), 'retention', 'cm_fido_shared_retention');
+        self::add_field('spool_retention_days', __('Packet and BinkP safe spool retention (days)', 'cm-fido'), 'retention', 'cm_fido_shared_retention');
+
         add_settings_section(
             'cm_fido_packet_mail',
             __('Amateur radio packet mail', 'cm-fido'),
@@ -220,7 +234,7 @@ final class CM_FIDO_Settings
         }
 
         $card = $input['_card'] ?? '';
-        if (!in_array($card, ['', 'identity', 'binkp', 'packet-mail'], true)) {
+        if (!in_array($card, ['', 'identity', 'binkp', 'packet-mail', 'ftn-retention', 'shared-retention'], true)) {
             add_settings_error(self::OPTION_NAME, 'invalid_section', __('The settings section was not recognized.', 'cm-fido'));
             return $clean;
         }
@@ -233,6 +247,19 @@ final class CM_FIDO_Settings
         if ($card === '' || $card === 'packet-mail') {
             $enable = $input['enable_packet_mail'] ?? null;
             $clean['enable_packet_mail'] = is_scalar($enable) && (string) $enable === '1' ? 1 : 0;
+        }
+        if ($card === 'shared-retention' || ($card === '' && array_key_exists('housekeeping_enabled', $input))) {
+            $clean['housekeeping_enabled'] = ($input['housekeeping_enabled'] ?? '') === '1' || ($input['housekeeping_enabled'] ?? 0) === 1 ? 1 : 0;
+        }
+        foreach (['ftn-retention' => ['ftn_retention_messages', 'ftn_retention_days'], 'shared-retention' => ['log_retention_days', 'spool_retention_days']] as $section => $keys) {
+            if ($card !== '' && $card !== $section) {
+                continue;
+            }
+            foreach ($keys as $key) {
+                if (array_key_exists($key, $input)) {
+                    $clean[$key] = CM_FIDO_Housekeeping::sanitize_limit($input[$key], (int) $clean[$key], $key, self::OPTION_NAME);
+                }
+            }
         }
         return $clean;
     }
@@ -445,6 +472,15 @@ final class CM_FIDO_Settings
             return;
         }
 
+        if ($args['type'] === 'retention') {
+            $max = substr($key, -9) === '_messages' ? 1000000 : 36500;
+            printf('<input id="%s" name="%s" type="number" min="0" max="%d" value="%d" />', esc_attr($id), esc_attr($name), $max, (int) $value);
+            echo '<p class="description">' . esc_html(strpos($key, 'ftn_') === 0
+                ? __('Use 0 to leave this limit unset. A message is kept if either configured limit protects it.', 'cm-fido')
+                : __('Use 0 to leave the existing file cleanup policy in effect.', 'cm-fido')) . '</p>';
+            return;
+        }
+
         if ($args['type'] === 'number') {
             printf(
                 '<input id="%1$s" name="%2$s" type="number" class="small-text" min="1" max="65535" value="%3$s" />',
@@ -469,6 +505,10 @@ final class CM_FIDO_Settings
         }
 
         if ($args['type'] === 'checkbox') {
+            if ($key === 'housekeeping_enabled') {
+                echo '<input type="checkbox" name="' . esc_attr($name) . '" value="1"' . checked(!empty($value), true, false) . '> ' . esc_html__('Enable database retention after reviewing the preview in Packet Report. File retention uses its own day limits.', 'cm-fido');
+                return;
+            }
             $description = $key === 'enable_packet_mail'
                 ? __('Show the separate Packet Mail Settings page. This setting is off by default.', 'cm-fido')
                 : __('Accept private netmail without a BinkP and/or packet password when the sender omits a credential. Messages are marked unverified and may be delivered to any resolved WordPress recipient. A supplied incorrect password is still rejected; echomail is never imported from an unverified packet.', 'cm-fido');
@@ -1251,6 +1291,8 @@ final class CM_FIDO_Settings
             <?php
             self::render_setting_card('identity', 'cm_fido_identity', $active_card);
             self::render_setting_card('binkp', 'cm_fido_binkp', $active_card);
+            self::render_setting_card('ftn-retention', 'cm_fido_ftn_retention', $active_card);
+            self::render_setting_card('shared-retention', 'cm_fido_shared_retention', $active_card);
             self::render_setting_card('packet-mail', 'cm_fido_packet_mail', $active_card);
             foreach ([
                 'recipient-mappings' => [__('FTN recipient to WordPress user mappings', 'cm-fido'), [self::class, 'render_user_mappings']],

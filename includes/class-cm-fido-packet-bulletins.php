@@ -16,7 +16,7 @@ require_once __DIR__ . '/class-cm-fido-packet-report.php';
 
 final class CM_FIDO_Packet_Bulletins
 {
-    private const DB_VERSION = '7';
+    private const DB_VERSION = '8';
     private const DB_VERSION_OPTION = 'cm_fido_packet_mail_db_version';
     private const ROUTE_VERSION = '2';
     private const ROUTE_VERSION_OPTION = 'cm_fido_packet_bulletin_route_version';
@@ -2039,32 +2039,41 @@ final class CM_FIDO_Packet_Bulletins
         if ($wpdb->last_error !== '') {
             return false;
         }
-        $finished = 0;
+        $states = array_map(static function (object $delivery): string { return (string) $delivery->state; }, (array) $existing);
         foreach ($peers as $peer) {
-            $state = $existing[$peer]->state ?? '';
-            if ($state === 'sent') {
-                ++$finished;
-            } elseif ($state === '') {
+            $current = $states[$peer] ?? '';
+            if ($current === '') {
                 if ($wpdb->insert($table, [
-                    'outgoing_id' => $id, 'route_peer' => $peer, 'state' => 'ready_route', 'updated_at' => $now,
+                    'outgoing_id' => $id, 'route_peer' => $peer, 'state' => 'ready_route', 'queued_at' => $now, 'updated_at' => $now,
                 ]) !== 1) {
                     return false;
                 }
-            } elseif ($state === 'deferred' && $wpdb->update($table, [
-                'state' => 'ready_route', 'claim_token' => '', 'updated_at' => $now,
-            ], ['outgoing_id' => $id, 'route_peer' => $peer, 'state' => 'deferred']) === false) {
-                return false;
+                $states[$peer] = 'ready_route';
+            } elseif ($current === 'deferred') {
+                if ($wpdb->update($table, [
+                    'state' => 'ready_route', 'claim_token' => '', 'updated_at' => $now,
+                ], ['outgoing_id' => $id, 'route_peer' => $peer, 'state' => 'deferred']) === false) {
+                    return false;
+                }
+                $states[$peer] = 'ready_route';
             }
         }
-        $complete = $peers && $finished === count($peers);
+        $pending = array_diff($states, ['sent', 'expired']);
+        $complete = $states && !$pending;
+        $ready = (bool) array_intersect($peers, array_keys($pending));
+        $expired = in_array('expired', $states, true);
+        $state = !$complete ? ($ready ? 'ready_route' : 'awaiting_route')
+            : (!$expired ? 'sent' : (in_array('sent', $states, true) ? 'completed' : 'expired'));
+        $detail = !$complete ? ($ready ? '' : 'no_eligible_bulletin_partner')
+            : (!$expired ? 'bulletin_deliveries_complete' : 'bulletin_deliveries_expired');
         if ($wpdb->update($outgoing, [
             'authored_route' => $distribution,
             'route_target' => $distribution,
             'route_peer' => '',
             'route_lines' => $history,
-            'state' => $complete ? 'sent' : ($peers ? 'ready_route' : 'awaiting_route'),
-            'state_detail' => $complete ? 'bulletin_deliveries_complete' : ($peers ? '' : 'no_eligible_bulletin_partner'),
-            'sent_at' => $complete ? $now : null,
+            'state' => $state,
+            'state_detail' => $detail,
+            'sent_at' => $state === 'sent' ? $now : null,
             'updated_at' => $now,
         ], ['id' => $id]) === false) {
             return false;
@@ -2312,13 +2321,18 @@ final class CM_FIDO_Packet_Bulletins
             state varchar(24) NOT NULL DEFAULT 'ready_route',
             state_detail varchar(64) NOT NULL DEFAULT '',
             claim_token varchar(36) NOT NULL DEFAULT '',
+            queued_at datetime NULL,
+            expired_at datetime NULL,
             updated_at datetime NOT NULL,
             sent_at datetime NULL,
             PRIMARY KEY  (outgoing_id,route_peer),
             KEY peer_state (route_peer,state),
+            KEY peer_queue_age (route_peer,state,queued_at),
             KEY state_updated (state,updated_at)
         ) {$collate};");
-        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($deliveries))) === $deliveries) {
+        if ($wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM ' . $deliveries . ' LIKE %s', $wpdb->esc_like('expired_at'))) === 'expired_at'
+            && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM ' . $deliveries . ' LIKE %s', $wpdb->esc_like('queued_at'))) === 'queued_at'
+            && $wpdb->query($wpdb->prepare("UPDATE {$deliveries} SET queued_at=%s WHERE queued_at IS NULL", current_time('mysql', true))) !== false) {
             update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);
         }
     }

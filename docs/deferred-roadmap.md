@@ -6,9 +6,9 @@ This file records features that are intentionally incomplete or on hold. Update 
 
 Newly received bulletins can be queued for matching downstream cards with **Forward received bulletins** enabled. Verify delivery to two live feeds, independent acknowledgments, and routing-history loop prevention before closing this item.
 
-## Bulletin delivery housekeeping — deferred
+## Housekeeping verification and future policies
 
-Add a configurable maximum queue age for pending deliveries to persistently unavailable peers. Expire the individual delivery without deleting the stored bulletin, its BID or routing history, or another partner's delivery record. Leave in-flight deliveries alone and keep expired deliveries from being recreated during reconciliation. The terminal command `DOHOUSEKEEPING` responds `Not Enabled` until housekeeping is implemented.
+Database housekeeping and file retention are implemented. Production verification is pending for expiry of a stale partner delivery, preservation of other feeds and in-flight claims, and safe cleanup on both mail systems. Future policy work includes NTS and unattended non-delivery notices.
 
 ## Other deferred packet-mail work
 

@@ -21,6 +21,7 @@ define('CM_FIDO_DIR', plugin_dir_path(__FILE__));
 define('CM_FIDO_URL', plugin_dir_url(__FILE__));
 
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-report-history.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-housekeeping.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-page-layout.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-settings.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-mail-settings.php';
@@ -45,6 +46,7 @@ register_activation_hook(CM_FIDO_FILE, static function (): void {
 });
 register_deactivation_hook(CM_FIDO_FILE, static function (): void {
     CM_FIDO_Report_History::deactivate();
+    CM_FIDO_Housekeeping::deactivate();
     CM_FIDO_Nodelist::deactivate();
     CM_FIDO_Messages::deactivate();
     CM_FIDO_EchoMail::deactivate();
@@ -54,6 +56,7 @@ register_deactivation_hook(CM_FIDO_FILE, static function (): void {
 
 add_action('plugins_loaded', static function (): void {
     CM_FIDO_Report_History::init();
+    CM_FIDO_Housekeeping::init();
     CM_FIDO_Settings::init();
     CM_FIDO_Packet_Mail_Settings::init();
     CM_FIDO_Nodelist::init();

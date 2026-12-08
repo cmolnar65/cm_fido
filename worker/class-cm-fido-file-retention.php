@@ -1,0 +1,127 @@
+<?php
+declare(strict_types=1);
+
+/** Apply the shared policy to the actual paths opened by the running workers. */
+final class CM_FIDO_File_Retention
+{
+    public static function policy(): array
+    {
+        global $wpdb;
+        $raw = $wpdb->get_var($wpdb->prepare(
+            "SELECT option_value FROM {$wpdb->options} WHERE option_name=%s",
+            'cm_fido_settings'
+        ));
+        return (array) maybe_unserialize($raw);
+    }
+
+    private static function with_log_lock(string $path, callable $work, bool $append = false): bool
+    {
+        $lock = @fopen($path . '.retention.lock', 'c+b');
+        if ($lock === false) {
+            return $append && $work();
+        }
+        try {
+            return flock($lock, LOCK_EX) && $work();
+        } finally {
+            fclose($lock);
+        }
+    }
+
+    public static function append(string $path, string $line): bool
+    {
+        return self::with_log_lock($path, static function () use ($path, $line): bool {
+            return @file_put_contents($path, $line, FILE_APPEND | LOCK_EX) === strlen($line);
+        }, true);
+    }
+
+    /** Remove only records with a known timestamp older than the cutoff. */
+    public static function prune_log(string $path, int $days, array $date_fields, int $now): bool
+    {
+        if ($days < 1 || is_link($path) || !is_file($path)) {
+            return true;
+        }
+        $cutoff = $now - $days * 86400;
+        return self::with_log_lock($path, static function () use ($path, $date_fields, $cutoff): bool {
+            if (is_link($path) || !is_file($path)) {
+                return false;
+            }
+            $input = @fopen($path, 'rb');
+            if ($input === false) {
+                return false;
+            }
+            $temporary = dirname($path) . '/.' . basename($path) . '.retention-' . bin2hex(random_bytes(8));
+            $output = null;
+            try {
+                $mode = fstat($input)['mode'] & 0777;
+                $output = @fopen($temporary, 'xb');
+                if ($output === false) {
+                    return false;
+                }
+                @chmod($temporary, $mode & 0660);
+                $pruned = false;
+                while (($line = fgets($input)) !== false) {
+                    $event = json_decode($line, true);
+                    $timestamp = false;
+                    foreach ($date_fields as $field) {
+                        if (is_string($event[$field] ?? null)) {
+                            $timestamp = strtotime($event[$field]);
+                            if ($timestamp !== false) {
+                                break;
+                            }
+                        }
+                    }
+                    if ($timestamp !== false && $timestamp < $cutoff) {
+                        $pruned = true;
+                        continue;
+                    }
+                    if (fwrite($output, $line) !== strlen($line)) {
+                        return false;
+                    }
+                }
+                if (!feof($input) || !fflush($output)) {
+                    return false;
+                }
+                fclose($output);
+                $output = null;
+                return !$pruned || @rename($temporary, $path);
+            } finally {
+                fclose($input);
+                if (is_resource($output)) {
+                    fclose($output);
+                }
+                if (is_file($temporary)) {
+                    @unlink($temporary);
+                }
+            }
+        });
+    }
+
+    /** BinkP never resumes these random-name temporary writes across sessions. */
+    public static function prune_binkp_partials(string $directory, int $days, int $now): int
+    {
+        if ($days < 1) {
+            return 0;
+        }
+        $removed = 0;
+        foreach (glob($directory . '/{.cm-fido-,inbound-}*.part', GLOB_BRACE) ?: [] as $path) {
+            if (!preg_match('/^(?:\.cm-fido-|inbound-)[0-9]{14}-[a-f0-9]{16}\.part$/D', basename($path))
+                || is_link($path) || !is_file($path) || (filemtime($path) ?: $now) >= $now - $days * 86400) {
+                continue;
+            }
+            $handle = @fopen($path, 'rb');
+            if ($handle === false) {
+                continue;
+            }
+            if (flock($handle, LOCK_EX | LOCK_NB)) {
+                $opened = fstat($handle);
+                $named = @lstat($path);
+                if ($opened && $named && $opened['ino'] === $named['ino'] && $opened['dev'] === $named['dev']
+                    && $opened['mtime'] < $now - $days * 86400 && @unlink($path)) {
+                    ++$removed;
+                }
+            }
+            fclose($handle);
+        }
+        return $removed;
+    }
+}

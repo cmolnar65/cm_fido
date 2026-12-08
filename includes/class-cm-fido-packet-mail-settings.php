@@ -49,6 +49,10 @@ final class CM_FIDO_Packet_Mail_Settings
             'redirect_bbs_to_sysop' => 0,
             'bbs_appl_no' => 1,
             'bbs_appl_call' => '',
+            'packet_retention_messages' => 0,
+            'packet_retention_days' => 0,
+            'bid_retention_days' => 0,
+            'delivery_retention_days' => 0,
             'chat_appl_no' => 2,
             'chat_appl_call' => '',
             'chat_enabled' => 0,
@@ -176,9 +180,9 @@ final class CM_FIDO_Packet_Mail_Settings
     }
 
     /** Return the saved partner rows in the shape used by packet route selection. */
-    public static function configured_outgoing_routes(): array
+    public static function configured_outgoing_routes(?array $saved = null): array
     {
-        $saved = self::forwarding_partners();
+        $saved = $saved ?? self::forwarding_partners();
         $routes = [];
         $profile_calls = [];
         foreach (self::forwarding_partner_profiles() as $profile) {
@@ -388,7 +392,7 @@ final class CM_FIDO_Packet_Mail_Settings
             'bulletin_areas' => '', 'hierarchical_routes' => '', 'hr_routes' => '', 'bbs_ha' => '',
             'interval' => 3600, 'request_reverse' => 0, 'reverse_interval' => 2400,
             'send_new_without_poll' => 1, 'netrom_mailbox' => 0, 'fbb_blocked' => 1, 'max_block' => 1000,
-            'personal_only' => 0, 'forward_received_bulletins' => 0, 'allow_binary' => 1, 'use_b1' => 1, 'use_b2' => 1,
+            'personal_only' => 0, 'forward_received_bulletins' => 0, 'delivery_retention_days' => '', 'allow_binary' => 1, 'use_b1' => 1, 'use_b2' => 1,
             'ctrl_z' => 0, 'incoming_timeout' => 120,
         ];
     }
@@ -401,6 +405,11 @@ final class CM_FIDO_Packet_Mail_Settings
         echo '<table class="form-table" role="presentation"><tbody>';
         echo '<tr><th scope="row">' . esc_html__('TO', 'cm-fido') . '</th><td><code>' . esc_html((string) $row['to_call']) . '</code><p class="description">' . esc_html__('Derived from this approved packet callsign.', 'cm-fido') . '</p></td></tr>';
         self::forward_checkbox_row(__('Enable forwarding', 'cm-fido'), $base . '[enabled]', $row['enabled']);
+        $delivery_days = $row['delivery_retention_days'] ?? '';
+        echo '<tr><th scope="row">' . esc_html__('Pending bulletin delivery age (days)', 'cm-fido') . '</th><td><input type="number" min="0" max="36500" name="'
+            . esc_attr($base . '[delivery_retention_days]') . '" value="' . esc_attr((string) $delivery_days) . '"><p class="description">'
+            . esc_html__('Blank inherits the Packet BBS setting. Use 0 to disable expiration for this partner.', 'cm-fido') . '</p></td></tr>';
+
         foreach ($text_fields as $key => $label) {
             printf('<tr><th scope="row"><label for="cm-fido-forward-%1$s-%2$s">%3$s</label></th><td><input class="regular-text" id="cm-fido-forward-%1$s-%2$s" name="%4$s[%2$s]" value="%5$s" maxlength="255" /></td></tr>', esc_attr($id_key), esc_attr($key), esc_html($label), esc_attr($base), esc_attr((string) $row[$key]));
         }
@@ -473,6 +482,12 @@ final class CM_FIDO_Packet_Mail_Settings
         foreach (['interval' => [60,604800], 'reverse_interval' => [60,604800], 'max_block' => [1,65535], 'incoming_timeout' => [1,3600]] as $field => $limits) {
             $value = self::bounded_integer($submitted[$field] ?? null, $limits[0], $limits[1]);
             if ($value !== null) { $clean[$field] = $value; }
+        }
+        if (array_key_exists('delivery_retention_days', $submitted)) {
+            $raw_days = $submitted['delivery_retention_days'];
+            if ($raw_days === '' || self::bounded_integer($raw_days, 0, 36500) !== null) {
+                $clean['delivery_retention_days'] = $raw_days === '' ? '' : (int) $raw_days;
+            }
         }
         foreach (['enabled','request_reverse','send_new_without_poll','netrom_mailbox','fbb_blocked','personal_only','forward_received_bulletins','allow_binary','use_b1','use_b2','ctrl_z'] as $field) {
             $clean[$field] = self::checkbox_value($submitted[$field] ?? null);
@@ -596,6 +611,12 @@ final class CM_FIDO_Packet_Mail_Settings
                 add_settings_error(self::OPTION_NAME, 'invalid_' . $key, sprintf(__('The value for %s is invalid; the previous value was kept.', 'cm-fido'), $key));
             } else {
                 $clean[$key] = $value;
+            }
+        }
+
+        foreach (['packet_retention_messages', 'packet_retention_days', 'bid_retention_days', 'delivery_retention_days'] as $key) {
+            if (array_key_exists($key, $input)) {
+                $clean[$key] = CM_FIDO_Housekeeping::sanitize_limit($input[$key], (int) $clean[$key], $key, self::OPTION_NAME);
             }
         }
 
@@ -910,6 +931,10 @@ final class CM_FIDO_Packet_Mail_Settings
                     <?php self::render_checkbox_row('Redirect messages to BBS CALL to SYSOP CALL', 'redirect_bbs_to_sysop', $settings['redirect_bbs_to_sysop'], __('Store this policy for BBS message handling.', 'cm-fido')); ?>
                     <?php self::render_number_row('BBS APPL No', 'bbs_appl_no', $settings['bbs_appl_no'], 1, 255, __('BBS application number.', 'cm-fido')); ?>
                     <?php self::render_text_row('BBS destination', 'bbs_appl_call', $settings['bbs_appl_call'], 9, __('Optional Port 1 application callsign, for example KO4YAW-1. Blank disables direct BBS access.', 'cm-fido')); ?>
+                    <?php self::render_number_row('Max messages to keep per packet mailbox or bulletin area', 'packet_retention_messages', $settings['packet_retention_messages'], 0, 1000000, __('Use 0 to leave this limit unset. Either configured limit can protect a message.', 'cm-fido')); ?>
+                    <?php self::render_number_row('Max packet message age (days)', 'packet_retention_days', $settings['packet_retention_days'], 0, 36500, __('Use 0 to leave this limit unset.', 'cm-fido')); ?>
+                    <?php self::render_number_row('Packet BID retention (days)', 'bid_retention_days', $settings['bid_retention_days'], 0, 36500, __('Only unreferenced BIDs can expire. Use 0 to retain them indefinitely.', 'cm-fido')); ?>
+                    <?php self::render_number_row('Pending bulletin delivery age (days)', 'delivery_retention_days', $settings['delivery_retention_days'], 0, 36500, __('Site default for per-partner expiration. Use 0 to disable the default.', 'cm-fido')); ?>
                     <?php self::render_number_row('Streams', 'streams', $settings['streams'], 1, 255, __('Maximum BBS streams.', 'cm-fido')); ?>
                     <?php self::render_checkbox_row('Send System Msgs to SYSOP CALL', 'send_system_msgs_to_sysop', $settings['send_system_msgs_to_sysop'], __('Store system-message routing preference.', 'cm-fido')); ?>
                     <?php self::render_checkbox_row('Refuse Bulls', 'refuse_bulls', $settings['refuse_bulls'], __('Store the BBS bulletin refusal setting.', 'cm-fido')); ?>

@@ -337,6 +337,16 @@ Both features start off, including on cards with a previously saved DIGIFLAG or 
 
 For sysop `IMPORT` and `EXPORT`, create a private exchange directory owned by the account running the terminal worker. The default is `/var/lib/cm-fido-packet/exchange`. Set the absolute path with `CM_FIDO_PACKET_EXCHANGE_DIR` in `wp-config.php` if needed. Give write access only to accounts that maintain bulletin archives.
 
+### Configure housekeeping
+
+In **Packet Mail → BBS**, set message count and age limits, BID retention, and the default pending bulletin delivery age. A forwarding card can inherit that delivery age, override it, or disable expiration for that partner with zero. Old deliveries without an original queue timestamp start their retention clock at the database upgrade. Held, in-flight, and completed deliveries are protected from queue-age expiration.
+
+In **General Settings → FidoNet message retention**, set the count and age for netmail and echomail. Each policy is applied per bulletin or echomail area and per mailbox or sent-mail owner. Zero leaves that limit unset. If both limits are set, only mail outside both the age window and the newest-message quota can be removed. Pending mail, unresolved packet personal mail, and echomail parents with surviving replies are protected. Packet BID retention only removes unreferenced BIDs, so set its age independently from message retention. FidoNet has no separate BID retention.
+
+Save policies, then use **Packet Report → Housekeeping → Preview saved retention policies**. The preview shows the next batch without deleting mail. Turn on **Enable scheduled and manual housekeeping** in **General Settings → Shared log and spool retention** when ready. WordPress runs a bounded batch hourly. The report and terminal command can run a batch manually.
+
+The shared log days apply to the active AX/IP, BinkP, and KISS MHEARD JSONL files. The shared spool days apply to processed AX/IP records, recognized disposable frames, and abandoned temporary writes. Complete BinkP files retained for validation or recovery, unfinished FBB data, and unrecognized files are protected. File retention runs in the workers using their configured paths. Zero leaves their existing file cleanup behavior in effect. Systemd journal retention is managed separately.
+
 ### Relay received packet bulletins
 
 Enable **Forward received bulletins** on each intended downstream forwarding card. The card must already be enabled for blocked FBB forwarding and list the bulletin area. An explicit distribution must match the partner's routing filters. A newly accepted bulletin keeps its original BID, carries the original body and routing lines, and adds one local `R:` hop. The ingress peer and partners already in the trace are skipped. Each destination has its own delivery and acknowledgment.

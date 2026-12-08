@@ -20,7 +20,7 @@ final class CM_FIDO_Packet_Terminal_Data
     public static function sysopHelp(): string
     {
         return "Sysop commands:\nFWD - Review forwarding partners\nEU callsign - Review packet user flags\n"
-            . "DOHOUSEKEEPING - Not Enabled\nEXPORT number file - Export a bulletin in the selected AREA\nIMPORT file - Import a bulletin file\nREROUTEMSGS - Run a route refresh\nSETNEXTMESSAGENUMBER [area] number - Advance the area counter\nSHOWRMSPOLL - List imported RMS polling flags\nUH ALL or UH queue-ids - Release holds";
+            . "DOHOUSEKEEPING - Run enabled retention policies\nEXPORT number file - Export a bulletin in the selected AREA\nIMPORT file - Import a bulletin file\nREROUTEMSGS - Run a route refresh\nSETNEXTMESSAGENUMBER [area] number - Advance the area counter\nSHOWRMSPOLL - List imported RMS polling flags\nUH ALL or UH queue-ids - Release holds";
     }
 
     public static function sysop(int $user, string $command, string $argument, string $area = ''): ?string
@@ -58,7 +58,7 @@ final class CM_FIDO_Packet_Terminal_Data
             return $profile->callsign . ': ' . $summary . "\nChange user flags in WordPress.";
         }
         return match ($command) {
-            'DOHOUSEKEEPING' => 'Not Enabled',
+            'DOHOUSEKEEPING' => CM_FIDO_Packet_Sysop::housekeeping(),
             'REROUTEMSGS' => CM_FIDO_Packet_Sysop::reroute(),
             'SETNEXTMESSAGENUMBER' => CM_FIDO_Packet_Sysop::nextNumber($area, $argument),
             'SHOWRMSPOLL' => CM_FIDO_Packet_Sysop::rms(),

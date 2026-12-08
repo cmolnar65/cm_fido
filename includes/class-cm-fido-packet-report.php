@@ -15,6 +15,7 @@ final class CM_FIDO_Packet_Report
 
         echo '<div class="wrap"><h1>' . esc_html__('Packet Report', 'cm-fido') . '</h1>';
         if (!CM_FIDO_Report_History::render_navigation('packet', 'cm-fido-packet-report')) {
+            CM_FIDO_Housekeeping::render_panel();
             $day = current_datetime()->setTime(0, 0);
             $utc = new DateTimeZone('UTC');
             self::render_snapshot(

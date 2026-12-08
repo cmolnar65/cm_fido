@@ -10,6 +10,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/cm-fido-binkp-packet-lifecycle.php';
+require_once __DIR__ . '/class-cm-fido-file-retention.php';
 require_once dirname(__DIR__) . '/includes/class-cm-fido-packed-message.php';
 
 const CM_FIDO_BINKP_NUL = 0;
@@ -639,6 +640,7 @@ function cm_fido_binkp_receive_file($stream, array $offer, bool $bundle, array $
     if ($handle === false) {
         cm_fido_binkp_fail('Could not create an inbound staging file.');
     }
+    flock($handle, LOCK_EX);
     @chmod($temporary_path, 0640);
     $received = 0;
     try {
@@ -763,6 +765,7 @@ function cm_fido_binkp_extract_bundle_packet(ZipArchive $zip, array $entry, stri
         if ($target === false) {
             cm_fido_binkp_fail('Could not create a staging file for a bundled packet.');
         }
+        flock($target, LOCK_EX);
         @chmod($temporary, 0640);
         $size = (int) $entry['size'];
         if (@stream_copy_to_stream($source, $target, $size + 1) !== $size || !fflush($target)) {
@@ -1534,17 +1537,9 @@ function cm_fido_binkp_append_log(string $path, array $event): void
         fwrite(STDERR, "Could not encode handshake event for the JSONL log.\n");
         return;
     }
-    $handle = @fopen($path, 'ab');
-    if ($handle === false) {
-        fwrite(STDERR, 'Could not open handshake log for append: ' . $path . "\n");
-        return;
+    if (!CM_FIDO_File_Retention::append($path, $json . "\n")) {
+        fwrite(STDERR, 'Could not append to the handshake log: ' . $path . "\n");
     }
-    if (flock($handle, LOCK_EX)) {
-        fwrite($handle, $json . "\n");
-        fflush($handle);
-        flock($handle, LOCK_UN);
-    }
-    fclose($handle);
 }
 
 /** Send a short, non-sensitive event summary to syslog when available. */
@@ -1828,7 +1823,17 @@ stream_set_blocking($server, true);
 fwrite(STDOUT, sprintf("BinkP receive listener on %s:%d; inbound=%s; log=%s; syslog=%s\n", $listen, $port, $system['receive_directory'], $options['log'], $options['syslog'] ? 'on' : 'off'));
 fwrite(STDOUT, "Configured node passwords use CRAM-MD5; validated private netmail and echomail are imported separately. Successfully processed packets are deleted from staging.\n");
 
+$next_retention = 0;
 while (true) {
+    $now = time();
+    if ($now >= $next_retention) {
+        $next_retention = $now + 3600;
+        $retention = CM_FIDO_File_Retention::policy();
+        if (!CM_FIDO_File_Retention::prune_log($options['log'], (int) ($retention['log_retention_days'] ?? 0), ['finished_at', 'started_at', 'time'], $now)) {
+            fwrite(STDERR, "Could not prune the BinkP handshake log.\n");
+        }
+        CM_FIDO_File_Retention::prune_binkp_partials($system['receive_directory'], (int) ($retention['spool_retention_days'] ?? 0), $now);
+    }
     $client = @stream_socket_accept($server, 1);
     if ($client === false) {
         continue;

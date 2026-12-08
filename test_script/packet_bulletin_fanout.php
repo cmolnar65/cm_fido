@@ -183,3 +183,8 @@ foreach (['=' => 'deferred', 'E' => 'held'] as $reply => $expected) {
     expect_same([$wpdb->deliveries[1]['GB7RJJ']['state']],
         [$expected === 'held' ? 'held' : 'ready_route'], "FS $reply retains the correct retry policy");
 }
+
+$wpdb->deliveries[1]['GB7RJJ']['state'] = 'expired';
+expect_same([$sync->invoke(null, $row, $relayRoutes), $wpdb->deliveries[1]['GB7RJJ']['state'],
+    $wpdb->outbox['RELAY1']['state']], [true, 'expired', 'completed'],
+    'reconciliation preserves an expired delivery and distinguishes a partly delivered bulletin');

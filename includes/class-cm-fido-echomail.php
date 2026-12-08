@@ -801,9 +801,11 @@ final class CM_FIDO_EchoMail
             $parent_id = $extra['parent_id'] ?? self::find_parent_id((int) $area->id, (string) ($record['reply_msgid'] ?? ''));
             $thread_root = $number;
             if ($parent_id) {
-                $parent = $wpdb->get_row($wpdb->prepare('SELECT message_number,thread_root_number FROM ' . self::messages_table() . ' WHERE id=%d AND area_id=%d LIMIT 1', (int) $parent_id, (int) $area->id));
+                $parent = $wpdb->get_row($wpdb->prepare('SELECT message_number,thread_root_number FROM ' . self::messages_table() . ' WHERE id=%d AND area_id=%d LIMIT 1 FOR UPDATE', (int) $parent_id, (int) $area->id));
                 if ($parent) {
                     $thread_root = (int) ($parent->thread_root_number ?: $parent->message_number);
+                } else {
+                    $parent_id = null;
                 }
             }
             $insert = [
@@ -1631,14 +1633,13 @@ final class CM_FIDO_EchoMail
         }
         $now = current_time('mysql', true);
         $inserted = $wpdb->query($wpdb->prepare(
-            'INSERT IGNORE INTO ' . self::deliveries_table() . ' (message_id,area_id,peer_address,status,attempts,next_attempt_at,last_error,created_at,updated_at) VALUES (%d,%d,%s,%s,0,%s,\'\',%s,%s)',
-            $message_id,
-            (int) $message->area_id,
+            'INSERT IGNORE INTO ' . self::deliveries_table() . ' (message_id,area_id,peer_address,status,attempts,next_attempt_at,last_error,created_at,updated_at)
+             SELECT id,area_id,%s,\'queued\',0,%s,\'\',%s,%s FROM ' . self::messages_table() . ' WHERE id=%d AND status=\'published\' AND source_type=\'local\'',
             $peer_address,
-            'queued',
             $now,
             $now,
-            $now
+            $now,
+            $message_id
         ));
         if ($inserted === false) {
             return;

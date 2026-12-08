@@ -98,6 +98,14 @@ final class CM_FIDO_Report_History
         ));
     }
 
+    public static function record_housekeeping(array $counts, bool $failed): void
+    {
+        self::record('packet', 'housekeeping_runs', '', $failed ? 'failed' : 'completed', 1);
+        foreach ($counts as $metric => $quantity) {
+            self::record('packet', 'housekeeping_' . $metric, '', '', (int) $quantity);
+        }
+    }
+
     public static function record_packet(array $event): void
     {
         $name = (string) ($event['event'] ?? '');

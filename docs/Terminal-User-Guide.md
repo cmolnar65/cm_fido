@@ -64,7 +64,7 @@ An approved linked WordPress packet profile is required for `NODES`, `LINKS`, `R
 
 For a configured Port 4, use `PORTS 4` for modem status, `MHEARD 4` for elapsed heard times, or `MHU 4 KO4*` to filter the recent log and show UTC timestamps. On Telnet or SSH, use `MON 4` to watch the frame headers and `MON OFF` to stop.
 
-Use `CONNECT 4 CALLSIGN` for a direct radio connection from the station's configured **NODECALL**. The modem must be connected, and **Listen only** must be off. Listen-only ports still provide MHEARD and monitoring. The MHEARD view shows the latest matching records from the recent part of the log. The worker retains the full per-port JSONL history. For the web view, open **Packet Station → KISS Ports** and select a port.
+Use `CONNECT 4 CALLSIGN` for a direct radio connection from the station's configured **NODECALL**. The modem must be connected, and **Listen only** must be off. Listen-only ports still provide MHEARD and monitoring. The MHEARD view shows the latest matching records from the recent part of the log. The history in each per-port JSONL file follows the shared log retention setting. For the web view, open **Packet Station → KISS Ports** and select a port.
 
 If the station operator enables UNPROTO transmission, `UNPROTO 4` uses Port 4's saved destination and path. `UNPROTO 4 FBB,KO4YAW-1` uses the specified destination and digipeater instead. Wait for the UNPROTO prompt, then type a line and press Enter to queue a UI frame. Each line must fit the port's PACLEN with its carriage return. Enter `/EX` or press Ctrl-Z to return to the node. Listen-only ports do not offer UNPROTO.
 
@@ -167,7 +167,7 @@ In either sysop mailbox view, use `L` to list the next 20 messages and `R n` to 
 
 | Command | What it does |
 | --- | --- |
-| `DOHOUSEKEEPING` | Responds `Not Enabled`. |
+| `DOHOUSEKEEPING` | Run one batch of configured mail and queue retention. Responds `Not Enabled` until database housekeeping is enabled. Review totals in Packet Report. |
 | `EXPORT number filename` | Export a bulletin from the selected `AREA` to a new BPQ text file. |
 | `IMPORT filename` | Import BPQ `SB` bulletins into existing enabled areas. The import preserves the BID and bypasses duplicate BIDs. Archive imports are local and do not forward automatically. |
 | `REROUTEMSGS` | Re-evaluate the pending packet outbox and bulletin delivery routes. |

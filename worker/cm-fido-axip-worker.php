@@ -18,6 +18,7 @@ const CM_FIDO_AXIP_DEBUG_RETENTION_SECONDS = 604800;
 const CM_FIDO_AXIP_SPOOL_CLEANUP_INTERVAL = 900;
 
 require_once dirname(__DIR__) . '/includes/class-cm-fido-axip-spool-control.php';
+require_once __DIR__ . '/class-cm-fido-file-retention.php';
 require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
 require_once __DIR__ . '/cm-fido-ax25-frame.php';
 require_once __DIR__ . '/class-cm-fido-axip-tcp.php';
@@ -168,7 +169,7 @@ function cm_fido_axip_log(array $event, string $path, bool $syslog): void
         fwrite(STDERR, "Could not create AX/IP log directory.\n");
         return;
     }
-    @file_put_contents($path, $line . "\n", FILE_APPEND | LOCK_EX);
+    CM_FIDO_File_Retention::append($path, $line . "\n");
     @chmod($path, 0640);
     if ($syslog && function_exists('openlog')) {
         openlog('cm-fido-axip', LOG_PID, LOG_DAEMON);
@@ -727,13 +728,14 @@ function cm_fido_axip_legacy_record_is_handled(array $record, string $local_call
 }
 
 /** Periodically clear temp files, old successful records, and handled legacy records. */
-function cm_fido_axip_cleanup_spool(string $spool, string $local_call, int $now = 0): array
+function cm_fido_axip_cleanup_spool(string $spool, string $local_call, int $now = 0, int $retention_days = 0): array
 {
     $now = $now > 0 ? $now : time();
+    $retention = $retention_days > 0 ? $retention_days * 86400 : 0;
     $removed = ['temporary' => 0, 'processed' => 0, 'legacy' => 0];
     foreach (glob($spool . '/*.tmp') ?: [] as $path) {
         $modified = @filemtime($path);
-        if ($modified !== false && $now - $modified >= 3600 && @unlink($path)) {
+        if (!is_link($path) && $modified !== false && $now - $modified >= ($retention ?: 3600) && @unlink($path)) {
             $removed['temporary']++;
         }
     }
@@ -741,7 +743,7 @@ function cm_fido_axip_cleanup_spool(string $spool, string $local_call, int $now 
         $bytes = @file_get_contents($path);
         $record = is_string($bytes) ? json_decode($bytes, true) : null;
         $processedAt = is_array($record) ? strtotime((string) ($record['processed_at'] ?? '')) : false;
-        if ($processedAt !== false && $now - $processedAt >= CM_FIDO_AXIP_DEBUG_RETENTION_SECONDS && @unlink($path)) {
+        if ($processedAt !== false && $now - $processedAt >= ($retention ?: CM_FIDO_AXIP_DEBUG_RETENTION_SECONDS) && @unlink($path)) {
             $removed['processed']++;
         }
     }
@@ -759,7 +761,7 @@ function cm_fido_axip_cleanup_spool(string $spool, string $local_call, int $now 
             continue;
         }
         $processedAt = strtotime((string) ($record['processed_at'] ?? ''));
-        if ($processedAt !== false && $now - $processedAt >= 3600 && @unlink($path)) {
+        if ($processedAt !== false && $now - $processedAt >= ($retention ?: 3600) && @unlink($path)) {
             $removed['processed']++;
             continue;
         }
@@ -772,8 +774,8 @@ function cm_fido_axip_cleanup_spool(string $spool, string $local_call, int $now 
             (string) ($record['destination'] ?? ''),
             $local_call
         );
-        if (($disposable || ($receivedAt !== false && $now - $receivedAt >= 86400
-            && cm_fido_axip_legacy_record_is_handled($record, $local_call))) && @unlink($path)) {
+        $old = $receivedAt !== false && $now - $receivedAt >= ($retention ?: 86400);
+        if ((($disposable && ($retention === 0 || $old)) || ($old && cm_fido_axip_legacy_record_is_handled($record, $local_call))) && @unlink($path)) {
             $removed['legacy']++;
         }
     }
@@ -1060,6 +1062,7 @@ function cm_fido_axip_run(array $options): int
 
     $last_resolution = time();
     $last_spool_cleanup = time() - CM_FIDO_AXIP_SPOOL_CLEANUP_INTERVAL;
+    $next_log_cleanup = 0;
     $last_maintenance_tick = intdiv(time(), 10);
     while (true) {
         $tcp->connectDue($peers, microtime(true));
@@ -1781,7 +1784,14 @@ function cm_fido_axip_run(array $options): int
             $last_resolution = $now;
         }
         if ($now - $last_spool_cleanup >= CM_FIDO_AXIP_SPOOL_CLEANUP_INTERVAL) {
-            $cleanup = cm_fido_axip_cleanup_spool($spool, (string) $config['nodecall'], $now);
+            $retention = CM_FIDO_File_Retention::policy();
+            $cleanup = cm_fido_axip_cleanup_spool($spool, (string) $config['nodecall'], $now, (int) ($retention['spool_retention_days'] ?? 0));
+            if ($now >= $next_log_cleanup) {
+                $next_log_cleanup = $now + 3600;
+                if (!CM_FIDO_File_Retention::prune_log($log_path, (int) ($retention['log_retention_days'] ?? 0), ['time'], $now)) {
+                    $log_link_event(['event' => 'log_retention_failed']);
+                }
+            }
             if (array_sum($cleanup) > 0) {
                 cm_fido_axip_log([
                     'event' => 'spool_cleanup_completed',

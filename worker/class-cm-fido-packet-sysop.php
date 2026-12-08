@@ -114,6 +114,26 @@ final class CM_FIDO_Packet_Sysop
             : 'A Port 1 action is already pending. Use SYSOP STATUS.';
     }
 
+    public static function housekeeping(): string
+    {
+        try {
+            if (!class_exists('CM_FIDO_Housekeeping') || !CM_FIDO_Housekeeping::enabled(true)) {
+                return 'Not Enabled';
+            }
+        } catch (RuntimeException $error) {
+            return 'Housekeeping unavailable: ' . $error->getMessage();
+        }
+        $result = CM_FIDO_Housekeeping::run();
+        if ($result === null) {
+            return 'Housekeeping is already running or unavailable.';
+        }
+        if ($result['error'] !== '') {
+            return 'Housekeeping stopped: ' . $result['error'];
+        }
+        return 'Housekeeping complete. Delivery expirations: ' . ($result['counts']['packet_deliveries_expired'] ?? 0)
+            . '. See Packet Report for retention totals.';
+    }
+
     public static function reroute(): string
     {
         $count = CM_FIDO_Packet_Bulletins::process_outgoing_queue(true);

@@ -12,6 +12,8 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 
+require_once __DIR__ . '/class-cm-fido-file-retention.php';
+
 function cm_fido_kiss_log(string $event, array $fields = []): void
 {
     fwrite(STDERR, json_encode(['time' => gmdate('c'), 'event' => $event] + $fields, JSON_INVALID_UTF8_SUBSTITUTE) . "\n");
@@ -281,10 +283,22 @@ function cm_fido_kiss_run(array $options): void
     };
 
     $nextStatus = 0.0;
+    $nextRetention = 0;
     $statusError = false;
     cm_fido_kiss_log('worker_started', ['ports' => array_keys($ports)]);
     try {
         do {
+            $wall = time();
+            if ($wall >= $nextRetention) {
+                $nextRetention = $wall + 3600;
+                $retention = CM_FIDO_File_Retention::policy();
+                foreach (array_keys($ports) as $port) {
+                    if (!CM_FIDO_File_Retention::prune_log($directory . '/mheard-port-' . $port . '.jsonl',
+                        (int) ($retention['log_retention_days'] ?? 0), ['received_at'], $wall)) {
+                        cm_fido_kiss_log('mheard_retention_failed', ['port' => $port]);
+                    }
+                }
+            }
             foreach ($connections as $endpoint => $connection) {
                 $now = hrtime(true) / 1e9;
                 $wasConnected = $connection->connected();
