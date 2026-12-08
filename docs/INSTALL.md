@@ -160,18 +160,40 @@ From a client with the matching private key, run `ssh -p 8022 cm-fido-terminal@e
 
 ### Optional Web Terminal
 
-1. In **CM-FidoPacket → Packet Mail → Port 2**, enable **Web Terminal** and save. The Terminal tile on the default BBS home opens `/cm-fido/terminal/` in a new tab. For a custom BBS home page, add a link to the same route and set it to open in a new tab.
-2. Restart `cm-fido-telnet`. The same worker starts a WebSocket listener on `127.0.0.1:8024`. It shares Port 2's **MAXSESSIONS**. Set `CM_FIDO_WEB_TERMINAL_PORT` in the worker's systemd environment if you need a different local port, and use the same port in the proxy rule.
-3. Add a WebSocket proxy rule to the site's **HTTPS** virtual host and reload the web server after validating its configuration. On Apache with `mod_proxy` and WebSocket proxy support, place this rule before any catch-all proxy rule:
+1. In **CM-FidoPacket → Packet Mail → Port 2**, enable **Web Terminal** and save. The default BBS home displays the **Terminal** tile for signed-in WordPress users with approved linked packet profiles. For a custom BBS home page, add a link to `/cm-fido/terminal/` that opens in a new tab.
+2. On Debian or Ubuntu with Apache, find the site's HTTPS virtual host and enable WebSocket proxy support.
+
+   ```bash
+   sudo apache2ctl -S
+   sudo a2enmod proxy proxy_http proxy_wstunnel
+   ```
+
+3. Open the configuration file shown for your site's port `443` virtual host with `sudoedit`. Add the following line inside its existing `<VirtualHost …:443>` block, before any catch-all `ProxyPass` rule.
 
    ```apache
    ProxyPass "/cm-fido/terminal/socket/" "ws://127.0.0.1:8024/cm-fido/terminal/socket/"
    ```
 
-   On Debian-based Apache installations, the relevant modules can be enabled with `sudo a2enmod proxy proxy_http proxy_wstunnel`. Validate with `sudo apache2ctl configtest` and reload with `sudo systemctl reload apache2`. For a WordPress installation under a URL subdirectory, include that prefix on both sides of the rule. Forward the browser's `Origin` and `Cookie` headers, and ensure WordPress recognizes the externally served page as HTTPS.
-4. Sign in to WordPress with an approved linked packet profile and choose **Terminal** from `/cm-fido/`. The tab opens the local node prompt. Use **Disconnect**, `BYE`, or close the tab to release the session.
+   For WordPress installed under a URL subdirectory, include that prefix in both paths. If you set `CM_FIDO_WEB_TERMINAL_PORT` in the worker's systemd environment, use the same port in the proxy target and listener check. Preserve the browser's `Origin` and `Cookie` headers and ensure WordPress recognizes the site as HTTPS.
 
-The proxy is the browser entry point. Keep the worker bound to loopback. It accepts the WordPress session ticket only with the matching logged-in cookie and site origin. Check `sudo journalctl -u cm-fido-telnet -n 50 --no-pager` for the listener startup and terminal lifecycle events when Port 2 logging is enabled.
+4. Validate and reload Apache, restart Port 2, and check the listener.
+
+   ```bash
+   sudo apache2ctl configtest && sudo systemctl reload apache2
+   sudo systemctl restart cm-fido-telnet
+   sudo ss -ltnp 'sport = :8024'
+   ```
+
+   The listener should appear on `127.0.0.1:8024` and shares Port 2's **MAXSESSIONS**. Keep it bound to loopback. No firewall change is needed for this port.
+
+5. Sign in with an approved linked packet profile, then open **Terminal** from `/cm-fido/` or visit `/cm-fido/terminal/` directly. The terminal should display **Connected** and the local node prompt. Use **Disconnect**, `BYE`, or close the tab to release the session.
+
+If the page opens but the terminal fails to connect, check the worker journal and the Apache error log. If the virtual host defines a separate `ErrorLog`, use that file. Enable Port 2 logging for worker listener startup and terminal lifecycle events.
+
+```bash
+sudo journalctl -u cm-fido-telnet -n 50 --no-pager
+sudo tail -n 50 /var/log/apache2/error.log
+```
 
 ## 4. Open the required network paths and verify
 
