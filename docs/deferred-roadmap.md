@@ -15,7 +15,9 @@ Database housekeeping and file retention are implemented. Production verificatio
 - **KISS mail and routing:** Direct AX.25 terminal links and optional KISS UI operations are available. NET/ROM and FBB forwarding over KISS are deferred.
 - **NTS handling:** Private operator review, local disposition, and opt-in FBB push/pickup are implemented. Verify classic, B1, and B2 against LinBPQ before production use. Verify deadline alerts, alternate-net handoff, and linked service-radiogram review on the deployed build.
 - **Winlink mailbox polling:** Per-account polling, durable restart offsets, outbound B2F, and opt-in redirect policies are implemented. Verify them against an authorized Winlink endpoint.
-- **Winlink gateway and Hybrid:** Direct Telnet and verified-MAP AX.25 CMS bridging, connection-failure relay fallback, and outbound Relay SYNC are implemented for authorized interoperability testing. Reverse SYNC reconciliation and approved native radio-only Hybrid participation remain open.
+- **Winlink gateway:** Direct Telnet and verified-MAP AX.25 CMS bridging, connection-failure relay fallback, and outbound Relay SYNC are implemented for authorized interoperability testing.
+- **Reverse RMS Relay SYNC reconciliation:** Defer receiving Relay-side updates and reconciling message state by MID. Verify retry and duplicate handling after connectivity returns.
+- **Native radio-only Winlink Hybrid operation:** Defer native HF forwarding and Message Pickup Station routing until an approved third-party interoperability path is available. Use an authorized external RMS Relay for outage operation.
 
 ## BPQ IPv4 gateway (`IPGATEWAY`) — on hold
 
