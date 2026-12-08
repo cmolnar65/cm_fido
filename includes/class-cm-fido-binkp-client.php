@@ -85,6 +85,9 @@ final class CM_FIDO_BinkP_Client
     /** Send redacted connection and transfer metadata to the Linux system log. */
     public static function log_syslog_event(string $event, array $details = [], ?int $priority = null): void
     {
+        if (class_exists('CM_FIDO_Report_History', false)) {
+            CM_FIDO_Report_History::record_binkp_send($event, $details);
+        }
         if (!function_exists('syslog')) {
             return;
         }

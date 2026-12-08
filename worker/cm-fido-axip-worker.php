@@ -154,6 +154,9 @@ function cm_fido_axip_load_wordpress(?string $requested, string $server_name): s
 
 function cm_fido_axip_log(array $event, string $path, bool $syslog): void
 {
+    if (class_exists('CM_FIDO_Report_History', false)) {
+        CM_FIDO_Report_History::record_packet($event);
+    }
     $event['time'] = gmdate('c');
     $line = json_encode($event, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
     if (!is_string($line)) {

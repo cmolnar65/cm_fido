@@ -1948,11 +1948,22 @@ final class CM_FIDO_EchoMail
             wp_die(esc_html__('You do not have permission to view FidoNet reports.', 'cm-fido'), '', ['response' => 403]);
         }
 
+        echo '<div class="wrap"><h1>' . esc_html__('FidoNet Report', 'cm-fido') . '</h1>';
+        if (!CM_FIDO_Report_History::render_navigation('fidonet', 'cm-fido-fidonet-report')) {
+            $day = current_datetime()->setTime(0, 0);
+            $utc = new DateTimeZone('UTC');
+            self::render_fidonet_snapshot(
+                $day->setTimezone($utc)->format('Y-m-d H:i:s'),
+                $day->modify('+1 day')->setTimezone($utc)->format('Y-m-d H:i:s')
+            );
+        }
+        echo '</div>';
+    }
+
+    /** Internal report renderer for the administrator screen and scheduled snapshots. */
+    public static function render_fidonet_snapshot(string $start, string $end): void
+    {
         global $wpdb;
-        $day = current_datetime()->setTime(0, 0);
-        $utc = new DateTimeZone('UTC');
-        $start = $day->setTimezone($utc)->format('Y-m-d H:i:s');
-        $end = $day->modify('+1 day')->setTimezone($utc)->format('Y-m-d H:i:s');
         $netmail = $wpdb->prefix . 'cm_fido_netmail';
         $outbox = $wpdb->prefix . 'cm_fido_outbox';
         $messages = self::messages_table();
@@ -1960,9 +1971,7 @@ final class CM_FIDO_EchoMail
         $deliveries = self::deliveries_table();
         $quarantine = self::quarantine_table();
 
-        echo '<div class="wrap"><h1>' . esc_html__('FidoNet Report', 'cm-fido') . '</h1><p>'
-            . esc_html(sprintf(__('Today is %1$s in the site time zone (%2$s). Stored counts include all retained dates.', 'cm-fido'), $day->format('Y-m-d'), wp_timezone_string()))
-            . '</p>';
+        echo '<p>' . esc_html(__('Stored counts include all retained dates. Daily counts cover the report date in the site time zone.', 'cm-fido')) . '</p>';
 
         $netmail_by_recipient = $wpdb->get_results($wpdb->prepare(
             "SELECT recipient_user_id,recipient_packet_id,recipient_status,COUNT(*) AS stored,
@@ -2041,7 +2050,6 @@ final class CM_FIDO_EchoMail
         self::fidonet_report_table(__('Echomail quarantine', 'cm-fido'), [
             __('Reason', 'cm-fido'), __('Stored', 'cm-fido'), __('Received today', 'cm-fido'), __('Oldest (site time)', 'cm-fido'),
         ], $rows);
-        echo '</div>';
     }
 
     private static function render_fidonet_systems(string $netmail, string $outbox, string $start, string $end): void
@@ -2068,7 +2076,7 @@ final class CM_FIDO_EchoMail
         }
 
         [$sessions, $coverage, $issues] = self::fidonet_report_sessions($start, $end);
-        echo '<h2>' . esc_html__('BinkP log coverage', 'cm-fido') . '</h2><p>' . esc_html($coverage) . '</p>';
+        echo '<h2>' . esc_html__('BinkP activity coverage', 'cm-fido') . '</h2><p>' . esc_html($coverage) . '</p>';
         $addresses = array_unique(array_merge(array_keys($nodes), array_keys($counts), array_keys($sessions)));
         natcasesort($addresses);
         $rows = [];
@@ -2080,12 +2088,12 @@ final class CM_FIDO_EchoMail
                 : __('Unconfigured or unknown', 'cm-fido');
             $rows[] = [$address, $state, $counts_for_peer['netmail_in'] ?? 0, $counts_for_peer['netmail_out'] ?? 0,
                 $counts_for_peer['echo_in'] ?? 0, $counts_for_peer['echo_out'] ?? 0,
-                $activity['inbound'] ?? '—', $activity['polls'] ?? '—', $activity['failures'] ?? '—'];
+                $activity['inbound'] ?? '—', $activity['polls'] ?? '—', $activity['send_attempts'] ?? '—', $activity['failures'] ?? '—'];
         }
         self::fidonet_report_table(__('FidoNet systems today', 'cm-fido'), [
             __('System', 'cm-fido'), __('Configuration', 'cm-fido'), __('Netmail received', 'cm-fido'), __('Netmail sent', 'cm-fido'),
             __('Echomail received', 'cm-fido'), __('Echomail deliveries sent', 'cm-fido'),
-            __('Inbound sessions', 'cm-fido'), __('Outbound polls', 'cm-fido'), __('Session failures', 'cm-fido'),
+            __('Inbound sessions', 'cm-fido'), __('Outbound polls', 'cm-fido'), __('Direct send attempts', 'cm-fido'), __('Session failures', 'cm-fido'),
         ], $rows);
 
         arsort($issues);
@@ -2100,81 +2108,28 @@ final class CM_FIDO_EchoMail
 
     private static function fidonet_report_sessions(string $start, string $end): array
     {
-        $handle = @fopen('/var/lib/cm-fido/handshakes.jsonl', 'rb');
-        if (!$handle) {
-            return [[], __('The default BinkP log is unavailable to WordPress. The mail totals come from the database.', 'cm-fido'), []];
-        }
-
-        $stat = fstat($handle);
-        $size = (int) ($stat['size'] ?? 0);
-        $offset = max(0, $size - 16777216);
-        if ($offset > 0) {
-            fseek($handle, $offset - 1);
-            if (fgetc($handle) !== "\n") {
-                stream_get_line($handle, $size - $offset, "\n");
-            }
+        $totals = CM_FIDO_Report_History::totals('fidonet', $start, $end);
+        if ($totals === null) {
+            return [[], __('Database activity is unavailable.', 'cm-fido'), []];
         }
         $sessions = [];
         $issues = [];
-        $earliest = '';
-        $from = strtotime($start . ' UTC');
-        $until = strtotime($end . ' UTC');
-        while (ftell($handle) < $size && ($line = fgets($handle)) !== false) {
-            $event = json_decode($line, true);
-            if (!is_array($event)) {
-                continue;
+        foreach ($totals as $row) {
+            $address = self::normalize_peer_address($row['peer']) ?? '—';
+            $metric = $row['metric'];
+            $quantity = (int) $row['quantity'];
+            if (in_array($metric, ['inbound', 'polls', 'send_attempts'], true)) {
+                $sessions[$address][$metric] = ($sessions[$address][$metric] ?? 0) + $quantity;
             }
-            $type = (string) ($event['event'] ?? '');
-            $inbound = in_array($type, ['binkp_receive_session', 'binkp_handshake'], true);
-            if (!$inbound && !in_array($type, ['binkp_scheduled_poll', 'binkp_manual_poll'], true)) {
-                continue;
+            if ($metric === 'failure') {
+                $sessions[$address]['failures'] = ($sessions[$address]['failures'] ?? 0) + $quantity;
             }
-            $time = strtotime((string) ($event['started_at'] ?? ''));
-            if ($time === false) {
-                continue;
-            }
-            $timestamp = gmdate('Y-m-d H:i:s', $time);
-            if ($earliest === '' || $timestamp < $earliest) {
-                $earliest = $timestamp;
-            }
-            if ($time < $from || $time >= $until) {
-                continue;
-            }
-            $address = self::normalize_peer_address((string) ($event['remote_node'] ?? '')) ?? '—';
-            $sessions[$address] = $sessions[$address] ?? ['inbound' => 0, 'polls' => 0, 'failures' => 0];
-            ++$sessions[$address][$inbound ? 'inbound' : 'polls'];
-            $result = (string) ($event['result'] ?? 'unknown');
-            if (strpos($result, 'receive_batch_complete_') !== 0 && strpos($result, 'poll_complete_') !== 0) {
-                ++$sessions[$address]['failures'];
-                $issues[$result] = ($issues[$result] ?? 0) + 1;
-            }
-            foreach ((array) ($event['received_files'] ?? []) as $file) {
-                self::count_fidonet_receive_issue($file, $issues);
-                foreach ((array) ($file['bundle_packets'] ?? []) as $packet) {
-                    self::count_fidonet_receive_issue($packet, $issues);
-                }
+            if ($metric === 'failure' || $metric === 'receive_issue') {
+                $reason = $row['reason'];
+                $issues[$reason] = ($issues[$reason] ?? 0) + $quantity;
             }
         }
-        fclose($handle);
-
-        $coverage = $earliest !== ''
-            ? sprintf(__('Session counts use the default BinkP log, up to its latest 16 MiB. Earliest session read: %s UTC. Outbound polls exclude direct send sessions.', 'cm-fido'), $earliest)
-            : __('No session records were found in the default BinkP log. Direct send sessions are excluded.', 'cm-fido');
-        return [$sessions, $coverage, $issues];
-    }
-
-    private static function count_fidonet_receive_issue($file, array &$issues): void
-    {
-        if (!is_array($file)) {
-            return;
-        }
-        $status = (string) ($file['status'] ?? '');
-        if (strpos($status, 'quarantined_') === 0) {
-            $issues[$status] = ($issues[$status] ?? 0) + 1;
-        } elseif (($file['processing_status'] ?? '') === 'incomplete') {
-            $category = $status === 'staged_bundle' ? 'bundle_processing_incomplete' : 'packet_processing_incomplete';
-            $issues[$category] = ($issues[$category] ?? 0) + 1;
-        }
+        return [$sessions, CM_FIDO_Report_History::coverage(), $issues];
     }
 
     private static function fidonet_report_table(string $title, array $headings, array $rows): void

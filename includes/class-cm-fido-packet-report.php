@@ -6,8 +6,6 @@ defined('ABSPATH') || exit;
 final class CM_FIDO_Packet_Report
 {
     private const SPOOL = '/var/lib/cm-fido-packet/ax25-inbound';
-    private const LOG = '/var/lib/cm-fido-packet/axip.jsonl';
-    private const LOG_BYTES = 16777216;
 
     public static function render(): void
     {
@@ -15,20 +13,25 @@ final class CM_FIDO_Packet_Report
             wp_die(esc_html__('You do not have permission to view packet reports.', 'cm-fido'), '', ['response' => 403]);
         }
 
-        $day = current_datetime()->setTime(0, 0);
-        $utc = new DateTimeZone('UTC');
-        $start = $day->setTimezone($utc)->format('Y-m-d H:i:s');
-        $end = $day->modify('+1 day')->setTimezone($utc)->format('Y-m-d H:i:s');
-        $activity = self::read_activity(strtotime($start . ' UTC'), strtotime($end . ' UTC'));
+        echo '<div class="wrap"><h1>' . esc_html__('Packet Report', 'cm-fido') . '</h1>';
+        if (!CM_FIDO_Report_History::render_navigation('packet', 'cm-fido-packet-report')) {
+            $day = current_datetime()->setTime(0, 0);
+            $utc = new DateTimeZone('UTC');
+            self::render_snapshot(
+                $day->setTimezone($utc)->format('Y-m-d H:i:s'),
+                $day->modify('+1 day')->setTimezone($utc)->format('Y-m-d H:i:s')
+            );
+        }
+        echo '</div>';
+    }
 
-        echo '<div class="wrap"><h1>' . esc_html__('Packet Report', 'cm-fido') . '</h1><p>'
-            . esc_html(sprintf(__('Today is %1$s in the site time zone (%2$s). Stored counts include all retained dates.', 'cm-fido'), $day->format('Y-m-d'), wp_timezone_string()))
-            . '</p>';
-
+    /** Internal report renderer for the administrator screen and scheduled snapshots. */
+    public static function render_snapshot(string $start, string $end): void
+    {
+        $activity = self::read_activity($start, $end);
         self::render_partners($activity, $start, $end);
         self::render_mail_counts($start, $end);
         self::render_spool($activity);
-        echo '</div>';
     }
 
     private static function render_partners(array $activity, string $start, string $end): void
@@ -120,56 +123,26 @@ final class CM_FIDO_Packet_Report
         echo '<p>' . esc_html(sprintf(__('Stored private messages awaiting an account assignment: %s', 'cm-fido'), $unassigned ?? '—')) . '</p>';
     }
 
-    private static function read_activity(int $start, int $end): array
+    private static function read_activity(string $start, string $end): array
     {
-        $result = ['available' => false, 'peers' => [], 'rejections' => [], 'suppressed' => 0,
-            'coverage' => __('AX/IP activity log unavailable. Connection and rejection counts are unavailable.', 'cm-fido')];
-        $handle = @fopen(self::LOG, 'rb');
-        if ($handle === false) {
-            return $result;
-        }
-        $size = (int) (fstat($handle)['size'] ?? 0);
-        if ($size > self::LOG_BYTES) {
-            fseek($handle, $size - self::LOG_BYTES);
-            fgets($handle, 65536);
-        }
-        $result['available'] = true;
-        $result['coverage'] = $size > self::LOG_BYTES
-            ? __('Activity covers the last 16 MiB of the current AX/IP log. Daily event counts may be partial.', 'cm-fido')
-            : __('Activity covers the current AX/IP log. Daily event counts may be partial after log rotation.', 'cm-fido');
-        while (($line = fgets($handle, 65536)) !== false) {
-            $row = json_decode($line, true);
-            if (!is_array($row)) {
-                continue;
-            }
-            $time = strtotime((string) ($row['time'] ?? ''));
-            if ($time === false || $time < $start || $time >= $end) {
-                continue;
-            }
-            $event = (string) ($row['event'] ?? '');
-            $peer = strtoupper((string) ($row['peer'] ?? ''));
-            $reason = (string) ($row['reason'] ?? $event);
-            if ($event === 'frame_rejected') {
-                $category = (string) ($row['transport'] ?? 'AX/IP');
-                $key = $category . ' | ' . $reason;
-                $result['rejections'][$key] = ($result['rejections'][$key] ?? 0) + 1;
-            } elseif ($event === 'rejected_frame_logs_suppressed') {
-                $result['suppressed'] += (int) ($row['count'] ?? 0);
-            }
-            if ($peer === '') {
-                continue;
-            }
-            if ($event === 'ax25_link_connected' && in_array($row['direction'] ?? '', ['inbound', 'outbound'], true)) {
-                $key = 'ax25_' . $row['direction'];
-                $result['peers'][$peer][$key] = ($result['peers'][$peer][$key] ?? 0) + 1;
-            } elseif ($event === 'packet_fbb_inbound_mailbox_opened' || $event === 'packet_fbb_outbound_session_started') {
-                $key = $event === 'packet_fbb_inbound_mailbox_opened' ? 'inbound' : 'outbound';
-                $result['peers'][$peer][$key] = ($result['peers'][$peer][$key] ?? 0) + 1;
-            } elseif (preg_match('/^packet_fbb_.*(?:_failed|_rejected)$/D', $event) && $reason !== 'duplicate_bid') {
-                $result['peers'][$peer]['failures'][$reason] = ($result['peers'][$peer]['failures'][$reason] ?? 0) + 1;
+        $totals = CM_FIDO_Report_History::totals('packet', $start, $end);
+        $result = ['available' => $totals !== null, 'peers' => [], 'rejections' => [], 'suppressed' => 0,
+            'coverage' => $totals !== null ? CM_FIDO_Report_History::coverage() : __('Database activity is unavailable.', 'cm-fido')];
+        foreach ($totals ?? [] as $row) {
+            $peer = $row['peer'];
+            $metric = $row['metric'];
+            $quantity = (int) $row['quantity'];
+            $reason = $row['reason'];
+            if ($metric === 'frame_rejected') {
+                $result['rejections'][$reason] = ($result['rejections'][$reason] ?? 0) + $quantity;
+            } elseif ($metric === 'rejections_suppressed') {
+                $result['suppressed'] += $quantity;
+            } elseif ($metric === 'failure') {
+                $result['peers'][$peer]['failures'][$reason] = $quantity;
+            } elseif (in_array($metric, ['ax25_inbound', 'ax25_outbound', 'inbound', 'outbound'], true)) {
+                $result['peers'][$peer][$metric] = $quantity;
             }
         }
-        fclose($handle);
         return $result;
     }
 

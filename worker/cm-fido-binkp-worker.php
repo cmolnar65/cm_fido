@@ -1518,6 +1518,9 @@ function cm_fido_binkp_record_nul(array &$event, string $argument): void
 /** Append one event to the private JSONL log. */
 function cm_fido_binkp_append_log(string $path, array $event): void
 {
+    if (class_exists('CM_FIDO_Report_History', false)) {
+        CM_FIDO_Report_History::record_binkp_session($event);
+    }
     $json = json_encode($event, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     if ($json === false) {
         fwrite(STDERR, "Could not encode handshake event for the JSONL log.\n");
