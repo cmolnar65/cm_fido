@@ -13,7 +13,7 @@ Database housekeeping and file retention are implemented. Production verificatio
 ## Other deferred packet-mail work
 
 - **KISS mail and routing:** Direct AX.25 terminal links and optional KISS UI operations are available. NET/ROM and FBB forwarding over KISS are deferred.
-- **NTS handling:** Keep NTS traffic in private deferred storage until its delivery and user-facing handling are implemented.
+- **NTS handling:** Private operator review, local disposition, and opt-in FBB push/pickup are implemented. Verify classic, B1, and B2 against LinBPQ before production use. The remaining operator workflow includes deadline alerts, documented alternate-net handoffs, and HX and service-radiogram assistance.
 - **Poll RMS user option:** The per-user Poll RMS option is recorded for future use but is not included in the current user profile implementation.
 - **Winlink CMS gateway:** Defer gateway connections, CMS authentication, and Winlink mail exchange.
 

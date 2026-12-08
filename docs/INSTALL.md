@@ -426,3 +426,23 @@ The paths below are relative to the WordPress site's public URL. If the routes r
 | `/cm-fido/packet/personal/` | Private packet personal mail. Append `<id>/` to read a message or `compose/` to send with permission. |
 | `/cm-fido/packet/chat/` | Signed-in web chat with shared topics, online users, and direct messages. Requires Packet Chat to be enabled. |
 | `/cm-fido/packet/profile/` | Request or manage your packet callsign profile and see its approval status. |
+
+### Packet NTS traffic
+
+**CM-FidoPacket → NTS Traffic** is an administrator workspace for the private
+traffic store. Existing received type T records appear there with their existing
+numbers and BIDs. Newly received and locally entered traffic also starts in
+operator review. Review the digital address and radiogram before queuing it for
+relay or accepting it for local delivery.
+
+On a forwarding card, **Enable NTS traffic forwarding** opts the peer in.
+Configure its postal prefixes or exact postal routes in **TO**, and its
+NTS destination routes in **AT**. Enable **NTS MPS (pickup only)** for a peer
+that calls in and requests reverse forwarding. Existing cards default to
+disabled for NTS. Keep production NTS routes disabled until interoperability
+and traffic-handler coverage have been verified.
+
+**Closed NTS retention** in the Packet BBS settings uses days and defaults to
+zero. It applies to locally confirmed delivery and positive FBB relay
+acknowledgments. Unresolved traffic and remote duplicate responses remain
+available for review.

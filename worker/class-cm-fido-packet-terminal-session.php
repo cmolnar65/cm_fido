@@ -11,7 +11,6 @@ final class CM_FIDO_Packet_Terminal_Session
         'AREA tag - Select an area; AREA - returns to personal mail',
         'B - Log off',
         'CMSPASS - Set the CMS password (deferred)',
-        'D n - Mark NTS traffic delivered (pending)',
         'HOMEBBS - View your home BBS',
         'WP name or callsign - Search White Pages',
         'SWP n - Compose personal mail to a White Pages result',
@@ -1049,6 +1048,34 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function dispatchMail(string $command, string $argument): void
     {
+        if (in_array($command, ['ST', 'LT', 'LD', 'RT', 'DT', 'D'], true)
+            && CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)
+            && user_can($this->userId, 'manage_options')) {
+            $id = ctype_digit($argument) ? (int) $argument : 0;
+            if ($command === 'ST') {
+                if (!preg_match('/^([A-Z0-9]{1,12})\s*@\s*([A-Z0-9.-]{1,40})$/iD', $argument, $destination)) {
+                    $this->printLine('Usage: ST postal-code@NTS-route');
+                    return;
+                }
+                $this->draft = ['nts' => true, 'recipient' => $destination[1] . '@' . $destination[2],
+                    'subject' => '', 'body' => '', 'stage' => 'subject'];
+                $this->composePrompt();
+            } elseif ($command === 'D' || $command === 'DT') {
+                $state = $command === 'D' ? 'delivered' : 'local_delivery';
+                $this->printLine($id && CM_FIDO_Packet_NTS::disposition($id, $this->userId, $state)
+                    ? 'Traffic updated.' : 'Message unavailable or ineligible for this action.');
+            } elseif ($command === 'RT') {
+                $row = $id ? (CM_FIDO_Packet_NTS::rows($id)[0] ?? null) : null;
+                $this->printLine($row ? $row->subject . "\n" . $row->raw_message : 'Traffic message unavailable.');
+            } else {
+                foreach (CM_FIDO_Packet_NTS::rows() as $row) {
+                    if ($command === 'LT' || $row->state === 'delivered') {
+                        $this->printLine('#' . $row->id . ' ' . ($row->relay_state ?? $row->state) . ' ' . $row->subject);
+                    }
+                }
+            }
+            return;
+        }
         switch ($command) {
             case '':
                 return;
@@ -1057,6 +1084,9 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printLine(implode("\n", self::MAIL_HELP));
                 if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
                     $this->printLine(CM_FIDO_Packet_Terminal_Data::sysopHelp());
+                    if (function_exists('user_can') && user_can($this->userId, 'manage_options')) {
+                        $this->printLine('ST postal-code@NTS-route, LT, LD, RT n, DT n (accept delivery), D n (mark delivered)');
+                    }
                 }
                 return;
             case 'A':
@@ -1254,7 +1284,9 @@ final class CM_FIDO_Packet_Terminal_Session
                     $result = CM_FIDO_Messages::queue_netmail($owner, $draft, false, $draft['reply']);
                 }
             } else {
-                $result = CM_FIDO_Packet_Terminal_Data::submit($this->userId, $draft);
+                $result = !empty($draft['nts'])
+                    ? CM_FIDO_Packet_NTS::originate($this->userId, $draft['recipient'], $draft['subject'], $draft['body'])
+                    : CM_FIDO_Packet_Terminal_Data::submit($this->userId, $draft);
             }
         } catch (Throwable $error) {
             $this->printLine('Delivery status is unknown. Check the outbox before resending.');

@@ -190,3 +190,13 @@ Enter `SYSOP` from the Node prompt for syntax. Use `SYSOP STATUS` to see the mos
 | `ROUTES call 1 quality` | Override the live quality of a Port 1 MAP neighbour. Quality 0 suppresses its learned candidates. |
 
 Node and quality changes apply to the running Port 1 worker and reset on restart. BBS and Node maintenance help is shown only to sysops.
+
+### NTS traffic
+
+WordPress administrators with approved linked packet profiles can use
+`ST postal-code@NTS-route` to enter a complete radiogram in the BBS terminal.
+Enter the digital subject, the radiogram with both BT separators, and then
+`/EX` to save for review. `LT` lists traffic, `RT n` reads traffic by number,
+and `LD` lists locally delivered traffic. `DT n` accepts traffic for local
+delivery. Use `D n` after confirming local delivery. Use the WordPress NTS
+Traffic page to release a radiogram to FBB or record an undeliverable outcome.

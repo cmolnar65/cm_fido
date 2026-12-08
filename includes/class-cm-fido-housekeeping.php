@@ -205,6 +205,20 @@ final class CM_FIDO_Housekeeping
         $result['counts']['packet_sent_personal_removed'] = self::prune($outbox, 'sent_at', ['from_user_id'],
             "m.message_type='P' AND m.state='sent' AND m.sent_at IS NOT NULL", '1=1', $count, $days, $preview, $now);
 
+        $nts_days = (int) ($policy['nts_closed_retention_days'] ?? 0);
+        $result['counts']['packet_nts_delivered_removed'] = self::prune($private, 'processed_at', ['message_type'],
+            "m.message_type='T' AND m.state='delivered' AND m.processed_at IS NOT NULL", '1=1',
+            0, $nts_days, $preview, $now);
+        $result['counts']['packet_nts_relayed_removed'] = self::prune($outbox, 'sent_at', ['message_type'],
+            "m.message_type='T' AND m.state='sent' AND m.state_detail='forwarded' AND m.sent_at IS NOT NULL", '1=1',
+            0, $nts_days, $preview, $now,
+            static function (array $row) use ($wpdb, $private): bool {
+                self::write($wpdb->prepare(
+                    "DELETE FROM {$private} WHERE bid_key=%s AND message_type='T' AND state='pending'", $row['bid_key']
+                ));
+                return true;
+            }, 'bid_key');
+
         $bid_days = (int) ($policy['bid_retention_days'] ?? 0);
         if ($bid_days < 1) {
             return;

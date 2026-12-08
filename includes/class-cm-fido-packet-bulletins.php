@@ -136,6 +136,13 @@ final class CM_FIDO_Packet_Bulletins
             return;
         }
 
+        if ($row->message_type === 'T') {
+            if (!CM_FIDO_Packet_NTS::refreshRoute($row, $routes) || $wpdb->query('COMMIT') === false) {
+                $wpdb->query('ROLLBACK');
+            }
+            return;
+        }
+
         // Received bulletins have a stored BID and no local WordPress author.
         if ($row->message_type === 'B' && (int) $row->from_user_id === 0) {
             if (!self::sync_bulletin_deliveries($row, $routes) || $wpdb->query('COMMIT') === false) {

@@ -8,7 +8,7 @@ require_once __DIR__ . '/class-cm-fido-fbb-decoder.php';
  *
  * B1 (CRC and LZHUF) and B2 message envelopes are decoded before completed
  * bulletins are tossed into numbered areas. Personal and NTS
- * messages remain in the private deferred-message table for future handlers.
+ * messages use the private message table for account delivery or operator review.
  */
 final class CM_FIDO_AX25_FBB_Receiver
 {
@@ -24,7 +24,7 @@ final class CM_FIDO_AX25_FBB_Receiver
     private $sendText;
     private $lastTossAttempt = 0;
 
-    public function __construct(string $localCall, string $spoolDirectory, callable $sendText, callable $log, private string $sessionNamespace = '')
+    public function __construct(string $localCall, string $spoolDirectory, callable $sendText, callable $log, private string $sessionNamespace = '', private ?Closure $onReverseRequest = null)
     {
         $this->localCall = self::normalizeCall($localCall);
         $this->bbsName = self::baseCall($this->localCall);
@@ -292,7 +292,9 @@ final class CM_FIDO_AX25_FBB_Receiver
             $proposals = (array) ($state['proposals'] ?? []);
             $hasIncompleteAcceptedMessage = $this->hasAcceptedProposal($proposals);
             $this->releaseReservations($proposals);
-            $this->sendLine($peerCall, "FQ\r");
+            if ($hasIncompleteAcceptedMessage || $this->onReverseRequest === null || !($this->onReverseRequest)()) {
+                $this->sendLine($peerCall, "FQ\r");
+            }
             ($this->log)(['event' => 'packet_fbb_remote_finished', 'peer' => $peerCall]);
             if ($hasIncompleteAcceptedMessage) {
                 $safeQueueIds = (array) ($state['safe_queue_ids'] ?? []);
@@ -639,7 +641,7 @@ final class CM_FIDO_AX25_FBB_Receiver
                             'decoded_bytes' => strlen($decoded),
                         ]);
                     }
-                    if (in_array($proposal['type'] ?? '', ['B', 'P'], true) && empty($proposal['b2'])) {
+                    if (in_array($proposal['type'] ?? '', ['B', 'P', 'T'], true) && empty($proposal['b2'])) {
                         // Classic FBB carries the title in the binary header, outside the compressed body.
                         $proposal['binary_subject'] = trim((string) ($state['binary_title'] ?? ''));
                     }

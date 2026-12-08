@@ -497,7 +497,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
         }
         $b2 = $state['mode'] === 'FC';
         $received = $type === 'B' && isset($row->from_user_id) && (int) $row->from_user_id === 0;
-        if ($received && !$b2) {
+        if (($received || $type === 'T') && !$b2) {
             $separator = strpos($raw, "\r\n\r\n");
             if ($separator === false) {
                 $this->deferMessage($row, 'invalid_relay_envelope');
@@ -591,6 +591,50 @@ final class CM_FIDO_AX25_FBB_Forwarder
         $state['started_at'] = microtime(true);
     }
 
+    public function beginTrafficPickup(string $peer, string $mode, array $route, array $routes): bool
+    {
+        $row = $this->nextTraffic($route, $routes, $peer, true);
+        if (!$row) {
+            return false;
+        }
+        $this->sessions[$peer] = [
+            'message' => $row, 'mode' => $mode, 'buffer' => '', 'phase' => 'pickup',
+            'started_at' => microtime(true), 'reverse_due' => false,
+        ];
+        $this->sendProposal($peer, $this->sessions[$peer]);
+        return true;
+    }
+
+    private function nextTraffic(array $route, array $routes, string $transportPeer, bool $pickup)
+    {
+        global $wpdb;
+        if (empty($route['forward_nts']) || (bool) ($route['nts_pickup_only'] ?? false) !== $pickup
+            || !empty($route['personal_only'])) {
+            return null;
+        }
+        $peer = strtoupper((string) $route['callsign']);
+        $table = CM_FIDO_Packet_Bulletins::outgoing_table();
+        $traffic = $wpdb->get_results($wpdb->prepare(
+            "SELECT * FROM {$table} WHERE route_peer=%s AND message_type='T' AND state='ready_route'
+             ORDER BY created_at,id LIMIT 50", $peer
+        ));
+        $ranks = [];
+        foreach ((array) $traffic as $row) {
+            $ranks[$row->id] = CM_FIDO_Packet_NTS::precedence((string) $row->raw_message);
+        }
+        $traffic = (array) $traffic;
+        usort($traffic, static fn(object $left, object $right): int => $ranks[$right->id] <=> $ranks[$left->id]);
+        foreach ($traffic as $row) {
+            $selected = CM_FIDO_Packet_NTS::route($row->to_callsign, $row->route_target, $row->route_lines, $routes);
+            if (strtoupper((string) ($selected['callsign'] ?? '')) === $peer
+                && (bool) ($selected['nts_pickup_only'] ?? false) === $pickup
+                && !CM_FIDO_Packet_NTS::visited($row->route_lines, $transportPeer)) {
+                return $row;
+            }
+        }
+        return null;
+    }
+
     private function nextMessage(string $peer, array $route, array $configuredRoutes, string $transportPeer)
     {
         global $wpdb;
@@ -618,11 +662,18 @@ final class CM_FIDO_AX25_FBB_Forwarder
             $peer,
             !empty($route['forward_received_bulletins']) ? 1 : 0
         ));
-        $rows = array_merge((array) $personal, (array) $bulletins);
+        $traffic = $this->nextTraffic($route, $configuredRoutes, $transportPeer, false);
+        if ($traffic && CM_FIDO_Packet_NTS::precedence((string) $traffic->raw_message) >= 4) {
+            return $traffic;
+        }
+        $rows = array_merge((array) $personal, (array) $bulletins, $traffic ? [$traffic] : []);
         usort($rows, static function (object $a, object $b): int {
             return strcmp($a->created_at, $b->created_at) ?: ((int) $a->id <=> (int) $b->id);
         });
         foreach ($rows as $row) {
+            if ($row === $traffic) {
+                return $row;
+            }
             if (isset($row->delivery_peer)) {
                 if (CM_FIDO_Packet_Bulletins::bulletin_matches_partner(
                     (string) $row->area_tag, (string) $row->route_target, (string) $row->route_lines, $route, $transportPeer, (int) $row->from_user_id === 0

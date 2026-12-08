@@ -52,6 +52,7 @@ final class CM_FIDO_Packet_Mail_Settings
             'packet_retention_messages' => 0,
             'packet_retention_days' => 0,
             'bid_retention_days' => 0,
+            'nts_closed_retention_days' => 0,
             'delivery_retention_days' => 0,
             'chat_appl_no' => 2,
             'chat_appl_call' => '',
@@ -392,7 +393,7 @@ final class CM_FIDO_Packet_Mail_Settings
             'bulletin_areas' => '', 'hierarchical_routes' => '', 'hr_routes' => '', 'bbs_ha' => '',
             'interval' => 3600, 'request_reverse' => 0, 'reverse_interval' => 2400,
             'send_new_without_poll' => 1, 'netrom_mailbox' => 0, 'fbb_blocked' => 1, 'max_block' => 1000,
-            'personal_only' => 0, 'forward_received_bulletins' => 0, 'delivery_retention_days' => '', 'allow_binary' => 1, 'use_b1' => 1, 'use_b2' => 1,
+            'personal_only' => 0, 'forward_received_bulletins' => 0, 'forward_nts' => 0, 'nts_pickup_only' => 0, 'delivery_retention_days' => '', 'allow_binary' => 1, 'use_b1' => 1, 'use_b2' => 1,
             'ctrl_z' => 0, 'incoming_timeout' => 120,
         ];
     }
@@ -413,8 +414,8 @@ final class CM_FIDO_Packet_Mail_Settings
         foreach ($text_fields as $key => $label) {
             printf('<tr><th scope="row"><label for="cm-fido-forward-%1$s-%2$s">%3$s</label></th><td><input class="regular-text" id="cm-fido-forward-%1$s-%2$s" name="%4$s[%2$s]" value="%5$s" maxlength="255" /></td></tr>', esc_attr($id_key), esc_attr($key), esc_html($label), esc_attr($base), esc_attr((string) $row[$key]));
         }
-        self::forward_textarea_row($partner_key, $base, 'to_calls', __('TO (Personal recipients)', 'cm-fido'), self::recipient_rules($row), __('One exact recipient callsign per line. This rule can select the partner even when the message has no Home BBS route.', 'cm-fido'));
-        self::forward_textarea_row($partner_key, $base, 'at_callsign', __('AT (remote BBS call)', 'cm-fido'), (string) $row['at_callsign'], __('One remote BBS call per line.', 'cm-fido'));
+        self::forward_textarea_row($partner_key, $base, 'to_calls', __('TO (Personal recipients / NTS postal routing)', 'cm-fido'), self::recipient_rules($row), __('Enter exact Personal callsigns or NTS postal rules, one per line. NTS also supports prefix wildcards and exclusions.', 'cm-fido'));
+        self::forward_textarea_row($partner_key, $base, 'at_callsign', __('AT (remote BBS call)', 'cm-fido'), (string) $row['at_callsign'], __('Enter one remote BBS call or NTS route per line. NTS also supports prefix wildcards.', 'cm-fido'));
         self::forward_textarea_row($partner_key, $base, 'times', __('Allowed times (HHMM-HHMM)', 'cm-fido'), (string) $row['times'], __('One time window per line using a 24-hour clock, for example 0100-2359.', 'cm-fido'));
         self::forward_textarea_row($partner_key, $base, 'connect_script', __('Connect script', 'cm-fido'), (string) $row['connect_script'], __('Direct AX/IP supports a Port 1 connect to an enabled MAP callsign followed by an optional BBS command. NET/ROM mailbox mode uses the mapped node.', 'cm-fido'));
         self::forward_textarea_row($partner_key, $base, 'bulletin_areas', __('Bulletin areas for this partner', 'cm-fido'), (string) $row['bulletin_areas'], __('One area tag per line. Only bulletins in these areas may be sent to this partner.', 'cm-fido'));
@@ -435,6 +436,8 @@ final class CM_FIDO_Packet_Mail_Settings
             'fbb_blocked' => __('FBB blocked mode', 'cm-fido'),
             'personal_only' => __('Send Personal Mail only', 'cm-fido'),
             'forward_received_bulletins' => __('Forward received bulletins', 'cm-fido'),
+            'forward_nts' => __('Enable NTS traffic forwarding', 'cm-fido'),
+            'nts_pickup_only' => __('NTS MPS (pickup only)', 'cm-fido'),
             'allow_binary' => __('Allow binary', 'cm-fido'),
             'use_b1' => __('Use B1 protocol', 'cm-fido'),
             'use_b2' => __('Use B2 protocol', 'cm-fido'),
@@ -489,7 +492,7 @@ final class CM_FIDO_Packet_Mail_Settings
                 $clean['delivery_retention_days'] = $raw_days === '' ? '' : (int) $raw_days;
             }
         }
-        foreach (['enabled','request_reverse','send_new_without_poll','netrom_mailbox','fbb_blocked','personal_only','forward_received_bulletins','allow_binary','use_b1','use_b2','ctrl_z'] as $field) {
+        foreach (['enabled','request_reverse','send_new_without_poll','netrom_mailbox','fbb_blocked','personal_only','forward_received_bulletins','forward_nts','nts_pickup_only','allow_binary','use_b1','use_b2','ctrl_z'] as $field) {
             $clean[$field] = self::checkbox_value($submitted[$field] ?? null);
         }
         return $clean;
@@ -614,7 +617,7 @@ final class CM_FIDO_Packet_Mail_Settings
             }
         }
 
-        foreach (['packet_retention_messages', 'packet_retention_days', 'bid_retention_days', 'delivery_retention_days'] as $key) {
+        foreach (['packet_retention_messages', 'packet_retention_days', 'bid_retention_days', 'delivery_retention_days', 'nts_closed_retention_days'] as $key) {
             if (array_key_exists($key, $input)) {
                 $clean[$key] = CM_FIDO_Housekeeping::sanitize_limit($input[$key], (int) $clean[$key], $key, self::OPTION_NAME);
             }
@@ -934,6 +937,7 @@ final class CM_FIDO_Packet_Mail_Settings
                     <?php self::render_number_row('Max messages to keep per packet mailbox or bulletin area', 'packet_retention_messages', $settings['packet_retention_messages'], 0, 1000000, __('Use 0 to leave this limit unset. Either configured limit can protect a message.', 'cm-fido')); ?>
                     <?php self::render_number_row('Max packet message age (days)', 'packet_retention_days', $settings['packet_retention_days'], 0, 36500, __('Use 0 to leave this limit unset.', 'cm-fido')); ?>
                     <?php self::render_number_row('Packet BID retention (days)', 'bid_retention_days', $settings['bid_retention_days'], 0, 36500, __('Only unreferenced BIDs can expire. Use 0 to retain them indefinitely.', 'cm-fido')); ?>
+                    <?php self::render_number_row('Closed NTS retention (days)', 'nts_closed_retention_days', $settings['nts_closed_retention_days'], 0, 36500, __('Applies to confirmed local delivery and acknowledged relay. Zero retains closed traffic indefinitely.', 'cm-fido')); ?>
                     <?php self::render_number_row('Pending bulletin delivery age (days)', 'delivery_retention_days', $settings['delivery_retention_days'], 0, 36500, __('Site default for per-partner expiration. Use 0 to disable the default.', 'cm-fido')); ?>
                     <?php self::render_number_row('Streams', 'streams', $settings['streams'], 1, 255, __('Maximum BBS streams.', 'cm-fido')); ?>
                     <?php self::render_checkbox_row('Send System Msgs to SYSOP CALL', 'send_system_msgs_to_sysop', $settings['send_system_msgs_to_sysop'], __('Store system-message routing preference.', 'cm-fido')); ?>

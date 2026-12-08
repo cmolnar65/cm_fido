@@ -15,6 +15,7 @@ final class CM_FIDO_AXIP_Inbound_FBB
     private ?string $mode = null;
     private CM_FIDO_AX25_FBB_Receiver $receiver;
     private Closure $spool;
+    private ?CM_FIDO_AX25_FBB_Forwarder $pickup = null;
     private Closure $finish;
     private Closure $log;
 
@@ -42,7 +43,21 @@ final class CM_FIDO_AXIP_Inbound_FBB
                 }
             },
             $log,
-            $sessionNamespace
+            $sessionNamespace,
+            empty($route['forward_nts']) || empty($route['nts_pickup_only']) ? null : function () use ($destination, $log): bool {
+                $sender = new CM_FIDO_AX25_FBB_Forwarder($destination, function (string $peer, string $bytes): bool {
+                    $this->output .= $bytes;
+                    if ($bytes === "FQ\r") {
+                        $this->closing = true;
+                    }
+                    return true;
+                }, $log);
+                if (!$sender->beginTrafficPickup($this->peer, $this->mode, $this->route, CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes())) {
+                    return false;
+                }
+                $this->pickup = $sender;
+                return true;
+            }
         );
         $this->receiver->onLinkConnected($peer);
         $binary = !empty($route['allow_binary']);
@@ -92,6 +107,15 @@ final class CM_FIDO_AXIP_Inbound_FBB
         }
         $this->lastInput = time();
         $id = ($this->spool)($frame);
+        if ($this->pickup !== null) {
+            if ($this->pickup->handleInformation($this->peer, $bytes)) {
+                ($this->finish)($id);
+            }
+            if (!$this->pickup->activePeers()) {
+                $this->closing = true;
+            }
+            return;
+        }
         if ($this->mode === null) {
             $this->sidBuffer .= $bytes;
             $this->sidIds[] = $id;
@@ -137,7 +161,7 @@ final class CM_FIDO_AXIP_Inbound_FBB
         foreach ($this->receiver->handleInformation($this->peer, $bytes, $id, $this->mode) as $handled) {
             ($this->finish)($handled);
         }
-        if ($this->receiver->conversationComplete($this->peer)) {
+        if ($this->pickup === null && $this->receiver->conversationComplete($this->peer)) {
             $this->closing = true;
         }
     }
@@ -174,6 +198,9 @@ final class CM_FIDO_AXIP_Inbound_FBB
 
     public function end(): void
     {
+        if ($this->pickup !== null) {
+            $this->pickup->onLinkDisconnected($this->peer, 'link_disconnected');
+        }
         $this->receiver->onLinkConnected($this->peer);
     }
 }

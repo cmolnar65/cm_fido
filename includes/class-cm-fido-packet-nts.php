@@ -1,0 +1,321 @@
+<?php
+defined('ABSPATH') || exit;
+
+/** Packet traffic retains its original BID and has one forwarding destination. */
+final class CM_FIDO_Packet_NTS
+{
+    public static function route(string $to, string $at, string $history, array $routes): ?array
+    {
+        $best = null;
+        $rank = [-1, -1];
+        foreach ($routes as $route) {
+            if (empty($route['enabled']) || empty($route['fbb_blocked'])
+                || empty($route['forward_nts']) || !empty($route['personal_only'])) {
+                continue;
+            }
+            $call = strtoupper((string) ($route['callsign'] ?? ''));
+            if ($call === '' || self::visited($history, $call)) {
+                continue;
+            }
+            $postal = self::match($to, (string) ($route['to_calls'] ?? ''));
+            $atCall = explode('.', strtoupper($at), 2)[0];
+            $rules = (string) ($route['at_callsign'] ?? '');
+            $destination = self::match($atCall, $rules);
+            $exact = in_array($atCall, preg_split('/[\s,;]+/', strtoupper(trim($rules)), -1, PREG_SPLIT_NO_EMPTY), true);
+            $candidate = $postal >= 0 ? [3, $postal]
+                : ($destination >= 0 ? [$exact ? 2 : 1, $destination] : [0, -1]);
+            if ($candidate[0] && $candidate > $rank) {
+                $best = $route;
+                $rank = $candidate;
+            }
+        }
+        return $best;
+    }
+
+    public static function visited(string $history, string $call): bool
+    {
+        preg_match_all('/^R:[^\r\n]*?@:? *([A-Z0-9]+)(?=[.\s\-]|$)/im', str_replace("\r", "\n", $history), $matches);
+        return in_array(explode('-', $call, 2)[0], array_map('strtoupper', $matches[1]), true);
+    }
+
+    private static function match(string $value, string $rules): int
+    {
+        $value = strtoupper($value);
+        if ($value === '') {
+            return -1;
+        }
+        $best = -1;
+        foreach (preg_split('/[\s,;]+/', strtoupper(trim($rules)), -1, PREG_SPLIT_NO_EMPTY) as $rule) {
+            $exclude = in_array($rule[0], ['!', '-'], true);
+            $rule = $exclude ? substr($rule, 1) : $rule;
+            $star = strpos($rule, '*');
+            $prefix = $star === false ? $rule : substr($rule, 0, $star);
+            if ($star === false ? $value === $prefix : strncmp($value, $prefix, strlen($prefix)) === 0) {
+                if ($exclude) {
+                    return -1;
+                }
+                $best = max($best, strlen($prefix));
+            }
+        }
+        return $best;
+    }
+    public static function init(): void
+    {
+        add_action('admin_menu', static function (): void {
+            add_submenu_page(CM_FIDO_Settings::PAGE_SLUG, 'NTS Traffic', 'NTS Traffic', 'manage_options', 'cm-fido-nts', [self::class, 'page']);
+        });
+        add_action('admin_post_cm_fido_nts_action', [self::class, 'adminAction']);
+    }
+
+    public static function rows(int $id = 0): array
+    {
+        global $wpdb;
+        $traffic = CM_FIDO_Packet_Bulletins::deferred_table();
+        $queue = CM_FIDO_Packet_Bulletins::outgoing_table();
+        return (array) $wpdb->get_results($wpdb->prepare(
+            "SELECT t.*,q.state AS relay_state,q.state_detail AS relay_detail,q.route_peer,q.sent_at
+             FROM {$traffic} t LEFT JOIN {$queue} q ON q.bid_key=t.bid_key AND q.message_type='T'
+             WHERE t.message_type='T' AND (%d=0 OR t.id=%d)
+             ORDER BY t.received_at DESC,t.id DESC LIMIT 100", $id, $id
+        ));
+    }
+
+    public static function originate(int $actor, string $address, string $subject, string $body)
+    {
+        global $wpdb;
+        $profile = CM_FIDO_Packet_Users::terminal_profile($actor);
+        $from = (string) ($profile->callsign ?? '');
+        if ($from === '' || !user_can($actor, 'manage_options')
+            || !preg_match('/^([A-Z0-9]{1,12})@([A-Z0-9.-]{1,40})$/iD', $address, $destination)
+            || trim($subject) === '' || strlen($subject) > 30 || preg_match('/[\x00-\x1f\x7f]/', $subject)
+            || !preg_match('/\A(?:SVC +)?[1-9][0-9]* +(?:R|C|W|P|EMERGENCY) +[^\r\n]+/i', $body)
+            || preg_match_all('/^BT[ \t]*$/m', str_replace("\r", '', $body)) !== 2
+            || strlen($body) > 65535 || strpos($body, "\0") !== false) {
+            return new WP_Error('invalid_nts', 'Provide a postal routing address, digital subject, and complete radiogram with both BT separators.');
+        }
+        $bid = 'CM' . strtoupper(wp_generate_password(10, false, false));
+        $now = current_time('mysql', true);
+        if ($wpdb->query('START TRANSACTION') === false) {
+            return new WP_Error('nts_storage', 'Unable to start traffic storage.');
+        }
+        $stored = $wpdb->insert(CM_FIDO_Packet_Bulletins::deferred_table(), [
+            'bid_key' => $bid, 'message_type' => 'T', 'from_field' => $from,
+            'to_field' => strtoupper($destination[1]), 'at_route' => strtoupper($destination[2]), 'subject' => $subject,
+            'raw_headers' => '', 'raw_message' => $body, 'state' => 'pending',
+            'recipient_user_id' => $actor, 'received_at' => $now,
+        ]);
+        $id = (int) $wpdb->insert_id;
+        if ($stored !== 1 || $wpdb->insert(CM_FIDO_Packet_Bulletins::bids_table(), [
+            'bid_key' => $bid, 'message_type' => 'T', 'storage_type' => 'deferred', 'storage_id' => $id,
+            'state' => 'deferred', 'received_at' => $now, 'updated_at' => $now,
+        ]) !== 1 || $wpdb->query('COMMIT') === false) {
+            $wpdb->query('ROLLBACK');
+            return new WP_Error('nts_storage', 'Traffic could not be stored.');
+        }
+        return 'NTS traffic #' . $id . ' saved for operator review.';
+    }
+
+    public static function disposition(int $id, int $actor, string $state): bool
+    {
+        global $wpdb;
+        if (!user_can($actor, 'manage_options')) {
+            return false;
+        }
+        $prior = ['local_delivery' => 'pending', 'delivered' => 'local_delivery', 'undeliverable' => 'local_delivery'];
+        if (!isset($prior[$state])) {
+            return false;
+        }
+        $traffic = CM_FIDO_Packet_Bulletins::deferred_table();
+        $queue = CM_FIDO_Packet_Bulletins::outgoing_table();
+        return $wpdb->query($wpdb->prepare(
+            "UPDATE {$traffic} t SET state=%s,recipient_user_id=%d,processed_at=%s
+             WHERE id=%d AND message_type='T' AND state=%s
+             AND NOT EXISTS (SELECT 1 FROM {$queue} q WHERE q.bid_key=t.bid_key AND q.message_type='T')",
+            $state, $actor, current_time('mysql', true), $id, $prior[$state]
+        )) === 1;
+    }
+
+    public static function release(int $id): bool
+    {
+        global $wpdb;
+        $traffic = CM_FIDO_Packet_Bulletins::deferred_table();
+        $queue = CM_FIDO_Packet_Bulletins::outgoing_table();
+        if ($wpdb->query('START TRANSACTION') === false) {
+            return false;
+        }
+        $row = $wpdb->get_row($wpdb->prepare(
+            "SELECT * FROM {$traffic} WHERE id=%d AND message_type='T' AND state='pending' FOR UPDATE", $id
+        ));
+        $settings = get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
+        $local = strtoupper((string) (($settings['bbs_appl_call'] ?? '') ?: ($settings['nodecall'] ?? '')));
+        $record = $row ? self::relayRecord($row, $local) : null;
+        if (!$record || $wpdb->insert($queue, $record) !== 1
+            || !self::refreshRoute((object) ($record + ['id' => (int) $wpdb->insert_id]), CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes())
+            || $wpdb->query('COMMIT') === false) {
+            $wpdb->query('ROLLBACK');
+            return false;
+        }
+        return true;
+    }
+
+    public static function radiogram(string $raw): string
+    {
+        if (preg_match('/\AMID:/i', $raw)) {
+            if (!preg_match('/(?:\r\n|\n){2}/', $raw, $separator, PREG_OFFSET_CAPTURE)) {
+                return '';
+            }
+            $raw = substr($raw, $separator[0][1] + strlen($separator[0][0]));
+        }
+        return $raw;
+    }
+
+    public static function precedence(string $raw): int
+    {
+        $lines = preg_split('/\r\n|\r|\n/', self::radiogram($raw)) ?: [];
+        foreach ($lines as $line) {
+            if (trim($line) === '' || stripos($line, 'R:') === 0) {
+                continue;
+            }
+            if (!preg_match('/^(?:SVC +)?[1-9][0-9]* +(EMERGENCY|P|W|C|R)(?: +|$)/i', $line, $match)) {
+                return 0;
+            }
+            return ['EMERGENCY' => 5, 'P' => 4, 'W' => 3, 'C' => 2, 'R' => 1][strtoupper($match[1])];
+        }
+        return 0;
+    }
+
+    public static function relayRecord(object $row, string $local): ?array
+    {
+        $bid = (string) $row->bid_key;
+        $fromAddress = strtoupper((string) $row->from_field);
+        $from = explode('@', $fromAddress, 2)[0];
+        $to = strtoupper(explode('@', (string) $row->to_field, 2)[0]);
+        $at = strtoupper((string) $row->at_route);
+        $subject = (string) $row->subject;
+        if (!preg_match('/^[A-Z0-9]+(?:-[0-9]+)?$/D', $local)
+            || !preg_match('/^[A-Z0-9_-]{1,12}$/iD', $bid)
+            || !preg_match('/^[A-Z0-9-]{1,12}(?:@[A-Z0-9.-]{1,64})?$/D', $fromAddress)
+            || !preg_match('/^[A-Z0-9]{1,12}$/D', $to)
+            || !preg_match('/^[A-Z0-9.-]{1,40}$/D', $at)
+            || $subject === '' || preg_match('/[\x00-\x1f\x7f]/', $subject)) {
+            return null;
+        }
+
+        $body = self::radiogram((string) $row->raw_message);
+        // The radiogram remains byte-for-byte intact after the added hop.
+        if ($body === '' || self::visited($body, $local)) {
+            return null;
+        }
+        $now = current_time('mysql', true);
+        $body = 'R:' . gmdate('ymd/Hi') . 'Z @:' . $local . ' $:' . $bid . "\r\n" . $body;
+        $history = str_replace("\r", "\n", $body) . "\nR: @:" . (string) $row->source_map_peer;
+        $headers = implode("\r\n", [
+            'MID: ' . $bid, 'Date: ' . gmdate('Y/m/d H:i', strtotime($row->received_at . ' UTC') ?: time()),
+            'Type: Traffic', 'From: ' . $fromAddress, 'To: ' . $to . '@' . $at,
+            'Subject: ' . $subject, 'Mbo: ' . $local,
+            'Content-Type: text/plain', 'Content-Transfer-Encoding: 8bit', 'Body: ' . strlen($body),
+        ]);
+        return [
+            'bid_key' => $bid, 'message_type' => 'T', 'from_user_id' => 0,
+            'from_callsign' => $from, 'to_callsign' => $to, 'route_target' => $at, 'authored_route' => $at,
+            'route_lines' => $history, 'subject' => $subject, 'raw_headers' => $headers,
+            'raw_message' => $headers . "\r\n\r\n" . $body,
+            'state' => 'awaiting_route', 'last_error' => '', 'created_at' => $now, 'updated_at' => $now,
+        ];
+    }
+
+    public static function refreshRoute(object $row, array $routes): bool
+    {
+        global $wpdb;
+        $route = self::route($row->to_callsign, $row->route_target, $row->route_lines, $routes);
+        return $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), [
+            'route_peer' => $route ? strtoupper($route['callsign']) : '',
+            'state' => $route ? 'ready_route' : 'awaiting_route',
+            'state_detail' => $route ? (!empty($route['nts_pickup_only']) ? 'nts_pickup' : 'nts_push') : 'nts_no_route',
+            'updated_at' => current_time('mysql', true),
+        ], ['id' => (int) $row->id, 'state' => $row->state]) !== false;
+    }
+
+    public static function adminAction(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die('Access denied.', '', ['response' => 403]);
+        }
+        check_admin_referer('cm_fido_nts_action');
+        $id = absint($_POST['id'] ?? 0);
+        $operation = sanitize_key($_POST['operation'] ?? 'relay');
+        if ($operation === 'originate') {
+            $result = self::originate(get_current_user_id(), trim((string) wp_unslash($_POST['address'] ?? '')),
+                trim((string) wp_unslash($_POST['subject'] ?? '')), (string) wp_unslash($_POST['body'] ?? ''));
+            if (is_wp_error($result)) {
+                wp_die(esc_html($result->get_error_message()), '', ['response' => 400, 'back_link' => true]);
+            }
+            $ok = true;
+        } else {
+            $ok = $operation === 'relay' ? self::release($id) : self::disposition($id, get_current_user_id(), $operation);
+        }
+        wp_safe_redirect(add_query_arg(['page' => 'cm-fido-nts', 'traffic' => $id, 'queued' => (int) $ok], admin_url('admin.php')));
+        exit;
+    }
+
+    public static function page(): void
+    {
+        if (!current_user_can('manage_options')) {
+            return;
+        }
+        $id = absint($_GET['traffic'] ?? 0);
+        echo '<div class="wrap"><h1>NTS Traffic</h1>';
+        if (isset($_GET['queued'])) {
+            echo '<p>' . (absint($_GET['queued']) ? 'Traffic updated.' : 'Could not update this traffic. Check the routing address, message, and current state.') . '</p>';
+        }
+        if (!$id) {
+            echo '<details><summary>Enter a radiogram for review</summary><form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+            wp_nonce_field('cm_fido_nts_action');
+            echo '<input type="hidden" name="action" value="cm_fido_nts_action"><input type="hidden" name="operation" value="originate">';
+            echo '<p><label>Postal-code@NTS-route <input name="address" required></label></p>';
+            echo '<p><label>Digital subject <input name="subject" maxlength="30" required></label></p>';
+            echo '<p><label>Complete radiogram<br><textarea name="body" rows="12" cols="72" required></textarea></label></p>';
+            submit_button('Save for review');
+            echo '</form></details>';
+        }
+        foreach (self::rows($id) as $row) {
+            $url = add_query_arg(['page' => 'cm-fido-nts', 'traffic' => (int) $row->id], admin_url('admin.php'));
+            echo '<p><a href="' . esc_url($url) . '">' . esc_html('#' . $row->id . ' ' . $row->subject) . '</a> ';
+            $precedence = self::precedence((string) $row->raw_message);
+            $outcome = $row->relay_state === 'sent'
+                ? ($row->relay_detail === 'remote_duplicate' ? 'peer reported duplicate BID' : 'relayed to ' . $row->route_peer)
+                : ($row->relay_state ?? $row->state);
+            $label = [0 => 'Precedence unverified', 1 => 'Routine', 2 => 'Certified', 3 => 'Welfare', 4 => 'Priority', 5 => 'Emergency'][$precedence];
+            $destination = explode('@', $row->to_field, 2)[0] . '@' . $row->at_route;
+            $attention = in_array($precedence, [4, 5], true) && $row->relay_state !== 'sent'
+                && !in_array($row->state, ['delivered', 'undeliverable'], true);
+            echo esc_html($destination . ' — ' . $label . ' — ' . $outcome);
+            if ($attention) {
+                echo ' <strong>Operator attention</strong>';
+            }
+            echo '</p>';
+            if ($id) {
+                echo '<p>' . esc_html('Received UTC ' . $row->received_at . ' · BID ' . $row->bid_key) . '</p>';
+                if ($row->processed_at && $row->recipient_user_id) {
+                    echo '<p>' . esc_html('Last disposition UTC ' . $row->processed_at . ' · WordPress user #' . $row->recipient_user_id) . '</p>';
+                }
+                echo '<pre style="white-space:pre-wrap">' . esc_html((string) $row->raw_message) . '</pre>';
+                $actions = $row->relay_state !== null ? [] : match ($row->state) {
+                    'pending' => ['relay' => 'Queue for relay', 'local_delivery' => 'Accept for local delivery'],
+                    'local_delivery' => ['delivered' => 'Record confirmed delivery', 'undeliverable' => 'Record as undeliverable'],
+                    default => [],
+                };
+                if ($actions) {
+                    echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+                    wp_nonce_field('cm_fido_nts_action');
+                    echo '<input type="hidden" name="action" value="cm_fido_nts_action"><input type="hidden" name="id" value="' . (int) $row->id . '">';
+                    foreach ($actions as $operation => $label) {
+                        echo '<button class="button" name="operation" value="' . esc_attr($operation) . '">' . esc_html($label) . '</button> ';
+                    }
+                    echo '</form>';
+                }
+            }
+        }
+        echo '</div>';
+    }
+}
