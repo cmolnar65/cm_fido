@@ -557,6 +557,16 @@ choose the echo areas in the same settings card, save, and restart
 `cm-fido-nntp.service`. Refresh the group list in the newsreader and subscribe
 to a `fidonet.*` group. FidoNet defaults to off. The same WordPress login applies to both networks.
 
+**CAPTCHA and NNTP sign-in.** An NNTP reader cannot complete a browser
+CAPTCHA. A WordPress login plugin that checks for CAPTCHA during authentication
+can cause `481 Authentication rejected` even with a valid WordPress password.
+For **Simple CAPTCHA with Cloudflare Turnstile**, keep **WordPress Login**
+enabled and select **Only enable on default wp-login.php page**. This keeps
+Turnstile on the standard WordPress login page and allows NNTP to authenticate
+with WordPress credentials. Verify CAPTCHA coverage separately for any custom
+browser login forms. Save the settings, run
+`sudo systemctl restart cm-fido-nntp`, and retry in your newsreader.
+
 New enabled areas are approved for NNTP automatically, with **Read only
 (NNTP)** unchecked. Existing NNTP approvals are preserved on upgrade and
 existing areas retain their read-only behavior until changed. Use **Approve
