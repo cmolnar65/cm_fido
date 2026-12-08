@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture one scheduled raw AX/IP reverse poll from a running CM-Fido worker."""
+"""Capture one scheduled AX/IP reverse poll from a running CM-Fido worker."""
 import argparse
 import datetime
 import hashlib
@@ -25,7 +25,7 @@ $status = get_option('cm_fido_packet_forwarding_status', []);
 $maps = [];
 foreach (($config['port1']['maps'] ?? []) as $map) {
     if (!empty($map['enabled']) && strtoupper((string) $map['callsign']) === $peer) {
-        $maps[] = array_intersect_key($map, array_flip(['callsign','address','protocol','port']));
+        $maps[] = array_intersect_key($map, array_flip(['callsign','address','protocol','port','source_port']));
     }
 }
 $cards = [];
@@ -42,6 +42,7 @@ echo wp_json_encode([
     'nodecall' => $config['nodecall'] ?? '',
     'bbs_destination' => $config['bbs_appl_call'] ?? '',
     'maps' => $maps, 'cards' => $cards,
+    'udp_listeners' => array_values(array_map(static function ($row) { return (int) ($row['port'] ?? 0); }, $config['port1']['udp_ports'] ?? [])),
     'status_peer' => $status['partners'][$call]['peer'] ?? null,
     'next_poll' => $status['partners'][$call]['next_poll'] ?? null,
 ], JSON_THROW_ON_ERROR);
@@ -93,8 +94,17 @@ def settings(args, argv, worker):
     if len(config["maps"]) != 1 or len(config["cards"]) != 1:
         raise ValueError("Expected exactly one enabled MAP for --peer and one enabled card for --partner")
     row, card = config["maps"][0], config["cards"][0]
-    if str(row.get("protocol", "")).strip():
-        raise ValueError("This capture is for raw AX/IP MAPs only")
+    protocol = str(row.get("protocol", "")).strip().upper()
+    if protocol not in ("", "UDP"):
+        raise ValueError("This capture supports raw AX/IP and AX/UDP MAPs")
+    if protocol == "UDP":
+        ports = {int(port or 0) for port in (*config["udp_listeners"], row.get("port"), row.get("source_port"))}
+        ports = sorted(port for port in ports if 0 < port <= 65535)
+        if not ports:
+            raise ValueError("No UDP port found for the MAP or local listener")
+        config["capture_filter_transport"] = "udp and (" + " or ".join(f"port {port}" for port in ports) + ")"
+    else:
+        config["capture_filter_transport"] = "ip proto 93"
     if not all(card.get(key) in (True, 1, "1") for key in ("netrom_mailbox", "request_reverse", "fbb_blocked")):
         raise ValueError("The enabled card must use NET/ROM mailbox, reverse polling, and blocked FBB")
     if config["status_peer"] and config["status_peer"] != args.peer:
@@ -142,9 +152,9 @@ def watch(log, events, peer, capture, deadline):
     return outcome
 
 
-def main():
+def main(default_peer="N2NOV-7"):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--peer", default="N2NOV-7", type=str.upper, help="Enabled raw AX/IP MAP callsign")
+    parser.add_argument("--peer", default=default_peer, type=str.upper, help="Enabled AX/IP or AX/UDP MAP callsign")
     parser.add_argument("--partner", type=str.upper, help="Forwarding card identity (defaults to base MAP call)")
     parser.add_argument("--unit", default="cm-fido-axip.service")
     parser.add_argument("--wp-path", help="WordPress root when it cannot be inferred from the worker")
@@ -174,7 +184,7 @@ def main():
         log.seek(0, os.SEEK_END)
         capture = subprocess.Popen([dump, "-i", "any", "-nn", "-s", "0", "-U", "-c", "20000",
                                     "-w", str(directory / "reverse-poll.pcap"),
-                                    f"ip proto 93 and ({host_filter})"],
+                                    f"{config['capture_filter_transport']} and ({host_filter})"],
                                    stdout=subprocess.DEVNULL, stderr=diagnostics)
         try:
             outcome = watch(log, directory / "peer-events.jsonl", args.peer, capture,
