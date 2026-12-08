@@ -993,7 +993,8 @@ function cm_fido_axip_run(array $options): int
         $log_link_event,
         static function (string $peer_call) use ($fbb_receiver): void {
             $fbb_receiver->beginFbbConversation($peer_call);
-        }
+        },
+        [$fbb_receiver, 'onLinkConnected']
     );
     $forwarding_routes = class_exists('CM_FIDO_Packet_Mail_Settings')
         ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes()
@@ -1170,8 +1171,13 @@ function cm_fido_axip_run(array $options): int
                         };
                     }
                     $open_forwarding = null;
-                    if ($verified_map && $frame['destination'] === ($packet_config['bbs_appl_call'] ?? '')
-                        && (((int) $frame['control'] & 0xEF) === 0x2F)) {
+                    $bbs_connect = $frame['destination'] === ($packet_config['bbs_appl_call'] ?? '')
+                        && (((int) $frame['control'] & 0xEF) === 0x2F);
+                    if ($bbs_connect) {
+                        $base_event['peer'] = $callsign ?? $source_call;
+                        $base_event['destination'] = $frame['destination'];
+                    }
+                    if ($verified_map && $bbs_connect) {
                         $route = CM_FIDO_AXIP_Inbound_FBB::eligibleRoute($callsign, $forwarding_routes);
                         if ($route !== null) {
                             $existing_source = $application_login->forwardingPeers()[$callsign] ?? $source_call;
@@ -1196,8 +1202,20 @@ function cm_fido_axip_run(array $options): int
                             };
                         }
                     }
-                    $application_login->handle($frame, $verified_map ? [] : $peers, $listener['socket'] ?? null,
+                    $accepted = $application_login->handle($frame, $verified_map ? [] : $peers, $listener['socket'] ?? null,
                         $remote, $remote_address, false, $reply, $open_forwarding);
+                    if ($bbs_connect) {
+                        $log_link_event([
+                            'event' => 'packet_bbs_inbound_dispatch',
+                            'peer' => $callsign ?? $source_call,
+                            'source_callsign' => $source_call,
+                            'destination' => $frame['destination'],
+                            'transport' => $transport,
+                            'verified_map' => $verified_map,
+                            'handler' => $open_forwarding !== null ? 'fbb' : 'interactive',
+                            'accepted' => $accepted,
+                        ]);
+                    }
                     if ($options['once']) {
                         $application_login->tick();
                         break 2;

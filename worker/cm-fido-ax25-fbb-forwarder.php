@@ -16,16 +16,18 @@ final class CM_FIDO_AX25_FBB_Forwarder
     private $sendText;
     private $log;
     private $prepareIncoming;
+    private $abandonIncoming;
     private array $pollDeferrals = [];
     private array $netrom = [];
     private int $netromId = 0;
 
-    public function __construct(string $bbsCall, callable $sendText, callable $log, ?callable $prepareIncoming = null)
+    public function __construct(string $bbsCall, callable $sendText, callable $log, ?callable $prepareIncoming = null, ?callable $abandonIncoming = null)
     {
         $this->bbsCall = strtoupper(trim($bbsCall));
         $this->sendText = $sendText;
         $this->log = $log;
         $this->prepareIncoming = $prepareIncoming;
+        $this->abandonIncoming = $abandonIncoming;
         $this->encoder = new CM_FIDO_FBB_Encoder();
         $saved = get_option('cm_fido_packet_forwarding_runtime', []);
         $this->lastAttempt = is_array($saved) ? $saved : [];
@@ -417,12 +419,12 @@ final class CM_FIDO_AX25_FBB_Forwarder
             if (is_callable($this->prepareIncoming)) {
                 ($this->prepareIncoming)($peer);
             }
+            $state['phase'] = 'reverse_receive';
             if (!(($this->sendText)($peer, "FF\r"))) {
                 $this->fail($peer, 'reverse_request_send_failed');
                 return;
             }
             $state['reverse_buffer'] = '';
-            $state['phase'] = 'reverse_receive';
             ($this->log)(['event' => 'packet_fbb_reverse_requested', 'peer' => $peer]);
             return;
         }
@@ -806,8 +808,11 @@ final class CM_FIDO_AX25_FBB_Forwarder
             global $wpdb;
             $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), ['state' => 'ready_route', 'state_detail' => 'fbb_' . $reason, 'updated_at' => current_time('mysql', true)], ['id' => (int) $state['message']->id, 'state' => 'in_transfer']);
         }
-        ($this->log)(['event' => 'packet_fbb_outbound_session_failed', 'peer' => $peer, 'reason' => $reason]);
         unset($this->sessions[$peer]);
+        if (($state['phase'] ?? '') === 'reverse_receive' && is_callable($this->abandonIncoming)) {
+            ($this->abandonIncoming)($peer);
+        }
+        ($this->log)(['event' => 'packet_fbb_outbound_session_failed', 'peer' => $peer, 'reason' => $reason]);
     }
 
     private function withinTimes(string $windows, int $timestamp): bool
