@@ -360,7 +360,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 }
                 $state['mode'] = $mode;
                 $flags = $mode === 'FC' ? 'B2F' : 'B1F';
-                $sid = '[CMFIDO-' . CM_FIDO_VERSION . '-' . $flags . '$]';
+                $sid = '[CMFIDO-' . CM_FIDO_VERSION . '-' . $flags . ']';
                 if (!(($this->sendText)($peer, $sid . "\r"))) {
                     unset($state);
                     $this->fail($peer, 'sid_send_failed');
