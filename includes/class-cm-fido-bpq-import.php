@@ -20,6 +20,7 @@ final class CM_FIDO_BPQ_Import
         add_action('admin_post_cm_fido_bpq_import_users', [self::class, 'import_users']);
         add_action('admin_post_cm_fido_bpq_import_forwarding', [self::class, 'import_forwarding']);
         add_action('admin_post_cm_fido_bpq_save_identity', [self::class, 'save_identity']);
+        add_action('admin_post_cm_fido_create_packet_user', [self::class, 'create_identity']);
     }
 
     public static function maybe_install(): void
@@ -274,6 +275,7 @@ final class CM_FIDO_BPQ_Import
             self::render_identity_editor($edit_id);
             return;
         }
+        self::render_new_identity();
         global $wpdb;
         $user_count = (int) $wpdb->get_var('SELECT COUNT(*) FROM ' . self::users_table());
         $partners = get_option(self::FORWARDING_OPTION, []);
@@ -290,7 +292,7 @@ final class CM_FIDO_BPQ_Import
         echo '</section>';
         if ($user_count > 0) {
             $identities = $wpdb->get_results('SELECT id,callsign,full_name,home_bbs,qra,postal_code,source_flags,approved,stats_total,stats_last,wordpress_user_id,imported_at,updated_at FROM ' . self::users_table() . ' ORDER BY callsign_key ASC LIMIT 5000');
-            echo '<h2>' . esc_html__('Imported BPQ Packet Identities', 'cm-fido') . '</h2><table class="widefat striped"><thead><tr>';
+            echo '<h2>' . esc_html__('Packet-only and imported BPQ identities', 'cm-fido') . '</h2><table class="widefat striped"><thead><tr>';
             foreach (['Callsign','Name','Home BBS','QRA','ZIP / Postal Code','BPQ Flags','WordPress Account','Details'] as $heading) {
                 echo '<th>' . esc_html__($heading, 'cm-fido') . '</th>';
             }
@@ -306,14 +308,14 @@ final class CM_FIDO_BPQ_Import
                     if ($enabled) { $active_flags[] = $label; }
                 }
                 $edit_url = add_query_arg(['page' => 'cm-fido-packet-users', 'edit_bpq' => (int) $identity->id], admin_url('admin.php'));
-                echo '<tr><td><strong>' . esc_html((string) $identity->callsign) . '</strong><br /><a href="' . esc_url($edit_url) . '">' . esc_html__('Edit imported record', 'cm-fido') . '</a></td><td>' . esc_html((string) $identity->full_name) . '</td><td>' . esc_html((string) $identity->home_bbs) . '</td><td>' . esc_html((string) $identity->qra) . '</td><td>' . esc_html((string) $identity->postal_code) . '</td><td>' . esc_html($identity->source_flags === null ? '—' : (string) $identity->source_flags) . '</td><td>';
+                echo '<tr><td><strong>' . esc_html((string) $identity->callsign) . '</strong><br /><a href="' . esc_url($edit_url) . '">' . esc_html__('Edit packet identity', 'cm-fido') . '</a></td><td>' . esc_html((string) $identity->full_name) . '</td><td>' . esc_html((string) $identity->home_bbs) . '</td><td>' . esc_html((string) $identity->qra) . '</td><td>' . esc_html((string) $identity->postal_code) . '</td><td>' . esc_html($identity->source_flags === null ? '—' : (string) $identity->source_flags) . '</td><td>';
                 if ($account) {
                     echo '<a href="' . esc_url(get_edit_user_link($linked)) . '">' . esc_html($account->user_login) . '</a>';
                 } else {
                     echo esc_html($linked ? __('Deleted account', 'cm-fido') : __('Unlinked', 'cm-fido'));
                 }
                 echo '</td><td><details><summary>' . esc_html__('View details', 'cm-fido') . '</summary><dl>';
-                echo '<dt>' . esc_html__('BPQ approval', 'cm-fido') . '</dt><dd>' . esc_html(!empty($identity->approved) ? __('Approved imported identity', 'cm-fido') : __('Not approved', 'cm-fido')) . '</dd>';
+                echo '<dt>' . esc_html__('Packet identity approval', 'cm-fido') . '</dt><dd>' . esc_html(!empty($identity->approved) ? __('Approved packet identity', 'cm-fido') : __('Not approved', 'cm-fido')) . '</dd>';
                 echo '<dt>' . esc_html__('Decoded BPQ flags', 'cm-fido') . '</dt><dd>' . esc_html($active_flags ? implode(', ', $active_flags) : __('No flags set', 'cm-fido')) . '</dd>';
                 echo '<dt>' . esc_html__('Total statistics', 'cm-fido') . '</dt><dd>' . esc_html((string) ($identity->stats_total ?? '')) . '</dd>';
                 echo '<dt>' . esc_html__('Last session statistics', 'cm-fido') . '</dt><dd>' . esc_html((string) ($identity->stats_last ?? '')) . '</dd>';
@@ -323,6 +325,81 @@ final class CM_FIDO_BPQ_Import
             }
             echo '</tbody></table>';
         }
+    }
+
+    private static function render_new_identity(): void
+    {
+        echo '<details class="postbox" style="padding:1rem;margin:1rem 0"><summary><strong>'
+            . esc_html__('New Packet User', 'cm-fido') . '</strong></summary>';
+        echo '<p>' . esc_html__('Create a packet terminal account with a callsign and password. A WordPress account is optional and can be linked later.', 'cm-fido') . '</p>';
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+        echo '<input type="hidden" name="action" value="cm_fido_create_packet_user" />';
+        wp_nonce_field('cm_fido_create_packet_user');
+        echo '<table class="form-table" role="presentation"><tbody>';
+        self::editor_text_row('callsign', __('Callsign', 'cm-fido'), '', 16);
+        self::editor_text_row('full_name', __('Name', 'cm-fido'), '', 128);
+        self::editor_text_row('home_bbs', __('Home BBS', 'cm-fido'), '', 128);
+        self::editor_text_row('qra', __('QRA / Grid', 'cm-fido'), '', 16);
+        self::editor_text_row('postal_code', __('ZIP / Postal Code', 'cm-fido'), '', 32);
+        echo '<tr><th scope="row"><label for="cm-fido-new-packet-password">' . esc_html__('Packet password', 'cm-fido')
+            . '</label></th><td><input type="password" id="cm-fido-new-packet-password" name="packet_password" autocomplete="new-password" minlength="8" maxlength="128" required /></td></tr>';
+        echo '</tbody></table>';
+        submit_button(__('Create packet user', 'cm-fido'));
+        echo '</form></details>';
+    }
+
+    public static function create_identity(): void
+    {
+        self::require_admin();
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+            wp_die(esc_html__('Use the New Packet User form.', 'cm-fido'), '', ['response' => 405]);
+        }
+        check_admin_referer('cm_fido_create_packet_user');
+
+        $call = strtoupper(trim((string) wp_unslash($_POST['callsign'] ?? '')));
+        $name = self::limit_text((string) wp_unslash($_POST['full_name'] ?? ''), 128);
+        $password = (string) wp_unslash($_POST['packet_password'] ?? '');
+        if (!preg_match('/^(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*[0-9])[A-Z0-9]{3,6}$/D', $call) || $name === ''
+            || strlen($password) < 8 || strlen($password) > 128 || trim($password) !== $password
+            || preg_match('/[^ -~]/', $password)) {
+            wp_die(esc_html__('Enter a base callsign, a name, and a packet password of 8–128 printable characters without surrounding spaces.', 'cm-fido'),
+                '', ['response' => 400, 'back_link' => true]);
+        }
+        $key = self::encryption_key();
+        if ($key === null) {
+            wp_die(esc_html__('Packet password encryption is unavailable. The user was not created.', 'cm-fido'), '', ['response' => 500]);
+        }
+
+        global $wpdb;
+        $claims = $wpdb->prefix . 'cm_fido_packet_callsigns';
+        $claim = $wpdb->get_var($wpdb->prepare("SELECT id FROM {$claims} WHERE callsign_key=%s LIMIT 1", $call));
+        if ($wpdb->last_error !== '') {
+            wp_die(esc_html__('Could not verify the packet callsign.', 'cm-fido'), '', ['response' => 500]);
+        }
+        if ($claim !== null || get_user_by('login', $call) || self::find_identity($call)) {
+            wp_die(esc_html__('That callsign is already in use or awaiting review. Open the existing user record instead.', 'cm-fido'),
+                '', ['response' => 409, 'back_link' => true]);
+        }
+        $now = current_time('mysql', true);
+        $inserted = $wpdb->insert(self::users_table(), [
+            'callsign' => $call,
+            'callsign_key' => $call,
+            'full_name' => $name,
+            'home_bbs' => strtoupper(self::limit_text((string) wp_unslash($_POST['home_bbs'] ?? ''), 128)),
+            'qra' => strtoupper(self::limit_text((string) wp_unslash($_POST['qra'] ?? ''), 16)),
+            'postal_code' => self::limit_text((string) wp_unslash($_POST['postal_code'] ?? ''), 32),
+            'bpq_password_cipher' => self::encrypt_password($password, $key),
+            'source_flags' => 0x40000,
+            'approved' => 1,
+            'wordpress_user_id' => null,
+            'imported_at' => $now,
+            'updated_at' => $now,
+        ]);
+        if ($inserted !== 1) {
+            wp_die(esc_html__('Could not create the packet user. Check that the callsign is still available.', 'cm-fido'),
+                '', ['response' => 409, 'back_link' => true]);
+        }
+        self::redirect_identity_editor((int) $wpdb->insert_id, '1');
     }
 
     private static function render_identity_editor(int $identity_id): void
@@ -350,9 +427,9 @@ final class CM_FIDO_BPQ_Import
         $notice = sanitize_key((string) ($_GET['bpq_saved'] ?? ''));
         $back_url = admin_url('admin.php?page=cm-fido-packet-users');
         echo '<section class="postbox" style="padding:1rem;margin:1rem 0">';
-        echo '<h2>' . esc_html(sprintf(__('Edit imported BPQ user: %s', 'cm-fido'), (string) $identity->callsign)) . '</h2>';
+        echo '<h2>' . esc_html(sprintf(__('Edit packet identity: %s', 'cm-fido'), (string) $identity->callsign)) . '</h2>';
         if ($notice === '1') {
-            echo '<div class="notice notice-success inline"><p>' . esc_html__('Imported BPQ user changes saved.', 'cm-fido') . '</p></div>';
+            echo '<div class="notice notice-success inline"><p>' . esc_html__('Packet identity saved.', 'cm-fido') . '</p></div>';
         } elseif ($notice === 'error') {
             echo '<div class="notice notice-error inline"><p>' . esc_html__('The imported BPQ user could not be saved. Check the callsign, account link, and field values.', 'cm-fido') . '</p></div>';
         }
@@ -386,9 +463,9 @@ final class CM_FIDO_BPQ_Import
             echo '<option value="' . esc_attr((string) $value) . '"' . selected($selected_user_id, $value, false) . (is_object($other) ? ' disabled="disabled"' : '') . '>' . esc_html($label) . '</option>';
         }
         echo '</select><p class="description">' . esc_html__('Only one imported BPQ identity can be linked to each WordPress account.', 'cm-fido') . '</p></td></tr>';
-        echo '<tr><th scope="row">' . esc_html__('Imported identity approval', 'cm-fido') . '</th><td><label><input type="checkbox" name="approved" value="1"' . checked(!empty($identity->approved), true, false) . ' /> ' . esc_html__('Approved for future packet login', 'cm-fido') . '</label></td></tr>';
+        echo '<tr><th scope="row">' . esc_html__('Packet identity approval', 'cm-fido') . '</th><td><label><input type="checkbox" name="approved" value="1"' . checked(!empty($identity->approved), true, false) . ' /> ' . esc_html__('Approved for packet login', 'cm-fido') . '</label></td></tr>';
         echo '</tbody></table>';
-        submit_button(__('Save imported user', 'cm-fido'));
+        submit_button(__('Save packet identity', 'cm-fido'));
         echo '</form>';
         CM_FIDO_Winlink::renderAccount((string) $identity->callsign);
         echo '<p><a href="' . esc_url($back_url) . '">← ' . esc_html__('Back to Packet Users', 'cm-fido') . '</a></p></section>';

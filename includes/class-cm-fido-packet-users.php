@@ -1248,7 +1248,7 @@ final class CM_FIDO_Packet_Users
         global $wpdb;
         $profiles = $wpdb->get_results('SELECT * FROM ' . self::profiles_table() . ' ORDER BY submitted_at DESC,id DESC LIMIT 100');
         echo '<div class="wrap"><h1>' . esc_html__('Packet Users', 'cm-fido') . '</h1>';
-        echo '<p>' . esc_html__('WordPress accounts remain the web login authority. Imported BPQ packet passwords are encrypted for future packet login and account ownership checks. The BBS, SYSOP, exclusion, and forwarding flags are administrator-controlled.', 'cm-fido') . '</p>';
+        echo '<p>' . esc_html__('WordPress accounts handle web login. Packet-only and imported BPQ identities can sign in at the packet terminal. The BBS, SYSOP, exclusion, and forwarding flags are administrator-controlled.', 'cm-fido') . '</p>';
         if (class_exists('CM_FIDO_BPQ_Import')) {
             CM_FIDO_BPQ_Import::render_admin_panel();
             if (CM_FIDO_BPQ_Import::is_editing_identity()) {
