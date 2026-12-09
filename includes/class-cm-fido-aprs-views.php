@@ -27,6 +27,7 @@ final class CM_FIDO_APRS_Views
             'objects' => __('Objects', 'cm-fido'),
             'weather' => __('Weather', 'cm-fido'),
             'activity' => __('Packet activity', 'cm-fido'),
+            'messages' => __('Messages', 'cm-fido'),
         ];
     }
 
@@ -77,7 +78,7 @@ final class CM_FIDO_APRS_Views
     public static function render(string $view, ?object $station): void
     {
         $labels = self::labels();
-        $label = $view === 'station' ? ($station->source_call ?? __('Station unavailable', 'cm-fido')) : ($labels[$view] ?? 'APRS');
+        $label = $view === 'station' ? ($station->source_call ?? __('Station unavailable', 'cm-fido')) : ($labels[CM_FIDO_APRS_Message_Pages::is_message_view($view) ? 'messages' : $view] ?? 'APRS');
         echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' .
             esc_url($view === '' ? home_url('/cm-fido/') : CM_FIDO_APRS::url()) . '">← ' .
             esc_html($view === '' ? __('BBS home', 'cm-fido') : __('APRS dashboard', 'cm-fido')) . '</a><h1>' . esc_html($label) . '</h1></header>';
@@ -87,6 +88,10 @@ final class CM_FIDO_APRS_Views
                 ($view === $key ? ' aria-current="page"' : '') . '>' . esc_html($name) . '</a> ';
         }
         echo '</nav>';
+        if (CM_FIDO_APRS_Message_Pages::is_message_view($view)) {
+            CM_FIDO_APRS_Message_Pages::render($view, (string) get_query_var('cm_fido_aprs_call'));
+            return;
+        }
         switch ($view) {
             case 'map':
                 self::map();

@@ -11,8 +11,8 @@ final class CM_FIDO_APRS
     private const GROUP = 'cm_fido_aprs';
     private const SCHEMA_OPTION = 'cm_fido_aprs_schema';
     private const ROUTE_OPTION = 'cm_fido_aprs_routes';
-    private const SCHEMA_VERSION = '2';
-    private const ROUTE_VERSION = '2';
+    private const SCHEMA_VERSION = '3';
+    private const ROUTE_VERSION = '3';
     private const RETENTION = 'cm_fido_aprs_prune_packets';
 
     public static function init(): void
@@ -24,6 +24,7 @@ final class CM_FIDO_APRS
         add_action('admin_init', [self::class, 'register_settings']);
         add_action('template_redirect', [self::class, 'page'], 8);
         add_action(self::RETENTION, [self::class, 'prune_packets']);
+        CM_FIDO_APRS_Message_Pages::init();
     }
 
     public static function settings(): array
@@ -39,7 +40,7 @@ final class CM_FIDO_APRS
             'weather_longitude' => '',
             'weather_interval' => 30,
             'weather_ports' => [],
-        ], (array) get_option(self::OPTION_NAME, []));
+        ] + CM_FIDO_APRS_TX_Settings::defaults(), (array) get_option(self::OPTION_NAME, []));
     }
 
     public static function enabled(): bool
@@ -57,6 +58,7 @@ final class CM_FIDO_APRS
     {
         add_rewrite_rule('^cm-fido/aprs/?$', 'index.php?cm_fido_route=aprs', 'top');
         CM_FIDO_APRS_Views::routes();
+        CM_FIDO_APRS_Message_Pages::routes();
     }
 
     public static function upgrade(): void
@@ -90,6 +92,9 @@ final class CM_FIDO_APRS
                 break;
             }
         }
+        $messages = CM_FIDO_APRS_Messages::table();
+        $wpdb->query($wpdb->prepare("DELETE FROM {$messages} WHERE created_at < %d ORDER BY created_at,id LIMIT 1000",
+            time() - $days * DAY_IN_SECONDS));
     }
 
     public static function station_table(): string
@@ -157,9 +162,12 @@ final class CM_FIDO_APRS
             KEY port_history (port,received_at,id),
             KEY received (received_at,id)
         ) {$collate};");
+        CM_FIDO_APRS_Messages::install($collate);
+        $messages = CM_FIDO_APRS_Messages::table();
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($stations))) === $stations
             && $wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM {$stations} LIKE %s", $wpdb->esc_like('position_at'))) === 'position_at'
-            && $wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM {$packets} LIKE %s", $wpdb->esc_like('decoded_fields'))) === 'decoded_fields') {
+            && $wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM {$packets} LIKE %s", $wpdb->esc_like('decoded_fields'))) === 'decoded_fields'
+            && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($messages))) === $messages) {
             update_option(self::SCHEMA_OPTION, self::SCHEMA_VERSION, false);
         }
     }
@@ -191,6 +199,16 @@ final class CM_FIDO_APRS
         return array_keys(array_intersect_key(array_filter(self::ports(), static function (array $port): bool {
             return $port['enabled'];
         }), array_fill_keys(array_map('intval', (array) self::settings()['receive_ports']), true)));
+    }
+
+    public static function transmit_ports(): array
+    {
+        return self::enabled() ? array_keys(array_filter(self::ports(), static fn(array $port): bool => $port['transmit'])) : [];
+    }
+
+    public static function message_ports(): array
+    {
+        return array_values(array_intersect(self::transmit_ports(), self::receive_ports(), array_map('intval', (array) self::settings()['message_ports'])));
     }
 
     public static function weather_ports(): array
@@ -255,6 +273,11 @@ final class CM_FIDO_APRS
             add_settings_error(self::OPTION_NAME, 'bad_weather', __('Weather transmission requires an absolute local file path, valid decimal coordinates, a selected transmit port, and a 5–1440 minute interval.', 'cm-fido'));
             return $saved;
         }
+        $transmit = CM_FIDO_APRS_TX_Settings::sanitize($input, self::ports());
+        if ($transmit === null) {
+            add_settings_error(self::OPTION_NAME, 'bad_beacon', __('Check the station beacon coordinates, symbol, comment, port intervals, and digipeater paths.', 'cm-fido'));
+            return $saved;
+        }
         return [
             'enabled' => empty($input['enabled']) ? 0 : 1,
             'callsign' => preg_replace('/-0$/D', '', $call),
@@ -266,7 +289,7 @@ final class CM_FIDO_APRS
             'weather_longitude' => $lon,
             'weather_interval' => $interval,
             'weather_ports' => $ports,
-        ];
+        ] + $transmit;
     }
 
     public static function menu(): void
@@ -332,6 +355,7 @@ final class CM_FIDO_APRS
                         </p>
                     <?php endforeach; ?>
                 </fieldset>
+                <?php CM_FIDO_APRS_TX_Settings::render($settings, self::ports()); ?>
                 <?php submit_button(); ?>
             </form>
         </div>

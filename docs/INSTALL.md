@@ -442,6 +442,33 @@ active. Restart `cm-fido-kiss` or `cm-fido-axip` after changing settings.
 Updates written to the designated weather file are read at each interval.
 The successful queue event is `packet_aprs_weather_sent`.
 
+### APRS station beacons and messaging
+
+Under **CM-FidoPacket → APRS → Station beaconing**, enter the fixed station
+coordinates, a two-character APRS symbol (for example `/>`), and an optional
+ASCII comment. Enable the station beacon on each intended transmit port
+and give each port its own interval and optional comma-separated digipeater
+path. Then select **Transmit station position beacons**. Beacons use the
+configured APRS callsign or NODECALL and are independent of the weather
+file schedule.
+
+Select **APRS messaging** and **Receive ports** for each messaging port.
+Signed-in users with an approved linked packet profile and **Permit Email**
+can use **APRS → Messages** to view their inbox, sent status, and conversations
+or compose a direct message of up to 67 printable ASCII characters.
+Messages use the sender's approved packet callsign. Classic numbered
+APRS messages are acknowledged, duplicates collapse in the inbox, and
+outbound messages are attempted up to four times. **Acknowledged** and
+**Rejected by recipient** come from the matching over-the-air response.
+
+Port 1 sends new APRS messages and station beacons to enabled broadcast
+MAPs. A Port 1 message acknowledgment goes back to the receiving MAP.
+KISS messaging is direct on the selected port. Listen-only ports can
+receive messages but cannot acknowledge or transmit them. A disconnected
+modem leaves pending messages queued until the port recovers or the
+message expires. Restart `cm-fido-axip` or `cm-fido-kiss` after changing
+these settings.
+
 ### Mail For beacons and reverse polls
 
 Enable **Send Mail For on Port 1** in Packet Mail to send BPQ-compatible

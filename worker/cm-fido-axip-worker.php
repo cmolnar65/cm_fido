@@ -20,6 +20,7 @@ const CM_FIDO_AXIP_SPOOL_CLEANUP_INTERVAL = 900;
 require_once __DIR__ . '/class-cm-fido-mail-for.php';
 require_once __DIR__ . '/class-cm-fido-aprs-receiver.php';
 require_once __DIR__ . '/class-cm-fido-aprs-weather.php';
+require_once __DIR__ . '/class-cm-fido-aprs-messenger.php';
 require_once dirname(__DIR__) . '/includes/class-cm-fido-axip-spool-control.php';
 require_once __DIR__ . '/class-cm-fido-file-retention.php';
 require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
@@ -966,6 +967,21 @@ function cm_fido_axip_run(array $options): int
     };
     $aprs = new CM_FIDO_APRS_Receiver($log_link_event);
     $aprs_weather = CM_FIDO_APRS_Weather::configured((string) $config['nodecall']);
+    $aprs_transmit = CM_FIDO_APRS_Transmit::configured((string) $config['nodecall']);
+    $aprs_messages = new CM_FIDO_APRS_Messenger();
+    $send_aprs = static function (string $frame, string $mapPeer = '') use (&$peers, &$stopped_maps, &$port_stopped, $send_link_frame): bool {
+        if ($port_stopped) {
+            return false;
+        }
+        $datagram = $frame . pack('v', (~cm_fido_axip_crc($frame)) & 0xffff);
+        $sent = false;
+        foreach (array_diff_key($peers, $stopped_maps) as $peer => $map) {
+            if (($mapPeer === '' && !empty($map['broadcast'])) || ($mapPeer !== '' && $peer === $mapPeer)) {
+                $sent = $send_link_frame((string) $peer, $datagram) || $sent;
+            }
+        }
+        return $sent;
+    };
     $transit = !empty($config['netrom_transit']) ? new CM_FIDO_NETROM_Transit(
         (string) $config['nodecall'], (string) ($config['nodealias'] ?? ''), !empty($config['prefer_inp3_routes']), $log_link_event
     ) : null;
@@ -1450,7 +1466,7 @@ function cm_fido_axip_run(array $options): int
                     $event['map_endpoint_updated'] = true;
                 }
                 cm_fido_axip_log($event, $log_path, $options['syslog']);
-                $aprs_handled = $aprs->receive(1, $frame);
+                $aprs_handled = $aprs_messages->receive(1, $frame, (string) $callsign) || $aprs->receive(1, $frame);
                 $nodes_offset = (int) $frame['address_count'] * 7;
                 $nodes_poll = $frame['destination'] === 'NODES'
                     && strlen($frame['frame'] ?? '') === $nodes_offset + 9
@@ -1982,14 +1998,14 @@ function cm_fido_axip_run(array $options): int
         }
         if (!$port_stopped) {
             $weather_frame = $aprs_weather->frame(1, 240, $now);
-            if ($weather_frame !== null) {
-                $datagram = $weather_frame . pack('v', (~cm_fido_axip_crc($weather_frame)) & 0xffff);
-                foreach (array_diff_key($peers, $stopped_maps) as $peer => $map) {
-                    if (!empty($map['broadcast']) && $send_link_frame((string) $peer, $datagram)) {
-                        $log_link_event(['event' => 'packet_aprs_weather_sent', 'port' => 1, 'peer' => (string) $peer]);
-                    }
-                }
+            if ($weather_frame !== null && $send_aprs($weather_frame)) {
+                $log_link_event(['event' => 'packet_aprs_weather_sent', 'port' => 1]);
             }
+            $beacon = $aprs_transmit->beacon(1, 240, $now);
+            if ($beacon !== null && $send_aprs($beacon)) {
+                $log_link_event(['event' => 'packet_aprs_beacon_sent', 'port' => 1]);
+            }
+            $aprs_messages->tick(1, 240, $send_aprs, $now);
         }
         $tick = intdiv($now, 10);
         if ($tick > $last_maintenance_tick) {

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/cm-fido-ax25-frame.php';
+require_once __DIR__ . '/class-cm-fido-aprs-transmit.php';
 require_once __DIR__ . '/class-cm-fido-aprs-decoder.php';
 
 /** Read a regular weather file and build opted-in APRS UI beacons. */
@@ -53,30 +53,18 @@ final class CM_FIDO_APRS_Weather
             return null;
         }
         $body = self::weather_body($contents);
-        $lat = self::coordinate((string) $this->settings['weather_latitude'], 90, 'N', 'S');
-        $lon = self::coordinate((string) $this->settings['weather_longitude'], 180, 'E', 'W');
+        $lat = CM_FIDO_APRS_Transmit::coordinate((string) $this->settings['weather_latitude'], 90, 'N', 'S');
+        $lon = CM_FIDO_APRS_Transmit::coordinate((string) $this->settings['weather_longitude'], 180, 'E', 'W');
         if ($body === null || $lat === null || $lon === null) {
             return null;
         }
         $payload = '@' . gmdate('dHi', $stat['mtime']) . 'z' . $lat . '/' . $lon . '_' . $body;
-        if (strlen($payload) > min(240, $limit)) {
+        $frame = CM_FIDO_APRS_Transmit::frame($this->source, $payload, $limit);
+        if ($frame === null) {
             return null;
         }
-        $frame = cm_fido_ax25_encode_address('APRS', false, true) . cm_fido_ax25_encode_address($this->source, true) . "\x03\xF0" . $payload;
         $decoded = CM_FIDO_APRS_Decoder::decode(cm_fido_ax25_inspect_frame($frame));
         return ($decoded['type'] ?? '') === 'weather' ? $frame : null;
-    }
-
-    private static function coordinate(string $value, int $maximum, string $positive, string $negative): ?string
-    {
-        if ($value === '' || !is_numeric($value) || abs((float) $value) > $maximum) {
-            return null;
-        }
-        $number = (float) $value;
-        $hundredths = (int) round(abs($number) * 6000);
-        return sprintf('%0' . ($maximum === 90 ? '2' : '3') . 'd%02d.%02d%s',
-            intdiv($hundredths, 6000), intdiv($hundredths % 6000, 100), $hundredths % 100,
-            $number < 0 ? $negative : $positive);
     }
 
     private static function weather_body(string $file): ?string

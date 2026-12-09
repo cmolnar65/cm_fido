@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/class-cm-fido-kiss-mail-poll.php';
 require_once __DIR__ . '/class-cm-fido-aprs-receiver.php';
 require_once __DIR__ . '/class-cm-fido-aprs-weather.php';
+require_once __DIR__ . '/class-cm-fido-aprs-messenger.php';
 require_once __DIR__ . '/class-cm-fido-kiss-tcp.php';
 require_once __DIR__ . '/class-cm-fido-kiss-ui.php';
 require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
@@ -166,6 +167,8 @@ function cm_fido_kiss_run(array $options): void
     $socketDirectory = realpath(CM_FIDO_KISS_Port_Status::socketDirectory($directory));
     $circuits = $transmit = $digipeat = $mailForPorts = $weatherPorts = [];
     $aprsWeather = CM_FIDO_APRS_Weather::configured($local);
+    $aprsTransmit = CM_FIDO_APRS_Transmit::configured($local);
+    $aprsMessages = new CM_FIDO_APRS_Messenger();
     $mailForSource = trim((string) ($packet['bbs_appl_call'] ?? '')) ?: $local;
     $forwardingRoutes = [];
     $nextForwardingRefresh = 0;
@@ -256,13 +259,15 @@ function cm_fido_kiss_run(array $options): void
     });
     $recentUi = [];
     $receive = static function (int $port, string $bytes) use ($directory, $local, &$ports, $circuits, $monitors,
-        $digipeat, $transmit, $aprs, &$recentUi, &$forwardingRoutes): void {
+        $digipeat, $transmit, $aprs, $aprsMessages, &$recentUi, &$forwardingRoutes): void {
         $frame = cm_fido_kiss_receive($directory, $ports, $port, $bytes);
         if ($frame === null) {
             return;
         }
         $monitors[$port]->record($frame, false);
-        $aprs->receive($port, $frame);
+        if (!$aprsMessages->receive($port, $frame)) {
+            $aprs->receive($port, $frame);
+        }
         if (isset($digipeat[$port])) {
             $policy = $digipeat[$port];
             $repeat = CM_FIDO_KISS_UI::repeat($frame, $local, $policy['mode']);
@@ -411,6 +416,11 @@ function cm_fido_kiss_run(array $options): void
                     if ($frame !== null && $transmit[$port]($frame)) {
                         cm_fido_kiss_log('packet_aprs_weather_sent', ['port' => $port]);
                     }
+                    $beacon = $aprsTransmit->beacon($port, $target['paclen'], $wall);
+                    if ($beacon !== null && $transmit[$port]($beacon)) {
+                        cm_fido_kiss_log('packet_aprs_beacon_sent', ['port' => $port]);
+                    }
+                    $aprsMessages->tick($port, $target['paclen'], $transmit[$port], $wall);
                 }
             }
             if ($now >= $nextStatus || $stop) {
