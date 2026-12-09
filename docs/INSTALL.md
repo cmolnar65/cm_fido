@@ -563,6 +563,32 @@ An approved BBS user with an enabled forwarding card and **FBB blocked mode** ca
 
 An accepted circuit sends the FBB SID and prompt and uses the card's existing receive negotiation, BID checks, and spool handling. The receive turn does not start a scheduled reverse poll. Check for `packet_fbb_inbound_mailbox_opened` with `transport:netrom`, followed by `packet_fbb_inbound_sid_negotiated` and, for mail accepted and saved, `packet_fbb_inbound_message_committed`. The peer must already be able to reach the chosen callsign over NET/ROM.
 
+### Outbound White Pages and transit updates
+
+In **CM-FidoPacket → Packet BBS Forwarding**, open the card for the peer
+that should carry the updates. Enter the receiving address under **White
+Pages destination**, such as `WP@BBS.#CO.USA.NOAM`, and enter the approved
+local profile callsigns to publish. The receiving BBS may differ from the
+carrying peer. Leave **Send White Pages updates** off while saving and
+checking **White Pages preview**. The preview uses saved fields and shows
+the wire records awaiting publication for that card. Enable sending after
+reviewing the batch.
+
+Fido sends Personal `WP Update` batches using the selected partner's normal
+forwarding schedule. It publishes the callsign and Home BBS. Name, postal
+code and QTH are sent as unknown. Tracking is per partner and destination.
+An unchanged record is skipped, and a second change on the same UTC day is
+deferred until a later day. The forwarding card displays the latest batch
+BID and queue status.
+
+Received updates are still learned locally, including updates in transit.
+A directed Personal WP message addressed elsewhere keeps its original
+destination and BID and follows normal AT and hierarchical route rules.
+The receiving peer and systems already present in its route history are
+excluded from onward delivery. A bulletin addressed to WP follows normal
+bulletin forwarding rules. Received directory records are excluded from
+locally generated batches.
+
 ### Per-station forwarding diagnostics
 
 In **Packet Mail → Port 1 → MAP entries**, check **Enable diagnostics** for

@@ -493,7 +493,7 @@ final class CM_FIDO_Packet_Mail_Settings
             'interval' => 3600, 'request_reverse' => 0, 'reverse_interval' => 2400,
             'send_new_without_poll' => 1, 'netrom_mailbox' => 0, 'fbb_blocked' => 1, 'max_block' => 1000,
             'personal_only' => 0, 'forward_received_bulletins' => 0, 'forward_nts' => 0, 'nts_pickup_only' => 0, 'delivery_retention_days' => '', 'allow_binary' => 1, 'use_b1' => 1, 'use_b2' => 1,
-            'ctrl_z' => 0, 'incoming_timeout' => 120,
+            'ctrl_z' => 0, 'incoming_timeout' => 120, 'wp_send' => 0, 'wp_destination' => '', 'wp_callsigns' => '',
         ];
     }
 
@@ -505,6 +505,10 @@ final class CM_FIDO_Packet_Mail_Settings
         echo '<table class="form-table" role="presentation"><tbody>';
         echo '<tr><th scope="row">' . esc_html__('TO', 'cm-fido') . '</th><td><code>' . esc_html((string) $row['to_call']) . '</code><p class="description">' . esc_html__('Derived from this approved packet callsign.', 'cm-fido') . '</p></td></tr>';
         self::forward_checkbox_row(__('Enable forwarding', 'cm-fido'), $base . '[enabled]', $row['enabled']);
+        self::forward_checkbox_row(__('Send White Pages updates', 'cm-fido'), $base . '[wp_send]', !empty($row['wp_send']));
+        echo '<tr><th scope="row"><label for="cm-fido-wp-' . esc_attr($id_key) . '">' . esc_html__('White Pages destination', 'cm-fido') . '</label></th><td><input class="regular-text" id="cm-fido-wp-' . esc_attr($id_key) . '" name="partner[wp_destination]" maxlength="43" value="' . esc_attr($row['wp_destination'] ?? '') . '" placeholder="WP@BBS.#CO.USA.NOAM"></td></tr>';
+        self::forward_textarea_row($partner_key, $base, 'wp_callsigns', __('Publish White Pages for these callsigns', 'cm-fido'), (string) ($row['wp_callsigns'] ?? ''), __('One approved local account callsign per line. Blank shares no profiles. Only callsign and Home BBS are published.', 'cm-fido'));
+        CM_FIDO_Packet_WP_Outbound::render_preview(array_replace($row, ['callsign' => $row['callsign'] ?? $row['to_call']]));
         $delivery_days = $row['delivery_retention_days'] ?? '';
         echo '<tr><th scope="row">' . esc_html__('Pending bulletin delivery age (days)', 'cm-fido') . '</th><td><input type="number" min="0" max="36500" name="'
             . esc_attr($base . '[delivery_retention_days]') . '" value="' . esc_attr((string) $delivery_days) . '"><p class="description">'
@@ -594,6 +598,15 @@ final class CM_FIDO_Packet_Mail_Settings
         foreach (['enabled','request_reverse','send_new_without_poll','netrom_mailbox','fbb_blocked','personal_only','forward_received_bulletins','forward_nts','nts_pickup_only','allow_binary','use_b1','use_b2','ctrl_z'] as $field) {
             $clean[$field] = self::checkbox_value($submitted[$field] ?? null);
         }
+        $clean['wp_send'] = self::checkbox_value($submitted['wp_send'] ?? null);
+        $destination = strtoupper(trim((string) ($submitted['wp_destination'] ?? '')));
+        $calls = CM_FIDO_Packet_WP_Outbound::callsigns(strtoupper((string) ($submitted['wp_callsigns'] ?? '')));
+        if ($calls === null || ($destination !== '' && CM_FIDO_Packet_WP_Outbound::destination($destination) === '')
+            || ($clean['wp_send'] && $destination === '')) {
+            return [];
+        }
+        $clean['wp_destination'] = $destination;
+        $clean['wp_callsigns'] = implode("\n", $calls);
         return $clean;
     }
 

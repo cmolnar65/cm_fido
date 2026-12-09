@@ -901,9 +901,10 @@ final class CM_FIDO_AX25_FBB_Receiver
         $privateUpdate = false;
         if ($whitePages && $type === 'P') {
             $packetSettings = get_option('cm_fido_packet_mail_config', []);
-            $local = explode('-', strtoupper((string) ($packetSettings['nodecall'] ?? '')), 2)[0];
+            $node = strtoupper((string) ($packetSettings['nodecall'] ?? ''));
+            $local = [explode('-', $node, 2)[0], $node, strtoupper((string) ($packetSettings['bbs_appl_call'] ?? ''))];
             $via = explode('.', strtoupper(trim((string) ($proposal['at'] ?? ''))), 2)[0];
-            $privateUpdate = $via === '' || $via === $local;
+            $privateUpdate = $via === '' || in_array($via, $local, true);
         }
         $existing = $wpdb->get_row($wpdb->prepare(
             'SELECT storage_type, storage_id, state, source_map_peer FROM ' . CM_FIDO_Packet_Bulletins::bids_table() . ' WHERE bid_key = %s',
@@ -933,7 +934,20 @@ final class CM_FIDO_AX25_FBB_Receiver
                 throw new RuntimeException('Could not begin FBB storage transaction.');
             }
             $wpCounts = $whitePages ? CM_FIDO_Packet_White_Pages::apply_message($body, $peerCall, $bidKey) : null;
-            if ($privateUpdate) {
+            $transitId = 0;
+            if ($whitePages && $type === 'P' && !$privateUpdate && class_exists('CM_FIDO_Packet_WP_Outbound')) {
+                $transitId = CM_FIDO_Packet_WP_Outbound::queue_transit($bidKey, (string) ($proposal['from'] ?? ''),
+                    strtoupper(trim((string) ($proposal['at'] ?? ''))), self::limit($subject, 255),
+                    $body, $peerCall, !empty($proposal['b2']) ? $rawMessage : '');
+                if ($transitId < 0) {
+                    throw new RuntimeException('White Pages transit queue write failed.');
+                }
+            }
+            if ($transitId > 0) {
+                $ok = 1;
+                $storageType = 'outgoing';
+                $state = 'queued';
+            } elseif ($privateUpdate) {
                 $ok = 1;
                 $storageType = 'white_pages';
                 $state = 'stored';
@@ -984,7 +998,7 @@ final class CM_FIDO_AX25_FBB_Receiver
                 $wpdb->query('ROLLBACK');
                 return false;
             }
-            $storageId = $privateUpdate ? 0 : (int) $wpdb->insert_id;
+            $storageId = $transitId > 0 ? $transitId : ($privateUpdate ? 0 : (int) $wpdb->insert_id);
             $updated = $wpdb->update(CM_FIDO_Packet_Bulletins::bids_table(), [
                 'message_type' => $type,
                 'storage_type' => $storageType,
@@ -1002,6 +1016,10 @@ final class CM_FIDO_AX25_FBB_Receiver
             ($this->log)(['event' => 'packet_fbb_inbound_message_committed', 'peer' => $peerCall]);
             if ($wpCounts !== null) {
                 ($this->log)(['event' => 'packet_white_pages_processed', 'peer' => $peerCall, 'bid' => $bidKey] + $wpCounts);
+            }
+            if ($transitId > 0) {
+                ($this->log)(['event' => 'packet_white_pages_transit_queued', 'peer' => $peerCall, 'bid' => $bidKey]);
+                return true;
             }
             if ($privateUpdate) {
                 return true;

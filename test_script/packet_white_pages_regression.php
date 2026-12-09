@@ -66,3 +66,64 @@ $counts = CM_FIDO_Packet_White_Pages::apply_message(
 );
 check_white_pages($counts === ['valid' => 1, 'malformed' => 1]
     && ($wpdb->records['MW5RRP']['home_bbs'] ?? '') === 'GB7CIP.#32.GBR.EURO', 'a valid record after a malformed line is applied');
+
+require_once dirname(__DIR__) . '/includes/class-cm-fido-packet-mail-settings.php';
+require_once dirname(__DIR__) . '/includes/class-cm-fido-packet-bulletins.php';
+require_once dirname(__DIR__) . '/includes/class-cm-fido-packet-wp-outbound.php';
+
+function get_option(string $option, $default = false)
+{
+    return $option === CM_FIDO_Packet_Mail_Settings::OPTION_NAME
+        ? ['nodecall' => 'KO4YAW-7', 'bbs_appl_call' => 'KO4YAW-1', 'h_route' => '#CO.USA.NOAM']
+        : $default;
+}
+
+$line = CM_FIDO_Packet_WP_Outbound::record('261208', 'K1ABC', 'KO4YAW.#CO.USA.NOAM');
+check_white_pages($line === 'On 261208 K1ABC/U @ KO4YAW.#CO.USA.NOAM zip ? ? ?',
+    'outbound records round-trip without optional profile data');
+
+$tag = CM_FIDO_Packet_WP_Outbound::PUBLISH . 'N2NOV';
+$destination = 'REMOTE.#NY.USA.NOAM';
+$partner = ['callsign' => 'N2NOV', 'enabled' => true, 'fbb_blocked' => true,
+    'wp_send' => true, 'wp_destination' => 'WP@' . $destination];
+$routes = [['callsign' => 'K9OTHER', 'enabled' => true, 'to_calls' => 'WP'], $partner];
+$route = CM_FIDO_Packet_Bulletins::resolve_outgoing_route('P', 'WP', $destination, '', $routes, $tag);
+check_white_pages($route['state'] === 'ready_route' && $route['route_peer'] === 'N2NOV',
+    'a generated batch is pinned to its authorized forwarding card');
+$routes[1]['wp_send'] = false;
+$route = CM_FIDO_Packet_Bulletins::resolve_outgoing_route('P', 'WP', $destination, '', $routes, $tag);
+check_white_pages($route['state'] === 'awaiting_route' && $route['route_peer'] === '',
+    'disabling publication on a card stops already queued batches from using any other card');
+
+$transit = CM_FIDO_Packet_WP_Outbound::TRANSIT;
+$routes = [
+    ['callsign' => 'K1IN', 'fbb_blocked' => true, 'enabled' => true, 'at_callsign' => 'REMOTE'],
+    ['callsign' => 'K2OUT', 'fbb_blocked' => true, 'enabled' => true, 'hr_routes' => '#NY.USA.NOAM'],
+    ['callsign' => 'K3WP', 'fbb_blocked' => true, 'enabled' => true, 'to_calls' => 'WP'],
+];
+$route = CM_FIDO_Packet_Bulletins::resolve_outgoing_route('P', 'WP', $destination, 'K1IN-7', $routes, $transit);
+check_white_pages($route['state'] === 'ready_route' && $route['route_peer'] === 'K2OUT',
+    'transit follows the addressed system and skips the incoming peer and generic TO WP rules');
+$route = CM_FIDO_Packet_Bulletins::resolve_outgoing_route('P', 'WP', $destination, "K1IN-7\nR:261208/0100Z @:REMOTE", $routes, $transit);
+check_white_pages($route['state'] === 'deferred' && $route['reason'] === 'route_loop_prevented',
+    'visited destinations are suppressed');
+check_white_pages(CM_FIDO_Packet_WP_Outbound::is_local('KO4YAW-1.#CO.USA.NOAM'), 'local BBS application address is recognized');
+
+$wpdb = new class {
+    public string $prefix = 'test_';
+    public int $insert_id = 17;
+    public array $message = [];
+    public function insert(string $table, array $message): int
+    {
+        $this->message = $message;
+        return 1;
+    }
+};
+$body = "R:261208/0000Z @:K1IN\r\n" . $line . "\r\n";
+$raw = "MID: WP1\r\nTO: WP@" . $destination . "\r\nBODY: " . strlen($body) . "\r\n\r\n" . $body;
+$id = CM_FIDO_Packet_WP_Outbound::queue_transit('WP1', 'K1IN-7', $destination, 'WP Update', $body, 'K1IN-7', $raw);
+[$headers, $relayed] = explode("\r\n\r\n", $wpdb->message['raw_message'], 2);
+check_white_pages($id === 17 && $wpdb->message['bid_key'] === 'WP1'
+    && str_contains($wpdb->message['route_lines'], 'K1IN-7') && str_ends_with($relayed, $body)
+    && str_contains($relayed, '@:KO4YAW.#CO.USA.NOAM') && str_contains($headers, 'BODY: ' . strlen($relayed)),
+    'B2 transit keeps its BID and data, records the routing hop, and updates the body length');

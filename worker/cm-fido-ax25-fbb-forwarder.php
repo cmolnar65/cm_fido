@@ -735,7 +735,10 @@ final class CM_FIDO_AX25_FBB_Forwarder
         }
         $b2 = $state['mode'] === 'FC';
         $received = $type === 'B' && isset($row->from_user_id) && (int) $row->from_user_id === 0;
-        if (($received || $type === 'T' || ($type === 'P' && ($row->area_tag ?? '') === 'SYSTEM-NONDELIVERY')) && !$b2 && $state['mode'] !== 'MBL') {
+        $system_text = $type === 'P' && (int) ($row->from_user_id ?? 0) === 0
+            && (in_array(($row->area_tag ?? ''), ['SYSTEM-NONDELIVERY', 'SYSTEM-WP-TRANSIT'], true)
+                || str_starts_with((string) ($row->area_tag ?? ''), 'SYSTEM-WP:'));
+        if (($received || $type === 'T' || $system_text) && !$b2 && $state['mode'] !== 'MBL') {
             $separator = strpos($raw, "\r\n\r\n");
             if ($separator === false) {
                 $this->deferMessage($row, 'invalid_relay_envelope');
@@ -939,6 +942,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
             "SELECT q.* FROM {$table} q LEFT JOIN {$profiles} p ON p.user_id=q.from_user_id
              WHERE q.route_peer=%s AND q.message_type='P' AND q.state='ready_route'
                AND ((q.from_user_id=0 AND q.area_tag='SYSTEM-NONDELIVERY')
+                    OR (q.from_user_id=0 AND (q.area_tag='SYSTEM-WP-TRANSIT' OR q.area_tag LIKE 'SYSTEM-WP:%%'))
                     OR (p.approval_status='approved' AND p.callsign=q.from_callsign AND p.permit_email=1))
              ORDER BY q.created_at,q.id LIMIT 50",
             $peer
@@ -990,6 +994,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 continue;
             }
             if ($this->routeContainsPeer((string) $row->route_lines, $peer)
+                || (($row->area_tag ?? '') === 'SYSTEM-WP-TRANSIT' && $this->routeContainsPeer((string) $row->route_lines, $transportPeer))
                 || $this->routeContainsPeer((string) $row->route_lines, (string) $row->route_target)) {
                 continue;
             }

@@ -79,6 +79,9 @@ final class CM_FIDO_Packet_Bulletins
         $routes = class_exists('CM_FIDO_Packet_Mail_Settings')
             ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes()
             : [];
+        if (class_exists('CM_FIDO_Packet_WP_Outbound')) {
+            CM_FIDO_Packet_WP_Outbound::publish_due($routes);
+        }
         $table = self::outgoing_table();
         $deliveries = self::bulletin_deliveries_table();
         $stale = gmdate('Y-m-d H:i:s', time() - 15 * MINUTE_IN_SECONDS);
@@ -88,7 +91,9 @@ final class CM_FIDO_Packet_Bulletins
             current_time('mysql', true), $stale
         ));
         $wpdb->query($wpdb->prepare(
-            "UPDATE {$table} SET state='ready_route' WHERE message_type='B' AND state='in_transfer' AND updated_at<%s",
+            "UPDATE {$table} SET state='ready_route' WHERE (message_type='B' OR (message_type='P' AND from_user_id=0
+               AND (area_tag='SYSTEM-WP-TRANSIT' OR area_tag LIKE 'SYSTEM-WP:%%')))
+               AND state='in_transfer' AND updated_at<%s",
             $stale
         ));
         $states = "('pending_mapping','ready_local','awaiting_route','ready_route','deferred')";
@@ -161,7 +166,8 @@ final class CM_FIDO_Packet_Bulletins
         ));
         $current_sender = is_object($profile) ? strtoupper(trim((string) $profile->callsign)) : '';
         $system_notice = $row->message_type === 'P' && (int) $row->from_user_id === 0
-            && $row->area_tag === 'SYSTEM-NONDELIVERY';
+            && ($row->area_tag === 'SYSTEM-NONDELIVERY' || (class_exists('CM_FIDO_Packet_WP_Outbound')
+                && (CM_FIDO_Packet_WP_Outbound::is_publish($row->area_tag) || $row->area_tag === CM_FIDO_Packet_WP_Outbound::TRANSIT)));
         $permission = $system_notice || (is_object($profile)
             && (string) $profile->approval_status === 'approved'
             && $current_sender === strtoupper((string) $row->from_callsign)
@@ -1543,6 +1549,31 @@ final class CM_FIDO_Packet_Bulletins
         $message_type = strtoupper(trim($message_type));
         $recipient = strtoupper(trim($recipient));
         $explicit_route = strtoupper(trim(ltrim($explicit_route, '@')));
+        $wp_transit = $message_type === 'P' && $recipient === 'WP' && class_exists('CM_FIDO_Packet_WP_Outbound')
+            && $area_tag === CM_FIDO_Packet_WP_Outbound::TRANSIT;
+        if ($message_type === 'P' && $recipient === 'WP' && class_exists('CM_FIDO_Packet_WP_Outbound')
+            && CM_FIDO_Packet_WP_Outbound::is_publish($area_tag)) {
+            $peer = CM_FIDO_Packet_WP_Outbound::publication_peer($area_tag, $explicit_route, $configured_routes);
+            return [
+                'state' => $peer !== '' ? 'ready_route' : 'awaiting_route',
+                'route_target' => $explicit_route, 'route_peer' => $peer, 'recipient_user_id' => 0,
+                'recipient_status' => 'unmapped', 'reason' => $peer !== '' ? '' : 'wp_partner_unavailable',
+            ];
+        }
+        if ($wp_transit) {
+            if (CM_FIDO_Packet_WP_Outbound::is_local($explicit_route)) {
+                return ['state' => 'held', 'route_target' => $explicit_route, 'route_peer' => '',
+                    'recipient_user_id' => 0, 'recipient_status' => 'unmapped', 'reason' => 'wp_destination_is_local'];
+            }
+            $configured_routes = array_values(array_filter($configured_routes, static function ($card) use ($route_lines): bool {
+                return is_array($card) && !empty($card['fbb_blocked']) && !self::route_contains_system($route_lines, (string) ($card['callsign'] ?? ''));
+            }));
+            foreach ($configured_routes as &$card) {
+                // Directed WP mail follows its BBS address, never a generic TO WP rule.
+                $card['to_calls'] = '';
+            }
+            unset($card);
+        }
 
         $local_bbs = '';
         $local_addresses = [];
@@ -1556,7 +1587,7 @@ final class CM_FIDO_Packet_Bulletins
                 strtoupper(trim((string) ($config['bbs_appl_call'] ?? ''))),
             ]);
         }
-        if ($message_type === 'P' && $recipient !== '' && class_exists('CM_FIDO_Packet_Users')
+        if (!$wp_transit && $message_type === 'P' && $recipient !== '' && class_exists('CM_FIDO_Packet_Users')
             && ($explicit_route === '' || in_array($explicit_bbs, $local_addresses, true))) {
             $local = CM_FIDO_Packet_Users::resolve_personal_recipient($recipient);
             if (!empty($local['user_id'])) {
@@ -1592,7 +1623,7 @@ final class CM_FIDO_Packet_Bulletins
                 }
             }
             $loop = $local_partner
-                || ($target !== '' && self::route_contains_system($route_lines, $target))
+                || ($target !== '' && self::route_contains_system($route_lines, $wp_transit ? $explicit_bbs : $target))
                 || ($peer !== '' && self::route_contains_system($route_lines, $peer));
 
             $state = 'ready_route';
