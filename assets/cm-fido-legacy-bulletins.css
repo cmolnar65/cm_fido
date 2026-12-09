@@ -1,0 +1,54 @@
+.ko4yaw-bulletins {
+        width: 100%;
+        max-width: 1100px;
+        margin: 0 auto;
+}
+.ko4yaw-cache-status {
+        margin: 0 0 1rem 0;
+        font-size: 0.85rem;
+        opacity: 0.75;
+}
+.ko4yaw-table-wrap {
+        width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+}
+.ko4yaw-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 1rem 0;
+}
+.ko4yaw-table th,
+.ko4yaw-table td {
+        padding: 0.65rem 0.75rem;
+        border: 1px solid #d5d5d5;
+        text-align: left;
+        vertical-align: top;
+}
+.ko4yaw-table th {
+        font-weight: 600;
+}
+.ko4yaw-message-body {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+        max-width: 100%;
+        padding: 1rem;
+        border: 1px solid #d5d5d5;
+        background: #f7f7f7;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 0.9rem;
+        line-height: 1.45;
+}
+.ko4yaw-return {
+        margin-top: 1.5rem;
+}
+.ko4yaw-error,
+.ko4yaw-notice {
+        padding: 1rem;
+        margin: 1rem 0;
+        border: 1px solid #d5d5d5;
+}
+.ko4yaw-error {
+        border-color: #b32d2e;
+}

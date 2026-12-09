@@ -1006,3 +1006,46 @@ test the draft without saving it or sending any mail. The preview shows the resu
 check **Apply rules to new Packet Personal Mail** and save. Existing queued
 messages, incoming FBB, bulletins, FidoNet, and direct Internet mail via
 `SMTP:` keep their existing handling.
+
+### Replace the KO4YAW NNTP bulletin shortcodes
+
+Fido can render the existing three public pages from its Packet Bulletin
+tables. Keep WordPress page IDs `16644`, `16757`, and `16946` and the existing
+shortcodes `[ko4yaw_get_bull_groups]`, `[ko4yaw_get_bull_list]`, and
+`[ko4yaw_get_message]`. Keep their permalinks and the `groupname` and
+`message_id` query parameters. Fido reuses the original table and reader
+styles. It makes no NNTP requests or schedules NNTP cache refreshes.
+
+1. Take a consistent, read-only copy of LinBPQ's `DIRMES.SYS`. Convert a
+   supported format-2 snapshot with the script from the Fido Git checkout.
+
+   ```sh
+   python3 scripts/export-linbpq-bulletin-index.py /path/to/DIRMES.SYS ko4yaw-article-index.csv
+   ```
+
+   The exporter validates the format used by the reviewed LinBPQ revision.
+   For a different format, prepare a CSV with the columns
+   `groupname,message_id,bid,date`. The optional date preserves the old
+   list display. The BID must identify the original message. Never derive
+   the legacy number from Fido's per-area numbering.
+2. Open **CM-FidoPacket → Legacy Bulletin Pages**. Upload the CSV and enter
+   only the old NNTP group names you want accessible without a login.
+   Saving with the compatibility checkbox off lets you review mapping
+   coverage while the old plugin still owns the pages.
+3. Review the number of available local messages for each group. If a
+   mapped BID is missing, restore the bulletin from an existing backup or
+   import its BPQ text archive using the original BID. A mapping CSV
+   contains identities and dates, so it cannot restore missing bodies.
+4. Enable the compatibility shortcodes and deactivate the old plugin.
+   Fido leaves existing shortcode handlers in place while both are active.
+   Check representative indexed message URLs against their expected BIDs
+   and test the links as a signed-out visitor before removing the old plugin.
+   Clear any page cache after cutover.
+
+Fido keeps imported article numbers fixed. Locally received bulletins
+without an imported mapping use IDs above the LinBPQ range. An unmapped
+legacy number displays an unavailable-message notice. New local articles
+appear under the LinBPQ-style group formed by bulletin area and
+distribution, provided that group has been explicitly approved for public
+display. Disabled areas, private mail and quarantined messages stay out of
+the public views.
