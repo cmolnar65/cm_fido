@@ -2032,8 +2032,14 @@ final class CM_FIDO_Messages
         $callsign = trim((string) ($packet['nodecall'] ?? ''));
         $callsign_display = $callsign !== '' ? $callsign : __('Callsign not configured', 'cm-fido');
         $return_url = home_url('/cm-fido/packet/');
+        $settings = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
+        $bbs_name = trim((string) ($settings['bbs_name'] ?? ''));
+        /* translators: %s is the configured BBS name. */
+        $bbs_back_label = $bbs_name !== '' ? sprintf(__('Return to %s', 'cm-fido'), $bbs_name) : __('Return to Fido BBS', 'cm-fido');
+        $bbs_back_link = '<a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/')) . '">← ' . esc_html($bbs_back_label) . '</a>';
 
         echo '<main class="cm-fido-packet-home">';
+        echo '<p>' . $bbs_back_link . '</p>';
         echo '<section class="cm-fido-packet-hero" aria-labelledby="cm-fido-packet-title">';
         echo '<div class="cm-fido-packet-hero-copy">';
         echo '<p class="cm-fido-packet-eyebrow">' . esc_html__('Amateur radio · digital packet', 'cm-fido') . '</p>';
@@ -2088,7 +2094,7 @@ final class CM_FIDO_Messages
             echo '</div></section>';
         }
         echo '<p class="cm-fido-packet-profile-link"><a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/packet/profile/')) . '">' . esc_html__('Set up or update your packet user profile', 'cm-fido') . '</a></p>';
-        echo '<a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/')) . '">← ' . esc_html__('Return to Fido BBS', 'cm-fido') . '</a>';
+        echo $bbs_back_link;
         echo '</div></main>';
     }
 
