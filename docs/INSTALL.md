@@ -256,6 +256,33 @@ restart. The script runs from the Git checkout because release ZIPs exclude
 the `scripts/` directory.
 
 
+### Install the APRS and mail units together
+
+After deploying the plugin, save APRS settings in WordPress and configure the
+mail environment files for the features you want. From the Git checkout on
+the production server, run:
+
+```sh
+cd /home/cmolnar/code/cm_fido
+sudo bash scripts/fido-worker-setup.sh --aprs-is
+```
+
+The defaults use `/var/www/cmolnar.com` and the deployed plugin directory
+`/var/www/cmolnar.com/wp-content/plugins/cm-fido`. Override these using
+`--wp-root`, `--plugin-dir`, and `--server-name` if needed. The script installs
+APRS-IS, POP3S/SMTP, and the ISP service and timer. It writes a dedicated
+systemd drop-in for each worker's paths and preserves existing unit files
+and environment files. Omit `--aprs-is` for local APRS only. POP3S/SMTP and
+the ISP timer start when their environment files contain the required
+settings. Installed AX/IP and KISS workers are restarted if enabled or
+running. Use `--install-only` to stage the units without starting or
+restarting them.
+
+After future deployments, `scripts/fido-worker-restart.sh` also restarts
+enabled or active APRS-IS and POP3S/SMTP units, and restarts the ISP timer
+when enabled or active. The timer schedules the ISP oneshot worker.
+
+
 ## 6. Set up Packet Chat
 
 ### Enable local web and terminal chat

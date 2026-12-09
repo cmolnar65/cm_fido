@@ -17,6 +17,20 @@ fi
 units=()
 for template in "${templates[@]}"; do
     unit=${template##*/}
+    case "$unit" in
+        cm-fido-aprs-is.service|cm-fido-mail.service)
+            if ! "${systemctl[@]}" is-active --quiet "$unit" && ! "${systemctl[@]}" is-enabled --quiet "$unit"; then
+                continue
+            fi
+            ;;
+        cm-fido-isp.service)
+            # The timer owns the oneshot worker's schedule.
+            unit=cm-fido-isp.timer
+            if ! "${systemctl[@]}" is-active --quiet "$unit" && ! "${systemctl[@]}" is-enabled --quiet "$unit"; then
+                continue
+            fi
+            ;;
+    esac
     if ! load_state=$("${systemctl[@]}" show "$unit" -p LoadState --value); then
         if [[ "$load_state" != "not-found" ]]; then
             echo "Could not check $unit." >&2
