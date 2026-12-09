@@ -1,0 +1,126 @@
+#!/usr/bin/env php
+<?php
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    exit;
+}
+require_once __DIR__ . '/class-cm-fido-mail-session.php';
+
+$options = getopt('', ['help', 'wp-path:']);
+if (isset($options['help'])) {
+    echo "Set WP_ROOT, MAIL_TLS_CERT, MAIL_TLS_KEY and at least one of POP3S_PORT or SMTPS_PORT.\n";
+    exit;
+}
+$root = $options['wp-path'] ?? getenv('WP_ROOT');
+$certificate = getenv('MAIL_TLS_CERT');
+$key = getenv('MAIL_TLS_KEY');
+$bind = getenv('MAIL_BIND') ?: '127.0.0.1';
+$runtime = getenv('RUNTIME_DIRECTORY') ?: '/run/cm-fido-mail';
+if (!is_string($root) || $root === '' || !is_file(rtrim($root, '/') . '/wp-load.php')
+    || !extension_loaded('pcntl') || !extension_loaded('openssl') || !is_writable($runtime)
+    || !filter_var($bind, FILTER_VALIDATE_IP)) {
+    fwrite(STDERR, "Mail access requires WP_ROOT, the pcntl and OpenSSL CLI extensions, a writable runtime directory and a valid bind IP.\n");
+    exit(1);
+}
+$address = str_contains($bind, ':') ? '[' . $bind . ']' : $bind;
+$listeners = [];
+foreach (['pop' => 'POP3S_PORT', 'smtp' => 'SMTPS_PORT'] as $protocol => $variable) {
+    $port = getenv($variable);
+    if ($port === false || $port === '' || $port === '0') {
+        continue;
+    }
+    if (filter_var($port, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]) === false
+        || !$certificate || !$key || !is_readable($certificate) || !is_readable($key)) {
+        fwrite(STDERR, "Set valid listener ports and a readable TLS certificate and key.\n");
+        exit(1);
+    }
+    $context = stream_context_create(['ssl' => [
+        'local_cert' => $certificate, 'local_pk' => $key, 'disable_compression' => true,
+        'crypto_method' => STREAM_CRYPTO_METHOD_TLSv1_2_SERVER | STREAM_CRYPTO_METHOD_TLSv1_3_SERVER,
+    ]]);
+    $listener = @stream_socket_server("tcp://{$address}:{$port}", $code, $error, STREAM_SERVER_BIND | STREAM_SERVER_LISTEN, $context);
+    if (!$listener) {
+        fwrite(STDERR, "Mail listener could not bind {$address}:{$port}.\n");
+        exit(1);
+    }
+    stream_set_blocking($listener, false);
+    $listeners[(int) $listener] = [$listener, $protocol];
+    fwrite(STDOUT, "Packet {$protocol} listening with TLS on {$address}:{$port}.\n");
+}
+if (!$listeners) {
+    fwrite(STDOUT, "POP3S and SMTP submission are disabled.\n");
+    exit;
+}
+
+$children = $recent = [];
+while (true) {
+    while (($pid = pcntl_waitpid(-1, $status, WNOHANG)) > 0) {
+        unset($children[$pid]);
+    }
+    $now = time();
+    $recent = array_filter($recent, static fn(array $slot): bool => $slot['until'] > $now);
+    $read = array_column($listeners, 0);
+    $write = $except = [];
+    if (@stream_select($read, $write, $except, 1) < 1) {
+        continue;
+    }
+    foreach ($read as $listener) {
+        $client = @stream_socket_accept($listener, 0, $remote);
+        if (!$client) {
+            continue;
+        }
+        $ip = substr((string) $remote, 0, (int) strrpos((string) $remote, ':'));
+        if (count($children) >= 16 || ($recent[$ip]['count'] ?? 0) >= 16 || count($recent) >= 1024) {
+            fclose($client);
+            continue;
+        }
+        $recent[$ip] ??= ['until' => $now + 60, 'count' => 0];
+        ++$recent[$ip]['count'];
+        $protocol = $listeners[(int) $listener][1];
+        $pid = pcntl_fork();
+        if ($pid !== 0) {
+            if ($pid > 0) {
+                $children[$pid] = true;
+            }
+            fclose($client);
+            continue;
+        }
+
+        foreach ($listeners as [$parentSocket]) {
+            fclose($parentSocket);
+        }
+        pcntl_alarm(660);
+        stream_set_blocking($client, true);
+        stream_set_timeout($client, 10);
+        if (@stream_socket_enable_crypto($client, true, STREAM_CRYPTO_METHOD_TLSv1_2_SERVER | STREAM_CRYPTO_METHOD_TLSv1_3_SERVER) !== true) {
+            fclose($client);
+            exit;
+        }
+        stream_set_timeout($client, 30);
+        try {
+            $host = getenv('WP_SERVER_NAME') ?: 'localhost';
+            $_SERVER += ['HTTP_HOST' => $host, 'SERVER_NAME' => $host, 'REQUEST_METHOD' => 'GET',
+                'REQUEST_URI' => '/', 'SERVER_PORT' => '443', 'HTTPS' => 'on', 'REMOTE_ADDR' => trim($ip, '[]')];
+            define('WP_USE_THEMES', false);
+            require rtrim($root, '/') . '/wp-load.php';
+            $settings = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
+            $domain = strtolower(getenv('MAIL_PACKET_DOMAIN') ?: (string) wp_parse_url(home_url(), PHP_URL_HOST));
+            if (empty($settings['enable_packet_mail']) || !preg_match('/^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/D', $domain)) {
+                throw new RuntimeException('Packet Mail or its domain is unavailable.');
+            }
+            $session = new CM_FIDO_Mail_Session($client, $domain, $runtime);
+            if ($protocol === 'pop') {
+                $session->pop();
+            } else {
+                $session->smtp();
+            }
+        } catch (Throwable $error) {
+            // The server log deliberately excludes client data and credentials.
+            fwrite(STDERR, "Packet mail session ended on a server error.\n");
+            @fwrite($client, $protocol === 'pop' ? "-ERR service unavailable\r\n" : "421 4.3.0 service unavailable\r\n");
+        }
+        fclose($client);
+        exit;
+    }
+}

@@ -445,6 +445,44 @@ final class CM_FIDO_Packet_Users
         ] : [];
     }
 
+    /** POP3 uses the same owner and visibility rules as the web inbox. */
+    public static function pop_ids(int $user_id): ?array
+    {
+        global $wpdb;
+        $table = CM_FIDO_Packet_Bulletins::deferred_table();
+        $visible = self::without_personal_flag($user_id, 'deleted');
+        $ids = $wpdb->get_col($wpdb->prepare(
+            "SELECT id FROM {$table} WHERE message_type='P' AND recipient_user_id=%d
+             AND recipient_status='approved' AND {$visible} ORDER BY id", $user_id
+        ));
+        return $wpdb->last_error === '' ? array_map('intval', $ids) : null;
+    }
+
+    public static function pop_message(int $user_id, int $id): ?array
+    {
+        $row = self::personal_message_for_user($id, $user_id);
+        return $row ? [
+            'from' => (string) $row->from_field,
+            'subject' => self::display_personal_subject((string) $row->subject),
+            'body' => self::personal_message_body((string) $row->raw_message),
+            'received_at' => (string) $row->received_at,
+        ] : null;
+    }
+
+    public static function pop_mark_read(int $user_id, int $id): void
+    {
+        self::mark_personal_read($user_id, $id);
+    }
+
+    public static function pop_delete(int $user_id, int $id): bool
+    {
+        if (!self::personal_message_for_user($id, $user_id)) {
+            return (bool) get_user_meta($user_id, '_cm_fido_personal_deleted_' . $id, true);
+        }
+        $key = '_cm_fido_personal_deleted_' . $id;
+        return (bool) (update_user_meta($user_id, $key, 1) || get_user_meta($user_id, $key, true));
+    }
+
     private static function personal_received_date(string $received_at): string
     {
         if ($received_at === '' || strtotime($received_at . ' UTC') === false) {

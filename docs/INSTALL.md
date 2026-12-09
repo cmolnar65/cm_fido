@@ -783,3 +783,64 @@ reverse polling behavior intact. A send logged as
 `packet_aprs_mail_notice_sent` means the worker accepted the frame for
 transmit. Notices do not request an APRS acknowledgment. Restart the
 worker for the selected notice port after changing its APRS settings.
+
+### Packet Personal Mail over POP3S and SMTP submission
+
+The optional mail worker lets an email client retrieve Packet Personal Mail
+and submit messages through Fido's existing personal-mail routing. It uses
+implicit TLS for both protocols. This service handles the Packet Personal Mail
+inbox and outbox. FidoNet Netmail, Internet mail relay, and ISP mail collection
+are outside this service.
+
+Install the unit from the active plugin directory. Use a PHP CLI build with
+the `pcntl` and `openssl` extensions. Install a TLS certificate for the
+hostname clients connect to, with the certificate and private key readable
+by the service account. Set the following values in `/etc/cm-fido/mail.env`,
+using a root-owned file with mode 0600. Replace the example paths and names.
+
+```ini
+WP_ROOT=/var/www/wordpress
+WP_SERVER_NAME=bbs.example.org
+MAIL_BIND=127.0.0.1
+MAIL_PACKET_DOMAIN=packet.example.org
+MAIL_TLS_CERT=/path/to/service-readable/fullchain.pem
+MAIL_TLS_KEY=/path/to/service-readable/privkey.pem
+POP3S_PORT=995
+SMTPS_PORT=465
+```
+
+The packet domain is an address suffix used by this submission service.
+It can differ from the TLS hostname. Use the site's hostname as the packet
+domain by omitting `MAIL_PACKET_DOMAIN`. For remote clients, set `MAIL_BIND`
+to the appropriate service IP and allow the selected ports through the server
+firewall. Set either port to `0` to disable that listener independently.
+
+```sh
+sudo install -m 0644 worker/cm-fido-mail.service /etc/systemd/system/
+sudo systemctl edit cm-fido-mail
+sudo systemctl daemon-reload
+sudo systemctl enable --now cm-fido-mail.service
+sudo journalctl -u cm-fido-mail.service -f
+```
+
+If the active plugin path differs from the unit template, set an override for
+`ExecStart`. Restart `cm-fido-mail.service` after editing its environment or
+replacing its TLS certificate.
+
+In the client, select **SSL/TLS** for both POP3 and SMTP, and use the WordPress
+login and password with normal password authentication. The WordPress account
+must have an approved linked Packet User profile with **Permit Email** enabled.
+A browser CAPTCHA on the WordPress authentication hook can block POP3 and SMTP
+logins. For Simple CAPTCHA with Cloudflare Turnstile, use the same login-hook
+configuration described in the NNTP section.
+
+Set the account email address to `YOURCALL@packet.example.org`. Send to one
+recipient per submission using `RECIPIENT@packet.example.org`, or use
+`RECIPIENT+BBS.HIERARCHICAL.ROUTE@packet.example.org` to specify a packet route.
+Use a subject and a plain-text body. The worker accepts a plain-text part in
+multipart/alternative mail and rejects HTML-only mail and attachments.
+Submission is limited to 64 KiB including mail headers.
+
+Enable **Leave messages on server** in your POP3 client if you also use the
+web inbox. POP3 retrieval marks the message read. A successful POP3 QUIT
+applies any deletion requests to the same inbox the web and terminal use.
