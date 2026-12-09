@@ -1751,6 +1751,12 @@ final class CM_FIDO_Packet_Bulletins
         }
 
         $resolution = self::resolve_outgoing_route($type, $to_call, $route, $route_lines, $configured_routes, $area_tag);
+        $hold_line = (int) ($message['mail_rule_hold_line'] ?? 0);
+        if ($type === 'P' && $hold_line > 0) {
+            $resolution['state'] = 'held';
+            $resolution['reason'] = 'mail_rule_hold_line_' . $hold_line;
+            $resolution['route_peer'] = '';
+        }
         $now = current_time('mysql', true);
         $outgoing = self::outgoing_table();
         $bids = self::bids_table();

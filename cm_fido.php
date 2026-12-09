@@ -25,6 +25,7 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-housekeeping.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-page-layout.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-settings.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-mail-settings.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-mail-rules.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-nntp-settings.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-bulletins.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-nts.php';

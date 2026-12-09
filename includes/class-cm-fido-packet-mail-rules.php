@@ -1,0 +1,170 @@
+<?php
+
+defined('ABSPATH') || exit;
+
+/** Ordered rules for locally submitted Packet Personal Mail. */
+final class CM_FIDO_Packet_Mail_Rules
+{
+    private const OPTION = 'cm_fido_packet_mail_rules';
+    private const NONCE = 'cm_fido_packet_mail_rules';
+
+    private static function callsign(string $value): bool
+    {
+        return (bool) preg_match('~^[A-Z0-9]{1,6}(?:/[A-Z0-9]{1,6})*$~D', $value) && strlen($value) <= 128;
+    }
+
+    private static function route(string $value): bool
+    {
+        return strlen($value) <= 128 && (bool) preg_match('/^[A-Z0-9#-]+(?:\.[A-Z0-9#-]+)*$/D', $value);
+    }
+
+    public static function parse(string $text): array
+    {
+        $rules = $errors = [];
+        if (strlen($text) > 16000) {
+            return [[], [__('Rules may contain up to 16,000 bytes.', 'cm-fido')]];
+        }
+        foreach (preg_split('/\r\n|\r|\n/', strtoupper($text)) as $index => $line) {
+            $line = trim($line);
+            if ($line === '' || str_starts_with($line, '#')) {
+                continue;
+            }
+            $number = $index + 1;
+            $parts = preg_split('/[ \t]+/', $line);
+            [$from, $to, $via, $action, $target] = array_pad($parts, 5, '');
+            [$new_call, $new_route] = array_pad(explode('@', $target, 2), 2, '');
+            $valid_action = match ($action) {
+                'HOLD' => count($parts) === 4,
+                'ROUTE' => count($parts) === 5 && self::route($target),
+                'REWRITE' => count($parts) === 5 && self::callsign($new_call)
+                    && ($target === $new_call || self::route($new_route)),
+                default => false,
+            };
+            if (!$valid_action || ($from !== '*' && !self::callsign($from)) || ($to !== '*' && !self::callsign($to))
+                || (!in_array($via, ['*', '-'], true) && !self::route($via))) {
+                $errors[] = sprintf(__('Invalid rule on line %d.', 'cm-fido'), $number);
+                continue;
+            }
+            $rules[] = compact('number', 'from', 'to', 'via', 'action', 'target', 'new_call', 'new_route');
+        }
+        return [$rules, $errors];
+    }
+
+    /** The preview and submission paths use the same first-match evaluator. */
+    public static function evaluate(array $rules, string $from, string $to, string $route): array
+    {
+        foreach ($rules as $rule) {
+            if (($rule['from'] !== '*' && $rule['from'] !== $from)
+                || ($rule['to'] !== '*' && $rule['to'] !== $to)
+                || ($rule['via'] !== '*' && $rule['via'] !== ($route === '' ? '-' : $route))) {
+                continue;
+            }
+            if ($rule['action'] === 'ROUTE') {
+                $route = $rule['target'];
+            } elseif ($rule['action'] === 'REWRITE') {
+                $to = $rule['new_call'];
+                $route = $rule['new_route'];
+            }
+            return ['to' => $to, 'route' => $route, 'action' => $rule['action'], 'line' => $rule['number']];
+        }
+        return ['to' => $to, 'route' => $route, 'action' => '', 'line' => 0];
+    }
+
+    public static function apply(string $from, string $to, string $route): array
+    {
+        $saved = (array) get_option(self::OPTION, []);
+        $rules = [];
+        if (!empty($saved['enabled'])) {
+            [$parsed, $errors] = self::parse((string) ($saved['text'] ?? ''));
+            if (!$errors) {
+                $rules = $parsed;
+            }
+        }
+        return self::evaluate($rules, $from, $to, $route);
+    }
+
+    public static function render(): void
+    {
+        $saved = (array) get_option(self::OPTION, []);
+        $text = (string) ($saved['text'] ?? '');
+        $enabled = !empty($saved['enabled']);
+        $from = $to = $route = $notice = $routing = '';
+        $errors = [];
+        $operation = $_POST['cm_fido_rule_operation'] ?? '';
+        if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && in_array($operation, ['preview', 'save'], true)) {
+            check_admin_referer(self::NONCE);
+            $text = wp_unslash((string) ($_POST['cm_fido_mail_rule_text'] ?? ''));
+            $enabled = !empty($_POST['cm_fido_mail_rules_enabled']);
+            [$rules, $errors] = self::parse($text);
+            $from = strtoupper(trim(sanitize_text_field(wp_unslash((string) ($_POST['rule_from'] ?? '')))));
+            $to = strtoupper(trim(sanitize_text_field(wp_unslash((string) ($_POST['rule_to'] ?? '')))));
+            $route = strtoupper(trim(ltrim(sanitize_text_field(wp_unslash((string) ($_POST['rule_via'] ?? ''))), '@')));
+            if (!$errors && $operation === 'save') {
+                $settings = ['enabled' => $enabled, 'text' => $text];
+                if (update_option(self::OPTION, $settings, false) || get_option(self::OPTION) === $settings) {
+                    $notice = __('Mail rules saved.', 'cm-fido');
+                } else {
+                    $errors[] = __('Could not save the mail rules.', 'cm-fido');
+                }
+            } elseif (!$errors) {
+                if (!self::callsign($from) || !self::callsign($to) || ($route !== '' && !self::route($route))) {
+                    $errors[] = __('Enter a valid sender, recipient and optional route to preview a rule.', 'cm-fido');
+                } else {
+                    $match = self::evaluate($rules, $from, $to, $route);
+                    $destination = $match['to'] . ($match['route'] === '' ? '' : '@' . $match['route']);
+                    if ($match['action'] === 'HOLD') {
+                        $notice = sprintf(__('Line %1$d matches. The message to %2$s would be held for operator review.', 'cm-fido'), $match['line'], $destination);
+                    } elseif ($match['line']) {
+                        $notice = sprintf(__('Line %1$d matches. The resulting address is %2$s.', 'cm-fido'), $match['line'], $destination);
+                    } else {
+                        $notice = sprintf(__('No rule matches. The address stays %s.', 'cm-fido'), $destination);
+                    }
+                    if ($match['action'] !== 'HOLD') {
+                        $resolved = CM_FIDO_Packet_Bulletins::resolve_outgoing_route(
+                            'P', $match['to'], $match['route'], '', CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes()
+                        );
+                        $routing = match ($resolved['state']) {
+                            'ready_local' => __('Packet routing result: local mailbox.', 'cm-fido'),
+                            'ready_route' => sprintf(__('Packet forwarding partner: %1$s. Resolved route: %2$s.', 'cm-fido'),
+                                $resolved['route_peer'], $resolved['route_target'] ?: __('none', 'cm-fido')),
+                            'pending_mapping' => __('Packet routing result: waiting for a callsign mapping.', 'cm-fido'),
+                            'awaiting_route' => __('Packet routing result: no forwarding partner matches.', 'cm-fido'),
+                            default => sprintf(__('Packet routing result: %s.', 'cm-fido'), $resolved['reason']),
+                        };
+                    }
+                }
+            }
+        }
+        ?>
+        <details class="postbox" <?php if ($notice !== '' || $errors) { echo 'open'; } ?>>
+            <summary class="inside"><?php esc_html_e('Packet Personal Mail rules', 'cm-fido'); ?></summary>
+            <form class="inside" method="post" action="<?php echo esc_url(admin_url('admin.php?page=' . CM_FIDO_Packet_Mail_Settings::FORWARDING_PAGE_SLUG)); ?>">
+                <?php wp_nonce_field(self::NONCE); ?>
+                <p><?php esc_html_e('Rules run from top to bottom. The first match wins. Enter one rule per line as FROM TO VIA ACTION [TARGET]. Use * for any value, or - in VIA for a blank route.', 'cm-fido'); ?></p>
+                <pre>* K1OLD * REWRITE K1NEW@BBS.CO.USA
+* K2ABC - ROUTE BBS.CO.USA
+K1ABC K2XYZ * HOLD</pre>
+                <p><label for="cm-fido-mail-rule-text"><?php esc_html_e('Rules', 'cm-fido'); ?></label></p>
+                <textarea id="cm-fido-mail-rule-text" name="cm_fido_mail_rule_text" class="large-text code" rows="8" maxlength="16000"><?php echo esc_textarea($text); ?></textarea>
+                <p><label><input type="checkbox" name="cm_fido_mail_rules_enabled" value="1" <?php checked($enabled); ?>> <?php esc_html_e('Apply rules to new Packet Personal Mail', 'cm-fido'); ?></label></p>
+                <fieldset>
+                    <legend><?php esc_html_e('Preview draft rules', 'cm-fido'); ?></legend>
+                    <label><?php esc_html_e('From callsign', 'cm-fido'); ?> <input name="rule_from" maxlength="128" value="<?php echo esc_attr($from); ?>"></label>
+                    <label><?php esc_html_e('To callsign', 'cm-fido'); ?> <input name="rule_to" maxlength="128" value="<?php echo esc_attr($to); ?>"></label>
+                    <label><?php esc_html_e('Route (optional)', 'cm-fido'); ?> <input name="rule_via" maxlength="128" value="<?php echo esc_attr($route); ?>"></label>
+                </fieldset>
+                <?php if ($notice !== ''): ?><p role="status"><?php echo esc_html($notice); ?></p><?php endif; ?>
+                <?php if ($routing !== ''): ?>
+                    <p><?php echo esc_html($routing); ?></p>
+                    <p class="description"><?php esc_html_e('This preview covers Packet routing. Winlink redirection is evaluated separately when a message is submitted.', 'cm-fido'); ?></p>
+                <?php endif; ?>
+                <?php foreach ($errors as $error): ?><p role="alert"><?php echo esc_html($error); ?></p><?php endforeach; ?>
+                <p>
+                    <button class="button" name="cm_fido_rule_operation" value="preview"><?php esc_html_e('Preview rule', 'cm-fido'); ?></button>
+                    <button class="button button-primary" name="cm_fido_rule_operation" value="save"><?php esc_html_e('Save mail rules', 'cm-fido'); ?></button>
+                </p>
+            </form>
+        </details>
+        <?php
+    }
+}

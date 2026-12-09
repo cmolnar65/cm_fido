@@ -855,7 +855,13 @@ final class CM_FIDO_Packet_Users
             return new WP_Error('packet_personal_content', __('Enter a subject and message, and check the optional Home BBS route.', 'cm-fido'));
         }
 
-        if (class_exists('CM_FIDO_Winlink')) {
+        $rule = class_exists('CM_FIDO_Packet_Mail_Rules')
+            ? CM_FIDO_Packet_Mail_Rules::apply((string) $sender['callsign'], $recipient, $route)
+            : ['to' => $recipient, 'route' => $route, 'action' => '', 'line' => 0];
+        $recipient = $rule['to'];
+        $route = $rule['route'];
+        $hold_line = $rule['action'] === 'HOLD' ? $rule['line'] : 0;
+        if (!$hold_line && class_exists('CM_FIDO_Winlink')) {
             $redirect = CM_FIDO_Winlink::redirectPersonal((string) $sender['callsign'], $recipient, $route, $subject, $body);
             if ($redirect !== null) {
                 return $redirect;
@@ -885,6 +891,7 @@ final class CM_FIDO_Packet_Users
             'from_callsign' => (string) $sender['callsign'],
             'to_callsign' => $recipient,
             'route_target' => $route,
+            'mail_rule_hold_line' => $hold_line,
             'subject' => $subject,
             'message_date' => $message_date,
             'raw_headers' => $headers,
@@ -892,6 +899,10 @@ final class CM_FIDO_Packet_Users
         ], CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes());
         if (is_wp_error($queued)) {
             return $queued;
+        }
+
+        if ($hold_line) {
+            return sprintf(__('Message held in the private packet outbox by mail rule on line %d.', 'cm-fido'), $hold_line);
         }
 
         global $wpdb;

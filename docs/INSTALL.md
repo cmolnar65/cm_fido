@@ -958,3 +958,25 @@ Messages sent via the provider are tracked separately from packet forwarding.
 The Personal Mail compose page shows recent ISP submission outcomes for the
 signed-in user. **Accepted by provider** confirms SMTP acceptance by the
 provider. The provider handles onward delivery and any later bounce.
+
+### Preview and enable Packet Personal Mail rules
+
+In **CM-FidoPacket → Packet BBS Forwarding**, open **Packet Personal Mail rules** above the partner cards.
+Rules apply to new Packet Personal Mail submitted through the web,
+terminal, or SMTP submission service. Enter one rule per line as
+`FROM TO VIA ACTION [TARGET]`. Callsigns and routes match exactly, `*`
+matches any value, and `-` in the VIA column matches a blank route.
+Rules are evaluated in order and the first match wins.
+
+- `* K1OLD * REWRITE K1NEW@BBS.#CO.USA` changes the destination.
+  A replacement callsign without an @route lets normal routing resolve it.
+- `* K2ABC - ROUTE BBS.CO.USA` supplies a route only when one was omitted.
+- `K1ABC K2XYZ * HOLD` stores the message in the private outbox for
+  operator review. The hold reason includes the rule line number.
+  Release a selected queue ID with the sysop terminal command `UH <id>`.
+
+Enter test callsigns and an optional route, then click **Preview rule** to
+test the draft without saving it or sending any mail. The preview shows the resulting address and normal packet routing decision, including the selected partner when one matches. Winlink redirection is evaluated at submission. To use the rules,
+check **Apply rules to new Packet Personal Mail** and save. Existing queued
+messages, incoming FBB, bulletins, FidoNet, and direct Internet mail via
+`SMTP:` keep their existing handling.

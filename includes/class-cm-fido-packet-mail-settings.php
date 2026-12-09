@@ -318,6 +318,7 @@ final class CM_FIDO_Packet_Mail_Settings
             <p><?php echo esc_html__('Configure scheduled FBB forwarding for approved packet users with the administrator-assigned BBS flag. The AX/IP worker connects to enabled MAP peers, sends queued Personal Mail and selected bulletin areas, and honors each partner’s B1, B2, and uncompressed transfer settings.', 'cm-fido'); ?></p>
             <?php if ($notice === '1') : ?><div class="notice notice-success is-dismissible"><p><?php echo esc_html__('Packet BBS forwarding settings saved.', 'cm-fido'); ?></p></div><?php endif; ?>
             <?php if ($notice === 'error') : ?><div class="notice notice-error"><p><?php echo esc_html__('Forwarding settings could not be saved. Review the fields and try again.', 'cm-fido'); ?></p></div><?php endif; ?>
+            <?php CM_FIDO_Packet_Mail_Rules::render(); ?>
             <?php
             $profiles = self::forwarding_partner_profiles();
             $bbs_user_ids = array_fill_keys(array_map('intval', array_column($profiles, 'user_id')), true);
