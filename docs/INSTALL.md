@@ -403,10 +403,17 @@ Mail must also be enabled. The default APRS callsign inherits NODECALL.
 The receive list includes AX/IP Port 1 and the configured KISS ports.
 A custom BBS home page can link to `/cm-fido/aprs/`.
 
-This build creates the APRS station and packet history tables and provides
-a signed-in APRS landing page. Receive port selections and history settings
-are saved for decoder integration. This build does not capture or transmit
-APRS packets.
+Save the receive ports, then restart `cm-fido-axip` for Port 1 and
+`cm-fido-kiss` for KISS ports. Port 1 uses existing MAP admission. KISS
+can collect APRS on listen-only channels. APRS capture never transmits.
+
+The receiver decodes uncompressed and compressed positions, objects,
+status, and position and positionless weather. It retains recognizable
+unsupported or malformed APRS payloads for diagnostics. Receptions of the
+same packet within 30 seconds preserve each hearing port and suppress
+duplicate position events. WordPress prunes old packet history using
+the saved history limit and keeps each station's latest state. Station
+and map views are planned for the next phase.
 
 ### Mail For beacons and reverse polls
 

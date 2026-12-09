@@ -18,6 +18,7 @@ const CM_FIDO_AXIP_DEBUG_RETENTION_SECONDS = 604800;
 const CM_FIDO_AXIP_SPOOL_CLEANUP_INTERVAL = 900;
 
 require_once __DIR__ . '/class-cm-fido-mail-for.php';
+require_once __DIR__ . '/class-cm-fido-aprs-receiver.php';
 require_once dirname(__DIR__) . '/includes/class-cm-fido-axip-spool-control.php';
 require_once __DIR__ . '/class-cm-fido-file-retention.php';
 require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
@@ -962,6 +963,7 @@ function cm_fido_axip_run(array $options): int
             $forwarding_history[$peer]['direction'] = $event['event'] === 'packet_fbb_inbound_message_committed' ? 'received' : 'sent';
         }
     };
+    $aprs = new CM_FIDO_APRS_Receiver($log_link_event);
     $transit = !empty($config['netrom_transit']) ? new CM_FIDO_NETROM_Transit(
         (string) $config['nodecall'], (string) ($config['nodealias'] ?? ''), !empty($config['prefer_inp3_routes']), $log_link_event
     ) : null;
@@ -1446,6 +1448,7 @@ function cm_fido_axip_run(array $options): int
                     $event['map_endpoint_updated'] = true;
                 }
                 cm_fido_axip_log($event, $log_path, $options['syslog']);
+                $aprs_handled = $aprs->receive(1, $frame);
                 $nodes_offset = (int) $frame['address_count'] * 7;
                 $nodes_poll = $frame['destination'] === 'NODES'
                     && strlen($frame['frame'] ?? '') === $nodes_offset + 9
@@ -1624,7 +1627,7 @@ function cm_fido_axip_run(array $options): int
                         'payload_bytes' => max(0, strlen((string) ($frame['frame'] ?? '')) - (7 * (int) ($frame['address_count'] ?? 2)) - 2),
                     ], $log_path, $options['syslog']);
                 }
-                if ($queue_id !== '' && ($netrom_control_handled || $nodes_poll || cm_fido_axip_frame_is_handled($frame, $nodes_handled, (string) $config['nodecall']))) {
+                if ($queue_id !== '' && ($netrom_control_handled || $nodes_poll || $aprs_handled || cm_fido_axip_frame_is_handled($frame, $nodes_handled, (string) $config['nodecall']))) {
                     if (!cm_fido_axip_finish_spool($spool, $queue_id, (bool) $options['debug_spool'])) {
                         cm_fido_axip_log([
                             'event' => 'spool_processed_record_cleanup_failed',

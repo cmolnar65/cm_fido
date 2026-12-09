@@ -11,7 +11,9 @@ final class CM_FIDO_APRS
     private const GROUP = 'cm_fido_aprs';
     private const SCHEMA_OPTION = 'cm_fido_aprs_schema';
     private const ROUTE_OPTION = 'cm_fido_aprs_routes';
-    private const VERSION = '1';
+    private const SCHEMA_VERSION = '2';
+    private const ROUTE_VERSION = '1';
+    private const RETENTION = 'cm_fido_aprs_prune_packets';
 
     public static function init(): void
     {
@@ -20,6 +22,7 @@ final class CM_FIDO_APRS
         add_action('admin_menu', [self::class, 'menu']);
         add_action('admin_init', [self::class, 'register_settings']);
         add_action('template_redirect', [self::class, 'page'], 8);
+        add_action(self::RETENTION, [self::class, 'prune_packets']);
     }
 
     public static function settings(): array
@@ -51,9 +54,33 @@ final class CM_FIDO_APRS
     public static function upgrade(): void
     {
         self::install();
-        if (get_option(self::ROUTE_OPTION) !== self::VERSION) {
+        if (get_option(self::ROUTE_OPTION) !== self::ROUTE_VERSION) {
             flush_rewrite_rules(false);
-            update_option(self::ROUTE_OPTION, self::VERSION, false);
+            update_option(self::ROUTE_OPTION, self::ROUTE_VERSION, false);
+        }
+        if (self::enabled() && !wp_next_scheduled(self::RETENTION)) {
+            wp_schedule_event(time() + HOUR_IN_SECONDS, 'hourly', self::RETENTION);
+        }
+    }
+
+    public static function deactivate(): void
+    {
+        delete_option(self::ROUTE_OPTION);
+        wp_clear_scheduled_hook(self::RETENTION);
+    }
+
+    public static function prune_packets(): void
+    {
+        global $wpdb;
+        $packets = self::packet_table();
+        $days = min(365, max(1, (int) self::settings()['history_days']));
+        $cutoff = gmdate('Y-m-d H:i:s', time() - $days * DAY_IN_SECONDS);
+        for ($batch = 0; $batch < 10; ++$batch) {
+            if ($wpdb->query($wpdb->prepare(
+                "DELETE FROM {$packets} WHERE received_at < %s ORDER BY received_at,id LIMIT 1000", $cutoff
+            )) !== 1000) {
+                break;
+            }
         }
     }
 
@@ -71,7 +98,7 @@ final class CM_FIDO_APRS
 
     public static function install(): void
     {
-        if (get_option(self::SCHEMA_OPTION) === self::VERSION) {
+        if (get_option(self::SCHEMA_OPTION) === self::SCHEMA_VERSION) {
             return;
         }
         global $wpdb;
@@ -88,6 +115,13 @@ final class CM_FIDO_APRS
             longitude decimal(9,6) NULL,
             symbol_table char(1) NOT NULL DEFAULT '',
             symbol_code char(1) NOT NULL DEFAULT '',
+            comment text NULL,
+            position_at datetime NULL,
+            status_text text NULL,
+            status_at datetime NULL,
+            weather_json text NULL,
+            weather_at datetime NULL,
+            is_active tinyint unsigned NOT NULL DEFAULT 1,
             last_port smallint unsigned NOT NULL,
             last_heard_at datetime NOT NULL,
             PRIMARY KEY  (id),
@@ -104,6 +138,8 @@ final class CM_FIDO_APRS
             packet_type varchar(24) NOT NULL DEFAULT '',
             packet_hash char(64) NOT NULL,
             raw_payload blob NOT NULL,
+            decoded_fields text NULL,
+            is_duplicate tinyint unsigned NOT NULL DEFAULT 0,
             latitude decimal(9,6) NULL,
             longitude decimal(9,6) NULL,
             received_at datetime NOT NULL,
@@ -114,8 +150,9 @@ final class CM_FIDO_APRS
             KEY received (received_at,id)
         ) {$collate};");
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($stations))) === $stations
-            && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($packets))) === $packets) {
-            update_option(self::SCHEMA_OPTION, self::VERSION, false);
+            && $wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM {$stations} LIKE %s", $wpdb->esc_like('position_at'))) === 'position_at'
+            && $wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM {$packets} LIKE %s", $wpdb->esc_like('decoded_fields'))) === 'decoded_fields') {
+            update_option(self::SCHEMA_OPTION, self::SCHEMA_VERSION, false);
         }
     }
 
@@ -205,7 +242,7 @@ final class CM_FIDO_APRS
         <div class="wrap">
             <h1><?php esc_html_e('APRS Settings', 'cm-fido'); ?></h1>
             <?php settings_errors(); ?>
-            <p><?php esc_html_e('Configure the APRS identity and receiving ports. APRS packet capture will be available after decoder integration.', 'cm-fido'); ?></p>
+            <p><?php esc_html_e('Configure the APRS identity, receive ports, and packet history. APRS collection is receive-only.', 'cm-fido'); ?></p>
             <form action="options.php" method="post">
                 <?php settings_fields(self::GROUP); ?>
                 <h2><?php esc_html_e('General', 'cm-fido'); ?></h2>
@@ -252,7 +289,7 @@ final class CM_FIDO_APRS
                 <a class="cm-fido-mail-back" href="<?php echo esc_url(home_url('/cm-fido/')); ?>">← <?php esc_html_e('BBS home', 'cm-fido'); ?></a>
                 <h1><?php esc_html_e('APRS', 'cm-fido'); ?></h1>
                 <p><?php echo esc_html($enabled
-                    ? __('APRS packet capture is not available in this build.', 'cm-fido')
+                    ? __('APRS capture is available on selected receive ports. Station and map views come in the next phase.', 'cm-fido')
                     : __('APRS is disabled on this station.', 'cm-fido')); ?></p>
             </header>
         </main>

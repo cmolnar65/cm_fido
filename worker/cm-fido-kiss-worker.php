@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/class-cm-fido-kiss-mail-poll.php';
+require_once __DIR__ . '/class-cm-fido-aprs-receiver.php';
 require_once __DIR__ . '/class-cm-fido-kiss-tcp.php';
 require_once __DIR__ . '/class-cm-fido-kiss-ui.php';
 require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
@@ -247,14 +248,18 @@ function cm_fido_kiss_run(array $options): void
             unset($digipeat[$source]);
         }
     }
+    $aprs = new CM_FIDO_APRS_Receiver(static function (array $event): void {
+        cm_fido_kiss_log($event['event'], $event);
+    });
     $recentUi = [];
     $receive = static function (int $port, string $bytes) use ($directory, $local, &$ports, $circuits, $monitors,
-        $digipeat, $transmit, &$recentUi, &$forwardingRoutes): void {
+        $digipeat, $transmit, $aprs, &$recentUi, &$forwardingRoutes): void {
         $frame = cm_fido_kiss_receive($directory, $ports, $port, $bytes);
         if ($frame === null) {
             return;
         }
         $monitors[$port]->record($frame, false);
+        $aprs->receive($port, $frame);
         if (isset($digipeat[$port])) {
             $policy = $digipeat[$port];
             $repeat = CM_FIDO_KISS_UI::repeat($frame, $local, $policy['mode']);

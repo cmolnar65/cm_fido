@@ -53,7 +53,7 @@ register_activation_hook(CM_FIDO_FILE, static function (): void {
     CM_FIDO_Packet_White_Pages::install();
 });
 register_deactivation_hook(CM_FIDO_FILE, static function (): void {
-    delete_option('cm_fido_aprs_routes');
+    CM_FIDO_APRS::deactivate();
     CM_FIDO_Report_History::deactivate();
     CM_FIDO_Housekeeping::deactivate();
     CM_FIDO_Nodelist::deactivate();
