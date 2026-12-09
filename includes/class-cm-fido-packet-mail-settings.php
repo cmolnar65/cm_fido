@@ -177,6 +177,25 @@ final class CM_FIDO_Packet_Mail_Settings
         return is_array($rows) ? $rows : [];
     }
 
+    /** Approved BPQ-style users can be forwarding partners without a WordPress account. */
+    private static function bpq_forwarding_identities(array $profiles): array
+    {
+        global $wpdb;
+        $table = CM_FIDO_BPQ_Import::users_table();
+        $linked_bbs = array_fill_keys(array_map('intval', array_column($profiles, 'user_id')), true);
+        $identities = [];
+        foreach ((array) $wpdb->get_results(
+            "SELECT callsign_key,full_name,home_bbs,source_flags,wordpress_user_id
+             FROM {$table} WHERE approved=1 AND (COALESCE(source_flags,0) & 1)=0 ORDER BY callsign_key"
+        ) as $identity) {
+            $linked = (int) $identity->wordpress_user_id;
+            if ($linked > 0 ? isset($linked_bbs[$linked]) : ((int) $identity->source_flags & 0x10) !== 0) {
+                $identities['bpq:' . $identity->callsign_key] = $identity;
+            }
+        }
+        return $identities;
+    }
+
     /** @return array<string,array<string,mixed>> */
     public static function forwarding_partners(): array
     {
@@ -321,21 +340,13 @@ final class CM_FIDO_Packet_Mail_Settings
             <?php CM_FIDO_Packet_Mail_Rules::render(); ?>
             <?php
             $profiles = self::forwarding_partner_profiles();
-            $bbs_user_ids = array_fill_keys(array_map('intval', array_column($profiles, 'user_id')), true);
+            $identities = self::bpq_forwarding_identities($profiles);
             $imported_partners = [];
-            foreach ($partners as $partner_key => $partner_row) {
-                if (strpos((string) $partner_key, 'bpq:') !== 0 || !is_array($partner_row)) {
-                    continue;
-                }
-                $call = (string) ($partner_row['callsign'] ?? substr($partner_key, 4));
-                $identity = CM_FIDO_BPQ_Import::find_identity($call);
-                if (!$identity) {
-                    continue;
-                }
-                $linked_user_id = (int) $identity->wordpress_user_id;
-                $flags = CM_FIDO_BPQ_Import::profile_flags(isset($identity->source_flags) ? (int) $identity->source_flags : null);
-                if ($linked_user_id > 0 ? isset($bbs_user_ids[$linked_user_id]) : !empty($flags['bbs_user'])) {
-                    $imported_partners[(string) $partner_key] = $partner_row;
+            foreach ($identities as $partner_key => $identity) {
+                if (isset($partners[$partner_key]) && is_array($partners[$partner_key])) {
+                    $imported_partners[$partner_key] = $partners[$partner_key];
+                } elseif (!(int) $identity->wordpress_user_id) {
+                    $imported_partners[$partner_key] = self::forwarding_defaults((string) $identity->callsign_key);
                 }
             }
             ?>
@@ -375,8 +386,8 @@ final class CM_FIDO_Packet_Mail_Settings
                         </details>
                     <?php endforeach; ?>
                     <?php if ($imported_partners) : ?>
-                        <h2><?php echo esc_html__('Imported LinBPQ Partners', 'cm-fido'); ?></h2>
-                        <p><?php echo esc_html__('These imported stations do not need WordPress accounts. Each is disabled on import; enable a partner here when you are ready to poll or forward with it.', 'cm-fido'); ?></p>
+                        <h2><?php echo esc_html__('Packet-only and imported LinBPQ partners', 'cm-fido'); ?></h2>
+                        <p><?php echo esc_html__('Packet-only BBS users appear here as soon as they are approved and their BBS flag is set. New cards start with forwarding disabled.', 'cm-fido'); ?></p>
                         <?php foreach ($imported_partners as $partner_key => $row) :
                             $call = strtoupper((string) ($row['callsign'] ?? substr($partner_key, 4)));
                             $row = array_replace(self::forwarding_defaults($call), $row, ['to_calls' => self::recipient_rules($row)]);
@@ -387,8 +398,8 @@ final class CM_FIDO_Packet_Mail_Settings
                         ?>
                             <details class="postbox" style="<?php echo esc_attr($card_style); ?>">
                                 <summary style="cursor:pointer;display:flex;align-items:center;gap:.75rem;flex-wrap:wrap">
-                                    <strong><?php echo esc_html($call . ' — ' . __('Imported LinBPQ partner', 'cm-fido')); ?></strong>
-                                    <span class="description"><?php echo esc_html(sprintf(__('Source Enabled: %s', 'cm-fido'), !empty($row['source_enabled']) ? __('Yes', 'cm-fido') : __('No', 'cm-fido'))); ?></span>
+                                    <strong><?php echo esc_html($call . ' — ' . ((string) $identities[$partner_key]->full_name ?: __('Packet BBS partner', 'cm-fido'))); ?></strong>
+                                    <span class="description"><?php echo esc_html(sprintf(__('Home BBS: %s', 'cm-fido'), (string) $identities[$partner_key]->home_bbs)); ?></span>
                                     <span style="font-weight:600"><?php echo esc_html($enabled ? __('Enabled', 'cm-fido') : __('Disabled', 'cm-fido')); ?></span>
                                 </summary>
                                 <?php self::render_forwarding_status($call, $enabled, (array) $status); ?>
@@ -619,7 +630,7 @@ final class CM_FIDO_Packet_Mail_Settings
         $key = sanitize_text_field((string) wp_unslash($_POST['partner_key'] ?? ''));
         if (strpos($key, 'bpq:') === 0) {
             $call = strtoupper(substr($key, 4));
-            if ($call === '' || $key !== 'bpq:' . $call) {
+            if ($call === '' || $key !== 'bpq:' . $call || !isset(self::bpq_forwarding_identities(self::forwarding_partner_profiles())[$key])) {
                 wp_die(esc_html__('Invalid imported forwarding partner.', 'cm-fido'), '', ['response' => 400]);
             }
             $nonce_action = 'cm_fido_save_packet_forwarding_' . $key;
@@ -639,10 +650,7 @@ final class CM_FIDO_Packet_Mail_Settings
         }
         check_admin_referer($nonce_action);
         $submitted = isset($_POST['partner']) && is_array($_POST['partner']) ? wp_unslash($_POST['partner']) : [];
-        $saved = self::change_forwarding_partner($key, static function (?array $stored) use ($submitted, $call, $key): ?array {
-            if ($stored === null && strpos($key, 'bpq:') === 0) {
-                return null;
-            }
+        $saved = self::change_forwarding_partner($key, static function (?array $stored) use ($submitted, $call): ?array {
             return self::sanitize_forwarding_partner($submitted, $call, $stored ?? []) ?: null;
         });
         if (!$saved) {
