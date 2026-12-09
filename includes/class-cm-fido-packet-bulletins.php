@@ -21,6 +21,8 @@ final class CM_FIDO_Packet_Bulletins
     private const ROUTE_VERSION = '2';
     private const ROUTE_VERSION_OPTION = 'cm_fido_packet_bulletin_route_version';
     private const PAGE_SIZE = 50;
+    private const LIST_DATE = 'COALESCE(b.message_date_utc,b.received_at)';
+    private const MARK_ALL_READ = 'cm_fido_packet_mark_all_read';
     private const OUTGOING_CRON_HOOK = 'cm_fido_process_packet_outgoing_queue';
 
     public static function init(): void
@@ -31,6 +33,7 @@ final class CM_FIDO_Packet_Bulletins
         add_action('template_redirect', [self::class, 'dispatch_route'], 2);
         add_action('admin_menu', [self::class, 'add_admin_menu']);
         add_action('admin_post_cm_fido_cleanup_axip_spool', [self::class, 'cleanup_axip_spool_admin']);
+        add_action('admin_post_' . self::MARK_ALL_READ, [self::class, 'mark_all_read_action']);
         add_action('admin_post_cm_fido_packet_bulletin_send', [self::class, 'send_bulletin']);
         add_action('init', [self::class, 'maybe_install'], 0);
         add_filter('cron_schedules', [self::class, 'register_outgoing_cron_interval']);
@@ -1150,7 +1153,7 @@ final class CM_FIDO_Packet_Bulletins
             'SELECT b.id,b.message_number,b.from_field,b.subject,b.received_at,b.message_date_utc,b.message_date_source,r.bulletin_id IS NULL AS is_unread
              FROM ' . self::bulletins_table() . ' b LEFT JOIN ' . self::bulletin_reads_table() . ' r ON r.bulletin_id=b.id AND r.user_id=%d
              WHERE b.area_id=%d' . ($unread_only ? ' AND r.bulletin_id IS NULL' : '') .
-            ' ORDER BY COALESCE(b.message_date_utc,b.received_at) DESC,b.message_number DESC LIMIT %d OFFSET %d',
+            ' ORDER BY ' . self::LIST_DATE . ' DESC,b.message_number DESC LIMIT %d OFFSET %d',
             get_current_user_id(), (int) $area->id, self::PAGE_SIZE, ($page - 1) * self::PAGE_SIZE
         ));
         $tag = (string) $area->area_tag;
@@ -1161,6 +1164,8 @@ final class CM_FIDO_Packet_Bulletins
             echo '<p><a class="cm-fido-mail-button" href="' . esc_url($compose_url) . '">' . esc_html__('Compose a bulletin in this area', 'cm-fido') . '</a></p>';
         }
         CM_FIDO_Page_Layout::message_filter(self::area_url($tag), $unread_only);
+        CM_FIDO_Page_Layout::mark_all_read_form(self::MARK_ALL_READ, (int) $area->id,
+            __('Mark all bulletins in this area as read?', 'cm-fido'));
         if (!$rows) {
             echo '<div class="cm-fido-mail-empty">' . esc_html($unread_only ? __('No unread bulletins on this page.', 'cm-fido') : __('There are no bulletins on this page.', 'cm-fido')) . '</div>';
         }
@@ -1187,6 +1192,60 @@ final class CM_FIDO_Packet_Bulletins
         }
     }
 
+    public static function mark_all_read_action(): void
+    {
+        if (!is_user_logged_in()) {
+            auth_redirect();
+            return;
+        }
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+            wp_die(esc_html__('Use the Mark All Read button in the bulletin area.', 'cm-fido'), '', ['response' => 405]);
+        }
+        $area_id = absint($_POST['area_id'] ?? 0);
+        check_admin_referer(self::MARK_ALL_READ . '_' . $area_id);
+        global $wpdb;
+        $settings = get_option(CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Settings::defaults());
+        $areas = self::areas_table();
+        $tag = empty($settings['enable_packet_mail']) ? null : $wpdb->get_var($wpdb->prepare(
+            "SELECT area_tag FROM {$areas} WHERE id=%d AND enabled=1",
+            $area_id
+        ));
+        if ($tag === null) {
+            wp_die(esc_html__('That bulletin area is not available.', 'cm-fido'), '', ['response' => 404]);
+        }
+
+        $reads = self::bulletin_reads_table();
+        $bulletins = self::bulletins_table();
+        $saved = $wpdb->query($wpdb->prepare(
+            "INSERT INTO {$reads} (user_id,bulletin_id)
+             SELECT %d,b.id FROM {$bulletins} b INNER JOIN {$areas} a ON a.id=b.area_id
+             LEFT JOIN {$reads} r ON r.user_id=%d AND r.bulletin_id=b.id
+             WHERE b.area_id=%d AND a.enabled=1 AND r.bulletin_id IS NULL
+             ON DUPLICATE KEY UPDATE bulletin_id={$reads}.bulletin_id",
+            get_current_user_id(), get_current_user_id(), $area_id
+        ));
+        if ($saved === false) {
+            wp_die(esc_html__('The read status could not be saved. Please try again.', 'cm-fido'), '', ['response' => 500]);
+        }
+        wp_safe_redirect(self::area_url((string) $tag), 303);
+        exit;
+    }
+
+    private static function adjacent_message_url(string $tag, int $area_id, object $message, bool $newer): ?string
+    {
+        global $wpdb;
+        $operator = $newer ? '>' : '<';
+        $order = $newer ? 'ASC' : 'DESC';
+        $date = self::LIST_DATE;
+        $number = (int) $wpdb->get_var($wpdb->prepare(
+            'SELECT b.message_number FROM ' . self::bulletins_table() . " b WHERE b.area_id=%d
+             AND ({$date},b.message_number) {$operator} (%s,%d)
+             ORDER BY {$date} {$order},b.message_number {$order} LIMIT 1",
+            $area_id, (string) ($message->message_date_utc ?? $message->received_at), (int) $message->message_number
+        ));
+        return $number > 0 ? self::message_url($tag, $number) : null;
+    }
+
     private static function display_bulletin_subject(string $subject): string
     {
         return $subject === '' || preg_match('/^R:\d{6}\/\d{4}/i', $subject)
@@ -1202,6 +1261,9 @@ final class CM_FIDO_Packet_Bulletins
             echo '<div class="cm-fido-mail-empty">' . esc_html__('That bulletin message is not available.', 'cm-fido') . '</div>';
             return;
         }
+        $previous = self::adjacent_message_url($tag, (int) $area->id, $message, true);
+        $next = self::adjacent_message_url($tag, (int) $area->id, $message, false);
+        CM_FIDO_Page_Layout::message_navigation($previous, $next);
         $subject = self::display_bulletin_subject((string) $message->subject);
         echo '<article class="cm-fido-message-view"><header><p class="cm-fido-field-label">' . esc_html($tag . ' · #' . (int) $message->message_number) . '</p><h1>' . esc_html($subject) . '</h1><p>' . esc_html(sprintf(__('From %s', 'cm-fido'), (string) $message->from_field)) . '</p></header>';
         echo '<dl class="cm-fido-message-meta"><div><dt>' . esc_html__('Received', 'cm-fido') . '</dt><dd>' . esc_html(self::format_received((string) $message->received_at)) . '</dd></div><div><dt>' . esc_html__('Area', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->to_area) . '</dd></div><div><dt>' . esc_html__('BID', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->bid_key) . '</dd></div>';
@@ -1220,6 +1282,7 @@ final class CM_FIDO_Packet_Bulletins
             echo '<details class="cm-fido-bulletin-headers"><summary>' . esc_html__('Message routing and control lines', 'cm-fido') . '</summary><pre>' . esc_html((string) $message->raw_headers) . '</pre></details>';
         }
         echo '</article>';
+        CM_FIDO_Page_Layout::message_navigation($previous, $next);
     }
 
     private static function current_user_can_compose_bulletins(): bool

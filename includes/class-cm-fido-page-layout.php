@@ -47,6 +47,40 @@ final class CM_FIDO_Page_Layout
         echo '</nav>';
     }
 
+    public static function mark_all_read_form(string $action, int $area_id, string $prompt): void
+    {
+        ?>
+        <button type="button" class="cm-fido-mail-button" onclick="this.nextElementSibling.showModal()"><?php esc_html_e('Mark All Read', 'cm-fido'); ?></button>
+        <dialog aria-labelledby="cm-fido-mark-all-read-title">
+            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                <input type="hidden" name="action" value="<?php echo esc_attr($action); ?>" />
+                <input type="hidden" name="area_id" value="<?php echo (int) $area_id; ?>" />
+                <?php wp_nonce_field($action . '_' . $area_id); ?>
+                <h2 id="cm-fido-mark-all-read-title"><?php esc_html_e('Are you sure?', 'cm-fido'); ?></h2>
+                <p><?php echo esc_html($prompt); ?></p>
+                <button type="button" class="cm-fido-mail-button" autofocus onclick="this.closest('dialog').close()"><?php esc_html_e('Cancel', 'cm-fido'); ?></button>
+                <button type="submit" class="cm-fido-mail-button cm-fido-mail-primary"><?php esc_html_e('Continue', 'cm-fido'); ?></button>
+            </form>
+        </dialog>
+        <?php
+    }
+
+    public static function message_navigation(?string $previous_url, ?string $next_url): void
+    {
+        echo '<nav class="cm-fido-echo-message-navigation" aria-label="' . esc_attr__('Message navigation', 'cm-fido') . '">';
+        if ($previous_url !== null) {
+            echo '<a class="cm-fido-mail-button" href="' . esc_url($previous_url) . '">' . esc_html__('← Previous Message', 'cm-fido') . '</a>';
+        } else {
+            echo '<span class="cm-fido-mail-button" aria-disabled="true">' . esc_html__('← Previous Message', 'cm-fido') . '</span>';
+        }
+        if ($next_url !== null) {
+            echo '<a class="cm-fido-mail-button" href="' . esc_url($next_url) . '">' . esc_html__('Next Message →', 'cm-fido') . '</a>';
+        } else {
+            echo '<span class="cm-fido-mail-button" aria-disabled="true">' . esc_html__('Next Message →', 'cm-fido') . '</span>';
+        }
+        echo '</nav>';
+    }
+
     public static function header(): void
     {
         if (!wp_is_block_theme()) {

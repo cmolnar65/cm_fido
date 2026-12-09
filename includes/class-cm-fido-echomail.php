@@ -1136,18 +1136,10 @@ final class CM_FIDO_EchoMail
     /** Render adjacent-message controls; missing neighbors remain visible as disabled controls. */
     private static function render_message_navigation(string $area_tag, ?int $previous, ?int $next): void
     {
-        echo '<nav class="cm-fido-echo-message-navigation" aria-label="' . esc_attr__('Message navigation', 'cm-fido') . '">';
-        if ($previous !== null) {
-            echo '<a class="cm-fido-mail-button" href="' . esc_url(self::message_url($area_tag, $previous)) . '">' . esc_html__('← Previous Message', 'cm-fido') . '</a>';
-        } else {
-            echo '<span class="cm-fido-mail-button" aria-disabled="true">' . esc_html__('← Previous Message', 'cm-fido') . '</span>';
-        }
-        if ($next !== null) {
-            echo '<a class="cm-fido-mail-button" href="' . esc_url(self::message_url($area_tag, $next)) . '">' . esc_html__('Next Message →', 'cm-fido') . '</a>';
-        } else {
-            echo '<span class="cm-fido-mail-button" aria-disabled="true">' . esc_html__('Next Message →', 'cm-fido') . '</span>';
-        }
-        echo '</nav>';
+        CM_FIDO_Page_Layout::message_navigation(
+            $previous === null ? null : self::message_url($area_tag, $previous),
+            $next === null ? null : self::message_url($area_tag, $next)
+        );
     }
 
     /** Render one conversation in chronological order, emphasizing messages beyond its saved read cursor. */
@@ -1317,20 +1309,8 @@ final class CM_FIDO_EchoMail
 
     private static function mark_all_read_form(int $area_id): void
     {
-        ?>
-        <button type="button" class="cm-fido-mail-button" onclick="this.nextElementSibling.showModal()"><?php esc_html_e('Mark All Read', 'cm-fido'); ?></button>
-        <dialog aria-labelledby="cm-fido-mark-all-read-title">
-            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
-                <input type="hidden" name="action" value="cm_fido_echo_mark_all_read" />
-                <input type="hidden" name="area_id" value="<?php echo (int) $area_id; ?>" />
-                <?php wp_nonce_field('cm_fido_echo_mark_all_read_' . $area_id); ?>
-                <h2 id="cm-fido-mark-all-read-title"><?php esc_html_e('Are you sure?', 'cm-fido'); ?></h2>
-                <p><?php esc_html_e('Mark all published messages in this area as read?', 'cm-fido'); ?></p>
-                <button type="button" class="cm-fido-mail-button" autofocus onclick="this.closest('dialog').close()"><?php esc_html_e('Cancel', 'cm-fido'); ?></button>
-                <button type="submit" class="cm-fido-mail-button cm-fido-mail-primary"><?php esc_html_e('Continue', 'cm-fido'); ?></button>
-            </form>
-        </dialog>
-        <?php
+        CM_FIDO_Page_Layout::mark_all_read_form('cm_fido_echo_mark_all_read', $area_id,
+            __('Mark all published messages in this area as read?', 'cm-fido'));
     }
 
     public static function mark_all_read_action(): void

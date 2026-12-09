@@ -203,6 +203,7 @@ final class CM_FIDO_EchoMail_TestWpdb
 }
 
 require_once dirname(__DIR__) . '/includes/class-cm-fido-messages.php';
+require_once __DIR__ . '/../includes/class-cm-fido-page-layout.php';
 require_once dirname(__DIR__) . '/includes/class-cm-fido-echomail.php';
 require_once dirname(__DIR__) . '/worker/cm-fido-binkp-packet-lifecycle.php';
 
