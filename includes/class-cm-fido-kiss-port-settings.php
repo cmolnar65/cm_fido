@@ -115,7 +115,7 @@ final class CM_FIDO_KISS_Port_Settings
         $label = sanitize_text_field(self::text($input, 'id'));
         $port['id'] = wp_html_excerpt($label, 80);
 
-        foreach (['enabled', 'listen_only', 'apply_kiss_settings', 'fulldup', 'enable_unproto', 'enable_digipeating'] as $key) {
+        foreach (['enabled', 'listen_only', 'apply_kiss_settings', 'fulldup', 'enable_unproto', 'enable_digipeating', 'beacon_mail'] as $key) {
             $port[$key] = self::text($input, $key) === '1' ? 1 : 0;
         }
         $digiflag = self::text($input, 'digiflag');
@@ -280,6 +280,7 @@ final class CM_FIDO_KISS_Port_Settings
                         <option value="-1" <?php selected($port['digiflag'] ?? 0, -1); ?>><?php esc_html_e('UI frames only', 'cm-fido'); ?></option>
                     </select></p>
                 <?php self::renderNumber($prefix, 'digiport', $port); ?>
+                <p><label><input type="checkbox" name="kiss_port[beacon_mail]" value="1" <?php checked(!empty($port['beacon_mail'])); ?>> <?php esc_html_e('Send Mail For beacons', 'cm-fido'); ?></label></p>
                 <p><label><input type="checkbox" name="kiss_port[enable_unproto]" value="1" <?php checked(!empty($port['enable_unproto'])); ?>> <?php esc_html_e('Allow UNPROTO transmission', 'cm-fido'); ?></label></p>
                 <p><label for="<?php echo esc_attr($prefix . 'unproto'); ?>"><?php esc_html_e('UNPROTO destination and path', 'cm-fido'); ?></label>
                     <input type="text" class="regular-text" id="<?php echo esc_attr($prefix . 'unproto'); ?>" name="kiss_port[unproto]" value="<?php echo esc_attr($port['unproto'] ?? ''); ?>" maxlength="89"></p>

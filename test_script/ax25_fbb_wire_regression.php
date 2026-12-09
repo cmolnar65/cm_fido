@@ -87,6 +87,59 @@ expect(str_contains($pollForwarder->requestPoll('KO4YAW', [$route], [$peer], [])
 $frames = [];
 $events = [];
 
+require_once dirname(__DIR__) . '/worker/class-cm-fido-mail-for.php';
+$mailFrames = CM_FIDO_Mail_For::frames('KO4YAW-7', ['KO4YAW-1', 'K0ABC', 'K0DEF'], 24);
+$decoded = array_map(static fn(string $frame): array => CM_FIDO_Mail_For::recipients(cm_fido_ax25_inspect_frame($frame)), $mailFrames);
+expect(count($mailFrames) > 1 && array_merge(...$decoded) === ['KO4YAW-1', 'K0ABC', 'K0DEF'],
+    'MAIL UI beacons split at the packet limit and preserve callsigns');
+require_once dirname(__DIR__) . '/worker/class-cm-fido-kiss-tcp.php';
+$kiss = new CM_FIDO_KISS_TCP('localhost', 8001, [0 => ['listen_only' => 1], 1 => ['listen_only' => 0]]);
+expect(!$kiss->sendFrame(1, $mailFrames[0]), 'a disconnected KISS modem cannot queue a Mail For frame');
+$kissState = new ReflectionProperty(CM_FIDO_KISS_TCP::class, 'state');
+if (PHP_VERSION_ID < 80100) {
+    $kissState->setAccessible(true);
+}
+$kissState->setValue($kiss, 'connected');
+expect(!$kiss->sendFrame(0, $mailFrames[0]) && !$kiss->sendFrame(2, $mailFrames[0])
+    && $kiss->sendFrame(1, $mailFrames[0]), 'only a configured writable KISS channel can queue a beacon');
+$linFrame = substr($mailFrames[0], 0, 16) . 'Mail For:KO4YAW-1 K0ABC';
+expect(CM_FIDO_Mail_For::recipients(cm_fido_ax25_inspect_frame($linFrame)) === ['KO4YAW-1', 'K0ABC']
+    && CM_FIDO_Mail_For::recipients(cm_fido_ax25_inspect_frame(substr($linFrame, 0, 16) . 'Mail For:None')) === [],
+    'LinBPQ beacons without a space after the colon parse and None is ignored');
+expect(CM_FIDO_Mail_For::forStation(['KO4YAW-1'], 'KO4YAW-7', 'KO4YAW-1'),
+    'beacon matches the local BBS application callsign');
+define('ABSPATH', dirname(__DIR__) . '/');
+require_once dirname(__DIR__) . '/includes/class-cm-fido-packet-white-pages.php';
+$wpdb = new class {
+    public string $prefix = 'wp_';
+    public array $homes = ['KO4YAW-1.#CO.USA.NOAM'];
+    public function prepare(string $query, array $calls): array { return $calls; }
+    public function get_col(array $calls): array { return $calls === ['K0ABC', 'K0ABC'] ? $this->homes : []; }
+};
+expect(CM_FIDO_Mail_For::forStation(['K0ABC-2'], 'KO4YAW-7', 'KO4YAW-1'),
+    'a user announcement matches the local hierarchical Home BBS');
+$wpdb->homes = ['KO4YAW-15.#CO.USA.NOAM'];
+expect(!CM_FIDO_Mail_For::forStation(['K0ABC-2'], 'KO4YAW-7', 'KO4YAW-1'),
+    'a sibling station SSID is not treated as the local Home BBS');
+unset($wpdb);
+$beaconEngine = new CM_FIDO_AX25_Link_Engine('KO4YAW-7', 1, '');
+$beaconForwarder = new CM_FIDO_AX25_FBB_Forwarder('KO4YAW', $sendText, $log);
+$lastAttempt->setValue($beaconForwarder, [$peer => ['forward' => time(), 'reverse' => time()]]);
+$rightStation = static fn(): bool => true;
+$verifiedMap = static fn(string $call): bool => $call === 'KO4YAW-15';
+expect(!$beaconForwarder->requestBeaconPoll($peer, [$route], [$peer], static fn(): bool => false, $rightStation),
+    'unverified beacon sources cannot trigger a poll');
+expect(!$beaconForwarder->requestBeaconPoll($peer, [$route], [$peer], $verifiedMap, static fn(): bool => false),
+    'mail announced for an unrelated station does not trigger a poll');
+expect($beaconForwarder->requestBeaconPoll('KO4YAW', [$route], [$peer], $verifiedMap, $rightStation)
+    && !$beaconForwarder->requestBeaconPoll('KO4YAW', [$route], [$peer], $verifiedMap, $rightStation),
+    'matching Mail For requests one immediate reverse poll and suppresses repeats');
+$beaconForwarder->tick([$route], $beaconEngine, [$peer], static fn(): bool => true);
+$beaconEvent = end($events);
+expect(!empty($beaconEvent['reverse_poll']) && !empty($beaconEvent['mail_for_poll']) && empty($beaconEvent['forward_poll']),
+    'beacon bypasses the reverse interval without forcing the forward timer');
+$events = [];
+
 $scriptRoute = array_replace($route, ['connect_script' => "C 1 KO4YAW-15\r\nC W1BBS\r\nEXPECT login:\r\nMyCall\r\nBBS"]);
 $scriptWrites = [];
 $scriptSender = new CM_FIDO_AX25_FBB_Forwarder('KO4YAW',

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/cm-fido-ax25-frame.php';
+require_once __DIR__ . '/class-cm-fido-mail-for.php';
 require_once __DIR__ . '/class-cm-fido-kiss-tcp.php';
 require_once __DIR__ . '/class-cm-fido-kiss-ui.php';
 require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
@@ -162,7 +162,7 @@ function cm_fido_kiss_run(array $options): void
     $local = preg_replace('/-0$/D', '', strtoupper(trim((string) ($packet['nodecall'] ?? ''))));
     $validCall = preg_match('/^[A-Z0-9]{1,6}(?:-(?:[1-9]|1[0-5]))?$/D', $local) === 1;
     $socketDirectory = realpath(CM_FIDO_KISS_Port_Status::socketDirectory($directory));
-    $circuits = $transmit = $digipeat = [];
+    $circuits = $transmit = $digipeat = $mailForPorts = [];
     foreach ($groups as $endpoint => $channels) {
         foreach ($channels as $channel => $port) {
             $number = $port['portnum'];
@@ -179,6 +179,9 @@ function cm_fido_kiss_run(array $options): void
                     $monitors[$number]->record(cm_fido_ax25_inspect_frame($frame), true);
                     return true;
                 };
+                if (!empty($port['beacon_mail'])) {
+                    $mailForPorts[$number] = ['paclen' => (int) $port['paclen'], 'connection' => $connection];
+                }
                 if (!empty($port['enable_digipeating']) && (int) $port['digiflag'] !== 0) {
                     $digipeat[$number] = [
                         'target' => (int) $port['digiport'] ?: $number,
@@ -283,6 +286,10 @@ function cm_fido_kiss_run(array $options): void
     };
 
     $nextStatus = 0.0;
+    $nextMailFor = $nextMailForFrame = [];
+    $mailForQueues = [];
+    $mailForInterval = min(1440, max(0, (int) ($packet['beacon_mail_interval'] ?? 10))) * 60;
+    $mailForSource = trim((string) ($packet['bbs_appl_call'] ?? '')) ?: $local;
     $nextRetention = 0;
     $statusError = false;
     cm_fido_kiss_log('worker_started', ['ports' => array_keys($ports)]);
@@ -327,6 +334,27 @@ function cm_fido_kiss_run(array $options): void
                 $ports[$port]['links'] = $link->kissLinkStatus();
             }
             $now = hrtime(true) / 1e9;
+            if (!$stop && $mailForInterval > 0) {
+                $recipients = null;
+                foreach ($mailForPorts as $port => $target) {
+                    if (!$target['connection']->connected()) {
+                        unset($mailForQueues[$port], $nextMailFor[$port], $nextMailForFrame[$port]);
+                        continue;
+                    }
+                    if (empty($mailForQueues[$port]) && $now >= ($nextMailFor[$port] ?? 0)) {
+                        $recipients = $recipients ?? CM_FIDO_Mail_For::pendingRecipients();
+                        $mailForQueues[$port] = CM_FIDO_Mail_For::frames($mailForSource, $recipients, $target['paclen']);
+                        $nextMailFor[$port] = $now + $mailForInterval;
+                    }
+                    if (!empty($mailForQueues[$port]) && $now >= ($nextMailForFrame[$port] ?? 0)) {
+                        $frame = array_shift($mailForQueues[$port]);
+                        if ($transmit[$port]($frame)) {
+                            cm_fido_kiss_log('packet_mail_for_beacon_sent', ['port' => $port, 'frames' => 1]);
+                        }
+                        $nextMailForFrame[$port] = $now + 5;
+                    }
+                }
+            }
             if ($now >= $nextStatus || $stop) {
                 foreach ($monitors as $monitor) {
                     $monitor->publish();

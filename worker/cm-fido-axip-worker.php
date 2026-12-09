@@ -17,10 +17,10 @@ const CM_FIDO_AXIP_FCS_RESIDUE = 0xF0B8;
 const CM_FIDO_AXIP_DEBUG_RETENTION_SECONDS = 604800;
 const CM_FIDO_AXIP_SPOOL_CLEANUP_INTERVAL = 900;
 
+require_once __DIR__ . '/class-cm-fido-mail-for.php';
 require_once dirname(__DIR__) . '/includes/class-cm-fido-axip-spool-control.php';
 require_once __DIR__ . '/class-cm-fido-file-retention.php';
 require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
-require_once __DIR__ . '/cm-fido-ax25-frame.php';
 require_once __DIR__ . '/class-cm-fido-axip-tcp.php';
 require_once __DIR__ . '/class-cm-fido-ax25-terminal-bridge.php';
 require_once __DIR__ . '/class-cm-fido-packet-terminal-auth.php';
@@ -1082,6 +1082,8 @@ function cm_fido_axip_run(array $options): int
     $last_spool_cleanup = time() - CM_FIDO_AXIP_SPOOL_CLEANUP_INTERVAL;
     $next_log_cleanup = 0;
     $last_maintenance_tick = intdiv(time(), 10);
+    $mail_for_interval = min(1440, max(0, (int) ($packet_config['beacon_mail_interval'] ?? 10))) * 60;
+    $next_mail_for = time();
     $nts_alert_cursor = 0;
     $next_nodes_poll_reply = 0;
     while (true) {
@@ -1183,6 +1185,30 @@ function cm_fido_axip_run(array $options): int
                 $base_event['source_callsign'] = $source_call;
                 $callsign = $tcp_peer ?? cm_fido_axip_match_map_peer($peers, $source_call, $remote_address, $remote_port, $raw);
                 if (isset($stopped_maps[$source_call]) || ($callsign !== null && isset($stopped_maps[$callsign]))) {
+                    continue;
+                }
+                $announced = CM_FIDO_Mail_For::recipients($frame);
+                if ($announced !== []) {
+                    $fbb_forwarder->requestBeaconPoll($source_call, $forwarding_routes, $peer_calls,
+                        static function (string $peer) use ($peers, $stopped_maps, $tcp_peer, $raw, $remote_address, $remote_port): bool {
+                            if (isset($stopped_maps[$peer])) {
+                                return false;
+                            }
+                            if ($tcp_peer !== null) {
+                                return $peer === $tcp_peer;
+                            }
+                            $map = $peers[$peer];
+                            return $map['tcp_mode'] === '' && (bool) $map['raw'] === $raw
+                                && in_array($remote_address, (array) $map['resolved'], true)
+                                && ($raw || (int) $map['port'] === $remote_port
+                                    || (is_array($map['endpoint']) && $map['endpoint']['address'] === $remote_address
+                                        && (int) $map['endpoint']['port'] === $remote_port));
+                        },
+                        static fn(): bool => CM_FIDO_Mail_For::forStation($announced, (string) $config['nodecall'],
+                            (string) ($packet_config['bbs_appl_call'] ?? '')));
+                    if ($options['once']) {
+                        break 2;
+                    }
                     continue;
                 }
                 if ($tcp_peer !== null && $source_call !== $tcp_peer && $source_call !== explode('-', $tcp_peer, 2)[0]) {
@@ -1932,6 +1958,22 @@ function cm_fido_axip_run(array $options): int
                 ], $log_path, $options['syslog']);
             }
             $last_spool_cleanup = $now;
+        }
+        if (!$port_stopped && !empty($packet_config['beacon_mail_port1']) && $mail_for_interval > 0 && $now >= $next_mail_for) {
+            $next_mail_for = $now + $mail_for_interval;
+            $targets = array_filter(array_diff_key($peers, $stopped_maps), static fn(array $map): bool => !empty($map['broadcast']));
+            $sent = 0;
+            if ($targets) {
+                foreach (CM_FIDO_Mail_For::frames((string) $config['nodecall'], CM_FIDO_Mail_For::pendingRecipients()) as $frame) {
+                    $datagram = $frame . pack('v', (~cm_fido_axip_crc($frame)) & 0xffff);
+                    foreach (array_keys($targets) as $peer) {
+                        $sent += (int) $send_link_frame((string) $peer, $datagram);
+                    }
+                }
+            }
+            if ($sent) {
+                $log_link_event(['event' => 'packet_mail_for_beacon_sent', 'port' => 1, 'frames' => $sent]);
+            }
         }
         $tick = intdiv($now, 10);
         if ($tick > $last_maintenance_tick) {

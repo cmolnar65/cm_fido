@@ -395,6 +395,30 @@ bulletin marks that bulletin read. Existing bulletins start unread when this
 feature is first installed. The Echomail unread list shows individual unread
 messages, and the all-messages view can still group conversations.
 
+### Mail For beacons and reverse polls
+
+Enable **Send Mail For on Port 1** in Packet Mail to send BPQ-compatible
+`MAIL` UI beacons to enabled MAPs marked **Broadcast**. On a transmit-capable
+KISS port, select **Send Mail For beacons** on that port card. Both use
+**Send Mail For Beacons every (minutes)**. Set it to zero to stop transmitting
+beacons on all ports. Restart `cm-fido-axip` or `cm-fido-kiss` for the
+affected settings. Beacons list callsigns with unread local Personal Mail
+or partner callsigns with Personal Mail ready to forward.
+
+An incoming Port 1 `Mail For:` beacon can trigger a reverse poll when it lists
+NODECALL, the BBS application callsign, or a user whose approved profile or
+White Pages entry points to the local BBS. The sender must match a unique
+enabled forwarding partner and its verified Port 1 MAP endpoint. Enable
+**Request reverse** on that partner card or include `R` in its script's
+`MSGTYPE`. The poll honors allowed times and busy links, and repeated
+announcements are limited to one request per five minutes per MAP.
+Listen-only KISS ports and disconnected modems cannot transmit beacons.
+Mail forwarding and beacon-triggered polling use Port 1.
+
+Look for `packet_mail_for_beacon_sent` and `packet_mail_for_poll_requested`
+in the worker logs. A subsequent `packet_fbb_outbound_session_started` with
+`mail_for_poll` set records that the poll started.
+
 ### BPQ forwarding scripts and MBL
 
 Connect scripts accept one command per line. For direct AX/IP, an initial

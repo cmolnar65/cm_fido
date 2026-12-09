@@ -68,6 +68,7 @@ final class CM_FIDO_Packet_Mail_Settings
             'refuse_bulls' => 0,
             'enable_fbb_ui' => 1,
             'beacon_mail_interval' => 10,
+            'beacon_mail_port1' => 0,
             'dont_hold_new_user_messages' => 1,
             'dont_add_winlink_flag_on_new_users' => 1,
             'dont_request_name' => 0,
@@ -670,7 +671,7 @@ final class CM_FIDO_Packet_Mail_Settings
         $clean['h_route'] = strtoupper(self::clean_text($input['h_route'] ?? '', 128));
         foreach ([
             'redirect_bbs_to_sysop', 'send_system_msgs_to_sysop', 'refuse_bulls',
-            'enable_fbb_ui', 'dont_hold_new_user_messages',
+            'enable_fbb_ui', 'dont_hold_new_user_messages', 'beacon_mail_port1',
             'dont_add_winlink_flag_on_new_users', 'dont_request_name', 'nts_notify_sender',
             'dont_request_home_bbs', 'dont_check_from_call',
             'allow_kill_t_messages', 'forward_messages_to_bbs_call',
@@ -1020,6 +1021,7 @@ final class CM_FIDO_Packet_Mail_Settings
                     <?php self::render_checkbox_row('Send System Msgs to SYSOP CALL', 'send_system_msgs_to_sysop', $settings['send_system_msgs_to_sysop'], __('Store system-message routing preference.', 'cm-fido')); ?>
                     <?php self::render_checkbox_row('Refuse Bulls', 'refuse_bulls', $settings['refuse_bulls'], __('Store the BBS bulletin refusal setting.', 'cm-fido')); ?>
                     <?php self::render_checkbox_row('Enable FBB UI System', 'enable_fbb_ui', $settings['enable_fbb_ui'], __('Enable the FBB user interface capability when supported by the BBS service.', 'cm-fido')); ?>
+                    <?php self::render_checkbox_row('Send Mail For on Port 1', 'beacon_mail_port1', $settings['beacon_mail_port1'], __('Broadcast waiting callsigns to enabled MAPs with Broadcast selected.', 'cm-fido')); ?>
                     <?php self::render_number_row('Send Mail For Beacons every (minutes)', 'beacon_mail_interval', $settings['beacon_mail_interval'], 0, 1440, __('Use 0 to disable beacon-mail generation.', 'cm-fido')); ?>
                     <?php self::render_checkbox_row('Don’t Hold Messages From New Users', 'dont_hold_new_user_messages', $settings['dont_hold_new_user_messages'], __('Store the new-user message hold policy.', 'cm-fido')); ?>
                     <?php self::render_checkbox_row('Set Don’t add WINLINK.ORG flag on new users', 'dont_add_winlink_flag_on_new_users', $settings['dont_add_winlink_flag_on_new_users'], __('Store the default Winlink flag policy for new users.', 'cm-fido')); ?>
