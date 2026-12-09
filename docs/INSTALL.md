@@ -395,6 +395,19 @@ bulletin marks that bulletin read. Existing bulletins start unread when this
 feature is first installed. The Echomail unread list shows individual unread
 messages, and the all-messages view can still group conversations.
 
+### APRS settings and landing page
+
+Open **CM-FidoPacket → APRS** to enable the APRS tile on the default BBS
+home page, set an optional APRS callsign, and select receive ports. Packet
+Mail must also be enabled. The default APRS callsign inherits NODECALL.
+The receive list includes AX/IP Port 1 and the configured KISS ports.
+A custom BBS home page can link to `/cm-fido/aprs/`.
+
+This build creates the APRS station and packet history tables and provides
+a signed-in APRS landing page. Receive port selections and history settings
+are saved for decoder integration. This build does not capture or transmit
+APRS packets.
+
 ### Mail For beacons and reverse polls
 
 Enable **Send Mail For on Port 1** in Packet Mail to send BPQ-compatible

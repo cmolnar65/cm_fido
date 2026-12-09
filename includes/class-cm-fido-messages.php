@@ -224,7 +224,7 @@ final class CM_FIDO_Messages
     /** Load netmail styles only on the plugin's front-end routes. */
     public static function enqueue_assets(): void
     {
-        if (!in_array((string) get_query_var('cm_fido_route'), ['bbs-home', 'packet-home', 'packet-routes', 'packet-nodes', 'packet-node', 'packet-mheard', 'packet-kiss', 'packet-white-pages', 'packet-chat', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true)) {
+        if (!in_array((string) get_query_var('cm_fido_route'), ['bbs-home', 'packet-home', 'packet-routes', 'packet-nodes', 'packet-node', 'packet-mheard', 'packet-kiss', 'packet-white-pages', 'packet-chat', 'aprs', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true)) {
             return;
         }
         $style_path = CM_FIDO_DIR . 'assets/cm-fido-netmail.css';
@@ -1663,6 +1663,9 @@ final class CM_FIDO_Messages
         echo '<a class="cm-fido-bbs-card" href="' . esc_url(home_url('/cm-fido/echomail/')) . '"><span class="cm-fido-bbs-card-icon" aria-hidden="true">⌘</span><span class="cm-fido-bbs-card-title">' . esc_html__('Echomail groups', 'cm-fido') . '</span><span class="cm-fido-bbs-card-description">' . esc_html__('Read and join public discussion areas.', 'cm-fido') . '</span></a>';
         if (!empty($settings['enable_packet_mail'])) {
             echo '<a class="cm-fido-bbs-card cm-fido-packet-link-card" href="' . esc_url(home_url('/cm-fido/packet/')) . '"><span class="cm-fido-bbs-card-icon" aria-hidden="true">⌁</span><span class="cm-fido-bbs-card-title">' . esc_html__('Packet Station', 'cm-fido') . '</span><span class="cm-fido-bbs-card-description">' . esc_html__('Amateur radio packet mail station.', 'cm-fido') . '</span></a>';
+        }
+        if (CM_FIDO_APRS::enabled()) {
+            echo '<a class="cm-fido-bbs-card" href="' . esc_url(CM_FIDO_APRS::url()) . '"><span class="cm-fido-bbs-card-icon" aria-hidden="true">⌖</span><span class="cm-fido-bbs-card-title">' . esc_html__('APRS', 'cm-fido') . '</span></a>';
         }
         if (CM_FIDO_Web_Terminal::enabled() && CM_FIDO_Packet_Users::terminal_profile(get_current_user_id()) !== null) {
             echo '<a class="cm-fido-bbs-card" target="_blank" rel="noopener" href="' . esc_url(CM_FIDO_Web_Terminal::url()) . '"><span class="cm-fido-bbs-card-title">' . esc_html__('Terminal', 'cm-fido') . '</span><span class="cm-fido-bbs-card-description">' . esc_html__('Open a local packet session in a new tab.', 'cm-fido') . '</span></a>';
