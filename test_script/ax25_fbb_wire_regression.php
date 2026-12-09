@@ -444,8 +444,55 @@ function verifyBulletinToss(callable $log): void
             expect(in_array("NO - BID\rF>\r", $replies, true), 'MBL rejects a duplicate BID');
             $sendToReceiver("*** DONE\r", 'MBL');
         }
+        require_once dirname(__DIR__) . '/worker/class-cm-fido-kiss-mail-poll.php';
+        $rfFrames = [];
+        $rfSend = static function (string $call, string $frame) use (&$rfFrames): bool {
+            $rfFrames[] = [$call, $frame];
+            return true;
+        };
+        $rfLink = new CM_FIDO_AX25_Link_Engine('KO4YAW-7', 4, '', false, false, '', 240, false,
+            1000, 3, 300, [], ['frack' => 1000, 'retries' => 3, 'maxframe' => 4, 'paclen' => 200, 'resptime' => 100]);
+        $rf = new CM_FIDO_KISS_Mail_Poll('KO4YAW-7', 'KO4YAW-1', $tmp, $rfLink, $rfSend, $log);
+        $radio = 'K0ABC-2';
+        $rfRoutes = [['callsign' => 'K0ABC', 'enabled' => true, 'fbb_blocked' => true, 'request_reverse' => true, 'allow_binary' => true, 'use_b1' => true]];
+        $rf->hear($radio, ['KO4YAW-1'], []);
+        $rf->tick([], []);
+        expect($rfFrames === [], 'an unconfigured RF beacon never starts a poll');
+        $rf->hear($radio, ['KO4YAW-1'], $rfRoutes);
+        $rf->tick($rfRoutes, ['N0BUSY' => true]);
+        expect($rfFrames === [], 'an active KISS terminal defers a beacon poll');
+        $rf->tick($rfRoutes, []);
+        expect($rfFrames && $rfFrames[0][0] === $radio && ord($rfFrames[0][1][14]) === 0x3f,
+            'a matching beacon starts a direct connection to the RF source on the hearing KISS port without a MAP');
+        $remote = static function (int $control, string $text = '') use ($radio): array {
+            $raw = cm_fido_ax25_encode_address('KO4YAW-7', false) . cm_fido_ax25_encode_address($radio, true, true)
+                . chr($control) . ($text === '' ? '' : "\xF0" . $text);
+            return cm_fido_ax25_inspect_frame($raw);
+        };
+        $rf->handle($remote(0x73), $radio);
+        $rf->handle($remote(0x00, "[BPQ-6.0.26.1-B1FHM$]\rde K0ABC>\r"), $radio);
+        $rfLink->tick($rfSend, $log);
+        expect(str_contains(end($rfFrames)[1], "FF\r"), 'the RF circuit negotiates FBB and requests reverse mail');
+        $rfBody = "RF body over KISS.\r\n";
+        $rfOffer = 'FA B K0ABC WW TEST RFFIXTURE ' . strlen($rfBody) . "\r";
+        $rf->handle($remote(0x22, $rfOffer . sprintf('F> %02X', -array_sum(unpack('C*', $rfOffer)) & 0xff) . "\r"), $radio);
+        $rfLink->tick($rfSend, $log);
+        expect(str_contains(end($rfFrames)[1], "FS +\r"), 'the receiver accepts a B1 offer during RF pickup');
+        $rfPayload = $encoder->encode($rfBody, true, true);
+        $rfTitle = "RF fixture\0" . "000000\0";
+        $rfWire = "\x01" . chr(strlen($rfTitle)) . $rfTitle . "\x02" . chr(strlen($rfPayload)) . $rfPayload
+            . "\x04" . chr(-array_sum(unpack('C*', $rfPayload)) & 0xff);
+        $rf->handle($remote(0x44, $rfWire), $radio);
+        $rfLink->tick($rfSend, $log);
+        $rfBulletins = $wpdb->rows['bulletins'];
+        $storedRf = end($rfBulletins);
+        expect(($storedRf['bid_key'] ?? '') === 'RFFIXTURE' && ($storedRf['body'] ?? '') === $rfBody
+            && str_contains(end($rfFrames)[1], "FF\r") && glob($tmp . '/*.json') === [],
+            'RF pickup stores the B1 bulletin, acknowledges it, and removes completed spool records');
+        $rf->handle($remote(0x66, "FQ\r"), $radio);
+        expect($rf->activePeers() === [], 'the RF forwarding turn closes on FQ');
     } finally {
-        foreach (glob($tmp . '/.fbb-sessions/*') ?: [] as $path) {
+        foreach (array_merge(glob($tmp . '/.fbb-sessions/*') ?: [], glob($tmp . '/*.json') ?: []) as $path) {
             unlink($path);
         }
         rmdir($tmp . '/.fbb-sessions');

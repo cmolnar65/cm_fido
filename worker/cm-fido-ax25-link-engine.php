@@ -526,16 +526,19 @@ final class CM_FIDO_AX25_Link_Engine
         if ($peerCall === '' || ($this->links[$peerCall]['state'] ?? '') !== 'connected') {
             return false;
         }
-        if ($waitForDelivery && (!empty($this->links[$peerCall]['application_queue'])
-            || !empty($this->links[$peerCall]['pending_i_frame']))) {
-            return false;
+        if ($waitForDelivery) {
+            $link = $this->links[$peerCall];
+            if ($this->kiss !== [] ? !$link['kiss_window']->drained()
+                : (!empty($link['application_queue']) || !empty($link['pending_i_frame']))) {
+                return false;
+            }
         }
         if (!$send($peerCall, $this->buildCommandFrame($peerCall, 0x53))) {
             $log(['event' => 'ax25_link_disconnect_send_failed', 'peer' => $peerCall]);
             return false;
         }
         $this->links[$peerCall]['state'] = 'disconnecting';
-        $this->links[$peerCall]['disconnect_sent_at'] = microtime(true);
+        $this->links[$peerCall]['disconnect_sent_at'] = $this->clock();
         $this->links[$peerCall]['disconnect_attempts'] = 1;
         $log(['event' => 'ax25_link_disconnect_sent', 'peer' => $peerCall]);
         return true;

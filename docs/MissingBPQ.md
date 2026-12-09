@@ -10,7 +10,7 @@ Source baselines are [LinBPQ 6.0.26.1](https://github.com/g8bpq/linbpq/commit/22
 | Live node and port controls | Port 1 supports NODES polls and advertisements, start/stop for the port and MAP peers, live QUALITY/FRACK/RETRIES, heard clears, idle link reset, and manual node routes. | Equivalent controls for Port 2 and KISS, broader BPQ diagnostics, and additional live tuning remain open. Changes on Port 1 reset on worker restart. |
 | Live forwarding controls | Terminal `FWD` shows partner settings and queue counts, requests a one-shot poll, and saves intervals and enable/reverse/send-immediate flags. | LinBPQ can override the saved connect script for a one-shot poll. Fido uses the saved script and time window. |
 | Forwarding scripts and MBL | Supports multi-step remote commands, prompt matching, delays, time bands, basic MSGTYPE selection, and opt-in plain-text MBL via TEXTFORWARDING. MBL supports outbound offers and reverse pickup, and verified partner sessions can use it on the inbound BBS application. | BPQ ELSE reconnect branches, local modem/radio directives, and MSGTYPE size overrides remain unsupported. MBL has no binary attachment transfer. |
-| KISS and digipeating | TCP KISS supports direct AX.25 terminal links, monitoring, UNPROTO, heard lists, and explicit-path digipeating. | NET/ROM and scheduled FBB forwarding over KISS, native serial TNC support, and broader RF port options remain open. |
+| KISS and digipeating | TCP KISS supports direct AX.25 terminal links, monitoring, UNPROTO, heard lists, and explicit-path digipeating. | NET/ROM and scheduled outbound FBB forwarding over KISS, native serial TNC support, and broader RF port options remain open. |
 | BBS mailbox and migration | Web and terminal mail, personal/bulletin replies, area selection, and limited BPQ bulletin archive import/export are implemented. | Terminal status filters, kill/read-mail cleanup, profile commands, file listing/reading, YAPP, general BBS attachments, and full BPQ mailbase migration remain open. |
 | White Pages | Incoming updates, Home BBS resolution, and terminal WP/SWP are implemented. | Generate and distribute local White Pages updates. |
 | Packet mail acceptance policy | Fido has quarantine, guarded imports, and release of held outbound deliveries. | A shared LinBPQ-style hold/reject policy by sender, recipient, route, BID, type, size, and content. |
@@ -24,7 +24,7 @@ Sources: [Fido terminal guide](Terminal-User-Guide.md), [installation guide](INS
 | LinBPQ capability | Gap in Fido |
 | --- | --- |
 | Native modem, rig, and external application interfaces | AGW host interfaces, native VARA/ARDOP/PACTOR and rig control, and general-purpose BPQ APPLICATION slots. Fido has dedicated BBS and Chat destinations. |
-| APRS | Integrated APRS gateway, map, and APRS new-mail notifications. BPQ Mail For UI beacons and Port 1 beacon-triggered reverse polling are implemented separately. |
+| APRS | Integrated APRS gateway, map, and APRS new-mail notifications. BPQ Mail For UI beacons and Port 1 and KISS beacon-triggered reverse polling are implemented separately. |
 | SMTP and POP3 | Mailbox access via SMTP/POP3 and upstream ISP mail integration. Fido already supports NNTP for Packet bulletins and FidoNet echomail. |
 | IPv4 gateway | IPGATEWAY, IPv4-over-AX.25 routing, AX.25 ARP, and AMPRNet encapsulation remain deferred. |
 

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/class-cm-fido-mail-for.php';
+require_once __DIR__ . '/class-cm-fido-kiss-mail-poll.php';
 require_once __DIR__ . '/class-cm-fido-kiss-tcp.php';
 require_once __DIR__ . '/class-cm-fido-kiss-ui.php';
 require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
@@ -163,6 +163,9 @@ function cm_fido_kiss_run(array $options): void
     $validCall = preg_match('/^[A-Z0-9]{1,6}(?:-(?:[1-9]|1[0-5]))?$/D', $local) === 1;
     $socketDirectory = realpath(CM_FIDO_KISS_Port_Status::socketDirectory($directory));
     $circuits = $transmit = $digipeat = $mailForPorts = [];
+    $mailForSource = trim((string) ($packet['bbs_appl_call'] ?? '')) ?: $local;
+    $forwardingRoutes = [];
+    $nextForwardingRefresh = 0;
     foreach ($groups as $endpoint => $channels) {
         foreach ($channels as $channel => $port) {
             $number = $port['portnum'];
@@ -189,33 +192,42 @@ function cm_fido_kiss_run(array $options): void
                     ];
                 }
             }
-            if (!$validCall || $socketDirectory === false || !is_dir($socketDirectory)
-                || !is_writable($socketDirectory) || $socketDirectory === $root
-                || strpos($socketDirectory, $root . DIRECTORY_SEPARATOR) === 0) {
-                cm_fido_kiss_log('direct_link_unavailable', ['port' => $number, 'error' => 'Set NODECALL and a writable socket directory outside WordPress.']);
+            if (!$validCall) {
                 continue;
             }
-            $path = $socketDirectory . '/port-' . $number . '.sock';
-            try {
-                $timeout = (int) ceil($port['frack'] * ($port['retries'] + 1) / 1000) + 5;
-                $ui = !empty($port['enable_unproto']) ? new CM_FIDO_KISS_UI($local, (int) $port['paclen'],
-                    (string) ($port['unproto'] ?? ''), $transmit[$number]) : null;
-                $bridge = new CM_FIDO_AX25_Terminal_Bridge($path, true, max(30, $timeout), $ui);
-            } catch (RuntimeException $error) {
-                cm_fido_kiss_log('direct_link_unavailable', ['port' => $number, 'error' => $error->getMessage()]);
-                continue;
+            $path = null;
+            $bridge = null;
+            if ($socketDirectory !== false && is_dir($socketDirectory) && is_writable($socketDirectory)
+                && $socketDirectory !== $root && strpos($socketDirectory, $root . DIRECTORY_SEPARATOR) !== 0) {
+                $path = $socketDirectory . '/port-' . $number . '.sock';
+                try {
+                    $timeout = (int) ceil($port['frack'] * ($port['retries'] + 1) / 1000) + 5;
+                    $ui = !empty($port['enable_unproto']) ? new CM_FIDO_KISS_UI($local, (int) $port['paclen'],
+                        (string) ($port['unproto'] ?? ''), $transmit[$number]) : null;
+                    $bridge = new CM_FIDO_AX25_Terminal_Bridge($path, true, max(30, $timeout), $ui);
+                } catch (RuntimeException $error) {
+                    $path = null;
+                    cm_fido_kiss_log('direct_link_unavailable', ['port' => $number, 'error' => $error->getMessage()]);
+                }
+            } else {
+                cm_fido_kiss_log('direct_link_unavailable', ['port' => $number, 'error' => 'Set a writable socket directory outside WordPress.']);
             }
             $link = new CM_FIDO_AX25_Link_Engine($local, $number, '', false, false, '', 240, false,
                 $port['frack'], $port['retries'], 300, [], $port);
+            $send = static fn(string $peer, string $frame): bool => $transmit[$number]($frame);
+            $log = static function (array $event) use ($number): void {
+                cm_fido_kiss_log($event['event'], ['port' => $number] + $event);
+            };
+            $spool = $directory . '/mail-port-' . $number;
+            $mailPoll = null;
+            if ((is_dir($spool) || @mkdir($spool, 0750)) && !is_link($spool) && is_writable($spool)) {
+                $mailPoll = new CM_FIDO_KISS_Mail_Poll($local, $mailForSource, $spool, $link, $send, $log);
+            } else {
+                cm_fido_kiss_log('mail_poll_unavailable', ['port' => $number, 'error' => 'KISS mail spool is not writable.']);
+            }
             $circuits[$number] = [
-                'endpoint' => $endpoint,
-                'path' => $path,
-                'bridge' => $bridge,
-                'link' => $link,
-                'send' => static fn(string $peer, string $frame): bool => $transmit[$number]($frame),
-                'log' => static function (array $event) use ($number): void {
-                    cm_fido_kiss_log($event['event'], ['port' => $number] + $event);
-                },
+                'endpoint' => $endpoint, 'path' => $path, 'bridge' => $bridge, 'link' => $link,
+                'send' => $send, 'log' => $log, 'mail_poll' => $mailPoll,
             ];
         }
     }
@@ -237,7 +249,7 @@ function cm_fido_kiss_run(array $options): void
     }
     $recentUi = [];
     $receive = static function (int $port, string $bytes) use ($directory, $local, &$ports, $circuits, $monitors,
-        $digipeat, $transmit, &$recentUi): void {
+        $digipeat, $transmit, &$recentUi, &$forwardingRoutes): void {
         $frame = cm_fido_kiss_receive($directory, $ports, $port, $bytes);
         if ($frame === null) {
             return;
@@ -263,13 +275,26 @@ function cm_fido_kiss_run(array $options): void
             }
         }
 
-        if (!isset($circuits[$port]) || $frame['destination'] !== $local || $frame['address_count'] !== 2) {
+        $circuit = $circuits[$port] ?? null;
+        if ($circuit === null) {
             return;
         }
-        $circuit = $circuits[$port];
+        $mailPoll = $circuit['mail_poll'];
         $peer = $frame['source'];
+        $announced = $mailPoll === null ? [] : CM_FIDO_Mail_For::recipients($frame);
+        if ($announced) {
+            $mailPoll->hear($peer, $announced, $forwardingRoutes);
+            return;
+        }
+        if ($frame['destination'] !== $local || $frame['address_count'] !== 2) {
+            return;
+        }
+        if ($mailPoll !== null && isset($mailPoll->activePeers()[$peer])) {
+            $mailPoll->handle($frame, $peer);
+            return;
+        }
         $bridge = $circuit['bridge'];
-        if (!$bridge->owns($peer)) {
+        if ($bridge === null || !$bridge->owns($peer)) {
             return;
         }
         $link = $circuit['link'];
@@ -289,13 +314,17 @@ function cm_fido_kiss_run(array $options): void
     $nextMailFor = $nextMailForFrame = [];
     $mailForQueues = [];
     $mailForInterval = min(1440, max(0, (int) ($packet['beacon_mail_interval'] ?? 10))) * 60;
-    $mailForSource = trim((string) ($packet['bbs_appl_call'] ?? '')) ?: $local;
     $nextRetention = 0;
     $statusError = false;
     cm_fido_kiss_log('worker_started', ['ports' => array_keys($ports)]);
     try {
         do {
             $wall = time();
+            if ($circuits && $wall >= $nextForwardingRefresh) {
+                $forwardingRoutes = CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes(
+                    CM_FIDO_Packet_Mail_Settings::fresh_forwarding_partners());
+                $nextForwardingRefresh = $wall + 60;
+            }
             if ($wall >= $nextRetention) {
                 $nextRetention = $wall + 3600;
                 $retention = CM_FIDO_File_Retention::policy();
@@ -315,6 +344,9 @@ function cm_fido_kiss_run(array $options): void
                         $number = $port['portnum'];
                         if (isset($circuits[$number])) {
                             $circuits[$number]['link']->resetKissTransport();
+                            if ($circuits[$number]['mail_poll'] !== null) {
+                                $circuits[$number]['mail_poll']->reset();
+                            }
                         }
                     }
                 }
@@ -330,7 +362,14 @@ function cm_fido_kiss_run(array $options): void
                 $link = $circuit['link'];
                 $bridge = $circuit['bridge'];
                 $link->tick($circuit['send'], $circuit['log']);
-                $bridge->tick($link, [], [], $circuit['send'], $circuit['log'], null, $local);
+                $mailPoll = $circuit['mail_poll'];
+                if (!$stop && $mailPoll !== null && $connections[$circuit['endpoint']]->connected()) {
+                    $mailPoll->tick($forwardingRoutes, $bridge === null ? [] : $bridge->reservedPeers());
+                }
+                if ($bridge !== null) {
+                    $bridge->tick($link, [], $mailPoll === null ? [] : $mailPoll->activePeers(),
+                        $circuit['send'], $circuit['log'], null, $local);
+                }
                 $ports[$port]['links'] = $link->kissLinkStatus();
             }
             $now = hrtime(true) / 1e9;
@@ -387,7 +426,9 @@ function cm_fido_kiss_run(array $options): void
             $connection->close();
         }
         foreach ($circuits as $circuit) {
-            @unlink($circuit['path']);
+            if ($circuit['path'] !== null) {
+                @unlink($circuit['path']);
+            }
         }
         fclose($lock);
         cm_fido_kiss_log('worker_stopped');

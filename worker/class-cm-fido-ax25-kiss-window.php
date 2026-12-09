@@ -51,6 +51,11 @@ final class CM_FIDO_AX25_KISS_Window
         return count($this->queued) < 48;
     }
 
+    public function drained(): bool
+    {
+        return $this->queued === [] && $this->pending === [];
+    }
+
     public function hadInformation(): bool
     {
         return $this->hadInformation;

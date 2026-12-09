@@ -340,7 +340,7 @@ Review recent KISS worker events with `sudo journalctl -u cm-fido-kiss.service -
 
 The unit creates `/var/lib/cm-fido-kiss` for the service account. Keep the worker and WordPress on accounts that can share read access to the status file. To relocate state, define `CM_FIDO_KISS_STATE_DIR` in `wp-config.php` and provide a writable directory outside the web root. The command-line `--state-dir` override is for running a standalone worker when a separate state path is needed.
 
-Open the port card for the current connection state and resolved address, or read `/var/lib/cm-fido-kiss/status.json`. Frame counters start at worker startup. Each logical port has its own append-only `mheard-port-<port>.jsonl` file with UTC timestamps, source and destination callsigns, and digipeater path. The history survives worker restarts and has no automatic expiration. The worker receives AX.25 and can send standard KISS parameter commands on eligible channels. The status file also lists active direct AX.25 links and their outstanding and queued frames. KISS digipeating and unconnected UI transmission are available as separate opt-ins. NET/ROM and FBB forwarding over KISS remain deferred.
+Open the port card for the current connection state and resolved address, or read `/var/lib/cm-fido-kiss/status.json`. Frame counters start at worker startup. Each logical port has its own append-only `mheard-port-<port>.jsonl` file with UTC timestamps, source and destination callsigns, and digipeater path. The history survives worker restarts and has no automatic expiration. The worker receives AX.25 and can send standard KISS parameter commands on eligible channels. The status file also lists active direct AX.25 links and their outstanding and queued frames. KISS digipeating and unconnected UI transmission are available as separate opt-ins. Mail For can trigger a direct reverse-mail pickup over KISS. NET/ROM and scheduled outbound forwarding over KISS remain deferred.
 
 ### Direct AX.25 on KISS ports
 
@@ -405,15 +405,24 @@ beacons on all ports. Restart `cm-fido-axip` or `cm-fido-kiss` for the
 affected settings. Beacons list callsigns with unread local Personal Mail
 or partner callsigns with Personal Mail ready to forward.
 
-An incoming Port 1 `Mail For:` beacon can trigger a reverse poll when it lists
+A received `Mail For:` beacon can trigger a reverse poll when it lists
 NODECALL, the BBS application callsign, or a user whose approved profile or
-White Pages entry points to the local BBS. The sender must match a unique
-enabled forwarding partner and its verified Port 1 MAP endpoint. Enable
-**Request reverse** on that partner card or include `R` in its script's
-`MSGTYPE`. The poll honors allowed times and busy links, and repeated
-announcements are limited to one request per five minutes per MAP.
-Listen-only KISS ports and disconnected modems cannot transmit beacons.
-Mail forwarding and beacon-triggered polling use Port 1.
+White Pages entry points to the local BBS. Enable the forwarding card and
+**Request reverse**, or include `R` in its script's `MSGTYPE`. Polls honor
+forwarding windows and busy links. Repeated requests are limited to one
+per five minutes on each port.
+
+- **Port 1:** The sender must match a unique forwarding partner and its
+  verified MAP endpoint.
+- **KISS:** The worker connects to the beacon's source callsign directly on
+  the same RF port after matching an enabled forwarding card. No AX/IP MAP is
+  required. Use the partner callsign or list the RF mailbox callsign in
+  **AT**. RF pickup is receive-only at the mail level, and uses a direct AX.25
+  circuit rather than a NET/ROM mailbox. A blank connect script works when
+  the RF station presents its BBS automatically.
+- **Listen only or unavailable:** A KISS port can hear a beacon while in
+  Listen only mode, but it cannot transmit a poll or a beacon. A disconnected
+  modem cannot transmit either.
 
 Look for `packet_mail_for_beacon_sent` and `packet_mail_for_poll_requested`
 in the worker logs. A subsequent `packet_fbb_outbound_session_started` with

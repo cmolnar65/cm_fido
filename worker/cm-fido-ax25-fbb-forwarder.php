@@ -113,6 +113,32 @@ final class CM_FIDO_AX25_FBB_Forwarder
         return true;
     }
 
+    /** An RF beacon admits a one-shot pickup on its own connected AX.25 port. */
+    public function beginRfPickup(string $peer, array $route, CM_FIDO_AX25_Link_Engine $links, callable $sendFrame): bool
+    {
+        if (isset($this->sessions[$peer]) || $links->isConnected($peer) || $links->isConnecting($peer)
+            || !$this->withinTimes((string) ($route['times'] ?? ''), time())) {
+            return false;
+        }
+        $script = self::connectSteps((string) ($route['connect_script'] ?? ''));
+        if ($script === null || (empty($route['request_reverse']) && strpos($script['types'], 'R') === false)) {
+            return false;
+        }
+        $route['netrom_mailbox'] = false;
+        $this->sessions[$peer] = [
+            'partner' => $route, 'script' => $script, 'reverse_due' => true, 'reverse_only' => true,
+            'phase' => 'connecting', 'buffer' => '', 'started_at' => microtime(true),
+            'sent_payload' => false, 'remote_sid' => '',
+        ];
+        if (!$links->connectPeer($peer, $sendFrame, $this->log, true)) {
+            unset($this->sessions[$peer]);
+            return false;
+        }
+        ($this->log)(['event' => 'packet_fbb_outbound_session_started', 'peer' => $peer,
+            'transport' => 'kiss', 'reverse_poll' => true, 'mail_for_poll' => true]);
+        return true;
+    }
+
     /** Check the independent forwarding and reverse poll schedules. */
     public function tick(array $routes, CM_FIDO_AX25_Link_Engine $links, array $peerCalls, callable $sendFrame, array $terminalPeers = [], ?callable $hasInboundConversation = null): void
     {
@@ -504,9 +530,22 @@ final class CM_FIDO_AX25_FBB_Forwarder
             }
             if ($state['phase'] === 'waiting_prompt' && substr($line, -1) === '>') {
                 if ($state['remote_sid'] === '') {
+                    if (!empty($state['reverse_only']) && empty($state['script']['commands']) && empty($state['rf_bbs_requested'])
+                        && !(($this->sendText)($peer, "BBS\r"))) {
+                        $this->fail($peer, 'bbs_command_send_failed');
+                        return true;
+                    }
+                    $state['rf_bbs_requested'] = true;
                     continue;
                 }
                 $mode = self::negotiateMode($state['partner'], $state['remote_sid']);
+                if ($mode === null && !empty($state['reverse_only'])
+                    && preg_match('/-[A-Z0-9]+\$?$/iD', $state['remote_sid'])
+                    && !preg_match('/-[A-Z0-9]*F[A-Z0-9]*\$?$/iD', $state['remote_sid'])) {
+                    $state['script']['mbl'] = true;
+                    $this->handleMblResponse($peer, $state, $line);
+                    continue;
+                }
                 if ($mode === null) {
                     unset($state);
                     $this->fail($peer, 'incompatible_fbb_sid');
@@ -606,7 +645,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
             return true;
         }
         if ($state['phase'] === 'mbl_ready' && substr($line, -1) === '>') {
-            if (empty($state['message'])) {
+            if (empty($state['message']) && empty($state['reverse_only'])) {
                 $state['message'] = $this->nextMessage((string) $state['partner']['callsign'], $state['partner'], $state['mbl_routes'], $peer);
             }
             $this->sendProposal($peer, $state);
