@@ -410,6 +410,7 @@ function cm_fido_axip_load_config(): array
             'source_port' => (int) ($row['source_port'] ?? 0),
             'no_update' => !empty($row['no_update']),
             'allow_transit' => !empty($row['allow_transit']),
+            'diagnostics' => !empty($row['diagnostics']),
             'broadcast' => !empty($row['broadcast']),
             'keepalive' => !$raw && $tcp_mode === '' && $keepalive > 0 ? (int) (ceil($keepalive / 10) * 10) : 0,
             'netrom_crosslink' => !empty($row['netrom_crosslink']),
@@ -952,11 +953,29 @@ function cm_fido_axip_run(array $options): int
     };
     $forwarding_status = get_option('cm_fido_packet_forwarding_status', []);
     $forwarding_history = array_intersect_key((array) ($forwarding_status['history'] ?? []), $peers);
-    $log_link_event = static function (array $event) use ($log_path, $options, &$forwarding_history, &$peers): void {
+    $forwarding_diagnostics = array_fill_keys(array_keys(array_filter($peers, static fn(array $peer): bool => !empty($peer['diagnostics']))), []);
+    $log_link_event = static function (array $event) use ($log_path, $options, &$forwarding_history, &$forwarding_diagnostics, &$peers): void {
         cm_fido_axip_log($event, $log_path, $options['syslog']);
         $peer = (string) ($event['peer'] ?? '');
         if (!isset($peers[$peer])) {
             return;
+        }
+        if (isset($forwarding_diagnostics[$peer])) {
+            $name = (string) $event['event'];
+            if (preg_match('/^(?:ax25_link_|packet_fbb_)[a-z_]+$/D', $name)) {
+                $record = ['at' => time(), 'event' => $name];
+                foreach (['reason', 'result', 'transport'] as $field) {
+                    $value = (string) ($event[$field] ?? '');
+                    if ($name !== 'packet_fbb_outbound_encode_failed' && preg_match('/^[a-z0-9_]{1,64}$/D', $value)) {
+                        $record['detail'] = $value;
+                        break;
+                    }
+                }
+                $forwarding_diagnostics[$peer][] = $record;
+                if (count($forwarding_diagnostics[$peer]) > 32) {
+                    array_shift($forwarding_diagnostics[$peer]);
+                }
+            }
         }
         if ($event['event'] === 'ax25_link_connected') {
             $forwarding_history[$peer]['connected_at'] = time();
@@ -1751,6 +1770,7 @@ function cm_fido_axip_run(array $options): int
             update_option('cm_fido_packet_forwarding_status', [
                 'published_at' => $now,
                 'history' => $forwarding_history,
+                'diagnostics' => $forwarding_diagnostics,
                 'partners' => $fbb_forwarder->partnerStatus($forwarding_routes, $peer_calls, $link_engine, $fbb_receiver, $now),
             ], false);
             $last_forwarding_status = $now;

@@ -425,6 +425,8 @@ final class CM_FIDO_Packet_Mail_Settings
     {
         $entry = (array) ($snapshot['partners'][strtoupper(trim($call))] ?? []);
         $history = (array) ($snapshot['history'][$entry['peer'] ?? $call] ?? []);
+        $peer = (string) ($entry['peer'] ?? $call);
+        $diagnostics = $snapshot['diagnostics'][$peer] ?? null;
         $fresh = (int) ($snapshot['published_at'] ?? 0) >= time() - 45;
         $labels = [
             'idle' => __('Idle', 'cm-fido'),
@@ -454,6 +456,25 @@ final class CM_FIDO_Packet_Mail_Settings
             <?php echo esc_html(sprintf(__('Last successful transfer: %s', 'cm-fido'), $last_transfer)); ?> ·
             <?php echo esc_html(sprintf(__('Next poll due: %s', 'cm-fido'), $due > 0 ? ($due <= time() ? __('Due now', 'cm-fido') : $date($due)) : __('Unavailable', 'cm-fido'))); ?>
         </p>
+        <?php if ($fresh && is_array($diagnostics)): ?>
+            <details>
+                <summary><?php esc_html_e('Recent forwarding diagnostics', 'cm-fido'); ?></summary>
+                <?php if (!$diagnostics): ?>
+                    <p><?php esc_html_e('Diagnostics enabled. No events captured yet.', 'cm-fido'); ?></p>
+                <?php else: ?>
+                    <ul>
+                        <?php foreach (array_reverse($diagnostics) as $event): ?>
+                            <li><?php echo esc_html($date((int) $event['at'])); ?>
+                                <code><?php echo esc_html($event['event']); ?></code>
+                                <?php if (isset($event['detail'])): ?>
+                                    <code><?php echo esc_html($event['detail']); ?></code>
+                                <?php endif; ?>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                <?php endif; ?>
+            </details>
+        <?php endif; ?>
         <?php
     }
 
@@ -947,6 +968,7 @@ final class CM_FIDO_Packet_Mail_Settings
                 'broadcast' => self::checkbox_value($row['broadcast'] ?? null),
                 'netrom_crosslink' => self::checkbox_value($row['netrom_crosslink'] ?? null),
                 'allow_transit' => self::checkbox_value($row['allow_transit'] ?? null),
+                'diagnostics' => self::checkbox_value($row['diagnostics'] ?? null),
             ];
         }
         return $clean;
@@ -1231,7 +1253,7 @@ final class CM_FIDO_Packet_Mail_Settings
         $target = 'cm-fido-map-rows';
         $template = 'cm-fido-map-template';
         echo '<table class="widefat striped" style="max-width:1200px"><thead><tr>';
-        foreach (['Enabled', 'Callsign', 'IP / domain', 'Port', 'Protocol', 'SOURCEPORT', 'NOUPDATE', 'KEEPALIVE', 'B flag', 'NET/ROM crosslink', 'Allow transit', ''] as $heading) {
+        foreach (['Enabled', 'Callsign', 'IP / domain', 'Port', 'Protocol', 'SOURCEPORT', 'NOUPDATE', 'KEEPALIVE', 'B flag', 'NET/ROM crosslink', 'Allow transit', 'Diagnostics', ''] as $heading) {
             echo '<th scope="col">' . esc_html($heading) . '</th>';
         }
         echo '</tr></thead><tbody id="' . esc_attr($target) . '" data-next-index="' . count($maps) . '">';
@@ -1287,6 +1309,7 @@ final class CM_FIDO_Packet_Mail_Settings
         echo '<td><label><input type="checkbox" name="' . esc_attr($base . '[broadcast]') . '" value="1"' . checked(!empty($map['broadcast']), true, false) . ' /> B</label></td>';
         echo '<td><label><input type="checkbox" name="' . esc_attr($base . '[netrom_crosslink]') . '" value="1"' . checked(!empty($map['netrom_crosslink']), true, false) . ' /> ' . esc_html__('Enable', 'cm-fido') . '</label></td>';
         echo '<td><label><input type="checkbox" name="' . esc_attr($base . '[allow_transit]') . '" value="1"' . checked(!empty($map['allow_transit']), true, false) . ' /> ' . esc_html__('Enable', 'cm-fido') . '</label></td>';
+        echo '<td><label><input type="checkbox" name="' . esc_attr($base . '[diagnostics]') . '" value="1"' . checked(!empty($map['diagnostics']), true, false) . ' /> ' . esc_html__('Enable diagnostics', 'cm-fido') . '</label></td>';
         echo '<td><button type="button" class="button-link-delete" data-remove-row>' . esc_html__('Remove', 'cm-fido') . '</button></td></tr>';
     }
 }

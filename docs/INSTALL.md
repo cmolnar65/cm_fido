@@ -563,6 +563,18 @@ An approved BBS user with an enabled forwarding card and **FBB blocked mode** ca
 
 An accepted circuit sends the FBB SID and prompt and uses the card's existing receive negotiation, BID checks, and spool handling. The receive turn does not start a scheduled reverse poll. Check for `packet_fbb_inbound_mailbox_opened` with `transport:netrom`, followed by `packet_fbb_inbound_sid_negotiated` and, for mail accepted and saved, `packet_fbb_inbound_message_committed`. The peer must already be able to reach the chosen callsign over NET/ROM.
 
+### Per-station forwarding diagnostics
+
+In **Packet Mail → Port 1 → MAP entries**, check **Enable diagnostics** for
+the station you are troubleshooting, save Port 1, and restart
+`cm-fido-axip`. The setting defaults to off. Open that partner's card in
+**Packet BBS Forwarding** and expand **Recent forwarding diagnostics**.
+The panel shows up to 32 recent AX.25 and FBB events for the MAP, newest
+first. Refresh the page after a poll. The timeline starts fresh when the
+worker restarts and records event names and status codes. Message content
+and credentials are excluded. The normal service journal still provides
+the existing operational logs.
+
 ### Verify a reverse poll and bulletin import
 
 Use the AX/IP journal to follow one partner, replacing the example callsign with the enabled MAP peer:
