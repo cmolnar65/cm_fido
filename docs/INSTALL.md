@@ -256,6 +256,32 @@ restart. The script runs from the Git checkout because release ZIPs exclude
 the `scripts/` directory.
 
 
+### Restart the AX/IP worker from the terminal
+
+The Node sysop command `RESTART AXIP` uses the existing Port 1 request
+queue and requires an approved linked WordPress account with administrator
+permissions. It waits up to 30 seconds for forwarding to be idle.
+All Port 1 links close when the worker restarts. Use a separate Telnet
+or browser terminal if you want to remain connected and check
+`SYSOP STATUS` after the restart.
+
+New AX/IP service templates include the required settings. For an
+existing installation, use `sudo systemctl edit cm-fido-axip.service`
+to add the following alongside existing overrides:
+
+```ini
+[Service]
+Environment=CM_FIDO_AXIP_SELF_RESTART=1
+SuccessExitStatus=75
+RestartForceExitStatus=75
+```
+
+Run `sudo systemctl daemon-reload` and restart `cm-fido-axip` once from
+the shell after deploying. Restart the Telnet worker after installing
+the new terminal code if you use Telnet, SSH, or the browser terminal.
+Check `SYSOP STATUS` for the new listener and use the systemd journal
+to diagnose startup issues. This command operates on AX/IP only.
+
 ### Install the APRS and mail units together
 
 After deploying the plugin, save APRS settings in WordPress and configure the

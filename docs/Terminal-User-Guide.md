@@ -197,6 +197,8 @@ Archive filenames are resolved within the sysop exchange directory, which defaul
 
 Enter `SYSOP` from the Node prompt for syntax. Use `SYSOP STATUS` to see the most recent queued Port 1 operation's result.
 
+At the node prompt, an authorized sysop can enter `RESTART AXIP` to restart Port 1 and reload saved MAPs. See the [installation guide](INSTALL.md#restart-the-axip-worker-from-the-terminal).
+
 | Command | What it does |
 | --- | --- |
 | `MHEARD port CLEAR` | Clear the terminal heard list for an enabled port. Historical logs remain available. |

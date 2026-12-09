@@ -16,6 +16,9 @@ RuntimeDirectoryMode=0700
 Environment=CM_FIDO_PORT1_TERMINAL_SOCKET=/run/cm-fido-port1/terminal.sock
 Environment=WP_SERVER_NAME=example.com
 ExecStart=/usr/bin/php /var/www/wordpress/wp-content/plugins/cm-fido/worker/cm-fido-axip-worker.php --log=/var/lib/cm-fido-packet/axip.jsonl --spool=/var/lib/cm-fido-packet/ax25-inbound --status=/var/lib/cm-fido-packet/ax25-link-status.json --syslog
+Environment=CM_FIDO_AXIP_SELF_RESTART=1
+SuccessExitStatus=75
+RestartForceExitStatus=75
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true

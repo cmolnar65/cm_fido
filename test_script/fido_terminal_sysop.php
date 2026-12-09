@@ -67,6 +67,16 @@ final class TerminalMailboxDatabase
 
     public function query(string $sql): int
     {
+        if (in_array($sql, ['START TRANSACTION', 'COMMIT', 'ROLLBACK'], true)) {
+            return 0;
+        }
+        if (preg_match("/^UPDATE .+ SET option_value='([^']+)' WHERE option_name='([^']+)' AND option_value='([^']+)'$/", $sql, $parts)) {
+            if (($this->optionRows[$parts[2]] ?? null) !== $parts[3]) {
+                return 0;
+            }
+            $this->optionRows[$parts[2]] = $parts[1];
+            return 1;
+        }
         if (preg_match("/VALUES \('([^']+)','([^']*)','no'\)/", $sql, $values)) {
             if (str_starts_with($sql, 'INSERT IGNORE') && isset($this->optionRows[$values[1]])) {
                 return 0;
@@ -199,6 +209,26 @@ check(str_contains(CM_FIDO_Packet_Sysop::node(17, 'ROUTES', 'K0ABC 2 10', []), '
 $admin = false;
 check(CM_FIDO_Packet_Sysop::node(17, 'STOPPORT', '1', []) === 'Sysop access required.',
     'stopping a live port requires sysop access');
+check(CM_FIDO_Packet_Sysop::node(17, 'RESTART', 'AXIP', []) === 'Sysop access required.',
+    'AX/IP restart requires a linked sysop');
+$admin = true;
+check(str_contains(CM_FIDO_Packet_Sysop::node(17, 'RESTART', 'TELNET', []), 'Invalid'),
+    'Restart accepts only the AX/IP worker');
+check(str_contains(CM_FIDO_Packet_Sysop::node(17, 'RESTART', 'AXIP', []), 'queued')
+    && CM_FIDO_Packet_Sysop::pendingNodeAction()['action'] === 'restart_axip', 'Restart queues an AX/IP action');
+check(CM_FIDO_Packet_Sysop::beginAxipRestart(CM_FIDO_Packet_Sysop::pendingNodeAction(), time())
+    && CM_FIDO_Packet_Sysop::pendingNodeAction() === null
+    && CM_FIDO_Packet_Sysop::completeAxipRestart(time()) === null, 'Restart is consumed once and cannot complete from the old process');
+$optionRows = new ReflectionProperty($wpdb, 'optionRows');
+$optionRows->setAccessible(true);
+$rows = $optionRows->getValue($wpdb);
+$restart = maybe_unserialize($rows[CM_FIDO_Packet_Sysop::NODE_RESULT]);
+$restart['restart_pid'] = getmypid() + 1;
+$rows[CM_FIDO_Packet_Sysop::NODE_RESULT] = maybe_serialize($restart);
+$optionRows->setValue($wpdb, $rows);
+check(CM_FIDO_Packet_Sysop::completeAxipRestart(time())['user'] === 17
+    && str_contains(CM_FIDO_Packet_Sysop::node(17, 'SYSOP', 'STATUS', []), 'loaded the saved Port 1 configuration'),
+    'The new listener completes the restart and SYSOP STATUS reports success');
 $admin = true;
 foreach (['POLLNODES' => '1', 'SENDNODES' => '1', 'STOPPORT' => '1', 'STARTPORT' => '1',
     'STOPROUTE' => '1 K0ABC', 'STARTROUTE' => '1 K0ABC', 'FRACK' => '1 2500',

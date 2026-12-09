@@ -561,6 +561,7 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'QUALITY':
             case 'FRACK':
             case 'RETRIES':
+            case 'RESTART':
             case 'SYSOP':
                 $this->printLine(CM_FIDO_Packet_Sysop::node($this->userId, $command, $argument, $this->station) ?? '');
                 return;

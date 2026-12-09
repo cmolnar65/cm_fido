@@ -1121,6 +1121,12 @@ function cm_fido_axip_run(array $options): int
         'queue' => $spool,
     ], $log_path, $options['syslog']);
 
+    $restart_enabled = !$options['once'] && getenv('CM_FIDO_AXIP_SELF_RESTART') === '1' && getenv('INVOCATION_ID') !== false;
+    $restart_requested = false;
+    if ($restart_enabled && ($completed = CM_FIDO_Packet_Sysop::completeAxipRestart(time())) !== null) {
+        $log_link_event(['event' => 'packet_sysop_axip_restart_completed', 'user_id' => $completed['user']]);
+    }
+
     $last_resolution = time();
     $last_spool_cleanup = time() - CM_FIDO_AXIP_SPOOL_CLEANUP_INTERVAL;
     $next_log_cleanup = 0;
@@ -1849,9 +1855,35 @@ function cm_fido_axip_run(array $options): int
                 $actor = (int) ($request['user'] ?? 0);
                 $action = (string) ($request['action'] ?? '');
                 $peer = (string) ($request['peer'] ?? '');
-                $result = 'Port 1 action expired or sysop access was revoked.';
+                $result = $action === 'restart_axip'
+                    ? 'AX/IP restart request expired before forwarding was idle or sysop access was revoked.'
+                    : 'Port 1 action expired or sysop access was revoked.';
                 if ($now - (int) ($request['time'] ?? 0) <= 30 && CM_FIDO_Packet_Terminal_Data::isSysop($actor)) {
-                    if ($action === 'reset') {
+                    if ($action === 'restart_axip') {
+                        if (!$restart_enabled) {
+                            $result = 'AX/IP self-restart is disabled in the worker service.';
+                        } else {
+                            $busy = $fbb_forwarder->activePeers() + $netrom_inbound->peers();
+                            foreach ($application_logins as $application_login) {
+                                $busy += $application_login->forwardingPeers();
+                            }
+                            foreach ($peer_calls as $call) {
+                                if ($fbb_receiver->hasActiveConversation((string) $call)) {
+                                    $busy[(string) $call] = true;
+                                }
+                            }
+                            if ($busy || $now - (int) $request['time'] < 2) {
+                                // Leave the one-shot request queued until idle or expiry.
+                                $request = null;
+                            } elseif (CM_FIDO_Packet_Sysop::beginAxipRestart($request, $now)) {
+                                $log_link_event(['event' => 'packet_sysop_axip_restart_started', 'user_id' => $actor]);
+                                $restart_requested = true;
+                                break;
+                            } else {
+                                $result = 'Could not save restart status. The worker was left running.';
+                            }
+                        }
+                    } elseif ($action === 'reset') {
                         $busy = $fbb_forwarder->activePeers() + $netrom_inbound->peers() + $unavailable_tcp;
                         if ($terminal_bridge !== null) {
                             $busy += $terminal_bridge->reservedPeers();
@@ -1973,8 +2005,10 @@ function cm_fido_axip_run(array $options): int
                         $result = 'An enabled Port 1 MAP neighbour is required.';
                     }
                 }
-                CM_FIDO_Packet_Sysop::finishNodeAction($request, $result, $now);
-                $log_link_event(['event' => 'packet_sysop_node_action', 'action' => $action, 'user_id' => $actor, 'result' => $result]);
+                if ($request !== null) {
+                    CM_FIDO_Packet_Sysop::finishNodeAction($request, $result, $now);
+                    $log_link_event(['event' => 'packet_sysop_node_action', 'action' => $action, 'user_id' => $actor, 'result' => $result]);
+                }
             }
             $route_engine->expire($now);
             $link_engine->publish($peers, $listener_ports, $route_engine->peerMetrics($peers), $route_engine->nodeEntries(), array_values($heard));
@@ -2074,7 +2108,7 @@ function cm_fido_axip_run(array $options): int
     }
     $tcp->close();
     cm_fido_axip_log(['event' => 'listener_stopped'], $log_path, $options['syslog']);
-    return 0;
+    return $restart_requested ? CM_FIDO_Packet_Sysop::AXIP_RESTART_EXIT : 0;
 }
 
 try {

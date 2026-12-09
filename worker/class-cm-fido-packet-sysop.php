@@ -6,6 +6,7 @@ final class CM_FIDO_Packet_Sysop
 {
     public const NODE_REQUEST = 'cm_fido_packet_node_request';
     public const NODE_RESULT = 'cm_fido_packet_node_result';
+    public const AXIP_RESTART_EXIT = 75;
     private const HEARD_CUTOFFS = 'cm_fido_packet_heard_cutoffs';
     private const CALL = '[A-Z0-9]{1,6}(?:-(?:[1-9]|1[0-5]))?';
 
@@ -45,6 +46,44 @@ final class CM_FIDO_Packet_Sysop
         ));
     }
 
+    public static function beginAxipRestart(array $request, int $time): bool
+    {
+        global $wpdb;
+        if ($wpdb->query('START TRANSACTION') === false) {
+            return false;
+        }
+        $saved = self::write(self::NODE_RESULT, [
+            'message' => 'AX/IP worker restart requested. Waiting for the new listener.',
+            'time' => $time, 'restart_pid' => getmypid(), 'user' => (int) $request['user'],
+        ]);
+        $removed = $saved ? $wpdb->query($wpdb->prepare(
+            "DELETE FROM {$wpdb->options} WHERE option_name=%s AND option_value=%s",
+            self::NODE_REQUEST, maybe_serialize($request)
+        )) : false;
+        if ($removed !== 1 || $wpdb->query('COMMIT') === false) {
+            $wpdb->query('ROLLBACK');
+            return false;
+        }
+        return true;
+    }
+
+    public static function completeAxipRestart(int $time): ?array
+    {
+        global $wpdb;
+        $previous = self::read(self::NODE_RESULT);
+        if (!is_array($previous) || empty($previous['restart_pid']) || (int) $previous['restart_pid'] === getmypid()) {
+            return null;
+        }
+        $result = [
+            'message' => 'AX/IP worker restarted and loaded the saved Port 1 configuration.',
+            'time' => $time, 'user' => (int) ($previous['user'] ?? 0),
+        ];
+        return $wpdb->query($wpdb->prepare(
+            "UPDATE {$wpdb->options} SET option_value=%s WHERE option_name=%s AND option_value=%s",
+            maybe_serialize($result), self::NODE_RESULT, maybe_serialize($previous)
+        )) === 1 ? $result : null;
+    }
+
     public static function heardCutoff(int $port): int
     {
         return (int) self::read(self::HEARD_CUTOFFS . '_' . $port);
@@ -66,9 +105,10 @@ final class CM_FIDO_Packet_Sysop
                     ? gmdate('Y-m-d H:i:s', (int) $result['time']) . ' UTC - ' . $result['message']
                     : 'No Port 1 sysop result recorded.';
             }
-            return "MHEARD port CLEAR\nLINKS RESET\nNODES ADD [alias:]call quality neighbour 1\nNODES DEL call\nROUTES call 1 quality\nPOLLNODES 1 / SENDNODES 1\nSTARTPORT 1 / STOPPORT 1\nSTARTROUTE 1 call / STOPROUTE 1 call\nQUALITY 1 0-255 / FRACK 1 100-60000 / RETRIES 1 0-20\nSYSOP STATUS - Last Port 1 action";
+            return "MHEARD port CLEAR\nLINKS RESET\nNODES ADD [alias:]call quality neighbour 1\nNODES DEL call\nROUTES call 1 quality\nPOLLNODES 1 / SENDNODES 1\nSTARTPORT 1 / STOPPORT 1\nSTARTROUTE 1 call / STOPROUTE 1 call\nQUALITY 1 0-255 / FRACK 1 100-60000 / RETRIES 1 0-20\nRESTART AXIP - Restart the Port 1 worker\nSYSOP STATUS - Last Port 1 action";
         }
 
+        $restart = $command === 'RESTART';
         $clear = $command === 'MHEARD' && preg_match('/^([1-9][0-9]{0,2}) +CLEAR$/D', $value, $match);
         $reset = $command === 'LINKS' && $value === 'RESET';
         $nodes = $command === 'NODES' && preg_match('/^(ADD|DEL)(?: |$)/D', $value);
@@ -76,7 +116,7 @@ final class CM_FIDO_Packet_Sysop
         $portControl = in_array($command, ['POLLNODES', 'SENDNODES', 'STARTPORT', 'STOPPORT'], true);
         $routeControl = in_array($command, ['STARTROUTE', 'STOPROUTE'], true);
         $limits = ['QUALITY' => [0, 255], 'FRACK' => [100, 60000], 'RETRIES' => [0, 20]];
-        if (!$clear && !$reset && !$nodes && !$route && !$portControl && !$routeControl && !isset($limits[$command])) {
+        if (!$restart && !$clear && !$reset && !$nodes && !$route && !$portControl && !$routeControl && !isset($limits[$command])) {
             return null;
         }
         if (!CM_FIDO_Packet_Terminal_Data::isSysop($user)) {
@@ -98,7 +138,9 @@ final class CM_FIDO_Packet_Sysop
         }
 
         $call = self::CALL;
-        if ($portControl && $value === '1') {
+        if ($restart && $value === 'AXIP') {
+            $request = ['action' => 'restart_axip'];
+        } elseif ($portControl && $value === '1') {
             $request = ['action' => strtolower($command)];
         } elseif ($routeControl && preg_match("/^1 +($call)$/D", $value, $parts)) {
             $request = ['action' => strtolower($command), 'peer' => $parts[1]];
@@ -120,7 +162,8 @@ final class CM_FIDO_Packet_Sysop
 
         $request += ['user' => $user, 'time' => time()];
         return self::write(self::NODE_REQUEST, $request, true)
-            ? 'Port 1 action queued. Use SYSOP STATUS for the result.'
+            ? ($restart ? 'AX/IP restart queued. Port 1 sessions will disconnect. Use SYSOP STATUS for the result.'
+                : 'Port 1 action queued. Use SYSOP STATUS for the result.')
             : 'A Port 1 action is already pending. Use SYSOP STATUS.';
     }
 
