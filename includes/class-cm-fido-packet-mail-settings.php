@@ -103,6 +103,7 @@ final class CM_FIDO_Packet_Mail_Settings
                 'allow_inp3' => 0,
                 'enable_inp3' => 0,
                 'netrom_transit' => 0,
+                'allow_terminal_restart' => 0,
                 'prefer_inp3_routes' => 0,
                 'broadcasts' => ['', '', ''],
                 'maps' => [[
@@ -832,6 +833,7 @@ final class CM_FIDO_Packet_Mail_Settings
         }
         $port['allow_inp3'] = self::checkbox_value($port_input['allow_inp3'] ?? null);
         $port['enable_inp3'] = self::checkbox_value($port_input['enable_inp3'] ?? null);
+        $port['allow_terminal_restart'] = self::checkbox_value($port_input['allow_terminal_restart'] ?? null);
         $port['netrom_transit'] = self::checkbox_value($port_input['netrom_transit'] ?? null);
         $port['prefer_inp3_routes'] = self::checkbox_value($port_input['prefer_inp3_routes'] ?? null);
         $port['auto_connect'] = self::checkbox_value($port_input['auto_connect'] ?? null);
@@ -1097,6 +1099,7 @@ final class CM_FIDO_Packet_Mail_Settings
                         <?php self::render_port_text_row('PACLEN', 'paclen', $port['paclen'], 16); ?>
                         <?php self::render_port_text_row('RESPTIME', 'resptime', $port['resptime'], 16); ?>
                         <?php self::render_port_text_row('RETRIES', 'retries', $port['retries'], 16, __('Maximum SABM retransmissions in one attempt cycle. Defaults to 5 when blank.', 'cm-fido')); ?>
+                        <?php self::render_checkbox_row('Allow terminal AX/IP restart', 'allow_terminal_restart', $port['allow_terminal_restart'], __('Allow an authorized sysop to use RESTART AXIP. Requires the systemd self-restart settings. Defaults off.', 'cm-fido'), 'port1'); ?>
                         <?php self::render_checkbox_row('Automatic link initiation', 'auto_connect', $port['auto_connect'], __('Initiate an AX.25 link to enabled UDP, Raw IP, and ready TCP MAP peers and reconnect after a link closes.', 'cm-fido'), 'port1'); ?>
                         <?php self::render_port_number_row('Link retry delay (seconds)', 'reconnect_delay', (int) $port['reconnect_delay'], 10, 86400, __('After FRACK retries are exhausted or a link closes, wait this long before starting a new SABM attempt cycle. FRACK sets the interval within a cycle; RETRIES sets its retry count.', 'cm-fido')); ?>
                         <?php self::render_port_text_row('UNPROTO', 'unproto', $port['unproto'], 64); ?>

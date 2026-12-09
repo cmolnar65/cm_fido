@@ -46,6 +46,12 @@ final class CM_FIDO_Packet_Sysop
         ));
     }
 
+    public static function axipRestartAllowed(): bool
+    {
+        $settings = self::read(CM_FIDO_Packet_Mail_Settings::OPTION_NAME);
+        return !empty($settings['port1']['allow_terminal_restart']);
+    }
+
     public static function beginAxipRestart(array $request, int $time): bool
     {
         global $wpdb;
@@ -139,6 +145,9 @@ final class CM_FIDO_Packet_Sysop
 
         $call = self::CALL;
         if ($restart && $value === 'AXIP') {
+            if (!self::axipRestartAllowed()) {
+                return 'AX/IP terminal restart is disabled in Port 1 settings.';
+            }
             $request = ['action' => 'restart_axip'];
         } elseif ($portControl && $value === '1') {
             $request = ['action' => strtolower($command)];

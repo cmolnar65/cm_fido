@@ -1862,6 +1862,8 @@ function cm_fido_axip_run(array $options): int
                     if ($action === 'restart_axip') {
                         if (!$restart_enabled) {
                             $result = 'AX/IP self-restart is disabled in the worker service.';
+                        } elseif (!CM_FIDO_Packet_Sysop::axipRestartAllowed()) {
+                            $result = 'AX/IP terminal restart is disabled in Port 1 settings.';
                         } else {
                             $busy = $fbb_forwarder->activePeers() + $netrom_inbound->peers();
                             foreach ($application_logins as $application_login) {

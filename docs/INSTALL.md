@@ -260,7 +260,7 @@ the `scripts/` directory.
 
 The Node sysop command `RESTART AXIP` uses the existing Port 1 request
 queue and requires an approved linked WordPress account with administrator
-permissions. It waits up to 30 seconds for forwarding to be idle.
+permissions. Enable **Allow terminal AX/IP restart** in **Packet Mail → Port 1: AX/IP/UDP Link** and save Port 1. The checkbox defaults to off. The worker checks the saved setting before accepting a restart. It waits up to 30 seconds for forwarding to be idle.
 All Port 1 links close when the worker restarts. Use a separate Telnet
 or browser terminal if you want to remain connected and check
 `SYSOP STATUS` after the restart.

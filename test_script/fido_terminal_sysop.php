@@ -4,6 +4,7 @@ declare(strict_types=1);
 define('ABSPATH', __DIR__);
 require_once dirname(__DIR__) . '/includes/class-cm-fido-messages.php';
 require_once dirname(__DIR__) . '/includes/class-cm-fido-packet-bulletins.php';
+require_once dirname(__DIR__) . '/includes/class-cm-fido-packet-mail-settings.php';
 require_once dirname(__DIR__) . '/worker/class-cm-fido-packet-terminal-session.php';
 
 final class CM_FIDO_BPQ_Import
@@ -214,6 +215,11 @@ check(CM_FIDO_Packet_Sysop::node(17, 'RESTART', 'AXIP', []) === 'Sysop access re
 $admin = true;
 check(str_contains(CM_FIDO_Packet_Sysop::node(17, 'RESTART', 'TELNET', []), 'Invalid'),
     'Restart accepts only the AX/IP worker');
+check(str_contains(CM_FIDO_Packet_Sysop::node(17, 'RESTART', 'AXIP', []), 'disabled')
+    && CM_FIDO_Packet_Sysop::pendingNodeAction() === null, 'Restart defaults to off');
+$portOption = CM_FIDO_Packet_Mail_Settings::OPTION_NAME;
+$wpdb->query($wpdb->prepare("INSERT INTO wp_options (option_name,option_value,autoload) VALUES (%s,%s,'no')",
+    $portOption, maybe_serialize(['port1' => ['allow_terminal_restart' => 1]])));
 check(str_contains(CM_FIDO_Packet_Sysop::node(17, 'RESTART', 'AXIP', []), 'queued')
     && CM_FIDO_Packet_Sysop::pendingNodeAction()['action'] === 'restart_axip', 'Restart queues an AX/IP action');
 check(CM_FIDO_Packet_Sysop::beginAxipRestart(CM_FIDO_Packet_Sysop::pendingNodeAction(), time())
