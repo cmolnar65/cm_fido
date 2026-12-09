@@ -1,49 +1,57 @@
 # LinBPQ and Fido For WordPress feature comparison
 
-Source baselines are [LinBPQ 6.0.26.1](https://github.com/g8bpq/linbpq/commit/228047d76f410e13a564fb00787516f69b96ff44) and [Fido For WordPress develop](https://github.com/cmolnar65/cm_fido/commit/8d4edc924c66ff057b837c36c55f4335709607a1). This review covers packet networking, radio and application interfaces, terminal and web access, chat, and mail. Live checks are noted separately from source coverage.
+Reviewed source baselines are [LinBPQ 6.0.26.1 master](https://github.com/g8bpq/linbpq/commit/228047d76f410e13a564fb00787516f69b96ff44) and [Fido For WordPress develop](https://github.com/cmolnar65/cm_fido/commit/cbd728d5fcf662b4756671e9283d8602fafe6cd0). Both matched their remote branch heads at review time. Coverage below refers to code at those revisions. The live observations section records the narrower set exercised on the deployed site.
 
-## Partial parity
+## Packet network and operator controls
 
-| Capability | Fido coverage | Remaining difference |
+| Capability | Fido coverage | Remaining LinBPQ difference |
 | --- | --- | --- |
-| AX/IP and NET/ROM | Raw IPv4 protocol 93, AX/UDP, AX/TCP master/slave, MAP controls, heard/route views, opt-in NET/ROM transit, and selected INP3 features are implemented. | Wider NET/ROM and INP3 compatibility and failover still need live verification. |
-| Live node and port controls | Port 1 supports NODES polls and advertisements, start/stop for the port and MAP peers, live QUALITY/FRACK/RETRIES, heard clears, idle link reset, and manual node routes. | Equivalent controls for Port 2 and KISS, broader BPQ diagnostics, and additional live tuning remain open. Changes on Port 1 reset on worker restart. |
-| Live forwarding controls | Terminal `FWD` shows partner settings and queue counts, requests a one-shot poll, and saves intervals and enable/reverse/send-immediate flags. | LinBPQ can override the saved connect script for a one-shot poll. Fido uses the saved script and time window. |
-| Forwarding scripts and MBL | Supports multi-step remote commands, prompt matching, delays, time bands, basic MSGTYPE selection, and opt-in plain-text MBL via TEXTFORWARDING. MBL supports outbound offers and reverse pickup, and verified partner sessions can use it on the inbound BBS application. | BPQ ELSE reconnect branches, local modem/radio directives, and MSGTYPE size overrides remain unsupported. MBL has no binary attachment transfer. |
-| KISS and digipeating | TCP KISS supports direct AX.25 terminal links, monitoring, UNPROTO, heard lists, and explicit-path digipeating. | NET/ROM and scheduled outbound FBB forwarding over KISS, native serial TNC support, and broader RF port options remain open. |
-| BBS mailbox and migration | Web and terminal mail, personal/bulletin replies, area selection, and limited BPQ bulletin archive import/export are implemented. | Terminal status filters, kill/read-mail cleanup, profile commands, file listing/reading, YAPP, general BBS attachments, and full BPQ mailbase migration remain open. |
-| White Pages | Incoming updates, Home BBS resolution, and terminal WP/SWP are implemented. | Generate and distribute local White Pages updates. |
-| Packet mail acceptance policy | Fido has quarantine, guarded imports, and release of held outbound deliveries. | A shared LinBPQ-style hold/reject policy by sender, recipient, route, BID, type, size, and content. |
-| BPQ Chat | Up to eight simultaneous peers with independent links, topic relaying, directed messages, and branch cleanup. | The implementation assumes a tree with one path between chat nodes. Two live LinBPQ peers still need interoperability testing. |
-| Winlink/RMS | Mailbox polling, CMS bridging, and outbound Relay SYNC are implemented. | Reverse Relay SYNC reconciliation, native HF forwarding, and Message Pickup Station routing are deferred. |
+| AX/IP and NET/ROM | Port 1 supports raw IPv4 protocol 93, AX/UDP, AX/TCP master/slave, MAP controls, heard and route views, opt-in NET/ROM transit, and selected INP3 features. | Wider NET/ROM and INP3 interoperability, route failover, and NET/ROM over KISS. |
+| Live node, port and forwarding controls | Port 1 has NODES polls and advertisements, port and MAP start/stop, live QUALITY/FRACK/RETRIES, heard clears, idle link reset, and manual routes. Terminal `FWD` shows settings and queue counts, saves polling settings, and requests a one-shot poll with the saved script. | Equivalent live mutation controls for Port 2 and KISS, broader diagnostics and tuning, and one-shot forwarding script overrides. Port 1 live changes reset on worker restart. |
+| KISS and digipeating | TCP KISS has direct AX.25 links, live monitor, per-port heard history, UNPROTO, explicit-path digipeating, and listen-only mode. Packet and APRS receptions can share a port. | Native serial TNC support, broader RF port options, and scheduled outbound FBB over KISS. Mail For-triggered reverse pickup is already supported. |
+| Native drivers and external applications | Dedicated BBS and Chat destinations and TCP KISS modem integration. | AGW host APIs, native VARA/ARDOP/PACTOR and rig control, and general-purpose BPQ APPLICATION slots. |
+| IPv4 gateway | Deferred. | IPGATEWAY, IPv4-over-AX.25, AX.25 ARP, and AMPRNet encapsulation. |
 
-Sources: [Fido terminal guide](Terminal-User-Guide.md), [installation guide](INSTALL.md), [deferred roadmap](deferred-roadmap.md), [LinBPQ node commands](https://github.com/g8bpq/linbpq/blob/228047d/Cmd.c), [LinBPQ mail commands](https://github.com/g8bpq/linbpq/blob/228047d/MailCommands.c), and [LinBPQ MBL](https://github.com/g8bpq/linbpq/blob/228047d/MBLRoutines.c).
+[Terminal guide](Terminal-User-Guide.md) · [LinBPQ node commands](https://github.com/g8bpq/linbpq/blob/228047d/Cmd.c) · [AGW interface](https://github.com/g8bpq/linbpq/blob/228047d/AGWAPI.c) · [IPv4 gateway](https://github.com/g8bpq/linbpq/blob/228047d/IPCode.c)
 
-## Capabilities still missing
+## BBS, forwarding and chat
 
-| LinBPQ capability | Gap in Fido |
-| --- | --- |
-| Native modem, rig, and external application interfaces | AGW host interfaces, native VARA/ARDOP/PACTOR and rig control, and general-purpose BPQ APPLICATION slots. Fido has dedicated BBS and Chat destinations. |
-| APRS | Fido supports APRS receive and station views, position and weather beacons, direct messaging, APRS-IS receive and optional KISS gating, and opt-in APRS new-mail notices. Downlink is limited to addressed messages for directly heard stations. Associated position gating remains. BPQ Mail For beacons and reverse polling use a separate protocol. |
-| SMTP and POP3 | Fido supports Packet Personal Mail via POP3S and authenticated SMTP submission, plus optional upstream ISP POP3S collection and authenticated SMTP delivery. |
-| IPv4 gateway | IPGATEWAY, IPv4-over-AX.25 routing, AX.25 ARP, and AMPRNet encapsulation remain deferred. |
+| Capability | Fido coverage | Remaining LinBPQ difference |
+| --- | --- | --- |
+| BBS mailbox and client access | Web, browser terminal, Telnet, BPQTermTCP and optional SSH access. Personal and bulletin replies, area selection, and limited BPQ bulletin archive import/export. NNTP serves Packet bulletins and FidoNet echomail. Packet Bulletins and Echomail have session-sticky unread filters. Packet area lists show unread and total counts. | Broader terminal mailbox and profile commands, terminal status and cleanup tools, file listing and reading, YAPP, general BBS attachments, and full BPQ mailbase migration. |
+| FBB and onward delivery | Classic FBB and B1/B2 handling, direct AX.25 and NET/ROM mailbox sessions on Port 1, and onward bulletin delivery to eligible forwarding cards. | Live two-feed delivery, independent acknowledgments and loop prevention still need confirmation. Full scheduled outbound FBB on KISS remains open. |
+| Forwarding scripts and MBL | Multi-step remote commands, prompt matching, delays, time bands, basic MSGTYPE selection, and opt-in plain-text MBL for offers and reverse pickup. Verified partner sessions can use MBL on the inbound BBS application. | BPQ ELSE reconnect branches, local modem/radio directives, and MSGTYPE size overrides. |
+| BPQ Mail For | Beacon transmission on configured Port 1 and writable KISS ports. A qualifying beacon for the station or a callsign homed here can trigger reverse pickup on the receiving port. Listen-only ports can monitor the beacon without transmitting. | Live multi-port checks remain, particularly reverse pickup from an RF-only station on KISS. |
+| NTS and mail policies | Private operator review and disposition, opt-in NTS push/pickup, quarantine, held-delivery release, retention and non-delivery notices. | A shared LinBPQ-style hold/reject policy across sender, recipient, route, BID, type, size and content. Broader NTS and housekeeping interoperability still needs live validation. |
+| White Pages | Incoming updates, Home BBS resolution, and terminal WP/SWP. | Generate and distribute local White Pages updates. |
+| BPQ Chat | Up to eight simultaneous peers with independent links, topic relaying, directed messages, and branch cleanup. | The implementation assumes a tree with one path between nodes. Interoperability with two live LinBPQ peers remains unverified. |
+| Winlink/RMS | Mailbox polling, CMS bridging, and outbound Relay SYNC. | Reverse Relay SYNC reconciliation, native HF forwarding, and Message Pickup Station routing. |
 
-Sources: [LinBPQ source tree](https://github.com/g8bpq/linbpq/tree/228047d), [APRS](https://github.com/g8bpq/linbpq/blob/228047d/APRSCode.c), [SMTP/POP3](https://github.com/g8bpq/linbpq/blob/228047d/MailTCP.c), and [IPv4 gateway](https://github.com/g8bpq/linbpq/blob/228047d/IPCode.c).
+[LinBPQ mail commands](https://github.com/g8bpq/linbpq/blob/228047d/MailCommands.c) · [LinBPQ MBL](https://github.com/g8bpq/linbpq/blob/228047d/MBLRoutines.c) · [Deferred roadmap](deferred-roadmap.md)
 
-## Implemented and verification status
+## APRS and Internet mail
 
-- **Browser terminal.** Fido’s WordPress-authenticated WebSocket terminal and Apache proxy setup were verified by the site operator.
-- **FBB forwarding and NTS.** Direct AX.25 and inbound/outbound NET/ROM FBB mailbox sessions, per-partner onward bulletin delivery, and NTS operator workflows and opt-in push/pickup are implemented. The JNOS reverse poll was verified earlier. Live two-feed fan-out, loop prevention, and broader NTS interoperability remain open.
-- **New operator controls and MBL.** Offline regressions cover sysop commands, scripted sessions, MBL reverse polling and message receipt, and multi-peer chat. Live partner checks remain open.
-- **Web mail and NNTP.** The site operator confirmed NNTP login in NEO after scoping Turnstile to the WordPress login page. Broader NNTP posting and interoperability checks remain open. Packet Bulletin and Echomail lists have session-sticky Show All/Show Unread filters. The Packet area index shows total and per-user unread counts. The new filter and count screens still need deployed verification.
-- **Housekeeping.** Configurable retention, reporting, and non-delivery notices are implemented. See the deferred roadmap for pending production checks.
+| Capability | Fido coverage | Remaining LinBPQ difference |
+| --- | --- | --- |
+| APRS receive, messaging and beacons | AX/IP and KISS receive, map, station, object and weather views, fixed-position and LinBPQ-style weather-file beacons, plus direct messaging with acknowledgments and retries. Opt-in APRS Mail For sends a generic alert to a configured SSID when personal mail arrives. | Wider APRS packet decoding and APRS-specific WIDEn-N digipeating beyond the existing explicit-path KISS repeater. |
+| APRS-IS / iGate | Dedicated feed with server filter and status. Each gateway direction is independently opt-in. RF-to-IS can use listen-only KISS. IS-to-RF sends addressed messages to stations heard directly within 30 minutes on a writable KISS port. | Associated position gating, a configurable downlink digipeater path, and broader range/port policies. Fido's gateway uses KISS for RF locality decisions. Port 1 supports local APRS. |
+| POP3S and SMTP submission | Packet Personal Mail retrieval with stable IDs and shared web read/delete state. Authenticated SMTP queues through existing packet routes. Both client-facing services use implicit TLS and an approved linked WordPress packet profile. | Rich mail and attachments. |
+| Upstream ISP mail | A timer collects a dedicated upstream POP3S mailbox into one approved packet inbox and sends allowlisted users' outbound mail through authenticated SMTP. Persistent UIDL receipts avoid repeat imports. The worker keeps provider copies by default and verifies upstream TLS. | Shared mailbox routing to multiple packet accounts and broader MIME/attachment handling. Fido's gateway covers plain text and the plain-text part of multipart/alternative mail. |
 
-## FidoNet gaps in the WordPress implementation
+[LinBPQ APRS source](https://github.com/g8bpq/linbpq/blob/228047d/APRSCode.c) · [LinBPQ mail transports](https://github.com/g8bpq/linbpq/blob/228047d/MailTCP.c) · [Fido installation guide](INSTALL.md)
 
-These items belong to Fido’s separate FTN/BinkP stack. Fido For WordPress has a separate FTN/BinkP stack with authentication, scheduled per-node polling and Zone Mail Hour, Type-2+ netmail and echomail, inbound ZIP bundles, subscriptions, full-name sender attribution, and mailbox ownership. Keep that stack separate from the packet BBS/FBB transport.
+## Verification record
 
-- **Echomail distribution to downlinks.** An area has one configured uplink, and the outbound queue selects locally authored posts. A full FTN hub needs per-area links for multiple peers, onward distribution of eligible inbound echoes, and per-link SEEN-BY/PATH and duplicate handling.
-- **AreaFix server and rescan.** The plugin can send remote AreaFix commands. Its area-link table is reserved for future downlink handling. Inbound authenticated AreaFix commands and controlled backlog rescans remain gaps.
-- **Outbound FTN bundles.** The worker can receive ZIP bundles. The reviewed outgoing BinkP paths build Type-2+ packets directly. Outbound packing policies and other inbound archive formats remain separate compatibility work.
+- **Observed on the site.** The operator verified the browser terminal via its Apache proxy and NNTP login in NEO after scoping Turnstile to the WordPress login page. The December 8 N2NOV-7 log showed two inbound bulletins and successful NET/ROM reverse polling after a cluster of failed attempts. The filtered capture ended with a clean `FQ` and no mail offered.
+- **Covered by offline checks.** Regression coverage includes live-control command handling, scripted forwarding, MBL, multi-peer chat, APRS encode/decode and gateway policy, POP3/SMTP protocol sessions, and upstream POP3 UIDL and authorization behavior.
+- **Live checks still open.** APRS-IS and RF gateway operation, APRS and BPQ Mail For on mixed traffic ports, POP3S/SMTP with live TLS, ISP provider access and delivery, multi-peer chat, two-feed FBB, and deployed mailbox filter/count behavior.
 
-Source paths: [echomail importer and delivery queue](https://github.com/cmolnar65/cm_fido/blob/8d4edc924c66ff057b837c36c55f4335709607a1/includes/class-cm-fido-echomail.php), [BinkP worker](https://github.com/cmolnar65/cm_fido/blob/8d4edc924c66ff057b837c36c55f4335709607a1/worker/cm-fido-binkp-worker.php), and [BinkP client](https://github.com/cmolnar65/cm_fido/blob/8d4edc924c66ff057b837c36c55f4335709607a1/includes/class-cm-fido-binkp-client.php).
+## Separate FidoNet work
+
+Fido's FTN/BinkP stack has authentication, scheduled per-node polling and Zone Mail Hour, Type-2+ netmail and echomail, inbound ZIP bundles, subscriptions, and mailbox ownership. The following are FidoNet development items.
+
+- **Multi-downlink echomail.** An area has one configured uplink, and the outbound queue selects locally authored posts. Hub operation needs per-area peer links, onward distribution of eligible inbound echoes, and per-link SEEN-BY/PATH and duplicate handling.
+- **AreaFix server and rescan.** Fido sends remote AreaFix requests. Inbound authenticated AreaFix commands and controlled backlog rescans remain open.
+- **FTN outbound bundles.** The worker receives ZIP bundles. Outbound BinkP builds Type-2+ packets directly. Outbound packing policies and other inbound archive formats remain open.
+
+[Echomail importer and queue](../includes/class-cm-fido-echomail.php) · [BinkP worker](../worker/cm-fido-binkp-worker.php) · [BinkP client](../includes/class-cm-fido-binkp-client.php)

@@ -20,6 +20,13 @@ Database housekeeping and file retention are implemented. Production verificatio
 - **Reverse RMS Relay SYNC reconciliation:** Defer receiving Relay-side updates and reconciling message state by MID. Verify retry and duplicate handling after connectivity returns.
 - **Native radio-only Winlink Hybrid operation:** Defer native HF forwarding and Message Pickup Station routing until an approved third-party interoperability path is available. Use an authorized external RMS Relay for outage operation.
 
+## APRS and Internet mail verification
+
+- **APRS iGate:** Verify APRS-IS receive-only operation before testing each gateway direction with live RF. Verify addressing, loop prevention, and mixed packet/APRS reception on writable and listen-only KISS ports. Associated position gating and configurable downlink paths remain deferred.
+- **Mail For:** Verify RF reverse pickup from a KISS-port beacon and confirm that APRS new-mail notices remain independent of BPQ Mail For polling.
+- **POP3S and SMTP:** Verify live TLS authentication, retrieval and deletion with a client, and submission through the packet outbox.
+- **Upstream ISP mail:** Verify POP3S import twice against a dedicated provider mailbox, then test authenticated SMTP delivery and its status. Shared inbound mailbox routing and broader attachment support remain open.
+
 ## BPQ IPv4 gateway (`IPGATEWAY`) — on hold
 
 Revisit when there is a specific IPv4 host or subnet to reach across an AX.25 link. The gateway would route IPv4 traffic to those destinations. Station discovery, packet mail, FBB forwarding, and terminal access already have their own paths.
