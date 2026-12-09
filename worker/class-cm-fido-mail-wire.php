@@ -22,6 +22,8 @@ final class CM_FIDO_Mail_Wire
         if (!preg_match('/^[A-Z0-9]{1,6}$/D', $from)) {
             $from = 'packet';
         }
+        $sender = !empty($message['isp']) && filter_var($message['from'], FILTER_VALIDATE_EMAIL)
+            ? $message['from'] : "{$from}@{$domain}";
         $subject = trim(str_replace(["\r", "\n", "\0"], ' ', $message['subject']));
         if (preg_match('/[^ -~]/', $subject)) {
             $chunks = preg_split('//u', $subject, -1, PREG_SPLIT_NO_EMPTY);
@@ -40,7 +42,7 @@ final class CM_FIDO_Mail_Wire
         $date = strtotime($message['received_at'] . ' UTC');
         $body = preg_replace('/\r\n|\r|\n/', "\r\n", $message['body']);
         return implode("\r\n", [
-            "From: {$from}@{$domain}", "To: {$call}@{$domain}", 'Subject: ' . $subject,
+            "From: {$sender}", "To: {$call}@{$domain}", 'Subject: ' . $subject,
             'Date: ' . gmdate('D, d M Y H:i:s +0000', $date === false ? 0 : $date),
             "Message-ID: <packet-personal.{$id}@{$domain}>",
             'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8',
@@ -48,7 +50,7 @@ final class CM_FIDO_Mail_Wire
         ]) . chunk_split(base64_encode($body), 76, "\r\n");
     }
 
-    public static function decode(string $data): ?array
+    public static function decode(string $data, bool $includeHeaders = false): ?array
     {
         $parts = explode("\r\n\r\n", $data, 2);
         if (count($parts) !== 2 || strlen($parts[0]) > 16384
@@ -70,7 +72,7 @@ final class CM_FIDO_Mail_Wire
             || trim($body) === '' || trim($subject) === '' || strlen($subject) > 255) {
             return null;
         }
-        return [$subject, $body];
+        return $includeHeaders ? [$subject, $body, $headers] : [$subject, $body];
     }
 
     private static function headers(string $raw): ?array

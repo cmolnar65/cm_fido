@@ -789,8 +789,7 @@ worker for the selected notice port after changing its APRS settings.
 The optional mail worker lets an email client retrieve Packet Personal Mail
 and submit messages through Fido's existing personal-mail routing. It uses
 implicit TLS for both protocols. This service handles the Packet Personal Mail
-inbox and outbox. FidoNet Netmail, Internet mail relay, and ISP mail collection
-are outside this service.
+inbox and outbox. The optional ISP integration below adds outbound delivery to external addresses and collects incoming mail into Packet Personal Mail. FidoNet Netmail uses its existing transports.
 
 Install the unit from the active plugin directory. Use a PHP CLI build with
 the `pcntl` and `openssl` extensions. Install a TLS certificate for the
@@ -844,3 +843,79 @@ Submission is limited to 64 KiB including mail headers.
 Enable **Leave messages on server** in your POP3 client if you also use the
 web inbox. POP3 retrieval marks the message read. A successful POP3 QUIT
 applies any deletion requests to the same inbox the web and terminal use.
+
+### Upstream ISP email gateway
+
+Install this optional gateway to collect a dedicated provider mailbox into one
+approved Packet Personal Mail inbox and deliver authorized outgoing Internet
+mail through a provider's authenticated SMTP server. Either direction can be
+enabled independently. Use a provider account that supports password or
+app-password authentication. Both directions verify the provider's TLS certificate.
+
+For outbound mail, explicitly authorize the packet callsigns in `wp-config.php`
+before WordPress is loaded. Each sender still needs an approved linked packet
+profile with **Permit Email** enabled.
+
+```php
+define('CM_FIDO_ISP_SEND_CALLS', ['YOURCALL']);
+```
+
+Create `/etc/cm-fido/isp-mail.env` as a root-owned file with mode 0600.
+Replace these example values. Omit a host to disable its direction.
+
+```ini
+WP_ROOT=/var/www/wordpress
+WP_SERVER_NAME=bbs.example.org
+
+ISP_POP_HOST=pop.provider.example
+ISP_POP_PORT=995
+ISP_POP_USER=packet-mail@provider.example
+ISP_POP_PASSWORD="provider app password"
+ISP_POP_RECIPIENT=YOURCALL
+ISP_POP_DELETE=0
+
+ISP_SMTP_HOST=smtp.provider.example
+ISP_SMTP_PORT=587
+ISP_SMTP_TLS=starttls
+ISP_SMTP_USER=packet-mail@provider.example
+ISP_SMTP_PASSWORD="provider app password"
+ISP_SMTP_FROM=packet-mail@provider.example
+```
+
+Set `ISP_SMTP_TLS=implicit` and `ISP_SMTP_PORT=465` for a provider using
+implicit SMTP TLS. `ISP_SMTP_FROM` must be an address the provider account
+is authorized to send from. The approved packet callsign is the display name.
+Replies go to that Internet address, so use the same dedicated mailbox for
+collection if replies should arrive at the configured packet callsign.
+All mail in the provider POP3S mailbox is assigned to that one callsign.
+Use a dedicated mailbox to avoid importing unrelated email.
+
+Install and start the timer from the active plugin directory. If the plugin
+or WordPress path differs from the example, adjust the service's `ExecStart`
+and the environment file before starting it.
+
+```sh
+sudo install -m 0644 worker/cm-fido-isp.service worker/cm-fido-isp.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now cm-fido-isp.timer
+sudo systemctl start cm-fido-isp.service
+sudo journalctl -u cm-fido-isp.service -n 50
+```
+
+The timer checks every two minutes after each run. POP3S requires stable
+`UIDL` support. The worker records each handled UIDL so repeated polling
+does not re-import mail. Messages remain at the provider by default.
+Set `ISP_POP_DELETE=1` only if you intend to remove successfully imported mail
+from the provider inbox. Unsupported or oversized messages remain at the
+provider and are skipped on later polls. The gateway handles plain text and
+the plain-text part of multipart/alternative messages, up to 64 KiB.
+Attachments, HTML-only messages and OAuth-only accounts are outside this gateway.
+
+To send from WordPress Personal Mail, enter `SMTP:recipient@example.org` and
+leave the Home BBS route blank. From the packet terminal use
+`SP SMTP:recipient@example.org`. An authorized user of the SMTP submission
+service can use the Internet address directly in their email client.
+Messages sent via the provider are tracked separately from packet forwarding.
+The Personal Mail compose page shows recent ISP submission outcomes for the
+signed-in user. **Accepted by provider** confirms SMTP acceptance by the
+provider. The provider handles onward delivery and any later bounce.

@@ -352,7 +352,9 @@ final class CM_FIDO_Packet_Terminal_Data
             $draft['subject'] = wp_check_invalid_utf8(substr($draft['subject'], 0, 255), true) ?: 'Re: packet message';
             $draft['stage'] = 'body';
             if ($selected === '') {
-                $address = self::address($message['from'], true);
+                $address = !empty($message['isp'])
+                    ? self::personalAddress($user, 'SMTP:' . $message['from'])
+                    : self::address($message['from'], true);
                 if ($address === null) {
                     return 'The original sender has no usable packet callsign. Use SP to address a new message.';
                 }
@@ -373,12 +375,23 @@ final class CM_FIDO_Packet_Terminal_Data
             $draft['stage'] = 'recipient';
             return $draft;
         }
-        $address = self::address($argument);
+        $address = self::personalAddress($user, $argument);
         if ($address === null) {
             return 'Enter a base callsign, optionally followed by @route.';
         }
         [$draft['recipient'], $draft['route']] = $address;
         return $draft;
+    }
+
+    public static function personalAddress(int $user, string $input): ?array
+    {
+        $input = trim($input);
+        if (strncasecmp($input, 'SMTP:', 5) === 0) {
+            $email = trim(substr($input, 5));
+            return class_exists('CM_FIDO_ISP_Mail') && CM_FIDO_ISP_Mail::allowed($user) !== null && CM_FIDO_ISP_Mail::address($email)
+                ? ['SMTP:' . $email, ''] : null;
+        }
+        return self::address($input);
     }
 
     public static function address(string $input, bool $reply = false): ?array

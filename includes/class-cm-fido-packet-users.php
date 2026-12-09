@@ -442,6 +442,7 @@ final class CM_FIDO_Packet_Users
             'subject' => self::display_personal_subject((string) $message->subject),
             'body' => self::personal_message_body((string) $message->raw_message),
             'from' => (string) $message->from_field,
+            'isp' => CM_FIDO_ISP_Mail::is_import($message),
         ] : [];
     }
 
@@ -463,6 +464,7 @@ final class CM_FIDO_Packet_Users
         $row = self::personal_message_for_user($id, $user_id);
         return $row ? [
             'from' => (string) $row->from_field,
+            'isp' => CM_FIDO_ISP_Mail::is_import($row),
             'subject' => self::display_personal_subject((string) $row->subject),
             'body' => self::personal_message_body((string) $row->raw_message),
             'received_at' => (string) $row->received_at,
@@ -774,6 +776,9 @@ final class CM_FIDO_Packet_Users
         }
 
         echo '<div class="cm-fido-compose-context">' . esc_html__('Messages to a callsign without a local mapping may include a Home BBS route. If there is no route, the message is accepted into a private pending-mapping queue.', 'cm-fido') . '</div>';
+        if (CM_FIDO_ISP_Mail::allowed($user_id) !== null) {
+            echo '<p>' . esc_html__('For Internet mail, enter SMTP:address@example.org in the recipient field and leave the Home BBS route blank.', 'cm-fido') . '</p>';
+        }
         echo '<form class="cm-fido-compose-form" action="' . esc_url(admin_url('admin-post.php')) . '" method="post">';
         echo '<input type="hidden" name="action" value="cm_fido_packet_personal_send" />';
         wp_nonce_field('cm_fido_packet_personal_send');
@@ -788,7 +793,18 @@ final class CM_FIDO_Packet_Users
         echo '<label>' . esc_html__('Subject', 'cm-fido') . '<input type="text" name="subject" maxlength="255" required /></label>';
         echo '<label>' . esc_html__('Message', 'cm-fido') . '<textarea name="body" rows="14" required></textarea></label>';
         echo '<div class="cm-fido-compose-actions"><button class="cm-fido-mail-button cm-fido-mail-primary" type="submit">' . esc_html__('Save to packet outbox', 'cm-fido') . '</button></div>';
-        echo '</form></main>';
+        echo '</form>';
+        $isp_outbox = CM_FIDO_ISP_Mail::recent($user_id);
+        if ($isp_outbox) {
+            $labels = ['queued' => __('Queued', 'cm-fido'), 'sent' => __('Accepted by provider', 'cm-fido'),
+                'failed' => __('Delivery failed', 'cm-fido'), 'blocked' => __('Sender permission revoked', 'cm-fido')];
+            echo '<h2>' . esc_html__('Recent ISP mail', 'cm-fido') . '</h2><ul>';
+            foreach ($isp_outbox as $item) {
+                echo '<li>' . esc_html($item->recipient . ' · ' . $item->subject . ' · ' . ($labels[$item->state] ?? $item->state)) . '</li>';
+            }
+            echo '</ul>';
+        }
+        echo '</main>';
     }
 
     public static function send_personal(): void
@@ -819,6 +835,13 @@ final class CM_FIDO_Packet_Users
         $settings = get_option(CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Settings::defaults());
         if (!is_array($settings) || empty($settings['enable_packet_mail'])) {
             return new WP_Error('packet_mail_disabled', __('Packet mail is currently disabled.', 'cm-fido'));
+        }
+
+        if (str_starts_with(strtoupper(trim($recipient)), 'SMTP:')) {
+            if (trim($route) !== '') {
+                return new WP_Error('isp_route', __('Leave the Home BBS route blank for an SMTP address.', 'cm-fido'));
+            }
+            return CM_FIDO_ISP_Mail::queue($user_id, trim(substr(trim($recipient), 5)), sanitize_text_field($subject), $body);
         }
 
         $recipient = strtoupper(trim(sanitize_text_field($recipient)));

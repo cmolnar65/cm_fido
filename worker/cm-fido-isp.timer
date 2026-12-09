@@ -1,0 +1,10 @@
+[Unit]
+Description=Poll and deliver Fido For WordPress ISP mail
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=2min
+Unit=cm-fido-isp.service
+
+[Install]
+WantedBy=timers.target

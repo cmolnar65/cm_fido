@@ -30,6 +30,7 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-bulletins.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-nts.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-nts-operations.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-users.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-isp-mail.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-winlink.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-chat.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-aprs-tx-settings.php';

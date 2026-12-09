@@ -264,7 +264,16 @@ final class CM_FIDO_Mail_Session
                     $this->reply('452 4.5.3 Submit one recipient at a time');
                     continue;
                 }
-                $target = preg_match('/^TO:\s*<([^<> ]+)>$/iD', $arg, $m) ? CM_FIDO_Mail_Wire::recipient($m[1], $this->domain) : null;
+                $target = null;
+                if (preg_match('/^TO:\s*<([^<> ]+)>$/iD', $arg, $m)) {
+                    $target = CM_FIDO_Mail_Wire::recipient($m[1], $this->domain);
+                    $suffix = '@' . strtolower($this->domain);
+                    if ($target === null && !str_ends_with(strtolower($m[1]), $suffix)
+                        && class_exists('CM_FIDO_ISP_Mail') && CM_FIDO_ISP_Mail::address($m[1])
+                        && CM_FIDO_ISP_Mail::allowed($this->user) !== null) {
+                        $target = ['SMTP:' . $m[1], ''];
+                    }
+                }
                 $this->reply($target ? '250 2.1.5 Recipient accepted' : '550 5.7.1 Use a packet address at the submission domain');
                 continue;
             }

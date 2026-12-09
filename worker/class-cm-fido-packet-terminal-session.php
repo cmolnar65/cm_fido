@@ -1286,7 +1286,7 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         if ($this->draft['stage'] === 'recipient') {
-            $address = CM_FIDO_Packet_Terminal_Data::address($line);
+            $address = CM_FIDO_Packet_Terminal_Data::personalAddress($this->userId, $line);
             if ($address === null) {
                 $this->printLine('Enter a base callsign, optionally followed by @route.');
             } else {

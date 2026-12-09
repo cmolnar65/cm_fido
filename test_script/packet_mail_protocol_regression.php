@@ -70,6 +70,13 @@ final class CM_FIDO_Packet_Users
     }
 }
 
+final class CM_FIDO_ISP_Mail
+{
+    public static bool $authorized = false;
+    public static function allowed(int $user): ?string { return self::$authorized && $user === 9 ? 'K1ABC' : null; }
+    public static function address(string $address): bool { return filter_var($address, FILTER_VALIDATE_EMAIL) !== false; }
+}
+
 function transact(string $protocol, string $input): string
 {
     Transcript::$input = $input;
@@ -105,3 +112,9 @@ $alternative = "Subject: Test\r\nContent-Type: multipart/alternative;\r\n bounda
     . "--Example\r\nContent-Type: text/plain\r\nContent-Transfer-Encoding: base64\r\n\r\n"
     . base64_encode('plain part') . "\r\n--Example\r\nContent-Type: text/html\r\n\r\nHTML\r\n--Example--\r\n";
 check(CM_FIDO_Mail_Wire::decode($alternative) === ['Test', 'plain part'], 'Alternative messages use the plain-text part');
+
+CM_FIDO_ISP_Mail::$authorized = true;
+$result = transact('smtp', "EHLO client\r\nAUTH PLAIN {$auth}\r\nMAIL FROM:<K1ABC@packet.example.org>\r\n"
+    . "RCPT TO:<External@outside.example>\r\nDATA\r\nSubject: ISP test\r\n\r\nHello\r\n.\r\nQUIT\r\n");
+check(str_contains($result, '250 2.0.0') && CM_FIDO_Packet_Users::$queued[1] === [9, 'SMTP:External@outside.example', '', 'ISP test', "Hello\r\n"],
+    'Explicit ISP authorization sends a foreign domain through the Internet route');
