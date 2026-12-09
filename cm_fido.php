@@ -32,6 +32,7 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-nts-operations.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-users.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-winlink.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-chat.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-aprs-views.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-aprs.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-web-terminal.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-white-pages.php';

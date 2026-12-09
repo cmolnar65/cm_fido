@@ -1,0 +1,19 @@
+.cm-fido-aprs-map {
+    height: clamp(20rem, 60vh, 38rem);
+    margin-block: 1rem;
+}
+
+.cm-fido-aprs-weather {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem 2rem;
+}
+
+.cm-fido-aprs-weather dd {
+    margin-inline-start: 0;
+}
+
+.cm-fido-aprs-packet {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}

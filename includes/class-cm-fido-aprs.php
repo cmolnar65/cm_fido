@@ -12,12 +12,13 @@ final class CM_FIDO_APRS
     private const SCHEMA_OPTION = 'cm_fido_aprs_schema';
     private const ROUTE_OPTION = 'cm_fido_aprs_routes';
     private const SCHEMA_VERSION = '2';
-    private const ROUTE_VERSION = '1';
+    private const ROUTE_VERSION = '2';
     private const RETENTION = 'cm_fido_aprs_prune_packets';
 
     public static function init(): void
     {
         add_action('init', [self::class, 'routes']);
+        add_filter('query_vars', [CM_FIDO_APRS_Views::class, 'query_vars']);
         add_action('wp_loaded', [self::class, 'upgrade']);
         add_action('admin_menu', [self::class, 'menu']);
         add_action('admin_init', [self::class, 'register_settings']);
@@ -32,6 +33,12 @@ final class CM_FIDO_APRS
             'callsign' => '',
             'receive_ports' => [],
             'history_days' => 30,
+            'weather_enabled' => 0,
+            'weather_file' => '',
+            'weather_latitude' => '',
+            'weather_longitude' => '',
+            'weather_interval' => 30,
+            'weather_ports' => [],
         ], (array) get_option(self::OPTION_NAME, []));
     }
 
@@ -49,6 +56,7 @@ final class CM_FIDO_APRS
     public static function routes(): void
     {
         add_rewrite_rule('^cm-fido/aprs/?$', 'index.php?cm_fido_route=aprs', 'top');
+        CM_FIDO_APRS_Views::routes();
     }
 
     public static function upgrade(): void
@@ -158,7 +166,7 @@ final class CM_FIDO_APRS
 
     private static function ports(): array
     {
-        $ports = [1 => ['label' => __('Port 1 · AX/IP', 'cm-fido'), 'enabled' => true]];
+        $ports = [1 => ['label' => __('Port 1 · AX/IP', 'cm-fido'), 'enabled' => true, 'transmit' => true]];
         foreach (CM_FIDO_KISS_Port_Settings::ports() as $number => $port) {
             $number = (int) $number;
             if ($number < 3 || $number > 255 || !is_array($port)) {
@@ -168,6 +176,7 @@ final class CM_FIDO_APRS
             $ports[$number] = [
                 'label' => sprintf(__('Port %1$d · %2$s', 'cm-fido'), $number, $label === '' ? 'KISS' : $label),
                 'enabled' => !empty($port['enabled']),
+                'transmit' => !empty($port['enabled']) && empty($port['listen_only']),
             ];
         }
         return $ports;
@@ -182,6 +191,27 @@ final class CM_FIDO_APRS
         return array_keys(array_intersect_key(array_filter(self::ports(), static function (array $port): bool {
             return $port['enabled'];
         }), array_fill_keys(array_map('intval', (array) self::settings()['receive_ports']), true)));
+    }
+
+    public static function weather_ports(): array
+    {
+        $settings = self::settings();
+        if (!self::enabled() || empty($settings['weather_enabled'])) {
+            return [];
+        }
+        return array_keys(array_intersect_key(array_filter(self::ports(), static fn(array $port): bool => $port['transmit']),
+            array_fill_keys(array_map('intval', (array) $settings['weather_ports']), true)));
+    }
+
+    private static function selected_ports($input): array
+    {
+        $selected = [];
+        foreach ((array) $input as $number) {
+            if ((is_string($number) || is_int($number)) && ctype_digit((string) $number)) {
+                $selected[(int) $number] = true;
+            }
+        }
+        return array_keys(array_intersect_key(self::ports(), $selected));
     }
 
     public static function register_settings(): void
@@ -211,17 +241,31 @@ final class CM_FIDO_APRS
             add_settings_error(self::OPTION_NAME, 'bad_history_days', __('Enter a packet history duration from 1 through 365 days.', 'cm-fido'));
             return $saved;
         }
-        $selected = [];
-        foreach ((array) ($input['receive_ports'] ?? []) as $number) {
-            if ((is_string($number) || is_int($number)) && ctype_digit((string) $number)) {
-                $selected[(int) $number] = true;
-            }
+        $weatherEnabled = empty($input['weather_enabled']) ? 0 : 1;
+        $file = is_string($input['weather_file'] ?? null) ? trim($input['weather_file']) : '';
+        $lat = is_string($input['weather_latitude'] ?? null) ? trim($input['weather_latitude']) : '';
+        $lon = is_string($input['weather_longitude'] ?? null) ? trim($input['weather_longitude']) : '';
+        $interval = filter_var($input['weather_interval'] ?? 30, FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 5, 'max_range' => 1440]]);
+        $ports = self::selected_ports($input['weather_ports'] ?? []);
+        if ($interval === false || ($file !== '' && (!str_starts_with($file, '/') || strlen($file) > 512 || preg_match('/[\x00-\x1f\x7f]/', $file)))
+            || ($lat !== '' && (!is_numeric($lat) || abs((float) $lat) > 90))
+            || ($lon !== '' && (!is_numeric($lon) || abs((float) $lon) > 180))
+            || ($weatherEnabled && ($file === '' || $lat === '' || $lon === '' || !$ports))) {
+            add_settings_error(self::OPTION_NAME, 'bad_weather', __('Weather transmission requires an absolute local file path, valid decimal coordinates, a selected transmit port, and a 5–1440 minute interval.', 'cm-fido'));
+            return $saved;
         }
         return [
             'enabled' => empty($input['enabled']) ? 0 : 1,
             'callsign' => preg_replace('/-0$/D', '', $call),
-            'receive_ports' => array_keys(array_intersect_key(self::ports(), $selected)),
+            'receive_ports' => self::selected_ports($input['receive_ports'] ?? []),
             'history_days' => $days,
+            'weather_enabled' => $weatherEnabled,
+            'weather_file' => $file,
+            'weather_latitude' => $lat,
+            'weather_longitude' => $lon,
+            'weather_interval' => $interval,
+            'weather_ports' => $ports,
         ];
     }
 
@@ -242,7 +286,7 @@ final class CM_FIDO_APRS
         <div class="wrap">
             <h1><?php esc_html_e('APRS Settings', 'cm-fido'); ?></h1>
             <?php settings_errors(); ?>
-            <p><?php esc_html_e('Configure the APRS identity, receive ports, and packet history. APRS collection is receive-only.', 'cm-fido'); ?></p>
+            <p><?php esc_html_e('Configure APRS reception and optional weather transmission.', 'cm-fido'); ?></p>
             <form action="options.php" method="post">
                 <?php settings_fields(self::GROUP); ?>
                 <h2><?php esc_html_e('General', 'cm-fido'); ?></h2>
@@ -265,6 +309,29 @@ final class CM_FIDO_APRS
                         </p>
                     <?php endforeach; ?>
                 </fieldset>
+                <h2><?php esc_html_e('Weather transmission', 'cm-fido'); ?></h2>
+                <p><label><input type="checkbox" name="cm_fido_aprs_settings[weather_enabled]" value="1" <?php checked($settings['weather_enabled']); ?>>
+                    <?php esc_html_e('Transmit APRS weather beacons', 'cm-fido'); ?></label></p>
+                <p><label for="cm-fido-aprs-wxfile"><?php esc_html_e('Weather text file (WXFileName)', 'cm-fido'); ?></label>
+                    <input id="cm-fido-aprs-wxfile" class="regular-text" name="cm_fido_aprs_settings[weather_file]" maxlength="512" value="<?php echo esc_attr($settings['weather_file']); ?>">
+                    <span class="description"><?php esc_html_e('Absolute path on the worker host, readable by the packet service.', 'cm-fido'); ?></span></p>
+                <p><label for="cm-fido-aprs-lat"><?php esc_html_e('Latitude (decimal degrees)', 'cm-fido'); ?></label>
+                    <input id="cm-fido-aprs-lat" type="number" step="any" min="-90" max="90" name="cm_fido_aprs_settings[weather_latitude]" value="<?php echo esc_attr($settings['weather_latitude']); ?>">
+                    <label for="cm-fido-aprs-lon"><?php esc_html_e('Longitude (decimal degrees)', 'cm-fido'); ?></label>
+                    <input id="cm-fido-aprs-lon" type="number" step="any" min="-180" max="180" name="cm_fido_aprs_settings[weather_longitude]" value="<?php echo esc_attr($settings['weather_longitude']); ?>"></p>
+                <p><label for="cm-fido-aprs-wxinterval"><?php esc_html_e('Weather interval (minutes)', 'cm-fido'); ?></label>
+                    <input id="cm-fido-aprs-wxinterval" type="number" min="5" max="1440" required name="cm_fido_aprs_settings[weather_interval]" value="<?php echo esc_attr((string) $settings['weather_interval']); ?>"></p>
+                <fieldset>
+                    <legend><?php esc_html_e('Weather transmit ports', 'cm-fido'); ?></legend>
+                    <?php foreach (self::ports() as $number => $port): ?>
+                        <p><label><input type="checkbox" name="cm_fido_aprs_settings[weather_ports][]" value="<?php echo esc_attr((string) $number); ?>" <?php checked(in_array($number, array_map('intval', (array) $settings['weather_ports']), true)); ?> <?php disabled(!$port['transmit']); ?>>
+                            <?php echo esc_html($port['label']); ?></label>
+                            <?php if (!$port['transmit']): ?>
+                                <span class="description"><?php esc_html_e('Disabled or listen only.', 'cm-fido'); ?></span>
+                            <?php endif; ?>
+                        </p>
+                    <?php endforeach; ?>
+                </fieldset>
                 <?php submit_button(); ?>
             </form>
         </div>
@@ -280,20 +347,22 @@ final class CM_FIDO_APRS
             auth_redirect();
         }
         $enabled = self::enabled();
-        status_header($enabled ? 200 : 404);
+        $view = (string) get_query_var('cm_fido_aprs_view');
+        $call = strtoupper((string) get_query_var('cm_fido_aprs_call'));
+        $station = $enabled && $view === 'station' ? CM_FIDO_APRS_Views::station($call) : null;
+        status_header($enabled && ($view !== 'station' || $station !== null) ? 200 : 404);
         nocache_headers();
+        if ($enabled) {
+            CM_FIDO_APRS_Views::assets($view === 'map' || $station !== null);
+        }
         CM_FIDO_Page_Layout::header();
-        ?>
-        <main class="cm-fido-netmail">
-            <header class="cm-fido-mail-heading">
-                <a class="cm-fido-mail-back" href="<?php echo esc_url(home_url('/cm-fido/')); ?>">← <?php esc_html_e('BBS home', 'cm-fido'); ?></a>
-                <h1><?php esc_html_e('APRS', 'cm-fido'); ?></h1>
-                <p><?php echo esc_html($enabled
-                    ? __('APRS capture is available on selected receive ports. Station and map views come in the next phase.', 'cm-fido')
-                    : __('APRS is disabled on this station.', 'cm-fido')); ?></p>
-            </header>
-        </main>
-        <?php
+        echo '<main class="cm-fido-netmail">';
+        if ($enabled) {
+            CM_FIDO_APRS_Views::render($view, $station);
+        } else {
+            echo '<h1>APRS</h1><p>' . esc_html__('APRS is disabled on this station.', 'cm-fido') . '</p>';
+        }
+        echo '</main>';
         CM_FIDO_Page_Layout::footer();
         exit;
     }

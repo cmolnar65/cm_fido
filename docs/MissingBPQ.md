@@ -24,7 +24,7 @@ Sources: [Fido terminal guide](Terminal-User-Guide.md), [installation guide](INS
 | LinBPQ capability | Gap in Fido |
 | --- | --- |
 | Native modem, rig, and external application interfaces | AGW host interfaces, native VARA/ARDOP/PACTOR and rig control, and general-purpose BPQ APPLICATION slots. Fido has dedicated BBS and Chat destinations. |
-| APRS | Integrated APRS gateway, map, and APRS new-mail notifications. BPQ Mail For UI beacons and Port 1 and KISS beacon-triggered reverse polling are implemented separately. |
+| APRS | APRS-IS gateway operation, APRS messaging, and APRS new-mail notifications remain. Fido has receive decoding, a map and station views, and opt-in weather-file beacons. BPQ Mail For beacons and reverse polling use a separate protocol. |
 | SMTP and POP3 | Mailbox access via SMTP/POP3 and upstream ISP mail integration. Fido already supports NNTP for Packet bulletins and FidoNet echomail. |
 | IPv4 gateway | IPGATEWAY, IPv4-over-AX.25 routing, AX.25 ARP, and AMPRNet encapsulation remain deferred. |
 

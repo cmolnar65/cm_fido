@@ -1,0 +1,274 @@
+<?php
+declare(strict_types=1);
+
+defined('ABSPATH') || exit;
+
+/** Signed-in APRS dashboard, directory, packet activity, and maps. */
+final class CM_FIDO_APRS_Views
+{
+    private const PAGE_SIZE = 40;
+
+    public static function routes(): void
+    {
+        add_rewrite_rule('^cm-fido/aprs/(map|stations|objects|weather|activity)/?$', 'index.php?cm_fido_route=aprs&cm_fido_aprs_view=$matches[1]', 'top');
+        add_rewrite_rule('^cm-fido/aprs/stations/([A-Za-z0-9-]+)/?$', 'index.php?cm_fido_route=aprs&cm_fido_aprs_view=station&cm_fido_aprs_call=$matches[1]', 'top');
+    }
+
+    public static function query_vars(array $vars): array
+    {
+        return array_merge($vars, ['cm_fido_aprs_view', 'cm_fido_aprs_call']);
+    }
+
+    private static function labels(): array
+    {
+        return [
+            'map' => __('Map', 'cm-fido'),
+            'stations' => __('Stations', 'cm-fido'),
+            'objects' => __('Objects', 'cm-fido'),
+            'weather' => __('Weather', 'cm-fido'),
+            'activity' => __('Packet activity', 'cm-fido'),
+        ];
+    }
+
+    private static function url(string $view, string $call = ''): string
+    {
+        return CM_FIDO_APRS::url() . ($view === 'station' ? 'stations/' . rawurlencode($call) . '/' : $view . '/');
+    }
+
+    public static function assets(bool $map): void
+    {
+        wp_enqueue_style('cm-fido-aprs', CM_FIDO_URL . 'assets/cm-fido-aprs.css', ['cm-fido-netmail'],
+            (string) filemtime(CM_FIDO_DIR . 'assets/cm-fido-aprs.css'));
+        if (!$map) {
+            return;
+        }
+        $leaflet = 'https://unpkg.com/leaflet@1.9.4/dist/';
+        wp_enqueue_style('cm-fido-leaflet', $leaflet . 'leaflet.css', [], null);
+        wp_enqueue_script('cm-fido-leaflet', $leaflet . 'leaflet.js', [], null, true);
+        wp_enqueue_script('cm-fido-aprs-map', CM_FIDO_URL . 'assets/cm-fido-aprs-map.js', ['cm-fido-leaflet'],
+            (string) filemtime(CM_FIDO_DIR . 'assets/cm-fido-aprs-map.js'), true);
+        add_filter('style_loader_tag', static function (string $tag, string $handle): string {
+            return $handle === 'cm-fido-leaflet'
+                ? str_replace(' href=', ' integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous" href=', $tag)
+                : $tag;
+        }, 10, 2);
+        add_filter('script_loader_tag', static function (string $tag, string $handle): string {
+            return $handle === 'cm-fido-leaflet'
+                ? str_replace(' src=', ' integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous" src=', $tag)
+                : $tag;
+        }, 10, 2);
+    }
+
+    private static function date(?string $utc): string
+    {
+        return $utc ? get_date_from_gmt($utc, get_option('date_format') . ' ' . get_option('time_format')) : '—';
+    }
+
+    public static function station(string $call): ?object
+    {
+        global $wpdb;
+        if (!preg_match('/^[A-Z0-9]{1,6}(?:-(?:[1-9]|1[0-5]))?$/D', $call)) {
+            return null;
+        }
+        $table = CM_FIDO_APRS::station_table();
+        return $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table} WHERE entity_type='station' AND source_call=%s", $call)) ?: null;
+    }
+
+    public static function render(string $view, ?object $station): void
+    {
+        $labels = self::labels();
+        $label = $view === 'station' ? ($station->source_call ?? __('Station unavailable', 'cm-fido')) : ($labels[$view] ?? 'APRS');
+        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' .
+            esc_url($view === '' ? home_url('/cm-fido/') : CM_FIDO_APRS::url()) . '">← ' .
+            esc_html($view === '' ? __('BBS home', 'cm-fido') : __('APRS dashboard', 'cm-fido')) . '</a><h1>' . esc_html($label) . '</h1></header>';
+        echo '<nav class="cm-fido-mail-pagination" aria-label="' . esc_attr__('APRS pages', 'cm-fido') . '">';
+        foreach ($labels as $key => $name) {
+            echo '<a class="cm-fido-mail-button" href="' . esc_url(self::url($key)) . '"' .
+                ($view === $key ? ' aria-current="page"' : '') . '>' . esc_html($name) . '</a> ';
+        }
+        echo '</nav>';
+        switch ($view) {
+            case 'map':
+                self::map();
+                break;
+            case 'station':
+                if ($station) {
+                    self::detail($station);
+                }
+                break;
+            case 'activity':
+                self::activity();
+                break;
+            case 'stations':
+            case 'objects':
+            case 'weather':
+                self::directory($view);
+                break;
+        }
+    }
+
+    private static function directory(string $view): void
+    {
+        global $wpdb;
+        $table = CM_FIDO_APRS::station_table();
+        $where = [
+            'stations' => "entity_type='station'",
+            'objects' => "entity_type='object' AND is_active=1",
+            'weather' => 'weather_at IS NOT NULL AND is_active=1',
+        ][$view];
+        $order = $view === 'weather' ? 'weather_at' : 'last_heard_at';
+        $page = self::page_number();
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT * FROM {$table} WHERE {$where} ORDER BY {$order} DESC,id DESC LIMIT %d OFFSET %d",
+            self::PAGE_SIZE + 1, ($page - 1) * self::PAGE_SIZE
+        )) ?: [];
+        if (!$rows) {
+            echo '<p>' . esc_html__('No records on this page.', 'cm-fido') . '</p>';
+        }
+        foreach (array_slice($rows, 0, self::PAGE_SIZE) as $row) {
+            echo '<article class="cm-fido-message-view"><h2>';
+            if ($row->entity_type === 'station') {
+                echo '<a href="' . esc_url(self::url('station', $row->source_call)) . '">' . esc_html($row->source_call) . '</a>';
+            } else {
+                echo esc_html($row->object_name . ' · ' . $row->source_call);
+            }
+            echo '</h2>';
+            self::summary($row);
+            if ($view === 'weather') {
+                self::weather($row);
+            }
+            echo '</article>';
+        }
+        self::pagination(self::url($view), $page, count($rows));
+    }
+
+    private static function summary(object $row): void
+    {
+        echo '<p>' . esc_html(sprintf(__('Last heard %1$s · Port %2$d', 'cm-fido'), self::date($row->last_heard_at), (int) $row->last_port)) . '</p>';
+        if ($row->latitude !== null && $row->longitude !== null) {
+            echo '<p>' . esc_html(sprintf(__('Position %1$s, %2$s · Symbol %3$s', 'cm-fido'),
+                $row->latitude, $row->longitude, $row->symbol_table . $row->symbol_code)) . '</p>';
+        }
+    }
+
+    private static function weather(object $row): void
+    {
+        $weather = json_decode((string) $row->weather_json, true);
+        if (!is_array($weather) || !$weather) {
+            return;
+        }
+        $labels = [
+            'temperature_f' => __('Temperature (°F)', 'cm-fido'), 'humidity_pct' => __('Humidity (%)', 'cm-fido'),
+            'wind_direction_deg' => __('Wind direction (°)', 'cm-fido'), 'wind_speed_mph' => __('Wind (mph)', 'cm-fido'),
+            'wind_gust_mph' => __('Gust (mph)', 'cm-fido'), 'pressure_hpa' => __('Pressure (hPa)', 'cm-fido'),
+            'rain_hour_in' => __('Rain, last hour (in)', 'cm-fido'), 'rain_24h_in' => __('Rain, last 24 hours (in)', 'cm-fido'),
+            'rain_since_midnight_in' => __('Rain since midnight (in)', 'cm-fido'),
+        ];
+        echo '<p>' . esc_html(sprintf(__('Weather received %s', 'cm-fido'), self::date($row->weather_at))) . '</p><dl class="cm-fido-aprs-weather">';
+        foreach ($labels as $field => $label) {
+            if (isset($weather[$field]) && is_numeric($weather[$field])) {
+                echo '<div><dt>' . esc_html($label) . '</dt><dd>' . esc_html((string) $weather[$field]) . '</dd></div>';
+            }
+        }
+        echo '</dl>';
+    }
+
+    private static function detail(object $station): void
+    {
+        global $wpdb;
+        $table = CM_FIDO_APRS::packet_table();
+        self::summary($station);
+        if ($station->status_text !== null && $station->status_text !== '') {
+            echo '<p>' . esc_html($station->status_text) . '</p>';
+        }
+        if ($station->comment !== null && $station->comment !== '') {
+            echo '<p>' . esc_html($station->comment) . '</p>';
+        }
+        self::weather($station);
+        $history = $wpdb->get_results($wpdb->prepare(
+            "SELECT latitude,longitude FROM {$table} WHERE entity_id=%d AND is_duplicate=0
+            AND latitude IS NOT NULL AND longitude IS NOT NULL ORDER BY received_at DESC,id DESC LIMIT 100",
+            $station->id
+        )) ?: [];
+        $trail = array_map(static fn(object $row): array => [(float) $row->latitude, (float) $row->longitude], array_reverse($history));
+        self::map_element($station->latitude === null || $station->longitude === null ? [] : [self::marker($station)], $trail);
+        echo '<h2>' . esc_html__('Recent packets', 'cm-fido') . '</h2>';
+        self::activity((int) $station->id);
+    }
+
+    private static function marker(object $row): array
+    {
+        return [
+            'point' => [(float) $row->latitude, (float) $row->longitude],
+            'label' => $row->entity_type === 'object' ? $row->object_name . ' · ' . $row->source_call : $row->source_call,
+            'heard' => sprintf(__('Last heard %1$s · Port %2$d', 'cm-fido'), self::date($row->last_heard_at), (int) $row->last_port),
+            'symbol' => $row->symbol_table . $row->symbol_code,
+            'url' => $row->entity_type === 'station' ? self::url('station', $row->source_call) : self::url('objects'),
+        ];
+    }
+
+    private static function map(): void
+    {
+        global $wpdb;
+        $table = CM_FIDO_APRS::station_table();
+        $rows = $wpdb->get_results("SELECT * FROM {$table} WHERE is_active=1 AND latitude IS NOT NULL AND longitude IS NOT NULL
+            ORDER BY last_heard_at DESC,id DESC LIMIT 500") ?: [];
+        self::map_element(array_map([self::class, 'marker'], $rows), []);
+    }
+
+    private static function map_element(array $markers, array $trail): void
+    {
+        if (!$markers && !$trail) {
+            echo '<p>' . esc_html__('No positions have been received.', 'cm-fido') . '</p>';
+            return;
+        }
+        echo '<div class="cm-fido-aprs-map" data-aprs-map="' . esc_attr(wp_json_encode(['markers' => $markers, 'trail' => $trail], JSON_INVALID_UTF8_SUBSTITUTE)) .
+            '" aria-label="' . esc_attr__('APRS map', 'cm-fido') . '"></div>';
+    }
+
+    private static function activity(int $entity = 0): void
+    {
+        global $wpdb;
+        $table = CM_FIDO_APRS::packet_table();
+        $page = self::page_number();
+        $where = $entity > 0 ? $wpdb->prepare('WHERE entity_id=%d', $entity) : '';
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT source_call,destination_call,digipeater_path,port,packet_type,raw_payload,is_duplicate,received_at
+             FROM {$table} {$where} ORDER BY received_at DESC,id DESC LIMIT %d OFFSET %d",
+            self::PAGE_SIZE + 1, ($page - 1) * self::PAGE_SIZE
+        )) ?: [];
+        if (!$rows) {
+            echo '<p>' . esc_html__('No packets on this page.', 'cm-fido') . '</p>';
+        }
+        foreach (array_slice($rows, 0, self::PAGE_SIZE) as $row) {
+            echo '<article class="cm-fido-message-view"><h3>' . esc_html($row->source_call . ' → ' . $row->destination_call) . '</h3><p>' .
+                esc_html(sprintf(__('%1$s · Port %2$d · %3$s', 'cm-fido'), self::date($row->received_at), (int) $row->port, $row->packet_type)) .
+                (!empty($row->is_duplicate) ? ' · ' . esc_html__('Duplicate reception', 'cm-fido') : '') . '</p>';
+            if ($row->digipeater_path !== '') {
+                echo '<p>' . esc_html($row->digipeater_path) . '</p>';
+            }
+            echo '<pre class="cm-fido-aprs-packet">' . esc_html(preg_replace('/[^\x20-\x7e]/', '.', $row->raw_payload)) . '</pre></article>';
+        }
+        self::pagination($entity > 0 ? self::url('station', strtoupper((string) get_query_var('cm_fido_aprs_call'))) : self::url('activity'), $page, count($rows));
+    }
+
+    private static function page_number(): int
+    {
+        return min(2000, max(1, absint(is_scalar($_GET['aprs_page'] ?? null) ? $_GET['aprs_page'] : 1)));
+    }
+
+    private static function pagination(string $url, int $page, int $count): void
+    {
+        if ($page <= 1 && $count <= self::PAGE_SIZE) {
+            return;
+        }
+        echo '<nav class="cm-fido-mail-pagination" aria-label="' . esc_attr__('APRS results pages', 'cm-fido') . '">';
+        if ($page > 1) {
+            echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('aprs_page', $page - 1, $url)) . '">' . esc_html__('Newer', 'cm-fido') . '</a> ';
+        }
+        if ($count > self::PAGE_SIZE && $page < 2000) {
+            echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('aprs_page', $page + 1, $url)) . '">' . esc_html__('Older', 'cm-fido') . '</a>';
+        }
+        echo '</nav>';
+    }
+}

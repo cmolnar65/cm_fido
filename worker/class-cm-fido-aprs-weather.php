@@ -1,0 +1,127 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/cm-fido-ax25-frame.php';
+require_once __DIR__ . '/class-cm-fido-aprs-decoder.php';
+
+/** Read a regular weather file and build opted-in APRS UI beacons. */
+final class CM_FIDO_APRS_Weather
+{
+    private const MAX_FILE = 4096;
+    private array $due = [];
+
+    public function __construct(private string $source, private array $settings, private array $ports)
+    {
+    }
+
+    public static function configured(string $nodeCall): self
+    {
+        $settings = CM_FIDO_APRS::settings();
+        $source = trim((string) $settings['callsign']) ?: $nodeCall;
+        return new self(strtoupper($source), $settings, CM_FIDO_APRS::weather_ports());
+    }
+
+    public function frame(int $port, int $limit = 240, ?int $now = null): ?string
+    {
+        $now = $now ?? time();
+        if (!in_array($port, $this->ports, true) || $now < ($this->due[$port] ?? 0)
+            || !preg_match('/^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$/D', $this->source)) {
+            return null;
+        }
+        $interval = min(1440, max(5, (int) $this->settings['weather_interval'])) * 60;
+        $this->due[$port] = $now + $interval;
+        $path = (string) $this->settings['weather_file'];
+        clearstatcache(true, $path);
+        if (!str_starts_with($path, '/') || !is_file($path)) {
+            return null;
+        }
+        $stream = @fopen($path, 'rb');
+        if ($stream === false) {
+            return null;
+        }
+        try {
+            $stat = fstat($stream);
+            if ($stat === false || ($stat['mode'] & 0170000) !== 0100000 || $stat['size'] > self::MAX_FILE
+                || $stat['mtime'] < $now - 3 * $interval || $stat['mtime'] > $now + 300) {
+                return null;
+            }
+            $contents = stream_get_contents($stream, self::MAX_FILE + 1);
+        } finally {
+            fclose($stream);
+        }
+        if (!is_string($contents) || strlen($contents) > self::MAX_FILE) {
+            return null;
+        }
+        $body = self::weather_body($contents);
+        $lat = self::coordinate((string) $this->settings['weather_latitude'], 90, 'N', 'S');
+        $lon = self::coordinate((string) $this->settings['weather_longitude'], 180, 'E', 'W');
+        if ($body === null || $lat === null || $lon === null) {
+            return null;
+        }
+        $payload = '@' . gmdate('dHi', $stat['mtime']) . 'z' . $lat . '/' . $lon . '_' . $body;
+        if (strlen($payload) > min(240, $limit)) {
+            return null;
+        }
+        $frame = cm_fido_ax25_encode_address('APRS', false, true) . cm_fido_ax25_encode_address($this->source, true) . "\x03\xF0" . $payload;
+        $decoded = CM_FIDO_APRS_Decoder::decode(cm_fido_ax25_inspect_frame($frame));
+        return ($decoded['type'] ?? '') === 'weather' ? $frame : null;
+    }
+
+    private static function coordinate(string $value, int $maximum, string $positive, string $negative): ?string
+    {
+        if ($value === '' || !is_numeric($value) || abs((float) $value) > $maximum) {
+            return null;
+        }
+        $number = (float) $value;
+        $hundredths = (int) round(abs($number) * 6000);
+        return sprintf('%0' . ($maximum === 90 ? '2' : '3') . 'd%02d.%02d%s',
+            intdiv($hundredths, 6000), intdiv($hundredths % 6000, 100), $hundredths % 100,
+            $number < 0 ? $negative : $positive);
+    }
+
+    private static function weather_body(string $file): ?string
+    {
+        // LinBPQ accepts an APRS weather line, optionally preceded by a date.
+        $n2 = '(?:[0-9]{2}|\.{2})';
+        $n3 = '(?:[0-9]{3}|\.{3})';
+        $n5 = '(?:[0-9]{5}|\.{5})';
+        $pattern = '~^(?:' . $n3 . '/' . $n3 . ')?(?:[csgrpP]' . $n3
+            . '|t(?:-\d\d|' . $n3 . ')|h' . $n2 . '|b' . $n5 . ')+(?:[A-Za-z][A-Za-z0-9]{0,7})?$~D';
+        foreach (preg_split('/\r\n|\r|\n/', $file) ?: [] as $line) {
+            $line = trim($line);
+            if (preg_match($pattern, $line)) {
+                return $line;
+            }
+        }
+        // wview keys and units used by LinBPQ's WXFileName reader.
+        preg_match_all('/^(TempEx|WindHi|WindAv|WindDr|BarmPs|HumdEx|RnFall|DailyRnFall)[ \t]+(-?[0-9]+(?:\.[0-9]+)?)[ \t]*\r?$/m', $file, $matches, PREG_SET_ORDER);
+        $values = [];
+        foreach ($matches as $match) {
+            $values[$match[1]] = (float) $match[2];
+        }
+        if ($values === []) {
+            return null;
+        }
+        $body = self::field($values, 'WindDr', 1, 3, 0, 360) . '/' . self::field($values, 'WindAv', 1, 3, 0, 999)
+            . 'g' . self::field($values, 'WindHi', 1, 3, 0, 999);
+        if (isset($values['TempEx'])) {
+            $temperature = (int) round($values['TempEx'] * 1.8 + 32);
+            if ($temperature >= -99 && $temperature <= 999) {
+                $body .= 't' . sprintf('%03d', $temperature);
+            }
+        }
+        $body .= 'P' . self::field($values, 'DailyRnFall', 100, 3, 0, 999)
+            . 'p' . self::field($values, 'RnFall', 100, 3, 0, 999);
+        $humidity = (int) round($values['HumdEx'] ?? -1);
+        $body .= 'h' . ($humidity > 0 && $humidity <= 100 ? sprintf('%02d', $humidity % 100) : '..');
+        $body .= 'b' . self::field($values, 'BarmPs', 0.338638866667, 5, 1, 99999);
+        return $body;
+    }
+
+    private static function field(array $values, string $key, float $factor, int $length, int $min, int $max): string
+    {
+        $value = isset($values[$key]) ? round($values[$key] * $factor) : null;
+        return $value !== null && $value >= $min && $value <= $max
+            ? sprintf('%0' . $length . 'd', (int) $value) : str_repeat('.', $length);
+    }
+}

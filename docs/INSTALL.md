@@ -405,15 +405,42 @@ A custom BBS home page can link to `/cm-fido/aprs/`.
 
 Save the receive ports, then restart `cm-fido-axip` for Port 1 and
 `cm-fido-kiss` for KISS ports. Port 1 uses existing MAP admission. KISS
-can collect APRS on listen-only channels. APRS capture never transmits.
+can collect APRS on listen-only channels. Weather transmission is configured separately.
 
 The receiver decodes uncompressed and compressed positions, objects,
 status, and position and positionless weather. It retains recognizable
 unsupported or malformed APRS payloads for diagnostics. Receptions of the
 same packet within 30 seconds preserve each hearing port and suppress
 duplicate position events. WordPress prunes old packet history using
-the saved history limit and keeps each station's latest state. Station
-and map views are planned for the next phase.
+the saved history limit and keeps each station's latest state. The APRS dashboard links to the map, stations and station detail, objects,
+weather, and packet activity. The map uses Leaflet and OpenStreetMap tiles.
+The station and weather lists also work without map assets.
+
+### APRS weather text file and beacon
+
+In **CM-FidoPacket → APRS → Weather transmission**, enter the absolute path
+to the existing weather file in **Weather text file (WXFileName)**. Use a
+regular file readable by the packet worker. The reader accepts LinBPQ-style
+weather text and wview exports. A plain file can contain the following
+weather line, with an optional date line above it.
+
+```text
+203/006g007t032r000P000p000h00b10171
+```
+
+Enter the station latitude and longitude in decimal degrees, set the
+interval, and select transmit ports. Then enable **Transmit APRS weather
+beacons**. The beacon uses the APRS callsign or NODECALL and adds the file
+modification time and configured position. Missing, malformed, or stale
+files are skipped. The age limit is three beacon intervals, matching
+LinBPQ's WXFileName behavior.
+
+KISS transmission uses direct UI frames and requires a connected,
+transmit-capable port. **Listen only** still prevents transmission.
+Port 1 sends only to enabled broadcast MAPs while the port and MAP are
+active. Restart `cm-fido-kiss` or `cm-fido-axip` after changing settings.
+Updates written to the designated weather file are read at each interval.
+The successful queue event is `packet_aprs_weather_sent`.
 
 ### Mail For beacons and reverse polls
 

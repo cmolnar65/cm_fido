@@ -96,3 +96,35 @@ expect($rx->receive(4, frame('!3950.00N/10455.00W>Colorado', 'APRS', 'WIDE1-1'))
     'another reception port and path are retained without another position event');
 expect($rx->receive(4, frame('>082224zWorks')) && $wpdb->station['status_text'] === 'Works'
     && $wpdb->station['latitude'] === 39.833333, 'status updates preserve the most recent position');
+
+require_once __DIR__ . '/../worker/class-cm-fido-aprs-weather.php';
+$file = tempnam(sys_get_temp_dir(), 'cm-fido-wx-');
+$now = time();
+$settings = ['weather_file' => $file, 'weather_latitude' => '39.75', 'weather_longitude' => '-105.125', 'weather_interval' => 5];
+try {
+    file_put_contents($file, "Jan 22 2012 14:10\r\n203/006g007t032r000P000p000h00b10171\r\n");
+    touch($file, $now - 60);
+    $weather = new CM_FIDO_APRS_Weather('KO4YAW-7', $settings, [4]);
+    expect($weather->frame(1, 240, $now) === null, 'unselected weather ports do not create beacons');
+    $beacon = $weather->frame(4, 240, $now);
+    $packet = $beacon === null ? null : CM_FIDO_APRS_Decoder::decode(cm_fido_ax25_inspect_frame($beacon));
+    expect(($packet['type'] ?? '') === 'weather' && $packet['fields']['timestamp'] === gmdate('dHi', $now - 60) . 'z'
+        && $packet['fields']['latitude'] === 39.75 && $packet['fields']['longitude'] === -105.125,
+        'LinBPQ weather file produces a timestamped APRS beacon at the configured position');
+    expect($weather->frame(4, 240, $now + 299) === null, 'the beacon interval limits transmission');
+    expect($weather->frame(4, 240, $now + 901) === null, 'stale data does not produce a weather beacon');
+    file_put_contents($file, "TempIn 23\nTempEx 18\nWindHi 7\nWindAv 3\nWindDr 200\nBarmPs 30167\nHumdEx 100\nRnFall 0.25\nDailyRnFall 0.10\n");
+    touch($file, $now);
+    $weather = new CM_FIDO_APRS_Weather('KO4YAW', $settings, [4, 5]);
+    $beacon = $weather->frame(4, 240, $now);
+    $packet = $beacon === null ? null : CM_FIDO_APRS_Decoder::decode(cm_fido_ax25_inspect_frame($beacon));
+    expect(($packet['fields']['weather']['temperature_f'] ?? null) == 64
+        && $packet['fields']['weather']['humidity_pct'] === 100 && $packet['fields']['weather']['rain_24h_in'] === 0.25,
+        'LinBPQ wview weather fields convert into APRS units');
+    expect($weather->frame(5, 16, $now) === null, 'weather beacon cannot exceed KISS PACLEN');
+    file_put_contents($file, "Not a weather reading\n");
+    $weather = new CM_FIDO_APRS_Weather('KO4YAW', $settings, [4]);
+    expect($weather->frame(4, 240, $now) === null, 'malformed files do not produce RF data');
+} finally {
+    unlink($file);
+}
