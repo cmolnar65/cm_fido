@@ -15,6 +15,11 @@ final class CM_FIDO_APRS_Decoder
             return null;
         }
         $payload = substr($frame['frame'], $offset + 1);
+        return self::payload($frame['destination'], $payload);
+    }
+
+    public static function payload(string $destination, string $payload): ?array
+    {
         if ($payload === '' || strlen($payload) > 4095) {
             return null;
         }
@@ -22,7 +27,7 @@ final class CM_FIDO_APRS_Decoder
         $data = ['type' => 'unsupported', 'raw' => $payload, 'fields' => []];
         $report = rtrim($payload, "\r\n");
         $identifier = $report[0] ?? '';
-        $fromAprsDestination = preg_match('/^AP[A-Z0-9]{1,4}(?:-[0-9]{1,2})?$/D', $frame['destination']) === 1;
+        $fromAprsDestination = preg_match('/^AP[A-Z0-9]{1,4}(?:-[0-9]{1,2})?$/D', $destination) === 1;
 
         if (strpos('!=/@', $identifier) !== false && $identifier !== '') {
             $body = substr($report, 1);

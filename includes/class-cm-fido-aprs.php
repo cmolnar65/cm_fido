@@ -11,7 +11,7 @@ final class CM_FIDO_APRS
     private const GROUP = 'cm_fido_aprs';
     private const SCHEMA_OPTION = 'cm_fido_aprs_schema';
     private const ROUTE_OPTION = 'cm_fido_aprs_routes';
-    private const SCHEMA_VERSION = '3';
+    private const SCHEMA_VERSION = '4';
     private const ROUTE_VERSION = '3';
     private const RETENTION = 'cm_fido_aprs_prune_packets';
 
@@ -40,7 +40,7 @@ final class CM_FIDO_APRS
             'weather_longitude' => '',
             'weather_interval' => 30,
             'weather_ports' => [],
-        ] + CM_FIDO_APRS_TX_Settings::defaults(), (array) get_option(self::OPTION_NAME, []));
+        ] + CM_FIDO_APRS_TX_Settings::defaults() + CM_FIDO_APRS_Gateway::defaults(), (array) get_option(self::OPTION_NAME, []));
     }
 
     public static function enabled(): bool
@@ -163,7 +163,14 @@ final class CM_FIDO_APRS
             KEY received (received_at,id)
         ) {$collate};");
         CM_FIDO_APRS_Messages::install($collate);
+        CM_FIDO_APRS_Gateway::install($collate);
         $messages = CM_FIDO_APRS_Messages::table();
+        foreach (['gateway_queue', 'rf_heard'] as $suffix) {
+            $table = CM_FIDO_APRS_Gateway::table($suffix);
+            if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) !== $table) {
+                return;
+            }
+        }
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($stations))) === $stations
             && $wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM {$stations} LIKE %s", $wpdb->esc_like('position_at'))) === 'position_at'
             && $wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM {$packets} LIKE %s", $wpdb->esc_like('decoded_fields'))) === 'decoded_fields'
@@ -278,6 +285,11 @@ final class CM_FIDO_APRS
             add_settings_error(self::OPTION_NAME, 'bad_beacon', __('Check the station beacon coordinates, symbol, comment, port intervals, and digipeater paths.', 'cm-fido'));
             return $saved;
         }
+        $gateway = CM_FIDO_APRS_Gateway::sanitize($input, self::ports());
+        if ($gateway === null) {
+            add_settings_error(self::OPTION_NAME, 'bad_gateway', __('Check the APRS-IS host, TCP port and filter.', 'cm-fido'));
+            return $saved;
+        }
         return [
             'enabled' => empty($input['enabled']) ? 0 : 1,
             'callsign' => preg_replace('/-0$/D', '', $call),
@@ -289,7 +301,7 @@ final class CM_FIDO_APRS
             'weather_longitude' => $lon,
             'weather_interval' => $interval,
             'weather_ports' => $ports,
-        ] + $transmit;
+        ] + $transmit + $gateway;
     }
 
     public static function menu(): void
@@ -356,6 +368,7 @@ final class CM_FIDO_APRS
                     <?php endforeach; ?>
                 </fieldset>
                 <?php CM_FIDO_APRS_TX_Settings::render($settings, self::ports()); ?>
+                <?php CM_FIDO_APRS_Gateway::render($settings, self::ports()); ?>
                 <?php submit_button(); ?>
             </form>
         </div>

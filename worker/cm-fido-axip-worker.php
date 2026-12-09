@@ -21,6 +21,7 @@ require_once __DIR__ . '/class-cm-fido-mail-for.php';
 require_once __DIR__ . '/class-cm-fido-aprs-receiver.php';
 require_once __DIR__ . '/class-cm-fido-aprs-weather.php';
 require_once __DIR__ . '/class-cm-fido-aprs-messenger.php';
+require_once __DIR__ . '/class-cm-fido-aprs-mail-notice.php';
 require_once dirname(__DIR__) . '/includes/class-cm-fido-axip-spool-control.php';
 require_once __DIR__ . '/class-cm-fido-file-retention.php';
 require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
@@ -968,6 +969,9 @@ function cm_fido_axip_run(array $options): int
     $aprs = new CM_FIDO_APRS_Receiver($log_link_event);
     $aprs_weather = CM_FIDO_APRS_Weather::configured((string) $config['nodecall']);
     $aprs_transmit = CM_FIDO_APRS_Transmit::configured((string) $config['nodecall']);
+    $aprs_notice = new CM_FIDO_APRS_Mail_Notice(CM_FIDO_APRS_Transmit::call(
+        CM_FIDO_APRS::settings()['callsign'] ?: (string) $config['nodecall']
+    ));
     $aprs_messages = new CM_FIDO_APRS_Messenger();
     $send_aprs = static function (string $frame, string $mapPeer = '') use (&$peers, &$stopped_maps, &$port_stopped, $send_link_frame): bool {
         if ($port_stopped) {
@@ -2006,6 +2010,9 @@ function cm_fido_axip_run(array $options): int
                 $log_link_event(['event' => 'packet_aprs_beacon_sent', 'port' => 1]);
             }
             $aprs_messages->tick(1, 240, $send_aprs, $now);
+            if ($aprs_notice->tick(1, 240, $send_aprs, $now)) {
+                $log_link_event(['event' => 'packet_aprs_mail_notice_sent', 'port' => 1]);
+            }
         }
         $tick = intdiv($now, 10);
         if ($tick > $last_maintenance_tick) {

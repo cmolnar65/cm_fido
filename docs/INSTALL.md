@@ -728,3 +728,58 @@ FidoNet replies reference published parents from the same area, including
 parents found by FTN reply MSGID. Hidden or unpublished messages and private
 mail stay out of the catalog. Adding FidoNet preserves existing Packet group
 names, numbers, and article IDs.
+
+### APRS-IS gateway
+
+Enable the APRS-IS connection under **CM-FidoPacket → APRS**. Set the server
+host, TCP port and an APRS-IS server filter such as `r/39.73/-104.83/50`.
+An empty filter uses the server's default feed. Install the worker service
+from the active plugin directory, adjusting its WordPress path, plugin path
+and server name as for the other workers.
+
+```sh
+sudo install -m 0644 worker/cm-fido-aprs-is.service /etc/systemd/system/
+sudo systemctl edit cm-fido-aprs-is
+sudo systemctl daemon-reload
+sudo systemctl enable --now cm-fido-aprs-is.service
+sudo journalctl -u cm-fido-aprs-is.service -f
+```
+
+Start in receive-only mode with both gateway directions unchecked. With no
+passcode, the worker requests an unverified receive-only login. Check the
+worker status in APRS settings and look for **APRS-IS** receptions in the
+APRS pages. For gating, place `APRS_IS_PASSCODE=<authorized passcode>` in
+`/etc/cm-fido/aprs-is.env` with owner root and mode 0600. The service uses
+the configured APRS callsign or NODECALL and requires a verified login
+before gating in either direction. The connection uses the server's
+plain TCP APRS-IS listener.
+
+Enable either direction independently and select KISS channels attached
+to RF under both **Receive ports** and the desired gateway direction.
+Listen-only KISS channels support RF-to-IS. IS-to-RF only sends addressed
+messages to stations heard directly in the preceding 30 minutes. It
+excludes recently RF-heard senders and recipients observed as directly
+connected to APRS-IS. This initial gateway sends messages on RF without
+associated position reports or an outbound digipeater path. Port 1
+AX/IP is available for local APRS use. This gateway uses KISS channels
+for RF locality decisions.
+
+Restart `cm-fido-aprs-is.service` and `cm-fido-kiss.service` after
+changing gateway settings. The worker drops expired gateway traffic
+instead of replaying it after an outage.
+
+### APRS Mail For notifications
+
+In APRS settings, select a writable **Notification transmit port**. In the
+approved recipient's Packet User settings, enable **Send APRS Mail For to
+SSID**. Leave the SSID field blank to use the approved callsign as saved,
+enter 0 for the base call, or enter 1–15 to override its SSID.
+
+The worker sends one short APRS notice per eligible unread personal
+message received in the previous five minutes. The notice contains the
+station callsign and contains no sender, subject or body from the mail.
+This uses a distinct APRS message and leaves the BPQ `MAIL` beacon and
+reverse polling behavior intact. A send logged as
+`packet_aprs_mail_notice_sent` means the worker accepted the frame for
+transmit. Notices do not request an APRS acknowledgment. Restart the
+worker for the selected notice port after changing its APRS settings.

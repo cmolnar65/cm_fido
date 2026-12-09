@@ -22,6 +22,25 @@ final class CM_FIDO_APRS_Receiver
             return false;
         }
         $decoded = CM_FIDO_APRS_Decoder::decode($frame);
+        // An IGate third-party message can contain a private, addressed payload.
+        if ($decoded !== null && str_starts_with($decoded['raw'], '}')) {
+            return true;
+        }
+        return $this->receiveDecoded($port, $frame, $decoded);
+    }
+
+    public function internet(array $packet): bool
+    {
+        // Direct messages stay out of the public packet history.
+        $payload = $packet['payload'];
+        if (str_starts_with($payload, ':') || str_starts_with($payload, '}')) {
+            return false;
+        }
+        return $this->receiveDecoded(0, $packet, CM_FIDO_APRS_Decoder::payload($packet['destination'], $payload));
+    }
+
+    private function receiveDecoded(int $port, array $frame, ?array $decoded): bool
+    {
         if ($decoded === null) {
             return false;
         }
@@ -87,7 +106,7 @@ final class CM_FIDO_APRS_Receiver
                 'source_call' => $frame['source'],
                 'destination_call' => $frame['destination'],
                 'port' => $port,
-                'digipeater_path' => implode(',', $frame['digipeaters']),
+                'digipeater_path' => substr(implode(',', $frame['digipeaters']), 0, 80),
                 'packet_type' => $decoded['type'],
                 'packet_hash' => $hash,
                 'raw_payload' => $decoded['raw'],

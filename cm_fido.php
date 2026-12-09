@@ -36,6 +36,7 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-aprs-tx-settings.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-aprs-messages.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-aprs-message-pages.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-aprs-views.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-aprs-gateway.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-aprs.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-web-terminal.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-white-pages.php';

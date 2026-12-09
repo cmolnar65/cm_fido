@@ -60,6 +60,11 @@ final class CM_FIDO_APRS_Views
         }, 10, 2);
     }
 
+    private static function port_label(int $port): string
+    {
+        return $port === 0 ? __('APRS-IS', 'cm-fido') : sprintf(__('Port %d', 'cm-fido'), $port);
+    }
+
     private static function date(?string $utc): string
     {
         return $utc ? get_date_from_gmt($utc, get_option('date_format') . ' ' . get_option('time_format')) : '—';
@@ -149,7 +154,7 @@ final class CM_FIDO_APRS_Views
 
     private static function summary(object $row): void
     {
-        echo '<p>' . esc_html(sprintf(__('Last heard %1$s · Port %2$d', 'cm-fido'), self::date($row->last_heard_at), (int) $row->last_port)) . '</p>';
+        echo '<p>' . esc_html(sprintf(__('Last heard %1$s · %2$s', 'cm-fido'), self::date($row->last_heard_at), self::port_label((int) $row->last_port))) . '</p>';
         if ($row->latitude !== null && $row->longitude !== null) {
             echo '<p>' . esc_html(sprintf(__('Position %1$s, %2$s · Symbol %3$s', 'cm-fido'),
                 $row->latitude, $row->longitude, $row->symbol_table . $row->symbol_code)) . '</p>';
@@ -206,7 +211,7 @@ final class CM_FIDO_APRS_Views
         return [
             'point' => [(float) $row->latitude, (float) $row->longitude],
             'label' => $row->entity_type === 'object' ? $row->object_name . ' · ' . $row->source_call : $row->source_call,
-            'heard' => sprintf(__('Last heard %1$s · Port %2$d', 'cm-fido'), self::date($row->last_heard_at), (int) $row->last_port),
+            'heard' => sprintf(__('Last heard %1$s · %2$s', 'cm-fido'), self::date($row->last_heard_at), self::port_label((int) $row->last_port)),
             'symbol' => $row->symbol_table . $row->symbol_code,
             'url' => $row->entity_type === 'station' ? self::url('station', $row->source_call) : self::url('objects'),
         ];
@@ -247,7 +252,7 @@ final class CM_FIDO_APRS_Views
         }
         foreach (array_slice($rows, 0, self::PAGE_SIZE) as $row) {
             echo '<article class="cm-fido-message-view"><h3>' . esc_html($row->source_call . ' → ' . $row->destination_call) . '</h3><p>' .
-                esc_html(sprintf(__('%1$s · Port %2$d · %3$s', 'cm-fido'), self::date($row->received_at), (int) $row->port, $row->packet_type)) .
+                esc_html(sprintf(__('%1$s · %2$s · %3$s', 'cm-fido'), self::date($row->received_at), self::port_label((int) $row->port), $row->packet_type)) .
                 (!empty($row->is_duplicate) ? ' · ' . esc_html__('Duplicate reception', 'cm-fido') : '') . '</p>';
             if ($row->digipeater_path !== '') {
                 echo '<p>' . esc_html($row->digipeater_path) . '</p>';
