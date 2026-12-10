@@ -26,8 +26,11 @@ final class CM_FIDO_AX25_FBB_Forwarder
     private array $beaconCooldown = [];
     private array $netrom = [];
     private int $netromId = 0;
+    private array $queuedRetry = [];
+    private const QUEUED_RETRY_BASE = 30;
+    private const QUEUED_RETRY_MAX = 300;
 
-    public function __construct(string $bbsCall, callable $sendText, callable $log, ?callable $prepareIncoming = null, ?callable $abandonIncoming = null, private string $localAx25Call = '')
+    public function __construct(string $bbsCall, callable $sendText, callable $log, ?callable $prepareIncoming = null, ?callable $abandonIncoming = null, private string $localAx25Call = '', private bool $queuedRetryBackoff = false)
     {
         $this->bbsCall = strtoupper(trim($bbsCall));
         $this->sendText = $sendText;
@@ -189,6 +192,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
             $forwardDue = $manual || $now - (int) ($last['forward'] ?? 0) >= $interval;
             $reverseDue = (!empty($route['request_reverse']) || strpos($script['types'], 'R') !== false)
                 && ($manual || $beaconPoll || $now - (int) ($last['reverse'] ?? 0) >= $reverseInterval);
+            if (!$forwardDue && !$reverseDue && $now < ($this->queuedRetry[$peer]['until'] ?? 0)) {
+                continue;
+            }
             $lookForMail = $forwardDue || !empty($route['send_new_without_poll']);
             if ($batchQueueLookup && $lookForMail && !$forwardDue && !$reverseDue) {
                 if (!$queueBatchChecked) {
@@ -238,6 +244,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 'remote_sid' => '',
             ];
             if (!$links->isConnected($peer) && !$links->connectPeer($peer, $sendFrame, $this->log, empty($route['netrom_mailbox']))) {
+                if (is_object($message)) {
+                    $this->deferQueuedRetry($peer, 'connect_rejected');
+                }
                 unset($this->sessions[$peer]);
                 ($this->log)(['event' => 'packet_fbb_outbound_connect_rejected', 'peer' => $peer]);
                 continue;
@@ -441,6 +450,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     $reverseBuffer = substr($reverseBuffer, 1);
                 }
                 if ((strcasecmp($line, 'FQ') === 0 || (($state['mode'] ?? '') === 'MBL' && strcasecmp($line, '*** DONE') === 0))) {
+                    unset($this->queuedRetry[$peer]);
                     ($this->log)(['event' => 'packet_fbb_reverse_fq_received', 'peer' => $peer]);
                     $this->disconnectWhenIdle[$peer] = true;
                     unset($state);
@@ -638,6 +648,11 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     unset($state);
                     $this->fail($peer, 'remote_quit_before_ack');
                     return true;
+                }
+                if (isset($state['message'])) {
+                    $this->deferQueuedRetry($peer, 'remote_quit_before_offer');
+                } else {
+                    unset($this->queuedRetry[$peer]);
                 }
                 $this->disconnectWhenIdle[$peer] = true;
                 unset($state);
@@ -1310,6 +1325,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 'route_target' => (string) $row->route_target,
             ]);
         }
+        unset($this->queuedRetry[$peer]);
         ($this->log)(['event' => 'packet_fbb_outbound_duplicate_skipped', 'peer' => $peer, 'bid' => (string) $row->bid_key]);
     }
 
@@ -1352,6 +1368,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
             && !((string) $row->message_type === 'B' && isset($row->from_user_id) && (int) $row->from_user_id === 0)) {
             $wpdb->update(CM_FIDO_Packet_Bulletins::bids_table(), ['state' => 'forwarded', 'updated_at' => $now], ['bid_key' => (string) $row->bid_key]);
         }
+        if ($updated === 1 && $detail === 'forwarded') {
+            unset($this->queuedRetry[$peer]);
+        }
         ($this->log)(['event' => 'packet_fbb_outbound_message_finished', 'peer' => $peer, 'result' => $detail]);
     }
 
@@ -1372,9 +1391,28 @@ final class CM_FIDO_AX25_FBB_Forwarder
         }
     }
 
+    private function deferQueuedRetry(string $peer, string $reason): void
+    {
+        if (!$this->queuedRetryBackoff) {
+            return;
+        }
+        $previous = $this->queuedRetry[$peer]['delay'] ?? 0;
+        $delay = $previous === 0 ? self::QUEUED_RETRY_BASE : min(self::QUEUED_RETRY_MAX, 2 * $previous);
+        $this->queuedRetry[$peer] = ['delay' => $delay, 'until' => time() + $delay];
+        ($this->log)([
+            'event' => 'packet_fbb_queued_retry_backoff',
+            'peer' => $peer,
+            'reason' => $reason,
+            'retry_after_seconds' => $delay,
+        ]);
+    }
+
     private function fail(string $peer, string $reason): void
     {
         $state = $this->sessions[$peer] ?? [];
+        if (isset($state['partner'], $state['message']) && $reason !== 'operator_stopped') {
+            $this->deferQueuedRetry($peer, $reason);
+        }
         if (!$this->usesNetrom($peer)) {
             $this->disconnectWhenIdle[$peer] = true;
         }

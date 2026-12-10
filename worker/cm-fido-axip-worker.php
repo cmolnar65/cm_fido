@@ -38,6 +38,7 @@ require_once __DIR__ . '/class-cm-fido-axip-monitor.php';
 require_once __DIR__ . '/cm-fido-ax25-fbb-receiver.php';
 require_once __DIR__ . '/cm-fido-ax25-fbb-forwarder.php';
 require_once __DIR__ . '/cm-fido-netrom-route-engine.php';
+require_once __DIR__ . '/class-cm-fido-netrom-nodes-pacer.php';
 require_once __DIR__ . '/class-cm-fido-netrom-transit.php';
 require_once __DIR__ . '/class-cm-fido-netrom-inbound-fbb.php';
 
@@ -1097,6 +1098,7 @@ function cm_fido_axip_run(array $options): int
     } else {
         $rms_application = '';
     }
+    $queued_retry_backoff = getenv('CM_FIDO_AXIP_QUEUED_RETRY_BACKOFF') !== '0';
     $fbb_forwarder = new CM_FIDO_AX25_FBB_Forwarder(
         $bbs_call,
         $send_fbb_text,
@@ -1105,7 +1107,8 @@ function cm_fido_axip_run(array $options): int
             $fbb_receiver->beginFbbConversation($peer_call);
         },
         [$fbb_receiver, 'onLinkConnected'],
-        (string) $config['nodecall']
+        (string) $config['nodecall'],
+        $queued_retry_backoff
     );
     $forwarding_routes = class_exists('CM_FIDO_Packet_Mail_Settings')
         ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes(
@@ -1135,6 +1138,38 @@ function cm_fido_axip_run(array $options): int
     $nodes_cycle_index = 0;
     $nodes_route_revision = $route_engine->revision();
     $batch_queue_lookup = getenv('CM_FIDO_AXIP_BATCH_QUEUE_LOOKUP') !== '0';
+    $independent_nodes_pacing = getenv('CM_FIDO_AXIP_INDEPENDENT_NODES_PACING') !== '0';
+    $nodes_pacer = $independent_nodes_pacing ? new CM_FIDO_NETROM_Nodes_Pacer() : null;
+
+    $send_nodes_fragment = static function (array $item, array $active_maps) use (&$config, $send_link_frame, $log_path, $options): bool {
+        $peerCall = (string) ($item['peer'] ?? '');
+        $frame = isset($item['payload'])
+            ? cm_fido_axip_build_nodes_frame((string) $config['nodecall'], (string) $item['payload'])
+            : null;
+        $send_diagnostics = [];
+        if ($peerCall === '') {
+            $send_diagnostics['failure_reason'] = 'empty_peer';
+            $sent = false;
+        } elseif (!isset($active_maps[$peerCall])) {
+            $send_diagnostics['failure_reason'] = 'operator_stopped';
+            $sent = false;
+        } elseif (!is_string($frame)) {
+            $send_diagnostics['failure_reason'] = 'nodes_frame_build_failed';
+            $sent = false;
+        } else {
+            $sent = $send_link_frame($peerCall, $frame, $send_diagnostics);
+        }
+        $log_event = [
+            'event' => $sent ? 'netrom_nodes_broadcast_sent' : 'netrom_nodes_broadcast_failed',
+            'peer' => $peerCall,
+            'fragment' => (int) ($item['fragment'] ?? 0),
+            'fragments' => (int) ($item['fragments'] ?? 0),
+            'route_entries' => is_string($item['payload'] ?? null) ? max(0, intdiv(strlen((string) $item['payload']) - 7, 21)) : 0,
+            'frame_bytes' => is_string($frame) ? strlen($frame) - 2 : 0,
+        ];
+        cm_fido_axip_log(array_merge($log_event, $send_diagnostics), $log_path, $options['syslog']);
+        return $sent;
+    };
     cm_fido_axip_log([
         'event' => 'listener_started',
         'source_admission' => $config['admission'],
@@ -1146,6 +1181,8 @@ function cm_fido_axip_run(array $options): int
         'enabled_raw_maps' => array_keys(array_filter($peers, static fn(array $peer): bool => $peer['raw'])),
         'raw_ip_listening' => $raw_listener !== null,
         'batch_queue_lookup' => $batch_queue_lookup,
+        'queued_retry_backoff' => $queued_retry_backoff,
+        'independent_nodes_pacing' => $independent_nodes_pacing,
         'queue' => $spool,
     ], $log_path, $options['syslog']);
 
@@ -1531,8 +1568,11 @@ function cm_fido_axip_run(array $options): int
                     && (ord($frame['frame'][$nodes_offset]) & 0xEF) === 0x03
                     && substr($frame['frame'], $nodes_offset + 1, 2) === "\xCF\xFE";
                 if ($nodes_poll && !empty($peer['broadcast']) && (int) $config['port_quality'] > 0
-                    && time() >= $next_nodes_poll_reply && !$nodes_cycle_active) {
+                    && time() >= $next_nodes_poll_reply && ($nodes_pacer !== null || !$nodes_cycle_active)) {
                     $nodes_cycle_due = microtime(true);
+                    if ($nodes_pacer !== null) {
+                        $nodes_pacer->request($nodes_cycle_due);
+                    }
                     $next_nodes_poll_reply = time() + 60;
                 }
                 $nodes_handled = $route_engine->handle($frame, $callsign);
@@ -1544,7 +1584,7 @@ function cm_fido_axip_run(array $options): int
                     ], $log_path, $options['syslog']);
                     // A newly learned table can now be shared with other
                     // MAP rows that have their BPQ B/broadcast option set.
-                    if ($route_engine->revision() !== $nodes_route_revision) {
+                    if ($nodes_pacer === null && $route_engine->revision() !== $nodes_route_revision) {
                         $nodes_route_revision = $route_engine->revision();
                         $nodes_cycle_active = false;
                         $nodes_cycle_queue = [];
@@ -1812,72 +1852,63 @@ function cm_fido_axip_run(array $options): int
             ], false);
             $last_forwarding_status = $now;
         }
-        if ($route_engine->revision() !== $nodes_route_revision) {
-            $nodes_route_revision = $route_engine->revision();
-            $nodes_cycle_active = false;
-            $nodes_cycle_queue = [];
-            $nodes_cycle_index = 0;
-            $nodes_cycle_due = $monotonic_now + 5.0;
-        }
-        if (!$nodes_cycle_active && $monotonic_now >= $nodes_cycle_due) {
-            $nodes_cycle_queue = [];
-            foreach ($active_maps as $callsign => $peer) {
-                if (empty($peer['broadcast']) || (int) $config['port_quality'] === 0) {
-                    continue;
-                }
-                $fragments = $route_engine->nodesBroadcastPayloads((string) $callsign);
-                foreach ($fragments as $index => $payload) {
-                    $nodes_cycle_queue[] = [
-                        'peer' => (string) $callsign,
-                        'payload' => (string) $payload,
-                        'fragment' => $index + 1,
-                        'fragments' => count($fragments),
-                    ];
-                }
+        if ($nodes_pacer !== null) {
+            if ($route_engine->revision() !== $nodes_route_revision) {
+                $nodes_route_revision = $route_engine->revision();
+                $nodes_pacer->request($monotonic_now + 5.0);
             }
-            $nodes_cycle_index = 0;
-            $nodes_cycle_active = $nodes_cycle_queue !== [];
-            $nodes_next_fragment_at = $monotonic_now;
-            if (!$nodes_cycle_active) {
-                $nodes_cycle_due = $monotonic_now + 900.0;
-            }
-        }
-        if ($nodes_cycle_active && $monotonic_now >= $nodes_next_fragment_at) {
-            $item = $nodes_cycle_queue[$nodes_cycle_index] ?? null;
-            $peerCall = is_array($item) ? (string) $item['peer'] : '';
-            $frame = is_array($item)
-                ? cm_fido_axip_build_nodes_frame((string) $config['nodecall'], (string) $item['payload'])
-                : null;
-            $send_diagnostics = [];
-            if ($peerCall === '') {
-                $send_diagnostics['failure_reason'] = 'empty_peer';
-                $sent = false;
-            } elseif (!isset($active_maps[$peerCall])) {
-                $send_diagnostics['failure_reason'] = 'operator_stopped';
-                $sent = false;
-            } elseif (!is_string($frame)) {
-                $send_diagnostics['failure_reason'] = 'nodes_frame_build_failed';
-                $sent = false;
-            } else {
-                $sent = $send_link_frame($peerCall, $frame, $send_diagnostics);
-            }
-            $log_event = [
-                'event' => $sent ? 'netrom_nodes_broadcast_sent' : 'netrom_nodes_broadcast_failed',
-                'peer' => $peerCall,
-                'fragment' => is_array($item) ? (int) $item['fragment'] : 0,
-                'fragments' => is_array($item) ? (int) $item['fragments'] : 0,
-                'route_entries' => is_string($item['payload'] ?? null) ? max(0, intdiv(strlen((string) $item['payload']) - 7, 21)) : 0,
-                'frame_bytes' => is_string($frame) ? strlen($frame) - 2 : 0,
-            ];
-            cm_fido_axip_log(array_merge($log_event, $send_diagnostics), $log_path, $options['syslog']);
-            if ($sent || !isset($peers[$peerCall], $active_maps[$peerCall])) {
-                $nodes_cycle_index++;
-            }
-            if ($nodes_cycle_index >= count($nodes_cycle_queue)) {
+            $broadcast_maps = (int) $config['port_quality'] === 0
+                ? [] : array_filter($active_maps, static fn(array $map): bool => !empty($map['broadcast']));
+            $nodes_pacer->tick(
+                $monotonic_now,
+                $broadcast_maps,
+                [$route_engine, 'nodesBroadcastPayloads'],
+                static fn(array $item): bool => $send_nodes_fragment($item, $active_maps)
+            );
+        } else {
+            if ($route_engine->revision() !== $nodes_route_revision) {
+                $nodes_route_revision = $route_engine->revision();
                 $nodes_cycle_active = false;
-                $nodes_cycle_due = $monotonic_now + 900.0;
-            } else {
-                $nodes_next_fragment_at = $monotonic_now + ($sent ? 10.0 : 60.0);
+                $nodes_cycle_queue = [];
+                $nodes_cycle_index = 0;
+                $nodes_cycle_due = $monotonic_now + 5.0;
+            }
+            if (!$nodes_cycle_active && $monotonic_now >= $nodes_cycle_due) {
+                $nodes_cycle_queue = [];
+                foreach ($active_maps as $callsign => $peer) {
+                    if (empty($peer['broadcast']) || (int) $config['port_quality'] === 0) {
+                        continue;
+                    }
+                    $fragments = $route_engine->nodesBroadcastPayloads((string) $callsign);
+                    foreach ($fragments as $index => $payload) {
+                        $nodes_cycle_queue[] = [
+                            'peer' => (string) $callsign,
+                            'payload' => (string) $payload,
+                            'fragment' => $index + 1,
+                            'fragments' => count($fragments),
+                        ];
+                    }
+                }
+                $nodes_cycle_index = 0;
+                $nodes_cycle_active = $nodes_cycle_queue !== [];
+                $nodes_next_fragment_at = $monotonic_now;
+                if (!$nodes_cycle_active) {
+                    $nodes_cycle_due = $monotonic_now + 900.0;
+                }
+            }
+            if ($nodes_cycle_active && $monotonic_now >= $nodes_next_fragment_at) {
+                $item = $nodes_cycle_queue[$nodes_cycle_index] ?? null;
+                $peerCall = (string) ($item['peer'] ?? '');
+                $sent = $send_nodes_fragment($item ?? [], $active_maps);
+                if ($sent || !isset($peers[$peerCall], $active_maps[$peerCall])) {
+                    $nodes_cycle_index++;
+                }
+                if ($nodes_cycle_index >= count($nodes_cycle_queue)) {
+                    $nodes_cycle_active = false;
+                    $nodes_cycle_due = $monotonic_now + 900.0;
+                } else {
+                    $nodes_next_fragment_at = $monotonic_now + ($sent ? 10.0 : 60.0);
+                }
             }
         }
         if ($now - $last_snapshot >= 2) {
@@ -1989,6 +2020,9 @@ function cm_fido_axip_run(array $options): int
                             $nodes_route_revision = $route_engine->revision();
                             $nodes_cycle_active = false;
                             $nodes_cycle_due = $monotonic_now;
+                            if ($nodes_pacer !== null) {
+                                $nodes_pacer->request($monotonic_now);
+                            }
                         }
                     } elseif (in_array($action, ['pollnodes', 'sendnodes'], true)) {
                         if ($port_stopped || (int) $config['port_quality'] === 0) {
@@ -1996,6 +2030,9 @@ function cm_fido_axip_run(array $options): int
                         } elseif ($action === 'sendnodes') {
                             $nodes_cycle_active = false;
                             $nodes_cycle_due = $monotonic_now;
+                            if ($nodes_pacer !== null) {
+                                $nodes_pacer->request($monotonic_now);
+                            }
                             $result = 'Port 1 NODES broadcast scheduled.';
                         } else {
                             $payload = "\xFE" . str_pad(substr(strtoupper((string) $config['nodealias']), 0, 6), 6);

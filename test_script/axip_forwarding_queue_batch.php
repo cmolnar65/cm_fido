@@ -92,3 +92,28 @@ $wpdb->selected = [];
 $attempts->setValue($forwarder, [$peers[0] => ['forward' => $now, 'reverse' => 0]]);
 $forwarder->tick([$routes[0]], $engine, $peers, $send, [$peers[0] => true], null, true);
 expect(count($wpdb->batches) === 3 && $wpdb->selected === ['K1AAA'], 'a due reverse poll bypasses the batch lookup');
+
+$backoffForwarder = new CM_FIDO_AX25_FBB_Forwarder('KO4YAW', $send, $log, null, null, '', true);
+$attempts->setValue($backoffForwarder, array_fill_keys($peers, ['forward' => $now, 'reverse' => $now]));
+$defer = new ReflectionMethod(CM_FIDO_AX25_FBB_Forwarder::class, 'deferQueuedRetry');
+if (PHP_VERSION_ID < 80100) {
+    $defer->setAccessible(true);
+}
+for ($failure = 0; $failure < 6; $failure++) {
+    $defer->invoke($backoffForwarder, $peers[0], 'test_failure');
+}
+$backoffEvents = array_filter($events, static fn(array $event): bool => $event['event'] === 'packet_fbb_queued_retry_backoff');
+expect(array_column($backoffEvents, 'retry_after_seconds') === [30, 60, 120, 240, 300, 300], 'queued backoff doubles and caps at five minutes');
+
+$wpdb->selected = [];
+$backoffForwarder->tick($routes, $engine, $peers, $send);
+expect($wpdb->selected === ['K1BBB'], 'a delayed peer does not prevent another partner from being checked');
+$wpdb->selected = [];
+$attempts->setValue($backoffForwarder, [$peers[0] => ['forward' => $now, 'reverse' => 0]]);
+$backoffForwarder->tick([$routes[0]], $engine, $peers, $send, [$peers[0] => true]);
+expect($wpdb->selected === ['K1AAA'], 'scheduled reverse polling bypasses queued backoff');
+$wpdb->selected = [];
+$attempts->setValue($backoffForwarder, [$peers[0] => ['forward' => $now, 'reverse' => $now]]);
+$backoffForwarder->requestPoll('K1AAA', [$routes[0]], $peers, []);
+$backoffForwarder->tick([$routes[0]], $engine, $peers, $send, [$peers[0] => true]);
+expect($wpdb->selected === ['K1AAA'], 'a manual poll bypasses queued backoff');
