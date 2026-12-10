@@ -676,7 +676,7 @@ final class CM_FIDO_Packet_Terminal_Session
     {
         $topic = CM_FIDO_Packet_Chat::topic($name);
         if ($topic === null) {
-            $this->printLine('Use a topic of up to 32 letters, numbers, spaces, hyphens or underscores.');
+            $this->printLine('Use a topic of up to 32 printable characters.');
             return;
         }
         $session = $this->chatSession ?: bin2hex(random_bytes(32));
@@ -711,13 +711,39 @@ final class CM_FIDO_Packet_Terminal_Session
         switch (strtoupper($command)) {
             case '/H':
             case '/?':
-                $this->printLine('/U users, /T [topic] topics or join, /S CALL text, /B return to node, /QUIT disconnect');
+            case '/HELP':
+                $this->printLine('/U topic users, /WHO all users, /T [topic], /S CALL text, /N [name], /Q [QTH]');
+                $this->printLine('/P or /LINKS peer status, /K known nodes, /B return to node, /QUIT disconnect');
+                if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
+                    $this->printLine('/F retry outbound Chat links');
+                }
                 break;
+            case '/P':
+            case '/LINKS':
+            case '/K':
+                $this->showChatLinks($command === '/K');
+                break;
+            case '/F':
+                $this->printLine(CM_FIDO_Packet_Sysop::retryChat($this->userId));
+                break;
+            case '/N':
+            case '/Q':
+                $field = $command === '/N' ? 'name' : 'qth';
+                if ($argument !== '' && !CM_FIDO_Packet_Chat::setProfileField($this->chatActor, $field, $argument)) {
+                    $this->printLine('Use a single name of up to 48 bytes or a QTH of up to 96 bytes.');
+                    break;
+                }
+                $profile = CM_FIDO_Packet_Chat::profile($this->chatActor);
+                $this->printLine(($field === 'name' ? 'Name: ' : 'QTH: ') . ($profile[$field] ?: '(unset)'));
+                break;
+            case '/WHO':
             case '/U':
                 $names = [];
                 foreach (CM_FIDO_Packet_Chat::presence() as $entry) {
-                    if ($entry['topic'] === $this->chatTopic) {
-                        $names[] = $entry['label'];
+                    if ($command === '/WHO' || $entry['topic'] === $this->chatTopic) {
+                        $identity = $entry['remote_identity'] ?: trim(($entry['name'] ?? '') . ' ' . ($entry['qth'] ?? ''));
+                        $names[] = $entry['label'] . ($command === '/WHO'
+                            ? ' [' . $entry['topic'] . ']' . ($identity !== '' ? ' ' . $identity : '') : '');
                     }
                 }
                 $this->printLine('Online: ' . implode(', ', $names));
@@ -730,6 +756,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $topics = array_column(CM_FIDO_Packet_Chat::presence(), 'topic');
                 $this->printLine('Topics: ' . implode(', ', array_unique(array_merge(['general'], $topics))));
                 break;
+            case '/MSG':
             case '/S':
                 [$call, $body] = array_pad(preg_split('/ +/', trim($argument), 2), 2, '');
                 $recipients = [];
@@ -757,6 +784,31 @@ final class CM_FIDO_Packet_Terminal_Session
                 break;
             default:
                 $this->printLine('Unknown chat command. Enter /H for help.');
+        }
+    }
+
+    private function showChatLinks(bool $nodesOnly): void
+    {
+        $links = CM_FIDO_Packet_Chat::linkStatus((string) ($this->station['status_path'] ?? ''));
+        if ($links === null) {
+            $this->printLine('Chat link status is unavailable.');
+            return;
+        }
+        $shown = false;
+        foreach ($links as $peer => $link) {
+            if ($nodesOnly) {
+                foreach ($link['nodes'] as $node => $alias) {
+                    $this->printLine("$alias:$node via $peer");
+                    $shown = true;
+                }
+            } else {
+                $line = "$peer {$link['direction']} {$link['transport']} - {$link['stage']}";
+                $this->printLine($line . ($link['last_failure'] !== '' ? ' (last: ' . $link['last_failure'] . ')' : ''));
+                $shown = true;
+            }
+        }
+        if (!$shown) {
+            $this->printLine($nodesOnly ? 'No remote Chat nodes known.' : 'No Chat peers configured.');
         }
     }
 

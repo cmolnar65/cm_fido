@@ -9,6 +9,7 @@
     const messages = chat.querySelector('[data-messages]');
     const status = chat.querySelector('[data-chat-status]');
     const users = chat.querySelector('[data-users]');
+    const linkList = chat.querySelector('[data-chat-link-list]');
     const topics = chat.querySelector('datalist');
     const heading = chat.querySelector('[data-topic-heading]');
     let topic = 'general';
@@ -63,6 +64,15 @@
             }
             while (messages.children.length > 150) messages.firstElementChild.remove();
             if (atBottom || changing || body !== undefined) messages.scrollTop = messages.scrollHeight;
+            linkList.replaceChildren();
+            const links = Object.entries(result.data.links || {});
+            if (!links.length) {
+                addText(linkList, 'li', result.data.links === null ? 'Chat link status is unavailable.' : 'No Chat peers configured.');
+            }
+            for (const [peer, link] of links) {
+                const last = link.last_failure ? ' (last: ' + link.last_failure + ')' : '';
+                addText(linkList, 'li', peer + ' ' + link.direction + ' ' + link.transport + ' - ' + link.stage + last);
+            }
             users.replaceChildren();
             topics.replaceChildren();
             const activeTopics = new Set(['general']);
@@ -70,7 +80,10 @@
             for (const member of result.data.presence) {
                 activeTopics.add(member.topic);
                 if (member.actor !== result.data.actor) availableRecipients.set(member.actor, member.label);
-                if (member.topic === topic) addText(users, 'li', member.label);
+                if (member.topic === topic) {
+                    const identity = member.remote_identity || [member.name, member.qth].filter(Boolean).join(' ');
+                    addText(users, 'li', member.label + (identity ? ' (' + identity + ')' : ''));
+                }
             }
             const selectedRecipient = recipient.value;
             for (const option of Array.from(recipient.options).slice(1)) option.remove();

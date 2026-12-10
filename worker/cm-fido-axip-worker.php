@@ -1066,20 +1066,35 @@ function cm_fido_axip_run(array $options): int
     ];
     $interactive_login = new CM_FIDO_AXIP_Login((string) $config['nodecall'], $login_station);
     $chat_link = null;
+    $chat_peers = [];
     $chat_call = (string) ($packet_config['chat_appl_call'] ?? '');
     if (CM_FIDO_Packet_Chat::enabled() && !empty($packet_config['chat_link_enabled']) && $chat_call !== '') {
         $chat_peers = CM_FIDO_Packet_Mail_Settings::chat_link_peers((string) ($packet_config['chat_link_peers'] ?? '')) ?? [];
         foreach (array_diff_key($chat_peers, $peers) as $peer => $direction) {
             cm_fido_axip_log(['event' => 'bpq_chat_peer_missing_map', 'peer' => $peer], $log_path, $options['syslog']);
         }
-        $chat_peers = array_intersect_key($chat_peers, $peers);
-        if ($chat_peers !== []) {
-            $chat_link = new CM_FIDO_BPQ_Chat_Link($chat_call, (string) $packet_config['chat_link_alias'], $chat_peers,
+        $available_chat_peers = array_intersect_key($chat_peers, $peers);
+        if ($available_chat_peers !== []) {
+            $chat_link = new CM_FIDO_BPQ_Chat_Link($chat_call, (string) $packet_config['chat_link_alias'], $available_chat_peers,
                 $send_link_frame, static function (array $event) use ($log_path, $options): void {
                     cm_fido_axip_log($event, $log_path, $options['syslog']);
                 });
         }
     }
+    $chat_status = static function () use ($chat_link, $chat_peers, &$peers, &$port_stopped, &$stopped_maps): array {
+        $rows = $chat_link?->peerStatus() ?? [];
+        $status = [];
+        foreach ($chat_peers as $call => $direction) {
+            $map = $peers[$call] ?? null;
+            $status[$call] = ($rows[$call] ?? [
+                'direction' => $direction, 'stage' => 'Missing MAP', 'last_failure' => '', 'nodes' => [],
+            ]) + ['transport' => $map === null ? '-' : ($map['raw'] ? 'Raw IP' : ($map['tcp_mode'] !== '' ? 'AX/TCP' : 'UDP'))];
+            if ($map !== null && ($port_stopped || isset($stopped_maps[$call]))) {
+                $status[$call]['stage'] = 'Stopped';
+            }
+        }
+        return $status;
+    };
     $map_reporter = new CM_FIDO_Packet_Map_Reporter(
         $packet_config,
         (string) $config['nodecall'],
@@ -1138,7 +1153,7 @@ function cm_fido_axip_run(array $options): int
         }
     }
     $listener_ports = array_column($config['listeners'], 'port');
-    $link_engine->publish($peers, $listener_ports, [], $route_engine->nodeEntries());
+    $link_engine->publish($peers, $listener_ports, [], $route_engine->nodeEntries(), [], $chat_status());
     $last_snapshot = time();
     $nodes_cycle_due = microtime(true) + 1.0;
     $nodes_next_fragment_at = 0.0;
@@ -1345,7 +1360,7 @@ function cm_fido_axip_run(array $options): int
                     }
                     $chat_link->handle($frame, $source_call);
                     if ($options['once']) {
-                        $chat_link->tick();
+                        $chat_link->tick($stopped_maps);
                         break 2;
                     }
                     continue;
@@ -1788,7 +1803,7 @@ function cm_fido_axip_run(array $options): int
         }
         $interactive_login->tick();
         if (!$port_stopped && $chat_link !== null) {
-            $chat_link->tick();
+            $chat_link->tick($stopped_maps);
         }
         if (!$port_stopped && !$options['once']) {
             $map_reporter->tick($now, $chat_link);
@@ -1933,7 +1948,14 @@ function cm_fido_axip_run(array $options): int
                     ? 'AX/IP restart request expired before forwarding was idle or sysop access was revoked.'
                     : 'Port 1 action expired or sysop access was revoked.';
                 if ($now - (int) ($request['time'] ?? 0) <= 30 && CM_FIDO_Packet_Terminal_Data::isSysop($actor)) {
-                    if ($action === 'restart_axip') {
+                    if ($action === 'retry_chat') {
+                        if ($port_stopped || $chat_link === null) {
+                            $result = 'Outbound Chat retry unavailable.';
+                        } else {
+                            $chat_link->retryOutbound($stopped_maps);
+                            $result = 'Eligible outbound Chat links scheduled for retry.';
+                        }
+                    } elseif ($action === 'restart_axip') {
                         if (!$restart_enabled) {
                             $result = 'AX/IP self-restart is disabled in the worker service.';
                         } elseif (!CM_FIDO_Packet_Sysop::axipRestartAllowed()) {
@@ -2093,7 +2115,7 @@ function cm_fido_axip_run(array $options): int
                 }
             }
             $route_engine->expire($now);
-            $link_engine->publish($peers, $listener_ports, $route_engine->peerMetrics($peers), $route_engine->nodeEntries(), array_values($heard));
+            $link_engine->publish($peers, $listener_ports, $route_engine->peerMetrics($peers), $route_engine->nodeEntries(), array_values($heard), $chat_status());
             $last_snapshot = $now;
         }
         if ($now - $last_resolution >= 900) {
@@ -2185,7 +2207,7 @@ function cm_fido_axip_run(array $options): int
     }
 
     $route_engine->expire();
-    $link_engine->publish($peers, $listener_ports, $route_engine->peerMetrics($peers), $route_engine->nodeEntries(), array_values($heard));
+    $link_engine->publish($peers, $listener_ports, $route_engine->peerMetrics($peers), $route_engine->nodeEntries(), array_values($heard), $chat_status());
     foreach ($sockets as $listener) {
         fclose($listener['socket']);
     }

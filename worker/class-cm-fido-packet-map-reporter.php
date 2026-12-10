@@ -11,7 +11,7 @@ final class CM_FIDO_Packet_Map_Reporter
     private string $nodeCall;
     private string $chatCall;
     private array $location;
-    private string $position;
+    private string $chatPosition;
     private $log;
     private int $nextNode;
     private int $nextChatInfo;
@@ -24,8 +24,9 @@ final class CM_FIDO_Packet_Map_Reporter
         $this->settings = $settings;
         $this->nodeCall = $nodeCall;
         $this->chatCall = $chatCall;
-        $this->position = strtoupper(trim((string) ($settings['locator'] ?? '')));
-        $this->location = self::locationPayload($this->position);
+        $position = strtoupper(trim((string) ($settings['locator'] ?? '')));
+        $this->location = self::locationPayload($position);
+        $this->chatPosition = self::chatPosition($this->location);
         $this->log = $log;
         $now = time();
         $this->nextNode = $now + 120;
@@ -54,9 +55,9 @@ final class CM_FIDO_Packet_Map_Reporter
         }
         if ($now >= $this->nextChatInfo) {
             $this->nextChatInfo = $now + 3600;
-            if ($this->location !== []) {
+            if ($this->chatPosition !== '') {
                 $comment = str_replace(["|", "\r", "\n"], ' ', (string) ($this->settings['mapcomment'] ?? ''));
-                $prefix = 'INFO ' . $this->position . '|';
+                $prefix = 'INFO ' . $this->chatPosition . '|';
                 $suffix = "|0|\r";
                 $info = $prefix . wp_check_invalid_utf8(substr($comment, 0, 255 - strlen($prefix . $suffix)), true) . $suffix;
                 $this->sendChat($info, 'info');
@@ -74,6 +75,35 @@ final class CM_FIDO_Packet_Map_Reporter
             return ['coords' => ['lat' => (float) $match[1], 'lon' => (float) $match[2]]];
         }
         return [];
+    }
+
+    private static function chatPosition(array $location): string
+    {
+        if ($location === []) {
+            return '';
+        }
+        if (isset($location['coords'])) {
+            return sprintf('%.6F,%.6F', $location['coords']['lat'], $location['coords']['lon']);
+        }
+
+        $grid = $location['locator'];
+        $lon = (ord($grid[0]) - ord('A')) * 20 + (int) $grid[2] * 2 - 180;
+        $lat = (ord($grid[1]) - ord('A')) * 10 + (int) $grid[3] - 90;
+        $width = 2;
+        $height = 1;
+        if (strlen($grid) >= 6) {
+            $width /= 24;
+            $height /= 24;
+            $lon += (ord($grid[4]) - ord('A')) * $width;
+            $lat += (ord($grid[5]) - ord('A')) * $height;
+        }
+        if (strlen($grid) === 8) {
+            $width /= 10;
+            $height /= 10;
+            $lon += (int) $grid[6] * $width;
+            $lat += (int) $grid[7] * $height;
+        }
+        return sprintf('%.6F,%.6F', $lat + $height / 2, $lon + $width / 2);
     }
 
     private function reportNode(): void

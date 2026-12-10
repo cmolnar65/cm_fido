@@ -37,7 +37,7 @@ final class CM_FIDO_Packet_Chat
 
     public static function install(): void
     {
-        if (!self::enabled() || get_option(self::SCHEMA) === '2') {
+        if (!self::enabled() || get_option(self::SCHEMA) === '3') {
             return;
         }
         global $wpdb;
@@ -45,10 +45,18 @@ final class CM_FIDO_Packet_Chat
         $charset = $wpdb->get_charset_collate();
         $sessions = self::table('sessions');
         $messages = self::table('messages');
+        $profiles = self::table('profiles');
+        dbDelta("CREATE TABLE $profiles (
+            actor char(64) NOT NULL,
+            name varchar(48) NOT NULL DEFAULT '',
+            qth varchar(96) NOT NULL DEFAULT '',
+            PRIMARY KEY  (actor)
+        ) $charset;");
         dbDelta("CREATE TABLE $sessions (
             session_id char(64) NOT NULL,
             actor char(64) NOT NULL,
             remote_node varchar(9) NOT NULL DEFAULT '',
+            remote_identity varchar(180) NOT NULL DEFAULT '',
             label varchar(100) NOT NULL,
             topic varchar(32) NOT NULL,
             seen bigint unsigned NOT NULL,
@@ -71,14 +79,15 @@ final class CM_FIDO_Packet_Chat
         ) $charset;");
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($sessions))) !== $sessions
             || $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($messages))) !== $messages
-            || $wpdb->get_var("SHOW COLUMNS FROM $sessions WHERE Field = 'remote_node'") !== 'remote_node') {
+            || $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($profiles))) !== $profiles
+            || $wpdb->get_var("SHOW COLUMNS FROM $sessions WHERE Field = 'remote_identity'") !== 'remote_identity') {
             return;
         }
         if (!wp_next_scheduled(self::CLEANUP)) {
             wp_schedule_event(time() + HOUR_IN_SECONDS, 'hourly', self::CLEANUP);
         }
         flush_rewrite_rules(false);
-        update_option(self::SCHEMA, '2', false);
+        update_option(self::SCHEMA, '3', false);
     }
 
     public static function deactivate(): void
@@ -96,8 +105,11 @@ final class CM_FIDO_Packet_Chat
 
     public static function topic(string $value): ?string
     {
-        $value = strtolower(trim($value));
-        return preg_match('/^[a-z0-9][a-z0-9 _-]{0,31}$/D', $value) ? $value : null;
+        $value = trim($value);
+        if (!preg_match('/^[^\p{C}]{1,32}$/uD', $value)) {
+            return null;
+        }
+        return function_exists('mb_strtolower') ? mb_strtolower($value, 'UTF-8') : strtolower($value);
     }
 
     public static function label(string $value): string
@@ -110,13 +122,53 @@ final class CM_FIDO_Packet_Chat
         return hash_hmac('sha256', $userId > 0 ? 'wp:' . $userId : 'bpq:' . $packetId, wp_salt('auth'));
     }
 
-    public static function touch(string $session, string $actor, string $label, string $topic, string $remoteNode = ''): bool
+    public static function linkStatus(string $path = ''): ?array
+    {
+        $path = $path ?: (getenv('CM_FIDO_PORT1_STATUS') ?: '/var/lib/cm-fido-packet/ax25-link-status.json');
+        $json = @file_get_contents($path, false, null, 0, 2097152);
+        $status = is_string($json) ? json_decode($json, true) : null;
+        $updated = strtotime((string) ($status['updated_at'] ?? ''));
+        return $updated !== false && time() - $updated <= 120 && is_array($status['chat_peers'] ?? null)
+            ? $status['chat_peers'] : null;
+    }
+
+    public static function profile(string $actor): array
+    {
+        global $wpdb;
+        $table = self::table('profiles');
+        return $wpdb->get_row($wpdb->prepare("SELECT name, qth FROM $table WHERE actor = %s", $actor), ARRAY_A)
+            ?: ['name' => '', 'qth' => ''];
+    }
+
+    public static function setProfileField(string $actor, string $field, string $value): bool
+    {
+        global $wpdb;
+        if (!in_array($field, ['name', 'qth'], true)
+            || strlen($value) > ($field === 'name' ? 48 : 96)
+            || !preg_match('/^[^\p{C}]*$/uD', $value)
+            || ($field === 'name' && str_contains($value, ' '))) {
+            return false;
+        }
+        $table = self::table('profiles');
+        return $wpdb->query($wpdb->prepare(
+            "INSERT INTO $table (actor, $field) VALUES (%s, %s)
+             ON DUPLICATE KEY UPDATE $field = VALUES($field)",
+            $actor, $value
+        )) !== false;
+    }
+
+    public static function wireIdentity(array $profile, string $call): string
+    {
+        return (($profile['name'] ?? '') ?: $call) . ' ' . (($profile['qth'] ?? '') ?: '-');
+    }
+
+    public static function touch(string $session, string $actor, string $label, string $topic, string $remoteNode = '', string $remoteIdentity = ''): bool
     {
         global $wpdb;
         return $wpdb->replace(self::table('sessions'), [
             'session_id' => $session, 'actor' => $actor, 'label' => $label, 'topic' => $topic,
-            'remote_node' => $remoteNode, 'seen' => time(),
-        ], ['%s', '%s', '%s', '%s', '%s', '%d']) !== false;
+            'remote_node' => $remoteNode, 'remote_identity' => $remoteIdentity, 'seen' => time(),
+        ], ['%s', '%s', '%s', '%s', '%s', '%s', '%d']) !== false;
     }
 
     public static function leave(string $session): void
@@ -128,9 +180,13 @@ final class CM_FIDO_Packet_Chat
     public static function presence(bool $localOnly = false): array
     {
         global $wpdb;
-        $local = $localOnly ? " AND remote_node = ''" : '';
+        $sessions = self::table('sessions');
+        $profiles = self::table('profiles');
+        $local = $localOnly ? " AND s.remote_node = ''" : '';
         return $wpdb->get_results($wpdb->prepare(
-            'SELECT DISTINCT topic, label, actor FROM ' . self::table('sessions') . " WHERE seen >= %d$local ORDER BY topic, label LIMIT 500",
+            "SELECT DISTINCT s.topic, s.label, s.actor, s.remote_node, s.remote_identity, p.name, p.qth
+             FROM $sessions s LEFT JOIN $profiles p ON p.actor = s.actor
+             WHERE s.seen >= %d$local ORDER BY s.topic, s.label LIMIT 500",
             time() - 60
         ), ARRAY_A) ?: [];
     }
@@ -220,6 +276,7 @@ final class CM_FIDO_Packet_Chat
             'actor' => $actor,
             'messages' => self::messages($actor, $topic, $after, self::post('recent') === '1'),
             'presence' => self::presence(),
+            'links' => self::linkStatus(),
         ]);
     }
 
@@ -259,6 +316,10 @@ final class CM_FIDO_Packet_Chat
                 <h2 id="cm-fido-chat-topic-heading" data-topic-heading>General</h2>
                 <p data-chat-status role="status"></p>
                 <ul class="cm-fido-chat-conversation" data-messages role="log" aria-labelledby="cm-fido-chat-topic-heading" tabindex="0"></ul>
+                <details data-chat-links>
+                    <summary><?php esc_html_e('Chat links', 'cm-fido'); ?></summary>
+                    <ul data-chat-link-list></ul>
+                </details>
                 <form data-message-form>
                     <label><?php esc_html_e('Send to', 'cm-fido'); ?>
                         <select name="recipient"><option value=""><?php esc_html_e('Current topic', 'cm-fido'); ?></option></select>

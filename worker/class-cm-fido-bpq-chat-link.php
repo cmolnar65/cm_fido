@@ -31,14 +31,26 @@ final class CM_FIDO_BPQ_Chat_Link
         }
     }
 
-    public function tick(): void
+    public function tick(array $stoppedPeers = []): void
     {
-        foreach ($this->circuits as $circuit) {
+        foreach (array_diff_key($this->circuits, $stoppedPeers) as $circuit) {
             $circuit->tick();
         }
     }
 
     /** Encode the same peer/status pairs as the BPQ Chat Map reporter. */
+    public function peerStatus(): array
+    {
+        return array_map(static fn(CM_FIDO_BPQ_Chat_Circuit $circuit): array => $circuit->status(), $this->circuits);
+    }
+
+    public function retryOutbound(array $stoppedPeers = []): void
+    {
+        foreach (array_diff_key($this->circuits, $stoppedPeers) as $circuit) {
+            $circuit->retryOutbound();
+        }
+    }
+
     public function mapStatus(): string
     {
         $entries = [];
@@ -103,6 +115,9 @@ final class CM_FIDO_BPQ_Chat_Circuit
     private int $nextPresence = 0;
     private int $cursor = 0;
     private int $retryAt = 0;
+    private int $sendSidAt = 0;
+    private string $lastFailure = '';
+    private string $linkReason = '';
     private array $nodes = [];
     private array $remoteUsers = [];
     private array $localUsers = [];
@@ -124,6 +139,30 @@ final class CM_FIDO_BPQ_Chat_Circuit
     public function accepts(string $destination): bool
     {
         return $destination === $this->call;
+    }
+
+    public function status(): array
+    {
+        return [
+            'direction' => $this->direction,
+            'stage' => match ($this->state) {
+                'outbound' => 'AX.25 connecting',
+                'sid' => 'Waiting for SID',
+                'rtl' => 'Waiting for *RTL',
+                'ok' => 'Waiting for OK',
+                'linked' => 'Linked',
+                default => $this->direction === 'IN' ? 'Waiting for inbound' : 'Waiting to retry',
+            },
+            'last_failure' => $this->lastFailure,
+            'nodes' => $this->nodes(),
+        ];
+    }
+
+    public function retryOutbound(): void
+    {
+        if ($this->direction === 'OUT' && $this->peer === '') {
+            $this->retryAt = 0;
+        }
     }
 
     public function isLinked(): bool
@@ -163,27 +202,35 @@ final class CM_FIDO_BPQ_Chat_Circuit
         } elseif ($sabm) {
             // Repeated SABM after a lost UA or a peer restart invalidates the old chat state.
             $this->clearState();
-            $this->begin($source, 'inbound');
+            // Use the same callsign ordering at both ends of a simultaneous open.
+            $initiator = in_array($this->state, ['outbound', 'sid'], true) && strcmp($this->call, $source) < 0;
+            $this->begin($source, $initiator ? 'outbound' : 'inbound');
+            // A legacy peer may retain its outbound role after a crossed SABM.
+            $this->sendSidAt = $initiator ? time() + 3 : 0;
         }
         $this->link->handle($frame, $source, $this->send, [$this, 'linkEvent'],
             function (string $peer, string $bytes): void {
                 $this->receive($bytes);
             });
         if ($this->state === 'inbound' && $this->link->isConnected($source)) {
-            $this->state = 'rtl';
-            $this->queue("[BPQCHATSERVER-1.0.0.0]\r");
+            $this->sendSid();
         } elseif ($this->state === 'outbound' && $this->link->isConnected($source)) {
-            $this->state = 'sid';
+            $this->stage('sid');
         }
     }
 
     public function linkEvent(array $event): void
     {
         if (($event['event'] ?? '') === 'ax25_information_timeout') {
+            $this->linkReason = 'ax25_information_timeout';
             $this->state = 'failed';
+        }
+        if (($event['event'] ?? '') === 'ax25_link_disconnected') {
+            $this->linkReason = (string) ($event['reason'] ?? 'circuit_closed');
         }
         if (in_array($event['event'] ?? '', ['ax25_link_connected', 'ax25_link_disconnected'], true)) {
             ($this->log)([
+                'reason' => $event['reason'] ?? null,
                 'event' => 'bpq_chat_' . ($event['event'] === 'ax25_link_connected' ? 'circuit_connected' : 'circuit_closed'),
                 'peer' => $event['peer'] ?? $this->peer,
             ]);
@@ -214,8 +261,11 @@ final class CM_FIDO_BPQ_Chat_Circuit
         $retrying = $this->state === 'outbound' && $this->link->isConnecting($peer);
         $this->link->tick($this->send, [$this, 'linkEvent'], $retrying ? [$peer] : []);
         if ($now >= $this->deadline || (!$this->link->isConnected($peer) && !$this->link->isConnecting($peer))) {
-            $this->drop($now >= $this->deadline ? 'timeout' : 'circuit_closed');
+            $this->drop($now >= $this->deadline ? 'timeout' : ($this->linkReason ?: 'circuit_closed'));
             return;
+        }
+        if ($this->state === 'sid' && $this->sendSidAt !== 0 && $now >= $this->sendSidAt) {
+            $this->sendSid();
         }
         if ($this->state === 'linked') {
             if ($now >= $this->nextPoll) {
@@ -228,7 +278,7 @@ final class CM_FIDO_BPQ_Chat_Circuit
             }
         }
         if ($this->state === 'failed') {
-            $this->drop('protocol_error');
+            $this->drop($this->linkReason ?: 'protocol_error');
         } elseif ($this->output !== '' && $this->link->terminalQueueReady($peer)) {
             $chunk = substr($this->output, 0, 180);
             if ($this->link->sendApplication($peer, $chunk)) {
@@ -240,19 +290,34 @@ final class CM_FIDO_BPQ_Chat_Circuit
     private function begin(string $peer, string $state): void
     {
         $this->peer = $peer;
+        $this->linkReason = '';
+        $this->stage($state);
+    }
+
+    private function sendSid(): void
+    {
+        $this->stage('rtl');
+        $this->queue("[BPQCHATSERVER-1.0.0.0]\r");
+    }
+
+    private function stage(string $state): void
+    {
         $this->state = $state;
-        $this->deadline = time() + 35;
+        $this->deadline = time() + ($state === 'linked' ? 180 : 35);
+        ($this->log)(['event' => 'bpq_chat_stage', 'peer' => $this->peer, 'stage' => $state]);
     }
 
     private function drop(string $reason): void
     {
         $peer = $this->peer;
+        $stage = $this->state;
+        $this->lastFailure = $stage . ': ' . $reason;
         $this->link->releaseTerminalPeer($peer, $this->send, [$this, 'linkEvent']);
         $this->link->forgetTemporaryPeer($peer);
         $this->retryAt = time() + 60;
         $this->clearState();
         $this->peer = $this->state = '';
-        ($this->log)(['event' => 'bpq_chat_link_closed', 'peer' => $peer, 'reason' => $reason]);
+        ($this->log)(['event' => 'bpq_chat_link_closed', 'peer' => $peer, 'stage' => $stage, 'reason' => $reason]);
     }
 
     private function clearState(): void
@@ -261,6 +326,7 @@ final class CM_FIDO_BPQ_Chat_Circuit
             CM_FIDO_Packet_Chat::leave($actor);
         }
         $this->input = $this->output = '';
+        $this->sendSidAt = 0;
         $this->remoteUsers = $this->localUsers = $this->nodes = $this->duplicates = [];
         $this->advertisedNodes = $this->advertisedUsers = [];
     }
@@ -283,12 +349,13 @@ final class CM_FIDO_BPQ_Chat_Circuit
     {
         $this->input .= $bytes;
         while (($end = strpos($this->input, "\r")) !== false && $this->state !== 'failed') {
-            $line = ltrim(substr($this->input, 0, $end), "\n");
+            $line = ltrim(substr($this->input, 0, $end), "\n\0");
             $this->input = substr($this->input, $end + 1);
             if ($line !== '' && strlen($line) <= 512) {
                 $this->line($line);
             }
         }
+        $this->input = ltrim($this->input, "\n\0");
         if (strlen($this->input) > 512) {
             $this->state = 'failed';
         }
@@ -296,21 +363,38 @@ final class CM_FIDO_BPQ_Chat_Circuit
 
     private function line(string $line): void
     {
-        if ($this->state === 'sid' && stripos($line, '[BPQCHATSERVER-') === 0) {
-            $this->state = 'ok';
+        if ($this->state === 'sid' && preg_match('/^\[BPQCHATSERVER-[^\]\x00-\x20]+\]$/iD', $line)) {
+            $this->stage('ok');
             $this->queue("*RTL\r");
             return;
         }
-        if ($this->state === 'rtl' && $line === '*RTL') {
+        if ($this->state === 'rtl' && strncmp($line, '*RTL', 4) === 0) {
             $this->queue("OK\r");
             $this->linked();
             return;
         }
-        if ($this->state === 'ok' && $line === 'OK') {
+        if ($this->state === 'ok' && strncasecmp($line, 'OK', 2) === 0) {
             $this->linked();
             return;
         }
-        if ($this->state !== 'linked' || !preg_match('/^\x01([A-Z])([^ ]+) ([^ ]+)(?: (.*))?$/D', $line, $parts)) {
+        if (in_array($this->state, ['sid', 'rtl', 'ok'], true)) {
+            if (preg_match('/refus|not defined|invalid call|busy|disconnect|login|enter your name/i', $line)) {
+                $this->drop('remote_refusal');
+            } elseif ($this->state === 'ok' || ($this->state === 'sid' && $line[0] === '[')) {
+                $this->drop('unexpected_handshake_line');
+            }
+            return;
+        }
+        if ($this->state !== 'linked') {
+            return;
+        }
+
+        // Older BPQ installations can send CP1252. Preserve valid UTF-8.
+        $line = str_replace(["\t", "\x07"], [' ', ''], $line);
+        if (!preg_match('//u', $line) && function_exists('iconv')) {
+            $line = iconv('Windows-1252', 'UTF-8//IGNORE', $line) ?: '';
+        }
+        if (!preg_match('//u', $line) || !preg_match('/^\x01([A-Z])([^ ]+) ([^ ]+)(?: (.*))?$/D', $line, $parts)) {
             return;
         }
 
@@ -355,7 +439,7 @@ final class CM_FIDO_BPQ_Chat_Circuit
 
         $actor = hash('sha256', 'bpq-chat:' . $node . ':' . $call);
         if ($type === 'J' && !isset($this->remoteUsers[$actor]) && count($this->remoteUsers) < 350) {
-            $identity = strpos($data, ' ') !== false && !preg_match('/[\x00-\x1f\x7f]/', $data)
+            $identity = strlen($data) <= 180 && strpos($data, ' ') !== false && !preg_match('/\p{C}/u', $data)
                 ? $data : $call . ' -';
             $this->remoteUsers[$actor] = [
                 'node' => $node, 'call' => $call, 'topic' => 'general', 'identity' => $identity,
@@ -374,10 +458,9 @@ final class CM_FIDO_BPQ_Chat_Circuit
             $this->state = 'failed';
             return;
         }
-        $this->state = 'linked';
+        $this->stage('linked');
         $this->nodes = [$this->peer => $this->peer];
         $this->cursor = CM_FIDO_Packet_Chat::linkCursor();
-        $this->deadline = time() + 180;
         $this->nextPoll = time() + 60;
         $this->nextSync = $this->nextPresence = 0;
         $this->record('K', $this->peer . ' 1.0.0.0');
@@ -392,7 +475,7 @@ final class CM_FIDO_BPQ_Chat_Circuit
     private function touchRemote(string $actor): void
     {
         $user = $this->remoteUsers[$actor];
-        CM_FIDO_Packet_Chat::touch($actor, $actor, $user['call'], $user['topic'], $user['node']);
+        CM_FIDO_Packet_Chat::touch($actor, $actor, $user['call'], $user['topic'], $user['node'], $user['identity']);
     }
 
     private function removeUser(string $actor): void
@@ -405,6 +488,11 @@ final class CM_FIDO_BPQ_Chat_Circuit
 
     private function userRecord(string $actor, string $type, string $data, string $line): void
     {
+        if ($type === 'I' && strlen($data) <= 180 && strpos($data, ' ') !== false && !preg_match('/\p{C}/u', $data)) {
+            $this->remoteUsers[$actor]['identity'] = $data;
+            $this->touchRemote($actor);
+            return;
+        }
         if ($type === 'T') {
             $topic = CM_FIDO_Packet_Chat::topic($data);
             if ($topic !== null) {
@@ -455,9 +543,11 @@ final class CM_FIDO_BPQ_Chat_Circuit
         $user = $this->remoteUsers[$actor];
         if ($destination !== null) {
             $this->network->relay($this, $line, $destination);
-        } elseif (CM_FIDO_Packet_Chat::send($actor, $user['call'], $user['topic'], $data, $recipient) === null
-            && $type === 'D') {
-            $this->network->relay($this, $line);
+        } else {
+            if ($type === 'D') {
+                $this->network->relay($this, $line);
+            }
+            CM_FIDO_Packet_Chat::send($actor, $user['call'], $user['topic'], $data, $recipient);
         }
     }
 
@@ -478,6 +568,9 @@ final class CM_FIDO_BPQ_Chat_Circuit
             $origin = $user['node'] . ' ' . $user['call'];
             if ($previous === null) {
                 $this->queue("\x01J" . $origin . ' ' . $user['identity'] . "\r");
+            }
+            if ($previous !== null && $previous['identity'] !== $user['identity']) {
+                $this->queue("\x01I" . $origin . ' ' . $user['identity'] . "\r");
             }
             if (($previous['topic'] ?? null) !== $user['topic']) {
                 $this->queue("\x01T" . $origin . ' ' . $this->wireTopic($user['topic']) . "\r");
@@ -502,21 +595,24 @@ final class CM_FIDO_BPQ_Chat_Circuit
                 continue;
             }
             if (!isset($current[$actor]) || ($this->localUsers[$actor]['topic'] ?? '') === $member['topic']) {
-                $current[$actor] = ['call' => $call, 'topic' => $member['topic']];
+                $current[$actor] = ['call' => $call, 'topic' => $member['topic'],
+                    'identity' => CM_FIDO_Packet_Chat::wireIdentity($member, $call)];
                 $calls[$call] = $actor;
             }
         }
         foreach ($this->localUsers as $actor => $previous) {
             if (!isset($current[$actor]) || $current[$actor]['call'] !== $previous['call']) {
-                $this->record('L', $previous['call'] . ' ' . $previous['call'] . ' -');
+                $this->record('L', $previous['call'] . ' ' . $previous['identity']);
             }
         }
         foreach ($current as $actor => $member) {
             $previous = $this->localUsers[$actor] ?? [];
             if (($previous['call'] ?? '') !== $member['call']) {
-                $this->record('J', $member['call'] . ' ' . $member['call'] . ' -');
+                $this->record('J', $member['call'] . ' ' . $member['identity']);
+            } elseif ($previous['identity'] !== $member['identity']) {
+                $this->record('I', $member['call'] . ' ' . $member['identity']);
             }
-            if ($previous !== $member) {
+            if (($previous['topic'] ?? null) !== $member['topic'] || ($previous['call'] ?? null) !== $member['call']) {
                 $this->record('T', $member['call'] . ' ' . $this->wireTopic($member['topic']));
             }
         }

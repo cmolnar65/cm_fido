@@ -285,7 +285,7 @@ final class CM_FIDO_AX25_Link_Engine
         unset($link);
     }
 
-    public function publish(array $peers, array $listenerPorts, array $routeMetrics = [], array $nodes = [], array $heard = []): void
+    public function publish(array $peers, array $listenerPorts, array $routeMetrics = [], array $nodes = [], array $heard = [], array $chatPeers = []): void
     {
         $rows = [];
         foreach ($peers as $callsign => $peer) {
@@ -361,6 +361,7 @@ final class CM_FIDO_AX25_Link_Engine
             'listener_ports' => array_values(array_unique(array_map('intval', $listenerPorts))),
             'peers' => $rows,
             'heard' => $heard,
+            'chat_peers' => $chatPeers,
             'nodes' => array_values($nodes),
         ];
         $json = json_encode($snapshot, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);

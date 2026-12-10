@@ -76,10 +76,14 @@ At the `CHAT>` prompt, type a message and press Enter to send it to the current 
 
 | Command | Action |
 | --- | --- |
-| `/H` | Show chat commands. |
-| `/U` | List online users in the current topic. |
+| `/H`, `/?`, `/HELP` | Show chat commands. |
+| `/U` / `/WHO` | List online users in the current topic or across all topics. |
+| `/P`, `/LINKS` | Show Chat peers, direction, transport, handshake stage, and last failure. |
+| `/K` | Show known remote Chat nodes and the peer serving each node. |
+| `/N [name]` / `/Q [QTH]` | Show or set your Chat name and QTH. The name is a single word. Linked peers receive these fields with your Chat presence. |
+| `/F` | Sysop only. Retry idle outbound Chat links on enabled, running MAPs. |
 | `/T [topic]` | List active topics or join the named topic. |
-| `/S CALL text` | Send a direct message to an online callsign. |
+| `/S CALL text`, `/MSG CALL text` | Send a direct message to an online callsign. |
 | `/B` | Return to the node prompt. |
 | `/QUIT` | Disconnect. |
 

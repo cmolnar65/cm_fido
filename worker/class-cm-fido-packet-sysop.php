@@ -176,6 +176,16 @@ final class CM_FIDO_Packet_Sysop
             : 'A Port 1 action is already pending. Use SYSOP STATUS.';
     }
 
+    public static function retryChat(int $user): string
+    {
+        if (!CM_FIDO_Packet_Terminal_Data::isSysop($user)) {
+            return 'Sysop access required.';
+        }
+        return self::write(self::NODE_REQUEST, ['action' => 'retry_chat', 'user' => $user, 'time' => time()], true)
+            ? 'Outbound Chat retry queued. Use /P to check link status.'
+            : 'A Port 1 action is already pending. Use SYSOP STATUS.';
+    }
+
     public static function forwarding(int $user, string $argument): string
     {
         $value = strtoupper(trim($argument));
