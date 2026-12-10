@@ -559,20 +559,20 @@ function cm_fido_axip_match_map_peer(array $peers, string $source_call, string $
     return count($matches) === 1 ? $matches[0] : null;
 }
 
-function cm_fido_axip_spool(string $spool, array $frame, array $peer, array $remote, string $socket_port): string
+function cm_fido_axip_spool_usage(string $spool): array
 {
+    clearstatcache();
     $usage = ['files' => 0, 'bytes' => 0];
-    foreach (glob($spool . '/*.json') ?: [] as $existing_file) {
+    foreach (glob($spool . '/*.json', GLOB_NOSORT) ?: [] as $existing_file) {
         $usage['files']++;
         $size = @filesize($existing_file);
         $usage['bytes'] += $size === false ? 0 : $size;
     }
-    if ($usage['files'] >= CM_FIDO_AXIP_MAX_QUEUED_FILES) {
-        cm_fido_axip_fail('Validated-frame spool reached its file limit.');
-    }
-    if ($usage['bytes'] >= CM_FIDO_AXIP_MAX_QUEUED_BYTES) {
-        cm_fido_axip_fail('Validated-frame spool reached its storage limit.');
-    }
+    return $usage;
+}
+
+function cm_fido_axip_spool(string $spool, array &$spool_usage, array $frame, array $peer, array $remote, string $socket_port): string
+{
     $id = gmdate('YmdHis') . '-' . bin2hex(random_bytes(8));
     $path = $spool . '/' . $id . '.json';
     $record = [
@@ -590,8 +590,23 @@ function cm_fido_axip_spool(string $spool, array $frame, array $peer, array $rem
         'frame_base64' => base64_encode($frame['frame']),
     ];
     $bytes = json_encode($record, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
-    if (!is_string($bytes) || $usage['bytes'] + strlen($bytes) + 1 > CM_FIDO_AXIP_MAX_QUEUED_BYTES) {
+    if (!is_string($bytes)) {
         cm_fido_axip_fail('Validated-frame spool has no available capacity.');
+    }
+    $record_size = strlen($bytes) + 1;
+    if ($spool_usage['files'] >= CM_FIDO_AXIP_MAX_QUEUED_FILES
+        || $spool_usage['bytes'] + $record_size > CM_FIDO_AXIP_MAX_QUEUED_BYTES) {
+        // Recheck before rejecting a frame because files may have been removed externally.
+        $spool_usage = cm_fido_axip_spool_usage($spool);
+        if ($spool_usage['files'] >= CM_FIDO_AXIP_MAX_QUEUED_FILES) {
+            cm_fido_axip_fail('Validated-frame spool reached its file limit.');
+        }
+        if ($spool_usage['bytes'] >= CM_FIDO_AXIP_MAX_QUEUED_BYTES) {
+            cm_fido_axip_fail('Validated-frame spool reached its storage limit.');
+        }
+        if ($spool_usage['bytes'] + $record_size > CM_FIDO_AXIP_MAX_QUEUED_BYTES) {
+            cm_fido_axip_fail('Validated-frame spool has no available capacity.');
+        }
     }
     $temporary = $path . '.tmp';
     if (@file_put_contents($temporary, $bytes . "\n", LOCK_EX) === false || !@rename($temporary, $path)) {
@@ -599,8 +614,8 @@ function cm_fido_axip_spool(string $spool, array $frame, array $peer, array $rem
         cm_fido_axip_fail('Could not queue the validated AX.25 frame.');
     }
     @chmod($path, 0640);
-    $usage['files']++;
-    $usage['bytes'] += strlen($bytes) + 1;
+    $spool_usage['files']++;
+    $spool_usage['bytes'] += $record_size;
     return $id;
 }
 
@@ -660,7 +675,7 @@ function cm_fido_axip_frame_is_local_ui_application(array $frame, string $local_
 }
 
 /** Remove or time-limit a record after its handler completed successfully. */
-function cm_fido_axip_finish_spool(string $spool, string $id, bool $debug): bool
+function cm_fido_axip_finish_spool(string $spool, array &$spool_usage, string $id, bool $debug): bool
 {
     if (!preg_match('/^\d{14}-[a-f0-9]{16}$/D', $id)) {
         return false;
@@ -683,11 +698,22 @@ function cm_fido_axip_finish_spool(string $spool, string $id, bool $debug): bool
         return false;
     }
     @chmod($path, 0640);
+    $processed_size = strlen($encoded) + 1;
+    $spool_usage['bytes'] += $processed_size - strlen($bytes);
     if ($debug) {
+        // Both names count toward the spool quota.
         return @rename($path, $spool . '/' . $id . '.processed.json');
     }
     // Keep the processed marker if unlink fails; the periodic sweep removes it.
-    return @unlink($path);
+    if (!@unlink($path)) {
+        return false;
+    }
+    $spool_usage['files']--;
+    $spool_usage['bytes'] -= $processed_size;
+    if ($spool_usage['files'] < 0 || $spool_usage['bytes'] < 0) {
+        $spool_usage = cm_fido_axip_spool_usage($spool);
+    }
+    return true;
 }
 
 /** Identify old, recognized legacy records left by versions without cleanup. */
@@ -1128,6 +1154,7 @@ function cm_fido_axip_run(array $options): int
     }
 
     $last_resolution = time();
+    $spool_usage = cm_fido_axip_spool_usage($spool);
     $last_spool_cleanup = time() - CM_FIDO_AXIP_SPOOL_CLEANUP_INTERVAL;
     $next_log_cleanup = 0;
     $last_maintenance_tick = intdiv(time(), 10);
@@ -1318,14 +1345,14 @@ function cm_fido_axip_run(array $options): int
                                 cm_fido_axip_fail('Forwarding partner already has an active conversation.');
                             }
                             $map = $peers[$callsign];
-                            $open_forwarding = static function () use ($callsign, $source_call, $frame, $route, $spool, $map, $remote_address, $remote_port, $listener, $options, $log_link_event): CM_FIDO_AXIP_Inbound_FBB {
+                            $open_forwarding = static function () use ($callsign, $source_call, $frame, $route, $spool, &$spool_usage, $map, $remote_address, $remote_port, $listener, $options, $log_link_event): CM_FIDO_AXIP_Inbound_FBB {
                                 return new CM_FIDO_AXIP_Inbound_FBB(
                                     $callsign, (string) $frame['destination'], $route, $spool,
-                                    static function (array $incoming) use ($spool, $map, $remote_address, $remote_port, $listener): string {
-                                        return cm_fido_axip_spool($spool, $incoming, $map, [$remote_address, $remote_port], (string) $listener['port']);
+                                    static function (array $incoming) use ($spool, &$spool_usage, $map, $remote_address, $remote_port, $listener): string {
+                                        return cm_fido_axip_spool($spool, $spool_usage, $incoming, $map, [$remote_address, $remote_port], (string) $listener['port']);
                                     },
-                                    static function (string $id) use ($spool, $options, $log_link_event): void {
-                                        if (!cm_fido_axip_finish_spool($spool, $id, (bool) $options['debug_spool'])) {
+                                    static function (string $id) use ($spool, &$spool_usage, $options, $log_link_event): void {
+                                        if (!cm_fido_axip_finish_spool($spool, $spool_usage, $id, (bool) $options['debug_spool'])) {
                                             $log_link_event(['event' => 'spool_processed_record_cleanup_failed', 'queue_id' => $id]);
                                         }
                                     },
@@ -1474,7 +1501,7 @@ function cm_fido_axip_run(array $options): int
                     ? $terminal_bridge->netromCircuit($callsign, substr((string) $frame['frame'], 16))
                     : null;
                 $terminal_data = $terminal_data || $netrom_circuit !== null;
-                $queue_id = $terminal_data ? '' : cm_fido_axip_spool($spool, $frame, $peer, [$remote_address, $remote_port], (string) $listener['port']);
+                $queue_id = $terminal_data ? '' : cm_fido_axip_spool($spool, $spool_usage, $frame, $peer, [$remote_address, $remote_port], (string) $listener['port']);
                 $peer['last_seen'] = time();
                 $peer['accepted_frames_received'] = (int) ($peer['accepted_frames_received'] ?? 0) + 1;
                 $event = [
@@ -1583,7 +1610,7 @@ function cm_fido_axip_run(array $options): int
                         ? $source_call : '';
                     $open_mailbox = static function (string $destination, string $source) use (
                         $callsign, $terminal_bridge, $fbb_forwarder, $fbb_receiver, $application_logins,
-                        $forwarding_routes, $spool, $options, $log_link_event, $packet_config, $config
+                        $forwarding_routes, $spool, &$spool_usage, $options, $log_link_event, $packet_config, $config
                     ): ?CM_FIDO_AXIP_Inbound_FBB {
                         $direct = $application_logins[$packet_config['bbs_appl_call'] ?? ''] ?? null;
                         if (($terminal_bridge !== null && isset($terminal_bridge->reservedPeers()[$callsign]))
@@ -1599,8 +1626,8 @@ function cm_fido_axip_run(array $options): int
                         return new CM_FIDO_AXIP_Inbound_FBB(
                             $callsign, $destination, $route, $spool,
                             static fn(array $record): string => $record['queue_id'],
-                            static function (string $id) use ($spool, $options, $log_link_event): void {
-                                if (!cm_fido_axip_finish_spool($spool, $id, (bool) $options['debug_spool'])) {
+                            static function (string $id) use ($spool, &$spool_usage, $options, $log_link_event): void {
+                                if (!cm_fido_axip_finish_spool($spool, $spool_usage, $id, (bool) $options['debug_spool'])) {
                                     $log_link_event(['event' => 'spool_processed_record_cleanup_failed', 'queue_id' => $id]);
                                 }
                             },
@@ -1675,7 +1702,7 @@ function cm_fido_axip_run(array $options): int
                     ], $log_path, $options['syslog']);
                 }
                 if ($queue_id !== '' && ($netrom_control_handled || $nodes_poll || $aprs_handled || cm_fido_axip_frame_is_handled($frame, $nodes_handled, (string) $config['nodecall']))) {
-                    if (!cm_fido_axip_finish_spool($spool, $queue_id, (bool) $options['debug_spool'])) {
+                    if (!cm_fido_axip_finish_spool($spool, $spool_usage, $queue_id, (bool) $options['debug_spool'])) {
                         cm_fido_axip_log([
                             'event' => 'spool_processed_record_cleanup_failed',
                             'queue_id' => $queue_id,
@@ -1683,7 +1710,7 @@ function cm_fido_axip_run(array $options): int
                     }
                 }
                 foreach (array_unique($fbb_handled_ids) as $handled_id) {
-                    if (!cm_fido_axip_finish_spool($spool, (string) $handled_id, (bool) $options['debug_spool'])) {
+                    if (!cm_fido_axip_finish_spool($spool, $spool_usage, (string) $handled_id, (bool) $options['debug_spool'])) {
                         cm_fido_axip_log(['event' => 'spool_processed_record_cleanup_failed', 'queue_id' => (string) $handled_id], $log_path, $options['syslog']);
                     }
                 }
@@ -2038,6 +2065,7 @@ function cm_fido_axip_run(array $options): int
                     'empty_fbb_sessions_removed' => $cleanup['empty_fbb_sessions'],
                 ], $log_path, $options['syslog']);
             }
+            $spool_usage = cm_fido_axip_spool_usage($spool);
             $last_spool_cleanup = $now;
         }
         if (!$port_stopped && !empty($packet_config['beacon_mail_port1']) && $mail_for_interval > 0 && $now >= $next_mail_for) {
