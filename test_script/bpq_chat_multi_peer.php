@@ -71,7 +71,16 @@ $chat->tick();
 receive($chat, 'N0ONE-2', '', 0x2f);
 receive($chat, 'N0TWO-2', '', 0x63);
 receive($chat, 'N0ONE-2', "*RTL\r");
-receive($chat, 'N0TWO-2', "[BPQCHATSERVER-1.0.0.0]\rOK\r");
+// LinBPQ 6.0.26.1 emits a mixed-case SID. Hold OK until *RTL is sent.
+receive($chat, 'N0TWO-2', '[BPQChat');
+$chat->tick();
+check(!isset(CM_FIDO_AX25_Link_Engine::$sent['N0TWO-2']), 'An incomplete SID does not send *RTL');
+receive($chat, 'N0TWO-2', "Server-6.0.26.1]\r");
+$chat->tick();
+check((CM_FIDO_AX25_Link_Engine::$sent['N0TWO-2'] ?? '') === "*RTL\r",
+    'Fido sends *RTL after the complete mixed-case LinBPQ SID and before receiving OK');
+check($chat->route('N0TWO-2') === null, 'Outbound peer is not linked before OK');
+receive($chat, 'N0TWO-2', "OK\r");
 check($chat->route('N0ONE-2') !== null && $chat->route('N0TWO-2') !== null, 'Inbound and outbound peers link simultaneously');
 
 // LinBPQ's initial state can include a notice for its receiving node.

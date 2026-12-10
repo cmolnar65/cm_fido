@@ -296,7 +296,7 @@ final class CM_FIDO_BPQ_Chat_Circuit
 
     private function line(string $line): void
     {
-        if ($this->state === 'sid' && strpos($line, '[BPQCHATSERVER-') === 0) {
+        if ($this->state === 'sid' && stripos($line, '[BPQCHATSERVER-') === 0) {
             $this->state = 'ok';
             $this->queue("*RTL\r");
             return;
