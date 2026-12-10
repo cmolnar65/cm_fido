@@ -1139,12 +1139,21 @@ final class CM_FIDO_Packet_Bulletins
             echo '<div class="cm-fido-mail-empty">' . esc_html__('No bulletin areas are available yet.', 'cm-fido') . '</div>';
             return;
         }
-        echo '<ul class="cm-fido-message-list cm-fido-echo-area-list">';
+        echo '<ul class="cm-fido-area-index cm-fido-area-index-bulletins" role="list">';
+        CM_FIDO_Page_Layout::area_list_header(false);
         foreach ($areas as $area) {
             $tag = (string) $area->area_tag;
-            $count = (int) $area->bulletin_count;
             $latest = $area->latest_received_at !== null ? self::format_received((string) $area->latest_received_at) : '';
-            echo '<li class="cm-fido-message-row"><div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html($tag) . '</span><a class="cm-fido-message-subject" href="' . esc_url(self::area_url($tag)) . '">' . esc_html($area->display_name !== '' ? (string) $area->display_name : $tag) . '</a><p>' . esc_html(sprintf(_n('%s bulletin', '%s bulletins', $count, 'cm-fido'), number_format_i18n($count))) . ' · ' . esc_html(sprintf(__('%s unread', 'cm-fido'), number_format_i18n((int) $area->unread_count))) . '</p></div><div class="cm-fido-message-date">' . ($latest !== '' ? esc_html($latest) : esc_html__('No messages yet', 'cm-fido')) . '</div></li>';
+            echo '<li class="cm-fido-area-index-row">';
+            CM_FIDO_Page_Layout::area_list_link(
+                self::area_url($tag),
+                $tag,
+                (string) $area->display_name,
+                (int) $area->unread_count,
+                (int) $area->bulletin_count,
+                $latest
+            );
+            echo '</li>';
         }
         echo '</ul>';
     }

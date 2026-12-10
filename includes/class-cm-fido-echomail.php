@@ -965,7 +965,7 @@ final class CM_FIDO_EchoMail
         global $wpdb;
         $user_id = get_current_user_id();
         $areas = $wpdb->get_results($wpdb->prepare(
-            'SELECT a.*, COALESCE(s.subscribed,0) AS subscribed, COALESCE(s.last_read_message_number,0) AS last_read,
+            'SELECT a.*, COALESCE(s.subscribed,0) AS subscribed, (SELECT COUNT(*) FROM ' . self::messages_table() . ' total_messages WHERE total_messages.area_id=a.id AND total_messages.status=\'published\') AS message_count,
              (SELECT COUNT(*) FROM ' . self::messages_table() . ' m LEFT JOIN ' . self::thread_state_table() . ' ts ON ts.user_id=%d AND ts.area_id=m.area_id AND ts.thread_root_number=m.thread_root_number WHERE m.area_id=a.id AND m.status=\'published\' AND m.message_number>COALESCE(ts.last_read_message_number,0)) AS unread_count
              FROM ' . self::areas_table() . ' a LEFT JOIN ' . self::user_state_table() . ' s ON s.area_id=a.id AND s.user_id=%d
              WHERE a.enabled=1 ORDER BY a.area_tag ASC',
@@ -977,20 +977,22 @@ final class CM_FIDO_EchoMail
             echo '<div class="cm-fido-mail-empty">' . esc_html__('No echomail groups are available yet.', 'cm-fido') . '</div>';
             return;
         }
-        echo '<ul class="cm-fido-message-list cm-fido-echo-area-list">';
+        echo '<ul class="cm-fido-area-index cm-fido-area-index-echo" role="list">';
+        CM_FIDO_Page_Layout::area_list_header(true);
         foreach ($areas as $area) {
-            $url = self::area_url((string) $area->area_tag);
-            echo '<li class="cm-fido-message-row"><div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html((string) $area->area_tag) . '</span><a class="cm-fido-message-subject" href="' . esc_url($url) . '">' . esc_html($area->display_name !== '' ? $area->display_name : $area->area_tag) . '</a>';
-            if ($area->description !== '') {
-                echo '<p>' . esc_html($area->description) . '</p>';
-            }
-            echo '<span class="cm-fido-mail-badge">' . esc_html(sprintf(_n('%s unread', '%s unread', (int) $area->unread_count, 'cm-fido'), number_format_i18n((int) $area->unread_count))) . '</span>';
-            if ($area->moderated) {
-                echo '<span class="cm-fido-mail-badge cm-fido-mail-badge-neutral">' . esc_html__('Moderated', 'cm-fido') . '</span>';
-            }
-            echo '</div><div class="cm-fido-message-date">';
-            self::subscription_form($area);
-            echo '</div></li>';
+            echo '<li class="cm-fido-area-index-row">';
+            CM_FIDO_Page_Layout::area_list_link(
+                self::area_url((string) $area->area_tag),
+                (string) $area->area_tag,
+                (string) $area->display_name,
+                (int) $area->unread_count,
+                (int) $area->message_count,
+                null,
+                (bool) $area->moderated,
+                (string) $area->description
+            );
+            self::subscription_form($area, (bool) $area->subscribed);
+            echo '</li>';
         }
         echo '</ul>';
     }
@@ -1212,9 +1214,9 @@ final class CM_FIDO_EchoMail
         <?php
     }
 
-    private static function subscription_form($area): void
+    private static function subscription_form($area, ?bool $subscribed = null): void
     {
-        $subscribed = self::is_subscribed((int) $area->id);
+        $subscribed = $subscribed ?? self::is_subscribed((int) $area->id);
         ?>
         <form class="cm-fido-echo-subscription" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
             <input type="hidden" name="action" value="cm_fido_echo_subscribe" />

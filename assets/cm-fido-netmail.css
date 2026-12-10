@@ -681,13 +681,175 @@
     overflow-wrap: anywhere;
 }
 
-.cm-fido-echomail .cm-fido-echo-area-list p {
-    margin: 0.45rem 0;
-}
-
 .cm-fido-echomail .cm-fido-echo-subscription {
     display: inline-flex;
     margin: 0.5rem 0;
+}
+
+/* Shared area index for Echomail and Packet Bulletins. */
+.cm-fido-netmail .cm-fido-area-index {
+    --area-count-width: 5rem;
+    --area-detail-width: 10rem;
+    margin: 1rem 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.95rem;
+}
+
+.cm-fido-area-index-heading,
+.cm-fido-area-index-row {
+    border-bottom: 1px solid #d9e0e7;
+}
+
+.cm-fido-area-index-heading {
+    color: #56616d;
+    font-size: 0.85rem;
+    font-weight: 650;
+}
+
+.cm-fido-area-index-echo > li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--area-detail-width);
+    align-items: center;
+}
+
+.cm-fido-area-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) repeat(2, var(--area-count-width));
+    align-items: center;
+    column-gap: 0.75rem;
+    padding: 0.3rem 0.75rem;
+}
+
+.cm-fido-area-index-bulletins .cm-fido-area-columns {
+    grid-template-columns: minmax(0, 1fr) repeat(2, var(--area-count-width)) var(--area-detail-width);
+}
+
+.cm-fido-area-index-heading .cm-fido-area-columns > :nth-child(2),
+.cm-fido-area-index-heading .cm-fido-area-columns > :nth-child(3),
+.cm-fido-area-count {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.cm-fido-area-posting-heading,
+.cm-fido-area-index .cm-fido-echo-subscription {
+    justify-self: end;
+    margin: 0;
+    padding: 0.125rem 0.75rem;
+}
+
+.cm-fido-area-index .cm-fido-echo-subscription button {
+    min-height: 2.75rem;
+    padding: 0.25rem 0.65rem;
+    font-size: 0.85rem;
+    line-height: 1.2;
+}
+
+.cm-fido-netmail .cm-fido-area-link {
+    box-sizing: border-box;
+    min-height: 3rem;
+    color: #283644;
+    text-decoration: none;
+}
+
+.cm-fido-netmail .cm-fido-area-link:hover,
+.cm-fido-netmail .cm-fido-area-link:focus-visible {
+    background: #f2f7fc;
+}
+
+.cm-fido-area-link:focus-visible {
+    outline: 2px solid #174e86;
+    outline-offset: -2px;
+}
+
+.cm-fido-area-title {
+    color: #174e86;
+    text-decoration: underline;
+    text-underline-offset: 0.13em;
+}
+
+.cm-fido-area-unread .cm-fido-area-title,
+.cm-fido-area-unread .cm-fido-area-unread-count {
+    font-weight: 700;
+}
+
+.cm-fido-area-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.cm-fido-area-detail {
+    display: block;
+}
+
+.cm-fido-area-detail,
+.cm-fido-area-latest {
+    color: #56616d;
+    font-size: 0.85rem;
+}
+
+.cm-fido-area-count-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+@media (max-width: 700px) {
+    .cm-fido-area-index .cm-fido-area-index-heading {
+        display: none;
+    }
+
+    .cm-fido-area-index-echo .cm-fido-area-index-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .cm-fido-area-index .cm-fido-area-link {
+        grid-template-columns: minmax(0, 1fr) auto;
+        row-gap: 0.2rem;
+        padding-block: 0.45rem;
+    }
+
+    .cm-fido-area-index-echo .cm-fido-area-link {
+        grid-area: 1 / 1;
+        grid-template-rows: auto minmax(2.75rem, auto);
+    }
+
+    .cm-fido-area-index-echo .cm-fido-echo-subscription {
+        grid-area: 1 / 1;
+        align-self: end;
+        margin-bottom: 0.325rem;
+    }
+
+    .cm-fido-area-total {
+        grid-column: 1;
+        text-align: left;
+    }
+
+    .cm-fido-area-latest {
+        grid-column: 2;
+        text-align: right;
+    }
+
+    .cm-fido-area-count-label {
+        position: static;
+        width: auto;
+        height: auto;
+        overflow: visible;
+        clip-path: none;
+        font-size: 0.8rem;
+    }
+
+    .cm-fido-area-latest .cm-fido-area-count-label {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
 }
 
 .cm-fido-echomail .cm-fido-echo-view-mode {

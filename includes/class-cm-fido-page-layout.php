@@ -65,6 +65,68 @@ final class CM_FIDO_Page_Layout
         <?php
     }
 
+    public static function area_list_header(bool $echomail): void
+    {
+        ?>
+        <li class="cm-fido-area-index-heading" aria-hidden="true">
+            <div class="cm-fido-area-columns">
+                <span><?php esc_html_e('Area', 'cm-fido'); ?></span>
+                <span><?php esc_html_e('Unread', 'cm-fido'); ?></span>
+                <span><?php esc_html_e('Total', 'cm-fido'); ?></span>
+                <?php if (!$echomail) : ?>
+                    <span><?php esc_html_e('Latest bulletin', 'cm-fido'); ?></span>
+                <?php endif; ?>
+            </div>
+            <?php if ($echomail) : ?>
+                <span class="cm-fido-area-posting-heading"><?php esc_html_e('Posting', 'cm-fido'); ?></span>
+            <?php endif; ?>
+        </li>
+        <?php
+    }
+
+    public static function area_list_link(
+        string $url,
+        string $tag,
+        string $title,
+        int $unread,
+        int $total,
+        ?string $latest = null,
+        bool $moderated = false,
+        string $description = ''
+    ): void {
+        $title = trim($title) ?: $tag;
+        ?>
+        <a class="cm-fido-area-link cm-fido-area-columns<?php echo $unread > 0 ? ' cm-fido-area-unread' : ''; ?>" href="<?php echo esc_url($url); ?>">
+            <span class="cm-fido-area-name">
+                <span class="cm-fido-area-title"><?php echo esc_html($title); ?></span>
+                <?php if ($moderated) : ?>
+                    <span class="cm-fido-mail-badge cm-fido-mail-badge-neutral"><?php esc_html_e('Moderated', 'cm-fido'); ?></span>
+                <?php endif; ?>
+                <?php if (strcasecmp($title, $tag) !== 0) : ?>
+                    <span class="cm-fido-area-detail"><?php echo esc_html($tag); ?></span>
+                <?php endif; ?>
+                <?php if ($description !== '') : ?>
+                    <span class="cm-fido-area-detail"><?php echo esc_html($description); ?></span>
+                <?php endif; ?>
+            </span>
+            <span class="cm-fido-area-count cm-fido-area-unread-count">
+                <span class="cm-fido-area-count-label"><?php esc_html_e('Unread', 'cm-fido'); ?></span>
+                <?php echo esc_html(number_format_i18n($unread)); ?>
+            </span>
+            <span class="cm-fido-area-count cm-fido-area-total">
+                <span class="cm-fido-area-count-label"><?php esc_html_e('Total', 'cm-fido'); ?></span>
+                <?php echo esc_html(number_format_i18n($total)); ?>
+            </span>
+            <?php if ($latest !== null) : ?>
+                <span class="cm-fido-area-latest">
+                    <span class="cm-fido-area-count-label"><?php esc_html_e('Latest bulletin', 'cm-fido'); ?></span>
+                    <?php echo esc_html($latest !== '' ? $latest : __('No messages yet', 'cm-fido')); ?>
+                </span>
+            <?php endif; ?>
+        </a>
+        <?php
+    }
+
     public static function message_navigation(?string $previous_url, ?string $next_url): void
     {
         echo '<nav class="cm-fido-echo-message-navigation" aria-label="' . esc_attr__('Message navigation', 'cm-fido') . '">';
