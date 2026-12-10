@@ -20,6 +20,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
     private $prepareIncoming;
     private $abandonIncoming;
     private array $pollDeferrals = [];
+    private bool $queueBatchErrorLogged = false;
     private array $manualPolls = [];
     private array $beaconPolls = [];
     private array $beaconCooldown = [];
@@ -140,7 +141,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
     }
 
     /** Check the independent forwarding and reverse poll schedules. */
-    public function tick(array $routes, CM_FIDO_AX25_Link_Engine $links, array $peerCalls, callable $sendFrame, array $terminalPeers = [], ?callable $hasInboundConversation = null): void
+    public function tick(array $routes, CM_FIDO_AX25_Link_Engine $links, array $peerCalls, callable $sendFrame, array $terminalPeers = [], ?callable $hasInboundConversation = null, bool $batchQueueLookup = false): void
     {
         foreach (array_keys($this->disconnectWhenIdle) as $peer) {
             if (!isset($this->netrom[$peer]) && !isset($terminalPeers[$peer]) && $links->disconnectPeer($peer, $sendFrame, $this->log)) {
@@ -155,6 +156,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
             }
         }
         $this->beaconPolls = array_filter($this->beaconPolls, static fn(int $expires): bool => $expires > $now);
+        $queueBatchChecked = false;
+        $queuedPartners = null;
         foreach ($routes as $route) {
             if (!is_array($route) || empty($route['enabled'])) {
                 continue;
@@ -186,9 +189,15 @@ final class CM_FIDO_AX25_FBB_Forwarder
             $forwardDue = $manual || $now - (int) ($last['forward'] ?? 0) >= $interval;
             $reverseDue = (!empty($route['request_reverse']) || strpos($script['types'], 'R') !== false)
                 && ($manual || $beaconPoll || $now - (int) ($last['reverse'] ?? 0) >= $reverseInterval);
-            $message = $forwardDue || !empty($route['send_new_without_poll'])
-                ? $this->nextMessage($routePeer, $route, $routes, $peer)
-                : null;
+            $lookForMail = $forwardDue || !empty($route['send_new_without_poll']);
+            if ($batchQueueLookup && $lookForMail && !$forwardDue && !$reverseDue) {
+                if (!$queueBatchChecked) {
+                    $queuedPartners = $this->queuedImmediatePartners($routes);
+                    $queueBatchChecked = true;
+                }
+                $lookForMail = $queuedPartners === null || isset($queuedPartners[$routePeer]);
+            }
+            $message = $lookForMail ? $this->nextMessage($routePeer, $route, $routes, $peer) : null;
             if (!$forwardDue && !$reverseDue && !$message) {
                 continue;
             }
@@ -944,6 +953,53 @@ final class CM_FIDO_AX25_FBB_Forwarder
             }
         }
         return null;
+    }
+
+    /** Find possible work only for this pass. A null result keeps the original lookups. */
+    private function queuedImmediatePartners(array $routes): ?array
+    {
+        global $wpdb;
+        if (!class_exists('CM_FIDO_Packet_Bulletins')) {
+            return null;
+        }
+
+        $partners = [];
+        foreach ($routes as $route) {
+            if (empty($route['enabled']) || empty($route['fbb_blocked']) || empty($route['send_new_without_poll'])) {
+                continue;
+            }
+            $call = strtoupper(trim((string) ($route['callsign'] ?? '')));
+            if ($call !== '') {
+                $partners[$call] = true;
+            }
+        }
+        if ($partners === []) {
+            return [];
+        }
+
+        $calls = array_keys($partners);
+        $placeholders = implode(',', array_fill(0, count($calls), '%s'));
+        $outgoing = CM_FIDO_Packet_Bulletins::outgoing_table();
+        $deliveries = CM_FIDO_Packet_Bulletins::bulletin_deliveries_table();
+        // Keep this a superset of the existing selector, including per-peer
+        // bulletin deliveries. Authorization, routing and claims run there.
+        $rows = $wpdb->get_col($wpdb->prepare(
+            "SELECT route_peer FROM {$outgoing}
+             WHERE route_peer IN ({$placeholders}) AND state='ready_route' AND message_type IN ('P','T')
+             UNION
+             SELECT route_peer FROM {$deliveries}
+             WHERE route_peer IN ({$placeholders}) AND state='ready_route'",
+            array_merge($calls, $calls)
+        ));
+        if (!is_array($rows) || $wpdb->last_error !== '') {
+            if (!$this->queueBatchErrorLogged) {
+                ($this->log)(['event' => 'packet_fbb_queue_batch_lookup_failed', 'fallback' => 'per_partner']);
+                $this->queueBatchErrorLogged = true;
+            }
+            return null;
+        }
+        $this->queueBatchErrorLogged = false;
+        return array_fill_keys(array_map('strtoupper', $rows), true);
     }
 
     private function nextMessage(string $peer, array $route, array $configuredRoutes, string $transportPeer)

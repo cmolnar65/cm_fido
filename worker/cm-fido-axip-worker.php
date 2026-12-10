@@ -1134,6 +1134,7 @@ function cm_fido_axip_run(array $options): int
     $nodes_cycle_queue = [];
     $nodes_cycle_index = 0;
     $nodes_route_revision = $route_engine->revision();
+    $batch_queue_lookup = getenv('CM_FIDO_AXIP_BATCH_QUEUE_LOOKUP') !== '0';
     cm_fido_axip_log([
         'event' => 'listener_started',
         'source_admission' => $config['admission'],
@@ -1144,6 +1145,7 @@ function cm_fido_axip_run(array $options): int
         'tcp_listener_ports' => $tcp->listenerPorts(),
         'enabled_raw_maps' => array_keys(array_filter($peers, static fn(array $peer): bool => $peer['raw'])),
         'raw_ip_listening' => $raw_listener !== null,
+        'batch_queue_lookup' => $batch_queue_lookup,
         'queue' => $spool,
     ], $log_path, $options['syslog']);
 
@@ -1785,7 +1787,8 @@ function cm_fido_axip_run(array $options): int
                 $peer_calls,
                 $send_link_frame,
                 ($terminal_bridge !== null ? $terminal_bridge->reservedPeers() : []) + $unavailable_tcp + $inbound_forwarding + $netrom_inbound->peers(),
-                [$fbb_receiver, 'hasActiveConversation']
+                [$fbb_receiver, 'hasActiveConversation'],
+                $batch_queue_lookup
             );
         }
         if ($transit !== null) {

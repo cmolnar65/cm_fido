@@ -232,6 +232,24 @@ Save the settings in WordPress first. Restart only the installed services that u
 | **Packet BBS Forwarding** — partner routing, NET/ROM mailbox mode, or schedules | Port 1 re-reads forwarding routes about once a minute. If the worker continues to use old settings, restart `cm-fido-axip` when Port 1 is idle so it reloads the saved values. |
 | **Echomail Areas** or **Packet Users** — area or moderation settings, callsign approvals, and user permissions | No listener restart for routine edits. Reconnect a terminal session after changing its account link or sign-in identity. |
 
+### Disable the AX/IP batched forwarding queue lookup
+
+AX/IP checks for immediate outbound work in one batch per scheduler pass by
+default. Due polls and final message selection still use the existing logic.
+If you need to return to per-partner lookups, add this to the existing drop-ins
+using `sudo systemctl edit cm-fido-axip.service`:
+
+```ini
+[Service]
+Environment=CM_FIDO_AXIP_BATCH_QUEUE_LOOKUP=0
+```
+
+Run `sudo systemctl daemon-reload` and restart `cm-fido-axip` when Port 1 is
+idle. Verify `"batch_queue_lookup":false` in the next `listener_started` event.
+To re-enable batching, remove that environment line or set it to `1`, then
+reload and restart again. A failed batch query automatically falls back to
+per-partner lookups for that pass. These changes require no database migration.
+
 When turning **Enable Amateur Radio Packet Mail** off, stop and disable the installed packet services, including `cm-fido-ssh` if configured. When turning it back on, save the packet configuration and use `systemctl enable --now` for the services you use, as shown above.
 
 For example, after saving a shared packet station change:
