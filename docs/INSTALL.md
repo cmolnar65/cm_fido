@@ -232,50 +232,10 @@ Save the settings in WordPress first. Restart only the installed services that u
 | **Packet BBS Forwarding** — partner routing, NET/ROM mailbox mode, or schedules | Port 1 re-reads forwarding routes about once a minute. If the worker continues to use old settings, restart `cm-fido-axip` when Port 1 is idle so it reloads the saved values. |
 | **Echomail Areas** or **Packet Users** — area or moderation settings, callsign approvals, and user permissions | No listener restart for routine edits. Reconnect a terminal session after changing its account link or sign-in identity. |
 
-### Disable the AX/IP batched forwarding queue lookup
+### AX/IP efficiency rollback switches
 
-AX/IP checks for immediate outbound work in one batch per scheduler pass by
-default. Due polls and final message selection still use the existing logic.
-If you need to return to per-partner lookups, add this to the existing drop-ins
-using `sudo systemctl edit cm-fido-axip.service`:
-
-```ini
-[Service]
-Environment=CM_FIDO_AXIP_BATCH_QUEUE_LOOKUP=0
-```
-
-Run `sudo systemctl daemon-reload` and restart `cm-fido-axip` when Port 1 is
-idle. Verify `"batch_queue_lookup":false` in the next `listener_started` event.
-To re-enable batching, remove that environment line or set it to `1`, then
-reload and restart again. A failed batch query automatically falls back to
-per-partner lookups for that pass. These changes require no database migration.
-
-### AX/IP queued retry backoff and NODES pacing
-
-Queued mail that triggers an automatic retry after a failure waits 30 seconds,
-doubling on successive failures up to five minutes. Due scheduled polls,
-manual polls and Mail For reverse pickup can still run during this delay.
-The worker logs `packet_fbb_queued_retry_backoff` when it schedules a delay.
-
-Each eligible MAP has its own NODES snapshot position and retry deadline.
-A failed send waits 60 seconds for that MAP while other eligible MAPs keep
-their turns. Port 1 still attempts no more than one paced NODES fragment every
-10 seconds. A route change schedules a fresh snapshot after the current one.
-
-Both features default on. Disable either independently by adding its line with
-`sudo systemctl edit cm-fido-axip.service`:
-
-```ini
-[Service]
-Environment=CM_FIDO_AXIP_QUEUED_RETRY_BACKOFF=0
-Environment=CM_FIDO_AXIP_INDEPENDENT_NODES_PACING=0
-```
-
-Run `sudo systemctl daemon-reload` and restart `cm-fido-axip` when Port 1 is
-idle. Check the next `listener_started` event for `queued_retry_backoff` and
-`independent_nodes_pacing`. A false value selects the previous behavior for
-that feature. Remove the line or set it to `1` to re-enable it after restart.
-Neither feature requires a database migration.
+The [AX/IP rollback guide](AXIP-Rollback.md) lists the systemd switches for
+batched queue lookup, queued retry backoff, and independent NODES pacing.
 
 When turning **Enable Amateur Radio Packet Mail** off, stop and disable the installed packet services, including `cm-fido-ssh` if configured. When turning it back on, save the packet configuration and use `systemctl enable --now` for the services you use, as shown above.
 
