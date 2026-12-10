@@ -72,7 +72,7 @@ If the station operator enables UNPROTO transmission, `UNPROTO 4` uses Port 4's 
 
 After signing in, enter `CHAT` at the node prompt to join **General**, or enter a topic directly, such as `CHAT Colorado`. An imported BPQ account accepted by the station or a linked WordPress terminal account can use chat. An SSH guest session must sign in through an authenticated entry point before using chat.
 
-At the `CHAT>` prompt, type a message and press Enter to send it to the current topic. New messages can arrive while you wait at the prompt. Signed-in WordPress users share the conversation at `/cm-fido/packet/chat/` and can scroll up to read earlier messages.
+At the `CHAT>` prompt, type a message and press Enter to send it to the current topic. New messages can arrive while you wait at the prompt. Signed-in WordPress users share the conversation at `/cm-fido/packet/chat/` and can scroll up to read earlier messages. The web Chat page leaves Chat after 15 minutes without caller input. Background polling and incoming messages do not extend that timer. Select **Rejoin Chat** to return without signing into WordPress again.
 
 | Command | Action |
 | --- | --- |

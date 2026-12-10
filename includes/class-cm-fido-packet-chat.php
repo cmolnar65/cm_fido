@@ -5,6 +5,8 @@ defined('ABSPATH') || exit;
 
 final class CM_FIDO_Packet_Chat
 {
+    private const WEB_IDLE_SECONDS = 900;
+    private const PRESENCE_SECONDS = 60;
     private const SCHEMA = 'cm_fido_packet_chat_schema';
     private const CLEANUP = 'cm_fido_packet_chat_cleanup';
 
@@ -162,12 +164,12 @@ final class CM_FIDO_Packet_Chat
         return (($profile['name'] ?? '') ?: $call) . ' ' . (($profile['qth'] ?? '') ?: '-');
     }
 
-    public static function touch(string $session, string $actor, string $label, string $topic, string $remoteNode = '', string $remoteIdentity = ''): bool
+    public static function touch(string $session, string $actor, string $label, string $topic, string $remoteNode = '', string $remoteIdentity = '', ?int $seen = null): bool
     {
         global $wpdb;
         return $wpdb->replace(self::table('sessions'), [
             'session_id' => $session, 'actor' => $actor, 'label' => $label, 'topic' => $topic,
-            'remote_node' => $remoteNode, 'remote_identity' => $remoteIdentity, 'seen' => time(),
+            'remote_node' => $remoteNode, 'remote_identity' => $remoteIdentity, 'seen' => $seen ?? time(),
         ], ['%s', '%s', '%s', '%s', '%s', '%s', '%d']) !== false;
     }
 
@@ -187,7 +189,7 @@ final class CM_FIDO_Packet_Chat
             "SELECT DISTINCT s.topic, s.label, s.actor, s.remote_node, s.remote_identity, p.name, p.qth
              FROM $sessions s LEFT JOIN $profiles p ON p.actor = s.actor
              WHERE s.seen >= %d$local ORDER BY s.topic, s.label LIMIT 500",
-            time() - 60
+            time() - self::PRESENCE_SECONDS
         ), ARRAY_A) ?: [];
     }
 
@@ -262,8 +264,25 @@ final class CM_FIDO_Packet_Chat
         $profile = CM_FIDO_Packet_Users::terminal_profile((int) $user->ID);
         $label = $profile ? (string) $profile->callsign : self::label($user->display_name . ' (Web)');
         $session = hash('sha256', $user->ID . ':' . wp_get_session_token() . ':' . $tab);
+        if (self::post('leave') === '1') {
+            self::leave($session);
+            wp_send_json_success();
+        }
+        $idle = self::post('idle_seconds');
+        if (!preg_match('/^[0-9]{1,5}$/D', $idle)) {
+            self::leave($session);
+            wp_send_json_error(__('Reload the page to rejoin Chat.', 'cm-fido'), 400);
+        }
+        if ((int) $idle >= self::WEB_IDLE_SECONDS) {
+            self::leave($session);
+            wp_send_json_error(__('Chat disconnected after 15 minutes of inactivity.', 'cm-fido'), 409);
+        }
+
         $actor = self::actor((int) $user->ID);
-        if (!self::touch($session, $actor, $label, $topic)) {
+        // If the browser stops polling just before timeout, let the existing
+        // presence lease expire at the idle deadline instead of a minute later.
+        $seen = time() - max(0, (int) $idle - self::WEB_IDLE_SECONDS + self::PRESENCE_SECONDS + 1);
+        if (!self::touch($session, $actor, $label, $topic, '', '', $seen)) {
             wp_send_json_error(__('Chat is temporarily unavailable.', 'cm-fido'), 503);
         }
         if (self::post('send') === '1') {
@@ -311,7 +330,8 @@ final class CM_FIDO_Packet_Chat
             <?php if ($enabled): ?>
             <section data-packet-chat data-url="<?php echo esc_url(admin_url('admin-ajax.php')); ?>"
                 data-nonce="<?php echo esc_attr(wp_create_nonce('cm_fido_packet_chat')); ?>"
-                data-tab="<?php echo esc_attr(bin2hex(random_bytes(16))); ?>">
+                data-tab="<?php echo esc_attr(bin2hex(random_bytes(16))); ?>"
+                data-idle-seconds="<?php echo esc_attr((string) self::WEB_IDLE_SECONDS); ?>">
                 <form data-topic-form>
                     <label><?php esc_html_e('Topic', 'cm-fido'); ?>
                         <input name="topic" value="General" maxlength="32" list="cm-fido-chat-topics" required>
@@ -321,6 +341,7 @@ final class CM_FIDO_Packet_Chat
                 </form>
                 <h2 id="cm-fido-chat-topic-heading" data-topic-heading>General</h2>
                 <p data-chat-status role="status"></p>
+                <button type="button" data-chat-rejoin hidden><?php esc_html_e('Rejoin Chat', 'cm-fido'); ?></button>
                 <ul class="cm-fido-chat-conversation" data-messages role="log" aria-labelledby="cm-fido-chat-topic-heading" tabindex="0"></ul>
                 <details data-chat-links>
                     <summary><?php esc_html_e('Chat links', 'cm-fido'); ?></summary>

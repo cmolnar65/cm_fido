@@ -12,6 +12,12 @@
     const linkList = chat.querySelector('[data-chat-link-list]');
     const topics = chat.querySelector('datalist');
     const heading = chat.querySelector('[data-topic-heading]');
+    const rejoin = chat.querySelector('[data-chat-rejoin]');
+    const submitButtons = [topicForm, messageForm].map(form => form.querySelector('button'));
+    const idleLimit = Number(chat.dataset.idleSeconds) * 1000;
+    let lastInput = Date.now();
+    let disconnected = false;
+    let leavePending = false;
     let topic = 'general';
     let after = '0';
     let recent = true;
@@ -24,11 +30,63 @@
         parent.append(item);
     }
 
+    function setControls() {
+        submitButtons.forEach(button => { button.disabled = busy || disconnected; });
+        message.disabled = disconnected;
+        recipient.disabled = disconnected;
+        topicForm.elements.topic.disabled = disconnected;
+        rejoin.hidden = !disconnected;
+        rejoin.disabled = busy || leavePending;
+    }
+
+    function recordInput(event) {
+        if (!event.isTrusted || disconnected) return;
+        if (Date.now() - lastInput >= idleLimit) {
+            disconnectIdle();
+            return;
+        }
+        lastInput = Date.now();
+    }
+
+    async function releasePresence() {
+        if (busy || !leavePending) return;
+        busy = true;
+        setControls();
+        try {
+            const params = new URLSearchParams({
+                action: 'cm_fido_packet_chat',
+                _ajax_nonce: chat.dataset.nonce,
+                tab: chat.dataset.tab,
+                topic,
+                leave: '1',
+            });
+            await fetch(chat.dataset.url, { method: 'POST', body: params, credentials: 'same-origin',
+                signal: AbortSignal.timeout(10000) });
+        } catch {
+            // The server lease expires even if the leave request cannot arrive.
+        } finally {
+            leavePending = busy = false;
+            setControls();
+        }
+    }
+
+    function disconnectIdle() {
+        disconnected = leavePending = true;
+        status.textContent = 'Chat disconnected after 15 minutes of inactivity.';
+        setControls();
+        releasePresence();
+    }
+
     async function refresh({ body, nextTopic } = {}) {
+        if (disconnected) return;
+        const idle = Date.now() - lastInput;
+        if (idle >= idleLimit) {
+            disconnectIdle();
+            return;
+        }
         if (busy) return;
         busy = true;
-        const submitButtons = [topicForm, messageForm].map(form => form.querySelector('button'));
-        submitButtons.forEach(button => { button.disabled = true; });
+        setControls();
         const submitting = body !== undefined || nextTopic !== undefined;
         const changing = nextTopic !== undefined && nextTopic !== topic;
         if (submitting) submissionError = '';
@@ -38,6 +96,7 @@
                 action: 'cm_fido_packet_chat',
                 _ajax_nonce: chat.dataset.nonce,
                 tab: chat.dataset.tab,
+                idle_seconds: String(Math.floor(idle / 1000)),
                 topic: requestedTopic,
                 after: changing ? '0' : after,
                 recent: recent || changing ? '1' : '0',
@@ -47,8 +106,14 @@
                 params.set('body', body);
                 params.set('recipient', recipient.value);
             }
-            const reply = await fetch(chat.dataset.url, { method: 'POST', body: params, credentials: 'same-origin' });
+            const reply = await fetch(chat.dataset.url, { method: 'POST', body: params, credentials: 'same-origin',
+                signal: AbortSignal.timeout(10000) });
             const result = await reply.json();
+            if (disconnected) return;
+            if (reply.status === 409) {
+                disconnectIdle();
+                return;
+            }
             if (!result.success) throw new Error(result.data || 'Chat is unavailable. Reload to sign in again.');
             if (changing) {
                 messages.replaceChildren();
@@ -97,15 +162,26 @@
             recent = false;
             status.textContent = submissionError;
         } catch (error) {
+            if (disconnected) return;
             const notice = error instanceof SyntaxError ? 'Chat is unavailable. Reload to sign in again.' : error.message;
             if (submitting) submissionError = notice;
             status.textContent = notice;
         } finally {
             busy = false;
-            submitButtons.forEach(button => { button.disabled = false; });
+            setControls();
+            if (leavePending) releasePresence();
         }
     }
 
+    chat.addEventListener('keydown', recordInput);
+    chat.addEventListener('click', recordInput);
+    rejoin.addEventListener('click', () => {
+        if (!disconnected || busy || leavePending) return;
+        disconnected = false;
+        lastInput = Date.now();
+        submissionError = '';
+        refresh();
+    });
     topicForm.addEventListener('submit', event => {
         event.preventDefault();
         refresh({ nextTopic: topicForm.elements.topic.value.trim().toLowerCase() });
