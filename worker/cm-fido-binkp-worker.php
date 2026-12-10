@@ -28,7 +28,6 @@ const CM_FIDO_BINKP_COMMAND_BIT = 0x8000;
 const CM_FIDO_BINKP_MAX_FRAME = 32767;
 const CM_FIDO_BINKP_MAX_INBOUND_FILE = 10485760;
 const CM_FIDO_BINKP_MAX_SESSION_BYTES = 26214400;
-const CM_FIDO_BINKP_MAX_SESSION_FILES = 10;
 const CM_FIDO_BINKP_MAX_PACKET_MESSAGES = 2000;
 const CM_FIDO_BINKP_MAX_BUNDLE_PACKETS = 100;
 const CM_FIDO_BINKP_MAX_SESSION_EXPANDED_BYTES = 104857600;
@@ -221,7 +220,8 @@ function cm_fido_binkp_load_system(array $options): array
         cm_fido_binkp_fail('WordPress did not load its Options API.');
     }
 
-    $settings = get_option('cm_fido_settings', []);
+    require_once dirname(__DIR__) . '/includes/class-cm-fido-settings.php';
+    $settings = get_option(CM_FIDO_Settings::OPTION_NAME, []);
     if (!is_array($settings)) {
         $settings = [];
     }
@@ -301,6 +301,8 @@ function cm_fido_binkp_load_system(array $options): array
         'ndl' => cm_fido_binkp_clean_text((string) ($settings['ndl_capabilities'] ?? '115200,TCP,BINKP'), 120),
         'phn' => cm_fido_binkp_clean_text((string) ($settings['binkp_phn'] ?? ''), 120),
         'port' => $port,
+        'session_files' => CM_FIDO_Settings::validate_binkp_session_files($settings['binkp_session_files'] ?? null)
+            ?: CM_FIDO_Settings::DEFAULT_BINKP_SESSION_FILES,
         'version' => $version,
         'timezone' => function_exists('wp_timezone_string') ? (string) wp_timezone_string() : 'UTC',
     ];
@@ -927,7 +929,7 @@ function cm_fido_binkp_claim_outbound_packets(array $remote_akas, array $system,
         'timezone' => (string) ($system['timezone'] ?? 'UTC'),
     ];
     foreach ($groups as $transport => $group_rows) {
-        if (count($packets) >= CM_FIDO_BINKP_MAX_SESSION_FILES) {
+        if (count($packets) >= $system['session_files']) {
             break;
         }
         $messages = [];
@@ -1097,8 +1099,8 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
                 $reason = 'Resumed or partial packet transfers are not supported.';
             } elseif ($offer['size'] < 60 || $offer['size'] > CM_FIDO_BINKP_MAX_INBOUND_FILE) {
                 $reason = 'Packet file is empty, too short, or over the 10 MiB per-file limit.';
-            } elseif (count($files) >= CM_FIDO_BINKP_MAX_SESSION_FILES) {
-                $reason = 'The 10-file per-session limit has been reached.';
+            } elseif (count($files) >= $system['session_files']) {
+                $reason = sprintf('The %d-file per-session limit has been reached.', $system['session_files']);
             } elseif ($session_bytes + $offer['size'] > CM_FIDO_BINKP_MAX_SESSION_BYTES) {
                 $reason = 'The 25 MiB per-session receive limit has been reached.';
             }

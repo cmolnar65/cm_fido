@@ -17,6 +17,8 @@ final class CM_FIDO_Settings
     const ROUTES_OPTION_NAME = 'cm_fido_routes';
     const MAPPINGS_OPTION_NAME = 'cm_fido_user_mappings';
     const OPTION_GROUP = 'cm_fido_settings_group';
+    const DEFAULT_BINKP_SESSION_FILES = 10;
+    const MAX_BINKP_SESSION_FILES = 100;
     const PAGE_SLUG = 'cm-fido-settings';
     private static string $admin_page_hook = '';
     private const POLL_CRON_HOOK = 'cm_fido_scheduled_binkp_poll';
@@ -59,6 +61,7 @@ final class CM_FIDO_Settings
             'location_country' => '',
             'binkp_hostname' => '',
             'binkp_port' => 24554,
+            'binkp_session_files' => self::DEFAULT_BINKP_SESSION_FILES,
             'receive_directory' => '/var/lib/cm-fido/inbound',
             'accept_unauthenticated_netmail' => 0,
             'enable_packet_mail' => 0,
@@ -165,6 +168,7 @@ final class CM_FIDO_Settings
         );
         self::add_field('binkp_hostname', __('Inbound BinkP hostname', 'cm-fido'), 'text', 'cm_fido_binkp', 253);
         self::add_field('binkp_port', __('Inbound BinkP port', 'cm-fido'), 'number', 'cm_fido_binkp');
+        self::add_field('binkp_session_files', __('BinkP files per session', 'cm-fido'), 'binkp-session-files', 'cm_fido_binkp');
         self::add_field('receive_directory', __('Inbound packet directory', 'cm-fido'), 'path', 'cm_fido_binkp', 500);
         self::add_field('accept_unauthenticated_netmail', __('Accept unauthenticated netmail', 'cm-fido'), 'checkbox', 'cm_fido_binkp');
         self::add_field('binkp_phn', __('PHN contact value (optional)', 'cm-fido'), 'text', 'cm_fido_binkp', 120);
@@ -312,6 +316,14 @@ final class CM_FIDO_Settings
         return $clean;
     }
 
+    /** @return int|false A valid file limit, or false for invalid input. */
+    public static function validate_binkp_session_files($value)
+    {
+        return filter_var($value, FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 1, 'max_range' => self::MAX_BINKP_SESSION_FILES],
+        ]);
+    }
+
     private static function sanitize_binkp(array $input, array $clean): array
     {
         $accept_unauthenticated_netmail = $input['accept_unauthenticated_netmail'] ?? null;
@@ -332,6 +344,13 @@ final class CM_FIDO_Settings
             $clean['binkp_port'] = (int) $port;
         } else {
             add_settings_error(self::OPTION_NAME, 'invalid_binkp_port', __('BinkP port must be between 1 and 65535; the previous value was kept.', 'cm-fido'));
+        }
+
+        $session_files = self::validate_binkp_session_files($input['binkp_session_files'] ?? $clean['binkp_session_files']);
+        if ($session_files !== false) {
+            $clean['binkp_session_files'] = $session_files;
+        } else {
+            add_settings_error(self::OPTION_NAME, 'invalid_binkp_session_files', __('BinkP files per session must be a whole number from 1 to 100. The previous value was kept.', 'cm-fido'));
         }
 
         $raw_receive_directory = $input['receive_directory'] ?? $clean['receive_directory'];
@@ -478,6 +497,22 @@ final class CM_FIDO_Settings
             echo '<p class="description">' . esc_html(strpos($key, 'ftn_') === 0
                 ? __('Use 0 to leave this limit unset. A message is kept if either configured limit protects it.', 'cm-fido')
                 : __('Use 0 to leave the existing file cleanup policy in effect.', 'cm-fido')) . '</p>';
+            return;
+        }
+
+        if ($args['type'] === 'binkp-session-files') {
+            printf(
+                '<input id="%1$s" name="%2$s" type="number" class="small-text" min="1" max="%3$d" value="%4$d" required aria-describedby="%1$s-description" />',
+                esc_attr($id),
+                esc_attr($name),
+                self::MAX_BINKP_SESSION_FILES,
+                (int) $value
+            );
+            printf(
+                '<p id="%1$s-description" class="description">%2$s</p>',
+                esc_attr($id),
+                esc_html__('Limits received files per session and packets per outbound batch. The default is 10. Byte limits still apply. Restart the BinkP listener after saving.', 'cm-fido')
+            );
             return;
         }
 

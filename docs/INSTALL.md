@@ -73,6 +73,8 @@ Use the copy commands for fresh installations. For upgrades with existing units,
 
 ### BinkP
 
+Under **General Settings → BinkP advertisement**, set **BinkP files per session** to a whole number from 1 to 100. The default is 10. This setting caps received files on both inbound calls and outbound polls, and also caps packets per outbound batch. The 10 MiB per-file and 25 MiB per-session receive limits still apply. Restart the listener after saving. Scheduled polls load the setting when they run.
+
 ```sh
 cd /var/www/wordpress/wp-content/plugins/cm-fido
 sudo cp worker/cm-fido-binkp.service /etc/systemd/system/cm-fido-binkp.service
@@ -220,7 +222,7 @@ Save the settings in WordPress first. Restart only the installed services that u
 
 | Configuration change | What to restart |
 | --- | --- |
-| **General Settings** — local FTN AKAs, BinkP port, inbound directory, BBS or sysop identity shown in the BinkP greeting, inbound authentication policy, or peer credentials used by the listener | `cm-fido-binkp`. The listener loads these values at startup. A port specified in its unit overrides the WordPress port. |
+| **General Settings** — local FTN AKAs, BinkP port, BinkP files per session, inbound directory, BBS or sysop identity shown in the BinkP greeting, inbound authentication policy, or peer credentials used by the listener | `cm-fido-binkp`. The listener loads these values at startup. A port specified in its unit overrides the WordPress port. |
 | **General Settings** — scheduled poll interval, outbound netmail routes, nodelist updates, recipient mappings, or BBS home page | No listener restart for these settings alone. WordPress uses them during requests or scheduled work. If the same save also changes inbound peer credentials, restart BinkP as above. |
 | **Packet Mail** — Port 1 listener ports, MAPs, NET/ROM or INP3 options, AX.25 timers, or raw-IP settings | `cm-fido-axip`. If you also change a port name or heard setting displayed by the terminals, restart `cm-fido-telnet` as well. |
 | **Packet Mail** — shared station callsign, alias, welcome or information text, port labels, or MHEARD on either port | Both `cm-fido-axip` and `cm-fido-telnet` if installed. They each load settings for their terminal entry points. |
