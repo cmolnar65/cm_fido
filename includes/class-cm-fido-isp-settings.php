@@ -1,0 +1,303 @@
+<?php
+declare(strict_types=1);
+
+defined('ABSPATH') || exit;
+
+final class CM_FIDO_ISP_Settings
+{
+    private const OPTION = 'cm_fido_isp_settings';
+    private const STATUS = 'cm_fido_isp_worker_status';
+    private const ACTION = 'cm_fido_save_isp_settings';
+
+    public static function init(): void
+    {
+        add_action('admin_post_' . self::ACTION, [self::class, 'save']);
+    }
+
+    public static function saved(): ?array
+    {
+        $settings = get_option(self::OPTION, null);
+        return is_array($settings) && array_key_exists('enabled', $settings) ? $settings : null;
+    }
+
+    public static function senderCalls(): array
+    {
+        $settings = self::saved();
+        if ($settings === null) {
+            $legacy = defined('CM_FIDO_ISP_SEND_CALLS') ? CM_FIDO_ISP_SEND_CALLS : [];
+            return is_array($legacy) ? $legacy : [];
+        }
+        return !empty($settings['enabled']) && !empty($settings['smtp']['enabled'])
+            ? (array) ($settings['send_calls'] ?? []) : [];
+    }
+
+    /** The worker reads one settings snapshot per invocation. */
+    public static function workerConfig(): array
+    {
+        $saved = self::saved();
+        if ($saved !== null) {
+            foreach (['pop', 'smtp'] as $direction) {
+                $saved[$direction]['password'] = self::decrypt((string) ($saved[$direction]['secret'] ?? ''));
+            }
+            $saved['smtp']['send_calls'] = (array) ($saved['send_calls'] ?? []);
+            return $saved;
+        }
+
+        $popHost = (string) getenv('ISP_POP_HOST');
+        $smtpHost = (string) getenv('ISP_SMTP_HOST');
+        return [
+            'enabled' => $popHost !== '' || $smtpHost !== '',
+            'pop' => [
+                'enabled' => $popHost !== '',
+                'host' => $popHost,
+                'port' => (string) getenv('ISP_POP_PORT'),
+                'user' => (string) getenv('ISP_POP_USER'),
+                'password' => (string) getenv('ISP_POP_PASSWORD'),
+                'recipient' => strtoupper(trim((string) getenv('ISP_POP_RECIPIENT'))),
+                'delete' => getenv('ISP_POP_DELETE') === '1',
+            ],
+            'smtp' => [
+                'enabled' => $smtpHost !== '',
+                'host' => $smtpHost,
+                'port' => (string) getenv('ISP_SMTP_PORT'),
+                'user' => (string) getenv('ISP_SMTP_USER'),
+                'password' => (string) getenv('ISP_SMTP_PASSWORD'),
+                'from' => (string) getenv('ISP_SMTP_FROM'),
+                'tls' => getenv('ISP_SMTP_TLS') ?: 'starttls',
+            ],
+        ];
+    }
+
+    public static function ready(string $direction, array $config): bool
+    {
+        if (!preg_match('/^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/iD', (string) ($config['host'] ?? ''))
+            || ($config['user'] ?? '') === '' || ($config['password'] ?? '') === ''
+            || self::port($direction, $config) === false) {
+            return false;
+        }
+        if ($direction === 'smtp') {
+            return CM_FIDO_ISP_Mail::address((string) ($config['from'] ?? ''))
+                && in_array($config['tls'] ?? '', ['starttls', 'implicit'], true)
+                && (!array_key_exists('send_calls', $config) || !empty($config['send_calls']));
+        }
+        $call = (string) ($config['recipient'] ?? '');
+        if (!self::validCall($call)) {
+            return false;
+        }
+        $recipient = CM_FIDO_Packet_Users::resolve_personal_recipient($call);
+        $profile = CM_FIDO_Packet_Users::terminal_profile((int) ($recipient['user_id'] ?? 0));
+        return ($recipient['status'] ?? '') === 'approved' && $profile
+            && !empty($profile->permit_email) && $call === $profile->callsign;
+    }
+
+    public static function port(string $direction, array $config): int|false
+    {
+        $value = (string) ($config['port'] ?? '');
+        if ($value === '') {
+            return $direction === 'pop' ? 995 : (($config['tls'] ?? '') === 'implicit' ? 465 : 587);
+        }
+        return filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]);
+    }
+
+    public static function recordRun(array $results): void
+    {
+        update_option(self::STATUS, ['time' => time(), 'results' => $results], false);
+    }
+
+    private static function key(): ?string
+    {
+        if (!function_exists('sodium_crypto_secretbox')) {
+            return null;
+        }
+        $salts = [];
+        foreach (['AUTH_KEY', 'SECURE_AUTH_KEY', 'AUTH_SALT', 'SECURE_AUTH_SALT'] as $name) {
+            if (!defined($name) || !is_string(constant($name)) || strlen(constant($name)) < 32) {
+                return null;
+            }
+            $salts[] = constant($name);
+        }
+        return hash_hkdf('sha256', implode("\0", $salts), SODIUM_CRYPTO_SECRETBOX_KEYBYTES, 'cm-fido-isp-v1');
+    }
+
+    private static function decrypt(string $secret): string
+    {
+        if ($secret === '') {
+            return '';
+        }
+        $key = self::key();
+        $encoded = base64_decode($secret, true);
+        if ($key === null || $encoded === false
+            || strlen($encoded) <= SODIUM_CRYPTO_SECRETBOX_NONCEBYTES + SODIUM_CRYPTO_SECRETBOX_MACBYTES) {
+            return '';
+        }
+        $nonce = substr($encoded, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+        $plain = sodium_crypto_secretbox_open(substr($encoded, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES), $nonce, $key);
+        return $plain === false ? '' : $plain;
+    }
+
+    private static function validCall(string $value): bool
+    {
+        return (bool) preg_match('/^[A-Z0-9]{1,6}(?:-(?:[1-9]|1[0-5]))?$/D', $value);
+    }
+
+    private static function field(array $data, string $key): string
+    {
+        return is_string($data[$key] ?? null) ? $data[$key] : '';
+    }
+
+    public static function save(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to manage ISP Mail.', 'cm-fido'), '', ['response' => 403]);
+        }
+        check_admin_referer(self::ACTION);
+        $input = wp_unslash($_POST);
+        $old = self::saved() ?? [];
+        $settings = ['enabled' => self::field($input, 'enabled') === '1', 'send_calls' => []];
+        foreach (['pop', 'smtp'] as $direction) {
+            $fields = is_array($input[$direction] ?? null) ? $input[$direction] : [];
+            $saved = [
+                'enabled' => self::field($fields, 'enabled') === '1',
+                'secret' => (string) ($old[$direction]['secret'] ?? ''),
+            ];
+            foreach (['host' => 253, 'port' => 5, 'user' => 254] as $name => $limit) {
+                $saved[$name] = substr(trim(sanitize_text_field(self::field($fields, $name))), 0, $limit);
+            }
+            $password = self::field($fields, 'password');
+            if (self::field($fields, 'clear_password') === '1') {
+                $saved['secret'] = '';
+            } elseif ($password !== '') {
+                $key = self::key();
+                if ($key === null || strlen($password) > 512 || preg_match('/[\x00-\x1F\x7F]/', $password)) {
+                    wp_die(esc_html__('ISP Mail settings were not saved. Password storage requires PHP sodium, stable WordPress keys and salts, and a single-line password of at most 512 bytes.', 'cm-fido'), '', ['response' => 400]);
+                }
+                $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+                $saved['secret'] = base64_encode($nonce . sodium_crypto_secretbox($password, $nonce, $key));
+            }
+            $settings[$direction] = $saved;
+        }
+
+        $pop = (array) ($input['pop'] ?? []);
+        $smtp = (array) ($input['smtp'] ?? []);
+        $settings['pop']['recipient'] = strtoupper(trim(self::field($pop, 'recipient')));
+        $settings['pop']['delete'] = self::field($pop, 'delete') === '1';
+        $settings['smtp']['from'] = sanitize_email(self::field($smtp, 'from'));
+        $settings['smtp']['tls'] = self::field($smtp, 'tls') === 'implicit' ? 'implicit' : 'starttls';
+        $calls = is_array($input['send_calls'] ?? null) ? $input['send_calls'] : [];
+        $settings['send_calls'] = array_values(array_unique(array_filter($calls,
+            static fn($call): bool => is_string($call) && self::validCall($call)
+        )));
+
+        if (!update_option(self::OPTION, $settings, false) && self::saved() !== $settings) {
+            wp_die(esc_html__('Could not save the ISP Mail settings.', 'cm-fido'), '', ['response' => 500]);
+        }
+        wp_safe_redirect(admin_url('admin.php?page=' . CM_FIDO_Packet_Mail_Settings::PAGE_SLUG . '&isp_saved=1#cm-fido-isp-mail'));
+        exit;
+    }
+
+    public static function render(): void
+    {
+        global $wpdb;
+        $saved = self::saved();
+        $table = $wpdb->prefix . 'cm_fido_packet_users';
+        $approved = (array) $wpdb->get_col(
+            "SELECT p.callsign FROM {$table} p INNER JOIN {$wpdb->users} u ON u.ID=p.user_id
+             WHERE p.approval_status='approved' AND p.permit_email=1 AND p.excluded=0
+             ORDER BY p.callsign"
+        );
+        $sendCalls = (array) ($saved['send_calls'] ?? []);
+        $status = (array) get_option(self::STATUS, []);
+        $labels = [
+            'disabled' => __('Disabled', 'cm-fido'),
+            'needs_configuration' => __('Needs configuration', 'cm-fido'),
+            'completed' => __('Completed', 'cm-fido'),
+            'delivery_errors' => __('Completed with delivery errors', 'cm-fido'),
+            'failed' => __('Failed. Check the ISP service journal.', 'cm-fido'),
+        ];
+        $directions = ['pop' => __('Incoming POP3S', 'cm-fido'), 'smtp' => __('Outgoing SMTP', 'cm-fido')];
+        $config = $saved !== null ? self::workerConfig() : [];
+        ?>
+        <details id="cm-fido-isp-mail" <?php if (isset($_GET['isp_saved'])) { echo 'open'; } ?>>
+            <summary><?php esc_html_e('ISP Mail', 'cm-fido'); ?></summary>
+            <?php if (isset($_GET['isp_saved'])) : ?>
+                <p><?php esc_html_e('ISP Mail settings saved.', 'cm-fido'); ?></p>
+            <?php endif; ?>
+            <?php if ($saved === null) : ?>
+                <p><?php esc_html_e('Until you save this card, any existing server environment configuration remains in use. Saving this card makes WordPress the source of ISP Mail settings.', 'cm-fido'); ?></p>
+            <?php endif; ?>
+            <?php if (!empty($status['time'])) : ?>
+                <p><?php echo esc_html(sprintf(__('Last worker run %s', 'cm-fido'), wp_date('Y-m-d H:i:s', (int) $status['time']))); ?></p>
+            <?php else : ?>
+                <p><?php esc_html_e('The ISP Mail worker has not reported a run. The server operator may need to install or start its timer.', 'cm-fido'); ?></p>
+            <?php endif; ?>
+            <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
+                <input type="hidden" name="action" value="<?php echo esc_attr(self::ACTION); ?>">
+                <?php wp_nonce_field(self::ACTION); ?>
+                <p><label><input type="checkbox" name="enabled" value="1" <?php checked(!empty($saved['enabled'])); ?>>
+                    <?php esc_html_e('Enable ISP Mail', 'cm-fido'); ?></label></p>
+                <?php foreach ($directions as $direction => $label) :
+                    $fields = $saved[$direction] ?? [];
+                    $result = $status['results'][$direction] ?? '';
+                    ?>
+                    <fieldset>
+                        <legend><strong><?php echo esc_html($label); ?></strong></legend>
+                        <p><label><input type="checkbox" name="<?php echo esc_attr($direction . '[enabled]'); ?>" value="1" <?php checked(!empty($fields['enabled'])); ?>>
+                            <?php echo esc_html(sprintf(__('Enable %s', 'cm-fido'), $label)); ?></label></p>
+                        <?php if (!empty($saved['enabled']) && !empty($fields['enabled']) && !self::ready($direction, $config[$direction])) : ?>
+                            <p><?php echo esc_html($labels['needs_configuration']); ?></p>
+                        <?php endif; ?>
+                        <?php if (isset($labels[$result])) : ?>
+                            <p><?php echo esc_html(sprintf(__('Last run result — %s', 'cm-fido'), $labels[$result])); ?></p>
+                        <?php endif; ?>
+                        <?php self::input($direction, 'host', __('Provider hostname', 'cm-fido'), $fields); ?>
+                        <?php self::input($direction, 'port', __('Provider port (blank uses the TLS default)', 'cm-fido'), $fields); ?>
+                        <?php self::input($direction, 'user', __('Provider account', 'cm-fido'), $fields); ?>
+                        <p><label><?php esc_html_e('Provider password (leave blank to keep saved password)', 'cm-fido'); ?>
+                            <input type="password" autocomplete="new-password" name="<?php echo esc_attr($direction . '[password]'); ?>"></label>
+                            <label><input type="checkbox" name="<?php echo esc_attr($direction . '[clear_password]'); ?>" value="1">
+                                <?php esc_html_e('Clear saved password', 'cm-fido'); ?></label></p>
+                        <?php if ($direction === 'pop') : ?>
+                            <p><label><?php esc_html_e('Approved packet recipient callsign', 'cm-fido'); ?>
+                                <select name="pop[recipient]">
+                                    <option value=""><?php esc_html_e('Select a callsign', 'cm-fido'); ?></option>
+                                    <?php self::callOptions($approved, [(string) ($fields['recipient'] ?? '')]); ?>
+                                </select></label></p>
+                            <p><label><input type="checkbox" name="pop[delete]" value="1" <?php checked(!empty($fields['delete'])); ?>>
+                                <?php esc_html_e('Delete provider copies after successful import', 'cm-fido'); ?></label></p>
+                        <?php else : ?>
+                            <?php self::input($direction, 'from', __('Authorized From address', 'cm-fido'), $fields); ?>
+                            <p><label><?php esc_html_e('SMTP encryption', 'cm-fido'); ?>
+                                <select name="smtp[tls]">
+                                    <option value="starttls" <?php selected($fields['tls'] ?? 'starttls', 'starttls'); ?>>STARTTLS</option>
+                                    <option value="implicit" <?php selected($fields['tls'] ?? '', 'implicit'); ?>><?php esc_html_e('Implicit TLS', 'cm-fido'); ?></option>
+                                </select></label></p>
+                            <p><label><?php esc_html_e('Allowed sender callsigns', 'cm-fido'); ?><br>
+                                <select name="send_calls[]" multiple size="5">
+                                    <?php self::callOptions($approved, $sendCalls); ?>
+                                </select></label></p>
+                        <?php endif; ?>
+                    </fieldset>
+                <?php endforeach; ?>
+                <p><?php esc_html_e('Recipient and sender profiles must be approved, linked to WordPress accounts, and have Permit Email enabled.', 'cm-fido'); ?></p>
+                <?php submit_button(__('Save ISP Mail', 'cm-fido')); ?>
+            </form>
+        </details>
+        <?php
+    }
+
+    private static function callOptions(array $approved, array $selected): void
+    {
+        foreach (array_unique(array_merge($approved, $selected)) as $call) {
+            if (self::validCall($call)) {
+                printf('<option value="%s"%s>%s</option>', esc_attr($call),
+                    in_array($call, $selected, true) ? ' selected' : '', esc_html($call));
+            }
+        }
+    }
+
+    private static function input(string $direction, string $key, string $label, array $fields): void
+    {
+        printf('<p><label>%s <input class="regular-text" name="%s" value="%s"></label></p>',
+            esc_html($label), esc_attr($direction . '[' . $key . ']'), esc_attr((string) ($fields[$key] ?? '')));
+    }
+}

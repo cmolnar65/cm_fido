@@ -31,10 +31,37 @@ final class CM_FIDO_Packet_Users
 }
 final class WP_Error { public function __construct(string $code, string $message) {} }
 function __(string $text, string $domain): string { return $text; }
-function get_option(string $option): mixed
+$isp_settings_fixture = null;
+function get_option(string $option, $default = false): mixed
 {
-    return $option === 'cm_fido_isp_version' ? '1' : ['enable_packet_mail' => true];
+    global $isp_settings_fixture;
+    return match ($option) {
+        'cm_fido_isp_version' => '1',
+        'cm_fido_isp_settings' => $isp_settings_fixture ?? $default,
+        default => ['enable_packet_mail' => true],
+    };
 }
+
+putenv('ISP_SMTP_HOST');
+putenv('ISP_POP_HOST');
+check(!CM_FIDO_ISP_Settings::workerConfig()['enabled'], 'a new site with no provider settings is disabled');
+putenv('ISP_SMTP_HOST=smtp.example.org');
+check(CM_FIDO_ISP_Settings::workerConfig()['smtp']['enabled'], 'an unsaved card retains legacy provider configuration');
+$isp_settings_fixture = ['enabled' => false, 'pop' => ['enabled' => false], 'smtp' => ['enabled' => true]];
+check(!CM_FIDO_ISP_Settings::workerConfig()['enabled'] && CM_FIDO_ISP_Settings::senderCalls() === [],
+    'a saved disabled card overrides the environment and legacy sender list');
+$isp_settings_fixture['enabled'] = true;
+$isp_settings_fixture['send_calls'] = ['K2XYZ'];
+$managed = CM_FIDO_ISP_Settings::workerConfig();
+check(!CM_FIDO_ISP_Settings::ready('smtp', $managed['smtp']) && CM_FIDO_ISP_Settings::senderCalls() === ['K2XYZ'],
+    'incomplete managed SMTP is skipped and the WordPress sender list replaces the legacy list');
+check(CM_FIDO_ISP_Settings::port('smtp', ['tls' => 'implicit']) === 465
+    && CM_FIDO_ISP_Settings::port('smtp', ['tls' => 'starttls']) === 587
+    && CM_FIDO_ISP_Settings::port('pop', []) === 995
+    && CM_FIDO_ISP_Settings::port('pop', ['port' => '65536']) === false,
+    'provider ports default by direction and TLS mode and reject out-of-range ports');
+$isp_settings_fixture = null;
+putenv('ISP_SMTP_HOST');
 $wpdb = new class {
     public string $prefix = 'wp_';
     public int $count = 0;

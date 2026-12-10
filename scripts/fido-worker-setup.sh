@@ -4,11 +4,11 @@ set -euo pipefail
 usage() {
     cat <<'EOF'
 Usage: sudo bash scripts/fido-worker-setup.sh [--wp-root PATH] [--plugin-dir PATH]
-                                             [--server-name HOST] [--aprs-is] [--install-only]
+                                             [--server-name HOST] [--aprs-is] [--isp] [--install-only]
 
 Defaults: /var/www/cmolnar.com, its wp-content/plugins/cm-fido directory, and cmolnar.com.
 Save APRS settings in WordPress before passing --aprs-is.
-Mail and ISP workers use existing /etc/cm-fido/mail.env and isp-mail.env files.
+Mail listeners use /etc/cm-fido/mail.env. Pass --isp to start the ISP timer for the WordPress ISP Mail card.
 EOF
 }
 
@@ -16,6 +16,7 @@ wp_root=/var/www/cmolnar.com
 plugin_dir=
 server_name=cmolnar.com
 aprs_is=0
+isp=0
 install_only=0
 while (($#)); do
     case "$1" in
@@ -32,6 +33,7 @@ while (($#)); do
             shift 2
             ;;
         --aprs-is) aprs_is=1; shift ;;
+        --isp) isp=1; shift ;;
         --install-only) install_only=1; shift ;;
         -h|--help) usage; exit ;;
         *) usage >&2; exit 2 ;;
@@ -65,6 +67,10 @@ fi
 unit_dir=/etc/systemd/system
 for unit in cm-fido-aprs-is.service cm-fido-mail.service cm-fido-isp.service cm-fido-isp.timer; do
     if [[ ! -e "$unit_dir/$unit" && ! -L "$unit_dir/$unit" ]]; then
+        install -m 0644 "$plugin_dir/worker/$unit" "$unit_dir/$unit"
+    elif [[ "$unit" == cm-fido-isp.service && ! -L "$unit_dir/$unit" ]] &&
+        cmp -s "$unit_dir/$unit" <(sed 's|^EnvironmentFile=-/etc/cm-fido/isp-mail.env$|EnvironmentFile=/etc/cm-fido/isp-mail.env|' "$plugin_dir/worker/$unit"); then
+        # Upgrade only the unchanged old template. Keep customized units and drop-ins.
         install -m 0644 "$plugin_dir/worker/$unit" "$unit_dir/$unit"
     else
         echo "Keeping $unit_dir/$unit"
@@ -133,10 +139,10 @@ for direction in POP SMTP; do
         echo "ISP $direction is missing required settings in $isp_env."
     fi
 done
-if ((isp_configured && !isp_incomplete)); then
+if ((isp || (isp_configured && !isp_incomplete))); then
     enable_and_restart cm-fido-isp.timer
 else
-    echo 'ISP units installed. Complete provider settings in /etc/cm-fido/isp-mail.env to start the timer.'
+    echo 'ISP units installed. Configure the ISP Mail card in WordPress and start cm-fido-isp.timer when ready.'
 fi
 for unit in cm-fido-axip.service cm-fido-kiss.service; do
     if systemctl is-active --quiet "$unit" || systemctl is-enabled --quiet "$unit"; then

@@ -8,38 +8,17 @@ if (PHP_SAPI !== 'cli') {
 require_once __DIR__ . '/class-cm-fido-mail-wire.php';
 require_once __DIR__ . '/class-cm-fido-isp-pop.php';
 
-function cm_fido_isp_host(string $host): bool
-{
-    return (bool) preg_match('/^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/iD', $host);
-}
-
-function cm_fido_isp_port(string $variable, int $default): int
-{
-    $value = getenv($variable);
-    $port = $value === false || $value === '' ? $default : filter_var($value, FILTER_VALIDATE_INT,
-        ['options' => ['min_range' => 1, 'max_range' => 65535]]);
-    if ($port === false) {
-        throw new RuntimeException('Invalid provider TCP port.');
-    }
-    return $port;
-}
-
-function cm_fido_isp_collect(string $host): void
+function cm_fido_isp_collect(array $config): string
 {
     global $wpdb;
-    $name = (string) getenv('ISP_POP_USER');
-    $pass = (string) getenv('ISP_POP_PASSWORD');
-    $call = strtoupper(trim((string) getenv('ISP_POP_RECIPIENT')));
-    $port = cm_fido_isp_port('ISP_POP_PORT', 995);
-    $delete = getenv('ISP_POP_DELETE') === '1';
-
+    $host = $config['host'];
+    $name = $config['user'];
+    $pass = $config['password'];
+    $call = $config['recipient'];
+    $port = CM_FIDO_ISP_Settings::port('pop', $config);
+    $delete = !empty($config['delete']);
     $recipient = CM_FIDO_Packet_Users::resolve_personal_recipient($call);
     $user = (int) $recipient['user_id'];
-    $profile = $user > 0 ? CM_FIDO_Packet_Users::terminal_profile($user) : null;
-    if (!cm_fido_isp_host($host) || $name === '' || $pass === '' || !$profile || empty($profile->permit_email)
-        || $recipient['status'] !== 'approved' || $call !== $profile->callsign) {
-        throw new RuntimeException('Check the provider POP3S settings and approved recipient profile.');
-    }
 
     $receipts = CM_FIDO_ISP_Mail::receipts_table();
     $pop = new CM_FIDO_ISP_POP($host, $port);
@@ -109,20 +88,19 @@ function cm_fido_isp_collect(string $host): void
     }
     $pop->quit();
     echo "Provider POP3S poll completed. Imported={$imported} unsupported={$skipped} removed={$removed}\n";
+    return 'completed';
 }
 
-function cm_fido_isp_send(string $host): void
+function cm_fido_isp_send(array $config): string
 {
     global $wpdb;
-    $user = (string) getenv('ISP_SMTP_USER');
-    $pass = (string) getenv('ISP_SMTP_PASSWORD');
-    $from = (string) getenv('ISP_SMTP_FROM');
-    $mode = getenv('ISP_SMTP_TLS') ?: 'starttls';
-    if (!cm_fido_isp_host($host) || $user === '' || $pass === '' || !CM_FIDO_ISP_Mail::address($from)
-        || !in_array($mode, ['starttls', 'implicit'], true)) {
-        throw new RuntimeException('Check provider SMTP TLS, credentials, and authorized From address.');
-    }
-    $port = cm_fido_isp_port('ISP_SMTP_PORT', $mode === 'implicit' ? 465 : 587);
+    $host = $config['host'];
+    $user = $config['user'];
+    $pass = $config['password'];
+    $from = $config['from'];
+    $mode = $config['tls'];
+    $port = CM_FIDO_ISP_Settings::port('smtp', $config);
+    $hadDeliveryErrors = false;
     foreach (['Exception', 'PHPMailer', 'SMTP'] as $name) {
         require_once ABSPATH . WPINC . '/PHPMailer/' . $name . '.php';
     }
@@ -168,6 +146,7 @@ function cm_fido_isp_send(string $host): void
             $mailer->Body = $row->body;
             $mailer->send();
         } catch (PHPMailer\PHPMailer\Exception $error) {
+            $hadDeliveryErrors = true;
             $code = (int) ($mailer->getSMTPInstance()->getError()['smtp_code'] ?? 0);
             if (($code >= 500 && $code < 600) || $attempt >= 6) {
                 $wpdb->update($table, ['state' => 'failed'], $where);
@@ -186,6 +165,7 @@ function cm_fido_isp_send(string $host): void
         "DELETE FROM {$table} WHERE state IN ('sent','blocked','failed') AND created_at<%d LIMIT 500",
         $now - 30 * DAY_IN_SECONDS
     ));
+    return $hadDeliveryErrors ? 'delivery_errors' : 'completed';
 }
 
 $options = getopt('', ['wp-path:', 'help']);
@@ -194,8 +174,8 @@ if (isset($options['help'])) {
     exit;
 }
 $root = $options['wp-path'] ?? getenv('WP_ROOT');
-if (!is_string($root) || $root === '' || !is_file(rtrim($root, '/') . '/wp-load.php') || !extension_loaded('openssl')) {
-    fwrite(STDERR, "WordPress and the PHP CLI OpenSSL extension are required.\n");
+if (!is_string($root) || $root === '' || !is_file(rtrim($root, '/') . '/wp-load.php')) {
+    fwrite(STDERR, "A valid WordPress root is required.\n");
     exit(1);
 }
 $host = getenv('WP_SERVER_NAME') ?: 'localhost';
@@ -208,15 +188,28 @@ if (!class_exists('CM_FIDO_ISP_Mail')) {
     exit(1);
 }
 $settings = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
-if (empty($settings['enable_packet_mail'])) {
+$config = CM_FIDO_ISP_Settings::workerConfig();
+$results = ['pop' => 'disabled', 'smtp' => 'disabled'];
+$ready = [];
+if (!empty($settings['enable_packet_mail']) && !empty($config['enabled'])) {
+    foreach (['smtp', 'pop'] as $direction) {
+        $section = $config[$direction] ?? [];
+        if (empty($section['enabled'])) {
+            continue;
+        }
+        if (CM_FIDO_ISP_Settings::ready($direction, $section)) {
+            $ready[$direction] = $section;
+        } else {
+            $results[$direction] = 'needs_configuration';
+            echo "ISP {$direction} skipped. Check its provider settings and packet profile.\n";
+        }
+    }
+}
+if ($ready === []) {
+    CM_FIDO_ISP_Settings::recordRun($results);
     exit;
 }
 
-CM_FIDO_ISP_Mail::install();
-if (get_option('cm_fido_isp_version') !== '1') {
-    fwrite(STDERR, "ISP mail tables are unavailable.\n");
-    exit(1);
-}
 global $wpdb;
 $lock = 'cm_fido_isp_' . substr(hash('sha256', DB_NAME . ':' . $wpdb->prefix), 0, 40);
 if ((int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,0)', $lock)) !== 1) {
@@ -224,22 +217,28 @@ if ((int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,0)', $lock)) !== 1) 
 }
 $failed = false;
 try {
-    foreach (['ISP_SMTP_HOST' => 'cm_fido_isp_send', 'ISP_POP_HOST' => 'cm_fido_isp_collect'] as $key => $action) {
-        $endpoint = getenv($key);
-        if (!$endpoint) {
-            continue;
-        }
+    CM_FIDO_ISP_Mail::install();
+    if (!extension_loaded('openssl') || get_option('cm_fido_isp_version') !== '1') {
+        throw new RuntimeException('ISP mail requires PHP CLI OpenSSL and the mail tables.');
+    }
+    foreach ($ready as $direction => $section) {
         try {
-            $action($endpoint);
-        } catch (RuntimeException $error) {
-            fwrite(STDERR, $error->getMessage() . "\n");
-            $failed = true;
+            $results[$direction] = $direction === 'smtp' ? cm_fido_isp_send($section) : cm_fido_isp_collect($section);
         } catch (Throwable $error) {
-            fwrite(STDERR, "Unexpected ISP worker error.\n");
+            $results[$direction] = 'failed';
+            $message = $error instanceof RuntimeException ? $error->getMessage() : 'Unexpected ISP worker error.';
+            fwrite(STDERR, $message . "\n");
             $failed = true;
         }
     }
+} catch (Throwable $error) {
+    foreach (array_keys($ready) as $direction) {
+        $results[$direction] = 'failed';
+    }
+    fwrite(STDERR, "ISP mail could not initialize its tables or TLS support.\n");
+    $failed = true;
 } finally {
+    CM_FIDO_ISP_Settings::recordRun($results);
     $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
 }
 exit($failed ? 1 : 0);

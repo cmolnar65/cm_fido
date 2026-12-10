@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-isp-settings.php';
+
 final class CM_FIDO_ISP_Mail
 {
     public const MAX_BYTES = 65536;
@@ -25,7 +27,7 @@ final class CM_FIDO_ISP_Mail
 
     public static function allowed(int $user): ?string
     {
-        $allowed = defined('CM_FIDO_ISP_SEND_CALLS') ? CM_FIDO_ISP_SEND_CALLS : [];
+        $allowed = CM_FIDO_ISP_Settings::senderCalls();
         $settings = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
         if (!is_array($allowed) || !$allowed || empty($settings['enable_packet_mail'])) {
             return null;

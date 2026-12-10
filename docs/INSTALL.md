@@ -302,10 +302,12 @@ The defaults use `/var/www/cmolnar.com` and the deployed plugin directory
 `/var/www/cmolnar.com/wp-content/plugins/cm-fido`. Override these using
 `--wp-root`, `--plugin-dir`, and `--server-name` if needed. The script installs
 APRS-IS, POP3S/SMTP, and the ISP service and timer. It writes a dedicated
-systemd drop-in for each worker's paths and preserves existing unit files
-and environment files. Omit `--aprs-is` for local APRS only. POP3S/SMTP and
-the ISP timer start when their environment files contain the required
-settings. Installed AX/IP and KISS workers are restarted if enabled or
+systemd drop-in for each worker's paths and preserves customized units and
+environment files. It updates the unchanged older ISP service template to
+make its environment file optional. Omit `--aprs-is` for local APRS only.
+POP3S/SMTP starts when its environment file contains the required settings.
+Use `--isp` to start the ISP timer for WordPress-managed mail. A complete legacy
+ISP environment configuration can also start the timer. Installed AX/IP and KISS workers are restarted if enabled or
 running. Use `--install-only` to stage the units without starting or
 restarting them.
 
@@ -948,61 +950,62 @@ mail through a provider's authenticated SMTP server. Either direction can be
 enabled independently. Use a provider account that supports password or
 app-password authentication. Both directions verify the provider's TLS certificate.
 
-For outbound mail, explicitly authorize the packet callsigns in `wp-config.php`
-before WordPress is loaded. Each sender still needs an approved linked packet
-profile with **Permit Email** enabled.
+Open **CM-FidoPacket → Packet Mail → ISP Mail**. Enable ISP Mail and the
+directions you want to use. For POP3S, enter the provider hostname, account and
+password, then select the approved linked packet recipient. All collected mail
+goes to this callsign. Use a dedicated provider inbox. Provider copies are
+kept by default.
 
-```php
-define('CM_FIDO_ISP_SEND_CALLS', ['YOURCALL']);
-```
+For SMTP, enter the provider account, password, and authorized From address.
+Select the approved linked packet callsigns permitted to send. The recipient
+and senders must retain **Permit Email** on their profiles. Blank ports use
+995 for POP3S, 587 for SMTP STARTTLS, or 465 for implicit SMTP TLS. The From
+address receives Internet replies, so use the same dedicated account for
+collection if replies should reach the packet inbox.
 
-Create `/etc/cm-fido/isp-mail.env` as a root-owned file with mode 0600.
-Replace these example values. Omit a host to disable its direction.
+The card reports the last worker run. ISP Mail starts disabled on new
+installations. A disabled worker or incomplete direction exits or skips
+cleanly. A complete direction can still run if the other needs configuration.
+Saved passwords are encrypted using PHP sodium and stable WordPress keys and
+salts. A blank password entry keeps the saved password. Use **Clear saved
+password** to remove it.
 
-```ini
-WP_ROOT=/var/www/wordpress
-WP_SERVER_NAME=bbs.example.org
-
-ISP_POP_HOST=pop.provider.example
-ISP_POP_PORT=995
-ISP_POP_USER=packet-mail@provider.example
-ISP_POP_PASSWORD="provider app password"
-ISP_POP_RECIPIENT=YOURCALL
-ISP_POP_DELETE=0
-
-ISP_SMTP_HOST=smtp.provider.example
-ISP_SMTP_PORT=587
-ISP_SMTP_TLS=starttls
-ISP_SMTP_USER=packet-mail@provider.example
-ISP_SMTP_PASSWORD="provider app password"
-ISP_SMTP_FROM=packet-mail@provider.example
-```
-
-Set `ISP_SMTP_TLS=implicit` and `ISP_SMTP_PORT=465` for a provider using
-implicit SMTP TLS. `ISP_SMTP_FROM` must be an address the provider account
-is authorized to send from. The approved packet callsign is the display name.
-Replies go to that Internet address, so use the same dedicated mailbox for
-collection if replies should arrive at the configured packet callsign.
-All mail in the provider POP3S mailbox is assigned to that one callsign.
-Use a dedicated mailbox to avoid importing unrelated email.
-
-Install and start the timer from the active plugin directory. If the plugin
-or WordPress path differs from the example, adjust the service's `ExecStart`
-and the environment file before starting it.
+A server operator installs the service and timer once. From the checkout,
+use `sudo bash scripts/fido-worker-setup.sh --install-only` to install units
+and set their paths. Verify the effective ISP `ExecStart` and drop-ins before
+starting the timer.
 
 ```sh
-sudo install -m 0644 worker/cm-fido-isp.service worker/cm-fido-isp.timer /etc/systemd/system/
-sudo systemctl daemon-reload
+sudo systemctl show cm-fido-isp.service -p ExecStart -p EnvironmentFiles -p DropInPaths
 sudo systemctl enable --now cm-fido-isp.timer
 sudo systemctl start cm-fido-isp.service
-sudo journalctl -u cm-fido-isp.service -n 50
+sudo journalctl -u cm-fido-isp.service -n 30 --no-pager
 ```
+
+**Existing installations.** Until the WordPress card is first saved,
+`/etc/cm-fido/isp-mail.env` and `CM_FIDO_ISP_SEND_CALLS` still configure ISP mail.
+Saving the card makes it authoritative, including its disabled state. Enter
+your provider settings and passwords again when migrating. The environment
+file can still provide WordPress bootstrap paths if your unit uses them.
+
+For a customized older service that still shows the ISP environment file as
+required, edit the unit with `sudo systemctl edit cm-fido-isp.service` and use
+this override. Re-add any other environment files your custom service needs
+after the reset line.
+
+```ini
+[Service]
+EnvironmentFile=
+EnvironmentFile=-/etc/cm-fido/isp-mail.env
+```
+
+Run `sudo systemctl daemon-reload` before testing the next service run.
 
 The timer checks every two minutes after each run. POP3S requires stable
 `UIDL` support. The worker records each handled UIDL so repeated polling
 does not re-import mail. Messages remain at the provider by default.
-Set `ISP_POP_DELETE=1` only if you intend to remove successfully imported mail
-from the provider inbox. Unsupported or oversized messages remain at the
+Enable **Delete provider copies after successful import** only if you intend
+to remove successfully imported mail from the provider inbox. Unsupported or oversized messages remain at the
 provider and are skipped on later polls. The gateway handles plain text and
 the plain-text part of multipart/alternative messages, up to 64 KiB.
 Attachments, HTML-only messages and OAuth-only accounts are outside this gateway.

@@ -10,7 +10,7 @@ Group=www-data
 WorkingDirectory=/
 Environment=WP_ROOT=/var/www/wordpress
 Environment=WP_SERVER_NAME=example.com
-EnvironmentFile=/etc/cm-fido/isp-mail.env
+EnvironmentFile=-/etc/cm-fido/isp-mail.env
 ExecStart=/usr/bin/php /var/www/wordpress/wp-content/plugins/cm-fido/worker/cm-fido-isp-worker.php
 TimeoutStartSec=180
 NoNewPrivileges=true

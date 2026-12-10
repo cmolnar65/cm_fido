@@ -24,6 +24,7 @@ final class CM_FIDO_Packet_Mail_Settings
     public static function init(): void
     {
         CM_FIDO_KISS_Port_Settings::init();
+        CM_FIDO_ISP_Settings::init();
         add_action('admin_menu', [self::class, 'add_menu']);
         add_action('admin_init', [self::class, 'register_settings']);
         add_action('admin_post_cm_fido_save_packet_forwarding', [self::class, 'save_forwarding_page']);
@@ -1126,6 +1127,7 @@ final class CM_FIDO_Packet_Mail_Settings
 
             <?php CM_FIDO_NNTP_Settings::render(); ?>
             <?php CM_FIDO_Winlink::renderSettings(); ?>
+            <?php CM_FIDO_ISP_Settings::render(); ?>
             <?php self::render_port2_card($settings['port2']); ?>
             <?php CM_FIDO_KISS_Port_Settings::render(); ?>
         </div>
