@@ -34,6 +34,7 @@ require_once __DIR__ . '/class-cm-fido-packet-terminal-session.php';
 require_once __DIR__ . '/class-cm-fido-axip-login.php';
 require_once __DIR__ . '/class-cm-fido-axip-inbound-fbb.php';
 require_once __DIR__ . '/class-cm-fido-bpq-chat-link.php';
+require_once __DIR__ . '/class-cm-fido-packet-map-reporter.php';
 require_once __DIR__ . '/class-cm-fido-axip-monitor.php';
 require_once __DIR__ . '/cm-fido-ax25-fbb-receiver.php';
 require_once __DIR__ . '/cm-fido-ax25-fbb-forwarder.php';
@@ -1079,6 +1080,14 @@ function cm_fido_axip_run(array $options): int
                 });
         }
     }
+    $map_reporter = new CM_FIDO_Packet_Map_Reporter(
+        $packet_config,
+        (string) $config['nodecall'],
+        CM_FIDO_Packet_Chat::enabled() ? $chat_call : '',
+        static function (array $event) use ($log_path, $options): void {
+            cm_fido_axip_log($event, $log_path, $options['syslog']);
+        }
+    );
     $netrom_inbound = new CM_FIDO_NETROM_Inbound_FBB((string) $config['nodecall'], (string) ($packet_config['bbs_appl_call'] ?? ''));
     $application_logins = [];
     foreach (['BBS' => 'bbs_appl_call', 'CHAT' => 'chat_appl_call'] as $application => $key) {
@@ -1780,6 +1789,9 @@ function cm_fido_axip_run(array $options): int
         $interactive_login->tick();
         if (!$port_stopped && $chat_link !== null) {
             $chat_link->tick();
+        }
+        if (!$port_stopped && !$options['once']) {
+            $map_reporter->tick($now, $chat_link);
         }
         foreach ($application_logins as $application_login) {
             $application_login->tick();

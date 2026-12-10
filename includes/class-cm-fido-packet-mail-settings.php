@@ -38,6 +38,8 @@ final class CM_FIDO_Packet_Mail_Settings
             'locator' => '',
             'nodealias' => '',
             'mapcomment' => '',
+            'report_bpq_chat_map' => 1,
+            'report_packet_nodes_map' => 1,
             'autosave' => 1,
             'idinterval' => 10,
             'savemh' => 1,
@@ -703,6 +705,11 @@ final class CM_FIDO_Packet_Mail_Settings
         }
 
         $clean = $old;
+        foreach (['report_bpq_chat_map', 'report_packet_nodes_map'] as $key) {
+            if (array_key_exists($key, $input)) {
+                $clean[$key] = self::checkbox_value($input[$key]);
+            }
+        }
         foreach (['nodecall' => 9, 'locator' => 40, 'nodealias' => 10, 'mapcomment' => 250] as $key => $max) {
             $clean[$key] = self::clean_text($input[$key] ?? '', $max);
         }
@@ -1031,6 +1038,14 @@ final class CM_FIDO_Packet_Mail_Settings
                     <?php self::render_textarea_row('CTEXT', 'ctext', $settings['ctext'], 4, __('Text shown to connecting stations.', 'cm-fido')); ?>
                     <?php self::render_textarea_row('IDMSG', 'idmsg', $settings['idmsg'], 4, __('Identification or beacon message text.', 'cm-fido')); ?>
                     <?php self::render_textarea_row('INFOMSG', 'infomsg', $settings['infomsg'], 5, __('Text returned by the node INFO command.', 'cm-fido')); ?>
+                </tbody></table>
+
+                <h2><?php echo esc_html__('Public map reporting', 'cm-fido'); ?></h2>
+                <input type="hidden" name="<?php echo esc_attr(self::OPTION_NAME . '[report_bpq_chat_map]'); ?>" value="0" />
+                <input type="hidden" name="<?php echo esc_attr(self::OPTION_NAME . '[report_packet_nodes_map]'); ?>" value="0" />
+                <table class="form-table" role="presentation"><tbody>
+                    <?php self::render_checkbox_row('Report to BPQ Chat Map', 'report_bpq_chat_map', $settings['report_bpq_chat_map'], __('Publish the Chat destination, location, map comment, and Chat peer link status. Requires Packet Chat and a Chat destination.', 'cm-fido')); ?>
+                    <?php self::render_checkbox_row('Report to Packet Nodes', 'report_packet_nodes_map', $settings['report_packet_nodes_map'], __('Publish the node callsign, alias, location, and software version to the public UK Packet Network map.', 'cm-fido')); ?>
                 </tbody></table>
 
                 <h2><?php echo esc_html__('Packet Chat', 'cm-fido'); ?></h2>

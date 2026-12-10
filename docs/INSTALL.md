@@ -229,7 +229,7 @@ Save the settings in WordPress first. Restart only the installed services that u
 | **Packet Mail** — KISS port cards, including Listen only and modem parameter settings | Restart `cm-fido-kiss` after saving. |
 | **Packet Mail** — Port 2 **TCPPORT**, **FBBPORT**, **MAXSESSIONS**, **LOGGING**, **Web Terminal**, or **CloseOnDisconnect** | `cm-fido-telnet`. It also serves the local bridge used by SSH. |
 | **Packet Mail** — Packet Chat enabled or direct BBS or Chat destination callsigns | Restart `cm-fido-axip` and `cm-fido-telnet` where installed. Reconnect existing SSH terminal sessions. WordPress applies the chat setting on the next request. |
-| **Packet Mail** — BPQ Chat link mode, alias, or peer list | Restart `cm-fido-axip`. |
+| **Packet Mail** — BPQ Chat link mode, alias, peer list, or public map reporting | Restart `cm-fido-axip`. |
 | **Packet Mail** — **SSHPRT** | Re-run `setup-cm-fido-ssh.sh` without a key file after saving the port. It regenerates the dedicated SSH configuration and restarts both `cm-fido-telnet` and `cm-fido-ssh`. |
 | **Packet BBS Forwarding** — partner routing, NET/ROM mailbox mode, or schedules | Port 1 re-reads forwarding routes about once a minute. If the worker continues to use old settings, restart `cm-fido-axip` when Port 1 is idle so it reloads the saved values. |
 | **Echomail Areas** or **Packet Users** — area or moderation settings, callsign approvals, and user permissions | No listener restart for routine edits. Reconnect a terminal session after changing its account link or sign-in identity. |
@@ -341,6 +341,15 @@ The default application slots are **1 for BBS** and **2 for Chat**. Set **BBS de
 4. Save and restart `cm-fido-axip`. In the Port 1 log, look for `bpq_chat_link_ready`. Use `bpq_chat_link_closed` and `bpq_chat_peer_missing_map` when diagnosing a link that fails to open or stay up.
 
 Users with authenticated packet callsigns can exchange topic messages through a linked BPQ network. Web users without a packet callsign stay local. Topic messages are relayed to the other linked peers, and direct messages are routed only to the peer serving the recipient. A peer disconnect removes the presence learned through that peer while the other links stay active. An allowlisted peer uses the Chat destination for the link protocol and can log in as a terminal user through the normal node destination.
+
+### Public map reporting
+
+In **CM-FidoPacket → Packet Mail → Public map reporting**, **Report to BPQ Chat Map** and **Report to Packet Nodes** are independently enabled by default, including on existing installations with no saved preference. Clear either checkbox to opt out of that report, save, and restart `cm-fido-axip`.
+
+- **BPQ Chat Map** uses the configured Chat destination callsign and sends AX.25 UI reports directly to `chatupdate.g8bpq.net` on UDP 81. Enable Packet Chat and set a Chat destination. Set `LOCATOR` for the map position. `MAPCOMMENT` becomes public popup text. The report also publishes configured Chat peer callsigns and their link status. A Port 1 MAP entry for the reporting server is unnecessary.
+- **Packet Nodes** sends the node callsign, alias, location and software version to the UK Packet Network API. Set `LOCATOR` to a Maidenhead grid or latitude and longitude. Reports start after about two minutes and repeat every 15 minutes while Port 1 is running.
+
+The AX/IP journal records `bpq_chat_map_sent` and `packet_nodes_map_dispatched` or their failure events. A send or dispatch confirms a local submission attempt. Check the public maps to verify publication.
 
 The site operator verified that messages sent in both directions between the WordPress page and the terminal appear in the same order on both. That check covered local chat. For multi-peer verification, bring up two peer links, check for a ready event for each, and test topic messages and direct messages in both directions. Disconnect one peer and confirm the other link remains active and the disconnected branch disappears from chat presence.
 

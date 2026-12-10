@@ -38,6 +38,16 @@ final class CM_FIDO_BPQ_Chat_Link
         }
     }
 
+    /** Encode the same peer/status pairs as the BPQ Chat Map reporter. */
+    public function mapStatus(): string
+    {
+        $entries = [];
+        foreach ($this->circuits as $peer => $circuit) {
+            $entries[] = $peer . ' ' . ($circuit->isLinked() ? '2' : '0');
+        }
+        return implode(' ', $entries) . ($entries ? " \r" : "\r");
+    }
+
     public function route(string $node): ?CM_FIDO_BPQ_Chat_Circuit
     {
         foreach ($this->circuits as $circuit) {
@@ -116,9 +126,14 @@ final class CM_FIDO_BPQ_Chat_Circuit
         return $destination === $this->call;
     }
 
+    public function isLinked(): bool
+    {
+        return $this->state === 'linked';
+    }
+
     public function nodes(): array
     {
-        return $this->state === 'linked' ? $this->nodes : [];
+        return $this->isLinked() ? $this->nodes : [];
     }
 
     public function users(): array
