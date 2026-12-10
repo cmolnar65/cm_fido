@@ -1562,9 +1562,10 @@ function cm_fido_axip_run(array $options): int
                     // Pass reverse proposals and binary records to the receive
                     // state machine so simultaneous/reverse mail stays intact.
                     $reverse_mode = $fbb_forwarder->reverseMode($peer_call);
-                    if (!$fbb_forwarder->handleInformation($peer_call, $information)) {
+                    $signon = $fbb_forwarder->isWaitingForMailboxPrompt($peer_call);
+                    if (!$fbb_forwarder->handleInformation($peer_call, $information, $queue_id, $fbb_handled_ids)) {
                         $fbb_handled_ids = array_merge($fbb_handled_ids, $fbb_receiver->handleInformation($peer_call, $information, $queue_id, $reverse_mode));
-                    } elseif (preg_match('/[\r\n]$/D', $information)) {
+                    } elseif (!$signon && preg_match('/[\r\n]$/D', $information)) {
                         $fbb_handled_ids[] = $queue_id;
                     }
                 };

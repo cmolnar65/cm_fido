@@ -405,7 +405,12 @@ final class CM_FIDO_AX25_FBB_Forwarder
     }
 
     /** Process outbound FBB text responses. Incoming proposals remain with the receiver. */
-    public function handleInformation(string $peer, string $bytes): bool
+    public function isWaitingForMailboxPrompt(string $peer): bool
+    {
+        return ($this->sessions[$peer]['phase'] ?? '') === 'waiting_prompt';
+    }
+
+    public function handleInformation(string $peer, string $bytes, string $queueId = '', ?array &$handledIds = null): bool
     {
         if (!isset($this->sessions[$peer])) {
             return false;
@@ -442,6 +447,13 @@ final class CM_FIDO_AX25_FBB_Forwarder
         if ($state['phase'] === 'connecting') {
             unset($state);
             return true;
+        }
+        if ($queueId !== '' && $state['phase'] === 'waiting_prompt') {
+            // Track a bounded set of sign-on fragments until the mailbox prompt
+            // is parsed. Overflow records stay in the spool.
+            if (count($state['signon_queue_ids'] ?? []) < 256) {
+                $state['signon_queue_ids'][] = $queueId;
+            }
         }
         $state['buffer'] .= $bytes;
         if (strlen($state['buffer']) > 65536) {
@@ -565,6 +577,12 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     $this->fail($peer, 'sid_send_failed');
                     return true;
                 }
+                // A frame containing bytes beyond the prompt may also carry
+                // application data. Leave this group staged in that case.
+                if ($state['buffer'] === '' && !empty($state['signon_queue_ids'])) {
+                    $handledIds = array_merge($handledIds ?? [], $state['signon_queue_ids']);
+                }
+                unset($state['signon_queue_ids']);
                 ($this->log)(['event' => 'packet_fbb_outbound_mailbox_ready', 'peer' => $peer, 'local_sid' => $sid, 'remote_sid' => $state['remote_sid'], 'proposal_format' => $mode]);
                 if ($mode === 'FA' && $this->usesNetrom($peer) && !empty($state['reverse_due']) && empty($state['message'])) {
                     // Keep this B1 reverse-only SID in a separate acknowledged NET/ROM frame.

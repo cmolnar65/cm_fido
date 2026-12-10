@@ -208,7 +208,13 @@ $links->setValue($engine, $snapshot);
 $engine->tick($send, $log, [], [], $forwarder->activePeers());
 expect(count($frames) === 4, 'RR(F) is not answered and due PID CF probes do not enter the direct connection');
 
-$forwarder->handleInformation($peer, "[BPQ-6.0.25.40-B12FWIHJM$]\rConnected to BBS\rde KO4YAW-1>\r");
+$signonHandled = [];
+$signonId = '20261209000000-0000000000000001';
+$promptId = '20261209000000-0000000000000002';
+$forwarder->handleInformation($peer, "[BPQ-6.0.25.40-B12FWIHJM$]\rConnected to", $signonId, $signonHandled);
+expect($signonHandled === [], 'a partial sign-on stays staged before the mailbox prompt');
+$forwarder->handleInformation($peer, " BBS\rde KO4YAW-1>\r", $promptId, $signonHandled);
+expect($signonHandled === [$signonId, $promptId], 'completing the mailbox prompt retires both sign-on fragments');
 expect($writes === ["BBS\r", ";FW: KO4YAW\r[CMFIDO-0.2.0-B1FHIM$]\r", "FF\r"],
     'B12 offer with B1-only card yields B1 SID followed by FF');
 expect($forwarder->reverseMode($peer) === 'FA', 'the negotiated B1 mode governs the reverse receive turn');
@@ -222,7 +228,10 @@ expect($negotiate->invoke(null, $both, 'BPQ-6.0.25.40-B12FWIHJM$') === 'FC', 'B1
 expect($negotiate->invoke(null, $both, 'JNOS-2.0r-rc2-B1FHIM$') === 'FA', 'a B1-only offer stays B1 when both are enabled');
 expect($negotiate->invoke(null, $route, 'BPQ-6.0.25.40-B2FWIHJM$') === 'FA', 'B1-only card uses the LinBPQ B2-to-B1 fallback');
 expect($negotiate->invoke(null, $route, 'BPQ-6.0.25.40-F$') === null, 'uncompressed-only peers do not start a binary exchange');
-$forwarder->handleInformation($peer, "FQ\r");
+$reverseHandled = [];
+expect(!$forwarder->handleInformation($peer, "FA P TEST", '20261209000000-0000000000000003', $reverseHandled)
+    && $reverseHandled === [], 'partial reverse mail stays with the receiver');
+$forwarder->handleInformation($peer, "\rFQ\r");
 expect($forwarder->reverseMode($peer) === null
     && in_array('packet_fbb_reverse_fq_received', array_column($events, 'event'), true),
     'FQ ends the forwarder reverse turn and is recorded separately from a transport close');
