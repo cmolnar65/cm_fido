@@ -246,12 +246,17 @@ final class CM_FIDO_AX25_FBB_Receiver
                 [, $type, $to, $at, $from, $bid] = array_map('strtoupper', $parts);
                 $type = $type !== '' ? $type : 'P';
                 $bid = self::canonicalBid($bid);
-                if ($bid !== '' && $this->reserveBid($bid, $type, $peerCall, $from)) {
+                $reservation = $bid === '' ? 'invalid' : $this->reserveBid($bid, $type, $peerCall, $from);
+                if ($reservation === 'reserved') {
                     $state['proposals'] = [['accepted' => true, 'type' => $type, 'to' => $to, 'at' => $at,
                         'from' => $from, 'bid_key' => $bid, 'format' => 'MBL']];
                     $this->sendLine($peerCall, "OK\r");
+                } elseif ($reservation === 'invalid') {
+                    $this->sendLine($peerCall, "NO - INVALID OFFER\r" . $prompt);
                 } else {
-                    $this->sendLine($peerCall, "NO - BID\r" . $prompt);
+                    $refusal = $this->bidRefusal($bid, $type, $peerCall, $from, $reservation);
+                    $reply = $refusal['mark'] === '-' ? "NO - BID\r" : "NO - TRY LATER\r";
+                    $this->sendLine($peerCall, $reply . $prompt);
                 }
             } elseif (stripos($line, 'S') === 0) {
                 $this->sendLine($peerCall, "NO - INVALID OFFER\r" . $prompt);
@@ -454,10 +459,9 @@ final class CM_FIDO_AX25_FBB_Receiver
             ($this->log)(['event' => $bidKey === '' ? 'packet_fbb_missing_bid_rejected' : 'packet_fbb_proposal_rejected', 'peer' => $peerCall, 'message_type' => $type]);
             return;
         }
-        if ($bidKey !== '' && !$this->reserveBid($bidKey, $type, $peerCall, (string) $from)) {
-            $state['proposals'][] = ['accepted' => false, 'mark' => '-', 'bid_key' => $bidKey, 'reason' => 'duplicate_bid'];
-            $this->recordEvent($bidKey, $type, 'duplicate_rejected', $peerCall, (string) $from, 'Duplicate BID refused at proposal.');
-            ($this->log)(['event' => 'packet_fbb_duplicate_rejected', 'peer' => $peerCall, 'message_type' => $type, 'bid' => $bidKey]);
+        $reservation = $bidKey !== '' ? $this->reserveBid($bidKey, $type, $peerCall, (string) $from) : 'reserved';
+        if ($reservation !== 'reserved') {
+            $state['proposals'][] = $this->bidRefusal($bidKey, $type, $peerCall, (string) $from, $reservation);
             return;
         }
         $state['proposals'][] = [
@@ -501,10 +505,9 @@ final class CM_FIDO_AX25_FBB_Receiver
             ($this->log)(['event' => $bidKey === '' ? 'packet_fbb_missing_bid_rejected' : 'packet_fbb_proposal_rejected', 'peer' => $peerCall, 'message_type' => 'B2']);
             return;
         }
-        if (!$this->reserveBid($bidKey, 'B2', $peerCall, '')) {
-            $state['proposals'][] = ['accepted' => false, 'mark' => '-', 'bid_key' => $bidKey, 'reason' => 'duplicate_bid'];
-            $this->recordEvent($bidKey, 'B2', 'duplicate_rejected', $peerCall, '', 'Duplicate BID refused at proposal.');
-            ($this->log)(['event' => 'packet_fbb_duplicate_rejected', 'peer' => $peerCall, 'message_type' => 'B2', 'bid' => $bidKey]);
+        $reservation = $this->reserveBid($bidKey, 'B2', $peerCall, '');
+        if ($reservation !== 'reserved') {
+            $state['proposals'][] = $this->bidRefusal($bidKey, 'B2', $peerCall, '', $reservation);
             return;
         }
         $state['proposals'][] = [
@@ -1337,13 +1340,14 @@ final class CM_FIDO_AX25_FBB_Receiver
         }
     }
 
-    private function reserveBid(string $bidKey, string $type, string $peerCall, string $sourceBbs): bool
+    private function reserveBid(string $bidKey, string $type, string $peerCall, string $sourceBbs): string
     {
         global $wpdb;
         $now = current_time('mysql', true);
         $inserted = $wpdb->insert(CM_FIDO_Packet_Bulletins::bids_table(), [
             'bid_key' => $bidKey,
-            'message_type' => $type,
+            // A B2 offer does not identify the mail type until its payload is decoded.
+            'message_type' => $type === 'B2' ? '' : $type,
             'storage_type' => 'incoming',
             'storage_id' => null,
             'state' => 'receiving',
@@ -1352,7 +1356,38 @@ final class CM_FIDO_AX25_FBB_Receiver
             'received_at' => $now,
             'updated_at' => $now,
         ]);
-        return $inserted === 1;
+        if ($inserted === 1) {
+            return 'reserved';
+        }
+
+        // Only a confirmed ledger row can turn a failed insert into a duplicate response.
+        $existing = $wpdb->get_row($wpdb->prepare(
+            'SELECT state FROM ' . CM_FIDO_Packet_Bulletins::bids_table() . ' WHERE bid_key = %s',
+            $bidKey
+        ), ARRAY_A);
+        $state = $existing['state'] ?? null;
+        if ($state === 'receiving') {
+            return 'bid_in_progress';
+        }
+        return in_array($state, ['stored', 'quarantined', 'pending_toss', 'deferred', 'queued', 'forwarded'], true)
+            ? 'duplicate_bid'
+            : 'bid_reservation_failed';
+    }
+
+    private function bidRefusal(string $bidKey, string $type, string $peerCall, string $sourceBbs, string $reason): array
+    {
+        $duplicate = $reason === 'duplicate_bid';
+        if ($duplicate) {
+            $this->recordEvent($bidKey, $type === 'B2' ? '' : $type, 'duplicate_rejected', $peerCall, $sourceBbs, 'Duplicate BID refused at proposal.');
+        }
+        ($this->log)([
+            'event' => $duplicate ? 'packet_fbb_duplicate_rejected' : 'packet_fbb_bid_deferred',
+            'peer' => $peerCall,
+            'message_type' => $type,
+            'bid' => $bidKey,
+            'reason' => $reason,
+        ]);
+        return ['accepted' => false, 'mark' => $duplicate ? '-' : '=', 'bid_key' => $bidKey, 'reason' => $reason];
     }
 
     private function releaseReservations(array $proposals): void

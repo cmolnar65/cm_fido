@@ -292,13 +292,20 @@ function verifyBulletinToss(callable $log): void
         public string $last_error = '';
         public $dbh = null;
         public array $rows = [];
+        public bool $failBidInsert = false;
 
         public function prepare(string $sql, ...$args): array { return [$sql, $args]; }
         public function get_col(string $sql): array { return []; }
         public function strip_invalid_text_for_column(string $table, string $column, string $text): string { return $text; }
 
-        public function insert(string $table, array $row): int
+        public function insert(string $table, array $row): int|false
         {
+            if (in_array($table, ['bids', 'events'], true) && strlen($row['message_type']) > 1) {
+                return false;
+            }
+            if ($table === 'bids' && $this->failBidInsert) {
+                return false;
+            }
             if ($table === 'bids' && $this->index('bids', ['bid_key' => $row['bid_key']]) !== null) {
                 return 0;
             }
@@ -418,7 +425,16 @@ function verifyBulletinToss(callable $log): void
             $proposal = $mode === 'FA'
                 ? "FA B KO4YAW WW TEST {$bid} " . strlen($message) . "\r"
                 : "FC EM {$bid} " . strlen($message) . ' ' . strlen($payload) . " 0\r";
-            $sendToReceiver($proposal . sprintf('F> %02X', -array_sum(unpack('C*', $proposal)) & 0xff) . "\r", $mode);
+            $block = $proposal . sprintf('F> %02X', -array_sum(unpack('C*', $proposal)) & 0xff) . "\r";
+            $wpdb->failBidInsert = true;
+            $sendToReceiver($block, $mode);
+            expect(end($replies) === "FS =\r", "{$mode} defers an offer when the BID write fails");
+            $wpdb->failBidInsert = false;
+            $wpdb->insert('bids', ['bid_key' => $bid, 'message_type' => '', 'state' => 'receiving']);
+            $sendToReceiver($block, $mode);
+            expect(end($replies) === "FS =\r", "{$mode} defers another transfer's BID reservation");
+            $wpdb->delete('bids', ['bid_key' => $bid]);
+            $sendToReceiver($block, $mode);
             expect(end($replies) === "FS +\r", "{$mode} proposal is accepted in the matching reverse mode");
             $header = "Wire fixture\0" . "000000\0";
             $wire = "\x01" . chr(strlen($header)) . $header;
@@ -436,11 +452,21 @@ function verifyBulletinToss(callable $log): void
             $relay = end(CM_FIDO_Packet_Bulletins::$relays);
             expect($relay['bid'] === $bid && $relay['body'] === $body && $relay['source_peer'] === $peer,
                 "{$mode} receive toss passes the original body, BID and ingress identity to the relay queue");
+            $sendToReceiver($block, $mode);
+            expect(end($replies) === "FS -\r", "{$mode} rejects an already stored BID as a duplicate");
+            $duplicateEvent = end($wpdb->rows['events']);
+            expect(($duplicateEvent['event_type'] ?? '') === 'duplicate_rejected'
+                && ($duplicateEvent['bid_key'] ?? '') === $bid, "{$mode} records the verified duplicate");
             $sendToReceiver("FQ\r", $mode);
         }
         foreach (['/ex' => 'MBLFIX1', "\x1a" => 'MBLFIX2'] as $ending => $bid) {
             $receiver->beginFbbConversation($peer);
-            $sendToReceiver("SB TEST @ WW < KO4YAW \$$bid\r", 'MBL');
+            $offer = "SB TEST @ WW < KO4YAW \$$bid\r";
+            $wpdb->failBidInsert = true;
+            $sendToReceiver($offer, 'MBL');
+            expect(end($replies) === "NO - TRY LATER\rF>\r", 'MBL defers an offer when the BID write fails');
+            $wpdb->failBidInsert = false;
+            $sendToReceiver($offer, 'MBL');
             expect(end($replies) === "OK\r", 'MBL accepts a valid text offer with a new BID');
             $sendToReceiver("MBL fixture\rSynthetic body\r", 'MBL');
             $sendToReceiver($ending . "\r", 'MBL');

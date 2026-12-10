@@ -708,7 +708,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 if (preg_match('/\b(?:BID|DUPLICATE)\b/i', $line)) {
                     $this->markRemoteDuplicate($peer, $state['message']);
                 } else {
-                    $this->deferMessage($state['message'], 'remote_refused');
+                    $reason = strcasecmp(trim($line), 'NO - TRY LATER') === 0 ? 'remote_rejected' : 'remote_refused';
+                    $this->deferMessage($state['message'], $reason);
                 }
                 unset($state['message']);
                 $state['phase'] = 'mbl_ready';
