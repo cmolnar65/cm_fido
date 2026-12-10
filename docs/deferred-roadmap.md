@@ -27,6 +27,12 @@ Database housekeeping and file retention are implemented. Production verificatio
 - **POP3S and SMTP:** Verify live TLS authentication, retrieval and deletion with a client, and submission through the packet outbox.
 - **Upstream ISP mail:** Verify POP3S import twice against a dedicated provider mailbox, then test authenticated SMTP delivery and its status. Shared inbound mailbox routing and broader attachment support remain open.
 
+## Native JNOS Convers federation — deferred
+
+Revisit as an opt-in server-to-server TCP connector with its own worker. Start with one controlled JNOS 2.0k peer and one explicitly mapped Fido topic. Implement the Convers host handshake, user presence and channel changes, public and directed messages, reconnect cleanup, and link status in the terminal and web. Verify that existing BPQ Chat handshakes and links continue to work while the Convers peer connects, disconnects, and retries.
+
+Enable relaying to BPQ Chat in a later phase after defining how Convers host and user identities map to BPQ callsigns and testing directed-message routing and loop prevention. Verify newer JNOS releases separately, including N2NOV's 2.0r-rc2 when its source or a live test is available.
+
 ## BPQ IPv4 gateway (`IPGATEWAY`) — on hold
 
 Revisit when there is a specific IPv4 host or subnet to reach across an AX.25 link. The gateway would route IPv4 traffic to those destinations. Station discovery, packet mail, FBB forwarding, and terminal access already have their own paths.
