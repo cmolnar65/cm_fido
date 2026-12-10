@@ -789,8 +789,8 @@ final class CM_FIDO_Packet_Mail_Settings
             $clean['chat_link_enabled'] = $linkEnabled;
             $clean['chat_link_alias'] = $alias;
             $rows = [];
-            foreach ($peers as $call => $direction) {
-                $rows[] = $call . ' ' . $direction;
+            foreach ($peers as $call => $peer) {
+                $rows[] = $call . ' ' . $peer['definition'];
             }
             $clean['chat_link_peers'] = implode("\n", $rows);
         }
@@ -815,15 +815,50 @@ final class CM_FIDO_Packet_Mail_Settings
     public static function chat_link_peers(string $text): ?array
     {
         $peers = [];
+        $sources = [];
+        $call = '[A-Z0-9]{1,6}(?:-(?:[1-9]|1[0-5]))?';
         foreach (preg_split('/\R/', trim(strtoupper($text))) as $line) {
-            if (trim($line) === '') {
+            $line = trim($line);
+            if ($line === '') {
                 continue;
             }
-            if (!preg_match('/^([A-Z0-9]{1,6}(?:-(?:[1-9]|1[0-5]))?)[ \t]+(IN|OUT)$/D', trim($line), $match)
+            if (!preg_match("/^($call)\s+(IN|OUT)(?: +(.+))?$/D", $line, $match)
                 || isset($peers[$match[1]]) || count($peers) >= 8) {
                 return null;
             }
-            $peers[$match[1]] = $match[2];
+            [, $peer, $direction] = $match;
+            $path = $match[3] ?? '';
+            $settings = [
+                'definition' => $direction . ($path !== '' ? ' ' . $path : ''),
+                'direction' => $direction, 'source' => $peer, 'map' => $peer,
+                'digis' => [], 'script' => [], 'netrom' => false,
+            ];
+            if (preg_match("/^DIGI ($call(?:,$call){0,7})$/D", $path, $route)) {
+                $settings['digis'] = explode(',', $route[1]);
+                $settings['map'] = $settings['digis'][0];
+            } elseif ($direction === 'OUT' && preg_match("/^NETROM ($call)$/D", $path, $route)) {
+                $settings['source'] = $settings['map'] = $route[1];
+                $settings['netrom'] = true;
+            } elseif ($direction === 'OUT' && preg_match("/^VIA ($call)\|(.+)$/D", $path, $route)) {
+                $commands = array_map('trim', explode('|', $route[2]));
+                if (count($commands) > 8) {
+                    return null;
+                }
+                foreach ($commands as $command) {
+                    if (!preg_match("/^(?:CHAT|C(?:ONNECT)? (?:[1-9][0-9]? )?$call)$/D", $command)) {
+                        return null;
+                    }
+                }
+                $settings['source'] = $settings['map'] = $route[1];
+                $settings['script'] = $commands;
+            } elseif ($path !== '') {
+                return null;
+            }
+            if (isset($sources[$settings['source']])) {
+                return null;
+            }
+            $sources[$settings['source']] = true;
+            $peers[$peer] = $settings;
         }
         return $peers;
     }
@@ -1055,7 +1090,7 @@ final class CM_FIDO_Packet_Mail_Settings
                     <?php self::render_text_row('Chat destination', 'chat_appl_call', $settings['chat_appl_call'], 9, __('Optional Port 1 application callsign, for example KO4YAW-2. Blank disables direct Chat access.', 'cm-fido')); ?>
                     <?php self::render_checkbox_row('Link to BPQ Chat', 'chat_link_enabled', $settings['chat_link_enabled'], __('Exchange chat with multiple configured BPQ peers over Port 1 MAPs.', 'cm-fido')); ?>
                     <?php self::render_text_row('Chat alias', 'chat_link_alias', $settings['chat_link_alias'], 6, __('Chat application alias, for example YAWCHT.', 'cm-fido')); ?>
-                    <?php self::render_textarea_row('Chat link peers', 'chat_link_peers', $settings['chat_link_peers'], 4, __('One enabled MAP callsign per line, followed by IN or OUT. IN accepts a connection and OUT initiates a connection. Up to eight simultaneous peers.', 'cm-fido')); ?>
+                    <?php self::render_textarea_row('Chat link peers', 'chat_link_peers', $settings['chat_link_peers'], 4, __('One Chat callsign per line followed by IN or OUT. Optional paths: DIGI CALL[,CALL], OUT NETROM NEXT-HOP, or OUT VIA NEXT-HOP|C CALL|CHAT. Each path needs an enabled MAP for its first hop.', 'cm-fido')); ?>
                 </tbody></table>
 
                 <h2><?php echo esc_html__('BBS-wide settings', 'cm-fido'); ?></h2>

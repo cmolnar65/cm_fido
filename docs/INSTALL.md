@@ -342,6 +342,16 @@ The default application slots are **1 for BBS** and **2 for Chat**. Set **BBS de
 
 Users with authenticated packet callsigns can exchange topic messages through a linked BPQ network. Web users without a packet callsign stay local. Topic messages are relayed to the other linked peers, and direct messages are routed only to the peer serving the recipient. A peer disconnect removes the presence learned through that peer while the other links stay active. An allowlisted peer uses the Chat destination for the link protocol and can log in as a terminal user through the normal node destination.
 
+For a routed Chat peer, put one of these forms under **Chat link peers**. Use the remote Chat application callsign in the first column.
+
+| Entry | Path |
+| --- | --- |
+| `N0CHT-4 OUT VIA N0HOP-7\|C 1 N0DST-7\|CHAT` | Open AX.25 to the first-hop node and send the configured commands in order. The port in a command is the port on that node. The final application must return a BPQ Chat SID. |
+| `N0CHT-4 OUT NETROM N0HOP-7` | Open an outbound NET/ROM application circuit through an AX.25 neighbor that can route to the Chat callsign. |
+| `N0CHT-4 OUT DIGI N0DIG-1,N0DIG-2` | Send an AX.25 connection with an explicit digipeater path. Use `IN DIGI` to accept an inbound circuit with the configured reverse path. |
+
+Enable a MAP for the first hop named after `VIA`, `NETROM`, or `DIGI`. A direct peer continues to use an enabled MAP for its own Chat callsign. Connect scripts support `C`, `CONNECT`, and `CHAT` and use the remote connect response to advance. Each peer needs a distinct on-wire AX.25 source callsign for dispatch. Keep peer links arranged as a tree. Save the settings and restart AX/IP to load the routes.
+
 ### Public map reporting
 
 In **CM-FidoPacket → Packet Mail → Public map reporting**, **Report to BPQ Chat Map** and **Report to Packet Nodes** are independently enabled by default, including on existing installations with no saved preference. Clear either checkbox to opt out of that report, save, and restart `cm-fido-axip`.

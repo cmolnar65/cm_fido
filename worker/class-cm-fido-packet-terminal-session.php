@@ -17,18 +17,18 @@ final class CM_FIDO_Packet_Terminal_Session
         'INFO - Show station information',
         'I call - Search the white pages by callsign, with optional wildcards (pending)',
         'I@ bbs / IZ zip / IH route - Search by BBS, postcode, or hierarchical route (pending)',
-        'K n / KM - Delete a message or your read messages (pending)',
+        'K n / KM - Delete personal mail by number or delete your read personal mail',
         'L [n or n-n] / LR - List the current area or personal inbox; LR sorts oldest first',
         'LL n - List one message',
         'LP / LM - List personal mail; LB lists the selected bulletin area',
         'LN LY LH LK LF L$ LD - Filter by message status (pending)',
         'LISTFILES / FILES - List files (pending)',
-        'N name - Set your name (pending)',
+        'N [name] / NAME [name] - View or set your packet profile name',
         'NODE - Return to the node prompt',
         'OP n - Set the number of lines per page (pending)',
         'PASS - Set your BBS password (pending)',
         'POLLRMS - Show your RMS polling status',
-        'Q location - Set your QTH (pending)',
+        'Q [location] / QTH [location] / ZIP [postal code] - View or set packet profile details',
         'R n - Read in the current area or inbox; RP n always reads personal mail',
         'READ name - Read a file (pending)',
         'S - Compose in the current area or inbox',
@@ -74,6 +74,13 @@ final class CM_FIDO_Packet_Terminal_Session
     private string $chatTopic = 'general';
     private int $chatAfter = 0;
     private int $chatNextPoll = 0;
+    private int $chatKeepaliveAt = 0;
+    private array $chatDisplay = [
+        'alerts' => false, 'color' => false, 'echo' => true,
+        'names' => false, 'time' => false, 'auto' => true, 'utf8' => true,
+    ];
+    private string $chatCodepage = 'CP1252';
+    private array $chatSeenUsers = [];
     private int $chatNextPresence = 0;
     private string $initialApplication;
     private string $bulletinArea = '';
@@ -688,6 +695,7 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->chatSession = $session;
         $this->chatActor = $actor;
         $this->chatTopic = $topic;
+        $this->chatSeenUsers = $this->chatDisplay['alerts'] ? $this->chatTopicUsers() : [];
         $this->chatAfter = 0;
         $this->chatNextPresence = time() + 15;
         $this->printLine('Joined ' . ($topic === 'general' ? 'General' : $topic) . '. Enter /H for chat commands.');
@@ -700,7 +708,11 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($line === '') {
             return;
         }
-        if ($line[0] !== '/') {
+        if (function_exists('iconv') && (!$this->chatDisplay['utf8']
+            || ($this->chatDisplay['auto'] && !preg_match('//u', $line)))) {
+            $line = @iconv($this->chatCodepage, 'UTF-8', $line) ?: '';
+        }
+        if ($line === '' || $line[0] !== '/') {
             $error = CM_FIDO_Packet_Chat::send($this->chatActor, $this->callsign, $this->chatTopic, $line);
             if ($error !== null) {
                 $this->printLine($error);
@@ -708,14 +720,71 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         [$command, $argument] = array_pad(preg_split('/ +/', $line, 2), 2, '');
-        switch (strtoupper($command)) {
+        $command = strtoupper($command);
+        switch ($command) {
             case '/H':
             case '/?':
             case '/HELP':
                 $this->printLine('/U topic users, /WHO all users, /T [topic], /S CALL text, /N [name], /Q [QTH]');
                 $this->printLine('/P or /LINKS peer status, /K known nodes, /B return to node, /QUIT disconnect');
+                $this->printLine('/History minutes, /A join alerts, /C color, /E echo, /ShowNames, /Time');
+                $this->printLine('/UTF-8, /Auto, /Codepage CPnnnn, /Keepalive');
                 if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
                     $this->printLine('/F retry outbound Chat links');
+                }
+                break;
+            case '/A':
+            case '/C':
+            case '/E':
+            case '/SHOWNAMES':
+            case '/TIME':
+            case '/AUTO':
+            case '/UTF-8':
+                $setting = match ($command) {
+                    '/A' => 'alerts', '/C' => 'color', '/E' => 'echo',
+                    '/SHOWNAMES' => 'names', '/TIME' => 'time', '/AUTO' => 'auto', '/UTF-8' => 'utf8',
+                };
+                if ($setting === 'color' && (!$this->telnet || $this->bpqTerm)) {
+                    $this->printLine('ANSI color is available in Telnet Chat sessions.');
+                    break;
+                }
+                if ($setting === 'utf8' && !function_exists('iconv')) {
+                    $this->printLine('Legacy encoding needs the PHP iconv extension.');
+                    break;
+                }
+                $this->chatDisplay[$setting] = !$this->chatDisplay[$setting];
+                if ($setting === 'alerts') {
+                    $this->chatSeenUsers = $this->chatTopicUsers();
+                }
+                $this->printLine(ucfirst($setting) . ($this->chatDisplay[$setting] ? ' on.' : ' off.'));
+                break;
+            case '/CODEPAGE':
+                $codepage = strtoupper($argument);
+                if ($argument === '') {
+                    $this->printLine('Codepage: ' . $this->chatCodepage);
+                } elseif (!preg_match('/^CP[0-9]{3,4}$/D', $codepage) || !function_exists('iconv')
+                    || @iconv($codepage, 'UTF-8', 'A') !== 'A') {
+                    $this->printLine('Choose a supported codepage such as CP1252.');
+                } else {
+                    $this->chatCodepage = $codepage;
+                    $this->printLine('Codepage: ' . $this->chatCodepage);
+                }
+                break;
+            case '/KEEPALIVE':
+                $this->chatKeepaliveAt = $this->chatKeepaliveAt ? 0 : time() + 600;
+                $this->printLine($this->chatKeepaliveAt ? 'Terminal keepalive on.' : 'Terminal keepalive off.');
+                break;
+            case '/HISTORY':
+                if (!ctype_digit($argument) || (int) $argument < 1 || (int) $argument > 60) {
+                    $this->printLine('Use /History minutes (1-60).');
+                    break;
+                }
+                $messages = CM_FIDO_Packet_Chat::messages($this->chatActor, $this->chatTopic, 0, true, (int) $argument);
+                if (!$messages) {
+                    $this->printLine('No recent messages.');
+                }
+                foreach ($messages as $entry) {
+                    $this->printChatMessage($entry);
                 }
                 break;
             case '/P':
@@ -802,7 +871,8 @@ final class CM_FIDO_Packet_Terminal_Session
                     $shown = true;
                 }
             } else {
-                $line = "$peer {$link['direction']} {$link['transport']} - {$link['stage']}";
+                $via = ($link['via'] ?? $peer) !== $peer ? ' via ' . $link['via'] : '';
+                $line = "$peer {$link['direction']} {$link['transport']}$via - {$link['stage']}";
                 $this->printLine($line . ($link['last_failure'] !== '' ? ' (last: ' . $link['last_failure'] . ')' : ''));
                 $shown = true;
             }
@@ -817,11 +887,59 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->chatNextPoll = time() + 2;
         $messages = CM_FIDO_Packet_Chat::messages($this->chatActor, $this->chatTopic, $this->chatAfter, $recent);
         foreach ($messages as $entry) {
-            $this->printLine((empty($entry['direct']) ? '' : '[Direct] ') . $entry['label'] . ': ' . $entry['body']);
+            if ($this->chatDisplay['echo'] || ($entry['sender'] ?? '') !== $this->chatActor) {
+                $this->printChatMessage($entry);
+            }
             $this->chatAfter = (int) $entry['id'];
         }
         if ($messages && !$recent) {
             $this->prompt();
+        }
+    }
+
+    private function chatTopicUsers(): array
+    {
+        $users = [];
+        foreach (CM_FIDO_Packet_Chat::presence() as $entry) {
+            if ($entry['topic'] === $this->chatTopic && $entry['actor'] !== $this->chatActor) {
+                $users[$entry['actor']] = $entry['label'];
+            }
+        }
+        return $users;
+    }
+
+    private function printChatMessage(array $entry): void
+    {
+        $label = $entry['label'];
+        if ($this->chatDisplay['names']) {
+            foreach (CM_FIDO_Packet_Chat::presence() as $member) {
+                if ($member['actor'] !== $entry['sender']) {
+                    continue;
+                }
+                $identity = explode(' ', (string) ($member['remote_identity'] ?? ''), 2);
+                $name = ($member['name'] ?? '') ?: $identity[0];
+                if ($name !== '' && strcasecmp($name, $label) !== 0) {
+                    $label .= ' (' . $name . ')';
+                }
+                break;
+            }
+        }
+        $time = $this->chatDisplay['time'] ? gmdate('H:i:s', (int) $entry['sent']) . ' UTC ' : '';
+        $text = $time . (empty($entry['direct']) ? '' : '[Direct] ') . $label . ': ' . $entry['body'];
+        if (!$this->chatDisplay['utf8'] && function_exists('iconv')) {
+            $text = @iconv('UTF-8', $this->chatCodepage . '//TRANSLIT', $text) ?: $text;
+            if ($this->telnet) {
+                $text = str_replace("\xff", "\xff\xff", $text);
+            }
+        }
+        // Emit only locally selected ANSI control codes, never received escapes.
+        $color = $this->chatDisplay['color'] && $this->telnet && !$this->bpqTerm;
+        if ($color) {
+            $this->output .= "\x1b[36m";
+        }
+        $this->printLine($text);
+        if ($color) {
+            $this->output .= "\x1b[0m";
         }
     }
 
@@ -1197,6 +1315,19 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'X':
                 $this->expert = !$this->expert;
                 $this->printLine($this->expert ? 'Expert mode on.' : 'Expert mode off.');
+                return;
+            case 'K':
+            case 'KM':
+                $this->printLine($this->bulletinArea !== '' ? 'Use AREA - before deleting personal mail.'
+                    : CM_FIDO_Packet_Users::terminal_kill_personal($this->userId, $argument, $command === 'KM'));
+                return;
+            case 'N':
+            case 'NAME':
+            case 'Q':
+            case 'QTH':
+            case 'ZIP':
+                $field = ['N' => 'NAME', 'Q' => 'QTH'][$command] ?? $command;
+                $this->printLine(CM_FIDO_Packet_Users::terminal_profile_field($this->userId, $field, $argument));
                 return;
             case 'AREA':
                 $this->printLine(CM_FIDO_Packet_Terminal_Data::area($this->userId, $argument, $this->bulletinArea));
@@ -1732,12 +1863,25 @@ final class CM_FIDO_Packet_Terminal_Session
             $now = time();
             if ($now >= $this->chatNextPresence) {
                 $this->chatNextPresence = $now + 15;
+                if ($this->chatDisplay['alerts']) {
+                    $users = $this->chatTopicUsers();
+                    foreach (array_diff_key($users, $this->chatSeenUsers) as $label) {
+                        $this->output .= "\x07";
+                        $this->printLine($label . ' joined Chat.');
+                    }
+                    $this->chatSeenUsers = $users;
+                }
                 if (!CM_FIDO_Packet_Chat::enabled()
                     || !CM_FIDO_Packet_Chat::touch($this->chatSession, $this->chatActor, $this->callsign, $this->chatTopic)) {
                     $this->leaveChat();
                     $this->printLine('CHAT is not available.');
                     $this->prompt();
                 }
+            }
+            if ($this->chatSession !== '' && $this->chatKeepaliveAt && $now >= $this->chatKeepaliveAt && $this->output === '' && $this->line === '') {
+                $this->chatKeepaliveAt = $now + 600;
+                $this->printLine('[Chat keepalive]');
+                $this->prompt();
             }
             if ($this->chatSession !== '' && $now >= $this->chatNextPoll && $this->output === '' && $this->line === '') {
                 $this->readChat();

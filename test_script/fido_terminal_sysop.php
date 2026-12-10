@@ -19,7 +19,27 @@ final class CM_FIDO_BPQ_Import
 
 final class CM_FIDO_Packet_Users
 {
+    public static array $terminalEdit = [];
     public static function terminal_profile(int $id): ?object { return $id === 17 ? (object) [] : null; }
+    public static function approved_sender_for_user(int $id): ?array
+    {
+        return $id === 23 ? ['profile' => (object) ['callsign' => 'K0ABC', 'bbs_user' => true]] : null;
+    }
+    public static function terminal_change_flags(int $user, int $target, array $flags): bool
+    {
+        self::$terminalEdit = [$user, $target, $flags];
+        return true;
+    }
+    public static function terminal_profile_field(int $user, string $field, string $value): string
+    {
+        self::$terminalEdit = [$user, $field, $value];
+        return 'Profile updated';
+    }
+    public static function terminal_kill_personal(int $user, string $argument, bool $readMessages): string
+    {
+        self::$terminalEdit = [$user, $argument, $readMessages];
+        return 'Personal mail hidden';
+    }
     public static function resolve_personal_recipient(string $call): array
     {
         return $call === 'K0ABC' ? ['status' => 'approved', 'user_id' => 23] : ['status' => 'unmapped'];
@@ -165,7 +185,13 @@ require_once dirname(__DIR__) . '/worker/cm-fido-netrom-route-engine.php';
 
 final class CM_FIDO_Packet_Chat
 {
+    public static array $history = [];
     public static function enabled(): bool { return false; }
+    public static function messages(string $actor, string $topic, int $after, bool $recent, int $minutes = 0): array
+    {
+        self::$history = [$actor, $topic, $after, $recent, $minutes];
+        return [['id' => 1, 'sender' => 'remote', 'sent' => 0, 'label' => 'N0ABC', 'body' => 'Test message', 'direct' => 0]];
+    }
 }
 
 function maybe_serialize($value): string { return is_array($value) ? serialize($value) : (string) $value; }
@@ -192,7 +218,31 @@ check(CM_FIDO_Packet_Terminal_Data::sysop(17, 'DOHOUSEKEEPING', '') === 'Sysop a
 check(CM_FIDO_Packet_Terminal_Data::sysop(17, 'FWD', 'KO4YAW NOW') === 'Sysop access required.',
     'manual forwarding requires sysop access');
 
+check(CM_FIDO_Packet_Terminal_Data::sysop(17, 'EDITUSER', 'K0ABC +HOLD') === 'Sysop access required.',
+    'Packet flag changes require a sysop');
+
 $admin = true;
+check(CM_FIDO_Packet_Terminal_Data::sysop(17, 'EU', 'K0ABC +EMAIL -HOLD') === 'Packet user flags updated.'
+    && CM_FIDO_Packet_Users::$terminalEdit === [17, 23, ['permit_email' => 1, 'hold_messages' => 0]],
+    'EU updates only the explicitly named flags on the named profile');
+check(str_contains(CM_FIDO_Packet_Terminal_Data::sysop(17, 'EU', 'K0ABC +EMAIL -UNKNOWN'), 'Use EU')
+    && CM_FIDO_Packet_Users::$terminalEdit === [17, 23, ['permit_email' => 1, 'hold_messages' => 0]],
+    'EU rejects an unknown flag before changing any profile fields');
+$bbsHelp->invoke($session, 'QTH', 'Aurora, CO');
+check(CM_FIDO_Packet_Users::$terminalEdit === [17, 'QTH', 'Aurora, CO'],
+    'BBS profile commands use the signed-in identity');
+$bbsHelp->invoke($session, 'KM', '');
+check(CM_FIDO_Packet_Users::$terminalEdit === [17, '', true], 'KM uses the current personal mailbox and selects read messages');
+$dispatchChat = new ReflectionMethod($session, 'dispatchChat');
+$output->setValue($session, '');
+$dispatchChat->invoke($session, '/Time');
+$dispatchChat->invoke($session, '/History 5');
+check(CM_FIDO_Packet_Chat::$history === ['', 'general', 0, true, 5]
+    && str_contains($output->getValue($session), '00:00:00 UTC N0ABC: Test message'),
+    'Chat history uses the current topic and requested period and applies timestamp display');
+$dispatchChat->invoke($session, '/History 61');
+check(str_contains($output->getValue($session), '1-60') && CM_FIDO_Packet_Chat::$history[4] === 5,
+    'Invalid Chat history range does not query for messages');
 check(str_contains($help($nodeHelp), 'SYSOP') && str_contains($help($bbsHelp), 'DOHOUSEKEEPING')
     && str_contains($run('HELP'), 'QUEUE'), 'each privileged help menu advertises its commands to an authorized sysop');
 check(CM_FIDO_Packet_Terminal_Data::sysop(17, 'DOHOUSEKEEPING', '') === 'Not Enabled',

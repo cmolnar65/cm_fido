@@ -212,18 +212,19 @@ final class CM_FIDO_Packet_Chat
         return null;
     }
 
-    public static function messages(string $actor, string $topic, int $after, bool $recent = false): array
+    public static function messages(string $actor, string $topic, int $after, bool $recent = false, int $historyMinutes = 0): array
     {
         global $wpdb;
         $table = self::table('messages');
-        $order = $recent ? 'DESC LIMIT 25' : 'ASC LIMIT 50';
+        $order = $historyMinutes > 0 ? 'DESC LIMIT 150' : ($recent ? 'DESC LIMIT 25' : 'ASC LIMIT 50');
+        $since = time() - ($historyMinutes > 0 ? min(60, $historyMinutes) * 60 : HOUR_IN_SECONDS);
         $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT id, label, body, IF(recipient = '', 0, 1) AS direct FROM $table
+            "SELECT id, sender, sent, label, body, IF(recipient = '', 0, 1) AS direct FROM $table
             WHERE id > %d AND sent >= %d AND ((recipient = '' AND topic = %s)
                 OR (recipient <> '' AND (sender = %s OR recipient = %s))) ORDER BY id $order",
-            $after, time() - HOUR_IN_SECONDS, $topic, $actor, $actor
+            $after, $since, $topic, $actor, $actor
         ), ARRAY_A) ?: [];
-        return $recent ? array_reverse($rows) : $rows;
+        return $recent || $historyMinutes > 0 ? array_reverse($rows) : $rows;
     }
 
     public static function linkCursor(): int
@@ -272,9 +273,14 @@ final class CM_FIDO_Packet_Chat
             }
         }
         $after = max(0, (int) self::post('after'));
+        $messages = self::messages($actor, $topic, $after, self::post('recent') === '1');
+        foreach ($messages as &$message) {
+            unset($message['sender'], $message['sent']);
+        }
+        unset($message);
         wp_send_json_success([
             'actor' => $actor,
-            'messages' => self::messages($actor, $topic, $after, self::post('recent') === '1'),
+            'messages' => $messages,
             'presence' => self::presence(),
             'links' => self::linkStatus(),
         ]);

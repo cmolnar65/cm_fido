@@ -84,12 +84,17 @@ At the `CHAT>` prompt, type a message and press Enter to send it to the current 
 | `/F` | Sysop only. Retry idle outbound Chat links on enabled, running MAPs. |
 | `/T [topic]` | List active topics or join the named topic. |
 | `/S CALL text`, `/MSG CALL text` | Send a direct message to an online callsign. |
+| `/History minutes` | Show up to 150 recent messages for the last 1–60 minutes. |
+| `/A`, `/C`, `/E` | Toggle join alerts, ANSI color on Telnet, or display of your own messages. |
+| `/ShowNames`, `/Time` | Toggle online profile names or UTC timestamps on Chat messages. |
+| `/UTF-8`, `/Auto`, `/Codepage CPnnnn` | Switch UTF-8 and legacy display modes, toggle detection of legacy input, or select the legacy code page. Legacy conversion requires PHP iconv. |
+| `/Keepalive` | Toggle terminal keepalive text every ten idle minutes. |
 | `/B` | Return to the node prompt. |
 | `/QUIT` | Disconnect. |
 
 For example, enter `/T Colorado` to switch topics, then `/U` to see who is there. Enter `/S CALL text` to send to an online callsign. Direct messages are marked **[Direct]** and are visible in chat to the sender and recipient. Messages addressed to linked BPQ callsigns travel through the BPQ chat network.
 
-If an administrator configures a separate Port 1 Chat callsign, connect to it and complete the terminal login to enter Chat directly. See the [Packet Chat setup guide](INSTALL.md#6-set-up-packet-chat) for station configuration.
+Chat display preferences apply to the current terminal session. If an administrator configures a separate Port 1 Chat callsign, connect to it and complete the terminal login to enter Chat directly. See the [Packet Chat setup guide](INSTALL.md#6-set-up-packet-chat) for station configuration.
 
 ## BBS — packet personal mail and bulletins
 
@@ -113,6 +118,8 @@ Enter `BBS` from the node prompt. A new session starts in personal mail. Packet 
 | `SR n [@ROUTE]`, `SRP n [@ROUTE]` | Reply to a message in the current context or reply directly to personal mail. |
 | `WP name`, `WP callsign` | Search White Pages by full or partial name or callsign. Shows up to 50 numbered matches with callsign, name, and Home BBS. |
 | `SWP line` | Start a packet personal-mail draft to a result from your latest `WP` search. The callsign and Home BBS are filled in. Requires **Permit Email**. |
+| `K n` / `KM` | Hide one message or all read messages from your own Packet Personal Mail inbox. Select `AREA -` first. |
+| `N [name]`, `Q [location]`, `ZIP [postal code]` | View or update your linked Packet profile. `NAME` and `QTH` are accepted aliases. |
 | `HOMEBBS` | Show your profile's Home BBS. Change it in WordPress. |
 | `INFO` | Show station information. |
 | `A` | Clear pending BBS output. |
@@ -160,7 +167,7 @@ These commands require an account with WordPress administrator access. The BBS a
 | Menu | Command | What it does |
 | --- | --- | --- |
 | BBS | `FWD HELP` | Show live forwarding controls. `FWD` lists partners and `FWD call` shows one partner’s settings. |
-| BBS | `EU callsign` | Show the enabled BBS, PMS, expert, personal-mail, and bulletin flags for an approved linked packet user. Edit flags in WordPress. |
+| BBS | `EU callsign [+FLAG -FLAG]`, `EDITUSER` | View or edit supported packet profile flags for an approved linked user. Example `EU N0ABC +EMAIL -HOLD`. WordPress administrator access controls terminal sysop permissions. |
 | FIDO | `QUEUE`, `QUEUE MORE` | Show queued or undelivered netmail by ID, destination, status, age, and last error when available. Use `QUEUE MORE` for the next page. The view provides delivery metadata. |
 | FIDO | `ALL` | Open all locally stored netmail, including unassigned messages. |
 | FIDO | `MB login`, `MB #id`, `MB @callsign` | Open a selected WordPress or approved packet mailbox. For example, `MB alice`, `MB #42`, or `MB @N0ABC`. |

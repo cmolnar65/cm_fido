@@ -417,6 +417,61 @@ final class CM_FIDO_Packet_Users
         return $profile && empty($profile->excluded) ? $profile : null;
     }
 
+    public static function terminal_profile_field(int $user, string $field, string $value): string
+    {
+        $profile = self::terminal_profile($user);
+        if (!$profile) {
+            return 'Sign in as an approved linked packet user.';
+        }
+        $fields = [
+            'NAME' => ['full_name', 128],
+            'QTH' => ['city_state', 128],
+            'ZIP' => ['postal_code', 20],
+        ];
+        [$column, $limit] = $fields[$field];
+        if ($value === '') {
+            return $field . ': ' . ($profile->$column ?: '(unset)');
+        }
+        $value = sanitize_text_field($value);
+        if ($value === '' || strlen($value) > $limit) {
+            return "Enter a value of up to $limit bytes.";
+        }
+        global $wpdb;
+        return $wpdb->update(self::profiles_table(), [
+            $column => $value, 'updated_at' => current_time('mysql', true),
+        ], ['user_id' => $user]) === false ? 'Could not update your packet profile.' : "$field: $value";
+    }
+
+    public static function terminal_kill_personal(int $user, string $argument, bool $readMessages): string
+    {
+        if (!self::terminal_profile($user)) {
+            return 'Sign in as an approved linked packet user.';
+        }
+        if (!$readMessages) {
+            if (!ctype_digit($argument) || (int) $argument < 1) {
+                return 'Use K message-number.';
+            }
+            $id = (int) $argument;
+            return self::pop_delete($user, $id) ? "Personal message #$id deleted." : 'Personal message unavailable.';
+        }
+        if ($argument !== '') {
+            return 'Use KM to delete your read personal mail.';
+        }
+        global $wpdb;
+        $table = CM_FIDO_Packet_Bulletins::deferred_table();
+        $visible = self::without_personal_flag($user, 'deleted');
+        $read = self::without_personal_flag($user, 'read');
+        $ids = $wpdb->get_col($wpdb->prepare(
+            "SELECT id FROM $table WHERE message_type='P' AND recipient_user_id=%d
+             AND recipient_status='approved' AND $visible AND NOT ($read)", $user
+        ));
+        $deleted = 0;
+        foreach ((array) $ids as $id) {
+            $deleted += (int) self::pop_delete($user, (int) $id);
+        }
+        return "Read personal messages deleted: $deleted.";
+    }
+
     public static function terminal_personal_inbox(int $user_id, bool $oldest_first, int $first = 1, int $last = PHP_INT_MAX): array
     {
         if (!self::terminal_profile($user_id)) {
@@ -1371,6 +1426,23 @@ final class CM_FIDO_Packet_Users
         echo '<p class="description">' . esc_html__('Poll RMS and CMS Pass are deferred. Password is the user’s WordPress login password and is not stored here.', 'cm-fido') . '</p>';
         submit_button(__('Save administrative flags', 'cm-fido'), 'secondary');
         echo '</form>';
+    }
+
+    public static function terminal_change_flags(int $user, int $target, array $flags): bool
+    {
+        if (!user_can($user, 'manage_options') || !self::terminal_profile($user) || !self::approved_sender_for_user($target)) {
+            return false;
+        }
+        $flags = array_intersect_key($flags, array_flip([
+            'bbs_user', 'pms_user', 'expert', 'permit_email', 'hold_messages',
+            'allow_sending_bulls', 'excluded', 'rms_express_user', 'sysop_user',
+        ]));
+        if ($flags === []) {
+            return false;
+        }
+        global $wpdb;
+        $flags['updated_at'] = current_time('mysql', true);
+        return $wpdb->update(self::profiles_table(), $flags, ['user_id' => $target]) !== false;
     }
 
     public static function save_admin_flags(): void

@@ -1,22 +1,67 @@
 <?php
 declare(strict_types=1);
 
+define('ABSPATH', __DIR__);
+require_once __DIR__ . '/../includes/class-cm-fido-packet-mail-settings.php';
+require_once __DIR__ . '/../worker/class-cm-fido-netrom-terminal-circuit.php';
+
+function cm_fido_axip_encode_address(string $call, bool $last): string
+{
+    return cm_fido_ax25_encode_address($call, $last);
+}
+
+function cm_fido_axip_decode_address(string $field): ?string
+{
+    return cm_fido_ax25_decode_address($field);
+}
+
+function cm_fido_axip_crc(string $body): int
+{
+    $crc = 0xffff;
+    foreach (str_split($body) as $byte) {
+        $crc ^= ord($byte);
+        for ($bit = 0; $bit < 8; $bit++) {
+            $crc = ($crc >> 1) ^ (($crc & 1) ? 0x8408 : 0);
+        }
+    }
+    return $crc;
+}
+
 // Exercise the BPQ records with an in-memory circuit and presence store.
 final class CM_FIDO_AX25_Link_Engine
 {
     public static array $sent = [];
+    public static array $netromSent = [];
     private bool $connected = false;
 
-    public function __construct(...$args) {}
-    public function connectPeer($peer, ...$args): bool { return true; }
+    public function __construct(private string $local, ...$args) {}
+    public function connectPeer($peer, $send, $log): bool
+    {
+        $body = cm_fido_ax25_encode_address($peer, false, true)
+            . cm_fido_ax25_encode_address($this->local, true) . "\x3f";
+        $send($peer, $body . pack('v', cm_fido_axip_crc($body) ^ 0xffff));
+        return true;
+    }
     public function isConnecting($peer): bool { return !$this->connected; }
     public function isConnected($peer): bool { return $this->connected; }
-    public function handle($frame, $peer, $send, $log, $receive): void
+    public function handle($frame, $peer, $send, $log, $receive, $netrom): void
     {
         $this->connected = true;
-        $receive($peer, $frame['data']);
+        if (isset($frame['netrom'])) {
+            $netrom($peer, $frame['netrom']);
+        } else {
+            $receive($peer, $frame['data'] ?? '');
+        }
     }
     public function tick(...$args): void {}
+    public function queueTerminalNetrom($peer, $packet): bool
+    {
+        if (strlen($packet) > 179) {
+            return false;
+        }
+        self::$netromSent[$peer][] = $packet;
+        return true;
+    }
     public function terminalQueueReady($peer): bool { return true; }
     public function sendApplication($peer, $bytes): bool
     {
@@ -66,7 +111,7 @@ function check(bool $condition, string $description): void
 }
 
 $chat = new CM_FIDO_BPQ_Chat_Link('N0HUB-2', 'HUB', ['N0ONE-2' => 'IN', 'N0TWO-2' => 'OUT'],
-    static function (): void {}, static function (): void {});
+    static function (): bool { return true; }, static function (): void {});
 
 function receive(CM_FIDO_BPQ_Chat_Link $chat, string $peer, string $data, int $control = 0): void
 {
@@ -119,9 +164,9 @@ check($chat->peerStatus()['N0ONE-2']['stage'] === 'Waiting for inbound' &&
     'Status retains the disconnected peer and its last reason');
 
 $first = new CM_FIDO_BPQ_Chat_Link('N0AAA-2', 'ALFA', ['N0ZZZ-2' => 'OUT'],
-    static function (): void {}, static function (): void {});
+    static function (): bool { return true; }, static function (): void {});
 $second = new CM_FIDO_BPQ_Chat_Link('N0ZZZ-2', 'ZULU', ['N0AAA-2' => 'OUT'],
-    static function (): void {}, static function (): void {});
+    static function (): bool { return true; }, static function (): void {});
 $first->tick(['N0ZZZ-2' => true]);
 check($first->peerStatus()['N0ZZZ-2']['stage'] === 'Waiting to retry', 'Stopped MAP stays idle');
 $first->tick();
@@ -141,7 +186,7 @@ check($first->route('N0ZZZ-2') !== null && $second->route('N0AAA-2') !== null,
     'Simultaneous open completes both application handshakes');
 
 $test = new CM_FIDO_BPQ_Chat_Link('N0HUB-2', 'HUB', ['N0ERR-2' => 'OUT'],
-    static function (): void {}, static function (): void {});
+    static function (): bool { return true; }, static function (): void {});
 $test->tick();
 receive($test, 'N0ERR-2', '', 0x63);
 receive($test, 'N0ERR-2', "Please enter your Name\r");
@@ -149,7 +194,7 @@ check($test->peerStatus()['N0ERR-2']['last_failure'] === 'sid: remote_refusal',
     'Refusal reports the stage that was waiting for the SID');
 
 $relay = new CM_FIDO_BPQ_Chat_Link('N0HUB-2', 'HUB', ['N0ONE-2' => 'IN', 'N0TWO-2' => 'IN'],
-    static function (): void {}, static function (): void {});
+    static function (): bool { return true; }, static function (): void {});
 foreach (['N0ONE-2', 'N0TWO-2'] as $peer) {
     receive($relay, $peer, '', 0x3f);
     receive($relay, $peer, "*RTL\r");
@@ -181,3 +226,72 @@ foreach ([
 }
 check($location->invoke(null, 'DM79OQ75') === ['locator' => 'DM79OQ75'],
     'Packet Nodes retains its Maidenhead locator payload');
+
+$sendFrame = static function (string $peer, string $bytes) use (&$frames): bool {
+    $frames[] = [$peer, $bytes];
+    return true;
+};
+$ignoreLog = static function (): void {};
+$frames = [];
+$parsed = CM_FIDO_Packet_Mail_Settings::chat_link_peers("N0CHT-4 OUT VIA N0HOP-7|C 1 N0DST-7|CHAT\nN0DIG-4 OUT DIGI N0DGI-1,N0DGZ-2");
+check(is_array($parsed) && $parsed['N0CHT-4']['map'] === 'N0HOP-7' && $parsed['N0DIG-4']['map'] === 'N0DGI-1',
+    'Peer settings preserve the Chat callsign and select the first-hop MAP');
+check(CM_FIDO_Packet_Mail_Settings::chat_link_peers("N0CHT-4 IN VIA N0HOP-7|CHAT") === null
+    && CM_FIDO_Packet_Mail_Settings::chat_link_peers("N0CHT-4 OUT VIA N0HOP-7|BYE") === null,
+    'Settings reject inbound scripts and commands outside the connection subset');
+
+$routed = new CM_FIDO_BPQ_Chat_Link('N0HUB-2', 'HUB', $parsed, $sendFrame, $ignoreLog);
+$routed->tick();
+receive($routed, 'N0CHT-4', '', 0x63);
+$routed->tick();
+check(CM_FIDO_AX25_Link_Engine::$sent['N0HOP-7'] === "C 1 N0DST-7\r", 'Connect script starts on its first-hop circuit');
+receive($routed, 'N0CHT-4', "N0HOP-7} *** Connected to N0DST-7\r");
+$routed->tick();
+check(str_ends_with(CM_FIDO_AX25_Link_Engine::$sent['N0HOP-7'], "CHAT\r"), 'A remote connection advances to the CHAT step');
+receive($routed, 'N0CHT-4', "N0DST-7} Connected to CHAT\r[BPQChatServer-6.0.25.40]\r");
+$routed->tick();
+check(str_ends_with(CM_FIDO_AX25_Link_Engine::$sent['N0HOP-7'], "*RTL\r"), 'Routed Chat sends the peer login after the SID');
+receive($routed, 'N0CHT-4', "OK\r");
+check($routed->route('N0CHT-4') !== null && $routed->route('N0HOP-7') === null,
+    'Script completion publishes the application identity instead of the physical hop');
+
+[$map, $wire] = $frames[1];
+$digis = cm_fido_ax25_inspect_frame(substr($wire, 0, -2));
+check($map === 'N0DGI-1' && $digis['destination'] === 'N0DIG-4'
+    && $digis['digipeaters'] === ['N0DGI-1', 'N0DGZ-2'] && cm_fido_axip_crc($wire) === 0xf0b8,
+    'Digipeated SABM carries the configured address chain and valid FCS');
+$reply = cm_fido_ax25_encode_address('N0HUB-2', false)
+    . cm_fido_ax25_encode_address('N0DIG-4', false, true)
+    . cm_fido_ax25_encode_address('N0DGZ-2', false, true)
+    . cm_fido_ax25_encode_address('N0DGI-1', true, true) . "\x73";
+$frame = cm_fido_ax25_inspect_frame($reply);
+check($routed->receivePeer($frame) === 'N0DIG-4' && $routed->receiveMap('N0DIG-4') === 'N0DGI-1',
+    'Reverse digipeater path resolves to the verified first-hop MAP');
+$frame['frame'][27] = chr(ord($frame['frame'][27]) & 0x7f);
+$routed->handle($frame, 'N0DIG-4');
+check($routed->peerStatus()['N0DIG-4']['stage'] === 'AX.25 connecting', 'A partial digipeater path cannot open Chat');
+$routed->handle(cm_fido_ax25_inspect_frame($reply), 'N0DIG-4');
+check($routed->peerStatus()['N0DIG-4']['stage'] === 'Waiting for SID', 'A completed digipeater path opens Chat');
+
+$netrom = new CM_FIDO_BPQ_Chat_Link('N0HUB-2', 'HUB',
+    CM_FIDO_Packet_Mail_Settings::chat_link_peers('N0NRM-4 OUT NETROM N0RTE-7'), $sendFrame, $ignoreLog);
+$netrom->tick();
+receive($netrom, 'N0NRM-4', '', 0x63);
+$netrom->tick();
+$request = CM_FIDO_AX25_Link_Engine::$netromSent['N0RTE-7'][0];
+check(ord($request[19]) === 1 && cm_fido_axip_decode_address(substr($request, 7, 7)) === 'N0NRM-4',
+    'NET/ROM connection request targets the Chat application over its neighbour');
+$prefix = cm_fido_axip_encode_address('N0NRM-4', false) . cm_fido_axip_encode_address('N0HUB-2', false)
+    . "\x10" . substr($request, 15, 2);
+$deliverNetrom = static function (string $packet) use ($netrom): void {
+    $netrom->handle(['address_count' => 2, 'control' => 0, 'netrom' => $packet], 'N0NRM-4');
+};
+$deliverNetrom($prefix . "\x12\x34\x02\x01");
+$deliverNetrom($prefix . "\x00\x00\x05[BPQChatServer-6.0.26.1]\r");
+$netrom->tick();
+$netrom->tick();
+check((bool) array_filter(CM_FIDO_AX25_Link_Engine::$netromSent['N0RTE-7'],
+    static fn(string $packet): bool => substr($packet, 20) === "*RTL\r"), 'NET/ROM carries the Chat login in L4 information');
+$deliverNetrom($prefix . "\x01\x01\x05OK\r");
+$netrom->tick();
+check($netrom->route('N0NRM-4') !== null, 'NET/ROM Chat becomes linked after its peer responds');

@@ -8,7 +8,7 @@ require_once __DIR__ . '/class-cm-fido-packet-sysop-archive.php';
 final class CM_FIDO_Packet_Terminal_Data
 {
     private const SYSOP_COMMANDS = [
-        'DOHOUSEKEEPING', 'EU', 'EXPORT', 'FWD', 'IMPORT', 'REROUTEMSGS',
+        'DOHOUSEKEEPING', 'EU', 'EDITUSER', 'EXPORT', 'FWD', 'IMPORT', 'REROUTEMSGS',
         'SETNEXTMESSAGENUMBER', 'SHOWRMSPOLL', 'UH',
     ];
 
@@ -19,7 +19,7 @@ final class CM_FIDO_Packet_Terminal_Data
 
     public static function sysopHelp(): string
     {
-        return "Sysop commands:\nFWD HELP - Forwarding controls\nEU callsign - Review packet user flags\n"
+        return "Sysop commands:\nFWD HELP - Forwarding controls\nEU callsign [+FLAG -FLAG] - View or edit packet user flags\n"
             . "DOHOUSEKEEPING - Run enabled retention policies\nEXPORT number file - Export a bulletin in the selected AREA\nIMPORT file - Import a bulletin file\nREROUTEMSGS - Run a route refresh\nSETNEXTMESSAGENUMBER [area] number - Advance the area counter\nSHOWRMSPOLL - List imported RMS polling flags\nUH ALL or UH queue-ids - Release holds";
     }
 
@@ -34,16 +34,32 @@ final class CM_FIDO_Packet_Terminal_Data
         if ($command === 'FWD') {
             return CM_FIDO_Packet_Sysop::forwarding($user, $argument);
         }
-        if ($command === 'EU') {
-            $mapping = CM_FIDO_Packet_Users::resolve_personal_recipient(strtoupper($argument));
-            $profile = CM_FIDO_Packet_Users::terminal_profile((int) ($mapping['user_id'] ?? 0));
+        if ($command === 'EU' || $command === 'EDITUSER') {
+            [$call, $changes] = array_pad(preg_split('/\s+/', strtoupper(trim($argument)), 2), 2, '');
+            $mapping = CM_FIDO_Packet_Users::resolve_personal_recipient($call);
+            $target = (int) ($mapping['user_id'] ?? 0);
+            $profile = CM_FIDO_Packet_Users::approved_sender_for_user($target)['profile'] ?? null;
             if (!$profile) {
                 return 'Use EU callsign for an approved linked packet user.';
             }
             $flags = [
                 'bbs_user' => 'BBS', 'pms_user' => 'PMS', 'expert' => 'EXPERT',
-                'permit_email' => 'PERSONAL', 'allow_sending_bulls' => 'BULLETINS',
+                'permit_email' => 'EMAIL', 'allow_sending_bulls' => 'BULLETINS',
+                'hold_messages' => 'HOLD', 'excluded' => 'EXC', 'rms_express_user' => 'RMS',
+                'sysop_user' => 'SYSOP',
             ];
+            if ($changes !== '') {
+                $fields = array_flip($flags) + ['EXP' => 'expert', 'EXCLUDED' => 'excluded', 'PERSONAL' => 'permit_email'];
+                $updates = [];
+                foreach (preg_split('/\s+/', $changes) as $change) {
+                    if (!preg_match('/^([+-])([A-Z]+)$/D', $change, $parts) || !isset($fields[$parts[2]])) {
+                        return 'Use EU callsign [+FLAG -FLAG]. Flags: ' . implode(' ', $flags);
+                    }
+                    $updates[$fields[$parts[2]]] = (int) ($parts[1] === '+');
+                }
+                return CM_FIDO_Packet_Users::terminal_change_flags($user, $target, $updates)
+                    ? 'Packet user flags updated.' : 'Could not update packet user flags.';
+            }
             $enabled = [];
             foreach ($flags as $key => $label) {
                 if (!empty($profile->$key)) {
@@ -51,7 +67,7 @@ final class CM_FIDO_Packet_Terminal_Data
                 }
             }
             $summary = $enabled ? implode(' ', $enabled) : 'No enabled flags shown';
-            return $profile->callsign . ': ' . $summary . "\nChange user flags in WordPress.";
+            return $profile->callsign . ': ' . $summary;
         }
         return match ($command) {
             'DOHOUSEKEEPING' => CM_FIDO_Packet_Sysop::housekeeping(),

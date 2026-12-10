@@ -71,7 +71,7 @@
             }
             for (const [peer, link] of links) {
                 const last = link.last_failure ? ' (last: ' + link.last_failure + ')' : '';
-                addText(linkList, 'li', peer + ' ' + link.direction + ' ' + link.transport + ' - ' + link.stage + last);
+                addText(linkList, 'li', peer + ' ' + link.direction + ' ' + link.transport + (link.via && link.via !== peer ? ' via ' + link.via : '') + ' - ' + link.stage + last);
             }
             users.replaceChildren();
             topics.replaceChildren();

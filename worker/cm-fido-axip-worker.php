@@ -1070,10 +1070,15 @@ function cm_fido_axip_run(array $options): int
     $chat_call = (string) ($packet_config['chat_appl_call'] ?? '');
     if (CM_FIDO_Packet_Chat::enabled() && !empty($packet_config['chat_link_enabled']) && $chat_call !== '') {
         $chat_peers = CM_FIDO_Packet_Mail_Settings::chat_link_peers((string) ($packet_config['chat_link_peers'] ?? '')) ?? [];
-        foreach (array_diff_key($chat_peers, $peers) as $peer => $direction) {
-            cm_fido_axip_log(['event' => 'bpq_chat_peer_missing_map', 'peer' => $peer], $log_path, $options['syslog']);
+        $available_chat_peers = [];
+        foreach ($chat_peers as $peer => $route) {
+            if (!isset($peers[$route['map']]) || $route['source'] === $chat_call) {
+                cm_fido_axip_log(['event' => 'bpq_chat_peer_missing_map', 'peer' => $peer, 'map' => $route['map']],
+                    $log_path, $options['syslog']);
+                continue;
+            }
+            $available_chat_peers[$peer] = $route;
         }
-        $available_chat_peers = array_intersect_key($chat_peers, $peers);
         if ($available_chat_peers !== []) {
             $chat_link = new CM_FIDO_BPQ_Chat_Link($chat_call, (string) $packet_config['chat_link_alias'], $available_chat_peers,
                 $send_link_frame, static function (array $event) use ($log_path, $options): void {
@@ -1084,12 +1089,14 @@ function cm_fido_axip_run(array $options): int
     $chat_status = static function () use ($chat_link, $chat_peers, &$peers, &$port_stopped, &$stopped_maps): array {
         $rows = $chat_link?->peerStatus() ?? [];
         $status = [];
-        foreach ($chat_peers as $call => $direction) {
-            $map = $peers[$call] ?? null;
+        foreach ($chat_peers as $call => $route) {
+            $mapCall = $route['map'];
+            $map = $peers[$mapCall] ?? null;
             $status[$call] = ($rows[$call] ?? [
-                'direction' => $direction, 'stage' => 'Missing MAP', 'last_failure' => '', 'nodes' => [],
+                'direction' => $route['direction'], 'stage' => 'Missing MAP', 'last_failure' => '', 'nodes' => [],
             ]) + ['transport' => $map === null ? '-' : ($map['raw'] ? 'Raw IP' : ($map['tcp_mode'] !== '' ? 'AX/TCP' : 'UDP'))];
-            if ($map !== null && ($port_stopped || isset($stopped_maps[$call]))) {
+            $status[$call]['via'] = $mapCall;
+            if ($map !== null && ($port_stopped || isset($stopped_maps[$mapCall]))) {
                 $status[$call]['stage'] = 'Stopped';
             }
         }
@@ -1350,20 +1357,27 @@ function cm_fido_axip_run(array $options): int
                     }
                     continue;
                 }
-                if ($tcp_peer !== null && $source_call !== $tcp_peer && $source_call !== explode('-', $tcp_peer, 2)[0]) {
-                    cm_fido_axip_fail('AX/TCP source callsign did not match the stream’s MAP peer.');
-                }
-                if ($chat_link !== null && $chat_link->accepts($frame['destination'], $source_call)) {
-                    if ($callsign !== $source_call || ($tcp_peer === null
-                        && !in_array($remote_address, (array) $peers[$source_call]['resolved'], true))) {
+                $chat_peer = $chat_link?->receivePeer($frame);
+                if ($chat_peer !== null) {
+                    $map_call = $chat_link->receiveMap($chat_peer);
+                    $map = $peers[$map_call];
+                    if ($port_stopped || isset($stopped_maps[$map_call])) {
+                        continue;
+                    }
+                    if ($tcp_peer !== null ? $tcp_peer !== $map_call
+                        : ($map['tcp_mode'] !== '' || (bool) $map['raw'] !== $raw
+                            || !in_array($remote_address, (array) $map['resolved'], true))) {
                         cm_fido_axip_fail('BPQ Chat peer did not match its configured MAP endpoint.');
                     }
-                    $chat_link->handle($frame, $source_call);
+                    $chat_link->handle($frame, $chat_peer);
                     if ($options['once']) {
                         $chat_link->tick($stopped_maps);
                         break 2;
                     }
                     continue;
+                }
+                if ($tcp_peer !== null && $source_call !== $tcp_peer && $source_call !== explode('-', $tcp_peer, 2)[0]) {
+                    cm_fido_axip_fail('AX/TCP source callsign did not match the stream’s MAP peer.');
                 }
                 $application_login = $application_logins[$frame['destination']] ?? null;
                 if ($application_login !== null) {
