@@ -8,7 +8,7 @@ defined('ABSPATH') || exit;
 
 final class CM_FIDO_BPQ_Import
 {
-    private const DB_VERSION = '3';
+    private const DB_VERSION = '4';
     private const DB_VERSION_OPTION = 'cm_fido_bpq_import_db_version';
     private const FORWARDING_OPTION = 'cm_fido_packet_forwarding_partners';
     private const FORWARDING_MIGRATION_OPTION = 'cm_fido_bpq_forwarding_migrated';
@@ -32,6 +32,13 @@ final class CM_FIDO_BPQ_Import
             $users = self::users_table();
             dbDelta("CREATE TABLE {$users} (
                 id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+                caller_login varchar(32) NULL,
+                caller_state varchar(12) NOT NULL DEFAULT '',
+                caller_password_hash varchar(255) NOT NULL DEFAULT '',
+                caller_email varchar(254) NOT NULL DEFAULT '',
+                caller_qth varchar(128) NOT NULL DEFAULT '',
+                caller_requested_call varchar(6) NOT NULL DEFAULT '',
+                caller_reviewed_by bigint(20) unsigned NOT NULL DEFAULT 0,
                 callsign varchar(128) NOT NULL,
                 callsign_key varchar(128) NOT NULL,
                 full_name varchar(128) NOT NULL DEFAULT '',
@@ -48,8 +55,25 @@ final class CM_FIDO_BPQ_Import
                 updated_at datetime NOT NULL,
                 PRIMARY KEY  (id),
                 UNIQUE KEY callsign_key (callsign_key),
+                UNIQUE KEY caller_login (caller_login),
                 UNIQUE KEY wordpress_user_id (wordpress_user_id)
             ) {$collate};");
+            $callerMail = CM_FIDO_Terminal_Callers::mailTable();
+            dbDelta("CREATE TABLE $callerMail (
+                id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+                caller_id bigint(20) unsigned NOT NULL,
+                from_sysop tinyint(1) unsigned NOT NULL DEFAULT 0,
+                sysop_id bigint(20) unsigned NOT NULL DEFAULT 0,
+                subject varchar(255) NOT NULL,
+                body text NOT NULL,
+                created_at datetime NOT NULL,
+                PRIMARY KEY  (id),
+                KEY caller_mail (caller_id,from_sysop,id)
+            ) $collate;");
+            if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($callerMail))) !== $callerMail
+                || $wpdb->get_var("SHOW COLUMNS FROM $users LIKE 'caller_login'") !== 'caller_login') {
+                return;
+            }
             update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);
         }
         self::migrate_legacy_forwarding_table();
@@ -208,7 +232,7 @@ final class CM_FIDO_BPQ_Import
     {
         global $wpdb;
         $updated = $wpdb->query($wpdb->prepare(
-            'UPDATE ' . self::users_table() . ' SET wordpress_user_id=%d, updated_at=%s WHERE callsign_key=%s AND (wordpress_user_id IS NULL OR wordpress_user_id=%d)',
+            'UPDATE ' . self::users_table() . ' SET wordpress_user_id=%d, updated_at=%s WHERE callsign_key=%s AND caller_login IS NULL AND (wordpress_user_id IS NULL OR wordpress_user_id=%d)',
             $user_id, current_time('mysql', true), strtoupper($call), $user_id
         ));
         return $updated === 1 || ($updated === 0 && self::identity_is_linked_to($call, $user_id));
@@ -277,7 +301,7 @@ final class CM_FIDO_BPQ_Import
         }
         self::render_new_identity();
         global $wpdb;
-        $user_count = (int) $wpdb->get_var('SELECT COUNT(*) FROM ' . self::users_table());
+        $user_count = (int) $wpdb->get_var('SELECT COUNT(*) FROM ' . self::users_table() . ' WHERE caller_login IS NULL');
         $partners = get_option(self::FORWARDING_OPTION, []);
         $forward_count = 0;
         foreach (is_array($partners) ? $partners : [] as $partner_key => $partner) {
@@ -291,7 +315,7 @@ final class CM_FIDO_BPQ_Import
         self::render_upload_form('cm_fido_bpq_import_forwarding', __('Import Forwarding', 'cm-fido'));
         echo '</section>';
         if ($user_count > 0) {
-            $identities = $wpdb->get_results('SELECT id,callsign,full_name,home_bbs,qra,postal_code,source_flags,approved,stats_total,stats_last,wordpress_user_id,imported_at,updated_at FROM ' . self::users_table() . ' ORDER BY callsign_key ASC LIMIT 5000');
+            $identities = $wpdb->get_results('SELECT id,callsign,full_name,home_bbs,qra,postal_code,source_flags,approved,stats_total,stats_last,wordpress_user_id,imported_at,updated_at FROM ' . self::users_table() . ' WHERE caller_login IS NULL ORDER BY callsign_key ASC LIMIT 5000');
             echo '<h2>' . esc_html__('Packet-only and imported BPQ identities', 'cm-fido') . '</h2><table class="widefat striped"><thead><tr>';
             foreach (['Callsign','Name','Home BBS','QRA','ZIP / Postal Code','BPQ Flags','WordPress Account','Details'] as $heading) {
                 echo '<th>' . esc_html__($heading, 'cm-fido') . '</th>';
@@ -406,7 +430,7 @@ final class CM_FIDO_BPQ_Import
     {
         global $wpdb;
         $identity = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::users_table() . ' WHERE id=%d LIMIT 1', $identity_id));
-        if (!is_object($identity)) {
+        if (!is_object($identity) || !empty($identity->caller_login)) {
             echo '<div class="notice notice-error"><p>' . esc_html__('Imported BPQ identity not found.', 'cm-fido') . '</p></div>';
             return;
         }
@@ -558,7 +582,7 @@ final class CM_FIDO_BPQ_Import
         $identity_id = absint($_POST['identity_id'] ?? 0);
         check_admin_referer('cm_fido_bpq_save_identity_' . $identity_id);
         $identity = self::identity_by_id($identity_id);
-        if (!$identity) {
+        if (!$identity || !empty($identity->caller_login)) {
             wp_die(esc_html__('Imported BPQ identity not found.', 'cm-fido'), '', ['response' => 404]);
         }
         $call = strtoupper(trim(sanitize_text_field((string) wp_unslash($_POST['callsign'] ?? ''))));
@@ -836,6 +860,10 @@ final class CM_FIDO_BPQ_Import
         try {
             foreach ($records as $record) {
                 $existing = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table} WHERE callsign_key=%s FOR UPDATE", $record['callsign_key']));
+                if ($existing && !empty($existing->caller_login)) {
+                    $counts['skipped']++;
+                    continue;
+                }
                 $password_cipher = $record['password'] === '' ? null : self::encrypt_password($record['password'], $key);
                 unset($record['password']);
                 if (!$existing) {

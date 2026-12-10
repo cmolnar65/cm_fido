@@ -89,6 +89,8 @@ final class CM_FIDO_Packet_Terminal_Session
     private bool $expert = false;
     private int $userId = 0;
     private int $packetId = 0;
+    private bool $terminalCaller = false;
+    private bool $pendingCaller = false;
     private bool $fido = false;
     private bool $fidoLogin = false;
     private int $netmailBefore = PHP_INT_MAX;
@@ -154,6 +156,9 @@ final class CM_FIDO_Packet_Terminal_Session
             }
             $this->loginStage = 'username';
             if (!$bpqTerm) {
+                if (class_exists('CM_FIDO_Terminal_Callers') && CM_FIDO_Terminal_Callers::enabled()) {
+                    $this->printLine('First time here? Enter NEW at the login prompt.');
+                }
                 $this->output .= 'Login: ';
             }
         }
@@ -403,6 +408,12 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         if ($this->loginStage === 'username') {
+            if (!$this->bpqTerm && strcasecmp(trim($line), 'NEW') === 0
+                && class_exists('CM_FIDO_Terminal_Callers') && CM_FIDO_Terminal_Callers::enabled()) {
+                $this->printLine('Apply for a terminal account at: ' . CM_FIDO_Terminal_Callers::url());
+                $this->output .= 'Login: ';
+                return;
+            }
             $this->loginName = trim($line);
             $this->loginStage = 'password';
             if (!$this->bpqTerm) {
@@ -423,6 +434,7 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->loginName = $this->loginStage = '';
         $this->userId = $account['user_id'];
         $this->packetId = $account['packet_id'];
+        $this->terminalCaller = !empty($account['terminal_caller']);
         $this->callsign = $account['callsign'];
         $this->expert = $account['expert'];
         if ($this->bpqTerm) {
@@ -462,6 +474,9 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function dispatch(string $line): void
     {
+        if ($this->terminalCaller && !$this->refreshCallerAccess()) {
+            return;
+        }
         if ($this->chatSession !== '') {
             $this->dispatchChat($line);
             if (!$this->closing) {
@@ -513,8 +528,30 @@ final class CM_FIDO_Packet_Terminal_Session
         }
     }
 
+    private function refreshCallerAccess(): bool
+    {
+        $identity = CM_FIDO_BPQ_Import::identity_by_id($this->packetId);
+        if (!CM_FIDO_Terminal_Callers::active($identity)) {
+            $this->leaveChat();
+            $this->printLine('Terminal access is unavailable.');
+            $this->closing = true;
+            return false;
+        }
+        $this->pendingCaller = $identity->caller_state === 'pending';
+        $this->callsign = (string) $identity->callsign;
+        return true;
+    }
+
     private function dispatchNode(string $command, string $argument): void
     {
+        if ($this->pendingCaller && !in_array($command, ['', '?', 'HELP', 'FIDO', 'BBS', 'INFO', 'PORTS', 'VERSION', 'STATUS'], true)) {
+            $this->printLine('Approval pending. Use BBS to read or send to SYSOP, or FIDO to read netmail and echomail.');
+            return;
+        }
+        if ($command === 'STATUS' && $this->terminalCaller) {
+            $this->printLine($this->pendingCaller ? 'Terminal application pending.' : 'Terminal account approved.');
+            return;
+        }
         switch ($command) {
             case '':
                 return;
@@ -615,8 +652,8 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('CHAT is not available.');
                     return;
                 }
-                if ($this->userId === 0 && $this->packetId === 0) {
-                    $this->printLine('Sign in to use CHAT.');
+                if (($this->userId === 0 && $this->packetId === 0) || ($this->terminalCaller && $this->callsign === '')) {
+                    $this->printLine('Sign in with an approved callsign to use CHAT.');
                     return;
                 }
                 $this->joinChat($argument === '' ? 'general' : $argument);
@@ -953,7 +990,7 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function fidoOwner(): ?array
     {
-        $owner = CM_FIDO_Messages::mailbox_owner($this->userId, $this->packetId);
+        $owner = CM_FIDO_Messages::mailbox_owner($this->userId, $this->packetId, $this->terminalCaller && $this->pendingCaller);
         return $owner && $owner['user_id'] === $this->userId ? $owner : null;
     }
 
@@ -977,6 +1014,10 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->fido = false;
             return;
         }
+        if ($this->pendingCaller && in_array($command, ['S', 'REPLY', 'SUBSCRIBE', 'UNSUBSCRIBE'], true)) {
+            $this->printLine('FidoNet mail is read-only while your application is pending.');
+            return;
+        }
         $owner = $this->fidoOwner();
         if (!$owner) {
             $this->fido = false;
@@ -989,8 +1030,13 @@ final class CM_FIDO_Packet_Terminal_Session
             case '?':
             case 'HELP':
                 $this->printLine('NETMAIL - Open inbox; AREAS [MORE] - List echomail areas; AREA tag - Select area');
-                $this->printLine('SUBSCRIBE / UNSUBSCRIBE - Change selected area subscription');
-                $this->printLine('L - List next 20; R n - Read; S - Send or post; REPLY n - Reply; NODE - Return to node; BYE - Log off');
+                $this->printLine('L - List next 20; R n - Read; NODE - Return to node; BYE - Log off');
+                if ($this->pendingCaller) {
+                    $this->printLine('Approval pending. Netmail and echomail are read-only.');
+                } else {
+                    $this->printLine('SUBSCRIBE / UNSUBSCRIBE - Change selected area subscription');
+                    $this->printLine('S - Send or post; REPLY n - Reply');
+                }
                 if (user_can($owner['user_id'], 'manage_options')) {
                     $this->printLine('QUEUE [MORE] - List queued and undelivered netmail');
                     $this->printLine('ALL - View all local netmail; MB login, #id, or @call - View a user mailbox (read-only)');
@@ -1224,7 +1270,7 @@ final class CM_FIDO_Packet_Terminal_Session
         $message = null;
         if ($command === 'R' || $command === 'REPLY') {
             $message = ctype_digit($argument)
-                ? CM_FIDO_EchoMail::terminal_message($owner, $area, (int) $argument, $command === 'R') : null;
+                ? CM_FIDO_EchoMail::terminal_message($owner, $area, (int) $argument, $command === 'R' && !$this->pendingCaller) : null;
             if (!$message) {
                 $this->printLine('Echomail message unavailable.');
                 return;
@@ -1261,6 +1307,28 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function dispatchMail(string $command, string $argument): void
     {
+        if ($this->terminalCaller) {
+            if (in_array($command, ['?', 'HELP'], true)) {
+                $this->printLine('AREAS / AREA tag / AREA -, L [number or range], R number, LP / RP number, SP SYSOP, NODE, BYE');
+                return;
+            }
+            if ($command === 'SP' && strcasecmp($argument, 'SYSOP') === 0) {
+                $this->draft = ['caller_sysop' => true, 'subject' => '', 'body' => '', 'stage' => 'subject'];
+                $this->composePrompt();
+                return;
+            }
+            if ($command === 'NODE') {
+                $this->mail = false;
+                return;
+            }
+            if ($command === 'AREA') {
+                $this->printLine(CM_FIDO_Packet_Terminal_Data::area(0, $argument, $this->bulletinArea, $this->packetId));
+                return;
+            }
+            $result = CM_FIDO_Packet_Terminal_Data::mail(0, $command, $argument, $this->bulletinArea, $this->packetId);
+            $this->printLine($result ?? 'This mailbox supports reading and local personal mail to SYSOP. Use SP SYSOP.');
+            return;
+        }
         if (in_array($command, ['ST', 'LT', 'LD', 'RT', 'DT', 'D'], true)
             && CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)
             && user_can($this->userId, 'manage_options')) {
@@ -1503,7 +1571,26 @@ final class CM_FIDO_Packet_Terminal_Session
         $draft = $this->draft;
         $this->draft = null;
         try {
+            if ($this->terminalCaller && !$this->refreshCallerAccess()) {
+                return;
+            }
+            if (!empty($draft['caller_sysop'])) {
+                $result = CM_FIDO_Terminal_Callers::submitMail($this->packetId, $draft['subject'], $draft['body']);
+                $this->printLine($result);
+                if ($result !== 'Local personal mail saved.') {
+                    $this->draft = $draft;
+                    $this->printLine('Use /EX to retry or /ABORT to discard the draft.');
+                    return;
+                }
+                $this->prompt();
+                return;
+            }
             if (!empty($draft['fido'])) {
+                if ($this->pendingCaller) {
+                    $this->printLine('FidoNet mail is read-only while approval is pending.');
+                    $this->prompt();
+                    return;
+                }
                 $owner = $this->fidoOwner();
                 if (!$owner) {
                     $result = new WP_Error('mailbox_unavailable', 'Mailbox unavailable. Reconnect and sign in again.');
@@ -1859,6 +1946,9 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         $this->refreshPresence();
+        if ($this->terminalCaller && $this->chatSession !== '' && !$this->refreshCallerAccess()) {
+            return;
+        }
         if ($this->chatSession !== '' && !$this->closing) {
             $now = time();
             if ($now >= $this->chatNextPresence) {

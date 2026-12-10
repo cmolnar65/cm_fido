@@ -16,6 +16,14 @@ SSH encrypts the connection. Telnet and BPQTermTCP send credentials in cleartext
 
 In the web terminal, press Enter to send the command line and Ctrl-Z to end a draft when the menu supports it. It uses your existing WordPress sign-in. See [Web Terminal setup](INSTALL.md#optional-web-terminal) for station configuration.
 
+## Apply for a terminal account
+
+If the sysop enables terminal applications, enter `NEW` at an interactive login prompt. Open the HTTPS address shown and enter your full name, username, password, email, ZIP or postal code, and QTH. Callsign and Home BBS are optional. Return to the terminal and log in with the username and password you chose.
+
+Enter `STATUS` at the node prompt to see the approval state. While pending you can use `FIDO` to read enabled echomail areas and your own netmail, and `BBS` to read enabled bulletin areas and your own local personal mail. In BBS, use `SP SYSOP` to send a private local message. Read sysop replies with `LP` and `RP n`. Pending accounts cannot post or forward mail, enter Chat, or connect to other stations.
+
+Approval enables normal FidoNet terminal access for the account. Linked Chat requires an approved callsign. Terminal-native BBS personal mail covers local correspondence with the sysop. WordPress and its linked Packet Personal Mail workflows use separate account credentials.
+
 ## Find your way around
 
 ```mermaid

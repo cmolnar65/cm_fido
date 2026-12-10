@@ -30,6 +30,23 @@ final class CM_FIDO_Packet_Terminal_Auth
             return null;
         }
         $identity = CM_FIDO_BPQ_Import::find_identity($login);
+        if (class_exists('CM_FIDO_Terminal_Callers')) {
+            $caller = CM_FIDO_Terminal_Callers::byLogin($login);
+            if ($caller && (!$identity || (int) $identity->id === (int) $caller->id)
+                && !get_user_by('login', $login)) {
+                if (!CM_FIDO_Terminal_Callers::active($caller)
+                    || !password_verify($password, (string) $caller->caller_password_hash)) {
+                    return null;
+                }
+                return [
+                    'user_id' => 0, 'packet_id' => (int) $caller->id, 'callsign' => (string) $caller->callsign,
+                    'expert' => false, 'terminal_caller' => true,
+                ];
+            }
+            if ($identity && !empty($identity->caller_login)) {
+                return null;
+            }
+        }
         $user = null;
         if ($identity) {
             if (empty($identity->approved) || ((int) $identity->source_flags & 1) !== 0) {

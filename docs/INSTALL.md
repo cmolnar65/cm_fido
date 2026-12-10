@@ -352,6 +352,12 @@ For a routed Chat peer, put one of these forms under **Chat link peers**. Use th
 
 Enable a MAP for the first hop named after `VIA`, `NETROM`, or `DIGI`. A direct peer continues to use an enabled MAP for its own Chat callsign. Connect scripts support `C`, `CONNECT`, and `CHAT` and use the remote connect response to advance. Each peer needs a distinct on-wire AX.25 source callsign for dispatch. Keep peer links arranged as a tree. Save the settings and restart AX/IP to load the routes.
 
+### First-time terminal callers
+
+In **CM-FidoPacket → Packet Users → Terminal callers**, enable **Allow terminal applications**. The interactive login prompt offers `NEW` and directs applicants to a form served over HTTPS. Each application creates a terminal-native account with a separate username and a hashed password. The optional callsign is assigned at approval after checking existing packet identities and WordPress claims.
+
+Review applications and private `SP SYSOP` messages under **Terminal callers**. Use **Send private reply** to respond in the caller’s local Personal Mail inbox. **Approve** enables normal FidoNet terminal features. **Reject** or **Revoke access** blocks the terminal login. Reload the terminal connection after installing the updated terminal worker. The first WordPress request applies the database upgrade.
+
 ### Public map reporting
 
 In **CM-FidoPacket → Packet Mail → Public map reporting**, **Report to BPQ Chat Map** and **Report to Packet Nodes** are independently enabled by default, including on existing installations with no saved preference. Clear either checkbox to opt out of that report, save, and restart `cm-fido-axip`.

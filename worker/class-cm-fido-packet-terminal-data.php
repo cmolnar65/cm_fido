@@ -245,9 +245,9 @@ final class CM_FIDO_Packet_Terminal_Data
     }
 
     /** Select an enabled bulletin area or return to personal mail with AREA -. */
-    public static function area(int $user, string $argument, string &$area): string
+    public static function area(int $user, string $argument, string &$area, int $caller = 0): string
     {
-        if (!CM_FIDO_Packet_Users::terminal_profile($user)) {
+        if ($caller === 0 && !CM_FIDO_Packet_Users::terminal_profile($user)) {
             return 'Sign in as an approved linked packet user.';
         }
         if ($argument === '-') {
@@ -265,12 +265,12 @@ final class CM_FIDO_Packet_Terminal_Data
         return 'Bulletin area selected: ' . $area;
     }
 
-    public static function mail(int $user, string $command, string $argument, string $area): ?string
+    public static function mail(int $user, string $command, string $argument, string $area, int $caller = 0): ?string
     {
         if (!in_array($command, ['AREAS', 'L', 'LR', 'LL', 'LM', 'LP', 'LMP', 'LB', 'R', 'RP', 'HOMEBBS'], true)) {
             return null;
         }
-        $profile = CM_FIDO_Packet_Users::terminal_profile($user);
+        $profile = $caller > 0 ? CM_FIDO_BPQ_Import::identity_by_id($caller) : CM_FIDO_Packet_Users::terminal_profile($user);
         if (!$profile) {
             return 'Sign in as an approved linked packet user.';
         }
@@ -292,7 +292,7 @@ final class CM_FIDO_Packet_Terminal_Data
             if (!preg_match('/^[1-9][0-9]{0,9}$/D', $argument)) {
                 return 'Use ' . $command . ' message-number. Bulletin numbers refer to the selected AREA.';
             }
-            $message = self::message($user, $selected, (int) $argument);
+            $message = self::message($user, $selected, (int) $argument, $caller);
             return $message ? 'From: ' . $message['from'] . "\nSubject: " . $message['subject']
                 . "\n\n" . substr($message['body'], 0, 16000) : 'Message unavailable in this mailbox or area.';
         }
@@ -322,7 +322,9 @@ final class CM_FIDO_Packet_Terminal_Data
             ));
             $empty = 'No matching bulletins in ' . $selected . '.';
         } else {
-            $messages = CM_FIDO_Packet_Users::terminal_personal_inbox($user, $oldest, $first, $last);
+            $messages = $caller > 0
+                ? CM_FIDO_Terminal_Callers::mail($caller, 0, $oldest, $first, $last)
+                : CM_FIDO_Packet_Users::terminal_personal_inbox($user, $oldest, $first, $last);
             $empty = 'No matching personal messages.';
         }
         foreach ((array) $messages as $message) {
@@ -429,9 +431,13 @@ final class CM_FIDO_Packet_Terminal_Data
             : CM_FIDO_Packet_Bulletins::submit_bulletin($user, $draft['area'], $draft['route'], $draft['subject'], $draft['body']);
     }
 
-    private static function message(int $user, string $area, int $number): array
+    private static function message(int $user, string $area, int $number, int $caller = 0): array
     {
         if ($area === '') {
+            if ($caller > 0) {
+                $row = CM_FIDO_Terminal_Callers::mail($caller, $number);
+                return $row ? ['subject' => $row->subject, 'body' => $row->body, 'from' => 'SYSOP'] : [];
+            }
             return CM_FIDO_Packet_Users::terminal_personal_message($user, $number);
         }
         global $wpdb;

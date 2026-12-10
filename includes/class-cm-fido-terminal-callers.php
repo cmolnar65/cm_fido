@@ -1,0 +1,301 @@
+<?php
+declare(strict_types=1);
+
+defined('ABSPATH') || exit;
+
+/** Terminal applications, approval, and local personal mail with the sysop. */
+final class CM_FIDO_Terminal_Callers
+{
+    private const OPTION = 'cm_fido_terminal_applications';
+    private const FORM = 'cm_fido_terminal_application';
+
+    public static function init(): void
+    {
+        foreach (['admin_post_', 'admin_post_nopriv_'] as $prefix) {
+            add_action($prefix . self::FORM, [self::class, 'application']);
+        }
+        add_action('admin_post_cm_fido_terminal_review', [self::class, 'review']);
+    }
+
+    public static function enabled(): bool
+    {
+        return (bool) get_option(self::OPTION, false);
+    }
+
+    public static function url(): string
+    {
+        return add_query_arg('action', self::FORM, set_url_scheme(admin_url('admin-post.php'), 'https'));
+    }
+
+    public static function mailTable(): string
+    {
+        global $wpdb;
+        return $wpdb->prefix . 'cm_fido_terminal_caller_mail';
+    }
+
+    public static function byLogin(string $login): ?object
+    {
+        global $wpdb;
+        return $wpdb->get_row($wpdb->prepare(
+            'SELECT * FROM ' . CM_FIDO_BPQ_Import::users_table() . ' WHERE caller_login=%s LIMIT 1', strtolower($login)
+        ));
+    }
+
+    public static function active(?object $identity): bool
+    {
+        return $identity !== null && in_array($identity->caller_state ?? '', ['pending', 'approved'], true)
+            && ((int) $identity->source_flags & 1) === 0
+            && ((int) $identity->approved === (int) ($identity->caller_state === 'approved'));
+    }
+
+    private static function posted(string $key): string
+    {
+        return is_string($_POST[$key] ?? null) ? wp_unslash($_POST[$key]) : '';
+    }
+
+    private static function availableCall(string $call, int $caller = 0): bool
+    {
+        if ($call === '') {
+            return true;
+        }
+        $identity = CM_FIDO_BPQ_Import::find_identity($call);
+        if ($identity && (int) $identity->id !== $caller) {
+            return false;
+        }
+        $mapping = CM_FIDO_Packet_Users::resolve_personal_recipient($call);
+        return (int) ($mapping['user_id'] ?? 0) === 0;
+    }
+
+    public static function application(): void
+    {
+        if (!self::enabled() || !is_ssl()) {
+            wp_die('Terminal applications require an enabled HTTPS form.', '', ['response' => 403]);
+        }
+        nocache_headers();
+        $notice = '';
+        $submitted = false;
+        if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+            check_admin_referer(self::FORM);
+            $key = 'cm_fido_caller_apply_' . hash('sha256', (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
+            $attempts = (int) get_transient($key);
+            if ($attempts >= 8) {
+                wp_die('Too many application attempts. Try again later.', '', ['response' => 429]);
+            }
+            set_transient($key, $attempts + 1, HOUR_IN_SECONDS);
+            $notice = self::createApplication();
+            $submitted = $notice === '';
+        }
+        CM_FIDO_Page_Layout::header();
+        echo '<main class="cm-fido-packet-home"><h1>Terminal account application</h1>';
+        if ($submitted) {
+            echo '<p>Application saved. Sign into the terminal with the username and password you chose. While pending you can read enabled message areas and your own mail, and send local personal mail to SYSOP.</p>';
+        } else {
+            if ($notice !== '') {
+                echo '<p>' . esc_html($notice) . '</p>';
+            }
+            echo '<form method="post" action="' . esc_url(self::url()) . '">';
+            wp_nonce_field(self::FORM);
+            foreach ([
+                ['full_name', 'Full name', 'text', 128, true],
+                ['login', 'Username', 'text', 32, true],
+                ['password', 'Password (12–72 characters)', 'password', 72, true],
+                ['email', 'Email', 'email', 254, true],
+                ['postal_code', 'ZIP / postal code', 'text', 32, true],
+                ['qth', 'QTH / location', 'text', 128, true],
+                ['callsign', 'Callsign (optional)', 'text', 6, false],
+                ['home_bbs', 'Home BBS (optional)', 'text', 128, false],
+            ] as [$name, $label, $type, $length, $required]) {
+                echo '<p><label>' . esc_html($label) . '<br><input name="' . esc_attr($name)
+                    . '" type="' . esc_attr($type) . '" maxlength="' . esc_attr((string) $length) . '"'
+                    . ($required ? ' required' : '') . ($type === 'password' ? ' autocomplete="new-password" minlength="12"' : '')
+                    . '></label></p>';
+            }
+            echo '<button type="submit">Submit application</button></form>';
+        }
+        echo '</main>';
+        CM_FIDO_Page_Layout::footer();
+        exit;
+    }
+
+    private static function createApplication(): string
+    {
+        global $wpdb;
+        $name = sanitize_text_field(self::posted('full_name'));
+        $login = strtolower(trim(self::posted('login')));
+        $pass = self::posted('password');
+        $email = trim(self::posted('email'));
+        $postal = sanitize_text_field(self::posted('postal_code'));
+        $qth = sanitize_text_field(self::posted('qth'));
+        $call = strtoupper(trim(self::posted('callsign')));
+        $home = strtoupper(trim(self::posted('home_bbs')));
+        if ($name === '' || strlen($name) > 128 || preg_match('/^(sysop|areafix)$/iD', $name)
+            || !preg_match('/^[a-z0-9][a-z0-9_.-]{2,31}$/D', $login) || in_array($login, ['new', 'sysop', 'areafix'], true)
+            || !preg_match('/^[ -~]{12,72}$/D', $pass) || trim($pass) !== $pass
+            || strlen($email) > 254 || !is_email($email) || $postal === '' || strlen($postal) > 32
+            || $qth === '' || strlen($qth) > 128
+            || ($call !== '' && !preg_match('/^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{3,6}$/D', $call))
+            || ($home !== '' && !preg_match('/^[A-Z0-9.#-]{1,128}$/D', $home))) {
+            return 'Check the fields and try again. Use a 3–32 character username and a printable password of 12–72 characters.';
+        }
+        if (get_user_by('login', $login) || CM_FIDO_BPQ_Import::find_identity($login) || !self::availableCall($call)) {
+            return 'Unable to register those details. Choose another username or contact the sysop.';
+        }
+        $now = current_time('mysql', true);
+        $saved = $wpdb->insert(CM_FIDO_BPQ_Import::users_table(), [
+            'caller_login' => $login, 'caller_state' => 'pending', 'caller_password_hash' => password_hash($pass, PASSWORD_DEFAULT),
+            'caller_email' => $email, 'caller_qth' => $qth, 'caller_requested_call' => $call,
+            'callsign' => '', 'callsign_key' => 'CALLER:' . strtoupper($login), 'full_name' => $name,
+            'postal_code' => $postal, 'home_bbs' => $home, 'source_flags' => 0x40000, 'approved' => 0,
+            'imported_at' => $now, 'updated_at' => $now,
+        ]);
+        return $saved === 1 ? '' : 'Unable to register those details. Choose another username or contact the sysop.';
+    }
+
+    public static function mail(int $id, int $number = 0, bool $oldest = false, int $first = 1, int $last = PHP_INT_MAX)
+    {
+        global $wpdb;
+        if (!self::active(CM_FIDO_BPQ_Import::identity_by_id($id))) {
+            return $number > 0 ? null : [];
+        }
+        $table = self::mailTable();
+        if ($number > 0) {
+            return $wpdb->get_row($wpdb->prepare(
+                "SELECT subject,body FROM $table WHERE caller_id=%d AND id=%d AND from_sysop=1", $id, $number
+            ));
+        }
+        $order = $oldest ? 'ASC' : 'DESC';
+        return $wpdb->get_results($wpdb->prepare(
+            "SELECT id,subject,'SYSOP' AS from_field FROM $table WHERE caller_id=%d AND from_sysop=1
+             AND id BETWEEN %d AND %d ORDER BY id $order LIMIT 50", $id, $first, $last
+        ));
+    }
+
+    public static function submitMail(int $id, string $subject, string $body, int $sysop = 0): string
+    {
+        global $wpdb;
+        $caller = CM_FIDO_BPQ_Import::identity_by_id($id);
+        if (!self::active($caller) || ($sysop > 0 && !user_can($sysop, 'manage_options'))) {
+            return 'Personal mail is unavailable.';
+        }
+        $subject = sanitize_text_field($subject);
+        $body = trim($body);
+        if ($subject === '' || strlen($subject) > 255 || $body === '' || strlen($body) > 16000
+            || !preg_match('//u', $body) || preg_match('/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/', $body)) {
+            return 'Enter a valid subject and message.';
+        }
+        $table = self::mailTable();
+        if ($sysop === 0 && (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM $table WHERE caller_id=%d AND from_sysop=0 AND created_at >= %s",
+            $id, gmdate('Y-m-d H:i:s', time() - 3600)
+        )) >= 5) {
+            return 'Please wait before sending another message to the sysop.';
+        }
+        return $wpdb->insert($table, [
+            'caller_id' => $id, 'from_sysop' => $sysop > 0 ? 1 : 0, 'sysop_id' => $sysop,
+            'subject' => $subject, 'body' => $body, 'created_at' => current_time('mysql', true),
+        ]) === 1 ? 'Local personal mail saved.' : 'Could not save personal mail.';
+    }
+
+    public static function renderAdmin(): void
+    {
+        if (!current_user_can('manage_options')) {
+            return;
+        }
+        global $wpdb;
+        $action = admin_url('admin-post.php');
+        echo '<h2>Terminal callers</h2>';
+        echo '<form method="post" action="' . esc_url($action) . '">';
+        wp_nonce_field('cm_fido_terminal_review');
+        echo '<input type="hidden" name="action" value="cm_fido_terminal_review">';
+        echo '<label><input type="checkbox" name="enabled" value="1"' . checked(self::enabled(), true, false)
+            . '> Allow terminal applications</label> ';
+        submit_button('Save', 'secondary', 'operation_settings', false);
+        echo '</form>';
+        $users = CM_FIDO_BPQ_Import::users_table();
+        $page = max(1, absint($_GET['caller_page'] ?? 1));
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT id,caller_login,caller_state,full_name,caller_email,caller_qth,postal_code,caller_requested_call,home_bbs
+             FROM $users WHERE caller_login IS NOT NULL ORDER BY (caller_state='pending') DESC,id DESC LIMIT 26 OFFSET %d",
+            min($page - 1, 1000000) * 25
+        ));
+        foreach (array_slice((array) $rows, 0, 25) as $row) {
+            $id = (int) $row->id;
+            echo '<details><summary>' . esc_html("$row->caller_login — $row->caller_state") . '</summary>';
+            echo '<p>' . esc_html(implode(' · ', [$row->full_name, $row->caller_email, $row->caller_qth,
+                $row->postal_code, $row->caller_requested_call, $row->home_bbs])) . '</p>';
+            $table = self::mailTable();
+            foreach ((array) $wpdb->get_results($wpdb->prepare(
+                "SELECT from_sysop,subject,body,created_at FROM $table WHERE caller_id=%d ORDER BY id DESC LIMIT 30", $id
+            )) as $message) {
+                echo '<p><strong>' . esc_html(($message->from_sysop ? 'SYSOP' : $row->caller_login) . ': ' . $message->subject)
+                    . '</strong> · ' . esc_html($message->created_at) . ' UTC</p><p>' . nl2br(esc_html($message->body)) . '</p>';
+            }
+            echo '<form method="post" action="' . esc_url($action) . '">';
+            wp_nonce_field('cm_fido_terminal_review');
+            echo '<input type="hidden" name="action" value="cm_fido_terminal_review">';
+            echo '<input type="hidden" name="caller" value="' . esc_attr((string) $id) . '">';
+            if ($row->caller_state === 'pending') {
+                submit_button('Approve', 'secondary', 'operation_approve', false);
+                submit_button('Reject', 'secondary', 'operation_reject', false);
+            } elseif ($row->caller_state === 'approved') {
+                submit_button('Revoke access', 'secondary', 'operation_reject', false);
+            }
+            if ($row->caller_state !== 'rejected') {
+                echo '<p><label>Subject <input name="subject" maxlength="255"></label></p>';
+                echo '<p><label>Message<br><textarea name="body" maxlength="16000"></textarea></label></p>';
+                submit_button('Send private reply', 'secondary', 'operation_reply', false);
+            }
+            echo '</form></details>';
+        }
+        $pageUrl = admin_url('admin.php?page=cm-fido-packet-users');
+        if ($page > 1) {
+            echo '<a href="' . esc_url(add_query_arg('caller_page', $page - 1, $pageUrl)) . '">Previous callers</a> ';
+        }
+        if (count((array) $rows) > 25) {
+            echo '<a href="' . esc_url(add_query_arg('caller_page', $page + 1, $pageUrl)) . '">More callers</a>';
+        }
+    }
+
+    public static function review(): void
+    {
+        if (!current_user_can('manage_options') || ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+            wp_die('Sysop access required.', '', ['response' => 403]);
+        }
+        check_admin_referer('cm_fido_terminal_review');
+        if (isset($_POST['operation_settings'])) {
+            update_option(self::OPTION, self::posted('enabled') === '1', false);
+        } else {
+            global $wpdb;
+            $id = absint(self::posted('caller'));
+            $row = CM_FIDO_BPQ_Import::identity_by_id($id);
+            if (!self::active($row)) {
+                wp_die('Terminal caller unavailable.', '', ['response' => 404]);
+            }
+            if (isset($_POST['operation_reply'])) {
+                $result = self::submitMail($id, self::posted('subject'), self::posted('body'), get_current_user_id());
+                if ($result !== 'Local personal mail saved.') {
+                    wp_die(esc_html($result), '', ['back_link' => true]);
+                }
+            } else {
+                $approve = isset($_POST['operation_approve']) && $row->caller_state === 'pending';
+                if (!$approve && !isset($_POST['operation_reject'])) {
+                    wp_die('Choose an approval action.', '', ['response' => 400]);
+                }
+                $call = $approve ? (string) $row->caller_requested_call : '';
+                if ($approve && !self::availableCall($call, $id)) {
+                    wp_die('The requested callsign is already claimed. Review the conflicting account before approval.', '', ['response' => 409, 'back_link' => true]);
+                }
+                $result = $wpdb->update(CM_FIDO_BPQ_Import::users_table(), [
+                    'caller_state' => $approve ? 'approved' : 'rejected', 'approved' => (int) $approve,
+                    'callsign' => $call, 'callsign_key' => $call ?: 'CALLER:' . strtoupper($row->caller_login),
+                    'caller_reviewed_by' => get_current_user_id(), 'updated_at' => current_time('mysql', true),
+                ], ['id' => $id, 'caller_state' => $row->caller_state]);
+                if ($result !== 1) {
+                    wp_die('Application status could not be updated. Reload the account list.', '', ['response' => 409]);
+                }
+            }
+        }
+        wp_safe_redirect(admin_url('admin.php?page=cm-fido-packet-users'));
+        exit;
+    }
+}

@@ -1275,11 +1275,12 @@ final class CM_FIDO_Messages
     }
 
     /** Re-resolve a packet identity so link and approval changes take effect during a session. */
-    public static function mailbox_owner(int $user_id, int $packet_id): ?array
+    public static function mailbox_owner(int $user_id, int $packet_id, bool $allowPendingRead = false): ?array
     {
         if ($packet_id > 0) {
             $identity = CM_FIDO_BPQ_Import::identity_by_id($packet_id);
-            if (!$identity || empty($identity->approved) || ((int) $identity->source_flags & 1) !== 0) {
+            $pending = $allowPendingRead && ($identity->caller_state ?? '') === 'pending';
+            if (!$identity || (empty($identity->approved) && !$pending) || ((int) $identity->source_flags & 1) !== 0) {
                 return null;
             }
             $user_id = (int) $identity->wordpress_user_id;

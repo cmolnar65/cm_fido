@@ -1305,6 +1305,7 @@ final class CM_FIDO_Packet_Users
         echo '<div class="wrap"><h1>' . esc_html__('Packet Users', 'cm-fido') . '</h1>';
         echo '<p>' . esc_html__('WordPress accounts handle web login. Packet-only and imported BPQ identities can sign in at the packet terminal. The BBS, SYSOP, exclusion, and forwarding flags are administrator-controlled.', 'cm-fido') . '</p>';
         if (class_exists('CM_FIDO_BPQ_Import')) {
+            CM_FIDO_Terminal_Callers::renderAdmin();
             CM_FIDO_BPQ_Import::render_admin_panel();
             if (CM_FIDO_BPQ_Import::is_editing_identity()) {
                 echo '</div>';
