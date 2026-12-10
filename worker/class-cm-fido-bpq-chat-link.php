@@ -207,7 +207,11 @@ final class CM_FIDO_BPQ_Chat_Circuit
                 'rtl' => 'Waiting for *RTL',
                 'ok' => 'Waiting for OK',
                 'linked' => 'Linked',
-                default => $this->direction === 'IN' ? 'Waiting for inbound' : 'Waiting to retry',
+                default => match ($this->direction) {
+                    'IN' => 'Waiting for inbound',
+                    'BOTH' => 'Listening and waiting to retry',
+                    default => 'Waiting to retry',
+                },
             },
             'last_failure' => $this->lastFailure,
             'nodes' => $this->nodes(),
@@ -216,7 +220,7 @@ final class CM_FIDO_BPQ_Chat_Circuit
 
     public function retryOutbound(): void
     {
-        if ($this->direction === 'OUT' && $this->peer === '') {
+        if ($this->direction !== 'IN' && $this->peer === '') {
             $this->retryAt = 0;
         }
     }
@@ -254,7 +258,7 @@ final class CM_FIDO_BPQ_Chat_Circuit
             return;
         }
         if ($this->peer === '') {
-            if (!$sabm || $this->direction !== 'IN') {
+            if (!$sabm || $this->direction === 'OUT') {
                 return;
             }
             $this->begin($source, 'inbound');
@@ -331,7 +335,7 @@ final class CM_FIDO_BPQ_Chat_Circuit
     {
         $now = time();
         if ($this->peer === '') {
-            if ($this->direction === 'OUT' && $this->retryAt <= $now
+            if ($this->direction !== 'IN' && $this->retryAt <= $now
                 && $this->network->route($this->configuredPeer) === null) {
                 $this->begin($this->route['source'], 'outbound');
                 if (!$this->link->connectPeer($this->peer, $this->send, [$this, 'linkEvent'])) {

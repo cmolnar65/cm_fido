@@ -783,7 +783,7 @@ final class CM_FIDO_Packet_Mail_Settings
             if (($alias !== '' && !preg_match('/^[A-Z0-9]{1,6}$/D', $alias)) || $peers === null
                 || ($linkEnabled && (!$clean['chat_enabled'] || $clean['chat_appl_call'] === '' || $alias === '' || $peers === []
                     || isset($peers[$clean['chat_appl_call']]) || isset($peers[$clean['nodecall']])))) {
-                add_settings_error(self::OPTION_NAME, 'invalid_chat_links', __('Chat linking requires a Chat destination, an alias of up to six letters or numbers, and distinct peer callsigns with IN or OUT directions.', 'cm-fido'));
+                add_settings_error(self::OPTION_NAME, 'invalid_chat_links', __('Chat linking requires a Chat destination, an alias of up to six letters or numbers, and distinct peer callsigns with an IN, OUT, or BOTH mode.', 'cm-fido'));
                 return $old;
             }
             $clean['chat_link_enabled'] = $linkEnabled;
@@ -822,7 +822,7 @@ final class CM_FIDO_Packet_Mail_Settings
             if ($line === '') {
                 continue;
             }
-            if (!preg_match("/^($call)\s+(IN|OUT)(?: +(.+))?$/D", $line, $match)
+            if (!preg_match("/^($call)\s+(IN|OUT|BOTH)(?: +(.+))?$/D", $line, $match)
                 || isset($peers[$match[1]]) || count($peers) >= 8) {
                 return null;
             }
@@ -1090,7 +1090,7 @@ final class CM_FIDO_Packet_Mail_Settings
                     <?php self::render_text_row('Chat destination', 'chat_appl_call', $settings['chat_appl_call'], 9, __('Optional Port 1 application callsign, for example KO4YAW-2. Blank disables direct Chat access.', 'cm-fido')); ?>
                     <?php self::render_checkbox_row('Link to BPQ Chat', 'chat_link_enabled', $settings['chat_link_enabled'], __('Exchange chat with multiple configured BPQ peers over Port 1 MAPs.', 'cm-fido')); ?>
                     <?php self::render_text_row('Chat alias', 'chat_link_alias', $settings['chat_link_alias'], 6, __('Chat application alias, for example YAWCHT.', 'cm-fido')); ?>
-                    <?php self::render_textarea_row('Chat link peers', 'chat_link_peers', $settings['chat_link_peers'], 4, __('One Chat callsign per line followed by IN or OUT. Optional paths: DIGI CALL[,CALL], OUT NETROM NEXT-HOP, or OUT VIA NEXT-HOP|C CALL|CHAT. Each path needs an enabled MAP for its first hop.', 'cm-fido')); ?>
+                    <?php self::render_textarea_row('Chat link peers', 'chat_link_peers', $settings['chat_link_peers'], 4, __('One Chat callsign per line followed by IN, OUT, or BOTH. BOTH accepts inbound and retries outbound. Optional paths: DIGI CALL[,CALL], OUT NETROM NEXT-HOP, or OUT VIA NEXT-HOP|C CALL|CHAT. Each path needs an enabled MAP for its first hop.', 'cm-fido')); ?>
                 </tbody></table>
 
                 <h2><?php echo esc_html__('BBS-wide settings', 'cm-fido'); ?></h2>

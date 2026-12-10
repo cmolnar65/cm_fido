@@ -295,3 +295,42 @@ check((bool) array_filter(CM_FIDO_AX25_Link_Engine::$netromSent['N0RTE-7'],
 $deliverNetrom($prefix . "\x01\x01\x05OK\r");
 $netrom->tick();
 check($netrom->route('N0NRM-4') !== null, 'NET/ROM Chat becomes linked after its peer responds');
+
+$bothPeers = CM_FIDO_Packet_Mail_Settings::chat_link_peers('N0BTH-4 BOTH');
+check(($bothPeers['N0BTH-4']['direction'] ?? '') === 'BOTH'
+    && CM_FIDO_Packet_Mail_Settings::chat_link_peers("N0BTH-4 IN\nN0BTH-4 OUT") === null,
+    'BOTH uses one peer record and legacy duplicate rows are still rejected');
+check(CM_FIDO_Packet_Mail_Settings::chat_link_peers('N0BTH-4 BOTH NETROM N0HOP-7') === null
+    && CM_FIDO_Packet_Mail_Settings::chat_link_peers('N0BTH-4 BOTH DIGI N0HOP-7') !== null,
+    'BOTH supports digipeated paths and keeps outbound-only transports explicit');
+
+$frames = [];
+$both = new CM_FIDO_BPQ_Chat_Link('N0HUB-2', 'HUB', $bothPeers, $sendFrame, $ignoreLog);
+receive($both, 'N0BTH-4', '', 0x3f);
+receive($both, 'N0BTH-4', "*RTL\r");
+$both->tick();
+check($both->peerStatus()['N0BTH-4']['stage'] === 'Linked' && $frames === [],
+    'BOTH accepts inbound and does not dial while linked');
+$both->transportClosed('N0BTH-4');
+$both->tick();
+check($both->peerStatus()['N0BTH-4']['stage'] === 'Listening and waiting to retry' && $frames === [],
+    'BOTH listens during outbound retry backoff');
+receive($both, 'N0BTH-4', '', 0x3f);
+receive($both, 'N0BTH-4', "*RTL\r");
+check($both->peerStatus()['N0BTH-4']['stage'] === 'Linked', 'BOTH accepts a reconnect during backoff');
+
+$both->transportClosed('N0BTH-4');
+$both->retryOutbound(['N0BTH-4' => true]);
+$both->tick(['N0BTH-4' => true]);
+check($frames === [], 'A stopped BOTH MAP does not dial');
+$both->retryOutbound();
+$both->tick();
+$both->tick();
+check(count($frames) === 1 && $both->peerStatus()['N0BTH-4']['stage'] === 'AX.25 connecting',
+    'BOTH initiates one outbound attempt and keeps the same circuit while connecting');
+receive($both, 'N0BTH-4', '', 0x73);
+receive($both, 'N0BTH-4', "[BPQChatServer-6.0.25.40]\r");
+$both->tick();
+check(str_ends_with(CM_FIDO_AX25_Link_Engine::$sent['N0BTH-4'], "*RTL\r"), 'BOTH sends the outbound Chat login');
+receive($both, 'N0BTH-4', "OK\r");
+check($both->peerStatus()['N0BTH-4']['stage'] === 'Linked', 'BOTH completes the outbound Chat handshake');
