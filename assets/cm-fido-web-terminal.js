@@ -13,6 +13,10 @@
     let request = null;
     let ready = false;
     let decoder = new TextDecoder();
+    let escape = '';
+    let color = '';
+    let selected = false;
+    let transcriptLength = 0;
 
     function update(label, busy) {
         status.textContent = label;
@@ -22,10 +26,66 @@
         sendButton.disabled = !ready;
     }
 
+    function appendText(value) {
+        if (!value) return;
+        const style = selected ? 'terminal-selection' : color;
+        let span = transcript.lastElementChild;
+        if (!span || span.className !== style) {
+            span = document.createElement('span');
+            span.className = style;
+            transcript.append(span);
+        }
+        span.append(value);
+        transcriptLength += value.length;
+        while (transcriptLength > 200000 && transcript.firstElementChild) {
+            const first = transcript.firstElementChild;
+            const length = first.textContent.length;
+            if (length <= transcriptLength - 200000) {
+                first.remove();
+                transcriptLength -= length;
+            } else {
+                first.textContent = first.textContent.slice(transcriptLength - 200000);
+                transcriptLength = 200000;
+            }
+        }
+    }
+
     function append(value) {
         const follow = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 32;
-        transcript.textContent = (transcript.textContent + value).slice(-200000);
+        const chunks = (escape + value).split(/(\x1b\[[0-9;]*[A-Za-z])/);
+        escape = '';
+        for (let index = 0; index < chunks.length; index++) {
+            const chunk = chunks[index];
+            if (index % 2 === 0) {
+                const partial = index === chunks.length - 1 ? chunk.match(/\x1b(?:\[[0-9;]{0,16})?$/) : null;
+                if (partial) escape = partial[0];
+                const text = partial ? chunk.slice(0, -escape.length) : chunk;
+                appendText(text.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ''));
+            } else if (chunk === '\x1b[2J') {
+                transcript.replaceChildren();
+                transcriptLength = 0;
+            } else if (chunk === '\x1b[36m') {
+                color = 'terminal-cyan';
+            } else if (chunk === '\x1b[7m') {
+                selected = true;
+            } else if (chunk === '\x1b[0m') {
+                color = '';
+                selected = false;
+            }
+        }
         if (follow) transcript.scrollTop = transcript.scrollHeight;
+    }
+
+    function sendSize() {
+        if (!ready || !socket || socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > 16384) return;
+        const style = getComputedStyle(transcript);
+        const canvas = document.createElement('canvas').getContext('2d');
+        canvas.font = `${style.fontSize} ${style.fontFamily}`;
+        const width = transcript.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        const height = transcript.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+        const columns = Math.max(20, Math.min(240, Math.floor(width / canvas.measureText('M').width)));
+        const rows = Math.max(8, Math.min(100, Math.floor(height / parseFloat(style.lineHeight))));
+        socket.send(`\x1b[8;${rows};${columns}t`);
     }
 
     function disconnect() {
@@ -45,6 +105,8 @@
         const pending = new AbortController();
         request = pending;
         decoder = new TextDecoder();
+        escape = color = '';
+        selected = false;
         update('Connecting…', true);
         try {
             const response = await fetch(terminal.dataset.endpoint, {
@@ -74,6 +136,7 @@
                     ready = true;
                     update('Connected', true);
                     input.focus();
+                    sendSize();
                 } else if (event.data instanceof ArrayBuffer) {
                     append(decoder.decode(event.data, { stream: true }));
                 }
@@ -105,7 +168,7 @@
             return;
         }
         socket.send(message);
-        append(line + '\n');
+        appendText(line + '\n');
         input.value = '';
         status.textContent = 'Connected';
     }
@@ -115,13 +178,19 @@
         transmit('\r');
     });
     input.addEventListener('keydown', event => {
-        if (event.ctrlKey && event.key.toLowerCase() === 'z') {
+        const keys = {ArrowUp: 'A', ArrowDown: 'B', PageUp: '5~', PageDown: '6~'};
+        if (ready && !input.value && Object.hasOwn(keys, event.key) && socket?.readyState === WebSocket.OPEN) {
+            event.preventDefault();
+            if (socket.bufferedAmount <= 16384) socket.send(`\x1b[${keys[event.key]}`);
+        } else if (event.ctrlKey && event.key.toLowerCase() === 'z') {
             event.preventDefault();
             transmit('\x1a');
         }
     });
     connectButton.addEventListener('click', connect);
     disconnectButton.addEventListener('click', disconnect);
+    const resizeObserver = new ResizeObserver(sendSize);
+    resizeObserver.observe(transcript);
     window.addEventListener('pagehide', disconnect);
     connect();
 })();

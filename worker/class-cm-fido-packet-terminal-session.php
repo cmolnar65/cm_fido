@@ -124,8 +124,21 @@ final class CM_FIDO_Packet_Terminal_Session
     private bool $terminalTypeRequested = false;
     private ?string $terminalType = null;
     private string $telnetSubnegotiation = '';
+    private string $displayTransport;
+    private string $display = 'ASCII';
+    private int $columns = 80;
+    private int $rows = 25;
+    private bool $naws = false;
+    private bool $binaryOutput = false;
+    private bool $binaryInput = false;
+    private string $displayEscape = '';
+    private bool $displayShortcut = false;
+    private array $menu = [];
+    private int $menuIndex = 0;
+    private array $displayLines = [];
+    private int $displayOffset = 0;
 
-    public function __construct(array $station, bool $telnet = true, string $endpoint = '', bool $packet = false, bool $bpqTerm = false, string $initialApplication = '', int $webUserId = 0)
+    public function __construct(array $station, bool $telnet = true, string $endpoint = '', bool $packet = false, bool $bpqTerm = false, string $initialApplication = '', int $webUserId = 0, string $displayTransport = '')
     {
         $this->station = $station;
         $this->initialApplication = $initialApplication;
@@ -133,6 +146,10 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->packet = $packet;
         $this->bpqTerm = $bpqTerm;
         $this->endpoint = $endpoint;
+        $this->displayTransport = !$packet && !$bpqTerm ? $displayTransport : '';
+        if (in_array($this->displayTransport, ['ssh', 'web'], true)) {
+            $this->display = 'UTF8';
+        }
         $this->lastInput = time();
         if ($webUserId > 0) {
             $this->web = true;
@@ -153,6 +170,9 @@ final class CM_FIDO_Packet_Terminal_Session
             if ($telnet) {
                 // WILL SUPPRESS-GO-AHEAD, WILL ECHO, DO TERMINAL-TYPE.
                 $this->output = "\xFF\xFB\x03\xFF\xFB\x01\xFF\xFD\x18";
+                if ($this->displayTransport === 'telnet') {
+                    $this->output .= "\xFF\xFD\x1F\xFF\xFB\x00\xFF\xFD\x00";
+                }
             }
             $this->loginStage = 'username';
             if (!$bpqTerm) {
@@ -166,10 +186,17 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function greet(): void
     {
+        $this->loadDisplayPreference();
         $this->recordPort2Heard();
+        if ($this->ansiDisplay()) {
+            $this->displayHeading($this->station['bbs']);
+        }
         $this->printLine($this->station['node'] . ' packet node');
         if ($this->station['welcome'] !== '') {
             $this->printLine($this->station['welcome']);
+        }
+        if ($this->displayTransport !== '') {
+            $this->printLine('DISPLAY selects terminal mode. MENU opens the graphical menu in ANSI mode.');
         }
         $this->printLine($this->userId > 0 || $this->telnet || $this->packet || $this->bpqTerm ? 'Enter ? for node commands.' : 'Guest terminal. Enter ? for node commands.');
         $this->prompt();
@@ -177,14 +204,27 @@ final class CM_FIDO_Packet_Terminal_Session
 
     public function receive(string $bytes): void
     {
+        if ($this->displayTransport === 'web' && preg_match('/^\x1b\[8;([0-9]{1,5});([0-9]{1,5})t$/D', $bytes, $size)) {
+            $this->resizeDisplay((int) $size[2], (int) $size[1]);
+            return;
+        }
         $this->lastInput = time();
         if ($this->awaitingIdentity) {
             $this->identity .= $bytes;
             $end = strpos($this->identity, "\n");
-            if ($end === false && strlen($this->identity) <= 24) {
+            if ($end === false && strlen($this->identity) <= ($this->displayTransport === 'ssh' ? 30 : 24)) {
                 return;
             }
             $id = $end === false ? '' : substr($this->identity, 0, $end);
+            if ($this->displayTransport === 'ssh'
+                && preg_match('/^([0-9]{1,18}) ([0-9]{1,5}) ([0-9]{1,5})$/D', $id, $dimensions)) {
+                $id = $dimensions[1];
+                $this->telnetEcho = (int) $dimensions[2] > 0 || (int) $dimensions[3] > 0;
+                if (!$this->telnetEcho) {
+                    $this->display = 'ASCII';
+                }
+                $this->resizeDisplay((int) $dimensions[2], (int) $dimensions[3]);
+            }
             if (!preg_match('/^[0-9]{1,18}$/D', $id)) {
                 $this->closing = true;
                 return;
@@ -200,6 +240,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->awaitingIdentity = false;
             $this->greet();
         }
+        $this->displayShortcut = false;
         foreach (str_split($bytes) as $byte) {
             if ($this->closing) {
                 return;
@@ -221,8 +262,12 @@ final class CM_FIDO_Packet_Terminal_Session
                 }
                 continue;
             }
-            if (!$this->telnet || !$this->consumeTelnet(ord($byte))) {
-                $this->acceptCharacter($byte);
+            $literalIac = $this->displayTransport === 'telnet' && $this->binaryInput
+                && $this->telnetState === 1 && $byte === "\xff";
+            if (!$this->telnet || !$this->consumeTelnet(ord($byte)) || $literalIac) {
+                if (!$this->displayInput($byte)) {
+                    $this->acceptCharacter($byte);
+                }
             }
             if (strlen($this->output) > 65536) {
                 $this->output = '';
@@ -274,6 +319,15 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->output .= "\xFF\xFC\x01";
                 } elseif ($this->winlinkGateway !== null && $byte === 0 && in_array($this->negotiation, [251, 253], true)) {
                     // Binary mode was offered in both directions when the CMS bridge opened.
+                } elseif ($this->displayTransport === 'telnet' && $byte === 0) {
+                    if (in_array($this->negotiation, [253, 254], true)) {
+                        $this->binaryOutput = $this->negotiation === 253;
+                    } else {
+                        $this->binaryInput = $this->negotiation === 251;
+                    }
+                } elseif ($this->displayTransport === 'telnet' && $byte === 31
+                    && in_array($this->negotiation, [251, 252], true)) {
+                    $this->naws = $this->negotiation === 251;
                 } elseif ($this->negotiation === 253 && $byte !== 3) {
                     $this->output .= "\xFF\xFC" . chr($byte);
                 } elseif ($this->negotiation === 251 && $byte === 24) {
@@ -304,6 +358,10 @@ final class CM_FIDO_Packet_Terminal_Session
                         if (preg_match('/^[A-Za-z0-9][A-Za-z0-9._+-]{0,39}$/D', $type)) {
                             $this->terminalType = $type;
                         }
+                    }
+                    if ($this->naws && strlen($this->telnetSubnegotiation) === 5 && $this->telnetSubnegotiation[0] === "\x1f") {
+                        $size = unpack('ncolumns/nrows', substr($this->telnetSubnegotiation, 1));
+                        $this->resizeDisplay($size['columns'], $size['rows']);
                     }
                     $this->telnetSubnegotiation = '';
                 } else {
@@ -353,6 +411,11 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->afterCr = $byte === "\r";
             if ($this->telnet) {
                 $this->output .= "\r\n";
+            } elseif ($this->displayTransport === 'ssh' && $this->telnetEcho) {
+                $this->output .= "\n";
+            }
+            if (!is_resource($this->remote) && $this->effectiveDisplay() === 'CP437' && preg_match('/[\x80-\xff]/', $this->line)) {
+                $this->line = self::convertDisplayText($this->line, 'CP437', 'UTF-8');
             }
             if ($this->lineTooLong) {
                 if ($this->loginStage !== '') {
@@ -377,7 +440,9 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->lineTooLong = false;
         } elseif ($byte === "\x08" || $byte === "\x7F") {
             if ($this->line !== '') {
-                $this->line = substr($this->line, 0, -1);
+                $this->line = $this->effectiveDisplay() === 'UTF8'
+                    ? (preg_replace('/\X$/u', '', $this->line) ?? substr($this->line, 0, -1))
+                    : substr($this->line, 0, -1);
                 if ($echo) {
                     $this->output .= "\x08 \x08";
                 }
@@ -388,7 +453,7 @@ final class CM_FIDO_Packet_Terminal_Session
             } else {
                 $this->line .= $byte;
                 if ($echo) {
-                    $this->output .= $byte;
+                    $this->output .= $this->binaryOutput && $byte === "\xff" ? "\xff\xff" : $byte;
                 }
             }
         }
@@ -503,6 +568,18 @@ final class CM_FIDO_Packet_Terminal_Session
         [$word, $argument] = array_pad(preg_split('/ +/', trim($line), 2), 2, '');
         $argument = trim($argument);
         $command = strtoupper($word);
+        if ($this->displayTransport !== '') {
+            $this->menu = $this->displayLines = [];
+            if ($command === 'DISPLAY') {
+                $this->selectDisplay($argument);
+                $this->prompt();
+                return;
+            }
+            if ($command === 'MENU' && $this->ansiDisplay()) {
+                $this->openMenu();
+                return;
+            }
+        }
         if (!$this->mail && !$this->fido) {
             $aliases = [
                 'B' => 'BYE', 'C' => 'CONNECT', 'CON' => 'CONNECT', 'H' => 'HELP', 'I' => 'INFO',
@@ -681,7 +758,9 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'BBS':
                 $this->mail = true;
                 $this->printLine($this->station['node'] . '} Connected to BBS');
-                if (!$this->expert) {
+                if ($this->ansiDisplay()) {
+                    $this->openMenu(false);
+                } elseif (!$this->expert) {
                     $this->printLine('Welcome to ' . $this->station['bbs'] . '. Enter ? for BBS commands.');
                 }
                 return;
@@ -974,7 +1053,7 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($color) {
             $this->output .= "\x1b[36m";
         }
-        $this->printLine($text);
+        $this->printLine($text, false);
         if ($color) {
             $this->output .= "\x1b[0m";
         }
@@ -1326,7 +1405,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             }
             $result = CM_FIDO_Packet_Terminal_Data::mail(0, $command, $argument, $this->bulletinArea, $this->packetId);
-            $this->printLine($result ?? 'This mailbox supports reading and local personal mail to SYSOP. Use SP SYSOP.');
+            $this->printMailResult($command, $result ?? 'This mailbox supports reading and local personal mail to SYSOP. Use SP SYSOP.');
             return;
         }
         if (in_array($command, ['ST', 'LT', 'LD', 'RT', 'DT', 'D'], true)
@@ -1451,7 +1530,7 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         $result = CM_FIDO_Packet_Terminal_Data::mail($this->userId, $command, $argument, $this->bulletinArea);
         if ($result !== null) {
-            $this->printLine($result);
+            $this->printMailResult($command, $result);
             return;
         }
         $listCommand = preg_match('/^L[RM<>@LNYHKF$DBPTC]*$/D', $command) === 1;
@@ -2072,18 +2151,283 @@ final class CM_FIDO_Packet_Terminal_Session
         return (string) preg_replace('/[\x00-\x08\x0B-\x1F\x7F]/', '', $text);
     }
 
+    private function displayPreferenceKey(): string
+    {
+        return 'cm_fido_terminal_display_' . $this->displayTransport;
+    }
+
+    private function loadDisplayPreference(): void
+    {
+        if ($this->displayTransport === '') {
+            return;
+        }
+        $key = $this->displayPreferenceKey();
+        $saved = $this->userId > 0 && function_exists('get_user_meta')
+            ? get_user_meta($this->userId, $key, true)
+            : ($this->packetId > 0 ? get_option($key . '_' . $this->packetId, '') : '');
+        if (in_array($saved, ['ASCII', 'CP437', 'UTF8'], true)) {
+            $this->display = $saved;
+        } elseif ($this->displayTransport === 'telnet' && strcasecmp((string) $this->terminalType, 'ANSI-BBS') === 0) {
+            $this->display = 'CP437';
+        }
+    }
+
+    private function effectiveDisplay(): string
+    {
+        if ($this->display === 'CP437' && $this->displayTransport === 'web') {
+            return 'UTF8';
+        }
+        if ($this->display === 'CP437' && $this->displayTransport === 'telnet' && (!$this->binaryOutput || !$this->binaryInput)) {
+            return 'ASCII';
+        }
+        return $this->display;
+    }
+
+    private function ansiDisplay(): bool
+    {
+        return $this->displayTransport !== '' && $this->effectiveDisplay() !== 'ASCII';
+    }
+
+    private function selectDisplay(string $argument): void
+    {
+        $mode = strtoupper($argument);
+        if ($mode === 'UTF-8') {
+            $mode = 'UTF8';
+        }
+        if (in_array($mode, ['ASCII', 'CP437', 'UTF8'], true)) {
+            $this->display = $mode;
+            $key = $this->displayPreferenceKey();
+            if ($this->userId > 0 && function_exists('update_user_meta')) {
+                update_user_meta($this->userId, $key, $mode);
+            } elseif ($this->packetId > 0) {
+                update_option($key . '_' . $this->packetId, $mode, false);
+            }
+        }
+        $active = $this->effectiveDisplay();
+        $this->printLine('DISPLAY ASCII / CP437 / UTF8. Active: ' . $active
+            . ($active === $this->display ? '.' : ' (selected ' . $this->display . ').'));
+        if ($this->display === 'CP437' && $active === 'ASCII') {
+            $this->printLine('CP437 requires Telnet BINARY in both directions.');
+        } elseif ($this->ansiDisplay()) {
+            $this->printLine('Use MENU for arrow keys and single-key choices.');
+        }
+    }
+
+    private function resizeDisplay(int $columns, int $rows): void
+    {
+        if ($columns > 0) {
+            $this->columns = max(20, min(240, $columns));
+        }
+        if ($rows > 0) {
+            $this->rows = max(8, min(100, $rows));
+        }
+    }
+
+    private function displayInput(string $byte): bool
+    {
+        if ($this->displayTransport === '') {
+            return false;
+        }
+        $shortcuts = $this->loginStage === '' && $this->draft === null
+            && $this->chatSession === '' && !is_resource($this->remote);
+        if (!$shortcuts && $this->displayTransport !== 'ssh') {
+            return false;
+        }
+        if ($this->displayShortcut) {
+            $this->displayShortcut = false;
+            if ($byte === "\r" || $byte === "\n") {
+                $this->afterCr = $byte === "\r";
+                return true;
+            }
+        }
+        if ($byte === "\x1b") {
+            $this->afterCr = false;
+            $this->displayEscape = $byte;
+            return true;
+        }
+        if ($this->displayEscape !== '') {
+            if ($byte === "\r" || $byte === "\n") {
+                $this->displayEscape = '';
+                return false;
+            }
+            $this->displayEscape .= $byte;
+            if (preg_match('/^\x1b(?:\[|O)[0-9;]{0,14}$/D', $this->displayEscape)) {
+                return true;
+            }
+            $sequence = $this->displayEscape;
+            $this->displayEscape = '';
+            if ($this->displayTransport === 'ssh' && preg_match('/^\x1b\[8;([0-9]{1,5});([0-9]{1,5})t$/D', $sequence, $size)) {
+                $this->resizeDisplay((int) $size[2], (int) $size[1]);
+            } elseif ($shortcuts && $this->line === '' && preg_match('/^\x1b(?:\[|O)([AB]|[56]~)$/D', $sequence, $key)) {
+                $direction = in_array($key[1], ['A', '5~'], true) ? -1 : 1;
+                if ($this->menu !== []) {
+                    $this->menuIndex = ($this->menuIndex + $direction + count($this->menu)) % count($this->menu);
+                    $this->drawMenu();
+                } elseif ($this->displayLines !== []) {
+                    $pageSize = $this->rows - 4;
+                    $next = max(0, $this->displayOffset + $direction * $pageSize);
+                    if ($next < count($this->displayLines) && $next !== $this->displayOffset) {
+                        $this->displayOffset = $next;
+                        $this->drawMailPage();
+                    }
+                }
+            }
+            return true;
+        }
+        if ($shortcuts && $this->menu !== [] && $this->line === '') {
+            $number = strpos('123456789', $byte);
+            if ($number !== false && isset($this->menu[$number])) {
+                $this->displayShortcut = true;
+                $this->afterCr = false;
+                $this->dispatch($this->menu[$number][1]);
+                return true;
+            }
+        }
+        if ($shortcuts && $this->menu !== [] && $this->line === '' && ($byte === "\r" || $byte === "\n") && !$this->afterCr) {
+            $this->afterCr = $byte === "\r";
+            $this->dispatch($this->menu[$this->menuIndex][1]);
+            return true;
+        }
+        return false;
+    }
+
+    private function openMenu(bool $prompt = true): void
+    {
+        $this->menu = $this->fido
+            ? [['List netmail', 'L'], ['Echomail areas', 'AREAS'], ['Return to node', 'NODE']]
+            : ($this->mail
+                ? [['List messages', 'L'], ['Bulletin areas', 'AREAS'], ['Select personal mail', 'AREA -'], ['Return to node', 'NODE'], ['Help', '?']]
+                : [['Packet BBS', 'BBS'], ['FidoNet mail', 'FIDO'], ['Chat', 'CHAT'], ['Node help', '?']]);
+        $this->menuIndex = 0;
+        $this->drawMenu($prompt);
+    }
+
+    private function drawMenu(bool $prompt = true): void
+    {
+        $this->displayHeading($this->station['bbs']);
+        foreach ($this->menu as $index => [$label]) {
+            if ($index === $this->menuIndex) {
+                $this->output .= "\x1b[7m";
+            }
+            $this->printLine(($index + 1) . ' ' . $label);
+            $this->output .= "\x1b[0m";
+        }
+        $this->printLine('Arrows + Enter, number, or type a command.');
+        if ($prompt) {
+            $this->prompt();
+        }
+    }
+
+    private function displayHeading(string $title): void
+    {
+        $line = str_repeat('─', min(78, $this->columns - 2));
+        $this->output .= "\x1b[2J\x1b[H\x1b[36m";
+        if ($this->rows >= 12) {
+            $this->printLine($line);
+        }
+        $title = str_replace(["\r", "\n"], ' ', $title);
+        preg_match_all('/\X/u', $title, $characters);
+        $this->printLine(implode('', array_slice($characters[0] ?? [], 0, $this->columns - 2)));
+        if ($this->rows >= 12) {
+            $this->printLine($line);
+        }
+        $this->output .= "\x1b[0m";
+    }
+
+    private function printMailResult(string $command, string $result): void
+    {
+        if (!$this->ansiDisplay() || !in_array($command, ['AREAS', 'L', 'LR', 'LL', 'LM', 'LP', 'LMP', 'LB', 'R', 'RP'], true)) {
+            $this->printLine($result);
+            return;
+        }
+        $width = $this->columns - 1;
+        $lines = [];
+        foreach (explode("\n", str_replace(["\r\n", "\r"], "\n", $result)) as $line) {
+            $line = str_replace("\t", '    ', self::cleanOutput($line));
+            if (!preg_match_all('/\X/u', $line, $matches)) {
+                $lines[] = $line;
+                continue;
+            }
+            $part = '';
+            $used = 0;
+            foreach ($matches[0] as $character) {
+                $cells = function_exists('mb_strwidth') ? max(1, mb_strwidth($character, 'UTF-8')) : 1;
+                if ($used + $cells > $width) {
+                    $lines[] = $part;
+                    $used = 0;
+                    $part = '';
+                }
+                $part .= $character;
+                $used += $cells;
+            }
+            $lines[] = $part;
+        }
+        if (count($lines) <= $this->rows - 4) {
+            $this->printLine(implode("\n", $lines));
+            return;
+        }
+        $this->displayLines = $lines;
+        $this->displayOffset = 0;
+        $this->drawMailPage(false);
+    }
+
+    private function drawMailPage(bool $prompt = true): void
+    {
+        $this->output .= "\x1b[2J\x1b[H";
+        $pageSize = $this->rows - 4;
+        $this->printLine(implode("\n", array_slice($this->displayLines, $this->displayOffset, $pageSize)));
+        $this->printLine(sprintf('Lines %d-%d of %d. Up/Down to page.',
+            $this->displayOffset + 1, min(count($this->displayLines), $this->displayOffset + $pageSize), count($this->displayLines)));
+        if ($prompt) {
+            $this->prompt();
+        }
+    }
+
+    private static function convertDisplayText(string $text, string $from, string $to): string
+    {
+        // IBM PC high characters. Plain C0 controls retain their transport meaning.
+        static $map = null;
+        if ($map === null) {
+            $characters = 'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»'
+                . '░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀'
+                . 'αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■ ';
+            $map = array_combine(array_map('chr', range(128, 255)), preg_split('//u', $characters, -1, PREG_SPLIT_NO_EMPTY));
+        }
+        if ($from === 'CP437') {
+            return strtr($text, $map);
+        }
+        $reverse = $to === 'CP437' ? array_flip($map) : [];
+        return (string) preg_replace_callback('/[^\x00-\x7f]/u',
+            static fn(array $match): string => $reverse[$match[0]] ?? '?', $text);
+    }
+
+    private function encodeDisplay(string $text): string
+    {
+        if ($this->displayTransport === '') {
+            return $text;
+        }
+        $mode = $this->effectiveDisplay();
+        if (!preg_match('//u', $text)) {
+            $text = self::convertDisplayText($text, 'CP437', 'UTF-8');
+        }
+        if ($mode !== 'UTF8') {
+            $text = self::convertDisplayText($text, 'UTF-8', $mode);
+        }
+        return $this->telnet ? str_replace("\xff", "\xff\xff", $text) : $text;
+    }
+
     private function printInfo(): void
     {
         $this->printLine($this->station['info'] !== '' ? $this->station['info'] : $this->station['node']);
     }
 
-    private function printLine(string $text): void
+    private function printLine(string $text, bool $encode = true): void
     {
         $text = str_replace(["\r\n", "\r"], "\n", $text);
         $text = $this->bpqTerm ? str_replace(["\xFE", "\xFF"], '', $text) : $text;
         $text = self::cleanOutput($text);
         $end = $this->telnet ? "\r\n" : (($this->packet || $this->bpqTerm) ? "\r" : "\n");
-        $this->output .= str_replace("\n", $end, $text) . $end;
+        $this->output .= str_replace("\n", $end, $encode ? $this->encodeDisplay($text) : $text) . $end;
     }
 
     private function prompt(): void
@@ -2092,6 +2436,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->output .= 'CHAT> ';
             return;
         }
-        $this->output .= $this->fido ? 'FIDO> ' : ($this->mail ? 'de ' . $this->station['bbs'] . '> ' : $this->station['node'] . '} ');
+        $text = $this->fido ? 'FIDO> ' : ($this->mail ? 'de ' . $this->station['bbs'] . '> ' : $this->station['node'] . '} ');
+        $this->output .= $this->encodeDisplay($text);
     }
 }

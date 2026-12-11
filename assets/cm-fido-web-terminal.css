@@ -46,3 +46,12 @@
     padding: 0.375rem 0.5rem;
     font: 1rem monospace;
 }
+
+.cm-fido-web-terminal [data-terminal-log] .terminal-cyan {
+    color: light-dark(#006c77, #5ee6ee);
+}
+
+.cm-fido-web-terminal [data-terminal-log] .terminal-selection {
+    background: CanvasText;
+    color: Canvas;
+}

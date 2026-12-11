@@ -16,6 +16,20 @@ SSH encrypts the connection. Telnet and BPQTermTCP send credentials in cleartext
 
 In the web terminal, press Enter to send the command line and Ctrl-Z to end a draft when the menu supports it. It uses your existing WordPress sign-in. See [Web Terminal setup](INSTALL.md#optional-web-terminal) for station configuration.
 
+## Terminal display
+
+After signing in over Telnet, SSH, or the web terminal, use `DISPLAY` to see the active mode and the available choices.
+
+| Command | Use |
+| --- | --- |
+| `DISPLAY ASCII` | Plain text for basic terminals. |
+| `DISPLAY CP437` | ANSI-BBS graphics for clients like SyncTERM. Set the client to ANSI-BBS and CP437. Telnet needs BINARY in both directions. |
+| `DISPLAY UTF8` | ANSI menus with UTF-8 text for a modern SSH terminal or the web terminal. The browser renders its display in Unicode. |
+
+The BBS saves the choice per signed-in account and connection type. The graphical menus use an 80×25 fallback and adapt to the reported terminal size. On SSH, request an interactive PTY if your client does not allocate one by default.
+
+In an ANSI mode, enter `MENU` at the node or mail prompt. Press a menu number, or move the highlight with Up and Down and press Enter. You can still type commands such as `AREA tag` and `R n`. For long packet mail listings or messages, use Up, Down, Page Up, and Page Down to move through the output. In the web terminal, leave the command field empty to use those keys and press Enter after a menu number.
+
 ## Apply for a terminal account
 
 If the sysop enables terminal applications, enter `NEW` at an interactive login prompt. Open the HTTPS address shown and enter your full name, username, password, email, ZIP or postal code, and QTH. Callsign and Home BBS are optional. Return to the terminal and log in with the username and password you chose.

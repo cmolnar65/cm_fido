@@ -286,7 +286,7 @@ final class CM_FIDO_Web_Terminal_Connection
                 $this->close(1008, 'Web terminal sign-in expired or refused', $now);
                 return;
             }
-            $this->session = new CM_FIDO_Packet_Terminal_Session($this->station, false, '', false, false, '', $this->user);
+            $this->session = new CM_FIDO_Packet_Terminal_Session($this->station, false, '', false, false, '', $this->user, 'web');
             $this->queue(0x1, 'ready', $now);
             $this->nextAuth = $now + 30;
             $this->nextPing = $now + 20;

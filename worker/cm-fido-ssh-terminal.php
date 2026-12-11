@@ -20,7 +20,30 @@ foreach ([STDIN, STDOUT, $socket] as $stream) {
 }
 // Only the dedicated sshd's root-managed key options supply this mapping.
 $identity = (string) getenv('CM_FIDO_PACKET_USER_ID');
-$toWorker = (preg_match('/^[1-9][0-9]{0,17}$/D', $identity) ? $identity : '0') . "\n";
+$identity = preg_match('/^[1-9][0-9]{0,17}$/D', $identity) ? $identity : '0';
+$ttyMode = function_exists('shell_exec') && stream_isatty(STDIN) ? shell_exec('stty -g') : null;
+$readSize = static function (): array {
+    $size = trim((string) shell_exec('stty size'));
+    return preg_match('/^([0-9]{1,5}) ([0-9]{1,5})$/D', $size, $match)
+        ? [(int) $match[1], (int) $match[2]] : [0, 0];
+};
+$size = [0, 0];
+$resize = false;
+$resizeSignals = false;
+$watchSize = is_string($ttyMode) && trim($ttyMode) !== '';
+if ($watchSize) {
+    register_shutdown_function(static function () use ($ttyMode): void {
+        shell_exec('stty ' . escapeshellarg(trim($ttyMode)));
+    });
+    shell_exec('stty -icanon -echo min 1 time 0');
+    $size = $readSize();
+    if (function_exists('pcntl_signal') && defined('SIGWINCH')) {
+        $resizeSignals = true;
+        pcntl_async_signals(true);
+        pcntl_signal(SIGWINCH, static function () use (&$resize): void { $resize = true; });
+    }
+}
+$toWorker = sprintf("%s %d %d\n", $identity, $size[1], $size[0]);
 $toTerminal = '';
 $terminalOpen = true;
 $workerOpen = true;
@@ -46,7 +69,19 @@ while ($workerOpen || $toTerminal !== '') {
         $write[] = STDOUT;
     }
     $except = null;
-    if (@stream_select($read, $write, $except, null) === false) {
+    $selected = @stream_select($read, $write, $except, $watchSize ? 2 : null);
+    if ($watchSize && ($resize || (!$resizeSignals && $selected === 0))) {
+        $resize = false;
+        $current = $readSize();
+        if ($current !== $size) {
+            $size = $current;
+            $toWorker .= sprintf("\x1b[8;%d;%dt", $size[0], $size[1]);
+        }
+        if ($selected === false) {
+            continue;
+        }
+    }
+    if ($selected === false) {
         break;
     }
 

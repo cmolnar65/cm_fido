@@ -153,7 +153,8 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
                     'last_write' => $now,
                     'session' => new CM_FIDO_Packet_Terminal_Session(
                         $station, $listenerType === 'telnet', (string) preg_replace('/:\d+$/D', '', $remote ?? ''),
-                        false, $listenerType === 'bpqterm'
+                        false, $listenerType === 'bpqterm', '', 0,
+                        in_array($listenerType, ['telnet', 'ssh'], true) ? $listenerType : ''
                     ),
                 ];
                 cm_fido_telnet_log($logging, 'terminal_opened_' . $listenerType, $nextId);
