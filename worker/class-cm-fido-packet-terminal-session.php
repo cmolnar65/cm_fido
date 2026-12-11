@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/trait-cm-fido-terminal-mail-reader.php';
+require_once __DIR__ . '/class-cm-fido-usurper-door.php';
 require_once dirname(__DIR__) . '/includes/class-cm-fido-telnet-login-screen.php';
 require_once dirname(__DIR__) . '/includes/class-cm-fido-terminal-colors.php';
 
@@ -149,6 +150,13 @@ final class CM_FIDO_Packet_Terminal_Session
     private string $displayEscape = '';
     private float $displayShortcutUntil = 0.0;
     private bool $menuMode = true;
+    private bool $doorsMenu = false;
+    private ?CM_FIDO_Usurper_Door $door = null;
+    private bool $doorAfterLaunch = false;
+    private float $doorShortcutUntil = 0.0;
+    private bool $doorOutputCr = false;
+    private string $doorPlainEscape = '';
+    private int $nextDoorAccessCheck = 0;
     private array $menu = [];
     private array $terminalColors;
     private string $areaMenuTitle = '';
@@ -378,6 +386,22 @@ final class CM_FIDO_Packet_Terminal_Session
             $literalIac = $this->displayTransport === 'telnet' && $this->binaryInput
                 && $this->telnetState === 1 && $byte === "\xff";
             if (!$this->telnet || !$this->consumeTelnet(ord($byte)) || $literalIac) {
+                if ($this->door !== null) {
+                    if ($byte === "\r" && $this->doorShortcutUntil > microtime(true)) {
+                        $this->doorShortcutUntil = 0.0;
+                        $this->doorAfterLaunch = true;
+                        continue;
+                    }
+                    $skip = ($this->doorAfterLaunch || $this->doorShortcutUntil > microtime(true))
+                        && ($byte === "\n" || $byte === "\0");
+                    $this->doorAfterLaunch = false;
+                    $this->doorShortcutUntil = 0.0;
+                    if (!$skip) {
+                        $this->door->input($this->effectiveDisplay() === 'CP437' && ord($byte) >= 128
+                            ? self::convertDisplayText($byte, 'CP437', 'UTF-8') : $byte);
+                    }
+                    continue;
+                }
                 $this->settleAnsiLogin(true);
                 if (!$this->displayInput($byte)) {
                     $this->acceptCharacter($byte);
@@ -801,6 +825,16 @@ final class CM_FIDO_Packet_Terminal_Session
         [$word, $argument] = array_pad(preg_split('/ +/', trim($line), 2), 2, '');
         $argument = trim($argument);
         $command = strtoupper($word);
+        if ($this->doorsMenu) {
+            $this->dispatchDoors($command, $argument);
+            return;
+        }
+        if (!$this->mail && !$this->fido && $command === 'DOORS' && $this->canUseDoors()) {
+            $this->doorsMenu = true;
+            $this->textMonitor = false;
+            $this->showDoors(true);
+            return;
+        }
         $previousMenu = $this->menuEnabled() ? $this->menuLocation() : '';
         if ($this->displayTransport !== '') {
             if ($this->reader !== null && $this->menuEnabled() && $command === 'L' && $argument === '') {
@@ -895,7 +929,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             case '?':
             case 'HELP':
-                $this->printLine(self::NODE_HELP);
+                $this->printLine(self::NODE_HELP . ($this->canUseDoors() ? ' DOORS' : ''));
                 if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
                     $this->printLine('SYSOP - Show node maintenance commands');
                 }
@@ -2373,6 +2407,8 @@ final class CM_FIDO_Packet_Terminal_Session
 
     public function end(): void
     {
+        $this->door?->close();
+        $this->door = null;
         $this->application = [];
         $this->applicationField = '';
         $this->winlinkGateway?->close();
@@ -2406,6 +2442,16 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         $this->refreshPresence();
+        if ($this->door !== null) {
+            if ($this->terminalCaller && time() >= $this->nextDoorAccessCheck) {
+                $this->nextDoorAccessCheck = time() + 15;
+                if (!$this->refreshCallerAccess() || $this->pendingCaller) {
+                    $this->door->close();
+                }
+            }
+            $this->tickDoor();
+            return;
+        }
         if ($this->terminalCaller && $this->chatSession !== '' && !$this->refreshCallerAccess()) {
             return;
         }
@@ -2727,6 +2773,142 @@ final class CM_FIDO_Packet_Terminal_Session
         return false;
     }
 
+    private function canUseDoors(): bool
+    {
+        return in_array($this->displayTransport, ['telnet', 'ssh'], true)
+            && !$this->pendingCaller && ($this->userId > 0 || $this->packetId > 0)
+            && class_exists('CM_FIDO_Door_Settings') && CM_FIDO_Door_Settings::settings()['enabled'];
+    }
+
+    private function doorAvailable(): bool
+    {
+        return $this->canUseDoors() && CM_FIDO_Door_Settings::settings()[$this->ansiDisplay() ? 'ansi' : 'text'];
+    }
+
+    private function showDoors(bool $clear): void
+    {
+        $this->menu = $this->displayLines = [];
+        $this->areaMenuTitle = '';
+        $this->areaCounts = false;
+        $this->menuIndex = 0;
+        if ($this->menuEnabled()) {
+            if ($this->doorAvailable()) {
+                $this->menu[] = [CM_FIDO_Usurper_Door::TITLE, 'PLAY'];
+            }
+            $this->menu[] = ['Return to node', 'NODE'];
+            $this->menu[] = ['Text commands', 'MENU OFF'];
+            $this->drawMenu($clear);
+            if (!$this->doorAvailable()) {
+                $this->printLine('No doors available for this display mode.');
+            }
+        } else {
+            $this->printLine($this->doorAvailable() ? '1  Usurper Reborn' : 'No doors available for this display mode.');
+            $this->printLine('L or LIST lists doors. Enter a door number to play, or NODE to return.');
+        }
+        $this->output .= 'DOORS> ';
+    }
+
+    private function dispatchDoors(string $command, string $argument): void
+    {
+        switch ($command) {
+            case 'BYE':
+            case 'QUIT':
+            case 'Q':
+                $this->printLine('73');
+                $this->closing = true;
+                return;
+            case 'NODE':
+            case 'BACK':
+                $this->doorsMenu = false;
+                $this->menu = [];
+                if ($this->menuEnabled()) {
+                    $this->openMenu(true);
+                }
+                $this->prompt();
+                return;
+            case 'DISPLAY':
+                $this->selectDisplay($argument);
+                break;
+            case 'MENU':
+                $this->menuMode = strcasecmp($argument, 'OFF') !== 0;
+                break;
+            case 'PLAY':
+            case '1':
+                if (!$this->doorAvailable()) {
+                    $this->printLine('This door is unavailable.');
+                    break;
+                }
+                try {
+                    $this->door = CM_FIDO_Usurper_Door::start($this->userId, $this->packetId, $this->ansiDisplay(),
+                        CM_FIDO_Door_Settings::settings()['minutes']);
+                    $this->doorAfterLaunch = $this->afterCr;
+                    $this->doorShortcutUntil = $this->displayShortcutUntil;
+                    $this->doorOutputCr = false;
+                    $this->doorPlainEscape = '';
+                    $this->afterCr = false;
+                    $this->displayShortcutUntil = 0.0;
+                    $this->nextDoorAccessCheck = time() + 15;
+                    if ($this->ansiDisplay()) {
+                        $this->output .= "\x1b[0m\x1b[2J\x1b[H";
+                    }
+                    return;
+                } catch (RuntimeException $error) {
+                    $this->printLine($error->getMessage());
+                }
+                break;
+            case '':
+            case 'L':
+            case 'LIST':
+            case '?':
+                break;
+            default:
+                $this->printLine('Unknown door command.');
+        }
+        $this->showDoors(false);
+    }
+
+    private function tickDoor(): void
+    {
+        $bytes = $this->door->tick(strlen($this->output) < 32768);
+        if ($bytes !== '') {
+            if (!$this->ansiDisplay()) {
+                // Usurper still emits cursor save/restore sequences at line prompts in screen-reader mode.
+                $bytes = $this->doorPlainEscape . $bytes;
+                $this->doorPlainEscape = '';
+                if (preg_match('/\x1b(?:\[[0-?]{0,16}[ -\/]{0,4})?$/D', $bytes, $tail, PREG_OFFSET_CAPTURE)) {
+                    $this->doorPlainEscape = $tail[0][0];
+                    $bytes = substr($bytes, 0, $tail[0][1]);
+                }
+                $bytes = self::cleanOutput((string) preg_replace('/\x1b\[[0-?]*[ -\/]*[@-~]/', '', $bytes));
+            }
+            if ($this->telnet && $bytes !== '') {
+                $endsWithCr = str_ends_with($bytes, "\r");
+                $wire = (string) preg_replace('/(?<!\r)\n/', "\r\n", ($this->doorOutputCr ? "\r" : '') . $bytes);
+                $bytes = $this->doorOutputCr ? substr($wire, 1) : $wire;
+                $this->doorOutputCr = $endsWithCr;
+            }
+            // Usurper v1.3.17 forces CP437 output for BBS standard I/O.
+            $this->output .= $this->encodeDisplay(self::convertDisplayText($bytes, 'CP437', 'UTF-8'));
+        }
+        if (!$this->door->finished()) {
+            return;
+        }
+        $notice = $this->door->notice();
+        $this->door = null;
+        if ($this->closing) {
+            return;
+        }
+        // Keep the game's final output visible, including its goodbye message.
+        if ($this->ansiDisplay()) {
+            $this->output .= "\x1b[0m\x1b[?25h";
+        }
+        $this->printLine('');
+        if ($notice !== '') {
+            $this->printLine($notice);
+        }
+        $this->showDoors(false);
+    }
+
     private function openMenu(bool $clear): void
     {
         $this->areaCounts = false;
@@ -2740,6 +2922,9 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         $this->menu[] = ['Text commands', 'MENU OFF'];
         if (!$this->fido && !$this->mail) {
+            if ($this->canUseDoors()) {
+                $this->menu[] = ['Doors', 'DOORS'];
+            }
             $this->menu[] = ['Logout', 'BYE'];
         }
         $this->menuIndex = 0;
@@ -2794,6 +2979,9 @@ final class CM_FIDO_Packet_Terminal_Session
     {
         if ($this->areaMenuTitle !== '') {
             return $this->areaMenuTitle;
+        }
+        if ($this->doorsMenu) {
+            return 'Node > Doors';
         }
         $location = $this->fido ? 'FidoNet' : ($this->mail ? 'Packet BBS' : 'Node');
         if ($this->fido) {

@@ -361,6 +361,39 @@ For a routed Chat peer, put one of these forms under **Chat link peers**. Use th
 
 Enable a MAP for the first hop named after `VIA`, `NETROM`, or `DIGI`. A direct peer continues to use an enabled MAP for its own Chat callsign. Connect scripts support `C`, `CONNECT`, and `CHAT` and use the remote connect response to advance. Each peer needs a distinct on-wire AX.25 source callsign for dispatch. Keep peer links arranged as a tree. Save the settings and restart AX/IP to load the routes.
 
+### Usurper Reborn door
+
+Unpack the upstream Linux release so the executable is
+`/opt/cm-fido/doors/usurper-reborn/UsurperReborn`. Keep the executable and
+bundled files owned by root and make the executable readable and executable
+by the Telnet worker account. For the standard `www-data` service account:
+
+```bash
+sudo chmod 0755 /opt/cm-fido/doors/usurper-reborn/UsurperReborn
+sudo install -d -o www-data -g www-data -m 0750 \
+  /var/lib/cm-fido-doors/usurper-reborn \
+  /opt/cm-fido/doors/usurper-reborn/logs
+```
+
+If a manual test created `logs/debug.log` as root, make that file writable
+by the worker too. The game shares one SQLite database at
+`/var/lib/cm-fido-doors/usurper-reborn/usurper_online.db`. Use a separate
+database for standalone tests. Keep the state directory private to the
+worker account. Back up the shared database as game data.
+
+In **CM-FidoPacket → Door Settings**, enable **Usurper Reborn** and choose the
+allowed display modes and maximum play time. The Telnet worker reloads these
+settings for new door launches. After deploying the plugin code, restart
+`cm-fido-telnet.service` once. The launcher accepts approved Telnet and SSH
+callers and passes stable account-derived handles such as `wp-42` or
+`packet-42`. Game passwords, email addresses, and real names are omitted.
+The session drop file is generated per active door slot. The launcher uses
+the fixed installed binary and grants ordinary player access.
+
+Usurper can also offer an in-game connection to an external online server.
+Use Usurper's SysOp Console against the **live game database** to disable
+that option if callers should stay in the local world.
+
 ### First-time terminal callers
 
 In **CM-FidoPacket → Terminal Settings → First-time callers**, enable **Allow terminal applications**. The Telnet login prompt offers `NEW` and collects the application in the terminal. Interactive AX/IP offers the HTTPS form. Each application creates a terminal-native account with a separate username and a hashed password. The optional callsign is assigned at approval after checking existing packet identities and WordPress claims.

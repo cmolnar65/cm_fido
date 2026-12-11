@@ -38,6 +38,13 @@ In menu mode, **List messages** opens the ANSI reader for NetMail, Packet Bullet
 
 Inside a message, use Up and Down to scroll one line, Page Up and Page Down to scroll a page, and Space to page down in an ANSI terminal client. Use Left or `P` for the previous message, Right or `N` for the next message, and `H` to toggle stored transport headers. `R` opens the existing reply editor when you have permission. The browser command field accepts these letter shortcuts followed by Enter. Plain profiles and command-only sessions keep their existing mail commands.
 
+If the sysop enables **Usurper Reborn**, approved Telnet and SSH callers
+can choose **Doors** from the Node menu or enter `DOORS`. In text mode,
+`LIST` or `L` lists games, and entering the game number launches it.
+In ANSI menu mode, use the arrow keys and Enter. The game uses your selected
+terminal display mode. Quit from inside the game to return to Doors, then
+choose **Return to node** or enter `NODE`.
+
 ANSI Chat shows the active topic above a scrolling transcript, with colored callsigns and a separate `CHAT>` input line. Incoming messages leave your unfinished line intact. Use `/C` to toggle callsign colors and `/B` to return to the Node menu. The **Plain ASCII** profile uses the original Chat layout.
 
 ## Apply for a terminal account

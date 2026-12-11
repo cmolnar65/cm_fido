@@ -174,6 +174,7 @@ final class CM_FIDO_Packet_Chat
 final class CM_FIDO_Packet_Terminal_Activity
 {
     public static function presence(...$args): bool { return true; }
+    public static function leave(string $id): void {}
 }
 
 $station = ['bbs' => "Café", 'node' => 'NODE:N0CALL', 'welcome' => '', 'info' => "Café "];
