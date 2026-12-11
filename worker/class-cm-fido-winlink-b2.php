@@ -137,7 +137,8 @@ final class CM_FIDO_Winlink_Poll
                         $addresses[] = $call . '-' . $ssid . '|' . $response;
                     }
                 }
-                $this->write(implode("\r", [';FW: ' . implode(' ', $addresses), '[CMFIDO-0.2.0-B2FHM$]', ';PR: ' . $response, '']));
+                $version = defined('CM_FIDO_VERSION') ? CM_FIDO_VERSION : '0';
+                $this->write(implode("\r", [';FW: ' . implode(' ', $addresses), '[CMFIDO-' . $version . '-B2FHM$]', ';PR: ' . $response, '']));
                 if ($outgoing && $outcome) {
                     $this->sendOne($outgoing, $outcome);
                 }
