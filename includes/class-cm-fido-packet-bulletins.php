@@ -1481,6 +1481,22 @@ final class CM_FIDO_Packet_Bulletins
         return $wpdb->prefix . 'cm_fido_packet_bulletin_areas';
     }
 
+    public static function terminal_area_choices(int $user, string $after): array
+    {
+        global $wpdb;
+        $areas = self::areas_table();
+        $bulletins = self::bulletins_table();
+        $reads = self::bulletin_reads_table();
+        return (array) $wpdb->get_results($wpdb->prepare(
+            "SELECT a.area_tag,
+             (SELECT COUNT(*) FROM {$bulletins} b WHERE b.area_id=a.id) AS total,
+             CASE WHEN %d > 0 THEN (SELECT COUNT(*) FROM {$bulletins} b LEFT JOIN {$reads} r ON r.bulletin_id=b.id AND r.user_id=%d
+             WHERE b.area_id=a.id AND r.bulletin_id IS NULL) ELSE NULL END AS unread
+             FROM {$areas} a WHERE a.enabled=1 AND a.area_tag>%s ORDER BY a.area_tag LIMIT 21",
+            $user, $user, $after
+        ));
+    }
+
     public static function terminal_reader_rows(int $user, string $tag, int $before, bool $unread): array
     {
         global $wpdb;

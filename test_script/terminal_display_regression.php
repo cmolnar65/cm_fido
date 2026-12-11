@@ -80,7 +80,9 @@ final class CM_FIDO_Packet_Terminal_Data
     public static function isSysop(int $user): bool { return $user === 9; }
     public static function bulletinAreaChoices(int $user, int $caller, string $after): array
     {
-        return $after === '' ? array_map(static fn(int $n): string => sprintf('BUL%02d', $n), range(1, 21)) : ['BUL21'];
+        return array_map(static fn(int $n): object => (object) [
+            'area_tag' => sprintf('BUL%02d', $n), 'unread' => $n === 1 ? 3 : 0, 'total' => 12,
+        ], $after === '' ? range(1, 21) : [21]);
     }
     public static function area(int $user, string $argument, string &$selection): string
     {
@@ -96,6 +98,24 @@ final class CM_FIDO_Packet_Terminal_Data
 
 final class CM_FIDO_Messages
 {
+    public static bool $netmailRead = false;
+    public static function terminal_reader_rows(array $owner, int $before, bool $unread): array
+    {
+        return $owner['user_id'] === 1 && $before > 12 && (!$unread || !self::$netmailRead)
+            ? [(object) ['id' => 12, 'from_field' => 'N0MAIL', 'subject' => 'Private FTN message',
+                'sent_at' => '2026-12-10 19:00:00', 'unread' => !self::$netmailRead]] : [];
+    }
+    public static function terminal_reader_message(array $owner, int $id): ?object
+    {
+        if ($owner['user_id'] !== 1 || $id !== 12) {
+            return null;
+        }
+        self::$netmailRead = true;
+        return (object) ['from_name' => 'N0MAIL', 'to_name' => 'N0CALL', 'subject' => 'Private FTN message',
+            'body' => 'NetMail body', 'received_at' => '2026-12-10 19:00:00', 'msgid' => '1:104/125 sample',
+            'origin_address' => '1:104/125', 'destination_address' => '1:104/126', 'ftn_date' => '10 Dec 26'];
+    }
+    public static function canonical_aka(string $aka): ?string { return $aka ?: null; }
     public static function mailbox_owner(int $user, int $packet, bool $pending): array
     {
         return ['user_id' => $user];
@@ -104,11 +124,11 @@ final class CM_FIDO_Messages
 
 final class CM_FIDO_EchoMail
 {
-    public static function terminal_areas(array $owner, string $after, int $limit): array
+    public static function terminal_areas(array $owner, string $after, int $limit, bool $counts): array
     {
         return [
-            (object) ['area_tag' => 'ECHO1', 'display_name' => 'First echo', 'subscribed' => true],
-            (object) ['area_tag' => 'ECHO2', 'display_name' => 'Second echo', 'subscribed' => false],
+            (object) ['area_tag' => 'ECHO1', 'display_name' => 'ECHO1', 'subscribed' => true, 'unread' => 2, 'total' => 8],
+            (object) ['area_tag' => 'ECHO2', 'display_name' => 'ECHO2', 'subscribed' => false, 'unread' => 0, 'total' => 7],
         ];
     }
     public static function terminal_reader_rows(array $owner, object $area, int $before, bool $unread): array
@@ -232,7 +252,7 @@ check(str_contains($web->output, 'BUL21'), 'Bulletin area paging requests the ne
 $web->receive("NODE\r2\r");
 $web->output = '';
 $web->receive("2\r");
-check(str_contains($web->output, 'FidoNet > Echomail Areas') && str_contains($web->output, 'ECHO1 [Subscribed]'),
+check(str_contains($web->output, 'FidoNet > Echomail Areas') && preg_match('/ECHO1 \[S\] +2 +8/', $web->output) === 1 && !str_contains($web->output, 'ECHO1  ECHO1'),
     'FidoNet menu opens a graphical list with subscription status');
 $web->output = '';
 $web->receive("\x1b[B\r");
@@ -284,7 +304,7 @@ check($plain->output === "N0PEER: Plain\r\nCHAT> ", 'Plain Chat message output s
 $readerSession = new CM_FIDO_Packet_Terminal_Session($station, false, '', false, false, '', 1, 'web');
 $readerSession->output = '';
 $readerSession->receive("BBS\rAREA TEST\rL\rU\r");
-check(str_contains($readerSession->output, 'Bulletins > TEST [Unread]')
+check(str_contains($readerSession->output, 'Bulletins > TEST | Unread only')
     && str_contains($readerSession->output, '2026-12-09'), 'ANSI bulletin list shows unread filter and dates');
 $readerSession->output = '';
 $readerSession->receive("\x1b[B\r");
@@ -346,10 +366,10 @@ $sysop->receive("5\r");
 check(str_contains($sysop->output, 'Node > Sysop') && str_contains($sysop->output, 'Port 1 action status'),
     'Node Sysop submenu offers existing maintenance tools');
 $sysop->receive("BBS\r6\r");
-check(str_contains($sysop->output, 'Packet BBS > Sysop') && str_contains($sysop->output, 'Forwarding queue'),
+check(str_contains($sysop->output, 'Packet BBS > Personal Mail > Sysop') && str_contains($sysop->output, 'Forwarding queue'),
     'Packet BBS Sysop submenu offers forwarding tools');
 $sysop->receive("NODE\rFIDO\r5\r");
-check(str_contains($sysop->output, 'FidoNet > Sysop') && str_contains($sysop->output, 'Read-only local netmail'),
+check(str_contains($sysop->output, 'FidoNet > NetMail > Sysop') && str_contains($sysop->output, 'Read-only local netmail'),
     'FidoNet Sysop submenu offers queue and mailbox tools');
 $sysop->receive("NODE\rCHAT\r/SYSOP\r");
 check(str_contains($sysop->output, 'Chat sysop commands:'), 'Chat exposes its authorized Sysop command list');
@@ -359,6 +379,38 @@ check(!preg_match('/[1-9] Sysop/', $caller->output), 'Regular callers do not see
 $caller->receive("SYSOP MENU\r");
 check(str_contains($caller->output, 'Sysop access required.') && !str_contains($caller->output, 'Node > Sysop'),
     'Typing the hidden menu command cannot bypass the Sysop check');
+
+$wire = new CM_FIDO_Packet_Terminal_Session($station, true, '', false, false, '', 0, 'telnet');
+$wire->receive("test\rpassword\rDISPLAY UTF8\r");
+$wire->receive("\x1b[B\r");
+check(str_contains($wire->output, 'FidoNet > NetMail') && str_contains($wire->output, 'List NetMail'),
+    'Entering FidoNet names the NetMail inbox');
+$wire->output = '';
+$wire->receive("\r");
+$wire->receive("\n");
+check(substr_count($wire->output, "\x1b[2J") === 1 && str_contains($wire->output, 'Private FTN message')
+    && str_contains($wire->output, 'All messages') && !str_contains($wire->output, 'Subject:'),
+    'Consecutive Enter keys and a split CRLF open one NetMail list');
+$wire->output = '';
+$wire->receive("\r");
+check(str_contains($wire->output, 'NetMail body') && CM_FIDO_Messages::$netmailRead,
+    'Opening owned NetMail shows the body and marks it read');
+$wire->receive("\x1b[27~U");
+check(str_contains($wire->output, 'Unread only') && str_contains($wire->output, 'No unread messages. Press U to show all.')
+    && str_contains($wire->output, 'U Switch to All'), 'The NetMail filter and empty unread state are explicit');
+$wire->receive("NODE\rBBS\rAREA BPQ\r");
+$wire->output = '';
+$wire->receive('1');
+$wire->receive("\r");
+$wire->receive("\n");
+check(substr_count($wire->output, "\x1b[2J") === 1 && str_contains($wire->output, 'Bulletins > BPQ | All messages')
+    && str_contains($wire->output, 'First subject') && !str_contains($wire->output, 'Subject:'),
+    'A bulletin shortcut with a split trailing Enter opens exactly one list');
+$wire->receive("AREAS\r");
+check(preg_match('/BUL01 +3 +12/', $wire->output) === 1 && preg_match('/BUL02 +0 +12/', $wire->output) === 1,
+    'Packet Bulletin area counts align in the wide list');
+$wire->receive("\xff\xfb\x1f\xff\xfa\x1f" . pack('nn', 40, 25) . "\xff\xf0AREAS\r");
+check(preg_match('/BUL01 +\[Unread\]/', $wire->output) === 1, 'Narrow area lists show an aligned unread marker');
 
 foreach ([[true, false], [false, true]] as [$packet, $monitor]) {
     $session = new CM_FIDO_Packet_Terminal_Session($station, false, '', $packet, $monitor, '', 0, 'telnet');

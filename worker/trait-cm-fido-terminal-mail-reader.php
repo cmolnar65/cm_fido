@@ -15,13 +15,16 @@ trait CM_FIDO_Terminal_Mail_Reader
             return false;
         }
         $area = '';
-        if ($this->fido && $this->fidoArea !== '' && in_array($command, ['L', 'R'], true)) {
+        if ($this->fido && in_array($command, ['L', 'R'], true)) {
             $owner = $this->fidoOwner();
-            if (!$owner || !CM_FIDO_EchoMail::terminal_area($this->fidoArea)) {
+            if (!$owner || $this->netmailAuditMailbox !== null) {
                 return false;
             }
             $area = $this->fidoArea;
-            $kind = 'echo';
+            if ($area !== '' && !CM_FIDO_EchoMail::terminal_area($area)) {
+                return false;
+            }
+            $kind = $area === '' ? 'netmail' : 'echo';
         } elseif ($this->mail && ($this->terminalCaller || CM_FIDO_Packet_Users::terminal_profile($this->userId))) {
             $area = in_array($command, ['LP', 'RP'], true) ? '' : $this->bulletinArea;
             $kind = $area === '' ? 'personal' : 'bulletin';
@@ -53,7 +56,14 @@ trait CM_FIDO_Terminal_Mail_Reader
         $state = &$this->reader;
         $before = $state['before'];
         $unread = $state['unread'];
-        if ($state['kind'] === 'echo') {
+        if ($state['kind'] === 'netmail') {
+            $owner = $this->fidoOwner();
+            $rows = $owner ? CM_FIDO_Messages::terminal_reader_rows($owner, $before, $unread) : [];
+            if ($rows === null) {
+                $state['notice'] = 'NetMail unavailable. Press L to retry.';
+                $rows = [];
+            }
+        } elseif ($state['kind'] === 'echo') {
             $owner = $this->fidoOwner();
             $area = CM_FIDO_EchoMail::terminal_area($state['area']);
             $rows = $owner && $area ? CM_FIDO_EchoMail::terminal_reader_rows($owner, $area, $before, $unread) : [];
@@ -77,7 +87,20 @@ trait CM_FIDO_Terminal_Mail_Reader
     {
         $state = &$this->reader;
         $message = null;
-        if ($state['kind'] === 'echo') {
+        if ($state['kind'] === 'netmail') {
+            $owner = $this->fidoOwner();
+            $row = $owner ? CM_FIDO_Messages::terminal_reader_message($owner, $id) : null;
+            if ($row) {
+                $message = [
+                    'subject' => $row->subject, 'from' => $row->from_name, 'to' => $row->to_name,
+                    'date' => $row->received_at,
+                    'body' => (empty($row->is_unverified) ? '' : "Sender verification incomplete.\n\n") . $row->body,
+                    'headers' => 'MSGID: ' . $row->msgid . "\nOrigin: " . $row->origin_address
+                        . "\nDestination: " . $row->destination_address . "\nFTN date: " . $row->ftn_date,
+                    'reply' => !$this->pendingCaller && CM_FIDO_Messages::canonical_aka((string) $row->origin_address) !== null,
+                ];
+            }
+        } elseif ($state['kind'] === 'echo') {
             $owner = $this->fidoOwner();
             $area = CM_FIDO_EchoMail::terminal_area($state['area']);
             $row = $owner && $area ? CM_FIDO_EchoMail::terminal_message($owner, $area, $id, !$this->pendingCaller) : null;
@@ -169,7 +192,7 @@ trait CM_FIDO_Terminal_Mail_Reader
                 $this->selectReaderMessage((int) $state['rows'][$state['index']]->id);
                 return;
             }
-            if ($key === 'U' && !($this->terminalCaller && $state['kind'] !== 'echo')) {
+            if ($key === 'U' && $this->readerCanFilter()) {
                 $state['unread'] = !$state['unread'];
                 $this->resetReaderRows();
             } elseif (in_array($key, ['UP', 'DOWN', 'PGUP', 'PGDN'], true)) {
@@ -180,7 +203,7 @@ trait CM_FIDO_Terminal_Mail_Reader
             $state['headers'] = !$state['headers'];
             $state['offset'] = 0;
         } elseif ($key === 'R' && $state['message']['reply']) {
-            $command = ['echo' => 'REPLY', 'bulletin' => 'SR', 'personal' => 'SRP'][$state['kind']];
+            $command = ['netmail' => 'REPLY', 'echo' => 'REPLY', 'bulletin' => 'SR', 'personal' => 'SRP'][$state['kind']];
             $id = $state['id'];
             $this->dispatch($command . ' ' . $id);
             return;
@@ -221,19 +244,32 @@ trait CM_FIDO_Terminal_Mail_Reader
         return max(1, $this->rows - ($detail ? 6 : 4));
     }
 
+    private function readerCanFilter(): bool
+    {
+        return !$this->terminalCaller || in_array($this->reader['kind'], ['netmail', 'echo'], true);
+    }
+
     private function drawReader(): void
     {
         $state = &$this->reader;
         $location = match ($state['kind']) {
+            'netmail' => 'FidoNet > NetMail',
             'echo' => 'FidoNet > ' . $state['area'],
             'bulletin' => 'Bulletins > ' . $state['area'],
             'personal' => 'Packet BBS > Personal Mail',
         };
         $this->output .= "\x1b[2J\x1b[H" . $this->terminalColor('information');
         if ($state['message'] === null) {
-            $this->printLine($this->displayLabel($location . ($state['unread'] ? ' [Unread]' : '')));
+            $mode = $state['unread'] ? 'Unread only' : 'All messages';
+            $title = $location . ' | ' . $mode;
+            if (strlen($title) > $this->columns - 2) {
+                $this->printLine($this->displayLabel($location));
+                $this->printLine($mode);
+            } else {
+                $this->printLine($title);
+            }
             $this->output .= "\x1b[0m";
-            $height = $this->readerHeight(false);
+            $height = $this->readerHeight(false) - (strlen($title) > $this->columns - 2 ? 1 : 0);
             $start = intdiv($state['index'], $height) * $height;
             foreach (array_slice($state['rows'], $start, $height, true) as $index => $row) {
                 $this->output .= $index === $state['index'] ? $this->terminalSelection() : $this->terminalColor('menu');
@@ -246,10 +282,13 @@ trait CM_FIDO_Terminal_Mail_Reader
                 $this->printLine($this->displayLabel($label . $subject));
                 $this->output .= "\x1b[0m";
             }
+            $empty = $state['unread'] ? 'No unread messages. Press U to show all.' : 'No messages in this mailbox.';
             $this->terminalColoredLine($state['rows'] === [] ? 'information' : 'navigation',
-                $this->displayLabel($state['rows'] === [] ? 'No messages.' : 'Arrows/Pg  Enter Read  Esc Menu'));
-            $this->terminalColoredLine('navigation',
-                $this->terminalCaller && $state['kind'] !== 'echo' ? 'L Refresh' : 'U Unread/All  L Refresh');
+                $this->displayLabel($state['rows'] === [] ? ($state['notice'] ?: $empty) : 'Arrows/Pg  Enter Read  Esc Menu'));
+            $state['notice'] = '';
+            $toggle = $state['unread'] ? 'U Switch to All' : 'U Switch to Unread';
+            $this->terminalColoredLine('navigation', $this->readerCanFilter()
+                ? ($this->columns >= 32 ? $toggle . '  L Refresh' : $toggle) : 'L Refresh');
         } else {
             $msg = $state['message'];
             $this->printLine($this->displayLabel($location . ' #' . $state['id'] . ($state['headers'] ? ' [Headers]' : '')));

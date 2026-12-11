@@ -12,7 +12,7 @@ require_once __DIR__ . '/class-cm-fido-packet-heard.php';
 
 final class CM_FIDO_Messages
 {
-    private const DB_VERSION = '6';
+    private const DB_VERSION = '7';
     private const DB_VERSION_OPTION = 'cm_fido_messages_db_version';
     private const ROUTE_VERSION_OPTION = 'cm_fido_messages_route_version';
     private const OUTBOUND_CRON_HOOK = 'cm_fido_process_outbound_queue';
@@ -144,6 +144,7 @@ final class CM_FIDO_Messages
             received_at datetime NOT NULL,
             is_private tinyint(1) unsigned NOT NULL DEFAULT 1,
             is_unverified tinyint(1) unsigned NOT NULL DEFAULT 0,
+            terminal_read tinyint(1) unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (id),
             UNIQUE KEY dedupe_key (dedupe_key),
             KEY recipient_received (recipient_user_id, received_at),
@@ -1320,6 +1321,31 @@ final class CM_FIDO_Messages
         global $wpdb;
         $where = self::owner_where('recipient', $owner['user_id'], $owner['packet_id']);
         return $wpdb->get_results($wpdb->prepare('SELECT id,from_name,subject FROM ' . self::table_name() . " WHERE {$where} AND id<%d ORDER BY id DESC LIMIT 20", $before)) ?: [];
+    }
+
+    public static function terminal_reader_rows(array $owner, int $before, bool $unread): ?array
+    {
+        global $wpdb;
+        $where = self::owner_where('recipient', $owner['user_id'], $owner['packet_id']);
+        $filter = $unread ? ' AND terminal_read=0' : '';
+        $rows = $wpdb->get_results($wpdb->prepare(
+            'SELECT id,from_name AS from_field,subject,received_at AS sent_at,terminal_read=0 AS unread FROM '
+            . self::table_name() . " WHERE {$where} AND id<%d{$filter} ORDER BY id DESC LIMIT 51", $before
+        ));
+        return $wpdb->last_error === '' ? (array) $rows : null;
+    }
+
+    public static function terminal_reader_message(array $owner, int $id): ?object
+    {
+        $row = self::terminal_message($owner, $id);
+        if ($row && empty($row->terminal_read)) {
+            global $wpdb;
+            $where = self::owner_where('recipient', $owner['user_id'], $owner['packet_id']);
+            $wpdb->query($wpdb->prepare(
+                'UPDATE ' . self::table_name() . " SET terminal_read=1 WHERE {$where} AND id=%d AND terminal_read=0", $id
+            ));
+        }
+        return $row;
     }
 
     public static function terminal_message(array $owner, int $id): ?object

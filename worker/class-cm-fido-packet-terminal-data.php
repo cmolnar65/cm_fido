@@ -270,12 +270,7 @@ final class CM_FIDO_Packet_Terminal_Data
         if ($caller > 0 ? !CM_FIDO_BPQ_Import::identity_by_id($caller) : !CM_FIDO_Packet_Users::terminal_profile($user)) {
             return [];
         }
-        global $wpdb;
-        $table = CM_FIDO_Packet_Bulletins::areas_table();
-        return (array) $wpdb->get_col($wpdb->prepare(
-            "SELECT area_tag FROM {$table} WHERE enabled=1 AND area_tag > %s ORDER BY area_tag LIMIT 21",
-            $after
-        ));
+        return CM_FIDO_Packet_Bulletins::terminal_area_choices($user, $after);
     }
 
     public static function mail(int $user, string $command, string $argument, string $area, int $caller = 0): ?string

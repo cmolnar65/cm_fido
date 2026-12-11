@@ -1545,11 +1545,25 @@ final class CM_FIDO_EchoMail
         $wpdb->query('COMMIT');
     }
 
-    public static function terminal_areas(array $owner, string $after, int $limit = 20): array
+    public static function terminal_areas(array $owner, string $after, int $limit = 20, bool $counts = false): array
     {
         global $wpdb;
         $state = self::user_state_table();
         $areas = self::areas_table();
+        if ($counts) {
+            $messages = self::messages_table();
+            $reads = self::thread_state_table();
+            return $wpdb->get_results($wpdb->prepare(
+                "SELECT a.area_tag, COALESCE(s.subscribed,0) AS subscribed,
+                 (SELECT COUNT(*) FROM {$messages} m WHERE m.area_id=a.id AND m.status='published') AS total,
+                 (SELECT COUNT(*) FROM {$messages} m LEFT JOIN {$reads} r ON r.user_id=%d AND r.area_id=m.area_id
+                  AND r.thread_root_number=m.thread_root_number WHERE m.area_id=a.id AND m.status='published'
+                  AND m.message_number>COALESCE(r.last_read_message_number,0)) AS unread
+                 FROM {$areas} a LEFT JOIN {$state} s ON s.area_id=a.id AND s.user_id=%d
+                 WHERE a.enabled=1 AND a.area_tag>%s ORDER BY a.area_tag LIMIT %d",
+                self::reader_id($owner), self::reader_id($owner), $after, max(1, min(21, $limit))
+            )) ?: [];
+        }
         return $wpdb->get_results($wpdb->prepare(
             "SELECT a.area_tag,a.display_name,COALESCE(s.subscribed,0) AS subscribed
              FROM {$areas} a LEFT JOIN {$state} s ON s.area_id=a.id AND s.user_id=%d
