@@ -1587,6 +1587,21 @@ final class CM_FIDO_EchoMail
         )) ?: [];
     }
 
+    public static function terminal_reader_rows(array $owner, object $area, int $before, bool $unread): array
+    {
+        global $wpdb;
+        $messages = self::messages_table();
+        $state = self::thread_state_table();
+        $isUnread = 'm.message_number>COALESCE(s.last_read_message_number,0)';
+        $filter = $unread ? " AND {$isUnread}" : '';
+        return (array) $wpdb->get_results($wpdb->prepare(
+            "SELECT m.message_number AS id,m.author_name AS from_field,m.subject,m.created_at AS sent_at,{$isUnread} AS unread
+             FROM {$messages} m LEFT JOIN {$state} s ON s.user_id=%d AND s.area_id=m.area_id AND s.thread_root_number=m.thread_root_number
+             WHERE m.area_id=%d AND m.status='published' AND m.message_number<%d{$filter}
+             ORDER BY m.message_number DESC LIMIT 51", self::reader_id($owner), (int) $area->id, $before
+        ));
+    }
+
     public static function terminal_message(array $owner, object $area, int $number, bool $mark_read): ?object
     {
         $message = self::get_published_message((int) $area->id, $number);

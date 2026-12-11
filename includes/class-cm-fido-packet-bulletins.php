@@ -1481,6 +1481,48 @@ final class CM_FIDO_Packet_Bulletins
         return $wpdb->prefix . 'cm_fido_packet_bulletin_areas';
     }
 
+    public static function terminal_reader_rows(int $user, string $tag, int $before, bool $unread): array
+    {
+        global $wpdb;
+        $area = self::find_enabled_area($tag);
+        if (!$area) {
+            return [];
+        }
+        $table = self::bulletins_table();
+        $reads = self::bulletin_reads_table();
+        $filter = $unread && $user > 0 ? ' AND r.bulletin_id IS NULL' : '';
+        return (array) $wpdb->get_results($wpdb->prepare(
+            "SELECT b.message_number AS id,b.subject,b.from_field,COALESCE(b.message_date_utc,b.received_at) AS sent_at,
+             r.bulletin_id IS NULL AND %d > 0 AS unread FROM {$table} b
+             LEFT JOIN {$reads} r ON r.bulletin_id=b.id AND r.user_id=%d
+             WHERE b.area_id=%d AND b.message_number<%d{$filter} ORDER BY b.message_number DESC LIMIT 51",
+            $user, $user, (int) $area->id, $before
+        ));
+    }
+
+    public static function terminal_reader_message(int $user, string $tag, int $number): ?object
+    {
+        global $wpdb;
+        $area = self::find_enabled_area($tag);
+        if (!$area) {
+            return null;
+        }
+        $table = self::bulletins_table();
+        $row = $wpdb->get_row($wpdb->prepare(
+            "SELECT id,subject,body,from_field,to_area,bid_key,at_route,raw_headers,
+             COALESCE(message_date_utc,received_at) AS sent_at
+             FROM {$table} WHERE area_id=%d AND message_number=%d",
+            (int) $area->id, $number
+        ));
+        if ($row && $user > 0) {
+            $wpdb->query($wpdb->prepare(
+                'INSERT IGNORE INTO ' . self::bulletin_reads_table() . ' (user_id,bulletin_id) VALUES (%d,%d)',
+                $user, (int) $row->id
+            ));
+        }
+        return $row;
+    }
+
     private static function bulletin_reads_table(): string
     {
         global $wpdb;

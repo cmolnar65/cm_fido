@@ -487,6 +487,35 @@ final class CM_FIDO_Packet_Users
         ));
     }
 
+    public static function terminal_reader_rows(int $user, int $before, bool $unread): array
+    {
+        if (!self::terminal_profile($user)) {
+            return [];
+        }
+        global $wpdb;
+        $table = CM_FIDO_Packet_Bulletins::deferred_table();
+        $visible = self::without_personal_flag($user, 'deleted');
+        $isUnread = self::without_personal_flag($user, 'read');
+        $filter = $unread ? " AND {$isUnread}" : '';
+        return (array) $wpdb->get_results($wpdb->prepare(
+            "SELECT id,from_field,subject,received_at AS sent_at,{$isUnread} AS unread
+             FROM {$table} WHERE message_type='P' AND recipient_user_id=%d AND recipient_status='approved'
+             AND id<%d AND {$visible}{$filter} ORDER BY id DESC LIMIT 51", $user, $before
+        ));
+    }
+
+    public static function terminal_reader_message(int $user, int $id): ?object
+    {
+        $row = self::terminal_profile($user) ? self::personal_message_for_user($id, $user) : null;
+        if ($row) {
+            self::mark_personal_read($user, $id);
+            $row->body = self::personal_message_body((string) $row->raw_message);
+            $row->subject = self::display_personal_subject((string) $row->subject);
+            $row->sent_at = $row->received_at;
+        }
+        return $row;
+    }
+
     public static function terminal_personal_message(int $user_id, int $message_id): array
     {
         $message = self::terminal_profile($user_id) ? self::personal_message_for_user($message_id, $user_id) : null;

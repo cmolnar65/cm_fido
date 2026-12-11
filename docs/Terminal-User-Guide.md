@@ -32,6 +32,10 @@ Detected ANSI terminals open the Node, Packet BBS, and FidoNet menus automatical
 
 Use a menu number or move the highlight with Up and Down and press Enter. In **Bulletin areas** and **Echomail areas**, use Up, Down, Page Up, and Page Down, then press Enter to select an area. Longer area lists provide a **Next page of areas** choice. Use `L` to list messages in the selected area. Typed commands such as `AREA tag` and `R n` still work. In the web terminal, leave the command field empty to use the navigation keys and press Enter after typing a menu number.
 
+In menu mode, **List messages** opens the ANSI reader for Packet Bulletins, Personal Mail, or the selected Echomail area. Use arrows or Page Up/Page Down to select a row, Enter to read it, and Esc to return to the same row. An asterisk marks unread mail. Use `U` to toggle Unread/All and enter `L` to refresh the current filter. The list keeps its order and membership while you read. Older rows load as you move down.
+
+Inside a message, use arrows or Page Up/Page Down to scroll, `N` and `P` to move through the current list, and `H` to toggle stored transport headers. `R` opens the existing reply editor when you have permission. The browser command field accepts these letter shortcuts followed by Enter. Plain profiles and command-only sessions keep their existing mail commands.
+
 ANSI Chat shows the active topic above a scrolling transcript, with colored callsigns and a separate `CHAT>` input line. Incoming messages leave your unfinished line intact. Use `/C` to toggle callsign colors and `/B` to return to the Node menu. The **Plain ASCII** profile uses the original Chat layout.
 
 ## Apply for a terminal account

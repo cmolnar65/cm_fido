@@ -1,0 +1,337 @@
+<?php
+declare(strict_types=1);
+
+/** ANSI-only lists and reader for an interactive Internet terminal. */
+trait CM_FIDO_Terminal_Mail_Reader
+{
+    private ?array $reader = null;
+    private float $readerEscapeAt = 0.0;
+
+    private function openReader(string $command, string $argument): bool
+    {
+        if (!$this->menuEnabled() || (!in_array($command, ['L', 'LP', 'R', 'RP'], true))
+            || (($command === 'L' || $command === 'LP') && $argument !== '')
+            || (($command === 'R' || $command === 'RP') && !preg_match('/^[1-9][0-9]{0,9}$/D', $argument))) {
+            return false;
+        }
+        $area = '';
+        if ($this->fido && $this->fidoArea !== '' && in_array($command, ['L', 'R'], true)) {
+            $owner = $this->fidoOwner();
+            if (!$owner || !CM_FIDO_EchoMail::terminal_area($this->fidoArea)) {
+                return false;
+            }
+            $area = $this->fidoArea;
+            $kind = 'echo';
+        } elseif ($this->mail && ($this->terminalCaller || CM_FIDO_Packet_Users::terminal_profile($this->userId))) {
+            $area = in_array($command, ['LP', 'RP'], true) ? '' : $this->bulletinArea;
+            $kind = $area === '' ? 'personal' : 'bulletin';
+        } else {
+            return false;
+        }
+        $this->reader = [
+            'kind' => $kind, 'area' => $area, 'rows' => [], 'index' => 0, 'more' => true,
+            'before' => PHP_INT_MAX, 'unread' => false, 'message' => null, 'id' => 0,
+            'offset' => 0, 'headers' => false, 'notice' => '',
+        ];
+        $this->appendReaderRows();
+        if ($argument === '') {
+            $this->drawReader();
+            return true;
+        }
+        foreach ($this->reader['rows'] as $index => $row) {
+            if ((int) $row->id === (int) $argument) {
+                $this->reader['index'] = $index;
+                break;
+            }
+        }
+        $this->selectReaderMessage((int) $argument);
+        return true;
+    }
+
+    private function appendReaderRows(): void
+    {
+        $state = &$this->reader;
+        $before = $state['before'];
+        $unread = $state['unread'];
+        if ($state['kind'] === 'echo') {
+            $owner = $this->fidoOwner();
+            $area = CM_FIDO_EchoMail::terminal_area($state['area']);
+            $rows = $owner && $area ? CM_FIDO_EchoMail::terminal_reader_rows($owner, $area, $before, $unread) : [];
+        } elseif ($state['kind'] === 'bulletin') {
+            $rows = CM_FIDO_Packet_Bulletins::terminal_reader_rows($this->userId, $state['area'], $before, $unread);
+        } elseif ($this->terminalCaller) {
+            // This mailbox has no persisted per-message read state.
+            $rows = (array) CM_FIDO_Terminal_Callers::mail($this->packetId, 0, false, 1, $before - 1);
+        } else {
+            $rows = CM_FIDO_Packet_Users::terminal_reader_rows($this->userId, $before, $unread);
+        }
+        $page = array_slice($rows, 0, 50);
+        $state['more'] = count($rows) > 50 || ($this->terminalCaller && $state['kind'] === 'personal' && count($rows) === 50);
+        if ($page !== []) {
+            $state['before'] = (int) end($page)->id;
+            array_push($state['rows'], ...$page);
+        }
+    }
+
+    private function selectReaderMessage(int $id): bool
+    {
+        $state = &$this->reader;
+        $message = null;
+        if ($state['kind'] === 'echo') {
+            $owner = $this->fidoOwner();
+            $area = CM_FIDO_EchoMail::terminal_area($state['area']);
+            $row = $owner && $area ? CM_FIDO_EchoMail::terminal_message($owner, $area, $id, !$this->pendingCaller) : null;
+            if ($row) {
+                $controls = json_decode((string) ($row->control_data ?? ''), true);
+                $headers = ['MSGID: ' . ($row->msgid ?? ''), 'Origin: ' . ($row->origin_address ?? '')];
+                foreach (['kludges' => '', 'seen_by' => 'SEEN-BY: ', 'path' => 'PATH: '] as $key => $prefix) {
+                    foreach ((array) ($controls[$key] ?? []) as $value) {
+                        if (is_scalar($value) && $value !== '') {
+                            $headers[] = $prefix . $value;
+                        }
+                    }
+                }
+                $message = [
+                    'subject' => $row->subject, 'from' => $row->author_name, 'to' => $state['area'],
+                    'date' => $row->created_at, 'body' => $row->body, 'headers' => implode("\n", array_unique($headers)),
+                    'reply' => !$this->pendingCaller && CM_FIDO_EchoMail::terminal_can_post($owner, $area),
+                ];
+            }
+        } else {
+            $profile = $this->terminalCaller ? null : CM_FIDO_Packet_Users::terminal_profile($this->userId);
+            $row = null;
+            $canReply = false;
+            if ($state['kind'] === 'bulletin' && ($profile || $this->terminalCaller)) {
+                $row = CM_FIDO_Packet_Bulletins::terminal_reader_message($this->userId, $state['area'], $id);
+                $canReply = $profile && CM_FIDO_Packet_Bulletins::user_can_compose_bulletins($this->userId);
+            } elseif ($state['kind'] === 'personal') {
+                $row = $this->terminalCaller ? CM_FIDO_Terminal_Callers::mail($this->packetId, $id)
+                    : CM_FIDO_Packet_Users::terminal_reader_message($this->userId, $id);
+                $canReply = !empty($profile->permit_email);
+            }
+            if ($row) {
+                $headers = [];
+                if (!empty($row->bid_key)) {
+                    $headers[] = 'BID: ' . $row->bid_key;
+                }
+                if (!empty($row->at_route)) {
+                    $headers[] = 'Route: ' . $row->at_route;
+                }
+                if (!empty($row->raw_headers)) {
+                    $headers[] = $row->raw_headers;
+                }
+                $message = [
+                    'subject' => $row->subject, 'from' => $row->from_field ?? 'SYSOP',
+                    'to' => $row->to_area ?? $row->to_field ?? $this->callsign,
+                    'date' => $row->sent_at ?? $row->created_at ?? '', 'body' => $row->body,
+                    'headers' => implode("\n", $headers), 'reply' => $canReply,
+                ];
+            }
+        }
+        if (!$message) {
+            $state['notice'] = 'Message unavailable.';
+            $this->drawReader();
+            return false;
+        }
+        $state['id'] = $id;
+        $state['message'] = $message;
+        $state['offset'] = 0;
+        if (isset($state['rows'][$state['index']]) && (int) $state['rows'][$state['index']]->id === $id
+            && !($this->pendingCaller && $state['kind'] === 'echo')) {
+            $state['rows'][$state['index']]->unread = false;
+        }
+        $this->drawReader();
+        return true;
+    }
+
+    private function readerKey(string $key): void
+    {
+        if ($this->terminalCaller && !$this->refreshCallerAccess()) {
+            $this->reader = null;
+            return;
+        }
+        $state = &$this->reader;
+        if ($key === 'REFRESH') {
+            $state['message'] = null;
+            $state['headers'] = false;
+            $this->resetReaderRows();
+        } elseif ($key === 'ESC') {
+            if ($state['message'] === null) {
+                $this->reader = null;
+                $this->openMenu(true);
+                $this->prompt();
+                return;
+            }
+            $state['message'] = null;
+            $state['headers'] = false;
+        } elseif ($state['message'] === null) {
+            if ($key === 'ENTER' && isset($state['rows'][$state['index']])) {
+                $this->selectReaderMessage((int) $state['rows'][$state['index']]->id);
+                return;
+            }
+            if ($key === 'U' && !($this->terminalCaller && $state['kind'] !== 'echo')) {
+                $state['unread'] = !$state['unread'];
+                $this->resetReaderRows();
+            } elseif (in_array($key, ['UP', 'DOWN', 'PGUP', 'PGDN'], true)) {
+                $step = str_starts_with($key, 'PG') ? $this->readerHeight(false) : 1;
+                $this->moveReaderSelection($state['index'] + (in_array($key, ['UP', 'PGUP'], true) ? -$step : $step));
+            }
+        } elseif ($key === 'H') {
+            $state['headers'] = !$state['headers'];
+            $state['offset'] = 0;
+        } elseif ($key === 'R' && $state['message']['reply']) {
+            $command = ['echo' => 'REPLY', 'bulletin' => 'SR', 'personal' => 'SRP'][$state['kind']];
+            $id = $state['id'];
+            $this->dispatch($command . ' ' . $id);
+            return;
+        } elseif ($key === 'N' || $key === 'P') {
+            $index = $state['index'];
+            $this->moveReaderSelection($index + ($key === 'N' ? 1 : -1));
+            if ($index !== $state['index']) {
+                if (!$this->selectReaderMessage((int) $state['rows'][$state['index']]->id)) {
+                    $state['index'] = $index;
+                }
+                return;
+            }
+        } elseif (in_array($key, ['UP', 'DOWN', 'PGUP', 'PGDN'], true)) {
+            $step = str_starts_with($key, 'PG') ? $this->readerHeight(true) : 1;
+            $state['offset'] = max(0, $state['offset'] + (in_array($key, ['UP', 'PGUP'], true) ? -$step : $step));
+        }
+        $this->drawReader();
+    }
+
+    private function resetReaderRows(): void
+    {
+        $this->reader['rows'] = [];
+        $this->reader['before'] = PHP_INT_MAX;
+        $this->reader['index'] = 0;
+        $this->appendReaderRows();
+    }
+
+    private function moveReaderSelection(int $index): void
+    {
+        if ($index >= count($this->reader['rows']) && $this->reader['more']) {
+            $this->appendReaderRows();
+        }
+        $this->reader['index'] = max(0, min(count($this->reader['rows']) - 1, $index));
+    }
+
+    private function readerHeight(bool $detail): int
+    {
+        return max(1, $this->rows - ($detail ? 6 : 4));
+    }
+
+    private function drawReader(): void
+    {
+        $state = &$this->reader;
+        $location = match ($state['kind']) {
+            'echo' => 'FidoNet > ' . $state['area'],
+            'bulletin' => 'Bulletins > ' . $state['area'],
+            'personal' => 'Packet BBS > Personal Mail',
+        };
+        $this->output .= "\x1b[2J\x1b[H\x1b[36m";
+        if ($state['message'] === null) {
+            $this->printLine($this->displayLabel($location . ($state['unread'] ? ' [Unread]' : '')));
+            $this->output .= "\x1b[0m";
+            $height = $this->readerHeight(false);
+            $start = intdiv($state['index'], $height) * $height;
+            foreach (array_slice($state['rows'], $start, $height, true) as $index => $row) {
+                $selected = $index === $state['index'];
+                if ($selected) {
+                    $this->output .= "\x1b[7m";
+                }
+                $date = $this->readerDate((string) ($row->sent_at ?? ''));
+                preg_match_all('/\X/u', (string) $row->from_field, $sender);
+                $from = implode('', array_slice($sender[0] ?? [], 0, 14));
+                $subject = (string) $row->subject ?: '(no subject)';
+                $label = (empty($row->unread) ? '  ' : '* ') . $row->id . ' ';
+                $label .= $this->columns >= 50 ? $from . ' ' . substr($date, 0, 10) . ' ' : '';
+                $this->printLine($this->displayLabel($label . $subject));
+                if ($selected) {
+                    $this->output .= "\x1b[0m";
+                }
+            }
+            $this->printLine($this->displayLabel($state['rows'] === [] ? 'No messages.' : 'Arrows/Pg  Enter Read  Esc Menu'));
+            $this->printLine($this->terminalCaller && $state['kind'] !== 'echo' ? 'L Refresh' : 'U Unread/All  L Refresh');
+        } else {
+            $msg = $state['message'];
+            $this->printLine($this->displayLabel($location . ' #' . $state['id'] . ($state['headers'] ? ' [Headers]' : '')));
+            $this->output .= "\x1b[0m";
+            $this->printLine($this->displayLabel('Subject: ' . ($msg['subject'] ?: '(no subject)')));
+            $this->printLine($this->displayLabel('From: ' . $msg['from'] . '  To: ' . $msg['to']));
+            $this->printLine($this->displayLabel($this->readerDate((string) $msg['date'])));
+            $text = $state['headers'] ? ($msg['headers'] ?: 'No transport headers stored.') : $msg['body'];
+            $lines = $this->wrapReaderText((string) $text);
+            $height = $this->readerHeight(true);
+            $state['offset'] = min($state['offset'], max(0, count($lines) - $height));
+            $this->printLine(implode("\n", array_slice($lines, $state['offset'], $height)));
+            $actions = 'N/P Next/Prev  H Headers' . ($msg['reply'] ? '  R Reply' : '') . '  Esc List';
+            if ($this->columns < 50) {
+                $actions = 'N/P H' . ($msg['reply'] ? ' R' : '') . ' Esc';
+            }
+            $this->printLine($this->displayLabel($actions));
+            if ($this->rows > 8) {
+                $this->printLine('Arrows/Pg ' . ($state['offset'] + 1) . '/' . count($lines));
+            }
+        }
+        if ($state['notice'] !== '') {
+            $this->printLine($state['notice']);
+            $state['notice'] = '';
+        }
+    }
+
+    private function readerDate(string $date): string
+    {
+        $stamp = $date === '' ? false : strtotime($date . (preg_match('/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/D', $date) ? ' UTC' : ''));
+        return $stamp === false ? $date : gmdate('Y-m-d H:i', $stamp) . ' UTC';
+    }
+
+    private function wrapReaderText(string $text): array
+    {
+        $lines = [];
+        $width = $this->columns - 1;
+        $shortened = strlen($text) > 48000;
+        $text = wp_check_invalid_utf8(substr($text, 0, 48000), true);
+        foreach (explode("\n", str_replace(["\r\n", "\r"], "\n", $text)) as $line) {
+            $line = str_replace("\t", '    ', self::cleanOutput($line));
+            preg_match('/^(?:[ >]*> *)|^ +/u', $line, $match);
+            $indent = $match[0] ?? '';
+            $indent = strlen($indent) < intdiv($width, 2) ? $indent : '';
+            preg_match_all('/\X/u', $line, $characters);
+            $part = '';
+            $cells = 0;
+            $space = null;
+            $preformatted = preg_match('/^ {2,}\S|\S {2,}\S/u', $line) === 1;
+            foreach ($characters[0] as $character) {
+                $size = function_exists('mb_strwidth') ? max(1, mb_strwidth($character, 'UTF-8')) : 1;
+                if ($cells + $size > $width) {
+                    if (!$preformatted && $space !== null && $space > strlen($indent)) {
+                        $lines[] = substr($part, 0, $space);
+                        $part = $indent . substr($part, $space + 1);
+                        $cells = function_exists('mb_strwidth') ? mb_strwidth($part, 'UTF-8') : preg_match_all('/\X/u', $part);
+                        if ($cells + $size > $width) {
+                            $lines[] = $part;
+                            $part = $indent;
+                            $cells = strlen($indent);
+                        }
+                    } else {
+                        $lines[] = $part;
+                        $part = $indent;
+                        $cells = strlen($indent);
+                    }
+                    $space = null;
+                }
+                if ($character === ' ') {
+                    $space = strlen($part);
+                }
+                $part .= $character;
+                $cells += $size;
+            }
+            $lines[] = $part;
+        }
+        if ($shortened) {
+            $lines[] = '[Message shortened for the terminal]';
+        }
+        return $lines;
+    }
+}

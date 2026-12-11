@@ -160,12 +160,12 @@ final class CM_FIDO_Terminal_Callers
         $table = self::mailTable();
         if ($number > 0) {
             return $wpdb->get_row($wpdb->prepare(
-                "SELECT subject,body FROM $table WHERE caller_id=%d AND id=%d AND from_sysop=1", $id, $number
+                "SELECT subject,body,created_at FROM $table WHERE caller_id=%d AND id=%d AND from_sysop=1", $id, $number
             ));
         }
         $order = $oldest ? 'ASC' : 'DESC';
         return $wpdb->get_results($wpdb->prepare(
-            "SELECT id,subject,'SYSOP' AS from_field FROM $table WHERE caller_id=%d AND from_sysop=1
+            "SELECT id,subject,'SYSOP' AS from_field,created_at AS sent_at FROM $table WHERE caller_id=%d AND from_sysop=1
              AND id BETWEEN %d AND %d ORDER BY id $order LIMIT 50", $id, $first, $last
         ));
     }

@@ -25,7 +25,16 @@ final class CM_FIDO_Packet_Users
 {
     public static function terminal_profile(int $user): object
     {
-        return (object) ['callsign' => 'N0CALL'];
+        return (object) ['callsign' => 'N0CALL', 'permit_email' => true];
+    }
+    public static function terminal_reader_rows(int $user, int $before, bool $unread): array
+    {
+        return readerFixtures($before, $unread);
+    }
+    public static function terminal_reader_message(int $user, int $id): object
+    {
+        return (object) ['subject' => 'Private #' . $id, 'from_field' => 'N0PEER', 'to_field' => 'N0CALL',
+            'body' => 'Private body', 'bid_key' => 'PRIVATE1', 'sent_at' => '2026-12-10 19:00:00'];
     }
 }
 final class CM_FIDO_Packet_Terminal_Auth
@@ -35,6 +44,37 @@ final class CM_FIDO_Packet_Terminal_Auth
         return ['user_id' => 1, 'packet_id' => 0, 'callsign' => 'N0CALL', 'expert' => false];
     }
 }
+function wp_check_invalid_utf8(string $text, bool $strip): string { return $text; }
+
+function readerFixtures(int $before, bool $unread): array
+{
+    return array_values(array_filter([
+        (object) ['id' => 2, 'unread' => true, 'subject' => 'First subject', 'from_field' => 'N0ONE', 'sent_at' => '2026-12-10 19:00:00'],
+        (object) ['id' => 1, 'unread' => !$GLOBALS['readerMarkedOne'], 'subject' => 'Second subject', 'from_field' => 'N0TWO',
+            'sent_at' => '2026-12-09 19:00:00'],
+    ], static fn(object $row): bool => $row->id < $before && (!$unread || $row->unread)));
+}
+
+$readerMarkedOne = false;
+
+final class CM_FIDO_Packet_Bulletins
+{
+    public static function terminal_reader_rows(int $user, string $tag, int $before, bool $unread): array
+    {
+        return readerFixtures($before, $unread);
+    }
+    public static function terminal_reader_message(int $user, string $tag, int $id): object
+    {
+        if ($id === 1) {
+            $GLOBALS['readerMarkedOne'] = true;
+        }
+        return (object) ['subject' => 'Bulletin #' . $id, 'from_field' => 'N0PEER', 'to_area' => $tag,
+            'body' => "> quoted text with words\n\n    columns   aligned", 'bid_key' => 'BID123',
+            'raw_headers' => 'R:20261210 Test', 'sent_at' => '2026-12-10 19:00:00'];
+    }
+    public static function user_can_compose_bulletins(int $user): bool { return false; }
+}
+
 final class CM_FIDO_Packet_Terminal_Data
 {
     public static function isSysop(int $user): bool { return false; }
@@ -71,6 +111,17 @@ final class CM_FIDO_EchoMail
             (object) ['area_tag' => 'ECHO2', 'display_name' => 'Second echo', 'subscribed' => false],
         ];
     }
+    public static function terminal_reader_rows(array $owner, object $area, int $before, bool $unread): array
+    {
+        return readerFixtures($before, $unread);
+    }
+    public static function terminal_message(array $owner, object $area, int $id, bool $mark): object
+    {
+        return (object) ['subject' => 'Echomail #' . $id, 'author_name' => 'Echo Author', 'body' => 'Echo body',
+            'created_at' => '2026-12-10 19:00:00', 'msgid' => '1:104/125 abcdef', 'origin_address' => '1:104/125',
+            'control_data' => '{"path":["104/125"],"seen_by":["104/126"]}'];
+    }
+    public static function terminal_can_post(array $owner, object $area): bool { return false; }
     public static function terminal_area(string $tag): object
     {
         return (object) ['area_tag' => $tag];
@@ -123,7 +174,7 @@ check(str_contains($telnet->output, "Caf\x82\xff\xff"), 'Telnet emits CP437 art 
 $telnet->receive("DISPLAY UTF8\r");
 check(get_user_meta(1, 'cm_fido_terminal_display_telnet', true) === 'UTF8', 'Profile selection is saved for this transport');
 $telnet->output = '';
-$telnet->receive("BBS\rR 1\r");
+$telnet->receive("BBS\rMENU OFF\rR 1\r");
 check(str_contains($telnet->output, 'Lines 1-11 of 25'), 'ANSI reader paginates using the reported height');
 $telnet->output = '';
 $telnet->receive("\x1b[");
@@ -229,6 +280,40 @@ $plain->receive("\r");
 $plain->output = '';
 $plain->tick();
 check($plain->output === "N0PEER: Plain\r\nCHAT> ", 'Plain Chat message output stays escape-free');
+
+$readerSession = new CM_FIDO_Packet_Terminal_Session($station, false, '', false, false, '', 1, 'web');
+$readerSession->output = '';
+$readerSession->receive("BBS\rAREA TEST\rL\rU\r");
+check(str_contains($readerSession->output, 'Bulletins > TEST [Unread]')
+    && str_contains($readerSession->output, '2026-12-09'), 'ANSI bulletin list shows unread filter and dates');
+$readerSession->output = '';
+$readerSession->receive("\x1b[B\r");
+check(str_contains($readerSession->output, 'Subject: Bulletin #1') && str_contains($readerSession->output, '    columns   aligned')
+    && !str_contains($readerSession->output, 'R Reply'), 'Reader preserves preformatted text and hides unauthorized reply');
+$readerSession->output = '';
+$readerSession->receive("H");
+check(str_contains($readerSession->output, 'BID: BID123') && str_contains($readerSession->output, 'R:20261210 Test'),
+    'Bulletin headers show BID and stored routing lines');
+$readerSession->output = '';
+$readerSession->receive("\x1b[27~");
+check(str_contains($readerSession->output, "\x1b[7m  1 ") && str_contains($readerSession->output, 'Second subject'),
+    'Esc restores selected row in the unread snapshot even after marking it read');
+$readerSession->output = '';
+$readerSession->receive("L\r");
+check(!str_contains($readerSession->output, 'Second subject'), 'Refresh reapplies the unread filter to current read state');
+$readerSession->receive("LP\r");
+$readerSession->output = '';
+$readerSession->receive("\r");
+check(str_contains($readerSession->output, 'Subject: Private #2') && str_contains($readerSession->output, 'R Reply'),
+    'Personal list opens the authorized reader with reply available');
+$readerSession->output = '';
+$readerSession->receive("N");
+check(str_contains($readerSession->output, 'Subject: Private #1'), 'Next follows the active Personal Mail list order');
+$readerSession->receive("BBS\rNODE\rFIDO\rAREA ECHO1\rL\r");
+$readerSession->output = '';
+$readerSession->receive("\rH");
+check(str_contains($readerSession->output, 'Subject: Echomail #2') && str_contains($readerSession->output, 'MSGID: 1:104/125 abcdef')
+    && str_contains($readerSession->output, 'PATH: 104/125'), 'Echomail reader shows FTN transport metadata');
 
 foreach ([[true, false], [false, true]] as [$packet, $monitor]) {
     $session = new CM_FIDO_Packet_Terminal_Session($station, false, '', $packet, $monitor, '', 0, 'telnet');

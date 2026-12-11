@@ -1,9 +1,13 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/trait-cm-fido-terminal-mail-reader.php';
+
 /** Terminal state for one Port 2 connection. */
 final class CM_FIDO_Packet_Terminal_Session
 {
+    use CM_FIDO_Terminal_Mail_Reader;
+
     private const NODE_HELP = 'BBS FIDO CONNECT BYE INFO NODES LINKS PORTS ROUTES USERS MHEARD MHU MON STATS VERSION';
     private const MAIL_HELP = [
         'A - Abort pending output',
@@ -590,6 +594,11 @@ final class CM_FIDO_Packet_Terminal_Session
         $argument = trim($argument);
         $command = strtoupper($word);
         if ($this->displayTransport !== '') {
+            if ($this->reader !== null && $this->menuEnabled() && $command === 'L' && $argument === '') {
+                $this->readerKey('REFRESH');
+                return;
+            }
+            $this->reader = null;
             $this->menu = $this->displayLines = [];
             $this->areaMenuTitle = '';
             if ($command === 'DISPLAY') {
@@ -621,6 +630,9 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($command === 'BYE' || $command === 'QUIT' || ($this->mail && $command === 'B')) {
             $this->printLine('73');
             $this->closing = true;
+            return;
+        }
+        if (($this->mail || $this->fido) && $this->openReader($command, $argument)) {
             return;
         }
         if ($this->fido) {
@@ -2148,6 +2160,13 @@ final class CM_FIDO_Packet_Terminal_Session
 
     public function tick(): void
     {
+        if ($this->readerEscapeAt > 0 && $this->readerEscapeAt <= microtime(true) && $this->displayEscape === "\x1b") {
+            $this->displayEscape = '';
+            $this->readerEscapeAt = 0.0;
+            if ($this->reader !== null && $this->menuEnabled()) {
+                $this->readerKey('ESC');
+            }
+        }
         if ($this->winlinkGateway !== null) {
             try {
                 $bytes = $this->winlinkGateway->tick(strlen($this->output) < 32768);
@@ -2393,12 +2412,15 @@ final class CM_FIDO_Packet_Terminal_Session
                 return true;
             }
         }
+        $reading = $shortcuts && $this->reader !== null && $this->menuEnabled();
         if ($byte === "\x1b") {
+            $this->readerEscapeAt = $reading && $this->line === '' ? microtime(true) + 0.18 : 0.0;
             $this->afterCr = false;
             $this->displayEscape = $byte;
             return true;
         }
         if ($this->displayEscape !== '') {
+            $this->readerEscapeAt = 0.0;
             if ($byte === "\r" || $byte === "\n") {
                 $this->displayEscape = '';
                 return false;
@@ -2411,6 +2433,8 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->displayEscape = '';
             if ($this->displayTransport === 'ssh' && preg_match('/^\x1b\[8;([0-9]{1,5});([0-9]{1,5})t$/D', $sequence, $size)) {
                 $this->resizeDisplay((int) $size[2], (int) $size[1]);
+            } elseif ($reading && $this->line === '' && preg_match('/^\x1b(?:\[|O)([AB]|[56]~|27~)$/D', $sequence, $key)) {
+                $this->readerKey(['A' => 'UP', 'B' => 'DOWN', '5~' => 'PGUP', '6~' => 'PGDN', '27~' => 'ESC'][$key[1]]);
             } elseif ($shortcuts && $this->line === '' && preg_match('/^\x1b(?:\[|O)([AB]|[56]~)$/D', $sequence, $key)) {
                 $direction = in_array($key[1], ['A', '5~'], true) ? -1 : 1;
                 if ($this->menu !== []) {
@@ -2431,6 +2455,21 @@ final class CM_FIDO_Packet_Terminal_Session
                 }
             }
             return true;
+        }
+        if ($reading && $this->line === '') {
+            if ($byte === "\r" || ($byte === "\n" && !$this->afterCr)) {
+                $this->afterCr = $byte === "\r";
+                $this->readerKey('ENTER');
+                return true;
+            }
+            $key = strtoupper($byte);
+            $detail = $this->reader['message'] !== null;
+            if (in_array($key, $detail ? ['N', 'P', 'H', 'R'] : ['U'], true)) {
+                $this->displayShortcut = true;
+                $this->afterCr = false;
+                $this->readerKey($key);
+                return true;
+            }
         }
         if ($shortcuts && $this->menu !== [] && $this->areaMenuTitle === '' && $this->line === '') {
             $number = strpos('123456789', $byte);
