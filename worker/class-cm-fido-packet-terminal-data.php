@@ -265,6 +265,19 @@ final class CM_FIDO_Packet_Terminal_Data
         return 'Bulletin area selected: ' . $area;
     }
 
+    public static function bulletinAreaChoices(int $user, int $caller, string $after): array
+    {
+        if ($caller > 0 ? !CM_FIDO_BPQ_Import::identity_by_id($caller) : !CM_FIDO_Packet_Users::terminal_profile($user)) {
+            return [];
+        }
+        global $wpdb;
+        $table = CM_FIDO_Packet_Bulletins::areas_table();
+        return (array) $wpdb->get_col($wpdb->prepare(
+            "SELECT area_tag FROM {$table} WHERE enabled=1 AND area_tag > %s ORDER BY area_tag LIMIT 21",
+            $after
+        ));
+    }
+
     public static function mail(int $user, string $command, string $argument, string $area, int $caller = 0): ?string
     {
         if (!in_array($command, ['AREAS', 'L', 'LR', 'LL', 'LM', 'LP', 'LMP', 'LB', 'R', 'RP', 'HOMEBBS'], true)) {

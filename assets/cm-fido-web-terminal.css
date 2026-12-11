@@ -55,3 +55,7 @@
     background: CanvasText;
     color: Canvas;
 }
+
+.cm-fido-web-terminal [data-terminal-log] .terminal-yellow {
+    color: light-dark(#765400, #ffdf80);
+}

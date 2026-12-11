@@ -133,8 +133,10 @@ final class CM_FIDO_Packet_Terminal_Session
     private bool $binaryInput = false;
     private string $displayEscape = '';
     private bool $displayShortcut = false;
-    private ?bool $menuMode = null;
+    private bool $menuMode = true;
     private array $menu = [];
+    private string $areaMenuTitle = '';
+    private string $bulletinAreaAfter = '';
     private int $menuIndex = 0;
     private array $displayLines = [];
     private int $displayOffset = 0;
@@ -571,6 +573,7 @@ final class CM_FIDO_Packet_Terminal_Session
         $command = strtoupper($word);
         if ($this->displayTransport !== '') {
             $this->menu = $this->displayLines = [];
+            $this->areaMenuTitle = '';
             if ($command === 'DISPLAY') {
                 $this->selectDisplay($argument);
                 $this->prompt();
@@ -767,9 +770,7 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'BBS':
                 $this->mail = true;
                 $this->printLine($this->station['node'] . '} Connected to BBS');
-                if ($this->ansiDisplay() && $this->menuMode !== false) {
-                    $this->menuMode = true;
-                } elseif (!$this->expert) {
+                if (!$this->menuEnabled() && !$this->expert) {
                     $this->printLine('Welcome to ' . $this->station['bbs'] . '. Enter ? for BBS commands.');
                 }
                 return;
@@ -1144,10 +1145,22 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printLine('Netmail inbox. Use L to list messages.');
                 return;
             case 'AREAS':
-                if (strcasecmp($argument, 'MORE') !== 0) {
+                $more = strcasecmp($argument, 'MORE') === 0;
+                if (!$more) {
                     $this->echoAreaAfter = '';
                 }
-                $rows = CM_FIDO_EchoMail::terminal_areas($owner, $this->echoAreaAfter);
+                $graphical = $this->menuEnabled();
+                $rows = CM_FIDO_EchoMail::terminal_areas($owner, $this->echoAreaAfter, $graphical ? 21 : 20);
+                if ($graphical) {
+                    $choices = [];
+                    foreach (array_slice($rows, 0, 20) as $row) {
+                        $tag = (string) $row->area_tag;
+                        $choices[] = [$tag . ($row->subscribed ? ' [Subscribed]' : '') . '  ' . $row->display_name, 'AREA ' . $tag];
+                        $this->echoAreaAfter = $tag;
+                    }
+                    $this->openAreaMenu('FidoNet > Echomail Areas', $choices, $more, count($rows) > 20);
+                    return;
+                }
                 foreach ($rows as $row) {
                     $this->printLine($row->area_tag . '  ' . ($row->subscribed ? '[Subscribed] ' : '') . $row->display_name);
                     $this->echoAreaAfter = (string) $row->area_tag;
@@ -1395,6 +1408,20 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function dispatchMail(string $command, string $argument): void
     {
+        if ($command === 'AREAS' && $this->menuEnabled()
+            && ($argument === '' || strcasecmp($argument, 'MORE') === 0)) {
+            $more = $argument !== '';
+            $tags = CM_FIDO_Packet_Terminal_Data::bulletinAreaChoices(
+                $this->userId, $this->terminalCaller ? $this->packetId : 0, $more ? $this->bulletinAreaAfter : ''
+            );
+            $choices = [];
+            foreach (array_slice($tags, 0, 20) as $tag) {
+                $choices[] = [$tag, 'AREA ' . $tag];
+                $this->bulletinAreaAfter = $tag;
+            }
+            $this->openAreaMenu('Packet BBS > Bulletin Areas', $choices, $more, count($tags) > 20);
+            return;
+        }
         if ($this->terminalCaller) {
             if (in_array($command, ['?', 'HELP'], true)) {
                 $this->printLine('AREAS / AREA tag / AREA -, L [number or range], R number, LP / RP number, SP SYSOP, NODE, BYE');
@@ -2176,8 +2203,13 @@ final class CM_FIDO_Packet_Terminal_Session
             : ($this->packetId > 0 ? get_option($key . '_' . $this->packetId, '') : '');
         if (in_array($saved, ['ASCII', 'CP437', 'UTF8'], true)) {
             $this->display = $saved;
-        } elseif ($this->displayTransport === 'telnet' && strcasecmp((string) $this->terminalType, 'ANSI-BBS') === 0) {
-            $this->display = 'CP437';
+        } elseif ($this->displayTransport === 'telnet') {
+            $type = strtoupper((string) $this->terminalType);
+            if (in_array($type, ['ANSI', 'ANSI-BBS', 'SYNCTERM', 'ICYTERM', 'ICY-TERM', 'NETRUNNER'], true)) {
+                $this->display = 'CP437';
+            } elseif (preg_match('/^(?:XTERM(?:-|$)|VT220(?:-|$))/D', $type)) {
+                $this->display = 'UTF8';
+            }
         }
     }
 
@@ -2195,6 +2227,11 @@ final class CM_FIDO_Packet_Terminal_Session
     private function ansiDisplay(): bool
     {
         return $this->displayTransport !== '' && $this->effectiveDisplay() !== 'ASCII';
+    }
+
+    private function menuEnabled(): bool
+    {
+        return $this->menuMode && $this->ansiDisplay();
     }
 
     private function selectDisplay(string $argument): void
@@ -2270,7 +2307,11 @@ final class CM_FIDO_Packet_Terminal_Session
             } elseif ($shortcuts && $this->line === '' && preg_match('/^\x1b(?:\[|O)([AB]|[56]~)$/D', $sequence, $key)) {
                 $direction = in_array($key[1], ['A', '5~'], true) ? -1 : 1;
                 if ($this->menu !== []) {
-                    $this->menuIndex = ($this->menuIndex + $direction + count($this->menu)) % count($this->menu);
+                    if ($this->areaMenuTitle !== '' && strlen($key[1]) > 1) {
+                        $this->menuIndex = max(0, min(count($this->menu) - 1, $this->menuIndex + $direction * $this->menuPageSize()));
+                    } else {
+                        $this->menuIndex = ($this->menuIndex + $direction + count($this->menu)) % count($this->menu);
+                    }
                     $this->drawMenu(true);
                     $this->prompt();
                 } elseif ($this->displayLines !== []) {
@@ -2284,7 +2325,7 @@ final class CM_FIDO_Packet_Terminal_Session
             }
             return true;
         }
-        if ($shortcuts && $this->menu !== [] && $this->line === '') {
+        if ($shortcuts && $this->menu !== [] && $this->areaMenuTitle === '' && $this->line === '') {
             $number = strpos('123456789', $byte);
             if ($number !== false && isset($this->menu[$number])) {
                 $this->displayShortcut = true;
@@ -2304,28 +2345,69 @@ final class CM_FIDO_Packet_Terminal_Session
     private function openMenu(bool $clear): void
     {
         $this->menu = $this->fido
-            ? [['List netmail', 'L'], ['Echomail areas', 'AREAS'], ['Return to node', 'NODE']]
+            ? [['List messages', 'L'], ['Echomail areas', 'AREAS'], ['Return to node', 'NODE'], ['Select netmail', 'NETMAIL']]
             : ($this->mail
                 ? [['List messages', 'L'], ['Bulletin areas', 'AREAS'], ['Select personal mail', 'AREA -'], ['Return to node', 'NODE'], ['Help', '?']]
                 : [['Packet BBS', 'BBS'], ['FidoNet mail', 'FIDO'], ['Chat', 'CHAT'], ['Node help', '?']]);
+        $this->menu[] = ['Text commands', 'MENU OFF'];
         $this->menuIndex = 0;
         $this->drawMenu($clear);
     }
 
+    private function openAreaMenu(string $title, array $choices, bool $more, bool $hasNext): void
+    {
+        $this->areaMenuTitle = $title;
+        $this->menu = $choices;
+        if ($more) {
+            $this->menu[] = ['First page of areas', 'AREAS'];
+        }
+        if ($hasNext) {
+            $this->menu[] = ['Next page of areas', 'AREAS MORE'];
+        }
+        $this->menu[] = ['Back to menu', 'MENU'];
+        $this->menu[] = ['Text commands', 'MENU OFF'];
+        $this->menuIndex = 0;
+        $this->drawMenu(true);
+        if ($choices === []) {
+            $this->printLine('No areas to display.');
+        }
+    }
+
     private function drawMenu(bool $clear): void
     {
-        if ($clear) {
-            $this->displayHeading($this->station['bbs']);
+        $location = $this->areaMenuTitle ?: ($this->fido ? 'FidoNet' : ($this->mail ? 'Packet BBS' : 'Node'));
+        if ($this->areaMenuTitle === '') {
+            $area = $this->fido ? $this->fidoArea : ($this->mail ? $this->bulletinArea : '');
+            $location .= $area === '' ? '' : ' > ' . $area;
         }
-
-        foreach ($this->menu as $index => [$label]) {
-            if ($index === $this->menuIndex) {
-                $this->output .= "\x1b[7m";
-            }
-            $this->printLine(($index + 1) . ' ' . $label);
+        if ($clear) {
+            $this->displayHeading($location);
+        } else {
+            $this->output .= "\x1b[36m";
+            $this->printLine($this->displayLabel($location));
             $this->output .= "\x1b[0m";
         }
-        $this->printLine('Arrows + Enter, number, or type a command.');
+
+        $pageSize = $this->menuPageSize();
+        $start = intdiv($this->menuIndex, $pageSize) * $pageSize;
+        foreach (array_slice($this->menu, $start, $pageSize, true) as $index => [$label]) {
+            $this->output .= $index === $this->menuIndex ? "\x1b[7m" : "\x1b[33m";
+            $prefix = $this->areaMenuTitle === '' ? ($index + 1) . ' ' : '  ';
+            $this->printLine($this->displayLabel($prefix . $label));
+            $this->output .= "\x1b[0m";
+        }
+        $this->printLine($this->areaMenuTitle === '' ? 'Arrows + Enter, number, or type a command.' : 'Arrows / Page Up / Page Down + Enter.');
+    }
+
+    private function menuPageSize(): int
+    {
+        return $this->rows - ($this->rows >= 12 ? 7 : 4);
+    }
+
+    private function displayLabel(string $text): string
+    {
+        preg_match_all('/\X/u', self::cleanOutput(str_replace(["\r", "\n", "\t"], ' ', $text)), $characters);
+        return implode('', array_slice($characters[0] ?? [], 0, $this->columns - 2));
     }
 
     private function displayHeading(string $title): void
@@ -2335,9 +2417,7 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($this->rows >= 12) {
             $this->printLine($line);
         }
-        $title = str_replace(["\r", "\n"], ' ', $title);
-        preg_match_all('/\X/u', $title, $characters);
-        $this->printLine(implode('', array_slice($characters[0] ?? [], 0, $this->columns - 2)));
+        $this->printLine($this->displayLabel($title));
         if ($this->rows >= 12) {
             $this->printLine($line);
         }
@@ -2388,7 +2468,7 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->printLine(implode("\n", array_slice($this->displayLines, $this->displayOffset, $pageSize)));
         $this->printLine(sprintf('Lines %d-%d of %d. Up/Down to page.',
             $this->displayOffset + 1, min(count($this->displayLines), $this->displayOffset + $pageSize), count($this->displayLines)));
-        if ($this->menuMode === true) {
+        if ($this->menuEnabled()) {
             $this->printLine('Press Enter to return to the menu.');
         }
         if ($prompt) {
@@ -2449,8 +2529,8 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->output .= 'CHAT> ';
             return;
         }
-        if ($this->menuMode === true && $this->menu === [] && $this->displayLines === []
-            && $this->ansiDisplay() && $this->loginStage === '' && $this->draft === null
+        if ($this->menuEnabled() && $this->menu === [] && $this->displayLines === []
+            && $this->loginStage === '' && $this->draft === null
             && !$this->closing && !is_resource($this->remote)) {
             $this->openMenu(false);
         }

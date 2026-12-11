@@ -66,6 +66,8 @@
                 transcriptLength = 0;
             } else if (chunk === '\x1b[36m') {
                 color = 'terminal-cyan';
+            } else if (chunk === '\x1b[33m') {
+                color = 'terminal-yellow';
             } else if (chunk === '\x1b[7m') {
                 selected = true;
             } else if (chunk === '\x1b[0m') {

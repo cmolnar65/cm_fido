@@ -28,7 +28,9 @@ After signing in over Telnet, SSH, or the web terminal, use `DISPLAY` to see the
 
 The BBS saves the choice per signed-in account and connection type. The graphical menus use an 80×25 fallback and adapt to the reported terminal size. On SSH, request an interactive PTY if your client does not allocate one by default.
 
-In an ANSI mode, enter `MENU` at the node or mail prompt. Menu mode stays active for the connection as you move between screens. Use `/B` in Chat to return to the node menu, or `MENU OFF` at a node or mail prompt to return to command-only mode. Press a menu number, or move the highlight with Up and Down and press Enter. You can still type commands such as `AREA tag` and `R n`. For long packet mail listings or messages, use Up, Down, Page Up, and Page Down to move through the output. In the web terminal, leave the command field empty to use those keys and press Enter after a menu number.
+Detected ANSI terminals open the Node, Packet BBS, and FidoNet menus automatically. Each menu shows its location at the top. The menus stay active as you move between screens. Choose **Text commands** (or enter `MENU OFF`) to switch to command-only mode for the rest of that connection. Enter `MENU` to switch back. Use `/B` in Chat to return to the Node menu.
+
+Use a menu number or move the highlight with Up and Down and press Enter. In **Bulletin areas** and **Echomail areas**, use Up, Down, Page Up, and Page Down, then press Enter to select an area. Longer area lists provide a **Next page of areas** choice. Use `L` to list messages in the selected area. Typed commands such as `AREA tag` and `R n` still work. In the web terminal, leave the command field empty to use the navigation keys and press Enter after typing a menu number.
 
 ## Apply for a terminal account
 

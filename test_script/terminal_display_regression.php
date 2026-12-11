@@ -38,10 +38,42 @@ final class CM_FIDO_Packet_Terminal_Auth
 final class CM_FIDO_Packet_Terminal_Data
 {
     public static function isSysop(int $user): bool { return false; }
+    public static function bulletinAreaChoices(int $user, int $caller, string $after): array
+    {
+        return $after === '' ? array_map(static fn(int $n): string => sprintf('BUL%02d', $n), range(1, 21)) : ['BUL21'];
+    }
+    public static function area(int $user, string $argument, string &$selection): string
+    {
+        $selection = $argument;
+        return 'Bulletin area selected: ' . $selection;
+    }
     public static function sysop(int $user, string $command, string $argument, string $area): ?string { return null; }
     public static function mail(int $user, string $command, string $argument, string $area): ?string
     {
         return $command === 'R' ? implode("\n", array_map(static fn($i) => "Message line $i", range(1, 25))) : null;
+    }
+}
+
+final class CM_FIDO_Messages
+{
+    public static function mailbox_owner(int $user, int $packet, bool $pending): array
+    {
+        return ['user_id' => $user];
+    }
+}
+
+final class CM_FIDO_EchoMail
+{
+    public static function terminal_areas(array $owner, string $after, int $limit): array
+    {
+        return [
+            (object) ['area_tag' => 'ECHO1', 'display_name' => 'First echo', 'subscribed' => true],
+            (object) ['area_tag' => 'ECHO2', 'display_name' => 'Second echo', 'subscribed' => false],
+        ];
+    }
+    public static function terminal_area(string $tag): object
+    {
+        return (object) ['area_tag' => $tag];
     }
 }
 
@@ -66,6 +98,8 @@ foreach (str_split("\xff\xfb\x18\xff\xfa\x18\x00ANSI-BBS\xff\xf0\xff\xfb\x00\xff
 $telnet->receive("test\rpassword\r");
 check($telnet->terminalType() === 'ANSI-BBS' && str_contains($telnet->output, str_repeat("\xc4", 38)),
     'Split negotiation selects CP437 and sets the window width');
+check(str_contains($telnet->output, "\x1b[36mNode") && str_contains($telnet->output, '5 Text commands'),
+    'ANSI detection opens a colored Node menu at sign-in');
 $telnet->output = '';
 $telnet->receive("INFO\r");
 check(str_contains($telnet->output, "Caf\x82\xff\xff"), 'Telnet emits CP437 art and doubles literal IAC');
@@ -110,6 +144,34 @@ $web->output = '';
 $web->receive("MENU OFF\rCHAT\r/B\rBBS\r");
 check(!str_contains($web->output, 'Arrows + Enter') && str_ends_with($web->output, 'de Café> '),
     'Menu mode stays off after Chat and entering BBS');
+
+$web->receive("MENU\r");
+$web->output = '';
+$web->receive("2\r");
+check(str_contains($web->output, 'Packet BBS > Bulletin Areas') && str_contains($web->output, 'BUL01'),
+    'Packet menu opens the graphical bulletin area list');
+$web->output = '';
+$web->receive("\x1b[B\r");
+check(str_contains($web->output, 'Bulletin area selected: BUL02') && str_contains($web->output, 'Packet BBS > BUL02'),
+    'Packet arrow selection invokes the original AREA command and updates the location');
+$web->receive("2\r");
+$web->output = '';
+$web->receive("\x1b[6~\x1b[6~\x1b[B\x1b[B\x1b[B\x1b[B\x1b[B\x1b[B\x1b[B");
+check(str_contains($web->output, 'Next page of areas') && str_contains($web->output, 'Text commands'),
+    'Large bulletin area lists scroll to additional pages and navigation options');
+$web->receive("AREAS MORE\r");
+check(str_contains($web->output, 'BUL21'), 'Bulletin area paging requests the next set of areas');
+$web->receive("NODE\r2\r");
+$web->output = '';
+$web->receive("2\r");
+check(str_contains($web->output, 'FidoNet > Echomail Areas') && str_contains($web->output, 'ECHO1 [Subscribed]'),
+    'FidoNet menu opens a graphical list with subscription status');
+$web->output = '';
+$web->receive("\x1b[B\r");
+check(str_contains($web->output, 'FidoNet > ECHO2'), 'Echomail area selection updates the navigation location');
+$web->output = '';
+$web->receive("5\r");
+check(str_contains($web->output, 'Menu mode off'), 'Text commands turns menu mode off from a numbered menu');
 
 foreach ([[true, false], [false, true]] as [$packet, $monitor]) {
     $session = new CM_FIDO_Packet_Terminal_Session($station, false, '', $packet, $monitor, '', 0, 'telnet');
