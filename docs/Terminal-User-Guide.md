@@ -42,7 +42,9 @@ If the sysop enables **Usurper Reborn**, approved Telnet and SSH callers
 can choose **Doors** from the Node menu or enter `DOORS`. In text mode,
 `LIST` or `L` lists games, and entering the game number launches it.
 In ANSI menu mode, use the arrow keys and Enter. The game uses your selected
-terminal display mode. Quit from inside the game to return to Doors, then
+terminal display mode. Fido echoes typing at recognized Usurper prompts,
+including the English character-name and menu-choice prompts. Passwords
+and unrecognized prompts keep input hidden. Quit from inside the game to return to Doors, then
 choose **Return to node** or enter `NODE`.
 
 ANSI Chat shows the active topic above a scrolling transcript, with colored callsigns and a separate `CHAT>` input line. Incoming messages leave your unfinished line intact. Use `/C` to toggle callsign colors and `/B` to return to the Node menu. The **Plain ASCII** profile uses the original Chat layout.

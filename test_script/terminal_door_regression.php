@@ -26,6 +26,35 @@ check(str_contains($doors->output, 'Logout'), 'Leaving Doors restores the Node m
 $browser = new CM_FIDO_Packet_Terminal_Session($station, false, '', false, false, '', 1, 'web');
 check(!str_contains($browser->output, 'Doors'), 'Browser callers do not get the native door launcher');
 
+$doors->receive("\xff\xfd\x01DISPLAY ASCII\r");
+$observe = new ReflectionMethod(CM_FIDO_Packet_Terminal_Session::class, 'observeDoorPrompt');
+$echo = new ReflectionMethod(CM_FIDO_Packet_Terminal_Session::class, 'echoDoorInput');
+$plain = new ReflectionMethod(CM_FIDO_Packet_Terminal_Session::class, 'plainDoorOutput');
+$keys = static function (string $input) use ($echo, $doors): string {
+    $doors->output = '';
+    foreach (str_split($input) as $byte) {
+        $echo->invoke($doors, $byte);
+    }
+    return $doors->output;
+};
+$observe->invoke($doors, "\r\n\x1b[37mCharacter name: \x1b[");
+$observe->invoke($doors, 's');
+check($keys("Avx\x7fe\x1b[A\r\n") === "Avx\x08 \x08e\r\n",
+    'Fragmented character-name prompt enables echo, plain backspace and CRLF handling');
+check($keys("queued-secret\r") === '', 'Echo ends at the submitted line even for pasted input');
+$observe->invoke($doors, "\r\nPassword: \x1b[s");
+check($keys("secret\x7f1\r") === '', 'Password input and its edits are never echoed');
+$observe->invoke($doors, "\r\nConfirm password: \x1b[s");
+check($keys("secret\r") === '', 'Password confirmation stays hidden');
+check($plain->invoke($doors, "\x1b[uAv") === '' && $plain->invoke($doors, "e\x1b[KDone\n") === "Done\n",
+    'Plain text suppresses the game repaint even when split across reads');
+$doors->receive("DISPLAY UTF8\r");
+$observe->invoke($doors, "\r\nYour choice: \x1b[s");
+check($keys("ab\x7f") === 'ab', 'ANSI echoes text once and leaves backspace redraw to Usurper');
+$doors->receive("\xff\xfe\x01");
+$observe->invoke($doors, "\r\nYour choice: \x1b[s");
+check($keys("1\r") === '', 'Fido never adds a second echo when the client handles local echo');
+
 $path = sys_get_temp_dir() . '/cm-fido-door-test-' . bin2hex(random_bytes(8));
 mkdir($path, 0700);
 file_put_contents($path . '/UsurperReborn', <<<'SH'

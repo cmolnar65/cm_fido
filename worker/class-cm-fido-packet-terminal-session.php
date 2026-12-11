@@ -156,6 +156,12 @@ final class CM_FIDO_Packet_Terminal_Session
     private float $doorShortcutUntil = 0.0;
     private bool $doorOutputCr = false;
     private string $doorPlainEscape = '';
+    private bool $doorPlainRedraw = false;
+    private string $doorPromptTail = '';
+    private bool $doorEcho = false;
+    private int $doorEchoColumns = 0;
+    private int $doorInputEscape = 0;
+    private bool $doorInputCr = false;
     private int $nextDoorAccessCheck = 0;
     private array $menu = [];
     private array $terminalColors;
@@ -397,6 +403,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->doorAfterLaunch = false;
                     $this->doorShortcutUntil = 0.0;
                     if (!$skip) {
+                        $this->echoDoorInput($byte);
                         $this->door->input($this->effectiveDisplay() === 'CP437' && ord($byte) >= 128
                             ? self::convertDisplayText($byte, 'CP437', 'UTF-8') : $byte);
                     }
@@ -2844,7 +2851,9 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->doorAfterLaunch = $this->afterCr;
                     $this->doorShortcutUntil = $this->displayShortcutUntil;
                     $this->doorOutputCr = false;
-                    $this->doorPlainEscape = '';
+                    $this->doorPlainEscape = $this->doorPromptTail = '';
+                    $this->doorPlainRedraw = $this->doorEcho = $this->doorInputCr = false;
+                    $this->doorEchoColumns = $this->doorInputEscape = 0;
                     $this->afterCr = false;
                     $this->displayShortcutUntil = 0.0;
                     $this->nextDoorAccessCheck = time() + 15;
@@ -2867,19 +2876,100 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->showDoors(false);
     }
 
+    private function observeDoorPrompt(string $bytes): void
+    {
+        // Usurper 1.3.17 saves the cursor at the start of a redirected line read.
+        // Password reads use the same marker, so echo only known non-secret prompts.
+        $tail = $this->doorPromptTail . $bytes;
+        $marker = strrpos($tail, "\x1b[s");
+        if ($marker !== false) {
+            $prefix = substr($tail, 0, $marker);
+            $line = substr($prefix, (int) strrpos("\n" . $prefix, "\n"));
+            $line = trim((string) preg_replace('/\x1b\[[0-?]*[ -\/]*[@-~]/', '', $line));
+            $this->doorEcho = in_array($line, [
+                'Your choice:', 'Choice:', 'Character name:', 'Choose your name:', 'Enter new character name:',
+                'Username:', 'Enter your name:', 'Enter your character\'s name:',
+            ], true);
+            $this->doorEchoColumns = 0;
+            $tail = substr($tail, $marker + 3);
+        }
+        $this->doorPromptTail = substr($tail, -256);
+    }
+
+    private function echoDoorInput(string $byte): void
+    {
+        $afterCr = $this->doorInputCr;
+        $this->doorInputCr = $byte === "\r";
+        if ($afterCr && ($byte === "\n" || $byte === "\0")) {
+            return;
+        }
+        if ($byte === "\r" || $byte === "\n") {
+            if ($this->doorEcho && $this->telnetEcho) {
+                $this->output .= $this->telnet ? "\r\n" : "\n";
+            }
+            // Pasted text for the next prompt must wait for a new echo decision.
+            $this->doorEcho = false;
+            $this->doorEchoColumns = $this->doorInputEscape = 0;
+            return;
+        }
+        if (!$this->doorEcho || !$this->telnetEcho || strlen($this->output) >= 32768) {
+            return;
+        }
+        if ($byte === "\x1b") {
+            $this->doorInputEscape = 1;
+        } elseif ($this->doorInputEscape === 1) {
+            $this->doorInputEscape = ($byte === '[' || $byte === 'O') ? 2 : 0;
+        } elseif ($this->doorInputEscape === 2) {
+            if (ord($byte) >= 0x40) {
+                $this->doorInputEscape = 0;
+            }
+        } elseif ($byte === "\x08" || $byte === "\x7f") {
+            if ($this->doorEchoColumns > 0) {
+                $this->doorEchoColumns--;
+                if (!$this->ansiDisplay()) {
+                    $this->output .= "\x08 \x08";
+                }
+                // ANSI uses Usurper's own cursor restore and redraw.
+            }
+        } elseif (ord($byte) >= 32) {
+            if ($this->effectiveDisplay() !== 'UTF8' || (ord($byte) & 0xc0) !== 0x80) {
+                $this->doorEchoColumns++;
+            }
+            $this->output .= $this->telnet && $byte === "\xff" ? "\xff\xff" : $byte;
+        }
+    }
+
+    private function plainDoorOutput(string $bytes): string
+    {
+        $bytes = $this->doorPlainEscape . $bytes;
+        $this->doorPlainEscape = '';
+        if (preg_match('/\x1b(?:\[[0-?]{0,16}[ -\/]{0,4})?$/D', $bytes, $tail, PREG_OFFSET_CAPTURE)) {
+            $this->doorPlainEscape = $tail[0][0];
+            $bytes = substr($bytes, 0, $tail[0][1]);
+        }
+        $plain = '';
+        foreach (preg_split('/(\x1b\[[0-?]*[ -\/]*[@-~])/', $bytes, -1, PREG_SPLIT_DELIM_CAPTURE) as $index => $part) {
+            if ($index % 2 === 1) {
+                if ($part === "\x1b[u" || $part === "\x1b[K") {
+                    $this->doorPlainRedraw = $part === "\x1b[u";
+                }
+            } elseif (!$this->doorPlainRedraw) {
+                $plain .= $part;
+            } elseif (($newline = strpos($part, "\n")) !== false) {
+                $this->doorPlainRedraw = false;
+                $plain .= substr($part, $newline);
+            }
+        }
+        return self::cleanOutput($plain);
+    }
+
     private function tickDoor(): void
     {
         $bytes = $this->door->tick(strlen($this->output) < 32768);
         if ($bytes !== '') {
+            $this->observeDoorPrompt($bytes);
             if (!$this->ansiDisplay()) {
-                // Usurper still emits cursor save/restore sequences at line prompts in screen-reader mode.
-                $bytes = $this->doorPlainEscape . $bytes;
-                $this->doorPlainEscape = '';
-                if (preg_match('/\x1b(?:\[[0-?]{0,16}[ -\/]{0,4})?$/D', $bytes, $tail, PREG_OFFSET_CAPTURE)) {
-                    $this->doorPlainEscape = $tail[0][0];
-                    $bytes = substr($bytes, 0, $tail[0][1]);
-                }
-                $bytes = self::cleanOutput((string) preg_replace('/\x1b\[[0-?]*[ -\/]*[@-~]/', '', $bytes));
+                $bytes = $this->plainDoorOutput($bytes);
             }
             if ($this->telnet && $bytes !== '') {
                 $endsWithCr = str_ends_with($bytes, "\r");
