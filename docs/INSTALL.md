@@ -391,6 +391,36 @@ Make that parent writable by the Telnet worker.
 sudo install -d -o www-data -g www-data -m 0750 /var/lib/cm-fido-doors
 ```
 
+### Tic-Tac-Toe door
+
+The bundled game runs on the same PHP CLI as the Telnet worker. To install
+it, run the following from the plugin directory or a repository checkout:
+
+```bash
+sudo install -d -o root -g root -m 0755 /opt/cm-fido/doors/tic-tac-toe
+sudo install -o root -g root -m 0755 doors/tic-tac-toe/play.php /opt/cm-fido/doors/tic-tac-toe/
+sudo install -o root -g root -m 0644 doors/tic-tac-toe/matches.php /opt/cm-fido/doors/tic-tac-toe/
+sudo install -d -o www-data -g www-data -m 0750 /var/lib/cm-fido-doors
+```
+
+Add and enable a **Door Settings** card with these values:
+
+| Field | Value |
+| --- | --- |
+| Display name | Tic-Tac-Toe |
+| Executable path | `tic-tac-toe/play.php` |
+| Launcher | Standard I/O with DOOR32.SYS |
+| Terminal mode | ANSI and text |
+| Standard I/O encoding | UTF-8 |
+| Standard I/O arguments | `["{mode}", "{state}"]` |
+
+Choose **1** to play the computer or **2** to queue for another caller. Two
+separate terminal logins must enter the same door and select **2** to play
+each other. Clear the queue by pressing **M** for the game menu or **Q** to
+quit. A disconnected caller is released from play after about 20 seconds.
+For computer-only play, omit the state argument and use `["{mode}"]`.
+Saved door settings reload automatically.
+
 ### Usurper Reborn door
 
 Unpack the upstream Linux release so the executable is

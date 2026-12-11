@@ -48,6 +48,11 @@ including the English character-name and menu-choice prompts. Passwords
 and unrecognized prompts keep input hidden. Quit from inside the game to return to Doors, then
 choose **Return to node** or enter `NODE`.
 
+In **Tic-Tac-Toe**, press **1** to play the computer or **2** to wait for
+another caller. During a game, press **1–9** to choose a square, **M** to return
+to the game menu, or **Q** to quit to Doors. ANSI callers get a colored board.
+Plain-text callers use the same numbered squares on an ASCII board.
+
 ANSI Chat shows the active topic above a scrolling transcript, with colored callsigns and a separate `CHAT>` input line. Incoming messages leave your unfinished line intact. Use `/C` to toggle callsign colors and `/B` to return to the Node menu. The **Plain ASCII** profile uses the original Chat layout.
 
 ## Apply for a terminal account
