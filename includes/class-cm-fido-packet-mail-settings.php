@@ -13,6 +13,7 @@ require_once __DIR__ . '/class-cm-fido-kiss-port-settings.php';
  * Stores the first packet-mail configuration page without changing BinkP.
  */
 require_once __DIR__ . '/class-cm-fido-telnet-login-screen.php';
+require_once __DIR__ . '/class-cm-fido-terminal-colors.php';
 
 final class CM_FIDO_Packet_Mail_Settings
 {
@@ -137,6 +138,7 @@ final class CM_FIDO_Packet_Mail_Settings
                 'maxsessions' => 10,
                 'close_on_disconnect' => 1,
                 'web_terminal' => 0,
+                'terminal_colors' => CM_FIDO_Terminal_Colors::DEFAULTS,
                 'ansi_login' => ['enabled' => 0, 'artwork' => '', 'positions' => []],
             ],
         ];
@@ -946,6 +948,9 @@ final class CM_FIDO_Packet_Mail_Settings
         if (isset($input['ansi_login']) && is_array($input['ansi_login'])) {
             $port['ansi_login'] = self::sanitize_ansi_login($input['ansi_login'], (array) ($port['ansi_login'] ?? []));
         }
+        if (isset($input['terminal_colors']) && is_array($input['terminal_colors'])) {
+            $port['terminal_colors'] = CM_FIDO_Terminal_Colors::normalize($input['terminal_colors']);
+        }
         return $port;
     }
 
@@ -1261,10 +1266,36 @@ final class CM_FIDO_Packet_Mail_Settings
                     <?php self::render_checkbox_row('Web Terminal', 'web_terminal', $port['web_terminal'], __('Enable the signed-in browser terminal. Requires an HTTPS proxy route to the local worker. Restart Port 2 after saving.', 'cm-fido'), 'port2'); ?>
                     <?php self::render_checkbox_row('CloseOnDisconnect', 'close_on_disconnect', $port['close_on_disconnect'], __('Close the terminal session when the connected node disconnects.', 'cm-fido'), 'port2'); ?>
                 </tbody></table>
+                <?php self::render_terminal_colors((array) ($port['terminal_colors'] ?? [])); ?>
                 <?php self::render_ansi_login((array) ($port['ansi_login'] ?? [])); ?>
                 <?php submit_button(__('Save Port 2', 'cm-fido')); ?>
             </form>
         </details>
+        <?php
+    }
+
+    private static function render_terminal_colors(array $saved): void
+    {
+        $colors = CM_FIDO_Terminal_Colors::normalize($saved);
+        $choices = CM_FIDO_Terminal_Colors::choices();
+        ?>
+        <h3><?php esc_html_e('ANSI menu colors', 'cm-fido'); ?></h3>
+        <table class="form-table" role="presentation"><tbody>
+            <?php foreach ([
+                'menu' => __('Menu text', 'cm-fido'),
+                'highlight' => __('Selected item', 'cm-fido'),
+                'information' => __('Information and headings', 'cm-fido'),
+                'navigation' => __('Navigation and footer', 'cm-fido'),
+            ] as $role => $label) : ?>
+                <tr><th scope="row"><label for="cm-fido-ansi-<?php echo esc_attr($role); ?>"><?php echo esc_html($label); ?></label></th><td>
+                    <select id="cm-fido-ansi-<?php echo esc_attr($role); ?>" name="<?php echo esc_attr(self::OPTION_NAME . '[port2][terminal_colors][' . $role . ']'); ?>">
+                        <?php foreach ($choices as $value => $choice) : ?>
+                            <option value="<?php echo esc_attr((string) $value); ?>" <?php selected($colors[$role], $value); ?>><?php echo esc_html($choice); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </td></tr>
+            <?php endforeach; ?>
+        </tbody></table>
         <?php
     }
 

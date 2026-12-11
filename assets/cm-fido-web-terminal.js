@@ -16,6 +16,7 @@
     let escape = '';
     let color = '';
     let selected = false;
+    let underlined = false;
     let transcriptLength = 0;
 
     function update(label, busy) {
@@ -26,13 +27,29 @@
         sendButton.disabled = !ready;
     }
 
+    const ansiColors = {
+        30: ['#171717', '#aaa'], 31: ['#a22525', '#ff7878'],
+        32: ['#176426', '#83dd89'], 33: ['#765400', '#ffdf80'],
+        34: ['#274ca4', '#91aaff'], 35: ['#8b287e', '#eaa3eb'],
+        36: ['#006c77', '#5ee6ee'], 37: ['#535353', '#ddd'],
+        90: ['#545454', '#999'], 91: ['#a63838', '#ff9b9b'],
+        92: ['#2a682f', '#adfbb2'], 93: ['#6e5900', '#fff3ad'],
+        94: ['#3c4c96', '#b8c5ff'], 95: ['#843783', '#ffc1ff'],
+        96: ['#006774', '#a8f8ff'], 97: ['#444', '#fff'],
+    };
+
     function appendText(value) {
         if (!value) return;
-        const style = selected ? 'terminal-selection' : color;
+        const style = selected ? 'terminal-selection' : (underlined ? 'terminal-text terminal-underline' : 'terminal-text');
         let span = transcript.lastElementChild;
-        if (!span || span.className !== style) {
+        if (!span || span.className !== style || span.dataset.ansiColor !== color) {
             span = document.createElement('span');
             span.className = style;
+            span.dataset.ansiColor = color;
+            if (ansiColors[color]) {
+                span.style.setProperty('--terminal-ansi-color', `light-dark(${ansiColors[color].join(', ')})`);
+                span.style.setProperty('--terminal-ansi-contrast', 'light-dark(white, #151515)');
+            }
             transcript.append(span);
         }
         span.append(value);
@@ -81,15 +98,16 @@
                 transcriptLength = 0;
             } else if (chunk === '\x1b[2K') {
                 eraseCurrentLine();
-            } else if (chunk === '\x1b[36m') {
-                color = 'terminal-cyan';
-            } else if (chunk === '\x1b[33m') {
-                color = 'terminal-yellow';
+            } else if (/^\x1b\[(?:3[0-79]|9[0-7])m$/.test(chunk)) {
+                const value = chunk.slice(2, -1);
+                color = value === '39' ? '' : value;
+            } else if (chunk === '\x1b[4m') {
+                underlined = true;
             } else if (chunk === '\x1b[7m') {
                 selected = true;
             } else if (chunk === '\x1b[0m') {
                 color = '';
-                selected = false;
+                selected = underlined = false;
             }
         }
         if (follow) transcript.scrollTop = transcript.scrollHeight;
@@ -125,7 +143,7 @@
         request = pending;
         decoder = new TextDecoder();
         escape = color = '';
-        selected = false;
+        selected = underlined = false;
         update('Connecting…', true);
         try {
             const response = await fetch(terminal.dataset.endpoint, {

@@ -47,15 +47,15 @@
     font: 1rem monospace;
 }
 
-.cm-fido-web-terminal [data-terminal-log] .terminal-cyan {
-    color: light-dark(#006c77, #5ee6ee);
+.cm-fido-web-terminal [data-terminal-log] .terminal-text {
+    color: var(--terminal-ansi-color, inherit);
 }
 
 .cm-fido-web-terminal [data-terminal-log] .terminal-selection {
-    background: CanvasText;
-    color: Canvas;
+    background: var(--terminal-ansi-color, CanvasText);
+    color: var(--terminal-ansi-contrast, Canvas);
 }
 
-.cm-fido-web-terminal [data-terminal-log] .terminal-yellow {
-    color: light-dark(#765400, #ffdf80);
+.cm-fido-web-terminal [data-terminal-log] .terminal-underline {
+    text-decoration: underline;
 }

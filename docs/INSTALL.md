@@ -146,6 +146,8 @@ telnet 127.0.0.1 8010
 
 Use the configured address and port for the connection check. Sign in, enter `?`, then `BYE`. For BPQTermTCP use a compatible client pointed at FBBPORT. See the [Terminal User Guide](Terminal-User-Guide.md) for commands and account requirements.
 
+Under **Port 2 → ANSI menu colors**, choose separate terminal colors for menu text, the selected item, information and headings, and navigation and footer text. The default selection uses reverse video. A custom selection color uses underlined text. Save Port 2 and restart its worker to apply the palette for new ANSI Telnet, SSH, and browser terminal sessions.
+
 ### Optional ANSI Telnet login
 
 In **Packet Mail → Port 2: Telnet Server → ANSI login screen**, upload a CP437 `.ANS` file up to 32 KiB, enable the screen, and save Port 2. Artwork is stored with the WordPress settings and survives plugin upgrades. Use an 80×25 layout and leave space from each prompt column to the right edge. Set the one-based row and column of **Login**, **Password**, and the **NEW hint**. Login and Password can share a row. Use a separate row for the NEW hint, which appears only when terminal applications are enabled.

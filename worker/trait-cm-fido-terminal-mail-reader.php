@@ -229,17 +229,14 @@ trait CM_FIDO_Terminal_Mail_Reader
             'bulletin' => 'Bulletins > ' . $state['area'],
             'personal' => 'Packet BBS > Personal Mail',
         };
-        $this->output .= "\x1b[2J\x1b[H\x1b[36m";
+        $this->output .= "\x1b[2J\x1b[H" . $this->terminalColor('information');
         if ($state['message'] === null) {
             $this->printLine($this->displayLabel($location . ($state['unread'] ? ' [Unread]' : '')));
             $this->output .= "\x1b[0m";
             $height = $this->readerHeight(false);
             $start = intdiv($state['index'], $height) * $height;
             foreach (array_slice($state['rows'], $start, $height, true) as $index => $row) {
-                $selected = $index === $state['index'];
-                if ($selected) {
-                    $this->output .= "\x1b[7m";
-                }
+                $this->output .= $index === $state['index'] ? $this->terminalSelection() : $this->terminalColor('menu');
                 $date = $this->readerDate((string) ($row->sent_at ?? ''));
                 preg_match_all('/\X/u', (string) $row->from_field, $sender);
                 $from = implode('', array_slice($sender[0] ?? [], 0, 14));
@@ -247,12 +244,12 @@ trait CM_FIDO_Terminal_Mail_Reader
                 $label = (empty($row->unread) ? '  ' : '* ') . $row->id . ' ';
                 $label .= $this->columns >= 50 ? $from . ' ' . substr($date, 0, 10) . ' ' : '';
                 $this->printLine($this->displayLabel($label . $subject));
-                if ($selected) {
-                    $this->output .= "\x1b[0m";
-                }
+                $this->output .= "\x1b[0m";
             }
-            $this->printLine($this->displayLabel($state['rows'] === [] ? 'No messages.' : 'Arrows/Pg  Enter Read  Esc Menu'));
-            $this->printLine($this->terminalCaller && $state['kind'] !== 'echo' ? 'L Refresh' : 'U Unread/All  L Refresh');
+            $this->terminalColoredLine($state['rows'] === [] ? 'information' : 'navigation',
+                $this->displayLabel($state['rows'] === [] ? 'No messages.' : 'Arrows/Pg  Enter Read  Esc Menu'));
+            $this->terminalColoredLine('navigation',
+                $this->terminalCaller && $state['kind'] !== 'echo' ? 'L Refresh' : 'U Unread/All  L Refresh');
         } else {
             $msg = $state['message'];
             $this->printLine($this->displayLabel($location . ' #' . $state['id'] . ($state['headers'] ? ' [Headers]' : '')));
@@ -269,9 +266,9 @@ trait CM_FIDO_Terminal_Mail_Reader
             if ($this->columns < 50) {
                 $actions = 'N/P H' . ($msg['reply'] ? ' R' : '') . ' Esc';
             }
-            $this->printLine($this->displayLabel($actions));
+            $this->terminalColoredLine('navigation', $this->displayLabel($actions));
             if ($this->rows > 8) {
-                $this->printLine('Arrows/Pg ' . ($state['offset'] + 1) . '/' . count($lines));
+                $this->terminalColoredLine('navigation', 'Arrows/Pg ' . ($state['offset'] + 1) . '/' . count($lines));
             }
         }
         if ($state['notice'] !== '') {

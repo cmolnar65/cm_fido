@@ -315,6 +315,31 @@ $readerSession->receive("\rH");
 check(str_contains($readerSession->output, 'Subject: Echomail #2') && str_contains($readerSession->output, 'MSGID: 1:104/125 abcdef')
     && str_contains($readerSession->output, 'PATH: 104/125'), 'Echomail reader shows FTN transport metadata');
 
+$themedStation = $station + ['terminal_colors' => ['menu' => '92', 'highlight' => '95', 'information' => 94, 'navigation' => 91]];
+$themed = new CM_FIDO_Packet_Terminal_Session($themedStation, false, '', false, false, '', 1, 'web');
+check(str_contains($themed->output, "\x1b[94mNode") && str_contains($themed->output, "\x1b[95m\x1b[4m1 Packet BBS")
+    && str_contains($themed->output, "\x1b[92m2 FidoNet mail") && str_contains($themed->output, "\x1b[91mArrows"),
+    'Four configured ANSI colors are applied to their distinct menu roles');
+$themed->output = '';
+$themed->receive("INFO\r");
+check(str_contains($themed->output, "\x1b[94mCafé") && !str_contains($themed->output, "\x1b[2J"),
+    'Information uses its configured color without clearing ordinary command output');
+$themed->output = '';
+$themed->receive("FIDO\r");
+check(str_contains($themed->output, "\x1b[2J\x1b[H\x1b[94m") && str_contains($themed->output, 'FidoNet'),
+    'Node to FidoNet clears and draws the destination menu');
+$themed->output = '';
+$themed->receive("AREA ECHO1\r");
+check(str_contains($themed->output, "\x1b[2J\x1b[H") && str_contains($themed->output, 'FidoNet > ECHO1'),
+    'Selecting an area clears before its location is drawn');
+$themed->receive("NODE\rCHAT\r");
+$themed->output = '';
+$themed->receive("/B\r");
+check(str_contains($themed->output, "\x1b[2J\x1b[H") && str_contains($themed->output, 'Packet BBS'),
+    'Leaving Chat redraws the node menu on a cleared screen');
+check(CM_FIDO_Terminal_Colors::normalize(['menu' => "\x1b[2J", 'navigation' => 99]) === CM_FIDO_Terminal_Colors::DEFAULTS,
+    'Only known palette colors can reach terminal output');
+
 foreach ([[true, false], [false, true]] as [$packet, $monitor]) {
     $session = new CM_FIDO_Packet_Terminal_Session($station, false, '', $packet, $monitor, '', 0, 'telnet');
     $session->receive("test\rpassword\r");

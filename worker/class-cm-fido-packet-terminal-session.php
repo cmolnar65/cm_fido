@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/trait-cm-fido-terminal-mail-reader.php';
 require_once dirname(__DIR__) . '/includes/class-cm-fido-telnet-login-screen.php';
+require_once dirname(__DIR__) . '/includes/class-cm-fido-terminal-colors.php';
 
 /** Terminal state for one Port 2 connection. */
 final class CM_FIDO_Packet_Terminal_Session
@@ -149,6 +150,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private bool $displayShortcut = false;
     private bool $menuMode = true;
     private array $menu = [];
+    private array $terminalColors;
     private string $areaMenuTitle = '';
     private string $bulletinAreaAfter = '';
     private int $menuIndex = 0;
@@ -158,6 +160,7 @@ final class CM_FIDO_Packet_Terminal_Session
     public function __construct(array $station, bool $telnet = true, string $endpoint = '', bool $packet = false, bool $bpqTerm = false, string $initialApplication = '', int $webUserId = 0, string $displayTransport = '')
     {
         $this->station = $station;
+        $this->terminalColors = CM_FIDO_Terminal_Colors::normalize((array) ($station['terminal_colors'] ?? []));
         $this->initialApplication = $initialApplication;
         $this->telnet = $telnet;
         $this->packet = $packet;
@@ -772,6 +775,9 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($this->chatSession !== '') {
             $this->dispatchChat($line);
             if (!$this->closing) {
+                if ($this->chatSession === '' && $this->menuEnabled()) {
+                    $this->openMenu(true);
+                }
                 $this->prompt();
             }
             return;
@@ -795,6 +801,7 @@ final class CM_FIDO_Packet_Terminal_Session
         [$word, $argument] = array_pad(preg_split('/ +/', trim($line), 2), 2, '');
         $argument = trim($argument);
         $command = strtoupper($word);
+        $previousMenu = $this->menuEnabled() ? $this->menuLocation() : '';
         if ($this->displayTransport !== '') {
             if ($this->reader !== null && $this->menuEnabled() && $command === 'L' && $argument === '') {
                 $this->readerKey('REFRESH');
@@ -845,6 +852,10 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->dispatchNode($command, $argument);
         }
         if ($this->winlinkGateway === null && !is_resource($this->remote) && $this->draft === null && $this->loginStage === '') {
+            if ($previousMenu !== '' && $this->chatSession === '' && $this->menuEnabled()
+                && $this->menu === [] && $this->displayLines === [] && $previousMenu !== $this->menuLocation()) {
+                $this->openMenu(true);
+            }
             $this->prompt();
         }
     }
@@ -2724,34 +2735,57 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->menuIndex = 0;
         $this->drawMenu(true);
         if ($choices === []) {
-            $this->printLine('No areas to display.');
+            $this->terminalColoredLine('information', 'No areas to display.');
         }
+    }
+
+    private function menuLocation(): string
+    {
+        if ($this->areaMenuTitle !== '') {
+            return $this->areaMenuTitle;
+        }
+        $location = $this->fido ? 'FidoNet' : ($this->mail ? 'Packet BBS' : 'Node');
+        $area = $this->fido ? $this->fidoArea : ($this->mail ? $this->bulletinArea : '');
+        return $location . ($area === '' ? '' : ' > ' . $area);
+    }
+
+    private function terminalColor(string $role): string
+    {
+        return "\x1b[" . $this->terminalColors[$role] . 'm';
+    }
+
+    private function terminalSelection(): string
+    {
+        return $this->terminalColors['highlight'] === 39
+            ? "\x1b[7m" : $this->terminalColor('highlight') . "\x1b[4m";
+    }
+
+    private function terminalColoredLine(string $role, string $text): void
+    {
+        $this->output .= $this->terminalColor($role);
+        $this->printLine($text);
+        $this->output .= "\x1b[0m";
     }
 
     private function drawMenu(bool $clear): void
     {
-        $location = $this->areaMenuTitle ?: ($this->fido ? 'FidoNet' : ($this->mail ? 'Packet BBS' : 'Node'));
-        if ($this->areaMenuTitle === '') {
-            $area = $this->fido ? $this->fidoArea : ($this->mail ? $this->bulletinArea : '');
-            $location .= $area === '' ? '' : ' > ' . $area;
-        }
+        $location = $this->menuLocation();
         if ($clear) {
             $this->displayHeading($location);
         } else {
-            $this->output .= "\x1b[36m";
-            $this->printLine($this->displayLabel($location));
-            $this->output .= "\x1b[0m";
+            $this->terminalColoredLine('information', $this->displayLabel($location));
         }
 
         $pageSize = $this->menuPageSize();
         $start = intdiv($this->menuIndex, $pageSize) * $pageSize;
         foreach (array_slice($this->menu, $start, $pageSize, true) as $index => [$label]) {
-            $this->output .= $index === $this->menuIndex ? "\x1b[7m" : "\x1b[33m";
+            $this->output .= $index === $this->menuIndex ? $this->terminalSelection() : $this->terminalColor('menu');
             $prefix = $this->areaMenuTitle === '' ? ($index + 1) . ' ' : '  ';
             $this->printLine($this->displayLabel($prefix . $label));
             $this->output .= "\x1b[0m";
         }
-        $this->printLine($this->areaMenuTitle === '' ? 'Arrows + Enter, number, or type a command.' : 'Arrows / Page Up / Page Down + Enter.');
+        $this->terminalColoredLine('navigation', $this->areaMenuTitle === ''
+            ? 'Arrows + Enter, number, or type a command.' : 'Arrows / Page Up / Page Down + Enter.');
     }
 
     private function menuPageSize(): int
@@ -2768,7 +2802,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private function displayHeading(string $title): void
     {
         $line = str_repeat('─', min(78, $this->columns - 2));
-        $this->output .= "\x1b[2J\x1b[H\x1b[36m";
+        $this->output .= "\x1b[2J\x1b[H" . $this->terminalColor('information');
         if ($this->rows >= 12) {
             $this->printLine($line);
         }
@@ -2866,7 +2900,12 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function printInfo(): void
     {
-        $this->printLine($this->station['info'] !== '' ? $this->station['info'] : $this->station['node']);
+        $text = $this->station['info'] !== '' ? $this->station['info'] : $this->station['node'];
+        if ($this->menuEnabled()) {
+            $this->terminalColoredLine('information', $text);
+        } else {
+            $this->printLine($text);
+        }
     }
 
     private function printLine(string $text, bool $encode = true): void
