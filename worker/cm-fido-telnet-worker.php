@@ -33,15 +33,23 @@ function cm_fido_telnet_log(bool $enabled, string $event, int $id = 0, ?string $
 }
 
 /** Multiplex bounded terminal sessions; no client owns the worker's input loop. */
-function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $logging): void
+function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $logging, callable $reload): void
 {
     $clients = [];
     $webClients = [];
     $nextId = 0;
     $lastMonitorRead = 0;
     $monitorPath = getenv('CM_FIDO_PORT1_MONITOR') ?: dirname($station['status_path']) . '/ax25-monitor.json';
+    $nextReload = time() + 10;
     while (true) {
         $now = time();
+        if ($now >= $nextReload) {
+            $nextReload = $now + 10;
+            $updated = $reload($listeners);
+            if ($updated !== null) {
+                [$listeners, $station, $limit, $logging] = $updated;
+            }
+        }
         foreach ($clients as $key => $client) {
             if ($client['session']->output === '') {
                 $clients[$key]['last_write'] = $now;
@@ -213,8 +221,132 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
     }
 }
 
-if (PHP_SAPI !== 'cli') {
-    exit;
+function cm_fido_telnet_reload_options(): array
+{
+    global $wpdb;
+    $rows = $wpdb->get_results($wpdb->prepare(
+        "SELECT option_name,option_value FROM {$wpdb->options} WHERE option_name IN (%s,%s)",
+        CM_FIDO_Packet_Mail_Settings::OPTION_NAME, CM_FIDO_Terminal_Callers::OPTION
+    ), ARRAY_A);
+    if ($wpdb->last_error !== '') {
+        throw new RuntimeException('Cannot read current terminal settings.');
+    }
+    $saved = [];
+    foreach ($rows as $row) {
+        $saved[$row['option_name']] = maybe_unserialize($row['option_value']);
+    }
+    return $saved;
+}
+
+function cm_fido_telnet_limit(array $port): int
+{
+    $limit = filter_var($port['maxsessions'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 26]]);
+    if ($limit === false) {
+        throw new RuntimeException('Save a valid MAXSESSIONS value in Terminal Settings.');
+    }
+    return $limit;
+}
+
+function cm_fido_telnet_station(array $config): array
+{
+    $port = $config['port2'];
+    $call = strtoupper(trim((string) $config['nodecall']));
+    if (!preg_match('/^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$/D', $call)) {
+        throw new RuntimeException('Save a valid NODECALL in Packet Mail Settings.');
+    }
+    $alias = strtoupper(trim((string) $config['nodealias']));
+    return [
+        'node' => preg_match('/^[A-Z0-9]{1,10}$/D', $alias) ? $alias . ':' . $call : $call,
+        'bbs' => explode('-', $call, 2)[0],
+        'welcome' => (string) $config['ctext'],
+        'info' => (string) $config['infomsg'],
+        'port_id' => (string) $port['port_id'],
+        'port1_id' => (string) $config['port1']['port_id'],
+        'status_path' => getenv('CM_FIDO_PORT1_STATUS') ?: '/var/lib/cm-fido-packet/ax25-link-status.json',
+        'mheard' => !empty($config['port1']['mheard']),
+        'port2_mheard' => !empty($port['mheard']),
+        'version' => (string) CM_FIDO_VERSION,
+        'close_on_disconnect' => !empty($port['close_on_disconnect']),
+        'terminal_colors' => (array) ($port['terminal_colors'] ?? []),
+        'ansi_login' => CM_FIDO_Telnet_Login_Screen::configured((array) ($port['ansi_login'] ?? [])),
+    ];
+}
+
+function cm_fido_telnet_addresses(string $bind, array $port): array
+{
+    $host = strpos($bind, ':') === false ? $bind : '[' . $bind . ']';
+    $number = filter_var($port['tcpport'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]);
+    if ($number === false) {
+        throw new RuntimeException('Save a valid TCPPORT value in Packet Mail.');
+    }
+    $addresses = ['telnet' => "tcp://{$host}:{$number}"];
+    $monitor = filter_var($port['fbbport'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 65535]]);
+    if ($monitor > 0) {
+        $addresses['bpqterm'] = "tcp://{$host}:{$monitor}";
+    }
+    if (!empty($port['web_terminal'])) {
+        $web = filter_var(getenv('CM_FIDO_WEB_TERMINAL_PORT') ?: '8024', FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1, 'max_range' => 65535]]);
+        if ($web === false) {
+            fwrite(STDERR, "Web terminal unavailable: CM_FIDO_WEB_TERMINAL_PORT is invalid.\n");
+        } else {
+            $addresses['web'] = "tcp://127.0.0.1:{$web}";
+        }
+    }
+    return $addresses;
+}
+
+/** Open replacements before releasing existing sockets. Accepted clients are independent. */
+function cm_fido_telnet_listeners(array $addresses, array $listeners = [], array $bound = []): array
+{
+    $starting = $listeners === [];
+    $next = array_intersect_key($listeners, ['ssh' => true]);
+    $opened = [];
+    $active = [];
+    foreach ($addresses as $kind => $address) {
+        if (in_array($address, $active, true)) {
+            if ($starting && $kind !== 'telnet') {
+                fwrite(STDERR, "Port 2 {$kind} listener unavailable: {$address} is already in use.\n");
+                continue;
+            }
+            foreach ($opened as $resource) {
+                fclose($resource);
+            }
+            throw new RuntimeException("Port 2 listeners cannot share {$address}.");
+        }
+        $existing = array_search($address, $bound, true);
+        if ($existing !== false) {
+            $next[$kind] = $listeners[$existing];
+        } else {
+            $socket = @stream_socket_server($address, $errno, $error);
+            if ($socket === false) {
+                if ($starting && $kind !== 'telnet') {
+                    fwrite(STDERR, "Port 2 {$kind} listener unavailable at {$address}: {$error}\n");
+                    continue;
+                }
+                foreach ($opened as $resource) {
+                    fclose($resource);
+                }
+                throw new RuntimeException("Cannot open {$kind} listener at {$address}: {$error}");
+            }
+            stream_set_blocking($socket, false);
+            $next[$kind] = $opened[$kind] = $socket;
+        }
+        $active[$kind] = $address;
+    }
+    foreach ($listeners as $resource) {
+        if (!in_array($resource, $next, true)) {
+            fclose($resource);
+        }
+    }
+    foreach ($opened as $kind => $resource) {
+        fwrite(STDOUT, "Port 2 {$kind} listening at {$active[$kind]}\n");
+    }
+    return [$next, $active];
+}
+
+if (PHP_SAPI !== 'cli' || realpath($_SERVER['SCRIPT_FILENAME'] ?? '') !== __FILE__) {
+    return;
 }
 
 try {
@@ -246,56 +378,11 @@ try {
         fwrite(STDOUT, $sshPort . "\n");
         exit(0);
     }
-    $number = filter_var($port['tcpport'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]);
-    $limit = filter_var($port['maxsessions'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 26]]);
-    if ($number === false || $limit === false) {
-        throw new RuntimeException('Save valid TCPPORT and MAXSESSIONS values in Packet Mail Settings.');
-    }
-
-    $call = strtoupper(trim((string) $config['nodecall']));
-    if (!preg_match('/^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$/D', $call)) {
-        throw new RuntimeException('Save a valid NODECALL in Packet Mail Settings.');
-    }
-    $alias = strtoupper(trim((string) $config['nodealias']));
-    $station = [
-        'node' => preg_match('/^[A-Z0-9]{1,10}$/D', $alias) ? $alias . ':' . $call : $call,
-        'bbs' => explode('-', $call, 2)[0],
-        'welcome' => (string) $config['ctext'],
-        'info' => (string) $config['infomsg'],
-        'port_id' => (string) $port['port_id'],
-        'port1_id' => (string) $config['port1']['port_id'],
-        'status_path' => getenv('CM_FIDO_PORT1_STATUS') ?: '/var/lib/cm-fido-packet/ax25-link-status.json',
-        'mheard' => !empty($config['port1']['mheard']),
-        'port2_mheard' => !empty($port['mheard']),
-        'version' => (string) CM_FIDO_VERSION,
-        'close_on_disconnect' => !empty($port['close_on_disconnect']),
-        'terminal_colors' => (array) ($port['terminal_colors'] ?? []),
-        'ansi_login' => CM_FIDO_Telnet_Login_Screen::configured((array) ($port['ansi_login'] ?? [])),
-    ];
-    $address = 'tcp://' . (strpos($bind, ':') === false ? $bind : '[' . $bind . ']') . ':' . $number;
-    $listener = @stream_socket_server($address, $errno, $error);
-    if ($listener === false) {
-        throw new RuntimeException('Cannot open Port 2 listener at ' . $address . ': ' . $error);
-    }
-    stream_set_blocking($listener, false);
-    fwrite(STDOUT, 'Port 2 listening at ' . $address . ' with MAXSESSIONS=' . $limit . "\n");
-    $listeners = ['telnet' => $listener];
-    $monitorPort = filter_var($port['fbbport'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 65535]]);
-    if ($monitorPort === false) {
-        fwrite(STDERR, "BPQTermTCP listener disabled: save a valid FBBPORT.\n");
-    } elseif ($monitorPort === 0) {
-        fwrite(STDOUT, "BPQTermTCP listener disabled (FBBPORT=0).\n");
-    } else {
-        $monitorAddress = 'tcp://' . (strpos($bind, ':') === false ? $bind : '[' . $bind . ']') . ':' . $monitorPort;
-        $monitorListener = @stream_socket_server($monitorAddress, $errno, $error);
-        if ($monitorListener === false) {
-            fwrite(STDERR, 'Cannot open BPQTermTCP listener at ' . $monitorAddress . ': ' . $error . "\n");
-        } else {
-            stream_set_blocking($monitorListener, false);
-            $listeners['bpqterm'] = $monitorListener;
-            fwrite(STDOUT, 'BPQTermTCP listening at ' . $monitorAddress . "\n");
-        }
-    }
+    $addresses = cm_fido_telnet_addresses($bind, $port);
+    $limit = cm_fido_telnet_limit($port);
+    $station = cm_fido_telnet_station($config);
+    [$listeners, $bound] = cm_fido_telnet_listeners($addresses);
+    CM_FIDO_Web_Terminal::useWorkerSetting(isset($listeners['web']));
     $socketPath = getenv('CM_FIDO_SSH_SOCKET');
     if (is_string($socketPath) && $socketPath !== '') {
         if (file_exists($socketPath)) {
@@ -317,23 +404,41 @@ try {
         $listeners['ssh'] = $sshListener;
         fwrite(STDOUT, "Port 2 SSH bridge ready\n");
     }
-    if (!empty($port['web_terminal'])) {
-        $webPort = filter_var(getenv('CM_FIDO_WEB_TERMINAL_PORT') ?: '8024', FILTER_VALIDATE_INT,
-            ['options' => ['min_range' => 1, 'max_range' => 65535]]);
-        if ($webPort === false) {
-            fwrite(STDERR, "Web terminal unavailable: CM_FIDO_WEB_TERMINAL_PORT is invalid.\n");
-        } else {
-            $webListener = @stream_socket_server('tcp://127.0.0.1:' . $webPort, $errno, $error);
-            if ($webListener === false) {
-                fwrite(STDERR, 'Web terminal listener unavailable: ' . $error . "\n");
-            } else {
-                stream_set_blocking($webListener, false);
-                $listeners['web'] = $webListener;
-                fwrite(STDOUT, "Web terminal listening on 127.0.0.1:$webPort\n");
+    $previous = $config;
+    $lastError = '';
+    $reload = static function (array $listeners) use ($bind, &$previous, &$bound, &$lastError): ?array {
+        try {
+            $saved = cm_fido_telnet_reload_options();
+            CM_FIDO_Terminal_Callers::useWorkerSetting(!empty($saved[CM_FIDO_Terminal_Callers::OPTION]));
+            $next = array_replace_recursive(CM_FIDO_Packet_Mail_Settings::defaults(),
+                (array) ($saved[CM_FIDO_Packet_Mail_Settings::OPTION_NAME] ?? []));
+            if ($next === $previous) {
+                $lastError = '';
+                return null;
             }
+            $port = $next['port2'];
+            $station = cm_fido_telnet_station($next);
+            $limit = cm_fido_telnet_limit($port);
+            $addresses = cm_fido_telnet_addresses($bind, $port);
+            $requested = cm_fido_telnet_addresses($bind, $previous['port2']);
+            if ($addresses !== $requested) {
+                [$listeners, $bound] = cm_fido_telnet_listeners($addresses, $listeners, $bound);
+            }
+            CM_FIDO_Web_Terminal::useWorkerSetting(isset($listeners['web']));
+            $previous = $next;
+            $lastError = '';
+            fwrite(STDOUT, "Port 2 settings reloaded.\n");
+            return [$listeners, $station, $limit, !empty($port['logging'])];
+        } catch (Throwable $error) {
+            $message = $error->getMessage();
+            if ($message !== $lastError) {
+                fwrite(STDERR, 'Port 2 settings reload deferred: ' . $message . "\n");
+            }
+            $lastError = $message;
+            return null;
         }
-    }
-    cm_fido_telnet_run($listeners, $station, $limit, !empty($port['logging']));
+    };
+    cm_fido_telnet_run($listeners, $station, $limit, !empty($port['logging']), $reload);
 } catch (Throwable $error) {
     fwrite(STDERR, 'Port 2 startup or listener failure: ' . $error->getMessage() . "\n");
     exit(1);

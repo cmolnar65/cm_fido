@@ -810,6 +810,11 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->reader = null;
             $this->menu = $this->displayLines = [];
             $this->areaMenuTitle = '';
+            if ($command === 'SYSOP' && in_array(strtoupper($argument), ['MENU', 'HELP'], true)) {
+                $this->sysopMenu(strcasecmp($argument, 'MENU') === 0);
+                $this->prompt();
+                return;
+            }
             if ($command === 'DISPLAY') {
                 $this->selectDisplay($argument);
                 $this->prompt();
@@ -1070,7 +1075,8 @@ final class CM_FIDO_Packet_Terminal_Session
         $topicLabel = $topic === 'general' ? 'General' : $topic;
         if ($this->ansiChat()) {
             $this->displayHeading('Chat > ' . $topicLabel);
-            $this->printLine('/U Users   /T Topics   /B Return   /H Help');
+            $this->printLine('/U Users   /T Topics   /B Return   /H Help'
+                . (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId) ? '   /SYSOP' : ''));
         } else {
             $this->printLine('Joined ' . $topicLabel . '. Enter /H for chat commands.');
         }
@@ -1105,7 +1111,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printLine('/History minutes, /A join alerts, /C color, /E echo, /ShowNames, /Time');
                 $this->printLine('/UTF-8, /Auto, /Codepage CPnnnn, /Keepalive');
                 if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
-                    $this->printLine('/F retry outbound Chat links');
+                    $this->printLine('/SYSOP - Chat maintenance commands');
                 }
                 break;
             case '/A':
@@ -1171,6 +1177,10 @@ final class CM_FIDO_Packet_Terminal_Session
             case '/LINKS':
             case '/K':
                 $this->showChatLinks($command === '/K');
+                break;
+            case '/SYSOP':
+                $this->printLine(CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)
+                    ? "Chat sysop commands:\n/P - Peer status\n/K - Known nodes\n/F - Retry outbound Chat links" : 'Sysop access required.');
                 break;
             case '/F':
                 $this->printLine(CM_FIDO_Packet_Sysop::retryChat($this->userId));
@@ -2715,9 +2725,36 @@ final class CM_FIDO_Packet_Terminal_Session
             : ($this->mail
                 ? [['List messages', 'L'], ['Bulletin areas', 'AREAS'], ['Select personal mail', 'AREA -'], ['Return to node', 'NODE'], ['Help', '?']]
                 : [['Packet BBS', 'BBS'], ['FidoNet mail', 'FIDO'], ['Chat', 'CHAT'], ['Node help', '?']]);
+        if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
+            $this->menu[] = ['Sysop', 'SYSOP MENU'];
+        }
         $this->menu[] = ['Text commands', 'MENU OFF'];
         $this->menuIndex = 0;
         $this->drawMenu($clear);
+    }
+
+    private function sysopMenu(bool $open): void
+    {
+        if (!CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
+            $this->printLine('Sysop access required.');
+            return;
+        }
+        if ($open && $this->menuEnabled()) {
+            $choices = match (true) {
+                $this->fido => [['Queue status', 'QUEUE'], ['Read-only local netmail', 'ALL'], ['Mailbox commands', 'SYSOP HELP']],
+                $this->mail => [['Forwarding queue', 'FWD QUEUE'], ['RMS poll flags', 'SHOWRMSPOLL'], ['Packet BBS commands', 'SYSOP HELP']],
+                default => [['Port 1 action status', 'SYSOP STATUS'], ['Node maintenance commands', 'SYSOP HELP']],
+            };
+            $this->openAreaMenu($this->menuLocation() . ' > Sysop', $choices, false, false);
+            return;
+        }
+        $help = match (true) {
+            $this->fido => "QUEUE [MORE] - Queued and undelivered mail\nALL - Read all local netmail\nMB login, #id, or @call - Read another mailbox",
+            $this->mail => CM_FIDO_Packet_Terminal_Data::sysopHelp()
+                . "\nST postal-code@NTS-route, LT, LD, RT n, DT n (accept delivery), D n (mark delivered)",
+            default => CM_FIDO_Packet_Sysop::node($this->userId, 'SYSOP', '', $this->station) ?? '',
+        };
+        $this->printLine($help);
     }
 
     private function openAreaMenu(string $title, array $choices, bool $more, bool $hasNext): void

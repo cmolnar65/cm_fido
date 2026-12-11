@@ -6,8 +6,9 @@ defined('ABSPATH') || exit;
 /** Terminal applications, approval, and local personal mail with the sysop. */
 final class CM_FIDO_Terminal_Callers
 {
-    private const OPTION = 'cm_fido_terminal_applications';
+    public const OPTION = 'cm_fido_terminal_applications';
     private const FORM = 'cm_fido_terminal_application';
+    private static ?bool $workerEnabled = null;
     private const RATE_LIMITED = 'Too many application attempts. Try again later.';
 
     public static function init(): void
@@ -20,7 +21,12 @@ final class CM_FIDO_Terminal_Callers
 
     public static function enabled(): bool
     {
-        return (bool) get_option(self::OPTION, false);
+        return self::$workerEnabled ?? (bool) get_option(self::OPTION, false);
+    }
+
+    public static function useWorkerSetting(bool $enabled): void
+    {
+        self::$workerEnabled = $enabled;
     }
 
     public static function url(): string
@@ -242,6 +248,22 @@ final class CM_FIDO_Terminal_Callers
         ]) === 1 ? 'Local personal mail saved.' : 'Could not save personal mail.';
     }
 
+    public static function renderSettings(): void
+    {
+        if (!current_user_can('manage_options')) {
+            return;
+        }
+        $action = admin_url('admin-post.php');
+        echo '<h2>' . esc_html__('First-time callers', 'cm-fido') . '</h2>';
+        echo '<form method="post" action="' . esc_url($action) . '">';
+        wp_nonce_field('cm_fido_terminal_review');
+        echo '<input type="hidden" name="action" value="cm_fido_terminal_review">';
+        echo '<label><input type="checkbox" name="enabled" value="1"' . checked(self::enabled(), true, false)
+            . '> Allow terminal applications</label> ';
+        submit_button('Save', 'secondary', 'operation_settings', false);
+        echo '</form>';
+    }
+
     public static function renderAdmin(): void
     {
         if (!current_user_can('manage_options')) {
@@ -250,13 +272,8 @@ final class CM_FIDO_Terminal_Callers
         global $wpdb;
         $action = admin_url('admin-post.php');
         echo '<h2>Terminal callers</h2>';
-        echo '<form method="post" action="' . esc_url($action) . '">';
-        wp_nonce_field('cm_fido_terminal_review');
-        echo '<input type="hidden" name="action" value="cm_fido_terminal_review">';
-        echo '<label><input type="checkbox" name="enabled" value="1"' . checked(self::enabled(), true, false)
-            . '> Allow terminal applications</label> ';
-        submit_button('Save', 'secondary', 'operation_settings', false);
-        echo '</form>';
+        echo '<p><a href="' . esc_url(admin_url('admin.php?page=' . CM_FIDO_Packet_Mail_Settings::TERMINAL_PAGE_SLUG))
+            . '">' . esc_html__('Configure terminal applications in Terminal Settings', 'cm-fido') . '</a></p>';
         $users = CM_FIDO_BPQ_Import::users_table();
         $page = max(1, absint($_GET['caller_page'] ?? 1));
         $rows = $wpdb->get_results($wpdb->prepare(
@@ -341,7 +358,8 @@ final class CM_FIDO_Terminal_Callers
                 }
             }
         }
-        wp_safe_redirect(admin_url('admin.php?page=cm-fido-packet-users'));
+        $page = isset($_POST['operation_settings']) ? CM_FIDO_Packet_Mail_Settings::TERMINAL_PAGE_SLUG : 'cm-fido-packet-users';
+        wp_safe_redirect(admin_url('admin.php?page=' . $page));
         exit;
     }
 }

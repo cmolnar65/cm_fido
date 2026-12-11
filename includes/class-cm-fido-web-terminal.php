@@ -13,8 +13,18 @@ final class CM_FIDO_Web_Terminal
         add_action('wp_ajax_' . self::ACTION, [self::class, 'issueTicket']);
     }
 
+    private static ?bool $workerEnabled = null;
+
+    public static function useWorkerSetting(bool $enabled): void
+    {
+        self::$workerEnabled = $enabled;
+    }
+
     public static function enabled(): bool
     {
+        if (self::$workerEnabled !== null) {
+            return self::$workerEnabled;
+        }
         $general = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
         $packet = (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
         return !empty($general['enable_packet_mail']) && !empty($packet['port2']['web_terminal']);

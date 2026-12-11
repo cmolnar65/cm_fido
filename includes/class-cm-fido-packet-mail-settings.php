@@ -20,6 +20,7 @@ final class CM_FIDO_Packet_Mail_Settings
     const OPTION_NAME = 'cm_fido_packet_mail_config';
     const OPTION_GROUP = 'cm_fido_packet_mail_group';
     const PAGE_SLUG = 'cm-fido-packet-mail-settings';
+    const TERMINAL_PAGE_SLUG = 'cm-fido-terminal-settings';
     const FORWARDING_OPTION = 'cm_fido_packet_forwarding_partners';
     const FORWARDING_PAGE_SLUG = 'cm-fido-packet-forwarding';
 
@@ -157,6 +158,15 @@ final class CM_FIDO_Packet_Mail_Settings
         if (!self::is_enabled()) {
             return;
         }
+        add_submenu_page(
+            CM_FIDO_Settings::PAGE_SLUG,
+            __('Terminal Settings', 'cm-fido'),
+            __('Terminal Settings', 'cm-fido'),
+            'manage_options',
+            self::TERMINAL_PAGE_SLUG,
+            [self::class, 'render_terminal_page'],
+            1
+        );
         add_submenu_page(
             CM_FIDO_Settings::PAGE_SLUG,
             __('Packet Mail Settings', 'cm-fido'),
@@ -698,6 +708,12 @@ final class CM_FIDO_Packet_Mail_Settings
 
         // Each card submits only its own branch of the combined option.
         $section = $input['settings_section'] ?? '';
+        if ($section === 'terminal') {
+            if (isset($input['port2']) && is_array($input['port2'])) {
+                $old['port2'] = self::sanitize_terminal($input['port2'], $old['port2']);
+            }
+            return $old;
+        }
         if ($section === 'port1' || $section === 'port2') {
             if (!isset($input[$section]) || !is_array($input[$section])) {
                 add_settings_error(self::OPTION_NAME, 'invalid_packet_port', __('The port settings were not saved because the submitted data was invalid.', 'cm-fido'));
@@ -813,6 +829,10 @@ final class CM_FIDO_Packet_Mail_Settings
         }
         if (isset($input['port2']) && is_array($input['port2'])) {
             $clean['port2'] = self::sanitize_port2($input['port2'], $old['port2']);
+            $terminalKeys = ['logging', 'mheard', 'close_on_disconnect', 'web_terminal', 'maxsessions', 'terminal_colors', 'ansi_login'];
+            if (array_intersect($terminalKeys, array_keys($input['port2']))) {
+                $clean['port2'] = self::sanitize_terminal(array_replace($clean['port2'], $input['port2']), $clean['port2']);
+            }
         }
         return $clean;
     }
@@ -903,9 +923,7 @@ final class CM_FIDO_Packet_Mail_Settings
         $port['portnum'] = 2;
         $port['driver'] = 'TELNET';
         $port['port_id'] = self::clean_text($input['port_id'] ?? '', 80);
-        foreach (['logging', 'cms', 'mheard', 'close_on_disconnect', 'web_terminal'] as $key) {
-            $port[$key] = self::checkbox_value($input[$key] ?? null);
-        }
+        $port['cms'] = self::checkbox_value($input['cms'] ?? null);
         $callsign = is_string($input['cmscall'] ?? null) ? strtoupper(trim($input['cmscall'])) : null;
         if ($callsign === '' || ($callsign !== null && preg_match('/^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$/D', $callsign))) {
             $port['cmscall'] = $callsign;
@@ -928,13 +946,6 @@ final class CM_FIDO_Packet_Mail_Settings
             add_settings_error(self::OPTION_NAME, 'duplicate_port2_listeners', __('SSHPRT, TCPPORT, and any enabled FBBPORT must use different ports. The previous listener ports were kept.', 'cm-fido'));
         }
 
-        $maxsessions = self::bounded_integer($input['maxsessions'] ?? null, 1, 26);
-        if ($maxsessions === null) {
-            add_settings_error(self::OPTION_NAME, 'invalid_maxsessions', __('MAXSESSIONS must be between 1 and 26. The previous value was kept.', 'cm-fido'));
-        } else {
-            $port['maxsessions'] = $maxsessions;
-        }
-
         $password = $input['cmspass'] ?? '';
         if (self::checkbox_value($input['clear_cmspass'] ?? null)) {
             $port['cmspass'] = '';
@@ -948,6 +959,21 @@ final class CM_FIDO_Packet_Mail_Settings
         if (isset($input['ansi_login']) && is_array($input['ansi_login'])) {
             $port['ansi_login'] = self::sanitize_ansi_login($input['ansi_login'], (array) ($port['ansi_login'] ?? []));
         }
+        return $port;
+    }
+
+    private static function sanitize_terminal(array $input, array $port): array
+    {
+        foreach (['logging', 'mheard', 'close_on_disconnect', 'web_terminal'] as $key) {
+            $port[$key] = self::checkbox_value($input[$key] ?? null);
+        }
+        $maxsessions = self::bounded_integer($input['maxsessions'] ?? null, 1, 26);
+        if ($maxsessions === null) {
+            add_settings_error(self::OPTION_NAME, 'invalid_maxsessions', __('MAXSESSIONS must be between 1 and 26. The previous value was kept.', 'cm-fido'));
+        } else {
+            $port['maxsessions'] = $maxsessions;
+        }
+
         if (isset($input['terminal_colors']) && is_array($input['terminal_colors'])) {
             $port['terminal_colors'] = CM_FIDO_Terminal_Colors::normalize($input['terminal_colors']);
         }
@@ -1232,15 +1258,14 @@ final class CM_FIDO_Packet_Mail_Settings
         ?>
         <details class="postbox">
             <summary class="inside"><?php echo esc_html__('Port 2: Telnet Server', 'cm-fido'); ?></summary>
-            <form class="inside" action="options.php" method="post" enctype="multipart/form-data">
+            <form class="inside" action="options.php" method="post">
                 <?php settings_fields(self::OPTION_GROUP); ?>
                 <input type="hidden" name="<?php echo esc_attr(self::OPTION_NAME . '[settings_section]'); ?>" value="port2" />
-                <p><?php echo esc_html__('The Port 2 worker uses these settings at startup. Manage the service separately. CMS gateway operation remains deferred.', 'cm-fido'); ?></p>
+                <p><?php echo esc_html__('Configure Port 2 listener ports and CMS here. Use Terminal Settings for login and session options.', 'cm-fido'); ?></p>
                 <table class="form-table" role="presentation"><tbody>
                     <tr><th scope="row"><?php echo esc_html__('PORTNUM', 'cm-fido'); ?></th><td><code>2</code></td></tr>
                     <?php self::render_port_text_row('ID', 'port_id', $port['port_id'], 80, '', 'port2'); ?>
                     <tr><th scope="row"><?php echo esc_html__('DRIVER', 'cm-fido'); ?></th><td><code>TELNET</code></td></tr>
-                    <?php self::render_checkbox_row('LOGGING', 'logging', $port['logging'], __('Log terminal session events.', 'cm-fido'), 'port2'); ?>
                     <?php self::render_checkbox_row('CMS', 'cms', $port['cms'], __('Save the gateway preference for future Winlink CMS support.', 'cm-fido'), 'port2'); ?>
                     <?php self::render_port_text_row('CMSCALL', 'cmscall', $port['cmscall'], 9, __('Secure CMS gateway callsign. Leave blank to use NODECALL.', 'cm-fido'), 'port2'); ?>
                     <tr>
@@ -1261,16 +1286,41 @@ final class CM_FIDO_Packet_Mail_Settings
                     ?></td></tr>
                     <?php self::render_port_number_row('TCPPORT', 'tcpport', $port['tcpport'], 1, 65535, __('Port for Telnet access.', 'cm-fido'), 'port2'); ?>
                     <?php self::render_port_number_row('FBBPORT', 'fbbport', $port['fbbport'], 0, 65535, __('Optional TCP port for BPQTermTCP access and Port 1 frame monitoring. Use 0 to disable it.', 'cm-fido'), 'port2'); ?>
-                    <?php self::render_checkbox_row('MHEARD', 'mheard', $port['mheard'], __('Track authenticated Telnet, SSH, and BPQTermTCP callsigns for the Port 2 heard list.', 'cm-fido'), 'port2'); ?>
-                    <?php self::render_port_number_row('MAXSESSIONS', 'maxsessions', $port['maxsessions'], 1, 26, __('Maximum simultaneous Telnet, SSH, and BPQTermTCP sessions combined.', 'cm-fido'), 'port2'); ?>
-                    <?php self::render_checkbox_row('Web Terminal', 'web_terminal', $port['web_terminal'], __('Enable the signed-in browser terminal. Requires an HTTPS proxy route to the local worker. Restart Port 2 after saving.', 'cm-fido'), 'port2'); ?>
-                    <?php self::render_checkbox_row('CloseOnDisconnect', 'close_on_disconnect', $port['close_on_disconnect'], __('Close the terminal session when the connected node disconnects.', 'cm-fido'), 'port2'); ?>
                 </tbody></table>
-                <?php self::render_terminal_colors((array) ($port['terminal_colors'] ?? [])); ?>
-                <?php self::render_ansi_login((array) ($port['ansi_login'] ?? [])); ?>
                 <?php submit_button(__('Save Port 2', 'cm-fido')); ?>
             </form>
         </details>
+        <?php
+    }
+
+    public static function render_terminal_page(): void
+    {
+        if (!current_user_can('manage_options')) {
+            return;
+        }
+        $stored = get_option(self::OPTION_NAME, []);
+        $port = array_replace_recursive(self::defaults()['port2'], (array) ($stored['port2'] ?? []));
+        ?>
+        <div class="wrap">
+            <h1><?php esc_html_e('Terminal Settings', 'cm-fido'); ?></h1>
+            <?php settings_errors(); ?>
+            <form action="options.php" method="post" enctype="multipart/form-data">
+                <?php settings_fields(self::OPTION_GROUP); ?>
+                <input type="hidden" name="<?php echo esc_attr(self::OPTION_NAME . '[settings_section]'); ?>" value="terminal" />
+                <p><?php esc_html_e('The running worker checks for saved changes about every 10 seconds. Reconnect to see presentation changes. Listener ports are configured in Packet Mail.', 'cm-fido'); ?></p>
+                <table class="form-table" role="presentation"><tbody>
+                    <?php self::render_checkbox_row('LOGGING', 'logging', $port['logging'], __('Log terminal session events.', 'cm-fido'), 'port2'); ?>
+                    <?php self::render_checkbox_row('MHEARD', 'mheard', $port['mheard'], __('Track authenticated Telnet, SSH, and BPQTermTCP callsigns for the Port 2 heard list.', 'cm-fido'), 'port2'); ?>
+                    <?php self::render_port_number_row('MAXSESSIONS', 'maxsessions', $port['maxsessions'], 1, 26, __('Maximum simultaneous Telnet, SSH, and BPQTermTCP sessions combined.', 'cm-fido'), 'port2'); ?>
+                    <?php self::render_checkbox_row('Web Terminal', 'web_terminal', $port['web_terminal'], __('Enable the signed-in browser terminal. Requires an HTTPS proxy route to the local worker.', 'cm-fido'), 'port2'); ?>
+                    <?php self::render_checkbox_row('CloseOnDisconnect', 'close_on_disconnect', $port['close_on_disconnect'], __('Close the terminal session when the connected node disconnects.', 'cm-fido'), 'port2'); ?>
+                </tbody></table>
+                <?php self::render_terminal_colors((array) $port['terminal_colors']); ?>
+                <?php self::render_ansi_login((array) $port['ansi_login']); ?>
+                <?php submit_button(__('Save Terminal Settings', 'cm-fido')); ?>
+            </form>
+            <?php CM_FIDO_Terminal_Callers::renderSettings(); ?>
+        </div>
         <?php
     }
 
@@ -1314,7 +1364,7 @@ final class CM_FIDO_Packet_Mail_Settings
                     <?php esc_html_e('Remove saved artwork', 'cm-fido'); ?></label>
             <?php endif; ?>
         </p>
-        <p class="description"><?php esc_html_e('Use an 80×25 screen and leave space to the right of the prompts. The NEW hint needs its own row. Login and Password may share a row. Restart Port 2 after saving.', 'cm-fido'); ?></p>
+        <p class="description"><?php esc_html_e('Use an 80×25 screen and leave space to the right of the prompts. The NEW hint needs its own row. Login and Password may share a row.', 'cm-fido'); ?></p>
         <table class="form-table" role="presentation"><tbody>
             <?php foreach (CM_FIDO_Telnet_Login_Screen::POSITIONS as $key => $bounds) : ?>
                 <tr><th scope="row"><?php echo esc_html(['login' => __('Login', 'cm-fido'), 'password' => __('Password', 'cm-fido'), 'new' => __('NEW hint', 'cm-fido')][$key]); ?></th><td>

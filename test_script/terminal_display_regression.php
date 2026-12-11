@@ -77,7 +77,7 @@ final class CM_FIDO_Packet_Bulletins
 
 final class CM_FIDO_Packet_Terminal_Data
 {
-    public static function isSysop(int $user): bool { return false; }
+    public static function isSysop(int $user): bool { return $user === 9; }
     public static function bulletinAreaChoices(int $user, int $caller, string $after): array
     {
         return $after === '' ? array_map(static fn(int $n): string => sprintf('BUL%02d', $n), range(1, 21)) : ['BUL21'];
@@ -339,6 +339,26 @@ check(str_contains($themed->output, "\x1b[2J\x1b[H") && str_contains($themed->ou
     'Leaving Chat redraws the node menu on a cleared screen');
 check(CM_FIDO_Terminal_Colors::normalize(['menu' => "\x1b[2J", 'navigation' => 99]) === CM_FIDO_Terminal_Colors::DEFAULTS,
     'Only known palette colors can reach terminal output');
+
+$sysop = new CM_FIDO_Packet_Terminal_Session($station, false, '', false, false, '', 9, 'web');
+check(str_contains($sysop->output, '5 Sysop'), 'Node menu shows Sysop to an authorized operator');
+$sysop->receive("5\r");
+check(str_contains($sysop->output, 'Node > Sysop') && str_contains($sysop->output, 'Port 1 action status'),
+    'Node Sysop submenu offers existing maintenance tools');
+$sysop->receive("BBS\r6\r");
+check(str_contains($sysop->output, 'Packet BBS > Sysop') && str_contains($sysop->output, 'Forwarding queue'),
+    'Packet BBS Sysop submenu offers forwarding tools');
+$sysop->receive("NODE\rFIDO\r5\r");
+check(str_contains($sysop->output, 'FidoNet > Sysop') && str_contains($sysop->output, 'Read-only local netmail'),
+    'FidoNet Sysop submenu offers queue and mailbox tools');
+$sysop->receive("NODE\rCHAT\r/SYSOP\r");
+check(str_contains($sysop->output, 'Chat sysop commands:'), 'Chat exposes its authorized Sysop command list');
+
+$caller = new CM_FIDO_Packet_Terminal_Session($station, false, '', false, false, '', 1, 'web');
+check(!preg_match('/[1-9] Sysop/', $caller->output), 'Regular callers do not see the Sysop menu entry');
+$caller->receive("SYSOP MENU\r");
+check(str_contains($caller->output, 'Sysop access required.') && !str_contains($caller->output, 'Node > Sysop'),
+    'Typing the hidden menu command cannot bypass the Sysop check');
 
 foreach ([[true, false], [false, true]] as [$packet, $monitor]) {
     $session = new CM_FIDO_Packet_Terminal_Session($station, false, '', $packet, $monitor, '', 0, 'telnet');

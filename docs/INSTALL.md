@@ -126,7 +126,7 @@ sudo journalctl -u cm-fido-axip -n 50 --no-pager
 
 ### Packet Port 2 — Telnet and BPQTermTCP
 
-In **Packet Mail → Port 2: Telnet Server**, save **TCPPORT**, **FBBPORT**, and **MAXSESSIONS**. Typical values are 8010 for Telnet and 8011 for BPQTermTCP. Set **FBBPORT** to `0` to disable that listener. Monitoring uses Port 1 data when `cm-fido-axip` is running.
+In **Packet Mail → Port 2: Telnet Server**, save **TCPPORT** and **FBBPORT**. Set **MAXSESSIONS** under **CM-FidoPacket → Terminal Settings**. Typical values are 8010 for Telnet and 8011 for BPQTermTCP. Set **FBBPORT** to `0` to disable that listener. Monitoring uses Port 1 data when `cm-fido-axip` is running.
 
 ```sh
 cd /var/www/wordpress/wp-content/plugins/cm-fido
@@ -146,13 +146,13 @@ telnet 127.0.0.1 8010
 
 Use the configured address and port for the connection check. Sign in, enter `?`, then `BYE`. For BPQTermTCP use a compatible client pointed at FBBPORT. See the [Terminal User Guide](Terminal-User-Guide.md) for commands and account requirements.
 
-Under **Port 2 → ANSI menu colors**, choose separate terminal colors for menu text, the selected item, information and headings, and navigation and footer text. The default selection uses reverse video. A custom selection color uses underlined text. Save Port 2 and restart its worker to apply the palette for new ANSI Telnet, SSH, and browser terminal sessions.
+Under **CM-FidoPacket → Terminal Settings → ANSI menu colors**, choose separate terminal colors for menu text, the selected item, information and headings, and navigation and footer text. The default selection uses reverse video. A custom selection color uses underlined text. Save Terminal Settings and reconnect after the worker picks up the new palette.
 
 ### Optional ANSI Telnet login
 
-In **Packet Mail → Port 2: Telnet Server → ANSI login screen**, upload a CP437 `.ANS` file up to 32 KiB, enable the screen, and save Port 2. Artwork is stored with the WordPress settings and survives plugin upgrades. Use an 80×25 layout and leave space from each prompt column to the right edge. Set the one-based row and column of **Login**, **Password**, and the **NEW hint**. Login and Password can share a row. Use a separate row for the NEW hint, which appears only when terminal applications are enabled.
+In **CM-FidoPacket → Terminal Settings → ANSI login screen**, upload a CP437 `.ANS` file up to 32 KiB, enable the screen, and save. Artwork is stored with the WordPress settings and survives plugin upgrades. Use an 80×25 layout and leave space from each prompt column to the right edge. Set the one-based row and column of **Login**, **Password**, and the **NEW hint**. Login and Password can share a row. Use a separate row for the NEW hint, which appears only when terminal applications are enabled.
 
-The worker allows standard ANSI graphics and cursor positioning and strips SAUCE trailers. It gives Telnet negotiation about one second to finish. A non-ANSI client, a session that cannot negotiate the required mode, or a window smaller than 80×25 gets the plain login prompt. A caller entering `NEW` proceeds to the normal in-terminal signup. Restart `cm-fido-telnet.service` after saving and reconnect to see the new screen.
+The worker allows standard ANSI graphics and cursor positioning and strips SAUCE trailers. It gives Telnet negotiation about one second to finish. A non-ANSI client, a session that cannot negotiate the required mode, or a window smaller than 80×25 gets the plain login prompt. A caller entering `NEW` proceeds to the normal in-terminal signup. Reconnect after the worker picks up the new screen.
 
 ### Optional SSH terminal access
 
@@ -170,7 +170,7 @@ From a client with the matching private key, run `ssh -p 8022 cm-fido-terminal@e
 
 ### Optional Web Terminal
 
-1. In **CM-FidoPacket → Packet Mail → Port 2**, enable **Web Terminal** and save. The default BBS home displays the **Terminal** tile for signed-in WordPress users with approved linked packet profiles. For a custom BBS home page, add a link to `/cm-fido/terminal/` that opens in a new tab.
+1. In **CM-FidoPacket → Terminal Settings**, enable **Web Terminal** and save. The default BBS home displays the **Terminal** tile for signed-in WordPress users with approved linked packet profiles. For a custom BBS home page, add a link to `/cm-fido/terminal/` that opens in a new tab.
 2. On Debian or Ubuntu with Apache, find the site's HTTPS virtual host and enable WebSocket proxy support.
 
    ```bash
@@ -186,7 +186,7 @@ From a client with the matching private key, run `ssh -p 8022 cm-fido-terminal@e
 
    For WordPress installed under a URL subdirectory, include that prefix in both paths. If you set `CM_FIDO_WEB_TERMINAL_PORT` in the worker's systemd environment, use the same port in the proxy target and listener check. Preserve the browser's `Origin` and `Cookie` headers and ensure WordPress recognizes the site as HTTPS.
 
-4. Validate and reload Apache, restart Port 2, and check the listener.
+4. Validate and reload Apache, then check the listener after the worker picks up the Web Terminal setting.
 
    ```bash
    sudo apache2ctl configtest && sudo systemctl reload apache2
@@ -235,7 +235,8 @@ Save the settings in WordPress first. Restart only the installed services that u
 | **Packet Mail** — Port 1 listener ports, MAPs, NET/ROM or INP3 options, AX.25 timers, or raw-IP settings | `cm-fido-axip`. If you also change a port name or heard setting displayed by the terminals, restart `cm-fido-telnet` as well. |
 | **Packet Mail** — shared station callsign, alias, welcome or information text, port labels, or MHEARD on either port | Both `cm-fido-axip` and `cm-fido-telnet` if installed. They each load settings for their terminal entry points. |
 | **Packet Mail** — KISS port cards, including Listen only and modem parameter settings | Restart `cm-fido-kiss` after saving. |
-| **Packet Mail** — Port 2 **TCPPORT**, **FBBPORT**, **MAXSESSIONS**, **LOGGING**, **Web Terminal**, or **CloseOnDisconnect** | `cm-fido-telnet`. It also serves the local bridge used by SSH. |
+| **Packet Mail** — Port 2 **TCPPORT** and **FBBPORT** | The running Telnet worker checks for changes every 10 seconds. It keeps existing listeners if a new bind fails. |
+| **Terminal Settings** | The worker picks up changes on the same schedule. Reconnect for splash screen, colors, heard tracking, and other per-session settings. |
 | **Packet Mail** — Packet Chat enabled or direct BBS or Chat destination callsigns | Restart `cm-fido-axip` and `cm-fido-telnet` where installed. Reconnect existing SSH terminal sessions. WordPress applies the chat setting on the next request. |
 | **Packet Mail** — BPQ Chat link mode, alias, peer list, or public map reporting | Restart `cm-fido-axip`. |
 | **Packet Mail** — **SSHPRT** | Re-run `setup-cm-fido-ssh.sh` without a key file after saving the port. It regenerates the dedicated SSH configuration and restarts both `cm-fido-telnet` and `cm-fido-ssh`. |
@@ -362,7 +363,7 @@ Enable a MAP for the first hop named after `VIA`, `NETROM`, or `DIGI`. A direct 
 
 ### First-time terminal callers
 
-In **CM-FidoPacket → Packet Users → Terminal callers**, enable **Allow terminal applications**. The Telnet login prompt offers `NEW` and collects the application in the terminal. Interactive AX/IP offers the HTTPS form. Each application creates a terminal-native account with a separate username and a hashed password. The optional callsign is assigned at approval after checking existing packet identities and WordPress claims.
+In **CM-FidoPacket → Terminal Settings → First-time callers**, enable **Allow terminal applications**. The Telnet login prompt offers `NEW` and collects the application in the terminal. Interactive AX/IP offers the HTTPS form. Each application creates a terminal-native account with a separate username and a hashed password. The optional callsign is assigned at approval after checking existing packet identities and WordPress claims.
 
 Review applications and private `SP SYSOP` messages under **Terminal callers**. Use **Send private reply** to respond in the caller’s local Personal Mail inbox. **Approve** enables normal FidoNet terminal features. **Reject** or **Revoke access** blocks the terminal login. Reload the terminal connection after installing the updated terminal worker. The first WordPress request applies the database upgrade.
 
