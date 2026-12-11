@@ -128,6 +128,14 @@ $doors->receive("\xff\xfe\x01");
 $observe->invoke($doors, "\r\nYour choice: \x1b[s");
 check($keys("1\r") === '', 'Fido never adds a second echo when the client handles local echo');
 
+$doorOutput = new ReflectionMethod(CM_FIDO_Packet_Terminal_Session::class, 'encodeDoorOutput');
+$board = "\x1b[31m♠♥♦♣\x1b[0m ◄►╔═";
+$doors->receive("\xff\xfd\x00\xff\xfb\x00DISPLAY CP437\r");
+check($doorOutput->invoke($doors, $board) === "\x1b[31mSHDC\x1b[0m <>\xc9\xcd",
+    'CP437 door output preserves colors and borders and makes card suits and arrows legible');
+$doors->receive("DISPLAY UTF8\r");
+check($doorOutput->invoke($doors, $board) === $board, 'UTF-8 door output keeps original suits and arrows');
+
 $path = sys_get_temp_dir() . '/cm-fido-door-test-' . bin2hex(random_bytes(8));
 mkdir($path, 0700);
 file_put_contents($path . '/UsurperReborn', <<<'SH'

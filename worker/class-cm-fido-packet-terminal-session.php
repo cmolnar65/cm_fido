@@ -3024,6 +3024,21 @@ final class CM_FIDO_Packet_Terminal_Session
         return self::cleanOutput($plain);
     }
 
+    private function encodeDoorOutput(string $text): string
+    {
+        // The original PC glyph slots for these symbols overlap terminal control bytes.
+        // Preserve the board layout with single-column substitutes in legacy display modes.
+        if ($this->effectiveDisplay() !== 'UTF8') {
+            $text = strtr($text, [
+                '♠' => 'S', '♥' => 'H', '♦' => 'D', '♣' => 'C',
+                '←' => '<', '◀' => '<', '◄' => '<',
+                '→' => '>', '▶' => '>', '►' => '>',
+                '↑' => '^', '▲' => '^', '↓' => 'v', '▼' => 'v',
+            ]);
+        }
+        return $this->encodeDisplay($text);
+    }
+
     private function tickDoor(): void
     {
         $bytes = $this->door->tick(strlen($this->output) < 32768);
@@ -3042,7 +3057,7 @@ final class CM_FIDO_Packet_Terminal_Session
             }
             $text = $this->doorEncoding === 'CP437' ? self::convertDisplayText($bytes, 'CP437', 'UTF-8')
                 : self::splitDoorUtf8($this->doorOutputTail, $bytes);
-            $this->output .= $this->encodeDisplay($text);
+            $this->output .= $this->encodeDoorOutput($text);
         }
         if (!$this->door->finished()) {
             return;
