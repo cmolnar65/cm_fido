@@ -365,6 +365,8 @@ Enable a MAP for the first hop named after `VIA`, `NETROM`, or `DIGI`. A direct 
 
 In **CM-FidoPacket → Terminal Settings → First-time callers**, enable **Allow terminal applications**. The Telnet login prompt offers `NEW` and collects the application in the terminal. Interactive AX/IP offers the HTTPS form. Each application creates a terminal-native account with a separate username and a hashed password. The optional callsign is assigned at approval after checking existing packet identities and WordPress claims.
 
+Set **Minimum password length** in the same section. The default is 8. New passwords use ASCII letters and digits only and need at least one uppercase letter, one lowercase letter, and one digit. Existing account passwords continue to work.
+
 Review applications and private `SP SYSOP` messages under **Terminal callers**. Use **Send private reply** to respond in the caller’s local Personal Mail inbox. **Approve** enables normal FidoNet terminal features. **Reject** or **Revoke access** blocks the terminal login. Reload the terminal connection after installing the updated terminal worker. The first WordPress request applies the database upgrade.
 
 ### Public map reporting

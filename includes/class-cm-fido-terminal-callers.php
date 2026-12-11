@@ -7,8 +7,12 @@ defined('ABSPATH') || exit;
 final class CM_FIDO_Terminal_Callers
 {
     public const OPTION = 'cm_fido_terminal_applications';
+    public const PASSWORD_MIN_OPTION = 'cm_fido_terminal_password_minimum';
+    private const PASSWORD_MIN_DEFAULT = 8;
+    private const PASSWORD_MAX = 72;
     private const FORM = 'cm_fido_terminal_application';
     private static ?bool $workerEnabled = null;
+    private static ?int $workerPasswordMinimum = null;
     private const RATE_LIMITED = 'Too many application attempts. Try again later.';
 
     public static function init(): void
@@ -24,9 +28,29 @@ final class CM_FIDO_Terminal_Callers
         return self::$workerEnabled ?? (bool) get_option(self::OPTION, false);
     }
 
-    public static function useWorkerSetting(bool $enabled): void
+    public static function useWorkerSetting(bool $enabled, $minimum): void
     {
         self::$workerEnabled = $enabled;
+        self::$workerPasswordMinimum = self::parsePasswordMinimum($minimum) ?? self::PASSWORD_MIN_DEFAULT;
+    }
+
+    private static function parsePasswordMinimum($value): ?int
+    {
+        $minimum = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 3, 'max_range' => self::PASSWORD_MAX]]);
+        return $minimum === false ? null : $minimum;
+    }
+
+    private static function passwordMinimum(): int
+    {
+        return self::$workerPasswordMinimum
+            ?? self::parsePasswordMinimum(get_option(self::PASSWORD_MIN_OPTION))
+            ?? self::PASSWORD_MIN_DEFAULT;
+    }
+
+    private static function passwordLabel(): string
+    {
+        return sprintf('New password (%d-%d characters, uppercase, lowercase, and number only)',
+            self::passwordMinimum(), self::PASSWORD_MAX);
     }
 
     public static function url(): string
@@ -106,7 +130,7 @@ final class CM_FIDO_Terminal_Callers
             foreach ([
                 ['full_name', 'Full name', 'text', 128, true],
                 ['login', 'Username', 'text', 32, true],
-                ['password', 'Password (12–72 characters)', 'password', 72, true],
+                ['password', self::passwordLabel(), 'password', self::PASSWORD_MAX, true],
                 ['email', 'Email', 'email', 254, true],
                 ['postal_code', 'ZIP / postal code', 'text', 32, true],
                 ['qth', 'QTH / location', 'text', 128, true],
@@ -115,7 +139,8 @@ final class CM_FIDO_Terminal_Callers
             ] as [$name, $label, $type, $length, $required]) {
                 echo '<p><label>' . esc_html($label) . '<br><input name="' . esc_attr($name)
                     . '" type="' . esc_attr($type) . '" maxlength="' . esc_attr((string) $length) . '"'
-                    . ($required ? ' required' : '') . ($type === 'password' ? ' autocomplete="new-password" minlength="12"' : '')
+                    . ($required ? ' required' : '') . ($type === 'password' ? ' autocomplete="new-password" minlength="' . self::passwordMinimum()
+                        . '" pattern="(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])[A-Za-z0-9]+"' : '')
                     . '></label></p>';
             }
             echo '<button type="submit">Submit application</button></form>';
@@ -135,7 +160,7 @@ final class CM_FIDO_Terminal_Callers
             'qth' => 'QTH / location',
             'callsign' => 'Callsign (optional, Enter to skip)',
             'home_bbs' => 'Home BBS (optional, Enter to skip)',
-            'password' => 'New password (12-72 printable characters)',
+            'password' => self::passwordLabel(),
         ];
     }
 
@@ -151,7 +176,8 @@ final class CM_FIDO_Terminal_Callers
         $valid = match ($field) {
             'full_name' => $value !== '' && strlen($value) <= 128 && !preg_match('/^(sysop|areafix)$/iD', $value),
             'login' => preg_match('/^[a-z0-9][a-z0-9_.-]{2,31}$/D', $value) && !in_array($value, ['new', 'sysop', 'areafix'], true),
-            'password' => preg_match('/^[ -~]{12,72}$/D', $value) && trim($value) === $value,
+            'password' => strlen($value) >= self::passwordMinimum() && strlen($value) <= self::PASSWORD_MAX
+                && preg_match('/^(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])[A-Za-z0-9]+$/D', $value),
             'email' => strlen($value) <= 254 && is_email($value),
             'postal_code' => $value !== '' && strlen($value) <= 32,
             'qth' => $value !== '' && strlen($value) <= 128,
@@ -260,6 +286,9 @@ final class CM_FIDO_Terminal_Callers
         echo '<input type="hidden" name="action" value="cm_fido_terminal_review">';
         echo '<label><input type="checkbox" name="enabled" value="1"' . checked(self::enabled(), true, false)
             . '> Allow terminal applications</label> ';
+        echo '<p><label>Minimum password length <input type="number" name="password_minimum" min="3" max="'
+            . self::PASSWORD_MAX . '" value="' . self::passwordMinimum() . '" required></label></p>';
+        echo '<p>New caller passwords use letters and numbers only, with at least one uppercase letter, one lowercase letter, and one number.</p>';
         submit_button('Save', 'secondary', 'operation_settings', false);
         echo '</form>';
     }
@@ -326,6 +355,11 @@ final class CM_FIDO_Terminal_Callers
         }
         check_admin_referer('cm_fido_terminal_review');
         if (isset($_POST['operation_settings'])) {
+            $minimum = self::parsePasswordMinimum(self::posted('password_minimum'));
+            if ($minimum === null) {
+                wp_die('Enter a minimum password length from 3 to 72.', '', ['response' => 400, 'back_link' => true]);
+            }
+            update_option(self::PASSWORD_MIN_OPTION, $minimum, false);
             update_option(self::OPTION, self::posted('enabled') === '1', false);
         } else {
             global $wpdb;

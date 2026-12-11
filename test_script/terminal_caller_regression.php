@@ -79,9 +79,22 @@ function verify(bool $condition, string $label): void
     echo "PASS: $label\n";
 }
 
+verify(CM_FIDO_Terminal_Callers::applicationField('password', 'Test1234') === 'Test1234',
+    'The default accepts eight characters with uppercase, lowercase, and a number');
+foreach (['Test123', 'test1234', 'TEST1234', 'TestTest', 'Test123!', 'Test 123', str_repeat('a', 72) . 'A1'] as $invalid) {
+    verify(CM_FIDO_Terminal_Callers::applicationField('password', $invalid) === null,
+        'New caller policy rejects invalid password ' . $invalid);
+}
+$testOptions[CM_FIDO_Terminal_Callers::PASSWORD_MIN_OPTION] = 10;
+verify(CM_FIDO_Terminal_Callers::applicationField('password', 'Test1234') === null
+    && CM_FIDO_Terminal_Callers::applicationField('password', 'Test123456') === 'Test123456'
+    && str_contains(CM_FIDO_Terminal_Callers::applicationFields()['password'], '10-72'),
+    'The configured minimum updates validation and the prompt');
+unset($testOptions[CM_FIDO_Terminal_Callers::PASSWORD_MIN_OPTION]);
+
 $wpdb = new CallerDatabase();
 $create = new ReflectionMethod(CM_FIDO_Terminal_Callers::class, 'createApplication');
-$_POST = ['full_name' => 'New Caller', 'login' => 'firstcaller', 'password' => 'valid-test-passphrase',
+$_POST = ['full_name' => 'New Caller', 'login' => 'firstcaller', 'password' => 'Test1234',
     'email' => 'caller@example.org', 'postal_code' => '80012', 'qth' => 'Aurora'];
 verify($create->invoke(null, $_POST) === '', 'A caller without a callsign or Home BBS can apply');
 $row = $wpdb->identities[1];
@@ -91,7 +104,9 @@ verify($row->callsign === '' && $row->home_bbs === '' && $row->caller_state === 
 $_POST['callsign'] = 'N0CLA';
 verify($create->invoke(null, $_POST) !== '' && count($wpdb->identities) === 1,
     'An existing WordPress packet claim cannot be used in a terminal application');
-$login = CM_FIDO_Packet_Terminal_Auth::authenticate('firstcaller', 'valid-test-passphrase', 'test');
+$testOptions[CM_FIDO_Terminal_Callers::PASSWORD_MIN_OPTION] = 12;
+$login = CM_FIDO_Packet_Terminal_Auth::authenticate('firstcaller', 'Test1234', 'test');
+unset($testOptions[CM_FIDO_Terminal_Callers::PASSWORD_MIN_OPTION]);
 verify(($login['terminal_caller'] ?? false) && $login['packet_id'] === 1 && $login['user_id'] === 0,
     'Pending caller authenticates by username as a dedicated packet mailbox owner');
 verify(CM_FIDO_Packet_Terminal_Auth::authenticate('firstcaller', 'wrong-password', 'test') === null,
@@ -109,7 +124,7 @@ $signup->output = '';
 $signup->receive("\xff\xfd\x01NEW\rTerminal Caller\rsecondcaller\rinvalid\r");
 verify(str_contains($signup->output, 'Full name: ') && str_contains($signup->output, 'Invalid entry.')
     && str_ends_with($signup->output, 'Email: '), 'NEW collects details at the terminal and retries invalid fields');
-$secret = 'never-echo-this-password';
+$secret = 'NeverEcho987';
 $signup->output = '';
 $signup->receive("second@example.org\r80012\rAurora\r\r\r{$secret}\rmismatch-password\r");
 verify(!str_contains($signup->output, $secret) && !str_contains($signup->output, 'mismatch-password')
@@ -229,7 +244,7 @@ verify(CM_FIDO_Messages::mailbox_owner(0, 1) === ['user_id' => 0, 'packet_id' =>
     'Approval enables the original packet mailbox without switching identities');
 $row->caller_state = 'rejected';
 $row->approved = 0;
-verify(CM_FIDO_Packet_Terminal_Auth::authenticate('firstcaller', 'valid-test-passphrase', 'test') === null,
+verify(CM_FIDO_Packet_Terminal_Auth::authenticate('firstcaller', 'Test1234', 'test') === null,
     'Revocation blocks further sign-in');
 $dispatch->invoke($session, 'R 2');
 verify($session->closing && str_contains($session->output, 'Terminal access is unavailable.'),

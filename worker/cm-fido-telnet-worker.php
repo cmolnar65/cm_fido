@@ -225,8 +225,8 @@ function cm_fido_telnet_reload_options(): array
 {
     global $wpdb;
     $rows = $wpdb->get_results($wpdb->prepare(
-        "SELECT option_name,option_value FROM {$wpdb->options} WHERE option_name IN (%s,%s)",
-        CM_FIDO_Packet_Mail_Settings::OPTION_NAME, CM_FIDO_Terminal_Callers::OPTION
+        "SELECT option_name,option_value FROM {$wpdb->options} WHERE option_name IN (%s,%s,%s)",
+        CM_FIDO_Packet_Mail_Settings::OPTION_NAME, CM_FIDO_Terminal_Callers::OPTION, CM_FIDO_Terminal_Callers::PASSWORD_MIN_OPTION
     ), ARRAY_A);
     if ($wpdb->last_error !== '') {
         throw new RuntimeException('Cannot read current terminal settings.');
@@ -409,7 +409,8 @@ try {
     $reload = static function (array $listeners) use ($bind, &$previous, &$bound, &$lastError): ?array {
         try {
             $saved = cm_fido_telnet_reload_options();
-            CM_FIDO_Terminal_Callers::useWorkerSetting(!empty($saved[CM_FIDO_Terminal_Callers::OPTION]));
+            CM_FIDO_Terminal_Callers::useWorkerSetting(!empty($saved[CM_FIDO_Terminal_Callers::OPTION]),
+                $saved[CM_FIDO_Terminal_Callers::PASSWORD_MIN_OPTION] ?? null);
             $next = array_replace_recursive(CM_FIDO_Packet_Mail_Settings::defaults(),
                 (array) ($saved[CM_FIDO_Packet_Mail_Settings::OPTION_NAME] ?? []));
             if ($next === $previous) {
