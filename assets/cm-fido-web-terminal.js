@@ -215,7 +215,7 @@
         transmit('\r');
     });
     input.addEventListener('keydown', event => {
-        const keys = {ArrowUp: 'A', ArrowDown: 'B', PageUp: '5~', PageDown: '6~', Escape: '27~'};
+        const keys = {ArrowUp: 'A', ArrowDown: 'B', ArrowRight: 'C', ArrowLeft: 'D', PageUp: '5~', PageDown: '6~', Escape: '27~'};
         if (ready && !input.value && Object.hasOwn(keys, event.key) && socket?.readyState === WebSocket.OPEN) {
             event.preventDefault();
             if (socket.bufferedAmount <= 16384) socket.send(`\x1b[${keys[event.key]}`);

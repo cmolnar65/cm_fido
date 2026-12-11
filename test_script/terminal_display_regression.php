@@ -34,7 +34,7 @@ final class CM_FIDO_Packet_Users
     public static function terminal_reader_message(int $user, int $id): object
     {
         return (object) ['subject' => 'Private #' . $id, 'from_field' => 'N0PEER', 'to_field' => 'N0CALL',
-            'body' => 'Private body', 'bid_key' => 'PRIVATE1', 'sent_at' => '2026-12-10 19:00:00'];
+            'body' => implode("\n", array_map(static fn ($line) => sprintf('Body line %02d', $line), range(1, 80))), 'bid_key' => 'PRIVATE1', 'sent_at' => '2026-12-10 19:00:00'];
     }
 }
 final class CM_FIDO_Packet_Terminal_Auth
@@ -329,6 +329,20 @@ check(str_contains($readerSession->output, 'Subject: Private #2') && str_contain
 $readerSession->output = '';
 $readerSession->receive("N");
 check(str_contains($readerSession->output, 'Subject: Private #1'), 'Next follows the active Personal Mail list order');
+foreach ([
+    ["P", 'Subject: Private #2', 'P selects the previous message'],
+    ["\x1b[C", 'Subject: Private #1', 'Right selects the next message'],
+    ["\x1bOD", 'Subject: Private #2', 'Left selects the previous message in application cursor mode'],
+    [" ", '20/80', 'Space advances by one page'],
+    ["\x1b[6~", '39/80', 'Page Down advances by one page'],
+    ["\x1b[5~", '20/80', 'Page Up returns to the previous page'],
+    ["\x1b[B", '21/80', 'Down advances by one line'],
+    ["\x1b[A", '20/80', 'Up goes back by one line'],
+] as [$input, $expected, $description]) {
+    $readerSession->output = '';
+    $readerSession->receive($input);
+    check(str_contains($readerSession->output, $expected), $description);
+}
 $readerSession->receive("BBS\rNODE\rFIDO\rAREA ECHO1\rL\r");
 $readerSession->output = '';
 $readerSession->receive("\rH");

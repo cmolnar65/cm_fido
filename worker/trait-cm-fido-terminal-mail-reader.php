@@ -307,7 +307,8 @@ trait CM_FIDO_Terminal_Mail_Reader
             }
             $this->terminalColoredLine('navigation', $this->displayLabel($actions));
             if ($this->rows > 8) {
-                $this->terminalColoredLine('navigation', 'Arrows/Pg ' . ($state['offset'] + 1) . '/' . count($lines));
+                $this->terminalColoredLine('navigation', ($this->columns >= 56 ? '< > Prev/Next  Up/Dn Scroll  Space/Pg Page  ' : 'Space/Pg ')
+                    . ($state['offset'] + 1) . '/' . count($lines));
             }
         }
         if ($state['notice'] !== '') {

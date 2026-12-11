@@ -2666,8 +2666,8 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->displayEscape = '';
             if ($this->displayTransport === 'ssh' && preg_match('/^\x1b\[8;([0-9]{1,5});([0-9]{1,5})t$/D', $sequence, $size)) {
                 $this->resizeDisplay((int) $size[2], (int) $size[1]);
-            } elseif ($reading && $this->line === '' && preg_match('/^\x1b(?:\[|O)([AB]|[56]~|27~)$/D', $sequence, $key)) {
-                $this->readerKey(['A' => 'UP', 'B' => 'DOWN', '5~' => 'PGUP', '6~' => 'PGDN', '27~' => 'ESC'][$key[1]]);
+            } elseif ($reading && $this->line === '' && preg_match('/^\x1b(?:\[|O)([ABCD]|[56]~|27~)$/D', $sequence, $key)) {
+                $this->readerKey(['A' => 'UP', 'B' => 'DOWN', 'C' => 'N', 'D' => 'P', '5~' => 'PGUP', '6~' => 'PGDN', '27~' => 'ESC'][$key[1]]);
             } elseif ($shortcuts && $this->line === '' && preg_match('/^\x1b(?:\[|O)([AB]|[56]~)$/D', $sequence, $key)) {
                 $direction = in_array($key[1], ['A', '5~'], true) ? -1 : 1;
                 if ($this->menu !== []) {
@@ -2697,6 +2697,11 @@ final class CM_FIDO_Packet_Terminal_Session
             }
             $key = strtoupper($byte);
             $detail = $this->reader['message'] !== null;
+            if ($detail && $byte === ' ') {
+                $this->afterCr = false;
+                $this->readerKey('PGDN');
+                return true;
+            }
             if (in_array($key, $detail ? ['N', 'P', 'H', 'R'] : ['U'], true)) {
                 $this->displayShortcutUntil = microtime(true) + 0.25;
                 $this->afterCr = false;
