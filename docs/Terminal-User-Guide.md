@@ -40,7 +40,7 @@ ANSI Chat shows the active topic above a scrolling transcript, with colored call
 
 ## Apply for a terminal account
 
-If the sysop enables terminal applications, enter `NEW` at an interactive login prompt. Open the HTTPS address shown and enter your full name, username, password, email, ZIP or postal code, and QTH. Callsign and Home BBS are optional. Return to the terminal and log in with the username and password you chose.
+If the sysop enables terminal applications, enter `NEW` at the Telnet login prompt. Follow the prompts for your full name, username, email, ZIP or postal code, QTH, and password. Press Enter to skip the optional callsign and Home BBS. Confirm the password to save the application, then sign in with the username and password you chose. Enter `/ABORT` to cancel. Telnet carries credentials in cleartext. Interactive AX/IP displays an HTTPS application link.
 
 Enter `STATUS` at the node prompt to see the approval state. While pending you can use `FIDO` to read enabled echomail areas and your own netmail, and `BBS` to read enabled bulletin areas and your own local personal mail. In BBS, use `SP SYSOP` to send a private local message. Read sysop replies with `LP` and `RP n`. Pending accounts cannot post or forward mail, enter Chat, or connect to other stations.
 

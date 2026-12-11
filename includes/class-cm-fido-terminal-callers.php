@@ -8,6 +8,7 @@ final class CM_FIDO_Terminal_Callers
 {
     private const OPTION = 'cm_fido_terminal_applications';
     private const FORM = 'cm_fido_terminal_application';
+    private const RATE_LIMITED = 'Too many application attempts. Try again later.';
 
     public static function init(): void
     {
@@ -76,13 +77,14 @@ final class CM_FIDO_Terminal_Callers
         $submitted = false;
         if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             check_admin_referer(self::FORM);
-            $key = 'cm_fido_caller_apply_' . hash('sha256', (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
-            $attempts = (int) get_transient($key);
-            if ($attempts >= 8) {
-                wp_die('Too many application attempts. Try again later.', '', ['response' => 429]);
+            $fields = [];
+            foreach (self::applicationFields() as $field => $label) {
+                $fields[$field] = self::posted($field);
             }
-            set_transient($key, $attempts + 1, HOUR_IN_SECONDS);
-            $notice = self::createApplication();
+            $notice = self::submitApplication($fields, (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
+            if ($notice === self::RATE_LIMITED) {
+                wp_die($notice, '', ['response' => 429]);
+            }
             $submitted = $notice === '';
         }
         CM_FIDO_Page_Layout::header();
@@ -117,35 +119,79 @@ final class CM_FIDO_Terminal_Callers
         exit;
     }
 
-    private static function createApplication(): string
+    public static function applicationFields(): array
+    {
+        return [
+            'full_name' => 'Full name',
+            'login' => 'Username (3-32 characters)',
+            'email' => 'Email',
+            'postal_code' => 'ZIP / postal code',
+            'qth' => 'QTH / location',
+            'callsign' => 'Callsign (optional, Enter to skip)',
+            'home_bbs' => 'Home BBS (optional, Enter to skip)',
+            'password' => 'New password (12-72 printable characters)',
+        ];
+    }
+
+    public static function applicationField(string $field, string $value): ?string
+    {
+        $value = match ($field) {
+            'full_name', 'postal_code', 'qth' => sanitize_text_field($value),
+            'login' => strtolower(trim($value)),
+            'callsign', 'home_bbs' => strtoupper(trim($value)),
+            'email' => trim($value),
+            default => $value,
+        };
+        $valid = match ($field) {
+            'full_name' => $value !== '' && strlen($value) <= 128 && !preg_match('/^(sysop|areafix)$/iD', $value),
+            'login' => preg_match('/^[a-z0-9][a-z0-9_.-]{2,31}$/D', $value) && !in_array($value, ['new', 'sysop', 'areafix'], true),
+            'password' => preg_match('/^[ -~]{12,72}$/D', $value) && trim($value) === $value,
+            'email' => strlen($value) <= 254 && is_email($value),
+            'postal_code' => $value !== '' && strlen($value) <= 32,
+            'qth' => $value !== '' && strlen($value) <= 128,
+            'callsign' => $value === '' || preg_match('/^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{3,6}$/D', $value),
+            'home_bbs' => $value === '' || preg_match('/^[A-Z0-9.#-]{1,128}$/D', $value),
+            default => false,
+        };
+        return $valid ? $value : null;
+    }
+
+    public static function submitApplication(array $fields, string $endpoint): string
+    {
+        if (!self::enabled()) {
+            return 'Terminal applications are unavailable.';
+        }
+        $key = 'cm_fido_caller_apply_' . hash('sha256', $endpoint !== '' ? $endpoint : 'unknown');
+        $attempts = (int) get_transient($key);
+        if ($attempts >= 8) {
+            return self::RATE_LIMITED;
+        }
+        set_transient($key, $attempts + 1, HOUR_IN_SECONDS);
+        return self::createApplication($fields);
+    }
+
+    private static function createApplication(array $fields): string
     {
         global $wpdb;
-        $name = sanitize_text_field(self::posted('full_name'));
-        $login = strtolower(trim(self::posted('login')));
-        $pass = self::posted('password');
-        $email = trim(self::posted('email'));
-        $postal = sanitize_text_field(self::posted('postal_code'));
-        $qth = sanitize_text_field(self::posted('qth'));
-        $call = strtoupper(trim(self::posted('callsign')));
-        $home = strtoupper(trim(self::posted('home_bbs')));
-        if ($name === '' || strlen($name) > 128 || preg_match('/^(sysop|areafix)$/iD', $name)
-            || !preg_match('/^[a-z0-9][a-z0-9_.-]{2,31}$/D', $login) || in_array($login, ['new', 'sysop', 'areafix'], true)
-            || !preg_match('/^[ -~]{12,72}$/D', $pass) || trim($pass) !== $pass
-            || strlen($email) > 254 || !is_email($email) || $postal === '' || strlen($postal) > 32
-            || $qth === '' || strlen($qth) > 128
-            || ($call !== '' && !preg_match('/^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{3,6}$/D', $call))
-            || ($home !== '' && !preg_match('/^[A-Z0-9.#-]{1,128}$/D', $home))) {
-            return 'Check the fields and try again. Use a 3–32 character username and a printable password of 12–72 characters.';
+        $data = [];
+        foreach (self::applicationFields() as $field => $label) {
+            $value = self::applicationField($field, (string) ($fields[$field] ?? ''));
+            if ($value === null) {
+                return 'Check the fields and try again. Invalid entry for ' . $label . '.';
+            }
+            $data[$field] = $value;
         }
+        $login = $data['login'];
+        $call = $data['callsign'];
         if (get_user_by('login', $login) || CM_FIDO_BPQ_Import::find_identity($login) || !self::availableCall($call)) {
             return 'Unable to register those details. Choose another username or contact the sysop.';
         }
         $now = current_time('mysql', true);
         $saved = $wpdb->insert(CM_FIDO_BPQ_Import::users_table(), [
-            'caller_login' => $login, 'caller_state' => 'pending', 'caller_password_hash' => password_hash($pass, PASSWORD_DEFAULT),
-            'caller_email' => $email, 'caller_qth' => $qth, 'caller_requested_call' => $call,
-            'callsign' => '', 'callsign_key' => 'CALLER:' . strtoupper($login), 'full_name' => $name,
-            'postal_code' => $postal, 'home_bbs' => $home, 'source_flags' => 0x40000, 'approved' => 0,
+            'caller_login' => $login, 'caller_state' => 'pending', 'caller_password_hash' => password_hash($data['password'], PASSWORD_DEFAULT),
+            'caller_email' => $data['email'], 'caller_qth' => $data['qth'], 'caller_requested_call' => $call,
+            'callsign' => '', 'callsign_key' => 'CALLER:' . strtoupper($login), 'full_name' => $data['full_name'],
+            'postal_code' => $data['postal_code'], 'home_bbs' => $data['home_bbs'], 'source_flags' => 0x40000, 'approved' => 0,
             'imported_at' => $now, 'updated_at' => $now,
         ]);
         return $saved === 1 ? '' : 'Unable to register those details. Choose another username or contact the sysop.';

@@ -70,6 +70,8 @@ final class CM_FIDO_Packet_Terminal_Session
     private int $traceSequence = 0;
     private string $endpoint;
     private string $loginStage = '';
+    private array $application = [];
+    private string $applicationField = '';
     private string $loginName = '';
     private int $loginFailures = 0;
     private bool $mail = false;
@@ -314,7 +316,9 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->telnetState = 0;
                     if ($byte === 245) { // IAC AO
                         $this->output = '';
-                        if ($this->loginStage !== '') {
+                        if ($this->loginStage === 'application') {
+                            $this->applicationPrompt();
+                        } elseif ($this->loginStage !== '') {
                             $this->output .= $this->loginStage === 'password' ? 'Password: ' : 'Login: ';
                         } else {
                             $this->prompt();
@@ -417,7 +421,8 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->lineTooLong = false;
             return;
         }
-        $echo = $this->telnetEcho && $this->loginStage !== 'password';
+        $echo = $this->telnetEcho && $this->loginStage !== 'password'
+            && !in_array($this->applicationField, ['password', 'confirm'], true);
         if ($byte === "\r" || $byte === "\n") {
             $this->afterCr = $byte === "\r";
             $this->flushChatInput();
@@ -431,7 +436,10 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->line = self::convertDisplayText($this->line, 'CP437', 'UTF-8');
             }
             if ($this->lineTooLong) {
-                if ($this->loginStage !== '') {
+                if ($this->loginStage === 'application') {
+                    $this->printLine('Entry too long. Try again.');
+                    $this->applicationPrompt();
+                } elseif ($this->loginStage !== '') {
                     $this->loginFailed();
                 } elseif ($this->draft !== null) {
                     $this->printLine('Line too long. Enter it again.');
@@ -486,6 +494,10 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function loginInput(string $line): void
     {
+        if ($this->loginStage === 'application') {
+            $this->applicationInput($line);
+            return;
+        }
         if ($this->loginStage === 'bpq-marker') {
             if (strcasecmp($line, 'BPQTermTCP') !== 0) {
                 $this->printLine('Expected BPQTermTCP sign-on.');
@@ -500,8 +512,16 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($this->loginStage === 'username') {
             if (!$this->bpqTerm && strcasecmp(trim($line), 'NEW') === 0
                 && class_exists('CM_FIDO_Terminal_Callers') && CM_FIDO_Terminal_Callers::enabled()) {
-                $this->printLine('Apply for a terminal account at: ' . CM_FIDO_Terminal_Callers::url());
-                $this->output .= 'Login: ';
+                if ($this->telnet && !$this->packet) {
+                    $this->loginStage = 'application';
+                    $this->application = [];
+                    $this->applicationField = array_key_first(CM_FIDO_Terminal_Callers::applicationFields());
+                    $this->printLine('New terminal account. Enter /ABORT to cancel.');
+                    $this->applicationPrompt();
+                } else {
+                    $this->printLine('Apply for a terminal account at: ' . CM_FIDO_Terminal_Callers::url());
+                    $this->output .= 'Login: ';
+                }
                 return;
             }
             $this->loginName = trim($line);
@@ -548,6 +568,53 @@ final class CM_FIDO_Packet_Terminal_Session
         } else {
             $this->greet();
         }
+    }
+
+    private function applicationPrompt(): void
+    {
+        $label = $this->applicationField === 'confirm' ? 'Confirm password'
+            : CM_FIDO_Terminal_Callers::applicationFields()[$this->applicationField];
+        $this->output .= $label . ': ';
+    }
+
+    private function applicationInput(string $line): void
+    {
+        if (strcasecmp(trim($line), '/ABORT') === 0) {
+            $this->endApplication('Application cancelled.');
+            return;
+        }
+        if ($this->applicationField === 'confirm') {
+            if (!hash_equals($this->application['password'], $line)) {
+                unset($this->application['password']);
+                $this->applicationField = 'password';
+                $this->printLine('Passwords did not match. Enter a new password.');
+                $this->applicationPrompt();
+                return;
+            }
+            $notice = CM_FIDO_Terminal_Callers::submitApplication($this->application, $this->endpoint);
+            $this->endApplication($notice !== '' ? $notice : "Application saved. Sign in with your new username and password.\n"
+                . 'Pending approval: read enabled areas and your own mail. Use SP SYSOP to contact the sysop.');
+            return;
+        }
+        $field = $this->applicationField;
+        $value = CM_FIDO_Terminal_Callers::applicationField($field, $line);
+        if ($value === null) {
+            $this->printLine('Invalid entry. Try again.');
+        } else {
+            $this->application[$field] = $value;
+            $fields = array_keys(CM_FIDO_Terminal_Callers::applicationFields());
+            $this->applicationField = $fields[count($this->application)] ?? 'confirm';
+        }
+        $this->applicationPrompt();
+    }
+
+    private function endApplication(string $notice): void
+    {
+        $this->application = [];
+        $this->applicationField = '';
+        $this->loginStage = 'username';
+        $this->printLine($notice);
+        $this->output .= 'Login: ';
     }
 
     private function loginFailed(): void
@@ -2148,6 +2215,8 @@ final class CM_FIDO_Packet_Terminal_Session
 
     public function end(): void
     {
+        $this->application = [];
+        $this->applicationField = '';
         $this->winlinkGateway?->close();
         $this->leaveChat();
         $this->recordPort2Heard();

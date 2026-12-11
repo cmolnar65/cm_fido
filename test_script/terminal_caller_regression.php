@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 define('ABSPATH', __DIR__);
+define('HOUR_IN_SECONDS', 3600);
 require_once __DIR__ . '/../includes/class-cm-fido-bpq-import.php';
 require_once __DIR__ . '/../includes/class-cm-fido-messages.php';
 require_once __DIR__ . '/../includes/class-cm-fido-terminal-callers.php';
@@ -13,7 +14,9 @@ function sanitize_text_field(string $value): string { return trim(strip_tags($va
 function wp_unslash(string $value): string { return $value; }
 function is_email(string $value): bool { return filter_var($value, FILTER_VALIDATE_EMAIL) !== false; }
 function get_user_by(string $field, string $value): ?object { return null; }
-function get_option(string $key, $default = false) { return $default; }
+function get_option(string $key, $default = false) { return $GLOBALS['testOptions'][$key] ?? $default; }
+function get_transient(string $key) { return $GLOBALS['testTransients'][$key] ?? false; }
+function set_transient(string $key, $value, int $duration): void { $GLOBALS['testTransients'][$key] = $value; }
 function current_time(string $format, bool $utc): string { return '2026-12-10 19:00:00'; }
 function user_can(int $id, string $capability): bool { return $id === 4 && $capability === 'manage_options'; }
 
@@ -80,13 +83,13 @@ $wpdb = new CallerDatabase();
 $create = new ReflectionMethod(CM_FIDO_Terminal_Callers::class, 'createApplication');
 $_POST = ['full_name' => 'New Caller', 'login' => 'firstcaller', 'password' => 'valid-test-passphrase',
     'email' => 'caller@example.org', 'postal_code' => '80012', 'qth' => 'Aurora'];
-verify($create->invoke(null) === '', 'A caller without a callsign or Home BBS can apply');
+verify($create->invoke(null, $_POST) === '', 'A caller without a callsign or Home BBS can apply');
 $row = $wpdb->identities[1];
 verify($row->callsign === '' && $row->home_bbs === '' && $row->caller_state === 'pending'
     && $row->approved === 0 && password_verify($_POST['password'], $row->caller_password_hash),
     'Application creates a pending packet identity with a password hash and no WordPress user');
 $_POST['callsign'] = 'N0CLA';
-verify($create->invoke(null) !== '' && count($wpdb->identities) === 1,
+verify($create->invoke(null, $_POST) !== '' && count($wpdb->identities) === 1,
     'An existing WordPress packet claim cannot be used in a terminal application');
 $login = CM_FIDO_Packet_Terminal_Auth::authenticate('firstcaller', 'valid-test-passphrase', 'test');
 verify(($login['terminal_caller'] ?? false) && $login['packet_id'] === 1 && $login['user_id'] === 0,
@@ -96,6 +99,38 @@ verify(CM_FIDO_Packet_Terminal_Auth::authenticate('firstcaller', 'wrong-password
 verify(CM_FIDO_Messages::mailbox_owner(0, 1) === null
     && CM_FIDO_Messages::mailbox_owner(0, 1, true) === ['user_id' => 0, 'packet_id' => 1],
     'Pending allowance is explicit and returns only the caller’s own FidoNet mailbox');
+
+$testOptions['cm_fido_terminal_applications'] = true;
+$signup = new CM_FIDO_Packet_Terminal_Session(
+    ['node' => 'TEST', 'bbs' => 'TEST', 'welcome' => ''], true, '192.0.2.10', false, false, '', 0, 'telnet'
+);
+verify(str_contains($signup->output, 'Enter NEW'), 'Enabled Telnet signup is advertised at login');
+$signup->output = '';
+$signup->receive("\xff\xfd\x01NEW\rTerminal Caller\rsecondcaller\rinvalid\r");
+verify(str_contains($signup->output, 'Full name: ') && str_contains($signup->output, 'Invalid entry.')
+    && str_ends_with($signup->output, 'Email: '), 'NEW collects details at the terminal and retries invalid fields');
+$secret = 'never-echo-this-password';
+$signup->output = '';
+$signup->receive("second@example.org\r80012\rAurora\r\r\r{$secret}\rmismatch-password\r");
+verify(!str_contains($signup->output, $secret) && !str_contains($signup->output, 'mismatch-password')
+    && str_contains($signup->output, 'Passwords did not match') && count($wpdb->identities) === 1,
+    'Password entry and confirmation stay hidden, and a mismatch creates no identity');
+$signup->receive("{$secret}\r{$secret}\r");
+$registered = $wpdb->identities[2];
+verify($registered->caller_state === 'pending' && $registered->approved === 0 && $registered->wordpress_user_id === 0
+    && $registered->caller_email === 'second@example.org' && $registered->caller_requested_call === ''
+    && password_verify($secret, $registered->caller_password_hash) && !str_contains($signup->output, $secret),
+    'Terminal signup saves a pending packet identity with optional fields blank and a hashed password');
+$signup->output = '';
+$signup->receive("secondcaller\r{$secret}\rSTATUS\r");
+verify(!str_contains($signup->output, $secret) && str_contains(strtolower($signup->output), 'pending'),
+    'New terminal caller can sign in immediately and see pending status');
+$cancel = new CM_FIDO_Packet_Terminal_Session(['node' => 'TEST', 'bbs' => 'TEST'], true, '192.0.2.11');
+$cancel->receive("NEW\rCancelled Caller\r/ABORT\r");
+verify(count($wpdb->identities) === 2 && str_ends_with($cancel->output, 'Login: '), 'Cancelling signup leaves no account');
+$testTransients['cm_fido_caller_apply_' . hash('sha256', '192.0.2.10')] = 8;
+verify(str_contains(CM_FIDO_Terminal_Callers::submitApplication([], '192.0.2.10'), 'Too many application attempts'),
+    'Terminal and HTTPS applications share the source rate limit');
 
 $session = new CM_FIDO_Packet_Terminal_Session(['node' => 'TEST', 'bbs' => 'TEST']);
 foreach (['packetId' => 1, 'terminalCaller' => true, 'loginStage' => ''] as $property => $value) {
