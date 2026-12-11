@@ -6,7 +6,11 @@ defined('ABSPATH') || exit;
 final class CM_FIDO_Door_Settings
 {
     public const OPTION = 'cm_fido_door_settings';
+    public const INSTALL = '/opt/cm-fido/doors';
+    public const STATE = '/var/lib/cm-fido-doors';
     private const PAGE = 'cm-fido-doors';
+    private const USURPER = 'usurper-reborn';
+    private const MODES = ['both' => 'ANSI and text', 'ansi' => 'ANSI only', 'text' => 'Text only'];
     private static ?array $workerSettings = null;
 
     public static function init(): void
@@ -34,12 +38,56 @@ final class CM_FIDO_Door_Settings
     private static function normalize($saved): array
     {
         $saved = (array) $saved;
-        return [
-            'enabled' => !empty($saved['enabled']),
-            'ansi' => !isset($saved['ansi']) || !empty($saved['ansi']),
-            'text' => !isset($saved['text']) || !empty($saved['text']),
-            'minutes' => max(1, min(120, (int) ($saved['minutes'] ?? 30))),
-        ];
+        if (!array_key_exists('doors', $saved)) {
+            $ansi = !isset($saved['ansi']) || !empty($saved['ansi']);
+            $text = !isset($saved['text']) || !empty($saved['text']);
+            return [self::USURPER => [
+                'title' => 'Usurper Reborn',
+                'enabled' => !empty($saved['enabled']) && ($ansi || $text),
+                'mode' => $ansi && $text ? 'both' : ($ansi ? 'ansi' : ($text ? 'text' : 'both')),
+                'minutes' => max(1, min(120, (int) ($saved['minutes'] ?? 30))),
+                'driver' => 'usurper',
+                'program' => 'usurper-reborn/UsurperReborn',
+                'encoding' => 'CP437',
+                'arguments' => [],
+            ]];
+        }
+
+        $doors = [];
+        foreach ((array) $saved['doors'] as $id => $door) {
+            if (is_string($id) && preg_match('/^(?:usurper-reborn|door-[a-f0-9]{16})$/D', $id) && is_array($door)) {
+                $valid = self::validate($door);
+                if ($valid !== null) {
+                    $doors[$id] = $valid;
+                }
+            }
+        }
+        return $doors;
+    }
+
+    private static function validate(array $door): ?array
+    {
+        $title = is_string($door['title'] ?? null) ? trim($door['title']) : '';
+        $program = is_string($door['program'] ?? null) ? trim($door['program']) : '';
+        $mode = $door['mode'] ?? '';
+        $driver = $door['driver'] ?? '';
+        $encoding = $driver === 'usurper' ? 'CP437' : ($door['encoding'] ?? '');
+        $arguments = $driver === 'usurper' ? [] : ($door['arguments'] ?? null);
+        $minutes = filter_var($door['minutes'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 120]]);
+        if ($title === '' || strlen($title) > 80 || preg_match('/[\x00-\x1f\x7f]/', $title)
+            || strlen($program) > 255 || !preg_match('~^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*(?:/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)+$~D', $program)
+            || !is_string($mode) || !isset(self::MODES[$mode]) || !in_array($driver, ['usurper', 'stdio'], true)
+            || !in_array($encoding, ['CP437', 'UTF8'], true) || $minutes === false
+            || !is_array($arguments) || count($arguments) > 24 || array_values($arguments) !== $arguments) {
+            return null;
+        }
+        foreach ($arguments as $argument) {
+            if (!is_string($argument) || strlen($argument) > 512 || preg_match('/[\x00-\x1f\x7f]/', $argument)) {
+                return null;
+            }
+        }
+        return ['title' => $title, 'program' => $program, 'mode' => $mode, 'driver' => $driver, 'encoding' => $encoding,
+            'arguments' => $arguments, 'minutes' => $minutes, 'enabled' => !empty($door['enabled'])];
     }
 
     public static function render(): void
@@ -47,20 +95,56 @@ final class CM_FIDO_Door_Settings
         if (!current_user_can('manage_options')) {
             return;
         }
-        $settings = self::settings();
-        echo '<div class="wrap"><h1>Door Settings</h1><h2>Usurper Reborn</h2>';
-        echo '<p>Available to approved Telnet and SSH callers when enabled.</p>';
+        echo '<div class="wrap"><h1>Door Settings</h1>';
+        echo '<p>Enabled doors are available to approved Telnet and SSH callers. Install programs under <code>'
+            . esc_html(self::INSTALL) . '</code> on the server.</p>';
+        foreach (self::settings() as $id => $door) {
+            self::renderCard($id, $door);
+        }
+        self::renderCard('', [
+            'title' => '', 'enabled' => false, 'mode' => 'both', 'driver' => 'stdio',
+            'encoding' => 'CP437', 'program' => '', 'arguments' => ['{dropfile}'], 'minutes' => 30,
+        ]);
+        echo '</div>';
+    }
+
+    private static function renderCard(string $id, array $door): void
+    {
+        $heading = $id === '' ? 'Add Door' : $door['title'] . ($door['enabled'] ? ' (Enabled)' : ' (Disabled)');
+        echo '<details class="card" style="max-width:680px"><summary><strong>' . esc_html($heading) . '</strong></summary>';
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
         wp_nonce_field('cm_fido_save_doors');
         echo '<input type="hidden" name="action" value="cm_fido_save_doors">';
-        foreach (['enabled' => 'Enable Usurper Reborn', 'ansi' => 'Allow ANSI', 'text' => 'Allow plain text'] as $key => $label) {
-            echo '<p><label><input type="checkbox" name="' . esc_attr($key) . '" value="1"'
-                . checked($settings[$key], true, false) . '> ' . esc_html($label) . '</label></p>';
+        echo '<input type="hidden" name="id" value="' . esc_attr($id) . '">';
+        echo '<p><label><input type="checkbox" name="enabled" value="1"' . checked($door['enabled'], true, false)
+            . '> Enabled</label></p>';
+        echo '<p><label>Display name<br><input class="regular-text" name="title" maxlength="80" required value="'
+            . esc_attr($door['title']) . '"></label></p>';
+        echo '<p><label>Executable path relative to the doors directory<br><input class="regular-text" name="program"'
+            . ' maxlength="255" required value="' . esc_attr($door['program']) . '"></label></p>';
+        foreach ([
+            'driver' => ['Launcher', ['usurper' => 'Usurper Reborn', 'stdio' => 'Standard I/O with DOOR32.SYS']],
+            'mode' => ['Terminal mode', self::MODES],
+            'encoding' => ['Standard I/O encoding', ['CP437' => 'CP437', 'UTF8' => 'UTF-8']],
+        ] as $key => [$label, $choices]) {
+            echo '<p><label>' . esc_html($label) . ' <select name="' . esc_attr($key) . '">';
+            foreach ($choices as $value => $choice) {
+                echo '<option value="' . esc_attr($value) . '"' . selected($door[$key], $value, false) . '>'
+                    . esc_html($choice) . '</option>';
+            }
+            echo '</select></label></p>';
         }
         echo '<p><label>Time limit in minutes <input type="number" name="minutes" min="1" max="120" required value="'
-            . esc_attr((string) $settings['minutes']) . '"></label></p>';
-        submit_button();
-        echo '</form></div>';
+            . esc_attr((string) $door['minutes']) . '"></label></p>';
+        echo '<p><label>Standard I/O arguments, as a JSON array<br><textarea class="large-text code" name="arguments" rows="2">'
+            . esc_textarea((string) wp_json_encode($door['arguments'])) . '</textarea></label></p>';
+        echo '<p>Available placeholders are <code>{dropfile}</code>, <code>{state}</code>, and <code>{mode}</code>. '
+            . 'The Usurper launcher supplies its own arguments and uses CP437.</p>';
+        submit_button($id === '' ? 'Add Door' : 'Save Door', 'primary', 'save', false);
+        if ($id !== '') {
+            echo ' <button type="submit" class="button" name="remove" value="1" formnovalidate>Remove Door</button>';
+        }
+        echo '</form></details>';
     }
 
     public static function save(): void
@@ -69,16 +153,24 @@ final class CM_FIDO_Door_Settings
             wp_die('Door Settings require administrator access.', '', ['response' => 403]);
         }
         check_admin_referer('cm_fido_save_doors');
-        $minutes = filter_var($_POST['minutes'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 120]]);
-        if ($minutes === false) {
-            wp_die('Enter a time limit from 1 to 120 minutes.', '', ['response' => 400, 'back_link' => true]);
+        $post = wp_unslash($_POST);
+        $doors = self::normalize(get_option(self::OPTION, []));
+        $id = is_string($post['id'] ?? null) ? $post['id'] : '';
+        if ($id !== '' && !isset($doors[$id])) {
+            wp_die('This door no longer exists.', '', ['response' => 404, 'back_link' => true]);
         }
-        update_option(self::OPTION, self::normalize([
-            'enabled' => ($_POST['enabled'] ?? '') === '1',
-            'ansi' => ($_POST['ansi'] ?? '') === '1',
-            'text' => ($_POST['text'] ?? '') === '1',
-            'minutes' => $minutes,
-        ]), false);
+        if ($id !== '' && isset($post['remove'])) {
+            unset($doors[$id]);
+        } else {
+            $post['arguments'] = is_string($post['arguments'] ?? null) ? json_decode($post['arguments']) : null;
+            $door = self::validate($post);
+            if ($door === null) {
+                wp_die('Check the door name, relative executable path, options, time limit, and JSON arguments.',
+                    '', ['response' => 400, 'back_link' => true]);
+            }
+            $doors[$id === '' ? 'door-' . bin2hex(random_bytes(8)) : $id] = $door;
+        }
+        update_option(self::OPTION, ['doors' => $doors], false);
         wp_safe_redirect(admin_url('admin.php?page=' . self::PAGE));
         exit;
     }

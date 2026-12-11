@@ -361,6 +361,36 @@ For a routed Chat peer, put one of these forms under **Chat link peers**. Use th
 
 Enable a MAP for the first hop named after `VIA`, `NETROM`, or `DIGI`. A direct peer continues to use an enabled MAP for its own Chat callsign. Connect scripts support `C`, `CONNECT`, and `CHAT` and use the remote connect response to advance. Each peer needs a distinct on-wire AX.25 source callsign for dispatch. Keep peer links arranged as a tree. Save the settings and restart AX/IP to load the routes.
 
+### Terminal door catalog
+
+Use **CM-FidoPacket → Door Settings** to add a door or expand an existing
+card to edit, disable, or remove it. Each door has a display name, time limit,
+and one terminal mode: **ANSI only**, **Text only**, or **ANSI and text**.
+Removing a card removes it from the terminal menu and keeps the game's saved
+data. An empty catalog stays empty. Existing Usurper settings become the
+first card and retain the existing game database.
+
+For additional games, install a native program or a launcher for a standard-I/O
+game in its own subdirectory under `/opt/cm-fido/doors`. The executable and
+its parent directories must be root-owned and must not be writable by the
+group or other users. The launcher's working directory is the executable's
+directory. Fido passes the configured arguments directly to the program
+without shell expansion. Choose a program that accepts piped terminal input
+and output and handles its own prompts and input echo.
+
+In the door card, select **Standard I/O with DOOR32.SYS** and set the program
+path relative to the installation directory, for example `mygame/play`.
+Set the game's encoding and JSON argument array. For example,
+`["--dropfile", "{dropfile}", "--data", "{state}", "--display", "{mode}"]`
+passes the private DOOR32.SYS path, the door's private state directory, and
+`ansi` or `text`. Use the options accepted by the installed program.
+Fido creates new per-door directories under `/var/lib/cm-fido-doors`.
+Make that parent writable by the Telnet worker.
+
+```bash
+sudo install -d -o www-data -g www-data -m 0750 /var/lib/cm-fido-doors
+```
+
 ### Usurper Reborn door
 
 Unpack the upstream Linux release so the executable is
@@ -387,8 +417,7 @@ settings for new door launches. After deploying the plugin code, restart
 `cm-fido-telnet.service` once. The launcher accepts approved Telnet and SSH
 callers and passes stable account-derived handles such as `wp-42` or
 `packet-42`. Game passwords, email addresses, and real names are omitted.
-The session drop file is generated per active door slot. The launcher uses
-the fixed installed binary and grants ordinary player access.
+The session drop file is generated per active door slot. The Usurper launcher supplies its own arguments and grants ordinary player access.
 
 Usurper can also offer an in-game connection to an external online server.
 Use Usurper's SysOp Console against the **live game database** to disable

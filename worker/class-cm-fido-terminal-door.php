@@ -1,34 +1,59 @@
 <?php
 declare(strict_types=1);
 
-/** One Usurper process and its per-call drop file. */
-final class CM_FIDO_Usurper_Door
+/** One native BBS door process and its per-call drop file. */
+final class CM_FIDO_Terminal_Door
 {
-    public const TITLE = 'Usurper Reborn';
-    private const INSTALL = '/opt/cm-fido/doors/usurper-reborn';
-    private const STATE = '/var/lib/cm-fido-doors/usurper-reborn';
     private const SLOTS = 26;
     private $process = null;
     private array $pipes = [];
     private array $locks = [];
     private string $dropFile = '';
+    private string $sessionDir = '';
     private string $input = '';
     private float $deadline;
     private bool $finished = false;
     private bool $afterCr = false;
     private string $notice = '';
 
-    public static function start(int $userId, int $packetId, bool $ansi, int $minutes): self
+    public static function start(string $id, array $door, int $userId, int $packetId, bool $ansi): self
     {
-        return new self($userId, $packetId, $ansi, $minutes, self::INSTALL, self::STATE);
+        $root = CM_FIDO_Door_Settings::INSTALL;
+        $program = $root . '/' . $door['program'];
+        $resolved = realpath($program);
+        if ($resolved === false || $resolved !== $program || !self::trustedProgram($resolved, $root)) {
+            throw new RuntimeException('The door executable must be installed in a root-owned doors directory.');
+        }
+        $parent = CM_FIDO_Door_Settings::STATE;
+        $state = $parent . '/' . $id;
+        if (realpath($parent) !== $parent || (!is_dir($state) && !@mkdir($state, 0700) && !is_dir($state))
+            || realpath($state) !== $state) {
+            throw new RuntimeException('The door state directory is unavailable. Contact the sysop.');
+        }
+        return new self($userId, $packetId, $ansi, $door, $program, $state);
     }
 
-    private function __construct(int $userId, int $packetId, bool $ansi, int $minutes, string $install, string $state)
+    private static function trustedProgram(string $path, string $root): bool
     {
-        $binary = $install . '/UsurperReborn';
-        if (!function_exists('proc_open') || !is_file($binary) || !is_executable($binary) || !is_writable($state)) {
-            throw new RuntimeException('Usurper Reborn is not available. Contact the sysop.');
+        if (!str_starts_with($path, $root . '/') || !is_file($path) || !is_executable($path)) {
+            return false;
         }
+        while ($path !== '/') {
+            $stat = @stat($path);
+            if (!$stat || $stat['uid'] !== 0 || ($stat['mode'] & 0022) !== 0) {
+                return false;
+            }
+            $path = dirname($path);
+        }
+        return true;
+    }
+
+    private function __construct(int $userId, int $packetId, bool $ansi, array $door, string $binary, string $state)
+    {
+        if (!function_exists('proc_open') || !is_executable($binary) || !is_writable($state)) {
+            throw new RuntimeException('This door is unavailable. Contact the sysop.');
+        }
+        $minutes = $door['minutes'];
         $identity = self::identity($userId, $packetId);
         try {
             if (!$this->lock($state . '/' . $identity[1] . '.lock')) {
@@ -42,11 +67,12 @@ final class CM_FIDO_Usurper_Door
             if ($slot > self::SLOTS) {
                 throw new RuntimeException('All door slots are busy.');
             }
-            $this->dropFile = $state . '/node-' . $slot . '.door32.sys';
-            // The state directory is private. Replace any drop file left by an earlier worker.
-            if (file_exists($this->dropFile) && !@unlink($this->dropFile)) {
+            $directory = $state . '/node-' . $slot . '-' . bin2hex(random_bytes(8));
+            if (!@mkdir($directory, 0700)) {
                 throw new RuntimeException('Could not prepare the door session.');
             }
+            $this->sessionDir = $directory;
+            $this->dropFile = $directory . '/door32.sys';
             $drop = @fopen($this->dropFile, 'xb');
             if ($drop === false) {
                 throw new RuntimeException('Could not prepare the door session.');
@@ -58,14 +84,20 @@ final class CM_FIDO_Usurper_Door
                 throw new RuntimeException('Could not prepare the door session.');
             }
 
-            $command = [$binary, '--door32', $this->dropFile, '--stdio', '--db', $state . '/usurper_online.db'];
-            if (!$ansi) {
-                $command[] = '--screen-reader';
+            if ($door['driver'] === 'usurper') {
+                $arguments = ['--door32', $this->dropFile, '--stdio', '--db', $state . '/usurper_online.db'];
+                if (!$ansi) {
+                    $arguments[] = '--screen-reader';
+                }
+            } else {
+                $tokens = ['{dropfile}' => $this->dropFile, '{state}' => $state, '{mode}' => $ansi ? 'ansi' : 'text'];
+                $arguments = array_map(static fn(string $arg): string => strtr($arg, $tokens), $door['arguments']);
             }
-            $this->process = @proc_open($command, [['pipe', 'r'], ['pipe', 'w'], ['file', '/dev/null', 'w']],
-                $this->pipes, $install, ['HOME' => $state, 'PATH' => '/usr/bin:/bin', 'LANG' => 'C.UTF-8']);
+            $this->process = @proc_open(array_merge([$binary], $arguments),
+                [['pipe', 'r'], ['pipe', 'w'], ['file', '/dev/null', 'w']],
+                $this->pipes, dirname($binary), ['HOME' => $state, 'PATH' => '/usr/bin:/bin', 'LANG' => 'C.UTF-8']);
             if (!is_resource($this->process)) {
-                throw new RuntimeException('Could not start Usurper Reborn.');
+                throw new RuntimeException('Could not start the door.');
             }
             foreach ($this->pipes as $pipe) {
                 stream_set_blocking($pipe, false);
@@ -149,7 +181,7 @@ final class CM_FIDO_Usurper_Door
             $status = proc_get_status($this->process);
             if (!$status['running']) {
                 if ($status['exitcode'] > 0 || $status['signaled']) {
-                    $this->notice = 'Usurper Reborn exited unexpectedly. Contact the sysop.';
+                    $this->notice = 'The door exited unexpectedly. Contact the sysop.';
                 }
                 $this->close();
             }
@@ -184,6 +216,10 @@ final class CM_FIDO_Usurper_Door
         if ($this->dropFile !== '') {
             @unlink($this->dropFile);
             $this->dropFile = '';
+        }
+        if ($this->sessionDir !== '') {
+            @rmdir($this->sessionDir);
+            $this->sessionDir = '';
         }
         foreach ($this->locks as $lock) {
             fclose($lock);

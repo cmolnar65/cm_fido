@@ -5,7 +5,54 @@ require_once __DIR__ . '/terminal_display_regression.php';
 define('ABSPATH', __DIR__);
 require_once __DIR__ . '/../includes/class-cm-fido-door-settings.php';
 
-CM_FIDO_Door_Settings::reload(['enabled' => true]);
+final class DoorSettingsRedirect extends RuntimeException {}
+function current_user_can(string $capability): bool { return $capability === 'manage_options'; }
+function check_admin_referer(string $action): void
+{
+    if ($action !== 'cm_fido_save_doors' || ($_POST['_wpnonce'] ?? '') !== 'test-nonce') {
+        throw new RuntimeException('Invalid nonce.');
+    }
+}
+function wp_unslash(array $value): array { return $value; }
+function get_option(string $key, $default = false)
+{
+    return $GLOBALS['doorTestOptions'][$key] ?? $default;
+}
+function update_option(string $key, $value, bool $autoload): void { $GLOBALS['doorTestOptions'][$key] = $value; }
+function admin_url(string $path): string { return 'https://example.test/wp-admin/' . $path; }
+function wp_safe_redirect(string $url): void { throw new DoorSettingsRedirect($url); }
+function wp_die(string $message, string $title = '', array $options = []): void { throw new RuntimeException($message); }
+
+$storeDoor = static function (array $post): void {
+    $_POST = $post + ['_wpnonce' => 'test-nonce'];
+    try {
+        CM_FIDO_Door_Settings::save();
+    } catch (DoorSettingsRedirect $exit) {
+        check(str_ends_with($exit->getMessage(), '?page=cm-fido-doors'), 'Door changes return to Door Settings');
+    } finally {
+        $_POST = [];
+    }
+};
+$option = CM_FIDO_Door_Settings::OPTION;
+$doorTestOptions[$option] = ['enabled' => true, 'minutes' => 45];
+$storeDoor(['id' => '', 'title' => 'Example', 'mode' => 'text', 'minutes' => '30', 'driver' => 'stdio',
+    'program' => 'example/play', 'encoding' => 'UTF8', 'arguments' => '["{dropfile}"]', 'enabled' => '1']);
+$created = array_keys($doorTestOptions[$option]['doors'])[1];
+check($doorTestOptions[$option]['doors']['usurper-reborn']['minutes'] === 45
+    && $doorTestOptions[$option]['doors'][$created]['title'] === 'Example',
+    'Adding a door retains the migrated Usurper card');
+$storeDoor(['id' => $created, 'title' => 'Updated title', 'mode' => 'ansi', 'minutes' => '10', 'driver' => 'stdio',
+    'program' => 'example/play', 'encoding' => 'CP437', 'arguments' => '[]']);
+check(count($doorTestOptions[$option]['doors']) === 2 && $doorTestOptions[$option]['doors'][$created]['mode'] === 'ansi'
+    && !$doorTestOptions[$option]['doors'][$created]['enabled'], 'Editing a card preserves its ID and can disable it');
+$storeDoor(['id' => 'usurper-reborn', 'remove' => '1']);
+$storeDoor(['id' => $created, 'remove' => '1']);
+check($doorTestOptions[$option] === ['doors' => []], 'Removal persists an empty catalog');
+
+CM_FIDO_Door_Settings::reload(['enabled' => true, 'minutes' => 43]);
+$preset = CM_FIDO_Door_Settings::settings()['usurper-reborn'];
+check($preset['enabled'] && $preset['minutes'] === 43 && $preset['mode'] === 'both'
+    && $preset['program'] === 'usurper-reborn/UsurperReborn', 'The legacy option migrates to the default Usurper card');
 $doors = new CM_FIDO_Packet_Terminal_Session($station, true, '', false, false, '', 0, 'telnet');
 $doors->receive("test\rpassword\rDISPLAY ASCII\rDOORS\r");
 check(str_contains($doors->output, 'DOORS> ') && str_contains($doors->output, '1  Usurper Reborn'),
@@ -25,6 +72,32 @@ $doors->receive("NODE\r");
 check(str_contains($doors->output, 'Logout'), 'Leaving Doors restores the Node menu');
 $browser = new CM_FIDO_Packet_Terminal_Session($station, false, '', false, false, '', 1, 'web');
 check(!str_contains($browser->output, 'Doors'), 'Browser callers do not get the native door launcher');
+
+$generic = ['title' => 'Dungeon Test', 'driver' => 'stdio', 'arguments' => ['--drop={dropfile}', '{mode}', '{state}'],
+    'program' => 'dungeon/game', 'encoding' => 'UTF8', 'mode' => 'text', 'enabled' => true, 'minutes' => 8];
+$id = 'door-0123456789abcdef';
+CM_FIDO_Door_Settings::reload(['doors' => [$id => $generic, 'usurper-reborn' => $preset]]);
+$doors->output = '';
+$doors->receive("DISPLAY ASCII\rDOORS\r");
+check(str_contains($doors->output, '1  Dungeon Test') && str_contains($doors->output, '2  Usurper Reborn'),
+    'A plain caller sees all enabled doors that accept text');
+$doors->output = '';
+$doors->receive("DISPLAY UTF8\r");
+check(!str_contains($doors->output, 'Dungeon Test') && str_contains($doors->output, '1 Usurper Reborn'),
+    'ANSI callers only see doors that accept ANSI');
+$doors->output = '';
+CM_FIDO_Door_Settings::reload(['doors' => [$id => $generic]]);
+$doors->receive("1");
+check(str_contains($doors->output, 'This door is unavailable.'), 'A stale menu selection does not launch a replacement door');
+$doors->receive("NODE\r");
+CM_FIDO_Door_Settings::reload(['doors' => []]);
+check(CM_FIDO_Door_Settings::settings() === [], 'Deleting every door does not restore Usurper');
+$invalid = array_replace($generic, ['program' => '../bin/sh']);
+CM_FIDO_Door_Settings::reload(['doors' => [$id => $invalid]]);
+check(CM_FIDO_Door_Settings::settings() === [], 'A program path cannot leave the installation directory');
+CM_FIDO_Door_Settings::reload(['doors' => [$id => $generic]]);
+check(CM_FIDO_Door_Settings::settings() == [$id => $generic],
+    'The catalog can contain a generic door without Usurper');
 
 $doors->receive("\xff\xfd\x01DISPLAY ASCII\r");
 $observe = new ReflectionMethod(CM_FIDO_Packet_Terminal_Session::class, 'observeDoorPrompt');
@@ -60,26 +133,31 @@ mkdir($path, 0700);
 file_put_contents($path . '/UsurperReborn', <<<'SH'
 #!/bin/sh
 printf 'started:%s\n' "$6"
+printf 'argument:%s\n' "$9"
+if [ -n "$7" ]; then test -f "$7" && printf 'drop:%s\n' "${7##*/}"; fi
 printf 'art:\304\377\n'
 IFS= read -r line
 printf 'input:%s\n' "$line"
 SH);
 chmod($path . '/UsurperReborn', 0700);
-$make = static function (int $wp, int $packet, bool $ansi) use ($path): CM_FIDO_Usurper_Door {
-    $type = new ReflectionClass(CM_FIDO_Usurper_Door::class);
+$make = static function (int $wp, int $packet, bool $ansi, array $options = []) use ($path): CM_FIDO_Terminal_Door {
+    $type = new ReflectionClass(CM_FIDO_Terminal_Door::class);
     $door = $type->newInstanceWithoutConstructor();
-    $type->getConstructor()->invoke($door, $wp, $packet, $ansi, 1, $path, $path);
+    $type->getConstructor()->invoke($door, $wp, $packet, $ansi, $options + ['driver' => 'usurper', 'minutes' => 1],
+        $path . '/UsurperReborn', $path);
     return $door;
 };
 $first = $second = null;
 try {
     $first = $make(12, 0, false);
     $second = $make(0, 12, true);
-    $drop1 = explode("\r\n", file_get_contents($path . '/node-1.door32.sys'));
-    $drop2 = explode("\r\n", file_get_contents($path . '/node-2.door32.sys'));
+    [$file1] = glob($path . '/node-1-*/door32.sys');
+    [$file2] = glob($path . '/node-2-*/door32.sys');
+    $drop1 = explode("\r\n", file_get_contents($file1));
+    $drop2 = explode("\r\n", file_get_contents($file2));
     check($drop1 === ['0', '0', '0', 'Fido For WordPress', '24', 'wp-12', 'wp-12', '10', '1', '0', '1', '']
         && $drop2[4] === '23' && $drop2[6] === 'packet-12' && $drop2[9] === '1' && $drop2[10] === '2'
-        && (fileperms($path . '/node-1.door32.sys') & 0777) === 0600,
+        && (fileperms($file1) & 0777) === 0600,
         'Each caller gets a private 11-line drop file and a unique persistent identity and slot');
     try {
         $duplicate = $make(12, 0, true);
@@ -106,12 +184,25 @@ try {
         && str_contains($doors->output, "art:─\u{00a0}\r\n")
         && str_contains($doors->output, "input:q\r\n") && str_ends_with($doors->output, 'DOORS> '),
         'The terminal relays input and output, filters Telnet negotiation, and returns to Doors');
-    check(!is_file($path . '/node-1.door32.sys') && is_file($path . '/node-2.door32.sys'),
+    check(!is_file($file1) && is_file($file2),
         'Normal exit removes only the finished session drop file');
     $doorProperty->setValue($doors, $second);
     $doors->end();
-    check($second->finished() && !is_file($path . '/node-2.door32.sys'),
+    check($second->finished() && !is_file($file2),
         'Ending the terminal session stops its child and removes the drop file');
+    $third = $make(12, 0, true, ['driver' => 'stdio', 'arguments' => [
+        'one', 'two', 'three', 'four', 'five', '{mode}', '{dropfile}', '{state}', '; false',
+    ]]);
+    $third->input("q\n");
+    $out = '';
+    $deadline = microtime(true) + 3;
+    while (!$third->finished() && microtime(true) < $deadline) {
+        $out .= $third->tick(true);
+        usleep(10000);
+    }
+    $third->close();
+    check(str_contains($out, "started:ansi\n") && str_contains($out, "drop:door32.sys\n")
+        && str_contains($out, "argument:; false\n"), 'A standard I/O door runs with its configured argument vector and mode token');
 } finally {
     $first?->close();
     $second?->close();
