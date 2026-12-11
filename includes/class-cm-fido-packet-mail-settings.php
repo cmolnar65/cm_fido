@@ -12,6 +12,8 @@ require_once __DIR__ . '/class-cm-fido-kiss-port-settings.php';
 /**
  * Stores the first packet-mail configuration page without changing BinkP.
  */
+require_once __DIR__ . '/class-cm-fido-telnet-login-screen.php';
+
 final class CM_FIDO_Packet_Mail_Settings
 {
     const OPTION_NAME = 'cm_fido_packet_mail_config';
@@ -135,6 +137,7 @@ final class CM_FIDO_Packet_Mail_Settings
                 'maxsessions' => 10,
                 'close_on_disconnect' => 1,
                 'web_terminal' => 0,
+                'ansi_login' => ['enabled' => 0, 'artwork' => '', 'positions' => []],
             ],
         ];
     }
@@ -940,7 +943,42 @@ final class CM_FIDO_Packet_Mail_Settings
                 add_settings_error(self::OPTION_NAME, 'invalid_cmspass', __('CMSPASS must be a single line of up to 255 bytes. The previous value was kept.', 'cm-fido'));
             }
         }
+        if (isset($input['ansi_login']) && is_array($input['ansi_login'])) {
+            $port['ansi_login'] = self::sanitize_ansi_login($input['ansi_login'], (array) ($port['ansi_login'] ?? []));
+        }
         return $port;
+    }
+
+    private static function sanitize_ansi_login(array $input, array $saved): array
+    {
+        $positions = CM_FIDO_Telnet_Login_Screen::positions((array) ($input['positions'] ?? []));
+        if ($positions === null) {
+            add_settings_error(self::OPTION_NAME, 'invalid_ansi_login_positions',
+                __('Invalid ANSI login coordinates. Put the NEW hint on its own row. The previous layout was kept.', 'cm-fido'));
+        } else {
+            $saved['positions'] = $positions;
+        }
+        $upload = $_FILES['cm_fido_ansi_login_art'] ?? null;
+        if (self::checkbox_value($input['remove'] ?? null)) {
+            $saved['artwork'] = '';
+        } elseif (is_array($upload) && ($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $path = $upload['tmp_name'] ?? '';
+            $file = ($upload['error'] ?? null) === UPLOAD_ERR_OK && is_string($path) && is_uploaded_file($path)
+                ? file_get_contents($path, false, null, 0, CM_FIDO_Telnet_Login_Screen::MAX_BYTES + 1) : false;
+            $art = is_string($file) ? CM_FIDO_Telnet_Login_Screen::artwork($file) : null;
+            if ($art === null) {
+                add_settings_error(self::OPTION_NAME, 'invalid_ansi_login_art',
+                    __('Upload a CP437 ANSI file of up to 32 KiB with supported display commands. The previous artwork was kept.', 'cm-fido'));
+            } else {
+                $saved['artwork'] = base64_encode($art);
+            }
+        }
+        $saved['enabled'] = self::checkbox_value($input['enabled'] ?? null);
+        if ($saved['enabled'] && empty($saved['artwork'])) {
+            add_settings_error(self::OPTION_NAME, 'missing_ansi_login_art', __('Upload ANSI artwork before enabling the login screen.', 'cm-fido'));
+            $saved['enabled'] = 0;
+        }
+        return $saved;
     }
 
     private static function clean_text($value, int $max): string
@@ -1189,7 +1227,7 @@ final class CM_FIDO_Packet_Mail_Settings
         ?>
         <details class="postbox">
             <summary class="inside"><?php echo esc_html__('Port 2: Telnet Server', 'cm-fido'); ?></summary>
-            <form class="inside" action="options.php" method="post">
+            <form class="inside" action="options.php" method="post" enctype="multipart/form-data">
                 <?php settings_fields(self::OPTION_GROUP); ?>
                 <input type="hidden" name="<?php echo esc_attr(self::OPTION_NAME . '[settings_section]'); ?>" value="port2" />
                 <p><?php echo esc_html__('The Port 2 worker uses these settings at startup. Manage the service separately. CMS gateway operation remains deferred.', 'cm-fido'); ?></p>
@@ -1223,9 +1261,42 @@ final class CM_FIDO_Packet_Mail_Settings
                     <?php self::render_checkbox_row('Web Terminal', 'web_terminal', $port['web_terminal'], __('Enable the signed-in browser terminal. Requires an HTTPS proxy route to the local worker. Restart Port 2 after saving.', 'cm-fido'), 'port2'); ?>
                     <?php self::render_checkbox_row('CloseOnDisconnect', 'close_on_disconnect', $port['close_on_disconnect'], __('Close the terminal session when the connected node disconnects.', 'cm-fido'), 'port2'); ?>
                 </tbody></table>
+                <?php self::render_ansi_login((array) ($port['ansi_login'] ?? [])); ?>
                 <?php submit_button(__('Save Port 2', 'cm-fido')); ?>
             </form>
         </details>
+        <?php
+    }
+
+    private static function render_ansi_login(array $saved): void
+    {
+        $name = self::OPTION_NAME . '[port2][ansi_login]';
+        $positions = CM_FIDO_Telnet_Login_Screen::positions((array) ($saved['positions'] ?? [])) ?? CM_FIDO_Telnet_Login_Screen::positions([]);
+        ?>
+        <h3><?php esc_html_e('ANSI login screen', 'cm-fido'); ?></h3>
+        <p><label><input type="checkbox" name="<?php echo esc_attr($name . '[enabled]'); ?>" value="1" <?php checked(!empty($saved['enabled'])); ?> />
+            <?php esc_html_e('Show a custom login screen to compatible Telnet callers', 'cm-fido'); ?></label></p>
+        <p><label><?php esc_html_e('CP437 ANSI artwork', 'cm-fido'); ?>
+            <input type="file" name="cm_fido_ansi_login_art" accept=".ans,.ansi" /></label>
+            <?php if (!empty($saved['artwork'])) : ?>
+                <label><input type="checkbox" name="<?php echo esc_attr($name . '[remove]'); ?>" value="1" />
+                    <?php esc_html_e('Remove saved artwork', 'cm-fido'); ?></label>
+            <?php endif; ?>
+        </p>
+        <p class="description"><?php esc_html_e('Use an 80×25 screen and leave space to the right of the prompts. The NEW hint needs its own row. Login and Password may share a row. Restart Port 2 after saving.', 'cm-fido'); ?></p>
+        <table class="form-table" role="presentation"><tbody>
+            <?php foreach (CM_FIDO_Telnet_Login_Screen::POSITIONS as $key => $bounds) : ?>
+                <tr><th scope="row"><?php echo esc_html(['login' => __('Login', 'cm-fido'), 'password' => __('Password', 'cm-fido'), 'new' => __('NEW hint', 'cm-fido')][$key]); ?></th><td>
+                    <?php foreach (['row' => CM_FIDO_Telnet_Login_Screen::ROWS, 'column' => $bounds['last_column']] as $axis => $max) : ?>
+                        <label><?php echo esc_html($axis === 'row' ? __('Row', 'cm-fido') : __('Column', 'cm-fido')); ?>
+                            <input class="small-text" type="number" min="1" max="<?php echo esc_attr((string) $max); ?>"
+                                name="<?php echo esc_attr($name . '[positions][' . $key . '][' . $axis . ']'); ?>"
+                                value="<?php echo esc_attr((string) $positions[$key][$axis]); ?>" />
+                        </label>
+                    <?php endforeach; ?>
+                </td></tr>
+            <?php endforeach; ?>
+        </tbody></table>
         <?php
     }
 

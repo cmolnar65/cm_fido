@@ -132,6 +132,67 @@ $testTransients['cm_fido_caller_apply_' . hash('sha256', '192.0.2.10')] = 8;
 verify(str_contains(CM_FIDO_Terminal_Callers::submitApplication([], '192.0.2.10'), 'Too many application attempts'),
     'Terminal and HTTPS applications share the source rate limit');
 
+$art = "\x1b[36mAnything Goes\x1b[0m\r\n\xc4\xff";
+$sauce = str_pad('SAUCE00', 128, "\0");
+verify(CM_FIDO_Telnet_Login_Screen::artwork($art . "\x1a" . $sauce)
+    === str_replace("\r\n", "\n", $art), 'Artwork upload strips SAUCE and normalizes newlines');
+foreach (["\x1b]52;clipboard\x07", "\x1b[6n", "\x1b[26;1H", "\x1b[?25l"] as $control) {
+    verify(CM_FIDO_Telnet_Login_Screen::artwork('Unsafe' . $control) === null,
+        'Artwork rejects terminal controls outside the display allowlist');
+}
+verify(CM_FIDO_Telnet_Login_Screen::positions(['login' => ['row' => 23]]) === null
+    && CM_FIDO_Telnet_Login_Screen::positions(['new' => ['column' => 80]]) === null,
+    'Prompt coordinates prevent overlap and overflow');
+$artStation = ['node' => 'TEST', 'bbs' => 'TEST', 'welcome' => '', 'ansi_login' => CM_FIDO_Telnet_Login_Screen::configured([
+    'enabled' => 1, 'artwork' => base64_encode($art),
+    'positions' => ['login' => ['row' => 10, 'column' => 5], 'password' => ['row' => 12, 'column' => 7], 'new' => ['row' => 15, 'column' => 9]],
+])];
+$newTelnet = static fn() => new CM_FIDO_Packet_Terminal_Session($artStation, true, '192.0.2.12', false, false, '', 0, 'telnet');
+$ansi = $newTelnet();
+verify(!str_contains($ansi->output, 'Login:'), 'Configured login queues Telnet negotiation before the prompt');
+$negotiate = "\xff\xfd\x01\xff\xfb\x18\xff\xfa\x18\x00ANSI-BBS\xff\xf0"
+    . "\xff\xfb\x00\xff\xfd\x00\xff\xfb\x1f";
+foreach (str_split($negotiate) as $byte) {
+    $ansi->receive($byte);
+}
+verify(!str_contains($ansi->output, 'Login:') && str_contains($ansi->output, "\xff\xfa\x18\x01\xff\xf0"),
+    'After terminal-type and BINARY negotiation, the screen waits for the window dimensions');
+$ansi->receive("\xff\xfa\x1f" . pack('nn', 80, 25) . "\xff\xf0");
+verify(str_contains($ansi->output, "Anything Goes\x1b[0m\r\n\xc4\xff\xff")
+    && str_contains($ansi->output, "\x1b[15;9H\x1b[KUse NEW for a new user.")
+    && str_ends_with($ansi->output, "\x1b[10;5H\x1b[KLogin: "),
+    'ANSI art and the independently positioned NEW and Login prompts appear after negotiation');
+$ansi->output = '';
+$ansi->receive("firstcaller\rwrong-password");
+verify(str_contains($ansi->output, "\x1b[12;7H\x1b[KPassword: ") && !str_contains($ansi->output, 'wrong-password'),
+    'Password is positioned and never echoed by the server');
+$ansi->receive("\r");
+verify(str_contains($ansi->output, 'Login incorrect.') && str_ends_with($ansi->output, "\x1b[10;5H\x1b[KLogin: "),
+    'A failed password returns to the positioned login');
+$ansi->receive("NEW\r");
+verify(str_ends_with($ansi->output, 'Full name: '), 'NEW launches the in-terminal application from ANSI login');
+
+$small = $newTelnet();
+$small->receive($negotiate . "\xff\xfa\x1f" . pack('nn', 79, 24) . "\xff\xf0");
+verify(!str_contains($small->output, "\x1b") && str_ends_with($small->output, 'Login: '),
+    'A window smaller than 80 by 25 receives the plain prompt');
+$plain = $newTelnet();
+$plain->receive("\xff\xfc\x18");
+verify(!str_contains($plain->output, "\x1b") && str_ends_with($plain->output, 'Login: '),
+    'A client declining terminal type receives the plain prompt');
+$silent = $newTelnet();
+(new ReflectionProperty($silent, 'ansiLoginUntil'))->setValue($silent, microtime(true) - 1);
+$silent->tick();
+verify(!str_contains($silent->output, "\x1b") && str_ends_with($silent->output, 'Login: '),
+    'Silent terminals reach the plain prompt at the negotiation deadline');
+$early = $newTelnet();
+$early->receive("firstcaller\r");
+verify(str_contains($early->output, 'Login: ') && str_ends_with($early->output, 'Password: '),
+    'Early input gets the plain login and preserves the username');
+$radio = new CM_FIDO_Packet_Terminal_Session($artStation, false, '', true, false, '', 0, 'telnet');
+verify(!str_contains($radio->output, "\x1b") && str_ends_with($radio->output, 'Login: '),
+    'AX/IP never receives the configured artwork or negotiation delay');
+
 $session = new CM_FIDO_Packet_Terminal_Session(['node' => 'TEST', 'bbs' => 'TEST']);
 foreach (['packetId' => 1, 'terminalCaller' => true, 'loginStage' => ''] as $property => $value) {
     (new ReflectionProperty($session, $property))->setValue($session, $value);

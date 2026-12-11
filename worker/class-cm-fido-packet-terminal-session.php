@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/trait-cm-fido-terminal-mail-reader.php';
+require_once dirname(__DIR__) . '/includes/class-cm-fido-telnet-login-screen.php';
 
 /** Terminal state for one Port 2 connection. */
 final class CM_FIDO_Packet_Terminal_Session
@@ -138,6 +139,10 @@ final class CM_FIDO_Packet_Terminal_Session
     private int $columns = 80;
     private int $rows = 25;
     private bool $naws = false;
+    private bool $loginWindowKnown = false;
+    private bool $terminalTypeDeclined = false;
+    private float $ansiLoginUntil = 0.0;
+    private bool $ansiLoginActive = false;
     private bool $binaryOutput = false;
     private bool $binaryInput = false;
     private string $displayEscape = '';
@@ -188,11 +193,104 @@ final class CM_FIDO_Packet_Terminal_Session
             }
             $this->loginStage = 'username';
             if (!$bpqTerm) {
-                if (class_exists('CM_FIDO_Terminal_Callers') && CM_FIDO_Terminal_Callers::enabled()) {
-                    $this->printLine('First time here? Enter NEW at the login prompt.');
+                if ($this->displayTransport === 'telnet' && !empty($this->station['ansi_login'])) {
+                    $this->ansiLoginUntil = microtime(true) + 1.0;
+                } else {
+                    $this->plainLoginPrompt();
                 }
-                $this->output .= 'Login: ';
             }
+        }
+    }
+
+    private function terminalApplicationsOffered(): bool
+    {
+        return class_exists('CM_FIDO_Terminal_Callers') && CM_FIDO_Terminal_Callers::enabled();
+    }
+
+    private function plainLoginPrompt(): void
+    {
+        if ($this->terminalApplicationsOffered()) {
+            $this->printLine('First time here? Enter NEW at the login prompt.');
+        }
+        $this->output .= 'Login: ';
+    }
+
+    private function settleAnsiLogin(bool $inputArrived = false): void
+    {
+        if ($this->ansiLoginUntil === 0.0) {
+            return;
+        }
+        $display = $this->detectedTelnetDisplay();
+        $compatible = $display === 'UTF8' || ($display === 'CP437' && $this->binaryInput && $this->binaryOutput);
+        $finished = ($compatible && $this->loginWindowKnown)
+            || ($this->terminalType !== null && $display === 'ASCII') || $this->terminalTypeDeclined
+            || $inputArrived || microtime(true) >= $this->ansiLoginUntil;
+        if (!$finished) {
+            return;
+        }
+        $this->ansiLoginUntil = 0.0;
+        if (!$compatible || !$this->loginScreenFits()) {
+            $this->plainLoginPrompt();
+            return;
+        }
+        $this->display = $display;
+        $this->ansiLoginActive = true;
+        $this->drawAnsiLogin();
+    }
+
+    private function loginScreenFits(): bool
+    {
+        return $this->columns >= CM_FIDO_Telnet_Login_Screen::COLUMNS
+            && $this->rows >= CM_FIDO_Telnet_Login_Screen::ROWS;
+    }
+
+    private function drawAnsiLogin(bool $failed = false): void
+    {
+        $screen = $this->station['ansi_login'];
+        $art = $this->display === 'UTF8' ? self::convertDisplayText($screen['artwork'], 'CP437', 'UTF-8') : $screen['artwork'];
+        $this->output .= "\x1b[0m\x1b[2J\x1b[H" . str_replace(["\n", "\xff"], ["\r\n", "\xff\xff"], $art) . "\x1b[0m";
+        if ($failed) {
+            $rows = array_column($screen['positions'], 'row');
+            for ($row = CM_FIDO_Telnet_Login_Screen::ROWS; in_array($row, $rows, true); $row--) {
+                // Put failure feedback on the lowest row unused by prompts.
+            }
+            $this->output .= "\x1b[" . $row . ';1H' . "\x1b[KLogin incorrect.";
+        }
+        if ($this->terminalApplicationsOffered()) {
+            $this->drawAnsiLoginPrompt('new');
+        }
+        $this->drawAnsiLoginPrompt('login');
+    }
+
+    private function drawAnsiLoginPrompt(string $field): void
+    {
+        $position = $this->station['ansi_login']['positions'][$field];
+        $label = ['login' => 'Login: ', 'password' => 'Password: ', 'new' => 'Use NEW for a new user.'][$field];
+        $this->output .= sprintf("\x1b[%d;%dH\x1b[K%s", $position['row'], $position['column'], $label);
+        if ($field !== 'login') {
+            return;
+        }
+        $available = CM_FIDO_Telnet_Login_Screen::COLUMNS - $position['column'] - strlen($label);
+        $line = $this->line;
+        if ($this->display === 'UTF8') {
+            $line = wp_check_invalid_utf8($line, true);
+            if (function_exists('mb_strimwidth')) {
+                $line = mb_strimwidth($line, 0, $available, '', 'UTF-8');
+            } else {
+                preg_match_all('/\X/u', $line, $characters);
+                $line = implode('', array_slice($characters[0] ?? [], 0, $available));
+            }
+        } else {
+            $line = str_replace("\xff", "\xff\xff", substr($line, 0, $available));
+        }
+        $this->output .= $line;
+    }
+
+    private function leaveAnsiLogin(): void
+    {
+        if ($this->ansiLoginActive) {
+            $this->ansiLoginActive = false;
+            $this->output .= "\x1b[0m\x1b[2J\x1b[H";
         }
     }
 
@@ -277,6 +375,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $literalIac = $this->displayTransport === 'telnet' && $this->binaryInput
                 && $this->telnetState === 1 && $byte === "\xff";
             if (!$this->telnet || !$this->consumeTelnet(ord($byte)) || $literalIac) {
+                $this->settleAnsiLogin(true);
                 if (!$this->displayInput($byte)) {
                     $this->acceptCharacter($byte);
                 }
@@ -287,6 +386,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->closing = true;
             }
         }
+        $this->settleAnsiLogin();
         $this->flushChatInput();
     }
 
@@ -318,8 +418,12 @@ final class CM_FIDO_Packet_Terminal_Session
                         $this->output = '';
                         if ($this->loginStage === 'application') {
                             $this->applicationPrompt();
+                        } elseif ($this->ansiLoginActive) {
+                            $this->drawAnsiLoginPrompt($this->loginStage === 'password' ? 'password' : 'login');
                         } elseif ($this->loginStage !== '') {
-                            $this->output .= $this->loginStage === 'password' ? 'Password: ' : 'Login: ';
+                            if ($this->ansiLoginUntil === 0.0) {
+                                $this->output .= $this->loginStage === 'password' ? 'Password: ' : 'Login: ';
+                            }
                         } else {
                             $this->prompt();
                         }
@@ -343,6 +447,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 } elseif ($this->displayTransport === 'telnet' && $byte === 31
                     && in_array($this->negotiation, [251, 252], true)) {
                     $this->naws = $this->negotiation === 251;
+                    $this->loginWindowKnown = !$this->naws;
                 } elseif ($this->negotiation === 253 && $byte !== 3) {
                     $this->output .= "\xFF\xFC" . chr($byte);
                 } elseif ($this->negotiation === 251 && $byte === 24) {
@@ -352,6 +457,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     }
                 } elseif ($this->negotiation === 252 && $byte === 24) {
                     $this->terminalTypeRequested = false;
+                    $this->terminalTypeDeclined = true;
                 } elseif ($this->negotiation === 251) {
                     $this->output .= "\xFF\xFE" . chr($byte);
                 }
@@ -377,6 +483,15 @@ final class CM_FIDO_Packet_Terminal_Session
                     if ($this->naws && strlen($this->telnetSubnegotiation) === 5 && $this->telnetSubnegotiation[0] === "\x1f") {
                         $size = unpack('ncolumns/nrows', substr($this->telnetSubnegotiation, 1));
                         $this->resizeDisplay($size['columns'], $size['rows']);
+                        $this->loginWindowKnown = true;
+                        if ($this->ansiLoginActive && !$this->loginScreenFits()) {
+                            $this->leaveAnsiLogin();
+                            if ($this->loginStage === 'password') {
+                                $this->output .= 'Password: ';
+                            } else {
+                                $this->plainLoginPrompt();
+                            }
+                        }
                     }
                     $this->telnetSubnegotiation = '';
                 } else {
@@ -427,7 +542,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->afterCr = $byte === "\r";
             $this->flushChatInput();
             $this->ansiChatPrompt = false;
-            if ($this->telnet) {
+            if ($this->telnet && !$this->ansiLoginActive) {
                 $this->output .= "\r\n";
             } elseif ($this->displayTransport === 'ssh' && $this->telnetEcho) {
                 $this->output .= "\n";
@@ -471,6 +586,8 @@ final class CM_FIDO_Packet_Terminal_Session
                 if ($echo) {
                     if ($this->ansiChat()) {
                         $this->chatInputChanged = true;
+                    } elseif ($this->ansiLoginActive) {
+                        $this->drawAnsiLoginPrompt('login');
                     } else {
                         $this->output .= "\x08 \x08";
                     }
@@ -484,6 +601,8 @@ final class CM_FIDO_Packet_Terminal_Session
                 if ($echo) {
                     if ($this->ansiChat()) {
                         $this->chatInputChanged = true;
+                    } elseif ($this->ansiLoginActive) {
+                        $this->drawAnsiLoginPrompt('login');
                     } else {
                         $this->output .= $this->binaryOutput && $byte === "\xff" ? "\xff\xff" : $byte;
                     }
@@ -513,6 +632,7 @@ final class CM_FIDO_Packet_Terminal_Session
             if (!$this->bpqTerm && strcasecmp(trim($line), 'NEW') === 0
                 && class_exists('CM_FIDO_Terminal_Callers') && CM_FIDO_Terminal_Callers::enabled()) {
                 if ($this->telnet && !$this->packet) {
+                    $this->leaveAnsiLogin();
                     $this->loginStage = 'application';
                     $this->application = [];
                     $this->applicationField = array_key_first(CM_FIDO_Terminal_Callers::applicationFields());
@@ -526,7 +646,9 @@ final class CM_FIDO_Packet_Terminal_Session
             }
             $this->loginName = trim($line);
             $this->loginStage = 'password';
-            if (!$this->bpqTerm) {
+            if ($this->ansiLoginActive) {
+                $this->drawAnsiLoginPrompt('password');
+            } elseif (!$this->bpqTerm) {
                 $this->output .= 'Password: ';
             }
             return;
@@ -541,6 +663,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->loginFailed();
             return;
         }
+        $this->leaveAnsiLogin();
         $this->loginName = $this->loginStage = '';
         $this->userId = $account['user_id'];
         $this->packetId = $account['packet_id'];
@@ -620,6 +743,18 @@ final class CM_FIDO_Packet_Terminal_Session
     private function loginFailed(): void
     {
         $this->loginName = '';
+        if ($this->ansiLoginActive) {
+            if (++$this->loginFailures < 3) {
+                $this->loginStage = 'username';
+                $this->line = '';
+                $this->drawAnsiLogin(true);
+                return;
+            }
+            $this->leaveAnsiLogin();
+            $this->printLine('Login incorrect.');
+            $this->closing = true;
+            return;
+        }
         $this->printLine($this->telnet ? 'Login incorrect.' : "\nLogin incorrect.");
         if ($this->bpqTerm || ++$this->loginFailures >= 3) {
             $this->closing = true;
@@ -2229,6 +2364,7 @@ final class CM_FIDO_Packet_Terminal_Session
 
     public function tick(): void
     {
+        $this->settleAnsiLogin();
         if ($this->readerEscapeAt > 0 && $this->readerEscapeAt <= microtime(true) && $this->displayEscape === "\x1b") {
             $this->displayEscape = '';
             $this->readerEscapeAt = 0.0;
@@ -2399,13 +2535,17 @@ final class CM_FIDO_Packet_Terminal_Session
         if (in_array($saved, ['ASCII', 'CP437', 'UTF8'], true)) {
             $this->display = $saved;
         } elseif ($this->displayTransport === 'telnet') {
-            $type = strtoupper((string) $this->terminalType);
-            if (in_array($type, ['ANSI', 'ANSI-BBS', 'SYNCTERM', 'ICYTERM', 'ICY-TERM', 'NETRUNNER'], true)) {
-                $this->display = 'CP437';
-            } elseif (preg_match('/^(?:XTERM(?:-|$)|VT220(?:-|$))/D', $type)) {
-                $this->display = 'UTF8';
-            }
+            $this->display = $this->detectedTelnetDisplay();
         }
+    }
+
+    private function detectedTelnetDisplay(): string
+    {
+        $type = strtoupper((string) $this->terminalType);
+        if (in_array($type, ['ANSI', 'ANSI-BBS', 'SYNCTERM', 'ICYTERM', 'ICY-TERM', 'NETRUNNER'], true)) {
+            return 'CP437';
+        }
+        return preg_match('/^(?:XTERM(?:-|$)|VT220(?:-|$))/D', $type) ? 'UTF8' : 'ASCII';
     }
 
     private function effectiveDisplay(): string

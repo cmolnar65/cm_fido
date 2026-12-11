@@ -146,6 +146,12 @@ telnet 127.0.0.1 8010
 
 Use the configured address and port for the connection check. Sign in, enter `?`, then `BYE`. For BPQTermTCP use a compatible client pointed at FBBPORT. See the [Terminal User Guide](Terminal-User-Guide.md) for commands and account requirements.
 
+### Optional ANSI Telnet login
+
+In **Packet Mail → Port 2: Telnet Server → ANSI login screen**, upload a CP437 `.ANS` file up to 32 KiB, enable the screen, and save Port 2. Artwork is stored with the WordPress settings and survives plugin upgrades. Use an 80×25 layout and leave space from each prompt column to the right edge. Set the one-based row and column of **Login**, **Password**, and the **NEW hint**. Login and Password can share a row. Use a separate row for the NEW hint, which appears only when terminal applications are enabled.
+
+The worker allows standard ANSI graphics and cursor positioning and strips SAUCE trailers. It gives Telnet negotiation about one second to finish. A non-ANSI client, a session that cannot negotiate the required mode, or a window smaller than 80×25 gets the plain login prompt. A caller entering `NEW` proceeds to the normal in-terminal signup. Restart `cm-fido-telnet.service` after saving and reconnect to see the new screen.
+
 ### Optional SSH terminal access
 
 On a Debian-style systemd host, install OpenSSH Server and first configure `cm-fido-telnet`. Save **SSHPRT** in the Port 2 settings. Supply the operator's **public key** or an authorized-keys file. The script configures the dedicated menu-only SSH service, installs its local Port 2 bridge, and starts it. Preserve the complete key list when replacing that file. See the [SSH setup and key mapping notes](../README.md#enable-ssh-on-port-2).

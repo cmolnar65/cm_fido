@@ -269,6 +269,7 @@ try {
         'port2_mheard' => !empty($port['mheard']),
         'version' => (string) CM_FIDO_VERSION,
         'close_on_disconnect' => !empty($port['close_on_disconnect']),
+        'ansi_login' => CM_FIDO_Telnet_Login_Screen::configured((array) ($port['ansi_login'] ?? [])),
     ];
     $address = 'tcp://' . (strpos($bind, ':') === false ? $bind : '[' . $bind . ']') . ':' . $number;
     $listener = @stream_socket_server($address, $errno, $error);
