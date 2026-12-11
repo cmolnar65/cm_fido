@@ -2739,6 +2739,9 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->menu[] = ['Sysop', 'SYSOP MENU'];
         }
         $this->menu[] = ['Text commands', 'MENU OFF'];
+        if (!$this->fido && !$this->mail) {
+            $this->menu[] = ['Logout', 'BYE'];
+        }
         $this->menuIndex = 0;
         $this->drawMenu($clear);
     }

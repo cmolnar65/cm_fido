@@ -394,6 +394,16 @@ $caller->receive("SYSOP MENU\r");
 check(str_contains($caller->output, 'Sysop access required.') && !str_contains($caller->output, 'Node > Sysop'),
     'Typing the hidden menu command cannot bypass the Sysop check');
 
+foreach ([1 => 6, 9 => 7] as $user => $item) {
+    $logout = new CM_FIDO_Packet_Terminal_Session($station, false, '', false, false, '', $user, 'web');
+    check(strpos($logout->output, $item . ' Logout') > strpos($logout->output, 'Text commands')
+        && strpos($logout->output, $item . ' Logout') < strpos($logout->output, 'Arrows + Enter'),
+        'Logout is the final Node menu choice for user ' . $user);
+    $logout->output = '';
+    $logout->receive($user === 1 ? "\x1b[A\r" : (string) $item);
+    check($logout->closing && str_contains($logout->output, '73'), 'Node menu Logout closes the session for user ' . $user);
+}
+
 $wire = new CM_FIDO_Packet_Terminal_Session($station, true, '', false, false, '', 0, 'telnet');
 $wire->receive("test\rpassword\rDISPLAY UTF8\r");
 $wire->receive("\x1b[B\r");
