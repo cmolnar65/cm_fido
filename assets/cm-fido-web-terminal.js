@@ -50,6 +50,21 @@
         }
     }
 
+    function eraseCurrentLine() {
+        while (transcript.lastElementChild) {
+            const span = transcript.lastElementChild;
+            const text = span.textContent;
+            const lineBreak = text.lastIndexOf('\n');
+            if (lineBreak >= 0) {
+                span.textContent = text.slice(0, lineBreak + 1);
+                transcriptLength -= text.length - lineBreak - 1;
+                return;
+            }
+            transcriptLength -= text.length;
+            span.remove();
+        }
+    }
+
     function append(value) {
         const follow = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 32;
         const chunks = (escape + value).split(/(\x1b\[[0-9;]*[A-Za-z])/);
@@ -64,6 +79,8 @@
             } else if (chunk === '\x1b[2J') {
                 transcript.replaceChildren();
                 transcriptLength = 0;
+            } else if (chunk === '\x1b[2K') {
+                eraseCurrentLine();
             } else if (chunk === '\x1b[36m') {
                 color = 'terminal-cyan';
             } else if (chunk === '\x1b[33m') {

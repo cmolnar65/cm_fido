@@ -79,13 +79,30 @@ final class CM_FIDO_EchoMail
 
 final class CM_FIDO_Packet_Chat
 {
+    public static array $incoming = [];
+    public static array $sent = [];
     public static function enabled(): bool { return true; }
     public static function topic(string $name): string { return $name; }
     public static function actor(int $user, int $packet): string { return 'test'; }
     public static function touch(...$args): bool { return true; }
-    public static function messages(...$args): array { return []; }
+    public static function messages(...$args): array
+    {
+        $messages = self::$incoming;
+        self::$incoming = [];
+        return $messages;
+    }
+    public static function send(string $actor, string $call, string $topic, string $text): ?string
+    {
+        self::$sent[] = [$topic, $text];
+        return null;
+    }
     public static function presence(): array { return []; }
     public static function leave(string $session): void {}
+}
+
+final class CM_FIDO_Packet_Terminal_Activity
+{
+    public static function presence(...$args): bool { return true; }
 }
 
 $station = ['bbs' => "Café", 'node' => 'NODE:N0CALL', 'welcome' => '', 'info' => "Café "];
@@ -173,13 +190,54 @@ $web->output = '';
 $web->receive("5\r");
 check(str_contains($web->output, 'Menu mode off'), 'Text commands turns menu mode off from a numbered menu');
 
+$telnet->receive("\xff\xfd\x01NODE\rCHAT\r");
+check(str_contains($telnet->output, 'Chat > General') && str_ends_with($telnet->output, 'CHAT> '),
+    'ANSI Chat opens with topic header and a dedicated prompt');
+$telnet->output = '';
+$telnet->receive('unfinished');
+check(str_ends_with($telnet->output, 'CHAT> unfinished'), 'ANSI Chat echoes draft on its input line');
+$nextPoll = new ReflectionProperty(CM_FIDO_Packet_Terminal_Session::class, 'chatNextPoll');
+$nextPoll->setAccessible(true);
+$nextPoll->setValue($telnet, 0);
+CM_FIDO_Packet_Chat::$incoming = [['id' => 1, 'sender' => 'peer', 'label' => 'N0PEER', 'body' => 'Hello']];
+$telnet->output = '';
+$telnet->tick();
+check($telnet->output === "\r\x1b[2K\x1b[36mN0PEER\x1b[0m: Hello\r\nCHAT> unfinished",
+    'Incoming ANSI message clears the old prompt and restores the unfinished draft');
+$telnet->output = '';
+$telnet->receive(" message\r");
+check(end(CM_FIDO_Packet_Chat::$sent) === ['general', 'unfinished message']
+    && str_ends_with($telnet->output, 'CHAT> '), 'Redrawn draft submits once and clears');
+$telnet->receive("/T DX\r/U\r");
+check(str_contains($telnet->output, 'Chat > DX') && str_contains($telnet->output, 'Online:'),
+    'ANSI topic navigation and user list use the existing commands');
+
+$plain = new CM_FIDO_Packet_Terminal_Session($station, true, '', false, false, '', 0, 'telnet');
+$plain->receive("test\rpassword\rDISPLAY ASCII\r");
+$plain->output = '';
+$plain->receive("CHAT\r");
+check($plain->output === "\r\nJoined General. Enter /H for chat commands.\r\nCHAT> ",
+    'Plain Telnet Chat keeps the original transcript and prompt bytes');
+$plain->output = '';
+$plain->receive('draft');
+$nextPoll->setValue($plain, 0);
+CM_FIDO_Packet_Chat::$incoming = [['id' => 2, 'sender' => 'peer', 'label' => 'N0PEER', 'body' => 'Plain']];
+$plain->tick();
+check($plain->output === '' && count(CM_FIDO_Packet_Chat::$incoming) === 1,
+    'Plain Chat still waits for the current input line before polling');
+$plain->receive("\r");
+$plain->output = '';
+$plain->tick();
+check($plain->output === "N0PEER: Plain\r\nCHAT> ", 'Plain Chat message output stays escape-free');
+
 foreach ([[true, false], [false, true]] as [$packet, $monitor]) {
     $session = new CM_FIDO_Packet_Terminal_Session($station, false, '', $packet, $monitor, '', 0, 'telnet');
     $session->receive("test\rpassword\r");
     if ($monitor) {
         $session->receive("BPQTermTCP\r");
     }
-    $session->receive("BBS\rMENU\rDISPLAY UTF8\r");
+    $session->receive("CHAT\r/B\rBBS\rMENU\rDISPLAY UTF8\r");
     check(!str_contains($session->output, "\x1b") && !str_contains($session->output, 'Arrows + Enter')
-        && !str_contains($session->output, 'DISPLAY ASCII'), $packet ? 'AX/IP remains on the packet path' : 'BPQTermTCP remains on the monitor path');
+        && !str_contains($session->output, 'DISPLAY ASCII')
+        && str_contains($session->output, 'Joined General.'), $packet ? 'AX/IP remains on the packet path' : 'BPQTermTCP remains on the monitor path');
 }

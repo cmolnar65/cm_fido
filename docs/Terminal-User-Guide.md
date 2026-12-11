@@ -32,6 +32,8 @@ Detected ANSI terminals open the Node, Packet BBS, and FidoNet menus automatical
 
 Use a menu number or move the highlight with Up and Down and press Enter. In **Bulletin areas** and **Echomail areas**, use Up, Down, Page Up, and Page Down, then press Enter to select an area. Longer area lists provide a **Next page of areas** choice. Use `L` to list messages in the selected area. Typed commands such as `AREA tag` and `R n` still work. In the web terminal, leave the command field empty to use the navigation keys and press Enter after typing a menu number.
 
+ANSI Chat shows the active topic above a scrolling transcript, with colored callsigns and a separate `CHAT>` input line. Incoming messages leave your unfinished line intact. Use `/C` to toggle callsign colors and `/B` to return to the Node menu. The **Plain ASCII** profile uses the original Chat layout.
+
 ## Apply for a terminal account
 
 If the sysop enables terminal applications, enter `NEW` at an interactive login prompt. Open the HTTPS address shown and enter your full name, username, password, email, ZIP or postal code, and QTH. Callsign and Home BBS are optional. Return to the terminal and log in with the username and password you chose.

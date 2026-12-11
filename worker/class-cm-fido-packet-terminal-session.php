@@ -79,6 +79,9 @@ final class CM_FIDO_Packet_Terminal_Session
         'alerts' => false, 'color' => false, 'echo' => true,
         'names' => false, 'time' => false, 'auto' => true, 'utf8' => true,
     ];
+    private bool $ansiChatColor = true;
+    private bool $ansiChatPrompt = false;
+    private bool $chatInputChanged = false;
     private string $chatCodepage = 'CP1252';
     private array $chatSeenUsers = [];
     private int $chatNextPresence = 0;
@@ -278,6 +281,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->closing = true;
             }
         }
+        $this->flushChatInput();
     }
 
     public function terminalType(): ?string
@@ -412,6 +416,8 @@ final class CM_FIDO_Packet_Terminal_Session
         $echo = $this->telnetEcho && $this->loginStage !== 'password';
         if ($byte === "\r" || $byte === "\n") {
             $this->afterCr = $byte === "\r";
+            $this->flushChatInput();
+            $this->ansiChatPrompt = false;
             if ($this->telnet) {
                 $this->output .= "\r\n";
             } elseif ($this->displayTransport === 'ssh' && $this->telnetEcho) {
@@ -437,7 +443,11 @@ final class CM_FIDO_Packet_Terminal_Session
             } elseif ($this->draft !== null) {
                 $this->composeInput($this->line);
             } else {
-                $this->dispatch($this->line);
+                $line = $this->line;
+                if ($this->ansiDisplay()) {
+                    $this->line = '';
+                }
+                $this->dispatch($line);
             }
             $this->line = '';
             $this->lineTooLong = false;
@@ -447,7 +457,11 @@ final class CM_FIDO_Packet_Terminal_Session
                     ? (preg_replace('/\X$/u', '', $this->line) ?? substr($this->line, 0, -1))
                     : substr($this->line, 0, -1);
                 if ($echo) {
-                    $this->output .= "\x08 \x08";
+                    if ($this->ansiChat()) {
+                        $this->chatInputChanged = true;
+                    } else {
+                        $this->output .= "\x08 \x08";
+                    }
                 }
             }
         } elseif (ord($byte) >= 32 && (ord($byte) <= 126 || (($this->loginStage !== '' || $this->draft !== null || $this->chatSession !== '') && ord($byte) >= 128)) && !$this->lineTooLong) {
@@ -456,7 +470,11 @@ final class CM_FIDO_Packet_Terminal_Session
             } else {
                 $this->line .= $byte;
                 if ($echo) {
-                    $this->output .= $this->binaryOutput && $byte === "\xff" ? "\xff\xff" : $byte;
+                    if ($this->ansiChat()) {
+                        $this->chatInputChanged = true;
+                    } else {
+                        $this->output .= $this->binaryOutput && $byte === "\xff" ? "\xff\xff" : $byte;
+                    }
                 }
             }
         }
@@ -824,7 +842,13 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->chatSeenUsers = $this->chatDisplay['alerts'] ? $this->chatTopicUsers() : [];
         $this->chatAfter = 0;
         $this->chatNextPresence = time() + 15;
-        $this->printLine('Joined ' . ($topic === 'general' ? 'General' : $topic) . '. Enter /H for chat commands.');
+        $topicLabel = $topic === 'general' ? 'General' : $topic;
+        if ($this->ansiChat()) {
+            $this->displayHeading('Chat > ' . $topicLabel);
+            $this->printLine('/U Users   /T Topics   /B Return   /H Help');
+        } else {
+            $this->printLine('Joined ' . $topicLabel . '. Enter /H for chat commands.');
+        }
         $this->readChat(true);
     }
 
@@ -870,6 +894,11 @@ final class CM_FIDO_Packet_Terminal_Session
                     '/A' => 'alerts', '/C' => 'color', '/E' => 'echo',
                     '/SHOWNAMES' => 'names', '/TIME' => 'time', '/AUTO' => 'auto', '/UTF-8' => 'utf8',
                 };
+                if ($setting === 'color' && $this->ansiChat()) {
+                    $this->ansiChatColor = !$this->ansiChatColor;
+                    $this->printLine('Color ' . ($this->ansiChatColor ? 'on.' : 'off.'));
+                    break;
+                }
                 if ($setting === 'color' && (!$this->telnet || $this->bpqTerm)) {
                     $this->printLine('ANSI color is available in Telnet Chat sessions.');
                     break;
@@ -1012,13 +1041,18 @@ final class CM_FIDO_Packet_Terminal_Session
     {
         $this->chatNextPoll = time() + 2;
         $messages = CM_FIDO_Packet_Chat::messages($this->chatActor, $this->chatTopic, $this->chatAfter, $recent);
+        $shown = false;
         foreach ($messages as $entry) {
             if ($this->chatDisplay['echo'] || ($entry['sender'] ?? '') !== $this->chatActor) {
+                if (!$shown && !$recent) {
+                    $this->clearChatInput();
+                }
                 $this->printChatMessage($entry);
+                $shown = true;
             }
             $this->chatAfter = (int) $entry['id'];
         }
-        if ($messages && !$recent) {
+        if (($this->ansiChat() ? $shown : $messages) && !$recent) {
             $this->prompt();
         }
     }
@@ -1051,7 +1085,17 @@ final class CM_FIDO_Packet_Terminal_Session
             }
         }
         $time = $this->chatDisplay['time'] ? gmdate('H:i:s', (int) $entry['sent']) . ' UTC ' : '';
-        $text = $time . (empty($entry['direct']) ? '' : '[Direct] ') . $label . ': ' . $entry['body'];
+        $prefix = $time . (empty($entry['direct']) ? '' : '[Direct] ');
+        if ($this->ansiChat() && $this->chatDisplay['utf8']) {
+            $color = $this->ansiChatColor ? (empty($entry['direct']) ? "\x1b[36m" : "\x1b[33m") : '';
+            $this->output .= $this->encodeDisplay(self::cleanOutput(str_replace(["\r", "\n"], ' ', $prefix)))
+                . $color
+                . $this->encodeDisplay(self::cleanOutput(str_replace(["\r", "\n"], ' ', $label)))
+                . ($color === '' ? '' : "\x1b[0m");
+            $this->printLine(': ' . $entry['body']);
+            return;
+        }
+        $text = $prefix . $label . ': ' . $entry['body'];
         if (!$this->chatDisplay['utf8'] && function_exists('iconv')) {
             $text = @iconv('UTF-8', $this->chatCodepage . '//TRANSLIT', $text) ?: $text;
             if ($this->telnet) {
@@ -1069,9 +1113,63 @@ final class CM_FIDO_Packet_Terminal_Session
         }
     }
 
+    private function ansiChat(): bool
+    {
+        return $this->chatSession !== '' && $this->ansiDisplay();
+    }
+
+    private function clearChatInput(): void
+    {
+        if ($this->ansiChat() && $this->ansiChatPrompt) {
+            $this->output .= "\r\x1b[2K";
+            $this->ansiChatPrompt = false;
+        }
+    }
+
+    private function flushChatInput(): void
+    {
+        if ($this->chatInputChanged) {
+            $this->chatInputChanged = false;
+            $this->redrawChatInput();
+        }
+    }
+
+    private function redrawChatInput(): void
+    {
+        $this->clearChatInput();
+        $this->output .= 'CHAT> ';
+        $this->ansiChatPrompt = true;
+        if ($this->web || $this->line === '') {
+            return;
+        }
+        $width = $this->columns - 7;
+        if ($this->effectiveDisplay() === 'CP437') {
+            $visible = substr($this->line, -$width);
+            $this->output .= $this->telnet ? str_replace("\xff", "\xff\xff", $visible) : $visible;
+            return;
+        }
+
+        // Input may end in an incomplete UTF-8 character when a socket read splits it.
+        $line = $this->line;
+        for ($end = strlen($line); $end > 0 && !preg_match('//u', $line); $end--) {
+            $line = substr($line, 0, -1);
+        }
+        preg_match_all('/\X/u', $line, $characters);
+        $visible = [];
+        foreach (array_reverse($characters[0]) as $character) {
+            $width -= function_exists('mb_strwidth') ? max(1, mb_strwidth($character, 'UTF-8')) : 1;
+            if ($width < 0) {
+                break;
+            }
+            $visible[] = $character;
+        }
+        $this->output .= implode('', array_reverse($visible));
+    }
+
     private function leaveChat(): void
     {
         if ($this->chatSession !== '') {
+            $this->ansiChatPrompt = false;
             CM_FIDO_Packet_Chat::leave($this->chatSession);
             $this->chatSession = '';
         }
@@ -2070,14 +2168,22 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->chatNextPresence = $now + 15;
                 if ($this->chatDisplay['alerts']) {
                     $users = $this->chatTopicUsers();
-                    foreach (array_diff_key($users, $this->chatSeenUsers) as $label) {
-                        $this->output .= "\x07";
-                        $this->printLine($label . ' joined Chat.');
+                    $joined = array_diff_key($users, $this->chatSeenUsers);
+                    if ($joined !== []) {
+                        $this->clearChatInput();
+                        foreach ($joined as $label) {
+                            $this->output .= "\x07";
+                            $this->printLine($label . ' joined Chat.');
+                        }
+                        if ($this->ansiChat()) {
+                            $this->prompt();
+                        }
                     }
                     $this->chatSeenUsers = $users;
                 }
                 if (!CM_FIDO_Packet_Chat::enabled()
                     || !CM_FIDO_Packet_Chat::touch($this->chatSession, $this->chatActor, $this->callsign, $this->chatTopic)) {
+                    $this->clearChatInput();
                     $this->leaveChat();
                     $this->printLine('CHAT is not available.');
                     $this->prompt();
@@ -2085,10 +2191,11 @@ final class CM_FIDO_Packet_Terminal_Session
             }
             if ($this->chatSession !== '' && $this->chatKeepaliveAt && $now >= $this->chatKeepaliveAt && $this->output === '' && $this->line === '') {
                 $this->chatKeepaliveAt = $now + 600;
+                $this->clearChatInput();
                 $this->printLine('[Chat keepalive]');
                 $this->prompt();
             }
-            if ($this->chatSession !== '' && $now >= $this->chatNextPoll && $this->output === '' && $this->line === '') {
+            if ($this->chatSession !== '' && $now >= $this->chatNextPoll && $this->output === '' && ($this->line === '' || $this->ansiChat())) {
                 $this->readChat();
             }
         }
@@ -2276,7 +2383,7 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         $shortcuts = $this->loginStage === '' && $this->draft === null
             && $this->chatSession === '' && !is_resource($this->remote);
-        if (!$shortcuts && $this->displayTransport !== 'ssh') {
+        if (!$shortcuts && !$this->ansiChat() && $this->displayTransport !== 'ssh') {
             return false;
         }
         if ($this->displayShortcut) {
@@ -2526,7 +2633,11 @@ final class CM_FIDO_Packet_Terminal_Session
     private function prompt(): void
     {
         if ($this->chatSession !== '') {
-            $this->output .= 'CHAT> ';
+            if ($this->ansiChat()) {
+                $this->redrawChatInput();
+            } else {
+                $this->output .= 'CHAT> ';
+            }
             return;
         }
         if ($this->menuEnabled() && $this->menu === [] && $this->displayLines === []
