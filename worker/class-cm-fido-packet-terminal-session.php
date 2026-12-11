@@ -133,6 +133,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private bool $binaryInput = false;
     private string $displayEscape = '';
     private bool $displayShortcut = false;
+    private ?bool $menuMode = null;
     private array $menu = [];
     private int $menuIndex = 0;
     private array $displayLines = [];
@@ -575,8 +576,16 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->prompt();
                 return;
             }
+            if ($command === 'MENU' && strcasecmp($argument, 'OFF') === 0) {
+                $this->menuMode = false;
+                $this->printLine('Menu mode off. Enter MENU to turn it back on.');
+                $this->prompt();
+                return;
+            }
             if ($command === 'MENU' && $this->ansiDisplay()) {
-                $this->openMenu();
+                $this->menuMode = true;
+                $this->openMenu(true);
+                $this->prompt();
                 return;
             }
         }
@@ -758,8 +767,8 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'BBS':
                 $this->mail = true;
                 $this->printLine($this->station['node'] . '} Connected to BBS');
-                if ($this->ansiDisplay()) {
-                    $this->openMenu(false);
+                if ($this->ansiDisplay() && $this->menuMode !== false) {
+                    $this->menuMode = true;
                 } elseif (!$this->expert) {
                     $this->printLine('Welcome to ' . $this->station['bbs'] . '. Enter ? for BBS commands.');
                 }
@@ -2262,7 +2271,8 @@ final class CM_FIDO_Packet_Terminal_Session
                 $direction = in_array($key[1], ['A', '5~'], true) ? -1 : 1;
                 if ($this->menu !== []) {
                     $this->menuIndex = ($this->menuIndex + $direction + count($this->menu)) % count($this->menu);
-                    $this->drawMenu();
+                    $this->drawMenu(true);
+                    $this->prompt();
                 } elseif ($this->displayLines !== []) {
                     $pageSize = $this->rows - 4;
                     $next = max(0, $this->displayOffset + $direction * $pageSize);
@@ -2291,7 +2301,7 @@ final class CM_FIDO_Packet_Terminal_Session
         return false;
     }
 
-    private function openMenu(bool $prompt = true): void
+    private function openMenu(bool $clear): void
     {
         $this->menu = $this->fido
             ? [['List netmail', 'L'], ['Echomail areas', 'AREAS'], ['Return to node', 'NODE']]
@@ -2299,12 +2309,15 @@ final class CM_FIDO_Packet_Terminal_Session
                 ? [['List messages', 'L'], ['Bulletin areas', 'AREAS'], ['Select personal mail', 'AREA -'], ['Return to node', 'NODE'], ['Help', '?']]
                 : [['Packet BBS', 'BBS'], ['FidoNet mail', 'FIDO'], ['Chat', 'CHAT'], ['Node help', '?']]);
         $this->menuIndex = 0;
-        $this->drawMenu($prompt);
+        $this->drawMenu($clear);
     }
 
-    private function drawMenu(bool $prompt = true): void
+    private function drawMenu(bool $clear): void
     {
-        $this->displayHeading($this->station['bbs']);
+        if ($clear) {
+            $this->displayHeading($this->station['bbs']);
+        }
+
         foreach ($this->menu as $index => [$label]) {
             if ($index === $this->menuIndex) {
                 $this->output .= "\x1b[7m";
@@ -2313,9 +2326,6 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->output .= "\x1b[0m";
         }
         $this->printLine('Arrows + Enter, number, or type a command.');
-        if ($prompt) {
-            $this->prompt();
-        }
     }
 
     private function displayHeading(string $title): void
@@ -2378,6 +2388,9 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->printLine(implode("\n", array_slice($this->displayLines, $this->displayOffset, $pageSize)));
         $this->printLine(sprintf('Lines %d-%d of %d. Up/Down to page.',
             $this->displayOffset + 1, min(count($this->displayLines), $this->displayOffset + $pageSize), count($this->displayLines)));
+        if ($this->menuMode === true) {
+            $this->printLine('Press Enter to return to the menu.');
+        }
         if ($prompt) {
             $this->prompt();
         }
@@ -2435,6 +2448,11 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($this->chatSession !== '') {
             $this->output .= 'CHAT> ';
             return;
+        }
+        if ($this->menuMode === true && $this->menu === [] && $this->displayLines === []
+            && $this->ansiDisplay() && $this->loginStage === '' && $this->draft === null
+            && !$this->closing && !is_resource($this->remote)) {
+            $this->openMenu(false);
         }
         $text = $this->fido ? 'FIDO> ' : ($this->mail ? 'de ' . $this->station['bbs'] . '> ' : $this->station['node'] . '} ');
         $this->output .= $this->encodeDisplay($text);

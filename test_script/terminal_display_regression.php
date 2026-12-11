@@ -45,6 +45,17 @@ final class CM_FIDO_Packet_Terminal_Data
     }
 }
 
+final class CM_FIDO_Packet_Chat
+{
+    public static function enabled(): bool { return true; }
+    public static function topic(string $name): string { return $name; }
+    public static function actor(int $user, int $packet): string { return 'test'; }
+    public static function touch(...$args): bool { return true; }
+    public static function messages(...$args): array { return []; }
+    public static function presence(): array { return []; }
+    public static function leave(string $session): void {}
+}
+
 $station = ['bbs' => "Café", 'node' => 'NODE:N0CALL', 'welcome' => '', 'info' => "Café "];
 $telnet = new CM_FIDO_Packet_Terminal_Session($station, true, '', false, false, '', 0, 'telnet');
 check(str_contains($telnet->output, "\xff\xfd\x1f\xff\xfb\x00\xff\xfd\x00"), 'Telnet offers NAWS and bidirectional BINARY');
@@ -83,6 +94,22 @@ $web->receive("\x1b[8;18;55t");
 $web->receive("MENU\r1\r");
 check(str_contains($web->output, str_repeat('─', 53)) && str_contains($web->output, 'Connected to BBS')
     && str_ends_with($web->output, 'de Café> '), 'Browser resize and numeric shortcut preserve the BBS prompt');
+
+$web->output = '';
+$web->receive("4\r3\r");
+check(str_ends_with($web->output, 'CHAT> '), 'Numeric choices return to node and enter Chat');
+$web->output = '';
+$web->receive("/B\r");
+check(str_contains($web->output, '1 Packet BBS') && !str_contains($web->output, 'CHAT> '),
+    'Leaving Chat restores the active node menu');
+$web->output = '';
+$web->receive("INFO\r");
+check(str_contains($web->output, "Café ") && str_contains($web->output, '1 Packet BBS'),
+    'A typed command preserves its output and reoffers the menu');
+$web->output = '';
+$web->receive("MENU OFF\rCHAT\r/B\rBBS\r");
+check(!str_contains($web->output, 'Arrows + Enter') && str_ends_with($web->output, 'de Café> '),
+    'Menu mode stays off after Chat and entering BBS');
 
 foreach ([[true, false], [false, true]] as [$packet, $monitor]) {
     $session = new CM_FIDO_Packet_Terminal_Session($station, false, '', $packet, $monitor, '', 0, 'telnet');
