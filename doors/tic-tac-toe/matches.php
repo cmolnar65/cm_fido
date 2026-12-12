@@ -16,6 +16,7 @@ final class TicTacToeMatches
 
     public function update(string $player, string $action = '', ?int $square = null): ?array
     {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Use the native lock and same-directory atomic state replacement for concurrent CLI callers.
         $lock = @fopen($this->lockFile, 'c');
         if ($lock === false) {
             throw new RuntimeException('Could not open the match queue.');
@@ -68,6 +69,7 @@ final class TicTacToeMatches
             }
             return $result;
         } finally {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use the native lock and same-directory atomic state replacement for concurrent CLI callers.
             fclose($lock);
         }
     }
@@ -134,11 +136,13 @@ final class TicTacToeMatches
             throw new RuntimeException('Could not prepare the match queue.');
         }
         try {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Use the native lock and same-directory atomic state replacement for concurrent CLI callers.
             if (file_put_contents($temp, $json) !== strlen($json) || !rename($temp, $this->stateFile)) {
                 throw new RuntimeException('Could not save the match queue.');
             }
         } finally {
             if (is_file($temp)) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Use the native lock and same-directory atomic state replacement for concurrent CLI callers.
                 @unlink($temp);
             }
         }

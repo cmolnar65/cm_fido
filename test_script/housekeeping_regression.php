@@ -48,11 +48,15 @@ final class HousekeepingDatabase
     {
         $args = count($args) === 1 && is_array($args[0]) ? $args[0] : $args;
         $offset = 0;
-        $text = preg_replace_callback('/%[sd]/', static function (array $match) use ($args, &$offset): string {
+        $values = [];
+        $text = preg_replace_callback('/%[isd]/', static function (array $match) use ($args, &$offset, &$values): string {
             $value = $args[$offset++];
-            return $match[0] === '%d' ? (string) (int) $value : "'" . str_replace("'", "''", (string) $value) . "'";
+            if ($match[0] !== '%i') {
+                $values[] = $value;
+            }
+            return $match[0] === '%i' ? (string) $value : ($match[0] === '%d' ? (string) (int) $value : "'" . str_replace("'", "''", (string) $value) . "'");
         }, $sql);
-        $this->prepared[$text] = [$sql, $args];
+        $this->prepared[$text] = [$sql, $values];
         return $text;
     }
     public function get_var(string $statement)

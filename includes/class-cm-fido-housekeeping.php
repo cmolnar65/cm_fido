@@ -117,9 +117,11 @@ final class CM_FIDO_Housekeeping
         $cutoff = $cases === '' ? '%s' : "(CASE route_peer{$cases} ELSE %s END)";
         $eligible = "state IN ('ready_route','deferred') AND queued_at IS NOT NULL AND queued_at < NULLIF({$cutoff},'')";
         $targets = $wpdb->get_results($wpdb->prepare(
-            "SELECT outgoing_id,route_peer,queued_at FROM {$table} WHERE {$eligible} AND EXISTS (SELECT 1 FROM {$outbox} q WHERE q.id={$table}.outgoing_id AND q.message_type='B')
-             ORDER BY queued_at,outgoing_id,route_peer LIMIT " . self::BATCH,
-            $args
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Retention predicates are fixed SQL with prepared values or matching placeholders.
+            "SELECT outgoing_id,route_peer,queued_at FROM %i WHERE {$eligible} AND EXISTS (SELECT 1 FROM %i q WHERE q.id=%i.outgoing_id AND q.message_type='B')
+             ORDER BY queued_at,outgoing_id,route_peer LIMIT %d",
+            array_merge([$table], $args, [$outbox, $table, self::BATCH])
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
         ), ARRAY_A);
         self::check_read('Could not read bulletin delivery retention candidates.');
         $result['counts']['packet_deliveries_expired'] = 0;
@@ -135,23 +137,23 @@ final class CM_FIDO_Housekeeping
             // update loses safely to an in-flight claim or acknowledgment.
             self::write('START TRANSACTION');
             try {
-                $parent = $wpdb->get_var($wpdb->prepare("SELECT id FROM {$outbox} WHERE id=%d AND message_type='B' FOR UPDATE", $id));
+                $parent = $wpdb->get_var($wpdb->prepare("SELECT id FROM %i WHERE id=%d AND message_type='B' FOR UPDATE", $outbox, $id));
                 self::check_read('Could not lock the bulletin outbox.');
                 if ($parent === null) {
                     continue;
                 }
                 $changed = self::write($wpdb->prepare(
-                    "UPDATE {$table} SET state='expired',state_detail='queue_age_limit',expired_at=%s,updated_at=%s,claim_token=''
+                    "UPDATE %i SET state='expired',state_detail='queue_age_limit',expired_at=%s,updated_at=%s,claim_token=''
                      WHERE outgoing_id=%d AND route_peer=%s AND state IN ('ready_route','deferred') AND queued_at=%s",
-                    $stamp, $stamp, $id, $target['route_peer'], $target['queued_at']
+                    $table, $stamp, $stamp, $id, $target['route_peer'], $target['queued_at']
                 ));
                 if ($changed > 0) {
-                    $states = $wpdb->get_col($wpdb->prepare("SELECT state FROM {$table} WHERE outgoing_id=%d FOR UPDATE", $id));
+                    $states = $wpdb->get_col($wpdb->prepare("SELECT state FROM %i WHERE outgoing_id=%d FOR UPDATE", $table, $id));
                     self::check_read('Could not read the bulletin delivery summary.');
                     if (!array_diff($states, ['sent', 'expired'])) {
                         self::write($wpdb->prepare(
-                            "UPDATE {$outbox} SET state=%s,state_detail='bulletin_deliveries_expired',updated_at=%s,sent_at=NULL WHERE id=%d",
-                            in_array('sent', $states, true) ? 'completed' : 'expired', $stamp, $id
+                            "UPDATE %i SET state=%s,state_detail='bulletin_deliveries_expired',updated_at=%s,sent_at=NULL WHERE id=%d",
+                            $outbox, in_array('sent', $states, true) ? 'completed' : 'expired', $stamp, $id
                         ));
                     }
                 }
@@ -182,7 +184,7 @@ final class CM_FIDO_Housekeeping
                 (q.state NOT IN {$terminal} OR EXISTS (SELECT 1 FROM {$deliveries} d WHERE d.outgoing_id=q.id AND d.state NOT IN ('sent','expired'))))",
             $count, $days, $preview, $now,
             static function (array $message) use ($wpdb, $outbox, $deliveries): bool {
-                $queue = $wpdb->get_row($wpdb->prepare("SELECT id,state FROM {$outbox} WHERE bid_key=%s FOR UPDATE", $message['bid_key']), ARRAY_A);
+                $queue = $wpdb->get_row($wpdb->prepare("SELECT id,state FROM %i WHERE bid_key=%s FOR UPDATE", $outbox, $message['bid_key']), ARRAY_A);
                 self::check_read('Could not lock the archived bulletin outbox.');
                 if ($queue === null) {
                     return true;
@@ -190,13 +192,13 @@ final class CM_FIDO_Housekeeping
                 if (!in_array($queue['state'], ['sent', 'expired', 'completed'], true)) {
                     return false;
                 }
-                $states = $wpdb->get_col($wpdb->prepare("SELECT state FROM {$deliveries} WHERE outgoing_id=%d FOR UPDATE", $queue['id']));
+                $states = $wpdb->get_col($wpdb->prepare("SELECT state FROM %i WHERE outgoing_id=%d FOR UPDATE", $deliveries, $queue['id']));
                 self::check_read('Could not lock the archived bulletin deliveries.');
                 if (array_diff($states, ['sent', 'expired'])) {
                     return false;
                 }
-                self::write($wpdb->prepare("DELETE FROM {$deliveries} WHERE outgoing_id=%d", $queue['id']));
-                self::write($wpdb->prepare("DELETE FROM {$outbox} WHERE id=%d", $queue['id']));
+                self::write($wpdb->prepare("DELETE FROM %i WHERE outgoing_id=%d", $deliveries, $queue['id']));
+                self::write($wpdb->prepare("DELETE FROM %i WHERE id=%d", $outbox, $queue['id']));
                 return true;
             },
             'bid_key'
@@ -215,7 +217,7 @@ final class CM_FIDO_Housekeeping
             0, $nts_days, $preview, $now,
             static function (array $row) use ($wpdb, $private): bool {
                 self::write($wpdb->prepare(
-                    "DELETE FROM {$private} WHERE bid_key=%s AND message_type='T' AND state='pending'", $row['bid_key']
+                    "DELETE FROM %i WHERE bid_key=%s AND message_type='T' AND state='pending'", $private, $row['bid_key']
                 ));
                 return true;
             }, 'bid_key');
@@ -224,20 +226,27 @@ final class CM_FIDO_Housekeeping
         if ($bid_days < 1) {
             return;
         }
-        $eligible = "received_at < %s AND state NOT IN ('receiving','pending_toss')
-            AND NOT EXISTS (SELECT 1 FROM {$bulletins} m WHERE m.bid_key={$bids}.bid_key)
-            AND NOT EXISTS (SELECT 1 FROM {$outbox} m WHERE m.bid_key={$bids}.bid_key)
-            AND NOT EXISTS (SELECT 1 FROM {$incoming} m WHERE m.bid_key={$bids}.bid_key)
-            AND NOT EXISTS (SELECT 1 FROM {$private} m WHERE m.bid_key={$bids}.bid_key)
-            AND NOT EXISTS (SELECT 1 FROM {$quarantine} m WHERE m.bid={$bids}.bid_key)";
         $cutoff = gmdate('Y-m-d H:i:s', $now - $bid_days * DAY_IN_SECONDS);
+        $eligible = $wpdb->prepare(
+            "received_at < %s AND state NOT IN ('receiving','pending_toss')
+            AND NOT EXISTS (SELECT 1 FROM %i m WHERE m.bid_key=%i.bid_key)
+            AND NOT EXISTS (SELECT 1 FROM %i m WHERE m.bid_key=%i.bid_key)
+            AND NOT EXISTS (SELECT 1 FROM %i m WHERE m.bid_key=%i.bid_key)
+            AND NOT EXISTS (SELECT 1 FROM %i m WHERE m.bid_key=%i.bid_key)
+            AND NOT EXISTS (SELECT 1 FROM %i m WHERE m.bid=%i.bid_key)",
+            $cutoff, $bulletins, $bids, $outbox, $bids, $incoming, $bids, $private, $bids, $quarantine, $bids
+        );
         if ($preview) {
-            $rows = $wpdb->get_col($wpdb->prepare("SELECT bid_key FROM {$bids} WHERE {$eligible} LIMIT " . self::BATCH, $cutoff));
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Retention predicates are fixed SQL with prepared values or matching placeholders.
+            $rows = $wpdb->get_col($wpdb->prepare("SELECT bid_key FROM %i WHERE {$eligible} LIMIT %d", $bids, self::BATCH));
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
             self::check_read('Could not preview packet BID retention.');
             $result['counts']['packet_bids_removed'] = count($rows);
         } else {
             $result['counts']['packet_bids_removed'] = self::write($wpdb->prepare(
-                "DELETE FROM {$bids} WHERE {$eligible} ORDER BY received_at LIMIT " . self::BATCH, $cutoff
+                // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Retention predicates are fixed SQL with prepared values or matching placeholders.
+                "DELETE FROM %i WHERE {$eligible} ORDER BY received_at LIMIT %d", $bids, self::BATCH
+                // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
             ));
         }
     }
@@ -256,11 +265,13 @@ final class CM_FIDO_Housekeeping
         $stamp = gmdate('Y-m-d H:i:s', $now);
         if ($nts_days > 0) {
             $condition = "t.message_type='T' AND t.state IN ('pending','local_delivery','undeliverable')
-                AND t.received_at<=%s AND NOT EXISTS (SELECT 1 FROM {$outbox} q WHERE q.bid_key=t.bid_key
+                AND t.received_at<=%s AND NOT EXISTS (SELECT 1 FROM %i q WHERE q.bid_key=t.bid_key
                     AND q.message_type='T' AND q.state IN ('in_transfer','sent','cancelled'))";
             $ids = $wpdb->get_col($wpdb->prepare(
-                "SELECT t.id FROM {$private} t WHERE {$condition} ORDER BY t.received_at,t.id LIMIT " . self::BATCH,
-                gmdate('Y-m-d H:i:s', $now - $nts_days * DAY_IN_SECONDS)
+                // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Retention predicates are fixed SQL with prepared values or matching placeholders.
+                "SELECT t.id FROM %i t WHERE {$condition} ORDER BY t.received_at,t.id LIMIT %d",
+                $private, gmdate('Y-m-d H:i:s', $now - $nts_days * DAY_IN_SECONDS), $outbox, self::BATCH
+                // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
             ));
             self::check_read('Could not find expired unresolved NTS traffic.');
             $result['counts']['packet_nts_unresolved_removed'] = $preview ? count($ids) : 0;
@@ -271,15 +282,15 @@ final class CM_FIDO_Housekeeping
                     self::write('START TRANSACTION');
                     try {
                         $row = $wpdb->get_row($wpdb->prepare(
-                            "SELECT * FROM {$private} WHERE id=%d AND message_type='T'
-                            AND state IN ('pending','local_delivery','undeliverable') FOR UPDATE", $id
+                            "SELECT * FROM %i WHERE id=%d AND message_type='T'
+                            AND state IN ('pending','local_delivery','undeliverable') FOR UPDATE", $private, $id
                         ));
                         self::check_read('Could not lock expired NTS traffic.');
                         if (!$row) {
                             continue;
                         }
                         $queue = $wpdb->get_row($wpdb->prepare(
-                            "SELECT id,state FROM {$outbox} WHERE bid_key=%s AND message_type='T' FOR UPDATE", $row->bid_key
+                            "SELECT id,state FROM %i WHERE bid_key=%s AND message_type='T' FOR UPDATE", $outbox, $row->bid_key
                         ));
                         self::check_read('Could not lock expired NTS forwarding state.');
                         if ($queue && in_array($queue->state, ['in_transfer', 'sent', 'cancelled'], true)) {
@@ -298,9 +309,9 @@ final class CM_FIDO_Housekeeping
                             }
                         }
                         if ($queue) {
-                            self::write($wpdb->prepare("DELETE FROM {$outbox} WHERE id=%d", $queue->id));
+                            self::write($wpdb->prepare("DELETE FROM %i WHERE id=%d", $outbox, $queue->id));
                         }
-                        self::write($wpdb->prepare("DELETE FROM {$private} WHERE id=%d", $id));
+                        self::write($wpdb->prepare("DELETE FROM %i WHERE id=%d", $private, $id));
                         self::write('COMMIT');
                         ++$result['counts']['packet_nts_unresolved_removed'];
                         if ($notify) {
@@ -319,8 +330,9 @@ final class CM_FIDO_Housekeeping
         $pending = "message_type='P' AND from_user_id>0 AND non_delivery_notified_at IS NULL
             AND state IN ('pending_mapping','ready_local','awaiting_route','ready_route','deferred','held','failed')";
         $ids = $wpdb->get_col($wpdb->prepare(
-            "SELECT id FROM {$outbox} WHERE {$pending} AND created_at<=%s ORDER BY created_at,id LIMIT " . self::BATCH,
-            gmdate('Y-m-d H:i:s', $now - $wait * DAY_IN_SECONDS)
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Retention predicates are fixed SQL with prepared values or matching placeholders.
+            "SELECT id FROM %i WHERE {$pending} AND created_at<=%s ORDER BY created_at,id LIMIT %d",
+            $outbox, gmdate('Y-m-d H:i:s', $now - $wait * DAY_IN_SECONDS), self::BATCH
         ));
         self::check_read('Could not find overdue Packet Personal Mail.');
         $result['counts']['packet_personal_sender_notices_queued'] = $preview ? count($ids) : 0;
@@ -330,7 +342,8 @@ final class CM_FIDO_Housekeeping
         foreach ($ids as $id) {
             self::write('START TRANSACTION');
             try {
-                $row = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$outbox} WHERE id=%d AND {$pending} FOR UPDATE", $id));
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Retention predicates are fixed SQL with prepared values or matching placeholders.
+                $row = $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE id=%d AND {$pending} FOR UPDATE", $outbox, $id));
                 self::check_read('Could not lock overdue Packet Personal Mail.');
                 if (!$row) {
                     continue;
@@ -340,7 +353,7 @@ final class CM_FIDO_Housekeeping
                     || !self::queue_sender_notice($row->from_callsign, '', $row->bid_key, '', $policy, $routes, $stamp, false)) {
                     continue;
                 }
-                self::write($wpdb->prepare("UPDATE {$outbox} SET non_delivery_notified_at=%s WHERE id=%d", $stamp, $id));
+                self::write($wpdb->prepare("UPDATE %i SET non_delivery_notified_at=%s WHERE id=%d", $outbox, $stamp, $id));
                 self::write('COMMIT');
                 ++$result['counts']['packet_personal_sender_notices_queued'];
             } finally {
@@ -411,12 +424,12 @@ final class CM_FIDO_Housekeeping
              AND NOT EXISTS (SELECT 1 FROM {$echo} reply WHERE reply.parent_id=m.id)",
             $count, $days, $preview, $now,
             static function (array $message) use ($wpdb, $deliveries): bool {
-                $states = $wpdb->get_col($wpdb->prepare("SELECT status FROM {$deliveries} WHERE message_id=%d FOR UPDATE", $message['id']));
+                $states = $wpdb->get_col($wpdb->prepare("SELECT status FROM %i WHERE message_id=%d FOR UPDATE", $deliveries, $message['id']));
                 self::check_read('Could not lock the archived echomail deliveries.');
                 if (array_diff($states, ['sent', 'cancelled'])) {
                     return false;
                 }
-                self::write($wpdb->prepare("DELETE FROM {$deliveries} WHERE message_id=%d", $message['id']));
+                self::write($wpdb->prepare("DELETE FROM %i WHERE message_id=%d", $deliveries, $message['id']));
                 return true;
             }
         );
@@ -432,7 +445,7 @@ final class CM_FIDO_Housekeeping
         global $wpdb;
         $where = [$population, $safety];
         if ($days > 0) {
-            $where[] = $wpdb->prepare("m.{$date} < %s", gmdate('Y-m-d H:i:s', $now - $days * DAY_IN_SECONDS));
+            $where[] = $wpdb->prepare('m.%i < %s', $date, gmdate('Y-m-d H:i:s', $now - $days * DAY_IN_SECONDS));
         }
         if ($count > 0) {
             $same = array_map(static function (string $field): string { return "n.{$field} <=> m.{$field}"; }, $group);
@@ -445,18 +458,20 @@ final class CM_FIDO_Housekeeping
         $columns = $related_column === '' ? 'm.id' : 'm.id,m.' . $related_column;
         $sql = "SELECT {$columns} FROM {$table} m WHERE " . implode(' AND ', $where) . " ORDER BY m.{$date},m.id LIMIT " . self::BATCH;
         if ($preview) {
+            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Execute the retention query assembled from internal table and column names and prepared cutoffs.
             $rows = $wpdb->get_results($sql, ARRAY_A);
             self::check_read('Could not preview stored message retention.');
             return count($rows);
         }
         self::write('START TRANSACTION');
         try {
+            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Execute the retention query assembled from internal table and column names and prepared cutoffs.
             $rows = $wpdb->get_results($sql . ' FOR UPDATE', ARRAY_A);
             self::check_read('Could not lock stored message retention candidates.');
             $removed = 0;
             foreach ($rows as $row) {
                 if ($related === null || $related($row)) {
-                    $removed += self::write($wpdb->prepare("DELETE FROM {$table} WHERE id=%d", $row['id']));
+                    $removed += self::write($wpdb->prepare("DELETE FROM %i WHERE id=%d", $table, $row['id']));
                 }
             }
             self::write('COMMIT');
@@ -469,6 +484,7 @@ final class CM_FIDO_Housekeeping
     private static function write(string $sql): int
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Run fixed transaction commands and statements prepared by housekeeping.
         $result = $wpdb->query($sql);
         if ($result === false) {
             throw new RuntimeException('Could not complete a housekeeping database operation.');
@@ -491,6 +507,7 @@ final class CM_FIDO_Housekeeping
             wp_die(esc_html__('Sysop access required.', 'cm-fido'), '', ['response' => 403]);
         }
         check_admin_referer('cm_fido_housekeeping');
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Accept only the exact supported form value.
         self::run(($_POST['mode'] ?? '') !== 'run');
         wp_safe_redirect(admin_url('admin.php?page=cm-fido-packet-report'));
         exit;
@@ -523,11 +540,11 @@ final class CM_FIDO_Housekeeping
         if (!empty($settings['enable_packet_mail'])) {
             global $wpdb;
             $outbox = CM_FIDO_Packet_Bulletins::outgoing_table();
-            $counts = $wpdb->get_row("SELECT
+            $counts = $wpdb->get_row($wpdb->prepare("SELECT
                 COALESCE(SUM(state='sent'),0) AS sent,
                 COALESCE(SUM(state='completed'),0) AS partly_expired,
                 COALESCE(SUM(state='expired'),0) AS expired
-                FROM {$outbox} WHERE message_type='B'", ARRAY_A);
+                FROM %i WHERE message_type='B'", $outbox), ARRAY_A);
             if ($counts) {
                 /* translators: 1: records delivered to all feeds. 2: records partly expired. 3: records expired on all feeds. */
                 echo '<p>' . esc_html(sprintf(__('Bulletin queue records · All feeds delivered: %1$d · Partly expired: %2$d · All expired: %3$d', 'cm-fido'),

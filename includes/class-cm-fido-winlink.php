@@ -190,6 +190,7 @@ final class CM_FIDO_Winlink
 
     private static function field(string $key): string
     {
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Form handlers check nonces before acting and validate values according to their field, preserving message and secret bytes.
         return is_string($_POST[$key] ?? null) ? wp_unslash($_POST[$key]) : '';
     }
 
@@ -270,7 +271,7 @@ final class CM_FIDO_Winlink
         if (!in_array(get_option(self::SCHEMA), ['1', '2', '3'], true)) {
             return null;
         }
-        return $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::table('accounts') . ' WHERE owner_key=%s', self::ownerKey($call))) ?: null;
+        return $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE owner_key=%s', self::table('accounts'), self::ownerKey($call))) ?: null;
     }
 
     public static function saveAccount(): void
@@ -290,9 +291,9 @@ final class CM_FIDO_Winlink
         }
         $table = self::table('accounts');
         if ($wpdb->query($wpdb->prepare(
-            "INSERT INTO {$table} (owner_key,enabled,ssids,secret) VALUES (%s,%d,%s,%s)
+            "INSERT INTO %i (owner_key,enabled,ssids,secret) VALUES (%s,%d,%s,%s)
              ON DUPLICATE KEY UPDATE enabled=VALUES(enabled),ssids=VALUES(ssids),secret=VALUES(secret)",
-            self::ownerKey($call), (int) $enabled, implode(',', $ssids), $secret
+            $table, self::ownerKey($call), (int) $enabled, implode(',', $ssids), $secret
         )) === false) {
             wp_die('Could not save the Winlink account.', '', ['response' => 500, 'back_link' => true]);
         }
@@ -352,7 +353,7 @@ final class CM_FIDO_Winlink
         global $wpdb;
         $table = self::table('outbox');
         $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT mid,subject,state FROM {$table} WHERE owner_key=%s ORDER BY id DESC LIMIT 25", self::ownerKey($call)
+            "SELECT mid,subject,state FROM %i WHERE owner_key=%s ORDER BY id DESC LIMIT 25", $table, self::ownerKey($call)
         ));
         echo '<h4>Winlink outbox</h4>';
         foreach ((array) $rows as $row) {
@@ -396,6 +397,7 @@ final class CM_FIDO_Winlink
             wp_die('Invalid Winlink subject or body.', '', ['response' => 400, 'back_link' => true]);
         }
         $attachment = null;
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validate the uploaded temporary path and file size before reading the attachment.
         $file = $_FILES['attachment'] ?? [];
         if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
             $path = $file['tmp_name'] ?? '';
@@ -477,7 +479,7 @@ final class CM_FIDO_Winlink
     private static function message(string $call, int $id): ?object
     {
         global $wpdb;
-        return $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::table('messages') . ' WHERE id=%d AND owner_key=%s', $id, self::ownerKey($call))) ?: null;
+        return $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE id=%d AND owner_key=%s', self::table('messages'), $id, self::ownerKey($call))) ?: null;
     }
 
     private static function renderMailbox(string $call): void
@@ -487,13 +489,14 @@ final class CM_FIDO_Winlink
             return;
         }
         $messages = $wpdb->get_results($wpdb->prepare(
-            'SELECT id,mid,sender,subject,received_at FROM ' . self::table('messages') . ' WHERE owner_key=%s ORDER BY id DESC LIMIT 50', self::ownerKey($call)
+            'SELECT id,mid,sender,subject,received_at FROM %i WHERE owner_key=%s ORDER BY id DESC LIMIT 50', self::table('messages'), self::ownerKey($call)
         ));
         echo '<h4>Winlink inbox</h4>';
         foreach ((array) $messages as $item) {
             $itemId = (int) $item->id;
             $link = add_query_arg(['winlink_message' => $itemId], remove_query_arg('winlink_message'));
             echo '<p><a href="' . esc_url($link) . '">' . esc_html($item->subject ?: $item->mid) . '</a> · ' . esc_html($item->sender . ' · ' . $item->received_at . ' UTC') . '</p>';
+            // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The URL value only selects a read-only mailbox view.
             if (absint($_GET['winlink_message'] ?? 0) !== $itemId) {
                 continue;
             }
@@ -514,9 +517,10 @@ final class CM_FIDO_Winlink
 
     public static function download(): void
     {
-        $call = self::call(is_string($_GET['call'] ?? null) ? $_GET['call'] : '');
         $id = absint($_GET['id'] ?? 0);
         check_admin_referer('cm_fido_winlink_attachment_' . $id);
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- call validates the complete callsign before selecting the mailbox.
+        $call = self::call(is_string($_GET['call'] ?? null) ? wp_unslash($_GET['call']) : '');
         $message = self::mailboxOwner($call) ? self::message($call, $id) : null;
         require_once dirname(__DIR__) . '/worker/class-cm-fido-winlink-b2.php';
         $parsed = $message ? CM_FIDO_Winlink_B2::envelope($message->envelope, $message->mid) : [];
@@ -560,7 +564,7 @@ final class CM_FIDO_Winlink
             require_once dirname(__DIR__) . '/worker/class-cm-fido-winlink-b2.php';
             $table = self::table('messages');
             $exists = static function (string $mid) use ($wpdb, $table, $owner): bool {
-                return (bool) $wpdb->get_var($wpdb->prepare("SELECT id FROM {$table} WHERE owner_key=%s AND mid=%s", $owner, $mid));
+                return (bool) $wpdb->get_var($wpdb->prepare("SELECT id FROM %i WHERE owner_key=%s AND mid=%s", $table, $owner, $mid));
             };
             $store = static function (string $mid, string $raw, array $parsed) use ($wpdb, $table, $call, $owner, $exists, $account): bool {
                 $current = self::account($call);
@@ -586,7 +590,7 @@ final class CM_FIDO_Winlink
             if ($send && !empty($settings['outbound']) && get_option(self::SCHEMA) === '3') {
                 $outbox = self::table('outbox');
                 $row = $wpdb->get_row($wpdb->prepare(
-                    "SELECT * FROM {$outbox} WHERE owner_key=%s AND state IN ('queued','deferred') ORDER BY id LIMIT 1", $owner
+                    "SELECT * FROM %i WHERE owner_key=%s AND state IN ('queued','deferred') ORDER BY id LIMIT 1", $outbox, $owner
                 ));
                 if ($row) {
                     $outgoing = ['mid' => $row->mid, 'subject' => $row->subject, 'size' => (int) $row->envelope_size,
@@ -605,6 +609,7 @@ final class CM_FIDO_Winlink
             return $count;
         } finally {
             if (is_resource($stream)) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the protocol socket opened for this connection.
                 fclose($stream);
             }
             $wpdb->update(self::table('accounts'), ['last_poll_at' => gmdate('Y-m-d H:i:s'), 'last_status' => $result], ['owner_key' => $owner]);
@@ -634,7 +639,7 @@ final class CM_FIDO_Winlink
         try {
             $table = self::table('outbox');
             $row = $wpdb->get_row($wpdb->prepare(
-                "SELECT * FROM {$table} WHERE owner_key=%s AND state IN ('queued','deferred') ORDER BY id LIMIT 1", $owner
+                "SELECT * FROM %i WHERE owner_key=%s AND state IN ('queued','deferred') ORDER BY id LIMIT 1", $table, $owner
             ));
             if (!$row) {
                 return 'nothing_queued';
@@ -650,6 +655,7 @@ final class CM_FIDO_Winlink
             return $state;
         } finally {
             if (is_resource($stream)) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the protocol socket opened for this connection.
                 fclose($stream);
             }
             $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
@@ -663,8 +669,8 @@ final class CM_FIDO_Winlink
         return static function (string $proposal, ?string $bytes) use ($wpdb, $table, $owner, $endpoint): string {
             if ($bytes === null) {
                 return (string) $wpdb->get_var($wpdb->prepare(
-                    "SELECT payload FROM {$table} WHERE owner_key=%s AND endpoint=%s AND proposal=%s AND updated_at>%s",
-                    $owner, $endpoint, $proposal, gmdate('Y-m-d H:i:s', time() - 86400)
+                    "SELECT payload FROM %i WHERE owner_key=%s AND endpoint=%s AND proposal=%s AND updated_at>%s",
+                    $table, $owner, $endpoint, $proposal, gmdate('Y-m-d H:i:s', time() - 86400)
                 ));
             }
             if ($bytes === '') {
@@ -672,10 +678,10 @@ final class CM_FIDO_Winlink
                 return '';
             }
             $wpdb->query($wpdb->prepare(
-                "INSERT INTO {$table} (owner_key,endpoint,proposal,payload,updated_at) VALUES (%s,%s,%s,%s,%s)
+                "INSERT INTO %i (owner_key,endpoint,proposal,payload,updated_at) VALUES (%s,%s,%s,%s,%s)
                  ON DUPLICATE KEY UPDATE endpoint=VALUES(endpoint),proposal=VALUES(proposal),
                  payload=VALUES(payload),updated_at=VALUES(updated_at)",
-                $owner, $endpoint, $proposal, $bytes, gmdate('Y-m-d H:i:s')
+                $table, $owner, $endpoint, $proposal, $bytes, gmdate('Y-m-d H:i:s')
             ));
             return '';
         };

@@ -77,8 +77,8 @@ final class CM_FIDO_Packet_Users
         }
 
         $claim = $wpdb->get_row($wpdb->prepare(
-            'SELECT user_id, callsign, claim_status FROM ' . self::callsigns_table() . ' WHERE callsign_key=%s LIMIT 1',
-            $call
+            'SELECT user_id, callsign, claim_status FROM %i WHERE callsign_key=%s LIMIT 1',
+            self::callsigns_table(), $call
         ));
         if (!is_object($claim)) {
             return ['user_id' => 0, 'callsign' => $call, 'status' => 'unmapped'];
@@ -235,17 +235,22 @@ final class CM_FIDO_Packet_Users
                 exit;
             }
             $show_all_personal = current_user_can('manage_options')
-                && sanitize_key((string) ($_GET['view'] ?? '')) === 'all';
+                // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The URL value only selects a read-only mailbox view.
+                && sanitize_key(wp_unslash($_GET['view'] ?? '')) === 'all';
             $message = $route === 'packet-personal-message'
                 ? self::personal_message_for_user(absint(get_query_var('cm_fido_packet_personal_id')), get_current_user_id(), $show_all_personal)
                 : null;
             if ($message && self::owns_personal_message($message, get_current_user_id())) {
                 self::mark_personal_read(get_current_user_id(), (int) $message->id);
             }
+            // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The URL value only selects a read-only mailbox view.
             $show_all_outgoing = current_user_can('manage_options') && ($_GET['outbox_view'] ?? '') === 'all';
+            // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The URL value only selects a read-only mailbox view.
             $outgoing_page = max(1, absint($_GET['outbox_page'] ?? 1));
+            // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The URL value only selects a read-only mailbox view.
             $show_outgoing_message = $route === 'packet-personal' && isset($_GET['outgoing']);
             if ($show_outgoing_message) {
+                // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The URL value only selects a read-only mailbox view.
                 $outgoing_id = is_scalar($_GET['outgoing']) ? absint($_GET['outgoing']) : 0;
                 $message = self::outgoing_personal_message($outgoing_id, $show_all_outgoing);
             }
@@ -294,13 +299,13 @@ final class CM_FIDO_Packet_Users
         global $wpdb;
         if ($include_admin_all && current_user_can('manage_options')) {
             $row = $wpdb->get_row($wpdb->prepare(
-                'SELECT * FROM ' . CM_FIDO_Packet_Bulletins::deferred_table() . ' WHERE id=%d AND message_type=%s LIMIT 1',
-                $message_id, 'P'
+                'SELECT * FROM %i WHERE id=%d AND message_type=%s LIMIT 1',
+                CM_FIDO_Packet_Bulletins::deferred_table(), $message_id, 'P'
             ));
         } else {
             $row = $wpdb->get_row($wpdb->prepare(
-                'SELECT * FROM ' . CM_FIDO_Packet_Bulletins::deferred_table() . ' WHERE id=%d AND message_type=%s AND recipient_user_id=%d AND recipient_status=%s LIMIT 1',
-                $message_id, 'P', $user_id, 'approved'
+                'SELECT * FROM %i WHERE id=%d AND message_type=%s AND recipient_user_id=%d AND recipient_status=%s LIMIT 1',
+                CM_FIDO_Packet_Bulletins::deferred_table(), $message_id, 'P', $user_id, 'approved'
             ));
         }
         return is_object($row) && !get_user_meta($user_id, '_cm_fido_personal_deleted_' . $message_id, true) ? $row : null;
@@ -323,14 +328,15 @@ final class CM_FIDO_Packet_Users
         global $wpdb;
         $table = CM_FIDO_Packet_Bulletins::deferred_table();
         return $wpdb->prepare(
-            "NOT EXISTS (SELECT 1 FROM {$wpdb->usermeta} AS mailbox_state
-                WHERE mailbox_state.user_id=%d AND mailbox_state.meta_key=CONCAT(%s, {$table}.id))",
-            $user_id, '_cm_fido_personal_' . $flag . '_'
+            "NOT EXISTS (SELECT 1 FROM %i AS mailbox_state
+                WHERE mailbox_state.user_id=%d AND mailbox_state.meta_key=CONCAT(%s, %i.id))",
+            $wpdb->usermeta, $user_id, '_cm_fido_personal_' . $flag . '_', $table
         );
     }
 
     public static function delete_personal(): void
     {
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Check the server request method by exact comparison.
         if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
             wp_die(esc_html__('This action requires POST.', 'cm-fido'), '', ['response' => 405]);
         }
@@ -349,15 +355,18 @@ final class CM_FIDO_Packet_Users
         }
 
         $url = home_url('/cm-fido/packet/personal/');
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Accept only the exact supported form value.
         if (($_POST['from_message'] ?? '') === '1') {
             global $wpdb;
             $table = CM_FIDO_Packet_Bulletins::deferred_table();
             $visible = self::without_personal_flag($user_id, 'deleted');
             $unread = self::without_personal_flag($user_id, 'read');
             $next_id = (int) $wpdb->get_var($wpdb->prepare(
-                "SELECT id FROM {$table} WHERE message_type=%s AND recipient_user_id=%d AND recipient_status=%s
+                // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Mailbox predicates are prepared or selected from fixed SQL clauses.
+                "SELECT id FROM %i WHERE message_type=%s AND recipient_user_id=%d AND recipient_status=%s
                  AND id<>%d AND {$visible} AND {$unread} ORDER BY received_at DESC,id DESC LIMIT 1",
-                'P', $user_id, 'approved', $message_id
+                // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+                $table, 'P', $user_id, 'approved', $message_id
             ));
             if ($next_id > 0) {
                 wp_safe_redirect(home_url('/cm-fido/packet/personal/' . $next_id . '/'), 303);
@@ -366,6 +375,7 @@ final class CM_FIDO_Packet_Users
         } elseif (absint($_POST['paged'] ?? 1) > 1) {
             $url = add_query_arg('paged', absint($_POST['paged']), $url);
         }
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Accept only the exact supported form value.
         if (current_user_can('manage_options') && ($_POST['view'] ?? '') === 'all') {
             $url = add_query_arg('view', 'all', $url);
         }
@@ -462,8 +472,10 @@ final class CM_FIDO_Packet_Users
         $visible = self::without_personal_flag($user, 'deleted');
         $read = self::without_personal_flag($user, 'read');
         $ids = $wpdb->get_col($wpdb->prepare(
-            "SELECT id FROM $table WHERE message_type='P' AND recipient_user_id=%d
-             AND recipient_status='approved' AND $visible AND NOT ($read)", $user
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Mailbox predicates are prepared or selected from fixed SQL clauses.
+            "SELECT id FROM %i WHERE message_type='P' AND recipient_user_id=%d
+             AND recipient_status='approved' AND $visible AND NOT ($read)", $table, $user
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         ));
         $deleted = 0;
         foreach ((array) $ids as $id) {
@@ -482,8 +494,9 @@ final class CM_FIDO_Packet_Users
         $table = CM_FIDO_Packet_Bulletins::deferred_table();
         $visible = self::without_personal_flag($user_id, 'deleted');
         return (array) $wpdb->get_results($wpdb->prepare(
-            "SELECT id,from_field,subject FROM {$table} WHERE message_type=%s AND recipient_user_id=%d AND recipient_status=%s AND id BETWEEN %d AND %d AND {$visible} ORDER BY received_at {$order},id {$order} LIMIT 50",
-            'P', $user_id, 'approved', $first, $last
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Mailbox predicates are prepared or selected from fixed SQL clauses.
+            "SELECT id,from_field,subject FROM %i WHERE message_type=%s AND recipient_user_id=%d AND recipient_status=%s AND id BETWEEN %d AND %d AND {$visible} ORDER BY received_at {$order},id {$order} LIMIT 50",
+            $table, 'P', $user_id, 'approved', $first, $last
         ));
     }
 
@@ -498,9 +511,11 @@ final class CM_FIDO_Packet_Users
         $isUnread = self::without_personal_flag($user, 'read');
         $filter = $unread ? " AND {$isUnread}" : '';
         return (array) $wpdb->get_results($wpdb->prepare(
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Mailbox predicates are prepared or selected from fixed SQL clauses.
             "SELECT id,from_field,subject,received_at AS sent_at,{$isUnread} AS unread
-             FROM {$table} WHERE message_type='P' AND recipient_user_id=%d AND recipient_status='approved'
-             AND id<%d AND {$visible}{$filter} ORDER BY id DESC LIMIT 51", $user, $before
+             FROM %i WHERE message_type='P' AND recipient_user_id=%d AND recipient_status='approved'
+             AND id<%d AND {$visible}{$filter} ORDER BY id DESC LIMIT 51", $table, $user, $before
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         ));
     }
 
@@ -537,8 +552,10 @@ final class CM_FIDO_Packet_Users
         $table = CM_FIDO_Packet_Bulletins::deferred_table();
         $visible = self::without_personal_flag($user_id, 'deleted');
         $ids = $wpdb->get_col($wpdb->prepare(
-            "SELECT id FROM {$table} WHERE message_type='P' AND recipient_user_id=%d
-             AND recipient_status='approved' AND {$visible} ORDER BY id", $user_id
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Mailbox predicates are prepared or selected from fixed SQL clauses.
+            "SELECT id FROM %i WHERE message_type='P' AND recipient_user_id=%d
+             AND recipient_status='approved' AND {$visible} ORDER BY id", $table, $user_id
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         ));
         return $wpdb->last_error === '' ? array_map('intval', $ids) : null;
     }
@@ -583,18 +600,21 @@ final class CM_FIDO_Packet_Users
         $table = CM_FIDO_Packet_Bulletins::deferred_table();
         $user_id = get_current_user_id();
         $per_page = 50;
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The URL value only selects a read-only mailbox view.
         $page = max(1, absint($_GET['paged'] ?? 1));
         $show_all = $show_all && current_user_can('manage_options');
         $where = $show_all
             ? $wpdb->prepare('message_type=%s', 'P')
             : $wpdb->prepare('message_type=%s AND recipient_user_id=%d AND recipient_status=%s', 'P', $user_id, 'approved');
         $where .= ' AND ' . self::without_personal_flag($user_id, 'deleted');
-        $total = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE {$where}");
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Mailbox predicates are prepared or selected from fixed SQL clauses.
+        $total = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE {$where}", $table));
         $pages = max(1, (int) ceil($total / $per_page));
         $page = min($page, $pages);
         $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT id,from_field,to_field,subject,message_date,received_at,recipient_user_id,recipient_status FROM {$table} WHERE {$where} ORDER BY received_at DESC,id DESC LIMIT %d OFFSET %d",
-            $per_page, ($page - 1) * $per_page
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Mailbox predicates are prepared or selected from fixed SQL clauses.
+            "SELECT id,from_field,to_field,subject,message_date,received_at,recipient_user_id,recipient_status FROM %i WHERE {$where} ORDER BY received_at DESC,id DESC LIMIT %d OFFSET %d",
+            $table, $per_page, ($page - 1) * $per_page
         ));
         echo '<main class="cm-fido-netmail cm-fido-packet-personal">';
         echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">← ' . esc_html__('Packet station', 'cm-fido') . '</a><h1>' . esc_html($show_all ? __('All Personal Messages', 'cm-fido') : __('Personal Mail', 'cm-fido')) . '</h1><p>' . esc_html($show_all
@@ -673,8 +693,9 @@ final class CM_FIDO_Packet_Users
         $table = CM_FIDO_Packet_Bulletins::outgoing_table();
         $scope = self::outgoing_personal_scope($show_all);
         return $wpdb->get_row($wpdb->prepare(
-            "SELECT * FROM {$table} WHERE {$scope} AND id=%d LIMIT 1",
-            $message_id
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Mailbox predicates are prepared or selected from fixed SQL clauses.
+            "SELECT * FROM %i WHERE {$scope} AND id=%d LIMIT 1",
+            $table, $message_id
         ));
     }
 
@@ -718,12 +739,15 @@ final class CM_FIDO_Packet_Users
         $table = CM_FIDO_Packet_Bulletins::outgoing_table();
         $scope = self::outgoing_personal_scope($show_all);
         $per_page = 10;
-        $pages = max(1, (int) ceil((int) $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE {$scope}") / $per_page));
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Mailbox predicates are prepared or selected from fixed SQL clauses.
+        $pages = max(1, (int) ceil((int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE {$scope}", $table)) / $per_page));
         $page = min($page, $pages);
         $rows = $wpdb->get_results($wpdb->prepare(
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Mailbox predicates are prepared or selected from fixed SQL clauses.
             "SELECT id,from_callsign,to_callsign,subject,state,state_detail,created_at,sent_at
-             FROM {$table} WHERE {$scope} ORDER BY COALESCE(sent_at,created_at) DESC,id DESC LIMIT %d OFFSET %d",
-            $per_page, ($page - 1) * $per_page
+             FROM %i WHERE {$scope} ORDER BY COALESCE(sent_at,created_at) DESC,id DESC LIMIT %d OFFSET %d",
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            $table, $per_page, ($page - 1) * $per_page
         ));
         $url = self::personal_outbox_url($show_all_incoming, $show_all, $page);
         echo '<section class="cm-fido-outbox" id="packet-personal-outbox"><h2>' . esc_html__('Sent and queued messages', 'cm-fido') . '</h2>';
@@ -904,10 +928,14 @@ final class CM_FIDO_Packet_Users
         $user_id = get_current_user_id();
         $result = self::submit_personal(
             $user_id,
-            (string) wp_unslash($_POST['to_callsign'] ?? ''),
-            (string) wp_unslash($_POST['at_route'] ?? ''),
-            (string) wp_unslash($_POST['subject'] ?? ''),
-            (string) wp_unslash($_POST['body'] ?? '')
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The packet field is validated by the receiving method.
+            is_string($_POST['to_callsign'] ?? null) ? wp_unslash($_POST['to_callsign']) : '',
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The packet field is validated by the receiving method.
+            is_string($_POST['at_route'] ?? null) ? wp_unslash($_POST['at_route']) : '',
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The packet field is validated by the receiving method.
+            is_string($_POST['subject'] ?? null) ? wp_unslash($_POST['subject']) : '',
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The packet field is validated by the receiving method.
+            is_string($_POST['body'] ?? null) ? wp_unslash($_POST['body']) : ''
         );
         self::set_compose_notice($user_id, is_wp_error($result) ? 'error' : 'success', is_wp_error($result) ? $result->get_error_message() : $result);
         self::redirect_personal_compose();
@@ -996,8 +1024,8 @@ final class CM_FIDO_Packet_Users
 
         global $wpdb;
         $queued_row = $wpdb->get_row($wpdb->prepare(
-            'SELECT state,state_detail FROM ' . CM_FIDO_Packet_Bulletins::outgoing_table() . ' WHERE id=%d LIMIT 1',
-            (int) $queued
+            'SELECT state,state_detail FROM %i WHERE id=%d LIMIT 1',
+            CM_FIDO_Packet_Bulletins::outgoing_table(), (int) $queued
         ));
         $state = is_object($queued_row) ? (string) $queued_row->state : '';
         $notice = $state === 'pending_mapping'
@@ -1016,8 +1044,8 @@ final class CM_FIDO_Packet_Users
         for ($attempt = 0; $attempt < 5; $attempt++) {
             $bid = 'CM' . strtoupper(wp_generate_password(10, false, false));
             $exists = $wpdb->get_var($wpdb->prepare(
-                'SELECT bid_key FROM ' . CM_FIDO_Packet_Bulletins::bids_table() . ' WHERE bid_key=%s LIMIT 1',
-                $bid
+                'SELECT bid_key FROM %i WHERE bid_key=%s LIMIT 1',
+                CM_FIDO_Packet_Bulletins::bids_table(), $bid
             ));
             if (!$exists) {
                 return $bid;
@@ -1040,14 +1068,14 @@ final class CM_FIDO_Packet_Users
     private static function profile_for_user(int $user_id): ?object
     {
         global $wpdb;
-        $row = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::profiles_table() . ' WHERE user_id=%d LIMIT 1', $user_id));
+        $row = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE user_id=%d LIMIT 1', self::profiles_table(), $user_id));
         return is_object($row) ? $row : null;
     }
 
     private static function claims_for_user(int $user_id): array
     {
         global $wpdb;
-        $rows = $wpdb->get_results($wpdb->prepare('SELECT * FROM ' . self::callsigns_table() . ' WHERE user_id=%d ORDER BY id ASC', $user_id));
+        $rows = $wpdb->get_results($wpdb->prepare('SELECT * FROM %i WHERE user_id=%d ORDER BY id ASC', self::callsigns_table(), $user_id));
         return is_array($rows) ? $rows : [];
     }
 
@@ -1125,13 +1153,20 @@ final class CM_FIDO_Packet_Users
         }
         check_admin_referer('cm_fido_packet_profile_save');
         $user_id = get_current_user_id();
-        $call = self::clean_call((string) wp_unslash($_POST['callsign'] ?? ''));
-        $name = self::clean_text((string) wp_unslash($_POST['full_name'] ?? ''), 128);
-        $city_state = self::clean_text((string) wp_unslash($_POST['city_state'] ?? ''), 128);
-        $postal = self::clean_text((string) wp_unslash($_POST['postal_code'] ?? ''), 32);
-        $home_bbs = strtoupper(self::clean_text((string) wp_unslash($_POST['home_bbs'] ?? ''), 128));
-        $qra = strtoupper(self::clean_text((string) wp_unslash($_POST['qra'] ?? ''), 16));
-        $bpq_password = (string) wp_unslash($_POST['bpq_password'] ?? '');
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The packet field is validated by the receiving method.
+        $call = self::clean_call(is_string($_POST['callsign'] ?? null) ? wp_unslash($_POST['callsign']) : '');
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The packet field is validated by the receiving method.
+        $name = self::clean_text(is_string($_POST['full_name'] ?? null) ? wp_unslash($_POST['full_name']) : '', 128);
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The packet field is validated by the receiving method.
+        $city_state = self::clean_text(is_string($_POST['city_state'] ?? null) ? wp_unslash($_POST['city_state']) : '', 128);
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The packet field is validated by the receiving method.
+        $postal = self::clean_text(is_string($_POST['postal_code'] ?? null) ? wp_unslash($_POST['postal_code']) : '', 32);
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The packet field is validated by the receiving method.
+        $home_bbs = strtoupper(self::clean_text(is_string($_POST['home_bbs'] ?? null) ? wp_unslash($_POST['home_bbs']) : '', 128));
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The packet field is validated by the receiving method.
+        $qra = strtoupper(self::clean_text(is_string($_POST['qra'] ?? null) ? wp_unslash($_POST['qra']) : '', 16));
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Preserve the exact bytes of the legacy packet password.
+        $bpq_password = is_string($_POST['bpq_password'] ?? null) ? wp_unslash($_POST['bpq_password']) : '';
         $bpq_password_forgotten = !empty($_POST['bpq_password_forgotten']);
         if ($call === '' || $name === '' || $city_state === '' || $postal === '' || $home_bbs === '') {
             self::set_notice($user_id, 'error', __('Please complete all packet profile fields.', 'cm-fido'));
@@ -1140,10 +1175,10 @@ final class CM_FIDO_Packet_Users
 
         global $wpdb;
         $profile = self::profile_for_user($user_id);
-        $active = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::callsigns_table() . ' WHERE user_id=%d AND claim_status=%s LIMIT 1', $user_id, 'active'));
-        $pending = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::callsigns_table() . ' WHERE user_id=%d AND claim_status=%s LIMIT 1', $user_id, 'pending'));
+        $active = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE user_id=%d AND claim_status=%s LIMIT 1', self::callsigns_table(), $user_id, 'active'));
+        $pending = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE user_id=%d AND claim_status=%s LIMIT 1', self::callsigns_table(), $user_id, 'pending'));
         $same_active = is_object($active) && (string) $active->callsign_key === $call;
-        $existing_claim = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::callsigns_table() . ' WHERE callsign_key=%s LIMIT 1', $call));
+        $existing_claim = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE callsign_key=%s LIMIT 1', self::callsigns_table(), $call));
         if (is_object($existing_claim) && (int) $existing_claim->user_id !== $user_id) {
             self::set_notice($user_id, 'error', __('That callsign is already claimed by another account or is awaiting review.', 'cm-fido'));
             self::redirect_profile();
@@ -1335,7 +1370,7 @@ final class CM_FIDO_Packet_Users
             wp_die(esc_html__('You do not have permission to manage packet users.', 'cm-fido'));
         }
         global $wpdb;
-        $profiles = $wpdb->get_results('SELECT * FROM ' . self::profiles_table() . ' ORDER BY submitted_at DESC,id DESC LIMIT 100');
+        $profiles = $wpdb->get_results($wpdb->prepare('SELECT * FROM %i ORDER BY submitted_at DESC,id DESC LIMIT 100', self::profiles_table()));
         echo '<div class="wrap"><h1>' . esc_html__('Packet Users', 'cm-fido') . '</h1>';
         echo '<p>' . esc_html__('WordPress accounts handle web login. Packet-only and imported BPQ identities can sign in at the packet terminal. The BBS, SYSOP, exclusion, and forwarding flags are administrator-controlled.', 'cm-fido') . '</p>';
         if (class_exists('CM_FIDO_BPQ_Import')) {
@@ -1370,8 +1405,8 @@ final class CM_FIDO_Packet_Users
             echo '<p>' . esc_html((string) $profile->full_name) . ' · ' . esc_html((string) $profile->city_state) . ' · ' . esc_html((string) $profile->postal_code) . ' · ' . esc_html((string) $profile->home_bbs) . ' · ' . esc_html((string) ($profile->qra ?? '')) . '</p>';
             if ($pending_call !== '') {
                 $pending_claim = $wpdb->get_row($wpdb->prepare(
-                    'SELECT claim_reason FROM ' . self::callsigns_table() . ' WHERE user_id=%d AND callsign_key=%s AND claim_status=%s LIMIT 1',
-                    (int) $profile->user_id, $pending_call, 'pending'
+                    'SELECT claim_reason FROM %i WHERE user_id=%d AND callsign_key=%s AND claim_status=%s LIMIT 1',
+                    self::callsigns_table(), (int) $profile->user_id, $pending_call, 'pending'
                 ));
                 if (is_object($pending_claim) && (string) $pending_claim->claim_reason === 'bpq_password_forgotten') {
                     echo '<p><strong>' . esc_html__('Manual BPQ ownership review requested: the user could not verify the imported password.', 'cm-fido') . '</strong></p>';
@@ -1407,8 +1442,8 @@ final class CM_FIDO_Packet_Users
         $call = self::clean_call((string) ($record['callsign'] ?? ''));
         if ($call === '') { return; }
         $claim = $wpdb->get_row($wpdb->prepare(
-            'SELECT user_id FROM ' . self::callsigns_table() . ' WHERE callsign_key=%s LIMIT 1',
-            $call
+            'SELECT user_id FROM %i WHERE callsign_key=%s LIMIT 1',
+            self::callsigns_table(), $call
         ));
         if (!is_object($claim)) { return; }
         $profile = self::profile_for_user((int) $claim->user_id);
@@ -1499,9 +1534,11 @@ final class CM_FIDO_Packet_Users
             $data[$key] = !empty($_POST[$key]) ? 1 : 0;
         }
         foreach (['ssid_1','ssid_2','ssid_3','ssid_4'] as $key) {
-            $data[$key] = self::clean_text((string) wp_unslash($_POST[$key] ?? ''), 2);
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The packet field is validated by the receiving method.
+            $data[$key] = self::clean_text(is_string($_POST[$key] ?? null) ? wp_unslash($_POST[$key]) : '', 2);
         }
-        $data['aprs_mail_for_ssid'] = self::clean_text((string) wp_unslash($_POST['aprs_mail_for_ssid'] ?? ''), 2);
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The packet field is validated by the receiving method.
+        $data['aprs_mail_for_ssid'] = self::clean_text(is_string($_POST['aprs_mail_for_ssid'] ?? null) ? wp_unslash($_POST['aprs_mail_for_ssid']) : '', 2);
         $data['updated_at'] = current_time('mysql', true);
         $wpdb->update(self::profiles_table(), $data, ['user_id' => $user_id]);
         wp_safe_redirect(admin_url('admin.php?page=cm-fido-packet-users'));
@@ -1518,7 +1555,7 @@ final class CM_FIDO_Packet_Users
         if (!$profile) {
             wp_die(esc_html__('Packet profile not found.', 'cm-fido'), '', ['response' => 404]);
         }
-        $pending = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::callsigns_table() . ' WHERE user_id=%d AND claim_status=%s LIMIT 1', $user_id, 'pending'));
+        $pending = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE user_id=%d AND claim_status=%s LIMIT 1', self::callsigns_table(), $user_id, 'pending'));
         if (!$pending) {
             wp_die(esc_html__('No pending callsign claim is available for approval.', 'cm-fido'), '', ['response' => 409]);
         }
@@ -1589,7 +1626,7 @@ final class CM_FIDO_Packet_Users
         if (!$profile) {
             wp_die(esc_html__('Packet profile not found.', 'cm-fido'), '', ['response' => 404]);
         }
-        $pending = $wpdb->get_row($wpdb->prepare('SELECT id FROM ' . self::callsigns_table() . ' WHERE user_id=%d AND claim_status=%s LIMIT 1', $user_id, 'pending'));
+        $pending = $wpdb->get_row($wpdb->prepare('SELECT id FROM %i WHERE user_id=%d AND claim_status=%s LIMIT 1', self::callsigns_table(), $user_id, 'pending'));
         if ($pending) {
             $wpdb->delete(self::callsigns_table(), ['id' => (int) $pending->id], ['%d']);
         }

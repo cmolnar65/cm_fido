@@ -106,9 +106,9 @@ final class EchoFixtureDatabase
     public function prepare(string $sql, ...$args): string
     {
         $index = 0;
-        return preg_replace_callback('/%[ds]/', static function (array $match) use ($args, &$index): string {
+        return preg_replace_callback('/%[ids]/', static function (array $match) use ($args, &$index): string {
             $value = $args[$index++];
-            return $match[0] === '%d' ? (string) (int) $value : "'" . str_replace("'", "''", (string) $value) . "'";
+            return $match[0] === '%i' ? (string) $value : ($match[0] === '%d' ? (string) (int) $value : "'" . str_replace("'", "''", (string) $value) . "'");
         }, $sql);
     }
 

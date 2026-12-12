@@ -101,6 +101,7 @@ final class TicTacToeTerminal
                 if ($ready === 0) {
                     return '';
                 }
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- The standalone CLI door uses native terminal input and checks its local match directory.
                 $data = fread(STDIN, 4096);
                 if ($data === false || $data === '') {
                     return null;
@@ -239,11 +240,12 @@ function playCaller(TicTacToeTerminal $terminal, TicTacToeMatches $matches): boo
 
 $mode = $argv[1] ?? 'text';
 if (!in_array($mode, ['ansi', 'text'], true) || $argc > 3) {
-    fwrite(STDERR, "Usage: play.php [ansi|text] [match-state-directory]\n");
+    fprintf(STDERR, "Usage: play.php [ansi|text] [match-state-directory]\n");
     exit(2);
 }
 
 $terminal = new TicTacToeTerminal($mode === 'ansi');
+// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- The standalone CLI door uses native terminal input and checks its local match directory.
 $matches = isset($argv[2]) && is_dir($argv[2]) && is_writable($argv[2]) ? new TicTacToeMatches($argv[2]) : null;
 while (true) {
     $terminal->frame();

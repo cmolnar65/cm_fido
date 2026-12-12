@@ -36,7 +36,7 @@ final class CM_FIDO_NNTP_Settings
     {
         global $wpdb;
         $table = $network === 'packet' ? CM_FIDO_Packet_Bulletins::areas_table() : CM_FIDO_EchoMail::areas_table();
-        return array_map('intval', (array) $wpdb->get_col("SELECT id FROM {$table}"));
+        return array_map('intval', (array) $wpdb->get_col($wpdb->prepare("SELECT id FROM %i", $table)));
     }
 
     public static function init(): void
@@ -58,6 +58,7 @@ final class CM_FIDO_NNTP_Settings
         check_admin_referer('cm_fido_nntp_save');
         $settings = self::settings();
         foreach (['port', 'tls_port'] as $field) {
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Accept only a decimal port in the range 0 to 65535.
             $value = is_string($_POST[$field] ?? null) ? wp_unslash($_POST[$field]) : '';
             if (!is_string($value) || !preg_match('/^[0-9]{1,5}$/D', $value) || (int) $value > 65535) {
                 wp_die(esc_html__('Enter a TCP port from 0 to 65535.', 'cm-fido'), '', ['response' => 400, 'back_link' => true]);
@@ -65,6 +66,7 @@ final class CM_FIDO_NNTP_Settings
             $settings[$field] = (int) $value;
         }
         foreach (['bind', 'tls_bind'] as $field) {
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The bind address or absolute TLS path is validated below.
             $value = is_string($_POST[$field] ?? null) ? trim(wp_unslash($_POST[$field])) : '';
             if (filter_var($value, FILTER_VALIDATE_IP) === false) {
                 wp_die(esc_html__('Enter a valid IPv4 or IPv6 bind address for each NNTP listener.', 'cm-fido'),
@@ -73,6 +75,7 @@ final class CM_FIDO_NNTP_Settings
             $settings[$field] = inet_ntop(inet_pton($value));
         }
         foreach (['cert', 'key'] as $field) {
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The bind address or absolute TLS path is validated below.
             $value = is_string($_POST[$field] ?? null) ? trim(wp_unslash($_POST[$field])) : '';
             if ($value !== '' && ($value[0] !== '/' || strlen($value) > 1024 || preg_match('/[\x00-\x1f\x7f]/', $value))) {
                 wp_die(esc_html__('Use an absolute certificate or key path.', 'cm-fido'), '', ['response' => 400, 'back_link' => true]);
@@ -91,14 +94,15 @@ final class CM_FIDO_NNTP_Settings
                     $listener['port'], $listener['bind'])), '', ['response' => 400, 'back_link' => true]);
             }
         }
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Accept only the exact supported form value.
         $settings['echo_enabled'] = ($_POST['echo_enabled'] ?? '') === '1' ? 1 : 0;
         foreach (['packet' => self::eligibleAreas(), 'fidonet' => self::eligibleEchoAreas()] as $network => $areas) {
             $current = array_map(static fn(object $row): int => (int) $row->id, $areas);
-            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Accept only digit strings matching the authorized area IDs.
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Accept only digit strings matching the authorized area IDs.
             $present = self::selectedAreas($_POST[$network . '_present'] ?? null, $current);
-            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Accept only digit strings matching the authorized area IDs.
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Accept only digit strings matching the authorized area IDs.
             $approved = self::selectedAreas($_POST[$network . '_approved'] ?? null, $present);
-            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Accept only digit strings matching the authorized area IDs.
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Accept only digit strings matching the authorized area IDs.
             $readOnly = self::selectedAreas($_POST[$network . '_read_only'] ?? null, $present);
             $settings[$network . '_excluded'] = array_values(array_merge(
                 array_diff($settings[$network . '_excluded'], $present), array_diff($present, $approved)
@@ -210,9 +214,11 @@ final class CM_FIDO_NNTP_Settings
                 if ($probe === false) {
                     return false;
                 }
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the protocol socket opened for this connection.
                 fclose($probe);
                 return true;
             } finally {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the protocol socket opened for this connection.
                 fclose($socket);
             }
         }
@@ -232,6 +238,7 @@ final class CM_FIDO_NNTP_Settings
             $greeting = @fgets($probe, 128);
             return in_array($greeting, ["201 Packet NNTP reader ready\r\n", "200 Packet NNTP reader ready\r\n"], true);
         } finally {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the protocol socket opened for this connection.
             fclose($probe);
         }
     }
