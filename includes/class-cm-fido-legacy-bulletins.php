@@ -122,9 +122,9 @@ final class CM_FIDO_Legacy_Bulletins
                 $map = self::table();
                 $bulletins = CM_FIDO_Packet_Bulletins::bulletins_table();
                 $areas = CM_FIDO_Packet_Bulletins::areas_table();
-                $coverage = $wpdb->get_results("SELECT m.group_name,COUNT(*) AS mapped,COUNT(a.id) AS available
-                    FROM {$map} m LEFT JOIN {$bulletins} b ON b.bid_key=m.bid_key AND b.message_type='B'
-                    LEFT JOIN {$areas} a ON a.id=b.area_id AND a.enabled=1 GROUP BY m.group_name ORDER BY m.group_name");
+                $coverage = $wpdb->get_results($wpdb->prepare("SELECT m.group_name,COUNT(*) AS mapped,COUNT(a.id) AS available
+                    FROM %i m LEFT JOIN %i b ON b.bid_key=m.bid_key AND b.message_type='B'
+                    LEFT JOIN %i a ON a.id=b.area_id AND a.enabled=1 GROUP BY m.group_name ORDER BY m.group_name", $map, $bulletins, $areas));
                 ?>
                 <ul><?php foreach ((array) $coverage as $group): ?>
                     <li><?php echo esc_html(sprintf('%s · %d of %d mapped articles available locally', $group->group_name, $group->available, $group->mapped)); ?></li>
@@ -146,13 +146,15 @@ final class CM_FIDO_Legacy_Bulletins
 
     public static function save(): void
     {
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Check the server request method by exact comparison.
         if (!current_user_can('manage_options') || ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
             wp_die('You do not have permission to change legacy bulletin pages.', '', ['response' => 403]);
         }
         check_admin_referer(self::ACTION);
-        $groups = preg_split('/\s+/', trim(wp_unslash((string) ($_POST['groups'] ?? ''))), -1, PREG_SPLIT_NO_EMPTY);
+        $groups = preg_split('/\s+/', trim(sanitize_text_field(wp_unslash($_POST['groups'] ?? ''))), -1, PREG_SPLIT_NO_EMPTY);
         $groups = array_values(array_unique($groups));
         $enabled = !empty($_POST['enabled']);
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The upload is checked for size, upload status and a valid uploaded path before parsing.
         $file = $_FILES['catalog'] ?? [];
         $hasFile = ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
         if (count($groups) > 200 || in_array('', array_map([self::class, 'group_name'], $groups), true) || ($enabled && !$groups)) {
@@ -177,6 +179,7 @@ final class CM_FIDO_Legacy_Bulletins
     private static function import(string $path): ?string
     {
         global $wpdb;
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Stream the validated CSV upload incrementally.
         $stream = fopen($path, 'rb');
         if (!$stream) {
             return 'The CSV could not be read.';
@@ -184,6 +187,7 @@ final class CM_FIDO_Legacy_Bulletins
         $table = self::table();
         $lock = 'cm_legacy_' . substr(hash('sha256', $table), 0, 36);
         if ((int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,2)', $lock)) !== 1) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Stream the validated CSV upload incrementally.
             fclose($stream);
             return 'An article import is already running.';
         }
@@ -203,9 +207,8 @@ final class CM_FIDO_Legacy_Bulletins
                     return "Invalid mapping on CSV row {$number}. No mappings imported.";
                 }
                 $existing = $wpdb->get_results($wpdb->prepare(
-                    "SELECT article_number,bid_key FROM {$table} WHERE group_name=%s AND (article_number=%d OR bid_key=%s)",
-                    $row['group_name'], $row['article_number'], $row['bid_key']
-                ));
+                    "SELECT article_number,bid_key FROM %i WHERE group_name=%s AND (article_number=%d OR bid_key=%s)",
+                    $table, $row['group_name'], $row['article_number'], $row['bid_key']));
                 if ($wpdb->last_error !== '' || ($existing && (count($existing) !== 1
                     || (int) $existing[0]->article_number !== $row['article_number'] || $existing[0]->bid_key !== $row['bid_key']))
                     || (!$existing && $wpdb->insert($table, $row) !== 1)) {
@@ -219,6 +222,7 @@ final class CM_FIDO_Legacy_Bulletins
             }
             return null;
         } finally {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Stream the validated CSV upload incrementally.
             fclose($stream);
             $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
         }
@@ -247,16 +251,19 @@ final class CM_FIDO_Legacy_Bulletins
         $fields = "b.id,b.bid_key,b.subject,b.received_at,{$date} AS posted";
         $offset = self::NEW_NUMBER_OFFSET;
         return $wpdb->prepare(
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Compose fixed SQL expressions and prepared catalog values.
             "SELECT m.group_name,m.article_number,m.article_date,m.article_epoch,{$fields}
-             FROM {$map} m JOIN {$bulletins} b ON b.bid_key=m.bid_key AND b.message_type='B'
-             JOIN {$areas} a ON a.id=b.area_id AND a.enabled=1
+             FROM %i m JOIN %i b ON b.bid_key=m.bid_key AND b.message_type='B'
+             JOIN %i a ON a.id=b.area_id AND a.enabled=1
              WHERE m.group_name IN ({$slots})
              UNION ALL
-             SELECT {$natural},{$offset}+b.id,'',0,{$fields}
-             FROM {$bulletins} b JOIN {$areas} a ON a.id=b.area_id AND a.enabled=1
-             LEFT JOIN {$map} m ON m.group_name={$natural} AND m.bid_key=b.bid_key
+             SELECT {$natural},%d+b.id,'',0,{$fields}
+             FROM %i b JOIN %i a ON a.id=b.area_id AND a.enabled=1
+             LEFT JOIN %i m ON m.group_name={$natural} AND m.bid_key=b.bid_key
              WHERE b.message_type='B' AND {$natural} IN ({$slots}) AND m.bid_key IS NULL AND {$areaFilter}",
-            array_merge($groups, $groups, $areaTags)
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+            // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- The group and area placeholders have one value for each list item.
+            array_merge([$map, $bulletins, $areas], $groups, [$offset, $bulletins, $areas, $map], $groups, $areaTags)
         );
     }
 
@@ -282,7 +289,8 @@ final class CM_FIDO_Legacy_Bulletins
 
     private static function active_group(array $groups): string
     {
-        $value = $_GET['groupname'] ?? '';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The query parameter only selects a read-only view. The selector is checked against the allowed format or configured groups.
+        $value = wp_unslash($_GET['groupname'] ?? '');
         if (!is_string($value)) {
             return '';
         }
@@ -310,9 +318,11 @@ final class CM_FIDO_Legacy_Bulletins
             return '<div class="ko4yaw-notice">No bulletin groups are currently available.</div>';
         }
         $catalog = self::catalog($groups);
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Compose fixed SQL expressions and prepared catalog values.
         $rows = $wpdb->get_results("SELECT group_name,MIN(article_number) AS first_number,MAX(article_number) AS last_number,
             MAX(received_at) AS last_received, SUBSTRING(MAX(CONCAT(LPAD(article_number,20,'0'),posted,'|',article_date)),21) AS latest
             FROM ({$catalog}) catalog GROUP BY group_name");
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         $latest_received = 0;
         foreach ((array) $rows as $row) {
             [$row->posted, $row->article_date] = explode('|', $row->latest, 2);
@@ -345,6 +355,7 @@ final class CM_FIDO_Legacy_Bulletins
             return self::error('No valid group name was supplied.');
         }
         $catalog = self::catalog([$group]);
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Compose fixed SQL expressions and prepared catalog values.
         $rows = (array) $wpdb->get_results("SELECT * FROM ({$catalog}) catalog
             ORDER BY COALESCE(NULLIF(article_epoch,0),TIMESTAMPDIFF(SECOND,'1970-01-01 00:00:00',posted)) DESC,article_number DESC");
         $out = '<div class="ko4yaw-bulletins"><h2>' . esc_html($group) . '</h2>';
@@ -368,7 +379,8 @@ final class CM_FIDO_Legacy_Bulletins
     {
         global $wpdb;
         $group = self::active_group($groups);
-        $number = $_GET['message_id'] ?? '';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The query parameter only selects a read-only view. The selector is checked against the allowed format or configured groups.
+        $number = wp_unslash($_GET['message_id'] ?? '');
         if ($group === '') {
             return self::error('No valid group name was supplied.');
         }
@@ -382,16 +394,16 @@ final class CM_FIDO_Legacy_Bulletins
         $fields = 'b.subject,b.bid_key,b.body,b.from_field,COALESCE(b.message_date_utc,b.received_at) AS posted';
         if ($number < self::NEW_NUMBER_OFFSET) {
             $row = $wpdb->get_row($wpdb->prepare(
-                "SELECT {$fields},m.article_date FROM {$map} m JOIN {$bulletins} b ON b.bid_key=m.bid_key
-                 JOIN {$areas} a ON a.id=b.area_id AND a.enabled=1
-                 WHERE m.group_name=%s AND m.article_number=%d AND b.message_type='B'", $group, $number
-            ));
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Compose fixed SQL expressions and prepared catalog values.
+                "SELECT {$fields},m.article_date FROM %i m JOIN %i b ON b.bid_key=m.bid_key
+                 JOIN %i a ON a.id=b.area_id AND a.enabled=1
+                 WHERE m.group_name=%s AND m.article_number=%d AND b.message_type='B'", $map, $bulletins, $areas, $group, $number));
         } else {
             $row = $wpdb->get_row($wpdb->prepare(
-                "SELECT {$fields},'' AS article_date FROM {$bulletins} b JOIN {$areas} a ON a.id=b.area_id AND a.enabled=1
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Compose fixed SQL expressions and prepared catalog values.
+                "SELECT {$fields},'' AS article_date FROM %i b JOIN %i a ON a.id=b.area_id AND a.enabled=1
                  WHERE b.id=%d AND CONCAT(a.area_tag,'.',b.at_route)=%s AND b.message_type='B'",
-                $number - self::NEW_NUMBER_OFFSET, $group
-            ));
+                $bulletins, $areas, $number - self::NEW_NUMBER_OFFSET, $group));
         }
         if (!$row) {
             return self::error('This bulletin is unavailable in the local database.');

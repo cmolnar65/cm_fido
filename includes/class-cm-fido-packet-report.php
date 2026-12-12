@@ -53,21 +53,19 @@ final class CM_FIDO_Packet_Report
             $peer = strtoupper((string) ($snapshot['partners'][$call]['peer'] ?? ''));
             $events = $activity['peers'][$peer ?: $call] ?? [];
             $received = $wpdb->get_row($wpdb->prepare(
-                "SELECT (SELECT COUNT(*) FROM {$private} WHERE message_type='P' AND source_map_peer IN (%s,%s)
+                "SELECT (SELECT COUNT(*) FROM %i WHERE message_type='P' AND source_map_peer IN (%s,%s)
                     AND received_at >= %s AND received_at < %s) AS personal,
-                        (SELECT COUNT(*) FROM {$bulletins} WHERE source_map_peer<>'' AND source_map_peer IN (%s,%s)
+                        (SELECT COUNT(*) FROM %i WHERE source_map_peer<>'' AND source_map_peer IN (%s,%s)
                     AND received_at >= %s AND received_at < %s) AS bulletins",
-                $peer ?: $call, $call, $start, $end, $peer ?: $call, $call, $start, $end
-            ), ARRAY_A);
+                $private, $peer ?: $call, $call, $start, $end, $bulletins, $peer ?: $call, $call, $start, $end), ARRAY_A);
             $sent = $wpdb->get_row($wpdb->prepare(
                 "SELECT COUNT(CASE WHEN message_type='P' THEN 1 END) AS personal,
                         COUNT(CASE WHEN message_type='B' THEN 1 END) +
-                        (SELECT COUNT(*) FROM {$deliveries} WHERE route_peer=%s AND state='sent'
+                        (SELECT COUNT(*) FROM %i WHERE route_peer=%s AND state='sent'
                          AND state_detail='forwarded' AND sent_at >= %s AND sent_at < %s) AS bulletins
-                 FROM {$outgoing} WHERE route_peer=%s AND state='sent' AND state_detail='forwarded'
+                 FROM %i WHERE route_peer=%s AND state='sent' AND state_detail='forwarded'
                    AND sent_at >= %s AND sent_at < %s",
-                $call, $start, $end, $call, $start, $end
-            ), ARRAY_A);
+                $deliveries, $call, $start, $end, $outgoing, $call, $start, $end), ARRAY_A);
             $failures = [];
             foreach (($events['failures'] ?? []) as $reason => $count) {
                 $failures[] = $reason . ' (' . $count . ')';
@@ -107,23 +105,21 @@ final class CM_FIDO_Packet_Report
             $wpdb->get_results($wpdb->prepare(
                 "SELECT a.area_tag, COUNT(b.id),
                         COUNT(CASE WHEN b.source_map_peer<>'' AND b.received_at >= %s AND b.received_at < %s THEN 1 END)
-                 FROM {$areas} a LEFT JOIN {$bulletins} b ON b.area_id=a.id
+                 FROM %i a LEFT JOIN %i b ON b.area_id=a.id
                  GROUP BY a.id,a.area_tag ORDER BY a.area_tag",
-                $start, $end
-            ), ARRAY_N));
+                $start, $end, $areas, $bulletins), ARRAY_N));
 
         echo '<h2>' . esc_html__('Stored private mail by recipient', 'cm-fido') . '</h2>';
         self::table([__('WordPress user ID', 'cm-fido'), __('Account', 'cm-fido'), __('Stored', 'cm-fido'), __('New today', 'cm-fido')],
             $wpdb->get_results($wpdb->prepare(
                 "SELECT d.recipient_user_id, COALESCE(u.display_name,%s), COUNT(*),
                         COUNT(CASE WHEN d.received_at >= %s AND d.received_at < %s THEN 1 END)
-                 FROM {$private} d LEFT JOIN {$wpdb->users} u ON u.ID=d.recipient_user_id
+                 FROM %i d LEFT JOIN %i u ON u.ID=d.recipient_user_id
                  WHERE d.message_type='P' AND d.recipient_user_id>0
                  GROUP BY d.recipient_user_id,u.display_name ORDER BY u.display_name,d.recipient_user_id",
-                __('Deleted account', 'cm-fido'), $start, $end
-            ), ARRAY_N));
+                __('Deleted account', 'cm-fido'), $start, $end, $private, $wpdb->users), ARRAY_N));
 
-        $unassigned = $wpdb->get_var("SELECT COUNT(*) FROM {$private} WHERE message_type='P' AND COALESCE(recipient_user_id,0)=0");
+        $unassigned = $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE message_type='P' AND COALESCE(recipient_user_id,0)=0", $private));
         /* translators: Number of stored private messages without an assigned account. */
         echo '<p>' . esc_html(sprintf(__('Stored private messages awaiting an account assignment: %s', 'cm-fido'), $unassigned ?? '—')) . '</p>';
     }
@@ -241,8 +237,7 @@ final class CM_FIDO_Packet_Report
 
         echo '<h2>' . esc_html__('Stored packet quarantine by reason', 'cm-fido') . '</h2>';
         self::table([__('Message type', 'cm-fido'), __('Reason', 'cm-fido'), __('Count', 'cm-fido')],
-            $wpdb->get_results('SELECT message_type,reason,COUNT(*) FROM ' . CM_FIDO_Packet_Bulletins::quarantine_table()
-                . ' GROUP BY message_type,reason ORDER BY COUNT(*) DESC,message_type,reason', ARRAY_N));
+            $wpdb->get_results($wpdb->prepare('SELECT message_type,reason,COUNT(*) FROM %i GROUP BY message_type,reason ORDER BY COUNT(*) DESC,message_type,reason', CM_FIDO_Packet_Bulletins::quarantine_table()), ARRAY_N));
     }
 
     private static function pending_frame_type(array $frame): string

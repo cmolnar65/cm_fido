@@ -55,7 +55,16 @@ $wpdb = new class {
 
     public function prepare(string $query, ...$params): string
     {
-        $this->params = $params;
+        $values = [];
+        $query = preg_replace_callback('/%[idsf]/', static function (array $match) use (&$params, &$values): string {
+            $value = array_shift($params);
+            if ($match[0] === '%i') {
+                return '`' . str_replace('`', '``', (string) $value) . '`';
+            }
+            $values[] = $value;
+            return $match[0];
+        }, $query) ?? $query;
+        $this->params = $values;
         return $query;
     }
     public function get_row(string $query): ?object

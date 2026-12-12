@@ -57,11 +57,13 @@ final class CM_FIDO_EchoMail_TestWpdb
 
     public function prepare(string $sql, ...$args): string
     {
-        foreach ($args as $arg) {
-            $replacement = is_int($arg) || is_float($arg) ? (string) $arg : "'" . str_replace("'", "''", (string) $arg) . "'";
-            $sql = preg_replace('/%[dsf]/', $replacement, $sql, 1) ?? $sql;
-        }
-        return $sql;
+        return preg_replace_callback('/%[idsf]/', static function (array $match) use (&$args): string {
+            $arg = array_shift($args);
+            // The fixture matches SQL against unquoted table names.
+            return $match[0] === '%i' || is_int($arg) || is_float($arg)
+                ? (string) $arg
+                : "'" . str_replace("'", "''", (string) $arg) . "'";
+        }, $sql) ?? $sql;
     }
 
     public function query(string $sql)

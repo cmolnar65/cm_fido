@@ -89,6 +89,7 @@ final class CM_FIDO_Packet_Heard
     private static function collectLog(array &$heard, string $file, int $port, int $from, int $until): void
     {
         $compressed = substr($file, -3) === '.gz';
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Stream plain and gzip worker logs incrementally.
         $stream = @fopen($compressed ? 'compress.zlib://' . $file : $file, 'rb');
         if ($stream === false) {
             return;
@@ -124,6 +125,7 @@ final class CM_FIDO_Packet_Heard
                 self::keep($heard, $call, $stamp, $from, $until, $via);
             }
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Stream plain and gzip worker logs incrementally.
         fclose($stream);
     }
 
@@ -152,6 +154,7 @@ final class CM_FIDO_Packet_Heard
 
     private static function get(string $key): string
     {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The query parameter only selects a read-only view. Callers validate port and date filters before use.
         return isset($_GET[$key]) && is_string($_GET[$key]) ? wp_unslash($_GET[$key]) : '';
     }
 

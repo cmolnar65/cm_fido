@@ -86,21 +86,17 @@ final class CM_FIDO_Packet_Bulletins
         $deliveries = self::bulletin_deliveries_table();
         $stale = gmdate('Y-m-d H:i:s', time() - 15 * MINUTE_IN_SECONDS);
         $wpdb->query($wpdb->prepare(
-            "UPDATE {$deliveries} SET state='ready_route',state_detail='transfer_claim_expired',claim_token='',updated_at=%s
+            "UPDATE %i SET state='ready_route',state_detail='transfer_claim_expired',claim_token='',updated_at=%s
              WHERE state='in_transfer' AND updated_at<%s",
-            current_time('mysql', true), $stale
-        ));
+            $deliveries, current_time('mysql', true), $stale));
         $wpdb->query($wpdb->prepare(
-            "UPDATE {$table} SET state='ready_route' WHERE (message_type='B' OR (message_type='P' AND from_user_id=0
+            "UPDATE %i SET state='ready_route' WHERE (message_type='B' OR (message_type='P' AND from_user_id=0
                AND (area_tag='SYSTEM-WP-TRANSIT' OR area_tag LIKE %s)))
                AND state='in_transfer' AND updated_at<%s",
-            'SYSTEM-WP:%',
-            $stale
-        ));
-        $states = "('pending_mapping','ready_local','awaiting_route','ready_route','deferred')";
+            $table, 'SYSTEM-WP:%', $stale));
         if (!$all) {
             $ids = (array) $wpdb->get_col(
-                "SELECT id FROM {$table} WHERE state IN {$states} ORDER BY updated_at ASC,id ASC LIMIT 50"
+                $wpdb->prepare("SELECT id FROM %i WHERE state IN ('pending_mapping','ready_local','awaiting_route','ready_route','deferred') ORDER BY updated_at ASC,id ASC LIMIT 50", $table)
             );
             foreach ($ids as $id) {
                 self::process_outgoing_message((int) $id, $routes);
@@ -108,14 +104,13 @@ final class CM_FIDO_Packet_Bulletins
             return count($ids);
         }
 
-        $last = (int) $wpdb->get_var("SELECT MAX(id) FROM {$table}");
+        $last = (int) $wpdb->get_var($wpdb->prepare("SELECT MAX(id) FROM %i", $table));
         $cursor = 0;
         $count = 0;
         while ($cursor < $last) {
             $ids = (array) $wpdb->get_col($wpdb->prepare(
-                "SELECT id FROM {$table} WHERE id>%d AND id<=%d AND state IN {$states} ORDER BY id LIMIT 50",
-                $cursor, $last
-            ));
+                "SELECT id FROM %i WHERE id>%d AND id<=%d AND state IN ('pending_mapping','ready_local','awaiting_route','ready_route','deferred') ORDER BY id LIMIT 50",
+                $table, $cursor, $last));
             if (!$ids) {
                 break;
             }
@@ -137,9 +132,8 @@ final class CM_FIDO_Packet_Bulletins
             return;
         }
         $row = $wpdb->get_row($wpdb->prepare(
-            "SELECT * FROM {$table} WHERE id=%d AND state IN ('pending_mapping','ready_local','awaiting_route','ready_route','deferred') LIMIT 1 FOR UPDATE",
-            $outgoing_id
-        ));
+            "SELECT * FROM %i WHERE id=%d AND state IN ('pending_mapping','ready_local','awaiting_route','ready_route','deferred') LIMIT 1 FOR UPDATE",
+            $table, $outgoing_id));
         if (!is_object($row)) {
             $wpdb->query('ROLLBACK');
             return;
@@ -162,9 +156,8 @@ final class CM_FIDO_Packet_Bulletins
 
         $profile_table = $wpdb->prefix . 'cm_fido_packet_users';
         $profile = $wpdb->get_row($wpdb->prepare(
-            "SELECT callsign,approval_status,permit_email,allow_sending_bulls FROM {$profile_table} WHERE user_id=%d LIMIT 1",
-            (int) $row->from_user_id
-        ));
+            "SELECT callsign,approval_status,permit_email,allow_sending_bulls FROM %i WHERE user_id=%d LIMIT 1",
+            $profile_table, (int) $row->from_user_id));
         $current_sender = is_object($profile) ? strtoupper(trim((string) $profile->callsign)) : '';
         $system_notice = $row->message_type === 'P' && (int) $row->from_user_id === 0
             && ($row->area_tag === 'SYSTEM-NONDELIVERY' || (class_exists('CM_FIDO_Packet_WP_Outbound')
@@ -232,13 +225,11 @@ final class CM_FIDO_Packet_Bulletins
         $callsigns_table = $wpdb->prefix . 'cm_fido_packet_callsigns';
         $profiles_table = $wpdb->prefix . 'cm_fido_packet_users';
         $claim = $wpdb->get_row($wpdb->prepare(
-            "SELECT user_id,claim_status FROM {$callsigns_table} WHERE callsign_key=%s LIMIT 1 FOR UPDATE",
-            $recipient_call
-        ));
+            "SELECT user_id,claim_status FROM %i WHERE callsign_key=%s LIMIT 1 FOR UPDATE",
+            $callsigns_table, $recipient_call));
         $recipient_profile = $wpdb->get_row($wpdb->prepare(
-            "SELECT callsign,approval_status FROM {$profiles_table} WHERE user_id=%d LIMIT 1 FOR UPDATE",
-            $recipient_id
-        ));
+            "SELECT callsign,approval_status FROM %i WHERE user_id=%d LIMIT 1 FOR UPDATE",
+            $profiles_table, $recipient_id));
         $recipient_status = is_object($claim)
             && (int) $claim->user_id === $recipient_id
             && (string) $claim->claim_status === 'active'
@@ -247,7 +238,7 @@ final class CM_FIDO_Packet_Bulletins
             && strtoupper((string) $recipient_profile->callsign) === $recipient_call
                 ? 'approved'
                 : 'pending';
-        $existing = $wpdb->get_row($wpdb->prepare("SELECT id,message_type,recipient_user_id,recipient_callsign,raw_message FROM {$deferred} WHERE bid_key=%s LIMIT 1", $bid));
+        $existing = $wpdb->get_row($wpdb->prepare("SELECT id,message_type,recipient_user_id,recipient_callsign,raw_message FROM %i WHERE bid_key=%s LIMIT 1", $deferred, $bid));
         $was_inserted = false;
         if (is_object($existing)) {
             $same_message = (string) $existing->message_type === 'P'
@@ -323,8 +314,8 @@ final class CM_FIDO_Packet_Bulletins
         }
         if ($was_inserted) {
             $users_table = $wpdb->prefix . 'cm_fido_packet_users';
-            $out_count = $wpdb->query($wpdb->prepare("UPDATE {$users_table} SET messages_out=messages_out+1 WHERE user_id=%d", (int) $row->from_user_id));
-            $in_count = $wpdb->query($wpdb->prepare("UPDATE {$users_table} SET messages_in=messages_in+1 WHERE user_id=%d", $recipient_id));
+            $out_count = $wpdb->query($wpdb->prepare("UPDATE %i SET messages_out=messages_out+1 WHERE user_id=%d", $users_table, (int) $row->from_user_id));
+            $in_count = $wpdb->query($wpdb->prepare("UPDATE %i SET messages_in=messages_in+1 WHERE user_id=%d", $users_table, $recipient_id));
             if ($out_count === false || $in_count === false) {
                 $wpdb->query('ROLLBACK');
                 return;
@@ -382,16 +373,14 @@ final class CM_FIDO_Packet_Bulletins
         global $wpdb;
         $table = self::quarantine_table();
         $per_page = 25;
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query parameter only selects a read-only view.
         $page = max(1, absint($_GET['paged'] ?? 1));
-        $total = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE message_type='B'");
+        $total = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE message_type='B'", $table));
         $pages = max(1, (int) ceil($total / $per_page));
         $page = min($page, $pages);
         $items = $wpdb->get_results($wpdb->prepare(
-            "SELECT * FROM {$table} WHERE message_type=%s ORDER BY id DESC LIMIT %d OFFSET %d",
-            'B',
-            $per_page,
-            ($page - 1) * $per_page
-        ));
+            "SELECT * FROM %i WHERE message_type=%s ORDER BY id DESC LIMIT %d OFFSET %d",
+            $table, 'B', $per_page, ($page - 1) * $per_page));
 
         echo '<div class="wrap"><h1>' . esc_html__('Fido Packet Bulletin Quarantine', 'cm-fido') . '</h1><p>' . esc_html__('Review quarantined bulletin messages and their source details. Personal and NTS messages remain in private deferred storage and are not shown here.', 'cm-fido') . '</p>';
         if (!$items) {
@@ -504,6 +493,7 @@ final class CM_FIDO_Packet_Bulletins
         $per_page = 25;
         $total = count($rows);
         $pages = max(1, (int) ceil($total / $per_page));
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query parameter only selects a read-only view.
         $page = min(max(1, absint($_GET['cm_fido_axip_page'] ?? 1)), $pages);
         $page_rows = array_slice($rows, ($page - 1) * $per_page, $per_page);
         $base_url = add_query_arg('page', 'cm-fido-packet-quarantine', admin_url('admin.php'));
@@ -563,10 +553,13 @@ final class CM_FIDO_Packet_Bulletins
             }
         }
 
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query parameter only selects a read-only view.
         if (isset($_GET['axip_cleanup_removed']) || isset($_GET['axip_cleanup_error'])) {
+            // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query parameter only selects a read-only view.
             if (isset($_GET['axip_cleanup_error'])) {
                 echo '<div class="notice notice-error inline"><p>' . esc_html__('The spool cleanup could not run. Check the AX/IP spool directory and permissions.', 'cm-fido') . '</p></div>';
             } else {
+                // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query parameter only selects a read-only view.
                 $removed = max(0, absint($_GET['axip_cleanup_removed']));
                 echo '<div class="notice notice-success inline"><p>' . esc_html(sprintf(
                     /* translators: Number of old spool files removed. */
@@ -582,7 +575,9 @@ final class CM_FIDO_Packet_Bulletins
         submit_button(__('Clean safe old records', 'cm-fido'), 'secondary', 'submit', false);
         echo '</form>';
 
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query parameter only selects a read-only view.
         $decode_id = isset($_GET['decode_axip']) && is_scalar($_GET['decode_axip'])
+            // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The read-only record viewer validates the filename against the spool directory.
             ? (string) wp_unslash($_GET['decode_axip'])
             : '';
         if ($decode_id !== '') {
@@ -613,7 +608,7 @@ final class CM_FIDO_Packet_Bulletins
     {
         $result = ['removed' => 0, 'error' => ''];
         $directory = '/var/lib/cm-fido-packet/ax25-inbound';
-        if (!is_dir($directory) || is_link($directory) || !is_readable($directory) || !is_writable($directory)) {
+        if (!is_dir($directory) || is_link($directory) || !is_readable($directory) || !wp_is_writable($directory)) {
             $result['error'] = 'spool_unavailable';
             return $result;
         }
@@ -662,6 +657,7 @@ final class CM_FIDO_Packet_Bulletins
                     $remove = true;
                 }
             }
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Count only successful unlinks of validated local spool records.
             if ($remove && @unlink($path)) {
                 $result['removed']++;
             }
@@ -864,6 +860,7 @@ final class CM_FIDO_Packet_Bulletins
         $decoded = is_string($frame) ? self::decode_ax25_frame($frame) : null;
         $back_url = add_query_arg([
             'page' => 'cm-fido-packet-quarantine',
+            // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query parameter only selects a read-only view.
             'cm_fido_axip_page' => max(1, absint($_GET['cm_fido_axip_page'] ?? 1)),
         ], admin_url('admin.php'));
         echo '<p><a class="button" href="' . esc_url($back_url) . '">← ' . esc_html__('Back to AX/IP inbound spool', 'cm-fido') . '</a></p>';
@@ -962,9 +959,8 @@ final class CM_FIDO_Packet_Bulletins
             if ($message) {
                 global $wpdb;
                 $wpdb->query($wpdb->prepare(
-                    'INSERT IGNORE INTO ' . self::bulletin_reads_table() . ' (user_id,bulletin_id) VALUES (%d,%d)',
-                    get_current_user_id(), (int) $message->id
-                ));
+                    'INSERT IGNORE INTO %i (user_id,bulletin_id) VALUES (%d,%d)',
+                    self::bulletin_reads_table(), get_current_user_id(), (int) $message->id));
             }
         } elseif (in_array($route, ['packet-bulletins', 'packet-bulletin-compose'], true) || $area) {
             status_header(200);
@@ -997,9 +993,8 @@ final class CM_FIDO_Packet_Bulletins
     {
         global $wpdb;
         return $wpdb->get_row($wpdb->prepare(
-            'SELECT id,area_tag,display_name FROM ' . self::areas_table() . ' WHERE area_tag=%s AND enabled=1 LIMIT 1',
-            $tag
-        ));
+            'SELECT id,area_tag,display_name FROM %i WHERE area_tag=%s AND enabled=1 LIMIT 1',
+            self::areas_table(), $tag));
     }
 
     private static function find_bulletin(int $area_id, int $message_number)
@@ -1009,10 +1004,8 @@ final class CM_FIDO_Packet_Bulletins
             return null;
         }
         return $wpdb->get_row($wpdb->prepare(
-            'SELECT * FROM ' . self::bulletins_table() . ' WHERE area_id=%d AND message_number=%d LIMIT 1',
-            $area_id,
-            $message_number
-        ));
+            'SELECT * FROM %i WHERE area_id=%d AND message_number=%d LIMIT 1',
+            self::bulletins_table(), $area_id, $message_number));
     }
 
     private static function areas_url(): string
@@ -1079,8 +1072,10 @@ final class CM_FIDO_Packet_Bulletins
         $table = self::bulletins_table();
         $filter = $areaId === null ? '' : $wpdb->prepare(' AND area_id = %d', $areaId);
         $rows = $wpdb->get_results(
-            "SELECT id, subject, message_date, raw_message, received_at FROM {$table}
-             WHERE message_date_utc IS NULL{$filter} ORDER BY id LIMIT 100",
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The optional SQL clauses and sort expressions are fixed in this method.
+            $wpdb->prepare("SELECT id, subject, message_date, raw_message, received_at FROM %i
+             WHERE message_date_utc IS NULL{$filter} ORDER BY id LIMIT 100", $table),
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             ARRAY_A
         );
         foreach ((array) $rows as $row) {
@@ -1131,11 +1126,10 @@ final class CM_FIDO_Packet_Bulletins
         $areas = $wpdb->get_results($wpdb->prepare(
             'SELECT a.id,a.area_tag,a.display_name,COUNT(b.id) AS bulletin_count,
                 COUNT(b.id)-COUNT(r.bulletin_id) AS unread_count,MAX(b.received_at) AS latest_received_at
-             FROM ' . self::areas_table() . ' a LEFT JOIN ' . self::bulletins_table() . ' b ON b.area_id=a.id
-             LEFT JOIN ' . self::bulletin_reads_table() . ' r ON r.bulletin_id=b.id AND r.user_id=%d
+             FROM %i a LEFT JOIN %i b ON b.area_id=a.id
+             LEFT JOIN %i r ON r.bulletin_id=b.id AND r.user_id=%d
              WHERE a.enabled=1 GROUP BY a.id,a.area_tag,a.display_name ORDER BY a.area_tag ASC',
-            get_current_user_id()
-        ));
+            self::areas_table(), self::bulletins_table(), self::bulletin_reads_table(), get_current_user_id()));
         echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">← ' . esc_html__('Packet station', 'cm-fido') . '</a><h1>' . esc_html__('Bulletin areas', 'cm-fido') . '</h1><p>' . esc_html__('Browse public bulletins received over the packet network.', 'cm-fido') . '</p></header>';
         if ($areas && self::current_user_can_compose_bulletins()) {
             echo '<p><a class="cm-fido-mail-button" href="' . esc_url(home_url('/cm-fido/packet/bulletins/compose/')) . '">' . esc_html__('Compose a bulletin', 'cm-fido') . '</a></p>';
@@ -1171,11 +1165,12 @@ final class CM_FIDO_Packet_Bulletins
         $unread_only = CM_FIDO_Page_Layout::unread_only('packet');
         $rows = $wpdb->get_results($wpdb->prepare(
             'SELECT b.id,b.message_number,b.from_field,b.subject,b.received_at,b.message_date_utc,b.message_date_source,r.bulletin_id IS NULL AS is_unread
-             FROM ' . self::bulletins_table() . ' b LEFT JOIN ' . self::bulletin_reads_table() . ' r ON r.bulletin_id=b.id AND r.user_id=%d
+             FROM %i b LEFT JOIN %i r ON r.bulletin_id=b.id AND r.user_id=%d
+             // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Unread-only mode appends a fixed SQL condition.
              WHERE b.area_id=%d' . ($unread_only ? ' AND r.bulletin_id IS NULL' : '') .
+            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- LIST_DATE is a constant SQL expression.
             ' ORDER BY ' . self::LIST_DATE . ' DESC,b.message_number DESC LIMIT %d OFFSET %d',
-            get_current_user_id(), (int) $area->id, self::PAGE_SIZE, ($page - 1) * self::PAGE_SIZE
-        ));
+            self::bulletins_table(), self::bulletin_reads_table(), get_current_user_id(), (int) $area->id, self::PAGE_SIZE, ($page - 1) * self::PAGE_SIZE));
         $tag = (string) $area->area_tag;
         echo '<a class="cm-fido-mail-back" href="' . esc_url(self::areas_url()) . '">← ' . esc_html__('All bulletin areas', 'cm-fido') . '</a>';
         echo '<header class="cm-fido-mail-heading"><div class="cm-fido-mail-title-row"><div><span class="cm-fido-field-label">' . esc_html($tag) . '</span><h1>' . esc_html($area->display_name !== '' ? (string) $area->display_name : $tag) . '</h1></div></div><p>' . esc_html__('Public packet bulletins, newest message date first.', 'cm-fido') . '</p></header>';
@@ -1219,6 +1214,7 @@ final class CM_FIDO_Packet_Bulletins
             auth_redirect();
             return;
         }
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Check the server request method by exact comparison.
         if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
             wp_die(esc_html__('Use the Mark All Read button in the bulletin area.', 'cm-fido'), '', ['response' => 405]);
         }
@@ -1228,9 +1224,8 @@ final class CM_FIDO_Packet_Bulletins
         $settings = get_option(CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Settings::defaults());
         $areas = self::areas_table();
         $tag = empty($settings['enable_packet_mail']) ? null : $wpdb->get_var($wpdb->prepare(
-            "SELECT area_tag FROM {$areas} WHERE id=%d AND enabled=1",
-            $area_id
-        ));
+            "SELECT area_tag FROM %i WHERE id=%d AND enabled=1",
+            $areas, $area_id));
         if ($tag === null) {
             wp_die(esc_html__('That bulletin area is not available.', 'cm-fido'), '', ['response' => 404]);
         }
@@ -1238,13 +1233,12 @@ final class CM_FIDO_Packet_Bulletins
         $reads = self::bulletin_reads_table();
         $bulletins = self::bulletins_table();
         $saved = $wpdb->query($wpdb->prepare(
-            "INSERT INTO {$reads} (user_id,bulletin_id)
-             SELECT %d,b.id FROM {$bulletins} b INNER JOIN {$areas} a ON a.id=b.area_id
-             LEFT JOIN {$reads} r ON r.user_id=%d AND r.bulletin_id=b.id
+            "INSERT INTO %i (user_id,bulletin_id)
+             SELECT %d,b.id FROM %i b INNER JOIN %i a ON a.id=b.area_id
+             LEFT JOIN %i r ON r.user_id=%d AND r.bulletin_id=b.id
              WHERE b.area_id=%d AND a.enabled=1 AND r.bulletin_id IS NULL
-             ON DUPLICATE KEY UPDATE bulletin_id={$reads}.bulletin_id",
-            get_current_user_id(), get_current_user_id(), $area_id
-        ));
+             ON DUPLICATE KEY UPDATE bulletin_id=%i.bulletin_id",
+            $reads, get_current_user_id(), $bulletins, $areas, $reads, get_current_user_id(), $area_id, $reads));
         if ($saved === false) {
             wp_die(esc_html__('The read status could not be saved. Please try again.', 'cm-fido'), '', ['response' => 500]);
         }
@@ -1259,10 +1253,12 @@ final class CM_FIDO_Packet_Bulletins
         $order = $newer ? 'ASC' : 'DESC';
         $date = self::LIST_DATE;
         $number = (int) $wpdb->get_var($wpdb->prepare(
-            'SELECT b.message_number FROM ' . self::bulletins_table() . " b WHERE b.area_id=%d
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The optional SQL clauses and sort expressions are fixed in this method.
+            "SELECT b.message_number FROM %i b WHERE b.area_id=%d
              AND ({$date},b.message_number) {$operator} (%s,%d)
              ORDER BY {$date} {$order},b.message_number {$order} LIMIT 1",
-            $area_id, (string) ($message->message_date_utc ?? $message->received_at), (int) $message->message_number
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            self::bulletins_table(), $area_id, (string) ($message->message_date_utc ?? $message->received_at), (int) $message->message_number
         ));
         return $number > 0 ? self::message_url($tag, $number) : null;
     }
@@ -1328,14 +1324,15 @@ final class CM_FIDO_Packet_Bulletins
     private static function render_bulletin_compose(): void
     {
         global $wpdb;
-        $areas = $wpdb->get_results('SELECT area_tag,display_name FROM ' . self::areas_table() . ' WHERE enabled=1 ORDER BY area_tag ASC');
+        $areas = $wpdb->get_results($wpdb->prepare('SELECT area_tag,display_name FROM %i WHERE enabled=1 ORDER BY area_tag ASC', self::areas_table()));
         $user_id = get_current_user_id();
         $notice_key = 'cm_fido_packet_bulletin_compose_notice_' . $user_id;
         $notice = get_transient($notice_key);
         if (is_array($notice)) {
             delete_transient($notice_key);
         }
-        $selected_area = strtoupper(trim(sanitize_text_field((string) ($_GET['area'] ?? ''))));
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- The query parameter only selects a read-only view.
+        $selected_area = strtoupper(trim(sanitize_text_field(wp_unslash($_GET['area'] ?? ''))));
 
         echo '<main class="cm-fido-netmail cm-fido-echomail cm-fido-packet-bulletins">';
         echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(self::areas_url()) . '">← ' . esc_html__('Back to bulletin areas', 'cm-fido') . '</a><h1>' . esc_html__('Compose a bulletin', 'cm-fido') . '</h1><p>' . esc_html__('Post to an existing public packet area.', 'cm-fido') . '</p></header>';
@@ -1377,13 +1374,16 @@ final class CM_FIDO_Packet_Bulletins
         }
         check_admin_referer('cm_fido_packet_bulletin_send');
         $user_id = get_current_user_id();
-        $area_tag = (string) wp_unslash($_POST['area_tag'] ?? '');
+        $area_tag = sanitize_text_field(wp_unslash($_POST['area_tag'] ?? ''));
         $result = self::submit_bulletin(
             $user_id,
             $area_tag,
-            (string) wp_unslash($_POST['at_route'] ?? ''),
-            (string) wp_unslash($_POST['subject'] ?? ''),
-            (string) wp_unslash($_POST['body'] ?? '')
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The submission handler validates and normalizes fields for the wire format.
+            is_string($_POST['at_route'] ?? null) ? wp_unslash($_POST['at_route']) : '',
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The submission handler validates and normalizes fields for the wire format.
+            is_string($_POST['subject'] ?? null) ? wp_unslash($_POST['subject']) : '',
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The submission handler validates and normalizes fields for the wire format.
+            is_string($_POST['body'] ?? null) ? wp_unslash($_POST['body']) : ''
         );
         self::set_bulletin_compose_notice($user_id, is_wp_error($result) ? 'error' : 'success', is_wp_error($result) ? $result->get_error_message() : $result);
         self::redirect_bulletin_compose(is_wp_error($result) ? '' : strtoupper(trim(sanitize_text_field($area_tag))));
@@ -1448,9 +1448,8 @@ final class CM_FIDO_Packet_Bulletins
 
         global $wpdb;
         $number = (int) $wpdb->get_var($wpdb->prepare(
-            'SELECT message_number FROM ' . self::bulletins_table() . ' WHERE bid_key=%s LIMIT 1',
-            $bid
-        ));
+            'SELECT message_number FROM %i WHERE bid_key=%s LIMIT 1',
+            self::bulletins_table(), $bid));
         /* translators: 1: bulletin area tag. 2: bulletin message number. */
         return sprintf(__('Bulletin %1$s #%2$s was posted locally and saved in the private forwarding queue.', 'cm-fido'), $area_tag, number_format_i18n($number));
     }
@@ -1460,7 +1459,7 @@ final class CM_FIDO_Packet_Bulletins
         global $wpdb;
         for ($attempt = 0; $attempt < 5; $attempt++) {
             $bid = 'CM' . strtoupper(wp_generate_password(10, false, false));
-            $exists = $wpdb->get_var($wpdb->prepare('SELECT bid_key FROM ' . self::bids_table() . ' WHERE bid_key=%s LIMIT 1', $bid));
+            $exists = $wpdb->get_var($wpdb->prepare('SELECT bid_key FROM %i WHERE bid_key=%s LIMIT 1', self::bids_table(), $bid));
             if (!$exists) {
                 return $bid;
             }
@@ -1497,12 +1496,11 @@ final class CM_FIDO_Packet_Bulletins
         $reads = self::bulletin_reads_table();
         return (array) $wpdb->get_results($wpdb->prepare(
             "SELECT a.area_tag,
-             (SELECT COUNT(*) FROM {$bulletins} b WHERE b.area_id=a.id) AS total,
-             CASE WHEN %d > 0 THEN (SELECT COUNT(*) FROM {$bulletins} b LEFT JOIN {$reads} r ON r.bulletin_id=b.id AND r.user_id=%d
+             (SELECT COUNT(*) FROM %i b WHERE b.area_id=a.id) AS total,
+             CASE WHEN %d > 0 THEN (SELECT COUNT(*) FROM %i b LEFT JOIN %i r ON r.bulletin_id=b.id AND r.user_id=%d
              WHERE b.area_id=a.id AND r.bulletin_id IS NULL) ELSE NULL END AS unread
-             FROM {$areas} a WHERE a.enabled=1 AND a.area_tag>%s ORDER BY a.area_tag LIMIT 21",
-            $user, $user, $after
-        ));
+             FROM %i a WHERE a.enabled=1 AND a.area_tag>%s ORDER BY a.area_tag LIMIT 21",
+            $bulletins, $user, $bulletins, $reads, $user, $areas, $after));
     }
 
     public static function terminal_reader_rows(int $user, string $tag, int $before, bool $unread): array
@@ -1516,12 +1514,13 @@ final class CM_FIDO_Packet_Bulletins
         $reads = self::bulletin_reads_table();
         $filter = $unread && $user > 0 ? ' AND r.bulletin_id IS NULL' : '';
         return (array) $wpdb->get_results($wpdb->prepare(
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The optional SQL clauses and sort expressions are fixed in this method.
             "SELECT b.message_number AS id,b.subject,b.from_field,COALESCE(b.message_date_utc,b.received_at) AS sent_at,
-             r.bulletin_id IS NULL AND %d > 0 AS unread FROM {$table} b
-             LEFT JOIN {$reads} r ON r.bulletin_id=b.id AND r.user_id=%d
+             r.bulletin_id IS NULL AND %d > 0 AS unread FROM %i b
+             LEFT JOIN %i r ON r.bulletin_id=b.id AND r.user_id=%d
              WHERE b.area_id=%d AND b.message_number<%d{$filter} ORDER BY b.message_number DESC LIMIT 51",
-            $user, $user, (int) $area->id, $before
-        ));
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            $user, $table, $reads, $user, (int) $area->id, $before));
     }
 
     public static function terminal_reader_message(int $user, string $tag, int $number): ?object
@@ -1535,14 +1534,12 @@ final class CM_FIDO_Packet_Bulletins
         $row = $wpdb->get_row($wpdb->prepare(
             "SELECT id,subject,body,from_field,to_area,bid_key,at_route,raw_headers,
              COALESCE(message_date_utc,received_at) AS sent_at
-             FROM {$table} WHERE area_id=%d AND message_number=%d",
-            (int) $area->id, $number
-        ));
+             FROM %i WHERE area_id=%d AND message_number=%d",
+            $table, (int) $area->id, $number));
         if ($row && $user > 0) {
             $wpdb->query($wpdb->prepare(
-                'INSERT IGNORE INTO ' . self::bulletin_reads_table() . ' (user_id,bulletin_id) VALUES (%d,%d)',
-                $user, (int) $row->id
-            ));
+                'INSERT IGNORE INTO %i (user_id,bulletin_id) VALUES (%d,%d)',
+                self::bulletin_reads_table(), $user, (int) $row->id));
         }
         return $row;
     }
@@ -1846,9 +1843,8 @@ final class CM_FIDO_Packet_Bulletins
 
         $profile_table = $wpdb->prefix . 'cm_fido_packet_users';
         $profile = $wpdb->get_row($wpdb->prepare(
-            "SELECT approval_status, permit_email, allow_sending_bulls FROM {$profile_table} WHERE user_id=%d LIMIT 1",
-            $from_user_id
-        ));
+            "SELECT approval_status, permit_email, allow_sending_bulls FROM %i WHERE user_id=%d LIMIT 1",
+            $profile_table, $from_user_id));
         $allowed = is_object($profile)
             && (string) $profile->approval_status === 'approved'
             && ($type === 'P' ? !empty($profile->permit_email) : !empty($profile->allow_sending_bulls));
@@ -1872,9 +1868,8 @@ final class CM_FIDO_Packet_Bulletins
         $bulletin_id = 0;
         if ($publish_local_bulletin) {
             $area = $wpdb->get_row($wpdb->prepare(
-                'SELECT id,next_message_number FROM ' . self::areas_table() . ' WHERE area_tag=%s AND enabled=1 LIMIT 1 FOR UPDATE',
-                $area_tag
-            ));
+                'SELECT id,next_message_number FROM %i WHERE area_tag=%s AND enabled=1 LIMIT 1 FOR UPDATE',
+                self::areas_table(), $area_tag));
             if (!is_object($area) || (int) $area->next_message_number < 1) {
                 $wpdb->query('ROLLBACK');
                 return new WP_Error('packet_bulletin_area_unavailable', __('The selected bulletin area is not available for posting.', 'cm-fido'));
@@ -1986,9 +1981,8 @@ final class CM_FIDO_Packet_Bulletins
         global $wpdb;
 
         $row = $wpdb->get_row($wpdb->prepare(
-            'SELECT id, message_type, to_callsign, route_target, authored_route, area_tag, route_lines, state FROM ' . self::outgoing_table() . ' WHERE id=%d LIMIT 1',
-            $outgoing_id
-        ));
+            'SELECT id, message_type, to_callsign, route_target, authored_route, area_tag, route_lines, state FROM %i WHERE id=%d LIMIT 1',
+            self::outgoing_table(), $outgoing_id));
         if (!is_object($row)) {
             return new WP_Error('packet_outgoing_not_found', __('The packet outbox message was not found.', 'cm-fido'));
         }
@@ -2241,8 +2235,7 @@ final class CM_FIDO_Packet_Bulletins
             : self::bulletin_route_history((string) $row->route_lines, (string) ($row->raw_message ?? ''));
         $peers = self::bulletin_forwarding_partners((string) $row->area_tag, $distribution, $history, $routes, $received);
         $existing = $wpdb->get_results($wpdb->prepare(
-            "SELECT route_peer,state FROM {$table} WHERE outgoing_id=%d FOR UPDATE", $id
-        ), OBJECT_K);
+            "SELECT route_peer,state FROM %i WHERE outgoing_id=%d FOR UPDATE", $table, $id), OBJECT_K);
         if ($wpdb->last_error !== '') {
             return false;
         }
@@ -2546,10 +2539,10 @@ final class CM_FIDO_Packet_Bulletins
             KEY state_updated (state,updated_at)
         ) {$collate};");
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($reads))) === $reads
-            && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM ' . $outgoing . ' LIKE %s', $wpdb->esc_like('non_delivery_notified_at'))) === 'non_delivery_notified_at'
-            && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM ' . $deliveries . ' LIKE %s', $wpdb->esc_like('expired_at'))) === 'expired_at'
-            && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM ' . $deliveries . ' LIKE %s', $wpdb->esc_like('queued_at'))) === 'queued_at'
-            && $wpdb->query($wpdb->prepare("UPDATE {$deliveries} SET queued_at=%s WHERE queued_at IS NULL", current_time('mysql', true))) !== false) {
+            && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $outgoing, $wpdb->esc_like('non_delivery_notified_at'))) === 'non_delivery_notified_at'
+            && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $deliveries, $wpdb->esc_like('expired_at'))) === 'expired_at'
+            && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $deliveries, $wpdb->esc_like('queued_at'))) === 'queued_at'
+            && $wpdb->query($wpdb->prepare("UPDATE %i SET queued_at=%s WHERE queued_at IS NULL", $deliveries, current_time('mysql', true))) !== false) {
             update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);
         }
     }

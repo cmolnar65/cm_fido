@@ -38,7 +38,16 @@ $wpdb = new class {
     public array $prepared = [];
     public function prepare(string $sql, ...$args): string
     {
-        $this->prepared[$sql] = $args;
+        $values = [];
+        $sql = preg_replace_callback('/%[idsf]/', static function (array $match) use (&$args, &$values): string {
+            $value = array_shift($args);
+            if ($match[0] === '%i') {
+                return '`' . str_replace('`', '``', (string) $value) . '`';
+            }
+            $values[] = $value;
+            return $match[0];
+        }, $sql) ?? $sql;
+        $this->prepared[$sql] = $values;
         return $sql;
     }
     public function get_var(string $sql)

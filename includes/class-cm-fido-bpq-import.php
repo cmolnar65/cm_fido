@@ -71,7 +71,7 @@ final class CM_FIDO_BPQ_Import
                 KEY caller_mail (caller_id,from_sysop,id)
             ) $collate;");
             if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($callerMail))) !== $callerMail
-                || $wpdb->get_var("SHOW COLUMNS FROM $users LIKE 'caller_login'") !== 'caller_login') {
+                || $wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM %i LIKE 'caller_login'", $users)) !== 'caller_login') {
                 return;
             }
             update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);
@@ -104,7 +104,7 @@ final class CM_FIDO_BPQ_Import
             update_option(self::FORWARDING_MIGRATION_OPTION, 1, false);
             return;
         }
-        $rows = $wpdb->get_results("SELECT callsign,settings_json,raw_block,enabled,imported_at,updated_at FROM {$table} ORDER BY callsign_key ASC");
+        $rows = $wpdb->get_results($wpdb->prepare("SELECT callsign,settings_json,raw_block,enabled,imported_at,updated_at FROM %i ORDER BY callsign_key ASC", $table));
         if (!is_array($rows)) {
             return;
         }
@@ -139,7 +139,7 @@ final class CM_FIDO_BPQ_Import
                 return;
             }
         }
-        if ($wpdb->query("DROP TABLE {$table}") === false) {
+        if ($wpdb->query($wpdb->prepare("DROP TABLE %i", $table)) === false) {
             return;
         }
         update_option(self::FORWARDING_MIGRATION_OPTION, 1, false);
@@ -217,7 +217,7 @@ final class CM_FIDO_BPQ_Import
         global $wpdb;
         $call = strtoupper(trim($call));
         if ($call === '') { return null; }
-        $row = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::users_table() . ' WHERE callsign_key=%s LIMIT 1', $call));
+        $row = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE callsign_key=%s LIMIT 1', self::users_table(), $call));
         return is_object($row) ? $row : null;
     }
 
@@ -232,9 +232,8 @@ final class CM_FIDO_BPQ_Import
     {
         global $wpdb;
         $updated = $wpdb->query($wpdb->prepare(
-            'UPDATE ' . self::users_table() . ' SET wordpress_user_id=%d, updated_at=%s WHERE callsign_key=%s AND caller_login IS NULL AND (wordpress_user_id IS NULL OR wordpress_user_id=%d)',
-            $user_id, current_time('mysql', true), strtoupper($call), $user_id
-        ));
+            'UPDATE %i SET wordpress_user_id=%d, updated_at=%s WHERE callsign_key=%s AND caller_login IS NULL AND (wordpress_user_id IS NULL OR wordpress_user_id=%d)',
+            self::users_table(), $user_id, current_time('mysql', true), strtoupper($call), $user_id));
         return $updated === 1 || ($updated === 0 && self::identity_is_linked_to($call, $user_id));
     }
 
@@ -248,9 +247,8 @@ final class CM_FIDO_BPQ_Import
     {
         global $wpdb;
         $updated = $wpdb->query($wpdb->prepare(
-            'UPDATE ' . self::users_table() . ' SET wordpress_user_id=NULL,updated_at=%s WHERE wordpress_user_id=%d AND callsign_key<>%s',
-            current_time('mysql', true), $user_id, strtoupper($keep_call)
-        ));
+            'UPDATE %i SET wordpress_user_id=NULL,updated_at=%s WHERE wordpress_user_id=%d AND callsign_key<>%s',
+            self::users_table(), current_time('mysql', true), $user_id, strtoupper($keep_call)));
         return $updated !== false;
     }
 
@@ -277,6 +275,7 @@ final class CM_FIDO_BPQ_Import
     /** Whether the Packet Users screen is currently showing one imported record. */
     public static function is_editing_identity(): bool
     {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query parameter only selects a read-only view.
         return current_user_can('manage_options') && absint($_GET['edit_bpq'] ?? 0) > 0;
     }
 
@@ -295,6 +294,7 @@ final class CM_FIDO_BPQ_Import
                 (int) $result['added'], (int) $result['updated'], (int) $result['unchanged'], (int) $result['skipped']
             )) . '</p></div>';
         }
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query parameter only selects a read-only view.
         $edit_id = absint($_GET['edit_bpq'] ?? 0);
         if ($edit_id > 0) {
             self::render_identity_editor($edit_id);
@@ -302,7 +302,7 @@ final class CM_FIDO_BPQ_Import
         }
         self::render_new_identity();
         global $wpdb;
-        $user_count = (int) $wpdb->get_var('SELECT COUNT(*) FROM ' . self::users_table() . ' WHERE caller_login IS NULL');
+        $user_count = (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i WHERE caller_login IS NULL', self::users_table()));
         $partners = get_option(self::FORWARDING_OPTION, []);
         $forward_count = 0;
         foreach (is_array($partners) ? $partners : [] as $partner_key => $partner) {
@@ -317,7 +317,7 @@ final class CM_FIDO_BPQ_Import
         self::render_upload_form('cm_fido_bpq_import_forwarding', __('Import Forwarding', 'cm-fido'));
         echo '</section>';
         if ($user_count > 0) {
-            $identities = $wpdb->get_results('SELECT id,callsign,full_name,home_bbs,qra,postal_code,source_flags,approved,stats_total,stats_last,wordpress_user_id,imported_at,updated_at FROM ' . self::users_table() . ' WHERE caller_login IS NULL ORDER BY callsign_key ASC LIMIT 5000');
+            $identities = $wpdb->get_results($wpdb->prepare('SELECT id,callsign,full_name,home_bbs,qra,postal_code,source_flags,approved,stats_total,stats_last,wordpress_user_id,imported_at,updated_at FROM %i WHERE caller_login IS NULL ORDER BY callsign_key ASC LIMIT 5000', self::users_table()));
             echo '<h2>' . esc_html__('Packet-only and imported BPQ identities', 'cm-fido') . '</h2><table class="widefat striped"><thead><tr>';
             $headings = [
                 __('Callsign', 'cm-fido'), __('Name', 'cm-fido'), __('Home BBS', 'cm-fido'), __('QRA', 'cm-fido'),
@@ -381,14 +381,17 @@ final class CM_FIDO_BPQ_Import
     public static function create_identity(): void
     {
         self::require_admin();
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Check the server request method by exact comparison.
         if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
             wp_die(esc_html__('Use the New Packet User form.', 'cm-fido'), '', ['response' => 405]);
         }
         check_admin_referer('cm_fido_create_packet_user');
 
-        $call = strtoupper(trim((string) wp_unslash($_POST['callsign'] ?? '')));
-        $name = self::limit_text((string) wp_unslash($_POST['full_name'] ?? ''), 128);
-        $password = (string) wp_unslash($_POST['packet_password'] ?? '');
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The callsign must match the base callsign pattern below.
+        $call = strtoupper(trim(is_string($_POST['callsign'] ?? null) ? wp_unslash($_POST['callsign']) : ''));
+        $name = self::limit_text(sanitize_text_field(wp_unslash($_POST['full_name'] ?? '')), 128);
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The password must pass the printable-character and length checks below.
+        $password = is_string($_POST['packet_password'] ?? null) ? wp_unslash($_POST['packet_password']) : '';
         if (!preg_match('/^(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*[0-9])[A-Z0-9]{3,6}$/D', $call) || $name === ''
             || strlen($password) < 8 || strlen($password) > 128 || trim($password) !== $password
             || preg_match('/[^ -~]/', $password)) {
@@ -402,7 +405,7 @@ final class CM_FIDO_BPQ_Import
 
         global $wpdb;
         $claims = $wpdb->prefix . 'cm_fido_packet_callsigns';
-        $claim = $wpdb->get_var($wpdb->prepare("SELECT id FROM {$claims} WHERE callsign_key=%s LIMIT 1", $call));
+        $claim = $wpdb->get_var($wpdb->prepare("SELECT id FROM %i WHERE callsign_key=%s LIMIT 1", $claims, $call));
         if ($wpdb->last_error !== '') {
             wp_die(esc_html__('Could not verify the packet callsign.', 'cm-fido'), '', ['response' => 500]);
         }
@@ -415,9 +418,9 @@ final class CM_FIDO_BPQ_Import
             'callsign' => $call,
             'callsign_key' => $call,
             'full_name' => $name,
-            'home_bbs' => strtoupper(self::limit_text((string) wp_unslash($_POST['home_bbs'] ?? ''), 128)),
-            'qra' => strtoupper(self::limit_text((string) wp_unslash($_POST['qra'] ?? ''), 16)),
-            'postal_code' => self::limit_text((string) wp_unslash($_POST['postal_code'] ?? ''), 32),
+            'home_bbs' => strtoupper(self::limit_text(sanitize_text_field(wp_unslash($_POST['home_bbs'] ?? '')), 128)),
+            'qra' => strtoupper(self::limit_text(sanitize_text_field(wp_unslash($_POST['qra'] ?? '')), 16)),
+            'postal_code' => self::limit_text(sanitize_text_field(wp_unslash($_POST['postal_code'] ?? '')), 32),
             'bpq_password_cipher' => self::encrypt_password($password, $key),
             'source_flags' => 0x40000,
             'approved' => 1,
@@ -435,17 +438,15 @@ final class CM_FIDO_BPQ_Import
     private static function render_identity_editor(int $identity_id): void
     {
         global $wpdb;
-        $identity = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::users_table() . ' WHERE id=%d LIMIT 1', $identity_id));
+        $identity = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE id=%d LIMIT 1', self::users_table(), $identity_id));
         if (!is_object($identity) || !empty($identity->caller_login)) {
             echo '<div class="notice notice-error"><p>' . esc_html__('Imported BPQ identity not found.', 'cm-fido') . '</p></div>';
             return;
         }
         $profile_table = $wpdb->prefix . 'cm_fido_packet_users';
         $suggestion = $wpdb->get_row($wpdb->prepare(
-            "SELECT user_id FROM {$profile_table} WHERE callsign=%s OR requested_callsign=%s ORDER BY (approval_status='approved') DESC LIMIT 1",
-            (string) $identity->callsign,
-            (string) $identity->callsign
-        ));
+            "SELECT user_id FROM %i WHERE callsign=%s OR requested_callsign=%s ORDER BY (approval_status='approved') DESC LIMIT 1",
+            $profile_table, (string) $identity->callsign, (string) $identity->callsign));
         $suggested_user_id = is_object($suggestion) ? (int) $suggestion->user_id : 0;
         $selected_user_id = (int) ($identity->wordpress_user_id ?? 0);
         $accounts = get_users([
@@ -454,7 +455,8 @@ final class CM_FIDO_BPQ_Import
             'order' => 'ASC',
             'number' => 2000,
         ]);
-        $notice = sanitize_key((string) ($_GET['bpq_saved'] ?? ''));
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query parameter only selects a read-only view.
+        $notice = sanitize_key(wp_unslash($_GET['bpq_saved'] ?? ''));
         $back_url = admin_url('admin.php?page=cm-fido-packet-users');
         echo '<section class="postbox" style="padding:1rem;margin:1rem 0">';
         /* translators: Packet identity callsign. */
@@ -481,10 +483,8 @@ final class CM_FIDO_BPQ_Import
         echo '<tr><th scope="row"><label for="cm-fido-bpq-account">' . esc_html__('Linked WordPress account', 'cm-fido') . '</label></th><td><select class="regular-text" id="cm-fido-bpq-account" name="wordpress_user_id"><option value="0">' . esc_html__('Not linked', 'cm-fido') . '</option>';
         foreach (is_array($accounts) ? $accounts : [] as $account) {
             $other = $wpdb->get_row($wpdb->prepare(
-                'SELECT callsign FROM ' . self::users_table() . ' WHERE wordpress_user_id=%d AND id<>%d LIMIT 1',
-                (int) $account->ID,
-                $identity_id
-            ));
+                'SELECT callsign FROM %i WHERE wordpress_user_id=%d AND id<>%d LIMIT 1',
+                self::users_table(), (int) $account->ID, $identity_id));
             $label = (string) $account->display_name . ' (' . (string) $account->user_login . ')';
             /* translators: Callsign of the identity already linked to this account. */
             if (is_object($other)) { $label .= ' — ' . sprintf(__('already linked to %s', 'cm-fido'), (string) $other->callsign); }
@@ -600,8 +600,10 @@ final class CM_FIDO_BPQ_Import
         $postal = substr(sanitize_text_field((string) wp_unslash($_POST['postal_code'] ?? '')), 0, 32);
         $flags = $identity->source_flags === null ? null : (string) $identity->source_flags;
         if (isset($_POST['edit_bpq_flags'])) {
-            $submitted = $_POST['bpq_flags'] ?? [];
-            $ssid = $_POST['bpq_aprs_ssid'] ?? '';
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Only known flag keys and valid APRS SSIDs are accepted.
+            $submitted = wp_unslash($_POST['bpq_flags'] ?? []);
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Only known flag keys and valid APRS SSIDs are accepted.
+            $ssid = wp_unslash($_POST['bpq_aprs_ssid'] ?? '');
             if (!is_array($submitted) || !is_string($ssid) || !preg_match('/^(?:[0-9]|1[0-5])$/D', $ssid)) {
                 self::redirect_identity_editor($identity_id, 'error');
             }
@@ -618,7 +620,7 @@ final class CM_FIDO_BPQ_Import
             self::redirect_identity_editor($identity_id, 'error');
         }
         global $wpdb;
-        $duplicate = $wpdb->get_var($wpdb->prepare('SELECT id FROM ' . self::users_table() . ' WHERE callsign_key=%s AND id<>%d LIMIT 1', $call, $identity_id));
+        $duplicate = $wpdb->get_var($wpdb->prepare('SELECT id FROM %i WHERE callsign_key=%s AND id<>%d LIMIT 1', self::users_table(), $call, $identity_id));
         if ($duplicate) {
             self::redirect_identity_editor($identity_id, 'error');
         }
@@ -626,7 +628,7 @@ final class CM_FIDO_BPQ_Import
             if (!get_userdata($link_user_id)) {
                 self::redirect_identity_editor($identity_id, 'error');
             }
-            $other_link = $wpdb->get_var($wpdb->prepare('SELECT id FROM ' . self::users_table() . ' WHERE wordpress_user_id=%d AND id<>%d LIMIT 1', $link_user_id, $identity_id));
+            $other_link = $wpdb->get_var($wpdb->prepare('SELECT id FROM %i WHERE wordpress_user_id=%d AND id<>%d LIMIT 1', self::users_table(), $link_user_id, $identity_id));
             if ($other_link) {
                 self::redirect_identity_editor($identity_id, 'error');
             }
@@ -650,7 +652,8 @@ final class CM_FIDO_BPQ_Import
             'wordpress_user_id' => $link_user_id > 0 ? $link_user_id : null,
             'updated_at' => current_time('mysql', true),
         ];
-        $new_password = (string) wp_unslash($_POST['bpq_password'] ?? '');
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Preserve exact password bytes for encryption.
+        $new_password = is_string($_POST['bpq_password'] ?? null) ? wp_unslash($_POST['bpq_password']) : '';
         if ($new_password !== '') {
             $key = self::encryption_key();
             if ($key === null) {
@@ -675,7 +678,7 @@ final class CM_FIDO_BPQ_Import
     public static function identity_by_id(int $identity_id): ?object
     {
         global $wpdb;
-        $identity = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::users_table() . ' WHERE id=%d LIMIT 1', $identity_id));
+        $identity = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE id=%d LIMIT 1', self::users_table(), $identity_id));
         return is_object($identity) ? $identity : null;
     }
 
@@ -870,7 +873,7 @@ final class CM_FIDO_BPQ_Import
         $wpdb->query('START TRANSACTION');
         try {
             foreach ($records as $record) {
-                $existing = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table} WHERE callsign_key=%s FOR UPDATE", $record['callsign_key']));
+                $existing = $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE callsign_key=%s FOR UPDATE", $table, $record['callsign_key']));
                 if ($existing && !empty($existing->caller_login)) {
                     $counts['skipped']++;
                     continue;

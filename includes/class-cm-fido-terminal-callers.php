@@ -68,8 +68,7 @@ final class CM_FIDO_Terminal_Callers
     {
         global $wpdb;
         return $wpdb->get_row($wpdb->prepare(
-            'SELECT * FROM ' . CM_FIDO_BPQ_Import::users_table() . ' WHERE caller_login=%s LIMIT 1', strtolower($login)
-        ));
+            'SELECT * FROM %i WHERE caller_login=%s LIMIT 1', CM_FIDO_BPQ_Import::users_table(), strtolower($login)));
     }
 
     public static function active(?object $identity): bool
@@ -105,13 +104,15 @@ final class CM_FIDO_Terminal_Callers
         nocache_headers();
         $notice = '';
         $submitted = false;
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Check the server request method by exact comparison.
         if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             check_admin_referer(self::FORM);
             $fields = [];
             foreach (self::applicationFields() as $field => $label) {
+                // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- posted unslashes scalar fields, and the receiving handler validates their values.
                 $fields[$field] = self::posted($_POST[$field] ?? null);
             }
-            $notice = self::submitApplication($fields, (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
+            $notice = self::submitApplication($fields, sanitize_text_field(wp_unslash($_SERVER['REMOTE_ADDR'] ?? 'unknown')));
             if ($notice === self::RATE_LIMITED) {
                 wp_die(esc_html($notice), '', ['response' => 429]);
             }
@@ -238,14 +239,14 @@ final class CM_FIDO_Terminal_Callers
         $table = self::mailTable();
         if ($number > 0) {
             return $wpdb->get_row($wpdb->prepare(
-                "SELECT subject,body,created_at FROM $table WHERE caller_id=%d AND id=%d AND from_sysop=1", $id, $number
-            ));
+                "SELECT subject,body,created_at FROM %i WHERE caller_id=%d AND id=%d AND from_sysop=1", $table, $id, $number));
         }
         $order = $oldest ? 'ASC' : 'DESC';
         return $wpdb->get_results($wpdb->prepare(
-            "SELECT id,subject,'SYSOP' AS from_field,created_at AS sent_at FROM $table WHERE caller_id=%d AND from_sysop=1
-             AND id BETWEEN %d AND %d ORDER BY id $order LIMIT 50", $id, $first, $last
-        ));
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Sort direction is selected from fixed ASC and DESC values.
+            "SELECT id,subject,'SYSOP' AS from_field,created_at AS sent_at FROM %i WHERE caller_id=%d AND from_sysop=1
+             AND id BETWEEN %d AND %d ORDER BY id $order LIMIT 50", $table, $id, $first, $last));
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
     }
 
     public static function submitMail(int $id, string $subject, string $body, int $sysop = 0): string
@@ -263,9 +264,8 @@ final class CM_FIDO_Terminal_Callers
         }
         $table = self::mailTable();
         if ($sysop === 0 && (int) $wpdb->get_var($wpdb->prepare(
-            "SELECT COUNT(*) FROM $table WHERE caller_id=%d AND from_sysop=0 AND created_at >= %s",
-            $id, gmdate('Y-m-d H:i:s', time() - 3600)
-        )) >= 5) {
+            "SELECT COUNT(*) FROM %i WHERE caller_id=%d AND from_sysop=0 AND created_at >= %s",
+            $table, $id, gmdate('Y-m-d H:i:s', time() - 3600))) >= 5) {
             return 'Please wait before sending another message to the sysop.';
         }
         return $wpdb->insert($table, [
@@ -304,12 +304,12 @@ final class CM_FIDO_Terminal_Callers
         echo '<p><a href="' . esc_url(admin_url('admin.php?page=' . CM_FIDO_Packet_Mail_Settings::TERMINAL_PAGE_SLUG))
             . '">' . esc_html__('Configure terminal applications in Terminal Settings', 'cm-fido') . '</a></p>';
         $users = CM_FIDO_BPQ_Import::users_table();
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query parameter only selects a read-only view.
         $page = max(1, absint($_GET['caller_page'] ?? 1));
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT id,caller_login,caller_state,full_name,caller_email,caller_qth,postal_code,caller_requested_call,home_bbs
-             FROM $users WHERE caller_login IS NOT NULL ORDER BY (caller_state='pending') DESC,id DESC LIMIT 26 OFFSET %d",
-            min($page - 1, 1000000) * 25
-        ));
+             FROM %i WHERE caller_login IS NOT NULL ORDER BY (caller_state='pending') DESC,id DESC LIMIT 26 OFFSET %d",
+            $users, min($page - 1, 1000000) * 25));
         foreach (array_slice((array) $rows, 0, 25) as $row) {
             $id = (int) $row->id;
             echo '<details><summary>' . esc_html("$row->caller_login — $row->caller_state") . '</summary>';
@@ -317,8 +317,7 @@ final class CM_FIDO_Terminal_Callers
                 $row->postal_code, $row->caller_requested_call, $row->home_bbs])) . '</p>';
             $table = self::mailTable();
             foreach ((array) $wpdb->get_results($wpdb->prepare(
-                "SELECT from_sysop,subject,body,created_at FROM $table WHERE caller_id=%d ORDER BY id DESC LIMIT 30", $id
-            )) as $message) {
+                "SELECT from_sysop,subject,body,created_at FROM %i WHERE caller_id=%d ORDER BY id DESC LIMIT 30", $table, $id)) as $message) {
                 echo '<p><strong>' . esc_html(($message->from_sysop ? 'SYSOP' : $row->caller_login) . ': ' . $message->subject)
                     . '</strong> · ' . esc_html($message->created_at) . ' UTC</p><p>' . nl2br(esc_html($message->body)) . '</p>';
             }
@@ -350,25 +349,30 @@ final class CM_FIDO_Terminal_Callers
 
     public static function review(): void
     {
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Check the server request method by exact comparison.
         if (!current_user_can('manage_options') || ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
             wp_die('Sysop access required.', '', ['response' => 403]);
         }
         check_admin_referer('cm_fido_terminal_review');
         if (isset($_POST['operation_settings'])) {
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- posted unslashes scalar fields, and the receiving handler validates their values.
             $minimum = self::parsePasswordMinimum(self::posted($_POST['password_minimum'] ?? null));
             if ($minimum === null) {
                 wp_die('Enter a minimum password length from 3 to 72.', '', ['response' => 400, 'back_link' => true]);
             }
             update_option(self::PASSWORD_MIN_OPTION, $minimum, false);
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- posted unslashes scalar fields, and the receiving handler validates their values.
             update_option(self::OPTION, self::posted($_POST['enabled'] ?? null) === '1', false);
         } else {
             global $wpdb;
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- posted unslashes scalar fields, and the receiving handler validates their values.
             $id = absint(self::posted($_POST['caller'] ?? null));
             $row = CM_FIDO_BPQ_Import::identity_by_id($id);
             if (!self::active($row)) {
                 wp_die('Terminal caller unavailable.', '', ['response' => 404]);
             }
             if (isset($_POST['operation_reply'])) {
+                // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- posted unslashes scalar fields, and the receiving handler validates their values.
                 $result = self::submitMail($id, self::posted($_POST['subject'] ?? null), self::posted($_POST['body'] ?? null), get_current_user_id());
                 if ($result !== 'Local personal mail saved.') {
                     wp_die(esc_html($result), '', ['back_link' => true]);

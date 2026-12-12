@@ -345,14 +345,14 @@ final class CM_FIDO_EchoMail
             KEY area_status (area_id,status)
         ) {$collate};");
         // Backfill stable thread roots for messages stored before thread views existed.
-        $wpdb->query('UPDATE ' . $messages . ' SET thread_root_number=message_number WHERE parent_id IS NULL AND thread_root_number=0 AND message_number IS NOT NULL');
+        $wpdb->query($wpdb->prepare('UPDATE %i SET thread_root_number=message_number WHERE parent_id IS NULL AND thread_root_number=0 AND message_number IS NOT NULL', $messages));
         do {
-            $wpdb->query('UPDATE ' . $messages . ' child INNER JOIN ' . $messages . ' parent ON parent.id=child.parent_id SET child.thread_root_number=parent.thread_root_number WHERE child.message_number IS NOT NULL AND parent.thread_root_number>0 AND child.thread_root_number<>parent.thread_root_number');
+            $wpdb->query($wpdb->prepare('UPDATE %i child INNER JOIN %i parent ON parent.id=child.parent_id SET child.thread_root_number=parent.thread_root_number WHERE child.message_number IS NOT NULL AND parent.thread_root_number>0 AND child.thread_root_number<>parent.thread_root_number', $messages, $messages));
             $updated = (int) $wpdb->rows_affected;
         } while ($updated > 0);
-        $wpdb->query('UPDATE ' . $messages . ' SET thread_root_number=message_number WHERE thread_root_number=0 AND message_number IS NOT NULL');
+        $wpdb->query($wpdb->prepare('UPDATE %i SET thread_root_number=message_number WHERE thread_root_number=0 AND message_number IS NOT NULL', $messages));
         // Preserve existing area-wide read state when migrating to per-thread cursors.
-        $wpdb->query('INSERT IGNORE INTO ' . $thread_state . ' (user_id,area_id,thread_root_number,last_read_message_number,updated_at) SELECT s.user_id,m.area_id,m.thread_root_number,LEAST(MAX(m.message_number),s.last_read_message_number),UTC_TIMESTAMP() FROM ' . $state . ' s INNER JOIN ' . $messages . ' m ON m.area_id=s.area_id AND m.status=\'published\' AND m.message_number IS NOT NULL GROUP BY s.user_id,m.area_id,m.thread_root_number,s.last_read_message_number');
+        $wpdb->query($wpdb->prepare('INSERT IGNORE INTO %i (user_id,area_id,thread_root_number,last_read_message_number,updated_at) SELECT s.user_id,m.area_id,m.thread_root_number,LEAST(MAX(m.message_number),s.last_read_message_number),UTC_TIMESTAMP() FROM %i s INNER JOIN %i m ON m.area_id=s.area_id AND m.status=\'published\' AND m.message_number IS NOT NULL GROUP BY s.user_id,m.area_id,m.thread_root_number,s.last_read_message_number', $thread_state, $state, $messages));
         update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);
     }
 
@@ -510,9 +510,8 @@ final class CM_FIDO_EchoMail
             return false;
         }
         $count = (int) $wpdb->get_var($wpdb->prepare(
-            'SELECT COUNT(*) FROM ' . self::quarantine_table() . ' WHERE area_tag=%s AND reason=\'unknown_area\'',
-            $area_tag
-        ));
+            'SELECT COUNT(*) FROM %i WHERE area_tag=%s AND reason=\'unknown_area\'',
+            self::quarantine_table(), $area_tag));
         $url = admin_url('admin.php?page=cm-fido-echomail');
         if ($count > 0) {
             /* translators: Echomail area tag. */
@@ -715,6 +714,7 @@ final class CM_FIDO_EchoMail
 
     private static function clean_text(string $value, int $limit): string
     {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.strip_tags_strip_tags -- Standalone packet tools use the native fallback before WordPress loads.
         $value = function_exists('wp_strip_all_tags') ? wp_strip_all_tags($value, true) : strip_tags($value);
         $value = preg_replace('/[\x00-\x1F\x7F]/u', ' ', $value) ?? '';
         $value = trim(preg_replace('/\s+/', ' ', $value) ?? '');
@@ -750,10 +750,9 @@ final class CM_FIDO_EchoMail
         $table = self::areas_table();
         $now = current_time('mysql', true);
         $inserted = $wpdb->query($wpdb->prepare(
-            "INSERT INTO {$table} (area_tag,display_name,description,enabled,uplink_address,created_at,updated_at)
+            "INSERT INTO %i (area_tag,display_name,description,enabled,uplink_address,created_at,updated_at)
              VALUES (%s,%s,'',1,%s,%s,%s) ON DUPLICATE KEY UPDATE id=id",
-            $tag, $tag, $uplink, $now, $now
-        ));
+            $table, $tag, $tag, $uplink, $now, $now));
         if ($inserted === false) {
             return [null, false];
         }
@@ -764,7 +763,8 @@ final class CM_FIDO_EchoMail
     {
         global $wpdb;
         $where = $enabled_only ? ' AND enabled=1' : '';
-        return $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::areas_table() . ' WHERE area_tag=%s' . $where . ' LIMIT 1', $tag));
+        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The query appends only fixed SQL selected within this method.
+        return $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE area_tag=%s' . $where . ' LIMIT 1', self::areas_table(), $tag));
     }
 
     private static function dedupe_key(array $record): string
@@ -791,7 +791,7 @@ final class CM_FIDO_EchoMail
         $wpdb->query('START TRANSACTION');
         try {
             $dedupe = self::dedupe_key($record);
-            $exists = $wpdb->get_var($wpdb->prepare('SELECT id FROM ' . self::messages_table() . ' WHERE dedupe_key=%s LIMIT 1', $dedupe));
+            $exists = $wpdb->get_var($wpdb->prepare('SELECT id FROM %i WHERE dedupe_key=%s LIMIT 1', self::messages_table(), $dedupe));
             if ($exists) {
                 $wpdb->query('COMMIT');
                 return 'duplicate';
@@ -803,7 +803,7 @@ final class CM_FIDO_EchoMail
             $parent_id = $extra['parent_id'] ?? self::find_parent_id((int) $area->id, (string) ($record['reply_msgid'] ?? ''));
             $thread_root = $number;
             if ($parent_id) {
-                $parent = $wpdb->get_row($wpdb->prepare('SELECT message_number,thread_root_number FROM ' . self::messages_table() . ' WHERE id=%d AND area_id=%d LIMIT 1 FOR UPDATE', (int) $parent_id, (int) $area->id));
+                $parent = $wpdb->get_row($wpdb->prepare('SELECT message_number,thread_root_number FROM %i WHERE id=%d AND area_id=%d LIMIT 1 FOR UPDATE', self::messages_table(), (int) $parent_id, (int) $area->id));
                 if ($parent) {
                     $thread_root = (int) ($parent->thread_root_number ?: $parent->message_number);
                 } else {
@@ -857,7 +857,7 @@ final class CM_FIDO_EchoMail
             return null;
         }
         global $wpdb;
-        $parent_id = $wpdb->get_var($wpdb->prepare('SELECT id FROM ' . self::messages_table() . ' WHERE area_id=%d AND msgid=%s AND status=\'published\' LIMIT 1', $area_id, $reply_msgid));
+        $parent_id = $wpdb->get_var($wpdb->prepare('SELECT id FROM %i WHERE area_id=%d AND msgid=%s AND status=\'published\' LIMIT 1', self::messages_table(), $area_id, $reply_msgid));
         return $parent_id ? (int) $parent_id : null;
     }
 
@@ -865,7 +865,7 @@ final class CM_FIDO_EchoMail
     {
         global $wpdb;
         $areas = self::areas_table();
-        $number = (int) $wpdb->get_var($wpdb->prepare("SELECT next_message_number FROM {$areas} WHERE id=%d FOR UPDATE", $area_id));
+        $number = (int) $wpdb->get_var($wpdb->prepare("SELECT next_message_number FROM %i WHERE id=%d FOR UPDATE", $areas, $area_id));
         if ($number < 1) {
             return 0;
         }
@@ -877,7 +877,7 @@ final class CM_FIDO_EchoMail
     {
         global $wpdb;
         $message_key = self::dedupe_key($record);
-        $existing = $wpdb->get_var($wpdb->prepare('SELECT id FROM ' . self::quarantine_table() . ' WHERE message_key=%s LIMIT 1', $message_key));
+        $existing = $wpdb->get_var($wpdb->prepare('SELECT id FROM %i WHERE message_key=%s LIMIT 1', self::quarantine_table(), $message_key));
         if ($existing) {
             return true;
         }
@@ -967,13 +967,11 @@ final class CM_FIDO_EchoMail
         global $wpdb;
         $user_id = get_current_user_id();
         $areas = $wpdb->get_results($wpdb->prepare(
-            'SELECT a.*, COALESCE(s.subscribed,0) AS subscribed, (SELECT COUNT(*) FROM ' . self::messages_table() . ' total_messages WHERE total_messages.area_id=a.id AND total_messages.status=\'published\') AS message_count,
-             (SELECT COUNT(*) FROM ' . self::messages_table() . ' m LEFT JOIN ' . self::thread_state_table() . ' ts ON ts.user_id=%d AND ts.area_id=m.area_id AND ts.thread_root_number=m.thread_root_number WHERE m.area_id=a.id AND m.status=\'published\' AND m.message_number>COALESCE(ts.last_read_message_number,0)) AS unread_count
-             FROM ' . self::areas_table() . ' a LEFT JOIN ' . self::user_state_table() . ' s ON s.area_id=a.id AND s.user_id=%d
+            'SELECT a.*, COALESCE(s.subscribed,0) AS subscribed, (SELECT COUNT(*) FROM %i total_messages WHERE total_messages.area_id=a.id AND total_messages.status=\'published\') AS message_count,
+             (SELECT COUNT(*) FROM %i m LEFT JOIN %i ts ON ts.user_id=%d AND ts.area_id=m.area_id AND ts.thread_root_number=m.thread_root_number WHERE m.area_id=a.id AND m.status=\'published\' AND m.message_number>COALESCE(ts.last_read_message_number,0)) AS unread_count
+             FROM %i a LEFT JOIN %i s ON s.area_id=a.id AND s.user_id=%d
              WHERE a.enabled=1 ORDER BY a.area_tag ASC',
-            $user_id,
-            $user_id
-        ));
+            self::messages_table(), self::messages_table(), self::thread_state_table(), $user_id, self::areas_table(), self::user_state_table(), $user_id));
         echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/')) . '">← ' . esc_html__('BBS home', 'cm-fido') . '</a><h1>' . esc_html__('Echomail groups', 'cm-fido') . '</h1><p>' . esc_html__('Browse public discussion areas. Subscribe to an area before posting.', 'cm-fido') . '</p></header>';
         if (!$areas) {
             echo '<div class="cm-fido-mail-empty">' . esc_html__('No echomail groups are available yet.', 'cm-fido') . '</div>';
@@ -1009,19 +1007,18 @@ final class CM_FIDO_EchoMail
         if ($grouped) {
             $rows = $wpdb->get_results($wpdb->prepare(
                 'SELECT root.id,root.message_number,root.thread_root_number,root.author_name,root.subject,MAX(m.created_at) AS latest_created_at,MAX(m.message_number) AS latest_number,COUNT(*) AS message_count,SUM(CASE WHEN m.message_number>COALESCE(ts.last_read_message_number,0) THEN 1 ELSE 0 END) AS unread_count
-                 FROM ' . self::messages_table() . ' root INNER JOIN ' . self::messages_table() . ' m ON m.area_id=root.area_id AND m.thread_root_number=root.thread_root_number AND m.status=\'published\'
-                 LEFT JOIN ' . self::thread_state_table() . ' ts ON ts.user_id=%d AND ts.area_id=root.area_id AND ts.thread_root_number=root.thread_root_number
+                 FROM %i root INNER JOIN %i m ON m.area_id=root.area_id AND m.thread_root_number=root.thread_root_number AND m.status=\'published\'
+                 LEFT JOIN %i ts ON ts.user_id=%d AND ts.area_id=root.area_id AND ts.thread_root_number=root.thread_root_number
                  WHERE root.area_id=%d AND root.status=\'published\' AND root.message_number=root.thread_root_number
                  GROUP BY root.id,root.message_number,root.thread_root_number,root.author_name,root.subject,root.created_at
                  ORDER BY CASE WHEN MAX(m.message_number)>COALESCE(MAX(ts.last_read_message_number),0) THEN 1 ELSE 0 END DESC,MAX(m.message_number) DESC LIMIT %d OFFSET %d',
-                get_current_user_id(), (int) $area->id, self::PAGE_SIZE, ($page - 1) * self::PAGE_SIZE
-            ));
+                self::messages_table(), self::messages_table(), self::thread_state_table(), get_current_user_id(), (int) $area->id, self::PAGE_SIZE, ($page - 1) * self::PAGE_SIZE));
         } else {
             $rows = $wpdb->get_results($wpdb->prepare(
-                'SELECT m.id,m.message_number,m.thread_root_number,m.author_name,m.subject,m.created_at,CASE WHEN m.message_number>COALESCE(ts.last_read_message_number,0) THEN 1 ELSE 0 END AS is_unread FROM ' . self::messages_table() . ' m LEFT JOIN ' . self::thread_state_table() . ' ts ON ts.user_id=%d AND ts.area_id=m.area_id AND ts.thread_root_number=m.thread_root_number WHERE m.area_id=%d AND m.status=\'published\' AND m.message_number IS NOT NULL'
+                'SELECT m.id,m.message_number,m.thread_root_number,m.author_name,m.subject,m.created_at,CASE WHEN m.message_number>COALESCE(ts.last_read_message_number,0) THEN 1 ELSE 0 END AS is_unread FROM %i m LEFT JOIN %i ts ON ts.user_id=%d AND ts.area_id=m.area_id AND ts.thread_root_number=m.thread_root_number WHERE m.area_id=%d AND m.status=\'published\' AND m.message_number IS NOT NULL'
+                // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The query appends only fixed SQL selected within this method.
                 . ($unread_only ? ' AND m.message_number>COALESCE(ts.last_read_message_number,0)' : '') . ' ORDER BY m.message_number DESC LIMIT %d OFFSET %d',
-                get_current_user_id(), (int) $area->id, self::PAGE_SIZE, ($page - 1) * self::PAGE_SIZE
-            ));
+                self::messages_table(), self::thread_state_table(), get_current_user_id(), (int) $area->id, self::PAGE_SIZE, ($page - 1) * self::PAGE_SIZE));
         }
         echo '<a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/echomail/')) . '">← ' . esc_html__('All echomail groups', 'cm-fido') . '</a>';
         echo '<header class="cm-fido-mail-heading"><div class="cm-fido-mail-title-row"><div><span class="cm-fido-field-label">' . esc_html((string) $area->area_tag) . '</span><h1>' . esc_html($area->display_name !== '' ? $area->display_name : $area->area_tag) . '</h1></div>';
@@ -1132,10 +1129,9 @@ final class CM_FIDO_EchoMail
             return null;
         }
         $candidate = $wpdb->get_var($wpdb->prepare(
-            'SELECT message_number FROM ' . self::messages_table() . ' WHERE area_id=%d AND status=\'published\' AND message_number ' . $operator . ' %d ORDER BY message_number ' . $order . ' LIMIT 1',
-            $area_id,
-            $message_number
-        ));
+            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The query appends only fixed SQL selected within this method.
+            'SELECT message_number FROM %i WHERE area_id=%d AND status=\'published\' AND message_number ' . $operator . ' %d ORDER BY message_number ' . $order . ' LIMIT 1',
+            self::messages_table(), $area_id, $message_number));
         $candidate = (int) $candidate;
         return $candidate > 0 ? $candidate : null;
     }
@@ -1194,6 +1190,7 @@ final class CM_FIDO_EchoMail
             echo '<a class="cm-fido-mail-back" href="' . esc_url(self::area_url((string) $area->area_tag)) . '">← ' . esc_html__('Back to group', 'cm-fido') . '</a><div class="cm-fido-mail-empty">' . esc_html__('Subscribe to this group before posting.', 'cm-fido') . '</div>';
             return;
         }
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query parameter only selects a read-only view.
         $reply_id = absint($_GET['reply_to'] ?? 0);
         $original = $reply_id > 0 ? self::get_message_by_id_in_area($reply_id, (int) $area->id) : null;
         if ($reply_id > 0 && !$original) {
@@ -1241,7 +1238,7 @@ final class CM_FIDO_EchoMail
             return;
         }
         global $wpdb;
-        $pending = $wpdb->get_results($wpdb->prepare('SELECT id,author_name,subject,body,created_at FROM ' . self::messages_table() . ' WHERE area_id=%d AND status=\'pending_moderation\' ORDER BY id ASC LIMIT 50', (int) $area->id));
+        $pending = $wpdb->get_results($wpdb->prepare('SELECT id,author_name,subject,body,created_at FROM %i WHERE area_id=%d AND status=\'pending_moderation\' ORDER BY id ASC LIMIT 50', self::messages_table(), (int) $area->id));
         if (!$pending) {
             return;
         }
@@ -1287,20 +1284,20 @@ final class CM_FIDO_EchoMail
     private static function is_subscribed(int $area_id, ?int $reader_id = null): bool
     {
         global $wpdb;
-        return (bool) $wpdb->get_var($wpdb->prepare('SELECT subscribed FROM ' . self::user_state_table() . ' WHERE user_id=%d AND area_id=%d', $reader_id ?? get_current_user_id(), $area_id));
+        return (bool) $wpdb->get_var($wpdb->prepare('SELECT subscribed FROM %i WHERE user_id=%d AND area_id=%d', self::user_state_table(), $reader_id ?? get_current_user_id(), $area_id));
     }
 
     private static function groups_threads(int $area_id): bool
     {
         global $wpdb;
-        $value = $wpdb->get_var($wpdb->prepare('SELECT group_threads FROM ' . self::user_state_table() . ' WHERE user_id=%d AND area_id=%d LIMIT 1', get_current_user_id(), $area_id));
+        $value = $wpdb->get_var($wpdb->prepare('SELECT group_threads FROM %i WHERE user_id=%d AND area_id=%d LIMIT 1', self::user_state_table(), get_current_user_id(), $area_id));
         return $value === null ? true : (bool) $value;
     }
 
     private static function thread_last_read(int $area_id, int $root_number): int
     {
         global $wpdb;
-        return (int) $wpdb->get_var($wpdb->prepare('SELECT last_read_message_number FROM ' . self::thread_state_table() . ' WHERE user_id=%d AND area_id=%d AND thread_root_number=%d LIMIT 1', get_current_user_id(), $area_id, $root_number));
+        return (int) $wpdb->get_var($wpdb->prepare('SELECT last_read_message_number FROM %i WHERE user_id=%d AND area_id=%d AND thread_root_number=%d LIMIT 1', self::thread_state_table(), get_current_user_id(), $area_id, $root_number));
     }
 
     private static function mark_read(int $area_id, int $root_number, int $message_number, ?int $reader_id = null): void
@@ -1308,13 +1305,11 @@ final class CM_FIDO_EchoMail
         global $wpdb;
         $now = current_time('mysql', true);
         $wpdb->query($wpdb->prepare(
-            'INSERT INTO ' . self::thread_state_table() . ' (user_id,area_id,thread_root_number,last_read_message_number,updated_at) VALUES (%d,%d,%d,%d,%s) ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST(last_read_message_number,VALUES(last_read_message_number)),updated_at=VALUES(updated_at)',
-            $reader_id ?? get_current_user_id(), $area_id, $root_number, $message_number, $now
-        ));
+            'INSERT INTO %i (user_id,area_id,thread_root_number,last_read_message_number,updated_at) VALUES (%d,%d,%d,%d,%s) ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST(last_read_message_number,VALUES(last_read_message_number)),updated_at=VALUES(updated_at)',
+            self::thread_state_table(), $reader_id ?? get_current_user_id(), $area_id, $root_number, $message_number, $now));
         $wpdb->query($wpdb->prepare(
-            'INSERT INTO ' . self::user_state_table() . ' (user_id,area_id,subscribed,last_read_message_number,updated_at) VALUES (%d,%d,0,%d,%s) ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST(last_read_message_number,VALUES(last_read_message_number)),updated_at=VALUES(updated_at)',
-            $reader_id ?? get_current_user_id(), $area_id, $message_number, $now
-        ));
+            'INSERT INTO %i (user_id,area_id,subscribed,last_read_message_number,updated_at) VALUES (%d,%d,0,%d,%s) ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST(last_read_message_number,VALUES(last_read_message_number)),updated_at=VALUES(updated_at)',
+            self::user_state_table(), $reader_id ?? get_current_user_id(), $area_id, $message_number, $now));
     }
 
     private static function mark_all_read_form(int $area_id): void
@@ -1328,6 +1323,7 @@ final class CM_FIDO_EchoMail
         if (!is_user_logged_in()) {
             auth_redirect();
         }
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Check the server request method by exact comparison.
         if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
             wp_die(esc_html__('Use the Mark All Read button in the echomail area.', 'cm-fido'), '', ['response' => 405]);
         }
@@ -1343,9 +1339,8 @@ final class CM_FIDO_EchoMail
         $user_id = get_current_user_id();
         $now = current_time('mysql', true);
         $latest = $wpdb->get_var($wpdb->prepare(
-            "SELECT COALESCE(MAX(message_number),0) FROM {$messages} WHERE area_id=%d AND status='published'",
-            $area_id
-        ));
+            "SELECT COALESCE(MAX(message_number),0) FROM %i WHERE area_id=%d AND status='published'",
+            $messages, $area_id));
         if ($latest === null || ((int) $latest > 0 && !self::save_area_read_state($user_id, $area_id, (int) $latest, $now))) {
             wp_die(esc_html__('The read status could not be saved. Please try again.', 'cm-fido'), '', ['response' => 500]);
         }
@@ -1363,18 +1358,16 @@ final class CM_FIDO_EchoMail
             return false;
         }
         $saved = $wpdb->query($wpdb->prepare(
-            "INSERT INTO {$threads} (user_id,area_id,thread_root_number,last_read_message_number,updated_at)
+            "INSERT INTO %i (user_id,area_id,thread_root_number,last_read_message_number,updated_at)
              SELECT %d,m.area_id,m.thread_root_number,MAX(m.message_number),%s
-             FROM {$messages} m WHERE m.area_id=%d AND m.status='published' AND m.message_number<=%d
+             FROM %i m WHERE m.area_id=%d AND m.status='published' AND m.message_number<=%d
              GROUP BY m.area_id,m.thread_root_number
-             ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST({$threads}.last_read_message_number,VALUES(last_read_message_number)),updated_at=VALUES(updated_at)",
-            $user_id, $now, $area_id, $latest
-        )) !== false && $wpdb->query($wpdb->prepare(
-            "INSERT INTO {$state} (user_id,area_id,subscribed,last_read_message_number,updated_at)
+             ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST(%i.last_read_message_number,VALUES(last_read_message_number)),updated_at=VALUES(updated_at)",
+            $threads, $user_id, $now, $messages, $area_id, $latest, $threads)) !== false && $wpdb->query($wpdb->prepare(
+            "INSERT INTO %i (user_id,area_id,subscribed,last_read_message_number,updated_at)
              VALUES (%d,%d,0,%d,%s)
              ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST(last_read_message_number,VALUES(last_read_message_number)),updated_at=VALUES(updated_at)",
-            $user_id, $area_id, $latest, $now
-        )) !== false;
+            $state, $user_id, $area_id, $latest, $now)) !== false;
         if (!$saved || $wpdb->query('COMMIT') === false) {
             $wpdb->query('ROLLBACK');
             return false;
@@ -1395,9 +1388,8 @@ final class CM_FIDO_EchoMail
         }
         global $wpdb;
         $wpdb->query($wpdb->prepare(
-            'INSERT INTO ' . self::user_state_table() . ' (user_id,area_id,subscribed,last_read_message_number,group_threads,updated_at) VALUES (%d,%d,0,0,%d,%s) ON DUPLICATE KEY UPDATE group_threads=VALUES(group_threads),updated_at=VALUES(updated_at)',
-            get_current_user_id(), $area_id, !empty($_POST['group_threads']) ? 1 : 0, current_time('mysql', true)
-        ));
+            'INSERT INTO %i (user_id,area_id,subscribed,last_read_message_number,group_threads,updated_at) VALUES (%d,%d,0,0,%d,%s) ON DUPLICATE KEY UPDATE group_threads=VALUES(group_threads),updated_at=VALUES(updated_at)',
+            self::user_state_table(), get_current_user_id(), $area_id, !empty($_POST['group_threads']) ? 1 : 0, current_time('mysql', true)));
         wp_safe_redirect(self::area_url((string) $area->area_tag));
         exit;
     }
@@ -1422,9 +1414,8 @@ final class CM_FIDO_EchoMail
     {
         global $wpdb;
         return $wpdb->query($wpdb->prepare(
-            'INSERT INTO ' . self::user_state_table() . ' (user_id,area_id,subscribed,last_read_message_number,updated_at) VALUES (%d,%d,%d,0,%s) ON DUPLICATE KEY UPDATE subscribed=VALUES(subscribed),updated_at=VALUES(updated_at)',
-            $reader_id, $area_id, $subscribe ? 1 : 0, current_time('mysql', true)
-        )) !== false;
+            'INSERT INTO %i (user_id,area_id,subscribed,last_read_message_number,updated_at) VALUES (%d,%d,%d,0,%s) ON DUPLICATE KEY UPDATE subscribed=VALUES(subscribed),updated_at=VALUES(updated_at)',
+            self::user_state_table(), $reader_id, $area_id, $subscribe ? 1 : 0, current_time('mysql', true))) !== false;
     }
 
     public static function submit_post(): void
@@ -1441,8 +1432,10 @@ final class CM_FIDO_EchoMail
         $result = self::submit_local_post(
             ['user_id' => get_current_user_id(), 'packet_id' => 0],
             $area,
-            (string) wp_unslash($_POST['subject'] ?? ''),
-            (string) wp_unslash($_POST['body'] ?? ''),
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The submission handler validates and normalizes fields for the wire format.
+            is_string($_POST['subject'] ?? null) ? wp_unslash($_POST['subject']) : '',
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The submission handler validates and normalizes fields for the wire format.
+            is_string($_POST['body'] ?? null) ? wp_unslash($_POST['body']) : '',
             absint($_POST['parent_id'] ?? 0)
         );
         if (is_wp_error($result)) {
@@ -1501,9 +1494,8 @@ final class CM_FIDO_EchoMail
         if ($saved === 'stored' && $status === 'published') {
             global $wpdb;
             $message_id = (int) $wpdb->get_var($wpdb->prepare(
-                'SELECT id FROM ' . self::messages_table() . ' WHERE dedupe_key=%s LIMIT 1',
-                self::dedupe_key($record)
-            ));
+                'SELECT id FROM %i WHERE dedupe_key=%s LIMIT 1',
+                self::messages_table(), self::dedupe_key($record)));
             if ($message_id > 0) {
                 self::queue_local_delivery($message_id);
             }
@@ -1529,22 +1521,19 @@ final class CM_FIDO_EchoMail
         $identities = CM_FIDO_BPQ_Import::users_table();
         $wpdb->query('START TRANSACTION');
         $linked = (int) $wpdb->get_var($wpdb->prepare(
-            "SELECT id FROM {$identities} WHERE id=%d AND wordpress_user_id=%d AND approved=1 AND (COALESCE(source_flags,0) & 1)=0 FOR UPDATE",
-            $packet_id, $user_id
-        ));
+            "SELECT id FROM %i WHERE id=%d AND wordpress_user_id=%d AND approved=1 AND (COALESCE(source_flags,0) & 1)=0 FOR UPDATE",
+            $identities, $packet_id, $user_id));
         if ($linked !== $packet_id
             || $wpdb->query($wpdb->prepare(
-                "INSERT INTO {$state} (user_id,area_id,subscribed,last_read_message_number,group_threads,updated_at)
-                 SELECT %d,p.area_id,p.subscribed,p.last_read_message_number,p.group_threads,p.updated_at FROM {$state} p WHERE p.user_id=%d
-                 ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST({$state}.last_read_message_number,VALUES(last_read_message_number))",
-                $user_id, -$packet_id
-            )) === false
+                "INSERT INTO %i (user_id,area_id,subscribed,last_read_message_number,group_threads,updated_at)
+                 SELECT %d,p.area_id,p.subscribed,p.last_read_message_number,p.group_threads,p.updated_at FROM %i p WHERE p.user_id=%d
+                 ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST(%i.last_read_message_number,VALUES(last_read_message_number))",
+                $state, $user_id, $state, -$packet_id, $state)) === false
             || $wpdb->query($wpdb->prepare(
-                "INSERT INTO {$threads} (user_id,area_id,thread_root_number,last_read_message_number,updated_at)
-                 SELECT %d,p.area_id,p.thread_root_number,p.last_read_message_number,p.updated_at FROM {$threads} p WHERE p.user_id=%d
-                 ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST({$threads}.last_read_message_number,VALUES(last_read_message_number))",
-                $user_id, -$packet_id
-            )) === false
+                "INSERT INTO %i (user_id,area_id,thread_root_number,last_read_message_number,updated_at)
+                 SELECT %d,p.area_id,p.thread_root_number,p.last_read_message_number,p.updated_at FROM %i p WHERE p.user_id=%d
+                 ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST(%i.last_read_message_number,VALUES(last_read_message_number))",
+                $threads, $user_id, $threads, -$packet_id, $threads)) === false
             || $wpdb->delete($state, ['user_id' => -$packet_id], ['%d']) === false
             || $wpdb->delete($threads, ['user_id' => -$packet_id], ['%d']) === false) {
             $wpdb->query('ROLLBACK');
@@ -1563,21 +1552,19 @@ final class CM_FIDO_EchoMail
             $reads = self::thread_state_table();
             return $wpdb->get_results($wpdb->prepare(
                 "SELECT a.area_tag, COALESCE(s.subscribed,0) AS subscribed,
-                 (SELECT COUNT(*) FROM {$messages} m WHERE m.area_id=a.id AND m.status='published') AS total,
-                 (SELECT COUNT(*) FROM {$messages} m LEFT JOIN {$reads} r ON r.user_id=%d AND r.area_id=m.area_id
+                 (SELECT COUNT(*) FROM %i m WHERE m.area_id=a.id AND m.status='published') AS total,
+                 (SELECT COUNT(*) FROM %i m LEFT JOIN %i r ON r.user_id=%d AND r.area_id=m.area_id
                   AND r.thread_root_number=m.thread_root_number WHERE m.area_id=a.id AND m.status='published'
                   AND m.message_number>COALESCE(r.last_read_message_number,0)) AS unread
-                 FROM {$areas} a LEFT JOIN {$state} s ON s.area_id=a.id AND s.user_id=%d
+                 FROM %i a LEFT JOIN %i s ON s.area_id=a.id AND s.user_id=%d
                  WHERE a.enabled=1 AND a.area_tag>%s ORDER BY a.area_tag LIMIT %d",
-                self::reader_id($owner), self::reader_id($owner), $after, max(1, min(21, $limit))
-            )) ?: [];
+                $messages, $messages, $reads, self::reader_id($owner), $areas, $state, self::reader_id($owner), $after, max(1, min(21, $limit)))) ?: [];
         }
         return $wpdb->get_results($wpdb->prepare(
             "SELECT a.area_tag,a.display_name,COALESCE(s.subscribed,0) AS subscribed
-             FROM {$areas} a LEFT JOIN {$state} s ON s.area_id=a.id AND s.user_id=%d
+             FROM %i a LEFT JOIN %i s ON s.area_id=a.id AND s.user_id=%d
              WHERE a.enabled=1 AND a.area_tag>%s ORDER BY a.area_tag LIMIT %d",
-            self::reader_id($owner), $after, max(1, min(21, $limit))
-        )) ?: [];
+            $areas, $state, self::reader_id($owner), $after, max(1, min(21, $limit)))) ?: [];
     }
 
     public static function terminal_area(string $tag): ?object
@@ -1603,10 +1590,9 @@ final class CM_FIDO_EchoMail
         $state = self::thread_state_table();
         return $wpdb->get_results($wpdb->prepare(
             "SELECT m.message_number,m.author_name,m.subject,m.message_number>COALESCE(s.last_read_message_number,0) AS unread
-             FROM {$messages} m LEFT JOIN {$state} s ON s.user_id=%d AND s.area_id=m.area_id AND s.thread_root_number=m.thread_root_number
+             FROM %i m LEFT JOIN %i s ON s.user_id=%d AND s.area_id=m.area_id AND s.thread_root_number=m.thread_root_number
              WHERE m.area_id=%d AND m.status='published' AND m.message_number<%d ORDER BY m.message_number DESC LIMIT 20",
-            self::reader_id($owner), (int) $area->id, $before
-        )) ?: [];
+            $messages, $state, self::reader_id($owner), (int) $area->id, $before)) ?: [];
     }
 
     public static function terminal_reader_rows(array $owner, object $area, int $before, bool $unread): array
@@ -1617,11 +1603,12 @@ final class CM_FIDO_EchoMail
         $isUnread = 'm.message_number>COALESCE(s.last_read_message_number,0)';
         $filter = $unread ? " AND {$isUnread}" : '';
         return (array) $wpdb->get_results($wpdb->prepare(
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The query expressions come from fixed SQL in this method.
             "SELECT m.message_number AS id,m.author_name AS from_field,m.subject,m.created_at AS sent_at,{$isUnread} AS unread
-             FROM {$messages} m LEFT JOIN {$state} s ON s.user_id=%d AND s.area_id=m.area_id AND s.thread_root_number=m.thread_root_number
+             FROM %i m LEFT JOIN %i s ON s.user_id=%d AND s.area_id=m.area_id AND s.thread_root_number=m.thread_root_number
              WHERE m.area_id=%d AND m.status='published' AND m.message_number<%d{$filter}
-             ORDER BY m.message_number DESC LIMIT 51", self::reader_id($owner), (int) $area->id, $before
-        ));
+             ORDER BY m.message_number DESC LIMIT 51", $messages, $state, self::reader_id($owner), (int) $area->id, $before));
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
     }
 
     public static function terminal_message(array $owner, object $area, int $number, bool $mark_read): ?object
@@ -1638,8 +1625,7 @@ final class CM_FIDO_EchoMail
     {
         global $wpdb;
         $area = $wpdb->get_row($wpdb->prepare(
-            'SELECT * FROM ' . self::areas_table() . ' WHERE id=%d AND enabled=1', $areaId
-        ));
+            'SELECT * FROM %i WHERE id=%d AND enabled=1', self::areas_table(), $areaId));
         $owner = user_can($user, 'read') ? CM_FIDO_Messages::mailbox_owner($user, 0) : null;
         if (!$area || !$owner) {
             return new WP_Error('echo_nntp_unavailable', __('Echomail posting is unavailable.', 'cm-fido'));
@@ -1669,9 +1655,8 @@ final class CM_FIDO_EchoMail
     {
         global $wpdb;
         $message = $wpdb->get_row($wpdb->prepare(
-            'SELECT m.id,m.area_id,m.source_type,m.status,a.uplink_address,a.enabled FROM ' . self::messages_table() . ' m INNER JOIN ' . self::areas_table() . ' a ON a.id=m.area_id WHERE m.id=%d LIMIT 1',
-            $message_id
-        ));
+            'SELECT m.id,m.area_id,m.source_type,m.status,a.uplink_address,a.enabled FROM %i m INNER JOIN %i a ON a.id=m.area_id WHERE m.id=%d LIMIT 1',
+            self::messages_table(), self::areas_table(), $message_id));
         if (!$message || $message->source_type !== 'local' || $message->status !== 'published' || empty($message->enabled)) {
             return;
         }
@@ -1681,14 +1666,9 @@ final class CM_FIDO_EchoMail
         }
         $now = current_time('mysql', true);
         $inserted = $wpdb->query($wpdb->prepare(
-            'INSERT IGNORE INTO ' . self::deliveries_table() . ' (message_id,area_id,peer_address,status,attempts,next_attempt_at,last_error,created_at,updated_at)
-             SELECT id,area_id,%s,\'queued\',0,%s,\'\',%s,%s FROM ' . self::messages_table() . ' WHERE id=%d AND status=\'published\' AND source_type=\'local\'',
-            $peer_address,
-            $now,
-            $now,
-            $now,
-            $message_id
-        ));
+            'INSERT IGNORE INTO %i (message_id,area_id,peer_address,status,attempts,next_attempt_at,last_error,created_at,updated_at)
+             SELECT id,area_id,%s,\'queued\',0,%s,\'\',%s,%s FROM %i WHERE id=%d AND status=\'published\' AND source_type=\'local\'',
+            self::deliveries_table(), $peer_address, $now, $now, $now, self::messages_table(), $message_id));
         if ($inserted === false) {
             return;
         }
@@ -1713,35 +1693,22 @@ final class CM_FIDO_EchoMail
         $now = current_time('mysql', true);
         $stale = gmdate('Y-m-d H:i:s', time() - 600);
         $wpdb->query($wpdb->prepare(
-            "UPDATE {$deliveries} SET status='queued',next_attempt_at=%s,last_error=%s,updated_at=%s WHERE status='sending' AND updated_at<%s",
-            $now,
-            __('Previous BinkP attempt did not finish; retrying with the same message IDs.', 'cm-fido'),
-            $now,
-            $stale
-        ));
+            "UPDATE %i SET status='queued',next_attempt_at=%s,last_error=%s,updated_at=%s WHERE status='sending' AND updated_at<%s",
+            $deliveries, $now, __('Previous BinkP attempt did not finish; retrying with the same message IDs.', 'cm-fido'), $now, $stale));
         $wpdb->query($wpdb->prepare(
-            "UPDATE {$deliveries} d INNER JOIN {$areas} a ON a.id=d.area_id SET d.status='cancelled',d.last_error=%s,d.updated_at=%s WHERE d.status='queued' AND a.uplink_address<>d.peer_address",
-            __('The area uplink changed before this message was sent.', 'cm-fido'),
-            $now
-        ));
+            "UPDATE %i d INNER JOIN %i a ON a.id=d.area_id SET d.status='cancelled',d.last_error=%s,d.updated_at=%s WHERE d.status='queued' AND a.uplink_address<>d.peer_address",
+            $deliveries, $areas, __('The area uplink changed before this message was sent.', 'cm-fido'), $now));
         $wpdb->query($wpdb->prepare(
-            "UPDATE {$deliveries} d INNER JOIN {$messages_table} m ON m.id=d.message_id SET d.status='cancelled',d.last_error=%s,d.updated_at=%s WHERE d.status='queued' AND (m.status<>'published' OR m.source_type<>'local')",
-            __('This message is no longer eligible for outbound echomail.', 'cm-fido'),
-            $now
-        ));
+            "UPDATE %i d INNER JOIN %i m ON m.id=d.message_id SET d.status='cancelled',d.last_error=%s,d.updated_at=%s WHERE d.status='queued' AND (m.status<>'published' OR m.source_type<>'local')",
+            $deliveries, $messages_table, __('This message is no longer eligible for outbound echomail.', 'cm-fido'), $now));
         self::refresh_cancelled_network_statuses();
         $postponed = gmdate('Y-m-d H:i:s', time() + HOUR_IN_SECONDS);
         $wpdb->query($wpdb->prepare(
-            "UPDATE {$deliveries} d INNER JOIN {$areas} a ON a.id=d.area_id SET d.next_attempt_at=%s,d.last_error=%s,d.updated_at=%s WHERE d.status='queued' AND d.next_attempt_at<=%s AND a.enabled=0",
-            $postponed,
-            __('The echomail area is disabled; delivery will resume if it is enabled again.', 'cm-fido'),
-            $now,
-            $now
-        ));
+            "UPDATE %i d INNER JOIN %i a ON a.id=d.area_id SET d.next_attempt_at=%s,d.last_error=%s,d.updated_at=%s WHERE d.status='queued' AND d.next_attempt_at<=%s AND a.enabled=0",
+            $deliveries, $areas, $postponed, __('The echomail area is disabled; delivery will resume if it is enabled again.', 'cm-fido'), $now, $now));
         $first = $wpdb->get_row($wpdb->prepare(
-            "SELECT d.peer_address FROM {$deliveries} d INNER JOIN {$messages_table} m ON m.id=d.message_id INNER JOIN {$areas} a ON a.id=d.area_id WHERE d.status='queued' AND d.next_attempt_at<=%s AND a.enabled=1 AND a.uplink_address=d.peer_address AND m.status='published' AND m.source_type='local' ORDER BY d.created_at ASC,d.id ASC LIMIT 1",
-            $now
-        ));
+            "SELECT d.peer_address FROM %i d INNER JOIN %i m ON m.id=d.message_id INNER JOIN %i a ON a.id=d.area_id WHERE d.status='queued' AND d.next_attempt_at<=%s AND a.enabled=1 AND a.uplink_address=d.peer_address AND m.status='published' AND m.source_type='local' ORDER BY d.created_at ASC,d.id ASC LIMIT 1",
+            $deliveries, $messages_table, $areas, $now));
         if (!$first) {
             self::schedule_next_outbound_attempt();
             return;
@@ -1762,10 +1729,8 @@ final class CM_FIDO_EchoMail
             return;
         }
         $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT d.id AS delivery_id,d.message_id,d.area_id,d.peer_address,d.attempts,a.area_tag,m.author_name,m.subject,m.body,m.msgid,m.reply_msgid,m.ftn_date FROM {$deliveries} d INNER JOIN {$messages_table} m ON m.id=d.message_id INNER JOIN {$areas} a ON a.id=d.area_id WHERE d.peer_address=%s AND d.status='queued' AND d.next_attempt_at<=%s AND a.enabled=1 AND a.uplink_address=d.peer_address AND m.status='published' AND m.source_type='local' ORDER BY d.id ASC LIMIT 100",
-            $peer_address,
-            $now
-        ));
+            "SELECT d.id AS delivery_id,d.message_id,d.area_id,d.peer_address,d.attempts,a.area_tag,m.author_name,m.subject,m.body,m.msgid,m.reply_msgid,m.ftn_date FROM %i d INNER JOIN %i m ON m.id=d.message_id INNER JOIN %i a ON a.id=d.area_id WHERE d.peer_address=%s AND d.status='queued' AND d.next_attempt_at<=%s AND a.enabled=1 AND a.uplink_address=d.peer_address AND m.status='published' AND m.source_type='local' ORDER BY d.id ASC LIMIT 100",
+            $deliveries, $messages_table, $areas, $peer_address, $now));
         if (!$rows) {
             self::schedule_next_outbound_attempt();
             return;
@@ -1783,11 +1748,8 @@ final class CM_FIDO_EchoMail
                 continue;
             }
             $updated = $wpdb->query($wpdb->prepare(
-                "UPDATE {$deliveries} SET status='sending',attempts=attempts+1,updated_at=%s WHERE id=%d AND status='queued' AND next_attempt_at<=%s",
-                $now,
-                (int) $row->delivery_id,
-                $now
-            ));
+                "UPDATE %i SET status='sending',attempts=attempts+1,updated_at=%s WHERE id=%d AND status='queued' AND next_attempt_at<=%s",
+                $deliveries, $now, (int) $row->delivery_id, $now));
             if ($updated === 1) {
                 $claimed[] = $row;
             }
@@ -1854,8 +1816,8 @@ final class CM_FIDO_EchoMail
     {
         global $wpdb;
         $table = self::deliveries_table();
-        $pending = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$table} WHERE message_id=%d AND status IN ('queued','sending')", $message_id));
-        $sent = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$table} WHERE message_id=%d AND status='sent'", $message_id));
+        $pending = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE message_id=%d AND status IN ('queued','sending')", $table, $message_id));
+        $sent = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE message_id=%d AND status='sent'", $table, $message_id));
         $status = $pending > 0 ? 'queued' : ($sent > 0 ? 'sent' : 'local');
         $wpdb->update(self::messages_table(), ['network_status' => $status], ['id' => $message_id], ['%s'], ['%d']);
     }
@@ -1866,11 +1828,11 @@ final class CM_FIDO_EchoMail
         $messages = self::messages_table();
         $deliveries = self::deliveries_table();
         $wpdb->query(
-            "UPDATE {$messages} m SET network_status=CASE
-                WHEN EXISTS (SELECT 1 FROM {$deliveries} d WHERE d.message_id=m.id AND d.status IN ('queued','sending')) THEN 'queued'
-                WHEN EXISTS (SELECT 1 FROM {$deliveries} d WHERE d.message_id=m.id AND d.status='sent') THEN 'sent'
+            $wpdb->prepare("UPDATE %i m SET network_status=CASE
+                WHEN EXISTS (SELECT 1 FROM %i d WHERE d.message_id=m.id AND d.status IN ('queued','sending')) THEN 'queued'
+                WHEN EXISTS (SELECT 1 FROM %i d WHERE d.message_id=m.id AND d.status='sent') THEN 'sent'
                 ELSE 'local' END
-             WHERE m.id IN (SELECT message_id FROM {$deliveries} WHERE status='cancelled')"
+             WHERE m.id IN (SELECT message_id FROM %i WHERE status='cancelled')", $messages, $deliveries, $deliveries, $deliveries)
         );
     }
 
@@ -1890,7 +1852,7 @@ final class CM_FIDO_EchoMail
     private static function schedule_next_outbound_attempt(): void
     {
         global $wpdb;
-        $next = $wpdb->get_var('SELECT MIN(next_attempt_at) FROM ' . self::deliveries_table() . " WHERE status='queued'");
+        $next = $wpdb->get_var($wpdb->prepare("SELECT MIN(next_attempt_at) FROM %i WHERE status='queued'", self::deliveries_table()));
         if (!$next || wp_next_scheduled(self::OUTBOUND_CRON_HOOK)) {
             return;
         }
@@ -1929,25 +1891,25 @@ final class CM_FIDO_EchoMail
     private static function get_published_message(int $area_id, int $number)
     {
         global $wpdb;
-        return $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::messages_table() . ' WHERE area_id=%d AND message_number=%d AND status=\'published\' LIMIT 1', $area_id, $number));
+        return $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE area_id=%d AND message_number=%d AND status=\'published\' LIMIT 1', self::messages_table(), $area_id, $number));
     }
 
     private static function get_published_thread(int $area_id, int $root_number): array
     {
         global $wpdb;
-        return $wpdb->get_results($wpdb->prepare('SELECT * FROM ' . self::messages_table() . ' WHERE area_id=%d AND thread_root_number=%d AND status=\'published\' ORDER BY message_number ASC', $area_id, $root_number)) ?: [];
+        return $wpdb->get_results($wpdb->prepare('SELECT * FROM %i WHERE area_id=%d AND thread_root_number=%d AND status=\'published\' ORDER BY message_number ASC', self::messages_table(), $area_id, $root_number)) ?: [];
     }
 
     private static function get_message_by_id_in_area(int $id, int $area_id)
     {
         global $wpdb;
-        return $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::messages_table() . ' WHERE id=%d AND area_id=%d AND status=\'published\' LIMIT 1', $id, $area_id));
+        return $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE id=%d AND area_id=%d AND status=\'published\' LIMIT 1', self::messages_table(), $id, $area_id));
     }
 
     private static function get_area_by_id(int $id)
     {
         global $wpdb;
-        return $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::areas_table() . ' WHERE id=%d LIMIT 1', $id));
+        return $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE id=%d LIMIT 1', self::areas_table(), $id));
     }
 
     private static function area_url(string $tag): string
@@ -2025,10 +1987,9 @@ final class CM_FIDO_EchoMail
         $netmail_by_recipient = $wpdb->get_results($wpdb->prepare(
             "SELECT recipient_user_id,recipient_packet_id,recipient_status,COUNT(*) AS stored,
                     COUNT(CASE WHEN received_at >= %s AND received_at < %s THEN 1 END) AS today
-             FROM {$netmail} GROUP BY recipient_user_id,recipient_packet_id,recipient_status
+             FROM %i GROUP BY recipient_user_id,recipient_packet_id,recipient_status
              ORDER BY today DESC,stored DESC",
-            $start, $end
-        ));
+            $start, $end, $netmail));
         $rows = [];
         foreach ((array) $netmail_by_recipient as $row) {
             $user = $row->recipient_user_id ? get_userdata((int) $row->recipient_user_id) : false;
@@ -2051,9 +2012,8 @@ final class CM_FIDO_EchoMail
             $counts = $wpdb->get_results($wpdb->prepare(
                 "SELECT status,COUNT(*) AS stored,
                         COUNT(CASE WHEN updated_at >= %s AND updated_at < %s THEN 1 END) AS updated_today
-                 FROM {$table} GROUP BY status ORDER BY status",
-                $start, $end
-            ));
+                 FROM %i GROUP BY status ORDER BY status",
+                $start, $end, $table));
             foreach ((array) $counts as $row) {
                 $queue_rows[] = [$kind, $row->status, $row->stored, $row->updated_today];
             }
@@ -2066,15 +2026,13 @@ final class CM_FIDO_EchoMail
             "SELECT a.id,a.area_tag,a.enabled,a.uplink_address,COUNT(m.id) AS stored,
                     COUNT(CASE WHEN m.source_type='inbound' AND m.created_at >= %s AND m.created_at < %s THEN 1 END) AS received_today,
                     COUNT(CASE WHEN m.source_type='local' AND m.created_at >= %s AND m.created_at < %s THEN 1 END) AS local_today
-             FROM {$areas} a LEFT JOIN {$messages} m ON m.area_id=a.id
+             FROM %i a LEFT JOIN %i m ON m.area_id=a.id
              GROUP BY a.id,a.area_tag,a.enabled,a.uplink_address ORDER BY a.area_tag",
-            $start, $end, $start, $end
-        ));
+            $start, $end, $start, $end, $areas, $messages));
         $area_sent = $wpdb->get_results($wpdb->prepare(
-            "SELECT area_id,COUNT(*) AS total FROM {$deliveries}
+            "SELECT area_id,COUNT(*) AS total FROM %i
              WHERE status='sent' AND sent_at >= %s AND sent_at < %s GROUP BY area_id",
-            $start, $end
-        ), OBJECT_K);
+            $deliveries, $start, $end), OBJECT_K);
         $rows = [];
         foreach ((array) $area_counts as $row) {
             $rows[] = [$row->area_tag, $row->enabled ? __('Enabled', 'cm-fido') : __('Disabled', 'cm-fido'),
@@ -2091,9 +2049,8 @@ final class CM_FIDO_EchoMail
             "SELECT reason,COUNT(*) AS stored,
                     COUNT(CASE WHEN received_at >= %s AND received_at < %s THEN 1 END) AS today,
                     MIN(received_at) AS oldest
-             FROM {$quarantine} GROUP BY reason ORDER BY stored DESC,reason",
-            $start, $end
-        ));
+             FROM %i GROUP BY reason ORDER BY stored DESC,reason",
+            $start, $end, $quarantine));
         $rows = [];
         foreach ((array) $quarantined as $row) {
             $rows[] = [$row->reason, $row->stored, $row->today, get_date_from_gmt($row->oldest)];
@@ -2116,10 +2073,11 @@ final class CM_FIDO_EchoMail
         $counts = [];
         foreach ($sources as [$key, $table, $peer, $date, $condition]) {
             $results = $wpdb->get_results($wpdb->prepare(
-                "SELECT {$peer} AS peer,COUNT(*) AS total FROM {$table}
+                // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The query expressions come from fixed SQL in this method.
+                "SELECT {$peer} AS peer,COUNT(*) AS total FROM %i
                  WHERE {$condition} AND {$date} >= %s AND {$date} < %s GROUP BY {$peer}",
-                $start, $end
-            ));
+                // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+                $table, $start, $end));
             foreach ((array) $results as $row) {
                 $address = self::normalize_peer_address((string) $row->peer) ?? '—';
                 $counts[$address][$key] = ($counts[$address][$key] ?? 0) + (int) $row->total;
@@ -2211,9 +2169,9 @@ final class CM_FIDO_EchoMail
             wp_die(esc_html__('You do not have permission to manage echomail areas.', 'cm-fido'), '', ['response' => 403]);
         }
         global $wpdb;
-        $areas = $wpdb->get_results('SELECT * FROM ' . self::areas_table() . ' ORDER BY area_tag ASC');
-        $quarantined = $wpdb->get_results('SELECT * FROM ' . self::quarantine_table() . ' ORDER BY id DESC LIMIT 100');
-        $unknown_area_groups = $wpdb->get_results('SELECT area_tag,COUNT(*) AS message_count FROM ' . self::quarantine_table() . ' WHERE reason=\'unknown_area\' GROUP BY area_tag ORDER BY area_tag ASC');
+        $areas = $wpdb->get_results($wpdb->prepare('SELECT * FROM %i ORDER BY area_tag ASC', self::areas_table()));
+        $quarantined = $wpdb->get_results($wpdb->prepare('SELECT * FROM %i ORDER BY id DESC LIMIT 100', self::quarantine_table()));
+        $unknown_area_groups = $wpdb->get_results($wpdb->prepare('SELECT area_tag,COUNT(*) AS message_count FROM %i WHERE reason=\'unknown_area\' GROUP BY area_tag ORDER BY area_tag ASC', self::quarantine_table()));
         $users = get_users(['fields' => ['ID', 'display_name', 'user_login'], 'number' => 500]);
         echo '<div class="wrap"><h1>' . esc_html__('Fido Echomail Areas', 'cm-fido') . '</h1><p>' . esc_html__('Area management is local to this BBS. Inbound packet messages for configured areas are imported without changing their network content.', 'cm-fido') . '</p>';
         $areafix_notice_key = 'cm_fido_echomail_areafix_notice_' . (int) get_current_user_id();
@@ -2441,7 +2399,7 @@ final class CM_FIDO_EchoMail
         if ($tag === null && $id === 0) {
             wp_die(esc_html__('Enter a valid area tag. Tags cannot contain spaces or control characters or begin with + or -.', 'cm-fido'), '', ['response' => 400]);
         }
-        $current_area = $id > 0 ? $wpdb->get_row($wpdb->prepare('SELECT id,uplink_address FROM ' . self::areas_table() . ' WHERE id=%d LIMIT 1', $id)) : null;
+        $current_area = $id > 0 ? $wpdb->get_row($wpdb->prepare('SELECT id,uplink_address FROM %i WHERE id=%d LIMIT 1', self::areas_table(), $id)) : null;
         if ($id > 0 && !$current_area) {
             wp_die(esc_html__('The echomail area no longer exists.', 'cm-fido'), '', ['response' => 404]);
         }
@@ -2477,12 +2435,8 @@ final class CM_FIDO_EchoMail
             if ($old_uplink !== $uplink_address) {
                 $deliveries = self::deliveries_table();
                 $wpdb->query($wpdb->prepare(
-                    "UPDATE {$deliveries} SET status='cancelled',last_error=%s,updated_at=%s WHERE area_id=%d AND status='queued' AND peer_address=%s",
-                    __('The area uplink changed before this message was sent.', 'cm-fido'),
-                    current_time('mysql', true),
-                    $id,
-                    $old_uplink
-                ));
+                    "UPDATE %i SET status='cancelled',last_error=%s,updated_at=%s WHERE area_id=%d AND status='queued' AND peer_address=%s",
+                    $deliveries, __('The area uplink changed before this message was sent.', 'cm-fido'), current_time('mysql', true), $id, $old_uplink));
                 self::refresh_cancelled_network_statuses();
             }
         } else {
@@ -2567,7 +2521,7 @@ final class CM_FIDO_EchoMail
             wp_die(esc_html__('You cannot moderate this area.', 'cm-fido'), '', ['response' => 403]);
         }
         global $wpdb;
-        $message = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::messages_table() . ' WHERE id=%d AND area_id=%d LIMIT 1', $id, $area_id));
+        $message = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE id=%d AND area_id=%d LIMIT 1', self::messages_table(), $id, $area_id));
         if (!$message) {
             wp_die(esc_html__('The echomail message no longer exists.', 'cm-fido'), '', ['response' => 404]);
         }
@@ -2594,7 +2548,7 @@ final class CM_FIDO_EchoMail
         $id = absint($_POST['quarantine_id'] ?? 0);
         check_admin_referer('cm_fido_echo_quarantine_' . $id);
         global $wpdb;
-        $item = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::quarantine_table() . ' WHERE id=%d LIMIT 1', $id));
+        $item = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE id=%d LIMIT 1', self::quarantine_table(), $id));
         $operation = sanitize_key((string) ($_POST['operation'] ?? ''));
         $unknown_area_tag = $item && $item->reason === 'unknown_area' ? self::normalize_area_tag((string) $item->area_tag) : null;
         if ($item && $operation === 'retry' && $item->reason === 'unknown_area') {

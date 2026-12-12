@@ -36,7 +36,16 @@ final class CallerDatabase
 
     public function prepare(string $sql, ...$args): array
     {
-        return [$sql, $args];
+        $values = [];
+        $sql = preg_replace_callback('/%[idsf]/', static function (array $match) use (&$args, &$values): string {
+            $value = array_shift($args);
+            if ($match[0] === '%i') {
+                return '`' . str_replace('`', '``', (string) $value) . '`';
+            }
+            $values[] = $value;
+            return $match[0];
+        }, $sql) ?? $sql;
+        return [$sql, $values];
     }
 
     public function get_row(array $query): ?object
