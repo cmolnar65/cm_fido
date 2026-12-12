@@ -699,7 +699,8 @@ final class CM_FIDO_BPQ_Import
     {
         self::require_admin();
         check_admin_referer('cm_fido_bpq_import_users');
-        $source = self::uploaded_config();
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The reader validates the PHP upload record and reads only a verified upload.
+        $source = self::uploaded_config($_FILES['linmail_cfg'] ?? null);
         $key = self::encryption_key();
         if ($key === null) {
             wp_die(esc_html__('BPQ password import requires Sodium and all five WordPress authentication/salt constants. No data was imported.', 'cm-fido'), '', ['response' => 500]);
@@ -720,7 +721,8 @@ final class CM_FIDO_BPQ_Import
     {
         self::require_admin();
         check_admin_referer('cm_fido_bpq_import_forwarding');
-        $source = self::uploaded_config();
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The reader validates the PHP upload record and reads only a verified upload.
+        $source = self::uploaded_config($_FILES['linmail_cfg'] ?? null);
         $section = self::extract_section($source, 'BBSForwarding');
         if ($section === null) {
             wp_die(esc_html__('The uploaded file does not contain a readable BBSForwarding section.', 'cm-fido'), '', ['response' => 400]);
@@ -733,17 +735,18 @@ final class CM_FIDO_BPQ_Import
         self::finish($result);
     }
 
-    private static function uploaded_config(): string
+    private static function uploaded_config(mixed $file): string
     {
-        if (empty($_FILES['linmail_cfg']) || !is_array($_FILES['linmail_cfg'])) {
+        if (!is_array($file)) {
             wp_die(esc_html__('Choose a LinBPQ configuration file.', 'cm-fido'), '', ['response' => 400]);
         }
-        $file = $_FILES['linmail_cfg'];
         if ((int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || (int) ($file['size'] ?? 0) < 1 || (int) $file['size'] > self::MAX_FILE_BYTES) {
             wp_die(esc_html__('The uploaded file is empty, too large, or could not be read. The maximum size is 5 MB.', 'cm-fido'), '', ['response' => 400]);
         }
-        $source = file_get_contents((string) $file['tmp_name']);
-        if (!is_string($source) || $source === '' || strpos($source, "\0") !== false) {
+        $path = $file['tmp_name'] ?? null;
+        $source = is_string($path) && is_uploaded_file($path)
+            ? file_get_contents($path, false, null, 0, self::MAX_FILE_BYTES + 1) : false;
+        if (!is_string($source) || $source === '' || strlen($source) > self::MAX_FILE_BYTES || strpos($source, "\0") !== false) {
             wp_die(esc_html__('The uploaded configuration file could not be read as text.', 'cm-fido'), '', ['response' => 400]);
         }
         return $source;

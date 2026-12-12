@@ -82,7 +82,7 @@ final class CM_FIDO_Packet_Chat
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($sessions))) !== $sessions
             || $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($messages))) !== $messages
             || $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($profiles))) !== $profiles
-            || $wpdb->get_var("SHOW COLUMNS FROM $sessions WHERE Field = 'remote_identity'") !== 'remote_identity') {
+            || $wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM %i WHERE Field = 'remote_identity'", $sessions)) !== 'remote_identity') {
             return;
         }
         if (!wp_next_scheduled(self::CLEANUP)) {
@@ -101,8 +101,8 @@ final class CM_FIDO_Packet_Chat
     public static function cleanup(): void
     {
         global $wpdb;
-        $wpdb->query($wpdb->prepare('DELETE FROM ' . self::table('sessions') . ' WHERE seen < %d', time() - 60));
-        $wpdb->query($wpdb->prepare('DELETE FROM ' . self::table('messages') . ' WHERE sent < %d', time() - HOUR_IN_SECONDS));
+        $wpdb->query($wpdb->prepare('DELETE FROM %i WHERE seen < %d', self::table('sessions'), time() - 60));
+        $wpdb->query($wpdb->prepare('DELETE FROM %i WHERE sent < %d', self::table('messages'), time() - HOUR_IN_SECONDS));
     }
 
     public static function topic(string $value): ?string
@@ -138,7 +138,7 @@ final class CM_FIDO_Packet_Chat
     {
         global $wpdb;
         $table = self::table('profiles');
-        return $wpdb->get_row($wpdb->prepare("SELECT name, qth FROM $table WHERE actor = %s", $actor), ARRAY_A)
+        return $wpdb->get_row($wpdb->prepare('SELECT name, qth FROM %i WHERE actor = %s', $table, $actor), ARRAY_A)
             ?: ['name' => '', 'qth' => ''];
     }
 
@@ -153,9 +153,9 @@ final class CM_FIDO_Packet_Chat
         }
         $table = self::table('profiles');
         return $wpdb->query($wpdb->prepare(
-            "INSERT INTO $table (actor, $field) VALUES (%s, %s)
-             ON DUPLICATE KEY UPDATE $field = VALUES($field)",
-            $actor, $value
+            'INSERT INTO %i (actor, %i) VALUES (%s, %s)
+             ON DUPLICATE KEY UPDATE %i = VALUES(%i)',
+            $table, $field, $actor, $value, $field, $field
         )) !== false;
     }
 
@@ -184,12 +184,11 @@ final class CM_FIDO_Packet_Chat
         global $wpdb;
         $sessions = self::table('sessions');
         $profiles = self::table('profiles');
-        $local = $localOnly ? " AND s.remote_node = ''" : '';
         return $wpdb->get_results($wpdb->prepare(
             "SELECT DISTINCT s.topic, s.label, s.actor, s.remote_node, s.remote_identity, p.name, p.qth
-             FROM $sessions s LEFT JOIN $profiles p ON p.actor = s.actor
-             WHERE s.seen >= %d$local ORDER BY s.topic, s.label LIMIT 500",
-            time() - self::PRESENCE_SECONDS
+             FROM %i s LEFT JOIN %i p ON p.actor = s.actor
+             WHERE s.seen >= %d AND (%d = 0 OR s.remote_node = '') ORDER BY s.topic, s.label LIMIT 500",
+            $sessions, $profiles, time() - self::PRESENCE_SECONDS, (int) $localOnly
         ), ARRAY_A) ?: [];
     }
 
@@ -205,7 +204,7 @@ final class CM_FIDO_Packet_Chat
         }
         $table = self::table('messages');
         $now = time();
-        if ((int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $table WHERE sender = %s AND sent >= %d", $sender, $now - 10)) >= 8) {
+        if ((int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i WHERE sender = %s AND sent >= %d', $table, $sender, $now - 10)) >= 8) {
             return __('Please wait before sending another message.', 'cm-fido');
         }
         if (!$wpdb->insert($table, compact('sender', 'recipient', 'label', 'topic', 'body') + ['sent' => $now], ['%s', '%s', '%s', '%s', '%s', '%d'])) {
@@ -218,35 +217,32 @@ final class CM_FIDO_Packet_Chat
     {
         global $wpdb;
         $table = self::table('messages');
-        $order = $historyMinutes > 0 ? 'DESC LIMIT 150' : ($recent ? 'DESC LIMIT 25' : 'ASC LIMIT 50');
+        $newestFirst = $recent || $historyMinutes > 0;
+        $order = $newestFirst ? 'DESC' : 'ASC';
+        $limit = $historyMinutes > 0 ? 150 : ($recent ? 25 : 50);
         $since = time() - ($historyMinutes > 0 ? min(60, $historyMinutes) * 60 : HOUR_IN_SECONDS);
         $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT id, sender, sent, label, body, IF(recipient = '', 0, 1) AS direct FROM $table
+            "SELECT id, sender, sent, label, body, IF(recipient = '', 0, 1) AS direct FROM %i
             WHERE id > %d AND sent >= %d AND ((recipient = '' AND topic = %s)
-                OR (recipient <> '' AND (sender = %s OR recipient = %s))) ORDER BY id $order",
-            $after, $since, $topic, $actor, $actor
+                OR (recipient <> '' AND (sender = %s OR recipient = %s))) ORDER BY id $order LIMIT %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Direction is the ASC or DESC literal above.
+            $table, $after, $since, $topic, $actor, $actor, $limit
         ), ARRAY_A) ?: [];
-        return $recent || $historyMinutes > 0 ? array_reverse($rows) : $rows;
+        return $newestFirst ? array_reverse($rows) : $rows;
     }
 
     public static function linkCursor(): int
     {
         global $wpdb;
-        return (int) $wpdb->get_var('SELECT MAX(id) FROM ' . self::table('messages'));
+        return (int) $wpdb->get_var($wpdb->prepare('SELECT MAX(id) FROM %i', self::table('messages')));
     }
 
     public static function linkMessages(int $after): array
     {
         global $wpdb;
         return $wpdb->get_results($wpdb->prepare(
-            'SELECT id, sender, recipient, topic, body FROM ' . self::table('messages') . ' WHERE id > %d ORDER BY id LIMIT 50',
-            $after
+            'SELECT id, sender, recipient, topic, body FROM %i WHERE id > %d ORDER BY id LIMIT 50',
+            self::table('messages'), $after
         ), ARRAY_A) ?: [];
-    }
-
-    private static function post(string $key): string
-    {
-        return isset($_POST[$key]) && is_string($_POST[$key]) ? wp_unslash($_POST[$key]) : '';
     }
 
     public static function ajax(): void
@@ -255,8 +251,12 @@ final class CM_FIDO_Packet_Chat
             wp_send_json_error(__('Chat is unavailable.', 'cm-fido'), 403);
         }
         check_ajax_referer('cm_fido_packet_chat');
-        $tab = self::post('tab');
-        $topic = self::topic(self::post('topic'));
+        $post = static function (string $key): string {
+            // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The handler verifies the nonce before this reader; each field is validated by its consumer.
+            return is_string($_POST[$key] ?? null) ? wp_unslash($_POST[$key]) : '';
+        };
+        $tab = $post('tab');
+        $topic = self::topic($post('topic'));
         if (!preg_match('/^[a-f0-9]{32}$/D', $tab) || $topic === null) {
             wp_send_json_error(__('Choose a valid topic.', 'cm-fido'), 400);
         }
@@ -264,11 +264,11 @@ final class CM_FIDO_Packet_Chat
         $profile = CM_FIDO_Packet_Users::terminal_profile((int) $user->ID);
         $label = $profile ? (string) $profile->callsign : self::label($user->display_name . ' (Web)');
         $session = hash('sha256', $user->ID . ':' . wp_get_session_token() . ':' . $tab);
-        if (self::post('leave') === '1') {
+        if ($post('leave') === '1') {
             self::leave($session);
             wp_send_json_success();
         }
-        $idle = self::post('idle_seconds');
+        $idle = $post('idle_seconds');
         if (!preg_match('/^[0-9]{1,5}$/D', $idle)) {
             self::leave($session);
             wp_send_json_error(__('Reload the page to rejoin Chat.', 'cm-fido'), 400);
@@ -285,14 +285,14 @@ final class CM_FIDO_Packet_Chat
         if (!self::touch($session, $actor, $label, $topic, '', '', $seen)) {
             wp_send_json_error(__('Chat is temporarily unavailable.', 'cm-fido'), 503);
         }
-        if (self::post('send') === '1') {
-            $error = self::send($actor, $label, $topic, self::post('body'), self::post('recipient'));
+        if ($post('send') === '1') {
+            $error = self::send($actor, $label, $topic, $post('body'), $post('recipient'));
             if ($error !== null) {
                 wp_send_json_error($error, 400);
             }
         }
-        $after = max(0, (int) self::post('after'));
-        $messages = self::messages($actor, $topic, $after, self::post('recent') === '1');
+        $after = max(0, (int) $post('after'));
+        $messages = self::messages($actor, $topic, $after, $post('recent') === '1');
         foreach ($messages as &$message) {
             unset($message['sender'], $message['sent']);
         }

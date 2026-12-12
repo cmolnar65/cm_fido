@@ -419,16 +419,17 @@ final class CM_FIDO_Nodelist
     /** Save cron controls and reschedule the event. */
     public static function save_schedule(): void
     {
-        self::require_admin('manage_options', 'cm_fido_nodelist_save_schedule');
-        $frequency = isset($_POST['frequency']) ? sanitize_key(wp_unslash($_POST['frequency'])) : 'daily';
+        self::require_admin();
+        check_admin_referer('cm_fido_nodelist_save_schedule');
+        $frequency = is_string($_POST['frequency'] ?? null) ? sanitize_key(wp_unslash($_POST['frequency'])) : 'daily';
         if (!in_array($frequency, ['daily', 'weekly'], true)) {
             $frequency = 'daily';
         }
-        $weekly_day = isset($_POST['weekly_day']) ? absint($_POST['weekly_day']) : 5;
+        $weekly_day = is_string($_POST['weekly_day'] ?? null) ? absint(wp_unslash($_POST['weekly_day'])) : 5;
         if ($weekly_day > 6) {
             $weekly_day = 5;
         }
-        $enabled = !empty($_POST['enabled']) ? 1 : 0;
+        $enabled = ($_POST['enabled'] ?? '') === '1' ? 1 : 0;
         update_option(self::CONFIG_OPTION_NAME, [
             'enabled' => $enabled,
             'frequency' => $frequency,
@@ -462,7 +463,8 @@ final class CM_FIDO_Nodelist
     /** Run the update from the administrator's manual button. */
     public static function manual_update(): void
     {
-        self::require_admin('manage_options', 'cm_fido_nodelist_update');
+        self::require_admin();
+        check_admin_referer('cm_fido_nodelist_update');
         $result = self::update_directory();
         if (is_wp_error($result)) {
             $message = $result->get_error_message();
@@ -761,13 +763,12 @@ final class CM_FIDO_Nodelist
         return true;
     }
 
-    /** Enforce the administrator capability and nonce for an action. */
-    private static function require_admin(string $capability, string $nonce_action): void
+    /** Enforce the administrator capability for nodelist changes. */
+    private static function require_admin(): void
     {
-        if (!current_user_can($capability)) {
+        if (!current_user_can('manage_options')) {
             wp_die(esc_html__('You do not have permission to manage the FidoNet nodelist.', 'cm-fido'));
         }
-        check_admin_referer($nonce_action);
     }
 
     /** Store a one-time notice for the current administrator. */

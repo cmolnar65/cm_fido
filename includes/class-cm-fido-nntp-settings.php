@@ -47,8 +47,7 @@ final class CM_FIDO_NNTP_Settings
     public static function eligibleAreas(): array
     {
         global $wpdb;
-        return (array) $wpdb->get_results('SELECT id,area_tag,display_name FROM '
-            . CM_FIDO_Packet_Bulletins::areas_table() . ' WHERE enabled=1 ORDER BY area_tag');
+        return (array) $wpdb->get_results($wpdb->prepare('SELECT id,area_tag,display_name FROM %i WHERE enabled=1 ORDER BY area_tag', CM_FIDO_Packet_Bulletins::areas_table()));
     }
 
     public static function save(): void
@@ -59,7 +58,7 @@ final class CM_FIDO_NNTP_Settings
         check_admin_referer('cm_fido_nntp_save');
         $settings = self::settings();
         foreach (['port', 'tls_port'] as $field) {
-            $value = $_POST[$field] ?? '';
+            $value = is_string($_POST[$field] ?? null) ? wp_unslash($_POST[$field]) : '';
             if (!is_string($value) || !preg_match('/^[0-9]{1,5}$/D', $value) || (int) $value > 65535) {
                 wp_die(esc_html__('Enter a TCP port from 0 to 65535.', 'cm-fido'), '', ['response' => 400, 'back_link' => true]);
             }
@@ -95,9 +94,12 @@ final class CM_FIDO_NNTP_Settings
         $settings['echo_enabled'] = ($_POST['echo_enabled'] ?? '') === '1' ? 1 : 0;
         foreach (['packet' => self::eligibleAreas(), 'fidonet' => self::eligibleEchoAreas()] as $network => $areas) {
             $current = array_map(static fn(object $row): int => (int) $row->id, $areas);
-            $present = self::selectedAreas($network . '_present', $current);
-            $approved = self::selectedAreas($network . '_approved', $present);
-            $readOnly = self::selectedAreas($network . '_read_only', $present);
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Accept only digit strings matching the authorized area IDs.
+            $present = self::selectedAreas($_POST[$network . '_present'] ?? null, $current);
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Accept only digit strings matching the authorized area IDs.
+            $approved = self::selectedAreas($_POST[$network . '_approved'] ?? null, $present);
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Accept only digit strings matching the authorized area IDs.
+            $readOnly = self::selectedAreas($_POST[$network . '_read_only'] ?? null, $present);
             $settings[$network . '_excluded'] = array_values(array_merge(
                 array_diff($settings[$network . '_excluded'], $present), array_diff($present, $approved)
             ));
@@ -113,13 +115,12 @@ final class CM_FIDO_NNTP_Settings
     private static function eligibleEchoAreas(): array
     {
         global $wpdb;
-        return (array) $wpdb->get_results('SELECT id,area_tag,display_name FROM '
-            . CM_FIDO_EchoMail::areas_table() . ' WHERE enabled=1 ORDER BY area_tag');
+        return (array) $wpdb->get_results($wpdb->prepare('SELECT id,area_tag,display_name FROM %i WHERE enabled=1 ORDER BY area_tag', CM_FIDO_EchoMail::areas_table()));
     }
 
-    private static function selectedAreas(string $field, array $allowed): array
+    private static function selectedAreas(mixed $input, array $allowed): array
     {
-        $posted = is_array($_POST[$field] ?? null) ? $_POST[$field] : [];
+        $posted = is_array($input) ? $input : [];
         $selected = array_map('intval', array_filter($posted, static fn($value): bool => is_string($value) && ctype_digit($value)));
         return array_values(array_intersect($allowed, $selected));
     }

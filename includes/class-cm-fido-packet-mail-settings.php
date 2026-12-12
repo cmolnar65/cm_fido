@@ -991,7 +991,12 @@ final class CM_FIDO_Packet_Mail_Settings
         } else {
             $saved['positions'] = $positions;
         }
-        $upload = $_FILES['cm_fido_ansi_login_art'] ?? null;
+        $upload = null;
+        $nonce = is_string($_POST['_wpnonce'] ?? null) ? sanitize_text_field(wp_unslash($_POST['_wpnonce'])) : '';
+        if ($nonce !== '' && wp_verify_nonce($nonce, self::OPTION_GROUP . '-options') && current_user_can('manage_options')) {
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- PHP upload metadata is checked before opening the file.
+            $upload = $_FILES['cm_fido_ansi_login_art'] ?? null;
+        }
         if (self::checkbox_value($input['remove'] ?? null)) {
             $saved['artwork'] = '';
         } elseif (is_array($upload) && ($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {

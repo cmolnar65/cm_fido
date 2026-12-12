@@ -7,6 +7,8 @@ defined('ABSPATH') || exit;
 final class CM_FIDO_APRS_Views
 {
     private const PAGE_SIZE = 40;
+    private const CACHE_GROUP = 'cm_fido_aprs_view';
+    private const CACHE_TTL = 10;
 
     public static function routes(): void
     {
@@ -110,6 +112,21 @@ final class CM_FIDO_APRS_Views
         }
     }
 
+    /** Cache shared APRS reads briefly. Local weather still comes from the file on every map request. */
+    private static function cached_rows(string $key, callable $read): array
+    {
+        global $wpdb;
+        $rows = wp_cache_get($key, self::CACHE_GROUP);
+        if (is_array($rows)) {
+            return $rows;
+        }
+        $rows = $read();
+        if (is_array($rows) && $wpdb->last_error === '') {
+            wp_cache_set($key, $rows, self::CACHE_GROUP, self::CACHE_TTL);
+        }
+        return is_array($rows) ? $rows : [];
+    }
+
     private static function directory(string $view): void
     {
         global $wpdb;
@@ -117,19 +134,20 @@ final class CM_FIDO_APRS_Views
         $page = self::page_number();
         $offset = ($page - 1) * self::PAGE_SIZE;
         $limit = self::PAGE_SIZE + 1;
-        if ($view === 'weather') {
-            $rows = $wpdb->get_results($wpdb->prepare(
-                'SELECT * FROM %i WHERE weather_at IS NOT NULL AND is_active=1 ORDER BY weather_at DESC,id DESC LIMIT %d OFFSET %d',
-                $table, $limit, $offset
-            )) ?: [];
-        } else {
+        $rows = self::cached_rows('directory:' . $view . ':' . $page, static function () use ($wpdb, $view, $table, $limit, $offset) {
+            if ($view === 'weather') {
+                return $wpdb->get_results($wpdb->prepare(
+                    'SELECT * FROM %i WHERE weather_at IS NOT NULL AND is_active=1 ORDER BY weather_at DESC,id DESC LIMIT %d OFFSET %d',
+                    $table, $limit, $offset
+                ));
+            }
             $kind = $view === 'objects' ? 'object' : 'station';
-            $rows = $wpdb->get_results($wpdb->prepare(
+            return $wpdb->get_results($wpdb->prepare(
                 "SELECT * FROM %i WHERE entity_type=%s AND (entity_type='station' OR is_active=1)
                  ORDER BY last_heard_at DESC,id DESC LIMIT %d OFFSET %d",
                 $table, $kind, $limit, $offset
-            )) ?: [];
-        }
+            ));
+        });
         if (!$rows) {
             echo '<p>' . esc_html__('No records on this page.', 'cm-fido') . '</p>';
         }
@@ -301,11 +319,11 @@ final class CM_FIDO_APRS_Views
     {
         global $wpdb;
         $table = CM_FIDO_APRS::station_table();
-        $rows = $wpdb->get_results($wpdb->prepare(
+        $rows = self::cached_rows('map', static fn() => $wpdb->get_results($wpdb->prepare(
             'SELECT * FROM %i WHERE is_active=1 AND latitude IS NOT NULL AND longitude IS NOT NULL
              ORDER BY last_heard_at DESC,id DESC LIMIT 500',
             $table
-        )) ?: [];
+        )));
         $local = self::local_marker();
         $markers = $local === null ? [] : [$local];
         foreach ($rows as $row) {
@@ -359,7 +377,9 @@ final class CM_FIDO_APRS_Views
 
     private static function page_number(): int
     {
-        return min(2000, max(1, absint(is_scalar($_GET['aprs_page'] ?? null) ? $_GET['aprs_page'] : 1)));
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only pagination performs no action.
+        $page = is_string($_GET['aprs_page'] ?? null) ? absint(wp_unslash($_GET['aprs_page'])) : 1;
+        return min(2000, max(1, $page));
     }
 
     private static function pagination(string $url, int $page, int $count): void

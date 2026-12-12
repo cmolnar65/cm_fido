@@ -79,9 +79,9 @@ final class CM_FIDO_Terminal_Callers
             && ((int) $identity->approved === (int) ($identity->caller_state === 'approved'));
     }
 
-    private static function posted(string $key): string
+    private static function posted(mixed $value): string
     {
-        return is_string($_POST[$key] ?? null) ? wp_unslash($_POST[$key]) : '';
+        return is_string($value) ? wp_unslash($value) : '';
     }
 
     private static function availableCall(string $call, int $caller = 0): bool
@@ -109,7 +109,7 @@ final class CM_FIDO_Terminal_Callers
             check_admin_referer(self::FORM);
             $fields = [];
             foreach (self::applicationFields() as $field => $label) {
-                $fields[$field] = self::posted($field);
+                $fields[$field] = self::posted($_POST[$field] ?? null);
             }
             $notice = self::submitApplication($fields, (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
             if ($notice === self::RATE_LIMITED) {
@@ -355,21 +355,21 @@ final class CM_FIDO_Terminal_Callers
         }
         check_admin_referer('cm_fido_terminal_review');
         if (isset($_POST['operation_settings'])) {
-            $minimum = self::parsePasswordMinimum(self::posted('password_minimum'));
+            $minimum = self::parsePasswordMinimum(self::posted($_POST['password_minimum'] ?? null));
             if ($minimum === null) {
                 wp_die('Enter a minimum password length from 3 to 72.', '', ['response' => 400, 'back_link' => true]);
             }
             update_option(self::PASSWORD_MIN_OPTION, $minimum, false);
-            update_option(self::OPTION, self::posted('enabled') === '1', false);
+            update_option(self::OPTION, self::posted($_POST['enabled'] ?? null) === '1', false);
         } else {
             global $wpdb;
-            $id = absint(self::posted('caller'));
+            $id = absint(self::posted($_POST['caller'] ?? null));
             $row = CM_FIDO_BPQ_Import::identity_by_id($id);
             if (!self::active($row)) {
                 wp_die('Terminal caller unavailable.', '', ['response' => 404]);
             }
             if (isset($_POST['operation_reply'])) {
-                $result = self::submitMail($id, self::posted('subject'), self::posted('body'), get_current_user_id());
+                $result = self::submitMail($id, self::posted($_POST['subject'] ?? null), self::posted($_POST['body'] ?? null), get_current_user_id());
                 if ($result !== 'Local personal mail saved.') {
                     wp_die(esc_html($result), '', ['back_link' => true]);
                 }
