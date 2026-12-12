@@ -1008,7 +1008,11 @@ APRS pages. For gating, place `APRS_IS_PASSCODE=<authorized passcode>` in
 `/etc/cm-fido/aprs-is.env` with owner root and mode 0600. The service uses
 the configured APRS callsign or NODECALL and requires a verified login
 before gating in either direction. The connection uses the server's
-plain TCP APRS-IS listener.
+plain TCP APRS-IS listener. If the host has trouble reaching APRS-IS over
+IPv6, select **Use IPv4 only for the APRS-IS connection** and keep a server
+hostname such as `noam.aprs2.net`. The worker uses the hostname's IPv4 DNS
+records on each reconnect. Save and restart `cm-fido-aprs-is.service` to
+apply the setting.
 
 Enable either direction independently and select KISS channels attached
 to RF under both **Receive ports** and the desired gateway direction.

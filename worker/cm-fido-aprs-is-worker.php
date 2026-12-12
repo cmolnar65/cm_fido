@@ -46,13 +46,25 @@ if ($call === '' || !preg_match('/^(?:-1|[0-9]{1,5})$/D', $pass)) {
 }
 $receiver = new CM_FIDO_APRS_Receiver(static fn(array $event) => fwrite(STDERR, wp_json_encode($event) . "\n"));
 $gateway = new CM_FIDO_APRS_IGate($settings);
-$endpoint = 'tcp://' . $settings['is_host'] . ':' . $settings['is_port'];
+$server = $settings['is_host'];
+$port = $settings['is_port'];
 $login = 'user ' . $call . ' pass ' . $pass . ' vers CMFido 0.2'
     . ($settings['is_filter'] !== '' ? ' filter ' . $settings['is_filter'] : '') . "\r\n";
 
 while (true) {
     $status('Connecting');
-    $socket = @stream_socket_client($endpoint, $code, $error, 5);
+    $addresses = [$server];
+    if (!empty($settings['is_ipv4_only']) && !filter_var($server, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+        // Refresh the IPv4 DNS answers on each reconnect so rotating hosts can change servers.
+        $addresses = gethostbynamel($server) ?: [];
+    }
+    $socket = false;
+    foreach ($addresses as $address) {
+        $socket = @stream_socket_client('tcp://' . $address . ':' . $port, $code, $error, 5);
+        if ($socket !== false) {
+            break;
+        }
+    }
     if (!$socket) {
         $status('Connection unavailable');
         sleep(15);
