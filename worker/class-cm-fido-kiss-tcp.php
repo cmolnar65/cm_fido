@@ -75,6 +75,7 @@ final class CM_FIDO_KISS_TCP
             return;
         }
         $pipes = [];
+        // phpcs:ignore Generic.PHP.ForbiddenFunctions.Found -- Run the fixed getent command without a shell so DNS cannot block other KISS ports.
         $this->resolver = @proc_open(['/usr/bin/getent', '--', 'ahosts', $this->host], [
             0 => ['file', '/dev/null', 'r'],
             1 => ['pipe', 'w'],
@@ -93,6 +94,7 @@ final class CM_FIDO_KISS_TCP
 
     private function receiveAddresses(float $now): void
     {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- Read the nonblocking resolver pipe; WP_Filesystem cannot read process pipes.
         $bytes = fread($this->resolverOutput, 8192);
         if ($bytes === false || strlen($this->answers . $bytes) > 32768 || $now >= $this->deadline) {
             $this->retry($now, 'DNS lookup failed or timed out.');
@@ -181,6 +183,7 @@ final class CM_FIDO_KISS_TCP
 
     private function readAndWrite(float $now, callable $receive): void
     {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- Read directly from the nonblocking modem socket.
         $bytes = @fread($this->socket, 8192);
         if ($bytes === false || ($bytes === '' && feof($this->socket))) {
             $this->retry($now, 'TCP receive failed or the modem disconnected.');
@@ -192,6 +195,7 @@ final class CM_FIDO_KISS_TCP
         if ($this->output === '') {
             return;
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Write to the nonblocking modem socket and preserve the partial-write count.
         $written = @fwrite($this->socket, $this->output);
         if ($written === false || ($written === 0 && $now >= $this->deadline)) {
             $this->retry($now, 'TCP KISS write failed or timed out.');
@@ -288,6 +292,7 @@ final class CM_FIDO_KISS_TCP
     private function closeResolver(): void
     {
         if (is_resource($this->resolverOutput)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the resolver process pipe.
             fclose($this->resolverOutput);
         }
         if (is_resource($this->resolver)) {
@@ -303,6 +308,7 @@ final class CM_FIDO_KISS_TCP
     private function closeSocket(): void
     {
         if (is_resource($this->socket)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the modem socket.
             fclose($this->socket);
         }
         $this->socket = null;

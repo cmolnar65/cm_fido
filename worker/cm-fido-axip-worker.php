@@ -48,7 +48,7 @@ require_once __DIR__ . '/class-cm-fido-netrom-transit.php';
 require_once __DIR__ . '/class-cm-fido-netrom-inbound-fbb.php';
 
 if (PHP_SAPI !== 'cli') {
-    fwrite(STDERR, "This worker can only run from the command line.\n");
+    fprintf(STDERR, "This worker can only run from the command line.\n");
     exit(1);
 }
 
@@ -60,7 +60,7 @@ function cm_fido_axip_fail(string $message): void
 
 function cm_fido_axip_usage(): void
 {
-    fwrite(STDOUT, "Fido For WordPress AX/IP/UDP listener\n\nUsage: php worker/cm-fido-axip-worker.php [options]\n\nOptions:\n  --wp-path=PATH       WordPress root containing wp-load.php (or WP_ROOT)\n  --server-name=HOST   Host name used while loading WordPress (or WP_SERVER_NAME)\n  --log=PATH           JSON Lines log (default: /var/lib/cm-fido-packet/axip.jsonl)\n  --spool=PATH         Validated-frame queue (default: /var/lib/cm-fido-packet/ax25-inbound)\n  --status=PATH        Live link status (default: /var/lib/cm-fido-packet/ax25-link-status.json)\n  --syslog             Send event summaries to Syslog (default)\n  --no-syslog          Disable Syslog summaries\n  --debug-spool        Retain handled frames for up to seven days\n  --once               Handle one datagram, then exit\n  --help               Show this help\n\nConfigured UDP, IPv4 Raw IP, and AX/TCP MAP peers are supported. Validated\nframes are queued without the FCS; packet payloads are not written to logs.\n");
+    fprintf(STDOUT, "Fido For WordPress AX/IP/UDP listener\n\nUsage: php worker/cm-fido-axip-worker.php [options]\n\nOptions:\n  --wp-path=PATH       WordPress root containing wp-load.php (or WP_ROOT)\n  --server-name=HOST   Host name used while loading WordPress (or WP_SERVER_NAME)\n  --log=PATH           JSON Lines log (default: /var/lib/cm-fido-packet/axip.jsonl)\n  --spool=PATH         Validated-frame queue (default: /var/lib/cm-fido-packet/ax25-inbound)\n  --status=PATH        Live link status (default: /var/lib/cm-fido-packet/ax25-link-status.json)\n  --syslog             Send event summaries to Syslog (default)\n  --no-syslog          Disable Syslog summaries\n  --debug-spool        Retain handled frames for up to seven days\n  --once               Handle one datagram, then exit\n  --help               Show this help\n\nConfigured UDP, IPv4 Raw IP, and AX/TCP MAP peers are supported. Validated\nframes are queued without the FCS; packet payloads are not written to logs.\n");
 }
 
 function cm_fido_axip_options(array $argv): array
@@ -182,11 +182,13 @@ function cm_fido_axip_log(array $event, string $path, bool $syslog): void
         return;
     }
     $directory = dirname($path);
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Create the service log directory locally with its required mode.
     if (!is_dir($directory) && !@mkdir($directory, 0750, true) && !is_dir($directory)) {
-        fwrite(STDERR, "Could not create AX/IP log directory.\n");
+        fprintf(STDERR, "Could not create AX/IP log directory.\n");
         return;
     }
     CM_FIDO_File_Retention::append($path, $line . "\n");
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Set private service log permissions on the local filesystem.
     @chmod($path, 0640);
     if ($syslog && function_exists('openlog')) {
         openlog('cm-fido-axip', LOG_PID, LOG_DAEMON);
@@ -341,17 +343,20 @@ function cm_fido_axip_prepare_path(string $path, string $wp_root, bool $director
         cm_fido_axip_fail('AX/IP log and spool paths must be absolute, without dot segments or symbolic-link targets.');
     }
     if ($directory) {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Create the worker spool locally with its required mode.
         if (!is_dir($path) && !@mkdir($path, 0750, true) && !is_dir($path)) {
             cm_fido_axip_fail('Could not create the AX.25 frame spool directory.');
         }
     } else {
         $parent = dirname($path);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Create the service log directory locally with its required mode.
         if (!is_dir($parent) && !@mkdir($parent, 0750, true) && !is_dir($parent)) {
             cm_fido_axip_fail('Could not create the AX/IP log directory.');
         }
     }
     $real = realpath($directory ? $path : dirname($path));
     $real_root = realpath($wp_root);
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Check access as the actual systemd service user.
     if ($real === false || !is_writable($real)) {
         cm_fido_axip_fail('The AX/IP log or spool path is not writable by the service account.');
     }
@@ -474,6 +479,7 @@ function cm_fido_axip_open_sockets(array $listeners): array
         $socket = @stream_socket_server($address, $error_number, $error_string, STREAM_SERVER_BIND);
         if (!is_resource($socket)) {
             foreach ($sockets as $opened) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close already-bound UDP listener streams after setup fails.
                 fclose($opened['socket']);
             }
             cm_fido_axip_fail('Could not bind UDP listener on port ' . $listener['port'] . ': ' . $error_string . ' (' . $error_number . ').');
@@ -622,10 +628,13 @@ function cm_fido_axip_spool(string $spool, array &$spool_usage, array $frame, ar
         }
     }
     $temporary = $path . '.tmp';
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Publish a complete spool record with a same-directory atomic rename.
     if (@file_put_contents($temporary, $bytes . "\n", LOCK_EX) === false || !@rename($temporary, $path)) {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Remove the exact temporary path on a failed spool write.
         @unlink($temporary);
         cm_fido_axip_fail('Could not queue the validated AX.25 frame.');
     }
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Set the local spool record's service permissions.
     @chmod($path, 0640);
     $spool_usage['files']++;
     $spool_usage['bytes'] += $record_size;
@@ -706,18 +715,23 @@ function cm_fido_axip_finish_spool(string $spool, array &$spool_usage, string $i
         return false;
     }
     $temporary = $path . '.cleanup.tmp';
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Atomically publish the processed marker before removing the spool record.
     if (@file_put_contents($temporary, $encoded . "\n", LOCK_EX) === false || !@rename($temporary, $path)) {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Remove the exact temporary marker after a failed write.
         @unlink($temporary);
         return false;
     }
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Set the local spool record's service permissions.
     @chmod($path, 0640);
     $processed_size = strlen($encoded) + 1;
     $spool_usage['bytes'] += $processed_size - strlen($bytes);
     if ($debug) {
         // Both names count toward the spool quota.
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Atomically reclassify the spool record for debug retention.
         return @rename($path, $spool . '/' . $id . '.processed.json');
     }
     // Keep the processed marker if unlink fails; the periodic sweep removes it.
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Remove the exact processed spool record and keep it if deletion fails.
     if (!@unlink($path)) {
         return false;
     }
@@ -780,6 +794,7 @@ function cm_fido_axip_cleanup_spool(string $spool, string $local_call, int $now 
         'empty_fbb_sessions' => CM_FIDO_AX25_FBB_Receiver::cleanupEmptySessions($spool, $now)];
     foreach (glob($spool . '/*.tmp') ?: [] as $path) {
         $modified = @filemtime($path);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Delete only the eligible, non-symlink temporary spool record.
         if (!is_link($path) && $modified !== false && $now - $modified >= ($retention ?: 3600) && @unlink($path)) {
             $removed['temporary']++;
         }
@@ -788,6 +803,7 @@ function cm_fido_axip_cleanup_spool(string $spool, string $local_call, int $now 
         $bytes = @file_get_contents($path);
         $record = is_string($bytes) ? json_decode($bytes, true) : null;
         $processedAt = is_array($record) ? strtotime((string) ($record['processed_at'] ?? '')) : false;
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Delete the exact processed spool record after its retention window.
         if ($processedAt !== false && $now - $processedAt >= ($retention ?: CM_FIDO_AXIP_DEBUG_RETENTION_SECONDS) && @unlink($path)) {
             $removed['processed']++;
         }
@@ -806,6 +822,7 @@ function cm_fido_axip_cleanup_spool(string $spool, string $local_call, int $now 
             continue;
         }
         $processedAt = strtotime((string) ($record['processed_at'] ?? ''));
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Delete the exact processed spool record after its retention window.
         if ($processedAt !== false && $now - $processedAt >= ($retention ?: 3600) && @unlink($path)) {
             $removed['processed']++;
             continue;
@@ -820,6 +837,7 @@ function cm_fido_axip_cleanup_spool(string $spool, string $local_call, int $now 
             $local_call
         );
         $old = $receivedAt !== false && $now - $receivedAt >= ($retention ?: 86400);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Delete the exact old spool record only after the existing eligibility checks.
         if ((($disposable && ($retention === 0 || $old)) || ($old && cm_fido_axip_legacy_record_is_handled($record, $local_call))) && @unlink($path)) {
             $removed['legacy']++;
         }
@@ -2234,6 +2252,7 @@ function cm_fido_axip_run(array $options): int
     $route_engine->expire();
     $link_engine->publish($peers, $listener_ports, $route_engine->peerMetrics($peers), $route_engine->nodeEntries(), array_values($heard), $chat_status());
     foreach ($sockets as $listener) {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the UDP listener stream during shutdown.
         fclose($listener['socket']);
     }
     $tcp->close();
@@ -2249,6 +2268,6 @@ try {
     }
     exit((int) cm_fido_axip_run($options));
 } catch (Throwable $error) {
-    fwrite(STDERR, 'AX/IP worker error: ' . $error->getMessage() . "\n");
+    fprintf(STDERR, "AX/IP worker error: %s\n", $error->getMessage());
     exit(1);
 }
