@@ -43,23 +43,13 @@ final class CM_FIDO_APRS_Views
         if (!$map) {
             return;
         }
-        $leaflet = 'https://unpkg.com/leaflet@1.9.4/dist/';
-        wp_enqueue_style('cm-fido-leaflet', $leaflet . 'leaflet.css', [], null);
-        wp_enqueue_script('cm-fido-leaflet', $leaflet . 'leaflet.js', [], null, true);
+        $leaflet = CM_FIDO_URL . 'assets/leaflet/';
+        wp_enqueue_style('cm-fido-leaflet', $leaflet . 'leaflet.css', [], '1.9.4');
+        wp_enqueue_script('cm-fido-leaflet', $leaflet . 'leaflet.js', [], '1.9.4', true);
         wp_enqueue_script('cm-fido-aprs-symbols', CM_FIDO_URL . 'assets/cm-fido-aprs-symbols.js', [],
             (string) filemtime(CM_FIDO_DIR . 'assets/cm-fido-aprs-symbols.js'), true);
         wp_enqueue_script('cm-fido-aprs-map', CM_FIDO_URL . 'assets/cm-fido-aprs-map.js', ['cm-fido-leaflet', 'cm-fido-aprs-symbols'],
             (string) filemtime(CM_FIDO_DIR . 'assets/cm-fido-aprs-map.js'), true);
-        add_filter('style_loader_tag', static function (string $tag, string $handle): string {
-            return $handle === 'cm-fido-leaflet'
-                ? str_replace(' href=', ' integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous" href=', $tag)
-                : $tag;
-        }, 10, 2);
-        add_filter('script_loader_tag', static function (string $tag, string $handle): string {
-            return $handle === 'cm-fido-leaflet'
-                ? str_replace(' src=', ' integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous" src=', $tag)
-                : $tag;
-        }, 10, 2);
     }
 
     private static function port_label(int $port): string
@@ -80,7 +70,7 @@ final class CM_FIDO_APRS_Views
             return null;
         }
         $table = CM_FIDO_APRS::station_table();
-        return $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table} WHERE entity_type='station' AND source_call=%s", $call)) ?: null;
+        return $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE entity_type='station' AND source_call=%s", $table, $call)) ?: null;
     }
 
     public static function render(string $view, ?object $station): void
@@ -124,17 +114,22 @@ final class CM_FIDO_APRS_Views
     {
         global $wpdb;
         $table = CM_FIDO_APRS::station_table();
-        $where = [
-            'stations' => "entity_type='station'",
-            'objects' => "entity_type='object' AND is_active=1",
-            'weather' => 'weather_at IS NOT NULL AND is_active=1',
-        ][$view];
-        $order = $view === 'weather' ? 'weather_at' : 'last_heard_at';
         $page = self::page_number();
-        $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT * FROM {$table} WHERE {$where} ORDER BY {$order} DESC,id DESC LIMIT %d OFFSET %d",
-            self::PAGE_SIZE + 1, ($page - 1) * self::PAGE_SIZE
-        )) ?: [];
+        $offset = ($page - 1) * self::PAGE_SIZE;
+        $limit = self::PAGE_SIZE + 1;
+        if ($view === 'weather') {
+            $rows = $wpdb->get_results($wpdb->prepare(
+                'SELECT * FROM %i WHERE weather_at IS NOT NULL AND is_active=1 ORDER BY weather_at DESC,id DESC LIMIT %d OFFSET %d',
+                $table, $limit, $offset
+            )) ?: [];
+        } else {
+            $kind = $view === 'objects' ? 'object' : 'station';
+            $rows = $wpdb->get_results($wpdb->prepare(
+                "SELECT * FROM %i WHERE entity_type=%s AND (entity_type='station' OR is_active=1)
+                 ORDER BY last_heard_at DESC,id DESC LIMIT %d OFFSET %d",
+                $table, $kind, $limit, $offset
+            )) ?: [];
+        }
         if (!$rows) {
             echo '<p>' . esc_html__('No records on this page.', 'cm-fido') . '</p>';
         }
@@ -214,9 +209,9 @@ final class CM_FIDO_APRS_Views
         }
         self::weather($station);
         $history = $wpdb->get_results($wpdb->prepare(
-            "SELECT latitude,longitude FROM {$table} WHERE entity_id=%d AND is_duplicate=0
+            "SELECT latitude,longitude FROM %i WHERE entity_id=%d AND is_duplicate=0
             AND latitude IS NOT NULL AND longitude IS NOT NULL ORDER BY received_at DESC,id DESC LIMIT 100",
-            $station->id
+            $table, $station->id
         )) ?: [];
         $trail = array_map(static fn(object $row): array => [(float) $row->latitude, (float) $row->longitude], array_reverse($history));
         self::map_element($station->latitude === null || $station->longitude === null ? [] : [self::marker($station)], $trail);
@@ -306,8 +301,11 @@ final class CM_FIDO_APRS_Views
     {
         global $wpdb;
         $table = CM_FIDO_APRS::station_table();
-        $rows = $wpdb->get_results("SELECT * FROM {$table} WHERE is_active=1 AND latitude IS NOT NULL AND longitude IS NOT NULL
-            ORDER BY last_heard_at DESC,id DESC LIMIT 500") ?: [];
+        $rows = $wpdb->get_results($wpdb->prepare(
+            'SELECT * FROM %i WHERE is_active=1 AND latitude IS NOT NULL AND longitude IS NOT NULL
+             ORDER BY last_heard_at DESC,id DESC LIMIT 500',
+            $table
+        )) ?: [];
         $local = self::local_marker();
         $markers = $local === null ? [] : [$local];
         foreach ($rows as $row) {
@@ -338,11 +336,10 @@ final class CM_FIDO_APRS_Views
         global $wpdb;
         $table = CM_FIDO_APRS::packet_table();
         $page = self::page_number();
-        $where = $entity > 0 ? $wpdb->prepare('WHERE entity_id=%d', $entity) : '';
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT source_call,destination_call,digipeater_path,port,packet_type,raw_payload,is_duplicate,received_at
-             FROM {$table} {$where} ORDER BY received_at DESC,id DESC LIMIT %d OFFSET %d",
-            self::PAGE_SIZE + 1, ($page - 1) * self::PAGE_SIZE
+             FROM %i WHERE (%d = 0 OR entity_id = %d) ORDER BY received_at DESC,id DESC LIMIT %d OFFSET %d",
+            $table, $entity, $entity, self::PAGE_SIZE + 1, ($page - 1) * self::PAGE_SIZE
         )) ?: [];
         if (!$rows) {
             echo '<p>' . esc_html__('No packets on this page.', 'cm-fido') . '</p>';

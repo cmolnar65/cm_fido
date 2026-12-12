@@ -2,6 +2,10 @@
 declare(strict_types=1);
 
 if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+}
+
+if (PHP_SAPI !== 'cli') {
     exit;
 }
 if ((string) getenv('SSH_ORIGINAL_COMMAND') !== '') {

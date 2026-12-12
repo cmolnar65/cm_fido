@@ -7,6 +7,10 @@
 
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+}
+
 /** Return true only when both independent importers completed a validated packet. */
 function cm_fido_binkp_packet_processing_complete(array $inspection, array $netmail_import, array $echomail_import): bool
 {

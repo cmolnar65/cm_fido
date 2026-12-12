@@ -62,6 +62,7 @@ copy_runtime_tree() {
 
 copy_runtime_tree "${PROJECT_ROOT}/includes" "${PACKAGE_DIR}/includes" 'php'
 copy_runtime_tree "${PROJECT_ROOT}/assets" "${PACKAGE_DIR}/assets" 'php|css|js|png|jpg|jpeg|gif|webp|svg|ico|woff|woff2|ttf|eot'
+cp -- "${PROJECT_ROOT}/assets/leaflet/LICENSE.txt" "${PACKAGE_DIR}/assets/leaflet/LICENSE.txt"
 copy_runtime_tree "${PROJECT_ROOT}/languages" "${PACKAGE_DIR}/languages" 'mo|po|json'
 copy_runtime_tree "${PROJECT_ROOT}/worker" "${PACKAGE_DIR}/worker" 'php|service|timer'
 copy_runtime_tree "${PROJECT_ROOT}/doors" "${PACKAGE_DIR}/doors" 'php'

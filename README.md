@@ -1,4 +1,4 @@
-# Fido For WordPress (`cm_fido`)
+# Fido Packet
 
 WordPress plugin and host-side workers for FidoNet netmail and echomail, amateur radio packet mail, terminal access, and chat.
 
@@ -467,7 +467,7 @@ See [Packet Chat setup](docs/INSTALL.md#6-set-up-packet-chat) for enabling local
 ## Requirements
 
 - WordPress 6.2 or later
-- PHP 7.4 or later
+- PHP 8.0 or later
 - For the host listener: PHP CLI, stream sockets, systemd (for the supplied unit), and optional PHP Syslog support
 
 ## Standards basis

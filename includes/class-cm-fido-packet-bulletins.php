@@ -92,8 +92,9 @@ final class CM_FIDO_Packet_Bulletins
         ));
         $wpdb->query($wpdb->prepare(
             "UPDATE {$table} SET state='ready_route' WHERE (message_type='B' OR (message_type='P' AND from_user_id=0
-               AND (area_tag='SYSTEM-WP-TRANSIT' OR area_tag LIKE 'SYSTEM-WP:%%')))
+               AND (area_tag='SYSTEM-WP-TRANSIT' OR area_tag LIKE %s)))
                AND state='in_transfer' AND updated_at<%s",
+            'SYSTEM-WP:%',
             $stale
         ));
         $states = "('pending_mapping','ready_local','awaiting_route','ready_route','deferred')";

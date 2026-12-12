@@ -1,0 +1,61 @@
+=== Fido Packet ===
+Contributors: cmolnar65
+Tags: bbs, fidonet, packet radio, aprs, amateur radio
+Requires at least: 6.2
+Tested up to: 7.2
+Requires PHP: 8.0
+Stable tag: 0.2.2
+License: GPL-2.0-or-later
+License URI: https://www.gnu.org/licenses/gpl-2.0.html
+
+Run a FidoNet and amateur radio packet BBS with netmail, echomail, chat, and APRS.
+
+== Description ==
+
+Fido Packet provides a web interface for private netmail, echomail, packet
+bulletins, and packet personal mail. Where configured, separate host workers
+provide BinkP, AX.25, Telnet, packet chat, and APRS network access.
+
+The plugin includes an APRS station map with weather reports and APRS-IS
+support. Review the [installation guide](https://github.com/cmolnar65/cm_fido/blob/develop/docs/INSTALL.md)
+for host requirements, service setup, and configuration.
+
+The plugin source and build script are public in the
+[project repository](https://github.com/cmolnar65/cm_fido).
+
+== Installation ==
+
+1. Install and activate Fido Packet.
+2. Configure the station identity and the features you use under CM-FidoPacket.
+3. Follow the installation guide to configure any separate host workers.
+
+== External services ==
+
+* The APRS map uses [OpenStreetMap tiles](https://tile.openstreetmap.org/).
+  Opening the map sends tile coordinates and the viewer's IP address to
+  OpenStreetMap. See the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/)
+  and [privacy policy](https://osmfoundation.org/wiki/Privacy_Policy).
+* FidoNet nodelist downloads fetch the distribution from
+  [nodelist.5001.ru](https://nodelist.5001.ru/). The request includes the
+  server's IP address and the requested FidoNet domain.
+* The APRS-IS worker connects to the configured APRS-IS server when enabled.
+  It sends the station callsign, login information, optional filter, and any
+  reports or packets selected for transmission. See the
+  [APRS-IS network documentation](https://www.aprs-is.net/).
+* Public map reporting can send station identifiers, location and software
+  information to the [UK Packet Network](https://nodes.ukpacketradio.network/)
+  and BPQ Chat Map. These controls are under Packet Mail settings.
+* Configured peers and providers receive protocol traffic for the services
+  the operator enables, including BinkP, packet links, Winlink, and ISP mail.
+  The installation guide describes the relevant connections and settings.
+
+== Third-party code ==
+
+[Leaflet 1.9.4](https://github.com/Leaflet/Leaflet/tree/v1.9.4) is bundled under
+the BSD 2-Clause License. See assets/leaflet/LICENSE.txt.
+
+== Changelog ==
+
+= 0.2.2 =
+* Added APRS-IS position and weather beacons and local station markers.
+* Improved worker recovery after a WordPress database startup failure.

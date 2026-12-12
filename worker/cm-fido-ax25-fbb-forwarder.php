@@ -1032,10 +1032,11 @@ final class CM_FIDO_AX25_FBB_Forwarder
             "SELECT q.* FROM {$table} q LEFT JOIN {$profiles} p ON p.user_id=q.from_user_id
              WHERE q.route_peer=%s AND q.message_type='P' AND q.state='ready_route'
                AND ((q.from_user_id=0 AND q.area_tag='SYSTEM-NONDELIVERY')
-                    OR (q.from_user_id=0 AND (q.area_tag='SYSTEM-WP-TRANSIT' OR q.area_tag LIKE 'SYSTEM-WP:%%'))
+                    OR (q.from_user_id=0 AND (q.area_tag='SYSTEM-WP-TRANSIT' OR q.area_tag LIKE %s))
                     OR (p.approval_status='approved' AND p.callsign=q.from_callsign AND p.permit_email=1))
              ORDER BY q.created_at,q.id LIMIT 50",
-            $peer
+            $peer,
+            'SYSTEM-WP:%'
         ));
         $bulletins = strpos($types, 'B') === false || !empty($route['personal_only']) || empty($route['bulletin_routes']) ? [] : $wpdb->get_results($wpdb->prepare(
             "SELECT q.*,d.route_peer AS delivery_peer FROM {$deliveries} d

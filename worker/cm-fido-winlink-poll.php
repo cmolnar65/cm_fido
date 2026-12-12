@@ -3,6 +3,10 @@
 declare(strict_types=1);
 
 if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+}
+
+if (PHP_SAPI !== 'cli') {
     exit;
 }
 $options = getopt('', ['wp-path:', 'call:', 'send', 'relay-sync', 'help']);

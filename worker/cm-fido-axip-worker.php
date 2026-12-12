@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+}
+
 /**
  * BPQAXIP-compatible UDP receive worker for the amateur-radio packet service.
  *

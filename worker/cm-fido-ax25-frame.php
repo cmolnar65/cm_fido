@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+}
+
 function cm_fido_ax25_decode_address(string $field): ?string
 {
     if (strlen($field) !== 7) {

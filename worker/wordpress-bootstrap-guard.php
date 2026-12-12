@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+}
+
 /** Mark an exit during WordPress startup as a service failure. */
 function cm_fido_guard_wordpress_bootstrap(): Closure
 {

@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+}
+
 /**
  * BinkP listener with bounded packet receipt and queued-netmail delivery.
  *
