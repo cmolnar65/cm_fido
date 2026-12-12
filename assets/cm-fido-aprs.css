@@ -17,3 +17,50 @@
     overflow-wrap: anywhere;
     white-space: pre-wrap;
 }
+
+.cm-fido-aprs-map-dot {
+    box-sizing: border-box;
+    display: inline-grid;
+    width: 20px;
+    height: 20px;
+    place-items: center;
+    border: 2px solid white;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px #263238;
+    color: white;
+    font: bold 13px/1 sans-serif;
+}
+
+.cm-fido-aprs-map-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    padding-inline-start: 0;
+    list-style: none;
+}
+
+.cm-fido-aprs-map-legend li {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.cm-fido-aprs-map-popup {
+    overflow-wrap: anywhere;
+}
+
+.cm-fido-aprs-map-popup strong {
+    display: block;
+    margin-top: 0.5em;
+}
+
+.cm-fido-aprs-map-popup dl {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.1em 0.7em;
+    margin-block: 0.25em 0;
+}
+
+.cm-fido-aprs-map-popup dd {
+    margin: 0;
+}

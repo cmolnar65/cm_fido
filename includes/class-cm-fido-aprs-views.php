@@ -161,11 +161,11 @@ final class CM_FIDO_APRS_Views
         }
     }
 
-    private static function weather(object $row): void
+    private static function weather_readings(object $row): array
     {
         $weather = json_decode((string) $row->weather_json, true);
         if (!is_array($weather) || !$weather) {
-            return;
+            return [];
         }
         $labels = [
             'temperature_f' => __('Temperature (°F)', 'cm-fido'), 'humidity_pct' => __('Humidity (%)', 'cm-fido'),
@@ -174,11 +174,24 @@ final class CM_FIDO_APRS_Views
             'rain_hour_in' => __('Rain, last hour (in)', 'cm-fido'), 'rain_24h_in' => __('Rain, last 24 hours (in)', 'cm-fido'),
             'rain_since_midnight_in' => __('Rain since midnight (in)', 'cm-fido'),
         ];
-        echo '<p>' . esc_html(sprintf(__('Weather received %s', 'cm-fido'), self::date($row->weather_at))) . '</p><dl class="cm-fido-aprs-weather">';
+        $readings = [];
         foreach ($labels as $field => $label) {
             if (isset($weather[$field]) && is_numeric($weather[$field])) {
-                echo '<div><dt>' . esc_html($label) . '</dt><dd>' . esc_html((string) $weather[$field]) . '</dd></div>';
+                $readings[$label] = (string) $weather[$field];
             }
+        }
+        return $readings;
+    }
+
+    private static function weather(object $row): void
+    {
+        $readings = self::weather_readings($row);
+        if (!$readings) {
+            return;
+        }
+        echo '<p>' . esc_html(sprintf(__('Weather received %s', 'cm-fido'), self::date($row->weather_at))) . '</p><dl class="cm-fido-aprs-weather">';
+        foreach ($readings as $label => $value) {
+            echo '<div><dt>' . esc_html($label) . '</dt><dd>' . esc_html($value) . '</dd></div>';
         }
         echo '</dl>';
     }
@@ -208,11 +221,24 @@ final class CM_FIDO_APRS_Views
 
     private static function marker(object $row): array
     {
+        $port = (int) $row->last_port;
+        $weather = self::weather_readings($row);
+        $details = [sprintf(__('Position %1$s, %2$s · Symbol %3$s', 'cm-fido'),
+            $row->latitude, $row->longitude, $row->symbol_table . $row->symbol_code)];
+        foreach ([$row->status_text, $row->comment] as $text) {
+            if ($text !== null && $text !== '') {
+                $details[] = $text;
+            }
+        }
         return [
             'point' => [(float) $row->latitude, (float) $row->longitude],
             'label' => $row->entity_type === 'object' ? $row->object_name . ' · ' . $row->source_call : $row->source_call,
             'heard' => sprintf(__('Last heard %1$s · %2$s', 'cm-fido'), self::date($row->last_heard_at), self::port_label((int) $row->last_port)),
-            'symbol' => $row->symbol_table . $row->symbol_code,
+            'port' => $port,
+            'portLabel' => self::port_label($port),
+            'details' => $details,
+            'weather' => $weather,
+            'weatherHeard' => $weather ? sprintf(__('Weather received %s', 'cm-fido'), self::date($row->weather_at)) : '',
             'url' => $row->entity_type === 'station' ? self::url('station', $row->source_call) : self::url('objects'),
         ];
     }
@@ -232,7 +258,10 @@ final class CM_FIDO_APRS_Views
             echo '<p>' . esc_html__('No positions have been received.', 'cm-fido') . '</p>';
             return;
         }
-        echo '<div class="cm-fido-aprs-map" data-aprs-map="' . esc_attr(wp_json_encode(['markers' => $markers, 'trail' => $trail], JSON_INVALID_UTF8_SUBSTITUTE)) .
+        echo '<div class="cm-fido-aprs-map" data-aprs-map="' . esc_attr(wp_json_encode([
+            'markers' => $markers, 'trail' => $trail,
+            'weatherLegend' => __('w = Weather report', 'cm-fido'),
+        ], JSON_INVALID_UTF8_SUBSTITUTE)) .
             '" aria-label="' . esc_attr__('APRS map', 'cm-fido') . '"></div>';
     }
 
