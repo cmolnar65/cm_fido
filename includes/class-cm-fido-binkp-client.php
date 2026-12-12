@@ -451,6 +451,7 @@ final class CM_FIDO_BinkP_Client
             );
         } finally {
             if (is_resource($stream)) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- This stream is the BinkP network socket.
                 fclose($stream);
             }
         }
@@ -703,6 +704,7 @@ final class CM_FIDO_BinkP_Client
     {
         $offset = 0;
         while ($offset < strlen($bytes)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- This stream is the BinkP network socket.
             $written = @fwrite($stream, substr($bytes, $offset));
             if ($written === false || $written === 0) {
                 throw new RuntimeException('BinkP socket write failed.');
@@ -715,6 +717,7 @@ final class CM_FIDO_BinkP_Client
     {
         $bytes = '';
         while (strlen($bytes) < $length) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- This stream is the BinkP network socket.
             $chunk = @fread($stream, $length - strlen($bytes));
             if ($chunk === false || $chunk === '') {
                 $meta = stream_get_meta_data($stream);
@@ -895,6 +898,7 @@ final class CM_FIDO_BinkP_Client
 
     private static function clean(string $value, int $length): string
     {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.strip_tags_strip_tags -- The standalone BinkP client also runs without WordPress.
         $value = preg_replace('/[\x00-\x1F\x7F]+/', ' ', strip_tags($value)) ?? '';
         $value = trim(preg_replace('/\s+/', ' ', $value) ?? '');
         $truncated = substr($value, 0, $length);

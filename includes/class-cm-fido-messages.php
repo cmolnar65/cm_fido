@@ -89,7 +89,7 @@ final class CM_FIDO_Messages
         }
         $dedupe_key = hash('sha256', 'cm-fido-system-notice:' . $notice_key);
         $table = self::table_name();
-        $existing_id = (int) $wpdb->get_var($wpdb->prepare('SELECT id FROM ' . $table . ' WHERE dedupe_key=%s LIMIT 1', $dedupe_key));
+        $existing_id = (int) $wpdb->get_var($wpdb->prepare('SELECT id FROM %i WHERE dedupe_key=%s LIMIT 1', $table, $dedupe_key));
         $now = current_time('mysql', true);
         $subject = self::clean_field($subject, 72);
         $body = sanitize_textarea_field($body);
@@ -189,7 +189,7 @@ final class CM_FIDO_Messages
         ) {$collate};";
         dbDelta($outbox_sql);
         // Preserve queued and historical rows created before next-hop separation.
-        $wpdb->query("UPDATE {$outbox} SET next_hop_address=remote_address WHERE next_hop_address='' AND remote_address<>''");
+        $wpdb->query($wpdb->prepare("UPDATE %i SET next_hop_address=remote_address WHERE next_hop_address='' AND remote_address<>''", $outbox));
         update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);
     }
 
@@ -366,11 +366,15 @@ final class CM_FIDO_Messages
         $owner = ['user_id' => $user_id, 'packet_id' => 0];
         $reply = self::find_message(absint($_POST['reply_to'] ?? 0));
         $result = self::queue_netmail($owner, [
-            'address' => (string) wp_unslash($_POST['recipient_address'] ?? ''),
-            'recipient' => (string) wp_unslash($_POST['to_name'] ?? ''),
-            'subject' => (string) wp_unslash($_POST['subject'] ?? ''),
-            'body' => (string) wp_unslash($_POST['body'] ?? ''),
-        ], (string) wp_unslash($_POST['crash_direct'] ?? '') === '1', $reply);
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- queue_netmail sanitizes the draft for the wire format.
+            'address' => is_string($_POST['recipient_address'] ?? null) ? wp_unslash($_POST['recipient_address']) : '',
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- queue_netmail sanitizes the draft for the wire format.
+            'recipient' => is_string($_POST['to_name'] ?? null) ? wp_unslash($_POST['to_name']) : '',
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- queue_netmail sanitizes the draft for the wire format.
+            'subject' => is_string($_POST['subject'] ?? null) ? wp_unslash($_POST['subject']) : '',
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- queue_netmail sanitizes the draft for the wire format.
+            'body' => is_string($_POST['body'] ?? null) ? wp_unslash($_POST['body']) : '',
+        ], ($_POST['crash_direct'] ?? '') === '1', $reply);
         if (is_wp_error($result)) {
             self::set_compose_notice($result->get_error_message(), 'error');
             self::redirect_to_compose();
@@ -539,7 +543,8 @@ final class CM_FIDO_Messages
         $where = $admin
             ? $wpdb->prepare('id=%d AND status=%s', $id, 'failed')
             : $wpdb->prepare('id=%d AND status=%s', $id, 'failed') . ' AND ' . self::owner_where('sender', get_current_user_id());
-        $result = $wpdb->query("UPDATE {$table} SET status='queued',last_error='',updated_at='" . esc_sql(current_time('mysql', true)) . "' WHERE {$where}");
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
+        $result = $wpdb->query($wpdb->prepare("UPDATE %i SET status='queued',last_error='',updated_at=%s WHERE {$where}", $table, current_time('mysql', true)));
         if ($result === 1) {
             self::schedule_outbound_queue();
             self::set_mail_notice(__('The failed message was queued for another delivery attempt.', 'cm-fido'), 'success');
@@ -567,7 +572,8 @@ final class CM_FIDO_Messages
         $where = current_user_can('manage_options')
             ? $wpdb->prepare('id=%d', $id)
             : $wpdb->prepare('id=%d', $id) . ' AND ' . self::owner_where('recipient', get_current_user_id());
-        $deleted = $wpdb->query('DELETE FROM ' . self::table_name() . ' WHERE ' . $where);
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
+        $deleted = $wpdb->query($wpdb->prepare("DELETE FROM %i WHERE {$where}", self::table_name()));
         if ($deleted === 1) {
             self::set_mail_notice(__('Netmail message deleted.', 'cm-fido'), 'success');
         } else {
@@ -596,7 +602,8 @@ final class CM_FIDO_Messages
         $where = $admin
             ? $wpdb->prepare('id=%d AND status<>%s', $id, 'sending')
             : $wpdb->prepare('id=%d AND status<>%s', $id, 'sending') . ' AND ' . self::owner_where('sender', get_current_user_id());
-        $deleted = $wpdb->query('DELETE FROM ' . self::outbox_table_name() . ' WHERE ' . $where);
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
+        $deleted = $wpdb->query($wpdb->prepare("DELETE FROM %i WHERE {$where}", self::outbox_table_name()));
         if ($deleted === 1) {
             self::set_mail_notice(__('Outgoing netmail message deleted.', 'cm-fido'), 'success');
         } else {
@@ -613,8 +620,8 @@ final class CM_FIDO_Messages
         $now = current_time('mysql', true);
         $stale = gmdate('Y-m-d H:i:s', time() - 600);
         $row = $wpdb->get_row($wpdb->prepare(
-            "SELECT * FROM {$table} WHERE status=%s OR (status=%s AND updated_at < %s) ORDER BY id ASC LIMIT 1",
-            'queued',
+            "SELECT * FROM %i WHERE status=%s OR (status=%s AND updated_at < %s) ORDER BY id ASC LIMIT 1",
+            $table, 'queued',
             'sending',
             $stale
         ));
@@ -670,16 +677,16 @@ final class CM_FIDO_Messages
         }
         if (CM_FIDO_BinkP_Client::next_contact_time($remote_address) !== 0) {
             $wpdb->query($wpdb->prepare(
-                "UPDATE {$table} SET status='awaiting_zmh',last_error=%s,updated_at=%s
+                "UPDATE %i SET status='awaiting_zmh',last_error=%s,updated_at=%s
                  WHERE next_hop_address=%s AND (status='queued' OR (status='sending' AND updated_at<%s))",
-                __('Waiting for the remote node’s Zone Mail Hour.', 'cm-fido'), $now, $remote_address, $stale
+                $table, __('Waiting for the remote node’s Zone Mail Hour.', 'cm-fido'), $now, $remote_address, $stale
             ));
             self::schedule_outbound_queue();
             return;
         }
         $candidates = $wpdb->get_results($wpdb->prepare(
-            "SELECT * FROM {$table} WHERE next_hop_address=%s AND delivery_mode=%s AND (status=%s OR (status=%s AND updated_at < %s)) ORDER BY id ASC LIMIT %d",
-            $remote_address,
+            "SELECT * FROM %i WHERE next_hop_address=%s AND delivery_mode=%s AND (status=%s OR (status=%s AND updated_at < %s)) ORDER BY id ASC LIMIT %d",
+            $table, $remote_address,
             $delivery_mode,
             'queued',
             'sending',
@@ -693,8 +700,8 @@ final class CM_FIDO_Messages
         $claimed_rows = [];
         foreach ($candidates as $candidate) {
             $claimed = $wpdb->query($wpdb->prepare(
-                "UPDATE {$table} SET status='sending',attempts=attempts+1,updated_at=%s WHERE id=%d AND (status='queued' OR (status='sending' AND updated_at < %s))",
-                $now,
+                "UPDATE %i SET status='sending',attempts=attempts+1,updated_at=%s WHERE id=%d AND (status='queued' OR (status='sending' AND updated_at < %s))",
+                $table, $now,
                 (int) $candidate->id,
                 $stale
             ));
@@ -770,7 +777,7 @@ final class CM_FIDO_Messages
                 self::finish_outgoing((int) $sendable_row->id, $status, $reason);
             }
         }
-        $pending = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE status='queued'");
+        $pending = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE status='queued'", $table));
         if ($pending > 0 && !wp_next_scheduled(self::OUTBOUND_CRON_HOOK)) {
             wp_schedule_single_event(time(), self::OUTBOUND_CRON_HOOK);
         }
@@ -781,14 +788,14 @@ final class CM_FIDO_Messages
     {
         global $wpdb;
         $table = self::outbox_table_name();
-        $peers = $wpdb->get_col("SELECT DISTINCT next_hop_address FROM {$table} WHERE status='awaiting_zmh'");
+        $peers = $wpdb->get_col($wpdb->prepare("SELECT DISTINCT next_hop_address FROM %i WHERE status='awaiting_zmh'", $table));
         foreach ((array) $peers as $peer) {
             if (CM_FIDO_BinkP_Client::next_contact_time((string) $peer) !== 0) {
                 continue;
             }
             $updated = $wpdb->query($wpdb->prepare(
-                "UPDATE {$table} SET status='queued',last_error='',updated_at=%s WHERE next_hop_address=%s AND status='awaiting_zmh'",
-                current_time('mysql', true), $peer
+                "UPDATE %i SET status='queued',last_error='',updated_at=%s WHERE next_hop_address=%s AND status='awaiting_zmh'",
+                $table, current_time('mysql', true), $peer
             ));
             if ($updated > 0) {
                 self::schedule_outbound_queue();
@@ -804,7 +811,7 @@ final class CM_FIDO_Messages
             'last_error' => self::clean_field($error, 500),
             'updated_at' => current_time('mysql', true),
         ], ['id' => $id], ['%s','%s','%s'], ['%d']);
-        $pending = (int) $wpdb->get_var("SELECT COUNT(*) FROM " . self::outbox_table_name() . " WHERE status='queued'");
+        $pending = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE status='queued'", self::outbox_table_name()));
         if ($pending > 0 && !wp_next_scheduled(self::OUTBOUND_CRON_HOOK)) {
             wp_schedule_single_event(time(), self::OUTBOUND_CRON_HOOK);
         }
@@ -1076,8 +1083,8 @@ final class CM_FIDO_Messages
         $last_id = 0;
         do {
             $waiting = $wpdb->get_results($wpdb->prepare(
-                "SELECT id,recipient_address,next_hop_address,remote_address,delivery_mode,route_id,status FROM {$table} WHERE id>%d AND status IN ('awaiting_route','awaiting_direct','awaiting_zmh','queued') ORDER BY id ASC LIMIT 500",
-                $last_id
+                "SELECT id,recipient_address,next_hop_address,remote_address,delivery_mode,route_id,status FROM %i WHERE id>%d AND status IN ('awaiting_route','awaiting_direct','awaiting_zmh','queued') ORDER BY id ASC LIMIT 500",
+                $table, $last_id
             ));
             foreach ((array) $waiting as $row) {
                 $last_id = (int) $row->id;
@@ -1300,9 +1307,9 @@ final class CM_FIDO_Messages
         global $wpdb;
         if ($user_id > 0) {
             $identities = CM_FIDO_BPQ_Import::users_table();
-            return $wpdb->prepare("({$column}_user_id=%d OR {$column}_packet_id IN (SELECT id FROM {$identities} WHERE wordpress_user_id=%d AND approved=1 AND (COALESCE(source_flags,0) & 1)=0))", $user_id, $user_id);
+            return $wpdb->prepare('(%i=%d OR %i IN (SELECT id FROM %i WHERE wordpress_user_id=%d AND approved=1 AND (COALESCE(source_flags,0) & 1)=0))', $column . '_user_id', $user_id, $column . '_packet_id', $identities, $user_id);
         }
-        return $packet_id > 0 ? $wpdb->prepare("{$column}_packet_id=%d", $packet_id) : '1=0';
+        return $packet_id > 0 ? $wpdb->prepare('%i=%d', $column . '_packet_id', $packet_id) : '1=0';
     }
 
     /** List terminal sysop delivery metadata. */
@@ -1313,9 +1320,9 @@ final class CM_FIDO_Messages
         }
         global $wpdb;
         return $wpdb->get_results($wpdb->prepare(
-            'SELECT id,recipient_address,status,created_at,last_error FROM ' . self::outbox_table_name()
+            'SELECT id,recipient_address,status,created_at,last_error FROM %i'
             . " WHERE id>%d AND status IN ('queued','sending','failed','awaiting_route','awaiting_direct','awaiting_zmh') ORDER BY id LIMIT 20",
-            $after
+            self::outbox_table_name(), $after
         )) ?: [];
     }
 
@@ -1323,7 +1330,8 @@ final class CM_FIDO_Messages
     {
         global $wpdb;
         $where = self::owner_where('recipient', $owner['user_id'], $owner['packet_id']);
-        return $wpdb->get_results($wpdb->prepare('SELECT id,from_name,subject FROM ' . self::table_name() . " WHERE {$where} AND id<%d ORDER BY id DESC LIMIT 20", $before)) ?: [];
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
+        return $wpdb->get_results($wpdb->prepare("SELECT id,from_name,subject FROM %i WHERE {$where} AND id<%d ORDER BY id DESC LIMIT 20", self::table_name(), $before)) ?: [];
     }
 
     public static function terminal_reader_rows(array $owner, int $before, bool $unread): ?array
@@ -1332,8 +1340,8 @@ final class CM_FIDO_Messages
         $where = self::owner_where('recipient', $owner['user_id'], $owner['packet_id']);
         $filter = $unread ? ' AND terminal_read=0' : '';
         $rows = $wpdb->get_results($wpdb->prepare(
-            'SELECT id,from_name AS from_field,subject,received_at AS sent_at,terminal_read=0 AS unread FROM '
-            . self::table_name() . " WHERE {$where} AND id<%d{$filter} ORDER BY id DESC LIMIT 51", $before
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
+            "SELECT id,from_name AS from_field,subject,received_at AS sent_at,terminal_read=0 AS unread FROM %i WHERE {$where} AND id<%d{$filter} ORDER BY id DESC LIMIT 51", self::table_name(), $before
         ));
         return $wpdb->last_error === '' ? (array) $rows : null;
     }
@@ -1345,7 +1353,8 @@ final class CM_FIDO_Messages
             global $wpdb;
             $where = self::owner_where('recipient', $owner['user_id'], $owner['packet_id']);
             $wpdb->query($wpdb->prepare(
-                'UPDATE ' . self::table_name() . " SET terminal_read=1 WHERE {$where} AND id=%d AND terminal_read=0", $id
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
+                "UPDATE %i SET terminal_read=1 WHERE {$where} AND id=%d AND terminal_read=0", self::table_name(), $id
             ));
         }
         return $row;
@@ -1355,7 +1364,8 @@ final class CM_FIDO_Messages
     {
         global $wpdb;
         $where = self::owner_where('recipient', $owner['user_id'], $owner['packet_id']);
-        return $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::table_name() . " WHERE {$where} AND id=%d", $id));
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
+        return $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE {$where} AND id=%d", self::table_name(), $id));
     }
 
     private static function terminal_audit_where(int $actor, array $mailbox): ?string
@@ -1379,8 +1389,9 @@ final class CM_FIDO_Messages
             return null;
         }
         return $wpdb->get_results($wpdb->prepare(
-            'SELECT id,from_name,to_name,subject FROM ' . self::table_name() . " WHERE {$where} AND id<%d ORDER BY id DESC LIMIT 20",
-            $before
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
+            "SELECT id,from_name,to_name,subject FROM %i WHERE {$where} AND id<%d ORDER BY id DESC LIMIT 20",
+            self::table_name(), $before
         )) ?: [];
     }
 
@@ -1389,8 +1400,9 @@ final class CM_FIDO_Messages
         global $wpdb;
         $where = self::terminal_audit_where($actor, $mailbox);
         return $where === null ? null : $wpdb->get_row($wpdb->prepare(
-            'SELECT * FROM ' . self::table_name() . " WHERE {$where} AND id=%d",
-            $id
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
+            "SELECT * FROM %i WHERE {$where} AND id=%d",
+            self::table_name(), $id
         ));
     }
 
@@ -1412,8 +1424,8 @@ final class CM_FIDO_Messages
             return false;
         }
         $updated = $wpdb->query($wpdb->prepare(
-            'UPDATE ' . CM_FIDO_BPQ_Import::users_table() . " SET full_name=%s,updated_at=%s WHERE id=%d AND wordpress_user_id IS NULL AND full_name='' AND approved=1 AND (COALESCE(source_flags,0) & 1)=0",
-            $name, current_time('mysql', true), $packet_id
+            "UPDATE %i SET full_name=%s,updated_at=%s WHERE id=%d AND wordpress_user_id IS NULL AND full_name='' AND approved=1 AND (COALESCE(source_flags,0) & 1)=0",
+            CM_FIDO_BPQ_Import::users_table(), $name, current_time('mysql', true), $packet_id
         ));
         return $updated === 1;
     }
@@ -1463,7 +1475,7 @@ final class CM_FIDO_Messages
         }
         global $wpdb;
         if ($include_packet && class_exists('CM_FIDO_BPQ_Import')) {
-            $identities = $wpdb->get_results('SELECT id, full_name, wordpress_user_id FROM ' . CM_FIDO_BPQ_Import::users_table() . ' WHERE approved=1 AND (COALESCE(source_flags,0) & 1)=0');
+            $identities = $wpdb->get_results($wpdb->prepare('SELECT id, full_name, wordpress_user_id FROM %i WHERE approved=1 AND (COALESCE(source_flags,0) & 1)=0', CM_FIDO_BPQ_Import::users_table()));
             foreach ($identities as $identity) {
                 if (self::normalize_name(self::wire_name((string) $identity->full_name)) !== $needle) {
                     continue;
@@ -1483,8 +1495,8 @@ final class CM_FIDO_Messages
         }
         if (count($matches) > 1 && $reply !== '' && strlen($reply) <= 255 && $origin !== '' && $destination !== '') {
             $rows = $wpdb->get_results($wpdb->prepare(
-                'SELECT sender_user_id,sender_packet_id,recipient_address,from_name,msgid FROM ' . self::outbox_table_name() . " WHERE msgid=%s AND status='sent' LIMIT 2",
-                $reply
+                "SELECT sender_user_id,sender_packet_id,recipient_address,from_name,msgid FROM %i WHERE msgid=%s AND status='sent' LIMIT 2",
+                self::outbox_table_name(), $reply
             ));
             if (count($rows) === 1) {
                 $row = $rows[0];
@@ -1820,7 +1832,8 @@ final class CM_FIDO_Messages
             && $updated !== false && (time() - $updated) <= 45;
         $nodes = $fresh && is_array($snapshot['nodes'] ?? null) ? $snapshot['nodes'] : [];
         $nodes = array_values(array_filter($nodes, 'is_array'));
-        $sort = sanitize_key((string) ($_GET['sort'] ?? 'alias'));
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This URL parameter only selects a read-only view.
+        $sort = sanitize_key(wp_unslash($_GET['sort'] ?? 'alias'));
         if (!in_array($sort, ['alias', 'call', 'traffic'], true)) {
             $sort = 'alias';
         }
@@ -1952,6 +1965,8 @@ final class CM_FIDO_Messages
         $ports = CM_FIDO_KISS_Port_Settings::ports();
         $status = CM_FIDO_KISS_Port_Settings::liveStatus();
         $url = home_url('/cm-fido/packet/kiss/');
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The port must match the numeric pattern below.
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This URL parameter only selects a read-only view.
         $selected = $_GET['port'] ?? '';
         $number = is_string($selected) && preg_match('/^[1-9][0-9]{0,2}$/D', $selected) ? (int) $selected : 0;
         $canMonitor = CM_FIDO_Packet_Users::terminal_profile(get_current_user_id()) !== null;
@@ -2135,7 +2150,9 @@ final class CM_FIDO_Messages
         global $wpdb;
         $admin = current_user_can('manage_options');
         $table = self::table_name();
-        $view_all = $admin && sanitize_key((string) ($_GET['cm_fido_inbox_view'] ?? '')) === 'all';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This URL parameter only selects a read-only view.
+        $view_all = $admin && sanitize_key(wp_unslash($_GET['cm_fido_inbox_view'] ?? '')) === 'all';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This URL parameter only selects a read-only view.
         $page = max(1, (int) ($_GET['cm_fido_page'] ?? 1));
         $per_page = 50;
         $where = $view_all ? '1=1' : self::owner_where('recipient', get_current_user_id());
@@ -2143,7 +2160,8 @@ final class CM_FIDO_Messages
         if ($view_all) {
             $inbox_url = add_query_arg('cm_fido_inbox_view', 'all', $inbox_url);
         }
-        $rows = $wpdb->get_results($wpdb->prepare("SELECT id,to_name,from_name,subject,received_at,is_unverified,recipient_status FROM {$table} WHERE {$where} ORDER BY received_at DESC,id DESC LIMIT %d OFFSET %d", $per_page, ($page - 1) * $per_page));
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
+        $rows = $wpdb->get_results($wpdb->prepare("SELECT id,to_name,from_name,subject,received_at,is_unverified,recipient_status FROM %i WHERE {$where} ORDER BY received_at DESC,id DESC LIMIT %d OFFSET %d", $table, $per_page, ($page - 1) * $per_page));
         echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/')) . '">← ' . esc_html__('BBS home', 'cm-fido') . '</a><div class="cm-fido-mail-title-row"><h1>' . esc_html__('Netmail inbox', 'cm-fido') . '</h1><a class="cm-fido-mail-button cm-fido-mail-primary" href="' . esc_url(home_url('/cm-fido/netmail/compose/')) . '">' . esc_html__('Compose netmail', 'cm-fido') . '</a></div>';
         if ($admin) {
             echo '<p class="cm-fido-mail-admin-note">' . esc_html($view_all
@@ -2214,7 +2232,9 @@ final class CM_FIDO_Messages
         $body = '';
         $selected_address = '';
         $context_notice = '';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This URL parameter only selects a read-only view.
         $reply_id = absint($_GET['reply_to'] ?? 0);
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This URL parameter only selects a read-only view.
         $forward_id = absint($_GET['forward'] ?? 0);
         if ($reply_id > 0 || $forward_id > 0) {
             $original = self::find_message($reply_id > 0 ? $reply_id : $forward_id);
@@ -2294,18 +2314,22 @@ final class CM_FIDO_Messages
         $table = self::outbox_table_name();
         $admin = current_user_can('manage_options');
         $where = $admin ? '1=1' : self::owner_where('sender', get_current_user_id());
-        $inbox_view = $admin && sanitize_key((string) ($_GET['cm_fido_inbox_view'] ?? '')) === 'all' ? 'all' : '';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This URL parameter only selects a read-only view.
+        $inbox_view = $admin && sanitize_key(wp_unslash($_GET['cm_fido_inbox_view'] ?? '')) === 'all' ? 'all' : '';
         $outbox_url = home_url('/cm-fido/netmail/');
         if ($inbox_view === 'all') {
             $outbox_url = add_query_arg('cm_fido_inbox_view', 'all', $outbox_url);
         }
         $per_page = 10;
-        $total = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE {$where}");
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
+        $total = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE {$where}", $table));
         $total_pages = max(1, (int) ceil($total / $per_page));
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This URL parameter only selects a read-only view.
         $page = min(max(1, absint($_GET['cm_fido_outbox_page'] ?? 1)), $total_pages);
         $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT id,sender_user_id,recipient_address,next_hop_address,remote_address,delivery_mode,to_name,subject,status,last_error,created_at,updated_at,sent_at FROM {$table} WHERE {$where} ORDER BY COALESCE(sent_at,created_at) DESC,id DESC LIMIT %d OFFSET %d",
-            $per_page,
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
+            "SELECT id,sender_user_id,recipient_address,next_hop_address,remote_address,delivery_mode,to_name,subject,status,last_error,created_at,updated_at,sent_at FROM %i WHERE {$where} ORDER BY COALESCE(sent_at,created_at) DESC,id DESC LIMIT %d OFFSET %d",
+            $table, $per_page,
             ($page - 1) * $per_page
         ));
         echo '<section class="cm-fido-outbox"><h2>' . esc_html__('Sent and queued messages', 'cm-fido') . '</h2>';
@@ -2447,10 +2471,11 @@ final class CM_FIDO_Messages
         $table = self::table_name();
         $admin = current_user_can('manage_options');
         if ($admin) {
-            return $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table} WHERE id=%d", $id));
+            return $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE id=%d", $table, $id));
         }
         $where = self::owner_where('recipient', get_current_user_id());
-        return $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table} WHERE id=%d AND {$where}", $id));
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
+        return $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE id=%d AND {$where}", $table, $id));
     }
 
     /** Return an outgoing message only to its sender or a site administrator. */
@@ -2460,10 +2485,11 @@ final class CM_FIDO_Messages
         global $wpdb;
         $table = self::outbox_table_name();
         if (current_user_can('manage_options')) {
-            return $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table} WHERE id=%d", $id));
+            return $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE id=%d", $table, $id));
         }
         $where = self::owner_where('sender', get_current_user_id());
-        return $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table} WHERE id=%d AND {$where}", $id));
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
+        return $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE id=%d AND {$where}", $table, $id));
     }
 
     private static function render_message($message): void

@@ -77,10 +77,11 @@ final class CM_FIDO_Packet_NTS
         $filter = $attention && get_option('cm_fido_packet_nts_ops_schema') === '1'
             ? ' AND ' . CM_FIDO_Packet_NTS_Operations::activeAlertCondition() : '';
         return (array) $wpdb->get_results($wpdb->prepare(
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The optional attention condition is fixed SQL from activeAlertCondition.
             "SELECT t.*,q.state AS relay_state,q.state_detail AS relay_detail,q.route_peer,q.sent_at
-             FROM {$traffic} t LEFT JOIN {$queue} q ON q.bid_key=t.bid_key AND q.message_type='T'
+             FROM %i t LEFT JOIN %i q ON q.bid_key=t.bid_key AND q.message_type='T'
              WHERE t.message_type='T' AND (%d=0 OR t.id=%d){$filter}
-             ORDER BY t.received_at DESC,t.id DESC LIMIT 100 OFFSET %d", $id, $id, $offset
+             ORDER BY t.received_at DESC,t.id DESC LIMIT 100 OFFSET %d", $traffic, $queue, $id, $id, $offset
         ));
     }
 
@@ -104,8 +105,8 @@ final class CM_FIDO_Packet_NTS
         }
         if ($serviceFor > 0) {
             $original = $wpdb->get_row($wpdb->prepare(
-                'SELECT raw_message FROM ' . CM_FIDO_Packet_Bulletins::deferred_table() . " WHERE id=%d AND message_type='T' FOR UPDATE",
-                $serviceFor
+                "SELECT raw_message FROM %i WHERE id=%d AND message_type='T' FOR UPDATE",
+                CM_FIDO_Packet_Bulletins::deferred_table(), $serviceFor
             ));
             $reference = $original ? CM_FIDO_Packet_NTS_Operations::preamble($original->raw_message) : [];
             $service = CM_FIDO_Packet_NTS_Operations::preamble($body);
@@ -151,10 +152,10 @@ final class CM_FIDO_Packet_NTS
         $traffic = CM_FIDO_Packet_Bulletins::deferred_table();
         $queue = CM_FIDO_Packet_Bulletins::outgoing_table();
         return $wpdb->query($wpdb->prepare(
-            "UPDATE {$traffic} t SET state=%s,recipient_user_id=%d,processed_at=%s
+            "UPDATE %i t SET state=%s,recipient_user_id=%d,processed_at=%s
              WHERE id=%d AND message_type='T' AND state=%s
-             AND NOT EXISTS (SELECT 1 FROM {$queue} q WHERE q.bid_key=t.bid_key AND q.message_type='T')",
-            $state, $actor, current_time('mysql', true), $id, $prior[$state]
+             AND NOT EXISTS (SELECT 1 FROM %i q WHERE q.bid_key=t.bid_key AND q.message_type='T')",
+            $traffic, $state, $actor, current_time('mysql', true), $id, $prior[$state], $queue
         )) === 1;
     }
 
@@ -167,7 +168,7 @@ final class CM_FIDO_Packet_NTS
             return false;
         }
         $row = $wpdb->get_row($wpdb->prepare(
-            "SELECT * FROM {$traffic} WHERE id=%d AND message_type='T' AND state='pending' FOR UPDATE", $id
+            "SELECT * FROM %i WHERE id=%d AND message_type='T' AND state='pending' FOR UPDATE", $traffic, $id
         ));
         $settings = get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
         $local = strtoupper((string) (($settings['bbs_appl_call'] ?? '') ?: ($settings['nodecall'] ?? '')));
@@ -266,10 +267,12 @@ final class CM_FIDO_Packet_NTS
         }
         check_admin_referer('cm_fido_nts_action');
         $id = absint($_POST['id'] ?? 0);
-        $operation = sanitize_key($_POST['operation'] ?? 'relay');
+        $operation = sanitize_key(wp_unslash($_POST['operation'] ?? 'relay'));
         if (in_array($operation, ['originate', 'service_draft'], true)) {
-            $result = self::originate(get_current_user_id(), trim((string) wp_unslash($_POST['address'] ?? '')),
-                trim((string) wp_unslash($_POST['subject'] ?? '')), (string) wp_unslash($_POST['body'] ?? ''), $operation === 'service_draft' ? $id : 0);
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- originate validates the routing address and formats the radiogram for transmission.
+            $result = self::originate(get_current_user_id(), trim(is_string($_POST['address'] ?? null) ? wp_unslash($_POST['address']) : ''),
+                // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- originate validates the routing address and formats the radiogram for transmission.
+                trim(is_string($_POST['subject'] ?? null) ? wp_unslash($_POST['subject']) : ''), (is_string($_POST['body'] ?? null) ? wp_unslash($_POST['body']) : ''), $operation === 'service_draft' ? $id : 0);
             if (is_wp_error($result)) {
                 wp_die(esc_html($result->get_error_message()), '', ['response' => 400, 'back_link' => true]);
             }
@@ -277,6 +280,7 @@ final class CM_FIDO_Packet_NTS
         } elseif (in_array($operation, ['handoff', 'cancel', 'attempt', 'filing', 'service_sent', 'delivered', 'undeliverable'], true)) {
             $fields = [];
             foreach (['occurred', 'note', 'station', 'mode', 'net'] as $field) {
+                // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The operations handler validates each field according to its type.
                 $fields[$field] = isset($_POST[$field]) && is_string($_POST[$field]) ? wp_unslash($_POST[$field]) : '';
             }
             $ok = CM_FIDO_Packet_NTS_Operations::save($id, get_current_user_id(), $operation, $fields);
@@ -292,11 +296,16 @@ final class CM_FIDO_Packet_NTS
         if (!current_user_can('manage_options')) {
             return;
         }
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This URL parameter only selects the read-only traffic view or its status notice.
         $id = absint($_GET['traffic'] ?? 0);
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This URL parameter only selects the read-only traffic view or its status notice.
         $filterAlerts = !$id && !empty($_GET['attention']);
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This URL parameter only selects the read-only traffic view or its status notice.
         $page = $id ? 0 : min(1000000, absint($_GET['nts_page'] ?? 0));
         echo '<div class="wrap"><h1>NTS Traffic</h1>';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This URL parameter only selects the read-only traffic view or its status notice.
         if (isset($_GET['queued'])) {
+            // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This URL parameter only selects the read-only traffic view or its status notice.
             echo '<p>' . (absint($_GET['queued']) ? 'Traffic updated.' : 'Could not update this traffic. Check the routing address, message, and current state.') . '</p>';
         }
         if (!$id) {

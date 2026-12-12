@@ -105,8 +105,8 @@ final class CM_FIDO_Nodelist
         }
         $canonical = sprintf('%d:%d/%d', (int) $matches[1], (int) $matches[2], (int) $matches[3]);
         $row = $wpdb->get_row($wpdb->prepare(
-            'SELECT * FROM ' . self::table_name() . ' WHERE address = %s ORDER BY entry_type = %s DESC LIMIT 1',
-            $canonical,
+            'SELECT * FROM %i WHERE address = %s ORDER BY entry_type = %s DESC LIMIT 1',
+            self::table_name(), $canonical,
             'node'
         ), ARRAY_A);
         return is_array($row) ? $row : null;
@@ -142,8 +142,8 @@ final class CM_FIDO_Nodelist
 
         $table = self::table_name();
         $entry = $wpdb->get_row($wpdb->prepare(
-            "SELECT id,entry_type,status FROM {$table} WHERE zone=%d AND net=%d AND node=%d ORDER BY entry_type='node' DESC,id DESC LIMIT 1",
-            $zone,
+            "SELECT id,entry_type,status FROM %i WHERE zone=%d AND net=%d AND node=%d ORDER BY entry_type='node' DESC,id DESC LIMIT 1",
+            $table, $zone,
             $net,
             $node
         ), ARRAY_A);
@@ -154,8 +154,8 @@ final class CM_FIDO_Nodelist
         $candidates = [];
         if ((string) $entry['entry_type'] === 'node') {
             $hub = $wpdb->get_var($wpdb->prepare(
-                "SELECT node FROM {$table} WHERE zone=%d AND net=%d AND entry_type=%s AND id<%d ORDER BY id DESC LIMIT 1",
-                $zone,
+                "SELECT node FROM %i WHERE zone=%d AND net=%d AND entry_type=%s AND id<%d ORDER BY id DESC LIMIT 1",
+                $table, $zone,
                 $net,
                 'hub',
                 (int) $entry['id']
@@ -169,8 +169,8 @@ final class CM_FIDO_Nodelist
         }
 
         $host = $wpdb->get_var($wpdb->prepare(
-            "SELECT node FROM {$table} WHERE zone=%d AND net=%d AND entry_type=%s ORDER BY id ASC LIMIT 1",
-            $zone,
+            "SELECT node FROM %i WHERE zone=%d AND net=%d AND entry_type=%s ORDER BY id ASC LIMIT 1",
+            $table, $zone,
             $net,
             'host'
         ));
@@ -429,7 +429,7 @@ final class CM_FIDO_Nodelist
         if ($weekly_day > 6) {
             $weekly_day = 5;
         }
-        $enabled = ($_POST['enabled'] ?? '') === '1' ? 1 : 0;
+        $enabled = sanitize_key(wp_unslash($_POST['enabled'] ?? '')) === '1' ? 1 : 0;
         update_option(self::CONFIG_OPTION_NAME, [
             'enabled' => $enabled,
             'frequency' => $frequency,
@@ -449,8 +449,10 @@ final class CM_FIDO_Nodelist
         }
         $result = self::update_directory();
         if (is_wp_error($result)) {
+            // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Record operational nodelist updates for the site administrator.
             error_log('[cm_fido] Nodelist update failed: ' . $result->get_error_message());
         } elseif (!empty($result['changed'])) {
+            // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Record operational nodelist updates for the site administrator.
             error_log(sprintf(
                 '[cm_fido] Nodelist updated: edition=%s entries=%d updated_at=%s',
                 $result['edition'],
@@ -468,6 +470,7 @@ final class CM_FIDO_Nodelist
         $result = self::update_directory();
         if (is_wp_error($result)) {
             $message = $result->get_error_message();
+            // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Record operational nodelist updates for the site administrator.
             error_log('[cm_fido] Manual nodelist update failed: ' . $message);
             self::set_notice('error', [$message]);
         } else {
@@ -481,6 +484,7 @@ final class CM_FIDO_Nodelist
                 : __('The downloaded nodelist matches the copy already stored; no database changes were needed.', 'cm-fido');
             self::set_notice('success', [$message]);
             if (!empty($result['changed'])) {
+                // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Record operational nodelist updates for the site administrator.
                 error_log(sprintf(
                     '[cm_fido] Nodelist updated manually: edition=%s entries=%d updated_at=%s',
                     $result['edition'],
@@ -748,7 +752,7 @@ final class CM_FIDO_Nodelist
         global $wpdb;
         $table = self::table_name();
         $wpdb->query('START TRANSACTION');
-        if ($wpdb->query("DELETE FROM {$table}") === false) {
+        if ($wpdb->query($wpdb->prepare('DELETE FROM %i', $table)) === false) {
             $wpdb->query('ROLLBACK');
             return new WP_Error('nodelist_table_clear_failed', __('Could not clear the existing nodelist table; no update was applied.', 'cm-fido'));
         }
@@ -809,7 +813,7 @@ final class CM_FIDO_Nodelist
 
         $table = self::table_name();
         $table_exists = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $table)) === $table;
-        $entry_count = $table_exists ? (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table}") : 0;
+        $entry_count = $table_exists ? (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i', $table)) : 0;
         $config = self::config();
         ?>
         <p><?php echo esc_html__('The full distribution nodelist is downloaded, CRC-checked, parsed, and stored in its own indexed database table. It is separate from remote-node credentials and passwords.', 'cm-fido'); ?></p>

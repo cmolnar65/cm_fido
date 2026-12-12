@@ -61,6 +61,7 @@ final class CM_FIDO_KISS_Port_Status
     public static function heardRows(int $port, string $pattern = '*', int $limit = 128): array
     {
         $path = CM_FIDO_KISS_Port_Settings::stateDirectory() . '/mheard-port-' . $port . '.jsonl';
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Read only the bounded tail of the local worker status log.
         $file = @fopen($path, 'rb');
         if ($file === false) {
             return [];
@@ -68,7 +69,9 @@ final class CM_FIDO_KISS_Port_Status
         $stat = fstat($file);
         $size = (int) ($stat['size'] ?? 0);
         $offset = max(0, $size - 1048576);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- Read only the bounded tail of the local worker status log.
         $tail = $size > 0 && fseek($file, $offset) === 0 ? fread($file, $size - $offset) : false;
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Read only the bounded tail of the local worker status log.
         fclose($file);
         if (!is_string($tail)) {
             return [];
