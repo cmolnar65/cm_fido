@@ -29,7 +29,13 @@ try {
     $_SERVER['SERVER_PORT'] = '443';
     $_SERVER['HTTPS'] = 'on';
     define('WP_USE_THEMES', false);
-    require rtrim($root, '/') . '/wp-load.php';
+    require_once __DIR__ . '/wordpress-bootstrap-guard.php';
+    $finishBootstrap = cm_fido_guard_wordpress_bootstrap();
+    try {
+        require rtrim($root, '/') . '/wp-load.php';
+    } finally {
+        $finishBootstrap();
+    }
     if (!class_exists('CM_FIDO_NNTP_Settings')) {
         throw new RuntimeException('Fido For WordPress is unavailable.');
     }

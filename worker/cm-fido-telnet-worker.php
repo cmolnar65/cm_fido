@@ -21,7 +21,13 @@ function cm_fido_telnet_load_wordpress(string $path, string $serverName): void
     $_SERVER['REQUEST_URI'] = '/';
     $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
     $_SERVER['HTTPS'] = 'on';
-    require_once $root . '/wp-load.php';
+    require_once __DIR__ . '/wordpress-bootstrap-guard.php';
+    $finishBootstrap = cm_fido_guard_wordpress_bootstrap();
+    try {
+        require_once $root . '/wp-load.php';
+    } finally {
+        $finishBootstrap();
+    }
 }
 
 function cm_fido_telnet_log(bool $enabled, string $event, int $id = 0, ?string $terminalType = null): void

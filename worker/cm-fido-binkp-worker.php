@@ -214,7 +214,13 @@ function cm_fido_binkp_load_system(array $options): array
         $_SERVER['REQUEST_URI'] = '/';
         $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
         $_SERVER['HTTPS'] = 'on';
-        require_once $wp_root . DIRECTORY_SEPARATOR . 'wp-load.php';
+        require_once __DIR__ . '/wordpress-bootstrap-guard.php';
+        $finishBootstrap = cm_fido_guard_wordpress_bootstrap();
+        try {
+            require_once $wp_root . DIRECTORY_SEPARATOR . 'wp-load.php';
+        } finally {
+            $finishBootstrap();
+        }
     }
     if (!function_exists('get_option')) {
         cm_fido_binkp_fail('WordPress did not load its Options API.');

@@ -150,7 +150,13 @@ function cm_fido_axip_load_wordpress(?string $requested, string $server_name): s
         $_SERVER['REQUEST_URI'] = '/';
         $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
         $_SERVER['HTTPS'] = 'on';
-        require_once $root . DIRECTORY_SEPARATOR . 'wp-load.php';
+        require_once __DIR__ . '/wordpress-bootstrap-guard.php';
+        $finishBootstrap = cm_fido_guard_wordpress_bootstrap();
+        try {
+            require_once $root . DIRECTORY_SEPARATOR . 'wp-load.php';
+        } finally {
+            $finishBootstrap();
+        }
     } else {
         $root = defined('ABSPATH') ? (string) ABSPATH : (getcwd() ?: '.');
     }

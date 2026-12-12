@@ -110,7 +110,13 @@ function cm_fido_kiss_run(array $options): void
     $_SERVER['REQUEST_URI'] = '/';
     $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
     $_SERVER['HTTPS'] = 'on';
-    require_once $root . '/wp-load.php';
+    require_once __DIR__ . '/wordpress-bootstrap-guard.php';
+    $finishBootstrap = cm_fido_guard_wordpress_bootstrap();
+    try {
+        require_once $root . '/wp-load.php';
+    } finally {
+        $finishBootstrap();
+    }
 
     if (!class_exists('CM_FIDO_KISS_Port_Settings')) {
         throw new RuntimeException('Activate Fido For WordPress before starting the KISS worker.');

@@ -224,6 +224,34 @@ sudo tail -n 30 /var/lib/cm-fido/handshakes.jsonl
 sudo tail -n 30 /var/lib/cm-fido-packet/axip.jsonl
 ```
 
+### Order workers after the local database
+
+The AX/IP, BinkP, KISS, NNTP, and Telnet templates order startup after local
+MariaDB or MySQL when systemd starts or restarts them together. If those
+workers have existing installed unit files, add the ordering as a drop-in.
+For a local MariaDB host, first review the active units and their drop-ins
+with `systemctl cat` and verify that `ExecStart` points to the deployed plugin.
+Then apply the ordering to the installed workers:
+
+```bash
+for worker in axip binkp kiss nntp telnet; do
+    unit="cm-fido-${worker}.service"
+    [ "$(systemctl show "$unit" -p LoadState --value)" = loaded ] || continue
+    directory="/etc/systemd/system/${unit}.d"
+    sudo install -d -m 0755 "$directory"
+    printf '[Unit]\nAfter=mariadb.service\n' |
+        sudo tee "$directory/20-fido-database-order.conf" >/dev/null
+done
+sudo systemctl daemon-reload
+```
+
+Use `mysql.service` in the drop-in if that is your local database unit.
+The reload applies the ordering for future jobs without restarting services.
+Deploy the updated plugin files too. A failed WordPress startup now returns
+a failure status so `Restart=on-failure` can retry after a temporary database
+outage. Intentional exits after a successful WordPress load keep their
+existing status.
+
 ## 5. Restart services after configuration changes
 
 Save the settings in WordPress first. Restart only the installed services that use the changed settings.
