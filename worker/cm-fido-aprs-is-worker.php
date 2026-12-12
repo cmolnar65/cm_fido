@@ -7,6 +7,7 @@ if (PHP_SAPI !== 'cli') {
 }
 require_once __DIR__ . '/class-cm-fido-aprs-receiver.php';
 require_once __DIR__ . '/class-cm-fido-aprs-igate.php';
+require_once __DIR__ . '/class-cm-fido-aprs-weather.php';
 
 $options = getopt('', ['wp-path:', 'help']);
 if (isset($options['help'])) {
@@ -54,6 +55,7 @@ $login = 'user ' . $call . ' pass ' . $pass . ' vers CMFido 0.2'
 $beacon = CM_FIDO_APRS_Transmit::internetBeacon($call, $settings);
 $beaconInterval = min(1440, max(5, (int) $settings['is_beacon_interval'])) * 60;
 $nextBeacon = 0;
+$weather = new CM_FIDO_APRS_Weather($call, $settings, []);
 
 while (true) {
     $status('Connecting');
@@ -135,6 +137,13 @@ while (true) {
             fwrite(STDERR, wp_json_encode(['event' => 'aprs_is_station_beacon_sent', 'callsign' => $call]) . "\n");
         }
         if ($verified) {
+            $report = $weather->internetBeacon($now);
+            if ($report !== null) {
+                if (@fwrite($socket, $report) !== strlen($report)) {
+                    break;
+                }
+                fwrite(STDERR, wp_json_encode(['event' => 'aprs_is_weather_sent', 'callsign' => $call]) . "\n");
+            }
             $gateway->tickInternet($now, static function (array $packet) use ($socket, $call, &$connected): void {
                 $path = implode(',', $packet['digipeaters']);
                 $line = $packet['source'] . '>' . $packet['destination'] . ($path === '' ? '' : ',' . $path)

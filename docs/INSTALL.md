@@ -1023,6 +1023,17 @@ interval. RF beaconing and RF gateway ports are optional for this feature.
 The service journal records `aprs_is_station_beacon_sent` after a socket
 write. Check the station's raw packets on APRS-IS to verify delivery.
 
+To publish weather directly to APRS-IS, configure the local weather text file
+and its coordinates under **Weather transmission**, then select **Send station
+weather to APRS-IS** and set its own interval (5–1440 minutes, default 30).
+Save and restart `cm-fido-aprs-is.service`. The feature is off by default
+and runs in the background after a verified login. RF weather transmission,
+RF gateway ports, and the APRS-IS position beacon are optional. The worker
+uses the file modification time as the report time and skips missing,
+malformed, or stale weather. A file is stale after three APRS-IS weather
+intervals. Preserve its modification time if you sync it from another host.
+The service journal records `aprs_is_weather_sent` after a socket write.
+
 Enable either direction independently and select KISS channels attached
 to RF under both **Receive ports** and the desired gateway direction.
 Listen-only KISS channels support RF-to-IS. IS-to-RF only sends addressed

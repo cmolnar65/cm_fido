@@ -113,6 +113,17 @@ try {
         'LinBPQ weather file produces a timestamped APRS beacon at the configured position');
     expect($weather->frame(4, 240, $now + 299) === null, 'the beacon interval limits transmission');
     expect($weather->frame(4, 240, $now + 901) === null, 'stale data does not produce a weather beacon');
+    expect($weather->internetBeacon($now) === null, 'existing settings leave APRS-IS weather off');
+    $internetSettings = ['is_weather_enabled' => 1, 'is_weather_interval' => 10] + $settings;
+    $internetWeather = new CM_FIDO_APRS_Weather('KO4YAW-11', $internetSettings, []);
+    $reading = '297/007g013t033h20b10140L189';
+    file_put_contents($file, "Dec 12 2026 21:44\n" . $reading . "\n");
+    touch($file, $now - 60);
+    $expected = 'KO4YAW-11>APRS,TCPIP*:@' . gmdate('dHi', $now - 60) . 'z3945.00N/10507.50W_' . $reading . "\r\n";
+    expect($internetWeather->internetBeacon($now) === $expected, 'APRS-IS weather preserves the supplied LinBPQ reading and mtime without RF ports');
+    expect($internetWeather->internetBeacon($now + 599) === null
+        && $internetWeather->internetBeacon($now + 600) === $expected, 'APRS-IS weather honors its own interval');
+    expect($internetWeather->internetBeacon($now + 1800) === null, 'APRS-IS skips stale weather');
     file_put_contents($file, "TempIn 23\nTempEx 18\nWindHi 7\nWindAv 3\nWindDr 200\nBarmPs 30167\nHumdEx 100\nRnFall 0.25\nDailyRnFall 0.10\n");
     touch($file, $now);
     $weather = new CM_FIDO_APRS_Weather('KO4YAW', $settings, [4, 5]);
@@ -125,6 +136,8 @@ try {
     file_put_contents($file, "Not a weather reading\n");
     $weather = new CM_FIDO_APRS_Weather('KO4YAW', $settings, [4]);
     expect($weather->frame(4, 240, $now) === null, 'malformed files do not produce RF data');
+    $internetWeather = new CM_FIDO_APRS_Weather('KO4YAW-11', $internetSettings, []);
+    expect($internetWeather->internetBeacon($now) === null, 'malformed files do not produce APRS-IS weather');
 } finally {
     unlink($file);
 }

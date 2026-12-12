@@ -9,6 +9,7 @@ final class CM_FIDO_APRS_Weather
 {
     private const MAX_FILE = 4096;
     private array $due = [];
+    private int $internetDue = 0;
 
     public function __construct(private string $source, private array $settings, private array $ports)
     {
@@ -30,6 +31,24 @@ final class CM_FIDO_APRS_Weather
         }
         $interval = min(1440, max(5, (int) $this->settings['weather_interval'])) * 60;
         $this->due[$port] = $now + $interval;
+        $payload = $this->readPayload($now, $interval);
+        return $payload === null ? null : CM_FIDO_APRS_Transmit::frame($this->source, $payload, $limit);
+    }
+
+    public function internetBeacon(int $now): ?string
+    {
+        if (empty($this->settings['is_weather_enabled']) || $now < $this->internetDue
+            || $this->source === '' || CM_FIDO_APRS_Transmit::call($this->source) !== $this->source) {
+            return null;
+        }
+        $interval = min(1440, max(5, (int) ($this->settings['is_weather_interval'] ?? 30))) * 60;
+        $this->internetDue = $now + $interval;
+        $payload = $this->readPayload($now, $interval);
+        return $payload === null ? null : $this->source . '>APRS,TCPIP*:' . $payload . "\r\n";
+    }
+
+    private function readPayload(int $now, int $interval): ?string
+    {
         $path = (string) $this->settings['weather_file'];
         clearstatcache(true, $path);
         if (!str_starts_with($path, '/') || !is_file($path)) {
@@ -59,12 +78,8 @@ final class CM_FIDO_APRS_Weather
             return null;
         }
         $payload = '@' . gmdate('dHi', $stat['mtime']) . 'z' . $lat . '/' . $lon . '_' . $body;
-        $frame = CM_FIDO_APRS_Transmit::frame($this->source, $payload, $limit);
-        if ($frame === null) {
-            return null;
-        }
-        $decoded = CM_FIDO_APRS_Decoder::decode(cm_fido_ax25_inspect_frame($frame));
-        return ($decoded['type'] ?? '') === 'weather' ? $frame : null;
+        $decoded = CM_FIDO_APRS_Decoder::payload('APRS', $payload);
+        return ($decoded['type'] ?? '') === 'weather' ? $payload : null;
     }
 
     private static function weather_body(string $file): ?string

@@ -276,8 +276,9 @@ final class CM_FIDO_APRS
         if ($interval === false || ($file !== '' && (!str_starts_with($file, '/') || strlen($file) > 512 || preg_match('/[\x00-\x1f\x7f]/', $file)))
             || ($lat !== '' && (!is_numeric($lat) || abs((float) $lat) > 90))
             || ($lon !== '' && (!is_numeric($lon) || abs((float) $lon) > 180))
-            || ($weatherEnabled && ($file === '' || $lat === '' || $lon === '' || !$ports))) {
-            add_settings_error(self::OPTION_NAME, 'bad_weather', __('Weather transmission requires an absolute local file path, valid decimal coordinates, a selected transmit port, and a 5–1440 minute interval.', 'cm-fido'));
+            || (($weatherEnabled || !empty($input['is_weather_enabled'])) && ($file === '' || $lat === '' || $lon === ''))
+            || ($weatherEnabled && !$ports)) {
+            add_settings_error(self::OPTION_NAME, 'bad_weather', __('Weather transmission requires an absolute local file path, valid decimal coordinates, and a 5–1440 minute interval. RF weather transmission also requires a transmit port.', 'cm-fido'));
             return $saved;
         }
         $transmit = CM_FIDO_APRS_TX_Settings::sanitize($input, self::ports());
@@ -287,7 +288,7 @@ final class CM_FIDO_APRS
         }
         $gateway = CM_FIDO_APRS_Gateway::sanitize($input, self::ports());
         if ($gateway === null) {
-            add_settings_error(self::OPTION_NAME, 'bad_gateway', __('Check the APRS-IS host, TCP port, filter, and 5–1440 minute beacon interval.', 'cm-fido'));
+            add_settings_error(self::OPTION_NAME, 'bad_gateway', __('Check the APRS-IS host, TCP port, filter, and 5–1440 minute beacon and weather intervals.', 'cm-fido'));
             return $saved;
         }
         if ($gateway['is_beacon_enabled'] && ($transmit['beacon_latitude'] === '' || $transmit['beacon_longitude'] === '')) {

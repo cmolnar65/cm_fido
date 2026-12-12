@@ -53,6 +53,12 @@ check($beaconSettings['is_beacon_enabled'] === 1 && $beaconSettings['is_beacon_i
     && CM_FIDO_APRS_Gateway::sanitize(['is_beacon_interval' => '4'], []) === null
     && CM_FIDO_APRS_Gateway::sanitize(['is_beacon_interval' => '1441'], []) === null,
     'Internet beacon saves independently and validates its interval');
+$weatherSettings = CM_FIDO_APRS_Gateway::sanitize(['is_weather_enabled' => '1', 'is_weather_interval' => '15'], []);
+check($settings['is_weather_enabled'] === 0 && $settings['is_weather_interval'] === 30
+    && $weatherSettings['is_weather_enabled'] === 1 && $weatherSettings['is_weather_interval'] === 15
+    && $weatherSettings['is_beacon_enabled'] === 0
+    && CM_FIDO_APRS_Gateway::sanitize(['is_weather_interval' => '1441'], []) === null,
+    'APRS-IS weather has its own opt-in setting and validated interval');
 check(CM_FIDO_APRS_Mail_Notice::target('K1ABC-9', '0') === 'K1ABC'
     && CM_FIDO_APRS_Mail_Notice::target('K1ABC-9', '') === 'K1ABC-9'
     && CM_FIDO_APRS_Mail_Notice::target('K1ABC-9', '15') === 'K1ABC-15'
