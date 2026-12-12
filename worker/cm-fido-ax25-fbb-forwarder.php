@@ -951,8 +951,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
         $peer = strtoupper((string) $route['callsign']);
         $table = CM_FIDO_Packet_Bulletins::outgoing_table();
         $traffic = $wpdb->get_results($wpdb->prepare(
-            "SELECT * FROM {$table} WHERE route_peer=%s AND message_type='T' AND state='ready_route'
-             ORDER BY created_at,id LIMIT 50", $peer
+            "SELECT * FROM %i WHERE route_peer=%s AND message_type='T' AND state='ready_route'
+             ORDER BY created_at,id LIMIT 50", $table, $peer
         ));
         $ranks = [];
         foreach ((array) $traffic as $row) {
@@ -1000,12 +1000,14 @@ final class CM_FIDO_AX25_FBB_Forwarder
         // Keep this a superset of the existing selector, including per-peer
         // bulletin deliveries. Authorization, routing and claims run there.
         $rows = $wpdb->get_col($wpdb->prepare(
-            "SELECT route_peer FROM {$outgoing}
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- The generated IN placeholders match the bound callsign values.
+            "SELECT route_peer FROM %i
              WHERE route_peer IN ({$placeholders}) AND state='ready_route' AND message_type IN ('P','T')
              UNION
-             SELECT route_peer FROM {$deliveries}
+             SELECT route_peer FROM %i
              WHERE route_peer IN ({$placeholders}) AND state='ready_route'",
-            array_merge($calls, $calls)
+            array_merge([$outgoing], $calls, [$deliveries], $calls)
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
         ));
         if (!is_array($rows) || $wpdb->last_error !== '') {
             if (!$this->queueBatchErrorLogged) {
@@ -1029,25 +1031,23 @@ final class CM_FIDO_AX25_FBB_Forwarder
         $profiles = $wpdb->prefix . 'cm_fido_packet_users';
         $types = (string) ($route['script_types'] ?? 'BPTR');
         $personal = strpos($types, 'P') === false ? [] : $wpdb->get_results($wpdb->prepare(
-            "SELECT q.* FROM {$table} q LEFT JOIN {$profiles} p ON p.user_id=q.from_user_id
+            "SELECT q.* FROM %i q LEFT JOIN %i p ON p.user_id=q.from_user_id
              WHERE q.route_peer=%s AND q.message_type='P' AND q.state='ready_route'
                AND ((q.from_user_id=0 AND q.area_tag='SYSTEM-NONDELIVERY')
                     OR (q.from_user_id=0 AND (q.area_tag='SYSTEM-WP-TRANSIT' OR q.area_tag LIKE %s))
                     OR (p.approval_status='approved' AND p.callsign=q.from_callsign AND p.permit_email=1))
              ORDER BY q.created_at,q.id LIMIT 50",
-            $peer,
-            'SYSTEM-WP:%'
+            $table, $profiles, $peer, 'SYSTEM-WP:%'
         ));
         $bulletins = strpos($types, 'B') === false || !empty($route['personal_only']) || empty($route['bulletin_routes']) ? [] : $wpdb->get_results($wpdb->prepare(
-            "SELECT q.*,d.route_peer AS delivery_peer FROM {$deliveries} d
-             INNER JOIN {$table} q ON q.id=d.outgoing_id
-             LEFT JOIN {$profiles} p ON p.user_id=q.from_user_id
+            "SELECT q.*,d.route_peer AS delivery_peer FROM %i d
+             INNER JOIN %i q ON q.id=d.outgoing_id
+             LEFT JOIN %i p ON p.user_id=q.from_user_id
              WHERE d.route_peer=%s AND d.state='ready_route' AND q.message_type='B' AND q.state='ready_route'
                AND ((q.from_user_id=0 AND %d=1)
                    OR (q.from_user_id<>0 AND p.approval_status='approved' AND p.callsign=q.from_callsign AND p.allow_sending_bulls=1))
              ORDER BY q.created_at,q.id LIMIT 50",
-            $peer,
-            !empty($route['forward_received_bulletins']) ? 1 : 0
+            $deliveries, $table, $profiles, $peer, !empty($route['forward_received_bulletins']) ? 1 : 0
         ));
         $traffic = strpos($types, 'T') === false ? null : $this->nextTraffic($route, $configuredRoutes, $transportPeer, false);
         if ($traffic && CM_FIDO_Packet_NTS::precedence((string) $traffic->raw_message) >= 4) {

@@ -40,21 +40,21 @@ final class CM_FIDO_APRS_Mail_Notice
         global $wpdb;
         $queue = CM_FIDO_APRS_Gateway::table('gateway_queue');
         // Also runs on stations that enable notices without installing the APRS-IS worker.
-        $wpdb->query($wpdb->prepare("DELETE FROM {$queue} WHERE port=0 AND expires<=%d LIMIT 500", $now));
+        $wpdb->query($wpdb->prepare("DELETE FROM %i WHERE port=0 AND expires<=%d LIMIT 500", $queue, $now));
         $mail = CM_FIDO_Packet_Bulletins::deferred_table();
         $profiles = $wpdb->prefix . 'cm_fido_packet_users';
         $row = $wpdb->get_row($wpdb->prepare(
             "SELECT m.id,p.callsign,p.aprs_mail_for_ssid,SHA2(CONCAT('mail:',m.id),256) AS notice_key
-             FROM {$mail} m JOIN {$profiles} p ON p.user_id=m.recipient_user_id
+             FROM %i m JOIN %i p ON p.user_id=m.recipient_user_id
              WHERE m.received_at >= %s AND m.message_type='P' AND m.recipient_status='approved'
                AND p.approval_status='approved' AND p.excluded=0 AND p.permit_email=1 AND p.send_aprs_mail_for_ssid=1
                AND p.callsign=m.recipient_callsign
                AND (p.aprs_mail_for_ssid='' OR p.aprs_mail_for_ssid REGEXP '^([0-9]|1[0-5])$')
-               AND NOT EXISTS (SELECT 1 FROM {$wpdb->usermeta} s WHERE s.user_id=m.recipient_user_id
+               AND NOT EXISTS (SELECT 1 FROM %i s WHERE s.user_id=m.recipient_user_id
                    AND s.meta_key IN (CONCAT('_cm_fido_personal_read_',m.id),CONCAT('_cm_fido_personal_deleted_',m.id)))
-               AND NOT EXISTS (SELECT 1 FROM {$queue} q WHERE q.packet_key=SHA2(CONCAT('mail:',m.id),256))
+               AND NOT EXISTS (SELECT 1 FROM %i q WHERE q.packet_key=SHA2(CONCAT('mail:',m.id),256))
              ORDER BY m.received_at,m.id LIMIT 1",
-            gmdate('Y-m-d H:i:s', $now - 300)
+            $mail, $profiles, gmdate('Y-m-d H:i:s', $now - 300), $wpdb->usermeta, $queue
         ));
         if (!$row) {
             return false;
@@ -63,8 +63,8 @@ final class CM_FIDO_APRS_Mail_Notice
         $frame = $target === '' ? null : CM_FIDO_APRS_Transmit::frame($this->source,
             CM_FIDO_APRS_Messages::payload($target, 'New packet mail at ' . $this->source), $limit);
         if ($frame === null || $wpdb->query($wpdb->prepare(
-            "INSERT IGNORE INTO {$queue} (packet_key,port,packet,expires,claimed) VALUES (%s,0,'',%d,1)",
-            $row->notice_key, $now + 600
+            "INSERT IGNORE INTO %i (packet_key,port,packet,expires,claimed) VALUES (%s,0,'',%d,1)",
+            $queue, $row->notice_key, $now + 600
         )) !== 1) {
             return false;
         }

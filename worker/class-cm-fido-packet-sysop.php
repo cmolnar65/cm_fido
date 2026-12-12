@@ -15,6 +15,7 @@ final class CM_FIDO_Packet_Sysop
     private static function read(string $key)
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or update shared controls and queue state directly across independent worker processes.
         $value = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name=%s", $key));
         return $value === null ? null : maybe_unserialize($value);
     }
@@ -24,11 +25,13 @@ final class CM_FIDO_Packet_Sysop
         global $wpdb;
         $serialized = maybe_serialize($value);
         if ($once) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or update shared controls and queue state directly across independent worker processes.
             return $wpdb->query($wpdb->prepare(
                 "INSERT IGNORE INTO %i (option_name,option_value,autoload) VALUES (%s,%s,'no')",
                 $wpdb->options, $key, $serialized
             )) === 1;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or update shared controls and queue state directly across independent worker processes.
         return $wpdb->query($wpdb->prepare(
             "INSERT INTO %i (option_name,option_value,autoload) VALUES (%s,%s,'no')
              ON DUPLICATE KEY UPDATE option_value=VALUES(option_value)",
@@ -46,6 +49,7 @@ final class CM_FIDO_Packet_Sysop
     {
         global $wpdb;
         self::write(self::NODE_RESULT, ['message' => $message, 'time' => $time]);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or update shared controls and queue state directly across independent worker processes.
         $wpdb->query($wpdb->prepare(
             "DELETE FROM {$wpdb->options} WHERE option_name=%s AND option_value=%s",
             self::NODE_REQUEST, maybe_serialize($request)
@@ -61,6 +65,7 @@ final class CM_FIDO_Packet_Sysop
     public static function beginAxipRestart(array $request, int $time): bool
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or update shared controls and queue state directly across independent worker processes.
         if ($wpdb->query('START TRANSACTION') === false) {
             return false;
         }
@@ -68,10 +73,12 @@ final class CM_FIDO_Packet_Sysop
             'message' => 'AX/IP worker restart requested. Waiting for the new listener.',
             'time' => $time, 'restart_pid' => getmypid(), 'user' => (int) $request['user'],
         ]);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or update shared controls and queue state directly across independent worker processes.
         $removed = $saved ? $wpdb->query($wpdb->prepare(
             "DELETE FROM {$wpdb->options} WHERE option_name=%s AND option_value=%s",
             self::NODE_REQUEST, maybe_serialize($request)
         )) : false;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or update shared controls and queue state directly across independent worker processes.
         if ($removed !== 1 || $wpdb->query('COMMIT') === false) {
             $wpdb->query('ROLLBACK');
             return false;
@@ -90,6 +97,7 @@ final class CM_FIDO_Packet_Sysop
             'message' => 'AX/IP worker restarted and loaded the saved Port 1 configuration.',
             'time' => $time, 'user' => (int) ($previous['user'] ?? 0),
         ];
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or update shared controls and queue state directly across independent worker processes.
         return $wpdb->query($wpdb->prepare(
             "UPDATE {$wpdb->options} SET option_value=%s WHERE option_name=%s AND option_value=%s",
             maybe_serialize($result), self::NODE_RESULT, maybe_serialize($previous)
@@ -264,6 +272,7 @@ final class CM_FIDO_Packet_Sysop
         global $wpdb;
         $outgoing = CM_FIDO_Packet_Bulletins::outgoing_table();
         $deliveries = CM_FIDO_Packet_Bulletins::bulletin_deliveries_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or update shared controls and queue state directly across independent worker processes.
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT route_peer,state,SUM(total) AS total FROM (
                 SELECT route_peer,state,COUNT(*) AS total FROM %i
@@ -327,6 +336,7 @@ final class CM_FIDO_Packet_Sysop
         }
         $number = (int) $parts[2];
         $table = CM_FIDO_Packet_Bulletins::areas_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or update shared controls and queue state directly across independent worker processes.
         $changed = $wpdb->query($wpdb->prepare(
             "UPDATE %i SET next_message_number=%d,updated_at=%s WHERE area_tag=%s AND enabled=1 AND next_message_number<%d",
             $table, $number, current_time('mysql', true), $tag, $number
@@ -338,6 +348,7 @@ final class CM_FIDO_Packet_Sysop
     {
         global $wpdb;
         $table = CM_FIDO_BPQ_Import::users_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or update shared controls and queue state directly across independent worker processes.
         $calls = $wpdb->get_col($wpdb->prepare(
             'SELECT callsign_key FROM %i WHERE approved=1 AND (COALESCE(source_flags,0) & 16385)=16384 ORDER BY callsign_key LIMIT 200',
             $table
@@ -357,6 +368,7 @@ final class CM_FIDO_Packet_Sysop
         $outgoing = CM_FIDO_Packet_Bulletins::outgoing_table();
         // Release held work for normal route evaluation. Leave in-flight,
         // completed, expired, and quarantined messages outside this operation.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or update shared controls and queue state directly across independent worker processes.
         if ($wpdb->query('START TRANSACTION') === false) {
             return 'Could not start the hold release.';
         }
@@ -364,23 +376,27 @@ final class CM_FIDO_Packet_Sysop
         $partners = 0;
         $now = current_time('mysql', true);
         foreach ($ids as $id) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or update shared controls and queue state directly across independent worker processes.
             $releasedMessages = $wpdb->query($wpdb->prepare(
                 "UPDATE %i SET state='awaiting_route',state_detail='',updated_at=%s
                  WHERE state='held' AND (%d=0 OR id=%d)",
                 $outgoing, $now, $id, $id
             ));
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or update shared controls and queue state directly across independent worker processes.
             $releasedPartners = $wpdb->query($wpdb->prepare(
                 "UPDATE %i SET state='deferred',state_detail='',claim_token='',updated_at=%s
                  WHERE state='held' AND (%d=0 OR outgoing_id=%d)",
                 $deliveries, $now, $id, $id
             ));
             if ($releasedMessages === false || $releasedPartners === false) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or update shared controls and queue state directly across independent worker processes.
                 $wpdb->query('ROLLBACK');
                 return 'Could not release all selected holds.';
             }
             $messages += $releasedMessages;
             $partners += $releasedPartners;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or update shared controls and queue state directly across independent worker processes.
         if ($wpdb->query('COMMIT') === false) {
             $wpdb->query('ROLLBACK');
             return 'Could not release all selected holds.';

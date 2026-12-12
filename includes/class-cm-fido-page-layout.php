@@ -15,9 +15,15 @@ final class CM_FIDO_Page_Layout
 
     public static function save_message_filter(string $list, string $area_url): void
     {
-        $selection = $_GET['cm_fido_messages'] ?? '';
         $key = self::filter_key($list);
-        if ($key === '' || ($selection !== 'unread' && $selection !== 'all')) {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Check for a filter request before verifying its nonce.
+        if ($key === '' || !isset($_GET['cm_fido_messages'])) {
+            return;
+        }
+        check_admin_referer('cm_fido_message_filter');
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Accept only the two exact filter values below.
+        $selection = wp_unslash($_GET['cm_fido_messages']);
+        if ($selection !== 'unread' && $selection !== 'all') {
             return;
         }
         if ($selection === 'unread') {
@@ -41,7 +47,7 @@ final class CM_FIDO_Page_Layout
         echo '<nav aria-label="' . esc_attr__('Message filter', 'cm-fido') . '">';
         foreach (['all' => __('Show All', 'cm-fido'), 'unread' => __('Show Unread', 'cm-fido')] as $view => $label) {
             $selected = ($view === 'unread') === $unread;
-            echo '<a class="cm-fido-mail-button' . ($selected ? ' cm-fido-mail-primary' : '') . '" href="' . esc_url(add_query_arg('cm_fido_messages', $view, $url)) . '"'
+            echo '<a class="cm-fido-mail-button' . ($selected ? ' cm-fido-mail-primary' : '') . '" href="' . esc_url(wp_nonce_url(add_query_arg('cm_fido_messages', $view, $url), 'cm_fido_message_filter')) . '"'
                 . ($selected ? ' aria-current="true"' : '') . '>' . esc_html($label) . '</a> ';
         }
         echo '</nav>';

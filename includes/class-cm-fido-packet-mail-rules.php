@@ -91,10 +91,13 @@ final class CM_FIDO_Packet_Mail_Rules
         $enabled = !empty($saved['enabled']);
         $from = $to = $route = $notice = $routing = '';
         $errors = [];
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Only preview and save are accepted and both require the form nonce.
         $operation = $_POST['cm_fido_rule_operation'] ?? '';
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Compare the server request method with an exact HTTP verb.
         if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && in_array($operation, ['preview', 'save'], true)) {
             check_admin_referer(self::NONCE);
-            $text = wp_unslash((string) ($_POST['cm_fido_mail_rule_text'] ?? ''));
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The rule parser validates the DSL and preserves line breaks.
+            $text = is_string($_POST['cm_fido_mail_rule_text'] ?? null) ? wp_unslash($_POST['cm_fido_mail_rule_text']) : '';
             $enabled = !empty($_POST['cm_fido_mail_rules_enabled']);
             [$rules, $errors] = self::parse($text);
             $from = strtoupper(trim(sanitize_text_field(wp_unslash((string) ($_POST['rule_from'] ?? '')))));

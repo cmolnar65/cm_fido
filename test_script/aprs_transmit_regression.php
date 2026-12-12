@@ -71,7 +71,19 @@ $wpdb = new class {
     public string $prefix = 'wp_';
     public array $queries = [];
     public ?object $row = null;
-    public function prepare(string $query, ...$args): array { return [$query, $args]; }
+    public function prepare(string $query, ...$args): array
+    {
+        $values = [];
+        $query = preg_replace_callback('/%[isd]/', static function (array $match) use (&$args, &$values): string {
+            $value = array_shift($args);
+            if ($match[0] === '%i') {
+                return (string) $value;
+            }
+            $values[] = $value;
+            return $match[0];
+        }, $query);
+        return [$query, $values];
+    }
     public function get_col($query): array { return $query[1][0] === 'KO4YAW' ? [7] : []; }
     public function get_var($query): int { return 0; }
     public function get_row($query): ?object

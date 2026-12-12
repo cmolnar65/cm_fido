@@ -95,7 +95,7 @@ final class CM_FIDO_ISP_Mail
         }
         $table = self::table();
         return (array) $wpdb->get_results($wpdb->prepare(
-            "SELECT recipient,subject,state,created_at FROM {$table} WHERE user_id=%d ORDER BY id DESC LIMIT 10", $user
+            "SELECT recipient,subject,state,created_at FROM %i WHERE user_id=%d ORDER BY id DESC LIMIT 10", $table, $user
         ));
     }
 
@@ -118,8 +118,8 @@ final class CM_FIDO_ISP_Mail
             return new WP_Error('isp_busy', __('The ISP queue is busy. Try again shortly.', 'cm-fido'));
         }
         try {
-            $count = $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$table} WHERE user_id=%d AND created_at >= %d",
-                $user, $now - HOUR_IN_SECONDS));
+            $count = $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE user_id=%d AND created_at >= %d",
+                $table, $user, $now - HOUR_IN_SECONDS));
             if ($count === null) {
                 return new WP_Error('isp_queue', __('Could not access the ISP mail queue.', 'cm-fido'));
             }
@@ -145,15 +145,14 @@ final class CM_FIDO_ISP_Mail
         $date = gmdate('d M y H:i:s') . ' UTC';
         $headers = "MID: {$bid}\r\nTO: {$recipient['callsign']}\r\nFROM: {$from}\r\nSUBJECT: {$subject}\r\nDATE: {$date}\r\nTYPE: PRIVATE";
         $result = $wpdb->query($wpdb->prepare(
-            "INSERT INTO {$table} (bid_key,message_type,from_field,to_field,subject,message_date,raw_headers,raw_message,
+            "INSERT INTO %i (bid_key,message_type,from_field,to_field,subject,message_date,raw_headers,raw_message,
               source_bbs,recipient_user_id,recipient_callsign,recipient_status,state,received_at,processed_at)
              VALUES (%s,'P',%s,%s,%s,%s,%s,%s,'ISP',%d,%s,'approved','delivered_local',%s,%s)
              ON DUPLICATE KEY UPDATE id=id",
-            $bid, strlen($from) <= 128 ? $from : 'ISP', $recipient['callsign'], $subject, $date, $headers,
-            $headers . "\r\n\r\n" . $body, $recipient['user_id'], $recipient['callsign'], $now, $now
+            $table, $bid, strlen($from) <= 128 ? $from : 'ISP', $recipient['callsign'], $subject, $date, $headers, $headers . "\r\n\r\n" . $body, $recipient['user_id'], $recipient['callsign'], $now, $now
         ));
         return $result !== false && (int) $wpdb->get_var($wpdb->prepare(
-            "SELECT recipient_user_id FROM {$table} WHERE bid_key=%s AND source_bbs='ISP' AND message_type='P'", $bid
+            "SELECT recipient_user_id FROM %i WHERE bid_key=%s AND source_bbs='ISP' AND message_type='P'", $table, $bid
         )) === (int) $recipient['user_id'];
     }
 }

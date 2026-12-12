@@ -109,7 +109,9 @@ final class CM_FIDO_Settings
     {
         global $pagenow;
 
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- This parameter selects a read-only view or administrative redirect.
         $page = isset($_GET['page']) && is_string($_GET['page']) ? wp_unslash($_GET['page']) : '';
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Compare the server request method with an exact HTTP verb.
         if ($pagenow !== 'options-general.php' || ($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET'
             || !current_user_can('manage_options') || !in_array($page, [
                 self::PAGE_SLUG,
@@ -122,6 +124,7 @@ final class CM_FIDO_Settings
             return;
         }
 
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This parameter selects a read-only view or administrative redirect.
         $args = map_deep(wp_unslash($_GET), 'sanitize_text_field');
         wp_safe_redirect(add_query_arg(urlencode_deep($args), admin_url('admin.php')));
         exit;
@@ -600,6 +603,7 @@ final class CM_FIDO_Settings
         }
         check_admin_referer('cm_fido_save_nodes');
 
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The handler validates each field before use.
         $submitted = isset($_POST['nodes']) && is_array($_POST['nodes']) ? wp_unslash($_POST['nodes']) : [];
         $messages = [];
         if (count($submitted) > 250) {
@@ -766,6 +770,7 @@ final class CM_FIDO_Settings
         }
         check_admin_referer('cm_fido_save_routes');
 
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The handler validates each field before use.
         $submitted = isset($_POST['routes']) && is_array($_POST['routes']) ? wp_unslash($_POST['routes']) : [];
         $current = get_option(self::ROUTES_OPTION_NAME, []);
         $current_by_id = [];
@@ -1097,6 +1102,7 @@ final class CM_FIDO_Settings
             wp_die(esc_html__('You do not have permission to manage Fido For WordPress user mappings.', 'cm-fido'));
         }
         check_admin_referer('cm_fido_save_user_mappings');
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The handler validates each field before use.
         $submitted = isset($_POST['mappings']) && is_array($_POST['mappings']) ? wp_unslash($_POST['mappings']) : [];
         $messages = [];
         if (count($submitted) > 250) {
@@ -1315,6 +1321,7 @@ final class CM_FIDO_Settings
             [$settings['primary_aka']],
             preg_split('/\r\n|\n|\r/', (string) $settings['additional_akas'])
         ));
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This parameter selects a read-only view or administrative redirect.
         $active_card = isset($_GET['card']) && is_string($_GET['card']) ? sanitize_key(wp_unslash($_GET['card'])) : 'identity';
         $ready = $settings['bbs_name'] !== '' && $settings['sysop_name'] !== '' && $settings['primary_aka'] !== '' &&
             $settings['location_city'] !== '' && $settings['location_state'] !== '' && $settings['location_country'] !== '';
@@ -1470,6 +1477,7 @@ final class CM_FIDO_Settings
         }
         check_admin_referer('cm_fido_poll_node');
         if (function_exists('set_time_limit')) {
+            // phpcs:ignore Squiz.PHP.DiscouragedFunctions.Discouraged -- Allow the bounded sysop-triggered BinkP poll to complete.
             @set_time_limit(120);
         }
         $address = sanitize_text_field((string) wp_unslash($_POST['node_address'] ?? ''));

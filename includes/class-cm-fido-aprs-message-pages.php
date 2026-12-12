@@ -32,6 +32,7 @@ final class CM_FIDO_APRS_Message_Pages
 
     public static function send(): void
     {
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Compare the server request method with an exact HTTP verb.
         if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
             wp_die(esc_html__('This action requires POST.', 'cm-fido'), '', ['response' => 405]);
         }
@@ -39,8 +40,11 @@ final class CM_FIDO_APRS_Message_Pages
             wp_die(esc_html__('APRS messaging requires an approved linked packet profile with Permit Email.', 'cm-fido'), '', ['response' => 403]);
         }
         check_admin_referer(self::ACTION);
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The APRS queue validates the destination and on-air text before transmission.
         $target = is_string($_POST['target'] ?? null) ? wp_unslash($_POST['target']) : '';
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The APRS queue validates the destination and on-air text before transmission.
         $body = is_string($_POST['body'] ?? null) ? wp_unslash($_POST['body']) : '';
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The port selector accepts only an exact decimal string.
         $port = is_string($_POST['port'] ?? null) && ctype_digit($_POST['port']) ? (int) $_POST['port'] : 0;
         $queued = CM_FIDO_APRS_Messages::queue(get_current_user_id(), $target, $body, $port);
         wp_safe_redirect(add_query_arg('notice', $queued ? 'queued' : 'error', self::base() . ($queued ? 'sent/' : 'compose/')));
@@ -61,6 +65,7 @@ final class CM_FIDO_APRS_Message_Pages
             echo '<a class="cm-fido-mail-button" href="' . esc_url(self::base() . $suffix) . '">' . esc_html($label) . '</a> ';
         }
         echo '</nav>';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- This parameter selects a read-only view or administrative redirect.
         $notice = $_GET['notice'] ?? '';
         if ($notice === 'queued') {
             echo '<p role="status">' . esc_html__('Message queued for transmission.', 'cm-fido') . '</p>';
@@ -79,10 +84,13 @@ final class CM_FIDO_APRS_Message_Pages
         $where = $view === 'conversation'
             ? $wpdb->prepare("AND ((kind='inbound' AND source_call=%s) OR (kind='outbound' AND target_call=%s))", $peer, $peer)
             : ($view === 'sent' ? "AND kind='outbound'" : "AND kind='inbound'");
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- This parameter selects a read-only view or administrative redirect.
         $page = min(1000, max(1, (int) (is_scalar($_GET['aprs_page'] ?? null) ? $_GET['aprs_page'] : 1)));
         $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT * FROM {$table} WHERE owner_id=%d {$where} ORDER BY id DESC LIMIT 41 OFFSET %d",
-            $owner, ($page - 1) * 40
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Compose only fixed SQL clauses, prepared predicates and bounded numeric port lists.
+            "SELECT * FROM %i WHERE owner_id=%d {$where} ORDER BY id DESC LIMIT 41 OFFSET %d",
+            $table, $owner, ($page - 1) * 40
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         )) ?: [];
         if (!$rows) {
             echo '<p>' . esc_html__('No messages on this page.', 'cm-fido') . '</p>';

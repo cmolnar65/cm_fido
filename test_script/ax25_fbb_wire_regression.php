@@ -113,8 +113,13 @@ require_once dirname(__DIR__) . '/includes/class-cm-fido-packet-white-pages.php'
 $wpdb = new class {
     public string $prefix = 'wp_';
     public array $homes = ['KO4YAW-1.#CO.USA.NOAM'];
-    public function prepare(string $query, array $calls): array { return $calls; }
-    public function get_col(array $calls): array { return $calls === ['K0ABC', 'K0ABC'] ? $this->homes : []; }
+    public function prepare(string $query, array $args): array { return [$query, $args]; }
+    public function get_col(array $prepared): array
+    {
+        [$sql, $args] = $prepared;
+        return substr_count($sql, '%i') === 3 && count($args) === 5
+            && $args[1] === 'K0ABC' && $args[3] === 'K0ABC' ? $this->homes : [];
+    }
 };
 expect(CM_FIDO_Mail_For::forStation(['K0ABC-2'], 'KO4YAW-7', 'KO4YAW-1'),
     'a user announcement matches the local hierarchical Home BBS');

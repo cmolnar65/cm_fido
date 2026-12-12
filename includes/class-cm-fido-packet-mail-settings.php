@@ -192,7 +192,7 @@ final class CM_FIDO_Packet_Mail_Settings
     {
         global $wpdb;
         $table = $wpdb->prefix . 'cm_fido_packet_users';
-        $rows = $wpdb->get_results("SELECT user_id,callsign,full_name,home_bbs FROM {$table} WHERE approval_status='approved' AND bbs_user=1 AND callsign<>'' ORDER BY callsign ASC");
+        $rows = $wpdb->get_results($wpdb->prepare("SELECT user_id,callsign,full_name,home_bbs FROM %i WHERE approval_status='approved' AND bbs_user=1 AND callsign<>'' ORDER BY callsign ASC", $table));
         return is_array($rows) ? $rows : [];
     }
 
@@ -204,8 +204,8 @@ final class CM_FIDO_Packet_Mail_Settings
         $linked_bbs = array_fill_keys(array_map('intval', array_column($profiles, 'user_id')), true);
         $identities = [];
         foreach ((array) $wpdb->get_results(
-            "SELECT callsign_key,full_name,home_bbs,source_flags,wordpress_user_id
-             FROM {$table} WHERE approved=1 AND (COALESCE(source_flags,0) & 1)=0 ORDER BY callsign_key"
+            $wpdb->prepare("SELECT callsign_key,full_name,home_bbs,source_flags,wordpress_user_id
+             FROM %i WHERE approved=1 AND (COALESCE(source_flags,0) & 1)=0 ORDER BY callsign_key", $table)
         ) as $identity) {
             $linked = (int) $identity->wordpress_user_id;
             if ($linked > 0 ? isset($linked_bbs[$linked]) : ((int) $identity->source_flags & 0x10) !== 0) {
@@ -349,7 +349,8 @@ final class CM_FIDO_Packet_Mail_Settings
         }
         $partners = self::forwarding_partners();
         $status = get_option('cm_fido_packet_forwarding_status', []);
-        $notice = sanitize_key((string) ($_GET['saved'] ?? ''));
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This parameter selects a read-only view or administrative redirect.
+        $notice = sanitize_key(wp_unslash($_GET['saved'] ?? ''));
         ?>
         <div class="wrap cm-fido-packet-mail-settings">
             <h1><?php echo esc_html__('Packet BBS Forwarding', 'cm-fido'); ?></h1>
@@ -668,6 +669,7 @@ final class CM_FIDO_Packet_Mail_Settings
             wp_die(esc_html__('Invalid forwarding partner.', 'cm-fido'), '', ['response' => 400]);
         }
         check_admin_referer($nonce_action);
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The handler validates each field before use.
         $submitted = isset($_POST['partner']) && is_array($_POST['partner']) ? wp_unslash($_POST['partner']) : [];
         $saved = self::change_forwarding_partner($key, static function (?array $stored) use ($submitted, $call): ?array {
             return self::sanitize_forwarding_partner($submitted, $call, $stored ?? []) ?: null;

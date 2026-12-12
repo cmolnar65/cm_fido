@@ -87,14 +87,14 @@ final class CM_FIDO_APRS
         $cutoff = gmdate('Y-m-d H:i:s', time() - $days * DAY_IN_SECONDS);
         for ($batch = 0; $batch < 10; ++$batch) {
             if ($wpdb->query($wpdb->prepare(
-                "DELETE FROM {$packets} WHERE received_at < %s ORDER BY received_at,id LIMIT 1000", $cutoff
+                "DELETE FROM %i WHERE received_at < %s ORDER BY received_at,id LIMIT 1000", $packets, $cutoff
             )) !== 1000) {
                 break;
             }
         }
         $messages = CM_FIDO_APRS_Messages::table();
-        $wpdb->query($wpdb->prepare("DELETE FROM {$messages} WHERE created_at < %d ORDER BY created_at,id LIMIT 1000",
-            time() - $days * DAY_IN_SECONDS));
+        $wpdb->query($wpdb->prepare("DELETE FROM %i WHERE created_at < %d ORDER BY created_at,id LIMIT 1000",
+            $messages, time() - $days * DAY_IN_SECONDS));
     }
 
     public static function station_table(): string
@@ -172,8 +172,8 @@ final class CM_FIDO_APRS
             }
         }
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($stations))) === $stations
-            && $wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM {$stations} LIKE %s", $wpdb->esc_like('position_at'))) === 'position_at'
-            && $wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM {$packets} LIKE %s", $wpdb->esc_like('decoded_fields'))) === 'decoded_fields'
+            && $wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM %i LIKE %s", $stations, $wpdb->esc_like('position_at'))) === 'position_at'
+            && $wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM %i LIKE %s", $packets, $wpdb->esc_like('decoded_fields'))) === 'decoded_fields'
             && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($messages))) === $messages) {
             update_option(self::SCHEMA_OPTION, self::SCHEMA_VERSION, false);
         }

@@ -201,9 +201,9 @@ final class CM_FIDO_ISP_Settings
         $saved = self::saved();
         $table = $wpdb->prefix . 'cm_fido_packet_users';
         $approved = (array) $wpdb->get_col(
-            "SELECT p.callsign FROM {$table} p INNER JOIN {$wpdb->users} u ON u.ID=p.user_id
+            $wpdb->prepare("SELECT p.callsign FROM %i p INNER JOIN %i u ON u.ID=p.user_id
              WHERE p.approval_status='approved' AND p.permit_email=1 AND p.excluded=0
-             ORDER BY p.callsign"
+             ORDER BY p.callsign", $table, $wpdb->users)
         );
         $sendCalls = (array) ($saved['send_calls'] ?? []);
         $status = (array) get_option(self::STATUS, []);
@@ -217,8 +217,10 @@ final class CM_FIDO_ISP_Settings
         $directions = ['pop' => __('Incoming POP3S', 'cm-fido'), 'smtp' => __('Outgoing SMTP', 'cm-fido')];
         $config = $saved !== null ? self::workerConfig() : [];
         ?>
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This parameter selects a read-only view or administrative redirect.
         <details id="cm-fido-isp-mail" <?php if (isset($_GET['isp_saved'])) { echo 'open'; } ?>>
             <summary><?php esc_html_e('ISP Mail', 'cm-fido'); ?></summary>
+            // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This parameter selects a read-only view or administrative redirect.
             <?php if (isset($_GET['isp_saved'])) : ?>
                 <p><?php esc_html_e('ISP Mail settings saved.', 'cm-fido'); ?></p>
             <?php endif; ?>

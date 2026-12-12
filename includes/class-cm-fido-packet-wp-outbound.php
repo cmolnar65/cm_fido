@@ -112,14 +112,18 @@ final class CM_FIDO_Packet_WP_Outbound
         $slots = implode(',', array_fill(0, count($calls), '%s'));
         $today = gmdate('Y-m-d');
         $previous = get_option('cm_fido_wp_published_schema') === '1';
-        $join = $previous ? " LEFT JOIN {$table} s ON s.callsign=u.callsign AND s.peer=%s AND s.destination=%s" : '';
+        $join = $previous ? " LEFT JOIN %i s ON s.callsign=u.callsign AND s.peer=%s AND s.destination=%s" : '';
         $filter = $previous ? ' AND (s.callsign IS NULL OR (s.home_bbs<>UPPER(u.home_bbs) AND s.published_on<%s))' : '';
-        $args = $previous ? array_merge([$partner['callsign'], $destination], $calls, [$today]) : $calls;
+        $args = $previous
+            ? array_merge([$users, $claims, $table, $partner['callsign'], $destination], $calls, [$today])
+            : array_merge([$users, $claims], $calls);
         $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT u.callsign,u.home_bbs FROM {$users} u
-             INNER JOIN {$claims} c ON c.user_id=u.user_id AND c.callsign_key=u.callsign AND c.claim_status='active'{$join}
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- The generated IN placeholders match the bound callsign values.
+            "SELECT u.callsign,u.home_bbs FROM %i u
+             INNER JOIN %i c ON c.user_id=u.user_id AND c.callsign_key=u.callsign AND c.claim_status='active'{$join}
              WHERE u.approval_status='approved' AND u.excluded=0 AND u.callsign IN ({$slots}){$filter}
              ORDER BY u.callsign", $args
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
         ));
         $records = [];
         foreach ((array) $rows as $row) {
@@ -149,8 +153,8 @@ final class CM_FIDO_Packet_WP_Outbound
         global $wpdb;
         $outbox = CM_FIDO_Packet_Bulletins::outgoing_table();
         $latest = $wpdb->get_row($wpdb->prepare(
-            "SELECT bid_key,state,state_detail FROM {$outbox} WHERE from_user_id=0 AND area_tag=%s AND authored_route=%s
-             ORDER BY id DESC LIMIT 1", self::PUBLISH . $partner['callsign'], self::destination($partner['wp_destination'])
+            "SELECT bid_key,state,state_detail FROM %i WHERE from_user_id=0 AND area_tag=%s AND authored_route=%s
+             ORDER BY id DESC LIMIT 1", $outbox, self::PUBLISH . $partner['callsign'], self::destination($partner['wp_destination'])
         ));
         if ($latest) {
             /* translators: 1: time of the latest batch. 2: batch status. */

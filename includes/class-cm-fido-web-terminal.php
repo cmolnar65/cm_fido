@@ -51,6 +51,7 @@ final class CM_FIDO_Web_Terminal
 
     public static function issueTicket(): void
     {
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Compare the server request method with an exact HTTP verb.
         if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !is_ssl() || !self::enabled()) {
             wp_send_json_error(__('Web terminal unavailable.', 'cm-fido'), 403);
         }

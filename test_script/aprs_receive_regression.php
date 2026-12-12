@@ -70,7 +70,19 @@ function wp_check_invalid_utf8(string $value, bool $strip): string { return $val
 $wpdb = new class {
     public array $packets = [];
     public array $station = [];
-    public function prepare(string $query, ...$args): array { return [$query, $args]; }
+    public function prepare(string $query, ...$args): array
+    {
+        $values = [];
+        $query = preg_replace_callback('/%[isd]/', static function (array $match) use (&$args, &$values): string {
+            $value = array_shift($args);
+            if ($match[0] === '%i') {
+                return (string) $value;
+            }
+            $values[] = $value;
+            return $match[0];
+        }, $query);
+        return [$query, $values];
+    }
     public function query($query): int { return 1; }
     public function get_var($query): int { return 1; }
     public function get_row(array $query, $output): array

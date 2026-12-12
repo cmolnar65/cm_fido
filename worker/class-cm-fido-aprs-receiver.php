@@ -77,15 +77,15 @@ final class CM_FIDO_APRS_Receiver
                 $name = (string) ($fields['object_name'] ?? '');
                 // A unique entity row serializes overlapping receptions from separate workers.
                 if ($wpdb->query($wpdb->prepare(
-                    "INSERT INTO {$stations} (entity_type,source_call,object_name,last_port,last_heard_at)
+                    "INSERT INTO %i (entity_type,source_call,object_name,last_port,last_heard_at)
                      VALUES (%s,%s,%s,%d,%s) ON DUPLICATE KEY UPDATE id=id",
-                    $kind, $frame['source'], $name, $port, $received
+                    $stations, $kind, $frame['source'], $name, $port, $received
                 )) === false) {
                     throw new RuntimeException('Could not lock APRS station.');
                 }
                 $entity = (int) $wpdb->get_var($wpdb->prepare(
-                    "SELECT id FROM {$stations} WHERE entity_type=%s AND source_call=%s AND object_name=%s",
-                    $kind, $frame['source'], $name
+                    "SELECT id FROM %i WHERE entity_type=%s AND source_call=%s AND object_name=%s",
+                    $stations, $kind, $frame['source'], $name
                 ));
                 if ($entity < 1) {
                     throw new RuntimeException('APRS station is unavailable.');
@@ -94,8 +94,8 @@ final class CM_FIDO_APRS_Receiver
 
             $overlap = $wpdb->get_row($wpdb->prepare(
                 "SELECT COUNT(*) AS heard, COALESCE(MAX(port=%d),0) AS same_port
-                 FROM {$packets} WHERE packet_hash=%s AND received_at >= %s",
-                $port, $hash, gmdate('Y-m-d H:i:s', $now - 30)
+                 FROM %i WHERE packet_hash=%s AND received_at >= %s",
+                $port, $packets, $hash, gmdate('Y-m-d H:i:s', $now - 30)
             ), ARRAY_A);
             if (!is_array($overlap)) {
                 throw new RuntimeException('Could not check APRS receptions.');

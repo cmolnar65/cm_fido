@@ -90,7 +90,7 @@ final class CM_FIDO_Packet_White_Pages
         $accepted = 0;
         foreach ($records as $call => $entries) {
             foreach ($entries as $record) {
-                $current = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table} WHERE callsign=%s FOR UPDATE", $call), ARRAY_A);
+                $current = $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE callsign=%s FOR UPDATE", $table, $call), ARRAY_A);
                 if ($wpdb->last_error !== '') {
                     throw new RuntimeException('White Pages lookup failed.');
                 }
@@ -148,8 +148,11 @@ final class CM_FIDO_Packet_White_Pages
     {
         global $wpdb;
 
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This parameter selects a read-only view or administrative redirect.
         $query = isset($_GET['wp_search']) && is_string($_GET['wp_search'])
+            // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This parameter selects a read-only view or administrative redirect.
             ? sanitize_text_field(wp_unslash($_GET['wp_search'])) : '';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This parameter selects a read-only view or administrative redirect.
         $page = isset($_GET['wp_page']) && is_scalar($_GET['wp_page']) ? max(1, absint($_GET['wp_page'])) : 1;
         $page = min($page, intdiv(PHP_INT_MAX, 50));
         $url = home_url('/cm-fido/packet/white-pages/');
@@ -157,10 +160,10 @@ final class CM_FIDO_Packet_White_Pages
         $offset = ($page - 1) * 50;
         $search = '%' . $wpdb->esc_like($query) . '%';
         $rows = $query === ''
-            ? $wpdb->get_results($wpdb->prepare("SELECT callsign,name,home_bbs FROM {$table} ORDER BY callsign LIMIT 51 OFFSET %d", $offset), ARRAY_A)
+            ? $wpdb->get_results($wpdb->prepare("SELECT callsign,name,home_bbs FROM %i ORDER BY callsign LIMIT 51 OFFSET %d", $table, $offset), ARRAY_A)
             : $wpdb->get_results($wpdb->prepare(
-                "SELECT callsign,name,home_bbs FROM {$table} WHERE callsign LIKE %s OR name LIKE %s OR home_bbs LIKE %s ORDER BY callsign LIMIT 51 OFFSET %d",
-                $search, $search, $search, $offset
+                "SELECT callsign,name,home_bbs FROM %i WHERE callsign LIKE %s OR name LIKE %s OR home_bbs LIKE %s ORDER BY callsign LIMIT 51 OFFSET %d",
+                $table, $search, $search, $search, $offset
             ), ARRAY_A);
 
         echo '<main class="cm-fido-packet-home cm-fido-packet-white-pages">';
@@ -211,8 +214,8 @@ final class CM_FIDO_Packet_White_Pages
         global $wpdb;
         $table = self::table();
         $route = strtoupper(trim((string) $wpdb->get_var($wpdb->prepare(
-            "SELECT home_bbs FROM {$table} WHERE callsign=%s LIMIT 1",
-            $callsign
+            "SELECT home_bbs FROM %i WHERE callsign=%s LIMIT 1",
+            $table, $callsign
         ))));
         return strlen($route) <= 128 && preg_match('/^[A-Z0-9#-]+(?:\.[A-Z0-9#-]+)*$/D', $route) ? $route : '';
     }
@@ -224,10 +227,10 @@ final class CM_FIDO_Packet_White_Pages
         $table = self::table();
         $match = '%' . $wpdb->esc_like($query) . '%';
         $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT callsign,name,home_bbs FROM {$table}
+            "SELECT callsign,name,home_bbs FROM %i
              WHERE callsign LIKE %s OR name LIKE %s
              ORDER BY (callsign = %s) DESC, callsign LIMIT 51",
-            $match, $match, $query
+            $table, $match, $match, $query
         ), ARRAY_A);
         return $wpdb->last_error === '' ? ($rows ?: []) : null;
     }
@@ -240,6 +243,7 @@ final class CM_FIDO_Packet_White_Pages
         if (!is_array($settings) || empty($settings['enable_packet_mail']) || !$sender || empty($sender['profile']->permit_email)) {
             wp_send_json_error(null, 403);
         }
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The handler validates each field before use.
         $query = isset($_POST['callsign']) && is_string($_POST['callsign']) ? strtoupper(trim(wp_unslash($_POST['callsign']))) : '';
         if (!preg_match('/^[A-Z0-9]{1,6}$/D', $query)) {
             wp_send_json_error(null, 400);
@@ -247,8 +251,8 @@ final class CM_FIDO_Packet_White_Pages
         global $wpdb;
         $table = self::table();
         $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT callsign,home_bbs FROM {$table} WHERE callsign LIKE %s ORDER BY (callsign=%s) DESC,callsign LIMIT 20",
-            $wpdb->esc_like($query) . '%', $query
+            "SELECT callsign,home_bbs FROM %i WHERE callsign LIKE %s ORDER BY (callsign=%s) DESC,callsign LIMIT 20",
+            $table, $wpdb->esc_like($query) . '%', $query
         ), ARRAY_A);
         if ($wpdb->last_error !== '') {
             wp_send_json_error(null, 503);

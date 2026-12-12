@@ -40,11 +40,13 @@ class CM_FIDO_NNTP_Packet
         $allowed = $this->areaCondition();
         $visible = $this->visible();
         $rows = $wpdb->get_results(
-            "SELECT a.id,a.area_tag,a.display_name,a.created_at,a.next_message_number,COUNT(b.id) AS total,
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Compose only fixed SQL clauses, prepared predicates and bounded numeric port lists.
+            $wpdb->prepare("SELECT a.id,a.area_tag,a.display_name,a.created_at,a.next_message_number,COUNT(b.id) AS total,
                 MIN(b.message_number) AS first_number,MAX(b.message_number) AS last_number
-             FROM {$areas} a LEFT JOIN {$messages} b ON b.area_id=a.id AND {$visible}
+             FROM %i a LEFT JOIN %i b ON b.area_id=a.id AND {$visible}
              WHERE {$allowed} AND a.enabled=1
-             GROUP BY a.id,a.area_tag,a.display_name,a.created_at,a.next_message_number ORDER BY a.area_tag"
+             GROUP BY a.id,a.area_tag,a.display_name,a.created_at,a.next_message_number ORDER BY a.area_tag", $areas, $messages)
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         );
         $groups = [];
         foreach ((array) $rows as $row) {
@@ -78,12 +80,15 @@ class CM_FIDO_NNTP_Packet
             if ($area === null || !in_array($direction, ['=', '>', '<'], true)) {
                 return null;
             }
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Direction is a fixed comparison operator selected by the command.
             $match = $wpdb->prepare("b.area_id=%d AND b.message_number {$direction} %d", $area, (int) $selector);
         }
         $order = $direction === '<' ? 'DESC' : 'ASC';
-        $row = $wpdb->get_row("SELECT b.*,a.area_tag FROM {$messages} b INNER JOIN {$areas} a ON a.id=b.area_id
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Only fixed SQL clauses, prepared predicates or bounded numeric lists are composed here.
+        $row = $wpdb->get_row($wpdb->prepare("SELECT b.*,a.area_tag FROM %i b INNER JOIN %i a ON a.id=b.area_id
             WHERE {$visible} AND a.enabled=1 AND {$allowed} AND {$match}
-            ORDER BY b.message_number {$order} LIMIT 1");
+            ORDER BY b.message_number {$order} LIMIT 1", $messages, $areas));
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         return $row ? $this->decorate($row) : null;
     }
 
@@ -101,9 +106,11 @@ class CM_FIDO_NNTP_Packet
         $pageSize = $withBody ? 32 : 500;
         while ($start <= $end) {
             $rows = (array) $wpdb->get_results($wpdb->prepare(
-                "SELECT {$fields} FROM {$messages} b INNER JOIN {$areas} a ON a.id=b.area_id
+                // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Compose only fixed SQL clauses, prepared predicates and bounded numeric port lists.
+                "SELECT {$fields} FROM %i b INNER JOIN %i a ON a.id=b.area_id
                  WHERE b.area_id=%d AND a.enabled=1 AND {$visible} AND b.message_number BETWEEN %d AND %d
-                 ORDER BY b.message_number LIMIT %d", $area, $start, $end, $pageSize
+                 ORDER BY b.message_number LIMIT %d", $messages, $areas, $area, $start, $end, $pageSize
+                // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             ));
             foreach ($rows as $row) {
                 yield $withBody ? $this->decorate($row) : $row;

@@ -91,10 +91,9 @@ final class CM_FIDO_Report_History
         $key = hash('sha256', $protocol . ':' . $metric . ':' . ($key !== '' ? $key : wp_generate_uuid4()));
         // Retry of the same logical event keeps the original timestamp and count.
         $wpdb->query($wpdb->prepare(
-            "INSERT INTO {$table} (event_key,protocol,occurred_at,peer,metric,reason,quantity)
+            "INSERT INTO %i (event_key,protocol,occurred_at,peer,metric,reason,quantity)
              VALUES (%s,%s,%s,%s,%s,%s,%d) ON DUPLICATE KEY UPDATE event_key=event_key",
-            $key, $protocol, gmdate('Y-m-d H:i:s', $time ?? time()), substr($peer, 0, 128), $metric,
-            substr($reason, 0, 96), $quantity
+            $table, $key, $protocol, gmdate('Y-m-d H:i:s', $time ?? time()), substr($peer, 0, 128), $metric, substr($reason, 0, 96), $quantity
         ));
     }
 
@@ -211,10 +210,10 @@ final class CM_FIDO_Report_History
         global $wpdb;
         $table = self::events();
         $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT peer,metric,reason,SUM(quantity) AS quantity FROM {$table}
+            "SELECT peer,metric,reason,SUM(quantity) AS quantity FROM %i
              WHERE protocol=%s AND occurred_at >= %s AND occurred_at < %s
              GROUP BY peer,metric,reason ORDER BY peer,metric,reason",
-            $protocol, $start, $end
+            $table, $protocol, $start, $end
         ), ARRAY_A);
         return $wpdb->last_error === '' ? $rows : null;
     }
@@ -255,38 +254,38 @@ final class CM_FIDO_Report_History
                 continue;
             }
             $wpdb->query($wpdb->prepare(
-                "INSERT INTO {$table} (protocol,report_day,timezone,start_utc,end_utc,sampled_at,report_html,activity)
+                "INSERT INTO %i (protocol,report_day,timezone,start_utc,end_utc,sampled_at,report_html,activity)
                  VALUES (%s,%s,%s,%s,%s,%s,%s,'')
                  ON DUPLICATE KEY UPDATE
                     report_html=IF(rolled_up_at IS NULL AND (sampled_at IS NULL OR sampled_at<VALUES(sampled_at)),VALUES(report_html),report_html),
                     sampled_at=IF(rolled_up_at IS NULL AND (sampled_at IS NULL OR sampled_at<VALUES(sampled_at)),VALUES(sampled_at),sampled_at)",
-                $protocol, $day->format('Y-m-d'), $day->getTimezone()->getName(), $start, $end, $sample, $html
+                $table, $protocol, $day->format('Y-m-d'), $day->getTimezone()->getName(), $start, $end, $sample, $html
             ));
         }
 
         $due = $wpdb->get_results($wpdb->prepare(
-            "SELECT protocol,report_day,start_utc,end_utc FROM {$table}
+            "SELECT protocol,report_day,start_utc,end_utc FROM %i
              WHERE rolled_up_at IS NULL AND end_utc <= %s ORDER BY end_utc LIMIT 60",
-            gmdate('Y-m-d H:i:s', time() - 900)
+            $table, gmdate('Y-m-d H:i:s', time() - 900)
         ));
         foreach ((array) $due as $row) {
             $totals = self::totals($row->protocol, $row->start_utc, $row->end_utc);
             $activity = $totals !== null ? wp_json_encode($totals) : false;
             if (is_string($activity)) {
                 $wpdb->query($wpdb->prepare(
-                    "UPDATE {$table} SET activity=%s,rolled_up_at=%s
+                    "UPDATE %i SET activity=%s,rolled_up_at=%s
                      WHERE protocol=%s AND report_day=%s AND rolled_up_at IS NULL",
-                    $activity, $sample, $row->protocol, $row->report_day
+                    $table, $activity, $sample, $row->protocol, $row->report_day
                 ));
             }
         }
         $retention = max(1, (int) apply_filters('cm_fido_report_event_retention_days', 30));
         $events = self::events();
         $wpdb->query($wpdb->prepare(
-            "DELETE e FROM {$events} e JOIN {$table} s
+            "DELETE e FROM %i e JOIN %i s
              ON e.protocol=s.protocol AND e.occurred_at>=s.start_utc AND e.occurred_at<s.end_utc
              WHERE s.rolled_up_at IS NOT NULL AND e.occurred_at < %s",
-            gmdate('Y-m-d H:i:s', time() - $retention * DAY_IN_SECONDS)
+            $events, $table, gmdate('Y-m-d H:i:s', time() - $retention * DAY_IN_SECONDS)
         ));
     }
 
@@ -307,11 +306,10 @@ final class CM_FIDO_Report_History
             $date = $day->format('Y-m-d');
             foreach (['packet', 'fidonet'] as $protocol) {
                 if ($wpdb->query($wpdb->prepare(
-                    "INSERT INTO {$table} (protocol,report_day,timezone,start_utc,end_utc,report_html,activity)
+                    "INSERT INTO %i (protocol,report_day,timezone,start_utc,end_utc,report_html,activity)
                      VALUES (%s,%s,%s,%s,%s,'','')
                      ON DUPLICATE KEY UPDATE report_day=report_day",
-                    $protocol, $date, $day->getTimezone()->getName(), $day->setTimezone($utc)->format('Y-m-d H:i:s'),
-                    $day->modify('+1 day')->setTimezone($utc)->format('Y-m-d H:i:s')
+                    $table, $protocol, $date, $day->getTimezone()->getName(), $day->setTimezone($utc)->format('Y-m-d H:i:s'), $day->modify('+1 day')->setTimezone($utc)->format('Y-m-d H:i:s')
                 )) === false) {
                     return;
                 }
@@ -327,7 +325,8 @@ final class CM_FIDO_Report_History
             return true;
         }
         $today = current_datetime()->setTime(0, 0);
-        $requested = $_GET['report_date'] ?? '';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The report selector must round-trip through the date parser below.
+        $requested = wp_unslash($_GET['report_date'] ?? '');
         $date = is_string($requested) ? DateTimeImmutable::createFromFormat('!Y-m-d', $requested, $today->getTimezone()) : false;
         $day = $date && $date->format('Y-m-d') === $requested && $date <= $today ? $date : $today;
         $selected = $day->format('Y-m-d');
@@ -351,7 +350,7 @@ final class CM_FIDO_Report_History
         global $wpdb;
         $table = self::snapshots();
         $archive = get_option(self::SCHEMA) === '1' ? $wpdb->get_row($wpdb->prepare(
-            "SELECT * FROM {$table} WHERE protocol=%s AND report_day=%s", $protocol, $selected
+            "SELECT * FROM %i WHERE protocol=%s AND report_day=%s", $table, $protocol, $selected
         )) : null;
         if (!$archive) {
             echo '<p>' . esc_html__('No report snapshot was captured for this date. Historical backlog and activity totals are unavailable.', 'cm-fido') . '</p>';

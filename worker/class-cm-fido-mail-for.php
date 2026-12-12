@@ -78,14 +78,14 @@ final class CM_FIDO_Mail_For
         $outgoing = CM_FIDO_Packet_Bulletins::outgoing_table();
         $profiles = $wpdb->prefix . 'cm_fido_packet_users';
         $calls = $wpdb->get_col(
-            "SELECT DISTINCT p.callsign FROM {$local} m INNER JOIN {$profiles} p ON p.user_id=m.recipient_user_id
+            $wpdb->prepare("SELECT DISTINCT p.callsign FROM %i m INNER JOIN %i p ON p.user_id=m.recipient_user_id
              WHERE m.message_type='P' AND m.recipient_status='approved' AND p.approval_status='approved'
                AND p.excluded=0 AND p.permit_email=1 AND p.callsign=SUBSTRING_INDEX(UPPER(m.to_field),'@',1)
-               AND NOT EXISTS (SELECT 1 FROM {$wpdb->usermeta} s WHERE s.user_id=m.recipient_user_id
+               AND NOT EXISTS (SELECT 1 FROM %i s WHERE s.user_id=m.recipient_user_id
                     AND s.meta_key IN (CONCAT('_cm_fido_personal_read_',m.id),CONCAT('_cm_fido_personal_deleted_',m.id)))
              UNION
-             SELECT DISTINCT route_peer FROM {$outgoing} WHERE message_type='P' AND route_peer<>'' AND state='ready_route'
-             ORDER BY 1 LIMIT 500"
+             SELECT DISTINCT route_peer FROM %i WHERE message_type='P' AND route_peer<>'' AND state='ready_route'
+             ORDER BY 1 LIMIT 500", $local, $profiles, $wpdb->usermeta, $outgoing)
         );
         return is_array($calls) ? $calls : [];
     }
@@ -114,12 +114,14 @@ final class CM_FIDO_Mail_For
         $whitePages = CM_FIDO_Packet_White_Pages::table();
         $markers = implode(',', array_fill(0, count($calls), '%s'));
         $rows = $wpdb->get_col($wpdb->prepare(
-            "SELECT home_bbs FROM {$profiles} WHERE callsign IN ({$markers})
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- The generated IN placeholders match the bound callsign values.
+            "SELECT home_bbs FROM %i WHERE callsign IN ({$markers})
                 AND approval_status='approved' AND excluded=0 AND permit_email=1
              UNION
-             SELECT w.home_bbs FROM {$whitePages} w WHERE w.callsign IN ({$markers})
-               AND NOT EXISTS (SELECT 1 FROM {$profiles} p WHERE p.callsign=w.callsign AND p.approval_status='approved')",
-            array_merge($calls, $calls)
+             SELECT w.home_bbs FROM %i w WHERE w.callsign IN ({$markers})
+               AND NOT EXISTS (SELECT 1 FROM %i p WHERE p.callsign=w.callsign AND p.approval_status='approved')",
+            array_merge([$profiles], $calls, [$whitePages], $calls, [$profiles])
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
         ));
         foreach ((array) $rows as $home) {
             if (isset($local[self::call(explode('.', (string) $home, 2)[0])])) {

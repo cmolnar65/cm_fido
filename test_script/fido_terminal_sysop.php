@@ -122,8 +122,8 @@ final class TerminalMailboxDatabase
         $this->queries[] = $query;
         $rows = [];
         foreach ([31 => [23, 'Alice', 'Alice message'], 30 => [42, 'Bob', 'Bob message'], 29 => [17, 'Sysop', 'Own message'], 28 => [0, 'N0ABC', 'Packet message']] as $id => [$user, $recipient, $subject]) {
-            if ((preg_match('/recipient_user_id=(\d+)/', $query, $match) && (int) $match[1] !== $user)
-                || (preg_match('/WHERE recipient_packet_id=(\d+)/', $query, $match) && ((int) $match[1] !== 5 || $id !== 28))
+            if ((preg_match('/`?recipient_user_id`?=(\d+)/', $query, $match) && (int) $match[1] !== $user)
+                || (preg_match('/WHERE `?recipient_packet_id`?=(\d+)/', $query, $match) && ((int) $match[1] !== 5 || $id !== 28))
                 || (preg_match('/\bid=(\d+)$/', $query, $match) && (int) $match[1] !== $id)
                 || (preg_match('/\bid<(\d+)/', $query, $match) && $id >= (int) $match[1])) {
                 continue;

@@ -151,6 +151,7 @@ final class CM_FIDO_KISS_Port_Settings
             wp_die(esc_html__('You do not have permission to configure KISS ports.', 'cm-fido'), '', ['response' => 403]);
         }
         check_admin_referer(self::ACTION);
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The existing port must pass the bounded integer validator.
         $original = self::integer($_POST['original_port'] ?? null, 0, 255);
         $ports = self::ports();
         $previous = $ports;
@@ -160,6 +161,7 @@ final class CM_FIDO_KISS_Port_Settings
         if (isset($_POST['remove_kiss_port']) && $original !== 0) {
             unset($ports[$original]);
         } else {
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The handler validates each field before use.
             $input = isset($_POST['kiss_port']) && is_array($_POST['kiss_port']) ? wp_unslash($_POST['kiss_port']) : [];
             $port = self::sanitize($input);
             if (is_wp_error($port)) {

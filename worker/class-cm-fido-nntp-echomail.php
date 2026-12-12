@@ -73,11 +73,13 @@ final class CM_FIDO_NNTP_Echomail extends CM_FIDO_NNTP_Packet
             if (!$parentId && $reply === '') {
                 break;
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read live worker state and apply queue changes without an object cache.
             $parent = $parentId ? $wpdb->get_row($wpdb->prepare(
                 "SELECT id,parent_id,reply_msgid,dedupe_key FROM %i WHERE area_id=%d AND id=%d
                  AND status='published' AND message_number IS NOT NULL", $table, $area, $parentId
             )) : null;
             if (!$parent && $reply !== '') {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read live worker state and apply queue changes without an object cache.
                 $parent = $wpdb->get_row($wpdb->prepare(
                     "SELECT id,parent_id,reply_msgid,dedupe_key FROM %i WHERE area_id=%d AND msgid=%s
                      AND status='published' AND message_number IS NOT NULL ORDER BY id LIMIT 1", $table, $area, $reply

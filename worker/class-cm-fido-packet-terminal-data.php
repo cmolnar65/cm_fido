@@ -288,7 +288,8 @@ final class CM_FIDO_Packet_Terminal_Data
         if ($command === 'AREAS') {
             global $wpdb;
             $table = CM_FIDO_Packet_Bulletins::areas_table();
-            $rows = (array) $wpdb->get_col("SELECT area_tag FROM {$table} WHERE enabled=1 ORDER BY area_tag LIMIT 200");
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read live worker state and apply queue changes without an object cache.
+            $rows = (array) $wpdb->get_col($wpdb->prepare("SELECT area_tag FROM %i WHERE enabled=1 ORDER BY area_tag LIMIT 200", $table));
             return $argument === '' ? self::listing($rows, 'No bulletin areas.') . "\nAREA tag selects an area."
                 : 'Use AREAS without an argument.';
         }
@@ -324,9 +325,12 @@ final class CM_FIDO_Packet_Terminal_Data
             $areas = CM_FIDO_Packet_Bulletins::areas_table();
             $bulletins = CM_FIDO_Packet_Bulletins::bulletins_table();
             $order = $oldest ? 'ASC' : 'DESC';
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read live worker state and apply queue changes without an object cache.
             $messages = $wpdb->get_results($wpdb->prepare(
-                "SELECT b.message_number AS id,b.from_field,b.subject FROM {$bulletins} b INNER JOIN {$areas} a ON a.id=b.area_id WHERE a.enabled=1 AND a.area_tag=%s AND b.message_number BETWEEN %d AND %d ORDER BY b.message_number {$order} LIMIT 50",
-                $selected, $first, $last
+                // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Compose only fixed SQL clauses, prepared predicates and bounded numeric port lists.
+                "SELECT b.message_number AS id,b.from_field,b.subject FROM %i b INNER JOIN %i a ON a.id=b.area_id WHERE a.enabled=1 AND a.area_tag=%s AND b.message_number BETWEEN %d AND %d ORDER BY b.message_number {$order} LIMIT 50",
+                $bulletins, $areas, $selected, $first, $last
+                // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             ));
             $empty = 'No matching bulletins in ' . $selected . '.';
         } else {
@@ -451,9 +455,10 @@ final class CM_FIDO_Packet_Terminal_Data
         global $wpdb;
         $areas = CM_FIDO_Packet_Bulletins::areas_table();
         $bulletins = CM_FIDO_Packet_Bulletins::bulletins_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read live worker state and apply queue changes without an object cache.
         $message = $wpdb->get_row($wpdb->prepare(
-            "SELECT b.subject,b.body,b.from_field FROM {$bulletins} b INNER JOIN {$areas} a ON a.id=b.area_id WHERE a.enabled=1 AND a.area_tag=%s AND b.message_number=%d LIMIT 1",
-            $area, $number
+            "SELECT b.subject,b.body,b.from_field FROM %i b INNER JOIN %i a ON a.id=b.area_id WHERE a.enabled=1 AND a.area_tag=%s AND b.message_number=%d LIMIT 1",
+            $bulletins, $areas, $area, $number
         ));
         return $message ? ['subject' => (string) $message->subject, 'body' => (string) $message->body, 'from' => (string) $message->from_field] : [];
     }

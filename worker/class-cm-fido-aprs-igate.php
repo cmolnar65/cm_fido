@@ -96,9 +96,9 @@ final class CM_FIDO_APRS_IGate
         global $wpdb;
         $heard = CM_FIDO_APRS_Gateway::table('rf_heard');
         $wpdb->query($wpdb->prepare(
-            "INSERT INTO {$heard} (callsign,port,heard_at,direct_at) VALUES (%s,%d,%d,%d)
+            "INSERT INTO %i (callsign,port,heard_at,direct_at) VALUES (%s,%d,%d,%d)
              ON DUPLICATE KEY UPDATE heard_at=GREATEST(heard_at,VALUES(heard_at)),direct_at=GREATEST(direct_at,VALUES(direct_at))",
-            $source, $port, $now, $direct ? $now : 0
+            $heard, $source, $port, $now, $direct ? $now : 0
         ));
     }
 
@@ -129,15 +129,17 @@ final class CM_FIDO_APRS_IGate
         }
         global $wpdb;
         $heard = CM_FIDO_APRS_Gateway::table('rf_heard');
-        if ($wpdb->get_var($wpdb->prepare("SELECT 1 FROM {$heard} WHERE callsign=%s AND port<>0 AND heard_at >= %d LIMIT 1", $packet['source'], $now - 1800)) !== null
+        if ($wpdb->get_var($wpdb->prepare("SELECT 1 FROM %i WHERE callsign=%s AND port<>0 AND heard_at >= %d LIMIT 1", $heard, $packet['source'], $now - 1800)) !== null
             || $wpdb->last_error !== '') {
             return;
         }
         $ports = implode(',', array_map('intval', $this->downlink));
         $port = (int) $wpdb->get_var($wpdb->prepare(
-            "SELECT port FROM {$heard} WHERE callsign=%s AND direct_at >= %d AND port IN ({$ports})
-             AND NOT EXISTS (SELECT 1 FROM {$heard} online WHERE online.callsign=%s AND online.port=0 AND online.heard_at >= %d)
-             ORDER BY direct_at DESC,port LIMIT 1", $target, $now - 1800, $target, $now - 1800
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Compose only fixed SQL clauses, prepared predicates and bounded numeric port lists.
+            "SELECT port FROM %i WHERE callsign=%s AND direct_at >= %d AND port IN ({$ports})
+             AND NOT EXISTS (SELECT 1 FROM %i online WHERE online.callsign=%s AND online.port=0 AND online.heard_at >= %d)
+             ORDER BY direct_at DESC,port LIMIT 1", $heard, $target, $now - 1800, $heard, $target, $now - 1800
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         ));
         if ($port) {
             $this->enqueue('down', $port, $packet, $now);
@@ -151,8 +153,8 @@ final class CM_FIDO_APRS_IGate
         $key = hash('sha256', $direction . self::key($packet));
         $data = wp_json_encode($packet, JSON_INVALID_UTF8_SUBSTITUTE);
         $wpdb->query($wpdb->prepare(
-            "INSERT IGNORE INTO {$queue} (packet_key,port,packet,expires) VALUES (%s,%d,%s,%d)",
-            $key, $port, $data, $now + 30
+            "INSERT IGNORE INTO %i (packet_key,port,packet,expires) VALUES (%s,%d,%s,%d)",
+            $queue, $key, $port, $data, $now + 30
         ));
     }
 
@@ -164,7 +166,7 @@ final class CM_FIDO_APRS_IGate
         $this->claim([$port], $now, function (array $packet) use ($port, $limit, $send, $gateway, $now): void {
             global $wpdb;
             $heard = CM_FIDO_APRS_Gateway::table('rf_heard');
-            if ($wpdb->get_var($wpdb->prepare("SELECT 1 FROM {$heard} WHERE callsign=%s AND port<>0 AND heard_at >= %d LIMIT 1", $packet['source'], $now - 1800)) !== null
+            if ($wpdb->get_var($wpdb->prepare("SELECT 1 FROM %i WHERE callsign=%s AND port<>0 AND heard_at >= %d LIMIT 1", $heard, $packet['source'], $now - 1800)) !== null
                 || $wpdb->last_error !== '') {
                 return;
             }
@@ -190,7 +192,8 @@ final class CM_FIDO_APRS_IGate
         $queue = CM_FIDO_APRS_Gateway::table('gateway_queue');
         $selected = implode(',', array_map('intval', $ports));
         $row = $wpdb->get_row($wpdb->prepare(
-            "SELECT packet_key,packet FROM {$queue} WHERE port IN ({$selected}) AND claimed=0 AND expires>%d ORDER BY expires LIMIT 1", $now
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The query uses an internal SQL predicate or bounded numeric port list.
+            "SELECT packet_key,packet FROM %i WHERE port IN ({$selected}) AND claimed=0 AND expires>%d ORDER BY expires LIMIT 1", $queue, $now
         ));
         $this->next[$channel] = $now + ($row ? $interval : 1);
         if ($row && $wpdb->update($queue, ['claimed' => 1], ['packet_key' => $row->packet_key, 'claimed' => 0]) === 1) {
@@ -206,7 +209,7 @@ final class CM_FIDO_APRS_IGate
         global $wpdb;
         foreach (['gateway_queue' => ['expires', $now], 'rf_heard' => ['heard_at', $now - 1800]] as $suffix => [$column, $cutoff]) {
             $table = CM_FIDO_APRS_Gateway::table($suffix);
-            $wpdb->query($wpdb->prepare("DELETE FROM {$table} WHERE {$column}<=%d LIMIT 1000", $cutoff));
+            $wpdb->query($wpdb->prepare("DELETE FROM %i WHERE %i<=%d LIMIT 1000", $table, $column, $cutoff));
         }
     }
 }

@@ -97,7 +97,7 @@ final class CM_FIDO_APRS_Messages
         $table = self::table();
         $now = time();
         if ((int) $wpdb->get_var($wpdb->prepare(
-            "SELECT COUNT(*) FROM {$table} WHERE owner_id=%d AND kind='outbound' AND created_at >= %d", $owner, $now - 60
+            "SELECT COUNT(*) FROM %i WHERE owner_id=%d AND kind='outbound' AND created_at >= %d", $table, $owner, $now - 60
         )) >= 5) {
             return false;
         }
@@ -117,18 +117,17 @@ final class CM_FIDO_APRS_Messages
         $now = time();
         if ($message['receipt'] !== '') {
             $wpdb->query($wpdb->prepare(
-                "UPDATE {$table} SET state=%s WHERE kind='outbound' AND state='awaiting_ack' AND expires_at>%d
+                "UPDATE %i SET state=%s WHERE kind='outbound' AND state='awaiting_ack' AND expires_at>%d
                  AND source_call=%s AND target_call=%s AND BINARY wire_id=%s",
-                $message['receipt'] === 'ack' ? 'delivered' : 'rejected', $now,
-                $message['target'], $message['source'], $message['id']
+                $table, $message['receipt'] === 'ack' ? 'delivered' : 'rejected', $now, $message['target'], $message['source'], $message['id']
             ));
             return;
         }
         $profiles = $wpdb->prefix . 'cm_fido_packet_users';
         $owners = $wpdb->get_col($wpdb->prepare(
-            "SELECT DISTINCT user_id FROM {$profiles}
+            "SELECT DISTINCT user_id FROM %i
              WHERE callsign=%s AND approval_status='approved' AND excluded=0 AND permit_email=1 AND user_id>0 LIMIT 2",
-            $message['target']
+            $profiles, $message['target']
         ));
         if (count((array) $owners) !== 1 || self::identity((int) $owners[0]) !== $message['target']) {
             return;
@@ -136,14 +135,14 @@ final class CM_FIDO_APRS_Messages
         $owner = (int) $owners[0];
         $key = hash('sha256', implode("\0", ['in', $message['source'], $message['target'], $message['id'], $message['body'], intdiv($now, 3600)]));
         $exists = $wpdb->get_var($wpdb->prepare(
-            "SELECT id FROM {$table} WHERE kind='inbound' AND source_call=%s AND target_call=%s AND BINARY wire_id=%s
+            "SELECT id FROM %i WHERE kind='inbound' AND source_call=%s AND target_call=%s AND BINARY wire_id=%s
              AND BINARY body=%s AND created_at >= %d LIMIT 1",
-            $message['source'], $message['target'], $message['id'], $message['body'], $now - 3600
+            $table, $message['source'], $message['target'], $message['id'], $message['body'], $now - 3600
         ));
         if (!$exists && $wpdb->query($wpdb->prepare(
-            "INSERT IGNORE INTO {$table} (message_key,kind,owner_id,source_call,target_call,wire_id,body,port,state,created_at)
+            "INSERT IGNORE INTO %i (message_key,kind,owner_id,source_call,target_call,wire_id,body,port,state,created_at)
              VALUES (%s,'inbound',%d,%s,%s,%s,%s,%d,'received',%d)",
-            $key, $owner, $message['source'], $message['target'], $message['id'], $message['body'], $port, $now
+            $table, $key, $owner, $message['source'], $message['target'], $message['id'], $message['body'], $port, $now
         )) === false) {
             return;
         }
@@ -152,10 +151,9 @@ final class CM_FIDO_APRS_Messages
         }
         $ack = hash('sha256', implode("\0", ['ack', $message['target'], $message['source'], $message['id'], $port, intdiv($now, 30)]));
         $wpdb->query($wpdb->prepare(
-            "INSERT IGNORE INTO {$table} (message_key,kind,owner_id,source_call,target_call,wire_id,body,port,map_peer,state,next_attempt,expires_at,created_at)
+            "INSERT IGNORE INTO %i (message_key,kind,owner_id,source_call,target_call,wire_id,body,port,map_peer,state,next_attempt,expires_at,created_at)
              VALUES (%s,'ack',%d,%s,%s,%s,%s,%d,%s,'queued',%d,%d,%d)",
-            $ack, $owner, $message['target'], $message['source'], $message['id'], 'ack' . $message['id'],
-            $port, $mapPeer, $now, $now + 120, $now
+            $table, $ack, $owner, $message['target'], $message['source'], $message['id'], 'ack' . $message['id'], $port, $mapPeer, $now, $now + 120, $now
         ));
     }
 }
