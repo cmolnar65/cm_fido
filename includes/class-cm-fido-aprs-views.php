@@ -163,9 +163,8 @@ final class CM_FIDO_APRS_Views
         }
     }
 
-    private static function weather_readings(object $row): array
+    private static function weather_readings(mixed $weather): array
     {
-        $weather = json_decode((string) $row->weather_json, true);
         if (!is_array($weather) || !$weather) {
             return [];
         }
@@ -187,7 +186,7 @@ final class CM_FIDO_APRS_Views
 
     private static function weather(object $row): void
     {
-        $readings = self::weather_readings($row);
+        $readings = self::weather_readings(json_decode((string) $row->weather_json, true));
         if (!$readings) {
             return;
         }
@@ -224,7 +223,7 @@ final class CM_FIDO_APRS_Views
     private static function marker(object $row): array
     {
         $port = (int) $row->last_port;
-        $weather = self::weather_readings($row);
+        $weather = self::weather_readings(json_decode((string) $row->weather_json, true));
         $details = [sprintf(__('Position %1$s, %2$s', 'cm-fido'), $row->latitude, $row->longitude)];
         foreach ([$row->status_text, $row->comment] as $text) {
             if ($text !== null && $text !== '') {
@@ -245,13 +244,70 @@ final class CM_FIDO_APRS_Views
         ];
     }
 
+    private static function local_marker(): ?array
+    {
+        $settings = CM_FIDO_APRS::settings();
+        $weatherEnabled = !empty($settings['is_weather_enabled']);
+        if (empty($settings['is_enabled']) || (!$weatherEnabled && empty($settings['is_beacon_enabled']))) {
+            return null;
+        }
+        require_once CM_FIDO_DIR . 'worker/class-cm-fido-aprs-weather.php';
+        $packet = (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
+        $call = CM_FIDO_APRS_Transmit::call($settings['callsign'] ?: (string) ($packet['nodecall'] ?? ''));
+        $prefix = $weatherEnabled ? 'weather_' : 'beacon_';
+        $lat = (string) $settings[$prefix . 'latitude'];
+        $lon = (string) $settings[$prefix . 'longitude'];
+        if ($call === '' || CM_FIDO_APRS_Transmit::coordinate($lat, 90, 'N', 'S') === null
+            || CM_FIDO_APRS_Transmit::coordinate($lon, 180, 'E', 'W') === null) {
+            return null;
+        }
+
+        $weather = [];
+        $weatherTime = '';
+        if ($weatherEnabled) {
+            $reader = new CM_FIDO_APRS_Weather($call, $settings, []);
+            $interval = min(1440, max(5, (int) $settings['is_weather_interval'])) * 60;
+            $observation = $reader->observation(time(), $interval);
+            if ($observation !== null) {
+                $weather = self::weather_readings($observation['weather']);
+                $weatherTime = sprintf(__('Weather observed %s', 'cm-fido'),
+                    self::date(gmdate('Y-m-d H:i:s', $observation['time'])));
+            }
+        }
+
+        $details = [sprintf(__('Position %1$s, %2$s', 'cm-fido'), $lat, $lon)];
+        if (!empty($settings['is_beacon_enabled']) && $settings['beacon_comment'] !== '') {
+            $details[] = $settings['beacon_comment'];
+        }
+        return [
+            'point' => [(float) $lat, (float) $lon],
+            'label' => $call,
+            'heard' => __('Local station · APRS-IS', 'cm-fido'),
+            'port' => 0,
+            'portLabel' => self::port_label(0),
+            'details' => $details,
+            'symbol' => $weatherEnabled ? '/_' : $settings['beacon_symbol'],
+            'weather' => $weather,
+            'weatherHeard' => $weatherTime,
+            'url' => 'https://aprs.fi/#!call=' . rawurlencode($call),
+        ];
+    }
+
     private static function map(): void
     {
         global $wpdb;
         $table = CM_FIDO_APRS::station_table();
         $rows = $wpdb->get_results("SELECT * FROM {$table} WHERE is_active=1 AND latitude IS NOT NULL AND longitude IS NOT NULL
             ORDER BY last_heard_at DESC,id DESC LIMIT 500") ?: [];
-        self::map_element(array_map([self::class, 'marker'], $rows), []);
+        $local = self::local_marker();
+        $markers = $local === null ? [] : [$local];
+        foreach ($rows as $row) {
+            if ($local !== null && $row->entity_type === 'station' && $row->source_call === $local['label']) {
+                continue;
+            }
+            $markers[] = self::marker($row);
+        }
+        self::map_element($markers, []);
     }
 
     private static function map_element(array $markers, array $trail): void

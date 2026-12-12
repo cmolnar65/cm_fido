@@ -31,7 +31,7 @@ final class CM_FIDO_APRS_Weather
         }
         $interval = min(1440, max(5, (int) $this->settings['weather_interval'])) * 60;
         $this->due[$port] = $now + $interval;
-        $payload = $this->readPayload($now, $interval);
+        $payload = $this->observation($now, $interval)['payload'] ?? null;
         return $payload === null ? null : CM_FIDO_APRS_Transmit::frame($this->source, $payload, $limit);
     }
 
@@ -43,11 +43,11 @@ final class CM_FIDO_APRS_Weather
         }
         $interval = min(1440, max(5, (int) ($this->settings['is_weather_interval'] ?? 30))) * 60;
         $this->internetDue = $now + $interval;
-        $payload = $this->readPayload($now, $interval);
+        $payload = $this->observation($now, $interval)['payload'] ?? null;
         return $payload === null ? null : $this->source . '>APRS,TCPIP*:' . $payload . "\r\n";
     }
 
-    private function readPayload(int $now, int $interval): ?string
+    public function observation(int $now, int $interval): ?array
     {
         $path = (string) $this->settings['weather_file'];
         clearstatcache(true, $path);
@@ -79,7 +79,9 @@ final class CM_FIDO_APRS_Weather
         }
         $payload = '@' . gmdate('dHi', $stat['mtime']) . 'z' . $lat . '/' . $lon . '_' . $body;
         $decoded = CM_FIDO_APRS_Decoder::payload('APRS', $payload);
-        return ($decoded['type'] ?? '') === 'weather' ? $payload : null;
+        return ($decoded['type'] ?? '') === 'weather'
+            ? ['payload' => $payload, 'time' => $stat['mtime'], 'weather' => $decoded['fields']['weather']]
+            : null;
     }
 
     private static function weather_body(string $file): ?string
