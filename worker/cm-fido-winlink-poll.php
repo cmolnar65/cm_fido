@@ -17,12 +17,12 @@ if (isset($options['help'])) {
 $path = is_string($options['wp-path'] ?? null) ? rtrim($options['wp-path'], '/') . '/wp-load.php' : '';
 $call = is_string($options['call'] ?? null) ? strtoupper($options['call']) : '';
 if (!is_file($path) || !preg_match('/^[A-Z0-9]{1,10}$/D', $call)) {
-    fwrite(STDERR, "Specify a WordPress root and one base callsign. Use --help for usage.\n");
+    fprintf(STDERR, "Specify a WordPress root and one base callsign. Use --help for usage.\n");
     exit(2);
 }
 require $path;
 if (!class_exists('CM_FIDO_Winlink')) {
-    fwrite(STDERR, "Fido For WordPress is unavailable.\n");
+    fprintf(STDERR, "Fido For WordPress is unavailable.\n");
     exit(1);
 }
 try {
@@ -30,11 +30,11 @@ try {
         throw new RuntimeException('Choose either --send or --relay-sync.');
     }
     if (isset($options['relay-sync'])) {
-        fwrite(STDOUT, 'Winlink Relay SYNC status: ' . CM_FIDO_Winlink::relaySync($call) . "\n");
+        fprintf(STDOUT, "Winlink Relay SYNC status: %s\n", CM_FIDO_Winlink::relaySync($call));
     } else {
-        fwrite(STDOUT, 'Winlink messages received: ' . CM_FIDO_Winlink::poll($call, isset($options['send'])) . "\n");
+        fprintf(STDOUT, "Winlink messages received: %d\n", CM_FIDO_Winlink::poll($call, isset($options['send'])));
     }
 } catch (RuntimeException $error) {
-    fwrite(STDERR, $error->getMessage() . "\n");
+    fprintf(STDERR, "%s\n", $error->getMessage());
     exit(1);
 }

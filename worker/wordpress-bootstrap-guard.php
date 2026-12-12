@@ -11,7 +11,7 @@ function cm_fido_guard_wordpress_bootstrap(): Closure
     $loading = true;
     register_shutdown_function(static function () use (&$loading): void {
         if ($loading) {
-            fwrite(STDERR, "WordPress exited before worker startup completed. Check the database and preceding PHP messages.\n");
+            fprintf(STDERR, "WordPress exited before worker startup completed. Check the database and preceding PHP messages.\n");
             exit(1);
         }
     });
