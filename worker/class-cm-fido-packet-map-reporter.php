@@ -139,7 +139,9 @@ final class CM_FIDO_Packet_Map_Reporter
         $sent = false;
         if (is_resource($socket)) {
             stream_set_blocking($socket, false);
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Send an APRS-independent map-reporting datagram on the UDP socket.
             $sent = @fwrite($socket, $datagram) === strlen($datagram);
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the UDP socket after sending the map report.
             fclose($socket);
         }
         ($this->log)([

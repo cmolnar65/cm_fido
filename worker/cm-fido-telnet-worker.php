@@ -37,7 +37,7 @@ function cm_fido_telnet_load_wordpress(string $path, string $serverName): void
 function cm_fido_telnet_log(bool $enabled, string $event, int $id = 0, ?string $terminalType = null): void
 {
     if ($enabled) {
-        fwrite(STDOUT, gmdate('c') . ' ' . $event . ($id > 0 ? ' session=' . $id : '')
+        fprintf(STDOUT, '%s', gmdate('c') . ' ' . $event . ($id > 0 ? ' session=' . $id : '')
             . ($terminalType !== null ? ' terminal_type=' . $terminalType : '') . "\n");
     }
 }
@@ -71,6 +71,7 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
                 || ($now - $client['last_write'] >= 30 && $client['session']->output !== '')
                 || ($client['session']->closing && $client['session']->output === '')) {
                 $client['session']->end();
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the disconnected client socket.
                 fclose($client['socket']);
                 unset($clients[$key]);
                 cm_fido_telnet_log($logging, 'terminal_closed', $client['id']);
@@ -86,6 +87,7 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
             }
             if ($client['connection']->finished($now)) {
                 $client['connection']->end();
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the idle client socket.
                 fclose($client['socket']);
                 unset($webClients[$key]);
                 cm_fido_telnet_log($logging, 'terminal_closed_web', $client['id']);
@@ -151,7 +153,9 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
                 if (count($clients) + count($webClients) >= $limit) {
                     $reply = $listenerType === 'web' ? "HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
                         : ($listenerType === 'telnet' ? "No Free Sessions\r\n" : "No Free Sessions\n");
+                    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Send the refusal directly on the newly accepted socket.
                     @fwrite($accepted, $reply);
+                    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the refused connection socket.
                     fclose($accepted);
                     cm_fido_telnet_log($logging, 'terminal_capacity_reached');
                     continue;
@@ -181,6 +185,7 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
 
             if (isset($webClients[(int) $socket])) {
                 $connection = $webClients[(int) $socket]['connection'];
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- Read the nonblocking web terminal socket.
                 $input = @fread($socket, 4096);
                 if ($input !== false && $input !== '') {
                     try {
@@ -196,6 +201,7 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
             }
             $client = $clients[(int) $socket];
             $session = $client['session'];
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- Read the nonblocking terminal socket.
             $input = @fread($socket, 4096);
             if ($input !== false && $input !== '') {
                 $previousType = $session->terminalType();
@@ -219,6 +225,7 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
             if ($session->output === '') {
                 continue;
             }
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Preserve partial writes on the nonblocking terminal socket.
             $written = @fwrite($socket, substr($session->output, 0, 4096));
             if ($written === false) {
                 $session->closing = true;
@@ -299,7 +306,7 @@ function cm_fido_telnet_addresses(string $bind, array $port): array
         $web = filter_var(getenv('CM_FIDO_WEB_TERMINAL_PORT') ?: '8024', FILTER_VALIDATE_INT,
             ['options' => ['min_range' => 1, 'max_range' => 65535]]);
         if ($web === false) {
-            fwrite(STDERR, "Web terminal unavailable: CM_FIDO_WEB_TERMINAL_PORT is invalid.\n");
+            fprintf(STDERR, "Web terminal unavailable: CM_FIDO_WEB_TERMINAL_PORT is invalid.\n");
         } else {
             $addresses['web'] = "tcp://127.0.0.1:{$web}";
         }
@@ -317,10 +324,11 @@ function cm_fido_telnet_listeners(array $addresses, array $listeners = [], array
     foreach ($addresses as $kind => $address) {
         if (in_array($address, $active, true)) {
             if ($starting && $kind !== 'telnet') {
-                fwrite(STDERR, "Port 2 {$kind} listener unavailable: {$address} is already in use.\n");
+                fprintf(STDERR, "Port 2 %s listener unavailable: %s is already in use.\n", $kind, $address);
                 continue;
             }
             foreach ($opened as $resource) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close a staged listener socket after a bind conflict.
                 fclose($resource);
             }
             // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Listener failures are written to the CLI error stream.
@@ -333,10 +341,11 @@ function cm_fido_telnet_listeners(array $addresses, array $listeners = [], array
             $socket = @stream_socket_server($address, $errno, $error);
             if ($socket === false) {
                 if ($starting && $kind !== 'telnet') {
-                    fwrite(STDERR, "Port 2 {$kind} listener unavailable at {$address}: {$error}\n");
+                    fprintf(STDERR, "Port 2 %s listener unavailable at %s: %s\n", $kind, $address, $error);
                     continue;
                 }
                 foreach ($opened as $resource) {
+                    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close a staged listener socket after a failed bind.
                     fclose($resource);
                 }
                 // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Listener failures are written to the CLI error stream.
@@ -349,15 +358,17 @@ function cm_fido_telnet_listeners(array $addresses, array $listeners = [], array
     }
     foreach ($listeners as $resource) {
         if (!in_array($resource, $next, true)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close a retired listener socket after a settings change.
             fclose($resource);
         }
     }
     foreach ($opened as $kind => $resource) {
-        fwrite(STDOUT, "Port 2 {$kind} listening at {$active[$kind]}\n");
+        fprintf(STDOUT, "Port 2 %s listening at %s\n", $kind, $active[$kind]);
     }
     return [$next, $active];
 }
 
+// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The PHP CLI supplies the entry-point path before WordPress loads. realpath() compares it to this worker file.
 if (PHP_SAPI !== 'cli' || realpath($_SERVER['SCRIPT_FILENAME'] ?? '') !== __FILE__) {
     return;
 }
@@ -365,7 +376,7 @@ if (PHP_SAPI !== 'cli' || realpath($_SERVER['SCRIPT_FILENAME'] ?? '') !== __FILE
 try {
     $options = getopt('', ['help', 'wp-path:', 'server-name:', 'bind:', 'ssh-port']);
     if (isset($options['help'])) {
-        fwrite(STDOUT, "Usage: php cm-fido-telnet-worker.php [--wp-path=PATH] [--server-name=HOST] [--bind=IP] [--ssh-port]\n");
+        fprintf(STDOUT, "Usage: php cm-fido-telnet-worker.php [--wp-path=PATH] [--server-name=HOST] [--bind=IP] [--ssh-port]\n");
         exit(0);
     }
     $bind = $options['bind'] ?? (getenv('CM_FIDO_TELNET_BIND') ?: '0.0.0.0');
@@ -389,7 +400,7 @@ try {
         if ($sshPort === false) {
             throw new RuntimeException('Save a valid SSHPRT value in Packet Mail Settings.');
         }
-        fwrite(STDOUT, $sshPort . "\n");
+        fprintf(STDOUT, "%d\n", $sshPort);
         exit(0);
     }
     $addresses = cm_fido_telnet_addresses($bind, $port);
@@ -400,6 +411,7 @@ try {
     $socketPath = getenv('CM_FIDO_SSH_SOCKET');
     if (is_string($socketPath) && $socketPath !== '') {
         if (file_exists($socketPath)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Remove only the verified stale Unix socket at the configured path.
             if (filetype($socketPath) !== 'socket' || !unlink($socketPath)) {
                 throw new RuntimeException('Could not remove the stale Port 2 SSH socket.');
             }
@@ -411,12 +423,13 @@ try {
         if ($sshListener === false) {
             throw new RuntimeException('Could not open the Port 2 SSH socket: ' . $error);
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chgrp, WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Set the local Unix socket group and mode for the SSH bridge.
         if (!chgrp($socketPath, 'cm-fido-terminal') || !chmod($socketPath, 0660)) {
             throw new RuntimeException('Could not set the Port 2 SSH socket permissions.');
         }
         stream_set_blocking($sshListener, false);
         $listeners['ssh'] = $sshListener;
-        fwrite(STDOUT, "Port 2 SSH bridge ready\n");
+        fprintf(STDOUT, "Port 2 SSH bridge ready\n");
     }
     $previous = $config;
     $lastError = '';
@@ -443,12 +456,12 @@ try {
             CM_FIDO_Web_Terminal::useWorkerSetting(isset($listeners['web']));
             $previous = $next;
             $lastError = '';
-            fwrite(STDOUT, "Port 2 settings reloaded.\n");
+            fprintf(STDOUT, "Port 2 settings reloaded.\n");
             return [$listeners, $station, $limit, !empty($port['logging'])];
         } catch (Throwable $error) {
             $message = $error->getMessage();
             if ($message !== $lastError) {
-                fwrite(STDERR, 'Port 2 settings reload deferred: ' . $message . "\n");
+                fprintf(STDERR, "Port 2 settings reload deferred: %s\n", $message);
             }
             $lastError = $message;
             return null;
@@ -456,6 +469,6 @@ try {
     };
     cm_fido_telnet_run($listeners, $station, $limit, !empty($port['logging']), $reload);
 } catch (Throwable $error) {
-    fwrite(STDERR, 'Port 2 startup or listener failure: ' . $error->getMessage() . "\n");
+    fprintf(STDERR, "Port 2 startup or listener failure: %s\n", $error->getMessage());
     exit(1);
 }

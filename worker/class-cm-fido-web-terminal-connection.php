@@ -113,6 +113,7 @@ final class CM_FIDO_Web_Terminal_Connection
         if ($this->output === '') {
             return;
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Preserve partial writes to the nonblocking WebSocket stream.
         $sent = @fwrite($socket, substr($this->output, 0, 8192));
         if ($sent === false) {
             $this->abort($now);

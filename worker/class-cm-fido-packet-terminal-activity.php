@@ -90,6 +90,7 @@ final class CM_FIDO_Packet_Terminal_Activity
     {
         $mask = umask(0077);
         try {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Open a local handle for the cross-worker advisory lock.
             $lock = @fopen($path . '.lock', 'c');
             if ($lock === false) {
                 return null;
@@ -104,12 +105,15 @@ final class CM_FIDO_Packet_Terminal_Activity
                 }
                 $bytes = json_encode($state, JSON_INVALID_UTF8_SUBSTITUTE);
                 $temporary = $path . '.tmp.' . getmypid();
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Publish a complete activity snapshot with a same-directory atomic rename.
                 if ($bytes === false || @file_put_contents($temporary, $bytes) !== strlen($bytes) || !@rename($temporary, $path)) {
+                    // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Remove the exact temporary snapshot after an unsuccessful write.
                     @unlink($temporary);
                     return null;
                 }
                 return true;
             } finally {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the lock handle after releasing the advisory lock.
                 fclose($lock);
             }
         } finally {

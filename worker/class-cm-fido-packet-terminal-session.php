@@ -2513,6 +2513,7 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         if ($this->remoteOutput !== '') {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Preserve partial writes to the remote terminal socket.
             $written = @fwrite($this->remote, $this->remoteOutput);
             if ($written === false) {
                 $this->remoteEnded();
@@ -2523,6 +2524,7 @@ final class CM_FIDO_Packet_Terminal_Session
         if (strlen($this->output) >= 32768) {
             return;
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- Read directly from the nonblocking remote terminal socket.
         $input = @fread($this->remote, 4096);
         if ($input === false || ($input === '' && feof($this->remote))) {
             $this->remoteEnded();
@@ -2587,6 +2589,7 @@ final class CM_FIDO_Packet_Terminal_Session
     public function closeRemote(): void
     {
         if (is_resource($this->remote)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the remote terminal socket.
             fclose($this->remote);
         }
         $this->remote = null;
