@@ -58,6 +58,7 @@ final class CM_FIDO_APRS_Weather
         if (!str_starts_with($path, '/') || !is_file($path)) {
             return null;
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Check weather file metadata and read from the same open local file.
         $stream = @fopen($path, 'rb');
         if ($stream === false) {
             return null;
@@ -70,6 +71,7 @@ final class CM_FIDO_APRS_Weather
             }
             $contents = stream_get_contents($stream, self::MAX_FILE + 1);
         } finally {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Check weather file metadata and read from the same open local file.
             fclose($stream);
         }
         if (!is_string($contents) || strlen($contents) > self::MAX_FILE) {

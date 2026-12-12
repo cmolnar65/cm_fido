@@ -52,7 +52,7 @@ final class CM_FIDO_Packet_NTS_Operations
     {
         global $wpdb;
         return (array) $wpdb->get_results($wpdb->prepare(
-            'SELECT * FROM ' . self::table() . ' WHERE traffic_id=%d ORDER BY id DESC LIMIT 100', $id
+            'SELECT * FROM %i WHERE traffic_id=%d ORDER BY id DESC LIMIT 100', self::table(), $id
         ));
     }
 
@@ -155,7 +155,7 @@ final class CM_FIDO_Packet_NTS_Operations
         $traffic = CM_FIDO_Packet_Bulletins::deferred_table();
         $outbox = CM_FIDO_Packet_Bulletins::outgoing_table();
         try {
-            $row = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$traffic} WHERE id=%d AND message_type='T' FOR UPDATE", $id));
+            $row = $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE id=%d AND message_type='T' FOR UPDATE", $traffic, $id));
             if (!$row) {
                 return false;
             }
@@ -164,7 +164,7 @@ final class CM_FIDO_Packet_NTS_Operations
             }
             if (in_array($action, ['handoff', 'cancel', 'attempt', 'delivered', 'undeliverable'], true)) {
                 $queued = $wpdb->get_row($wpdb->prepare(
-                    "SELECT id,state FROM {$outbox} WHERE bid_key=%s AND message_type='T' FOR UPDATE", $row->bid_key
+                    "SELECT id,state FROM %i WHERE bid_key=%s AND message_type='T' FOR UPDATE", $outbox, $row->bid_key
                 ));
                 if (!in_array($row->state, ['pending', 'local_delivery'], true)
                     || ($queued && !in_array($queued->state, ['awaiting_route', 'ready_route', 'deferred', 'held'], true))
@@ -212,13 +212,13 @@ final class CM_FIDO_Packet_NTS_Operations
         $queue = CM_FIDO_Packet_Bulletins::outgoing_table();
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT t.id,t.received_at,t.raw_message,q.state AS relay_state,q.state_detail,
-                (SELECT event_at FROM {$events} e WHERE e.traffic_id=t.id AND e.kind='filing' ORDER BY e.id DESC LIMIT 1) AS filed,
-                (SELECT id FROM {$events} e WHERE e.traffic_id=t.id AND e.kind='filing' ORDER BY e.id DESC LIMIT 1) AS filing_id,
-                (SELECT event_at FROM {$events} e WHERE e.traffic_id=t.id AND e.kind='attempt' ORDER BY e.id DESC LIMIT 1) AS attempted
-             FROM {$traffic} t LEFT JOIN {$queue} q ON q.bid_key=t.bid_key AND q.message_type='T'
+                (SELECT event_at FROM %i e WHERE e.traffic_id=t.id AND e.kind='filing' ORDER BY e.id DESC LIMIT 1) AS filed,
+                (SELECT id FROM %i e WHERE e.traffic_id=t.id AND e.kind='filing' ORDER BY e.id DESC LIMIT 1) AS filing_id,
+                (SELECT event_at FROM %i e WHERE e.traffic_id=t.id AND e.kind='attempt' ORDER BY e.id DESC LIMIT 1) AS attempted
+             FROM %i t LEFT JOIN %i q ON q.bid_key=t.bid_key AND q.message_type='T'
              WHERE t.id>%d AND t.message_type='T' AND t.state IN ('pending','local_delivery')
                 AND (q.state IS NULL OR q.state<>'sent' OR q.state_detail='remote_duplicate')
-             ORDER BY t.id LIMIT 100", $cursor
+             ORDER BY t.id LIMIT 100", $events, $events, $events, $traffic, $queue, $cursor
         ));
         foreach ((array) $rows as $row) {
             $cursor = (int) $row->id;
@@ -246,8 +246,8 @@ final class CM_FIDO_Packet_NTS_Operations
                 }
                 $utc = gmdate('Y-m-d H:i:s', $due);
                 $inserted = $wpdb->query($wpdb->prepare(
-                    "INSERT INTO {$events} (traffic_id,kind,detail,event_at,alert_key) VALUES (%d,%s,%s,%s,%s)
-                     ON DUPLICATE KEY UPDATE id=id", $cursor, $kind, $utc . ' UTC', gmdate('Y-m-d H:i:s', $now), $key
+                    "INSERT INTO %i (traffic_id,kind,detail,event_at,alert_key) VALUES (%d,%s,%s,%s,%s)
+                     ON DUPLICATE KEY UPDATE id=id", $events, $cursor, $kind, $utc . ' UTC', gmdate('Y-m-d H:i:s', $now), $key
                 ));
                 if ($inserted === 1) {
                     $log(['event' => 'packet_nts_operator_alert', 'traffic_id' => $cursor, 'reason' => $kind,
@@ -279,11 +279,12 @@ final class CM_FIDO_Packet_NTS_Operations
         }
         $traffic = CM_FIDO_Packet_Bulletins::deferred_table();
         $queue = CM_FIDO_Packet_Bulletins::outgoing_table();
-        $count = (int) $wpdb->get_var(
-            "SELECT COUNT(*) FROM {$traffic} t
-             LEFT JOIN {$queue} q ON q.bid_key=t.bid_key AND q.message_type='T'
-             WHERE t.message_type='T' AND " . self::activeAlertCondition()
-        );
+        $count = (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM %i t
+             LEFT JOIN %i q ON q.bid_key=t.bid_key AND q.message_type='T'
+             WHERE t.message_type='T' AND " . self::activeAlertCondition(), // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Shared predicate uses fixed SQL and the plugin's event table.
+            $traffic, $queue
+        ));
         if ($count > 0) {
             echo '<div class="notice notice-warning"><p>' . esc_html(sprintf('%d NTS traffic record(s) need operator review.', $count));
             echo ' <a href="' . esc_url(admin_url('admin.php?page=cm-fido-nts&attention=1')) . '">Review NTS alerts</a></p></div>';

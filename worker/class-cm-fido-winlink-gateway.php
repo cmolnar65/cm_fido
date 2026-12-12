@@ -44,6 +44,7 @@ final class CM_FIDO_Winlink_Gateway
         if (!$canRead) {
             return '';
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- Use the live Winlink socket and retain partial-write handling.
         $bytes = @fread($this->stream, 4096);
         if ($bytes === false || ($bytes === '' && feof($this->stream))) {
             throw new RuntimeException('Winlink gateway disconnected.');
@@ -102,6 +103,7 @@ final class CM_FIDO_Winlink_Gateway
 
     private function flush(string &$queue): void
     {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Use the live Winlink socket and retain partial-write handling.
         $n = @fwrite($this->stream, substr($queue, 0, 4096));
         if ($n === false) {
             throw new RuntimeException('Winlink gateway write failed.');
@@ -115,6 +117,7 @@ final class CM_FIDO_Winlink_Gateway
     public function close(): void
     {
         if (is_resource($this->stream)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use the live Winlink socket and retain partial-write handling.
             fclose($this->stream);
         }
     }

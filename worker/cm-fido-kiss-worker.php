@@ -25,38 +25,46 @@ require_once __DIR__ . '/class-cm-fido-file-retention.php';
 
 function cm_fido_kiss_log(string $event, array $fields = []): void
 {
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Retain the worker's existing CLI output path.
     fwrite(STDERR, json_encode(['time' => gmdate('c'), 'event' => $event] + $fields, JSON_INVALID_UTF8_SUBSTITUTE) . "\n");
 }
 
 function cm_fido_kiss_append(string $file, array $record): bool
 {
     $line = json_encode($record, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) . "\n";
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Keep KISS worker locks, native stream I/O, and atomic local state publication.
     $out = @fopen($file, 'c+b');
     if ($out === false) {
         return false;
     }
     // The worker lock ensures that no second worker is appending in this directory.
     if (fseek($out, 0, SEEK_END) !== 0 || ($end = ftell($out)) === false) {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Keep KISS worker locks, native stream I/O, and atomic local state publication.
         fclose($out);
         return false;
     }
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Keep KISS worker locks, native stream I/O, and atomic local state publication.
     $ok = @fwrite($out, $line) === strlen($line) && @fflush($out);
     if (!$ok) {
         @ftruncate($out, $end);
     }
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Keep KISS worker locks, native stream I/O, and atomic local state publication.
     fclose($out);
     return $ok;
 }
 
 function cm_fido_kiss_last_heard(string $file, int $port): ?array
 {
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Keep KISS worker locks, native stream I/O, and atomic local state publication.
     $in = @fopen($file, 'rb');
     if ($in === false) {
         return null;
     }
     $stat = fstat($in);
     $offset = max(0, ($stat['size'] ?? 0) - 8192);
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- Keep KISS worker locks, native stream I/O, and atomic local state publication.
     $tail = fseek($in, $offset) === 0 ? fread($in, 8192) : false;
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Keep KISS worker locks, native stream I/O, and atomic local state publication.
     fclose($in);
     if (!is_string($tail)) {
         return null;
@@ -132,10 +140,12 @@ function cm_fido_kiss_run(array $options): void
     }
     $configured = CM_FIDO_KISS_Port_Settings::ports();
     $directory = realpath($options['state-dir'] ?? CM_FIDO_KISS_Port_Settings::stateDirectory());
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Keep KISS worker locks, native stream I/O, and atomic local state publication.
     if ($directory === false || !is_dir($directory) || !is_writable($directory)
         || $directory === $root || strpos($directory, $root . DIRECTORY_SEPARATOR) === 0) {
         throw new RuntimeException('The KISS state directory must exist, be writable, and be outside WordPress.');
     }
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Keep KISS worker locks, native stream I/O, and atomic local state publication.
     $lock = @fopen($directory . '/worker.lock', 'c');
     if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
         throw new RuntimeException('Could not lock the KISS state directory. Check for another worker.');
@@ -220,6 +230,7 @@ function cm_fido_kiss_run(array $options): void
             }
             $path = null;
             $bridge = null;
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Keep KISS worker locks, native stream I/O, and atomic local state publication.
             if ($socketDirectory !== false && is_dir($socketDirectory) && is_writable($socketDirectory)
                 && $socketDirectory !== $root && strpos($socketDirectory, $root . DIRECTORY_SEPARATOR) !== 0) {
                 $path = $socketDirectory . '/port-' . $number . '.sock';
@@ -243,6 +254,7 @@ function cm_fido_kiss_run(array $options): void
             };
             $spool = $directory . '/mail-port-' . $number;
             $mailPoll = null;
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir, WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Keep KISS worker locks, native stream I/O, and atomic local state publication.
             if ((is_dir($spool) || @mkdir($spool, 0750)) && !is_link($spool) && is_writable($spool)) {
                 $mailPoll = new CM_FIDO_KISS_Mail_Poll($local, $mailForSource, $spool, $link, $send, $log);
             } else {
@@ -460,6 +472,7 @@ function cm_fido_kiss_run(array $options): void
                 $data = json_encode([
                     'updated_at' => gmdate('c'), 'running' => !$stop && $connections !== [], 'ports' => $snapshot,
                 ], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Keep KISS worker locks, native stream I/O, and atomic local state publication.
                 $ok = @file_put_contents($temporary, $data . "\n") === strlen($data) + 1 && @rename($temporary, $statusPath);
                 if (!$ok && !$statusError) {
                     cm_fido_kiss_log('status_write_failed');
@@ -477,9 +490,11 @@ function cm_fido_kiss_run(array $options): void
         }
         foreach ($circuits as $circuit) {
             if ($circuit['path'] !== null) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Keep KISS worker locks, native stream I/O, and atomic local state publication.
                 @unlink($circuit['path']);
             }
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Keep KISS worker locks, native stream I/O, and atomic local state publication.
         fclose($lock);
         cm_fido_kiss_log('worker_stopped');
     }
@@ -489,6 +504,7 @@ try {
     umask(0027);
     $options = getopt('', ['wp-path:', 'server-name:', 'state-dir:', 'help']);
     if (isset($options['help'])) {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Retain the worker's existing CLI output path.
         fwrite(STDOUT, "Usage: php cm-fido-kiss-worker.php [--wp-path=PATH] [--server-name=HOST] [--state-dir=PATH]\n");
         exit(0);
     }

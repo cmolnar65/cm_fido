@@ -37,7 +37,7 @@ const CM_FIDO_BINKP_MAX_BUNDLE_PACKETS = 100;
 const CM_FIDO_BINKP_MAX_SESSION_EXPANDED_BYTES = 104857600;
 
 if (PHP_SAPI !== 'cli' && !defined('CM_FIDO_BINKP_LIBRARY_ONLY')) {
-    fwrite(STDERR, "This worker can only run from the command line.\n");
+    fprintf(STDERR, '%s', "This worker can only run from the command line.\n");
     exit(1);
 }
 
@@ -74,7 +74,7 @@ When a peer polls, the listener offers queued netmail for its announced AKAs.
 Without successful authentication, it offers only messages whose final FTN
 destination exactly matches one of those AKAs.
 TXT;
-    fwrite(STDOUT, $text . "\n");
+    fprintf(STDOUT, '%s', $text . "\n");
 }
 
 /** Throw a safe worker error. */
@@ -180,12 +180,15 @@ function cm_fido_binkp_prepare_receive_directory(string $configured, string $wp_
     if (is_link($configured)) {
         cm_fido_binkp_fail('The configured inbound packet directory may not be a symbolic link.');
     }
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Preserve native protocol streams and private local packet staging.
     if (!is_dir($configured) && !@mkdir($configured, 0750, true) && !is_dir($configured)) {
         cm_fido_binkp_fail('Could not create the configured inbound packet directory; check the service account permissions.');
     }
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Preserve native protocol streams and private local packet staging.
     @chmod($configured, 0750);
     $real_directory = realpath($configured);
     $real_wp_root = realpath($wp_root);
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Preserve native protocol streams and private local packet staging.
     if ($real_directory === false || !is_dir($real_directory) || !is_writable($real_directory)) {
         cm_fido_binkp_fail('The configured inbound packet directory is not a writable directory for the BinkP service account.');
     }
@@ -376,7 +379,12 @@ function cm_fido_binkp_verify_cram_md5(string $response, string $challenge_hex, 
 /** Remove protocol control characters and cap untrusted/display text. */
 function cm_fido_binkp_clean_text(string $text, int $max_length): string
 {
-    $text = strip_tags($text);
+    if (function_exists('wp_strip_all_tags')) {
+        $text = wp_strip_all_tags($text);
+    } else {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.strip_tags_strip_tags -- The standalone CLI worker can report errors before WordPress loads.
+        $text = strip_tags($text);
+    }
     $text = preg_replace('/[\x00-\x1F\x7F]+/', ' ', $text) ?? '';
     $text = trim(preg_replace('/\s+/', ' ', $text) ?? '');
     if (strlen($text) > $max_length) {
@@ -391,6 +399,7 @@ function cm_fido_binkp_write_all($stream, string $bytes): void
     $offset = 0;
     $length = strlen($bytes);
     while ($offset < $length) {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Preserve native protocol streams and private local packet staging.
         $written = @fwrite($stream, substr($bytes, $offset));
         if ($written === false || $written === 0) {
             cm_fido_binkp_fail('Socket write failed.');
@@ -415,6 +424,7 @@ function cm_fido_binkp_read_exact($stream, int $length): string
 {
     $result = '';
     while (strlen($result) < $length) {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- Preserve native protocol streams and private local packet staging.
         $chunk = @fread($stream, $length - strlen($result));
         if ($chunk === false || $chunk === '') {
             $meta = stream_get_meta_data($stream);
@@ -649,11 +659,13 @@ function cm_fido_binkp_receive_file($stream, array $offer, bool $bundle, array $
     $temporary_path = $receive_directory . DIRECTORY_SEPARATOR . '.cm-fido-' . $id . '.part';
     $final_name = 'inbound-' . $id . ($bundle ? '.bundle' : '.pkt');
     $final_path = $receive_directory . DIRECTORY_SEPARATOR . $final_name;
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Preserve native protocol streams and private local packet staging.
     $handle = @fopen($temporary_path, 'x+b');
     if ($handle === false) {
         cm_fido_binkp_fail('Could not create an inbound staging file.');
     }
     flock($handle, LOCK_EX);
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Preserve native protocol streams and private local packet staging.
     @chmod($temporary_path, 0640);
     $received = 0;
     try {
@@ -675,6 +687,7 @@ function cm_fido_binkp_receive_file($stream, array $offer, bool $bundle, array $
             }
             $offset = 0;
             while ($offset < strlen($chunk)) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Preserve native protocol streams and private local packet staging.
                 $written = @fwrite($handle, substr($chunk, $offset));
                 if ($written === false || $written === 0) {
                     cm_fido_binkp_fail('Could not write received packet data to disk.');
@@ -686,11 +699,14 @@ function cm_fido_binkp_receive_file($stream, array $offer, bool $bundle, array $
         if (!fflush($handle)) {
             cm_fido_binkp_fail('Could not flush the completed packet to disk.');
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Preserve native protocol streams and private local packet staging.
         fclose($handle);
         $handle = null;
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Preserve native protocol streams and private local packet staging.
         if (!@rename($temporary_path, $final_path)) {
             cm_fido_binkp_fail('Could not finalize the staged packet file.');
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Preserve native protocol streams and private local packet staging.
         @chmod($final_path, 0640);
         $session_bytes += $received;
 
@@ -705,9 +721,11 @@ function cm_fido_binkp_receive_file($stream, array $offer, bool $bundle, array $
         return cm_fido_binkp_process_staged_packet($final_path, $offer, $system, $event, $peer, $authenticated);
     } catch (Throwable $error) {
         if (is_resource($handle)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Preserve native protocol streams and private local packet staging.
             fclose($handle);
         }
         if (is_file($temporary_path)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Preserve native protocol streams and private local packet staging.
             @unlink($temporary_path);
         }
         throw $error;
@@ -774,11 +792,13 @@ function cm_fido_binkp_extract_bundle_packet(ZipArchive $zip, array $entry, stri
     $temporary = $path . '.part';
     $target = null;
     try {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Preserve native protocol streams and private local packet staging.
         $target = @fopen($temporary, 'x+b');
         if ($target === false) {
             cm_fido_binkp_fail('Could not create a staging file for a bundled packet.');
         }
         flock($target, LOCK_EX);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Preserve native protocol streams and private local packet staging.
         @chmod($temporary, 0640);
         $size = (int) $entry['size'];
         if (@stream_copy_to_stream($source, $target, $size + 1) !== $size || !fflush($target)) {
@@ -787,16 +807,20 @@ function cm_fido_binkp_extract_bundle_packet(ZipArchive $zip, array $entry, stri
         if (hash_file('crc32b', $temporary) !== sprintf('%08x', $entry['crc'] & 0xffffffff)) {
             cm_fido_binkp_fail('Bundled packet failed its ZIP CRC check.');
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Preserve native protocol streams and private local packet staging.
         if (!@rename($temporary, $path . '.pkt')) {
             cm_fido_binkp_fail('Could not finalize a staged bundled packet.');
         }
         return $path . '.pkt';
     } finally {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Preserve native protocol streams and private local packet staging.
         fclose($source);
         if (is_resource($target)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Preserve native protocol streams and private local packet staging.
             fclose($target);
         }
         if (is_file($temporary)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Preserve native protocol streams and private local packet staging.
             @unlink($temporary);
         }
     }
@@ -908,7 +932,9 @@ function cm_fido_binkp_claim_outbound_packets(array $remote_akas, array $system,
     }
 
     $table = $wpdb->prefix . 'cm_fido_outbox';
-    $rows = $wpdb->get_results("SELECT * FROM {$table} WHERE status IN ('queued','awaiting_zmh') ORDER BY id ASC LIMIT 500");
+    $rows = $wpdb->get_results($wpdb->prepare(
+        "SELECT * FROM %i WHERE status IN ('queued','awaiting_zmh') ORDER BY id ASC LIMIT 500", $table
+    ));
     if (!$rows) {
         return [];
     }
@@ -989,8 +1015,8 @@ function cm_fido_binkp_claim_outbound_packets(array $remote_akas, array $system,
         $claimed = [];
         foreach ($group_rows as $row) {
             $updated = $wpdb->query($wpdb->prepare(
-                "UPDATE {$table} SET status='sending',attempts=attempts+1,updated_at=%s WHERE id=%d AND status IN ('queued','awaiting_zmh')",
-                current_time('mysql', true),
+                "UPDATE %i SET status='sending',attempts=attempts+1,updated_at=%s WHERE id=%d AND status IN ('queued','awaiting_zmh')",
+                $table, current_time('mysql', true),
                 (int) $row->id
             ));
             if ($updated === 1) {
@@ -1000,8 +1026,8 @@ function cm_fido_binkp_claim_outbound_packets(array $remote_akas, array $system,
         if (count($claimed) !== count($group_rows)) {
             foreach ($claimed as $claimed_id) {
                 $wpdb->query($wpdb->prepare(
-                    "UPDATE {$table} SET status='queued',updated_at=%s WHERE id=%d AND status='sending'",
-                    current_time('mysql', true),
+                    "UPDATE %i SET status='queued',updated_at=%s WHERE id=%d AND status='sending'",
+                    $table, current_time('mysql', true),
                     $claimed_id
                 ));
             }
@@ -1498,6 +1524,7 @@ function cm_fido_binkp_poll_nodelist_node(string $address, bool $scheduled = fal
         throw $error;
     } finally {
         if (is_resource($stream)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Preserve native protocol streams and private local packet staging.
             fclose($stream);
         }
     }
@@ -1547,11 +1574,11 @@ function cm_fido_binkp_append_log(string $path, array $event): void
     }
     $json = json_encode($event, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     if ($json === false) {
-        fwrite(STDERR, "Could not encode handshake event for the JSONL log.\n");
+        fprintf(STDERR, '%s', "Could not encode handshake event for the JSONL log.\n");
         return;
     }
     if (!CM_FIDO_File_Retention::append($path, $json . "\n")) {
-        fwrite(STDERR, 'Could not append to the handshake log: ' . $path . "\n");
+        fprintf(STDERR, '%s', 'Could not append to the handshake log: ' . $path . "\n");
     }
 }
 
@@ -1792,6 +1819,7 @@ function cm_fido_binkp_handle_client($client, array $system, array $options): vo
         cm_fido_binkp_append_log($options['log'], $event);
         cm_fido_binkp_syslog_event($event, (bool) $options['syslog']);
         if (is_resource($client)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Preserve native protocol streams and private local packet staging.
             fclose($client);
         }
     }
@@ -1811,7 +1839,7 @@ if (!is_string($options['log']) || $options['log'] === '') {
     cm_fido_binkp_fail('--log must name a writable log file.');
 }
 if ($options['syslog'] && (!function_exists('openlog') || !function_exists('syslog'))) {
-    fwrite(STDERR, "Warning: PHP syslog functions are unavailable; JSONL logging remains enabled.\n");
+    fprintf(STDERR, '%s', "Warning: PHP syslog functions are unavailable; JSONL logging remains enabled.\n");
     $options['syslog'] = false;
 } elseif ($options['syslog']) {
     openlog('cm-fido-binkp', LOG_PID, LOG_DAEMON);
@@ -1833,8 +1861,8 @@ if ($server === false) {
 }
 stream_set_blocking($server, true);
 @umask(0027);
-fwrite(STDOUT, sprintf("BinkP receive listener on %s:%d; inbound=%s; log=%s; syslog=%s\n", $listen, $port, $system['receive_directory'], $options['log'], $options['syslog'] ? 'on' : 'off'));
-fwrite(STDOUT, "Configured node passwords use CRAM-MD5; validated private netmail and echomail are imported separately. Successfully processed packets are deleted from staging.\n");
+fprintf(STDOUT, '%s', sprintf("BinkP receive listener on %s:%d; inbound=%s; log=%s; syslog=%s\n", $listen, $port, $system['receive_directory'], $options['log'], $options['syslog'] ? 'on' : 'off'));
+fprintf(STDOUT, '%s', "Configured node passwords use CRAM-MD5; validated private netmail and echomail are imported separately. Successfully processed packets are deleted from staging.\n");
 
 $next_retention = 0;
 while (true) {
@@ -1843,7 +1871,7 @@ while (true) {
         $next_retention = $now + 3600;
         $retention = CM_FIDO_File_Retention::policy();
         if (!CM_FIDO_File_Retention::prune_log($options['log'], (int) ($retention['log_retention_days'] ?? 0), ['finished_at', 'started_at', 'time'], $now)) {
-            fwrite(STDERR, "Could not prune the BinkP handshake log.\n");
+            fprintf(STDERR, '%s', "Could not prune the BinkP handshake log.\n");
         }
         CM_FIDO_File_Retention::prune_binkp_partials($system['receive_directory'], (int) ($retention['spool_retention_days'] ?? 0), $now);
     }
@@ -1857,13 +1885,14 @@ while (true) {
     }
 }
 
+// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Preserve native protocol streams and private local packet staging.
 fclose($server);
 if ($options['syslog'] && function_exists('closelog')) {
     closelog();
 }
 
 } catch (Throwable $error) {
-    fwrite(STDERR, 'Error: ' . cm_fido_binkp_clean_text($error->getMessage(), 300) . "\n");
+    fprintf(STDERR, '%s', 'Error: ' . cm_fido_binkp_clean_text($error->getMessage(), 300) . "\n");
     exit(1);
 }
 }

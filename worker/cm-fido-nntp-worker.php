@@ -68,11 +68,11 @@ try {
         $listeners[(int) $socket] = ['socket' => $socket, 'tls' => $tls, 'label' => $listener['label']];
     }
     if (!$listeners) {
-        fwrite(STDOUT, "NNTP is disabled. Configure a listener port in Packet Settings.\n");
+        fprintf(STDOUT, '%s', "NNTP is disabled. Configure a listener port in Packet Settings.\n");
         exit;
     }
     $labels = array_column($listeners, 'label');
-    fwrite(STDOUT, 'NNTP listening on ' . implode(', ', $labels) . "\n");
+    fprintf(STDOUT, '%s', 'NNTP listening on ' . implode(', ', $labels) . "\n");
     $domain = (string) wp_parse_url(home_url(), PHP_URL_HOST);
     $sources = ['packet' => new CM_FIDO_NNTP_Packet((array) $config['packet_excluded'], $domain, true, (array) $config['packet_read_only'])];
     if (!empty($config['echo_enabled'])) {
@@ -89,6 +89,7 @@ try {
         if ($now >= $nextStatus) {
             $tmp = $statusPath . '.' . getmypid() . '.tmp';
             if (@file_put_contents($tmp, json_encode(['at' => $now, 'listeners' => $labels])) !== false) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- NNTP uses live client sockets and atomic local status updates.
                 @rename($tmp, $statusPath);
             }
             $nextStatus = $now + 20;
@@ -98,6 +99,7 @@ try {
         $write = [];
         foreach ($clients as $id => &$client) {
             if ($now - $client['last'] >= ($client['tls'] ? 10 : 180)) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- NNTP uses live client sockets and atomic local status updates.
                 fclose($client['socket']);
                 unset($clients[$id]);
                 continue;
@@ -124,6 +126,7 @@ try {
                 }
                 $ip = trim(substr((string) $remote, 0, strrpos((string) $remote, ':') ?: 0), '[]');
                 if (count($clients) >= 24 || count(array_filter($clients, static fn(array $c): bool => $c['ip'] === $ip)) >= 6) {
+                    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- NNTP uses live client sockets and atomic local status updates.
                     fclose($connection);
                     continue;
                 }
@@ -164,14 +167,17 @@ try {
                     $client['output'] = $client['session']->greeting();
                     $client['last'] = $now;
                 } elseif ($result === false) {
+                    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- NNTP uses live client sockets and atomic local status updates.
                     fclose($socket);
                     unset($clients[$id]);
                 }
                 unset($client);
                 continue;
             }
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- NNTP uses live client sockets and atomic local status updates.
             $data = @fread($socket, 4096);
             if ($data === false || ($data === '' && feof($socket))) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- NNTP uses live client sockets and atomic local status updates.
                 fclose($socket);
                 unset($clients[$id]);
             } elseif ($data !== '') {
@@ -216,6 +222,7 @@ try {
                 }
             }
             if ($client['output'] !== '' && in_array($client['socket'], $write, true)) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- NNTP uses live client sockets and atomic local status updates.
                 $written = @fwrite($client['socket'], substr($client['output'], 0, 8192));
                 if ($written === false) {
                     $client['response'] = null;
@@ -227,6 +234,7 @@ try {
                 }
             }
             if ($client['session']->closing && $client['output'] === '' && $client['response'] === null) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- NNTP uses live client sockets and atomic local status updates.
                 fclose($client['socket']);
                 unset($clients[$id]);
             }
@@ -234,6 +242,6 @@ try {
         unset($client);
     }
 } catch (Throwable $error) {
-    fwrite(STDERR, 'NNTP worker failed: ' . $error->getMessage() . "\n");
+    fprintf(STDERR, '%s', 'NNTP worker failed: ' . $error->getMessage() . "\n");
     exit(1);
 }

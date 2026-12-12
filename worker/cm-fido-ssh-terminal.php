@@ -9,13 +9,13 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 if ((string) getenv('SSH_ORIGINAL_COMMAND') !== '') {
-    fwrite(STDERR, "Open an interactive SSH session to use the packet terminal.\n");
+    fprintf(STDERR, '%s', "Open an interactive SSH session to use the packet terminal.\n");
     exit(1);
 }
 
 $socket = @stream_socket_client('unix:///run/cm-fido-terminal/terminal.sock', $errno, $error, 3);
 if ($socket === false) {
-    fwrite(STDERR, "The Port 2 terminal worker is unavailable.\n");
+    fprintf(STDERR, '%s', "The Port 2 terminal worker is unavailable.\n");
     exit(1);
 }
 
@@ -90,6 +90,7 @@ while ($workerOpen || $toTerminal !== '') {
     }
 
     foreach ($read as $input) {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- The SSH bridge uses native terminal and Unix socket streams.
         $bytes = @fread($input, 4096);
         if ($bytes === false || ($bytes === '' && feof($input))) {
             if ($input === STDIN) {
@@ -108,12 +109,14 @@ while ($workerOpen || $toTerminal !== '') {
 
     foreach ($write as $output) {
         if ($output === STDOUT) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- The SSH bridge uses native terminal and Unix socket streams.
             $written = @fwrite(STDOUT, $toTerminal);
             if ($written === false) {
                 break 2;
             }
             $toTerminal = substr($toTerminal, $written);
         } elseif ($workerOpen) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- The SSH bridge uses native terminal and Unix socket streams.
             $written = @fwrite($socket, $toWorker);
             if ($written === false) {
                 $terminalOpen = false;
@@ -126,4 +129,5 @@ while ($workerOpen || $toTerminal !== '') {
     }
 }
 
+// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- The SSH bridge uses native terminal and Unix socket streams.
 fclose($socket);

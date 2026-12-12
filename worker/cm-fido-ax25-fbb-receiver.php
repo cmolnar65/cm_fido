@@ -32,9 +32,11 @@ final class CM_FIDO_AX25_FBB_Receiver
         $this->sendText = $sendText;
         $this->log = $log;
         if (!is_dir($this->sessionDirectory)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Preserve local FBB spool and checkpoint atomicity and permissions.
             @mkdir($this->sessionDirectory, 0750, true);
         }
         if (is_dir($this->sessionDirectory)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Preserve local FBB spool and checkpoint atomicity and permissions.
             @chmod($this->sessionDirectory, 0750);
         }
         $this->tossPendingBulletins();
@@ -910,7 +912,7 @@ final class CM_FIDO_AX25_FBB_Receiver
             $privateUpdate = $via === '' || in_array($via, $local, true);
         }
         $existing = $wpdb->get_row($wpdb->prepare(
-            'SELECT storage_type, storage_id, state, source_map_peer FROM ' . CM_FIDO_Packet_Bulletins::bids_table() . ' WHERE bid_key = %s',
+            'SELECT storage_type, storage_id, state, source_map_peer FROM %i WHERE bid_key = %s', CM_FIDO_Packet_Bulletins::bids_table(),
             $bidKey
         ), ARRAY_A);
         if ($privateUpdate && ($existing['storage_type'] ?? '') === 'white_pages' && ($existing['state'] ?? '') === 'stored') {
@@ -921,7 +923,7 @@ final class CM_FIDO_AX25_FBB_Receiver
                 ? CM_FIDO_Packet_Bulletins::incoming_table()
                 : ((string) ($existing['storage_type'] ?? '') === 'deferred' ? CM_FIDO_Packet_Bulletins::deferred_table() : '');
             if ($table !== '' && (string) ($existing['source_map_peer'] ?? '') === $peerCall) {
-                $stored = $wpdb->get_var($wpdb->prepare("SELECT raw_message FROM {$table} WHERE id = %d", (int) $existing['storage_id']));
+                $stored = $wpdb->get_var($wpdb->prepare("SELECT raw_message FROM %i WHERE id = %d", $table, (int) $existing['storage_id']));
                 if (is_string($stored) && hash_equals(hash('sha256', $stored), hash('sha256', $rawMessage))) {
                     if ($type === 'B' && $table === CM_FIDO_Packet_Bulletins::incoming_table()) {
                         $this->tossIncomingBulletin((int) $existing['storage_id']);
@@ -1051,7 +1053,10 @@ final class CM_FIDO_AX25_FBB_Receiver
         if (!class_exists('CM_FIDO_Packet_Bulletins') || !isset($wpdb) || !is_object($wpdb)) {
             return;
         }
-        $rows = $wpdb->get_col('SELECT id FROM ' . CM_FIDO_Packet_Bulletins::incoming_table() . " WHERE state = 'pending_toss' ORDER BY id ASC LIMIT 100");
+        $rows = $wpdb->get_col($wpdb->prepare(
+            "SELECT id FROM %i WHERE state = 'pending_toss' ORDER BY id ASC LIMIT 100",
+            CM_FIDO_Packet_Bulletins::incoming_table()
+        ));
         foreach ((array) $rows as $id) {
             $this->tossIncomingBulletin((int) $id);
         }
@@ -1067,8 +1072,8 @@ final class CM_FIDO_AX25_FBB_Receiver
         global $wpdb;
         $incomingTable = CM_FIDO_Packet_Bulletins::incoming_table();
         $row = $wpdb->get_row($wpdb->prepare(
-            "SELECT * FROM {$incomingTable} WHERE id = %d AND state = 'pending_toss'",
-            $incomingId
+            "SELECT * FROM %i WHERE id = %d AND state = 'pending_toss'",
+            $incomingTable, $incomingId
         ), ARRAY_A);
         if (!is_array($row)) {
             return true;
@@ -1145,7 +1150,7 @@ final class CM_FIDO_AX25_FBB_Receiver
                 throw new RuntimeException('Could not begin bulletin toss transaction.');
             }
             $bid = $wpdb->get_row($wpdb->prepare(
-                'SELECT state, storage_type, storage_id FROM ' . CM_FIDO_Packet_Bulletins::bids_table() . ' WHERE bid_key = %s FOR UPDATE',
+                'SELECT state, storage_type, storage_id FROM %i WHERE bid_key = %s FOR UPDATE', CM_FIDO_Packet_Bulletins::bids_table(),
                 $bidKey
             ), ARRAY_A);
             if (!is_array($bid)) {
@@ -1221,8 +1226,8 @@ final class CM_FIDO_AX25_FBB_Receiver
 
             $areasTable = CM_FIDO_Packet_Bulletins::areas_table();
             $areaInsert = $wpdb->query($wpdb->prepare(
-                "INSERT IGNORE INTO {$areasTable} (area_tag, display_name, enabled, next_message_number, created_at, updated_at) VALUES (%s, %s, 1, 1, %s, %s)",
-                $areaTag,
+                "INSERT IGNORE INTO %i (area_tag, display_name, enabled, next_message_number, created_at, updated_at) VALUES (%s, %s, 1, 1, %s, %s)",
+                $areasTable, $areaTag,
                 $areaTag,
                 $now,
                 $now
@@ -1231,8 +1236,8 @@ final class CM_FIDO_AX25_FBB_Receiver
                 throw new RuntimeException('Could not create bulletin area.');
             }
             $area = $wpdb->get_row($wpdb->prepare(
-                "SELECT id, next_message_number FROM {$areasTable} WHERE area_tag = %s FOR UPDATE",
-                $areaTag
+                "SELECT id, next_message_number FROM %i WHERE area_tag = %s FOR UPDATE",
+                $areasTable, $areaTag
             ), ARRAY_A);
             if (!is_array($area)) {
                 throw new RuntimeException('Bulletin area is unavailable after creation.');
@@ -1359,7 +1364,7 @@ final class CM_FIDO_AX25_FBB_Receiver
 
         // Only a confirmed ledger row can turn a failed insert into a duplicate response.
         $existing = $wpdb->get_row($wpdb->prepare(
-            'SELECT state FROM ' . CM_FIDO_Packet_Bulletins::bids_table() . ' WHERE bid_key = %s',
+            'SELECT state FROM %i WHERE bid_key = %s', CM_FIDO_Packet_Bulletins::bids_table(),
             $bidKey
         ), ARRAY_A);
         $state = $existing['state'] ?? null;
@@ -1459,12 +1464,14 @@ final class CM_FIDO_AX25_FBB_Receiver
         }
         $path = $this->sessionPath($peerCall);
         if (self::isEmptySession($state)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Preserve local FBB spool and checkpoint atomicity and permissions.
             if ((is_file($path) || is_link($path)) && !@unlink($path)) {
                 return false;
             }
             $this->sessions[$peerCall] = $state;
             return true;
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Preserve local FBB spool and checkpoint atomicity and permissions.
         if (!is_dir($this->sessionDirectory) && !@mkdir($this->sessionDirectory, 0750, true)) {
             return false;
         }
@@ -1473,10 +1480,13 @@ final class CM_FIDO_AX25_FBB_Receiver
             return false;
         }
         $temporary = $path . '.tmp.' . getmypid();
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Preserve local FBB spool and checkpoint atomicity and permissions.
         if (@file_put_contents($temporary, $json . "\n", LOCK_EX) === false || !@rename($temporary, $path)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Preserve local FBB spool and checkpoint atomicity and permissions.
             @unlink($temporary);
             return false;
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Preserve local FBB spool and checkpoint atomicity and permissions.
         @chmod($path, 0640);
         $this->sessions[$peerCall] = $state;
         return true;
@@ -1518,6 +1528,7 @@ final class CM_FIDO_AX25_FBB_Receiver
             clearstatcache(true, $path);
             $current = @lstat($path);
             if ($current && $current['ino'] === $stat['ino'] && $current['dev'] === $stat['dev']
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Preserve local FBB spool and checkpoint atomicity and permissions.
                 && $current['mtime'] === $stat['mtime'] && @unlink($path)) {
                 ++$removed;
             }
@@ -1568,12 +1579,15 @@ final class CM_FIDO_AX25_FBB_Receiver
         $temporary = $path . '.tmp.' . getmypid();
         $data = $key . substr($payload, 0, 999999);
         if (@file_put_contents($temporary, $data, LOCK_EX) === strlen($data)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Preserve local FBB spool and checkpoint atomicity and permissions.
             @chmod($temporary, 0640);
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Preserve local FBB spool and checkpoint atomicity and permissions.
             if (@rename($temporary, $path)) {
                 clearstatcache(true, $path);
                 return;
             }
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Preserve local FBB spool and checkpoint atomicity and permissions.
         @unlink($temporary);
         ($this->log)(['event' => 'packet_fbb_restart_checkpoint_failed', 'peer' => $peerCall]);
     }
@@ -1581,6 +1595,7 @@ final class CM_FIDO_AX25_FBB_Receiver
     private function forgetRestart(string $peerCall, array $proposal): void
     {
         if ($this->loadRestart($peerCall, $proposal) !== '') {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Preserve local FBB spool and checkpoint atomicity and permissions.
             @unlink($this->sessionPath($peerCall) . '.restart');
         }
     }

@@ -16,6 +16,7 @@ final class CM_FIDO_File_Retention
 
     private static function with_log_lock(string $path, callable $work, bool $append = false): bool
     {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Local retention preserves advisory locks, permissions, and atomic replacement.
         $lock = @fopen($path . '.retention.lock', 'c+b');
         if ($lock === false) {
             return $append && $work();
@@ -23,6 +24,7 @@ final class CM_FIDO_File_Retention
         try {
             return flock($lock, LOCK_EX) && $work();
         } finally {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Local retention preserves advisory locks, permissions, and atomic replacement.
             fclose($lock);
         }
     }
@@ -45,6 +47,7 @@ final class CM_FIDO_File_Retention
             if (is_link($path) || !is_file($path)) {
                 return false;
             }
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Local retention preserves advisory locks, permissions, and atomic replacement.
             $input = @fopen($path, 'rb');
             if ($input === false) {
                 return false;
@@ -53,10 +56,12 @@ final class CM_FIDO_File_Retention
             $output = null;
             try {
                 $mode = fstat($input)['mode'] & 0777;
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Local retention preserves advisory locks, permissions, and atomic replacement.
                 $output = @fopen($temporary, 'xb');
                 if ($output === false) {
                     return false;
                 }
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Local retention preserves advisory locks, permissions, and atomic replacement.
                 @chmod($temporary, $mode & 0660);
                 $pruned = false;
                 while (($line = fgets($input)) !== false) {
@@ -74,6 +79,7 @@ final class CM_FIDO_File_Retention
                         $pruned = true;
                         continue;
                     }
+                    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Local retention preserves advisory locks, permissions, and atomic replacement.
                     if (fwrite($output, $line) !== strlen($line)) {
                         return false;
                     }
@@ -81,15 +87,20 @@ final class CM_FIDO_File_Retention
                 if (!feof($input) || !fflush($output)) {
                     return false;
                 }
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Local retention preserves advisory locks, permissions, and atomic replacement.
                 fclose($output);
                 $output = null;
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Local retention preserves advisory locks, permissions, and atomic replacement.
                 return !$pruned || @rename($temporary, $path);
             } finally {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Local retention preserves advisory locks, permissions, and atomic replacement.
                 fclose($input);
                 if (is_resource($output)) {
+                    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Local retention preserves advisory locks, permissions, and atomic replacement.
                     fclose($output);
                 }
                 if (is_file($temporary)) {
+                    // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Local retention preserves advisory locks, permissions, and atomic replacement.
                     @unlink($temporary);
                 }
             }
@@ -108,6 +119,7 @@ final class CM_FIDO_File_Retention
                 || is_link($path) || !is_file($path) || (filemtime($path) ?: $now) >= $now - $days * 86400) {
                 continue;
             }
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Local retention preserves advisory locks, permissions, and atomic replacement.
             $handle = @fopen($path, 'rb');
             if ($handle === false) {
                 continue;
@@ -116,10 +128,12 @@ final class CM_FIDO_File_Retention
                 $opened = fstat($handle);
                 $named = @lstat($path);
                 if ($opened && $named && $opened['ino'] === $named['ino'] && $opened['dev'] === $named['dev']
+                    // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Local retention preserves advisory locks, permissions, and atomic replacement.
                     && $opened['mtime'] < $now - $days * 86400 && @unlink($path)) {
                     ++$removed;
                 }
             }
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Local retention preserves advisory locks, permissions, and atomic replacement.
             fclose($handle);
         }
         return $removed;

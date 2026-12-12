@@ -294,8 +294,15 @@ function verifyBulletinToss(callable $log): void
         public array $rows = [];
         public bool $failBidInsert = false;
 
-        public function prepare(string $sql, ...$args): array { return [$sql, $args]; }
-        public function get_col(string $sql): array { return []; }
+        public function prepare(string $sql, ...$args): array
+        {
+            while (str_contains($sql, '%i')) {
+                $table = array_shift($args);
+                $sql = preg_replace_callback('/%i/', static fn(): string => $table, $sql, 1);
+            }
+            return [$sql, $args];
+        }
+        public function get_col(array|string $sql): array { return []; }
         public function strip_invalid_text_for_column(string $table, string $column, string $text): string { return $text; }
 
         public function insert(string $table, array $row): int|false

@@ -30,7 +30,12 @@ final class NTSOperationsDatabase
     public string $queueState = 'ready_route';
     public bool $eventFails = false;
 
-    public function prepare(string $sql, ...$values): string { return $sql; }
+    public function prepare(string $sql, ...$values): string
+    {
+        return preg_replace_callback('/%i/', static function () use (&$values): string {
+            return (string) array_shift($values);
+        }, $sql);
+    }
     public function query(string $sql): int { $this->transactions[] = $sql; return 1; }
     public function get_row(string $sql): object
     {

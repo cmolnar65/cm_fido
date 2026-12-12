@@ -19,6 +19,7 @@ final class CM_FIDO_AX25_Terminal_Bridge
         $this->directKiss = $directKiss;
         $this->connectTimeout = $connectTimeout;
         $this->ui = $ui;
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- The AX.25 terminal bridge uses native Unix socket I/O and cleanup.
         if (is_link($path) || (file_exists($path) && (filetype($path) !== 'socket' || !unlink($path)))) {
             throw new RuntimeException('Cannot replace the Port 1 terminal socket.');
         }
@@ -164,7 +165,9 @@ final class CM_FIDO_AX25_Terminal_Bridge
         if ($socket !== false) {
             stream_set_blocking($socket, false);
             if (count($this->clients) >= 26) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- The AX.25 terminal bridge uses native Unix socket I/O and cleanup.
                 @fwrite($socket, "ERR Port 1 terminal capacity reached\n");
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- The AX.25 terminal bridge uses native Unix socket I/O and cleanup.
                 fclose($socket);
             } else {
                 $this->clients[(int) $socket] = [
@@ -206,6 +209,7 @@ final class CM_FIDO_AX25_Terminal_Bridge
                 $this->linkChanged($peer, false);
             }
             if (!$client['closing'] && $peer !== '' && !$client['connected']) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- The AX.25 terminal bridge uses native Unix socket I/O and cleanup.
                 $earlyInput = @fread($client['socket'], 1);
                 if ($earlyInput !== '' || feof($client['socket'])) {
                     $client['output'] = '';
@@ -213,6 +217,7 @@ final class CM_FIDO_AX25_Terminal_Bridge
                 }
             }
             if ($client['output'] !== '') {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- The AX.25 terminal bridge uses native Unix socket I/O and cleanup.
                 $sent = @fwrite($client['socket'], substr($client['output'], 0, 4096));
                 if ($sent === false) {
                     $client['closing'] = true;
@@ -224,6 +229,7 @@ final class CM_FIDO_AX25_Terminal_Bridge
 
             if (!$client['closing'] && ($circuit !== null ? $circuit->ready() : ($peer === '' || ($client['connected'] && $links->terminalQueueReady($peer))))) {
                 $size = $peer === '' ? ($this->directKiss ? 112 : 64) : $links->applicationReadLimit();
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- The AX.25 terminal bridge uses native Unix socket I/O and cleanup.
                 $bytes = @fread($client['socket'], $circuit !== null ? 159 : $size);
                 if ($bytes === false || ($bytes === '' && feof($client['socket']))) {
                     $client['closing'] = true;
@@ -291,6 +297,7 @@ final class CM_FIDO_AX25_Terminal_Bridge
                     unset($this->owners[$peer]);
                     $links->releaseTerminalPeer($peer, $send, $log);
                 }
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- The AX.25 terminal bridge uses native Unix socket I/O and cleanup.
                 fclose($client['socket']);
                 unset($this->clients[$key]);
             }
