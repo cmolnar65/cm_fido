@@ -64,3 +64,38 @@
 .cm-fido-aprs-map-popup dd {
     margin: 0;
 }
+
+.cm-fido-aprs-map-symbol,
+.cm-fido-aprs-map-icon .cm-fido-aprs-map-dot {
+    position: relative;
+}
+
+.cm-fido-aprs-map-symbol {
+    color: #183640;
+    font: bold 13px/1 system-ui, sans-serif;
+}
+
+.cm-fido-aprs-map-symbol b {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: #152c35;
+    font: bold 9px/1 sans-serif;
+    text-shadow: 1px 0 white, -1px 0 white, 0 1px white, 0 -1px white;
+}
+
+.cm-fido-aprs-map-weather-badge {
+    position: absolute;
+    right: -4px;
+    bottom: -3px;
+    display: grid;
+    width: 10px;
+    height: 10px;
+    place-items: center;
+    border: 1px solid white;
+    border-radius: 50%;
+    background: #263238;
+    color: white;
+    font: bold 8px/1 sans-serif;
+}

@@ -46,7 +46,9 @@ final class CM_FIDO_APRS_Views
         $leaflet = 'https://unpkg.com/leaflet@1.9.4/dist/';
         wp_enqueue_style('cm-fido-leaflet', $leaflet . 'leaflet.css', [], null);
         wp_enqueue_script('cm-fido-leaflet', $leaflet . 'leaflet.js', [], null, true);
-        wp_enqueue_script('cm-fido-aprs-map', CM_FIDO_URL . 'assets/cm-fido-aprs-map.js', ['cm-fido-leaflet'],
+        wp_enqueue_script('cm-fido-aprs-symbols', CM_FIDO_URL . 'assets/cm-fido-aprs-symbols.js', [],
+            (string) filemtime(CM_FIDO_DIR . 'assets/cm-fido-aprs-symbols.js'), true);
+        wp_enqueue_script('cm-fido-aprs-map', CM_FIDO_URL . 'assets/cm-fido-aprs-map.js', ['cm-fido-leaflet', 'cm-fido-aprs-symbols'],
             (string) filemtime(CM_FIDO_DIR . 'assets/cm-fido-aprs-map.js'), true);
         add_filter('style_loader_tag', static function (string $tag, string $handle): string {
             return $handle === 'cm-fido-leaflet'
@@ -223,8 +225,7 @@ final class CM_FIDO_APRS_Views
     {
         $port = (int) $row->last_port;
         $weather = self::weather_readings($row);
-        $details = [sprintf(__('Position %1$s, %2$s · Symbol %3$s', 'cm-fido'),
-            $row->latitude, $row->longitude, $row->symbol_table . $row->symbol_code)];
+        $details = [sprintf(__('Position %1$s, %2$s', 'cm-fido'), $row->latitude, $row->longitude)];
         foreach ([$row->status_text, $row->comment] as $text) {
             if ($text !== null && $text !== '') {
                 $details[] = $text;
@@ -237,6 +238,7 @@ final class CM_FIDO_APRS_Views
             'port' => $port,
             'portLabel' => self::port_label($port),
             'details' => $details,
+            'symbol' => $row->symbol_table . $row->symbol_code,
             'weather' => $weather,
             'weatherHeard' => $weather ? sprintf(__('Weather received %s', 'cm-fido'), self::date($row->weather_at)) : '',
             'url' => $row->entity_type === 'station' ? self::url('station', $row->source_call) : self::url('objects'),
@@ -260,6 +262,7 @@ final class CM_FIDO_APRS_Views
         }
         echo '<div class="cm-fido-aprs-map" data-aprs-map="' . esc_attr(wp_json_encode([
             'markers' => $markers, 'trail' => $trail,
+            'symbolLabel' => __('Symbol', 'cm-fido'),
             'weatherLegend' => __('w = Weather report', 'cm-fido'),
         ], JSON_INVALID_UTF8_SUBSTITUTE)) .
             '" aria-label="' . esc_attr__('APRS map', 'cm-fido') . '"></div>';

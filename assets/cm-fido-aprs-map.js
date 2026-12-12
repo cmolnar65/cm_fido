@@ -4,11 +4,10 @@
         return commonColors[port] ?? `hsl(${(port * 137.508) % 360}, 65%, 35%)`;
     };
 
-    const dot = (port, weather = false) => {
+    const dot = port => {
         const element = document.createElement('span');
         element.className = 'cm-fido-aprs-map-dot';
         element.style.backgroundColor = portColor(port);
-        element.textContent = weather ? 'w' : '';
         return element;
     };
 
@@ -18,9 +17,38 @@
         parent.append(child);
     };
 
+    const resolveSymbol = pair => {
+        if (!/^[\/\\A-Za-j0-9][!-~]$/.test(pair)) return null;
+        const table = pair[0];
+        const overlay = /^[a-j]$/.test(table) ? String(table.charCodeAt(0) - 97) : table;
+        const key = (table === '/' ? '/' : '\\') + pair[1];
+        const info = window.cmFidoAprsSymbols[key];
+        return info ? { name: info[0], glyph: info[1], overlay: '/\\'.includes(table) ? '' : overlay } : null;
+    };
+
+    const markerDot = (port, symbol, weather) => {
+        const element = dot(port);
+        if (symbol) {
+            element.classList.add('cm-fido-aprs-map-symbol');
+            element.style.borderColor = portColor(port);
+            element.style.backgroundColor = 'white';
+            appendText(element, 'span', symbol.glyph);
+            if (symbol.overlay) {
+                appendText(element, 'b', symbol.overlay);
+            }
+        }
+        if (weather) {
+            const badge = document.createElement('span');
+            badge.className = 'cm-fido-aprs-map-weather-badge';
+            badge.textContent = 'w';
+            element.append(badge);
+        }
+        return element;
+    };
+
     for (const element of document.querySelectorAll('[data-aprs-map]')) {
         if (!window.L) continue;
-        const { markers, trail, weatherLegend } = JSON.parse(element.dataset.aprsMap);
+        const { markers, trail, weatherLegend, symbolLabel } = JSON.parse(element.dataset.aprsMap);
         element.querySelector('[data-aprs-map-fallback]')?.remove();
         const map = L.map(element, { scrollWheelZoom: false });
         L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -42,6 +70,12 @@
             appendText(popup, 'div', entry.heard);
             for (const detail of entry.details) appendText(popup, 'div', detail);
 
+            const symbol = resolveSymbol(entry.symbol);
+            if (entry.symbol) {
+                const label = symbol ? `${symbol.name} (${entry.symbol})` : entry.symbol;
+                appendText(popup, 'div', `${symbolLabel} ${label}`);
+            }
+
             const hasWeather = entry.weatherHeard !== '';
             if (hasWeather) {
                 showWeatherLegend = true;
@@ -56,7 +90,7 @@
 
             const icon = L.divIcon({
                 className: 'cm-fido-aprs-map-icon',
-                html: dot(entry.port, hasWeather),
+                html: markerDot(entry.port, symbol, hasWeather),
                 iconSize: [20, 20],
                 iconAnchor: [10, 10],
                 popupAnchor: [0, -10],
