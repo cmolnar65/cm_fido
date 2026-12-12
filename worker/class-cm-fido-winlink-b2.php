@@ -387,6 +387,7 @@ final class CM_FIDO_Winlink_Poll
     {
         $bytes = '';
         while (strlen($bytes) < $length) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- This is a live Winlink connection stream; WP_Filesystem cannot perform protocol I/O.
             $next = time() < $this->deadline ? fread($this->stream, $length - strlen($bytes)) : false;
             if (!is_string($next) || $next === '') {
                 throw new RuntimeException('Winlink connection closed or timed out.');
@@ -399,6 +400,7 @@ final class CM_FIDO_Winlink_Poll
     private function write(string $bytes): void
     {
         for ($offset = 0; $offset < strlen($bytes); $offset += $written) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- This is a live Winlink connection stream; WP_Filesystem cannot perform protocol I/O.
             $written = time() < $this->deadline ? fwrite($this->stream, substr($bytes, $offset)) : false;
             if (!$written) {
                 throw new RuntimeException('Winlink connection write failed.');
