@@ -319,6 +319,7 @@ function cm_fido_telnet_listeners(array $addresses, array $listeners = [], array
             foreach ($opened as $resource) {
                 fclose($resource);
             }
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Listener failures are written to the CLI error stream.
             throw new RuntimeException("Port 2 listeners cannot share {$address}.");
         }
         $existing = array_search($address, $bound, true);
@@ -334,6 +335,7 @@ function cm_fido_telnet_listeners(array $addresses, array $listeners = [], array
                 foreach ($opened as $resource) {
                     fclose($resource);
                 }
+                // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Listener failures are written to the CLI error stream.
                 throw new RuntimeException("Cannot open {$kind} listener at {$address}: {$error}");
             }
             stream_set_blocking($socket, false);

@@ -189,6 +189,7 @@ final class CM_FIDO_APRS
             }
             $label = trim((string) ($port['id'] ?? ''));
             $ports[$number] = [
+                /* translators: 1: KISS port number. 2: port name. */
                 'label' => sprintf(__('Port %1$d · %2$s', 'cm-fido'), $number, $label === '' ? 'KISS' : $label),
                 'enabled' => !empty($port['enabled']),
                 'transmit' => !empty($port['enabled']) && empty($port['listen_only']),

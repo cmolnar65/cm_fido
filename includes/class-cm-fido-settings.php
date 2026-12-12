@@ -493,7 +493,7 @@ final class CM_FIDO_Settings
 
         if ($args['type'] === 'retention') {
             $max = substr($key, -9) === '_messages' ? 1000000 : 36500;
-            printf('<input id="%s" name="%s" type="number" min="0" max="%d" value="%d" />', esc_attr($id), esc_attr($name), $max, (int) $value);
+            printf('<input id="%s" name="%s" type="number" min="0" max="%d" value="%d" />', esc_attr($id), esc_attr($name), (int) $max, (int) $value);
             echo '<p class="description">' . esc_html(strpos($key, 'ftn_') === 0
                 ? __('Use 0 to leave this limit unset. A message is kept if either configured limit protects it.', 'cm-fido')
                 : __('Use 0 to leave the existing file cleanup policy in effect.', 'cm-fido')) . '</p>';
@@ -505,7 +505,7 @@ final class CM_FIDO_Settings
                 '<input id="%1$s" name="%2$s" type="number" class="small-text" min="1" max="%3$d" value="%4$d" required aria-describedby="%1$s-description" />',
                 esc_attr($id),
                 esc_attr($name),
-                self::MAX_BINKP_SESSION_FILES,
+                (int) self::MAX_BINKP_SESSION_FILES,
                 (int) $value
             );
             printf(
@@ -572,7 +572,7 @@ final class CM_FIDO_Settings
             esc_attr($id),
             esc_attr($name),
             esc_attr((string) $value),
-            $maxlength
+            (int) $maxlength
         );
 
         if ($key === 'primary_aka') {
@@ -1122,6 +1122,7 @@ final class CM_FIDO_Settings
             }
             $user = get_userdata($user_id);
             if (!$user) {
+                /* translators: FTN recipient name. */
                 $messages[] = sprintf(__('No WordPress user was selected for FTN recipient %s.', 'cm-fido'), $ftn_name);
                 continue;
             }
@@ -1131,6 +1132,7 @@ final class CM_FIDO_Settings
             }
             $key = self::normalize_mapping_name($ftn_name);
             if (isset($seen[$key])) {
+                /* translators: FTN recipient name. */
                 $messages[] = sprintf(__('FTN recipient name %s appears more than once; each name can map to only one WordPress user.', 'cm-fido'), $ftn_name);
                 continue;
             }
@@ -1518,6 +1520,7 @@ final class CM_FIDO_Settings
         } catch (Throwable $error) {
             set_transient('cm_fido_poll_notice_' . (int) get_current_user_id(), [
                 'success' => false,
+                /* translators: BinkP poll error message. */
                 'message' => sprintf(__('BinkP poll failed: %s', 'cm-fido'), sanitize_text_field($error->getMessage())),
                 'details' => [],
             ], MINUTE_IN_SECONDS);

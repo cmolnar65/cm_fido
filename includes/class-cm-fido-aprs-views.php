@@ -64,6 +64,7 @@ final class CM_FIDO_APRS_Views
 
     private static function port_label(int $port): string
     {
+        /* translators: Packet port number. */
         return $port === 0 ? __('APRS-IS', 'cm-fido') : sprintf(__('Port %d', 'cm-fido'), $port);
     }
 
@@ -156,8 +157,10 @@ final class CM_FIDO_APRS_Views
 
     private static function summary(object $row): void
     {
+        /* translators: 1: last-heard time. 2: receive port label. */
         echo '<p>' . esc_html(sprintf(__('Last heard %1$s · %2$s', 'cm-fido'), self::date($row->last_heard_at), self::port_label((int) $row->last_port))) . '</p>';
         if ($row->latitude !== null && $row->longitude !== null) {
+            /* translators: 1: latitude. 2: longitude. 3: APRS symbol pair. */
             echo '<p>' . esc_html(sprintf(__('Position %1$s, %2$s · Symbol %3$s', 'cm-fido'),
                 $row->latitude, $row->longitude, $row->symbol_table . $row->symbol_code)) . '</p>';
         }
@@ -190,6 +193,7 @@ final class CM_FIDO_APRS_Views
         if (!$readings) {
             return;
         }
+        /* translators: Time the weather report was received. */
         echo '<p>' . esc_html(sprintf(__('Weather received %s', 'cm-fido'), self::date($row->weather_at))) . '</p><dl class="cm-fido-aprs-weather">';
         foreach ($readings as $label => $value) {
             echo '<div><dt>' . esc_html($label) . '</dt><dd>' . esc_html($value) . '</dd></div>';
@@ -224,6 +228,7 @@ final class CM_FIDO_APRS_Views
     {
         $port = (int) $row->last_port;
         $weather = self::weather_readings(json_decode((string) $row->weather_json, true));
+        /* translators: 1: latitude. 2: longitude. */
         $details = [sprintf(__('Position %1$s, %2$s', 'cm-fido'), $row->latitude, $row->longitude)];
         foreach ([$row->status_text, $row->comment] as $text) {
             if ($text !== null && $text !== '') {
@@ -233,12 +238,14 @@ final class CM_FIDO_APRS_Views
         return [
             'point' => [(float) $row->latitude, (float) $row->longitude],
             'label' => $row->entity_type === 'object' ? $row->object_name . ' · ' . $row->source_call : $row->source_call,
+            /* translators: 1: last-heard time. 2: receive port label. */
             'heard' => sprintf(__('Last heard %1$s · %2$s', 'cm-fido'), self::date($row->last_heard_at), self::port_label((int) $row->last_port)),
             'port' => $port,
             'portLabel' => self::port_label($port),
             'details' => $details,
             'symbol' => $row->symbol_table . $row->symbol_code,
             'weather' => $weather,
+            /* translators: Time the weather report was received. */
             'weatherHeard' => $weather ? sprintf(__('Weather received %s', 'cm-fido'), self::date($row->weather_at)) : '',
             'url' => $row->entity_type === 'station' ? self::url('station', $row->source_call) : self::url('objects'),
         ];
@@ -270,11 +277,13 @@ final class CM_FIDO_APRS_Views
             $observation = $reader->observation(time(), $interval);
             if ($observation !== null) {
                 $weather = self::weather_readings($observation['weather']);
+                /* translators: Weather observation time. */
                 $weatherTime = sprintf(__('Weather observed %s', 'cm-fido'),
                     self::date(gmdate('Y-m-d H:i:s', $observation['time'])));
             }
         }
 
+        /* translators: 1: latitude. 2: longitude. */
         $details = [sprintf(__('Position %1$s, %2$s', 'cm-fido'), $lat, $lon)];
         if (!empty($settings['is_beacon_enabled']) && $settings['beacon_comment'] !== '') {
             $details[] = $settings['beacon_comment'];
@@ -340,6 +349,7 @@ final class CM_FIDO_APRS_Views
         }
         foreach (array_slice($rows, 0, self::PAGE_SIZE) as $row) {
             echo '<article class="cm-fido-message-view"><h3>' . esc_html($row->source_call . ' → ' . $row->destination_call) . '</h3><p>' .
+                /* translators: 1: packet reception time. 2: receive port label. 3: packet type. */
                 esc_html(sprintf(__('%1$s · %2$s · %3$s', 'cm-fido'), self::date($row->received_at), self::port_label((int) $row->port), $row->packet_type)) .
                 (!empty($row->is_duplicate) ? ' · ' . esc_html__('Duplicate reception', 'cm-fido') : '') . '</p>';
             if ($row->digipeater_path !== '') {

@@ -393,7 +393,7 @@ final class CM_FIDO_Packet_NTS_Operations
     {
         echo '<details><summary>' . esc_html($label) . '</summary><form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
         wp_nonce_field('cm_fido_nts_action');
-        echo '<input type="hidden" name="action" value="cm_fido_nts_action"><input type="hidden" name="id" value="' . $id . '">';
+        echo '<input type="hidden" name="action" value="cm_fido_nts_action"><input type="hidden" name="id" value="' . esc_attr((string) $id) . '">';
         echo '<input type="hidden" name="operation" value="' . esc_attr($action) . '">';
     }
 

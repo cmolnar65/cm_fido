@@ -76,6 +76,7 @@ TXT;
 /** Throw a safe worker error. */
 function cm_fido_binkp_fail(string $message): void
 {
+    // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Diagnostic text is handled by the worker or its caller.
     throw new RuntimeException($message);
 }
 

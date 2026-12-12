@@ -221,6 +221,7 @@ final class CM_FIDO_Report_History
 
     public static function coverage(): string
     {
+        /* translators: UTC time when collection was enabled. */
         return sprintf(__('Activity uses the database. Collection was enabled at %s UTC. Workers must have been running the updated build to contribute.', 'cm-fido'),
             (string) get_option('cm_fido_report_history_started_at', '—'));
     }
@@ -358,6 +359,7 @@ final class CM_FIDO_Report_History
         }
 
         if ($archive->sampled_at) {
+            /* translators: 1: UTC snapshot time. 2: report time zone. */
             echo '<p>' . esc_html(sprintf(__('Snapshot captured at %1$s UTC. Report time zone: %2$s. Tables reflect counts at capture time.', 'cm-fido'),
                 $archive->sampled_at, $archive->timezone)) . '</p>';
             echo wp_kses_post($archive->report_html);

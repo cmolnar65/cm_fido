@@ -26,9 +26,9 @@ try {
         throw new RuntimeException('Choose either --send or --relay-sync.');
     }
     if (isset($options['relay-sync'])) {
-        echo 'Winlink Relay SYNC status: ' . CM_FIDO_Winlink::relaySync($call) . "\n";
+        fwrite(STDOUT, 'Winlink Relay SYNC status: ' . CM_FIDO_Winlink::relaySync($call) . "\n");
     } else {
-        echo 'Winlink messages received: ' . CM_FIDO_Winlink::poll($call, isset($options['send'])) . "\n";
+        fwrite(STDOUT, 'Winlink messages received: ' . CM_FIDO_Winlink::poll($call, isset($options['send'])) . "\n");
     }
 } catch (RuntimeException $error) {
     fwrite(STDERR, $error->getMessage() . "\n");

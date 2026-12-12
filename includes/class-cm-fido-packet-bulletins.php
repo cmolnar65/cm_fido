@@ -427,6 +427,7 @@ final class CM_FIDO_Packet_Bulletins
                 if ($page > 1) {
                     echo '<a class="button" href="' . esc_url(add_query_arg('paged', $page - 1, $base_url)) . '">' . esc_html__('Newer quarantined bulletins', 'cm-fido') . '</a> ';
                 }
+                /* translators: 1: current page. 2: total pages. */
                 echo '<span class="tablenav-pages-text">' . esc_html(sprintf(__('Page %1$d of %2$d', 'cm-fido'), $page, $pages)) . '</span> ';
                 if ($page < $pages) {
                     echo '<a class="button" href="' . esc_url(add_query_arg('paged', $page + 1, $base_url)) . '">' . esc_html__('Older quarantined bulletins', 'cm-fido') . '</a>';
@@ -505,6 +506,7 @@ final class CM_FIDO_Packet_Bulletins
         $page = min(max(1, absint($_GET['cm_fido_axip_page'] ?? 1)), $pages);
         $page_rows = array_slice($rows, ($page - 1) * $per_page, $per_page);
         $base_url = add_query_arg('page', 'cm-fido-packet-quarantine', admin_url('admin.php'));
+        /* translators: Number of bulletin entries. */
         echo '<p><code>' . esc_html($resolved_directory) . '</code> · ' . esc_html(sprintf(_n('%s entry', '%s entries', $total, 'cm-fido'), number_format_i18n($total))) . '</p>';
         if (!$page_rows) {
             echo '<p>' . esc_html__('The AX/IP inbound spool is empty.', 'cm-fido') . '</p>';
@@ -551,6 +553,7 @@ final class CM_FIDO_Packet_Bulletins
                 if ($page > 1) {
                     echo '<a class="button" href="' . esc_url(add_query_arg('cm_fido_axip_page', $page - 1, $base_url)) . '">' . esc_html__('Newer records', 'cm-fido') . '</a> ';
                 }
+                /* translators: 1: current page. 2: total pages. */
                 echo '<span class="tablenav-pages-text">' . esc_html(sprintf(__('Page %1$d of %2$d', 'cm-fido'), $page, $pages)) . '</span> ';
                 if ($page < $pages) {
                     echo '<a class="button" href="' . esc_url(add_query_arg('cm_fido_axip_page', $page + 1, $base_url)) . '">' . esc_html__('Older records', 'cm-fido') . '</a>';
@@ -565,6 +568,7 @@ final class CM_FIDO_Packet_Bulletins
             } else {
                 $removed = max(0, absint($_GET['axip_cleanup_removed']));
                 echo '<div class="notice notice-success inline"><p>' . esc_html(sprintf(
+                    /* translators: Number of old spool files removed. */
                     _n('Safe cleanup removed %s old spool file.', 'Safe cleanup removed %s old spool files.', $removed, 'cm-fido'),
                     number_format_i18n($removed)
                 )) . ' ' . esc_html__('Active or ambiguous packet transfers were retained.', 'cm-fido') . '</p></div>';
@@ -1191,6 +1195,7 @@ final class CM_FIDO_Packet_Bulletins
                 $dateUtc = (string) ($row->message_date_utc ?? $row->received_at);
                 $date = self::format_received($dateUtc);
                 $dateLabel = self::bulletin_date_label((string) ($row->message_date_source ?? ''));
+                /* translators: Bulletin message number. */
                 echo '<li class="cm-fido-message-row cm-fido-echo-list-row cm-fido-echo-single-row' . (!empty($row->is_unread) ? ' cm-fido-echo-unread' : '') . '"><span class="cm-fido-echo-message-number">' . esc_html(sprintf(__('Msg #%s', 'cm-fido'), number_format_i18n($number))) . '</span><a class="cm-fido-message-subject" href="' . esc_url(self::message_url($tag, $number)) . '"><span class="cm-fido-echo-subject-text">' . esc_html(self::display_bulletin_subject((string) $row->subject)) . '</span></a><time class="cm-fido-message-date" datetime="' . esc_attr(gmdate('c', strtotime($dateUtc . ' UTC'))) . '" title="' . esc_attr($dateLabel) . '">' . esc_html($date) . '</time><span class="cm-fido-echo-sender" title="' . esc_attr((string) $row->from_field) . '">' . esc_html((string) $row->from_field) . '</span></li>';
             }
             echo '</ul>';
@@ -1280,6 +1285,7 @@ final class CM_FIDO_Packet_Bulletins
         $next = self::adjacent_message_url($tag, (int) $area->id, $message, false);
         CM_FIDO_Page_Layout::message_navigation($previous, $next);
         $subject = self::display_bulletin_subject((string) $message->subject);
+        /* translators: Bulletin sender callsign. */
         echo '<article class="cm-fido-message-view"><header><p class="cm-fido-field-label">' . esc_html($tag . ' · #' . (int) $message->message_number) . '</p><h1>' . esc_html($subject) . '</h1><p>' . esc_html(sprintf(__('From %s', 'cm-fido'), (string) $message->from_field)) . '</p></header>';
         echo '<dl class="cm-fido-message-meta"><div><dt>' . esc_html__('Received', 'cm-fido') . '</dt><dd>' . esc_html(self::format_received((string) $message->received_at)) . '</dd></div><div><dt>' . esc_html__('Area', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->to_area) . '</dd></div><div><dt>' . esc_html__('BID', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->bid_key) . '</dd></div>';
         if (!empty($message->message_date_utc) && in_array($message->message_date_source, ['message', 'routing'], true)) {
@@ -1444,6 +1450,7 @@ final class CM_FIDO_Packet_Bulletins
             'SELECT message_number FROM ' . self::bulletins_table() . ' WHERE bid_key=%s LIMIT 1',
             $bid
         ));
+        /* translators: 1: bulletin area tag. 2: bulletin message number. */
         return sprintf(__('Bulletin %1$s #%2$s was posted locally and saved in the private forwarding queue.', 'cm-fido'), $area_tag, number_format_i18n($number));
     }
 

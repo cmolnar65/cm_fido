@@ -87,6 +87,7 @@ final class CM_FIDO_NNTP_Settings
         }
         foreach (self::listeners($settings) as $listener) {
             if (!self::portAccessible($listener, self::liveStatus())) {
+                /* translators: 1: TCP port number. 2: listener address. */
                 wp_die(esc_html(sprintf(__('NNTP cannot use TCP port %1$d on %2$s. Check for a port conflict, listener permissions, or a local firewall rule. The settings were not saved.', 'cm-fido'),
                     $listener['port'], $listener['bind'])), '', ['response' => 400, 'back_link' => true]);
             }
@@ -130,6 +131,7 @@ final class CM_FIDO_NNTP_Settings
         echo '<details class="postbox" style="padding:1rem"><summary><strong>' . esc_html__('NNTP reader', 'cm-fido') . '</strong></summary>';
         echo '<p>' . esc_html__('Select areas to publish to authenticated newsreaders. Restart the NNTP service after saving.', 'cm-fido') . '</p>';
         if ($status) {
+            /* translators: Configured NNTP listener addresses. */
             echo '<p>' . esc_html(sprintf(__('Worker listening on %s', 'cm-fido'), implode(', ', (array) ($status['listeners'] ?? [])))) . '</p>';
         } else {
             echo '<p>' . esc_html__('No recent NNTP worker status.', 'cm-fido') . '</p>';
@@ -161,11 +163,11 @@ final class CM_FIDO_NNTP_Settings
         foreach ($areas as $area) {
             $id = (int) $area->id;
             echo '<p><strong>' . esc_html($area->area_tag . ' ' . $area->display_name) . '</strong> ';
-            echo '<input type="hidden" name="' . esc_attr($network) . '_present[]" value="' . $id . '">';
-            echo '<label><input type="checkbox" name="' . esc_attr($network) . '_approved[]" value="' . $id . '"'
+            echo '<input type="hidden" name="' . esc_attr($network) . '_present[]" value="' . esc_attr((string) $id) . '">';
+            echo '<label><input type="checkbox" name="' . esc_attr($network) . '_approved[]" value="' . esc_attr((string) $id) . '"'
                 . checked(!in_array($id, $settings[$network . '_excluded'], true), true, false) . '> '
                 . esc_html__('Approve for NNTP', 'cm-fido') . '</label> ';
-            echo '<label><input type="checkbox" name="' . esc_attr($network) . '_read_only[]" value="' . $id . '"'
+            echo '<label><input type="checkbox" name="' . esc_attr($network) . '_read_only[]" value="' . esc_attr((string) $id) . '"'
                 . checked(in_array($id, $settings[$network . '_read_only'], true), true, false) . '> '
                 . esc_html__('Read only (NNTP)', 'cm-fido') . '</label></p>';
         }

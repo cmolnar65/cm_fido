@@ -11,7 +11,7 @@ declare(strict_types=1);
 function cm_fido_retry_fail(string $message, int $exit_code = 1): void
 {
     fwrite(STDERR, 'cm-fido resend: ' . $message . "\n");
-    exit($exit_code);
+    exit((int) $exit_code);
 }
 
 function cm_fido_retry_usage(): void

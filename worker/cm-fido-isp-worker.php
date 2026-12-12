@@ -87,7 +87,7 @@ function cm_fido_isp_collect(array $config): string
         }
     }
     $pop->quit();
-    echo "Provider POP3S poll completed. Imported={$imported} unsupported={$skipped} removed={$removed}\n";
+    fwrite(STDOUT, "Provider POP3S poll completed. Imported={$imported} unsupported={$skipped} removed={$removed}\n");
     return 'completed';
 }
 
@@ -150,16 +150,16 @@ function cm_fido_isp_send(array $config): string
             $code = (int) ($mailer->getSMTPInstance()->getError()['smtp_code'] ?? 0);
             if (($code >= 500 && $code < 600) || $attempt >= 6) {
                 $wpdb->update($table, ['state' => 'failed'], $where);
-                echo "Provider SMTP submission failed. Queue ID={$row->id}\n";
+                fwrite(STDOUT, "Provider SMTP submission failed. Queue ID={$row->id}\n");
             } else {
-                echo "Provider SMTP submission deferred. Queue ID={$row->id}\n";
+                fwrite(STDOUT, "Provider SMTP submission deferred. Queue ID={$row->id}\n");
             }
             continue;
         }
         if ($wpdb->update($table, ['state' => 'sent', 'body' => ''], $where) !== 1) {
             throw new RuntimeException('Provider accepted mail but the delivery status could not be saved.');
         }
-        echo "Provider SMTP accepted queue ID={$row->id}\n";
+        fwrite(STDOUT, "Provider SMTP accepted queue ID={$row->id}\n");
     }
     $wpdb->query($wpdb->prepare(
         "DELETE FROM {$table} WHERE state IN ('sent','blocked','failed') AND created_at<%d LIMIT 500",
@@ -201,7 +201,7 @@ if (!empty($settings['enable_packet_mail']) && !empty($config['enabled'])) {
             $ready[$direction] = $section;
         } else {
             $results[$direction] = 'needs_configuration';
-            echo "ISP {$direction} skipped. Check its provider settings and packet profile.\n";
+            fwrite(STDOUT, "ISP {$direction} skipped. Check its provider settings and packet profile.\n");
         }
     }
 }

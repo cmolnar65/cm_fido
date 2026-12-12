@@ -55,6 +55,7 @@ final class TicTacToeTerminal
         if ($this->ansi) {
             echo "\x1b[0m\x1b[2J\x1b[H";
         }
+        // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CLI game output uses terminal text and ANSI sequences.
         echo "\n  ", $this->color('Anything Goes BBS', '1;36'), "\n  ", $this->color('Tic-Tac-Toe', '1;33'), "\n\n";
         if ($board === null) {
             return;
@@ -63,6 +64,7 @@ final class TicTacToeTerminal
         $vertical = $this->ansi ? '│' : '|';
         foreach (array_chunk($board, 3) as $row => $marks) {
             if ($row > 0) {
+                // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CLI game output uses terminal text and ANSI sequences.
                 echo '   ', $line, "\n";
             }
             $cells = [];
@@ -70,6 +72,7 @@ final class TicTacToeTerminal
                 $cells[] = ' ' . ($mark === '' ? (string) ($row * 3 + $column + 1)
                     : $this->color($mark, $mark === 'X' ? '1;36' : '1;35')) . ' ';
             }
+            // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CLI game output uses terminal text and ANSI sequences.
             echo '   ', implode($vertical, $cells), "\n";
         }
         echo "\n";
@@ -118,6 +121,7 @@ final class TicTacToeTerminal
 
     public function echoKey(string $key): void
     {
+        // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CLI game output uses terminal text and ANSI sequences.
         echo $key, "\n";
     }
 }
@@ -143,6 +147,7 @@ function playComputer(TicTacToeTerminal $terminal): bool
             $terminal->frame($board);
             echo "  You are X. The computer is O.\n";
             if ($notice !== '') {
+                // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CLI game output uses terminal text and ANSI sequences.
                 echo '  ', $notice, "\n";
             }
             echo "  Move 1-9, M for menu, Q to quit: ";
@@ -166,6 +171,7 @@ function playComputer(TicTacToeTerminal $terminal): bool
             $notice = '';
         }
         $terminal->frame($board);
+        // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CLI game output uses terminal text and ANSI sequences.
         echo '  ', resultMessage($result, 'X'), "\n  Play again? Y/N: ";
         do {
             $key = $terminal->key();
@@ -194,14 +200,17 @@ function playCaller(TicTacToeTerminal $terminal, TicTacToeMatches $matches): boo
                 $view = [$game['board'], $game['mark'], $game['turn'], $game['result'], $game['notice'] ?? ''];
                 if ($view !== $shown) {
                     $terminal->frame($game['board']);
+                    // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CLI game output uses terminal text and ANSI sequences.
                     echo '  You are ', $game['mark'], ".\n";
                     if ($game['result'] !== null) {
+                        // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CLI game output uses terminal text and ANSI sequences.
                         echo '  ', resultMessage($game['result'], $game['mark']), "\n  M for menu, Q to quit: ";
                     } else {
                         echo ($game['turn'] === $game['mark'] ? '  Your move (1-9).' : '  Waiting for the other caller.'),
                             " M for menu, Q to quit.\n";
                     }
                     if (!empty($game['notice'])) {
+                        // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CLI game output uses terminal text and ANSI sequences.
                         echo '  ', $game['notice'], "\n";
                     }
                     $shown = $view;

@@ -99,6 +99,7 @@ final class CM_FIDO_APRS_Message_Pages
                 ? 'expired' : $row->state;
             echo '<article class="cm-fido-message-view"><h2><a href="' . esc_url(self::base() . rawurlencode($call) . '/') .
                 '">' . esc_html($call) . '</a></h2><p>' . esc_html(sprintf(
+                    /* translators: 1: message time. 2: receive port number. 3: APRS message state. */
                     __('%1$s · Port %2$d · %3$s', 'cm-fido'),
                     wp_date(get_option('date_format') . ' ' . get_option('time_format'), (int) $row->created_at),
                     (int) $row->port, $states[$state] ?? $state
@@ -124,13 +125,13 @@ final class CM_FIDO_APRS_Message_Pages
         <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="cm-fido-message-view">
             <input type="hidden" name="action" value="<?php echo esc_attr(self::ACTION); ?>">
             <?php wp_nonce_field(self::ACTION); ?>
-            <p><?php echo esc_html(sprintf(__('Sending as %s. APRS messages are transmitted in clear text.', 'cm-fido'), $identity)); ?></p>
+            <p><?php echo esc_html(sprintf(/* translators: Sending station callsign. */ __('Sending as %s. APRS messages are transmitted in clear text.', 'cm-fido'), $identity)); ?></p>
             <p><label for="cm-fido-aprs-recipient"><?php esc_html_e('Recipient callsign', 'cm-fido'); ?></label>
                 <input id="cm-fido-aprs-recipient" name="target" maxlength="9" required></p>
             <p><label for="cm-fido-aprs-message-port"><?php esc_html_e('Transmit port', 'cm-fido'); ?></label>
                 <select id="cm-fido-aprs-message-port" name="port">
                     <?php foreach ($ports as $port): ?>
-                        <option value="<?php echo esc_attr((string) $port); ?>"><?php echo esc_html(sprintf(__('Port %d', 'cm-fido'), $port)); ?></option>
+                        <option value="<?php echo esc_attr((string) $port); ?>"><?php echo esc_html(sprintf(/* translators: Packet port number. */ __('Port %d', 'cm-fido'), $port)); ?></option>
                     <?php endforeach; ?>
                 </select></p>
             <p><label for="cm-fido-aprs-body"><?php esc_html_e('Message (67 printable ASCII characters)', 'cm-fido'); ?></label>

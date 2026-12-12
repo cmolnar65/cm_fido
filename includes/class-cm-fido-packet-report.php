@@ -124,6 +124,7 @@ final class CM_FIDO_Packet_Report
             ), ARRAY_N));
 
         $unassigned = $wpdb->get_var("SELECT COUNT(*) FROM {$private} WHERE message_type='P' AND COALESCE(recipient_user_id,0)=0");
+        /* translators: Number of stored private messages without an assigned account. */
         echo '<p>' . esc_html(sprintf(__('Stored private messages awaiting an account assignment: %s', 'cm-fido'), $unassigned ?? '—')) . '</p>';
     }
 
@@ -234,6 +235,7 @@ final class CM_FIDO_Packet_Report
         echo '<h2>' . esc_html__('Packet rejections logged today', 'cm-fido') . '</h2>';
         self::count_table($activity['rejections']);
         if ($activity['suppressed'] > 0) {
+            /* translators: Number of omitted rate-limited rejection events. */
             echo '<p>' . esc_html(sprintf(__('Additional rate-limited rejection events: %d', 'cm-fido'), $activity['suppressed'])) . '</p>';
         }
 
@@ -277,6 +279,7 @@ final class CM_FIDO_Packet_Report
                 6 => __('NET/ROM information acknowledgment', 'cm-fido'),
             ];
             if ($opcode !== 5) {
+                /* translators: NET/ROM opcode in hexadecimal. */
                 return $controls[$opcode] ?? sprintf(__('NET/ROM opcode 0x%X', 'cm-fido'), $opcode);
             }
             $payload = substr($payload, 20);
@@ -285,18 +288,23 @@ final class CM_FIDO_Packet_Report
             $transport = 'AX.25';
         } else {
             return $pid === null ? __('AX.25 I-frame without PID', 'cm-fido')
+                /* translators: AX.25 protocol ID in hexadecimal. */
                 : sprintf(__('AX.25 I-frame PID 0x%02X', 'cm-fido'), $pid);
         }
 
         if ($payload === '' || preg_match('/[^\x09\x0A\x0D\x20-\x7E]/', $payload)) {
+            /* translators: Packet transport name. */
             return sprintf(__('%s information data', 'cm-fido'), $transport);
         }
         if (preg_match('/(?:^|[\r\n])(?:\[[^\]\r\n]+-[A-Z0-9]+\$?\](?=[\r\n]|$)|(?:Welcome|Hello)\b|de [A-Z0-9-]+>)/i', $payload)) {
+            /* translators: Packet transport name. */
             return sprintf(__('%s mailbox SID, greeting, or prompt', 'cm-fido'), $transport);
         }
         if (preg_match('/(?:^|[\r\n])(?:F[ABCSFQ](?=[ \r\n]|$)|F>)/i', $payload)) {
+            /* translators: Packet transport name. */
             return sprintf(__('%s FBB command', 'cm-fido'), $transport);
         }
+        /* translators: Packet transport name. */
         return sprintf(__('%s application text', 'cm-fido'), $transport);
     }
 

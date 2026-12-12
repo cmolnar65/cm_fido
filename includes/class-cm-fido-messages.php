@@ -1044,10 +1044,13 @@ final class CM_FIDO_Messages
                     $type = (string) ($rule['match_type'] ?? '');
                     $value = (string) ($rule['match_value'] ?? '');
                     if ($type === 'exact') {
+                        /* translators: Exact FTN address. */
                         $label = sprintf(__('Explicit exact-address route (%s)', 'cm-fido'), $value);
                     } elseif ($type === 'net') {
+                        /* translators: FTN net number. */
                         $label = sprintf(__('Explicit net route (%s)', 'cm-fido'), $value);
                     } elseif ($type === 'zone') {
+                        /* translators: FTN zone number. */
                         $label = sprintf(__('Explicit zone route (%s)', 'cm-fido'), $value);
                     } elseif ($type === 'default') {
                         $label = __('Explicit default route', 'cm-fido');
@@ -1666,6 +1669,7 @@ final class CM_FIDO_Messages
             setup_postdata($post);
             echo '<main class="cm-fido-bbs-home cm-fido-bbs-home-custom">';
             echo '<h1 class="cm-fido-custom-home-title">' . esc_html(get_the_title($page)) . '</h1>';
+            // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Render the saved WordPress page through the standard content pipeline.
             echo apply_filters('the_content', $page->post_content);
             echo '</main>';
             wp_reset_postdata();
@@ -1751,6 +1755,7 @@ final class CM_FIDO_Messages
         if (!$fresh) {
             echo '<p class="cm-fido-packet-route-notice" role="status">' . esc_html__('The AX/IP worker status is unavailable or stale. Confirm that cm-fido-axip is running.', 'cm-fido') . '</p>';
         } else {
+            /* translators: Last status update time in UTC. */
             echo '<p class="cm-fido-packet-route-updated">' . esc_html(sprintf(__('Status updated %s UTC.', 'cm-fido'), gmdate('Y-m-d H:i:s', $updated))) . '</p>';
         }
 
@@ -1794,7 +1799,7 @@ final class CM_FIDO_Messages
                 $srtt = $fresh ? ($peer['srtt'] ?? null) : null;
                 $remote_srtt = $fresh ? ($peer['remote_srtt'] ?? null) : null;
                 $control_tx = $fresh ? (string) max(0, (int) ($peer['control_frames_sent'] ?? 0)) : 'N/A';
-                echo '<tr><td>' . esc_html($runtime_port) . '</td><th scope="row">' . esc_html((string) $callsign) . '</th><td>' . esc_html($transport) . '</td><td><span class="cm-fido-packet-link-state cm-fido-packet-link-state-' . esc_attr(sanitize_html_class($state)) . '">' . esc_html($state_label) . '</span></td><td>' . esc_html($link_type !== '' ? $link_type : '—') . '</td><td>' . esc_html($direction !== '' ? ucfirst($direction) : '—') . '</td><td>' . $format_metric($route_quality) . '</td><td>' . $format_metric($routed_nodes) . '</td><td>' . esc_html($rx) . '</td><td>' . esc_html($accepted_rx) . '</td><td>' . $format_metric($retry_count) . '</td><td>' . $format_metric($retry_percent) . '</td><td>' . $format_metric($maxframe) . '</td><td>' . $format_metric($frack) . '</td><td>' . esc_html($last_display) . '</td><td>' . $format_metric($queued) . '</td><td>' . $format_metric($remote_quality) . '</td><td>' . $format_rtt($srtt) . '</td><td>' . $format_rtt($remote_srtt) . '</td><td>' . esc_html($nodes_display) . '</td><td>' . esc_html($control_tx) . '</td></tr>';
+                echo '<tr><td>' . esc_html($runtime_port) . '</td><th scope="row">' . esc_html((string) $callsign) . '</th><td>' . esc_html($transport) . '</td><td><span class="cm-fido-packet-link-state cm-fido-packet-link-state-' . esc_attr(sanitize_html_class($state)) . '">' . esc_html($state_label) . '</span></td><td>' . esc_html($link_type !== '' ? $link_type : '—') . '</td><td>' . esc_html($direction !== '' ? ucfirst($direction) : '—') . '</td><td>' . esc_html($format_metric($route_quality)) . '</td><td>' . esc_html($format_metric($routed_nodes)) . '</td><td>' . esc_html($rx) . '</td><td>' . esc_html($accepted_rx) . '</td><td>' . esc_html($format_metric($retry_count)) . '</td><td>' . esc_html($format_metric($retry_percent)) . '</td><td>' . esc_html($format_metric($maxframe)) . '</td><td>' . esc_html($format_metric($frack)) . '</td><td>' . esc_html($last_display) . '</td><td>' . esc_html($format_metric($queued)) . '</td><td>' . esc_html($format_metric($remote_quality)) . '</td><td>' . esc_html($format_rtt($srtt)) . '</td><td>' . esc_html($format_rtt($remote_srtt)) . '</td><td>' . esc_html($nodes_display) . '</td><td>' . esc_html($control_tx) . '</td></tr>';
             }
         }
         echo '</tbody></table></div>';
@@ -2009,7 +2014,7 @@ final class CM_FIDO_Messages
         $events = array_slice($snapshot['events'] ?? [], -30);
         ?>
         <section class="cm-fido-packet-pages">
-            <h2><?php echo esc_html(sprintf(__('Port %d heard stations', 'cm-fido'), $number)); ?></h2>
+            <h2><?php echo esc_html(sprintf(/* translators: Packet port number. */ __('Port %d heard stations', 'cm-fido'), $number)); ?></h2>
             <?php if ($heard === []): ?>
                 <p><?php esc_html_e('No recent stations heard.', 'cm-fido'); ?></p>
             <?php else: ?>
@@ -2066,7 +2071,7 @@ final class CM_FIDO_Messages
         $bbs_back_link = '<a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/')) . '">← ' . esc_html($bbs_back_label) . '</a>';
 
         echo '<main class="cm-fido-packet-home">';
-        echo '<p>' . $bbs_back_link . '</p>';
+        echo '<p>' . wp_kses_post($bbs_back_link) . '</p>';
         echo '<section class="cm-fido-packet-hero" aria-labelledby="cm-fido-packet-title">';
         echo '<div class="cm-fido-packet-hero-copy">';
         echo '<p class="cm-fido-packet-eyebrow">' . esc_html__('Amateur radio · digital packet', 'cm-fido') . '</p>';
@@ -2121,7 +2126,7 @@ final class CM_FIDO_Messages
             echo '</div></section>';
         }
         echo '<p class="cm-fido-packet-profile-link"><a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/packet/profile/')) . '">' . esc_html__('Set up or update your packet user profile', 'cm-fido') . '</a></p>';
-        echo $bbs_back_link;
+        echo wp_kses_post($bbs_back_link);
         echo '</div></main>';
     }
 
@@ -2169,8 +2174,10 @@ final class CM_FIDO_Messages
                 echo '<li class="cm-fido-message-row">';
                 echo '<div class="cm-fido-message-sender"><span class="cm-fido-field-label">' . esc_html__('From', 'cm-fido') . '</span><span class="cm-fido-message-sender-name">' . esc_html($row->from_name !== '' ? $row->from_name : __('Unknown sender', 'cm-fido')) . '</span></div>';
                 echo '<div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html__('Subject', 'cm-fido') . '</span><a class="cm-fido-message-subject" href="' . esc_url($url) . '">' . esc_html($row->subject !== '' ? $row->subject : __('(no subject)', 'cm-fido')) . '</a>';
+                /* translators: 1: recipient name. 2: recipient delivery status. */
                 if ($admin && in_array($row->recipient_status, ['unmatched', 'ambiguous'], true)) { echo '<span class="cm-fido-mail-badge cm-fido-mail-badge-neutral">' . esc_html(sprintf(__('To: %1$s · %2$s', 'cm-fido'), $row->to_name, $row->recipient_status)) . '</span>'; }
                 if ($row->is_unverified) { echo '<span class="cm-fido-mail-badge cm-fido-mail-badge-warning">' . esc_html__('Unverified', 'cm-fido') . '</span>'; }
+                // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The form builder escapes its fields and includes a WordPress nonce.
                 echo self::delete_form((int) $row->id, true);
                 echo '</div>';
                 echo '<time class="cm-fido-message-date" datetime="' . esc_attr(gmdate('c', strtotime($row->received_at . ' UTC'))) . '"><span class="cm-fido-field-label">' . esc_html__('Received', 'cm-fido') . '</span><span>' . esc_html($received) . '</span></time>';
@@ -2321,6 +2328,7 @@ final class CM_FIDO_Messages
             $recipient_address = $row->recipient_address !== '' ? $row->recipient_address : $next_hop_address;
             echo '<div class="cm-fido-message-sender"><span class="cm-fido-field-label">' . esc_html__('To', 'cm-fido') . '</span><span class="cm-fido-message-sender-name">' . esc_html($row->to_name) . '</span><span class="cm-fido-message-address">' . esc_html($recipient_address) . '</span>';
             if ($next_hop_address !== '' && $next_hop_address !== $recipient_address) {
+                /* translators: Forwarding next-hop address. */
                 echo '<span class="cm-fido-message-address">' . esc_html(sprintf(__('Via %s', 'cm-fido'), $next_hop_address)) . '</span>';
             }
             if ($admin) {
@@ -2342,6 +2350,7 @@ final class CM_FIDO_Messages
                 echo '<button type="submit" class="cm-fido-mail-button">' . esc_html__('Retry delivery', 'cm-fido') . '</button></form>';
             }
             if ($row->status !== 'sending') {
+                // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The form builder escapes its fields and includes a WordPress nonce.
                 echo self::delete_outgoing_form((int) $row->id, $page, $inbox_view);
             }
             echo '</div><time class="cm-fido-message-date" datetime="' . esc_attr(gmdate('c', strtotime($timestamp . ' UTC'))) . '"><span class="cm-fido-field-label">' . esc_html($row->status === 'sent' ? __('Sent', 'cm-fido') : __('Updated', 'cm-fido')) . '</span><span>' . esc_html($date) . '</span></time>';
@@ -2485,6 +2494,7 @@ final class CM_FIDO_Messages
             echo '<a class="cm-fido-mail-button cm-fido-mail-primary" href="' . esc_url($reply_url) . '">' . esc_html__('Reply', 'cm-fido') . '</a>';
         }
         echo '<a class="cm-fido-mail-button" href="' . esc_url($forward_url) . '">' . esc_html__('Forward', 'cm-fido') . '</a>';
+        // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The form builder escapes its fields and includes a WordPress nonce.
         echo self::delete_form((int) $message->id, false);
         echo '</div>';
         if (self::canonical_aka((string) $message->origin_address) === null) {
@@ -2521,6 +2531,7 @@ final class CM_FIDO_Messages
         echo '</div><div><dt>' . esc_html__('To', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->to_name) . '</dd><dd class="cm-fido-message-address">' . esc_html($recipient_address) . '</dd></div>';
         echo '<div><dt>' . esc_html__('Delivery', 'cm-fido') . '</dt><dd>' . esc_html($delivery_label) . '</dd>';
         if ($next_hop_address !== '' && $next_hop_address !== $recipient_address) {
+            /* translators: BinkP next-hop address. */
             echo '<dd class="cm-fido-message-address">' . esc_html(sprintf(__('BinkP next hop: %s', 'cm-fido'), $next_hop_address)) . '</dd>';
         }
         echo '</div><div><dt>' . esc_html($date_label) . '</dt><dd>' . esc_html($date) . '</dd></div></dl>';
@@ -2597,6 +2608,7 @@ final class CM_FIDO_Messages
     private static function quoted_reply_body($message): string
     {
         $date = get_date_from_gmt($message->received_at, get_option('date_format') . ' ' . get_option('time_format'));
+        /* translators: 1: message date. 2: sender name. */
         $prefix = sprintf(__('On %1$s, %2$s wrote:', 'cm-fido'), $date, $message->from_name !== '' ? $message->from_name : __('the sender', 'cm-fido')) . "\n";
         return self::quote_body((string) $message->body, $prefix);
     }
@@ -2605,9 +2617,13 @@ final class CM_FIDO_Messages
     {
         $date = get_date_from_gmt($message->received_at, get_option('date_format') . ' ' . get_option('time_format'));
         $prefix = "---------- Forwarded netmail ----------\n" .
+            /* translators: Sender name. */
             sprintf(__('From: %s', 'cm-fido'), (string) $message->from_name) . "\n" .
+            /* translators: Recipient name. */
             sprintf(__('To: %s', 'cm-fido'), (string) $message->to_name) . "\n" .
+            /* translators: Message date. */
             sprintf(__('Date: %s', 'cm-fido'), $date) . "\n" .
+            /* translators: Message subject. */
             sprintf(__('Subject: %s', 'cm-fido'), (string) $message->subject) . "\n\n";
         return self::quote_body((string) $message->body, $prefix);
     }

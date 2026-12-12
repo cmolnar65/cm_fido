@@ -113,7 +113,7 @@ final class CM_FIDO_Terminal_Callers
             }
             $notice = self::submitApplication($fields, (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
             if ($notice === self::RATE_LIMITED) {
-                wp_die($notice, '', ['response' => 429]);
+                wp_die(esc_html($notice), '', ['response' => 429]);
             }
             $submitted = $notice === '';
         }
@@ -139,7 +139,7 @@ final class CM_FIDO_Terminal_Callers
             ] as [$name, $label, $type, $length, $required]) {
                 echo '<p><label>' . esc_html($label) . '<br><input name="' . esc_attr($name)
                     . '" type="' . esc_attr($type) . '" maxlength="' . esc_attr((string) $length) . '"'
-                    . ($required ? ' required' : '') . ($type === 'password' ? ' autocomplete="new-password" minlength="' . self::passwordMinimum()
+                    . ($required ? ' required' : '') . ($type === 'password' ? ' autocomplete="new-password" minlength="' . esc_attr((string) self::passwordMinimum())
                         . '" pattern="(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])[A-Za-z0-9]+"' : '')
                     . '></label></p>';
             }
@@ -287,7 +287,7 @@ final class CM_FIDO_Terminal_Callers
         echo '<label><input type="checkbox" name="enabled" value="1"' . checked(self::enabled(), true, false)
             . '> Allow terminal applications</label> ';
         echo '<p><label>Minimum password length <input type="number" name="password_minimum" min="3" max="'
-            . self::PASSWORD_MAX . '" value="' . self::passwordMinimum() . '" required></label></p>';
+            . esc_attr((string) self::PASSWORD_MAX) . '" value="' . esc_attr((string) self::passwordMinimum()) . '" required></label></p>';
         echo '<p>New caller passwords use letters and numbers only, with at least one uppercase letter, one lowercase letter, and one number.</p>';
         submit_button('Save', 'secondary', 'operation_settings', false);
         echo '</form>';

@@ -515,6 +515,7 @@ final class CM_FIDO_EchoMail
         ));
         $url = admin_url('admin.php?page=cm-fido-echomail');
         if ($count > 0) {
+            /* translators: Echomail area tag. */
             $subject = sprintf(__('Unknown echomail area: %s', 'cm-fido'), $area_tag);
             $body = sprintf(
                 "Warning: %1\$s echomail message(s) for area %2\$s are quarantined.\n\nCreate and enable the area with this exact tag under Settings → Fido Echomail Areas, then retry the messages. To discard them, use the bulk delete for this area on the same page.\n\nReview: %3\$s",
@@ -523,6 +524,7 @@ final class CM_FIDO_EchoMail
                 $url
             );
         } else {
+            /* translators: Echomail area tag. */
             $subject = sprintf(__('Resolved: echomail area %s', 'cm-fido'), $area_tag);
             $body = sprintf(
                 "No quarantined messages remain for the unknown echomail area %1\$s. This notice will be refreshed if new messages for this tag arrive.\n\nReview areas: %2\$s",
@@ -1051,6 +1053,7 @@ final class CM_FIDO_EchoMail
                 $unread = $grouped ? (int) $row->unread_count > 0 : !empty($row->is_unread);
                 $row_type = $grouped ? 'cm-fido-echo-group-row' : 'cm-fido-echo-single-row';
                 echo '<li class="cm-fido-message-row cm-fido-echo-list-row ' . esc_attr($row_type . ($unread ? ' cm-fido-echo-unread' : '')) . '">';
+                /* translators: Echomail message number. */
                 echo '<span class="cm-fido-echo-message-number">' . esc_html(sprintf(__('Msg #%s', 'cm-fido'), number_format_i18n((int) $row->message_number))) . '</span>';
                 echo '<a class="cm-fido-message-subject" href="' . esc_url($url) . '">';
                 if ($grouped) {
@@ -1059,6 +1062,7 @@ final class CM_FIDO_EchoMail
                 echo '<span class="cm-fido-echo-subject-text">' . esc_html($row->subject !== '' ? $row->subject : __('(no subject)', 'cm-fido')) . '</span></a>';
                 if ($grouped) {
                     $count = (int) $row->message_count;
+                    /* translators: Number of messages in the conversation. */
                     $count_label = sprintf(_n('%s message in conversation', '%s messages in conversation', $count, 'cm-fido'), number_format_i18n($count));
                     echo '<span class="cm-fido-echo-message-count" aria-label="' . esc_attr($count_label) . '" title="' . esc_attr($count_label) . '">' . esc_html(number_format_i18n($count)) . '</span>';
                 }
@@ -1100,6 +1104,7 @@ final class CM_FIDO_EchoMail
         if ($navigation !== null) {
             self::render_message_navigation(...$navigation);
         }
+        /* translators: 1: sender name. 2: message time. */
         echo '<article class="cm-fido-message-view' . ($unread ? ' cm-fido-echo-unread' : '') . '"><header><p class="cm-fido-field-label">' . esc_html($area->area_tag . ' · #' . $message->message_number) . '</p><h1>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'cm-fido')) . '</h1><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'cm-fido'), $message->author_name, get_date_from_gmt($message->created_at, get_option('date_format') . ' ' . get_option('time_format')))) . '</p></header>';
         echo '<div class="cm-fido-message-body">' . esc_html((string) $message->body) . '</div>';
         if (self::can_post($area)) {
@@ -1153,9 +1158,11 @@ final class CM_FIDO_EchoMail
             return;
         }
         $has_unread = (int) end($messages)->message_number > $last_read;
+        /* translators: Number of messages. */
         echo '<header class="cm-fido-mail-heading cm-fido-echo-thread-heading' . ($has_unread ? ' cm-fido-echo-unread' : '') . '"><p class="cm-fido-field-label">' . esc_html($area->area_tag) . ' · ' . esc_html(sprintf(_n('%s message', '%s messages', count($messages), 'cm-fido'), number_format_i18n(count($messages)))) . '</p><h1>' . esc_html($messages[0]->subject !== '' ? $messages[0]->subject : __('(no subject)', 'cm-fido')) . '</h1></header>';
         foreach ($messages as $message) {
             $unread = (int) $message->message_number > $last_read;
+            /* translators: 1: sender name. 2: message time. */
             echo '<article class="cm-fido-message-view cm-fido-echo-thread-message' . ($unread ? ' cm-fido-echo-unread' : '') . '"><header><p class="cm-fido-field-label">' . esc_html($area->area_tag . ' · #' . $message->message_number) . '</p><h2>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'cm-fido')) . '</h2><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'cm-fido'), $message->author_name, get_date_from_gmt($message->created_at, get_option('date_format') . ' ' . get_option('time_format')))) . '</p></header><div class="cm-fido-message-body">' . esc_html((string) $message->body) . '</div>';
             if (self::can_post($area)) {
                 echo '<p class="cm-fido-echo-reply-link"><a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('reply_to', (int) $message->id, self::compose_url((string) $area->area_tag))) . '">' . esc_html__('Reply', 'cm-fido') . '</a></p>';
@@ -1206,7 +1213,7 @@ final class CM_FIDO_EchoMail
             <input type="hidden" name="area_id" value="<?php echo esc_attr((string) $area->id); ?>" />
             <input type="hidden" name="parent_id" value="<?php echo esc_attr((string) ($original ? $original->id : 0)); ?>" />
             <?php wp_nonce_field('cm_fido_echo_submit_' . (int) $area->id); ?>
-            <p><?php echo esc_html(sprintf(__('From: %s', 'cm-fido'), CM_FIDO_Messages::sender_name(wp_get_current_user()))); ?></p>
+            <p><?php echo esc_html(sprintf(/* translators: Current user’s sender name. */ __('From: %s', 'cm-fido'), CM_FIDO_Messages::sender_name(wp_get_current_user()))); ?></p>
             <label><?php esc_html_e('Subject (up to 72 bytes)', 'cm-fido'); ?><input type="text" name="subject" maxlength="72" required value="<?php echo esc_attr($subject); ?>" /></label>
             <label><?php esc_html_e('Message', 'cm-fido'); ?><textarea name="body" rows="12" maxlength="65536" required><?php echo esc_textarea($quoted); ?></textarea></label>
             <button class="cm-fido-mail-button cm-fido-mail-primary" type="submit"><?php esc_html_e('Post message', 'cm-fido'); ?></button>
@@ -1240,6 +1247,7 @@ final class CM_FIDO_EchoMail
         }
         echo '<section class="cm-fido-echo-moderation-queue"><h2>' . esc_html__('Posts awaiting approval', 'cm-fido') . '</h2>';
         foreach ($pending as $message) {
+            /* translators: 1: sender name. 2: message time. */
             echo '<article class="cm-fido-message-row"><h3>' . esc_html($message->subject) . '</h3><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'cm-fido'), $message->author_name, get_date_from_gmt($message->created_at, get_option('date_format') . ' ' . get_option('time_format')))) . '</p><div>' . nl2br(esc_html((string) $message->body), false) . '</div>';
             ?>
             <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
@@ -1439,7 +1447,7 @@ final class CM_FIDO_EchoMail
         );
         if (is_wp_error($result)) {
             $status = in_array($result->get_error_code(), ['echo_origin', 'echo_storage'], true) ? 500 : 400;
-            wp_die(esc_html($result->get_error_message()), '', ['response' => $status]);
+            wp_die(esc_html($result->get_error_message()), '', ['response' => (int) $status]);
         }
         wp_safe_redirect(add_query_arg('echo_notice', $result, self::area_url((string) $area->area_tag)));
         exit;
@@ -2026,8 +2034,10 @@ final class CM_FIDO_EchoMail
             $user = $row->recipient_user_id ? get_userdata((int) $row->recipient_user_id) : false;
             $recipient = $user ? $user->user_login : __('Unassigned', 'cm-fido');
             if (!$user && $row->recipient_packet_id) {
+                /* translators: Packet identity ID. */
                 $recipient = sprintf(__('Packet identity #%d', 'cm-fido'), (int) $row->recipient_packet_id);
             } elseif (!$user && $row->recipient_user_id) {
+                /* translators: WordPress user ID. */
                 $recipient = sprintf(__('WordPress user #%d', 'cm-fido'), (int) $row->recipient_user_id);
             }
             $rows[] = [$recipient, $row->recipient_status, $row->stored, $row->today];
@@ -2247,12 +2257,13 @@ final class CM_FIDO_EchoMail
                 echo '<h3>' . esc_html__('Unknown-area bulk actions', 'cm-fido') . '</h3><p>' . esc_html__('Create and enable an area to retry its messages, or permanently delete all unknown-area quarantine records for that tag.', 'cm-fido') . '</p><ul>';
                 foreach ($unknown_area_groups as $group) {
                     $tag = (string) $group->area_tag;
+                    /* translators: Number of quarantined messages. */
                     echo '<li><strong>' . esc_html($tag) . '</strong> · ' . esc_html(sprintf(_n('%s quarantined message', '%s quarantined messages', (int) $group->message_count, 'cm-fido'), number_format_i18n((int) $group->message_count))) . ' ';
                     ?>
                     <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="display:inline">
                         <input type="hidden" name="action" value="cm_fido_echo_quarantine_area_action" /><input type="hidden" name="area_tag" value="<?php echo esc_attr($tag); ?>" />
                         <?php wp_nonce_field('cm_fido_echo_quarantine_area_' . strtoupper($tag)); ?>
-                        <button class="button" type="submit"><?php echo esc_html(sprintf(__('Delete all quarantined messages for %s', 'cm-fido'), $tag)); ?></button>
+                        <button class="button" type="submit"><?php echo esc_html(sprintf(/* translators: Echomail area tag. */ __('Delete all quarantined messages for %s', 'cm-fido'), $tag)); ?></button>
                     </form>
                     <?php
                     echo '</li>';
@@ -2265,6 +2276,7 @@ final class CM_FIDO_EchoMail
                 $preview = is_array($payload) ? $payload : [];
                 echo '<tr><td>' . esc_html($item->area_tag ?: '—') . '</td><td>' . esc_html($item->detail);
                 if ($preview) {
+                    /* translators: 1: sender name. 2: message subject. */
                     echo '<br /><small>' . esc_html(sprintf(__('From: %1$s · Subject: %2$s', 'cm-fido'), (string) ($preview['author_name'] ?? ''), (string) ($preview['subject'] ?? ''))) . '</small>';
                     if (!empty($preview['body_preview'])) {
                         echo '<br /><small>' . esc_html((string) $preview['body_preview']) . '</small>';
@@ -2312,6 +2324,7 @@ final class CM_FIDO_EchoMail
         echo '<p>' . esc_html__('AreaFix uses private netmail to manage echomail links with a remote hub. The configured AreaFix password is inserted as the request subject when sent and is not shown in the outbox. Replies, including area lists, arrive as private netmail in the Sysop inbox.', 'cm-fido') . '</p>';
         echo '<p><a href="' . esc_url(self::BACKBONE_SOURCE_URL) . '" target="_blank" rel="noopener noreferrer">' . esc_html__('BACKBONE.NA source', 'cm-fido') . '</a> · ';
         echo $fetched_at !== ''
+            /* translators: 1: cache update time. 2: number of area tags. */
             ? esc_html(sprintf(__('Cached %1$s (%2$d area tags).', 'cm-fido'), get_date_from_gmt($fetched_at, get_option('date_format') . ' ' . get_option('time_format')), count($entries)))
             : esc_html__('No cached copy yet.', 'cm-fido');
         echo ' ' . esc_html__('This is an advisory backbone area list; the selected peer’s AreaFix response determines what it offers.', 'cm-fido') . '</p>';
@@ -2404,7 +2417,7 @@ final class CM_FIDO_EchoMail
                 <?php foreach ($uplink_nodes as $address => $node) : ?>
                     <option value="<?php echo esc_attr($address); ?>" <?php selected($uplink_address, $address); ?>><?php echo esc_html((trim((string) ($node['areafix_name'] ?? '')) ?: __('Remote peer', 'cm-fido')) . ' — ' . $address); ?></option>
                 <?php endforeach; ?>
-                <?php if ($uplink_address !== '' && !isset($uplink_nodes[$uplink_address])) : ?><option value="<?php echo esc_attr($uplink_address); ?>" selected><?php echo esc_html(sprintf(__('Unavailable configured peer — %s', 'cm-fido'), $uplink_address)); ?></option><?php endif; ?>
+                <?php if ($uplink_address !== '' && !isset($uplink_nodes[$uplink_address])) : ?><option value="<?php echo esc_attr($uplink_address); ?>" selected><?php echo esc_html(sprintf(/* translators: Configured uplink address. */ __('Unavailable configured peer — %s', 'cm-fido'), $uplink_address)); ?></option><?php endif; ?>
             </select></label><br /><span class="description"><?php esc_html_e('New locally authored messages in this area are sent to this enabled peer. This does not limit inbound echomail. Existing local posts are not sent when an uplink is first selected.', 'cm-fido'); ?></span></p>
             <p><label><input type="checkbox" name="moderated" value="1" <?php checked($editing && !empty($area->moderated)); ?> /> <?php esc_html_e('Require approval for local posts in this area', 'cm-fido'); ?></label>
             <label><?php esc_html_e('Area moderator', 'cm-fido'); ?> <select name="moderator_user_id"><option value="0"><?php esc_html_e('Administrators', 'cm-fido'); ?></option>

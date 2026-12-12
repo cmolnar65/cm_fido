@@ -87,13 +87,13 @@ final class CM_FIDO_APRS_TX_Settings
                     ?>
                     <tr>
                         <th scope="row"><?php echo esc_html($port['label']); ?></th>
-                        <td><input type="checkbox" aria-label="<?php echo esc_attr(sprintf(__('Station beacon on port %d', 'cm-fido'), $number)); ?>" name="<?php echo esc_attr($base . '[enabled]'); ?>"
+                        <td><input type="checkbox" aria-label="<?php echo esc_attr(sprintf(/* translators: Packet port number. */ __('Station beacon on port %d', 'cm-fido'), $number)); ?>" name="<?php echo esc_attr($base . '[enabled]'); ?>"
                             value="1" <?php checked((bool) $beacon); ?> <?php disabled(!$port['transmit']); ?>></td>
-                        <td><input type="number" aria-label="<?php echo esc_attr(sprintf(__('Beacon interval on port %d', 'cm-fido'), $number)); ?>" min="5" max="1440" name="<?php echo esc_attr($base . '[interval]'); ?>"
+                        <td><input type="number" aria-label="<?php echo esc_attr(sprintf(/* translators: Packet port number. */ __('Beacon interval on port %d', 'cm-fido'), $number)); ?>" min="5" max="1440" name="<?php echo esc_attr($base . '[interval]'); ?>"
                             value="<?php echo esc_attr((string) ($beacon['interval'] ?? 30)); ?>" <?php disabled(!$port['transmit']); ?>></td>
-                        <td><input type="text" aria-label="<?php echo esc_attr(sprintf(__('Digipeater path on port %d', 'cm-fido'), $number)); ?>" name="<?php echo esc_attr($base . '[path]'); ?>"
+                        <td><input type="text" aria-label="<?php echo esc_attr(sprintf(/* translators: Packet port number. */ __('Digipeater path on port %d', 'cm-fido'), $number)); ?>" name="<?php echo esc_attr($base . '[path]'); ?>"
                             value="<?php echo esc_attr((string) ($beacon['path'] ?? '')); ?>" maxlength="87" <?php disabled(!$port['transmit']); ?>></td>
-                        <td><input type="checkbox" aria-label="<?php echo esc_attr(sprintf(__('APRS messaging on port %d', 'cm-fido'), $number)); ?>" name="<?php echo esc_attr($name . '[message_ports][]'); ?>"
+                        <td><input type="checkbox" aria-label="<?php echo esc_attr(sprintf(/* translators: Packet port number. */ __('APRS messaging on port %d', 'cm-fido'), $number)); ?>" name="<?php echo esc_attr($name . '[message_ports][]'); ?>"
                             value="<?php echo esc_attr((string) $number); ?>" <?php checked(in_array($number, $settings['message_ports'], true)); ?> <?php disabled(!$port['transmit']); ?>></td>
                     </tr>
                 <?php endforeach; ?>

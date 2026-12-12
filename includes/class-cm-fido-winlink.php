@@ -528,6 +528,7 @@ final class CM_FIDO_Winlink
         header('X-Content-Type-Options: nosniff');
         header('Content-Type: application/octet-stream');
         header('Content-Disposition: attachment; filename="' . (preg_replace('/[^A-Za-z0-9._-]/', '_', $file['name']) ?: 'attachment') . '"');
+        // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Authenticated binary download with attachment and nosniff headers.
         echo $file['data'];
         exit;
     }

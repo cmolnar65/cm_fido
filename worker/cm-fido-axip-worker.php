@@ -50,6 +50,7 @@ if (PHP_SAPI !== 'cli') {
 
 function cm_fido_axip_fail(string $message): void
 {
+    // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Diagnostic text is handled by the worker or its caller.
     throw new RuntimeException($message);
 }
 
@@ -2242,7 +2243,7 @@ try {
         cm_fido_axip_usage();
         exit(0);
     }
-    exit(cm_fido_axip_run($options));
+    exit((int) cm_fido_axip_run($options));
 } catch (Throwable $error) {
     fwrite(STDERR, 'AX/IP worker error: ' . $error->getMessage() . "\n");
     exit(1);

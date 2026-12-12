@@ -226,7 +226,7 @@ final class CM_FIDO_ISP_Settings
                 <p><?php esc_html_e('Until you save this card, any existing server environment configuration remains in use. Saving this card makes WordPress the source of ISP Mail settings.', 'cm-fido'); ?></p>
             <?php endif; ?>
             <?php if (!empty($status['time'])) : ?>
-                <p><?php echo esc_html(sprintf(__('Last worker run %s', 'cm-fido'), wp_date('Y-m-d H:i:s', (int) $status['time']))); ?></p>
+                <p><?php echo esc_html(sprintf(/* translators: Time of the last ISP worker run. */ __('Last worker run %s', 'cm-fido'), wp_date('Y-m-d H:i:s', (int) $status['time']))); ?></p>
             <?php else : ?>
                 <p><?php esc_html_e('The ISP Mail worker has not reported a run. The server operator may need to install or start its timer.', 'cm-fido'); ?></p>
             <?php endif; ?>
@@ -242,12 +242,12 @@ final class CM_FIDO_ISP_Settings
                     <fieldset>
                         <legend><strong><?php echo esc_html($label); ?></strong></legend>
                         <p><label><input type="checkbox" name="<?php echo esc_attr($direction . '[enabled]'); ?>" value="1" <?php checked(!empty($fields['enabled'])); ?>>
-                            <?php echo esc_html(sprintf(__('Enable %s', 'cm-fido'), $label)); ?></label></p>
+                            <?php echo esc_html(sprintf(/* translators: Name of the provider mail operation. */ __('Enable %s', 'cm-fido'), $label)); ?></label></p>
                         <?php if (!empty($saved['enabled']) && !empty($fields['enabled']) && !self::ready($direction, $config[$direction])) : ?>
                             <p><?php echo esc_html($labels['needs_configuration']); ?></p>
                         <?php endif; ?>
                         <?php if (isset($labels[$result])) : ?>
-                            <p><?php echo esc_html(sprintf(__('Last run result — %s', 'cm-fido'), $labels[$result])); ?></p>
+                            <p><?php echo esc_html(sprintf(/* translators: Result of the last worker run. */ __('Last run result — %s', 'cm-fido'), $labels[$result])); ?></p>
                         <?php endif; ?>
                         <?php self::input($direction, 'host', __('Provider hostname', 'cm-fido'), $fields); ?>
                         <?php self::input($direction, 'port', __('Provider port (blank uses the TLS default)', 'cm-fido'), $fields); ?>

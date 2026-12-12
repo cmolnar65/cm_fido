@@ -480,6 +480,7 @@ final class CM_FIDO_Housekeeping
     {
         global $wpdb;
         if ($wpdb->last_error !== '') {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The exception is handled as a database diagnostic.
             throw new RuntimeException($error);
         }
     }
@@ -528,6 +529,7 @@ final class CM_FIDO_Housekeeping
                 COALESCE(SUM(state='expired'),0) AS expired
                 FROM {$outbox} WHERE message_type='B'", ARRAY_A);
             if ($counts) {
+                /* translators: 1: records delivered to all feeds. 2: records partly expired. 3: records expired on all feeds. */
                 echo '<p>' . esc_html(sprintf(__('Bulletin queue records · All feeds delivered: %1$d · Partly expired: %2$d · All expired: %3$d', 'cm-fido'),
                     (int) $counts['sent'], (int) $counts['partly_expired'], (int) $counts['expired'])) . '</p>';
             }

@@ -85,7 +85,7 @@ final class CM_FIDO_APRS_Gateway
         $state = time() - (int) ($status['time'] ?? 0) < 90 ? ($status['state'] ?? '') : '';
         ?>
         <h2><?php esc_html_e('APRS-IS gateway', 'cm-fido'); ?></h2>
-        <p><?php echo esc_html(sprintf(__('Worker status: %s', 'cm-fido'), $state ?: __('Offline or no recent status', 'cm-fido'))); ?></p>
+        <p><?php echo esc_html(sprintf(/* translators: Current APRS-IS worker status. */ __('Worker status: %s', 'cm-fido'), $state ?: __('Offline or no recent status', 'cm-fido'))); ?></p>
         <p><label><input type="checkbox" name="<?php echo esc_attr($name); ?>[is_enabled]" value="1" <?php checked($s['is_enabled']); ?>> <?php esc_html_e('Enable the APRS-IS connection', 'cm-fido'); ?></label></p>
         <?php foreach (['is_host' => __('Server host', 'cm-fido'), 'is_port' => __('Server TCP port', 'cm-fido'), 'is_filter' => __('Server filter', 'cm-fido')] as $key => $label): ?>
             <p><label><?php echo esc_html($label); ?> <input name="<?php echo esc_attr($name . '[' . $key . ']'); ?>" value="<?php echo esc_attr((string) $s[$key]); ?>"></label></p>

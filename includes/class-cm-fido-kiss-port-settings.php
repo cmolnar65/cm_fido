@@ -101,6 +101,7 @@ final class CM_FIDO_KISS_Port_Settings
             $value = self::integer($input[$key] ?? null, $min, $max);
             if ($value === null || $value % $step !== 0) {
                 return new WP_Error('bad_number', sprintf(
+                    /* translators: 1: field name. 2: minimum. 3: maximum. 4: increment. */
                     __('%1$s must be between %2$d and %3$d in increments of %4$d.', 'cm-fido'),
                     $label, $min, $max, $step
                 ));
@@ -227,6 +228,7 @@ final class CM_FIDO_KISS_Port_Settings
     {
         $original = $new ? 0 : (int) $port['portnum'];
         $prefix = 'cm-fido-kiss-' . $original . '-';
+        /* translators: KISS port number. */
         $heading = $new ? __('Add KISS port', 'cm-fido') : sprintf(__('Port %d: TCP KISS', 'cm-fido'), $original);
         if (!$new && $port['id'] !== '') {
             $heading .= ' — ' . $port['id'];
@@ -315,16 +317,16 @@ final class CM_FIDO_KISS_Port_Settings
         ?>
         <p><strong><?php esc_html_e('Connection status', 'cm-fido'); ?></strong> <?php echo esc_html($state); ?></p>
         <?php if (!empty($status['resolved_address'])): ?>
-            <p><?php echo esc_html(sprintf(__('Resolved address: %s', 'cm-fido'), $status['resolved_address'])); ?></p>
+            <p><?php echo esc_html(sprintf(/* translators: Resolved endpoint address. */ __('Resolved address: %s', 'cm-fido'), $status['resolved_address'])); ?></p>
         <?php endif; ?>
         <?php if (isset($status['retry_in_seconds'])): ?>
-            <p><?php echo esc_html(sprintf(__('Next retry in %d seconds at the time of the snapshot.', 'cm-fido'), $status['retry_in_seconds'])); ?></p>
+            <p><?php echo esc_html(sprintf(/* translators: Seconds until the next retry. */ __('Next retry in %d seconds at the time of the snapshot.', 'cm-fido'), $status['retry_in_seconds'])); ?></p>
         <?php endif; ?>
         <?php if (!empty($status['last_error'])): ?>
             <p><?php echo esc_html($status['last_error']); ?></p>
         <?php endif; ?>
         <?php if (!empty($status['last_heard']['source'])): ?>
-            <p><?php echo esc_html(sprintf(__('Last heard: %1$s at %2$s', 'cm-fido'), $status['last_heard']['source'], $status['last_heard']['received_at'])); ?></p>
+            <p><?php echo esc_html(sprintf(/* translators: 1: last-heard callsign. 2: reception time. */ __('Last heard: %1$s at %2$s', 'cm-fido'), $status['last_heard']['source'], $status['last_heard']['received_at'])); ?></p>
         <?php endif; ?>
         <?php if (!empty($status['mheard_error'])): ?>
             <p><?php echo esc_html($status['mheard_error']); ?></p>

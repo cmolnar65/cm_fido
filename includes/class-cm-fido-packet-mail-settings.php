@@ -388,7 +388,7 @@ final class CM_FIDO_Packet_Mail_Settings
                         <details class="postbox" style="<?php echo esc_attr($card_style); ?>">
                             <summary style="cursor:pointer;display:flex;align-items:center;gap:.75rem;flex-wrap:wrap">
                                 <strong><?php echo esc_html($call . ' — ' . (string) $profile->full_name); ?></strong>
-                                <span class="description"><?php echo esc_html(sprintf(__('Home BBS: %s', 'cm-fido'), (string) $profile->home_bbs)); ?></span>
+                                <span class="description"><?php echo esc_html(sprintf(/* translators: Home BBS address. */ __('Home BBS: %s', 'cm-fido'), (string) $profile->home_bbs)); ?></span>
                                 <span class="<?php echo $enabled ? 'notice-success' : 'notice-warning'; ?>" style="font-weight:600"><?php echo esc_html($enabled ? __('Enabled', 'cm-fido') : __('Disabled', 'cm-fido')); ?></span>
                             </summary>
                             <?php self::render_forwarding_status($call, $enabled, (array) $status); ?>
@@ -397,7 +397,7 @@ final class CM_FIDO_Packet_Mail_Settings
                                 <input type="hidden" name="partner_key" value="<?php echo esc_attr((string) $user_id); ?>" />
                                 <?php wp_nonce_field('cm_fido_save_packet_forwarding_' . $user_id); ?>
                             <div style="padding-top:.75rem">
-                                <p><?php echo esc_html(sprintf(__('WordPress user ID: %d', 'cm-fido'), $user_id)); ?></p>
+                                <p><?php echo esc_html(sprintf(/* translators: WordPress user ID. */ __('WordPress user ID: %d', 'cm-fido'), $user_id)); ?></p>
                                 <?php self::render_forwarding_partner_fields((string) $user_id, $row); ?>
                             </div>
                                 <?php submit_button(__('Save this partner', 'cm-fido'), 'secondary'); ?>
@@ -418,7 +418,7 @@ final class CM_FIDO_Packet_Mail_Settings
                             <details class="postbox" style="<?php echo esc_attr($card_style); ?>">
                                 <summary style="cursor:pointer;display:flex;align-items:center;gap:.75rem;flex-wrap:wrap">
                                     <strong><?php echo esc_html($call . ' — ' . ((string) $identities[$partner_key]->full_name ?: __('Packet BBS partner', 'cm-fido'))); ?></strong>
-                                    <span class="description"><?php echo esc_html(sprintf(__('Home BBS: %s', 'cm-fido'), (string) $identities[$partner_key]->home_bbs)); ?></span>
+                                    <span class="description"><?php echo esc_html(sprintf(/* translators: Home BBS address. */ __('Home BBS: %s', 'cm-fido'), (string) $identities[$partner_key]->home_bbs)); ?></span>
                                     <span style="font-weight:600"><?php echo esc_html($enabled ? __('Enabled', 'cm-fido') : __('Disabled', 'cm-fido')); ?></span>
                                 </summary>
                                 <?php self::render_forwarding_status($call, $enabled, (array) $status); ?>
@@ -478,14 +478,14 @@ final class CM_FIDO_Packet_Mail_Settings
         $transferred = (int) ($history['transferred_at'] ?? 0);
         $due = $enabled && $fresh ? (int) ($entry['next_poll'] ?? 0) : 0;
         $last_transfer = $transferred > 0
-            ? sprintf(($history['direction'] ?? '') === 'sent' ? __('%s (sent)', 'cm-fido') : __('%s (received)', 'cm-fido'), $date($transferred))
+            ? sprintf(($history['direction'] ?? '') === 'sent' ? /* translators: Successful transfer time. */ __('%s (sent)', 'cm-fido') : /* translators: Successful transfer time. */ __('%s (received)', 'cm-fido'), $date($transferred))
             : __('None recorded', 'cm-fido');
         ?>
         <p class="description">
-            <?php echo esc_html(sprintf(__('Status: %s', 'cm-fido'), $state)); ?> ·
-            <?php echo esc_html(sprintf(__('Last connected: %s', 'cm-fido'), $connected > 0 ? $date($connected) : __('None recorded', 'cm-fido'))); ?> ·
-            <?php echo esc_html(sprintf(__('Last successful transfer: %s', 'cm-fido'), $last_transfer)); ?> ·
-            <?php echo esc_html(sprintf(__('Next poll due: %s', 'cm-fido'), $due > 0 ? ($due <= time() ? __('Due now', 'cm-fido') : $date($due)) : __('Unavailable', 'cm-fido'))); ?>
+            <?php echo esc_html(sprintf(/* translators: Current status. */ __('Status: %s', 'cm-fido'), $state)); ?> ·
+            <?php echo esc_html(sprintf(/* translators: Time of the last connection. */ __('Last connected: %s', 'cm-fido'), $connected > 0 ? $date($connected) : __('None recorded', 'cm-fido'))); ?> ·
+            <?php echo esc_html(sprintf(/* translators: Time and direction of the last successful transfer. */ __('Last successful transfer: %s', 'cm-fido'), $last_transfer)); ?> ·
+            <?php echo esc_html(sprintf(/* translators: Next scheduled poll time. */ __('Next poll due: %s', 'cm-fido'), $due > 0 ? ($due <= time() ? __('Due now', 'cm-fido') : $date($due)) : __('Unavailable', 'cm-fido'))); ?>
         </p>
         <?php if ($fresh && is_array($diagnostics)): ?>
             <details>
@@ -560,7 +560,7 @@ final class CM_FIDO_Packet_Mail_Settings
             'max_block' => [__('FBB maximum block size', 'cm-fido'), 1, 65535],
             'incoming_timeout' => [__('Incoming connect timeout (seconds)', 'cm-fido'), 1, 3600],
         ] as $key => [$label, $min, $max]) {
-            printf('<tr><th scope="row"><label for="cm-fido-forward-%1$s-%2$s">%3$s</label></th><td><input class="small-text" type="number" min="%4$d" max="%5$d" id="cm-fido-forward-%1$s-%2$s" name="%6$s[%2$s]" value="%7$d" /></td></tr>', esc_attr($id_key), esc_attr($key), esc_html($label), $min, $max, esc_attr($base), (int) $row[$key]);
+            printf('<tr><th scope="row"><label for="cm-fido-forward-%1$s-%2$s">%3$s</label></th><td><input class="small-text" type="number" min="%4$d" max="%5$d" id="cm-fido-forward-%1$s-%2$s" name="%6$s[%2$s]" value="%7$d" /></td></tr>', esc_attr($id_key), esc_attr($key), esc_html($label), (int) $min, (int) $max, esc_attr($base), (int) $row[$key]);
         }
         foreach ([
             'request_reverse' => __('Request reverse', 'cm-fido'),
@@ -759,6 +759,7 @@ final class CM_FIDO_Packet_Mail_Settings
         ] as $key => $bounds) {
             $value = self::bounded_integer($input[$key] ?? null, $bounds[0], $bounds[1]);
             if ($value === null) {
+                /* translators: Configuration field name. */
                 add_settings_error(self::OPTION_NAME, 'invalid_' . $key, sprintf(__('The value for %s is invalid; the previous value was kept.', 'cm-fido'), $key));
             } else {
                 $clean[$key] = $value;
@@ -935,6 +936,7 @@ final class CM_FIDO_Packet_Mail_Settings
         foreach (['sshprt' => 1, 'tcpport' => 1, 'fbbport' => 0] as $key => $minimum) {
             $value = self::bounded_integer($input[$key] ?? null, $minimum, 65535);
             if ($value === null) {
+                /* translators: Configuration field name. */
                 add_settings_error(self::OPTION_NAME, 'invalid_' . $key, sprintf(__('The value for %s is invalid. The previous value was kept.', 'cm-fido'), strtoupper($key)));
             }
             $listeners[$key] = $value ?? $port[$key];
@@ -1385,7 +1387,7 @@ final class CM_FIDO_Packet_Mail_Settings
     {
         $name = self::OPTION_NAME . '[' . $key . ']';
         echo '<tr><th scope="row"><label for="cm-fido-packet-' . esc_attr($key) . '">' . esc_html($label) . '</label></th><td>';
-        printf('<input id="cm-fido-packet-%1$s" class="regular-text" name="%2$s" type="text" maxlength="%3$d" value="%4$s" />', esc_attr($key), esc_attr($name), $max, esc_attr($value));
+        printf('<input id="cm-fido-packet-%1$s" class="regular-text" name="%2$s" type="text" maxlength="%3$d" value="%4$s" />', esc_attr($key), esc_attr($name), (int) $max, esc_attr($value));
         echo '<p class="description">' . esc_html($description) . '</p></td></tr>';
     }
 
@@ -1393,7 +1395,7 @@ final class CM_FIDO_Packet_Mail_Settings
     {
         $name = self::OPTION_NAME . '[' . $port . '][' . $key . ']';
         echo '<tr><th scope="row"><label for="cm-fido-' . esc_attr($port) . '-' . esc_attr($key) . '">' . esc_html($label) . '</label></th><td>';
-        printf('<input id="cm-fido-%5$s-%1$s" class="regular-text" name="%2$s" type="text" maxlength="%3$d" value="%4$s" />', esc_attr($key), esc_attr($name), $max, esc_attr($value), esc_attr($port));
+        printf('<input id="cm-fido-%5$s-%1$s" class="regular-text" name="%2$s" type="text" maxlength="%3$d" value="%4$s" />', esc_attr($key), esc_attr($name), (int) $max, esc_attr($value), esc_attr($port));
         if ($description !== '') {
             echo '<p class="description">' . esc_html($description) . '</p>';
         }
@@ -1404,7 +1406,7 @@ final class CM_FIDO_Packet_Mail_Settings
     {
         $name = self::OPTION_NAME . '[' . $port . '][' . $key . ']';
         echo '<tr><th scope="row"><label for="cm-fido-' . esc_attr($port) . '-' . esc_attr($key) . '">' . esc_html($label) . '</label></th><td>';
-        printf('<input id="cm-fido-%6$s-%1$s" class="small-text" name="%2$s" type="number" min="%3$d" max="%4$d" value="%5$d" />', esc_attr($key), esc_attr($name), $min, $max, $value, esc_attr($port));
+        printf('<input id="cm-fido-%6$s-%1$s" class="small-text" name="%2$s" type="number" min="%3$d" max="%4$d" value="%5$d" />', esc_attr($key), esc_attr($name), (int) $min, (int) $max, (int) $value, esc_attr($port));
         echo '<p class="description">' . esc_html($description) . '</p></td></tr>';
     }
 
@@ -1422,7 +1424,7 @@ final class CM_FIDO_Packet_Mail_Settings
     {
         $name = self::OPTION_NAME . '[' . $key . ']';
         echo '<tr><th scope="row"><label for="cm-fido-packet-' . esc_attr($key) . '">' . esc_html($label) . '</label></th><td>';
-        printf('<input id="cm-fido-packet-%1$s" class="small-text" name="%2$s" type="number" min="%3$d" max="%4$d" value="%5$s" />', esc_attr($key), esc_attr($name), $min, $max, esc_attr((string) $value));
+        printf('<input id="cm-fido-packet-%1$s" class="small-text" name="%2$s" type="number" min="%3$d" max="%4$d" value="%5$s" />', esc_attr($key), esc_attr($name), (int) $min, (int) $max, esc_attr((string) $value));
         echo '<p class="description">' . esc_html($description) . '</p></td></tr>';
     }
 
@@ -1430,7 +1432,7 @@ final class CM_FIDO_Packet_Mail_Settings
     {
         $name = self::OPTION_NAME . '[' . $key . ']';
         echo '<tr><th scope="row"><label for="cm-fido-packet-' . esc_attr($key) . '">' . esc_html($label) . '</label></th><td>';
-        printf('<textarea id="cm-fido-packet-%1$s" class="large-text code" rows="%2$d" name="%3$s">%4$s</textarea>', esc_attr($key), $rows, esc_attr($name), esc_textarea($value));
+        printf('<textarea id="cm-fido-packet-%1$s" class="large-text code" rows="%2$d" name="%3$s">%4$s</textarea>', esc_attr($key), (int) $rows, esc_attr($name), esc_textarea($value));
         echo '<p class="description">' . esc_html($description) . '</p></td></tr>';
     }
 

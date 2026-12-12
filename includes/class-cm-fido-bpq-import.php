@@ -290,6 +290,7 @@ final class CM_FIDO_BPQ_Import
         if (is_array($result)) {
             delete_transient($result_key);
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html(sprintf(
+                /* translators: 1: records added. 2: records updated. 3: records unchanged. 4: records skipped. */
                 __('BPQ import finished: %1$d added, %2$d updated with blank fields, %3$d unchanged, %4$d skipped.', 'cm-fido'),
                 (int) $result['added'], (int) $result['updated'], (int) $result['unchanged'], (int) $result['skipped']
             )) . '</p></div>';
@@ -308,6 +309,7 @@ final class CM_FIDO_BPQ_Import
             if (strpos((string) $partner_key, 'bpq:') === 0 && is_array($partner)) { $forward_count++; }
         }
         echo '<section class="postbox" style="padding:1rem;margin:1rem 0"><h2>' . esc_html__('Import LinBPQ Users and Forwarding', 'cm-fido') . '</h2>';
+        /* translators: 1: number of packet identities. 2: number of forwarding configurations. */
         echo '<p>' . esc_html(sprintf(__('Stored packet identities: %1$d · Forwarding configurations: %2$d', 'cm-fido'), $user_count, $forward_count)) . '</p>';
         echo '<p>' . esc_html__('Choose the LinBPQ linmail.cfg file. User and forwarding imports are separate so you can review the users before importing forwarding. Existing values are filled only when blank; imported settings are not activated by this import.', 'cm-fido') . '</p>';
         echo '<p>' . esc_html__('Imported BPQ passwords are encrypted using the WordPress AUTH_KEY, SECURE_AUTH_KEY, AUTH_SALT, SECURE_AUTH_SALT, and NONCE_SALT constants. Keep those values stable or existing imported passwords cannot be decrypted. Plaintext passwords are not shown or logged.', 'cm-fido') . '</p>';
@@ -317,8 +319,12 @@ final class CM_FIDO_BPQ_Import
         if ($user_count > 0) {
             $identities = $wpdb->get_results('SELECT id,callsign,full_name,home_bbs,qra,postal_code,source_flags,approved,stats_total,stats_last,wordpress_user_id,imported_at,updated_at FROM ' . self::users_table() . ' WHERE caller_login IS NULL ORDER BY callsign_key ASC LIMIT 5000');
             echo '<h2>' . esc_html__('Packet-only and imported BPQ identities', 'cm-fido') . '</h2><table class="widefat striped"><thead><tr>';
-            foreach (['Callsign','Name','Home BBS','QRA','ZIP / Postal Code','BPQ Flags','WordPress Account','Details'] as $heading) {
-                echo '<th>' . esc_html__($heading, 'cm-fido') . '</th>';
+            $headings = [
+                __('Callsign', 'cm-fido'), __('Name', 'cm-fido'), __('Home BBS', 'cm-fido'), __('QRA', 'cm-fido'),
+                __('ZIP / Postal Code', 'cm-fido'), __('BPQ Flags', 'cm-fido'), __('WordPress Account', 'cm-fido'), __('Details', 'cm-fido'),
+            ];
+            foreach ($headings as $heading) {
+                echo '<th>' . esc_html($heading) . '</th>';
             }
             echo '</tr></thead><tbody>';
             foreach ($identities as $identity) {
@@ -451,6 +457,7 @@ final class CM_FIDO_BPQ_Import
         $notice = sanitize_key((string) ($_GET['bpq_saved'] ?? ''));
         $back_url = admin_url('admin.php?page=cm-fido-packet-users');
         echo '<section class="postbox" style="padding:1rem;margin:1rem 0">';
+        /* translators: Packet identity callsign. */
         echo '<h2>' . esc_html(sprintf(__('Edit packet identity: %s', 'cm-fido'), (string) $identity->callsign)) . '</h2>';
         if ($notice === '1') {
             echo '<div class="notice notice-success inline"><p>' . esc_html__('Packet identity saved.', 'cm-fido') . '</p></div>';
@@ -479,6 +486,7 @@ final class CM_FIDO_BPQ_Import
                 $identity_id
             ));
             $label = (string) $account->display_name . ' (' . (string) $account->user_login . ')';
+            /* translators: Callsign of the identity already linked to this account. */
             if (is_object($other)) { $label .= ' — ' . sprintf(__('already linked to %s', 'cm-fido'), (string) $other->callsign); }
             $value = (int) $account->ID;
             if ($value === $suggested_user_id && !$selected_user_id && !$other) {
@@ -566,7 +574,7 @@ final class CM_FIDO_BPQ_Import
         }
         echo '<label for="cm-fido-bpq-aprs-ssid">' . esc_html__('APRS SSID', 'cm-fido') . '</label> ';
         printf('<input id="cm-fido-bpq-aprs-ssid" name="bpq_aprs_ssid" type="number" min="0" max="15" step="1" value="%d" />',
-            ($word >> 28) & 15);
+            (int) (($word >> 28) & 15));
         echo '</fieldset><p class="description">' . esc_html__('These settings apply to the imported packet identity. BPQ flags without a CM-Fido equivalent are stored for compatibility.', 'cm-fido') . '</p>';
         echo '<p>' . esc_html__('Saved numeric BPQ flags', 'cm-fido') . ' <code>' . esc_html($stored ?? '—') . '</code></p></td></tr>';
     }

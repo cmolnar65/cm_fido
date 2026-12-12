@@ -209,7 +209,7 @@ final class CM_FIDO_Packet_Heard
                         <label for="cm-fido-mh-zone"><?php esc_html_e('Time zone', 'cm-fido'); ?></label>
                         <select id="cm-fido-mh-zone" name="mh_zone">
                             <option value="utc" <?php selected(!$local); ?>>UTC</option>
-                            <option value="local" <?php selected($local); ?>><?php echo esc_html(sprintf(__('Local time (%s)', 'cm-fido'), wp_timezone_string())); ?></option>
+                            <option value="local" <?php selected($local); ?>><?php echo esc_html(sprintf(/* translators: WordPress time zone. */ __('Local time (%s)', 'cm-fido'), wp_timezone_string())); ?></option>
                         </select>
                         <button type="submit"><?php esc_html_e('Display', 'cm-fido'); ?></button>
                     </p>
@@ -217,7 +217,7 @@ final class CM_FIDO_Packet_Heard
                 <?php if (!$validDate): ?>
                     <p><?php esc_html_e('Choose a valid date.', 'cm-fido'); ?></p>
                 <?php else: ?>
-                    <h2><?php echo esc_html(sprintf(__('Port %1$d heard on %2$s', 'cm-fido'), $port, $date)); ?></h2>
+                    <h2><?php echo esc_html(sprintf(/* translators: 1: packet port number. 2: date of receptions. */ __('Port %1$d heard on %2$s', 'cm-fido'), $port, $date)); ?></h2>
                     <?php if ($port === 2): ?>
                         <p><?php esc_html_e('Port 2 stores the latest activity per station. Earlier activity can be replaced by a later session.', 'cm-fido'); ?></p>
                     <?php elseif ($port === 1): ?>

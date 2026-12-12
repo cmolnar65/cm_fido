@@ -625,12 +625,14 @@ final class CM_FIDO_Packet_Users
                 if ($show_all) {
                     $url = add_query_arg('view', 'all', $url);
                 }
+                /* translators: 1: packet message recipient. 2: message date. */
                 $summary = sprintf(__('To %1$s · %2$s', 'cm-fido'), (string) $row->to_field, (string) $row->message_date);
                 if ($show_all) {
                     $recipient_id = (int) ($row->recipient_user_id ?? 0);
                     $recipient = $recipient_id > 0 ? get_userdata($recipient_id) : false;
                     $mapping = $recipient ? $recipient->user_login : __('Unmapped', 'cm-fido');
                     $status = (string) ($row->recipient_status ?? 'unmapped');
+                    /* translators: 1: account mapping. 2: mapping status. */
                     $summary .= ' · ' . sprintf(__('Account: %1$s (%2$s)', 'cm-fido'), $mapping, $status);
                 }
                 echo '<li class="cm-fido-message-row"><div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html((string) $row->from_field) . '</span><a class="cm-fido-message-subject" href="' . esc_url($url) . '">' . esc_html($subject) . '</a><p>' . esc_html($summary) . '</p></div><div class="cm-fido-message-date">' . esc_html($received);
@@ -739,7 +741,9 @@ final class CM_FIDO_Packet_Users
             $subject = $row->subject !== '' ? (string) $row->subject : __('(no subject)', 'cm-fido');
             $message_url = add_query_arg('outgoing', (int) $row->id, $url);
             $address = $show_all
+                /* translators: 1: sender callsign. 2: recipient callsign. */
                 ? sprintf(__('From %1$s to %2$s', 'cm-fido'), $row->from_callsign, $row->to_callsign)
+                /* translators: Recipient callsign. */
                 : sprintf(__('To %s', 'cm-fido'), $row->to_callsign);
             echo '<li class="cm-fido-message-row cm-fido-outbox-row"><div class="cm-fido-message-summary">';
             echo '<span class="cm-fido-field-label">' . esc_html($address) . '</span><a class="cm-fido-message-subject" href="'
@@ -986,6 +990,7 @@ final class CM_FIDO_Packet_Users
         }
 
         if ($hold_line) {
+            /* translators: Mail rule line number. */
             return sprintf(__('Message held in the private packet outbox by mail rule on line %d.', 'cm-fido'), $hold_line);
         }
 
@@ -1372,6 +1377,7 @@ final class CM_FIDO_Packet_Users
                     echo '<p><strong>' . esc_html__('Manual BPQ ownership review requested: the user could not verify the imported password.', 'cm-fido') . '</strong></p>';
                 }
             }
+            /* translators: 1: inbound connections. 2: outbound connections. 3: inbound messages. 4: outbound messages. 5: inbound rejects. 6: outbound rejects. 7: inbound bytes. 8: outbound bytes. 9: last connection time. 10: last listed message number. */
             echo '<p>' . esc_html(sprintf(__('Connects In %1$d · Out %2$d | Messages In %3$d · Out %4$d | Rejects In %5$d · Out %6$d | Bytes In %7$d · Out %8$d | Last Connect %9$s | Last Listed %10$d', 'cm-fido'),
                 (int) $profile->connects_in,(int) $profile->connects_out,(int) $profile->messages_in,(int) $profile->messages_out,(int) $profile->rejects_in,(int) $profile->rejects_out,(int) $profile->bytes_in,(int) $profile->bytes_out,(string) ($profile->last_connect_at ?? '—'),(int) $profile->last_listed
             )) . '</p>';

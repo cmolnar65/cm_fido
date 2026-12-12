@@ -165,6 +165,7 @@ final class CM_FIDO_Page_Layout
 <?php wp_body_open(); ?>
 <div class="wp-site-blocks">
 <?php
+        // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- WordPress renders the theme template-part block and its assets.
         echo $header; // Rendered by WordPress's template-part block.
     }
 
@@ -175,6 +176,7 @@ final class CM_FIDO_Page_Layout
             return;
         }
 
+        // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- WordPress renders the theme template-part block and its assets.
         echo self::$block_footer; // Rendered by WordPress's template-part block.
         echo '</div>';
         wp_footer();

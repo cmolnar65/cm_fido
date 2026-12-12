@@ -42,6 +42,7 @@ final class CM_FIDO_Packet_Mail_Rules
             };
             if (!$valid_action || ($from !== '*' && !self::callsign($from)) || ($to !== '*' && !self::callsign($to))
                 || (!in_array($via, ['*', '-'], true) && !self::route($via))) {
+                /* translators: Line number of the invalid rule. */
                 $errors[] = sprintf(__('Invalid rule on line %d.', 'cm-fido'), $number);
                 continue;
             }
@@ -113,10 +114,13 @@ final class CM_FIDO_Packet_Mail_Rules
                     $match = self::evaluate($rules, $from, $to, $route);
                     $destination = $match['to'] . ($match['route'] === '' ? '' : '@' . $match['route']);
                     if ($match['action'] === 'HOLD') {
+                        /* translators: 1: rule line number. 2: destination address. */
                         $notice = sprintf(__('Line %1$d matches. The message to %2$s would be held for operator review.', 'cm-fido'), $match['line'], $destination);
                     } elseif ($match['line']) {
+                        /* translators: 1: rule line number. 2: resulting address. */
                         $notice = sprintf(__('Line %1$d matches. The resulting address is %2$s.', 'cm-fido'), $match['line'], $destination);
                     } else {
+                        /* translators: Unchanged destination address. */
                         $notice = sprintf(__('No rule matches. The address stays %s.', 'cm-fido'), $destination);
                     }
                     if ($match['action'] !== 'HOLD') {
@@ -125,10 +129,12 @@ final class CM_FIDO_Packet_Mail_Rules
                         );
                         $routing = match ($resolved['state']) {
                             'ready_local' => __('Packet routing result: local mailbox.', 'cm-fido'),
+                            /* translators: 1: forwarding partner. 2: resolved route. */
                             'ready_route' => sprintf(__('Packet forwarding partner: %1$s. Resolved route: %2$s.', 'cm-fido'),
                                 $resolved['route_peer'], $resolved['route_target'] ?: __('none', 'cm-fido')),
                             'pending_mapping' => __('Packet routing result: waiting for a callsign mapping.', 'cm-fido'),
                             'awaiting_route' => __('Packet routing result: no forwarding partner matches.', 'cm-fido'),
+                            /* translators: Packet routing result. */
                             default => sprintf(__('Packet routing result: %s.', 'cm-fido'), $resolved['reason']),
                         };
                     }

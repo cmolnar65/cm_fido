@@ -26,6 +26,7 @@ final class CM_FIDO_AX25_Terminal_Bridge
         $this->listener = @stream_socket_server('unix://' . $path, $errno, $error);
         umask($mask);
         if ($this->listener === false) {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Socket error is diagnostic text and escaped at any HTML output.
             throw new RuntimeException('Cannot open the Port 1 terminal socket: ' . $error);
         }
         stream_set_blocking($this->listener, false);

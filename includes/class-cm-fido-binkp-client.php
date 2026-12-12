@@ -185,6 +185,7 @@ final class CM_FIDO_BinkP_Client
         if ($next !== 0) {
             throw new RuntimeException($next === null
                 ? 'No Zone Mail Hour is configured for this network or zone.'
+                // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Transport diagnostic. Web callers escape the message when rendering it.
                 : 'This node can only be contacted during its Zone Mail Hour. Next window: ' . gmdate('Y-m-d H:i', $next) . ' UTC.');
         }
     }
@@ -277,6 +278,7 @@ final class CM_FIDO_BinkP_Client
                 'result' => 'failed',
                 'stage' => 'connect',
             ]), defined('LOG_WARNING') ? LOG_WARNING : 4);
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Transport diagnostic. Web callers escape the message when rendering it.
             throw new RuntimeException('Could not connect to the remote BinkP endpoint over IPv4 (' . implode('; ', $connect_errors) . ').');
         }
         stream_set_timeout($stream, 20);
@@ -441,8 +443,10 @@ final class CM_FIDO_BinkP_Client
                 'stage' => $stage,
             ]), defined('LOG_WARNING') ? LOG_WARNING : 4);
             throw new RuntimeException(
+                // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Transport diagnostic. Web callers escape the message when rendering it.
                 'BinkP ' . $stage . ' failed over IPv4 to ' . $connected_ip . ':' . $endpoint['port'] . ': ' . $error->getMessage(),
                 0,
+                // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Preserve the previous exception for diagnostics.
                 $error
             );
         } finally {
