@@ -22,12 +22,18 @@ final class CM_FIDO_Packet_Sysop
     private static function write(string $key, $value, bool $once = false): bool
     {
         global $wpdb;
-        $sql = $once
-            ? "INSERT IGNORE INTO {$wpdb->options} (option_name,option_value,autoload) VALUES (%s,%s,'no')"
-            : "INSERT INTO {$wpdb->options} (option_name,option_value,autoload) VALUES (%s,%s,'no')
-               ON DUPLICATE KEY UPDATE option_value=VALUES(option_value)";
-        $result = $wpdb->query($wpdb->prepare($sql, $key, maybe_serialize($value)));
-        return $once ? $result === 1 : $result !== false;
+        $serialized = maybe_serialize($value);
+        if ($once) {
+            return $wpdb->query($wpdb->prepare(
+                "INSERT IGNORE INTO %i (option_name,option_value,autoload) VALUES (%s,%s,'no')",
+                $wpdb->options, $key, $serialized
+            )) === 1;
+        }
+        return $wpdb->query($wpdb->prepare(
+            "INSERT INTO %i (option_name,option_value,autoload) VALUES (%s,%s,'no')
+             ON DUPLICATE KEY UPDATE option_value=VALUES(option_value)",
+            $wpdb->options, $key, $serialized
+        )) !== false;
     }
 
     public static function pendingNodeAction(): ?array
@@ -258,17 +264,21 @@ final class CM_FIDO_Packet_Sysop
         global $wpdb;
         $outgoing = CM_FIDO_Packet_Bulletins::outgoing_table();
         $deliveries = CM_FIDO_Packet_Bulletins::bulletin_deliveries_table();
-        $filter = $call === '' ? '' : $wpdb->prepare(' AND route_peer=%s', $call);
-        $states = "('ready_route','in_transfer','deferred','held')";
-        $rows = $wpdb->get_results("SELECT route_peer, state, SUM(total) AS total FROM (
-            SELECT route_peer,state,COUNT(*) AS total FROM {$outgoing}
-                WHERE route_peer<>'' AND message_type IN ('P','T') AND state IN {$states}{$filter}
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT route_peer,state,SUM(total) AS total FROM (
+                SELECT route_peer,state,COUNT(*) AS total FROM %i
+                WHERE route_peer<>'' AND message_type IN ('P','T')
+                    AND state IN ('ready_route','in_transfer','deferred','held')
+                    AND (%s='' OR route_peer=%s)
                 GROUP BY route_peer,state
-            UNION ALL
-            SELECT route_peer,state,COUNT(*) AS total FROM {$deliveries}
-                WHERE route_peer<>'' AND state IN {$states}{$filter}
+                UNION ALL
+                SELECT route_peer,state,COUNT(*) AS total FROM %i
+                WHERE route_peer<>'' AND state IN ('ready_route','in_transfer','deferred','held')
+                    AND (%s='' OR route_peer=%s)
                 GROUP BY route_peer,state
-            ) counts GROUP BY route_peer,state ORDER BY route_peer,state LIMIT 100");
+             ) counts GROUP BY route_peer,state ORDER BY route_peer,state LIMIT 100",
+            $outgoing, $call, $call, $deliveries, $call, $call
+        ));
         if (!is_array($rows)) {
             return 'Forwarding queue unavailable.';
         }
@@ -318,8 +328,8 @@ final class CM_FIDO_Packet_Sysop
         $number = (int) $parts[2];
         $table = CM_FIDO_Packet_Bulletins::areas_table();
         $changed = $wpdb->query($wpdb->prepare(
-            "UPDATE {$table} SET next_message_number=%d,updated_at=%s WHERE area_tag=%s AND enabled=1 AND next_message_number<%d",
-            $number, current_time('mysql', true), $tag, $number
+            "UPDATE %i SET next_message_number=%d,updated_at=%s WHERE area_tag=%s AND enabled=1 AND next_message_number<%d",
+            $table, $number, current_time('mysql', true), $tag, $number
         ));
         return $changed === 1 ? "$tag next bulletin number: $number." : 'Use an enabled area and a number above its current next number.';
     }
@@ -328,7 +338,10 @@ final class CM_FIDO_Packet_Sysop
     {
         global $wpdb;
         $table = CM_FIDO_BPQ_Import::users_table();
-        $calls = $wpdb->get_col("SELECT callsign_key FROM {$table} WHERE approved=1 AND (COALESCE(source_flags,0) & 16385)=16384 ORDER BY callsign_key LIMIT 200");
+        $calls = $wpdb->get_col($wpdb->prepare(
+            'SELECT callsign_key FROM %i WHERE approved=1 AND (COALESCE(source_flags,0) & 16385)=16384 ORDER BY callsign_key LIMIT 200',
+            $table
+        ));
         return "Imported Poll RMS flags (CMS polling inactive):\n" . ($calls ? implode(' ', $calls) : 'None.');
     }
 
@@ -339,7 +352,7 @@ final class CM_FIDO_Packet_Sysop
         if ($value !== 'ALL' && !preg_match('/^[1-9][0-9]{0,9}(?: +[1-9][0-9]{0,9}){0,49}$/D', $value)) {
             return 'Use UH ALL or UH followed by outgoing queue IDs.';
         }
-        $ids = $value === 'ALL' ? '' : ' AND id IN (' . implode(',', array_map('intval', preg_split('/ +/', $value))) . ')';
+        $ids = $value === 'ALL' ? [0] : array_unique(array_map('intval', preg_split('/ +/', $value)));
         $deliveries = CM_FIDO_Packet_Bulletins::bulletin_deliveries_table();
         $outgoing = CM_FIDO_Packet_Bulletins::outgoing_table();
         // Release held work for normal route evaluation. Leave in-flight,
@@ -347,16 +360,28 @@ final class CM_FIDO_Packet_Sysop
         if ($wpdb->query('START TRANSACTION') === false) {
             return 'Could not start the hold release.';
         }
-        $messages = $wpdb->query($wpdb->prepare(
-            "UPDATE {$outgoing} SET state='awaiting_route',state_detail='',updated_at=%s WHERE state='held'{$ids}",
-            current_time('mysql', true)
-        ));
-        $deliveryIds = str_replace(' AND id IN', ' AND outgoing_id IN', $ids);
-        $partners = $wpdb->query($wpdb->prepare(
-            "UPDATE {$deliveries} SET state='deferred',state_detail='',claim_token='',updated_at=%s WHERE state='held'{$deliveryIds}",
-            current_time('mysql', true)
-        ));
-        if ($messages === false || $partners === false || $wpdb->query('COMMIT') === false) {
+        $messages = 0;
+        $partners = 0;
+        $now = current_time('mysql', true);
+        foreach ($ids as $id) {
+            $releasedMessages = $wpdb->query($wpdb->prepare(
+                "UPDATE %i SET state='awaiting_route',state_detail='',updated_at=%s
+                 WHERE state='held' AND (%d=0 OR id=%d)",
+                $outgoing, $now, $id, $id
+            ));
+            $releasedPartners = $wpdb->query($wpdb->prepare(
+                "UPDATE %i SET state='deferred',state_detail='',claim_token='',updated_at=%s
+                 WHERE state='held' AND (%d=0 OR outgoing_id=%d)",
+                $deliveries, $now, $id, $id
+            ));
+            if ($releasedMessages === false || $releasedPartners === false) {
+                $wpdb->query('ROLLBACK');
+                return 'Could not release all selected holds.';
+            }
+            $messages += $releasedMessages;
+            $partners += $releasedPartners;
+        }
+        if ($wpdb->query('COMMIT') === false) {
             $wpdb->query('ROLLBACK');
             return 'Could not release all selected holds.';
         }

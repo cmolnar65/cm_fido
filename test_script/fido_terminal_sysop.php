@@ -73,11 +73,15 @@ final class TerminalMailboxDatabase
 
     public function prepare(string $query, ...$args): string
     {
-        foreach ($args as $arg) {
-            $query = is_int($arg) ? preg_replace('/%d/', (string) $arg, $query, 1)
-                : preg_replace_callback('/%s/', static fn(): string => "'" . $arg . "'", $query, 1);
-        }
-        return $query;
+        $index = 0;
+        return preg_replace_callback('/%[ids]/', static function (array $match) use ($args, &$index): string {
+            $arg = $args[$index++];
+            return match ($match[0]) {
+                '%i' => '`' . str_replace('`', '``', (string) $arg) . '`',
+                '%d' => (string) (int) $arg,
+                default => "'" . str_replace("'", "''", (string) $arg) . "'",
+            };
+        }, $query);
     }
 
     public function get_var(string $query): ?string

@@ -139,6 +139,7 @@ final class CM_FIDO_AXIP_TCP
                 $this->logConnected($call, $connection);
             }
             if ($connection['output'] !== '') {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- This is a TCP socket stream; WP_Filesystem cannot manage socket I/O.
                 $sent = $writable ? @fwrite($stream, $connection['output']) : 0;
                 if ($sent === false || ($sent === 0 && $now - $connection['last_write'] > 30)) {
                     unset($connection);
@@ -151,6 +152,7 @@ final class CM_FIDO_AXIP_TCP
                 }
             }
             if ($readable) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- This is a TCP socket stream; WP_Filesystem cannot manage socket I/O.
                 $bytes = @fread($stream, 8192);
                 if ($bytes === false || ($bytes === '' && feof($stream))) {
                     unset($connection);
@@ -189,10 +191,12 @@ final class CM_FIDO_AXIP_TCP
     public function close(): void
     {
         foreach ($this->connections as $connection) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- This is a TCP socket stream; WP_Filesystem cannot manage socket I/O.
             fclose($connection['stream']);
         }
         foreach ($this->listeners as $listener) {
             if (is_resource($listener)) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- This is a TCP socket stream; WP_Filesystem cannot manage socket I/O.
                 fclose($listener);
             }
         }
@@ -212,6 +216,7 @@ final class CM_FIDO_AXIP_TCP
             }
         }
         if (count($matches) !== 1 || isset($this->connections[$matches[0]])) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- This is a TCP socket stream; WP_Filesystem cannot manage socket I/O.
             fclose($stream);
             ($this->log)(['event' => 'axip_tcp_accept_rejected', 'listener_port' => $port, 'remote_address' => $address]);
             return;
@@ -252,6 +257,7 @@ final class CM_FIDO_AXIP_TCP
     private function drop(string $call, string $reason, float $now): void
     {
         $connected = !$this->connections[$call]['connecting'];
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- This is a TCP socket stream; WP_Filesystem cannot manage socket I/O.
         fclose($this->connections[$call]['stream']);
         unset($this->connections[$call]);
         $this->retryAt[$call] = $now + 10.0;
