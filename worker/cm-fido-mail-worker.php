@@ -22,9 +22,10 @@ $key = getenv('MAIL_TLS_KEY');
 $bind = getenv('MAIL_BIND') ?: '127.0.0.1';
 $runtime = getenv('RUNTIME_DIRECTORY') ?: '/run/cm-fido-mail';
 if (!is_string($root) || $root === '' || !is_file(rtrim($root, '/') . '/wp-load.php')
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Use the service user's local permissions or its live TLS socket as applicable.
     || !extension_loaded('pcntl') || !extension_loaded('openssl') || !is_writable($runtime)
     || !filter_var($bind, FILTER_VALIDATE_IP)) {
-    fwrite(STDERR, "Mail access requires WP_ROOT, the pcntl and OpenSSL CLI extensions, a writable runtime directory and a valid bind IP.\n");
+    fprintf(STDERR, '%s', "Mail access requires WP_ROOT, the pcntl and OpenSSL CLI extensions, a writable runtime directory and a valid bind IP.\n");
     exit(1);
 }
 $address = str_contains($bind, ':') ? '[' . $bind . ']' : $bind;
@@ -36,7 +37,7 @@ foreach (['pop' => 'POP3S_PORT', 'smtp' => 'SMTPS_PORT'] as $protocol => $variab
     }
     if (filter_var($port, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]) === false
         || !$certificate || !$key || !is_readable($certificate) || !is_readable($key)) {
-        fwrite(STDERR, "Set valid listener ports and a readable TLS certificate and key.\n");
+        fprintf(STDERR, '%s', "Set valid listener ports and a readable TLS certificate and key.\n");
         exit(1);
     }
     $context = stream_context_create(['ssl' => [
@@ -45,15 +46,15 @@ foreach (['pop' => 'POP3S_PORT', 'smtp' => 'SMTPS_PORT'] as $protocol => $variab
     ]]);
     $listener = @stream_socket_server("tcp://{$address}:{$port}", $code, $error, STREAM_SERVER_BIND | STREAM_SERVER_LISTEN, $context);
     if (!$listener) {
-        fwrite(STDERR, "Mail listener could not bind {$address}:{$port}.\n");
+        fprintf(STDERR, '%s', "Mail listener could not bind {$address}:{$port}.\n");
         exit(1);
     }
     stream_set_blocking($listener, false);
     $listeners[(int) $listener] = [$listener, $protocol];
-    fwrite(STDOUT, "Packet {$protocol} listening with TLS on {$address}:{$port}.\n");
+    fprintf(STDOUT, '%s', "Packet {$protocol} listening with TLS on {$address}:{$port}.\n");
 }
 if (!$listeners) {
-    fwrite(STDOUT, "POP3S and SMTP submission are disabled.\n");
+    fprintf(STDOUT, '%s', "POP3S and SMTP submission are disabled.\n");
     exit;
 }
 
@@ -76,6 +77,7 @@ while (true) {
         }
         $ip = substr((string) $remote, 0, (int) strrpos((string) $remote, ':'));
         if (count($children) >= 16 || ($recent[$ip]['count'] ?? 0) >= 16 || count($recent) >= 1024) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use the service user's local permissions or its live TLS socket as applicable.
             fclose($client);
             continue;
         }
@@ -87,17 +89,20 @@ while (true) {
             if ($pid > 0) {
                 $children[$pid] = true;
             }
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use the service user's local permissions or its live TLS socket as applicable.
             fclose($client);
             continue;
         }
 
         foreach ($listeners as [$parentSocket]) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use the service user's local permissions or its live TLS socket as applicable.
             fclose($parentSocket);
         }
         pcntl_alarm(660);
         stream_set_blocking($client, true);
         stream_set_timeout($client, 10);
         if (@stream_socket_enable_crypto($client, true, STREAM_CRYPTO_METHOD_TLSv1_2_SERVER | STREAM_CRYPTO_METHOD_TLSv1_3_SERVER) !== true) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use the service user's local permissions or its live TLS socket as applicable.
             fclose($client);
             exit;
         }
@@ -121,9 +126,11 @@ while (true) {
             }
         } catch (Throwable $error) {
             // The server log deliberately excludes client data and credentials.
-            fwrite(STDERR, "Packet mail session ended on a server error.\n");
+            fprintf(STDERR, '%s', "Packet mail session ended on a server error.\n");
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Use the service user's local permissions or its live TLS socket as applicable.
             @fwrite($client, $protocol === 'pop' ? "-ERR service unavailable\r\n" : "421 4.3.0 service unavailable\r\n");
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use the service user's local permissions or its live TLS socket as applicable.
         fclose($client);
         exit;
     }

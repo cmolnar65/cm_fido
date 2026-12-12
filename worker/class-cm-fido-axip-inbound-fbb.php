@@ -87,16 +87,15 @@ final class CM_FIDO_AXIP_Inbound_FBB
             }
             $profiles = $wpdb->prefix . 'cm_fido_packet_users';
             $profile = $wpdb->get_var($wpdb->prepare(
-                "SELECT user_id FROM {$profiles} WHERE callsign=%s AND approval_status='approved' AND bbs_user=1 AND excluded=0 LIMIT 1",
-                $base
+                "SELECT user_id FROM %i WHERE callsign=%s AND approval_status='approved' AND bbs_user=1 AND excluded=0 LIMIT 1",
+                $profiles, $base
             ));
             if ((int) $profile > 0) {
                 return $route;
             }
             $imported = $wpdb->get_row($wpdb->prepare(
-                'SELECT source_flags FROM ' . CM_FIDO_BPQ_Import::users_table()
-                    . ' WHERE callsign_key=%s AND approved=1 AND COALESCE(wordpress_user_id,0)=0 LIMIT 1',
-                $base
+                'SELECT source_flags FROM %i WHERE callsign_key=%s AND approved=1 AND COALESCE(wordpress_user_id,0)=0 LIMIT 1',
+                CM_FIDO_BPQ_Import::users_table(), $base
             ));
             $flags = CM_FIDO_BPQ_Import::profile_flags(isset($imported->source_flags) ? (int) $imported->source_flags : null);
             if ($imported && !empty($flags['bbs_user']) && empty($flags['excluded'])) {

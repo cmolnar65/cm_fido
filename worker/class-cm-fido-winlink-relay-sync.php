@@ -92,6 +92,7 @@ final class CM_FIDO_Winlink_Relay_Sync
     {
         $line = '';
         while (strlen($line) < 512) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- Use the live Relay SYNC stream and preserve bounded reads and partial writes.
             $byte = fread($stream, 1);
             if (!is_string($byte) || $byte === '') {
                 break;
@@ -111,6 +112,7 @@ final class CM_FIDO_Winlink_Relay_Sync
     {
         $deadline = time() + 30;
         for ($offset = 0; $offset < strlen($bytes); $offset += $written) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Use the live Relay SYNC stream and preserve bounded reads and partial writes.
             $written = time() < $deadline ? fwrite($stream, substr($bytes, $offset, 8192)) : false;
             if (!$written) {
                 throw new RuntimeException('Relay SYNC write failed.');

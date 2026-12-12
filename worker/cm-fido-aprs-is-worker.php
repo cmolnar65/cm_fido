@@ -21,7 +21,7 @@ if (isset($options['help'])) {
 
 $root = $options['wp-path'] ?? getenv('WP_ROOT');
 if (!is_string($root) || $root === '' || !is_file(rtrim($root, '/') . '/wp-load.php')) {
-    fwrite(STDERR, "Set WP_ROOT or pass an existing WordPress directory with --wp-path.\n");
+    fprintf(STDERR, '%s', "Set WP_ROOT or pass an existing WordPress directory with --wp-path.\n");
     exit(1);
 }
 $host = getenv('WP_SERVER_NAME') ?: 'localhost';
@@ -30,7 +30,7 @@ $_SERVER += ['HTTP_HOST' => $host, 'SERVER_NAME' => $host, 'REQUEST_METHOD' => '
 define('WP_USE_THEMES', false);
 require rtrim($root, '/') . '/wp-load.php';
 if (!class_exists('CM_FIDO_APRS')) {
-    fwrite(STDERR, "Fido For WordPress is unavailable.\n");
+    fprintf(STDERR, '%s', "Fido For WordPress is unavailable.\n");
     exit(1);
 }
 
@@ -49,7 +49,7 @@ if ($call === '' || !preg_match('/^(?:-1|[0-9]{1,5})$/D', $pass)) {
     $status('Invalid callsign or passcode format');
     exit(1);
 }
-$receiver = new CM_FIDO_APRS_Receiver(static fn(array $event) => fwrite(STDERR, wp_json_encode($event) . "\n"));
+$receiver = new CM_FIDO_APRS_Receiver(static fn(array $event) => fprintf(STDERR, '%s', wp_json_encode($event) . "\n"));
 $gateway = new CM_FIDO_APRS_IGate($settings);
 $server = $settings['is_host'];
 $port = $settings['is_port'];
@@ -81,7 +81,9 @@ while (true) {
         continue;
     }
     stream_set_timeout($socket, 3);
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Use the live APRS-IS socket; WP_Filesystem cannot perform protocol I/O.
     if (@fwrite($socket, $login) !== strlen($login)) {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use the live APRS-IS socket; WP_Filesystem cannot perform protocol I/O.
         fclose($socket);
         $status('Login write failed');
         sleep(15);
@@ -103,6 +105,7 @@ while (true) {
         }
         $now = time();
         if ($ready > 0) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- Use the live APRS-IS socket; WP_Filesystem cannot perform protocol I/O.
             $data = @fread($socket, 4096);
             if ($data === false) {
                 break;
@@ -134,24 +137,27 @@ while (true) {
             break;
         }
         if ($verified && $beacon !== null && $now >= $nextBeacon) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Use the live APRS-IS socket; WP_Filesystem cannot perform protocol I/O.
             if (@fwrite($socket, $beacon) !== strlen($beacon)) {
                 break;
             }
             $nextBeacon = $now + $beaconInterval;
-            fwrite(STDERR, wp_json_encode(['event' => 'aprs_is_station_beacon_sent', 'callsign' => $call]) . "\n");
+            fprintf(STDERR, '%s', wp_json_encode(['event' => 'aprs_is_station_beacon_sent', 'callsign' => $call]) . "\n");
         }
         if ($verified) {
             $report = $weather->internetBeacon($now);
             if ($report !== null) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Use the live APRS-IS socket; WP_Filesystem cannot perform protocol I/O.
                 if (@fwrite($socket, $report) !== strlen($report)) {
                     break;
                 }
-                fwrite(STDERR, wp_json_encode(['event' => 'aprs_is_weather_sent', 'callsign' => $call]) . "\n");
+                fprintf(STDERR, '%s', wp_json_encode(['event' => 'aprs_is_weather_sent', 'callsign' => $call]) . "\n");
             }
             $gateway->tickInternet($now, static function (array $packet) use ($socket, $call, &$connected): void {
                 $path = implode(',', $packet['digipeaters']);
                 $line = $packet['source'] . '>' . $packet['destination'] . ($path === '' ? '' : ',' . $path)
                     . ',qAR,' . $call . ':' . $packet['payload'] . "\r\n";
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Use the live APRS-IS socket; WP_Filesystem cannot perform protocol I/O.
                 if (strlen($line) <= 512 && @fwrite($socket, $line) !== strlen($line)) {
                     $connected = false;
                 }
@@ -163,6 +169,7 @@ while (true) {
             $nextStatus = $now + 30;
         }
     }
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use the live APRS-IS socket; WP_Filesystem cannot perform protocol I/O.
     fclose($socket);
     $status('Disconnected');
     sleep(5);

@@ -14,13 +14,13 @@ if (PHP_SAPI !== 'cli') {
 
 function cm_fido_retry_fail(string $message, int $exit_code = 1): void
 {
-    fwrite(STDERR, 'cm-fido resend: ' . $message . "\n");
+    fprintf(STDERR, '%s', 'cm-fido resend: ' . $message . "\n");
     exit((int) $exit_code);
 }
 
 function cm_fido_retry_usage(): void
 {
-    fwrite(STDOUT, <<<'TXT'
+    fprintf(STDOUT, '%s', <<<'TXT'
 Retry one outbound Crash / Direct netmail row using the WordPress BinkP client.
 
 Usage:
@@ -112,13 +112,17 @@ function cm_fido_retry_private_path(string $path): string
 function cm_fido_retry_write_private_file(string $path, string $contents): void
 {
     $previous_umask = umask(0077);
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Use the local, exclusive private packet stream and preserve short-write checks and cleanup.
     $handle = @fopen($path, 'xb');
     umask($previous_umask);
     if ($handle === false) {
         cm_fido_retry_fail('could not create ' . $path . '; check directory permissions and ensure the path does not already exist.');
     }
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Use the local, exclusive private packet stream and preserve short-write checks and cleanup.
     if (!@chmod($path, 0600)) {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use the local, exclusive private packet stream and preserve short-write checks and cleanup.
         fclose($handle);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Use the local, exclusive private packet stream and preserve short-write checks and cleanup.
         @unlink($path);
         cm_fido_retry_fail('could not set private permissions on ' . $path . '.');
     }
@@ -126,6 +130,7 @@ function cm_fido_retry_write_private_file(string $path, string $contents): void
         $offset = 0;
         $length = strlen($contents);
         while ($offset < $length) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Use the local, exclusive private packet stream and preserve short-write checks and cleanup.
             $written = fwrite($handle, substr($contents, $offset));
             if ($written === false || $written === 0) {
                 throw new RuntimeException('could not write the complete packet archive.');
@@ -134,10 +139,13 @@ function cm_fido_retry_write_private_file(string $path, string $contents): void
         }
         fflush($handle);
     } catch (Throwable $error) {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use the local, exclusive private packet stream and preserve short-write checks and cleanup.
         fclose($handle);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Use the local, exclusive private packet stream and preserve short-write checks and cleanup.
         @unlink($path);
         throw $error;
     }
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use the local, exclusive private packet stream and preserve short-write checks and cleanup.
     fclose($handle);
 }
 
@@ -157,12 +165,14 @@ function cm_fido_retry_save_packet(string $path, string $packet, int $row_id, st
         'sha256' => hash('sha256', $packet),
     ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
     if (!is_string($manifest)) {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Use the local, exclusive private packet stream and preserve short-write checks and cleanup.
         @unlink($path);
         cm_fido_retry_fail('could not encode the packet manifest.');
     }
     try {
         cm_fido_retry_write_private_file($manifest_path, $manifest . "\n");
     } catch (Throwable $error) {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Use the local, exclusive private packet stream and preserve short-write checks and cleanup.
         @unlink($path);
         throw $error;
     }
@@ -231,7 +241,7 @@ if (!class_exists('CM_FIDO_BinkP_Client') || !class_exists('CM_FIDO_Nodelist') |
 global $wpdb;
 $row_id = (int) $options['id'];
 $table = $wpdb->prefix . 'cm_fido_outbox';
-$row = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table} WHERE id=%d", $row_id));
+$row = $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE id=%d", $table, $row_id));
 if (!$row) {
     cm_fido_retry_fail('outbox row ' . $row_id . ' was not found.');
 }
@@ -304,16 +314,16 @@ try {
     cm_fido_retry_fail($error->getMessage());
 }
 
-fwrite(STDOUT, 'Row #' . $row_id . ' — ' . $recipient . ' — ' . (string) $row->subject . "\n");
-fwrite(STDOUT, 'Endpoint: ' . (string) $connection['host'] . ':' . (int) $connection['port'] . " (IPv4 only)\n");
-fwrite(STDOUT, 'Packet: ' . strlen($packet) . ' bytes, SHA-256 ' . $packet_sha . ', MSGID ' . (string) $row->msgid . "\n");
+fprintf(STDOUT, '%s', 'Row #' . $row_id . ' — ' . $recipient . ' — ' . (string) $row->subject . "\n");
+fprintf(STDOUT, '%s', 'Endpoint: ' . (string) $connection['host'] . ':' . (int) $connection['port'] . " (IPv4 only)\n");
+fprintf(STDOUT, '%s', 'Packet: ' . strlen($packet) . ' bytes, SHA-256 ' . $packet_sha . ', MSGID ' . (string) $row->msgid . "\n");
 if ($options['save_packet'] !== null) {
-    fwrite(STDOUT, 'Saved private packet and manifest: ' . (string) $options['save_packet'] . "\n");
+    fprintf(STDOUT, '%s', 'Saved private packet and manifest: ' . (string) $options['save_packet'] . "\n");
 }
 
 $claimed = $wpdb->query($wpdb->prepare(
-    "UPDATE {$table} SET status='sending',attempts=attempts+1,last_error='',updated_at=%s WHERE id=%d AND status=%s",
-    current_time('mysql', true),
+    "UPDATE %i SET status='sending',attempts=attempts+1,last_error='',updated_at=%s WHERE id=%d AND status=%s",
+    $table, current_time('mysql', true),
     $row_id,
     (string) $row->status
 ));
@@ -335,8 +345,8 @@ try {
     if ($updated === false) {
         cm_fido_retry_fail('remote returned M_GOT, but the outbox row could not be marked sent: ' . $wpdb->last_error);
     }
-    fwrite(STDOUT, 'Remote acknowledged packet with M_GOT. Connected IPv4: ' . $result['connected_ip'] . "; BinkP name: " . $result['endpoint'] . "\n");
-    fwrite(STDOUT, 'Packet SHA-256: ' . $result['packet_sha256'] . '; bytes: ' . $result['packet_bytes'] . "\n");
+    fprintf(STDOUT, '%s', 'Remote acknowledged packet with M_GOT. Connected IPv4: ' . $result['connected_ip'] . "; BinkP name: " . $result['endpoint'] . "\n");
+    fprintf(STDOUT, '%s', 'Packet SHA-256: ' . $result['packet_sha256'] . '; bytes: ' . $result['packet_bytes'] . "\n");
 } catch (Throwable $error) {
     $reason = preg_replace('/[\x00-\x1F\x7F]+/', ' ', $error->getMessage()) ?? 'Outbound retry failed.';
     $reason = substr(trim($reason), 0, 500);

@@ -35,8 +35,8 @@ final class CM_FIDO_Packet_Sysop_Archive
         $areas = CM_FIDO_Packet_Bulletins::areas_table();
         $bulletins = CM_FIDO_Packet_Bulletins::bulletins_table();
         $message = $wpdb->get_row($wpdb->prepare(
-            "SELECT b.* FROM {$bulletins} b INNER JOIN {$areas} a ON a.id=b.area_id WHERE a.area_tag=%s AND a.enabled=1 AND b.message_number=%d",
-            $area, $number
+            "SELECT b.* FROM %i b INNER JOIN %i a ON a.id=b.area_id WHERE a.area_tag=%s AND a.enabled=1 AND b.message_number=%d",
+            $bulletins, $areas, $area, $number
         ));
         if (!$message) {
             return 'Bulletin unavailable in the selected AREA.';
@@ -65,14 +65,19 @@ final class CM_FIDO_Packet_Sysop_Archive
             return 'Bulletin exceeds the archive size limit.';
         }
         // Exclusive creation refuses existing paths, including symlinks.
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Preserve local archive modes, exclusive creation, and bounded file reads.
         $file = @fopen($path, 'xb');
         if (!$file) {
             return 'Could not create the archive. Choose an unused filename.';
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Preserve local archive modes, exclusive creation, and bounded file reads.
         @chmod($path, 0640);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Preserve local archive modes, exclusive creation, and bounded file reads.
         $written = fwrite($file, $archive);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Preserve local archive modes, exclusive creation, and bounded file reads.
         fclose($file);
         if ($written !== strlen($archive)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Preserve local archive modes, exclusive creation, and bounded file reads.
             @unlink($path);
             return 'Could not write the complete archive.';
         }
@@ -85,6 +90,7 @@ final class CM_FIDO_Packet_Sysop_Archive
         if (!$stat || ($stat['mode'] & 0170000) !== 0100000 || $stat['size'] > self::MAX_BYTES) {
             return 'Use a regular exchange file of at most 1 MiB.';
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Preserve local archive modes, exclusive creation, and bounded file reads.
         $file = @fopen($path, 'rb');
         if (!$file) {
             return 'Could not open the archive.';
@@ -92,6 +98,7 @@ final class CM_FIDO_Packet_Sysop_Archive
         $opened = fstat($file);
         $bytes = $opened && $opened['ino'] === $stat['ino'] && $opened['dev'] === $stat['dev']
             ? stream_get_contents($file, self::MAX_BYTES + 1) : false;
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Preserve local archive modes, exclusive creation, and bounded file reads.
         fclose($file);
         if (!is_string($bytes) || strlen($bytes) > self::MAX_BYTES || strpos($bytes, "\0") !== false) {
             return 'Could not read a complete BPQ text archive.';
@@ -135,12 +142,12 @@ final class CM_FIDO_Packet_Sysop_Archive
                 'storage_id' => 0, 'state' => 'receiving', 'source_map_peer' => '',
                 'source_bbs' => $sender, 'received_at' => $now, 'updated_at' => $now,
             ]) !== 1) {
-                $existing = $wpdb->get_var($wpdb->prepare("SELECT bid_key FROM {$bids} WHERE bid_key=%s", $bid));
+                $existing = $wpdb->get_var($wpdb->prepare("SELECT bid_key FROM %i WHERE bid_key=%s", $bids, $bid));
                 return $existing === null ? 'failed' : 'duplicate';
             }
             $row = $wpdb->get_row($wpdb->prepare(
-                "SELECT id,next_message_number FROM {$areas} WHERE area_tag=%s AND enabled=1 FOR UPDATE",
-                $area
+                "SELECT id,next_message_number FROM %i WHERE area_tag=%s AND enabled=1 FOR UPDATE",
+                $areas, $area
             ));
             if (!$row || (int) $row->next_message_number < 1) {
                 return 'failed';

@@ -29,6 +29,7 @@ function cm_fido_binkp_delete_processed_packet(string $path, bool $processing_co
     if (!is_file($path)) {
         return ['deleted' => false, 'reason' => 'staged_file_missing'];
     }
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Remove the exact staged packet after the existing lifecycle checks pass.
     if (!@unlink($path)) {
         return ['deleted' => false, 'reason' => 'delete_failed'];
     }

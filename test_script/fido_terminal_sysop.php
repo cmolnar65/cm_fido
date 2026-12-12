@@ -338,12 +338,12 @@ final class TerminalArchiveDatabase
     public function query($sql): int { return 1; }
     public function get_var(array $query): ?string
     {
-        return isset($this->bids[$query[1][0]]) ? $query[1][0] : null;
+        return isset($this->bids[$query[1][1]]) ? $query[1][1] : null;
     }
     public function get_row(array $query): ?object
     {
         if (str_contains($query[0], 'SELECT b.*')) {
-            return isset($this->messages[$query[1][1]]) ? (object) $this->messages[$query[1][1]] : null;
+            return isset($this->messages[$query[1][3]]) ? (object) $this->messages[$query[1][3]] : null;
         }
         return (object) ['id' => 3, 'next_message_number' => $this->next];
     }

@@ -42,6 +42,7 @@ final class CM_FIDO_ISP_POP
             throw new RuntimeException('Invalid POP3S command data.');
         }
         $wire = $command . "\r\n";
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Preserve the complete-write check on the live POP3S stream.
         if (@fwrite($this->stream, $wire) !== strlen($wire)) {
             throw new RuntimeException('Provider POP3S write failed.');
         }

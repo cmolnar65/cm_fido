@@ -372,11 +372,15 @@ final class CM_FIDO_AX25_Link_Engine
         if (@file_put_contents($temporary, $json . "\n", LOCK_EX) === false) {
             return;
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Keep atomic publication and permissions on the local AX.25 link snapshot.
         @chmod($temporary, 0640);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Keep atomic publication and permissions on the local AX.25 link snapshot.
         if (!@rename($temporary, $this->statusPath)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Keep atomic publication and permissions on the local AX.25 link snapshot.
             @unlink($temporary);
             return;
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Keep atomic publication and permissions on the local AX.25 link snapshot.
         @chmod($this->statusPath, 0640);
     }
 

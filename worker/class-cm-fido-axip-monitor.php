@@ -57,9 +57,11 @@ final class CM_FIDO_AXIP_Monitor
         $mask = umask(0077);
         $written = is_string($json) && @file_put_contents($temporary, $json) !== false;
         umask($mask);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod, WordPress.WP.AlternativeFunctions.rename_rename -- Publish the local monitor snapshot atomically with restricted permissions.
         if ($written && @chmod($temporary, 0640) && @rename($temporary, $this->path)) {
             $this->published = $this->sequence;
         } else {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Publish the local monitor snapshot atomically with restricted permissions.
             @unlink($temporary);
         }
     }

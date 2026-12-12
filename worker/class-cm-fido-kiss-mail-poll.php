@@ -115,6 +115,7 @@ final class CM_FIDO_KISS_Mail_Poll
             try {
                 $id = $this->store($call, $bytes);
                 foreach ($this->receiver->handleInformation($call, $bytes, $id, $mode) as $handled) {
+                    // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Keep the worker's local spool cleanup and atomic publication semantics.
                     @unlink($this->spool . '/' . $handled . '.json');
                 }
             } catch (Throwable $error) {
@@ -156,7 +157,9 @@ final class CM_FIDO_KISS_Mail_Poll
         $path = $this->spool . '/' . $id . '.json';
         $data = json_encode(['peer_callsign' => $peer, 'received_at' => gmdate('c'),
             'information_base64' => base64_encode($bytes)], JSON_THROW_ON_ERROR);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Keep the worker's local spool cleanup and atomic publication semantics.
         if (@file_put_contents($path . '.tmp', $data, LOCK_EX) !== strlen($data) || !@rename($path . '.tmp', $path)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Keep the worker's local spool cleanup and atomic publication semantics.
             @unlink($path . '.tmp');
             throw new RuntimeException('Could not stage KISS mail.');
         }

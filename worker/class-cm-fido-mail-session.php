@@ -32,6 +32,7 @@ final class CM_FIDO_Mail_Session
     private function send(string $data): bool
     {
         while ($data !== '') {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Use the live TLS socket or a local handle for the mailbox advisory lock.
             $written = @fwrite($this->socket, $data);
             if (!$written) {
                 return false;
@@ -89,6 +90,7 @@ final class CM_FIDO_Mail_Session
                     $this->reply('+OK send password');
                 } elseif ($verb === 'PASS' && $name !== '' && $this->login($name, $arg)) {
                     $path = $this->runtime . '/pop-' . get_current_blog_id() . '-' . $this->user . '.lock';
+                    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Use the live TLS socket or a local handle for the mailbox advisory lock.
                     $this->mailboxLock = @fopen($path, 'c');
                     if (!$this->mailboxLock || !flock($this->mailboxLock, LOCK_EX | LOCK_NB)) {
                         $this->reply('-ERR mailbox locked or unavailable');

@@ -33,7 +33,8 @@ function cm_fido_isp_collect(array $config): string
     foreach (array_chunk($keys, 250, true) as $batch) {
         $placeholders = implode(',', array_fill(0, count($batch), '%s'));
         $seen = $wpdb->get_results($wpdb->prepare(
-            "SELECT bid_key,recipient_id FROM {$receipts} WHERE bid_key IN ({$placeholders})", array_values($batch)
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- The list contains one generated %s placeholder per receipt key.
+            "SELECT bid_key,recipient_id FROM %i WHERE bid_key IN ({$placeholders})", array_merge([$receipts], array_values($batch))
         ), OBJECT_K);
         if (!is_array($seen) || $wpdb->last_error !== '') {
             throw new RuntimeException('Could not read the ISP receipt table.');
@@ -91,7 +92,7 @@ function cm_fido_isp_collect(array $config): string
         }
     }
     $pop->quit();
-    fwrite(STDOUT, "Provider POP3S poll completed. Imported={$imported} unsupported={$skipped} removed={$removed}\n");
+    fprintf(STDOUT, '%s', "Provider POP3S poll completed. Imported={$imported} unsupported={$skipped} removed={$removed}\n");
     return 'completed';
 }
 
@@ -111,7 +112,7 @@ function cm_fido_isp_send(array $config): string
     $table = CM_FIDO_ISP_Mail::table();
     $now = time();
     $rows = $wpdb->get_results($wpdb->prepare(
-        "SELECT * FROM {$table} WHERE state='queued' AND next_attempt<=%d ORDER BY next_attempt,id LIMIT 5", $now
+        "SELECT * FROM %i WHERE state='queued' AND next_attempt<=%d ORDER BY next_attempt,id LIMIT 5", $table, $now
     ));
     if ($wpdb->last_error !== '') {
         throw new RuntimeException('Could not read ISP outbound mail queue.');
@@ -154,20 +155,20 @@ function cm_fido_isp_send(array $config): string
             $code = (int) ($mailer->getSMTPInstance()->getError()['smtp_code'] ?? 0);
             if (($code >= 500 && $code < 600) || $attempt >= 6) {
                 $wpdb->update($table, ['state' => 'failed'], $where);
-                fwrite(STDOUT, "Provider SMTP submission failed. Queue ID={$row->id}\n");
+                fprintf(STDOUT, '%s', "Provider SMTP submission failed. Queue ID={$row->id}\n");
             } else {
-                fwrite(STDOUT, "Provider SMTP submission deferred. Queue ID={$row->id}\n");
+                fprintf(STDOUT, '%s', "Provider SMTP submission deferred. Queue ID={$row->id}\n");
             }
             continue;
         }
         if ($wpdb->update($table, ['state' => 'sent', 'body' => ''], $where) !== 1) {
             throw new RuntimeException('Provider accepted mail but the delivery status could not be saved.');
         }
-        fwrite(STDOUT, "Provider SMTP accepted queue ID={$row->id}\n");
+        fprintf(STDOUT, '%s', "Provider SMTP accepted queue ID={$row->id}\n");
     }
     $wpdb->query($wpdb->prepare(
-        "DELETE FROM {$table} WHERE state IN ('sent','blocked','failed') AND created_at<%d LIMIT 500",
-        $now - 30 * DAY_IN_SECONDS
+        "DELETE FROM %i WHERE state IN ('sent','blocked','failed') AND created_at<%d LIMIT 500",
+        $table, $now - 30 * DAY_IN_SECONDS
     ));
     return $hadDeliveryErrors ? 'delivery_errors' : 'completed';
 }
@@ -179,7 +180,7 @@ if (isset($options['help'])) {
 }
 $root = $options['wp-path'] ?? getenv('WP_ROOT');
 if (!is_string($root) || $root === '' || !is_file(rtrim($root, '/') . '/wp-load.php')) {
-    fwrite(STDERR, "A valid WordPress root is required.\n");
+    fprintf(STDERR, '%s', "A valid WordPress root is required.\n");
     exit(1);
 }
 $host = getenv('WP_SERVER_NAME') ?: 'localhost';
@@ -188,7 +189,7 @@ $_SERVER += ['HTTP_HOST' => $host, 'SERVER_NAME' => $host, 'REQUEST_METHOD' => '
 define('WP_USE_THEMES', false);
 require rtrim($root, '/') . '/wp-load.php';
 if (!class_exists('CM_FIDO_ISP_Mail')) {
-    fwrite(STDERR, "Fido For WordPress is unavailable.\n");
+    fprintf(STDERR, '%s', "Fido For WordPress is unavailable.\n");
     exit(1);
 }
 $settings = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
@@ -205,7 +206,7 @@ if (!empty($settings['enable_packet_mail']) && !empty($config['enabled'])) {
             $ready[$direction] = $section;
         } else {
             $results[$direction] = 'needs_configuration';
-            fwrite(STDOUT, "ISP {$direction} skipped. Check its provider settings and packet profile.\n");
+            fprintf(STDOUT, '%s', "ISP {$direction} skipped. Check its provider settings and packet profile.\n");
         }
     }
 }
@@ -231,7 +232,7 @@ try {
         } catch (Throwable $error) {
             $results[$direction] = 'failed';
             $message = $error instanceof RuntimeException ? $error->getMessage() : 'Unexpected ISP worker error.';
-            fwrite(STDERR, $message . "\n");
+            fprintf(STDERR, '%s', $message . "\n");
             $failed = true;
         }
     }
@@ -239,7 +240,7 @@ try {
     foreach (array_keys($ready) as $direction) {
         $results[$direction] = 'failed';
     }
-    fwrite(STDERR, "ISP mail could not initialize its tables or TLS support.\n");
+    fprintf(STDERR, '%s', "ISP mail could not initialize its tables or TLS support.\n");
     $failed = true;
 } finally {
     CM_FIDO_ISP_Settings::recordRun($results);
