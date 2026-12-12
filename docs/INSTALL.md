@@ -1014,6 +1014,15 @@ hostname such as `noam.aprs2.net`. The worker uses the hostname's IPv4 DNS
 records on each reconnect. Save and restart `cm-fido-aprs-is.service` to
 apply the setting.
 
+To advertise this station on APRS-IS, enter its coordinates, symbol, and
+comment under **Station beaconing**, then select **Send station beacon to
+APRS-IS** under **APRS-IS gateway**. Set the interval (5–1440 minutes,
+default 30), save, and restart `cm-fido-aprs-is.service`. The worker sends
+in the background after its first verified login, then at the configured
+interval. RF beaconing and RF gateway ports are optional for this feature.
+The service journal records `aprs_is_station_beacon_sent` after a socket
+write. Check the station's raw packets on APRS-IS to verify delivery.
+
 Enable either direction independently and select KISS channels attached
 to RF under both **Receive ports** and the desired gateway direction.
 Listen-only KISS channels support RF-to-IS. IS-to-RF only sends addressed

@@ -51,6 +51,10 @@ $port = $settings['is_port'];
 $login = 'user ' . $call . ' pass ' . $pass . ' vers CMFido 0.2'
     . ($settings['is_filter'] !== '' ? ' filter ' . $settings['is_filter'] : '') . "\r\n";
 
+$beacon = CM_FIDO_APRS_Transmit::internetBeacon($call, $settings);
+$beaconInterval = min(1440, max(5, (int) $settings['is_beacon_interval'])) * 60;
+$nextBeacon = 0;
+
 while (true) {
     $status('Connecting');
     $addresses = [$server];
@@ -122,6 +126,13 @@ while (true) {
         }
         if (strlen($buffer) > 510 || (!$authenticated && $now - $opened > 15) || $now - $lastData > 120) {
             break;
+        }
+        if ($verified && $beacon !== null && $now >= $nextBeacon) {
+            if (@fwrite($socket, $beacon) !== strlen($beacon)) {
+                break;
+            }
+            $nextBeacon = $now + $beaconInterval;
+            fwrite(STDERR, wp_json_encode(['event' => 'aprs_is_station_beacon_sent', 'callsign' => $call]) . "\n");
         }
         if ($verified) {
             $gateway->tickInternet($now, static function (array $packet) use ($socket, $call, &$connected): void {

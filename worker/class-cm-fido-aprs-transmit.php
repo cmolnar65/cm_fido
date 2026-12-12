@@ -60,14 +60,30 @@ final class CM_FIDO_APRS_Transmit
             return null;
         }
         $this->nextBeacon[$port] = $now + min(1440, max(5, (int) $setting['interval'])) * 60;
-        $lat = self::coordinate((string) $this->settings['beacon_latitude'], 90, 'N', 'S');
-        $lon = self::coordinate((string) $this->settings['beacon_longitude'], 180, 'E', 'W');
-        $symbol = (string) $this->settings['beacon_symbol'];
-        if ($lat === null || $lon === null || !preg_match('~^[\/\\\\0-9A-Z][!-\x7e]$~D', $symbol)) {
+        $payload = self::positionPayload($this->settings);
+        $path = $setting['path'] === '' ? [] : explode(',', $setting['path']);
+        return $payload === null ? null : self::frame($this->source, $payload, $limit, $path);
+    }
+
+    public static function internetBeacon(string $call, array $settings): ?string
+    {
+        if (empty($settings['is_beacon_enabled']) || self::call($call) !== $call || $call === '') {
             return null;
         }
-        $path = $setting['path'] === '' ? [] : explode(',', $setting['path']);
-        return self::frame($this->source, '!' . $lat . $symbol[0] . $lon . $symbol[1] . $this->settings['beacon_comment'],
-            $limit, $path);
+        $payload = self::positionPayload($settings);
+        return $payload === null ? null : $call . '>APRS,TCPIP*:' . $payload . "\r\n";
+    }
+
+    private static function positionPayload(array $settings): ?string
+    {
+        $lat = self::coordinate((string) ($settings['beacon_latitude'] ?? ''), 90, 'N', 'S');
+        $lon = self::coordinate((string) ($settings['beacon_longitude'] ?? ''), 180, 'E', 'W');
+        $symbol = (string) ($settings['beacon_symbol'] ?? '');
+        $comment = (string) ($settings['beacon_comment'] ?? '');
+        if ($lat === null || $lon === null || strlen($comment) > 43 || preg_match('/[^\x20-\x7e]/', $comment)
+            || !preg_match('~^[\/\\\\0-9A-Z][!-\x7e]$~D', $symbol)) {
+            return null;
+        }
+        return '!' . $lat . $symbol[0] . $lon . $symbol[1] . $comment;
     }
 }

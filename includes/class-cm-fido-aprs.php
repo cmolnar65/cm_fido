@@ -287,7 +287,11 @@ final class CM_FIDO_APRS
         }
         $gateway = CM_FIDO_APRS_Gateway::sanitize($input, self::ports());
         if ($gateway === null) {
-            add_settings_error(self::OPTION_NAME, 'bad_gateway', __('Check the APRS-IS host, TCP port and filter.', 'cm-fido'));
+            add_settings_error(self::OPTION_NAME, 'bad_gateway', __('Check the APRS-IS host, TCP port, filter, and 5–1440 minute beacon interval.', 'cm-fido'));
+            return $saved;
+        }
+        if ($gateway['is_beacon_enabled'] && ($transmit['beacon_latitude'] === '' || $transmit['beacon_longitude'] === '')) {
+            add_settings_error(self::OPTION_NAME, 'bad_is_beacon', __('Enter the station beacon coordinates before enabling the APRS-IS beacon.', 'cm-fido'));
             return $saved;
         }
         return [

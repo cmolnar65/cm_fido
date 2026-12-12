@@ -36,6 +36,16 @@ expect($frame['digipeaters'] === ['WIDE1-1', 'WIDE2-1'] && $position['fields']['
 expect($tx->beacon(4, 240, 1599) === null && $tx->beacon(4, 240, 1600) !== null, 'station beacon honors its port interval');
 expect(CM_FIDO_APRS_Transmit::frame('KO4YAW', str_repeat('X', 81), 80) === null, 'transmit respects the port PACLEN');
 
+expect(CM_FIDO_APRS_Transmit::internetBeacon('KO4YAW-7', $settings) === null,
+    'existing settings leave Internet beaconing off');
+$internetSettings = ['is_beacon_enabled' => 1, 'beacon_enabled' => 0, 'beacon_ports' => []] + $settings;
+expect(CM_FIDO_APRS_Transmit::internetBeacon('KO4YAW-7', $internetSettings)
+    === "KO4YAW-7>APRS,TCPIP*:!4000.00N/10500.00W>Fido\r\n",
+    'Internet beacon uses the login callsign, position, symbol and comment without an RF port');
+expect(CM_FIDO_APRS_Transmit::internetBeacon('KO4YAW-7', ['beacon_comment' => "bad\r\n"] + $internetSettings) === null
+    && CM_FIDO_APRS_Transmit::internetBeacon('KO4YAW-7', ['beacon_latitude' => ''] + $internetSettings) === null,
+    'Internet beacon rejects invalid saved position and comment data');
+
 $body = str_repeat('x', 67);
 $message = parse_frame('K0ABC', CM_FIDO_APRS_Messages::payload('KO4YAW', $body, 'a123b'));
 expect($message['id'] === 'a123b' && $message['body'] === $body && $message['target'] === 'KO4YAW', 'a full-length message round-trips with its text and case-sensitive ID');

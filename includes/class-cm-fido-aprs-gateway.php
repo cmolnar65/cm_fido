@@ -10,6 +10,7 @@ final class CM_FIDO_APRS_Gateway
         return [
             'is_enabled' => 0, 'is_host' => 'rotate.aprs2.net', 'is_port' => 14580,
             'is_ipv4_only' => 0, 'is_filter' => '', 'is_uplink' => [], 'is_downlink' => [],
+            'is_beacon_enabled' => 0, 'is_beacon_interval' => 30,
             'mail_notice_port' => 0,
         ];
     }
@@ -23,12 +24,19 @@ final class CM_FIDO_APRS_Gateway
             || $port < 1 || $port > 65535 || !preg_match('/^[ -~]{0,200}$/D', $filter)) {
             return null;
         }
+        $beaconInterval = filter_var($input['is_beacon_interval'] ?? self::defaults()['is_beacon_interval'],
+            FILTER_VALIDATE_INT, ['options' => ['min_range' => 5, 'max_range' => 1440]]);
+        if ($beaconInterval === false) {
+            return null;
+        }
         $rf = array_filter($ports, static fn(array $p, int $n): bool => $n >= 3 && $p['enabled'], ARRAY_FILTER_USE_BOTH);
         $writable = array_filter($rf, static fn(array $p): bool => $p['transmit']);
         $notice = (int) ($input['mail_notice_port'] ?? 0);
         return [
             'is_enabled' => (int) !empty($input['is_enabled']), 'is_host' => $host,
             'is_port' => $port, 'is_ipv4_only' => (int) !empty($input['is_ipv4_only']), 'is_filter' => $filter,
+            'is_beacon_enabled' => (int) !empty($input['is_beacon_enabled']),
+            'is_beacon_interval' => $beaconInterval,
             'is_uplink' => array_values(array_intersect(array_keys($rf), (array) ($input['is_uplink'] ?? []))),
             'is_downlink' => array_values(array_intersect(array_keys($writable), (array) ($input['is_downlink'] ?? []))),
             'mail_notice_port' => !empty($ports[$notice]['transmit']) ? $notice : 0,
@@ -78,6 +86,12 @@ final class CM_FIDO_APRS_Gateway
             <p><label><?php echo esc_html($label); ?> <input name="<?php echo esc_attr($name . '[' . $key . ']'); ?>" value="<?php echo esc_attr((string) $s[$key]); ?>"></label></p>
         <?php endforeach; ?>
         <p><label><input type="checkbox" name="<?php echo esc_attr($name); ?>[is_ipv4_only]" value="1" <?php checked($s['is_ipv4_only']); ?>> <?php esc_html_e('Use IPv4 only for the APRS-IS connection', 'cm-fido'); ?></label></p>
+        <p><label><input type="checkbox" name="<?php echo esc_attr($name); ?>[is_beacon_enabled]" value="1" <?php checked($s['is_beacon_enabled']); ?>>
+            <?php esc_html_e('Send station beacon to APRS-IS', 'cm-fido'); ?></label></p>
+        <p><label><?php esc_html_e('APRS-IS beacon interval (minutes)', 'cm-fido'); ?>
+            <input type="number" name="<?php echo esc_attr($name); ?>[is_beacon_interval]" min="5" max="1440" step="1"
+                value="<?php echo esc_attr((string) $s['is_beacon_interval']); ?>"></label></p>
+        <p><?php esc_html_e('Uses the coordinates, symbol, and comment under Station beaconing. The APRS-IS worker sends the beacon in the background after a verified APRS-IS login.', 'cm-fido'); ?></p>
         <p><?php esc_html_e('Set the authorized APRS-IS passcode in the worker environment. Use KISS ports connected to RF for gating.', 'cm-fido'); ?></p>
         <?php foreach (['is_uplink' => __('Gate RF to APRS-IS', 'cm-fido'), 'is_downlink' => __('Gate APRS-IS messages to RF', 'cm-fido')] as $key => $label): ?>
             <fieldset><legend><?php echo esc_html($label); ?></legend>

@@ -46,6 +46,13 @@ $settings = CM_FIDO_APRS_Gateway::sanitize(
 check($settings['is_uplink'] === [4, 5] && $settings['is_downlink'] === [5] && $settings['mail_notice_port'] === 0,
     'Listen-only channels can gate up and cannot transmit');
 check(CM_FIDO_APRS_Gateway::sanitize(['is_filter' => "m/25\r\nuser other"], []) === null, 'Login rejects injected commands');
+check($settings['is_beacon_enabled'] === 0 && $settings['is_beacon_interval'] === 30,
+    'Internet beacon defaults to off and a 30-minute interval');
+$beaconSettings = CM_FIDO_APRS_Gateway::sanitize(['is_beacon_enabled' => '1', 'is_beacon_interval' => '5'], []);
+check($beaconSettings['is_beacon_enabled'] === 1 && $beaconSettings['is_beacon_interval'] === 5
+    && CM_FIDO_APRS_Gateway::sanitize(['is_beacon_interval' => '4'], []) === null
+    && CM_FIDO_APRS_Gateway::sanitize(['is_beacon_interval' => '1441'], []) === null,
+    'Internet beacon saves independently and validates its interval');
 check(CM_FIDO_APRS_Mail_Notice::target('K1ABC-9', '0') === 'K1ABC'
     && CM_FIDO_APRS_Mail_Notice::target('K1ABC-9', '') === 'K1ABC-9'
     && CM_FIDO_APRS_Mail_Notice::target('K1ABC-9', '15') === 'K1ABC-15'
