@@ -6,7 +6,8 @@ WordPress plugin and host-side workers for FidoNet netmail and echomail, amateur
 
 1. Read [Features and Functionality](docs/Features-and-Functionality.md) for an overview of the plugin.
 2. Follow the [Installation Guide](docs/INSTALL.md) to install the package and start the workers for the services you want.
-3. Use the [Terminal User Guide](docs/Terminal-User-Guide.md) for caller and sysop commands, and the [Winlink guide](docs/Winlink-User-and-Sysop-Guide.md) for Winlink setup and use.
+3. Use the [Web Sysop Guide](docs/Web-Sysop-Guide.md) for WordPress administration, mail operations, and reports.
+4. Use the [Terminal User Guide](docs/Terminal-User-Guide.md) for caller and sysop commands, and the [Winlink guide](docs/Winlink-User-and-Sysop-Guide.md) for Winlink setup and use.
 
 This README covers [FidoNet mail](#fidonet-mail), [packet networking and terminal access](#packet-networking-and-terminal-access), and [host requirements](#requirements).
 

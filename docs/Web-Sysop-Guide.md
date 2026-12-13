@@ -1,0 +1,129 @@
+# Fido Packet Web Sysop Guide
+
+Use the **CM-FidoPacket** menu in the WordPress dashboard to configure the station, manage callers and mail, and review reports. The administration screens require the WordPress **manage_options** capability. Enable **Amateur Radio Packet Mail** in **General Settings** to expose the Packet Mail, Packet Users, and Packet BBS Forwarding screens.
+
+For service installation, storage paths, and configuration changes that require a worker restart, see the [Installation Guide](INSTALL.md). For sysop commands over a terminal connection, see the [Terminal User Guide](Terminal-User-Guide.md).
+
+- [Start of shift](#start-of-shift)
+- [Station and peer settings](#station-and-peer-settings)
+- [Callers, terminal, and doors](#callers-terminal-and-doors)
+- [Mail operations](#mail-operations)
+- [Reports](#reports)
+- [Radio and optional services](#radio-and-optional-services)
+
+## Start of shift
+
+1. Open **Worker Status** and check the services you expect to run. Compare the PID, last process start, and automatic restart count with an earlier check if you suspect a restart loop.
+2. Open **Packet Report** or **FidoNet Report** and check the activity coverage and report date. Inspect the counters for the peer or area you’re investigating.
+3. Follow up in **Packet BBS Forwarding**, **Packet Bulletin Quarantine**, or **Echomail Areas** when the report points to a particular peer, spool record, or area.
+
+### Worker Status
+
+Open **CM-FidoPacket → Worker Status** (page slug cm-fido-worker-status). This read-only page shows system uptime, disk capacity and available space for the host and existing Fido data paths, systemd service state, and timer schedules.
+
+| What you see | How to read it |
+| --- | --- |
+| An enabled unit | Its unit file is enabled for startup. Check **State** and **Substate** for what it is doing now. |
+| Active / running | The process is up. Use the reports or worker logs to verify that it is handling traffic. |
+| Inactive / dead on the ISP service | This is normal between runs of the timer-triggered one-shot service. Check **Result** and the timer's previous and next triggers. |
+| Automatic restarts increasing | The process is repeatedly restarting under systemd. Check the unit journal for the failure reason. |
+| Local systemd status unavailable | The WordPress process could not read systemd. Check host and timer status from the shell with [fido-worker-status.sh](../scripts/fido-worker-status.sh). |
+
+The screen uses the WordPress site time zone for displayed start and trigger times. A timer can be active now and disabled for future boots.
+
+## Station and peer settings
+
+### General Settings and FidoNet peers
+
+- Set the BBS name, sysop identity, optional BBS home page, and primary and alternate FTN addresses. For a packet-only station, follow the [packet-only setup](INSTALL.md#packet-only-installation).
+- Under the FidoNet settings, configure the BinkP listener, receive directory, files per session, and remote peers. Remote BinkP, packet, and AreaFix credentials serve separate functions. Use the generated protocol values to check the advertised identity.
+- Save **Outbound routes** for netmail next hops. Add **Recipient mappings** when a name in an inbound FTN To field must resolve to a specific WordPress user. Explicit mappings take precedence over automatic name matching.
+- Use the **FidoNet nodelist** panel for list status. **Poll a nodelist node → Poll node now** starts an actual BinkP attempt. Check the FidoNet Report and the BinkP session log for the outcome.
+
+### Packet Mail
+
+Use **Packet Mail** for the station's node and BBS identity, greetings, Port 1 AX/IP listeners and MAPs, Port 2 terminal listeners, and **Radio Ports**. Port 1 MAP entries describe network peers. Mail exchange is configured separately on **Packet BBS Forwarding**. Radio cards let you select TCP KISS or BPQtoAGW (AGWPE TCP), enter the server's channel index, and set **Listen only** per logical port. Port changes must be loaded by the appropriate service. See the [restart table](INSTALL.md#5-restart-services-after-configuration-changes).
+
+The same screen contains **Packet Chat** and **Public map reporting**. Configure the local Chat service and any intended BPQ Chat peers, then verify the peer handshake before testing messages. Packet Nodes and BPQ Chat Map have distinct reporting settings and identifiers. Check the published viewer when you need to verify public visibility.
+
+### Packet BBS Forwarding
+
+Review each forwarding card's **Enable forwarding**, **FBB blocked mode**, connect script, transport, allowed times, and reverse-poll policy. Use the card's current status and poll result to see whether a request ran. A mailbox handshake, a reverse poll, and a saved or forwarded message are separate events.
+
+| Task | Settings to check |
+| --- | --- |
+| Send bulletins by area | List the accepted area tags under **Bulletin areas for this partner**. |
+| Send bulletins by distribution | Enable **Match bulletins by distribution across all areas**. Enter the accepted distribution, such as WW, in **Hierarchical Routes (Flood Bulls)**. The area list can be blank. Use an explicit @WW on the post. |
+| Relay bulletins received from elsewhere | Enable **Forward received bulletins** on each intended downstream card. Newly accepted bulletins must also match the card’s area or distribution rules. The relay preserves the BID, excludes ingress and previously visited peers, and tracks each delivery separately. |
+| Keep a feed limited to Personal Mail | Turn on **Send Personal Mail only**. |
+
+For a bulletin fan-out test, keep the BID and check each intended peer separately. A forwarded result records that leg as delivered. A remote duplicate means the peer reported it already held that BID. When other mail is queued, correlate using per-peer delivery records or the exact BID on the remote BBS. For scripts, NET/ROM mailbox entry, and diagnostics, see [Port 1 BBS forwarding](INSTALL.md#8-configure-port-1-bbs-forwarding).
+
+## Callers, terminal, and doors
+
+- **Packet Users:** Review and approve callsign claims, manage administrative flags, and add or import packet-only identities where applicable. **Permit Email** governs Personal Mail, including private bulletin replies. **Allow Sending Bulls** governs public bulletin posting. A forwarding card still requires its own configuration and enablement.
+- **Terminal Settings:** Configure terminal behavior and session limits, ANSI menus and login screens, caller access, and the optional web terminal. Review the [terminal guide](Terminal-User-Guide.md) for caller and sysop workflows.
+- **Door Settings:** Add or edit each door's executable, launcher, arguments, terminal mode, encoding, and time limit. Test from the terminal index with the intended display mode. Web-terminal door launching is deferred. See [Terminal doors and caller accounts](INSTALL.md#terminal-doors-and-caller-accounts).
+
+## Mail operations
+
+### Echomail Areas
+
+Open **Echomail Areas** to create, enable, or disable areas, select the uplink, and set posting and moderation options. AreaFix requests are queued for the selected uplink. Review inbound quarantine on the same page. For an unknown area, create or enable the correct area and use **Retry** on the quarantined record. Use bulk deletion only when the listed records can be discarded.
+
+### Packet bulletins and quarantine
+
+On the **Packet Station**, the bulletin reader offers **Reply** for a public follow-up and **Reply to Sender** for private Personal Mail. Both quote the original in the web draft. Public replies prefill the area and distribution. Review the selected distribution before posting, particularly on cards that forward by explicit distribution.
+
+Open **Packet Bulletin Quarantine** (page slug cm-fido-packet-quarantine) to review the source, BID, reason, and received message. Personal Mail and NTS traffic use separate private storage. Expand **View message** to see routing and control details. The AX/IP spool section shows staged records and allows diagnostic decoding. **Clean safe old records** applies its listed eligibility rules. Recovery references in the Packet Report identify frame IDs used by saved FBB sessions.
+
+### NTS Traffic and legacy bulletin pages
+
+- **NTS Traffic:** Review traffic by record or **Active alerts**. Use **Enter a radiogram for review** to save a new radiogram, then follow the actions offered for its current state. Check relay outcome and any outstanding delivery or disposition before closing the record. See [Packet NTS traffic](INSTALL.md#packet-nts-traffic).
+- **Legacy Bulletin Pages:** Use this screen for the compatibility workflow when migrating existing bulletin pages. Preserve their page IDs, shortcodes, and permalinks, and verify representative links while signed out before retiring the old plugin. See the [legacy shortcode migration procedure](INSTALL.md#replace-the-ko4yaw-nntp-bulletin-shortcodes).
+
+## Reports
+
+Both reports offer a date picker and previous-day navigation. Today's report uses the WordPress site’s day boundary. **Stored** counts are retained inventory. **Today** counts are activity within the selected day. Use the **Total** row at the bottom of populated tables for the column sums. A dash indicates unavailable data where a count is expected. Older saved snapshot tables retain the layout captured at the time.
+
+Historical reports have two parts. The saved snapshot shows inventory and queues as they stood at the indicated capture time. WordPress Cron schedules snapshots about every 15 minutes. The full-day rollup counts recorded events after the day closes. If a snapshot was missed, the report may still have a full-day activity rollup. Use the coverage note and capture time before comparing days. Activity collection begins when enabled, and workers on older builds may have left gaps.
+
+### Packet Report
+
+Open **CM-FidoPacket → Packet Report** (page slug cm-fido-packet-report).
+
+| Section | What to look for |
+| --- | --- |
+| Enabled forwarding partners today | AX.25 counts are link connections. FBB counts are inbound mailbox opens and outbound attempts. Personal and bulletin mail columns count stored inbound messages and acknowledged outbound deliveries. Read failure reasons alongside the counts. |
+| Bulletins by area | Retained bulletin inventory and incoming traffic by area. |
+| Stored private mail by recipient | Retained and new mail grouped by assigned WordPress account. Check the separate unassigned count when a recipient reports missing mail. |
+| AX/IP inbound spool | Pending frames by peer and type, oldest received time, and saved FBB recovery references. |
+| Packet rejections and quarantine | Rejections recorded in the day, any separately counted rate-limited events, and stored quarantine counts by reason. |
+
+For housekeeping, review the saved retention policies and use **Preview saved retention policies** before **Run housekeeping now**. Retention covers distinct stores including mail, logs, spool records, BIDs, and partner deliveries. See [Configure housekeeping](INSTALL.md#configure-housekeeping).
+
+### FidoNet Report
+
+Open **CM-FidoPacket → FidoNet Report** (page slug cm-fido-fidonet-report).
+
+| Section | What to look for |
+| --- | --- |
+| Received netmail by recipient | Stored and newly received netmail grouped by recipient and mapping status. |
+| Outbound deliveries by current status | Queue and delivery inventory for NetMail and Echomail. **Updated today** is based on the record’s update time. |
+| Echomail groups | Area state and uplink, retained posts, inbound mail, local posts, and delivery counts. One post can have more than one delivery. |
+| FidoNet systems today | Netmail and echomail traffic by system, alongside BinkP inbound sessions, polls, direct-send attempts, and failures. Read the BinkP coverage note above the table. |
+| BinkP failures and Echomail quarantine | Failure and receive issue categories, and quarantined mail by reason with its oldest received time. |
+
+When a BinkP poll shows activity but no new mail, check the handshake log for completed file transfers and skipped offers, then check the relevant report or quarantine for the toss outcome.
+
+## Radio and optional services
+
+| Screen or card | Sysop workflow |
+| --- | --- |
+| **APRS** | Configure selected ports, weather and station beacons, APRS messaging, and APRS-IS options. Check the APRS page for received data and the relevant worker status for transport. See [APRS setup](INSTALL.md#aprs). |
+| **Packet Mail → NNTP reader** | Choose which Packet and FidoNet areas the reader exposes and set NNTP read-only independently of web posting. See [NNTP setup](INSTALL.md#nntp-reader-for-packet-and-fidonet). |
+| **POP3S / SMTP submission** | Configure this optional mail-client listener on the host. Check cm-fido-mail.service in Worker Status. See [Packet Personal Mail over POP3S and SMTP](INSTALL.md#packet-personal-mail-over-pop3s-and-smtp-submission). |
+| **Packet Mail → ISP Mail** | Configure the upstream provider and permitted accounts. Check cm-fido-isp.timer for schedule and the service log for actual provider transfers. See [Upstream ISP email gateway](INSTALL.md#upstream-isp-email-gateway). |
+| **Winlink** | Use the station and per-user controls for RMS polling and the CMS gateway. See the [Winlink User and Sysop Guide](Winlink-User-and-Sysop-Guide.md). |
+
+Use [Features and Functionality](Features-and-Functionality.md) for an overview and the [deferred roadmap](deferred-roadmap.md) for work that still needs implementation or live verification.
