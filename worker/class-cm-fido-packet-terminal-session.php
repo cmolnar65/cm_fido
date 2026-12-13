@@ -2015,7 +2015,14 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->output .= 'Subject: ';
         } else {
             if (!empty($this->draft['quote'])) {
-                $this->printLine('The original bulletin will be quoted below your reply.');
+                if ($this->draft['area'] !== '') {
+                    $quote = $this->draft['quote'];
+                    $this->printLine(ltrim(substr($quote, 0, 16000), "\n"));
+                    if (strlen($quote) > 16000) {
+                        $this->printLine('[Quote preview shortened for the terminal]');
+                    }
+                }
+                $this->printLine('The quote will follow your reply. Enter /NOQUOTE to remove it.');
             }
             $this->printLine('Enter message text. /EX or Ctrl-Z sends; /ABORT cancels.');
         }
@@ -2068,6 +2075,11 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->draft['stage'] = 'body';
             }
             $this->composePrompt();
+            return;
+        }
+        if ($control === '/NOQUOTE' && isset($this->draft['quote'])) {
+            $this->draft['quote'] = '';
+            $this->printLine('Quoted bulletin removed.');
             return;
         }
         if ($control !== '/EX') {

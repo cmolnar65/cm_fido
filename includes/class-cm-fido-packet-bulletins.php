@@ -1393,15 +1393,15 @@ final class CM_FIDO_Packet_Bulletins
             'recipient' => $callsign,
             'subject' => CM_FIDO_Messages::reply_subject(self::display_bulletin_subject((string) $message->subject)),
             'url' => self::message_url($tag, $number),
-            'quote' => self::quote_bulletin($message),
+            'quote' => self::quote_bulletin((string) $message->from_field, (string) $message->body),
         ];
     }
 
-    private static function quote_bulletin(object $message): string
+    public static function quote_bulletin(string $from, string $body): string
     {
         /* translators: Original bulletin sender. */
-        $attribution = sprintf(__('%s wrote:', 'cm-fido'), (string) $message->from_field);
-        return CM_FIDO_Messages::quote_body((string) $message->body, "\n\n" . $attribution . "\n");
+        $attribution = sprintf(__('%s wrote:', 'cm-fido'), $from);
+        return CM_FIDO_Messages::quote_body($body, "\n\n" . $attribution . "\n");
     }
 
     private static function reply_original(string $tag, int $number): ?object
@@ -1476,7 +1476,7 @@ final class CM_FIDO_Packet_Bulletins
             $selected_area = $reply_area;
             $subject = CM_FIDO_Messages::reply_subject(self::display_bulletin_subject((string) $original->subject));
             $route = (string) $original->at_route;
-            $body = self::quote_bulletin($original);
+            $body = self::quote_bulletin((string) $original->from_field, (string) $original->body);
             echo '<p><a class="cm-fido-mail-back" href="' . esc_url(self::message_url($reply_area, $reply_number)) . '">← '
                 . esc_html__('Back to original bulletin', 'cm-fido') . '</a> '
                 . esc_html__('This reply will be posted as a public bulletin.', 'cm-fido') . '</p>';

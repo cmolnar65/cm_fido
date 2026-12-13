@@ -181,7 +181,7 @@ Enter `BBS` from the node prompt. A new session starts in personal mail. Packet 
 | `S` | Start a personal message or a bulletin according to the current selection. The personal form accepts the same optional address as `SP`. The bulletin form accepts the same optional route as `SB`. |
 | `SP [CALL[@ROUTE]]` | Compose packet personal mail. If no address is supplied, the terminal prompts for one. Supply a base callsign for new personal mail. |
 | `SB [@ROUTE]` | Compose a bulletin in the selected area. |
-| `SR n [@ROUTE]`, `SRP n [@ROUTE]` | Post a follow-up in the selected bulletin area, or reply to Personal Mail. |
+| `SR n [@ROUTE]`, `SRP n [@ROUTE]` | Post a quoted follow-up in the selected bulletin area, or reply to Personal Mail. Use `/NOQUOTE` to remove the bulletin quote. |
 | `REPLY n [@ROUTE]` | Reply privately to a bulletin’s sender. In the ANSI bulletin reader, press **R**. Requires Permit Email. |
 | `WP name`, `WP callsign` | Search White Pages by full or partial name or callsign. Shows up to 50 numbered matches with callsign, name, and Home BBS. |
 | `SWP line` | Start a packet personal-mail draft to a result from your latest `WP` search. The callsign and Home BBS are filled in. Requires **Permit Email**. |

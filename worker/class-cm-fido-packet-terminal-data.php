@@ -409,6 +409,8 @@ final class CM_FIDO_Packet_Terminal_Data
                 }
                 $draft['recipient'] = $address[0];
                 $draft['route'] = $draft['route'] !== '' ? $draft['route'] : $address[1];
+            } else {
+                $draft['quote'] = CM_FIDO_Packet_Bulletins::quote_bulletin($message['from'], $message['body']);
             }
             return $draft;
         }
@@ -481,7 +483,7 @@ final class CM_FIDO_Packet_Terminal_Data
         }
         return $draft['area'] === ''
             ? CM_FIDO_Packet_Users::submit_personal($user, $draft['recipient'], $draft['route'], $draft['subject'], $body)
-            : CM_FIDO_Packet_Bulletins::submit_bulletin($user, $draft['area'], $draft['route'], $draft['subject'], $draft['body']);
+            : CM_FIDO_Packet_Bulletins::submit_bulletin($user, $draft['area'], $draft['route'], $draft['subject'], $body);
     }
 
     private static function message(int $user, string $area, int $number, int $caller = 0): array
