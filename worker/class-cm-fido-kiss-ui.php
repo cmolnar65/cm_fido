@@ -38,6 +38,20 @@ final class CM_FIDO_KISS_UI
         return ($this->send)($frame) ? null : 'ERR KISS transmit unavailable. Message was not queued.';
     }
 
+    /** Build a direct station ID UI frame using the conventional ID destination. */
+    public static function stationIdFrame(string $local, string $message, int $paclen): ?string
+    {
+        $message = str_replace(["\r\n", "\n"], "\r", $message);
+        $message = trim((string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $message));
+        if ($message === '' || $paclen < 2) {
+            return null;
+        }
+        $payload = rtrim(substr($message, 0, $paclen - 1), "\r") . "\r";
+        return cm_fido_ax25_encode_address('ID', false, true)
+            . cm_fido_ax25_encode_address($local, true)
+            . "\x03\xF0" . $payload;
+    }
+
     public static function repeat(array $frame, string $local, int $mode): ?string
     {
         $raw = $frame['frame'];

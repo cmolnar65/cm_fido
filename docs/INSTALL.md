@@ -579,18 +579,24 @@ Both features start off, including on cards with a previously saved DIGIFLAG or 
 
 `MON <port>` shows received headers and frames queued to the modem. The KISS worker status includes a per-receive-port digipeat count since startup. For a cross-port repeat, the receive port records MHEARD and the destination port shows the transmit header.
 
+### Send a packet station ID on RF
+
+Save **IDMSG** and **IDINTERVAL** in **Packet Mail → System identity and messages**. On each intended KISS or BPQtoAGW card under **Packet Ports**, check **Send station ID (IDMSG)**. Leave **Station ID interval override** blank to inherit IDINTERVAL, or enter a per-port interval in minutes. Zero disables scheduled IDs and still allows a manual ID when the checkbox is enabled. Save the card and restart `cm-fido-kiss.service` to load the changes.
+
+The worker queues a direct AX.25 UI frame from NODECALL to `ID`. The payload fits the port's PACLEN, including a trailing carriage return. It logs `packet_rf_station_id_queued` when the frame is queued for the modem. Listen-only ports cannot queue station IDs.
+
 ### Send an RF beacon on demand
 
 Under **Packet Ports → Radio Ports**, open an existing KISS or BPQtoAGW card,
 select an enabled beacon type, and click **Send Beacon Now**. Save any changed
 settings and load them in the radio worker before using the button. The action
-uses the station position, current weather file, or pending Mail For callsigns
+uses the station ID text, station position, current weather file, or pending Mail For callsigns
 already configured for that port. It uses the live modem connection and honors
 **Listen only**. The worker takes the request on its next check and the modem
 applies its usual channel access rules.
 
 From a sysop Node terminal, use `BEACON 4` to list enabled types, then
-`BEACON 4 POSITION`, `BEACON 4 WEATHER`, or `BEACON 4 MAIL`. The
+`BEACON 4 ID`, `BEACON 4 POSITION`, `BEACON 4 WEATHER`, or `BEACON 4 MAIL`. The
 `packet_rf_manual_beacon` event in the `cm-fido-kiss.service` journal
 shows whether the worker queued a frame to the modem, found no eligible
 payload, or could not use the port.

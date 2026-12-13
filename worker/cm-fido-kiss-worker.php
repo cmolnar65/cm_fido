@@ -362,6 +362,10 @@ function cm_fido_kiss_run(array $options): void
 
     $nextStatus = 0.0;
     $nextMailFor = $nextMailForFrame = [];
+    $stationIds = $nextStationId = [];
+    $stationIdMessage = (string) ($packet['idmsg'] ?? '');
+    $stationIdDefault = min(1440, max(0, (int) ($packet['idinterval'] ?? 10)));
+    $started = hrtime(true) / 1e9;
     $mailForQueues = [];
     $mailForInterval = min(1440, max(0, (int) ($packet['beacon_mail_interval'] ?? 10))) * 60;
     $nextRetention = $nextManualBeacon = 0;
@@ -372,7 +376,15 @@ function cm_fido_kiss_run(array $options): void
             $beaconEndpoints[$port] = CM_FIDO_RF_Beacon::endpoint($card);
             $ports[$port]['beacon_types'] = [];
             if (isset($transmit[$port])) {
-                foreach (['position' => $aprsTransmit->beaconEnabled($port), 'weather' => $aprsWeather->beaconEnabled($port),
+                if (!empty($card['beacon_id'])) {
+                    $frame = CM_FIDO_KISS_UI::stationIdFrame($local, $stationIdMessage, (int) $card['paclen']);
+                    if ($frame !== null) {
+                        $interval = min(1440, max(0, (int) ($card['id_interval'] ?? $stationIdDefault))) * 60;
+                        $stationIds[$port] = ['frame' => $frame, 'interval' => $interval];
+                        $nextStationId[$port] = $started + $interval;
+                    }
+                }
+                foreach (['id' => isset($stationIds[$port]), 'position' => $aprsTransmit->beaconEnabled($port), 'weather' => $aprsWeather->beaconEnabled($port),
                     'mail' => $mailForInterval > 0 && isset($mailForPorts[$port])] as $type => $enabled) {
                     if ($enabled) {
                         $ports[$port]['beacon_types'][] = $type;
@@ -452,6 +464,8 @@ function cm_fido_kiss_run(array $options): void
                         if ($type === 'mail') {
                             $frames = CM_FIDO_Mail_For::frames($mailForSource, CM_FIDO_Mail_For::pendingRecipients(), $target['paclen']);
                             $frame = array_shift($frames);
+                        } elseif ($type === 'id') {
+                            $frame = $stationIds[$port]['frame'];
                         } else {
                             $frame = $type === 'position'
                                 ? $aprsTransmit->beacon($port, $target['paclen'], $wall, true)
@@ -463,9 +477,24 @@ function cm_fido_kiss_run(array $options): void
                             $mailForQueues[$port] = $frames;
                             $nextMailFor[$port] = $now + $mailForInterval;
                             $nextMailForFrame[$port] = $now + 5;
+                        } elseif ($type === 'id' && $result === 'queued_to_modem') {
+                            $nextStationId[$port] = $now + $stationIds[$port]['interval'];
                         }
                     }
                     cm_fido_kiss_log('packet_rf_manual_beacon', ['port' => $port, 'type' => $type, 'result' => $result]);
+                }
+            }
+            if (!$stop) {
+                foreach ($stationIds as $port => $id) {
+                    if ($id['interval'] === 0 || $now < $nextStationId[$port]
+                        || !$weatherPorts[$port]['connection']->connected()) {
+                        continue;
+                    }
+                    $queued = $transmit[$port]($id['frame']);
+                    $nextStationId[$port] = $now + ($queued ? $id['interval'] : 5);
+                    if ($queued) {
+                        cm_fido_kiss_log('packet_rf_station_id_queued', ['port' => $port]);
+                    }
                 }
             }
             if (!$stop && $mailForInterval > 0) {

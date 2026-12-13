@@ -130,7 +130,7 @@ An approved linked WordPress packet profile is required for `NODES`, `LINKS`, `R
 
 ## Radio ports (KISS and BPQtoAGW)
 
-KISS and BPQtoAGW (AGWPE TCP) use the same terminal commands and logical port numbers. The sysop selects the driver on the port card under **CM-FidoPacket → Packet Mail → Radio Ports**.
+KISS and BPQtoAGW (AGWPE TCP) use the same terminal commands and logical port numbers. The sysop selects the driver on the port card under **CM-FidoPacket → Packet Ports → Radio Ports**.
 
 For a configured Port 4, use `PORTS 4` for modem status, `MHEARD 4` for elapsed heard times, or `MHU 4 KO4*` to filter the recent log and show UTC timestamps. On Telnet or SSH, use `MON 4` to watch that port, `MON 3 4 5` to watch three ports in one session, or `MON OFF` to stop.
 
@@ -241,7 +241,7 @@ Use an approved linked WordPress packet profile with the `manage_options` capabi
 
 | Menu | Command | What it does |
 | --- | --- | --- |
-| Node | `BEACON port [POSITION\|WEATHER\|MAIL]` | List enabled RF beacon types on a KISS or BPQtoAGW port, or request the selected type immediately. The port must be connected and transmit-enabled. |
+| Node | `BEACON port [ID\|POSITION\|WEATHER\|MAIL]` | List enabled RF beacon types on a KISS or BPQtoAGW port, or request the selected type immediately. The port must be connected and transmit-enabled. |
 | Node, BBS, FIDO | `SYSOP WORKERS` | Show service and timer states, PIDs, last starts, automatic restarts, trigger times, host uptime, and disk space. In ANSI mode, choose **Sysop → Worker status**. |
 | BBS | `FWD HELP` | Show live forwarding controls. `FWD` lists partners and `FWD call` shows one partner’s settings. |
 | BBS | `EU callsign [+FLAG -FLAG]`, `EDITUSER callsign [+FLAG -FLAG]` | View or edit supported flags for an approved linked packet user. For example, `EU N0ABC +EMAIL -HOLD`. The `SYSOP` flag is a packet profile flag. Terminal sysop access uses the linked WordPress account’s capability. |

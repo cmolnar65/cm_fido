@@ -126,7 +126,7 @@ final class CM_FIDO_KISS_Port_Settings
             ));
             $input['digiflag'] = '0';
             $input['unproto'] = '';
-            foreach (['apply_kiss_settings', 'fulldup', 'enable_unproto', 'enable_digipeating', 'beacon_mail'] as $key) {
+            foreach (['apply_kiss_settings', 'fulldup', 'enable_unproto', 'enable_digipeating', 'beacon_mail', 'beacon_id', 'id_interval'] as $key) {
                 unset($input[$key]);
             }
             $call = strtoupper(self::text($input, 'vara_call'));
@@ -161,6 +161,14 @@ final class CM_FIDO_KISS_Port_Settings
 
         foreach (['enabled', 'listen_only', 'apply_kiss_settings', 'fulldup', 'enable_unproto', 'enable_digipeating', 'beacon_mail'] as $key) {
             $port[$key] = self::text($input, $key) === '1' ? 1 : 0;
+        }
+        if ($driver !== 'vara') {
+            $port['beacon_id'] = self::text($input, 'beacon_id') === '1' ? 1 : 0;
+            $interval = $input['id_interval'] ?? '';
+            $port['id_interval'] = $interval === '' ? null : self::integer($interval, 0, 1440);
+            if ($interval !== '' && $port['id_interval'] === null) {
+                return new WP_Error('bad_id_interval', __('Leave the station ID interval blank to inherit IDINTERVAL, or enter 0 to 1440 minutes.', 'cm-fido'));
+            }
         }
         $digiflag = self::text($input, 'digiflag');
         if (!in_array($digiflag, ['0', '1', '-1'], true) || $port['digiport'] === 2 || $port['digiport'] === $port['portnum']
@@ -404,6 +412,10 @@ final class CM_FIDO_KISS_Port_Settings
                         <option value="-1" <?php selected($port['digiflag'] ?? 0, -1); ?>><?php esc_html_e('UI frames only', 'cm-fido'); ?></option>
                     </select></p>
                 <?php self::renderNumber($prefix, 'digiport', $port); ?>
+                <p><label><input type="checkbox" name="kiss_port[beacon_id]" value="1" <?php checked(!empty($port['beacon_id'])); ?>> <?php esc_html_e('Send station ID (IDMSG)', 'cm-fido'); ?></label></p>
+                <p><label for="<?php echo esc_attr($prefix . 'id_interval'); ?>"><?php esc_html_e('Station ID interval override (minutes)', 'cm-fido'); ?></label>
+                    <input type="number" class="small-text" min="0" max="1440" step="1" id="<?php echo esc_attr($prefix . 'id_interval'); ?>" name="kiss_port[id_interval]" value="<?php echo esc_attr((string) ($port['id_interval'] ?? '')); ?>">
+                    <span class="description"><?php esc_html_e('Blank uses the station IDINTERVAL from Packet Mail. Zero disables scheduled IDs. Listen only blocks transmission.', 'cm-fido'); ?></span></p>
                 <p><label><input type="checkbox" name="kiss_port[beacon_mail]" value="1" <?php checked(!empty($port['beacon_mail'])); ?>> <?php esc_html_e('Send Mail For beacons', 'cm-fido'); ?></label></p>
                 <p><label><input type="checkbox" name="kiss_port[enable_unproto]" value="1" <?php checked(!empty($port['enable_unproto'])); ?>> <?php esc_html_e('Allow UNPROTO transmission', 'cm-fido'); ?></label></p>
                 <p><label for="<?php echo esc_attr($prefix . 'unproto'); ?>"><?php esc_html_e('UNPROTO destination and path', 'cm-fido'); ?></label>

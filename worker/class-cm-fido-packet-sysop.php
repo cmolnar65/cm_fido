@@ -116,8 +116,8 @@ final class CM_FIDO_Packet_Sysop
             if (!CM_FIDO_Packet_Terminal_Data::isSysop($user)) {
                 return 'Sysop access required.';
             }
-            if (!preg_match('/^([1-9][0-9]{0,2})(?: +(POSITION|WEATHER|MAIL))?$/D', $value, $match)) {
-                return 'Use BEACON port [POSITION|WEATHER|MAIL].';
+            if (!preg_match('/^([1-9][0-9]{0,2})(?: +(ID|POSITION|WEATHER|MAIL))?$/D', $value, $match)) {
+                return 'Use BEACON port [ID|POSITION|WEATHER|MAIL].';
             }
             $port = (int) $match[1];
             if (!isset($match[2])) {
@@ -143,7 +143,7 @@ final class CM_FIDO_Packet_Sysop
                     ? gmdate('Y-m-d H:i:s', (int) $result['time']) . ' UTC - ' . $result['message']
                     : 'No Port 1 sysop result recorded.';
             }
-            return "MHEARD port CLEAR\nLINKS RESET\nNODES ADD [alias:]call quality neighbour 1\nNODES DEL call\nROUTES call 1 quality\nPOLLNODES 1 / SENDNODES 1\nSTARTPORT 1 / STOPPORT 1\nSTARTROUTE 1 call / STOPROUTE 1 call\nQUALITY 1 0-255 / FRACK 1 100-60000 / RETRIES 1 0-20\nBEACON port [POSITION|WEATHER|MAIL] - List or send enabled RF beacons\nRESTART AXIP - Restart the Port 1 worker\nSYSOP STATUS - Last Port 1 action";
+            return "MHEARD port CLEAR\nLINKS RESET\nNODES ADD [alias:]call quality neighbour 1\nNODES DEL call\nROUTES call 1 quality\nPOLLNODES 1 / SENDNODES 1\nSTARTPORT 1 / STOPPORT 1\nSTARTROUTE 1 call / STOPROUTE 1 call\nQUALITY 1 0-255 / FRACK 1 100-60000 / RETRIES 1 0-20\nBEACON port [ID|POSITION|WEATHER|MAIL] - List or send enabled RF beacons\nRESTART AXIP - Restart the Port 1 worker\nSYSOP STATUS - Last Port 1 action";
         }
 
         $restart = $command === 'RESTART';

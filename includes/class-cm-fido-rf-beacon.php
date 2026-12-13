@@ -12,6 +12,7 @@ final class CM_FIDO_RF_Beacon
     public static function labels(): array
     {
         return [
+            'id' => __('Station ID (IDMSG)', 'cm-fido'),
             'position' => __('APRS position', 'cm-fido'),
             'weather' => __('APRS weather', 'cm-fido'),
             'mail' => __('Packet Mail For', 'cm-fido'),
@@ -27,7 +28,11 @@ final class CM_FIDO_RF_Beacon
             || ($status['connection_state'] ?? '') !== 'connected') {
             return [];
         }
-        return array_intersect_key(self::labels(), array_fill_keys((array) ($status['beacon_types'] ?? []), true));
+        $types = array_fill_keys((array) ($status['beacon_types'] ?? []), true);
+        if (empty($port['beacon_id'])) {
+            unset($types['id']);
+        }
+        return array_intersect_key(self::labels(), $types);
     }
 
     public static function request(int $port, string $type): ?string
@@ -66,7 +71,7 @@ final class CM_FIDO_RF_Beacon
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Claim exactly the request read above before queuing any RF frame.
         $taken = $wpdb->query($wpdb->prepare('DELETE FROM %i WHERE option_name=%s AND option_value=%s', $wpdb->options, self::OPTION, $value));
-        if ($taken !== 1 || !preg_match('/^([0-9]+) ([0-9]{1,3}) (position|weather|mail) ([a-f0-9]{64})$/D', $value, $fields)
+        if ($taken !== 1 || !preg_match('/^([0-9]+) ([0-9]{1,3}) (id|position|weather|mail) ([a-f0-9]{64})$/D', $value, $fields)
             || (int) $fields[1] < $now - self::TTL || (int) $fields[1] > $now) {
             return null;
         }
