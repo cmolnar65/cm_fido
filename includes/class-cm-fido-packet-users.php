@@ -927,7 +927,7 @@ final class CM_FIDO_Packet_Users
         echo '<button type="button" class="cm-fido-mail-button" data-wp-search>' . esc_html__('Find Home BBS', 'cm-fido') . '</button>';
         echo '<p role="status" data-wp-status></p><ul data-wp-results hidden></ul></div>';
         echo '<label>' . esc_html__('Subject', 'cm-fido') . '<input type="text" name="subject" value="' . esc_attr($reply['subject'] ?? '') . '" maxlength="255" required /></label>';
-        echo '<label>' . esc_html__('Message', 'cm-fido') . '<textarea name="body" rows="14" required></textarea></label>';
+        echo '<label>' . esc_html__('Message', 'cm-fido') . '<textarea name="body" rows="14" required>' . esc_textarea($reply['quote'] ?? '') . '</textarea></label>';
         echo '<div class="cm-fido-compose-actions"><button class="cm-fido-mail-button cm-fido-mail-primary" type="submit">' . esc_html__('Save to packet outbox', 'cm-fido') . '</button></div>';
         echo '</form>';
         $isp_outbox = CM_FIDO_ISP_Mail::recent($user_id);

@@ -446,7 +446,7 @@ final class CM_FIDO_Packet_Terminal_Data
         }
         return [
             'area' => '', 'recipient' => $reply['recipient'], 'route' => strtoupper($match[2] ?? ''),
-            'subject' => $reply['subject'], 'body' => '', 'stage' => 'body',
+            'subject' => $reply['subject'], 'body' => '', 'quote' => $reply['quote'], 'stage' => 'body',
         ];
     }
 
@@ -475,8 +475,12 @@ final class CM_FIDO_Packet_Terminal_Data
         if (!CM_FIDO_Packet_Users::terminal_profile($user)) {
             return new WP_Error('packet_terminal_sign_in', __('Sign in as an approved linked packet user.', 'cm-fido'));
         }
+        $body = $draft['body'];
+        if (!empty($draft['quote']) && trim($body) !== '') {
+            $body = rtrim($body, "\r\n") . str_replace("\n", "\r\n", $draft['quote']);
+        }
         return $draft['area'] === ''
-            ? CM_FIDO_Packet_Users::submit_personal($user, $draft['recipient'], $draft['route'], $draft['subject'], $draft['body'])
+            ? CM_FIDO_Packet_Users::submit_personal($user, $draft['recipient'], $draft['route'], $draft['subject'], $body)
             : CM_FIDO_Packet_Bulletins::submit_bulletin($user, $draft['area'], $draft['route'], $draft['subject'], $draft['body']);
     }
 

@@ -2014,6 +2014,9 @@ final class CM_FIDO_Packet_Terminal_Session
         } elseif ($this->draft['stage'] === 'subject') {
             $this->output .= 'Subject: ';
         } else {
+            if (!empty($this->draft['quote'])) {
+                $this->printLine('The original bulletin will be quoted below your reply.');
+            }
             $this->printLine('Enter message text. /EX or Ctrl-Z sends; /ABORT cancels.');
         }
     }
