@@ -20,6 +20,7 @@ final class CM_FIDO_Packet_Mail_Settings
     const OPTION_NAME = 'cm_fido_packet_mail_config';
     const OPTION_GROUP = 'cm_fido_packet_mail_group';
     const PAGE_SLUG = 'cm-fido-packet-mail-settings';
+    const PORTS_PAGE_SLUG = 'cm-fido-packet-ports';
     const TERMINAL_PAGE_SLUG = 'cm-fido-terminal-settings';
     const FORWARDING_OPTION = 'cm_fido_packet_forwarding_partners';
     const FORWARDING_PAGE_SLUG = 'cm-fido-packet-forwarding';
@@ -175,6 +176,15 @@ final class CM_FIDO_Packet_Mail_Settings
             self::PAGE_SLUG,
             [self::class, 'render_page'],
             2
+        );
+        add_submenu_page(
+            CM_FIDO_Settings::PAGE_SLUG,
+            __('Packet Ports', 'cm-fido'),
+            __('Packet Ports', 'cm-fido'),
+            'manage_options',
+            self::PORTS_PAGE_SLUG,
+            [self::class, 'render_ports_page'],
+            3
         );
         add_submenu_page(
             CM_FIDO_Settings::PAGE_SLUG,
@@ -1135,11 +1145,10 @@ final class CM_FIDO_Packet_Mail_Settings
             wp_die(esc_html__('Enable Amateur Radio Packet Mail on the Fido For WordPress settings page to open these settings.', 'cm-fido'));
         }
         $settings = array_replace_recursive(self::defaults(), (array) get_option(self::OPTION_NAME, []));
-        $port = $settings['port1'];
         ?>
         <div class="wrap cm-fido-packet-mail-settings">
             <h1><?php echo esc_html__('Packet Mail Settings', 'cm-fido'); ?></h1>
-            <p><?php echo esc_html__('These values are stored separately from BinkP settings. The UDP worker is managed as a separate system service and does not modify BinkP. It validates and queues frames, initiates and accepts modulo-8 links, reads NET/ROM route broadcasts, and can exchange INP3 link RTT messages when enabled.', 'cm-fido'); ?></p>
+            <p><a href="<?php echo esc_url(admin_url('admin.php?page=' . self::PORTS_PAGE_SLUG)); ?>"><?php esc_html_e('Configure Packet Ports', 'cm-fido'); ?></a></p>
             <?php settings_errors(self::OPTION_NAME); ?>
             <form action="options.php" method="post">
                 <?php settings_fields(self::OPTION_GROUP); ?>
@@ -1217,6 +1226,28 @@ final class CM_FIDO_Packet_Mail_Settings
                 <?php submit_button(__('Save general Packet Mail settings', 'cm-fido')); ?>
             </form>
 
+            <?php CM_FIDO_NNTP_Settings::render(); ?>
+            <?php CM_FIDO_Winlink::renderSettings(); ?>
+            <?php CM_FIDO_ISP_Settings::render(); ?>
+        </div>
+        <?php
+    }
+
+    /** Render port cards with one save form per port. */
+    public static function render_ports_page(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to manage Packet Ports.', 'cm-fido'));
+        }
+        if (!self::is_enabled()) {
+            wp_die(esc_html__('Enable Amateur Radio Packet Mail on the Fido For WordPress settings page to open these settings.', 'cm-fido'));
+        }
+        $settings = array_replace_recursive(self::defaults(), (array) get_option(self::OPTION_NAME, []));
+        $port = $settings['port1'];
+        ?>
+        <div class="wrap">
+            <h1><?php esc_html_e('Packet Ports', 'cm-fido'); ?></h1>
+            <?php settings_errors(); ?>
             <details class="postbox">
                 <summary class="inside"><?php echo esc_html__('Port 1: AX/IP/UDP Link', 'cm-fido'); ?></summary>
                 <form class="inside" action="options.php" method="post">
@@ -1259,9 +1290,6 @@ final class CM_FIDO_Packet_Mail_Settings
                 </form>
             </details>
 
-            <?php CM_FIDO_NNTP_Settings::render(); ?>
-            <?php CM_FIDO_Winlink::renderSettings(); ?>
-            <?php CM_FIDO_ISP_Settings::render(); ?>
             <?php self::render_port2_card($settings['port2']); ?>
             <?php CM_FIDO_KISS_Port_Settings::render(); ?>
         </div>
@@ -1322,7 +1350,7 @@ final class CM_FIDO_Packet_Mail_Settings
             <form action="options.php" method="post" enctype="multipart/form-data">
                 <?php settings_fields(self::OPTION_GROUP); ?>
                 <input type="hidden" name="<?php echo esc_attr(self::OPTION_NAME . '[settings_section]'); ?>" value="terminal" />
-                <p><?php esc_html_e('The running worker checks for saved changes about every 10 seconds. Reconnect to see presentation changes. Listener ports are configured in Packet Mail.', 'cm-fido'); ?></p>
+                <p><?php esc_html_e('The running worker checks for saved changes about every 10 seconds. Reconnect to see presentation changes. Listener ports are configured in Packet Ports.', 'cm-fido'); ?></p>
                 <table class="form-table" role="presentation"><tbody>
                     <?php self::render_checkbox_row('LOGGING', 'logging', $port['logging'], __('Log terminal session events.', 'cm-fido'), 'port2'); ?>
                     <?php self::render_checkbox_row('MHEARD', 'mheard', $port['mheard'], __('Track authenticated Telnet, SSH, and BPQTermTCP callsigns for the Port 2 heard list.', 'cm-fido'), 'port2'); ?>

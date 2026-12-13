@@ -245,7 +245,7 @@ final class CM_FIDO_KISS_Port_Settings
     private static function redirect(string $error = '', array $draft = [], int $original = 0): void
     {
         set_transient('cm_fido_kiss_notice_' . get_current_user_id(), ['error' => $error, 'draft' => $draft, 'original' => $original], MINUTE_IN_SECONDS);
-        wp_safe_redirect(admin_url('admin.php?page=' . CM_FIDO_Packet_Mail_Settings::PAGE_SLUG . '#cm-fido-kiss-ports'));
+        wp_safe_redirect(admin_url('admin.php?page=' . CM_FIDO_Packet_Mail_Settings::PORTS_PAGE_SLUG . '#cm-fido-kiss-ports'));
         exit;
     }
 
@@ -263,7 +263,7 @@ final class CM_FIDO_KISS_Port_Settings
         set_transient('cm_fido_rf_beacon_notice_' . get_current_user_id(),
             ['error' => $error !== null, 'message' => $error ?? __('Beacon request queued for the radio worker.', 'cm-fido')],
             MINUTE_IN_SECONDS);
-        wp_safe_redirect(admin_url('admin.php?page=' . CM_FIDO_Packet_Mail_Settings::PAGE_SLUG . '#cm-fido-kiss-ports'));
+        wp_safe_redirect(admin_url('admin.php?page=' . CM_FIDO_Packet_Mail_Settings::PORTS_PAGE_SLUG . '#cm-fido-kiss-ports'));
         exit;
     }
 

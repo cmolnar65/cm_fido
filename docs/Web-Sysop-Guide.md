@@ -1,6 +1,6 @@
 # Fido Packet Web Sysop Guide
 
-Use the **CM-FidoPacket** menu in the WordPress dashboard to configure the station, manage callers and mail, and review reports. The administration screens require the WordPress **manage_options** capability. Enable **Amateur Radio Packet Mail** in **General Settings** to expose the Packet Mail, Packet Users, and Packet BBS Forwarding screens.
+Use the **CM-FidoPacket** menu in the WordPress dashboard to configure the station, manage callers and mail, and review reports. The administration screens require the WordPress **manage_options** capability. Enable **Amateur Radio Packet Mail** in **General Settings** to expose the Packet Mail, Packet Ports, Packet Users, and Packet BBS Forwarding screens.
 
 For service installation, storage paths, and configuration changes that require a worker restart, see the [Installation Guide](INSTALL.md). For sysop commands over a terminal connection, see the [Terminal User Guide](Terminal-User-Guide.md).
 
@@ -42,7 +42,11 @@ The screen uses the WordPress site time zone for displayed start and trigger tim
 
 ### Packet Mail
 
-Use **Packet Mail** for the station's node and BBS identity, greetings, Port 1 AX/IP listeners and MAPs, Port 2 terminal listeners, and **Radio Ports**. Port 1 MAP entries describe network peers. Mail exchange is configured separately on **Packet BBS Forwarding**. Radio cards let you select TCP KISS or BPQtoAGW (AGWPE TCP), enter the server's channel index, and set **Listen only** per logical port. Port changes must be loaded by the appropriate service. See the [restart table](INSTALL.md#5-restart-services-after-configuration-changes).
+Use **Packet Mail** for the station’s node and BBS identity, greetings, and mail defaults. Mail exchange is configured on **Packet BBS Forwarding**.
+
+### Packet Ports
+
+Open **CM-FidoPacket → Packet Ports** to configure the Port 1 AX/IP listeners and MAPs, the Port 2 terminal listeners, and the KISS, BPQtoAGW, or VARA HF radio ports. Each card saves its own settings. For radio ports, choose the modem driver and set **Listen only** per logical port. See the [restart table](INSTALL.md#5-restart-services-after-configuration-changes) for which worker loads each saved port.
 
 The same screen contains **Packet Chat** and **Public map reporting**. Configure the local Chat service and any intended BPQ Chat peers, then verify the peer handshake before testing messages. Packet Nodes and BPQ Chat Map have distinct reporting settings and identifiers. Check the published viewer when you need to verify public visibility.
 

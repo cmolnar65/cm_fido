@@ -280,7 +280,7 @@ For a new installation, start with the [Packet Port 1](docs/INSTALL.md#packet-po
 
 ### Amateur Radio Packet UDP listener (AX.25 links and NET/ROM routes)
 
-Packet mail is an optional feature and is off by default. Enable **Enable Amateur Radio Packet Mail** under **CM-FidoPacket → General Settings**, then configure **CM-FidoPacket → Packet Mail**. The service reads the saved Port 1 UDP listener ports and enabled MAP rows; it does not change or share the BinkP listener.
+Packet mail is an optional feature and is off by default. Enable **Enable Amateur Radio Packet Mail** under **CM-FidoPacket → General Settings**, then save the station identity in **CM-FidoPacket → Packet Mail** and configure the ports in **CM-FidoPacket → Packet Ports**. The service reads the saved Port 1 UDP listener ports and enabled MAP rows; it does not change or share the BinkP listener.
 
 Configure UDP peers with **Protocol = UDP** and raw AX/IP peers with **Protocol = Raw IP**. Raw IP uses IPv4 protocol 93 and has no port. Use **TCP-Master** for a peer that listens on TCP and **TCP-Slave** for a peer that connects to this worker. If a UDP MAP port is blank, the first configured UDP listener port is used. **SOURCEPORT** selects an existing local UDP listener for outgoing AX.25 frames. When blank it prefers a listener matching the configured UDP destination port. If the preferred port is unavailable on that address family, the first compatible UDP listener is used. **NOUPDATE** prevents a received frame from replacing the MAP destination IP or port. The configured hostname can still change its resolved address on DNS refresh. TCP MAPs use their connected streams. The MAP **B / Broadcast** checkbox controls whether the worker sends NET/ROM NODES route announcements to that peer. **NET/ROM crosslink** is a separate per-peer, default-off option. When selected, the worker sends one standard L3RTT NET/ROM I-frame after the AX.25 connection is established. This is an activation packet only; it does not enable recurring INP3 probes. Select it only for a mapped NET/ROM-capable peer.
 
@@ -342,7 +342,7 @@ See the [Terminal User Guide](docs/Terminal-User-Guide.md) for the command refer
 
 #### Install the Telnet service
 
-Enable Amateur Radio Packet Mail and save a valid **NODECALL** in the general settings. Save **Packet Mail Settings → Port 2: Telnet Server** with **TCPPORT** and **FBBPORT**. Save **MAXSESSIONS** under **Terminal Settings**. From the installed plugin directory, copy and edit the service template:
+Enable Amateur Radio Packet Mail and save a valid **NODECALL** in the general settings. Save **Packet Ports → Port 2: Telnet Server** with **TCPPORT** and **FBBPORT**. Save **MAXSESSIONS** under **Terminal Settings**. From the installed plugin directory, copy and edit the service template:
 
 ```sh
 sudo cp worker/cm-fido-telnet.service /etc/systemd/system/cm-fido-telnet.service

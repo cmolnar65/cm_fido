@@ -13,7 +13,7 @@ When deploying updated plugin files, see the [restart checklist](#5-restart-serv
 
 ## Packet-only installation
 
-A packet-only station can leave the FidoNet AKA, BinkP peer credentials, FTN mappings, netmail routes, and echomail areas blank. In **CM-FidoPacket → General Settings**, turn on **Enable Amateur Radio Packet Mail**. In **Packet Mail**, save the station's packet callsign (**NODECALL**) and configure the ports you use. Skip the FidoNet configuration in step 1, the BinkP directories in step 2, and the BinkP service in step 3.
+A packet-only station can leave the FidoNet AKA, BinkP peer credentials, FTN mappings, netmail routes, and echomail areas blank. In **CM-FidoPacket → General Settings**, turn on **Enable Amateur Radio Packet Mail**. In **Packet Mail**, save the station's packet callsign (**NODECALL**) and configure the ports you use in **Packet Ports**. Skip the FidoNet configuration in step 1, the BinkP directories in step 2, and the BinkP service in step 3.
 
 - Start `cm-fido-axip` for Port 1 packet links and forwarding.
 - Start `cm-fido-telnet` for Port 2 terminal sessions. Set up `cm-fido-ssh` only if you want SSH access.
@@ -25,7 +25,7 @@ Packet bulletins, packet personal mail, White Pages, and the terminal `BBS` menu
 
 1. Find the directory containing `wp-load.php` and confirm the installed plugin directory. If you use a custom WordPress content directory, use the actual plugin path in every unit and command.
 2. Check the PHP executable and extensions used by the services. Use PHP 8.x for this installation with the terminal workers. PHP must be able to load WordPress and connect to its database. Enable the PHP ZIP extension on both CLI and the web PHP runtime if the site receives ZIP echomail bundles through the listener or polls. Raw IPv4 AX/IP also requires the CLI sockets extension.
-3. In **CM-FidoPacket → General Settings**, save the BBS name, sysop, and location. For amateur radio packet, enable **Amateur Radio Packet Mail**, then save the station’s **NODECALL** and port settings under **Packet Mail**.
+3. In **CM-FidoPacket → General Settings**, save the BBS name, sysop, and location. For amateur radio packet, enable **Amateur Radio Packet Mail**, then save the station’s **NODECALL** under **Packet Mail** and the port settings under **Packet Ports**.
 4. For FidoNet, save your assigned FTN AKA, BinkP port, and inbound packet directory in **General Settings**. Configure peer credentials, outbound routes, and any nodelist lookup there. Under **FTN recipient to WordPress user mappings**, map the exact FTN name `Sysop` to the administrator who should receive private sysop mail and quarantine notices. Configure areas and uplinks in **Echomail Areas**. Keep WordPress scheduled tasks running for scheduled polls and outbound processing.
 
 ```sh
@@ -95,7 +95,7 @@ sudo journalctl -u cm-fido-binkp -n 50 --no-pager
 
 ### Packet Port 1 — AX/IP
 
-Turn on **Enable Amateur Radio Packet Mail** in **General Settings**. In **Packet Mail**, save your station callsign, Port 1 listener ports, and upstream MAP entries. Choose the transport for each peer. For UDP, coordinate the port with the other station. For AX/TCP, configure complementary TCP-Master and TCP-Slave modes. Start with the documented defaults for dynamic admission, switching, and INP3 preference unless you intend to enable those features.
+Turn on **Enable Amateur Radio Packet Mail** in **General Settings**. Save your station callsign in **Packet Mail**. Set the Port 1 listener ports and upstream MAP entries in **Packet Ports**. Choose the transport for each peer. For UDP, coordinate the port with the other station. For AX/TCP, configure complementary TCP-Master and TCP-Slave modes. Start with the documented defaults for dynamic admission, switching, and INP3 preference unless you intend to enable those features.
 
 ```sh
 cd /var/www/wordpress/wp-content/plugins/cm-fido
@@ -129,7 +129,7 @@ sudo journalctl -u cm-fido-axip -n 50 --no-pager
 
 ### Packet Port 2 — Telnet and BPQTermTCP
 
-In **Packet Mail → Port 2: Telnet Server**, save **TCPPORT** and **FBBPORT**. Set **MAXSESSIONS** under **CM-FidoPacket → Terminal Settings**. Typical values are 8010 for Telnet and 8011 for BPQTermTCP. Set **FBBPORT** to `0` to disable that listener. Monitoring uses Port 1 data when `cm-fido-axip` is running.
+In **Packet Ports → Port 2: Telnet Server**, save **TCPPORT** and **FBBPORT**. Set **MAXSESSIONS** under **CM-FidoPacket → Terminal Settings**. Typical values are 8010 for Telnet and 8011 for BPQTermTCP. Set **FBBPORT** to `0` to disable that listener. Monitoring uses Port 1 data when `cm-fido-axip` is running.
 
 ```sh
 cd /var/www/wordpress/wp-content/plugins/cm-fido
@@ -272,14 +272,14 @@ Save the settings in WordPress first. Restart only the installed services that u
 | --- | --- |
 | **General Settings** — local FTN AKAs, BinkP port, BinkP files per session, inbound directory, BBS or sysop identity shown in the BinkP greeting, inbound authentication policy, or peer credentials used by the listener | `cm-fido-binkp`. The listener loads these values at startup. A port specified in its unit overrides the WordPress port. |
 | **General Settings** — scheduled poll interval, outbound netmail routes, nodelist updates, recipient mappings, or BBS home page | No listener restart for these settings alone. WordPress uses them during requests or scheduled work. If the same save also changes inbound peer credentials, restart BinkP as above. |
-| **Packet Mail** — Port 1 listener ports, MAPs, NET/ROM or INP3 options, AX.25 timers, or raw-IP settings | `cm-fido-axip`. If you also change a port name or heard setting displayed by the terminals, restart `cm-fido-telnet` as well. |
-| **Packet Mail** — shared station callsign, alias, welcome or information text, port labels, or MHEARD on either port | Both `cm-fido-axip` and `cm-fido-telnet` if installed. They each load settings for their terminal entry points. |
-| **Packet Mail** — radio port cards, including Listen only and modem parameter settings | Restart `cm-fido-kiss` after saving. |
-| **Packet Mail** — Port 2 **TCPPORT** and **FBBPORT** | The running Telnet worker checks for changes every 10 seconds. It keeps existing listeners if a new bind fails. |
+| **Packet Ports** — Port 1 listener ports, MAPs, NET/ROM or INP3 options, AX.25 timers, or raw-IP settings | `cm-fido-axip`. If you also change a port name or heard setting displayed by the terminals, restart `cm-fido-telnet` as well. |
+| **Packet Mail** — station callsign, alias, welcome or information text. **Packet Ports** — port labels or Port 1 MHEARD. **Terminal Settings** — Port 2 MHEARD | Both `cm-fido-axip` and `cm-fido-telnet` if installed. They each load settings for their terminal entry points. |
+| **Packet Ports** — radio port cards, including Listen only and modem parameter settings | Restart `cm-fido-kiss` for KISS or BPQtoAGW, or `cm-fido-vara` for VARA HF. |
+| **Packet Ports** — Port 2 **TCPPORT** and **FBBPORT** | The running Telnet worker checks for changes every 10 seconds. It keeps existing listeners if a new bind fails. |
 | **Terminal Settings** | The worker picks up changes on the same schedule. Reconnect for splash screen, colors, heard tracking, and other per-session settings. |
 | **Packet Mail** — Packet Chat enabled or direct BBS or Chat destination callsigns | Restart `cm-fido-axip` and `cm-fido-telnet` where installed. Reconnect existing SSH terminal sessions. WordPress applies the chat setting on the next request. |
 | **Packet Mail** — BPQ Chat link mode, alias, peer list, or public map reporting | Restart `cm-fido-axip`. |
-| **Packet Mail** — **SSHPRT** | Re-run `setup-cm-fido-ssh.sh` without a key file after saving the port. It regenerates the dedicated SSH configuration and restarts both `cm-fido-telnet` and `cm-fido-ssh`. |
+| **Packet Ports** — **SSHPRT** | Re-run `setup-cm-fido-ssh.sh` without a key file after saving the port. It regenerates the dedicated SSH configuration and restarts both `cm-fido-telnet` and `cm-fido-ssh`. |
 | **Packet BBS Forwarding** — partner routing, NET/ROM mailbox mode, or schedules | Port 1 re-reads forwarding routes about once a minute. If the worker continues to use old settings, restart `cm-fido-axip` when Port 1 is idle so it reloads the saved values. |
 | **Echomail Areas** or **Packet Users** — area or moderation settings, callsign approvals, and user permissions | No listener restart for routine edits. Reconnect a terminal session after changing its account link or sign-in identity. |
 
@@ -315,7 +315,7 @@ the `scripts/` directory.
 
 The Node sysop command `RESTART AXIP` uses the existing Port 1 request
 queue and requires an approved linked WordPress account with administrator
-permissions. Enable **Allow terminal AX/IP restart** in **Packet Mail → Port 1: AX/IP/UDP Link** and save Port 1. The checkbox defaults to off. The worker checks the saved setting before accepting a restart. It waits up to 30 seconds for forwarding to be idle.
+permissions. Enable **Allow terminal AX/IP restart** in **Packet Ports → Port 1: AX/IP/UDP Link** and save Port 1. The checkbox defaults to off. The worker checks the saved setting before accepting a restart. It waits up to 30 seconds for forwarding to be idle.
 All Port 1 links close when the worker restarts. Use a separate Telnet
 or browser terminal if you want to remain connected and check
 `SYSOP STATUS` after the restart.
@@ -486,7 +486,7 @@ The site operator verified that messages sent in both directions between the Wor
 
 ## 7. Configure KISS ports
 
-In **CM-FidoPacket → Packet Mail → Radio Ports**, add one card per logical port. Ports **1** and **2** are reserved. Choose any unused number from **3** through **255**. Gaps are allowed.
+In **CM-FidoPacket → Packet Ports → Radio Ports**, add one card per logical port. Ports **1** and **2** are reserved. Choose any unused number from **3** through **255**. Gaps are allowed.
 
 For the HF example, choose logical **Port 4**, enter a label and the Dire Wolf hostname, and set **TCPPORT** to `8100`. Use **CHANNEL** `2` for LinBPQ `CHANNEL=C` on an all-channel KISS listener. If that Dire Wolf TCP listener exposes only one radio channel and remaps it to wire channel zero, use **CHANNEL** `0`. Cards can share a hostname and TCP port when their wire channels differ.
 
@@ -581,7 +581,7 @@ Both features start off, including on cards with a previously saved DIGIFLAG or 
 
 ### Send an RF beacon on demand
 
-Under **Packet Mail → Radio Ports**, open an existing KISS or BPQtoAGW card,
+Under **Packet Ports → Radio Ports**, open an existing KISS or BPQtoAGW card,
 select an enabled beacon type, and click **Send Beacon Now**. Save any changed
 settings and load them in the radio worker before using the button. The action
 uses the station position, current weather file, or pending Mail For callsigns
@@ -598,7 +598,7 @@ payload, or could not use the port.
 
 ### VARA HF terminal port
 
-Run the VARA modem separately on the radio host. Use a private network path to reach both VARA TCP listeners from WordPress. In **Packet Mail → Radio Ports**, add a **VARA HF** card. Pick a free logical port from 3 through 255, enter the modem hostname, command TCP port (usually 8300), station callsign and bandwidth. The data listener is the next TCP port. A disabled card still reserves its logical number.
+Run the VARA modem separately on the radio host. Use a private network path to reach both VARA TCP listeners from WordPress. In **Packet Ports → Radio Ports**, add a **VARA HF** card. Pick a free logical port from 3 through 255, enter the modem hostname, command TCP port (usually 8300), station callsign and bandwidth. The data listener is the next TCP port. A disabled card still reserves its logical number.
 
 Leave **Accept inbound node connections** off while verifying the modem connection. **Listen only** disables both inbound and outbound RF sessions on this driver. Keep other software sharing the same radio receive-only for the first RF test. The interlock group coordinates VARA cards inside this worker. It cannot control Dire Wolf, a separate VARA client, or an external PTT controller.
 
@@ -746,7 +746,7 @@ locally generated batches.
 
 ### Per-station forwarding diagnostics
 
-In **Packet Mail → Port 1 → MAP entries**, check **Enable diagnostics** for
+In **Packet Ports → Port 1 → MAP entries**, check **Enable diagnostics** for
 the station you are troubleshooting, save Port 1, and restart
 `cm-fido-axip`. The setting defaults to off. Open that partner's card in
 **Packet BBS Forwarding** and expand **Recent forwarding diagnostics**.
@@ -1308,13 +1308,14 @@ the public views.
 
 ## WordPress administration screens
 
-Open the **CM-FidoPacket** menu in the WordPress dashboard as an administrator. Packet Mail, Packet Users, and Packet BBS Forwarding appear after you enable Amateur Radio Packet Mail.
+Open the **CM-FidoPacket** menu in the WordPress dashboard as an administrator. Packet Mail, Packet Ports, Packet Users, and Packet BBS Forwarding appear after you enable Amateur Radio Packet Mail.
 
 | Screen | Purpose |
 | --- | --- |
 | **General Settings** | Configure station identity, optional BBS home page, FTN AKAs, BinkP port and inbound directory, node authentication and polling, nodelist, netmail routes, FTN recipient mappings, and the packet feature switch. |
 | **Echomail Areas** | Create and manage FTN areas, enable posting and moderation options, set the uplink, send AreaFix requests, and review incoming quarantine. |
-| **Packet Mail** | Configure packet identity and BBS defaults, Port 1 AX/IP listeners and MAPs, Port 2 terminal listeners, KISS and BPQtoAGW radio port cards, Packet Chat, and BPQ Chat peer links. |
+| **Packet Mail** | Configure packet identity, BBS defaults, Packet Chat, and BPQ Chat peer links. |
+| **Packet Ports** | Configure Port 1 AX/IP listeners and MAPs, Port 2 terminal listeners, and KISS, BPQtoAGW, and VARA HF radio ports. Save each port from its own card. |
 | **Packet Users** | Approve callsign profiles, set packet permissions and flags, and import or link BPQ users. |
 | **Packet BBS Forwarding** | Review and configure packet BBS forwarding partners, timing, and routes. |
 | **Packet Bulletin Quarantine** | Review quarantined bulletins and inspect or clean supported records in the inbound AX/IP spool. |
