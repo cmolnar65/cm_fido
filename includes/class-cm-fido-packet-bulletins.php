@@ -1330,8 +1330,10 @@ final class CM_FIDO_Packet_Bulletins
         $next = self::adjacent_message_url($tag, (int) $area->id, $message, false);
         CM_FIDO_Page_Layout::message_navigation($previous, $next);
         $subject = self::display_bulletin_subject((string) $message->subject);
+        $reply_urls = self::reply_urls($tag, $message);
         /* translators: Bulletin sender callsign. */
         echo '<article class="cm-fido-message-view"><header><p class="cm-fido-field-label">' . esc_html($tag . ' · #' . (int) $message->message_number) . '</p><h1>' . esc_html($subject) . '</h1><p>' . esc_html(sprintf(__('From %s', 'cm-fido'), (string) $message->from_field)) . '</p></header>';
+        self::render_reply_actions($reply_urls);
         echo '<dl class="cm-fido-message-meta"><div><dt>' . esc_html__('Received', 'cm-fido') . '</dt><dd>' . esc_html(self::format_received((string) $message->received_at)) . '</dd></div><div><dt>' . esc_html__('Area', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->to_area) . '</dd></div><div><dt>' . esc_html__('BID', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->bid_key) . '</dd></div>';
         if (!empty($message->message_date_utc) && in_array($message->message_date_source, ['message', 'routing'], true)) {
             echo '<div><dt>' . esc_html(self::bulletin_date_label($message->message_date_source))
@@ -1347,28 +1349,42 @@ final class CM_FIDO_Packet_Bulletins
         if ((string) $message->raw_headers !== '') {
             echo '<details class="cm-fido-bulletin-headers"><summary>' . esc_html__('Message routing and control lines', 'cm-fido') . '</summary><pre>' . esc_html((string) $message->raw_headers) . '</pre></details>';
         }
-        $sender = CM_FIDO_Packet_Users::approved_sender_for_user(get_current_user_id());
-        if ($sender && !empty($sender['profile']->permit_email) && self::reply_callsign((string) $message->from_field) !== '') {
-            $reply_url = add_query_arg([
-                'bulletin_area' => $tag,
-                'bulletin_number' => (int) $message->message_number,
-            ], home_url('/cm-fido/packet/personal/compose/'));
-            echo '<p><a class="cm-fido-mail-button" href="' . esc_url($reply_url) . '">'
-                . esc_html__('Reply to sender', 'cm-fido') . '</a></p>';
-        }
+        self::render_reply_actions($reply_urls);
         echo '</article>';
         CM_FIDO_Page_Layout::message_navigation($previous, $next);
+    }
+
+    private static function reply_urls(string $tag, object $message): array
+    {
+        $arguments = ['bulletin_area' => $tag, 'bulletin_number' => (int) $message->message_number];
+        $urls = [];
+        if (self::current_user_can_compose_bulletins()) {
+            $urls[__('Reply', 'cm-fido')] = add_query_arg($arguments, home_url('/cm-fido/packet/bulletins/compose/'));
+        }
+        $sender = CM_FIDO_Packet_Users::approved_sender_for_user(get_current_user_id());
+        if ($sender && !empty($sender['profile']->permit_email) && self::reply_callsign((string) $message->from_field) !== '') {
+            $urls[__('Reply to Sender', 'cm-fido')] = add_query_arg($arguments, home_url('/cm-fido/packet/personal/compose/'));
+        }
+        return $urls;
+    }
+
+    private static function render_reply_actions(array $urls): void
+    {
+        if (!$urls) {
+            return;
+        }
+        echo '<div class="cm-fido-compose-actions">';
+        foreach ($urls as $label => $url) {
+            echo '<a class="cm-fido-mail-button" href="' . esc_url($url) . '">' . esc_html($label) . '</a>';
+        }
+        echo '</div>';
     }
 
     /** Build a Personal Mail draft from a readable bulletin. */
     public static function personal_reply_fields(string $tag, int $number): ?array
     {
         $tag = strtoupper(trim($tag));
-        if ($number < 1 || !preg_match('/^[A-Z0-9][A-Z0-9_.-]{0,63}$/D', $tag)) {
-            return null;
-        }
-        $area = self::find_enabled_area($tag);
-        $message = $area ? self::find_bulletin((int) $area->id, $number) : null;
+        $message = self::reply_original($tag, $number);
         $callsign = $message ? self::reply_callsign((string) $message->from_field) : '';
         if ($callsign === '') {
             return null;
@@ -1378,6 +1394,15 @@ final class CM_FIDO_Packet_Bulletins
             'subject' => CM_FIDO_Messages::reply_subject(self::display_bulletin_subject((string) $message->subject)),
             'url' => self::message_url($tag, $number),
         ];
+    }
+
+    private static function reply_original(string $tag, int $number): ?object
+    {
+        if ($number < 1 || !preg_match('/^[A-Z0-9][A-Z0-9_.-]{0,63}$/D', $tag)) {
+            return null;
+        }
+        $area = self::find_enabled_area($tag);
+        return $area ? self::find_bulletin((int) $area->id, $number) : null;
     }
 
     public static function reply_callsign(string $from): string
@@ -1433,6 +1458,23 @@ final class CM_FIDO_Packet_Bulletins
             return;
         }
 
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- reply_original validates the area before loading a readable bulletin.
+        $reply_area = is_string($_GET['bulletin_area'] ?? null) ? strtoupper(trim(wp_unslash($_GET['bulletin_area']))) : '';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The number only selects a bulletin for the draft.
+        $reply_number = is_scalar($_GET['bulletin_number'] ?? null) ? absint($_GET['bulletin_number']) : 0;
+        $original = self::reply_original($reply_area, $reply_number);
+        $subject = $route = '';
+        if ($original) {
+            $selected_area = $reply_area;
+            $subject = CM_FIDO_Messages::reply_subject(self::display_bulletin_subject((string) $original->subject));
+            $route = (string) $original->at_route;
+            echo '<p><a class="cm-fido-mail-back" href="' . esc_url(self::message_url($reply_area, $reply_number)) . '">← '
+                . esc_html__('Back to original bulletin', 'cm-fido') . '</a> '
+                . esc_html__('This reply will be posted as a public bulletin.', 'cm-fido') . '</p>';
+        } elseif ($reply_area !== '' || $reply_number !== 0) {
+            echo '<p role="status">' . esc_html__('The original bulletin is unavailable.', 'cm-fido') . '</p>';
+        }
+
         echo '<div class="cm-fido-compose-context">' . esc_html__('Your bulletin will appear locally in the selected area. It will remain queued for packet forwarding until forwarding is configured and enabled.', 'cm-fido') . '</div>';
         echo '<form class="cm-fido-compose-form" action="' . esc_url(admin_url('admin-post.php')) . '" method="post">';
         echo '<input type="hidden" name="action" value="cm_fido_packet_bulletin_send" />';
@@ -1444,8 +1486,8 @@ final class CM_FIDO_Packet_Bulletins
             echo '<option value="' . esc_attr($tag) . '"' . selected($selected_area, $tag, false) . '>' . esc_html($label) . '</option>';
         }
         echo '</select></label>';
-        echo '<label>' . esc_html__('Subject', 'cm-fido') . '<input type="text" name="subject" maxlength="255" required /></label>';
-        echo '<label>' . esc_html__('Home BBS / @ route (optional)', 'cm-fido') . '<input type="text" name="at_route" maxlength="128" autocomplete="off" /><small>' . esc_html__('A specific route can be recorded when known. Area forwarding rules will be applied when partner forwarding is configured.', 'cm-fido') . '</small></label>';
+        echo '<label>' . esc_html__('Subject', 'cm-fido') . '<input type="text" name="subject" value="' . esc_attr($subject) . '" maxlength="255" required /></label>';
+        echo '<label>' . esc_html__('Home BBS / @ route (optional)', 'cm-fido') . '<input type="text" name="at_route" value="' . esc_attr($route) . '" maxlength="128" autocomplete="off" /><small>' . esc_html__('A specific route can be recorded when known. Area forwarding rules will be applied when partner forwarding is configured.', 'cm-fido') . '</small></label>';
         echo '<label>' . esc_html__('Message', 'cm-fido') . '<textarea name="body" rows="14" required></textarea></label>';
         echo '<div class="cm-fido-compose-actions"><button class="cm-fido-mail-button cm-fido-mail-primary" type="submit">' . esc_html__('Post bulletin', 'cm-fido') . '</button></div>';
         echo '</form></main>';
