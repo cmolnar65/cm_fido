@@ -1,6 +1,15 @@
 # INSTALL — Fido For WordPress
 
-Start here after uploading and activating the current `cm-fido.zip` package in WordPress. This guide uses a Linux host with systemd, WordPress under `/var/www/wordpress`, PHP CLI at `/usr/bin/php`, and the unprivileged account `www-data`. Substitute your actual paths, hostname, account, and ports throughout. The ZIP supplies the worker scripts and service templates. WordPress activation creates plugin data structures. Linux listeners start separately.
+This guide covers installing Fido Packet, starting the Linux workers, and adding optional services. The examples use systemd, WordPress at `/var/www/wordpress`, PHP CLI at `/usr/bin/php`, and the unprivileged service account `www-data`. Substitute your own paths, account, hostnames, and ports.
+
+### Installation at a glance
+
+1. Upload and activate `cm-fido.zip` in WordPress. Activation creates the plugin’s data structures. The ZIP also includes the worker scripts and systemd templates.
+2. [Check the host and configure the station](#1-check-the-host-and-save-the-station-identity), then [create the private state directories](#2-create-the-private-state-directories).
+3. [Install the services you need](#3-install-and-start-the-services-you-need), then [verify the network paths and worker logs](#4-open-the-required-network-paths-and-verify).
+4. Add optional services as needed. See [Packet Chat](#6-set-up-packet-chat), [doors](#terminal-door-catalog), [KISS radio ports](#7-configure-kiss-ports), [FBB forwarding](#8-configure-port-1-bbs-forwarding), [APRS](#aprs), and [mail and news services](#mail-and-news-services).
+
+For an existing installation, see [upgrading](#upgrading-from-the-cm_fido-plugin-directory) and the [restart checklist](#5-restart-services-after-configuration-changes). For an amateur radio station without FidoNet, follow the [packet-only setup](#packet-only-installation).
 
 ## Upgrading from the `cm_fido` plugin directory
 
@@ -10,7 +19,7 @@ Upload and activate `cm-fido.zip`. Keep the existing WordPress database and priv
 
 ## Packet-only installation
 
-A packet-only station can leave the FidoNet AKA, BinkP peer credentials, FTN mappings, netmail routes, and echomail areas blank. In **CM-FidoPacket → General Settings**, turn on **Enable Amateur Radio Packet Mail**. In **Packet Mail**, save the station's packet callsign (**NODECALL**) and configure the ports you use. Skip the FidoNet setup in step 1, the BinkP directories in step 2, and the BinkP service in step 3.
+A packet-only station can leave the FidoNet AKA, BinkP peer credentials, FTN mappings, netmail routes, and echomail areas blank. In **CM-FidoPacket → General Settings**, turn on **Enable Amateur Radio Packet Mail**. In **Packet Mail**, save the station's packet callsign (**NODECALL**) and configure the ports you use. Skip the FidoNet configuration in step 1, the BinkP directories in step 2, and the BinkP service in step 3.
 
 - Start `cm-fido-axip` for Port 1 packet links and forwarding.
 - Start `cm-fido-telnet` for Port 2 terminal sessions. Set up `cm-fido-ssh` only if you want SSH access.
@@ -22,8 +31,8 @@ Packet bulletins, packet personal mail, White Pages, and the terminal `BBS` menu
 
 1. Find the directory containing `wp-load.php` and confirm the installed plugin directory. If you use a custom WordPress content directory, use the actual plugin path in every unit and command.
 2. Check the PHP executable and extensions used by the services. Use PHP 8.x for this installation with the terminal workers. PHP must be able to load WordPress and connect to its database. Enable the PHP ZIP extension on both CLI and the web PHP runtime if the site receives ZIP echomail bundles through the listener or polls. Raw IPv4 AX/IP also requires the CLI sockets extension.
-3. In **CM-FidoPacket → General Settings**, save the BBS name, sysop, assigned FTN AKA, location, BinkP port, and inbound packet directory. Under **FTN recipient to WordPress user mappings**, map the exact FTN name `Sysop` to a WordPress administrator so private Sysop mail and quarantine notices reach that inbox.
-4. For FidoNet mail, configure peer credentials and outbound routes in **General Settings**. Update the nodelist there when using nodelist lookup. Set up echomail areas and uplinks in **Echomail Areas**. Keep WordPress scheduled tasks running if you use scheduled polls or outbound processing.
+3. In **CM-FidoPacket → General Settings**, save the BBS name, sysop, and location. For amateur radio packet, enable **Amateur Radio Packet Mail**, then save the station’s **NODECALL** and port settings under **Packet Mail**.
+4. For FidoNet, save your assigned FTN AKA, BinkP port, and inbound packet directory in **General Settings**. Configure peer credentials, outbound routes, and any nodelist lookup there. Under **FTN recipient to WordPress user mappings**, map the exact FTN name `Sysop` to the administrator who should receive private sysop mail and quarantine notices. Configure areas and uplinks in **Echomail Areas**. Keep WordPress scheduled tasks running for scheduled polls and outbound processing.
 
 ```sh
 command -v php
@@ -299,7 +308,6 @@ uninstalled or masked units, and shows the status of every worker it tried to
 restart. The script runs from the Git checkout because release ZIPs exclude
 the `scripts/` directory.
 
-
 ### Restart the AX/IP worker from the terminal
 
 The Node sysop command `RESTART AXIP` uses the existing Port 1 request
@@ -325,35 +333,6 @@ the shell after deploying. Restart the Telnet worker after installing
 the new terminal code if you use Telnet, SSH, or the browser terminal.
 Check `SYSOP STATUS` for the new listener and use the systemd journal
 to diagnose startup issues. This command operates on AX/IP only.
-
-### Install the APRS and mail units together
-
-After deploying the plugin, save APRS settings in WordPress and configure the
-mail environment files for the features you want. From the Git checkout on
-the production server, run:
-
-```sh
-cd /home/cmolnar/code/cm_fido
-sudo bash scripts/fido-worker-setup.sh --aprs-is
-```
-
-The defaults use `/var/www/cmolnar.com` and the deployed plugin directory
-`/var/www/cmolnar.com/wp-content/plugins/cm-fido`. Override these using
-`--wp-root`, `--plugin-dir`, and `--server-name` if needed. The script installs
-APRS-IS, POP3S/SMTP, and the ISP service and timer. It writes a dedicated
-systemd drop-in for each worker's paths and preserves customized units and
-environment files. It updates the unchanged older ISP service template to
-make its environment file optional. Omit `--aprs-is` for local APRS only.
-POP3S/SMTP starts when its environment file contains the required settings.
-Use `--isp` to start the ISP timer for WordPress-managed mail. A complete legacy
-ISP environment configuration can also start the timer. Installed AX/IP and KISS workers are restarted if enabled or
-running. Use `--install-only` to stage the units without starting or
-restarting them.
-
-After future deployments, `scripts/fido-worker-restart.sh` also restarts
-enabled or active APRS-IS and POP3S/SMTP units, and restarts the ISP timer
-when enabled or active. The timer schedules the ISP oneshot worker.
-
 
 ## 6. Set up Packet Chat
 
@@ -388,6 +367,8 @@ For a routed Chat peer, put one of these forms under **Chat link peers**. Use th
 | `N0CHT-4 OUT DIGI N0DIG-1,N0DIG-2` | Send an AX.25 connection with an explicit digipeater path. Use `IN DIGI` to accept an inbound circuit with the configured reverse path. |
 
 Enable a MAP for the first hop named after `VIA`, `NETROM`, or `DIGI`. A direct peer continues to use an enabled MAP for its own Chat callsign. Connect scripts support `C`, `CONNECT`, and `CHAT` and use the remote connect response to advance. Each peer needs a distinct on-wire AX.25 source callsign for dispatch. Keep peer links arranged as a tree. Save the settings and restart AX/IP to load the routes.
+
+## Terminal doors and caller accounts
 
 ### Terminal door catalog
 
@@ -489,7 +470,7 @@ Set **Minimum password length** in the same section. The default is 8. New passw
 
 Review applications and private `SP SYSOP` messages under **Terminal callers**. Use **Send private reply** to respond in the caller’s local Personal Mail inbox. **Approve** enables normal FidoNet terminal features. **Reject** or **Revoke access** blocks the terminal login. Reload the terminal connection after installing the updated terminal worker. The first WordPress request applies the database upgrade.
 
-### Public map reporting
+## Public map reporting
 
 In **CM-FidoPacket → Packet Mail → Public map reporting**, **Report to BPQ Chat Map** and **Report to Packet Nodes** are independently enabled by default, including on existing installations with no saved preference. Clear either checkbox to opt out of that report, save, and restart `cm-fido-axip`.
 
@@ -590,16 +571,6 @@ Both features start off, including on cards with a previously saved DIGIFLAG or 
 
 For sysop `IMPORT` and `EXPORT`, create a private exchange directory owned by the account running the terminal worker. The default is `/var/lib/cm-fido-packet/exchange`. Set the absolute path with `CM_FIDO_PACKET_EXCHANGE_DIR` in `wp-config.php` if needed. Give write access only to accounts that maintain bulletin archives.
 
-### Configure housekeeping
-
-In **Packet Mail → BBS**, set message count and age limits, BID retention, and the default pending bulletin delivery age. A forwarding card can inherit that delivery age, override it, or disable expiration for that partner with zero. Old deliveries without an original queue timestamp start their retention clock at the database upgrade. Held, in-flight, and completed deliveries are protected from queue-age expiration.
-
-In **General Settings → FidoNet message retention**, set the count and age for netmail and echomail. Each policy is applied per bulletin or echomail area and per mailbox or sent-mail owner. Zero leaves that limit unset. If both limits are set, only mail outside both the age window and the newest-message quota can be removed. Pending mail, unresolved packet personal mail, and echomail parents with surviving replies are protected. Packet BID retention only removes unreferenced BIDs, so set its age independently from message retention. FidoNet has no separate BID retention.
-
-Save policies, then use **Packet Report → Housekeeping → Preview saved retention policies**. The preview shows the next batch without deleting mail. Turn on **Enable scheduled and manual housekeeping** in **General Settings → Shared log and spool retention** when ready. WordPress runs a bounded batch hourly. The report and terminal command can run a batch manually.
-
-The shared log days apply to the active AX/IP, BinkP, and KISS MHEARD JSONL files. The shared spool days apply to processed AX/IP records, recognized disposable frames, and abandoned temporary writes. Complete BinkP files retained for validation or recovery, unfinished FBB data, and unrecognized files are protected. File retention runs in the workers using their configured paths. Zero leaves their existing file cleanup behavior in effect. The AX/IP worker also clears empty FBB session files during spool cleanup and preserves incomplete frames and restart checkpoints. Systemd journal retention is managed separately.
-
 ### Relay received packet bulletins
 
 Enable **Forward received bulletins** on each intended downstream forwarding card. The card must already be enabled for blocked FBB forwarding and list the bulletin area. An explicit distribution must match the partner's routing filters. A newly accepted bulletin keeps its original BID, carries the original body and routing lines, and adds one local `R:` hop. The ingress peer and partners already in the trace are skipped. Each destination has its own delivery and acknowledgment.
@@ -612,80 +583,6 @@ bulletins and Echomail during the current WordPress sign-in. Opening a Packet
 bulletin marks that bulletin read. Existing bulletins start unread when this
 feature is first installed. The Echomail unread list shows individual unread
 messages, and the all-messages view can still group conversations.
-
-### APRS settings and landing page
-
-Open **CM-FidoPacket → APRS** to enable the APRS tile on the default BBS
-home page, set an optional APRS callsign, and select receive ports. Packet
-Mail must also be enabled. The default APRS callsign inherits NODECALL.
-The receive list includes AX/IP Port 1 and the configured KISS ports.
-A custom BBS home page can link to `/cm-fido/aprs/`.
-
-Save the receive ports, then restart `cm-fido-axip` for Port 1 and
-`cm-fido-kiss` for KISS ports. Port 1 uses existing MAP admission. KISS
-can collect APRS on listen-only channels. Weather transmission is configured separately.
-
-The receiver decodes uncompressed and compressed positions, objects,
-status, and position and positionless weather. It retains recognizable
-unsupported or malformed APRS payloads for diagnostics. Receptions of the
-same packet within 30 seconds preserve each hearing port and suppress
-duplicate position events. WordPress prunes old packet history using
-the saved history limit and keeps each station's latest state. The APRS dashboard links to the map, stations and station detail, objects,
-weather, and packet activity. The map uses Leaflet and OpenStreetMap tiles.
-The station and weather lists also work without map assets.
-
-### APRS weather text file and beacon
-
-In **CM-FidoPacket → APRS → Weather transmission**, enter the absolute path
-to the existing weather file in **Weather text file (WXFileName)**. Use a
-regular file readable by the packet worker. The reader accepts LinBPQ-style
-weather text and wview exports. A plain file can contain the following
-weather line, with an optional date line above it.
-
-```text
-203/006g007t032r000P000p000h00b10171
-```
-
-Enter the station latitude and longitude in decimal degrees, set the
-interval, and select transmit ports. Then enable **Transmit APRS weather
-beacons**. The beacon uses the APRS callsign or NODECALL and adds the file
-modification time and configured position. Missing, malformed, or stale
-files are skipped. The age limit is three beacon intervals, matching
-LinBPQ's WXFileName behavior.
-
-KISS transmission uses direct UI frames and requires a connected,
-transmit-capable port. **Listen only** still prevents transmission.
-Port 1 sends only to enabled broadcast MAPs while the port and MAP are
-active. Restart `cm-fido-kiss` or `cm-fido-axip` after changing settings.
-Updates written to the designated weather file are read at each interval.
-The successful queue event is `packet_aprs_weather_sent`.
-
-### APRS station beacons and messaging
-
-Under **CM-FidoPacket → APRS → Station beaconing**, enter the fixed station
-coordinates, a two-character APRS symbol (for example `/>`), and an optional
-ASCII comment. Enable the station beacon on each intended transmit port
-and give each port its own interval and optional comma-separated digipeater
-path. Then select **Transmit station position beacons**. Beacons use the
-configured APRS callsign or NODECALL and are independent of the weather
-file schedule.
-
-Select **APRS messaging** and **Receive ports** for each messaging port.
-Signed-in users with an approved linked packet profile and **Permit Email**
-can use **APRS → Messages** to view their inbox, sent status, and conversations
-or compose a direct message of up to 67 printable ASCII characters.
-Messages use the sender's approved packet callsign. Classic numbered
-APRS messages are acknowledged, duplicates collapse in the inbox, and
-outbound messages are attempted up to four times. **Acknowledged** and
-**Rejected by recipient** come from the matching over-the-air response.
-
-Port 1 sends new APRS messages and station beacons to enabled broadcast
-MAPs. A Port 1 message acknowledgment goes back to the receiving MAP.
-KISS messaging is direct on the selected port. Listen-only ports can
-receive messages but cannot acknowledge or transmit them. A disconnected
-modem leaves pending messages queued until the port recovers or the
-message expires. Restart `cm-fido-axip` or `cm-fido-kiss` after changing
-these settings.
 
 ### Mail For beacons and reverse polls
 
@@ -818,47 +715,17 @@ For a raw-IP problem, check the startup record for `raw_ip_listening:true` and t
 
 After installing updated plugin code, load a WordPress page to apply the bulletin schema update before restarting Port 1. Existing rows are backfilled in batches by bulletin area views and the packet cron. WordPress lists use the B2 posted date when available, the earliest valid leading routing timestamp for classic FBB, or the receipt time as a fallback. Bulletin detail retains **Received**, and existing message numbers and URLs continue to work.
 
-## WordPress administration screens
+## Packet mail policies and NTS
 
-Open the **CM-FidoPacket** menu in the WordPress dashboard as an administrator. Packet Mail, Packet Users, and Packet BBS Forwarding appear after you enable Amateur Radio Packet Mail.
+### Configure housekeeping
 
-| Screen | Purpose |
-| --- | --- |
-| **General Settings** | Configure station identity, optional BBS home page, FTN AKAs, BinkP port and inbound directory, node authentication and polling, nodelist, netmail routes, FTN recipient mappings, and the packet feature switch. |
-| **Echomail Areas** | Create and manage FTN areas, enable posting and moderation options, set the uplink, send AreaFix requests, and review incoming quarantine. |
-| **Packet Mail** | Configure packet identity and BBS defaults, Port 1 AX/IP listeners and MAPs, Port 2 terminal listeners, KISS port cards, Packet Chat, and BPQ Chat peer links. |
-| **Packet Users** | Approve callsign profiles, set packet permissions and flags, and import or link BPQ users. |
-| **Packet BBS Forwarding** | Review and configure packet BBS forwarding partners, timing, and routes. |
-| **Packet Bulletin Quarantine** | Review quarantined bulletins and inspect or clean supported records in the inbound AX/IP spool. |
+In **Packet Mail → BBS**, set message count and age limits, BID retention, and the default pending bulletin delivery age. A forwarding card can inherit that delivery age, override it, or disable expiration for that partner with zero. Old deliveries without an original queue timestamp start their retention clock at the database upgrade. Held, in-flight, and completed deliveries are protected from queue-age expiration.
 
-## MHEARD history
+In **General Settings → FidoNet message retention**, set the count and age for netmail and echomail. Each policy is applied per bulletin or echomail area and per mailbox or sent-mail owner. Zero leaves that limit unset. If both limits are set, only mail outside both the age window and the newest-message quota can be removed. Pending mail, unresolved packet personal mail, and echomail parents with surviving replies are protected. Packet BID retention only removes unreferenced BIDs, so set its age independently from message retention. FidoNet has no separate BID retention.
 
-Open **Packet Station → Station Pages → Display MHeard** with an approved linked packet profile. Select a port, a date, and **UTC** or **Local time**. Local time uses the WordPress site time zone for both the day boundary and the displayed timestamps. The result lists the latest retained observation for each callsign on that date.
+Save policies, then use **Packet Report → Housekeeping → Preview saved retention policies**. The preview shows the next batch without deleting mail. Turn on **Enable scheduled and manual housekeeping** in **General Settings → Shared log and spool retention** when ready. WordPress runs a bounded batch hourly. The report and terminal command can run a batch manually.
 
-- **Port 1** uses retained receive events from `/var/lib/cm-fido-packet/axip.jsonl` and the latest AX/IP snapshot. Older dates depend on the events the worker recorded and which logs are still retained and readable. If the worker uses a custom `--log` path, define `CM_FIDO_PORT1_LOG` in `wp-config.php` with that same absolute path.
-- **Port 2** stores the latest authenticated terminal activity per callsign. Later activity can replace an earlier date's entry. The terminal record is not a multi-day archive.
-- **KISS ports** use their persistent per-port MHEARD logs. Numeric and date-suffixed log rotations are included, including readable gzip archives. A port's retained history remains selectable after its card is removed.
-
-## Visitor and operator pages
-
-The paths below are relative to the WordPress site's public URL. If the routes return 404 after activation, check that WordPress pretty permalinks work and save **Settings → Permalinks** to refresh the rewrite rules. Packet routes require the packet feature to be enabled. Mail and posting views enforce the appropriate login and account permissions.
-
-| Path | Purpose |
-| --- | --- |
-| `/cm-fido/` | BBS landing page, with links to netmail, echomail, and the Packet Station when enabled. |
-| `/cm-fido/netmail/` | Private FidoNet inbox and outbound status. Use `compose/` for a new message, `<id>/` for an inbox message, and `outgoing/<id>/` for an outbound item. |
-| `/cm-fido/echomail/` | Echomail group directory and subscriptions. An area opens at `<tag>/`, a post at `<tag>/<number>/`, a thread at `<tag>/thread/<number>/`, and the composer at `<tag>/new/`. |
-| `/cm-fido/packet/` | Packet Station home and navigation. |
-| `/cm-fido/terminal/` | Optional Web Terminal for an approved linked WordPress account. |
-| `/cm-fido/packet/mheard/` | Heard stations by port and date, in UTC or the site time zone. |
-| `/cm-fido/packet/kiss/` | Configured KISS ports, modem status, recent MHEARD, and frame headers. |
-| `/cm-fido/packet/routes/` | Live Port 1 link and neighbor route status. |
-| `/cm-fido/packet/nodes/` | NET/ROM node directory. Append the node callsign to open its route detail. |
-| `/cm-fido/packet/white-pages/` | Search packet callsigns, names, and Home BBS routing information. |
-| `/cm-fido/packet/bulletins/` | Packet bulletin area directory. Open `<tag>/` for an area, `<tag>/<number>/` for an individual bulletin, or `compose/` to post with permission. |
-| `/cm-fido/packet/personal/` | Private packet personal mail. Append `<id>/` to read a message or `compose/` to send with permission. |
-| `/cm-fido/packet/chat/` | Signed-in web chat with shared topics, online users, and direct messages. Requires Packet Chat to be enabled. |
-| `/cm-fido/packet/profile/` | Request or manage your packet callsign profile and see its approval status. |
+The shared log days apply to the active AX/IP, BinkP, and KISS MHEARD JSONL files. The shared spool days apply to processed AX/IP records, recognized disposable frames, and abandoned temporary writes. Complete BinkP files retained for validation or recovery, unfinished FBB data, and unrecognized files are protected. File retention runs in the workers using their configured paths. Zero leaves their existing file cleanup behavior in effect. The AX/IP worker also clears empty FBB session files during spool cleanup and preserves incomplete frames and restart checkpoints. Systemd journal retention is managed separately.
 
 ### Packet non-delivery housekeeping
 
@@ -910,80 +777,81 @@ satisfies that timer and leaves the end-to-end deadline active. The published
 ARRL Priority timing table and its relay footnote differ. Fido uses the earlier
 two-hour alert. Alerts leave the disposition to the traffic handler.
 
-### Winlink mailbox polling and CMS gateway
+## APRS
 
-See the [Winlink user and sysop guide](Winlink-User-and-Sysop-Guide.md) for
-individual mailbox setup, gateway setup, and Relay SYNC operation.
+### APRS settings and landing page
 
-### NNTP reader for Packet and FidoNet
+Open **CM-FidoPacket → APRS** to enable the APRS tile on the default BBS
+home page, set an optional APRS callsign, and select receive ports. Packet
+Mail must also be enabled. The default APRS callsign inherits NODECALL.
+The receive list includes AX/IP Port 1 and the configured KISS ports.
+A custom BBS home page can link to `/cm-fido/aprs/`.
 
-Configure **Packet Mail → NNTP reader** and select the Packet bulletin areas
-to expose. Both ports default to zero (disabled). Each listener has its own bind
-address, which defaults to `127.0.0.1`. Use `0.0.0.0` to listen on all IPv4
-interfaces, `::` for the IPv6 wildcard, or enter a specific address assigned
-to the server. Use the TLS listener for connections over the network, with
-absolute paths to its certificate chain and private key. The service account
-must be able to read the key.
+Save the receive ports, then restart `cm-fido-axip` for Port 1 and
+`cm-fido-kiss` for KISS ports. Port 1 uses existing MAP admission. KISS
+can collect APRS on listen-only channels. Weather transmission is configured separately.
 
-Saving tests a local connection to the configured endpoint. A failed check
-leaves the previous settings saved. To change the address of a running
-listener on the same port, stop the NNTP service before saving. Test outside
-firewall and router access separately from the newsreader.
+The receiver decodes uncompressed and compressed positions, objects,
+status, and position and positionless weather. It retains recognizable
+unsupported or malformed APRS payloads for diagnostics. Receptions of the
+same packet within 30 seconds preserve each hearing port and suppress
+duplicate position events. WordPress prunes old packet history using
+the saved history limit and keeps each station's latest state. The APRS dashboard links to the map, stations and station detail, objects,
+weather, and packet activity. The map uses Leaflet and OpenStreetMap tiles.
+The station and weather lists also work without map assets.
 
-Install the separate worker and update the paths and host in the unit for
-your WordPress installation:
+### APRS weather text file and beacon
 
-```sh
-sudo cp worker/cm-fido-nntp.service /etc/systemd/system/cm-fido-nntp.service
-sudoedit /etc/systemd/system/cm-fido-nntp.service
-sudo systemctl daemon-reload
-sudo systemctl enable --now cm-fido-nntp.service
-sudo journalctl -u cm-fido-nntp.service -f
+In **CM-FidoPacket → APRS → Weather transmission**, enter the absolute path
+to the existing weather file in **Weather text file (WXFileName)**. Use a
+regular file readable by the packet worker. The reader accepts LinBPQ-style
+weather text and wview exports. A plain file can contain the following
+weather line, with an optional date line above it.
+
+```text
+203/006g007t032r000P000p000h00b10171
 ```
 
-Use a port above 1023 with the sample unit, which runs unprivileged. To use
-119 or 563 on a host that restricts low ports, grant only
-`CAP_NET_BIND_SERVICE` to this service with a systemd drop-in or use a
-TLS-capable TCP front end with the plain listener on loopback. Do not expose
-the plain listener directly to remote users. Restart the NNTP service after
-changing settings. Recent listener status appears on the settings card.
+Enter the station latitude and longitude in decimal degrees, set the
+interval, and select transmit ports. Then enable **Transmit APRS weather
+beacons**. The beacon uses the APRS callsign or NODECALL and adds the file
+modification time and configured position. Missing, malformed, or stale
+files are skipped. The age limit is three beacon intervals, matching
+LinBPQ's WXFileName behavior.
 
-In the newsreader, select implicit TLS for the configured TLS port and use a
-WordPress account with the read capability. Subscribe to an enabled
-`packet.*` group. To add FidoNet, select **Enable FidoNet echomail reading**,
-choose the echo areas in the same settings card, save, and restart
-`cm-fido-nntp.service`. Refresh the group list in the newsreader and subscribe
-to a `fidonet.*` group. FidoNet defaults to off. The same WordPress login applies to both networks.
+KISS transmission uses direct UI frames and requires a connected,
+transmit-capable port. **Listen only** still prevents transmission.
+Port 1 sends only to enabled broadcast MAPs while the port and MAP are
+active. Restart `cm-fido-kiss` or `cm-fido-axip` after changing settings.
+Updates written to the designated weather file are read at each interval.
+The successful queue event is `packet_aprs_weather_sent`.
 
-**CAPTCHA and NNTP sign-in.** An NNTP reader cannot complete a browser
-CAPTCHA. A WordPress login plugin that checks for CAPTCHA during authentication
-can cause `481 Authentication rejected` even with a valid WordPress password.
-For **Simple CAPTCHA with Cloudflare Turnstile**, keep **WordPress Login**
-enabled and select **Only enable on default wp-login.php page**. This keeps
-Turnstile on the standard WordPress login page and allows NNTP to authenticate
-with WordPress credentials. Verify CAPTCHA coverage separately for any custom
-browser login forms. Save the settings, run
-`sudo systemctl restart cm-fido-nntp`, and retry in your newsreader.
+### APRS station beacons and messaging
 
-New enabled areas are approved for NNTP automatically, with **Read only
-(NNTP)** unchecked. Existing NNTP approvals are preserved on upgrade and
-existing areas retain their read-only behavior until changed. Use **Approve
-for NNTP** to remove an area from the catalog, or **Read only (NNTP)** to
-prevent posting while keeping the area readable. These controls do not
-change web access or web posting.
+Under **CM-FidoPacket → APRS → Station beaconing**, enter the fixed station
+coordinates, a two-character APRS symbol (for example `/>`), and an optional
+ASCII comment. Enable the station beacon on each intended transmit port
+and give each port its own interval and optional comma-separated digipeater
+path. Then select **Transmit station position beacons**. Beacons use the
+configured APRS callsign or NODECALL and are independent of the weather
+file schedule.
 
-Authenticated readers can post plain-text articles to one writable group at
-a time. Packet posting requires an approved packet profile with **Allow
-Sending Bulls**. FidoNet submissions follow existing moderation; NNTP
-posting does not require a web subscription. The server uses the signed-in
-user's identity, and existing Packet and FidoNet submission paths handle
-routing and forwarding.
+Select **APRS messaging** and **Receive ports** for each messaging port.
+Signed-in users with an approved linked packet profile and **Permit Email**
+can use **APRS → Messages** to view their inbox, sent status, and conversations
+or compose a direct message of up to 67 printable ASCII characters.
+Messages use the sender's approved packet callsign. Classic numbered
+APRS messages are acknowledged, duplicates collapse in the inbox, and
+outbound messages are attempted up to four times. **Acknowledged** and
+**Rejected by recipient** come from the matching over-the-air response.
 
-Articles retain their native per-area numbers.
-FidoNet replies reference published parents from the same area, including
-parents found by FTN reply MSGID. Hidden or unpublished messages and private
-mail stay out of the catalog. Adding FidoNet preserves existing Packet group
-names, numbers, and article IDs.
+Port 1 sends new APRS messages and station beacons to enabled broadcast
+MAPs. A Port 1 message acknowledgment goes back to the receiving MAP.
+KISS messaging is direct on the selected port. Listen-only ports can
+receive messages but cannot acknowledge or transmit them. A disconnected
+modem leaves pending messages queued until the port recovers or the
+message expires. Restart `cm-fido-axip` or `cm-fido-kiss` after changing
+these settings.
 
 ### APRS-IS gateway
 
@@ -1063,6 +931,111 @@ reverse polling behavior intact. A send logged as
 `packet_aprs_mail_notice_sent` means the worker accepted the frame for
 transmit. Notices do not request an APRS acknowledgment. Restart the
 worker for the selected notice port after changing its APRS settings.
+
+## Mail and news services
+
+### Install the APRS and mail units together
+
+After deploying the plugin, save APRS settings in WordPress and configure the
+mail environment files for the features you want. From the Git checkout on
+the production server, run:
+
+```sh
+cd /home/cmolnar/code/cm_fido
+sudo bash scripts/fido-worker-setup.sh --aprs-is
+```
+
+The defaults use `/var/www/cmolnar.com` and the deployed plugin directory
+`/var/www/cmolnar.com/wp-content/plugins/cm-fido`. Override these using
+`--wp-root`, `--plugin-dir`, and `--server-name` if needed. The script installs
+APRS-IS, POP3S/SMTP, and the ISP service and timer. It writes a dedicated
+systemd drop-in for each worker's paths and preserves customized units and
+environment files. It updates the unchanged older ISP service template to
+make its environment file optional. Omit `--aprs-is` for local APRS only.
+POP3S/SMTP starts when its environment file contains the required settings.
+Use `--isp` to start the ISP timer for WordPress-managed mail. A complete legacy
+ISP environment configuration can also start the timer. Installed AX/IP and KISS workers are restarted if enabled or
+running. Use `--install-only` to stage the units without starting or
+restarting them.
+
+After future deployments, `scripts/fido-worker-restart.sh` also restarts
+enabled or active APRS-IS and POP3S/SMTP units, and restarts the ISP timer
+when enabled or active. The timer schedules the ISP oneshot worker.
+
+### Winlink mailbox polling and CMS gateway
+
+See the [Winlink user and sysop guide](Winlink-User-and-Sysop-Guide.md) for
+individual mailbox setup, gateway setup, and Relay SYNC operation.
+
+### NNTP reader for Packet and FidoNet
+
+Configure **Packet Mail → NNTP reader** and select the Packet bulletin areas
+to expose. Both ports default to zero (disabled). Each listener has its own bind
+address, which defaults to `127.0.0.1`. Use `0.0.0.0` to listen on all IPv4
+interfaces, `::` for the IPv6 wildcard, or enter a specific address assigned
+to the server. Use the TLS listener for connections over the network, with
+absolute paths to its certificate chain and private key. The service account
+must be able to read the key.
+
+Saving tests a local connection to the configured endpoint. A failed check
+leaves the previous settings saved. To change the address of a running
+listener on the same port, stop the NNTP service before saving. Test outside
+firewall and router access separately from the newsreader.
+
+Install the separate worker and update the paths and host in the unit for
+your WordPress installation:
+
+```sh
+sudo cp worker/cm-fido-nntp.service /etc/systemd/system/cm-fido-nntp.service
+sudoedit /etc/systemd/system/cm-fido-nntp.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now cm-fido-nntp.service
+sudo journalctl -u cm-fido-nntp.service -f
+```
+
+Use a port above 1023 with the sample unit, which runs unprivileged. To use
+119 or 563 on a host that restricts low ports, grant only
+`CAP_NET_BIND_SERVICE` to this service with a systemd drop-in or use a
+TLS-capable TCP front end with the plain listener on loopback. Do not expose
+the plain listener directly to remote users. Restart the NNTP service after
+changing settings. Recent listener status appears on the settings card.
+
+In the newsreader, select implicit TLS for the configured TLS port and use a
+WordPress account with the read capability. Subscribe to an enabled
+`packet.*` group. To add FidoNet, select **Enable FidoNet echomail reading**,
+choose the echo areas in the same settings card, save, and restart
+`cm-fido-nntp.service`. Refresh the group list in the newsreader and subscribe
+to a `fidonet.*` group. FidoNet defaults to off. The same WordPress login applies to both networks.
+
+**CAPTCHA and NNTP sign-in.** An NNTP reader cannot complete a browser
+CAPTCHA. A WordPress login plugin that checks for CAPTCHA during authentication
+can cause `481 Authentication rejected` even with a valid WordPress password.
+For **Simple CAPTCHA with Cloudflare Turnstile**, keep **WordPress Login**
+enabled and select **Only enable on default wp-login.php page**. This keeps
+Turnstile on the standard WordPress login page and allows NNTP to authenticate
+with WordPress credentials. Verify CAPTCHA coverage separately for any custom
+browser login forms. Save the settings, run
+`sudo systemctl restart cm-fido-nntp`, and retry in your newsreader.
+
+New enabled areas are approved for NNTP automatically, with **Read only
+(NNTP)** unchecked. Existing NNTP approvals are preserved on upgrade and
+existing areas retain their read-only behavior until changed. Use **Approve
+for NNTP** to remove an area from the catalog, or **Read only (NNTP)** to
+prevent posting while keeping the area readable. These controls do not
+change web access or web posting.
+
+Authenticated readers can post plain-text articles to one writable group at
+a time. Packet posting requires an approved packet profile with **Allow
+Sending Bulls**. FidoNet submissions follow existing moderation; NNTP
+posting does not require a web subscription. The server uses the signed-in
+user's identity, and existing Packet and FidoNet submission paths handle
+routing and forwarding.
+
+Articles retain their native per-area numbers.
+FidoNet replies reference published parents from the same area, including
+parents found by FTN reply MSGID. Hidden or unpublished messages and private
+mail stay out of the catalog. Adding FidoNet preserves existing Packet group
+names, numbers, and article IDs.
 
 ### Packet Personal Mail over POP3S and SMTP submission
 
@@ -1265,3 +1238,45 @@ appear under the LinBPQ-style group formed by bulletin area and
 distribution, provided that group has been explicitly approved for public
 display. Disabled areas, private mail and quarantined messages stay out of
 the public views.
+
+## WordPress administration screens
+
+Open the **CM-FidoPacket** menu in the WordPress dashboard as an administrator. Packet Mail, Packet Users, and Packet BBS Forwarding appear after you enable Amateur Radio Packet Mail.
+
+| Screen | Purpose |
+| --- | --- |
+| **General Settings** | Configure station identity, optional BBS home page, FTN AKAs, BinkP port and inbound directory, node authentication and polling, nodelist, netmail routes, FTN recipient mappings, and the packet feature switch. |
+| **Echomail Areas** | Create and manage FTN areas, enable posting and moderation options, set the uplink, send AreaFix requests, and review incoming quarantine. |
+| **Packet Mail** | Configure packet identity and BBS defaults, Port 1 AX/IP listeners and MAPs, Port 2 terminal listeners, KISS port cards, Packet Chat, and BPQ Chat peer links. |
+| **Packet Users** | Approve callsign profiles, set packet permissions and flags, and import or link BPQ users. |
+| **Packet BBS Forwarding** | Review and configure packet BBS forwarding partners, timing, and routes. |
+| **Packet Bulletin Quarantine** | Review quarantined bulletins and inspect or clean supported records in the inbound AX/IP spool. |
+
+## MHEARD history
+
+Open **Packet Station → Station Pages → Display MHeard** with an approved linked packet profile. Select a port, a date, and **UTC** or **Local time**. Local time uses the WordPress site time zone for both the day boundary and the displayed timestamps. The result lists the latest retained observation for each callsign on that date.
+
+- **Port 1** uses retained receive events from `/var/lib/cm-fido-packet/axip.jsonl` and the latest AX/IP snapshot. Older dates depend on the events the worker recorded and which logs are still retained and readable. If the worker uses a custom `--log` path, define `CM_FIDO_PORT1_LOG` in `wp-config.php` with that same absolute path.
+- **Port 2** stores the latest authenticated terminal activity per callsign. Later activity can replace an earlier date's entry. The terminal record is not a multi-day archive.
+- **KISS ports** use their persistent per-port MHEARD logs. Numeric and date-suffixed log rotations are included, including readable gzip archives. A port's retained history remains selectable after its card is removed.
+
+## Visitor and operator pages
+
+The paths below are relative to the WordPress site's public URL. If the routes return 404 after activation, check that WordPress pretty permalinks work and save **Settings → Permalinks** to refresh the rewrite rules. Packet routes require the packet feature to be enabled. Mail and posting views enforce the appropriate login and account permissions.
+
+| Path | Purpose |
+| --- | --- |
+| `/cm-fido/` | BBS landing page, with links to netmail, echomail, and the Packet Station when enabled. |
+| `/cm-fido/netmail/` | Private FidoNet inbox and outbound status. Use `compose/` for a new message, `<id>/` for an inbox message, and `outgoing/<id>/` for an outbound item. |
+| `/cm-fido/echomail/` | Echomail group directory and subscriptions. An area opens at `<tag>/`, a post at `<tag>/<number>/`, a thread at `<tag>/thread/<number>/`, and the composer at `<tag>/new/`. |
+| `/cm-fido/packet/` | Packet Station home and navigation. |
+| `/cm-fido/terminal/` | Optional Web Terminal for an approved linked WordPress account. |
+| `/cm-fido/packet/mheard/` | Heard stations by port and date, in UTC or the site time zone. |
+| `/cm-fido/packet/kiss/` | Configured KISS ports, modem status, recent MHEARD, and frame headers. |
+| `/cm-fido/packet/routes/` | Live Port 1 link and neighbor route status. |
+| `/cm-fido/packet/nodes/` | NET/ROM node directory. Append the node callsign to open its route detail. |
+| `/cm-fido/packet/white-pages/` | Search packet callsigns, names, and Home BBS routing information. |
+| `/cm-fido/packet/bulletins/` | Packet bulletin area directory. Open `<tag>/` for an area, `<tag>/<number>/` for an individual bulletin, or `compose/` to post with permission. |
+| `/cm-fido/packet/personal/` | Private packet personal mail. Append `<id>/` to read a message or `compose/` to send with permission. |
+| `/cm-fido/packet/chat/` | Signed-in web chat with shared topics, online users, and direct messages. Requires Packet Chat to be enabled. |
+| `/cm-fido/packet/profile/` | Request or manage your packet callsign profile and see its approval status. |
