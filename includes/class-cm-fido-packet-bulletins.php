@@ -1347,8 +1347,43 @@ final class CM_FIDO_Packet_Bulletins
         if ((string) $message->raw_headers !== '') {
             echo '<details class="cm-fido-bulletin-headers"><summary>' . esc_html__('Message routing and control lines', 'cm-fido') . '</summary><pre>' . esc_html((string) $message->raw_headers) . '</pre></details>';
         }
+        $sender = CM_FIDO_Packet_Users::approved_sender_for_user(get_current_user_id());
+        if ($sender && !empty($sender['profile']->permit_email) && self::reply_callsign((string) $message->from_field) !== '') {
+            $reply_url = add_query_arg([
+                'bulletin_area' => $tag,
+                'bulletin_number' => (int) $message->message_number,
+            ], home_url('/cm-fido/packet/personal/compose/'));
+            echo '<p><a class="cm-fido-mail-button" href="' . esc_url($reply_url) . '">'
+                . esc_html__('Reply to sender', 'cm-fido') . '</a></p>';
+        }
         echo '</article>';
         CM_FIDO_Page_Layout::message_navigation($previous, $next);
+    }
+
+    /** Build a Personal Mail draft from a readable bulletin. */
+    public static function personal_reply_fields(string $tag, int $number): ?array
+    {
+        $tag = strtoupper(trim($tag));
+        if ($number < 1 || !preg_match('/^[A-Z0-9][A-Z0-9_.-]{0,63}$/D', $tag)) {
+            return null;
+        }
+        $area = self::find_enabled_area($tag);
+        $message = $area ? self::find_bulletin((int) $area->id, $number) : null;
+        $callsign = $message ? self::reply_callsign((string) $message->from_field) : '';
+        if ($callsign === '') {
+            return null;
+        }
+        return [
+            'recipient' => $callsign,
+            'subject' => CM_FIDO_Messages::reply_subject(self::display_bulletin_subject((string) $message->subject)),
+            'url' => self::message_url($tag, $number),
+        ];
+    }
+
+    private static function reply_callsign(string $from): string
+    {
+        $call = preg_replace('/-(?:[0-9]|1[0-5])$/D', '', strtoupper(trim($from)));
+        return strlen($call) <= 128 && preg_match('~^[A-Z0-9]+(?:/[A-Z0-9]+)*$~D', $call) ? $call : '';
     }
 
     private static function current_user_can_compose_bulletins(): bool

@@ -899,6 +899,18 @@ final class CM_FIDO_Packet_Users
             return;
         }
 
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The area tag is validated before looking up the readable bulletin.
+        $reply_area = is_string($_GET['bulletin_area'] ?? null) ? wp_unslash($_GET['bulletin_area']) : '';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This only selects the bulletin used to fill the draft.
+        $reply_number = is_scalar($_GET['bulletin_number'] ?? null) ? absint($_GET['bulletin_number']) : 0;
+        $reply = CM_FIDO_Packet_Bulletins::personal_reply_fields($reply_area, $reply_number);
+        if ($reply) {
+            echo '<p><a class="cm-fido-mail-back" href="' . esc_url($reply['url']) . '">← '
+                . esc_html__('Back to original bulletin', 'cm-fido') . '</a></p>';
+        } elseif ($reply_area !== '' || $reply_number !== 0) {
+            echo '<p role="status">' . esc_html__('The bulletin or its sender is unavailable for reply.', 'cm-fido') . '</p>';
+        }
+
         echo '<div class="cm-fido-compose-context">' . esc_html__('Messages to a callsign without a local mapping may include a Home BBS route. If there is no route, the message is accepted into a private pending-mapping queue.', 'cm-fido') . '</div>';
         if (CM_FIDO_ISP_Mail::allowed($user_id) !== null) {
             echo '<p>' . esc_html__('For Internet mail, enter SMTP:address@example.org in the recipient field and leave the Home BBS route blank.', 'cm-fido') . '</p>';
@@ -906,7 +918,7 @@ final class CM_FIDO_Packet_Users
         echo '<form class="cm-fido-compose-form" action="' . esc_url(admin_url('admin-post.php')) . '" method="post">';
         echo '<input type="hidden" name="action" value="cm_fido_packet_personal_send" />';
         wp_nonce_field('cm_fido_packet_personal_send');
-        echo '<label>' . esc_html__('To callsign', 'cm-fido') . '<input type="text" name="to_callsign" maxlength="128" autocomplete="off" required /><small>' . esc_html__('Enter the recipient’s base callsign without an SSID. International callsign formats, including /, are accepted.', 'cm-fido') . '</small></label>';
+        echo '<label>' . esc_html__('To callsign', 'cm-fido') . '<input type="text" name="to_callsign" value="' . esc_attr($reply['recipient'] ?? '') . '" maxlength="128" autocomplete="off" required /><small>' . esc_html__('Enter the recipient’s base callsign without an SSID. International callsign formats, including /, are accepted.', 'cm-fido') . '</small></label>';
         echo '<label>' . esc_html__('Home BBS / @ route (optional)', 'cm-fido') . '<input type="text" name="at_route" maxlength="128" autocomplete="off" /><small>' . esc_html__('Enter a remote Home BBS when known. Leave blank to hold a message for an unmapped callsign until it can be mapped.', 'cm-fido') . '</small></label>';
         echo '<div data-packet-white-pages data-url="' . esc_url(admin_url('admin-ajax.php')) . '" data-nonce="' . esc_attr(wp_create_nonce('cm_fido_packet_white_pages')) . '"';
         echo ' data-empty="' . esc_attr__('No White Pages entries found.', 'cm-fido') . '" data-error="' . esc_attr__('White Pages lookup failed. Check the callsign and try again.', 'cm-fido') . '"';
@@ -914,7 +926,7 @@ final class CM_FIDO_Packet_Users
         echo '<label>' . esc_html__('White Pages callsign', 'cm-fido') . '<input type="text" data-wp-callsign maxlength="6" autocomplete="off" /></label>';
         echo '<button type="button" class="cm-fido-mail-button" data-wp-search>' . esc_html__('Find Home BBS', 'cm-fido') . '</button>';
         echo '<p role="status" data-wp-status></p><ul data-wp-results hidden></ul></div>';
-        echo '<label>' . esc_html__('Subject', 'cm-fido') . '<input type="text" name="subject" maxlength="255" required /></label>';
+        echo '<label>' . esc_html__('Subject', 'cm-fido') . '<input type="text" name="subject" value="' . esc_attr($reply['subject'] ?? '') . '" maxlength="255" required /></label>';
         echo '<label>' . esc_html__('Message', 'cm-fido') . '<textarea name="body" rows="14" required></textarea></label>';
         echo '<div class="cm-fido-compose-actions"><button class="cm-fido-mail-button cm-fido-mail-primary" type="submit">' . esc_html__('Save to packet outbox', 'cm-fido') . '</button></div>';
         echo '</form>';
