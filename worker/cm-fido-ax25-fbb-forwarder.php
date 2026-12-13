@@ -781,7 +781,15 @@ final class CM_FIDO_AX25_FBB_Forwarder
         $system_text = $type === 'P' && (int) ($row->from_user_id ?? 0) === 0
             && (in_array(($row->area_tag ?? ''), ['SYSTEM-NONDELIVERY', 'SYSTEM-WP-TRANSIT'], true)
                 || str_starts_with((string) ($row->area_tag ?? ''), 'SYSTEM-WP:'));
-        if (($received || $type === 'T' || $system_text) && !$b2 && $state['mode'] !== 'MBL') {
+        if ($type === 'B' && $state['mode'] !== 'MBL') {
+            $payload = $this->bulletinPayload($row, $raw, $bid, $received, $b2);
+            if ($payload === null) {
+                $this->deferMessage($row, 'invalid_relay_envelope');
+                $this->finishSending($peer, $state);
+                return;
+            }
+            $raw = $payload;
+        } elseif (($type === 'T' || $system_text) && !$b2 && $state['mode'] !== 'MBL') {
             $separator = strpos($raw, "\r\n\r\n");
             if ($separator === false) {
                 $this->deferMessage($row, 'invalid_relay_envelope');
@@ -822,6 +830,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     return;
                 }
             }
+            if ($type === 'B' && !$received) {
+                $raw = $this->addBulletinOrigin($row, $raw, $bid);
+            }
             $body = rtrim(str_replace(["\r\n", "\n"], "\r", $raw), "\r");
             if (!preg_match('/^[A-Z0-9]{1,6}$/D', $to) || !preg_match('/^[A-Z0-9]{1,6}$/D', $from)
                 || !preg_match('/^[A-Z0-9.#_-]{1,40}$/D', $proposalAt)
@@ -832,7 +843,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 return;
             }
             $routing = 'R:' . gmdate('ymd/Hi') . 'Z @:' . ($this->localAx25Call ?: $this->bbsCall);
-            $state['mbl_body'] = $routing . "\r" . (str_starts_with($body, 'R:') ? '' : "\r") . $body . "\r";
+            $state['mbl_body'] = $type === 'B'
+                ? $body . "\r"
+                : $routing . "\r" . (str_starts_with($body, 'R:') ? '' : "\r") . $body . "\r";
             if (!(($this->sendText)($peer, "S$type $to @ $proposalAt < $from \$$bid\r"))) {
                 $this->fail($peer, 'mbl_proposal_send_failed');
                 return;
@@ -869,6 +882,39 @@ final class CM_FIDO_AX25_FBB_Forwarder
         $state['proposal_line'] = $line;
         $state['phase'] = 'proposal_sent';
         $state['started_at'] = microtime(true);
+    }
+
+    private function bulletinPayload(object $row, string $raw, string $bid, bool $received, bool $b2): ?string
+    {
+        // An onward relay already has its local hop and the original trace.
+        if ($received && $b2) {
+            return $raw;
+        }
+        $separator = strpos($raw, "\r\n\r\n");
+        if ($separator === false) {
+            return null;
+        }
+        $body = substr($raw, $separator + 4);
+        if (!$received) {
+            $body = $this->addBulletinOrigin($row, $body, $bid);
+        }
+        if (!$b2) {
+            return $body;
+        }
+        $headers = preg_replace('/^(BODY:)[ \t]*[0-9]+(?=\r?$)/mi', '${1} ' . strlen($body),
+            substr($raw, 0, $separator), 1, $replaced);
+        return $replaced === 1 ? $headers . "\r\n\r\n" . $body : null;
+    }
+
+    private function addBulletinOrigin(object $row, string $body, string $bid): string
+    {
+        // Serialize the origin on the wire only. It is not a visited forwarding partner,
+        // and a different SSID of the local callsign may be an eligible uplink.
+        $created = (string) ($row->created_at ?? '');
+        $timestamp = $created === '' ? false : strtotime($created . ' UTC');
+        $line = 'R:' . gmdate('ymd/Hi', $timestamp === false ? time() : $timestamp)
+            . 'Z @:' . ($this->bbsCall ?: $this->localAx25Call) . ' $:' . $bid;
+        return $line . (strncasecmp($body, 'R:', 2) === 0 ? "\r\n" : "\r\n\r\n") . $body;
     }
 
     private function sendEncoded(string $peer, string $proposal, string $encoded): bool

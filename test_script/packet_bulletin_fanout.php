@@ -174,7 +174,9 @@ $nextRow = $next->invoke($forwarder, 'GB7RJJ', ['script_types' => 'B'] + $relayR
 expect_same([$nextRow->bid_key ?? null, $nextRow->route_peer ?? null], ['RELAY1', 'GB7RJJ'],
     'the FBB worker selects a queued distribution-only delivery with a blank area list');
 
+require_once dirname(__DIR__) . '/worker/class-cm-fido-fbb-decoder.php';
 $encoder = new CM_FIDO_FBB_Encoder();
+$decoder = new CM_FIDO_FBB_Decoder();
 $offer = new ReflectionMethod($forwarder, 'sendProposal');
 $claim = new ReflectionMethod($forwarder, 'markInTransfer');
 $finish = new ReflectionMethod($forwarder, 'finishMessage');
@@ -189,6 +191,38 @@ foreach (['FA' => $wireBody, 'FB' => $wireBody, 'FC' => $raw] as $mode => $wire)
     expect_same([str_contains($state['proposal_line'], ' RELAY1 '), $state['wire_payload']],
         [true, $encoder->encode($wire, $mode !== 'FB', $mode !== 'FB')], "{$mode} offers the original BID and the correct body or B2 envelope");
 }
+$localBody = "Locally posted text\r\n> Quoted line\r\n";
+$localHeaders = "MID: LOCAL1\r\nTO: TEST@WW\r\nFROM: TESTER\r\nSUBJECT: Local\r\nTYPE: BULLETIN\r\nBODY: " . strlen($localBody);
+$local = (object) [
+    'id' => 9, 'from_user_id' => 1, 'created_at' => '2026-12-13 14:39:48',
+    'bid_key' => 'LOCAL1', 'message_type' => 'B', 'area_tag' => 'TEST',
+    'route_target' => 'WW', 'from_callsign' => 'TESTER',
+    'raw_message' => $localHeaders . "\r\n\r\n" . $localBody,
+];
+$localWire = "R:261213/1439Z @:KO4YAW $:LOCAL1\r\n\r\n" . $localBody;
+$localB2 = substr($localHeaders, 0, strrpos($localHeaders, 'BODY:')) . 'BODY: ' . strlen($localWire)
+    . "\r\n\r\n" . $localWire;
+foreach (['FA' => $localWire, 'FB' => $localWire, 'FC' => $localB2] as $mode => $wire) {
+    $state = ['message' => $local, 'mode' => $mode];
+    $offer->invokeArgs($forwarder, ['K7EK-6', &$state]);
+    $length = strlen($wire);
+    $expectedPayload = $encoder->encode($wire, $mode !== 'FB', $mode !== 'FB');
+    $expectedProposal = $mode === 'FC'
+        ? 'FC EM LOCAL1 ' . $length . ' ' . strlen($expectedPayload) . " 0\r"
+        : "$mode B TESTER WW TEST LOCAL1 $length\r";
+    expect_same([$state['proposal_line'], $decoder->decode($state['wire_payload'], $mode !== 'FB', $mode !== 'FB', 65536)],
+        [$expectedProposal, $wire],
+        "Local $mode sends the origin trace with the correct body and proposal size");
+}
+
+foreach ([$local, $row] as $bulletin) {
+    $state = ['message' => $bulletin, 'mode' => 'MBL'];
+    $offer->invokeArgs($forwarder, ['K7EK-6', &$state]);
+    $expectedBody = $bulletin === $local ? $localWire : $wireBody;
+    expect_same([$state['mbl_body']], [rtrim(str_replace("\r\n", "\r", $expectedBody), "\r") . "\r"],
+        'MBL sends the bulletin trace without an extra hop');
+}
+
 expect_same([$claim->invoke($forwarder, $row)], [true], 'the first peer claims only its own relay delivery');
 $finish->invoke($forwarder, 'K7EK-6', ['message' => $row], 'forwarded');
 expect_same([$wpdb->deliveries[1]['K7EK']['state'], $wpdb->deliveries[1]['GB7RJJ']['state'], $wpdb->bidUpdates],
