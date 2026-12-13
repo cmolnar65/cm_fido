@@ -1031,7 +1031,8 @@ final class CM_FIDO_Packet_Terminal_Session
                     ? CM_FIDO_Packet_Terminal_Data::heard($command, $argument, [
                         1 => ['enabled' => !empty($this->station['mheard']), 'path' => (string) ($this->station['status_path'] ?? '')],
                         2 => ['enabled' => !empty($this->station['port2_mheard']), 'rows' => [CM_FIDO_Packet_Terminal_Activity::class, 'heardRows']],
-                    ] + array_fill_keys(array_keys(CM_FIDO_KISS_Port_Settings::ports()), ['enabled' => true, 'kiss_log' => true]))
+                    ] + array_map(static fn(array $port): ?array => ($port['driver'] ?? '') === 'vara' ? null
+                        : ['enabled' => true, 'kiss_log' => true], CM_FIDO_KISS_Port_Settings::ports()))
                     : 'Sign in as an approved linked packet user.');
                 return;
             case 'USERS':
@@ -1092,8 +1093,13 @@ final class CM_FIDO_Packet_Terminal_Session
                 $status = CM_FIDO_KISS_Port_Settings::liveStatus();
                 foreach (CM_FIDO_KISS_Port_Settings::ports() as $number => $port) {
                     $running = CM_FIDO_KISS_Port_Status::current($port, $status);
-                    $rows[$number] = sprintf('%d %s [%s%s]', $number, $port['id'] ?: 'TCP KISS',
+                    $vara = ($port['driver'] ?? '') === 'vara';
+                    $rows[$number] = sprintf('%d %s [%s%s]', $number, $port['id'] ?: ($vara ? 'VARA HF' : 'TCP KISS'),
                         CM_FIDO_KISS_Port_Status::stateLabel($port, $running), !empty($port['listen_only']) ? ', Listen only' : '');
+                    if ($vara && isset($running['session_state'])) {
+                        $rows[$number] .= sprintf(' %d Hz %s%s%s', $running['vara_bandwidth'], $running['session_state'],
+                            $running['peer'] !== '' ? ' ' . $running['peer'] : '', $running['busy'] ? ' (radio busy)' : '');
+                    }
                 }
                 if ($argument === '') {
                     $this->printLine(implode("\n", $rows));
@@ -2345,14 +2351,19 @@ final class CM_FIDO_Packet_Terminal_Session
             }
             $status = CM_FIDO_KISS_Port_Status::current($port, CM_FIDO_KISS_Port_Settings::liveStatus());
             if (($status['connection_state'] ?? '') !== 'connected') {
-                $this->printLine('Port ' . $portNumber . ' is not connected to its KISS modem.');
+                $this->printLine('Port ' . $portNumber . ' is not connected to its radio modem.');
                 return;
             }
-            $timeout = max(30, (int) ceil($port['frack'] * ($port['retries'] + 1) / 1000) + 5) + 5;
-            $path = CM_FIDO_KISS_Port_Status::socketPath($portNumber);
+            if (($port['driver'] ?? '') === 'vara') {
+                $timeout = 55;
+                $path = CM_FIDO_KISS_Port_Settings::varaSocketPath($portNumber);
+            } else {
+                $timeout = max(30, (int) ceil($port['frack'] * ($port['retries'] + 1) / 1000) + 5) + 5;
+                $path = CM_FIDO_KISS_Port_Status::socketPath($portNumber);
+            }
         }
         if (!preg_match('/^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$/D', $target)) {
-            $this->printLine($portNumber === 1 ? 'Unknown node alias. Use NODES to look up the destination.' : 'Use a valid AX.25 callsign on KISS ports.');
+            $this->printLine($portNumber === 1 ? 'Unknown node alias. Use NODES to look up the destination.' : 'Use a valid callsign on radio ports.');
             return;
         }
         if (!$this->openRemoteBridge($path, $portNumber, $timeout, $target . ' ' . strtoupper((string) $profile->callsign))) {

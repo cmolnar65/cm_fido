@@ -43,3 +43,7 @@ Revisit when there is a specific IPv4 host or subnet to reach across an AX.25 li
 Start with opt-in static IPv4-over-AX.25 datagram routing on Port 1. Confirm the packet peer, the destination prefix, the IPv4 next hop, and the return path before configuring routes. Consider dynamic AX.25 ARP, AMPRNet IP-in-IP (`44ENCAP`), and SNMP separately if needed.
 
 [LinBPQ gateway source](https://github.com/g8bpq/linbpq/blob/228047d76f410e13a564fb00787516f69b96ff44/IPCode.c)
+
+## VARA HF forwarding and live interoperability
+
+Verify bidirectional terminal traffic and recovery with a controlled VARA HF peer. Extract or adapt the existing FBB session and queue handling to a connected modem stream, with explicit forwarding partner port selection. Verify reverse poll, inbound commit, per-partner acknowledgment and independent BID state. Winlink RMS/B2F and coordination with external RF transmitters remain separate interoperability work.

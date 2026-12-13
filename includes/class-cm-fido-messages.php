@@ -1999,10 +1999,10 @@ final class CM_FIDO_Messages
         <main class="cm-fido-packet-home cm-fido-packet-routes">
             <header class="cm-fido-packet-route-heading">
                 <a class="cm-fido-packet-back" href="<?php echo esc_url(home_url('/cm-fido/packet/')); ?>"><span aria-hidden="true">←</span> <?php esc_html_e('Back to Packet Station', 'cm-fido'); ?></a>
-                <h1><?php esc_html_e('KISS Ports', 'cm-fido'); ?></h1>
+                <h1><?php esc_html_e('Radio Ports', 'cm-fido'); ?></h1>
             </header>
             <?php if ($ports === []): ?>
-                <p><?php esc_html_e('No KISS ports configured.', 'cm-fido'); ?></p>
+                <p><?php esc_html_e('No radio ports configured.', 'cm-fido'); ?></p>
             <?php else: ?>
                 <div class="cm-fido-packet-route-table-wrap">
                     <table class="cm-fido-packet-route-table">
@@ -2018,7 +2018,7 @@ final class CM_FIDO_Messages
                             <?php $running = CM_FIDO_KISS_Port_Status::current($port, $status); ?>
                             <tr>
                                 <th scope="row"><a href="<?php echo esc_url(add_query_arg('port', $portNumber, $url)); ?>">
-                                    <?php echo esc_html($portNumber . ' ' . ($port['id'] ?: 'TCP KISS')); ?>
+                                    <?php echo esc_html($portNumber . ' ' . ($port['id'] ?: (($port['driver'] ?? '') === 'vara' ? 'VARA HF' : 'TCP KISS'))); ?>
                                 </a></th>
                                 <td><?php echo esc_html(!empty($port['listen_only']) ? __('Listen only', 'cm-fido') : __('Receive and transmit', 'cm-fido')); ?></td>
                                 <td><?php echo esc_html(CM_FIDO_KISS_Port_Status::stateLabel($port, $running)); ?></td>
@@ -2030,13 +2030,15 @@ final class CM_FIDO_Messages
                     </table>
                 </div>
                 <?php if (isset($ports[$number])): ?>
-                    <?php if ($canMonitor): ?>
+                    <?php if (($ports[$number]['driver'] ?? '') === 'vara'): ?>
+                        <p><?php esc_html_e('VARA HF shows modem and session counts. Heard stations and AX.25 frame headers are available for KISS and BPQtoAGW ports.', 'cm-fido'); ?></p>
+                    <?php elseif ($canMonitor): ?>
                         <?php self::render_kiss_observations($ports[$number], CM_FIDO_KISS_Port_Status::current($ports[$number], $status)); ?>
                     <?php else: ?>
                         <p><?php esc_html_e('An approved linked packet profile is required to view heard stations and frame headers.', 'cm-fido'); ?></p>
                     <?php endif; ?>
                 <?php elseif ($number !== 0): ?>
-                    <p><?php esc_html_e('That KISS port is unavailable.', 'cm-fido'); ?></p>
+                    <p><?php esc_html_e('That radio port is unavailable.', 'cm-fido'); ?></p>
                 <?php else: ?>
                     <p><?php esc_html_e('Choose a port to see heard stations and recent frame headers.', 'cm-fido'); ?></p>
                 <?php endif; ?>
@@ -2160,7 +2162,7 @@ final class CM_FIDO_Messages
             echo '<a class="cm-fido-packet-page-card" href="' . esc_url(home_url('/cm-fido/packet/routes/')) . '"><span class="cm-fido-packet-page-icon" aria-hidden="true">⌁</span><span class="cm-fido-packet-page-title">' . esc_html__('Packet routes', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('View live AX.25 links and NET/ROM route metrics.', 'cm-fido') . '</span></a>';
             echo '<a class="cm-fido-packet-page-card" href="' . esc_url(home_url('/cm-fido/packet/mheard/')) . '"><span class="cm-fido-packet-page-title">' . esc_html__('Display MHeard', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('Look up heard stations by port and date.', 'cm-fido') . '</span></a>';
             if (CM_FIDO_KISS_Port_Settings::ports() !== []) {
-                echo '<a class="cm-fido-packet-page-card" href="' . esc_url(home_url('/cm-fido/packet/kiss/')) . '"><span class="cm-fido-packet-page-title">' . esc_html__('KISS Ports', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('View radio port status, heard stations, and recent frame headers.', 'cm-fido') . '</span></a>';
+                echo '<a class="cm-fido-packet-page-card" href="' . esc_url(home_url('/cm-fido/packet/kiss/')) . '"><span class="cm-fido-packet-page-title">' . esc_html__('Radio Ports', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('View radio port status, heard stations, and recent frame headers.', 'cm-fido') . '</span></a>';
             }
             echo '<a class="cm-fido-packet-page-card" href="' . esc_url(home_url('/cm-fido/packet/white-pages/')) . '"><span class="cm-fido-packet-page-icon" aria-hidden="true">▤</span><span class="cm-fido-packet-page-title">' . esc_html__('White Pages', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('Look up callsigns, names, and Home BBS addresses.', 'cm-fido') . '</span></a>';
             echo '</div></section>';

@@ -154,7 +154,7 @@ function cm_fido_kiss_run(array $options): void
 
     $groups = $ports = $monitors = [];
     foreach ($configured as $port) {
-        if (empty($port['enabled'])) {
+        if (empty($port['enabled']) || ($port['driver'] ?? '') === 'vara') {
             continue;
         }
         $number = $port['portnum'];

@@ -34,6 +34,7 @@ final class CM_FIDO_KISS_Port_Status
     {
         $running = $snapshot[$port['portnum']] ?? [];
         if (empty($port['enabled'])
+            || ($running['driver'] ?? 'kiss') !== ($port['driver'] ?? 'kiss')
             || ($running['host'] ?? null) !== $port['host']
             || ($running['tcpport'] ?? null) !== $port['tcpport']
             || ($running['channel'] ?? null) !== $port['channel']

@@ -35,7 +35,22 @@ final class CM_FIDO_KISS_Port_Settings
 
     public static function liveStatus(): array
     {
-        $path = self::stateDirectory() . '/status.json';
+        return self::readStatus(self::varaStateDirectory()) + self::readStatus(self::stateDirectory());
+    }
+
+    public static function varaStateDirectory(): string
+    {
+        return defined('CM_FIDO_VARA_STATE_DIR') ? (string) CM_FIDO_VARA_STATE_DIR : '/var/lib/cm-fido-vara';
+    }
+
+    public static function varaSocketPath(int $port): string
+    {
+        return '/run/cm-fido-vara/port-' . $port . '.sock';
+    }
+
+    private static function readStatus(string $directory): array
+    {
+        $path = $directory . '/status.json';
         $contents = @file_get_contents($path, false, null, 0, 524288);
         $snapshot = is_string($contents) ? json_decode($contents, true) : null;
         $updated = is_array($snapshot) && is_string($snapshot['updated_at'] ?? null) ? strtotime($snapshot['updated_at']) : false;
@@ -99,11 +114,33 @@ final class CM_FIDO_KISS_Port_Settings
     private static function sanitize(array $input)
     {
         $driver = $input['driver'] ?? 'kiss';
-        if (!in_array($driver, ['kiss', 'agw'], true)) {
+        if (!in_array($driver, ['kiss', 'agw', 'vara'], true)) {
             return new WP_Error('bad_driver', __('Select a supported radio port driver.', 'cm-fido'));
         }
-        $port = ['mheard' => 1, 'driver' => $driver];
+        $port = ['mheard' => (int) ($driver !== 'vara'), 'driver' => $driver];
+        if ($driver === 'vara') {
+            $input['tcpport'] = $input['vara_tcpport'] ?? $input['tcpport'] ?? '8300';
+            $input = array_replace($input, array_map(
+                static fn(array $field): string => (string) $field[3],
+                array_diff_key(self::numberFields(), array_flip(['portnum', 'tcpport']))
+            ));
+            $input['digiflag'] = '0';
+            $input['unproto'] = '';
+            foreach (['apply_kiss_settings', 'fulldup', 'enable_unproto', 'enable_digipeating', 'beacon_mail'] as $key) {
+                unset($input[$key]);
+            }
+            $call = strtoupper(self::text($input, 'vara_call'));
+            $bandwidth = self::integer($input['vara_bandwidth'] ?? null, 500, 2750);
+            $interlock = self::integer($input['vara_interlock'] ?? null, 1, 255);
+            if (!preg_match('/^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$/D', $call)
+                || !in_array($bandwidth, [500, 2300, 2750], true) || $interlock === null) {
+                return new WP_Error('bad_vara', __('Enter a valid VARA callsign, bandwidth, and radio interlock group.', 'cm-fido'));
+            }
+            $port += ['vara_call' => $call, 'vara_bandwidth' => $bandwidth, 'vara_interlock' => $interlock,
+                'vara_inbound' => self::text($input, 'vara_inbound') === '1' && self::text($input, 'listen_only') !== '1'];
+        }
         foreach (self::numberFields() as $key => [$label, $min, $max, $default, $step]) {
+            $max = $driver === 'vara' && $key === 'tcpport' ? 65534 : $max;
             $value = self::integer($input[$key] ?? null, $min, $max);
             if ($value === null || $value % $step !== 0) {
                 return new WP_Error('bad_number', sprintf(
@@ -159,6 +196,17 @@ final class CM_FIDO_KISS_Port_Settings
         check_admin_referer(self::ACTION);
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The existing port must pass the bounded integer validator.
         $original = self::integer($_POST['original_port'] ?? null, 0, 255);
+        global $wpdb;
+        $lock = 'cm_fido_radio_ports_' . md5($wpdb->options);
+        // Serialize changes to the shared logical port registry.
+        if ((string) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 5)', $lock)) !== '1') {
+            self::redirect(__('Radio port settings are busy. Try saving again.', 'cm-fido'));
+        }
+        register_shutdown_function(static function () use ($wpdb, $lock): void {
+            $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
+        });
+        wp_cache_delete(self::OPTION_NAME, 'options');
+        wp_cache_delete('notoptions', 'options');
         $ports = self::ports();
         $previous = $ports;
         if ($original === null || ($original !== 0 && !isset($ports[$original]))) {
@@ -176,12 +224,13 @@ final class CM_FIDO_KISS_Port_Settings
             $number = $port['portnum'];
             unset($ports[$original]);
             if (isset($ports[$number])) {
-                self::redirect(__('That logical port number is already in use.', 'cm-fido'));
+                self::redirect(__('That logical port number is already in use.', 'cm-fido'), $port, $original);
             }
             foreach ($ports as $existing) {
                 if (($existing['driver'] ?? 'kiss') === $port['driver'] && $existing['host'] === $port['host']
-                    && $existing['tcpport'] === $port['tcpport'] && $existing['channel'] === $port['channel']) {
-                    self::redirect(__('That hostname, TCP port, and channel for this driver already belong to another logical port.', 'cm-fido'));
+                    && (($port['driver'] === 'vara' && abs($existing['tcpport'] - $port['tcpport']) <= 1)
+                        || ($existing['tcpport'] === $port['tcpport'] && $existing['channel'] === $port['channel']))) {
+                    self::redirect(__('That modem endpoint overlaps with another port using this driver.', 'cm-fido'), $port, $original);
                 }
             }
             $ports[$number] = $port;
@@ -193,9 +242,9 @@ final class CM_FIDO_KISS_Port_Settings
         self::redirect();
     }
 
-    private static function redirect(string $error = ''): void
+    private static function redirect(string $error = '', array $draft = [], int $original = 0): void
     {
-        set_transient('cm_fido_kiss_notice_' . get_current_user_id(), ['error' => $error], MINUTE_IN_SECONDS);
+        set_transient('cm_fido_kiss_notice_' . get_current_user_id(), ['error' => $error, 'draft' => $draft, 'original' => $original], MINUTE_IN_SECONDS);
         wp_safe_redirect(admin_url('admin.php?page=' . CM_FIDO_Packet_Mail_Settings::PAGE_SLUG . '#cm-fido-kiss-ports'));
         exit;
     }
@@ -233,6 +282,9 @@ final class CM_FIDO_KISS_Port_Settings
         $ports = self::ports();
         ?>
         <style>
+            #cm-fido-kiss-ports form:not(:has(.cm-fido-radio-driver option[value="vara"]:checked)) .cm-fido-vara-settings,
+            #cm-fido-kiss-ports form:has(.cm-fido-radio-driver option[value="vara"]:checked) .cm-fido-ax25-settings,
+            #cm-fido-kiss-ports form:has(.cm-fido-radio-driver option[value="vara"]:checked) .cm-fido-agw-help,
             #cm-fido-kiss-ports form:has(.cm-fido-radio-driver option[value="agw"]:checked) .cm-fido-kiss-modem-settings,
             #cm-fido-kiss-ports form:has(.cm-fido-radio-driver option[value="kiss"]:checked) .cm-fido-agw-help {
                 display: none;
@@ -248,36 +300,42 @@ final class CM_FIDO_KISS_Port_Settings
             <?php if (is_array($beacon_notice)): ?>
                 <div class="notice inline <?php echo !empty($beacon_notice['error']) ? 'notice-error' : 'notice-success'; ?>"><p><?php echo esc_html($beacon_notice['message']); ?></p></div>
             <?php endif; ?>
-            <p><?php esc_html_e('Configure each KISS or BPQtoAGW channel as a logical Port 3 or higher. The cm-fido-kiss worker loads saved cards when it starts.', 'cm-fido'); ?></p>
+            <p><?php esc_html_e('Configure each KISS, BPQtoAGW, or VARA HF port as a logical Port 3 or higher. Each worker loads its cards at startup.', 'cm-fido'); ?></p>
             <?php
             $status = self::liveStatus();
             foreach ($ports as $port) {
-                self::renderCard($port, false, $status[$port['portnum']] ?? []);
+                $draft = ($notice['original'] ?? null) === $port['portnum'] ? ($notice['draft'] ?? []) : [];
+                self::renderCard($port, false, $status[$port['portnum']] ?? [], $draft);
             }
             for ($next = 3; $next <= 255 && isset($ports[$next]); $next++) {
                 // Select the first unassigned logical port.
             }
             if ($next <= 255) {
-                self::renderCard(['portnum' => $next], true);
+                self::renderCard(['portnum' => $next], true, [], ($notice['original'] ?? null) === 0 ? ($notice['draft'] ?? []) : []);
             }
             ?>
         </section>
         <?php
     }
 
-    private static function renderCard(array $port, bool $new = false, array $status = []): void
+    private static function renderCard(array $port, bool $new = false, array $status = [], array $draft = []): void
     {
         $original = $new ? 0 : (int) $port['portnum'];
         $prefix = 'cm-fido-kiss-' . $original . '-';
+        $port = array_replace($port, $draft);
         $driver = $port['driver'] ?? 'kiss';
-        $driverName = $driver === 'agw' ? __('BPQtoAGW', 'cm-fido') : __('TCP KISS', 'cm-fido');
+        $driverName = match ($driver) {
+            'vara' => __('VARA HF', 'cm-fido'),
+            'agw' => __('BPQtoAGW', 'cm-fido'),
+            default => __('TCP KISS', 'cm-fido'),
+        };
         /* translators: 1: logical port number. 2: radio port driver. */
         $heading = $new ? __('Add radio port', 'cm-fido') : sprintf(__('Port %1$d: %2$s', 'cm-fido'), $original, $driverName);
         if (!$new && $port['id'] !== '') {
             $heading .= ' — ' . $port['id'];
         }
         ?>
-        <details class="postbox">
+        <details class="postbox" <?php if ($draft !== []) { echo 'open'; } ?>>
             <summary class="inside"><?php echo esc_html($heading); ?></summary>
             <form class="inside" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                 <input type="hidden" name="action" value="<?php echo esc_attr(self::ACTION); ?>">
@@ -286,13 +344,14 @@ final class CM_FIDO_KISS_Port_Settings
                 <p><label><input type="checkbox" name="kiss_port[enabled]" value="1" <?php checked(!empty($port['enabled'])); ?>> <?php esc_html_e('Enable this radio port', 'cm-fido'); ?></label></p>
 
                 <p><label><input type="checkbox" name="kiss_port[listen_only]" value="1" <?php checked(!empty($port['listen_only'])); ?>> <?php esc_html_e('Listen only', 'cm-fido'); ?></label></p>
-                <p class="description"><?php esc_html_e('Receive and log AX.25 traffic while suppressing outbound radio frames and modem commands on this channel.', 'cm-fido'); ?></p>
+                <p class="description cm-fido-ax25-settings"><?php esc_html_e('Receive and log AX.25 traffic while suppressing outbound radio frames and modem commands on this channel.', 'cm-fido'); ?></p>
 
                 <h3><?php esc_html_e('Connection', 'cm-fido'); ?></h3>
                 <p><label for="<?php echo esc_attr($prefix . 'driver'); ?>"><?php esc_html_e('Driver', 'cm-fido'); ?></label>
                     <select class="cm-fido-radio-driver" id="<?php echo esc_attr($prefix . 'driver'); ?>" name="kiss_port[driver]">
                         <option value="kiss" <?php selected($driver, 'kiss'); ?>><?php esc_html_e('KISS', 'cm-fido'); ?></option>
                         <option value="agw" <?php selected($driver, 'agw'); ?>><?php esc_html_e('BPQtoAGW (AGWPE TCP)', 'cm-fido'); ?></option>
+                        <option value="vara" <?php selected($driver, 'vara'); ?>><?php esc_html_e('VARA HF', 'cm-fido'); ?></option>
                     </select></p>
                 <p class="description cm-fido-agw-help"><?php esc_html_e('Enter the AGWPE TCP listener and configure modem timing on the AGWPE server.', 'cm-fido'); ?></p>
                 <?php self::renderNumber($prefix, 'portnum', $port); ?>
@@ -300,13 +359,25 @@ final class CM_FIDO_KISS_Port_Settings
                     <input type="text" class="regular-text" id="<?php echo esc_attr($prefix . 'id'); ?>" name="kiss_port[id]" value="<?php echo esc_attr($port['id'] ?? ''); ?>" maxlength="80"></p>
                 <p><label for="<?php echo esc_attr($prefix . 'host'); ?>"><?php esc_html_e('Modem hostname or IP address', 'cm-fido'); ?></label>
                     <input type="text" class="regular-text" id="<?php echo esc_attr($prefix . 'host'); ?>" name="kiss_port[host]" value="<?php echo esc_attr($port['host'] ?? ''); ?>" maxlength="253" required></p>
-                <?php
-                self::renderNumber($prefix, 'tcpport', $port);
-                self::renderNumber($prefix, 'channel', $port);
-                ?>
+                <div class="cm-fido-ax25-settings"><?php self::renderNumber($prefix, 'tcpport', $driver === 'vara' ? [] : $port); ?></div>
+                <div class="cm-fido-vara-settings">
+                    <p><label><?php esc_html_e('Command TCP port', 'cm-fido'); ?> <input type="number" min="1" max="65534" name="kiss_port[vara_tcpport]" value="<?php echo esc_attr((string) ($driver === 'vara' ? $port['tcpport'] : 8300)); ?>"></label></p>
+                    <p><?php esc_html_e('For VARA HF, set the command port (normally 8300). The data port is the next TCP port. Listen only disables RF sessions.', 'cm-fido'); ?></p>
+                    <p><label><?php esc_html_e('Station callsign', 'cm-fido'); ?> <input name="kiss_port[vara_call]" maxlength="9" value="<?php echo esc_attr($port['vara_call'] ?? ''); ?>"></label></p>
+                    <p><label><?php esc_html_e('Bandwidth (Hz)', 'cm-fido'); ?>
+                        <select name="kiss_port[vara_bandwidth]">
+                        <?php foreach ([500, 2300, 2750] as $bandwidth): ?>
+                            <option <?php selected($port['vara_bandwidth'] ?? 2300, $bandwidth); ?>><?php echo esc_html((string) $bandwidth); ?></option>
+                        <?php endforeach; ?>
+                        </select></label></p>
+                    <p><label><?php esc_html_e('Radio interlock group', 'cm-fido'); ?> <input type="number" min="1" max="255" name="kiss_port[vara_interlock]" value="<?php echo esc_attr((string) ($port['vara_interlock'] ?? 1)); ?>"></label></p>
+                    <p><label><input type="checkbox" name="kiss_port[vara_inbound]" value="1" <?php checked(!empty($port['vara_inbound'])); ?>> <?php esc_html_e('Accept inbound node connections', 'cm-fido'); ?></label></p>
+                </div>
                 <?php if (!$new) {
                     self::renderStatus($port, $status);
                 } ?>
+                <div class="cm-fido-ax25-settings">
+                <?php self::renderNumber($prefix, 'channel', $port); ?>
                 <p><strong><?php esc_html_e('MHEARD', 'cm-fido'); ?></strong> <?php esc_html_e('Persistent heard logging is enabled for every radio port.', 'cm-fido'); ?></p>
 
                 <h3><?php esc_html_e('AX.25 link and timing', 'cm-fido'); ?></h3>
@@ -338,6 +409,7 @@ final class CM_FIDO_KISS_Port_Settings
                 <p><label for="<?php echo esc_attr($prefix . 'unproto'); ?>"><?php esc_html_e('UNPROTO destination and path', 'cm-fido'); ?></label>
                     <input type="text" class="regular-text" id="<?php echo esc_attr($prefix . 'unproto'); ?>" name="kiss_port[unproto]" value="<?php echo esc_attr($port['unproto'] ?? ''); ?>" maxlength="89"></p>
 
+                </div>
                 <p>
                     <?php submit_button($new ? __('Add port', 'cm-fido') : __('Save port', 'cm-fido'), 'primary', 'submit', false); ?>
                     <?php if (!$new): ?>
@@ -345,7 +417,7 @@ final class CM_FIDO_KISS_Port_Settings
                     <?php endif; ?>
                 </p>
             </form>
-            <?php if (!$new):
+            <?php if (!$new && $driver !== 'vara'):
                 $choices = CM_FIDO_RF_Beacon::choices($port, $status); ?>
                 <form class="inside" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                     <input type="hidden" name="action" value="cm_fido_rf_beacon">
@@ -377,7 +449,7 @@ final class CM_FIDO_KISS_Port_Settings
             || ($status['host'] ?? '') !== $port['host']
             || ($status['tcpport'] ?? null) !== $port['tcpport'] || ($status['channel'] ?? null) !== $port['channel']
             || ($status['listen_only'] ?? null) !== !empty($port['listen_only']) || empty($port['enabled']))) {
-            echo '<p>' . esc_html__('The worker is still using an earlier configuration for this port. Restart the KISS worker.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('The worker is still using an earlier configuration for this port. Restart the worker for the selected driver.', 'cm-fido') . '</p>';
             return;
         }
         $states = [
@@ -390,6 +462,14 @@ final class CM_FIDO_KISS_Port_Settings
             : ($states[$status['connection_state'] ?? ''] ?? __('No recent worker status', 'cm-fido'));
         ?>
         <p><strong><?php esc_html_e('Connection status', 'cm-fido'); ?></strong> <?php echo esc_html($state); ?></p>
+        <?php if (($port['driver'] ?? '') === 'vara' && isset($status['session_state'])): ?>
+            <p><?php echo esc_html(sprintf(
+                /* translators: 1: session state. 2: peer callsign. 3: bandwidth in Hz. */
+                __('Session: %1$s. Peer: %2$s. Bandwidth: %3$d Hz.', 'cm-fido'),
+                $status['session_state'], $status['peer'] ?: '—', $status['vara_bandwidth']
+            )); ?></p>
+            <?php if (!empty($status['busy'])): ?><p><?php esc_html_e('Radio busy', 'cm-fido'); ?></p><?php endif; ?>
+        <?php endif; ?>
         <?php if (!empty($status['resolved_address'])): ?>
             <p><?php echo esc_html(sprintf(/* translators: Resolved endpoint address. */ __('Resolved address: %s', 'cm-fido'), $status['resolved_address'])); ?></p>
         <?php endif; ?>

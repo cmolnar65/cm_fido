@@ -595,6 +595,26 @@ From a sysop Node terminal, use `BEACON 4` to list enabled types, then
 shows whether the worker queued a frame to the modem, found no eligible
 payload, or could not use the port.
 
+
+### VARA HF terminal port
+
+Run the VARA modem separately on the radio host. Use a private network path to reach both VARA TCP listeners from WordPress. In **Packet Mail → Radio Ports**, add a **VARA HF** card. Pick a free logical port from 3 through 255, enter the modem hostname, command TCP port (usually 8300), station callsign and bandwidth. The data listener is the next TCP port. A disabled card still reserves its logical number.
+
+Leave **Accept inbound node connections** off while verifying the modem connection. **Listen only** disables both inbound and outbound RF sessions on this driver. Keep other software sharing the same radio receive-only for the first RF test. The interlock group coordinates VARA cards inside this worker. It cannot control Dire Wolf, a separate VARA client, or an external PTT controller.
+
+Install `worker/cm-fido-vara.service` on the WordPress host. Set `WP_ROOT`, `WP_SERVER_NAME` and `ExecStart` to match your deployment, as for the KISS worker. For example:
+
+```ini
+[Service]
+Environment=WP_ROOT=/var/www/example.com
+Environment=WP_SERVER_NAME=example.com
+ExecStart=
+ExecStart=/usr/bin/php /var/www/example.com/wp-content/plugins/cm-fido/worker/cm-fido-vara-worker.php
+```
+
+Run `sudo systemctl daemon-reload` and `sudo systemctl start cm-fido-vara.service`. The worker status is available in the radio port card and `PORTS`. Use `CONNECT <port> <callsign>` from an approved linked terminal account. Inbound callers reach the node login when inbound acceptance is enabled. Restart the VARA worker after changing its cards. If converting an active KISS or BPQtoAGW card, restart the KISS worker to release the previous configuration.
+
+
 ## 8. Configure Port 1 BBS forwarding
 
 1. Add the remote node as an enabled Port 1 MAP using its correct callsign and transport. For raw IPv4 use **Raw IP** with the peer address, and verify that IP protocol 93 reaches both ends. **Packet Station → Routes** shows raw IPv4 MAP peers alongside UDP peers.

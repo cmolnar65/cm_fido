@@ -1,0 +1,132 @@
+<?php
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+    exit(1);
+}
+
+function cm_fido_vara_log(string $event, string $detail = ''): void
+{
+    fwrite(STDERR, json_encode(['time' => gmdate('c'), 'event' => $event, 'detail' => $detail]) . "\n");
+}
+
+function cm_fido_vara_station(array $config): array
+{
+    $port = $config['port2'];
+    $call = strtoupper(trim((string) $config['nodecall']));
+    if (!preg_match('/^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$/D', $call)) {
+        throw new RuntimeException('Save a valid NODECALL in Packet Mail Settings.');
+    }
+    $alias = strtoupper(trim((string) $config['nodealias']));
+    return [
+        'node' => preg_match('/^[A-Z0-9]{1,10}$/D', $alias) ? $alias . ':' . $call : $call,
+        'bbs' => explode('-', $call, 2)[0],
+        'welcome' => (string) $config['ctext'],
+        'info' => (string) $config['infomsg'],
+        'port_id' => (string) $port['port_id'],
+        'port1_id' => (string) $config['port1']['port_id'],
+        'status_path' => getenv('CM_FIDO_PORT1_STATUS') ?: '/var/lib/cm-fido-packet/ax25-link-status.json',
+        'mheard' => !empty($config['port1']['mheard']),
+        'port2_mheard' => !empty($port['mheard']),
+        'version' => (string) CM_FIDO_VERSION,
+        'close_on_disconnect' => !empty($port['close_on_disconnect']),
+        'terminal_colors' => (array) ($port['terminal_colors'] ?? []),
+        'ansi_login' => CM_FIDO_Telnet_Login_Screen::configured((array) ($port['ansi_login'] ?? [])),
+    ];
+}
+
+function cm_fido_vara_run(): void
+{
+    $wp = (getenv('WP_ROOT') ?: dirname(__DIR__, 4));
+    $root = realpath($wp);
+    if ($root === false || !is_file($root . '/wp-load.php')) {
+        throw new RuntimeException('Set WP_ROOT to the directory containing wp-load.php.');
+    }
+    $server = (getenv('WP_SERVER_NAME') ?: 'localhost');
+    $_SERVER['SERVER_NAME'] = $_SERVER['HTTP_HOST'] = $server;
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    $_SERVER['REQUEST_URI'] = '/';
+    $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+    $_SERVER['HTTPS'] = 'on';
+    require_once __DIR__ . '/wordpress-bootstrap-guard.php';
+    $finishBootstrap = cm_fido_guard_wordpress_bootstrap();
+    try {
+        require_once $root . '/wp-load.php';
+    } finally {
+        $finishBootstrap();
+    }
+
+    if (!class_exists('CM_FIDO_KISS_Port_Settings')) {
+        throw new RuntimeException('Activate Fido For WordPress before starting the VARA worker.');
+    }
+    require_once __DIR__ . '/class-cm-fido-packet-terminal-session.php';
+    require_once __DIR__ . '/class-cm-fido-packet-terminal-data.php';
+    require_once __DIR__ . '/class-cm-fido-packet-terminal-activity.php';
+    require_once __DIR__ . '/class-cm-fido-packet-terminal-auth.php';
+    require_once __DIR__ . '/class-cm-fido-vara-port.php';
+    $state = CM_FIDO_KISS_Port_Settings::varaStateDirectory();
+    $lock = fopen($state . '/worker.lock', 'c');
+    if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
+        throw new RuntimeException('Could not lock the VARA worker state directory.');
+    }
+    $stop = false;
+    if (function_exists('pcntl_async_signals')) {
+        pcntl_async_signals(true);
+        $handler = static function () use (&$stop): void { $stop = true; };
+        pcntl_signal(SIGTERM, $handler);
+        pcntl_signal(SIGINT, $handler);
+    }
+    $configured = CM_FIDO_KISS_Port_Settings::ports();
+    $system = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
+    $config = array_replace_recursive(CM_FIDO_Packet_Mail_Settings::defaults(),
+        (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []));
+    $ports = [];
+    try {
+        foreach ($configured as $number => $port) {
+            if (($port['driver'] ?? '') === 'vara' && !empty($port['enabled']) && !empty($system['enable_packet_mail'])) {
+                $ports[$number] = new CM_FIDO_VARA_Port($port, cm_fido_vara_station($config),
+                    CM_FIDO_KISS_Port_Settings::varaSocketPath((int) $number));
+            }
+        }
+        $nextStatus = 0;
+        do {
+            $now = microtime(true);
+            foreach ($ports as $number => $port) {
+                $interlocked = false;
+                foreach ($ports as $otherNumber => $other) {
+                    if ($number !== $otherNumber && $port->group() === $other->group() && $other->reservesRadio()) {
+                        $interlocked = true;
+                        break;
+                    }
+                }
+                $port->tick($now, $interlocked);
+            }
+            if ($now >= $nextStatus) {
+                $snapshot = ['updated_at' => gmdate('c'), 'running' => true,
+                    'ports' => array_values(array_map(static fn(CM_FIDO_VARA_Port $port): array => $port->status(), $ports))];
+                $file = $state . '/status.json';
+                if (file_put_contents($file . '.tmp', json_encode($snapshot, JSON_INVALID_UTF8_SUBSTITUTE) . "\n") === false
+                    || !rename($file . '.tmp', $file)) {
+                    throw new RuntimeException('Could not publish VARA status.');
+                }
+                $nextStatus = $now + 1;
+            }
+            usleep(20000);
+        } while (!$stop && $ports !== []);
+    } finally {
+        foreach ($ports as $port) {
+            $port->close();
+        }
+        @unlink($state . '/status.json');
+        fclose($lock);
+    }
+}
+
+try {
+    umask(0027);
+    cm_fido_vara_run();
+} catch (Throwable $error) {
+    cm_fido_vara_log('vara_worker_error', $error->getMessage());
+    exit(1);
+}
