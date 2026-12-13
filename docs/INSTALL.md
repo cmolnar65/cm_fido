@@ -9,13 +9,7 @@ This guide covers installing Fido Packet, starting the Linux workers, and adding
 3. [Install the services you need](#3-install-and-start-the-services-you-need), then [verify the network paths and worker logs](#4-open-the-required-network-paths-and-verify).
 4. Add optional services as needed. See [Packet Chat](#6-set-up-packet-chat), [doors](#terminal-door-catalog), [KISS radio ports](#7-configure-kiss-ports), [FBB forwarding](#8-configure-port-1-bbs-forwarding), [APRS](#aprs), and [mail and news services](#mail-and-news-services).
 
-For an existing installation, see [upgrading](#upgrading-from-the-cm_fido-plugin-directory) and the [restart checklist](#5-restart-services-after-configuration-changes). For an amateur radio station without FidoNet, follow the [packet-only setup](#packet-only-installation).
-
-## Upgrading from the `cm_fido` plugin directory
-
-WordPress identifies the old and new folders as separate plugin installations. Back up the site and note which Fido services are running. Stop those services, deactivate the old plugin in WordPress, and move its folder outside the WordPress plugins directory. Use deactivation for this migration. The plugin folders are `cm_fido` for the old package and `cm-fido` for the new one.
-
-Upload and activate `cm-fido.zip`. Keep the existing WordPress database and private worker state directories. Update paths in the installed systemd units and any drop-ins, using `sudo SYSTEMD_EDITOR=vi systemctl edit --full <unit>` for a unit or editing its existing drop-in with `vi`. Reload systemd with `sudo systemctl daemon-reload`, then restart the services that were running before the upgrade.
+When deploying updated plugin files, see the [restart checklist](#5-restart-services-after-configuration-changes). For an amateur radio station without FidoNet, follow the [packet-only setup](#packet-only-installation).
 
 ## Packet-only installation
 
