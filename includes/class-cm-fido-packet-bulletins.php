@@ -18,7 +18,7 @@ final class CM_FIDO_Packet_Bulletins
 {
     private const DB_VERSION = '10';
     private const DB_VERSION_OPTION = 'cm_fido_packet_mail_db_version';
-    private const ROUTE_VERSION = '2';
+    private const ROUTE_VERSION = '3';
     private const ROUTE_VERSION_OPTION = 'cm_fido_packet_bulletin_route_version';
     private const PAGE_SIZE = 50;
     private const LIST_DATE = 'COALESCE(b.message_date_utc,b.received_at)';
@@ -944,8 +944,8 @@ final class CM_FIDO_Packet_Bulletins
     public static function register_routes(): void
     {
         add_rewrite_rule('^cm-fido/packet/bulletins/([^/]+)/([0-9]+)/?$', 'index.php?cm_fido_route=packet-bulletin-message&cm_fido_bulletin_area=$matches[1]&cm_fido_bulletin_number=$matches[2]', 'top');
-        add_rewrite_rule('^cm-fido/packet/bulletins/([^/]+)/?$', 'index.php?cm_fido_route=packet-bulletin-area&cm_fido_bulletin_area=$matches[1]', 'top');
         add_rewrite_rule('^cm-fido/packet/bulletins/compose/?$', 'index.php?cm_fido_route=packet-bulletin-compose', 'top');
+        add_rewrite_rule('^cm-fido/packet/bulletins/([^/]+)/?$', 'index.php?cm_fido_route=packet-bulletin-area&cm_fido_bulletin_area=$matches[1]', 'top');
         add_rewrite_rule('^cm-fido/packet/bulletins/?$', 'index.php?cm_fido_route=packet-bulletins', 'top');
     }
 
