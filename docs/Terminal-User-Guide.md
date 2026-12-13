@@ -7,7 +7,7 @@ Use this guide when connected to a Fido For WordPress station. Type commands at 
 | Transport | How to connect |
 | --- | --- |
 | Web Terminal | Sign in to WordPress with an approved linked packet profile. Choose **Terminal** on the BBS home to open a new tab. Enter commands at the local node prompt and use **Disconnect**, `BYE`, or close the tab when finished. |
-| Telnet | Use the host and TCPPORT supplied by the station operator. Sign in with your imported packet callsign or approved linked WordPress username. Use the packet password or linked WordPress password, where configured. |
+| Telnet | Use the host and TCPPORT supplied by the station operator. Sign in with an imported packet callsign, an approved linked WordPress username, or a terminal account username. Use the password for that account. |
 | SSH | Use the host, SSH port, and key supplied by the operator. A mapped key opens the linked packet account. An unmapped key opens the guest menu. |
 | Interactive AX/IP | Connect to the station callsign using your packet client. Follow the station's login prompts when offered. |
 | BPQTermTCP | Use the station's FBBPORT in BPQTermTCP or QtTermTCP and sign in with your packet credentials. Use the client's Monitor menu for the Port 1 trace. |
@@ -32,13 +32,13 @@ Detected ANSI terminals open the Node, Packet BBS, and FidoNet menus automatical
 
 FidoNet opens in **NetMail**. Use a menu number or move the highlight with Up and Down and press Enter. In **Bulletin areas** and **Echomail areas**, use Up, Down, Page Up, and Page Down, then press Enter to select an area. Area lists show one name with Unread and Total counts when space permits. Narrow screens show an unread marker. Longer area lists provide a **Next page of areas** choice. Use `L` to list messages in the selected area. Typed commands such as `AREA tag` and `R n` still work. In the web terminal, leave the command field empty to use the navigation keys and press Enter after typing a menu number.
 
-Approved linked WordPress sysops see a **Sysop** entry on the Node, Packet BBS, and FidoNet menus. Chat uses `/SYSOP` for its maintenance commands.
-
 In menu mode, **List messages** opens the ANSI reader for NetMail, Packet Bulletins, Personal Mail, or the selected Echomail area. Use arrows or Page Up/Page Down to select a row, Enter to read it, and Esc to return to the same row. An asterisk marks unread mail. Lists open in All messages mode. Use `U` to switch between All messages and Unread only and enter `L` to refresh the current filter. The list keeps its order and membership while you read. Older rows load as you move down.
 
 Inside a message, use Up and Down to scroll one line, Page Up and Page Down to scroll a page, and Space to page down in an ANSI terminal client. Use Left or `P` for the previous message, Right or `N` for the next message, and `H` to toggle stored transport headers. `R` opens the existing reply editor when you have permission. The browser command field accepts these letter shortcuts followed by Enter. Plain profiles and command-only sessions keep their existing mail commands.
 
-If the sysop enables a door, approved Telnet and SSH callers
+### Doors
+
+If the station enables a door, approved Telnet and SSH callers
 can choose **Doors** from the Node menu or enter `DOORS`. In text mode,
 `LIST` or `L` lists games, and entering the game number launches it.
 In ANSI menu mode, use the arrow keys and Enter, or enter `PLAY` followed by
@@ -46,12 +46,14 @@ the game number. Doors appear only for their configured terminal modes. The game
 terminal display mode. Fido echoes typing at recognized Usurper prompts,
 including the English character-name and menu-choice prompts. Passwords
 and unrecognized prompts keep input hidden. Quit from inside the game to return to Doors, then
-choose **Return to node** or enter `NODE`.
+choose **Return to node** or enter `NODE` or `BACK`. Use `BYE`, `QUIT`, or `Q` at the Doors prompt to log off. The browser terminal currently has no door launcher.
 
 In **Tic-Tac-Toe**, press **1** to play the computer or **2** to wait for
 another caller. During a game, press **1–9** to choose a square, **M** to return
 to the game menu, or **Q** to quit to Doors. ANSI callers get a colored board.
 Plain-text callers use the same numbered squares on an ASCII board.
+
+### Chat display
 
 ANSI Chat shows the active topic above a scrolling transcript, with colored callsigns and a separate `CHAT>` input line. Incoming messages leave your unfinished line intact. Use `/C` to toggle callsign colors and `/B` to return to the Node menu. The **Plain ASCII** profile uses the original Chat layout.
 
@@ -100,10 +102,17 @@ Use `?` or `HELP` for help in the current menu. In BBS, `AREA -` returns to pack
 | `MON OFF`, `MON 0` | Stop the text monitor. |
 | `CONNECT [port] callsign-or-alias` | With no port, use Port 1 and its callsign or alias lookup. Specify an enabled transmit-capable KISS port and an exact callsign for a direct AX.25 connection. `C`, `CON`, and `NC` use the same handler. Use `/DISCONNECT` to cancel or return. |
 | `UNPROTO port [destination[,digipeaters]]` | Send unconnected UI frames on a KISS port where UNPROTO transmission is enabled. |
+| `CONNECT CMS` | Open the configured Winlink CMS gateway from an authenticated Telnet session with a callsign. |
+| `STATUS` | Show whether your terminal account application is pending or approved. |
+| `DOORS` | Open the door catalog on Telnet or SSH when doors are enabled and your account is approved. |
+| `DISPLAY [ASCII\|CP437\|UTF8]` | Show or set your terminal display mode. |
+| `MENU`, `MENU OFF` | Open the ANSI menu or switch to typed commands. |
 | `BBS` | Enter packet personal mail and bulletins. |
 | `CHAT [topic]` | Join Packet Chat after signing in. With no topic, start in General. |
 | `FIDO` | Enter FidoNet private netmail and echomail. A guest is prompted to sign in. |
 | `BYE`, `QUIT`, `B`, `Q` | End the local session. |
+
+For Winlink over AX.25, use the station’s configured RMS application callsign from an authorized MAP peer. See the [Winlink user guide](Winlink-User-and-Sysop-Guide.md#system-gateway-and-ax25-rms).
 
 An approved linked WordPress packet profile is required for `NODES`, `LINKS`, `ROUTES`, `STATS`, `MHEARD`, `MHU`, `MON`, and `CONNECT`. The link and route displays depend on the current Port 1 status. The text monitor shows frame headers and lengths. Mail and terminal payloads are excluded.
 
@@ -128,7 +137,6 @@ At the `CHAT>` prompt, type a message and press Enter to send it to the current 
 | `/P`, `/LINKS` | Show Chat peers, direction, transport, handshake stage, and last failure. |
 | `/K` | Show known remote Chat nodes and the peer serving each node. |
 | `/N [name]` / `/Q [QTH]` | Show or set your Chat name and QTH. The name is a single word. Linked peers receive these fields with your Chat presence. |
-| `/F` | Sysop only. Retry idle outbound Chat links on enabled, running MAPs. |
 | `/T [topic]` | List active topics or join the named topic. |
 | `/S CALL text`, `/MSG CALL text` | Send a direct message to an online callsign. |
 | `/History minutes` | Show up to 150 recent messages for the last 1–60 minutes. |
@@ -150,7 +158,7 @@ Enter `BBS` from the node prompt. A new session starts in personal mail. Packet 
 | Command | What it does |
 | --- | --- |
 | `?`, `HELP` | Show BBS help. Some BPQ-style entries are listed as pending. |
-| `AREAS` | List enabled bulletin area tags. |
+| `AREAS`, `AREAS MORE` | List enabled bulletin area tags. In ANSI menu mode, use `AREAS MORE` for the next page. |
 | `AREA` | Show the selected bulletin area or personal-mail context. |
 | `AREA tag` | Select an enabled bulletin area. |
 | `AREA -` | Return to personal mail. |
@@ -168,13 +176,15 @@ Enter `BBS` from the node prompt. A new session starts in personal mail. Packet 
 | `K n` / `KM` | Hide one message or all read messages from your own Packet Personal Mail inbox. Select `AREA -` first. |
 | `N [name]`, `Q [location]`, `ZIP [postal code]` | View or update your linked Packet profile. `NAME` and `QTH` are accepted aliases. |
 | `HOMEBBS` | Show your profile's Home BBS. Change it in WordPress. |
+| `CMSPASS` | Show where to set your Winlink credential. Enter or update it in your WordPress Packet profile. |
+| `POLLRMS` | Show whether Winlink polling is enabled for your callsign and the last result, if available. This command displays status. |
 | `INFO` | Show station information. |
 | `A` | Clear pending BBS output. |
 | `X` | Toggle expert mode for this session. |
 | `NODE` | Return to the node prompt. |
 | `B`, `BYE`, `QUIT` | Log off. |
 
-Sending personal mail requires **Permit Email**. Posting bulletins requires **Allow Sending Bulls**, an enabled area, and bulletin posting enabled in Packet Mail settings. `CMSPASS` and `POLLRMS` report that CMS and RMS support are deferred.
+Sending personal mail requires **Permit Email**. Posting bulletins requires **Allow Sending Bulls**, an enabled area, and bulletin posting enabled in Packet Mail settings. Terminal-native BBS accounts use `SP SYSOP` for local correspondence and `LP` and `RP n` to read replies.
 
 ## FIDO — FidoNet netmail and echomail
 
@@ -209,17 +219,26 @@ The draft body accepts UTF-8 and is limited to 16,000 bytes. If delivery status 
 
 ## Sysop commands
 
-These commands require an account with WordPress administrator access. The BBS and Node maintenance commands also require an approved linked packet profile.
+Use an approved linked WordPress packet profile with the `manage_options` capability for terminal sysop access. In ANSI mode, choose **Sysop** from the Node, Packet BBS, or FidoNet menu, or enter `SYSOP MENU`. Enter `SYSOP HELP` in those contexts for the corresponding command list.
 
 | Menu | Command | What it does |
 | --- | --- | --- |
 | BBS | `FWD HELP` | Show live forwarding controls. `FWD` lists partners and `FWD call` shows one partner’s settings. |
-| BBS | `EU callsign [+FLAG -FLAG]`, `EDITUSER` | View or edit supported packet profile flags for an approved linked user. Example `EU N0ABC +EMAIL -HOLD`. WordPress administrator access controls terminal sysop permissions. |
+| BBS | `EU callsign [+FLAG -FLAG]`, `EDITUSER callsign [+FLAG -FLAG]` | View or edit supported flags for an approved linked packet user. For example, `EU N0ABC +EMAIL -HOLD`. The `SYSOP` flag is a packet profile flag. Terminal sysop access uses the linked WordPress account’s capability. |
 | FIDO | `QUEUE`, `QUEUE MORE` | Show queued or undelivered netmail by ID, destination, status, age, and last error when available. Use `QUEUE MORE` for the next page. The view provides delivery metadata. |
 | FIDO | `ALL` | Open all locally stored netmail, including unassigned messages. |
 | FIDO | `MB login`, `MB #id`, `MB @callsign` | Open a selected WordPress or approved packet mailbox. For example, `MB alice`, `MB #42`, or `MB @N0ABC`. |
 
 In either sysop mailbox view, use `L` to list the next 20 messages and `R n` to read a message. These views are read-only. `NETMAIL` returns to your own inbox.
+
+Supported `EU` flags include `BBS`, `PMS`, `EXPERT`, `EMAIL`, `BULLETINS`, `HOLD`, `EXC`, `RMS`, and `SYSOP`. The aliases `EXP`, `PERSONAL`, and `EXCLUDED` are also accepted.
+
+### Chat maintenance
+
+| Command | What it does |
+| --- | --- |
+| `/SYSOP` | Show Chat maintenance help from the `CHAT>` prompt. |
+| `/F` | Retry eligible idle outbound BPQ Chat links on enabled, running MAPs. Use `/P` to view peer status and `/K` to view known Chat nodes. |
 
 ### Live forwarding
 
@@ -246,14 +265,14 @@ Check **Packet BBS Forwarding** for the resulting session and transfer status.
 | `IMPORT filename` | Import BPQ `SB` bulletins into existing enabled areas. The import preserves the BID and bypasses duplicate BIDs. Archive imports are local and do not forward automatically. |
 | `REROUTEMSGS` | Re-evaluate the pending packet outbox and bulletin delivery routes. |
 | `SETNEXTMESSAGENUMBER [area] number` | Advance an enabled area's next bulletin number. Omitting the area uses the selected `AREA`. |
-| `SHOWRMSPOLL` | Show imported approved users flagged for Poll RMS. CMS polling remains inactive. |
+| `SHOWRMSPOLL` | List imported accounts flagged for Poll RMS. For your own configured Winlink polling status, use `POLLRMS` in the BBS. |
 | `UH ALL` / `UH id [id ...]` | Release held outbound messages or partner deliveries by outgoing queue ID. An explicit FBB refusal (`FS R` or `FS E`) places the affected delivery on hold. |
 
 Archive filenames are resolved within the sysop exchange directory, which defaults to `/var/lib/cm-fido-packet/exchange`. Use regular files of up to 1 MiB. `EXPORT` refuses an existing filename. `IMPORT` accepts up to 50 bulletins per file.
 
 ### Node maintenance
 
-Enter `SYSOP` from the Node prompt for syntax. Use `SYSOP STATUS` to see the most recent queued Port 1 operation's result.
+Enter `SYSOP` from the Node prompt for syntax. Use `SYSOP STATUS` to see whether a Port 1 action is pending or to view its latest result.
 
 At the node prompt, an authorized sysop can enter `RESTART AXIP` to restart Port 1 and reload saved MAPs. See the [installation guide](INSTALL.md#restart-the-axip-worker-from-the-terminal).
 
@@ -261,7 +280,7 @@ At the node prompt, an authorized sysop can enter `RESTART AXIP` to restart Port
 | --- | --- |
 | `MHEARD port CLEAR` | Clear the terminal heard list for an enabled port. Historical logs remain available. |
 | `LINKS RESET` | Ask Port 1 to disconnect idle MAP links. Active forwarding, terminal sessions, and pending AX.25 transmissions are skipped. |
-| `NODES ADD [alias:]call quality neighbour 1` | Add a live NET/ROM node via an enabled Port 1 MAP neighbour. |
+| `NODES ADD [alias:]call quality neighbour 1` | Add a live NET/ROM node via an enabled Port 1 MAP neighbour. Supply a quality from 1 to 255. |
 | `NODES DEL call` | Remove a live node. Later advertisements can teach the route again. |
 | `ROUTES call 1 quality` | Override the live quality of a Port 1 MAP neighbour. Quality 0 suppresses its learned candidates. |
 | `POLLNODES 1` | Send a NET/ROM NODES poll to active Port 1 MAPs with broadcast enabled. |
