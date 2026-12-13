@@ -1782,18 +1782,10 @@ final class CM_FIDO_Messages
         $fresh = is_array($snapshot) && (int) ($snapshot['schema_version'] ?? 0) >= 6 && $updated !== false && (time() - $updated) <= 45;
         $runtime_peers = $fresh && is_array($snapshot['peers'] ?? null) ? $snapshot['peers'] : [];
         $runtime_port = $fresh ? (string) max(1, (int) ($snapshot['port'] ?? 1)) : 'N/A';
-        $format_metric = static function ($value): string {
-            if ($value === null || $value === '') {
-                return '<span title="' . esc_attr__('Not available in the current packet engine.', 'cm-fido') . '">N/A</span>';
-            }
-            return esc_html((string) $value);
-        };
-        $format_rtt = static function ($value) use ($format_metric): string {
-            if ($value === null || $value === '') {
-                return $format_metric(null);
-            }
-            return esc_html((string) max(0, (int) $value * 10) . ' ms');
-        };
+        $format_metric = static fn($value): string => $value === null || $value === '' ? 'N/A' : (string) $value;
+        $format_rtt = static fn($value): string => $value === null || $value === ''
+            ? 'N/A'
+            : (string) max(0, (int) $value * 10) . ' ms';
 
         echo '<main class="cm-fido-packet-home cm-fido-packet-routes">';
         echo '<header class="cm-fido-packet-route-heading"><a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">← ' . esc_html__('Packet station', 'cm-fido') . '</a><p class="cm-fido-packet-section-label">' . esc_html__('Amateur radio · AX.25 / NET/ROM', 'cm-fido') . '</p><h1>' . esc_html__('Packet routes', 'cm-fido') . '</h1><p>' . esc_html__('Live status for enabled UDP and Raw IP MAP peers, including route quality learned from NET/ROM NODES broadcasts. Node-Node is shown only after a NET/ROM PID 0xCF I-frame is accepted on the connected link.', 'cm-fido') . '</p></header>';
