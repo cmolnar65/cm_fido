@@ -1344,6 +1344,18 @@
     color: #50687a;
     line-height: 1.6;
 }
+.cm-fido-packet-pages.cm-fido-kiss-observations {
+    flex-direction: column;
+    align-items: stretch;
+}
+.cm-fido-kiss-observations .cm-fido-packet-route-table {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.cm-fido-kiss-observations pre {
+    margin: 0;
+    overflow-x: auto;
+}
 .cm-fido-packet-route-table-wrap {
     overflow-x: auto;
     border: 1px solid #d6e6ec;

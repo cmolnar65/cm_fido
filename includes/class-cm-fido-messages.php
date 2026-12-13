@@ -2053,7 +2053,7 @@ final class CM_FIDO_Messages
         $snapshot = $running === [] ? null : CM_FIDO_KISS_Port_Status::monitorSnapshot(CM_FIDO_KISS_Port_Status::monitorPath($number));
         $events = array_slice($snapshot['events'] ?? [], -30);
         ?>
-        <section class="cm-fido-packet-pages">
+        <section class="cm-fido-packet-pages cm-fido-kiss-observations">
             <h2><?php echo esc_html(sprintf(/* translators: Packet port number. */ __('Port %d heard stations', 'cm-fido'), $number)); ?></h2>
             <?php if ($heard === []): ?>
                 <p><?php esc_html_e('No recent stations heard.', 'cm-fido'); ?></p>
