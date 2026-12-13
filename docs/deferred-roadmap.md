@@ -26,7 +26,7 @@ Database housekeeping and file retention are implemented. Production verificatio
 
 ## APRS and Internet mail verification
 
-- **APRS iGate:** Verify APRS-IS receive-only operation before testing each gateway direction with live RF. Verify addressing, loop prevention, and mixed packet/APRS reception on writable and listen-only KISS ports. Associated position gating and configurable downlink paths remain deferred.
+- **APRS iGate:** Verification of the current gateway is complete. Associated position gating and configurable downlink paths remain deferred enhancements.
 - **Mail For:** Verify RF reverse pickup from a KISS-port beacon and confirm that APRS new-mail notices remain independent of BPQ Mail For polling.
 - **POP3S and SMTP:** Verify live TLS authentication, retrieval and deletion with a client, and submission through the packet outbox.
 - **Upstream ISP mail:** Verify POP3S import twice against a dedicated provider mailbox, then test authenticated SMTP delivery and its status. Shared inbound mailbox routing and broader attachment support remain open.
