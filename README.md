@@ -2,6 +2,8 @@
 
 WordPress plugin and host-side workers for FidoNet netmail and echomail, amateur radio packet mail, terminal access, and chat.
 
+See [Features and Functionality](docs/Features-and-Functionality.md) for what the plugin provides.
+
 Start with [INSTALL](docs/INSTALL.md) for setup and services, and use the [Terminal User Guide](docs/Terminal-User-Guide.md) for operator commands.
 
 ## Current scope
@@ -12,7 +14,7 @@ Start with [INSTALL](docs/INSTALL.md) for setup and services, and use the [Termi
 - Forms local BinkP identity values and echomail origin metadata.
 - Includes a host-side BinkP service in `worker/` that receives and validates inbound Type-2/Type-2+ `.pkt` files, imports eligible private netmail, tosses authenticated echomail into configured local areas, and offers queued netmail when a peer polls.
 - Includes an IPv4-only BinkP client for queued outbound private netmail, plus an administrator action to poll an exact active nodelist node and retrieve offered packets.
-- Installs separate packet-mail storage tables for bulletin areas, per-area bulletin numbers, a global BID namespace, quarantine, duplicate/source audit events, and private deferred Personal/NTS messages. The AX/IP worker negotiates B1/B2 FBB on connected-mode links, validates binary block checksums and B1 CRCs, decodes LZHUF payloads, and validates B2 envelopes. Completed bulletins are tossed into numbered areas, with invalid bulletins quarantined and missing-BID bulletins kept out of area creation. Logged-in users can browse bulletin areas and messages; administrators can review quarantined bulletins under **CM-FidoPacket → Packet Bulletin Quarantine**. Packet Personal Mail is available through its private mailbox. NTS handling and automatic onward forwarding of received bulletins are deferred; see [Deferred and temporarily skipped work](docs/deferred-roadmap.md).
+- Installs separate packet-mail storage tables for bulletin areas, per-area bulletin numbers, a global BID namespace, quarantine, duplicate/source audit events, and private deferred Personal/NTS messages. The AX/IP worker negotiates B1/B2 FBB on connected-mode links, validates binary block checksums and B1 CRCs, decodes LZHUF payloads, and validates B2 envelopes. Completed bulletins are tossed into numbered areas, with invalid bulletins quarantined and missing-BID bulletins kept out of area creation. Logged-in users can browse bulletin areas and messages; administrators can review quarantined bulletins under **CM-FidoPacket → Packet Bulletin Quarantine**. Packet Personal Mail is available through its private mailbox. NTS handling and onward forwarding of received bulletins are available. See the [deferred roadmap](docs/deferred-roadmap.md) for pending live interoperability checks.
 - Stages packet files in a configurable directory outside the web root and records redacted session and packet metadata in a private JSON Lines log. Linux Syslog summaries are enabled by default when PHP syslog support is available.
 - Includes the plugin icon at `assets/cm-fido-icon.png`.
 

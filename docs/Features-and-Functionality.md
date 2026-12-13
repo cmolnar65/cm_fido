@@ -1,0 +1,74 @@
+# Features and Functionality
+
+Fido Packet adds a bulletin board system (BBS), amateur radio packet networking, and FidoNet mail to WordPress. Sysops can enable the services they need, including a packet-only setup. Radio and network services use host-side workers.
+
+## WordPress BBS and user accounts
+
+- BBS home page with links to mail, bulletin areas, chat, APRS, and the browser terminal as enabled.
+- WordPress-linked packet profiles with callsign requests and sysop approval.
+- Packet-only accounts and first-time terminal account applications.
+- LinBPQ user and forwarding configuration imports.
+
+## Terminal access and doors
+
+- Telnet with ANSI or plain-text display, optional SSH access, and a browser terminal for approved linked users.
+- Interactive AX.25 terminal sessions on configured packet ports, with BBS, chat, and FidoNet menus where enabled.
+- BPQTermTCP monitoring and terminal commands for node status, routes, heard stations, mail, and sysop operations.
+- Configurable door catalog for supported terminal sessions, with ANSI or text modes, encoding, time limits, private per-door state, and standard-I/O launchers with DOOR32.SYS support.
+- Bundled Tic-Tac-Toe with solo play and caller-to-caller matches. Sysops can install compatible external doors separately.
+
+## Packet networking and chat
+
+- AX.25 over raw IPv4 or UDP, with configurable MAP peers and live link status.
+- NET/ROM node discovery, route exchange, circuit connections, and optional transit.
+- TCP KISS modem ports with per-port link settings, listen-only operation, and optional digipeating and UNPROTO.
+- Packet station pages for nodes, routes, KISS status, recent frame headers, and MHEARD history by port and date.
+- Web and terminal Packet Chat with topics, online users, and direct messages. Optional links to multiple BPQ Chat peers.
+- Optional station reporting to Packet Nodes and the BPQ Chat Map service.
+
+## Packet mail, bulletins, and NTS
+
+- Private Packet Personal Mail with inbox, composer, reply and forwarding, sent items, and delivery status.
+- Packet bulletin areas with numbered messages, posting permissions, unread counts and filters, Mark All Read, and reader navigation.
+- Classic FBB and B1/B2 mailbox forwarding on supported packet links, with per-partner routing, forwarding scripts, MBL, scheduled reverse polls, and live sysop controls.
+- Bulletin forwarding to matching partners with independent delivery status per feed and routing-history loop prevention.
+- BID duplicate detection, quarantine and import review, and terminal import and export of BPQ-format bulletin archives.
+- BPQ Mail For beacons and beacon-triggered reverse pickup on configured ports.
+- Packet White Pages lookup, learning from received updates, per-partner publication, and onward forwarding of directed updates.
+- Private NTS radiogram origination, operator review, relay, local delivery and disposition, service-message tracking, and deadline alerts.
+- Packet Personal Mail rules with a preview before enabling them.
+- Legacy bulletin shortcode compatibility with CSV mapping of old article numbers to BIDs.
+
+## FidoNet netmail and echomail
+
+- Local FTN addresses and aliases, recipient mappings, and a searchable nodelist with scheduled updates.
+- BinkP listener and outbound client with peer authentication, manual and scheduled polls, Zone Mail Hour support, and configurable session file limits.
+- Inbound Type-2 and Type-2+ packets and supported ZIP echomail bundles, with private staging, validation, duplicate detection, and quarantine.
+- Private netmail inbox and composer with replies, forwarding, sent and queued status, and configurable outbound routes.
+- Echomail area directory, subscriptions, threaded reading, unread tracking, local posting, moderation, and outbound delivery to configured uplinks.
+- AreaFix requests and terminal access to FidoNet mail.
+
+## APRS
+
+- APRS reception on configured packet ports, with station sightings, positions, weather, and recent packets.
+- Interactive map with APRS symbols, receive-port colors, and station and weather details.
+- Configurable position and weather beacons, including background APRS-IS transmission and local station display on the map.
+- APRS messaging with acknowledgments, retries, and optional APRS notifications for new Packet Personal Mail.
+- APRS-IS client with server filters and an IPv4-only option. Configurable iGate operation on eligible RF ports.
+
+## NNTP, Internet mail, and Winlink
+
+- NNTP access to Packet bulletins and FidoNet echomail, with optional TLS, approved areas, and per-area posting or read-only controls.
+- POP3S access to Packet Personal Mail and authenticated SMTP submission.
+- Optional upstream ISP mail collection over POP3S and delivery over SMTP for configured gateways and authorized users.
+- Per-account Winlink polling, mailbox and attachment access, outbound B2F, and opt-in Packet Personal Mail redirection.
+- Optional Winlink CMS gateway over Telnet or verified AX.25 links, with external RMS Relay fallback and outbound Relay SYNC.
+
+## Sysop tools and maintenance
+
+- WordPress administration for station identity, users, ports, peers, routes, mail areas, and service settings.
+- Live Packet and FidoNet reports, daily history, queue status, session logs, and per-peer forwarding diagnostics.
+- Configurable retention for stored mail, queues, logs, and spool files, with housekeeping preview and optional non-delivery notices.
+- Linux systemd service definitions and helper scripts, with optional authorized AX/IP restart from the terminal.
+
+See the [Installation Guide](INSTALL.md) for service requirements and configuration, the [Terminal User Guide](Terminal-User-Guide.md) for commands, and the [Deferred Roadmap](deferred-roadmap.md) for pending live interoperability checks.
