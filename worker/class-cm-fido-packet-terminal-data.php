@@ -17,10 +17,19 @@ final class CM_FIDO_Packet_Terminal_Data
         return CM_FIDO_Packet_Users::terminal_profile($user) !== null && user_can($user, 'manage_options');
     }
 
+    public static function workerStatus(int $user): string
+    {
+        if (!self::isSysop($user)) {
+            return 'Sysop access required.';
+        }
+        require_once dirname(__DIR__) . '/includes/class-cm-fido-worker-status.php';
+        return CM_FIDO_Worker_Status::terminal_status();
+    }
+
     public static function sysopHelp(): string
     {
         return "Sysop commands:\nFWD HELP - Forwarding controls\nEU callsign [+FLAG -FLAG] - View or edit packet user flags\n"
-            . "DOHOUSEKEEPING - Run enabled retention policies\nEXPORT number file - Export a bulletin in the selected AREA\nIMPORT file - Import a bulletin file\nREROUTEMSGS - Run a route refresh\nSETNEXTMESSAGENUMBER [area] number - Advance the area counter\nSHOWRMSPOLL - List imported RMS polling flags\nUH ALL or UH queue-ids - Release holds";
+            . "DOHOUSEKEEPING - Run enabled retention policies\nEXPORT number file - Export a bulletin in the selected AREA\nIMPORT file - Import a bulletin file\nREROUTEMSGS - Run a route refresh\nSETNEXTMESSAGENUMBER [area] number - Advance the area counter\nSHOWRMSPOLL - List imported RMS polling flags\nSYSOP WORKERS - Worker, timer, and host status\nUH ALL or UH queue-ids - Release holds";
     }
 
     public static function sysop(int $user, string $command, string $argument, string $area = ''): ?string
@@ -302,8 +311,15 @@ final class CM_FIDO_Packet_Terminal_Data
                 return 'Use ' . $command . ' message-number. Bulletin numbers refer to the selected AREA.';
             }
             $message = self::message($user, $selected, (int) $argument, $caller);
-            return $message ? 'From: ' . $message['from'] . "\nSubject: " . $message['subject']
-                . "\n\n" . substr($message['body'], 0, 16000) : 'Message unavailable in this mailbox or area.';
+            if (!$message) {
+                return 'Message unavailable in this mailbox or area.';
+            }
+            $hint = $selected !== '' && $caller === 0
+                && !empty(CM_FIDO_Packet_Users::terminal_profile($user)->permit_email)
+                && CM_FIDO_Packet_Bulletins::reply_callsign($message['from']) !== ''
+                ? "\n\nREPLY " . $argument . ' - Reply privately to the sender' : '';
+            return 'From: ' . $message['from'] . "\nSubject: " . $message['subject']
+                . "\n\n" . substr($message['body'], 0, 16000) . $hint;
         }
 
         $first = 1;
@@ -351,6 +367,9 @@ final class CM_FIDO_Packet_Terminal_Data
         $profile = CM_FIDO_Packet_Users::terminal_profile($user);
         if (!$profile) {
             return 'Sign in as an approved linked packet user.';
+        }
+        if ($command === 'REPLY') {
+            return self::bulletinReply($profile, $argument, $area);
         }
         $selected = in_array($command, ['SP', 'SRP'], true) ? '' : $area;
         if ($command === 'SB' && $selected === '') {
@@ -411,6 +430,24 @@ final class CM_FIDO_Packet_Terminal_Data
         }
         [$draft['recipient'], $draft['route']] = $address;
         return $draft;
+    }
+
+    private static function bulletinReply(object $profile, string $argument, string $area)
+    {
+        if (empty($profile->permit_email)) {
+            return 'Your packet profile cannot send personal mail.';
+        }
+        if ($area === '' || !preg_match('/^([1-9][0-9]{0,9})(?: +@([^\s@]{1,128}))?$/D', $argument, $match)) {
+            return 'Select a bulletin area, then use REPLY message-number [@route].';
+        }
+        $reply = CM_FIDO_Packet_Bulletins::personal_reply_fields($area, (int) $match[1]);
+        if ($reply === null) {
+            return 'The bulletin or its sender is unavailable for reply.';
+        }
+        return [
+            'area' => '', 'recipient' => $reply['recipient'], 'route' => strtoupper($match[2] ?? ''),
+            'subject' => $reply['subject'], 'body' => '', 'stage' => 'body',
+        ];
     }
 
     public static function personalAddress(int $user, string $input): ?array

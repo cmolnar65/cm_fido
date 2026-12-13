@@ -18,12 +18,73 @@ final class CM_FIDO_Worker_Status
 
         echo '<div class="wrap"><h1>' . esc_html__('Worker Status', 'cm-fido') . '</h1>';
         self::render_host();
-        $units = self::units();
-        if ($units === null) {
+        $status = self::worker_rows();
+        if ($status === null) {
             echo '<p>' . esc_html__('Local systemd status is unavailable to WordPress.', 'cm-fido') . '</p></div>';
             return;
         }
+        [$services, $timers, $timer_details] = $status;
 
+        $state_headers = [__('Unit file state', 'cm-fido'), __('State', 'cm-fido'), __('Substate', 'cm-fido')];
+        echo '<h2>' . esc_html__('Services', 'cm-fido') . '</h2><p>'
+            . esc_html__('The restart count covers automatic restarts managed by systemd. A oneshot service can be inactive between timer runs.', 'cm-fido')
+            . '</p>';
+        self::table(array_merge([__('Service', 'cm-fido')], $state_headers, [
+            __('Result', 'cm-fido'), __('PID', 'cm-fido'), __('Last process start', 'cm-fido'), __('Automatic restarts', 'cm-fido'),
+        ]), $services);
+        echo '<h2>' . esc_html__('Timers', 'cm-fido') . '</h2>';
+        if ($timers && $timer_details === null) {
+            echo '<p>' . esc_html__('Timer trigger times are unavailable.', 'cm-fido') . '</p>';
+        }
+        self::table(array_merge([__('Timer', 'cm-fido')], $state_headers, [
+            __('Activates', 'cm-fido'), __('Last trigger', 'cm-fido'), __('Next trigger', 'cm-fido'),
+        ]), $timers);
+        echo '</div>';
+    }
+
+    public static function terminal_status(): string
+    {
+        $lines = ['Worker status', 'System uptime: ' . self::uptime(), 'Disk space:'];
+        foreach (self::disk_rows() as [$path, $capacity, $available, $used]) {
+            $lines[] = $path . ($capacity === '' ? ': unavailable' : ': ' . $available . ' free of ' . $capacity . ' (' . $used . ' used)');
+        }
+        $status = self::worker_rows();
+        if ($status === null) {
+            $lines[] = 'Local systemd status is unavailable.';
+            return implode("\n", $lines);
+        }
+        [$services, $timers, $timer_details] = $status;
+        $lines[] = 'Services:';
+        if (!$services) {
+            $lines[] = 'No Fido services found.';
+        }
+        foreach ($services as [$id, $enabled, $state, $substate, $result, $pid, $started, $restarts]) {
+            $lines[] = "$id: $enabled, $state/$substate";
+            $lines[] = '  Result ' . ($result ?: '-') . ', PID ' . ($pid !== '' ? $pid : '-')
+                . ', automatic restarts ' . ($restarts !== '' ? $restarts : '-');
+            $lines[] = '  Last start: ' . ($started ?: '-');
+        }
+        $lines[] = 'Timers:';
+        if (!$timers) {
+            $lines[] = 'No Fido timers found.';
+        } elseif ($timer_details === null) {
+            $lines[] = 'Timer trigger times are unavailable.';
+        }
+        foreach ($timers as [$id, $enabled, $state, $substate, $activates, $last, $next]) {
+            $lines[] = "$id: $enabled, $state/$substate";
+            $lines[] = '  Activates: ' . ($activates ?: '-');
+            $lines[] = '  Last trigger: ' . ($last ?: '-');
+            $lines[] = '  Next trigger: ' . ($next ?: '-');
+        }
+        return implode("\n", $lines);
+    }
+
+    private static function worker_rows(): ?array
+    {
+        $units = self::units();
+        if ($units === null) {
+            return null;
+        }
         $services = $timers = [];
         $timer_details = self::timer_details();
         foreach ($units as $unit) {
@@ -43,26 +104,20 @@ final class CM_FIDO_Worker_Status
             }
         }
 
-        $state_headers = [__('Unit file state', 'cm-fido'), __('State', 'cm-fido'), __('Substate', 'cm-fido')];
-        echo '<h2>' . esc_html__('Services', 'cm-fido') . '</h2><p>'
-            . esc_html__('The restart count covers automatic restarts managed by systemd. A oneshot service can be inactive between timer runs.', 'cm-fido')
-            . '</p>';
-        self::table(array_merge([__('Service', 'cm-fido')], $state_headers, [
-            __('Result', 'cm-fido'), __('PID', 'cm-fido'), __('Last process start', 'cm-fido'), __('Automatic restarts', 'cm-fido'),
-        ]), $services);
-        echo '<h2>' . esc_html__('Timers', 'cm-fido') . '</h2>';
-        if ($timers && $timer_details === null) {
-            echo '<p>' . esc_html__('Timer trigger times are unavailable.', 'cm-fido') . '</p>';
-        }
-        self::table(array_merge([__('Timer', 'cm-fido')], $state_headers, [
-            __('Activates', 'cm-fido'), __('Last trigger', 'cm-fido'), __('Next trigger', 'cm-fido'),
-        ]), $timers);
-        echo '</div>';
+        return [$services, $timers, $timer_details];
     }
 
     private static function render_host(): void
     {
         echo '<h2>' . esc_html__('Host', 'cm-fido') . '</h2>';
+        /* translators: Host uptime. */
+        echo '<p>' . esc_html(sprintf(__('System uptime: %s', 'cm-fido'), self::uptime())) . '</p>';
+        self::table([__('Filesystem path', 'cm-fido'), __('Capacity', 'cm-fido'),
+            __('Available', 'cm-fido'), __('Used', 'cm-fido')], self::disk_rows());
+    }
+
+    private static function uptime(): string
+    {
         $raw = @file_get_contents('/proc/uptime', false, null, 0, 128);
         if (is_string($raw) && preg_match('/^([0-9]+)(?:\.[0-9]+)?\s/', $raw, $matches)) {
             $seconds = (int) $matches[1];
@@ -73,8 +128,11 @@ final class CM_FIDO_Worker_Status
         } else {
             $uptime = __('Unavailable', 'cm-fido');
         }
-        /* translators: Host uptime. */
-        echo '<p>' . esc_html(sprintf(__('System uptime: %s', 'cm-fido'), $uptime)) . '</p>';
+        return $uptime;
+    }
+
+    private static function disk_rows(): array
+    {
         $rows = [];
         foreach (['/', ABSPATH, '/var/lib/cm-fido', '/var/lib/cm-fido-packet', CM_FIDO_KISS_Port_Settings::stateDirectory()] as $path) {
             $path = untrailingslashit($path) ?: '/';
@@ -88,8 +146,7 @@ final class CM_FIDO_Worker_Status
                 : [$path, size_format($total), size_format($free),
                     sprintf('%d%%', max(0, min(100, (int) round(100 * ($total - $free) / $total))))];
         }
-        self::table([__('Filesystem path', 'cm-fido'), __('Capacity', 'cm-fido'),
-            __('Available', 'cm-fido'), __('Used', 'cm-fido')], $rows);
+        return $rows;
     }
 
     private static function units(): ?array

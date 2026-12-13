@@ -41,6 +41,7 @@ final class CM_FIDO_Packet_Terminal_Session
         'S - Compose in the current area or inbox',
         'SP [call[@route]] - Send personal mail; SB [@route] posts to the current area',
         'SR n [@route] - Reply in the current area or inbox; SRP n replies to personal mail',
+        'REPLY n [@route] - Reply privately to the sender of a bulletin in the current area',
         'End a draft with /EX or Ctrl-Z. /ABORT cancels it.',
         'X - Toggle expert mode for this session',
         'YAPP - Download a file using YAPP (pending)',
@@ -894,6 +895,11 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->closing = true;
             return;
         }
+        if ($command === 'SYSOP' && strcasecmp($argument, 'WORKERS') === 0) {
+            $this->printMailResult('WORKERS', CM_FIDO_Packet_Terminal_Data::workerStatus($this->userId));
+            $this->prompt();
+            return;
+        }
         if (($this->mail || $this->fido) && $this->openReader($command, $argument)) {
             return;
         }
@@ -992,7 +998,11 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'RETRIES':
             case 'RESTART':
             case 'SYSOP':
-                $this->printLine(CM_FIDO_Packet_Sysop::node($this->userId, $command, $argument, $this->station) ?? '');
+                $help = CM_FIDO_Packet_Sysop::node($this->userId, $command, $argument, $this->station) ?? '';
+                if ($command === 'SYSOP' && $argument === '' && CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
+                    $help .= "\nSYSOP WORKERS - Worker, timer, and host status";
+                }
+                $this->printLine($help);
                 return;
             case 'NODES':
             case 'LINKS':
@@ -1920,6 +1930,7 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'SB':
             case 'SR':
             case 'SRP':
+            case 'REPLY':
                 $draft = CM_FIDO_Packet_Terminal_Data::draft($this->userId, $command, $argument, $this->bulletinArea);
                 if (!is_array($draft)) {
                     $this->printLine($draft);
@@ -3115,6 +3126,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->mail => [['Forwarding queue', 'FWD QUEUE'], ['RMS poll flags', 'SHOWRMSPOLL'], ['Packet BBS commands', 'SYSOP HELP']],
                 default => [['Port 1 action status', 'SYSOP STATUS'], ['Node maintenance commands', 'SYSOP HELP']],
             };
+            $choices[] = ['Worker status', 'SYSOP WORKERS'];
             $this->openAreaMenu($this->menuLocation() . ' > Sysop', $choices, false, false);
             return;
         }
@@ -3124,7 +3136,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 . "\nST postal-code@NTS-route, LT, LD, RT n, DT n (accept delivery), D n (mark delivered)",
             default => CM_FIDO_Packet_Sysop::node($this->userId, 'SYSOP', '', $this->station) ?? '',
         };
-        $this->printLine($help);
+        $this->printLine($this->mail ? $help : $help . "\nSYSOP WORKERS - Worker, timer, and host status");
     }
 
     private function openAreaMenu(string $title, array $choices, bool $more, bool $hasNext, bool $counts = false): void
@@ -3252,7 +3264,7 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function printMailResult(string $command, string $result): void
     {
-        if (!$this->ansiDisplay() || !in_array($command, ['AREAS', 'L', 'LR', 'LL', 'LM', 'LP', 'LMP', 'LB', 'R', 'RP'], true)) {
+        if (!$this->ansiDisplay() || !in_array($command, ['AREAS', 'L', 'LR', 'LL', 'LM', 'LP', 'LMP', 'LB', 'R', 'RP', 'WORKERS'], true)) {
             $this->printLine($result);
             return;
         }

@@ -181,7 +181,8 @@ Enter `BBS` from the node prompt. A new session starts in personal mail. Packet 
 | `S` | Start a personal message or a bulletin according to the current selection. The personal form accepts the same optional address as `SP`. The bulletin form accepts the same optional route as `SB`. |
 | `SP [CALL[@ROUTE]]` | Compose packet personal mail. If no address is supplied, the terminal prompts for one. Supply a base callsign for new personal mail. |
 | `SB [@ROUTE]` | Compose a bulletin in the selected area. |
-| `SR n [@ROUTE]`, `SRP n [@ROUTE]` | Reply to a message in the current context or reply directly to personal mail. |
+| `SR n [@ROUTE]`, `SRP n [@ROUTE]` | Post a follow-up in the selected bulletin area, or reply to Personal Mail. |
+| `REPLY n [@ROUTE]` | Reply privately to a bulletin’s sender. In the ANSI bulletin reader, press **R**. Requires Permit Email. |
 | `WP name`, `WP callsign` | Search White Pages by full or partial name or callsign. Shows up to 50 numbered matches with callsign, name, and Home BBS. |
 | `SWP line` | Start a packet personal-mail draft to a result from your latest `WP` search. The callsign and Home BBS are filled in. Requires **Permit Email**. |
 | `K n` / `KM` | Hide one message or all read messages from your own Packet Personal Mail inbox. Select `AREA -` first. |
@@ -283,7 +284,7 @@ Archive filenames are resolved within the sysop exchange directory, which defaul
 
 ### Node maintenance
 
-Enter `SYSOP` from the Node prompt for syntax. Use `SYSOP STATUS` to see whether a Port 1 action is pending or to view its latest result.
+Enter `SYSOP` from the Node prompt for syntax. Use `SYSOP WORKERS` for service and timer status, restart counts, uptime, and disk space. In ANSI menus, open **Sysop → Worker status**. On the host, run `scripts/fido-worker-status.sh` for the same checks. Use `SYSOP STATUS` to see whether a Port 1 action is pending or to view its latest result.
 
 At the node prompt, an authorized sysop can enter `RESTART AXIP` to restart Port 1 and reload saved MAPs. See the [installation guide](INSTALL.md#restart-the-axip-worker-from-the-terminal).
 

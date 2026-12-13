@@ -1380,7 +1380,7 @@ final class CM_FIDO_Packet_Bulletins
         ];
     }
 
-    private static function reply_callsign(string $from): string
+    public static function reply_callsign(string $from): string
     {
         $call = preg_replace('/-(?:[0-9]|1[0-5])$/D', '', strtoupper(trim($from)));
         return strlen($call) <= 128 && preg_match('~^[A-Z0-9]+(?:/[A-Z0-9]+)*$~D', $call) ? $call : '';

@@ -126,7 +126,8 @@ trait CM_FIDO_Terminal_Mail_Reader
             $canReply = false;
             if ($state['kind'] === 'bulletin' && ($profile || $this->terminalCaller)) {
                 $row = CM_FIDO_Packet_Bulletins::terminal_reader_message($this->userId, $state['area'], $id);
-                $canReply = $profile && CM_FIDO_Packet_Bulletins::user_can_compose_bulletins($this->userId);
+                $canReply = $row && !empty($profile->permit_email)
+                    && CM_FIDO_Packet_Bulletins::reply_callsign((string) $row->from_field) !== '';
             } elseif ($state['kind'] === 'personal') {
                 $row = $this->terminalCaller ? CM_FIDO_Terminal_Callers::mail($this->packetId, $id)
                     : CM_FIDO_Packet_Users::terminal_reader_message($this->userId, $id);
@@ -203,7 +204,7 @@ trait CM_FIDO_Terminal_Mail_Reader
             $state['headers'] = !$state['headers'];
             $state['offset'] = 0;
         } elseif ($key === 'R' && $state['message']['reply']) {
-            $command = ['netmail' => 'REPLY', 'echo' => 'REPLY', 'bulletin' => 'SR', 'personal' => 'SRP'][$state['kind']];
+            $command = ['netmail' => 'REPLY', 'echo' => 'REPLY', 'bulletin' => 'REPLY', 'personal' => 'SRP'][$state['kind']];
             $id = $state['id'];
             $this->dispatch($command . ' ' . $id);
             return;
@@ -301,7 +302,7 @@ trait CM_FIDO_Terminal_Mail_Reader
             $height = $this->readerHeight(true);
             $state['offset'] = min($state['offset'], max(0, count($lines) - $height));
             $this->printLine(implode("\n", array_slice($lines, $state['offset'], $height)));
-            $actions = 'N/P Next/Prev  H Headers' . ($msg['reply'] ? '  R Reply' : '') . '  Esc List';
+            $actions = 'N/P Next/Prev  H Headers' . ($msg['reply'] ? ($state['kind'] === 'bulletin' ? '  R Reply to sender' : '  R Reply') : '') . '  Esc List';
             if ($this->columns < 50) {
                 $actions = 'N/P H' . ($msg['reply'] ? ' R' : '') . ' Esc';
             }
