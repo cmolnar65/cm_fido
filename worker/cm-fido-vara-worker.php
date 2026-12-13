@@ -103,6 +103,9 @@ function cm_fido_vara_run(): void
                 $port->tick($now, $interlocked);
             }
             if ($now >= $nextStatus) {
+                foreach ($ports as $number => $port) {
+                    $port->publishMonitor(CM_FIDO_KISS_Port_Status::monitorPath((int) $number, $state));
+                }
                 $snapshot = ['updated_at' => gmdate('c'), 'running' => true,
                     'ports' => array_values(array_map(static fn(CM_FIDO_VARA_Port $port): array => $port->status(), $ports))];
                 $file = $state . '/status.json';
@@ -115,8 +118,11 @@ function cm_fido_vara_run(): void
             usleep(20000);
         } while (!$stop && $ports !== []);
     } finally {
-        foreach ($ports as $port) {
+        foreach ($ports as $number => $port) {
             $port->close();
+            $monitor = CM_FIDO_KISS_Port_Status::monitorPath((int) $number, $state);
+            @unlink($monitor);
+            @unlink($monitor . '.tmp');
         }
         @unlink($state . '/status.json');
         fclose($lock);

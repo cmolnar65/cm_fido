@@ -11,7 +11,7 @@ final class CM_FIDO_Packet_Terminal_Session
 {
     use CM_FIDO_Terminal_Mail_Reader;
 
-    private const NODE_HELP = 'BBS FIDO CONNECT BYE INFO NODES LINKS PORTS ROUTES USERS MHEARD MHU MON STATS VERSION';
+    private const NODE_HELP = 'BBS FIDO CONNECT BYE CLR INFO NODES LINKS PORTS ROUTES USERS MHEARD MHU MON STATS VERSION';
     private const MAIL_HELP = [
         'A - Abort pending output',
         'AREAS - List enabled bulletin areas',
@@ -837,6 +837,10 @@ final class CM_FIDO_Packet_Terminal_Session
         [$word, $argument] = array_pad(preg_split('/ +/', trim($line), 2), 2, '');
         $argument = trim($argument);
         $command = strtoupper($word);
+        if ($command === 'CLR' && $argument === '') {
+            $this->clearTerminalScreen();
+            return;
+        }
         if ($this->doorsMenu) {
             $this->dispatchDoors($command, $argument);
             return;
@@ -918,6 +922,27 @@ final class CM_FIDO_Packet_Terminal_Session
         }
     }
 
+    private function clearTerminalScreen(): void
+    {
+        $this->reader = null;
+        $this->menu = $this->displayLines = [];
+        $this->areaMenuTitle = '';
+        $this->areaCounts = false;
+
+        if (!$this->menuEnabled()) {
+            // Local terminal emulators can clear the screen even with DISPLAY ASCII selected.
+            $this->output .= $this->displayTransport !== '' ? "\x1b[2J\x1b[H" : "\x0c";
+        }
+        if ($this->doorsMenu) {
+            $this->showDoors(true);
+            return;
+        }
+        if ($this->menuEnabled()) {
+            $this->openMenu(true);
+        }
+        $this->prompt();
+    }
+
     private function refreshCallerAccess(): bool
     {
         $identity = CM_FIDO_BPQ_Import::identity_by_id($this->packetId);
@@ -952,7 +977,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('SYSOP - Show node maintenance commands');
                 }
                 $this->printLine('MHEARD port [callsign pattern] shows elapsed time. MHU port [callsign pattern] shows UTC.');
-                $this->printLine('MON port [port ...] monitors frame headers on Port 1 or enabled KISS/AGW ports. MON OFF stops monitoring.');
+                $this->printLine('MON port [port ...] shows AX.25 headers and VARA events. MON OFF stops monitoring.');
                 $this->printLine('UNPROTO port [destination[,digipeaters]] sends UI frames on an enabled KISS port.');
                 if (CM_FIDO_Packet_Chat::enabled()) {
                     $this->printLine('CHAT [topic] - Join packet chat');
@@ -2204,7 +2229,7 @@ final class CM_FIDO_Packet_Terminal_Session
         $configured = CM_FIDO_KISS_Port_Settings::ports();
         foreach ($ports as $number) {
             $port = $configured[$number] ?? [];
-            if ($number !== 1 && (empty($port['enabled']) || !in_array($port['driver'] ?? 'kiss', ['kiss', 'agw'], true))) {
+            if ($number !== 1 && (empty($port['enabled']) || !in_array($port['driver'] ?? 'kiss', ['kiss', 'agw', 'vara'], true))) {
                 $this->printLine('Port ' . $number . ' does not support frame monitoring or is disabled.');
                 return;
             }
@@ -2302,6 +2327,13 @@ final class CM_FIDO_Packet_Terminal_Session
             if ((int) $event['seq'] <= $after || strlen($this->output) >= 16384) {
                 continue;
             }
+            if (isset($event['vara'])) {
+                if ($textMonitor && is_string($event['vara'])) {
+                    $this->printMonitorLine(sprintf('%s VARA %d %s', gmdate('H:i:s', (int) $event['time']),
+                        $port, $event['vara']), $port);
+                }
+                continue;
+            }
             $control = (int) $event['control'];
             if (!$textMonitor && (($event['tx'] && !$this->traceOptions['tx'])
                 || ($event['nodes'] && !$this->traceOptions['nodes'])
@@ -2320,20 +2352,24 @@ final class CM_FIDO_Packet_Terminal_Session
                 $pid >= 0 ? sprintf(' pid=%02X', $pid) : '', $event['length']
             );
             if ($textMonitor) {
-                if ($this->ansiDisplay()) {
-                    $color = $this->monitorColor($port);
-                    $this->output .= "\x1b[" . $color . "m";
-                    $this->printLine($text);
-                    $this->output .= "\x1b[0m";
-                } else {
-                    $this->printLine($text);
-                }
+                $this->printMonitorLine($text, $port);
                 continue;
             }
             // LinBPQ includes the direction selector inside each monitor record.
             $selector = $event['tx'] ? "\x5B" : "\x11";
             $this->output .= "\xFF\x1B" . $selector . self::cleanOutput($text) . "\r\xFE";
         }
+    }
+
+    private function printMonitorLine(string $text, int $port): void
+    {
+        if ($this->ansiDisplay()) {
+            $this->output .= "\x1b[" . $this->monitorColor($port) . "m";
+            $this->printLine($text);
+            $this->output .= "\x1b[0m";
+            return;
+        }
+        $this->printLine($text);
     }
 
     private function monitorColor(int $port): string

@@ -27,6 +27,10 @@ final class CM_FIDO_VARA_Port
     private bool $listening = false;
     private int $buffered = 0;
     private string $error = '';
+    private array $monitorEvents = [];
+    private ?string $monitorGeneration = null;
+    private int $monitorSequence = 0;
+    private int $monitorPublished = 0;
 
     public function __construct(private array $port, private array $station, private string $path)
     {
@@ -74,6 +78,7 @@ final class CM_FIDO_VARA_Port
             $this->$kind = $socket;
         }
         $this->error = '';
+        $this->recordMonitorEvent('TCP connected', $now);
         $this->commands = "LISTEN OFF\rMYCALL " . $this->port['vara_call']
             . "\rBW" . $this->port['vara_bandwidth'] . "\r";
         $this->busyUntil = $now + 1;
@@ -144,8 +149,42 @@ final class CM_FIDO_VARA_Port
         $this->deadline = $now + 10;
     }
 
+    private function recordMonitorEvent(string $message, float $now): void
+    {
+        $message = substr((string) preg_replace('/[^\x20-\x7E]/', '', $message), 0, 160);
+        $last = end($this->monitorEvents);
+        if (($last['vara'] ?? null) === $message) {
+            return;
+        }
+        $this->monitorGeneration ??= bin2hex(random_bytes(8));
+        $this->monitorEvents[] = ['seq' => ++$this->monitorSequence, 'time' => (int) $now, 'vara' => $message];
+        if (count($this->monitorEvents) > 64) {
+            array_shift($this->monitorEvents);
+        }
+    }
+
+    public function publishMonitor(string $path): void
+    {
+        if ($this->monitorPublished === $this->monitorSequence) {
+            return;
+        }
+        $snapshot = json_encode([
+            'generation' => $this->monitorGeneration,
+            'latest' => $this->monitorSequence,
+            'events' => $this->monitorEvents,
+        ]);
+        $temporary = $path . '.tmp';
+        if (is_string($snapshot) && @file_put_contents($temporary, $snapshot) === strlen($snapshot)
+            && @rename($temporary, $path)) {
+            $this->monitorPublished = $this->monitorSequence;
+        }
+    }
+
     private function event(string $line, float $now): void
     {
+        if (preg_match('/^(?:BUSY (?:ON|OFF)|PTT (?:ON|OFF)|PENDING|CANCELPENDING|CONNECTED .+|DISCONNECTED|BUFFER \d+|SN .+|FAULT(?: .*)?)$/D', $line)) {
+            $this->recordMonitorEvent($line, $now);
+        }
         if ($line === 'BUSY ON' || $line === 'BUSY OFF') {
             $this->busy = $line === 'BUSY ON';
             $this->busyUntil = $now + 1;
@@ -282,6 +321,7 @@ final class CM_FIDO_VARA_Port
             }
             $this->reset();
             $this->error = $error->getMessage();
+            $this->recordMonitorEvent($this->error, $now);
             $this->retry = $now + 5;
         }
     }

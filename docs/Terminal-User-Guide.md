@@ -109,8 +109,9 @@ Use `?` or `HELP` for help in the current menu. In BBS, `AREA -` returns to pack
 | `STATS`, `S` | Summarize Port 1 peers, connected links, known nodes, accepted frames, and transmitted information frames. |
 | `MHEARD port [pattern]`, `MH port [pattern]`, `M port [pattern]` | Show time elapsed since a station was last heard, as days, hours, minutes, and seconds. |
 | `MHU port [pattern]` | Show the last-heard time in UTC. Both heard commands require a port with MHEARD enabled and accept `*` and `?`. Port 1 tracks heard packet stations. Port 2 tracks authenticated terminal callsigns and transports. Radio ports show recent stations from their persistent per-port logs. |
-| `MON port [port ...]` | Over Telnet, SSH, or the web terminal, show live frame headers on Port 1 and enabled KISS or BPQtoAGW ports. For example, `MON 3 4 5` watches three ports. Every record shows UTC, direction, port number, callsigns, frame type, control byte, PID when present, and length. ANSI mode colors records by port. The feed pauses in BBS, FIDO, or a remote connection. |
-| `MON OFF`, `MON 0` | Stop the text monitor. |
+| `MON port [port ...]` | Over Telnet, SSH, or the web terminal, monitor multiple ports with a command such as `MON 3 4 5 6`. AX/IP, KISS, and BPQtoAGW show AX.25 frame headers. VARA shows modem events such as busy, signal reports, PTT state, buffer counts, connections, disconnects, and faults. Every record shows UTC and the port number. ANSI mode colors records by port. The feed pauses in BBS, FIDO, or a remote connection. |
+| `MON OFF`, `MON 0` | Stop monitoring. |
+| `CLR` | Clear the screen from a local command prompt and redraw the current prompt or a fresh menu. On legacy packet terminals, screen clearing depends on form-feed support. |
 | `CONNECT [port] callsign-or-alias` | With no port, use Port 1 and its callsign or alias lookup. Specify an enabled transmit-capable radio port and an exact callsign for a direct AX.25 connection. `C`, `CON`, and `NC` use the same handler. Use `/DISCONNECT` to cancel or return. |
 | `UNPROTO port [destination[,digipeaters]]` | Send unconnected UI frames on a radio port where UNPROTO transmission is enabled. |
 | `CONNECT CMS` | Open the configured Winlink CMS gateway from an authenticated Telnet session with a callsign. |
@@ -125,7 +126,7 @@ Use `?` or `HELP` for help in the current menu. In BBS, `AREA -` returns to pack
 
 For Winlink over AX.25, use the station’s configured RMS application callsign from an authorized MAP peer. See the [Winlink user guide](Winlink-User-and-Sysop-Guide.md#system-gateway-and-ax25-rms).
 
-An approved linked WordPress packet profile is required for `NODES`, `LINKS`, `ROUTES`, `STATS`, `MHEARD`, `MHU`, `MON`, and `CONNECT`. The link and route displays depend on the current Port 1 status. The text monitor shows frame headers and lengths. Mail and terminal payloads are excluded.
+An approved linked WordPress packet profile is required for `NODES`, `LINKS`, `ROUTES`, `STATS`, `MHEARD`, `MHU`, `MON`, and `CONNECT`. The link and route displays depend on the current Port 1 status. The monitor shows AX.25 frame headers and lengths or VARA modem events. VARA monitoring works in Listen only mode. Mail and terminal payloads are excluded.
 
 ## Radio ports (KISS and BPQtoAGW)
 

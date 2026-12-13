@@ -97,6 +97,7 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
         if ($now !== $lastMonitorRead) {
             $lastMonitorRead = $now;
             $snapshots = [];
+            $radioPorts = null;
             $sessions = array_column($clients, 'session');
             foreach ($webClients as $client) {
                 $session = $client['connection']->session();
@@ -107,7 +108,13 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
             foreach ($sessions as $session) {
                 foreach ($session->monitorPorts() as $port) {
                     if (!array_key_exists($port, $snapshots)) {
-                        $path = $port === 1 ? $monitorPath : CM_FIDO_KISS_Port_Status::monitorPath($port);
+                        $path = $monitorPath;
+                        if ($port !== 1) {
+                            $radioPorts ??= CM_FIDO_KISS_Port_Settings::ports();
+                            $directory = ($radioPorts[$port]['driver'] ?? '') === 'vara'
+                                ? CM_FIDO_KISS_Port_Settings::varaStateDirectory() : null;
+                            $path = CM_FIDO_KISS_Port_Status::monitorPath($port, $directory);
+                        }
                         $snapshots[$port] = CM_FIDO_KISS_Port_Status::monitorSnapshot($path);
                     }
                     if ($snapshots[$port] !== null) {
