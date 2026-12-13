@@ -7,9 +7,10 @@ final class CM_FIDO_File_Retention
     public static function policy(): array
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         $raw = $wpdb->get_var($wpdb->prepare(
-            "SELECT option_value FROM {$wpdb->options} WHERE option_name=%s",
-            'cm_fido_settings'
+            "SELECT option_value FROM %i WHERE option_name=%s",
+            $wpdb->options, 'cm_fido_settings'
         ));
         return (array) maybe_unserialize($raw);
     }

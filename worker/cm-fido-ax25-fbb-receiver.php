@@ -875,12 +875,13 @@ final class CM_FIDO_AX25_FBB_Receiver
             if ($type !== 'B') {
                 return false;
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $quarantined = $wpdb->insert(CM_FIDO_Packet_Bulletins::quarantine_table(), [
                 'message_type' => $type,
                 'bid' => '',
                 'area_tag' => self::limit((string) ($proposal['to'] ?? ''), 64),
                 'reason' => 'missing_bid',
-                'detail' => 'Bulletin received without a BID; it was quarantined and must not create an area.',
+                'detail' => 'Bulletin received without a BID; it was quarantined without adding an area.',
                 'message_metadata' => wp_json_encode([
                     'from' => (string) ($proposal['from'] ?? ''),
                     'to' => (string) ($proposal['to'] ?? ''),
@@ -911,6 +912,7 @@ final class CM_FIDO_AX25_FBB_Receiver
             $via = explode('.', strtoupper(trim((string) ($proposal['at'] ?? ''))), 2)[0];
             $privateUpdate = $via === '' || in_array($via, $local, true);
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         $existing = $wpdb->get_row($wpdb->prepare(
             'SELECT storage_type, storage_id, state, source_map_peer FROM %i WHERE bid_key = %s', CM_FIDO_Packet_Bulletins::bids_table(),
             $bidKey
@@ -923,6 +925,7 @@ final class CM_FIDO_AX25_FBB_Receiver
                 ? CM_FIDO_Packet_Bulletins::incoming_table()
                 : ((string) ($existing['storage_type'] ?? '') === 'deferred' ? CM_FIDO_Packet_Bulletins::deferred_table() : '');
             if ($table !== '' && (string) ($existing['source_map_peer'] ?? '') === $peerCall) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
                 $stored = $wpdb->get_var($wpdb->prepare("SELECT raw_message FROM %i WHERE id = %d", $table, (int) $existing['storage_id']));
                 if (is_string($stored) && hash_equals(hash('sha256', $stored), hash('sha256', $rawMessage))) {
                     if ($type === 'B' && $table === CM_FIDO_Packet_Bulletins::incoming_table()) {
@@ -935,6 +938,7 @@ final class CM_FIDO_AX25_FBB_Receiver
         }
         $now = current_time('mysql', true);
         try {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             if ($wpdb->query('START TRANSACTION') === false) {
                 throw new RuntimeException('Could not begin FBB storage transaction.');
             }
@@ -957,6 +961,7 @@ final class CM_FIDO_AX25_FBB_Receiver
                 $storageType = 'white_pages';
                 $state = 'stored';
             } elseif ($type === 'B') {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                 $ok = $wpdb->insert(CM_FIDO_Packet_Bulletins::incoming_table(), [
                     'bid_key' => $bidKey,
                     'message_type' => $type,
@@ -978,6 +983,7 @@ final class CM_FIDO_AX25_FBB_Receiver
                     ? CM_FIDO_Packet_Users::resolve_personal_recipient((string) ($proposal['to'] ?? ''))
                     : ['user_id' => 0, 'callsign' => '', 'status' => 'unmapped'];
                 $recipientUserId = (int) ($recipient['user_id'] ?? 0);
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                 $ok = $wpdb->insert(CM_FIDO_Packet_Bulletins::deferred_table(), [
                     'bid_key' => $bidKey,
                     'message_type' => $type,
@@ -1000,10 +1006,12 @@ final class CM_FIDO_AX25_FBB_Receiver
                 $state = 'deferred';
             }
             if ($ok !== 1) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
                 return false;
             }
             $storageId = $transitId > 0 ? $transitId : ($privateUpdate ? 0 : (int) $wpdb->insert_id);
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $updated = $wpdb->update(CM_FIDO_Packet_Bulletins::bids_table(), [
                 'message_type' => $type,
                 'storage_type' => $storageType,
@@ -1012,9 +1020,11 @@ final class CM_FIDO_AX25_FBB_Receiver
                 'updated_at' => $now,
             ], ['bid_key' => $bidKey, 'state' => 'receiving']);
             if ($updated !== 1) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
                 return false;
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             if ($wpdb->query('COMMIT') === false) {
                 throw new RuntimeException('Could not commit FBB storage transaction.');
             }
@@ -1039,6 +1049,7 @@ final class CM_FIDO_AX25_FBB_Receiver
             }
             return true;
         } catch (Throwable $error) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
             ($this->log)(['event' => 'packet_fbb_storage_error', 'peer' => $peerCall, 'message_type' => $type]);
             return false;
@@ -1053,6 +1064,7 @@ final class CM_FIDO_AX25_FBB_Receiver
         if (!class_exists('CM_FIDO_Packet_Bulletins') || !isset($wpdb) || !is_object($wpdb)) {
             return;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         $rows = $wpdb->get_col($wpdb->prepare(
             "SELECT id FROM %i WHERE state = 'pending_toss' ORDER BY id ASC LIMIT 100",
             CM_FIDO_Packet_Bulletins::incoming_table()
@@ -1071,6 +1083,7 @@ final class CM_FIDO_AX25_FBB_Receiver
     {
         global $wpdb;
         $incomingTable = CM_FIDO_Packet_Bulletins::incoming_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         $row = $wpdb->get_row($wpdb->prepare(
             "SELECT * FROM %i WHERE id = %d AND state = 'pending_toss'",
             $incomingTable, $incomingId
@@ -1146,9 +1159,11 @@ final class CM_FIDO_AX25_FBB_Receiver
         $invalidMessage = isset($proposal['reason']);
         $now = current_time('mysql', true);
         try {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             if ($wpdb->query('START TRANSACTION') === false) {
                 throw new RuntimeException('Could not begin bulletin toss transaction.');
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
             $bid = $wpdb->get_row($wpdb->prepare(
                 'SELECT state, storage_type, storage_id FROM %i WHERE bid_key = %s FOR UPDATE', CM_FIDO_Packet_Bulletins::bids_table(),
                 $bidKey
@@ -1160,12 +1175,14 @@ final class CM_FIDO_AX25_FBB_Receiver
                 || (string) ($bid['storage_type'] ?? '') !== 'incoming'
                 || (int) ($bid['storage_id'] ?? 0) !== $incomingId) {
                 if (in_array((string) ($bid['state'] ?? ''), ['stored', 'quarantined'], true)) {
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                     if ($wpdb->delete($incomingTable, ['id' => $incomingId]) !== 1) {
                         throw new RuntimeException('Could not discard duplicate pending bulletin row.');
                     }
                     if (!$this->recordEvent($bidKey, 'B', 'duplicate_discarded', $peerCall, $sourceBbs, 'A pending bulletin row referenced a BID already stored; duplicate content discarded.')) {
                         throw new RuntimeException('Could not record duplicate bulletin event.');
                     }
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                     if ($wpdb->query('COMMIT') === false) {
                         throw new RuntimeException('Could not commit duplicate bulletin cleanup.');
                     }
@@ -1180,6 +1197,7 @@ final class CM_FIDO_AX25_FBB_Receiver
                 $detail = $invalidMessage
                     ? (string) ($proposal['detail'] ?? 'The completed bulletin could not be parsed safely.')
                     : 'Bulletin area tag is invalid; no area was created.';
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                 $quarantined = $wpdb->insert(CM_FIDO_Packet_Bulletins::quarantine_table(), [
                     'message_type' => 'B',
                     'bid' => $bidKey,
@@ -1203,6 +1221,7 @@ final class CM_FIDO_AX25_FBB_Receiver
                     throw new RuntimeException('Could not store bulletin quarantine row.');
                 }
                 $quarantineId = (int) $wpdb->insert_id;
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                 if ($wpdb->update(CM_FIDO_Packet_Bulletins::bids_table(), [
                     'storage_type' => 'quarantine',
                     'storage_id' => $quarantineId,
@@ -1211,12 +1230,14 @@ final class CM_FIDO_AX25_FBB_Receiver
                 ], ['bid_key' => $bidKey, 'state' => 'pending_toss']) !== 1) {
                     throw new RuntimeException('Could not finalize quarantined BID.');
                 }
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                 if ($wpdb->delete($incomingTable, ['id' => $incomingId]) !== 1) {
                     throw new RuntimeException('Could not remove tossed input row.');
                 }
                 if (!$this->recordEvent($bidKey, 'B', $reason === 'invalid_area' ? 'invalid_area_quarantined' : 'invalid_message_quarantined', $peerCall, $sourceBbs, $detail)) {
                     throw new RuntimeException('Could not record bulletin quarantine event.');
                 }
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 if ($wpdb->query('COMMIT') === false) {
                     throw new RuntimeException('Could not commit bulletin quarantine.');
                 }
@@ -1225,6 +1246,7 @@ final class CM_FIDO_AX25_FBB_Receiver
             }
 
             $areasTable = CM_FIDO_Packet_Bulletins::areas_table();
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
             $areaInsert = $wpdb->query($wpdb->prepare(
                 "INSERT IGNORE INTO %i (area_tag, display_name, enabled, next_message_number, created_at, updated_at) VALUES (%s, %s, 1, 1, %s, %s)",
                 $areasTable, $areaTag,
@@ -1235,6 +1257,7 @@ final class CM_FIDO_AX25_FBB_Receiver
             if ($areaInsert === false) {
                 throw new RuntimeException('Could not create bulletin area.');
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
             $area = $wpdb->get_row($wpdb->prepare(
                 "SELECT id, next_message_number FROM %i WHERE area_tag = %s FOR UPDATE",
                 $areasTable, $areaTag
@@ -1243,6 +1266,7 @@ final class CM_FIDO_AX25_FBB_Receiver
                 throw new RuntimeException('Bulletin area is unavailable after creation.');
             }
             $messageNumber = max(1, (int) ($area['next_message_number'] ?? 1));
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             if ($wpdb->update($areasTable, [
                 'next_message_number' => $messageNumber + 1,
                 'updated_at' => $now,
@@ -1265,6 +1289,7 @@ final class CM_FIDO_AX25_FBB_Receiver
                     $proposal[$column] = $display;
                 }
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $inserted = $wpdb->insert($bulletinsTable, [
                 'area_id' => (int) $area['id'],
                 'message_number' => $messageNumber,
@@ -1305,6 +1330,7 @@ final class CM_FIDO_AX25_FBB_Receiver
                 ], $this->localCall, CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes())) {
                 throw new RuntimeException('Could not queue received bulletin deliveries.');
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             if ($wpdb->update(CM_FIDO_Packet_Bulletins::bids_table(), [
                 'storage_type' => 'bulletin',
                 'storage_id' => $bulletinId,
@@ -1313,12 +1339,14 @@ final class CM_FIDO_AX25_FBB_Receiver
             ], ['bid_key' => $bidKey, 'state' => 'pending_toss']) !== 1) {
                 throw new RuntimeException('Could not finalize bulletin BID.');
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             if ($wpdb->delete($incomingTable, ['id' => $incomingId]) !== 1) {
                 throw new RuntimeException('Could not remove tossed input row.');
             }
             if (!$this->recordEvent($bidKey, 'B', 'bulletin_tossed', $peerCall, $sourceBbs, 'Bulletin stored in area ' . $areaTag . ' as message ' . $messageNumber . '.')) {
                 throw new RuntimeException('Could not record bulletin toss event.');
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             if ($wpdb->query('COMMIT') === false) {
                 throw new RuntimeException('Could not commit bulletin toss.');
             }
@@ -1329,6 +1357,7 @@ final class CM_FIDO_AX25_FBB_Receiver
             return true;
         } catch (Throwable $error) {
             $databaseError = (string) $wpdb->last_error;
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
             ($this->log)([
                 'event' => 'packet_fbb_toss_failed',
@@ -1346,6 +1375,7 @@ final class CM_FIDO_AX25_FBB_Receiver
     {
         global $wpdb;
         $now = current_time('mysql', true);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         $inserted = $wpdb->insert(CM_FIDO_Packet_Bulletins::bids_table(), [
             'bid_key' => $bidKey,
             // A B2 offer does not identify the mail type until its payload is decoded.
@@ -1363,6 +1393,7 @@ final class CM_FIDO_AX25_FBB_Receiver
         }
 
         // Only a confirmed ledger row can turn a failed insert into a duplicate response.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         $existing = $wpdb->get_row($wpdb->prepare(
             'SELECT state FROM %i WHERE bid_key = %s', CM_FIDO_Packet_Bulletins::bids_table(),
             $bidKey
@@ -1397,6 +1428,7 @@ final class CM_FIDO_AX25_FBB_Receiver
         global $wpdb;
         foreach ($proposals as $proposal) {
             if (!empty($proposal['accepted']) && !empty($proposal['bid_key'])) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                 $wpdb->delete(CM_FIDO_Packet_Bulletins::bids_table(), ['bid_key' => (string) $proposal['bid_key'], 'state' => 'receiving']);
             }
         }
@@ -1405,6 +1437,7 @@ final class CM_FIDO_AX25_FBB_Receiver
     private function recordEvent(string $bidKey, string $type, string $event, string $peerCall, string $sourceBbs, string $detail): bool
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         return $wpdb->insert(CM_FIDO_Packet_Bulletins::events_table(), [
             'bid_key' => $bidKey,
             'message_type' => $type,

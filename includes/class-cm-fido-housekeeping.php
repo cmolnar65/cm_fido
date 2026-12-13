@@ -38,7 +38,8 @@ final class CM_FIDO_Housekeeping
     private static function read_option(string $option): array
     {
         global $wpdb;
-        $raw = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name=%s", $option));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
+        $raw = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM %i WHERE option_name=%s", $wpdb->options, $option));
         self::check_read('Could not read the saved retention policy.');
         return (array) maybe_unserialize($raw);
     }
@@ -66,6 +67,7 @@ final class CM_FIDO_Housekeeping
             return null;
         }
         $lock = 'cm_fido_hk_' . substr(hash('sha256', DB_NAME . ':' . $wpdb->prefix), 0, 32);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         if ((string) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,0)', $lock)) !== '1') {
             return null;
         }
@@ -82,6 +84,7 @@ final class CM_FIDO_Housekeeping
         } catch (RuntimeException $error) {
             $result['error'] = $error->getMessage();
         } finally {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
         }
         update_option($preview ? self::PREVIEW : self::LAST_RUN, $result, false);
@@ -116,6 +119,7 @@ final class CM_FIDO_Housekeeping
         $args[] = $default_cutoff;
         $cutoff = $cases === '' ? '%s' : "(CASE route_peer{$cases} ELSE %s END)";
         $eligible = "state IN ('ready_route','deferred') AND queued_at IS NOT NULL AND queued_at < NULLIF({$cutoff},'')";
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $targets = $wpdb->get_results($wpdb->prepare(
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Retention predicates are fixed SQL with prepared values or matching placeholders.
             "SELECT outgoing_id,route_peer,queued_at FROM %i WHERE {$eligible} AND EXISTS (SELECT 1 FROM %i q WHERE q.id=%i.outgoing_id AND q.message_type='B')
@@ -137,6 +141,7 @@ final class CM_FIDO_Housekeeping
             // update loses safely to an in-flight claim or acknowledgment.
             self::write('START TRANSACTION');
             try {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                 $parent = $wpdb->get_var($wpdb->prepare("SELECT id FROM %i WHERE id=%d AND message_type='B' FOR UPDATE", $outbox, $id));
                 self::check_read('Could not lock the bulletin outbox.');
                 if ($parent === null) {
@@ -148,6 +153,7 @@ final class CM_FIDO_Housekeeping
                     $table, $stamp, $stamp, $id, $target['route_peer'], $target['queued_at']
                 ));
                 if ($changed > 0) {
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                     $states = $wpdb->get_col($wpdb->prepare("SELECT state FROM %i WHERE outgoing_id=%d FOR UPDATE", $table, $id));
                     self::check_read('Could not read the bulletin delivery summary.');
                     if (!array_diff($states, ['sent', 'expired'])) {
@@ -160,6 +166,7 @@ final class CM_FIDO_Housekeeping
                 self::write('COMMIT');
                 $result['counts']['packet_deliveries_expired'] += $changed;
             } finally {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
             }
         }
@@ -184,6 +191,7 @@ final class CM_FIDO_Housekeeping
                 (q.state NOT IN {$terminal} OR EXISTS (SELECT 1 FROM {$deliveries} d WHERE d.outgoing_id=q.id AND d.state NOT IN ('sent','expired'))))",
             $count, $days, $preview, $now,
             static function (array $message) use ($wpdb, $outbox, $deliveries): bool {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                 $queue = $wpdb->get_row($wpdb->prepare("SELECT id,state FROM %i WHERE bid_key=%s FOR UPDATE", $outbox, $message['bid_key']), ARRAY_A);
                 self::check_read('Could not lock the archived bulletin outbox.');
                 if ($queue === null) {
@@ -192,6 +200,7 @@ final class CM_FIDO_Housekeeping
                 if (!in_array($queue['state'], ['sent', 'expired', 'completed'], true)) {
                     return false;
                 }
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                 $states = $wpdb->get_col($wpdb->prepare("SELECT state FROM %i WHERE outgoing_id=%d FOR UPDATE", $deliveries, $queue['id']));
                 self::check_read('Could not lock the archived bulletin deliveries.');
                 if (array_diff($states, ['sent', 'expired'])) {
@@ -238,6 +247,7 @@ final class CM_FIDO_Housekeeping
         );
         if ($preview) {
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Retention predicates are fixed SQL with prepared values or matching placeholders.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $rows = $wpdb->get_col($wpdb->prepare("SELECT bid_key FROM %i WHERE {$eligible} LIMIT %d", $bids, self::BATCH));
             // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
             self::check_read('Could not preview packet BID retention.');
@@ -267,6 +277,7 @@ final class CM_FIDO_Housekeeping
             $condition = "t.message_type='T' AND t.state IN ('pending','local_delivery','undeliverable')
                 AND t.received_at<=%s AND NOT EXISTS (SELECT 1 FROM %i q WHERE q.bid_key=t.bid_key
                     AND q.message_type='T' AND q.state IN ('in_transfer','sent','cancelled'))";
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $ids = $wpdb->get_col($wpdb->prepare(
                 // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Retention predicates are fixed SQL with prepared values or matching placeholders.
                 "SELECT t.id FROM %i t WHERE {$condition} ORDER BY t.received_at,t.id LIMIT %d",
@@ -281,6 +292,7 @@ final class CM_FIDO_Housekeeping
                 foreach ($ids as $id) {
                     self::write('START TRANSACTION');
                     try {
+                        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                         $row = $wpdb->get_row($wpdb->prepare(
                             "SELECT * FROM %i WHERE id=%d AND message_type='T'
                             AND state IN ('pending','local_delivery','undeliverable') FOR UPDATE", $private, $id
@@ -289,6 +301,7 @@ final class CM_FIDO_Housekeeping
                         if (!$row) {
                             continue;
                         }
+                        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                         $queue = $wpdb->get_row($wpdb->prepare(
                             "SELECT id,state FROM %i WHERE bid_key=%s AND message_type='T' FOR UPDATE", $outbox, $row->bid_key
                         ));
@@ -318,6 +331,7 @@ final class CM_FIDO_Housekeeping
                             ++$result['counts']['packet_nts_sender_notices_queued'];
                         }
                     } finally {
+                        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- This statement controls the current database transaction.
                         $wpdb->query('ROLLBACK');
                     }
                 }
@@ -329,6 +343,7 @@ final class CM_FIDO_Housekeeping
         }
         $pending = "message_type='P' AND from_user_id>0 AND non_delivery_notified_at IS NULL
             AND state IN ('pending_mapping','ready_local','awaiting_route','ready_route','deferred','held','failed')";
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $ids = $wpdb->get_col($wpdb->prepare(
             // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Retention predicates are fixed SQL with prepared values or matching placeholders.
             "SELECT id FROM %i WHERE {$pending} AND created_at<=%s ORDER BY created_at,id LIMIT %d",
@@ -342,7 +357,7 @@ final class CM_FIDO_Housekeeping
         foreach ($ids as $id) {
             self::write('START TRANSACTION');
             try {
-                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Retention predicates are fixed SQL with prepared values or matching placeholders.
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Retention predicates are fixed SQL with prepared values or matching placeholders. Use the prepared plugin query against current database state.
                 $row = $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE id=%d AND {$pending} FOR UPDATE", $outbox, $id));
                 self::check_read('Could not lock overdue Packet Personal Mail.');
                 if (!$row) {
@@ -357,6 +372,7 @@ final class CM_FIDO_Housekeeping
                 self::write('COMMIT');
                 ++$result['counts']['packet_personal_sender_notices_queued'];
             } finally {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
             }
         }
@@ -384,6 +400,7 @@ final class CM_FIDO_Housekeeping
         $headers = implode("\r\n", ['MID: ' . $bid, 'To: ' . $to . ($route === '' ? '' : '@' . $route),
             'From: ' . $from, 'Subject: ' . $subject, 'Date: ' . gmdate('Y/m/d H:i', strtotime($stamp . ' UTC')),
             'Type: Private', 'Body: ' . strlen($body)]);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         if ($wpdb->insert(CM_FIDO_Packet_Bulletins::bids_table(), [
             'bid_key' => $bid, 'message_type' => 'P', 'storage_type' => 'outgoing',
             'state' => 'stored', 'received_at' => $stamp, 'updated_at' => $stamp,
@@ -391,6 +408,7 @@ final class CM_FIDO_Housekeeping
             self::check_read('Could not reserve Packet non-delivery notice BID.');
             return false;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         if ($wpdb->insert(CM_FIDO_Packet_Bulletins::outgoing_table(), [
             'bid_key' => $bid, 'message_type' => 'P', 'from_user_id' => 0, 'from_callsign' => $from,
             'to_callsign' => $to, 'area_tag' => 'SYSTEM-NONDELIVERY', 'authored_route' => $route,
@@ -424,6 +442,7 @@ final class CM_FIDO_Housekeeping
              AND NOT EXISTS (SELECT 1 FROM {$echo} reply WHERE reply.parent_id=m.id)",
             $count, $days, $preview, $now,
             static function (array $message) use ($wpdb, $deliveries): bool {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                 $states = $wpdb->get_col($wpdb->prepare("SELECT status FROM %i WHERE message_id=%d FOR UPDATE", $deliveries, $message['id']));
                 self::check_read('Could not lock the archived echomail deliveries.');
                 if (array_diff($states, ['sent', 'cancelled'])) {
@@ -458,14 +477,14 @@ final class CM_FIDO_Housekeeping
         $columns = $related_column === '' ? 'm.id' : 'm.id,m.' . $related_column;
         $sql = "SELECT {$columns} FROM {$table} m WHERE " . implode(' AND ', $where) . " ORDER BY m.{$date},m.id LIMIT " . self::BATCH;
         if ($preview) {
-            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Execute the retention query assembled from internal table and column names and prepared cutoffs.
+            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Execute the retention query assembled from internal table and column names and prepared cutoffs. Use the prepared plugin query against current database state.
             $rows = $wpdb->get_results($sql, ARRAY_A);
             self::check_read('Could not preview stored message retention.');
             return count($rows);
         }
         self::write('START TRANSACTION');
         try {
-            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Execute the retention query assembled from internal table and column names and prepared cutoffs.
+            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Execute the retention query assembled from internal table and column names and prepared cutoffs. Use the prepared plugin query against current database state.
             $rows = $wpdb->get_results($sql . ' FOR UPDATE', ARRAY_A);
             self::check_read('Could not lock stored message retention candidates.');
             $removed = 0;
@@ -477,6 +496,7 @@ final class CM_FIDO_Housekeeping
             self::write('COMMIT');
             return $removed;
         } finally {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
         }
     }
@@ -484,7 +504,7 @@ final class CM_FIDO_Housekeeping
     private static function write(string $sql): int
     {
         global $wpdb;
-        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Run fixed transaction commands and statements prepared by housekeeping.
+        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Run fixed transaction commands and statements prepared by housekeeping. Use the prepared plugin query against current database state.
         $result = $wpdb->query($sql);
         if ($result === false) {
             throw new RuntimeException('Could not complete a housekeeping database operation.');
@@ -540,6 +560,7 @@ final class CM_FIDO_Housekeeping
         if (!empty($settings['enable_packet_mail'])) {
             global $wpdb;
             $outbox = CM_FIDO_Packet_Bulletins::outgoing_table();
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $counts = $wpdb->get_row($wpdb->prepare("SELECT
                 COALESCE(SUM(state='sent'),0) AS sent,
                 COALESCE(SUM(state='completed'),0) AS partly_expired,

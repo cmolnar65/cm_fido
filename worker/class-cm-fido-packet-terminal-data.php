@@ -288,7 +288,7 @@ final class CM_FIDO_Packet_Terminal_Data
         if ($command === 'AREAS') {
             global $wpdb;
             $table = CM_FIDO_Packet_Bulletins::areas_table();
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read live worker state and apply queue changes without an object cache.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Read live worker state and apply queue changes without an object cache. Use the prepared plugin query against current database state.
             $rows = (array) $wpdb->get_col($wpdb->prepare("SELECT area_tag FROM %i WHERE enabled=1 ORDER BY area_tag LIMIT 200", $table));
             return $argument === '' ? self::listing($rows, 'No bulletin areas.') . "\nAREA tag selects an area."
                 : 'Use AREAS without an argument.';
@@ -325,7 +325,7 @@ final class CM_FIDO_Packet_Terminal_Data
             $areas = CM_FIDO_Packet_Bulletins::areas_table();
             $bulletins = CM_FIDO_Packet_Bulletins::bulletins_table();
             $order = $oldest ? 'ASC' : 'DESC';
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read live worker state and apply queue changes without an object cache.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Read live worker state and apply queue changes without an object cache. Use the prepared plugin query against current database state.
             $messages = $wpdb->get_results($wpdb->prepare(
                 // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Compose only fixed SQL clauses, prepared predicates and bounded numeric port lists.
                 "SELECT b.message_number AS id,b.from_field,b.subject FROM %i b INNER JOIN %i a ON a.id=b.area_id WHERE a.enabled=1 AND a.area_tag=%s AND b.message_number BETWEEN %d AND %d ORDER BY b.message_number {$order} LIMIT 50",
@@ -455,7 +455,7 @@ final class CM_FIDO_Packet_Terminal_Data
         global $wpdb;
         $areas = CM_FIDO_Packet_Bulletins::areas_table();
         $bulletins = CM_FIDO_Packet_Bulletins::bulletins_table();
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read live worker state and apply queue changes without an object cache.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Read live worker state and apply queue changes without an object cache. Use the prepared plugin query against current database state.
         $message = $wpdb->get_row($wpdb->prepare(
             "SELECT b.subject,b.body,b.from_field FROM %i b INNER JOIN %i a ON a.id=b.area_id WHERE a.enabled=1 AND a.area_tag=%s AND b.message_number=%d LIMIT 1",
             $bulletins, $areas, $area, $number

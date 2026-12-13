@@ -39,6 +39,7 @@ class CM_FIDO_NNTP_Packet
         $messages = $this->messageTable();
         $allowed = $this->areaCondition();
         $visible = $this->visible();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results(
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Compose only fixed SQL clauses, prepared predicates and bounded numeric port lists.
             $wpdb->prepare("SELECT a.id,a.area_tag,a.display_name,a.created_at,a.next_message_number,COUNT(b.id) AS total,
@@ -85,6 +86,7 @@ class CM_FIDO_NNTP_Packet
         }
         $order = $direction === '<' ? 'DESC' : 'ASC';
         // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Only fixed SQL clauses, prepared predicates or bounded numeric lists are composed here.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $row = $wpdb->get_row($wpdb->prepare("SELECT b.*,a.area_tag FROM %i b INNER JOIN %i a ON a.id=b.area_id
             WHERE {$visible} AND a.enabled=1 AND {$allowed} AND {$match}
             ORDER BY b.message_number {$order} LIMIT 1", $messages, $areas));
@@ -105,6 +107,7 @@ class CM_FIDO_NNTP_Packet
         $visible = $this->visible();
         $pageSize = $withBody ? 32 : 500;
         while ($start <= $end) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $rows = (array) $wpdb->get_results($wpdb->prepare(
                 // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Compose only fixed SQL clauses, prepared predicates and bounded numeric port lists.
                 "SELECT {$fields} FROM %i b INNER JOIN %i a ON a.id=b.area_id

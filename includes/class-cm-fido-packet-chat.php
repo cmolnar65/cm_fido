@@ -79,9 +79,13 @@ final class CM_FIDO_Packet_Chat
             KEY recipient_id (recipient,id),
             KEY sent (sent)
         ) $charset;");
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($sessions))) !== $sessions
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
             || $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($messages))) !== $messages
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
             || $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($profiles))) !== $profiles
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
             || $wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM %i WHERE Field = 'remote_identity'", $sessions)) !== 'remote_identity') {
             return;
         }
@@ -101,7 +105,9 @@ final class CM_FIDO_Packet_Chat
     public static function cleanup(): void
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         $wpdb->query($wpdb->prepare('DELETE FROM %i WHERE seen < %d', self::table('sessions'), time() - 60));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         $wpdb->query($wpdb->prepare('DELETE FROM %i WHERE sent < %d', self::table('messages'), time() - HOUR_IN_SECONDS));
     }
 
@@ -138,6 +144,7 @@ final class CM_FIDO_Packet_Chat
     {
         global $wpdb;
         $table = self::table('profiles');
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         return $wpdb->get_row($wpdb->prepare('SELECT name, qth FROM %i WHERE actor = %s', $table, $actor), ARRAY_A)
             ?: ['name' => '', 'qth' => ''];
     }
@@ -152,6 +159,7 @@ final class CM_FIDO_Packet_Chat
             return false;
         }
         $table = self::table('profiles');
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         return $wpdb->query($wpdb->prepare(
             'INSERT INTO %i (actor, %i) VALUES (%s, %s)
              ON DUPLICATE KEY UPDATE %i = VALUES(%i)',
@@ -167,6 +175,7 @@ final class CM_FIDO_Packet_Chat
     public static function touch(string $session, string $actor, string $label, string $topic, string $remoteNode = '', string $remoteIdentity = '', ?int $seen = null): bool
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         return $wpdb->replace(self::table('sessions'), [
             'session_id' => $session, 'actor' => $actor, 'label' => $label, 'topic' => $topic,
             'remote_node' => $remoteNode, 'remote_identity' => $remoteIdentity, 'seen' => $seen ?? time(),
@@ -176,6 +185,7 @@ final class CM_FIDO_Packet_Chat
     public static function leave(string $session): void
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         $wpdb->delete(self::table('sessions'), ['session_id' => $session], ['%s']);
     }
 
@@ -184,6 +194,7 @@ final class CM_FIDO_Packet_Chat
         global $wpdb;
         $sessions = self::table('sessions');
         $profiles = self::table('profiles');
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         return $wpdb->get_results($wpdb->prepare(
             "SELECT DISTINCT s.topic, s.label, s.actor, s.remote_node, s.remote_identity, p.name, p.qth
              FROM %i s LEFT JOIN %i p ON p.actor = s.actor
@@ -204,9 +215,11 @@ final class CM_FIDO_Packet_Chat
         }
         $table = self::table('messages');
         $now = time();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         if ((int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i WHERE sender = %s AND sent >= %d', $table, $sender, $now - 10)) >= 8) {
             return __('Please wait before sending another message.', 'cm-fido');
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         if (!$wpdb->insert($table, compact('sender', 'recipient', 'label', 'topic', 'body') + ['sent' => $now], ['%s', '%s', '%s', '%s', '%s', '%d'])) {
             return __('The message could not be sent.', 'cm-fido');
         }
@@ -221,6 +234,7 @@ final class CM_FIDO_Packet_Chat
         $order = $newestFirst ? 'DESC' : 'ASC';
         $limit = $historyMinutes > 0 ? 150 : ($recent ? 25 : 50);
         $since = time() - ($historyMinutes > 0 ? min(60, $historyMinutes) * 60 : HOUR_IN_SECONDS);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT id, sender, sent, label, body, IF(recipient = '', 0, 1) AS direct FROM %i
             WHERE id > %d AND sent >= %d AND ((recipient = '' AND topic = %s)
@@ -233,12 +247,14 @@ final class CM_FIDO_Packet_Chat
     public static function linkCursor(): int
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         return (int) $wpdb->get_var($wpdb->prepare('SELECT MAX(id) FROM %i', self::table('messages')));
     }
 
     public static function linkMessages(int $after): array
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         return $wpdb->get_results($wpdb->prepare(
             'SELECT id, sender, recipient, topic, body FROM %i WHERE id > %d ORDER BY id LIMIT 50',
             self::table('messages'), $after

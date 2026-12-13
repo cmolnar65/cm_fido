@@ -345,13 +345,17 @@ final class CM_FIDO_EchoMail
             KEY area_status (area_id,status)
         ) {$collate};");
         // Backfill stable thread roots for messages stored before thread views existed.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare('UPDATE %i SET thread_root_number=message_number WHERE parent_id IS NULL AND thread_root_number=0 AND message_number IS NOT NULL', $messages));
         do {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $wpdb->query($wpdb->prepare('UPDATE %i child INNER JOIN %i parent ON parent.id=child.parent_id SET child.thread_root_number=parent.thread_root_number WHERE child.message_number IS NOT NULL AND parent.thread_root_number>0 AND child.thread_root_number<>parent.thread_root_number', $messages, $messages));
             $updated = (int) $wpdb->rows_affected;
         } while ($updated > 0);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare('UPDATE %i SET thread_root_number=message_number WHERE thread_root_number=0 AND message_number IS NOT NULL', $messages));
         // Preserve existing area-wide read state when migrating to per-thread cursors.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare('INSERT IGNORE INTO %i (user_id,area_id,thread_root_number,last_read_message_number,updated_at) SELECT s.user_id,m.area_id,m.thread_root_number,LEAST(MAX(m.message_number),s.last_read_message_number),UTC_TIMESTAMP() FROM %i s INNER JOIN %i m ON m.area_id=s.area_id AND m.status=\'published\' AND m.message_number IS NOT NULL GROUP BY s.user_id,m.area_id,m.thread_root_number,s.last_read_message_number', $thread_state, $state, $messages));
         update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);
     }
@@ -509,6 +513,7 @@ final class CM_FIDO_EchoMail
         if ($area_tag === null || !class_exists('CM_FIDO_Messages')) {
             return false;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $count = (int) $wpdb->get_var($wpdb->prepare(
             'SELECT COUNT(*) FROM %i WHERE area_tag=%s AND reason=\'unknown_area\'',
             self::quarantine_table(), $area_tag));
@@ -749,6 +754,7 @@ final class CM_FIDO_EchoMail
 
         $table = self::areas_table();
         $now = current_time('mysql', true);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $inserted = $wpdb->query($wpdb->prepare(
             "INSERT INTO %i (area_tag,display_name,description,enabled,uplink_address,created_at,updated_at)
              VALUES (%s,%s,'',1,%s,%s,%s) ON DUPLICATE KEY UPDATE id=id",
@@ -763,7 +769,7 @@ final class CM_FIDO_EchoMail
     {
         global $wpdb;
         $where = $enabled_only ? ' AND enabled=1' : '';
-        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The query appends only fixed SQL selected within this method.
+        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- The query appends only fixed SQL selected within this method. Use the prepared plugin query against current database state.
         return $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE area_tag=%s' . $where . ' LIMIT 1', self::areas_table(), $tag));
     }
 
@@ -788,11 +794,14 @@ final class CM_FIDO_EchoMail
     private static function store_message(array $record, $area, array $extra): string
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- This statement controls the current database transaction.
         $wpdb->query('START TRANSACTION');
         try {
             $dedupe = self::dedupe_key($record);
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $exists = $wpdb->get_var($wpdb->prepare('SELECT id FROM %i WHERE dedupe_key=%s LIMIT 1', self::messages_table(), $dedupe));
             if ($exists) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- This statement controls the current database transaction.
                 $wpdb->query('COMMIT');
                 return 'duplicate';
             }
@@ -803,6 +812,7 @@ final class CM_FIDO_EchoMail
             $parent_id = $extra['parent_id'] ?? self::find_parent_id((int) $area->id, (string) ($record['reply_msgid'] ?? ''));
             $thread_root = $number;
             if ($parent_id) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                 $parent = $wpdb->get_row($wpdb->prepare('SELECT message_number,thread_root_number FROM %i WHERE id=%d AND area_id=%d LIMIT 1 FOR UPDATE', self::messages_table(), (int) $parent_id, (int) $area->id));
                 if ($parent) {
                     $thread_root = (int) ($parent->thread_root_number ?: $parent->message_number);
@@ -835,17 +845,21 @@ final class CM_FIDO_EchoMail
                 'created_by_packet_id' => $extra['created_by_packet_id'] ?? null,
                 'created_at' => current_time('mysql', true),
             ];
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $inserted = $wpdb->insert(self::messages_table(), $insert);
             if ($inserted === false) {
                 if (stripos((string) $wpdb->last_error, 'duplicate') !== false) {
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                     $wpdb->query('ROLLBACK');
                     return 'duplicate';
                 }
                 throw new RuntimeException('Echomail row insert failed.');
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('COMMIT');
             return 'stored';
         } catch (Throwable $error) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
             return 'error';
         }
@@ -857,6 +871,7 @@ final class CM_FIDO_EchoMail
             return null;
         }
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $parent_id = $wpdb->get_var($wpdb->prepare('SELECT id FROM %i WHERE area_id=%d AND msgid=%s AND status=\'published\' LIMIT 1', self::messages_table(), $area_id, $reply_msgid));
         return $parent_id ? (int) $parent_id : null;
     }
@@ -865,10 +880,12 @@ final class CM_FIDO_EchoMail
     {
         global $wpdb;
         $areas = self::areas_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $number = (int) $wpdb->get_var($wpdb->prepare("SELECT next_message_number FROM %i WHERE id=%d FOR UPDATE", $areas, $area_id));
         if ($number < 1) {
             return 0;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         $updated = $wpdb->update($areas, ['next_message_number' => $number + 1, 'updated_at' => current_time('mysql', true)], ['id' => $area_id]);
         return $updated === false ? 0 : $number;
     }
@@ -877,6 +894,7 @@ final class CM_FIDO_EchoMail
     {
         global $wpdb;
         $message_key = self::dedupe_key($record);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $existing = $wpdb->get_var($wpdb->prepare('SELECT id FROM %i WHERE message_key=%s LIMIT 1', self::quarantine_table(), $message_key));
         if ($existing) {
             return true;
@@ -889,6 +907,7 @@ final class CM_FIDO_EchoMail
             'raw_header' => (string) ($record['raw_header'] ?? ''),
             'raw_body' => (string) ($record['raw_body'] ?? ''),
         ]);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         return $wpdb->insert(self::quarantine_table(), [
             'area_tag' => (string) ($record['area_tag'] ?? ''),
             'reason' => $reason,
@@ -966,6 +985,7 @@ final class CM_FIDO_EchoMail
     {
         global $wpdb;
         $user_id = get_current_user_id();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $areas = $wpdb->get_results($wpdb->prepare(
             'SELECT a.*, COALESCE(s.subscribed,0) AS subscribed, (SELECT COUNT(*) FROM %i total_messages WHERE total_messages.area_id=a.id AND total_messages.status=\'published\') AS message_count,
              (SELECT COUNT(*) FROM %i m LEFT JOIN %i ts ON ts.user_id=%d AND ts.area_id=m.area_id AND ts.thread_root_number=m.thread_root_number WHERE m.area_id=a.id AND m.status=\'published\' AND m.message_number>COALESCE(ts.last_read_message_number,0)) AS unread_count
@@ -1005,6 +1025,7 @@ final class CM_FIDO_EchoMail
         $unread_only = CM_FIDO_Page_Layout::unread_only('echo');
         $grouped = $thread_view && !$unread_only;
         if ($grouped) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $rows = $wpdb->get_results($wpdb->prepare(
                 'SELECT root.id,root.message_number,root.thread_root_number,root.author_name,root.subject,MAX(m.created_at) AS latest_created_at,MAX(m.message_number) AS latest_number,COUNT(*) AS message_count,SUM(CASE WHEN m.message_number>COALESCE(ts.last_read_message_number,0) THEN 1 ELSE 0 END) AS unread_count
                  FROM %i root INNER JOIN %i m ON m.area_id=root.area_id AND m.thread_root_number=root.thread_root_number AND m.status=\'published\'
@@ -1014,6 +1035,7 @@ final class CM_FIDO_EchoMail
                  ORDER BY CASE WHEN MAX(m.message_number)>COALESCE(MAX(ts.last_read_message_number),0) THEN 1 ELSE 0 END DESC,MAX(m.message_number) DESC LIMIT %d OFFSET %d',
                 self::messages_table(), self::messages_table(), self::thread_state_table(), get_current_user_id(), (int) $area->id, self::PAGE_SIZE, ($page - 1) * self::PAGE_SIZE));
         } else {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $rows = $wpdb->get_results($wpdb->prepare(
                 'SELECT m.id,m.message_number,m.thread_root_number,m.author_name,m.subject,m.created_at,CASE WHEN m.message_number>COALESCE(ts.last_read_message_number,0) THEN 1 ELSE 0 END AS is_unread FROM %i m LEFT JOIN %i ts ON ts.user_id=%d AND ts.area_id=m.area_id AND ts.thread_root_number=m.thread_root_number WHERE m.area_id=%d AND m.status=\'published\' AND m.message_number IS NOT NULL'
                 // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The query appends only fixed SQL selected within this method.
@@ -1128,6 +1150,7 @@ final class CM_FIDO_EchoMail
         } else {
             return null;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $candidate = $wpdb->get_var($wpdb->prepare(
             // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The query appends only fixed SQL selected within this method.
             'SELECT message_number FROM %i WHERE area_id=%d AND status=\'published\' AND message_number ' . $operator . ' %d ORDER BY message_number ' . $order . ' LIMIT 1',
@@ -1238,6 +1261,7 @@ final class CM_FIDO_EchoMail
             return;
         }
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $pending = $wpdb->get_results($wpdb->prepare('SELECT id,author_name,subject,body,created_at FROM %i WHERE area_id=%d AND status=\'pending_moderation\' ORDER BY id ASC LIMIT 50', self::messages_table(), (int) $area->id));
         if (!$pending) {
             return;
@@ -1284,12 +1308,14 @@ final class CM_FIDO_EchoMail
     private static function is_subscribed(int $area_id, ?int $reader_id = null): bool
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return (bool) $wpdb->get_var($wpdb->prepare('SELECT subscribed FROM %i WHERE user_id=%d AND area_id=%d', self::user_state_table(), $reader_id ?? get_current_user_id(), $area_id));
     }
 
     private static function groups_threads(int $area_id): bool
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $value = $wpdb->get_var($wpdb->prepare('SELECT group_threads FROM %i WHERE user_id=%d AND area_id=%d LIMIT 1', self::user_state_table(), get_current_user_id(), $area_id));
         return $value === null ? true : (bool) $value;
     }
@@ -1297,6 +1323,7 @@ final class CM_FIDO_EchoMail
     private static function thread_last_read(int $area_id, int $root_number): int
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return (int) $wpdb->get_var($wpdb->prepare('SELECT last_read_message_number FROM %i WHERE user_id=%d AND area_id=%d AND thread_root_number=%d LIMIT 1', self::thread_state_table(), get_current_user_id(), $area_id, $root_number));
     }
 
@@ -1304,9 +1331,11 @@ final class CM_FIDO_EchoMail
     {
         global $wpdb;
         $now = current_time('mysql', true);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare(
             'INSERT INTO %i (user_id,area_id,thread_root_number,last_read_message_number,updated_at) VALUES (%d,%d,%d,%d,%s) ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST(last_read_message_number,VALUES(last_read_message_number)),updated_at=VALUES(updated_at)',
             self::thread_state_table(), $reader_id ?? get_current_user_id(), $area_id, $root_number, $message_number, $now));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare(
             'INSERT INTO %i (user_id,area_id,subscribed,last_read_message_number,updated_at) VALUES (%d,%d,0,%d,%s) ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST(last_read_message_number,VALUES(last_read_message_number)),updated_at=VALUES(updated_at)',
             self::user_state_table(), $reader_id ?? get_current_user_id(), $area_id, $message_number, $now));
@@ -1338,6 +1367,7 @@ final class CM_FIDO_EchoMail
         $messages = self::messages_table();
         $user_id = get_current_user_id();
         $now = current_time('mysql', true);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $latest = $wpdb->get_var($wpdb->prepare(
             "SELECT COALESCE(MAX(message_number),0) FROM %i WHERE area_id=%d AND status='published'",
             $messages, $area_id));
@@ -1354,21 +1384,26 @@ final class CM_FIDO_EchoMail
         $messages = self::messages_table();
         $threads = self::thread_state_table();
         $state = self::user_state_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- This statement controls the current database transaction.
         if ($wpdb->query('START TRANSACTION') === false) {
             return false;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $saved = $wpdb->query($wpdb->prepare(
             "INSERT INTO %i (user_id,area_id,thread_root_number,last_read_message_number,updated_at)
              SELECT %d,m.area_id,m.thread_root_number,MAX(m.message_number),%s
              FROM %i m WHERE m.area_id=%d AND m.status='published' AND m.message_number<=%d
              GROUP BY m.area_id,m.thread_root_number
              ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST(%i.last_read_message_number,VALUES(last_read_message_number)),updated_at=VALUES(updated_at)",
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $threads, $user_id, $now, $messages, $area_id, $latest, $threads)) !== false && $wpdb->query($wpdb->prepare(
             "INSERT INTO %i (user_id,area_id,subscribed,last_read_message_number,updated_at)
              VALUES (%d,%d,0,%d,%s)
              ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST(last_read_message_number,VALUES(last_read_message_number)),updated_at=VALUES(updated_at)",
             $state, $user_id, $area_id, $latest, $now)) !== false;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
         if (!$saved || $wpdb->query('COMMIT') === false) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
             return false;
         }
@@ -1387,6 +1422,7 @@ final class CM_FIDO_EchoMail
             wp_die(esc_html__('That echomail group is not available.', 'cm-fido'), '', ['response' => 404]);
         }
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare(
             'INSERT INTO %i (user_id,area_id,subscribed,last_read_message_number,group_threads,updated_at) VALUES (%d,%d,0,0,%d,%s) ON DUPLICATE KEY UPDATE group_threads=VALUES(group_threads),updated_at=VALUES(updated_at)',
             self::user_state_table(), get_current_user_id(), $area_id, !empty($_POST['group_threads']) ? 1 : 0, current_time('mysql', true)));
@@ -1413,6 +1449,7 @@ final class CM_FIDO_EchoMail
     private static function set_subscription(int $reader_id, int $area_id, bool $subscribe): bool
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->query($wpdb->prepare(
             'INSERT INTO %i (user_id,area_id,subscribed,last_read_message_number,updated_at) VALUES (%d,%d,%d,0,%s) ON DUPLICATE KEY UPDATE subscribed=VALUES(subscribed),updated_at=VALUES(updated_at)',
             self::user_state_table(), $reader_id, $area_id, $subscribe ? 1 : 0, current_time('mysql', true))) !== false;
@@ -1493,6 +1530,7 @@ final class CM_FIDO_EchoMail
         }
         if ($saved === 'stored' && $status === 'published') {
             global $wpdb;
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $message_id = (int) $wpdb->get_var($wpdb->prepare(
                 'SELECT id FROM %i WHERE dedupe_key=%s LIMIT 1',
                 self::messages_table(), self::dedupe_key($record)));
@@ -1519,26 +1557,34 @@ final class CM_FIDO_EchoMail
         $state = self::user_state_table();
         $threads = self::thread_state_table();
         $identities = CM_FIDO_BPQ_Import::users_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- This statement controls the current database transaction.
         $wpdb->query('START TRANSACTION');
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $linked = (int) $wpdb->get_var($wpdb->prepare(
             "SELECT id FROM %i WHERE id=%d AND wordpress_user_id=%d AND approved=1 AND (COALESCE(source_flags,0) & 1)=0 FOR UPDATE",
             $identities, $packet_id, $user_id));
         if ($linked !== $packet_id
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             || $wpdb->query($wpdb->prepare(
                 "INSERT INTO %i (user_id,area_id,subscribed,last_read_message_number,group_threads,updated_at)
                  SELECT %d,p.area_id,p.subscribed,p.last_read_message_number,p.group_threads,p.updated_at FROM %i p WHERE p.user_id=%d
                  ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST(%i.last_read_message_number,VALUES(last_read_message_number))",
                 $state, $user_id, $state, -$packet_id, $state)) === false
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             || $wpdb->query($wpdb->prepare(
                 "INSERT INTO %i (user_id,area_id,thread_root_number,last_read_message_number,updated_at)
                  SELECT %d,p.area_id,p.thread_root_number,p.last_read_message_number,p.updated_at FROM %i p WHERE p.user_id=%d
                  ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST(%i.last_read_message_number,VALUES(last_read_message_number))",
                 $threads, $user_id, $threads, -$packet_id, $threads)) === false
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             || $wpdb->delete($state, ['user_id' => -$packet_id], ['%d']) === false
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             || $wpdb->delete($threads, ['user_id' => -$packet_id], ['%d']) === false) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
             return;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- This statement controls the current database transaction.
         $wpdb->query('COMMIT');
     }
 
@@ -1550,6 +1596,7 @@ final class CM_FIDO_EchoMail
         if ($counts) {
             $messages = self::messages_table();
             $reads = self::thread_state_table();
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             return $wpdb->get_results($wpdb->prepare(
                 "SELECT a.area_tag, COALESCE(s.subscribed,0) AS subscribed,
                  (SELECT COUNT(*) FROM %i m WHERE m.area_id=a.id AND m.status='published') AS total,
@@ -1560,6 +1607,7 @@ final class CM_FIDO_EchoMail
                  WHERE a.enabled=1 AND a.area_tag>%s ORDER BY a.area_tag LIMIT %d",
                 $messages, $messages, $reads, self::reader_id($owner), $areas, $state, self::reader_id($owner), $after, max(1, min(21, $limit)))) ?: [];
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->get_results($wpdb->prepare(
             "SELECT a.area_tag,a.display_name,COALESCE(s.subscribed,0) AS subscribed
              FROM %i a LEFT JOIN %i s ON s.area_id=a.id AND s.user_id=%d
@@ -1588,6 +1636,7 @@ final class CM_FIDO_EchoMail
         global $wpdb;
         $messages = self::messages_table();
         $state = self::thread_state_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->get_results($wpdb->prepare(
             "SELECT m.message_number,m.author_name,m.subject,m.message_number>COALESCE(s.last_read_message_number,0) AS unread
              FROM %i m LEFT JOIN %i s ON s.user_id=%d AND s.area_id=m.area_id AND s.thread_root_number=m.thread_root_number
@@ -1602,6 +1651,7 @@ final class CM_FIDO_EchoMail
         $state = self::thread_state_table();
         $isUnread = 'm.message_number>COALESCE(s.last_read_message_number,0)';
         $filter = $unread ? " AND {$isUnread}" : '';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return (array) $wpdb->get_results($wpdb->prepare(
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The query expressions come from fixed SQL in this method.
             "SELECT m.message_number AS id,m.author_name AS from_field,m.subject,m.created_at AS sent_at,{$isUnread} AS unread
@@ -1624,6 +1674,7 @@ final class CM_FIDO_EchoMail
     public static function nntp_submit(int $user, int $areaId, string $subject, string $body, int $parentId)
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $area = $wpdb->get_row($wpdb->prepare(
             'SELECT * FROM %i WHERE id=%d AND enabled=1', self::areas_table(), $areaId));
         $owner = user_can($user, 'read') ? CM_FIDO_Messages::mailbox_owner($user, 0) : null;
@@ -1654,6 +1705,7 @@ final class CM_FIDO_EchoMail
     private static function queue_local_delivery(int $message_id): void
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $message = $wpdb->get_row($wpdb->prepare(
             'SELECT m.id,m.area_id,m.source_type,m.status,a.uplink_address,a.enabled FROM %i m INNER JOIN %i a ON a.id=m.area_id WHERE m.id=%d LIMIT 1',
             self::messages_table(), self::areas_table(), $message_id));
@@ -1665,6 +1717,7 @@ final class CM_FIDO_EchoMail
             return;
         }
         $now = current_time('mysql', true);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $inserted = $wpdb->query($wpdb->prepare(
             'INSERT IGNORE INTO %i (message_id,area_id,peer_address,status,attempts,next_attempt_at,last_error,created_at,updated_at)
              SELECT id,area_id,%s,\'queued\',0,%s,\'\',%s,%s FROM %i WHERE id=%d AND status=\'published\' AND source_type=\'local\'',
@@ -1673,6 +1726,7 @@ final class CM_FIDO_EchoMail
             return;
         }
         if ($inserted === 1) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->update(self::messages_table(), ['network_status' => 'queued'], ['id' => $message_id], ['%s'], ['%d']);
             self::schedule_outbound_queue();
         } else {
@@ -1692,20 +1746,25 @@ final class CM_FIDO_EchoMail
         $areas = self::areas_table();
         $now = current_time('mysql', true);
         $stale = gmdate('Y-m-d H:i:s', time() - 600);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare(
             "UPDATE %i SET status='queued',next_attempt_at=%s,last_error=%s,updated_at=%s WHERE status='sending' AND updated_at<%s",
             $deliveries, $now, __('Previous BinkP attempt did not finish; retrying with the same message IDs.', 'cm-fido'), $now, $stale));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare(
             "UPDATE %i d INNER JOIN %i a ON a.id=d.area_id SET d.status='cancelled',d.last_error=%s,d.updated_at=%s WHERE d.status='queued' AND a.uplink_address<>d.peer_address",
             $deliveries, $areas, __('The area uplink changed before this message was sent.', 'cm-fido'), $now));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare(
             "UPDATE %i d INNER JOIN %i m ON m.id=d.message_id SET d.status='cancelled',d.last_error=%s,d.updated_at=%s WHERE d.status='queued' AND (m.status<>'published' OR m.source_type<>'local')",
             $deliveries, $messages_table, __('This message is no longer eligible for outbound echomail.', 'cm-fido'), $now));
         self::refresh_cancelled_network_statuses();
         $postponed = gmdate('Y-m-d H:i:s', time() + HOUR_IN_SECONDS);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare(
             "UPDATE %i d INNER JOIN %i a ON a.id=d.area_id SET d.next_attempt_at=%s,d.last_error=%s,d.updated_at=%s WHERE d.status='queued' AND d.next_attempt_at<=%s AND a.enabled=0",
             $deliveries, $areas, $postponed, __('The echomail area is disabled; delivery will resume if it is enabled again.', 'cm-fido'), $now, $now));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $first = $wpdb->get_row($wpdb->prepare(
             "SELECT d.peer_address FROM %i d INNER JOIN %i m ON m.id=d.message_id INNER JOIN %i a ON a.id=d.area_id WHERE d.status='queued' AND d.next_attempt_at<=%s AND a.enabled=1 AND a.uplink_address=d.peer_address AND m.status='published' AND m.source_type='local' ORDER BY d.created_at ASC,d.id ASC LIMIT 1",
             $deliveries, $messages_table, $areas, $now));
@@ -1720,6 +1779,7 @@ final class CM_FIDO_EchoMail
         }
         $next_contact = CM_FIDO_BinkP_Client::next_contact_time($peer_address);
         if ($next_contact !== 0) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->update($deliveries, [
                 'next_attempt_at' => gmdate('Y-m-d H:i:s', $next_contact ?? time() + HOUR_IN_SECONDS),
                 'last_error' => __('Waiting for the remote node’s Zone Mail Hour.', 'cm-fido'),
@@ -1728,6 +1788,7 @@ final class CM_FIDO_EchoMail
             self::schedule_next_outbound_attempt();
             return;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT d.id AS delivery_id,d.message_id,d.area_id,d.peer_address,d.attempts,a.area_tag,m.author_name,m.subject,m.body,m.msgid,m.reply_msgid,m.ftn_date FROM %i d INNER JOIN %i m ON m.id=d.message_id INNER JOIN %i a ON a.id=d.area_id WHERE d.peer_address=%s AND d.status='queued' AND d.next_attempt_at<=%s AND a.enabled=1 AND a.uplink_address=d.peer_address AND m.status='published' AND m.source_type='local' ORDER BY d.id ASC LIMIT 100",
             $deliveries, $messages_table, $areas, $peer_address, $now));
@@ -1739,6 +1800,7 @@ final class CM_FIDO_EchoMail
         $claimed = [];
         foreach ($rows as $row) {
             if (!CM_FIDO_BinkP_Client::valid_msgid((string) $row->msgid)) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                 $wpdb->update($deliveries, [
                     'status' => 'failed',
                     'last_error' => __('The stored FTN MSGID does not have an eight-digit hexadecimal serial.', 'cm-fido'),
@@ -1747,6 +1809,7 @@ final class CM_FIDO_EchoMail
                 self::refresh_message_network_status((int) $row->message_id);
                 continue;
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $updated = $wpdb->query($wpdb->prepare(
                 "UPDATE %i SET status='sending',attempts=attempts+1,updated_at=%s WHERE id=%d AND status='queued' AND next_attempt_at<=%s",
                 $deliveries, $now, (int) $row->delivery_id, $now));
@@ -1781,6 +1844,7 @@ final class CM_FIDO_EchoMail
             $packet = CM_FIDO_BinkP_Client::build_echomail_packet($node, $settings, $messages);
             $result = CM_FIDO_BinkP_Client::send_echomail_batch($node, $settings, $messages, $packet);
             foreach ($claimed as $row) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                 $wpdb->update($deliveries, [
                     'status' => 'sent',
                     'last_error' => '',
@@ -1800,12 +1864,14 @@ final class CM_FIDO_EchoMail
                 $next_contact = CM_FIDO_BinkP_Client::next_contact_time($peer_address);
                 $retry_after = $next_contact === 0 ? time() + $delay : ($next_contact ?? time() + HOUR_IN_SECONDS);
                 $next_attempt = gmdate('Y-m-d H:i:s', $retry_after);
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                 $wpdb->update($deliveries, [
                     'status' => 'queued',
                     'next_attempt_at' => $next_attempt,
                     'last_error' => $reason,
                     'updated_at' => current_time('mysql', true),
                 ], ['id' => (int) $row->delivery_id, 'status' => 'sending'], ['%s','%s','%s','%s'], ['%d','%s']);
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                 $wpdb->update(self::messages_table(), ['network_status' => 'queued'], ['id' => (int) $row->message_id], ['%s'], ['%d']);
             }
         }
@@ -1816,9 +1882,12 @@ final class CM_FIDO_EchoMail
     {
         global $wpdb;
         $table = self::deliveries_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $pending = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE message_id=%d AND status IN ('queued','sending')", $table, $message_id));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $sent = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE message_id=%d AND status='sent'", $table, $message_id));
         $status = $pending > 0 ? 'queued' : ($sent > 0 ? 'sent' : 'local');
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         $wpdb->update(self::messages_table(), ['network_status' => $status], ['id' => $message_id], ['%s'], ['%d']);
     }
 
@@ -1827,6 +1896,7 @@ final class CM_FIDO_EchoMail
         global $wpdb;
         $messages = self::messages_table();
         $deliveries = self::deliveries_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query(
             $wpdb->prepare("UPDATE %i m SET network_status=CASE
                 WHEN EXISTS (SELECT 1 FROM %i d WHERE d.message_id=m.id AND d.status IN ('queued','sending')) THEN 'queued'
@@ -1852,6 +1922,7 @@ final class CM_FIDO_EchoMail
     private static function schedule_next_outbound_attempt(): void
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $next = $wpdb->get_var($wpdb->prepare("SELECT MIN(next_attempt_at) FROM %i WHERE status='queued'", self::deliveries_table()));
         if (!$next || wp_next_scheduled(self::OUTBOUND_CRON_HOOK)) {
             return;
@@ -1891,24 +1962,28 @@ final class CM_FIDO_EchoMail
     private static function get_published_message(int $area_id, int $number)
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE area_id=%d AND message_number=%d AND status=\'published\' LIMIT 1', self::messages_table(), $area_id, $number));
     }
 
     private static function get_published_thread(int $area_id, int $root_number): array
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->get_results($wpdb->prepare('SELECT * FROM %i WHERE area_id=%d AND thread_root_number=%d AND status=\'published\' ORDER BY message_number ASC', self::messages_table(), $area_id, $root_number)) ?: [];
     }
 
     private static function get_message_by_id_in_area(int $id, int $area_id)
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE id=%d AND area_id=%d AND status=\'published\' LIMIT 1', self::messages_table(), $id, $area_id));
     }
 
     private static function get_area_by_id(int $id)
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE id=%d LIMIT 1', self::areas_table(), $id));
     }
 
@@ -1984,6 +2059,7 @@ final class CM_FIDO_EchoMail
 
         echo '<p>' . esc_html(__('Stored counts include all retained dates. Daily counts cover the report date in the site time zone.', 'cm-fido')) . '</p>';
 
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $netmail_by_recipient = $wpdb->get_results($wpdb->prepare(
             "SELECT recipient_user_id,recipient_packet_id,recipient_status,COUNT(*) AS stored,
                     COUNT(CASE WHEN received_at >= %s AND received_at < %s THEN 1 END) AS today
@@ -2009,6 +2085,7 @@ final class CM_FIDO_EchoMail
 
         $queue_rows = [];
         foreach ([[__('Netmail', 'cm-fido'), $outbox], [__('Echomail', 'cm-fido'), $deliveries]] as [$kind, $table]) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $counts = $wpdb->get_results($wpdb->prepare(
                 "SELECT status,COUNT(*) AS stored,
                         COUNT(CASE WHEN updated_at >= %s AND updated_at < %s THEN 1 END) AS updated_today
@@ -2022,6 +2099,7 @@ final class CM_FIDO_EchoMail
             __('Type', 'cm-fido'), __('Status', 'cm-fido'), __('Stored', 'cm-fido'), __('Updated today', 'cm-fido'),
         ], $queue_rows);
 
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $area_counts = $wpdb->get_results($wpdb->prepare(
             "SELECT a.id,a.area_tag,a.enabled,a.uplink_address,COUNT(m.id) AS stored,
                     COUNT(CASE WHEN m.source_type='inbound' AND m.created_at >= %s AND m.created_at < %s THEN 1 END) AS received_today,
@@ -2029,6 +2107,7 @@ final class CM_FIDO_EchoMail
              FROM %i a LEFT JOIN %i m ON m.area_id=a.id
              GROUP BY a.id,a.area_tag,a.enabled,a.uplink_address ORDER BY a.area_tag",
             $start, $end, $start, $end, $areas, $messages));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $area_sent = $wpdb->get_results($wpdb->prepare(
             "SELECT area_id,COUNT(*) AS total FROM %i
              WHERE status='sent' AND sent_at >= %s AND sent_at < %s GROUP BY area_id",
@@ -2045,6 +2124,7 @@ final class CM_FIDO_EchoMail
 
         self::render_fidonet_systems($netmail, $outbox, $start, $end);
 
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $quarantined = $wpdb->get_results($wpdb->prepare(
             "SELECT reason,COUNT(*) AS stored,
                     COUNT(CASE WHEN received_at >= %s AND received_at < %s THEN 1 END) AS today,
@@ -2072,6 +2152,7 @@ final class CM_FIDO_EchoMail
         ];
         $counts = [];
         foreach ($sources as [$key, $table, $peer, $date, $condition]) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $results = $wpdb->get_results($wpdb->prepare(
                 // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The query expressions come from fixed SQL in this method.
                 "SELECT {$peer} AS peer,COUNT(*) AS total FROM %i
@@ -2169,8 +2250,11 @@ final class CM_FIDO_EchoMail
             wp_die(esc_html__('You do not have permission to manage echomail areas.', 'cm-fido'), '', ['response' => 403]);
         }
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $areas = $wpdb->get_results($wpdb->prepare('SELECT * FROM %i ORDER BY area_tag ASC', self::areas_table()));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $quarantined = $wpdb->get_results($wpdb->prepare('SELECT * FROM %i ORDER BY id DESC LIMIT 100', self::quarantine_table()));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $unknown_area_groups = $wpdb->get_results($wpdb->prepare('SELECT area_tag,COUNT(*) AS message_count FROM %i WHERE reason=\'unknown_area\' GROUP BY area_tag ORDER BY area_tag ASC', self::quarantine_table()));
         $users = get_users(['fields' => ['ID', 'display_name', 'user_login'], 'number' => 500]);
         echo '<div class="wrap"><h1>' . esc_html__('Fido Echomail Areas', 'cm-fido') . '</h1><p>' . esc_html__('Area management is local to this BBS. Inbound packet messages for configured areas are imported without changing their network content.', 'cm-fido') . '</p>';
@@ -2399,6 +2483,7 @@ final class CM_FIDO_EchoMail
         if ($tag === null && $id === 0) {
             wp_die(esc_html__('Enter a valid area tag. Tags cannot contain spaces or control characters or begin with + or -.', 'cm-fido'), '', ['response' => 400]);
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $current_area = $id > 0 ? $wpdb->get_row($wpdb->prepare('SELECT id,uplink_address FROM %i WHERE id=%d LIMIT 1', self::areas_table(), $id)) : null;
         if ($id > 0 && !$current_area) {
             wp_die(esc_html__('The echomail area no longer exists.', 'cm-fido'), '', ['response' => 404]);
@@ -2427,6 +2512,7 @@ final class CM_FIDO_EchoMail
             'updated_at' => current_time('mysql', true),
         ];
         if ($id > 0) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $updated = $wpdb->update(self::areas_table(), $data, ['id' => $id]);
             if ($updated === false) {
                 wp_die(esc_html__('Area changes could not be saved.', 'cm-fido'), '', ['response' => 500]);
@@ -2434,6 +2520,7 @@ final class CM_FIDO_EchoMail
             $old_uplink = self::normalize_peer_address((string) $current_area->uplink_address) ?: '';
             if ($old_uplink !== $uplink_address) {
                 $deliveries = self::deliveries_table();
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                 $wpdb->query($wpdb->prepare(
                     "UPDATE %i SET status='cancelled',last_error=%s,updated_at=%s WHERE area_id=%d AND status='queued' AND peer_address=%s",
                     $deliveries, __('The area uplink changed before this message was sent.', 'cm-fido'), current_time('mysql', true), $id, $old_uplink));
@@ -2442,6 +2529,7 @@ final class CM_FIDO_EchoMail
         } else {
             $data['area_tag'] = $tag;
             $data['created_at'] = current_time('mysql', true);
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $inserted = $wpdb->insert(self::areas_table(), $data);
             if ($inserted === false) {
                 wp_die(esc_html__('Area could not be added. The area tag may already be in use.', 'cm-fido'), '', ['response' => 400]);
@@ -2498,8 +2586,10 @@ final class CM_FIDO_EchoMail
         $operation = sanitize_key((string) ($_POST['operation'] ?? ''));
         if ($id > 0 && in_array($operation, ['enable', 'disable'], true)) {
             global $wpdb;
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->update(self::areas_table(), ['enabled' => $operation === 'enable' ? 1 : 0, 'updated_at' => current_time('mysql', true)], ['id' => $id]);
             if ($operation === 'enable') {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                 $wpdb->update(self::deliveries_table(), ['next_attempt_at' => current_time('mysql', true)], ['area_id' => $id, 'status' => 'queued'], ['%s'], ['%d', '%s']);
                 self::schedule_outbound_queue();
             }
@@ -2521,6 +2611,7 @@ final class CM_FIDO_EchoMail
             wp_die(esc_html__('You cannot moderate this area.', 'cm-fido'), '', ['response' => 403]);
         }
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $message = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE id=%d AND area_id=%d LIMIT 1', self::messages_table(), $id, $area_id));
         if (!$message) {
             wp_die(esc_html__('The echomail message no longer exists.', 'cm-fido'), '', ['response' => 404]);
@@ -2529,11 +2620,13 @@ final class CM_FIDO_EchoMail
         if ($operation === 'approve' && $message->status === 'pending_moderation' && $message->source_type === 'local') {
             // Pending local messages were assigned their area number when saved;
             // approval publishes that same number rather than renumbering it.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $updated = $wpdb->update(self::messages_table(), ['status' => 'published'], ['id' => $id]);
             if ($updated !== false) {
                 self::queue_local_delivery($id);
             }
         } elseif ($operation === 'reject' && $message->status === 'pending_moderation' && $message->source_type === 'local') {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->update(self::messages_table(), ['status' => 'hidden'], ['id' => $id]);
         }
         wp_safe_redirect(self::area_url((string) $area->area_tag));
@@ -2548,6 +2641,7 @@ final class CM_FIDO_EchoMail
         $id = absint($_POST['quarantine_id'] ?? 0);
         check_admin_referer('cm_fido_echo_quarantine_' . $id);
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $item = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE id=%d LIMIT 1', self::quarantine_table(), $id));
         $operation = sanitize_key((string) ($_POST['operation'] ?? ''));
         $unknown_area_tag = $item && $item->reason === 'unknown_area' ? self::normalize_area_tag((string) $item->area_tag) : null;
@@ -2571,11 +2665,13 @@ final class CM_FIDO_EchoMail
                 if ($record !== null && $record['is_echo'] && $record['reason'] === '') {
                     $saved = self::store_message($record, $area, ['status' => 'published', 'source_type' => 'inbound', 'packet_sha256' => (string) $item->packet_sha256, 'packet_source' => (string) $item->packet_source, 'packet_destination' => (string) $item->packet_destination]);
                     if ($saved === 'stored' || $saved === 'duplicate') {
+                        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                         $wpdb->delete(self::quarantine_table(), ['id' => $id]);
                     }
                 }
             }
         } elseif ($item && $operation === 'delete') {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->delete(self::quarantine_table(), ['id' => $id]);
         }
         if ($unknown_area_tag !== null) {
@@ -2608,6 +2704,7 @@ final class CM_FIDO_EchoMail
     private static function delete_unknown_area_quarantines(string $area_tag): int
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         $deleted = $wpdb->delete(self::quarantine_table(), ['area_tag' => $area_tag, 'reason' => 'unknown_area'], ['%s', '%s']);
         return $deleted === false ? -1 : (int) $deleted;
     }

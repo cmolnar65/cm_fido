@@ -68,6 +68,7 @@ final class CM_FIDO_APRS_Receiver
         $hash = hash('sha256', $frame['source'] . "\0" . $frame['destination'] . "\0" . $decoded['raw']);
         $updatesStation = !in_array($decoded['type'], ['unsupported', 'malformed'], true);
         $entity = null;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- This statement controls the current database transaction.
         if ($wpdb->query('START TRANSACTION') === false) {
             throw new RuntimeException('Could not start APRS transaction.');
         }
@@ -76,6 +77,7 @@ final class CM_FIDO_APRS_Receiver
                 $kind = $decoded['type'] === 'object' ? 'object' : 'station';
                 $name = (string) ($fields['object_name'] ?? '');
                 // A unique entity row serializes overlapping receptions from separate workers.
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                 if ($wpdb->query($wpdb->prepare(
                     "INSERT INTO %i (entity_type,source_call,object_name,last_port,last_heard_at)
                      VALUES (%s,%s,%s,%d,%s) ON DUPLICATE KEY UPDATE id=id",
@@ -83,6 +85,7 @@ final class CM_FIDO_APRS_Receiver
                 )) === false) {
                     throw new RuntimeException('Could not lock APRS station.');
                 }
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                 $entity = (int) $wpdb->get_var($wpdb->prepare(
                     "SELECT id FROM %i WHERE entity_type=%s AND source_call=%s AND object_name=%s",
                     $stations, $kind, $frame['source'], $name
@@ -92,6 +95,7 @@ final class CM_FIDO_APRS_Receiver
                 }
             }
 
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $overlap = $wpdb->get_row($wpdb->prepare(
                 "SELECT COUNT(*) AS heard, COALESCE(MAX(port=%d),0) AS same_port
                  FROM %i WHERE packet_hash=%s AND received_at >= %s",
@@ -101,6 +105,7 @@ final class CM_FIDO_APRS_Receiver
                 throw new RuntimeException('Could not check APRS receptions.');
             }
             $duplicate = (int) $overlap['heard'] > 0;
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             if (empty($overlap['same_port']) && $wpdb->insert($packets, [
                 'entity_id' => $entity,
                 'source_call' => $frame['source'],
@@ -142,14 +147,17 @@ final class CM_FIDO_APRS_Receiver
                     }
                 }
                 $changes += ['last_port' => $port, 'last_heard_at' => $received];
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                 if ($wpdb->update($stations, $changes, ['id' => $entity]) === false) {
                     throw new RuntimeException('Could not update APRS station.');
                 }
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             if ($wpdb->query('COMMIT') === false) {
                 throw new RuntimeException('Could not commit APRS reception.');
             }
         } catch (Throwable $error) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
             throw $error;
         }

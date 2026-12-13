@@ -95,6 +95,7 @@ final class CM_FIDO_APRS_IGate
     {
         global $wpdb;
         $heard = CM_FIDO_APRS_Gateway::table('rf_heard');
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare(
             "INSERT INTO %i (callsign,port,heard_at,direct_at) VALUES (%s,%d,%d,%d)
              ON DUPLICATE KEY UPDATE heard_at=GREATEST(heard_at,VALUES(heard_at)),direct_at=GREATEST(direct_at,VALUES(direct_at))",
@@ -129,11 +130,13 @@ final class CM_FIDO_APRS_IGate
         }
         global $wpdb;
         $heard = CM_FIDO_APRS_Gateway::table('rf_heard');
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         if ($wpdb->get_var($wpdb->prepare("SELECT 1 FROM %i WHERE callsign=%s AND port<>0 AND heard_at >= %d LIMIT 1", $heard, $packet['source'], $now - 1800)) !== null
             || $wpdb->last_error !== '') {
             return;
         }
         $ports = implode(',', array_map('intval', $this->downlink));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $port = (int) $wpdb->get_var($wpdb->prepare(
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Compose only fixed SQL clauses, prepared predicates and bounded numeric port lists.
             "SELECT port FROM %i WHERE callsign=%s AND direct_at >= %d AND port IN ({$ports})
@@ -152,6 +155,7 @@ final class CM_FIDO_APRS_IGate
         $queue = CM_FIDO_APRS_Gateway::table('gateway_queue');
         $key = hash('sha256', $direction . self::key($packet));
         $data = wp_json_encode($packet, JSON_INVALID_UTF8_SUBSTITUTE);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare(
             "INSERT IGNORE INTO %i (packet_key,port,packet,expires) VALUES (%s,%d,%s,%d)",
             $queue, $key, $port, $data, $now + 30
@@ -166,6 +170,7 @@ final class CM_FIDO_APRS_IGate
         $this->claim([$port], $now, function (array $packet) use ($port, $limit, $send, $gateway, $now): void {
             global $wpdb;
             $heard = CM_FIDO_APRS_Gateway::table('rf_heard');
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             if ($wpdb->get_var($wpdb->prepare("SELECT 1 FROM %i WHERE callsign=%s AND port<>0 AND heard_at >= %d LIMIT 1", $heard, $packet['source'], $now - 1800)) !== null
                 || $wpdb->last_error !== '') {
                 return;
@@ -191,11 +196,13 @@ final class CM_FIDO_APRS_IGate
         global $wpdb;
         $queue = CM_FIDO_APRS_Gateway::table('gateway_queue');
         $selected = implode(',', array_map('intval', $ports));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $row = $wpdb->get_row($wpdb->prepare(
             // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The query uses an internal SQL predicate or bounded numeric port list.
             "SELECT packet_key,packet FROM %i WHERE port IN ({$selected}) AND claimed=0 AND expires>%d ORDER BY expires LIMIT 1", $queue, $now
         ));
         $this->next[$channel] = $now + ($row ? $interval : 1);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         if ($row && $wpdb->update($queue, ['claimed' => 1], ['packet_key' => $row->packet_key, 'claimed' => 0]) === 1) {
             $packet = json_decode($row->packet, true);
             if (is_array($packet)) {
@@ -209,6 +216,7 @@ final class CM_FIDO_APRS_IGate
         global $wpdb;
         foreach (['gateway_queue' => ['expires', $now], 'rf_heard' => ['heard_at', $now - 1800]] as $suffix => [$column, $cutoff]) {
             $table = CM_FIDO_APRS_Gateway::table($suffix);
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $wpdb->query($wpdb->prepare("DELETE FROM %i WHERE %i<=%d LIMIT 1000", $table, $column, $cutoff));
         }
     }

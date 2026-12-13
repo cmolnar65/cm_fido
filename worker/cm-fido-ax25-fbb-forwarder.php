@@ -950,6 +950,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
         }
         $peer = strtoupper((string) $route['callsign']);
         $table = CM_FIDO_Packet_Bulletins::outgoing_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $traffic = $wpdb->get_results($wpdb->prepare(
             "SELECT * FROM %i WHERE route_peer=%s AND message_type='T' AND state='ready_route'
              ORDER BY created_at,id LIMIT 50", $table, $peer
@@ -999,6 +1000,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
         $deliveries = CM_FIDO_Packet_Bulletins::bulletin_deliveries_table();
         // Keep this a superset of the existing selector, including per-peer
         // bulletin deliveries. Authorization, routing and claims run there.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_col($wpdb->prepare(
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- The generated IN placeholders match the bound callsign values.
             "SELECT route_peer FROM %i
@@ -1030,6 +1032,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
         $deliveries = CM_FIDO_Packet_Bulletins::bulletin_deliveries_table();
         $profiles = $wpdb->prefix . 'cm_fido_packet_users';
         $types = (string) ($route['script_types'] ?? 'BPTR');
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $personal = strpos($types, 'P') === false ? [] : $wpdb->get_results($wpdb->prepare(
             "SELECT q.* FROM %i q LEFT JOIN %i p ON p.user_id=q.from_user_id
              WHERE q.route_peer=%s AND q.message_type='P' AND q.state='ready_route'
@@ -1039,6 +1042,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
              ORDER BY q.created_at,q.id LIMIT 50",
             $table, $profiles, $peer, 'SYSTEM-WP:%'
         ));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $bulletins = strpos($types, 'B') === false || !empty($route['personal_only']) || empty($route['bulletin_routes']) ? [] : $wpdb->get_results($wpdb->prepare(
             "SELECT q.*,d.route_peer AS delivery_peer FROM %i d
              INNER JOIN %i q ON q.id=d.outgoing_id
@@ -1311,6 +1315,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
         if ($expected === 'in_transfer') {
             $where['claim_token'] = (string) ($row->delivery_claim ?? '');
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         return (int) $wpdb->update(CM_FIDO_Packet_Bulletins::bulletin_deliveries_table(), $changes, $where);
     }
 
@@ -1322,6 +1327,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
         if (isset($row->delivery_peer)) {
             $this->updateBulletinDelivery($row, $changes, 'ready_route');
         } else {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), $changes, [
                 'id' => (int) $row->id, 'state' => 'ready_route', 'route_peer' => (string) $row->route_peer,
                 'route_target' => (string) $row->route_target,
@@ -1345,6 +1351,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
             }
             return $updated === 1;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         $claimed = $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), ['state' => 'in_transfer', 'state_detail' => 'fbb_transfer_started', 'updated_at' => current_time('mysql', true)], ['id' => (int) $row->id, 'state' => 'ready_route', 'route_peer' => (string) $row->route_peer, 'route_target' => (string) $row->route_target]) === 1;
         if ($claimed && ($row->message_type ?? '') === 'T') {
             $row->nts_claimed = true;
@@ -1364,10 +1371,12 @@ final class CM_FIDO_AX25_FBB_Forwarder
         if (isset($row->delivery_peer)) {
             $updated = $this->updateBulletinDelivery($row, $changes, 'in_transfer');
         } else {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $updated = $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), $changes, ['id' => (int) $row->id, 'state' => 'in_transfer']);
         }
         if ($updated === 1 && (string) $detail === 'forwarded'
             && !((string) $row->message_type === 'B' && isset($row->from_user_id) && (int) $row->from_user_id === 0)) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->update(CM_FIDO_Packet_Bulletins::bids_table(), ['state' => 'forwarded', 'updated_at' => $now], ['bid_key' => (string) $row->bid_key]);
         }
         if ($updated === 1 && $detail === 'forwarded') {
@@ -1389,6 +1398,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 $where['state'] = !empty($row->nts_claimed) ? 'in_transfer' : 'ready_route';
                 $where['route_peer'] = (string) $row->route_peer;
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), $changes, $where);
         }
     }
@@ -1431,6 +1441,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     $this->updateBulletinDelivery($row, $changes, 'in_transfer');
                 }
             } else {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                 $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), $changes, ['id' => (int) $row->id, 'state' => 'in_transfer']);
             }
         }

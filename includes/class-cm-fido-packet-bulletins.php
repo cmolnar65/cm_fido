@@ -85,16 +85,19 @@ final class CM_FIDO_Packet_Bulletins
         $table = self::outgoing_table();
         $deliveries = self::bulletin_deliveries_table();
         $stale = gmdate('Y-m-d H:i:s', time() - 15 * MINUTE_IN_SECONDS);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare(
             "UPDATE %i SET state='ready_route',state_detail='transfer_claim_expired',claim_token='',updated_at=%s
              WHERE state='in_transfer' AND updated_at<%s",
             $deliveries, current_time('mysql', true), $stale));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare(
             "UPDATE %i SET state='ready_route' WHERE (message_type='B' OR (message_type='P' AND from_user_id=0
                AND (area_tag='SYSTEM-WP-TRANSIT' OR area_tag LIKE %s)))
                AND state='in_transfer' AND updated_at<%s",
             $table, 'SYSTEM-WP:%', $stale));
         if (!$all) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $ids = (array) $wpdb->get_col(
                 $wpdb->prepare("SELECT id FROM %i WHERE state IN ('pending_mapping','ready_local','awaiting_route','ready_route','deferred') ORDER BY updated_at ASC,id ASC LIMIT 50", $table)
             );
@@ -104,10 +107,12 @@ final class CM_FIDO_Packet_Bulletins
             return count($ids);
         }
 
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $last = (int) $wpdb->get_var($wpdb->prepare("SELECT MAX(id) FROM %i", $table));
         $cursor = 0;
         $count = 0;
         while ($cursor < $last) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $ids = (array) $wpdb->get_col($wpdb->prepare(
                 "SELECT id FROM %i WHERE id>%d AND id<=%d AND state IN ('pending_mapping','ready_local','awaiting_route','ready_route','deferred') ORDER BY id LIMIT 50",
                 $table, $cursor, $last));
@@ -128,19 +133,24 @@ final class CM_FIDO_Packet_Bulletins
     {
         global $wpdb;
         $table = self::outgoing_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- This statement controls the current database transaction.
         if ($wpdb->query('START TRANSACTION') === false) {
             return;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $row = $wpdb->get_row($wpdb->prepare(
             "SELECT * FROM %i WHERE id=%d AND state IN ('pending_mapping','ready_local','awaiting_route','ready_route','deferred') LIMIT 1 FOR UPDATE",
             $table, $outgoing_id));
         if (!is_object($row)) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
             return;
         }
 
         if ($row->message_type === 'T') {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             if (!CM_FIDO_Packet_NTS::refreshRoute($row, $routes) || $wpdb->query('COMMIT') === false) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
             }
             return;
@@ -148,13 +158,16 @@ final class CM_FIDO_Packet_Bulletins
 
         // Received bulletins have a stored BID and no local WordPress author.
         if ($row->message_type === 'B' && (int) $row->from_user_id === 0) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- This statement controls the current database transaction.
             if (!self::sync_bulletin_deliveries($row, $routes) || $wpdb->query('COMMIT') === false) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
             }
             return;
         }
 
         $profile_table = $wpdb->prefix . 'cm_fido_packet_users';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $profile = $wpdb->get_row($wpdb->prepare(
             "SELECT callsign,approval_status,permit_email,allow_sending_bulls FROM %i WHERE user_id=%d LIMIT 1",
             $profile_table, (int) $row->from_user_id));
@@ -167,21 +180,26 @@ final class CM_FIDO_Packet_Bulletins
             && $current_sender === strtoupper((string) $row->from_callsign)
             && ((string) $row->message_type === 'P' ? !empty($profile->permit_email) : !empty($profile->allow_sending_bulls)));
         if (!$permission) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $updated = $wpdb->update($table, [
                 'state' => 'deferred',
                 'state_detail' => 'sender_permission_revoked',
                 'updated_at' => current_time('mysql', true),
             ], ['id' => $outgoing_id]);
             if ($updated === false) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
                 return;
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('COMMIT');
             return;
         }
 
         if ($row->message_type === 'B') {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             if (!self::sync_bulletin_deliveries($row, $routes) || $wpdb->query('COMMIT') === false) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
             }
             return;
@@ -200,6 +218,7 @@ final class CM_FIDO_Packet_Bulletins
             return;
         }
 
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         $updated = $wpdb->update($table, [
             'route_target' => (string) $resolution['route_target'],
             'route_peer' => (string) $resolution['route_peer'],
@@ -209,7 +228,9 @@ final class CM_FIDO_Packet_Bulletins
             'state_detail' => (string) $resolution['reason'],
             'updated_at' => current_time('mysql', true),
         ], ['id' => $outgoing_id]);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
         if ($updated === false || $wpdb->query('COMMIT') === false) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
         }
     }
@@ -224,9 +245,11 @@ final class CM_FIDO_Packet_Bulletins
         $recipient_call = strtoupper((string) $row->to_callsign);
         $callsigns_table = $wpdb->prefix . 'cm_fido_packet_callsigns';
         $profiles_table = $wpdb->prefix . 'cm_fido_packet_users';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $claim = $wpdb->get_row($wpdb->prepare(
             "SELECT user_id,claim_status FROM %i WHERE callsign_key=%s LIMIT 1 FOR UPDATE",
             $callsigns_table, $recipient_call));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $recipient_profile = $wpdb->get_row($wpdb->prepare(
             "SELECT callsign,approval_status FROM %i WHERE user_id=%d LIMIT 1 FOR UPDATE",
             $profiles_table, $recipient_id));
@@ -238,6 +261,7 @@ final class CM_FIDO_Packet_Bulletins
             && strtoupper((string) $recipient_profile->callsign) === $recipient_call
                 ? 'approved'
                 : 'pending';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $existing = $wpdb->get_row($wpdb->prepare("SELECT id,message_type,recipient_user_id,recipient_callsign,raw_message FROM %i WHERE bid_key=%s LIMIT 1", $deferred, $bid));
         $was_inserted = false;
         if (is_object($existing)) {
@@ -246,13 +270,17 @@ final class CM_FIDO_Packet_Bulletins
                 && strtoupper((string) $existing->recipient_callsign) === $recipient_call
                 && hash_equals(hash('sha256', (string) $existing->raw_message), hash('sha256', (string) $row->raw_message));
             if (!$same_message) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                 $wpdb->update($outgoing_table, ['state' => 'deferred', 'state_detail' => 'local_delivery_conflict', 'updated_at' => current_time('mysql', true)], ['id' => (int) $row->id]);
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('COMMIT');
                 return;
             }
             $deferred_id = (int) $existing->id;
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $recipient_updated = $wpdb->update($deferred, ['recipient_status' => $recipient_status], ['id' => $deferred_id]);
             if ($recipient_updated === false) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
                 return;
             }
@@ -264,6 +292,7 @@ final class CM_FIDO_Packet_Bulletins
             if ($date === '') {
                 $date = gmdate('d M y H:i:s', strtotime((string) $row->created_at . ' UTC')) . ' UTC';
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $inserted = $wpdb->insert($deferred, [
                 'bid_key' => $bid,
                 'message_type' => 'P',
@@ -284,6 +313,7 @@ final class CM_FIDO_Packet_Bulletins
                 'processed_at' => current_time('mysql', true),
             ]);
             if ($inserted !== 1) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
                 return;
             }
@@ -292,6 +322,7 @@ final class CM_FIDO_Packet_Bulletins
         }
 
         $now = current_time('mysql', true);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         $queue_updated = $wpdb->update($outgoing_table, [
             'recipient_user_id' => $recipient_id,
             'recipient_status' => $recipient_status,
@@ -302,6 +333,7 @@ final class CM_FIDO_Packet_Bulletins
             'sent_at' => $now,
             'updated_at' => $now,
         ], ['id' => $outgoing_id]);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         $bid_updated = $wpdb->update(self::bids_table(), [
             'storage_type' => 'deferred',
             'storage_id' => $deferred_id,
@@ -309,19 +341,25 @@ final class CM_FIDO_Packet_Bulletins
             'updated_at' => $now,
         ], ['bid_key' => $bid]);
         if ($queue_updated === false || $bid_updated === false) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
             return;
         }
         if ($was_inserted) {
             $users_table = $wpdb->prefix . 'cm_fido_packet_users';
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $out_count = $wpdb->query($wpdb->prepare("UPDATE %i SET messages_out=messages_out+1 WHERE user_id=%d", $users_table, (int) $row->from_user_id));
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $in_count = $wpdb->query($wpdb->prepare("UPDATE %i SET messages_in=messages_in+1 WHERE user_id=%d", $users_table, $recipient_id));
             if ($out_count === false || $in_count === false) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
                 return;
             }
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
         if ($wpdb->query('COMMIT') === false) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
         }
     }
@@ -375,9 +413,11 @@ final class CM_FIDO_Packet_Bulletins
         $per_page = 25;
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query parameter only selects a read-only view.
         $page = max(1, absint($_GET['paged'] ?? 1));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $total = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE message_type='B'", $table));
         $pages = max(1, (int) ceil($total / $per_page));
         $page = min($page, $pages);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $items = $wpdb->get_results($wpdb->prepare(
             "SELECT * FROM %i WHERE message_type=%s ORDER BY id DESC LIMIT %d OFFSET %d",
             $table, 'B', $per_page, ($page - 1) * $per_page));
@@ -958,6 +998,7 @@ final class CM_FIDO_Packet_Bulletins
             status_header($message ? 200 : 404);
             if ($message) {
                 global $wpdb;
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                 $wpdb->query($wpdb->prepare(
                     'INSERT IGNORE INTO %i (user_id,bulletin_id) VALUES (%d,%d)',
                     self::bulletin_reads_table(), get_current_user_id(), (int) $message->id));
@@ -992,6 +1033,7 @@ final class CM_FIDO_Packet_Bulletins
     public static function find_enabled_area(string $tag)
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->get_row($wpdb->prepare(
             'SELECT id,area_tag,display_name FROM %i WHERE area_tag=%s AND enabled=1 LIMIT 1',
             self::areas_table(), $tag));
@@ -1003,6 +1045,7 @@ final class CM_FIDO_Packet_Bulletins
         if ($message_number < 1) {
             return null;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->get_row($wpdb->prepare(
             'SELECT * FROM %i WHERE area_id=%d AND message_number=%d LIMIT 1',
             self::bulletins_table(), $area_id, $message_number));
@@ -1071,6 +1114,7 @@ final class CM_FIDO_Packet_Bulletins
         global $wpdb;
         $table = self::bulletins_table();
         $filter = $areaId === null ? '' : $wpdb->prepare(' AND area_id = %d', $areaId);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results(
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The optional SQL clauses and sort expressions are fixed in this method.
             $wpdb->prepare("SELECT id, subject, message_date, raw_message, received_at FROM %i
@@ -1087,6 +1131,7 @@ final class CM_FIDO_Packet_Bulletins
             if (stripos($firstLine, 'R:') !== 0 && trim($firstLine) === (string) $row['subject']) {
                 $raw = substr($raw, strlen($firstLine));
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->update($table, self::bulletin_date_fields(
                 (string) $row['message_date'],
                 $isB2 ? '' : $raw,
@@ -1123,6 +1168,7 @@ final class CM_FIDO_Packet_Bulletins
     private static function render_areas(): void
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $areas = $wpdb->get_results($wpdb->prepare(
             'SELECT a.id,a.area_tag,a.display_name,COUNT(b.id) AS bulletin_count,
                 COUNT(b.id)-COUNT(r.bulletin_id) AS unread_count,MAX(b.received_at) AS latest_received_at
@@ -1163,6 +1209,7 @@ final class CM_FIDO_Packet_Bulletins
         $page = max(1, absint(get_query_var('cm_fido_bulletin_page')));
         self::backfill_bulletin_dates((int) $area->id);
         $unread_only = CM_FIDO_Page_Layout::unread_only('packet');
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare(
             'SELECT b.id,b.message_number,b.from_field,b.subject,b.received_at,b.message_date_utc,b.message_date_source,r.bulletin_id IS NULL AS is_unread
              FROM %i b LEFT JOIN %i r ON r.bulletin_id=b.id AND r.user_id=%d
@@ -1223,6 +1270,7 @@ final class CM_FIDO_Packet_Bulletins
         global $wpdb;
         $settings = get_option(CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Settings::defaults());
         $areas = self::areas_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $tag = empty($settings['enable_packet_mail']) ? null : $wpdb->get_var($wpdb->prepare(
             "SELECT area_tag FROM %i WHERE id=%d AND enabled=1",
             $areas, $area_id));
@@ -1232,6 +1280,7 @@ final class CM_FIDO_Packet_Bulletins
 
         $reads = self::bulletin_reads_table();
         $bulletins = self::bulletins_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $saved = $wpdb->query($wpdb->prepare(
             "INSERT INTO %i (user_id,bulletin_id)
              SELECT %d,b.id FROM %i b INNER JOIN %i a ON a.id=b.area_id
@@ -1252,6 +1301,7 @@ final class CM_FIDO_Packet_Bulletins
         $operator = $newer ? '>' : '<';
         $order = $newer ? 'ASC' : 'DESC';
         $date = self::LIST_DATE;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $number = (int) $wpdb->get_var($wpdb->prepare(
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The optional SQL clauses and sort expressions are fixed in this method.
             "SELECT b.message_number FROM %i b WHERE b.area_id=%d
@@ -1324,6 +1374,7 @@ final class CM_FIDO_Packet_Bulletins
     private static function render_bulletin_compose(): void
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $areas = $wpdb->get_results($wpdb->prepare('SELECT area_tag,display_name FROM %i WHERE enabled=1 ORDER BY area_tag ASC', self::areas_table()));
         $user_id = get_current_user_id();
         $notice_key = 'cm_fido_packet_bulletin_compose_notice_' . $user_id;
@@ -1447,6 +1498,7 @@ final class CM_FIDO_Packet_Bulletins
         }
 
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $number = (int) $wpdb->get_var($wpdb->prepare(
             'SELECT message_number FROM %i WHERE bid_key=%s LIMIT 1',
             self::bulletins_table(), $bid));
@@ -1459,6 +1511,7 @@ final class CM_FIDO_Packet_Bulletins
         global $wpdb;
         for ($attempt = 0; $attempt < 5; $attempt++) {
             $bid = 'CM' . strtoupper(wp_generate_password(10, false, false));
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $exists = $wpdb->get_var($wpdb->prepare('SELECT bid_key FROM %i WHERE bid_key=%s LIMIT 1', self::bids_table(), $bid));
             if (!$exists) {
                 return $bid;
@@ -1494,6 +1547,7 @@ final class CM_FIDO_Packet_Bulletins
         $areas = self::areas_table();
         $bulletins = self::bulletins_table();
         $reads = self::bulletin_reads_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return (array) $wpdb->get_results($wpdb->prepare(
             "SELECT a.area_tag,
              (SELECT COUNT(*) FROM %i b WHERE b.area_id=a.id) AS total,
@@ -1513,6 +1567,7 @@ final class CM_FIDO_Packet_Bulletins
         $table = self::bulletins_table();
         $reads = self::bulletin_reads_table();
         $filter = $unread && $user > 0 ? ' AND r.bulletin_id IS NULL' : '';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return (array) $wpdb->get_results($wpdb->prepare(
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The optional SQL clauses and sort expressions are fixed in this method.
             "SELECT b.message_number AS id,b.subject,b.from_field,COALESCE(b.message_date_utc,b.received_at) AS sent_at,
@@ -1531,12 +1586,14 @@ final class CM_FIDO_Packet_Bulletins
             return null;
         }
         $table = self::bulletins_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $row = $wpdb->get_row($wpdb->prepare(
             "SELECT id,subject,body,from_field,to_area,bid_key,at_route,raw_headers,
              COALESCE(message_date_utc,received_at) AS sent_at
              FROM %i WHERE area_id=%d AND message_number=%d",
             $table, (int) $area->id, $number));
         if ($row && $user > 0) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $wpdb->query($wpdb->prepare(
                 'INSERT IGNORE INTO %i (user_id,bulletin_id) VALUES (%d,%d)',
                 self::bulletin_reads_table(), $user, (int) $row->id));
@@ -1842,6 +1899,7 @@ final class CM_FIDO_Packet_Bulletins
         }
 
         $profile_table = $wpdb->prefix . 'cm_fido_packet_users';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $profile = $wpdb->get_row($wpdb->prepare(
             "SELECT approval_status, permit_email, allow_sending_bulls FROM %i WHERE user_id=%d LIMIT 1",
             $profile_table, $from_user_id));
@@ -1862,27 +1920,33 @@ final class CM_FIDO_Packet_Bulletins
         $now = current_time('mysql', true);
         $outgoing = self::outgoing_table();
         $bids = self::bids_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- This statement controls the current database transaction.
         if ($wpdb->query('START TRANSACTION') === false) {
             return new WP_Error('packet_outgoing_transaction_failed', __('The packet outbox could not start a storage transaction.', 'cm-fido'));
         }
         $bulletin_id = 0;
         if ($publish_local_bulletin) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $area = $wpdb->get_row($wpdb->prepare(
                 'SELECT id,next_message_number FROM %i WHERE area_tag=%s AND enabled=1 LIMIT 1 FOR UPDATE',
                 self::areas_table(), $area_tag));
             if (!is_object($area) || (int) $area->next_message_number < 1) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
                 return new WP_Error('packet_bulletin_area_unavailable', __('The selected bulletin area is not available for posting.', 'cm-fido'));
             }
             $message_number = (int) $area->next_message_number;
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $area_updated = $wpdb->update(self::areas_table(), [
                 'next_message_number' => $message_number + 1,
                 'updated_at' => $now,
             ], ['id' => (int) $area->id]);
             if ($area_updated !== 1) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
                 return new WP_Error('packet_bulletin_number_failed', __('A bulletin message number could not be assigned.', 'cm-fido'));
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $bulletin_inserted = $wpdb->insert(self::bulletins_table(), [
                 'area_id' => (int) $area->id,
                 'message_number' => $message_number,
@@ -1902,11 +1966,13 @@ final class CM_FIDO_Packet_Bulletins
                 'created_at' => $now,
             ] + self::bulletin_date_fields((string) ($message['message_date'] ?? ''), '', $now));
             if ($bulletin_inserted !== 1) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
                 return new WP_Error('packet_bulletin_store_failed', __('The bulletin could not be stored in its area.', 'cm-fido'));
             }
             $bulletin_id = (int) $wpdb->insert_id;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         $inserted = $wpdb->insert($outgoing, [
             'bid_key' => $bid,
             'message_type' => $type,
@@ -1929,6 +1995,7 @@ final class CM_FIDO_Packet_Bulletins
             'updated_at' => $now,
         ]);
         if ($inserted !== 1) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
             return new WP_Error('packet_outgoing_store_failed', __('The packet message could not be stored in the private outbox.', 'cm-fido'));
         }
@@ -1943,10 +2010,12 @@ final class CM_FIDO_Packet_Bulletins
                 'bid_key' => $bid,
             ];
             if (!self::sync_bulletin_deliveries($bulletin, $configured_routes)) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
                 return new WP_Error('packet_bulletin_delivery_store_failed', __('The bulletin deliveries could not be queued.', 'cm-fido'));
             }
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         $bid_inserted = $wpdb->insert($bids, [
             'bid_key' => $bid,
             'message_type' => $type,
@@ -1959,10 +2028,13 @@ final class CM_FIDO_Packet_Bulletins
             'updated_at' => $now,
         ]);
         if ($bid_inserted !== 1) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
             return new WP_Error('packet_bid_already_used', __('That BID is already in use; the message was not queued.', 'cm-fido'));
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
         if ($wpdb->query('COMMIT') === false) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
             return new WP_Error('packet_outgoing_commit_failed', __('The packet message was not committed to the private outbox.', 'cm-fido'));
         }
@@ -1980,6 +2052,7 @@ final class CM_FIDO_Packet_Bulletins
     {
         global $wpdb;
 
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $row = $wpdb->get_row($wpdb->prepare(
             'SELECT id, message_type, to_callsign, route_target, authored_route, area_tag, route_lines, state FROM %i WHERE id=%d LIMIT 1',
             self::outgoing_table(), $outgoing_id));
@@ -2003,6 +2076,7 @@ final class CM_FIDO_Packet_Bulletins
             $configured_routes,
             (string) $row->area_tag
         );
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         $updated = $wpdb->update(self::outgoing_table(), [
             'recipient_user_id' => (int) $resolution['recipient_user_id'] ?: null,
             'recipient_status' => (string) $resolution['recipient_status'],
@@ -2133,6 +2207,7 @@ final class CM_FIDO_Packet_Bulletins
             'created_at' => $now,
             'updated_at' => $now,
         ];
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         if ($wpdb->insert(self::outgoing_table(), $row) !== 1) {
             return false;
         }
@@ -2234,6 +2309,7 @@ final class CM_FIDO_Packet_Bulletins
         $history = $received ? (string) $row->route_lines
             : self::bulletin_route_history((string) $row->route_lines, (string) ($row->raw_message ?? ''));
         $peers = self::bulletin_forwarding_partners((string) $row->area_tag, $distribution, $history, $routes, $received);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $existing = $wpdb->get_results($wpdb->prepare(
             "SELECT route_peer,state FROM %i WHERE outgoing_id=%d FOR UPDATE", $table, $id), OBJECT_K);
         if ($wpdb->last_error !== '') {
@@ -2243,6 +2319,7 @@ final class CM_FIDO_Packet_Bulletins
         foreach ($peers as $peer) {
             $current = $states[$peer] ?? '';
             if ($current === '') {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                 if ($wpdb->insert($table, [
                     'outgoing_id' => $id, 'route_peer' => $peer, 'state' => 'ready_route', 'queued_at' => $now, 'updated_at' => $now,
                 ]) !== 1) {
@@ -2250,6 +2327,7 @@ final class CM_FIDO_Packet_Bulletins
                 }
                 $states[$peer] = 'ready_route';
             } elseif ($current === 'deferred') {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                 if ($wpdb->update($table, [
                     'state' => 'ready_route', 'claim_token' => '', 'updated_at' => $now,
                 ], ['outgoing_id' => $id, 'route_peer' => $peer, 'state' => 'deferred']) === false) {
@@ -2266,6 +2344,7 @@ final class CM_FIDO_Packet_Bulletins
             : (!$expired ? 'sent' : (in_array('sent', $states, true) ? 'completed' : 'expired'));
         $detail = !$complete ? ($ready ? '' : 'no_eligible_bulletin_partner')
             : (!$expired ? 'bulletin_deliveries_complete' : 'bulletin_deliveries_expired');
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         if ($wpdb->update($outgoing, [
             'authored_route' => $distribution,
             'route_target' => $distribution,
@@ -2538,10 +2617,15 @@ final class CM_FIDO_Packet_Bulletins
             KEY peer_queue_age (route_peer,state,queued_at),
             KEY state_updated (state,updated_at)
         ) {$collate};");
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($reads))) === $reads
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $outgoing, $wpdb->esc_like('non_delivery_notified_at'))) === 'non_delivery_notified_at'
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $deliveries, $wpdb->esc_like('expired_at'))) === 'expired_at'
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $deliveries, $wpdb->esc_like('queued_at'))) === 'queued_at'
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             && $wpdb->query($wpdb->prepare("UPDATE %i SET queued_at=%s WHERE queued_at IS NULL", $deliveries, current_time('mysql', true))) !== false) {
             update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);
         }

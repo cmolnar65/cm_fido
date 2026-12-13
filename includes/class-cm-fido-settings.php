@@ -1424,6 +1424,7 @@ final class CM_FIDO_Settings
         global $wpdb;
         CM_FIDO_Messages::release_zmh_outbox();
         $lock = 'cm_fido_poll_' . md5(DB_NAME . ':' . $wpdb->prefix);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         if ((string) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,0)', $lock)) !== '1') {
             return;
         }
@@ -1466,6 +1467,7 @@ final class CM_FIDO_Settings
                 }
             }
         } finally {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
             $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
         }
     }

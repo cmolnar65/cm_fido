@@ -72,6 +72,7 @@ final class CM_FIDO_APRS_Views
             return null;
         }
         $table = CM_FIDO_APRS::station_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         return $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE entity_type='station' AND source_call=%s", $table, $call)) ?: null;
     }
 
@@ -136,12 +137,14 @@ final class CM_FIDO_APRS_Views
         $limit = self::PAGE_SIZE + 1;
         $rows = self::cached_rows('directory:' . $view . ':' . $page, static function () use ($wpdb, $view, $table, $limit, $offset) {
             if ($view === 'weather') {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
                 return $wpdb->get_results($wpdb->prepare(
                     'SELECT * FROM %i WHERE weather_at IS NOT NULL AND is_active=1 ORDER BY weather_at DESC,id DESC LIMIT %d OFFSET %d',
                     $table, $limit, $offset
                 ));
             }
             $kind = $view === 'objects' ? 'object' : 'station';
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
             return $wpdb->get_results($wpdb->prepare(
                 "SELECT * FROM %i WHERE entity_type=%s AND (entity_type='station' OR is_active=1)
                  ORDER BY last_heard_at DESC,id DESC LIMIT %d OFFSET %d",
@@ -226,6 +229,7 @@ final class CM_FIDO_APRS_Views
             echo '<p>' . esc_html($station->comment) . '</p>';
         }
         self::weather($station);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         $history = $wpdb->get_results($wpdb->prepare(
             "SELECT latitude,longitude FROM %i WHERE entity_id=%d AND is_duplicate=0
             AND latitude IS NOT NULL AND longitude IS NOT NULL ORDER BY received_at DESC,id DESC LIMIT 100",
@@ -319,6 +323,7 @@ final class CM_FIDO_APRS_Views
     {
         global $wpdb;
         $table = CM_FIDO_APRS::station_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         $rows = self::cached_rows('map', static fn() => $wpdb->get_results($wpdb->prepare(
             'SELECT * FROM %i WHERE is_active=1 AND latitude IS NOT NULL AND longitude IS NOT NULL
              ORDER BY last_heard_at DESC,id DESC LIMIT 500',
@@ -354,6 +359,7 @@ final class CM_FIDO_APRS_Views
         global $wpdb;
         $table = CM_FIDO_APRS::packet_table();
         $page = self::page_number();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT source_call,destination_call,digipeater_path,port,packet_type,raw_payload,is_duplicate,received_at
              FROM %i WHERE (%d = 0 OR entity_id = %d) ORDER BY received_at DESC,id DESC LIMIT %d OFFSET %d",

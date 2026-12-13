@@ -86,6 +86,7 @@ final class CM_FIDO_APRS_Message_Pages
             : ($view === 'sent' ? "AND kind='outbound'" : "AND kind='inbound'");
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- This parameter selects a read-only view or administrative redirect.
         $page = min(1000, max(1, (int) (is_scalar($_GET['aprs_page'] ?? null) ? $_GET['aprs_page'] : 1)));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare(
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Compose only fixed SQL clauses, prepared predicates and bounded numeric port lists.
             "SELECT * FROM %i WHERE owner_id=%d {$where} ORDER BY id DESC LIMIT 41 OFFSET %d",

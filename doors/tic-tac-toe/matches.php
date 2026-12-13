@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-final class TicTacToeMatches
+final class CM_FIDO_Tic_Tac_Toe_Matches
 {
     private const IDLE_SECONDS = 20;
     private const HEARTBEAT_SECONDS = 5;
@@ -90,7 +90,7 @@ final class TicTacToeMatches
                     $notice = 'That square is already taken. Pick an empty square.';
                 } else {
                     $game['board'][$square] = $mark;
-                    $game['result'] = boardResult($game['board']);
+                    $game['result'] = cm_fido_tic_tac_toe_board_result($game['board']);
                     $game['turn'] = $mark === 'X' ? 'O' : 'X';
                 }
             }

@@ -192,6 +192,7 @@ final class CM_FIDO_Packet_Mail_Settings
     {
         global $wpdb;
         $table = $wpdb->prefix . 'cm_fido_packet_users';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare("SELECT user_id,callsign,full_name,home_bbs FROM %i WHERE approval_status='approved' AND bbs_user=1 AND callsign<>'' ORDER BY callsign ASC", $table));
         return is_array($rows) ? $rows : [];
     }
@@ -203,6 +204,7 @@ final class CM_FIDO_Packet_Mail_Settings
         $table = CM_FIDO_BPQ_Import::users_table();
         $linked_bbs = array_fill_keys(array_map('intval', array_column($profiles, 'user_id')), true);
         $identities = [];
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         foreach ((array) $wpdb->get_results(
             $wpdb->prepare("SELECT callsign_key,full_name,home_bbs,source_flags,wordpress_user_id
              FROM %i WHERE approved=1 AND (COALESCE(source_flags,0) & 1)=0 ORDER BY callsign_key", $table)
@@ -232,9 +234,10 @@ final class CM_FIDO_Packet_Mail_Settings
     private static function forwarding_option_raw(): ?string
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->get_var($wpdb->prepare(
-            "SELECT option_value FROM {$wpdb->options} WHERE option_name=%s",
-            self::FORWARDING_OPTION
+            "SELECT option_value FROM %i WHERE option_name=%s",
+            $wpdb->options, self::FORWARDING_OPTION
         ));
     }
 
@@ -257,10 +260,12 @@ final class CM_FIDO_Packet_Mail_Settings
                 return true;
             }
             $changed = $raw === null
-                ? $wpdb->query($wpdb->prepare("INSERT IGNORE INTO {$wpdb->options} (option_name,option_value,autoload) VALUES (%s,%s,'no')",
-                    self::FORWARDING_OPTION, $updated))
-                : $wpdb->query($wpdb->prepare("UPDATE {$wpdb->options} SET option_value=%s WHERE option_name=%s AND BINARY option_value=%s",
-                    $updated, self::FORWARDING_OPTION, $raw));
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
+                ? $wpdb->query($wpdb->prepare("INSERT IGNORE INTO %i (option_name,option_value,autoload) VALUES (%s,%s,'no')",
+                    $wpdb->options, self::FORWARDING_OPTION, $updated))
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
+                : $wpdb->query($wpdb->prepare("UPDATE %i SET option_value=%s WHERE option_name=%s AND BINARY option_value=%s",
+                    $wpdb->options, $updated, self::FORWARDING_OPTION, $raw));
             if ($changed === 1) {
                 wp_cache_delete(self::FORWARDING_OPTION, 'options');
                 wp_cache_delete('notoptions', 'options');

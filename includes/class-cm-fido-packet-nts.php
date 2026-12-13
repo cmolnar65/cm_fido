@@ -76,6 +76,7 @@ final class CM_FIDO_Packet_NTS
         $queue = CM_FIDO_Packet_Bulletins::outgoing_table();
         $filter = $attention && get_option('cm_fido_packet_nts_ops_schema') === '1'
             ? ' AND ' . CM_FIDO_Packet_NTS_Operations::activeAlertCondition() : '';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return (array) $wpdb->get_results($wpdb->prepare(
             // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The optional attention condition is fixed SQL from activeAlertCondition.
             "SELECT t.*,q.state AS relay_state,q.state_detail AS relay_detail,q.route_peer,q.sent_at
@@ -100,10 +101,12 @@ final class CM_FIDO_Packet_NTS
         }
         $bid = 'CM' . strtoupper(wp_generate_password(10, false, false));
         $now = current_time('mysql', true);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- This statement controls the current database transaction.
         if ($wpdb->query('START TRANSACTION') === false) {
             return new WP_Error('nts_storage', 'Unable to start traffic storage.');
         }
         if ($serviceFor > 0) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $original = $wpdb->get_row($wpdb->prepare(
                 "SELECT raw_message FROM %i WHERE id=%d AND message_type='T' FOR UPDATE",
                 CM_FIDO_Packet_Bulletins::deferred_table(), $serviceFor
@@ -116,10 +119,12 @@ final class CM_FIDO_Packet_NTS
             if (empty($reference['origin']) || !preg_match('/^SVC +/i', $body)
                 || ($service['precedence'] ?? '') !== $reference['precedence']
                 || !preg_match('/\b' . preg_quote($reference['origin'], '/') . '\b/', implode("\n", $addressLines))) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
                 return new WP_Error('nts_service_invalid', 'Use an SVC preamble with the original precedence and put the original station of origin in the addressee block.');
             }
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         $stored = $wpdb->insert(CM_FIDO_Packet_Bulletins::deferred_table(), [
             'bid_key' => $bid, 'message_type' => 'T', 'from_field' => $from,
             'to_field' => strtoupper($destination[1]), 'at_route' => strtoupper($destination[2]), 'subject' => $subject,
@@ -127,12 +132,15 @@ final class CM_FIDO_Packet_NTS
             'recipient_user_id' => $actor, 'received_at' => $now,
         ]);
         $id = (int) $wpdb->insert_id;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         if ($stored !== 1 || $wpdb->insert(CM_FIDO_Packet_Bulletins::bids_table(), [
             'bid_key' => $bid, 'message_type' => 'T', 'storage_type' => 'deferred', 'storage_id' => $id,
             'state' => 'deferred', 'received_at' => $now, 'updated_at' => $now,
         ]) !== 1 || ($serviceFor > 0 && !CM_FIDO_Packet_NTS_Operations::record(
             $serviceFor, $actor, 'service_draft', 'Service traffic #' . $id . ' · BID ' . $bid
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
         )) || $wpdb->query('COMMIT') === false) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
             return new WP_Error('nts_storage', 'Traffic could not be stored.');
         }
@@ -151,6 +159,7 @@ final class CM_FIDO_Packet_NTS
         }
         $traffic = CM_FIDO_Packet_Bulletins::deferred_table();
         $queue = CM_FIDO_Packet_Bulletins::outgoing_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->query($wpdb->prepare(
             "UPDATE %i t SET state=%s,recipient_user_id=%d,processed_at=%s
              WHERE id=%d AND message_type='T' AND state=%s
@@ -164,18 +173,23 @@ final class CM_FIDO_Packet_NTS
         global $wpdb;
         $traffic = CM_FIDO_Packet_Bulletins::deferred_table();
         $queue = CM_FIDO_Packet_Bulletins::outgoing_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- This statement controls the current database transaction.
         if ($wpdb->query('START TRANSACTION') === false) {
             return false;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $row = $wpdb->get_row($wpdb->prepare(
             "SELECT * FROM %i WHERE id=%d AND message_type='T' AND state='pending' FOR UPDATE", $traffic, $id
         ));
         $settings = get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
         $local = strtoupper((string) (($settings['bbs_appl_call'] ?? '') ?: ($settings['nodecall'] ?? '')));
         $record = $row ? self::relayRecord($row, $local) : null;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         if (!$record || $wpdb->insert($queue, $record) !== 1
             || !self::refreshRoute((object) ($record + ['id' => (int) $wpdb->insert_id]), CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes())
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             || $wpdb->query('COMMIT') === false) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
             return false;
         }
@@ -252,6 +266,7 @@ final class CM_FIDO_Packet_NTS
     {
         global $wpdb;
         $route = self::route($row->to_callsign, $row->route_target, $row->route_lines, $routes);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         return $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), [
             'route_peer' => $route ? strtoupper($route['callsign']) : '',
             'state' => $route ? 'ready_route' : 'awaiting_route',

@@ -104,6 +104,7 @@ final class CM_FIDO_Nodelist
             return null;
         }
         $canonical = sprintf('%d:%d/%d', (int) $matches[1], (int) $matches[2], (int) $matches[3]);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         $row = $wpdb->get_row($wpdb->prepare(
             'SELECT * FROM %i WHERE address = %s ORDER BY entry_type = %s DESC LIMIT 1',
             self::table_name(), $canonical,
@@ -141,6 +142,7 @@ final class CM_FIDO_Nodelist
         }
 
         $table = self::table_name();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         $entry = $wpdb->get_row($wpdb->prepare(
             "SELECT id,entry_type,status FROM %i WHERE zone=%d AND net=%d AND node=%d ORDER BY entry_type='node' DESC,id DESC LIMIT 1",
             $table, $zone,
@@ -153,6 +155,7 @@ final class CM_FIDO_Nodelist
 
         $candidates = [];
         if ((string) $entry['entry_type'] === 'node') {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
             $hub = $wpdb->get_var($wpdb->prepare(
                 "SELECT node FROM %i WHERE zone=%d AND net=%d AND entry_type=%s AND id<%d ORDER BY id DESC LIMIT 1",
                 $table, $zone,
@@ -168,6 +171,7 @@ final class CM_FIDO_Nodelist
             }
         }
 
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         $host = $wpdb->get_var($wpdb->prepare(
             "SELECT node FROM %i WHERE zone=%d AND net=%d AND entry_type=%s ORDER BY id ASC LIMIT 1",
             $table, $zone,
@@ -286,23 +290,26 @@ final class CM_FIDO_Nodelist
         }
         $table = self::table_name();
         if (preg_match('/^zone\s+(\d{1,5})$/i', $query, $zone_query) && (int) $zone_query[1] <= 32767) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
             $rows = $GLOBALS['wpdb']->get_results($GLOBALS['wpdb']->prepare(
-                "SELECT address, entry_type, status, system_name, location, sysop, phone, flags FROM {$table} WHERE zone=%d ORDER BY net,node LIMIT 25",
-                (int) $zone_query[1]
+                "SELECT address, entry_type, status, system_name, location, sysop, phone, flags FROM %i WHERE zone=%d ORDER BY net,node LIMIT 25",
+                $table, (int) $zone_query[1]
             ), ARRAY_A);
         } elseif (preg_match('/^net\s+(\d{1,5}):(\d{1,5})$/i', $query, $net_query) && (int) $net_query[1] <= 32767 && (int) $net_query[2] <= 32767) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
             $rows = $GLOBALS['wpdb']->get_results($GLOBALS['wpdb']->prepare(
-                "SELECT address, entry_type, status, system_name, location, sysop, phone, flags FROM {$table} WHERE zone=%d AND net=%d ORDER BY node LIMIT 25",
-                (int) $net_query[1],
+                "SELECT address, entry_type, status, system_name, location, sysop, phone, flags FROM %i WHERE zone=%d AND net=%d ORDER BY node LIMIT 25",
+                $table, (int) $net_query[1],
                 (int) $net_query[2]
             ), ARRAY_A);
         } else {
             $like = '%' . $GLOBALS['wpdb']->esc_like($query) . '%';
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
             $rows = $GLOBALS['wpdb']->get_results($GLOBALS['wpdb']->prepare(
-                "SELECT address, entry_type, status, system_name, location, sysop, phone, flags FROM {$table}
+                "SELECT address, entry_type, status, system_name, location, sysop, phone, flags FROM %i
                  WHERE address LIKE %s OR system_name LIKE %s OR location LIKE %s OR sysop LIKE %s
                  ORDER BY zone,net,node LIMIT 25",
-                $like,
+                $table, $like,
                 $like,
                 $like,
                 $like
@@ -751,18 +758,24 @@ final class CM_FIDO_Nodelist
     {
         global $wpdb;
         $table = self::table_name();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
         $wpdb->query('START TRANSACTION');
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         if ($wpdb->query($wpdb->prepare('DELETE FROM %i', $table)) === false) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
             return new WP_Error('nodelist_table_clear_failed', __('Could not clear the existing nodelist table; no update was applied.', 'cm-fido'));
         }
         foreach ($entries as $entry) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $inserted = $wpdb->insert($table, $entry, ['%d', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s']);
             if ($inserted === false) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
                 return new WP_Error('nodelist_insert_failed', __('A database error occurred while importing the nodelist. The previous directory was preserved.', 'cm-fido'));
             }
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
         $wpdb->query('COMMIT');
         return true;
     }
@@ -812,7 +825,9 @@ final class CM_FIDO_Nodelist
         }
 
         $table = self::table_name();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         $table_exists = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $table)) === $table;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         $entry_count = $table_exists ? (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i', $table)) : 0;
         $config = self::config();
         ?>

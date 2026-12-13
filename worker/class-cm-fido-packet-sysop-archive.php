@@ -34,6 +34,7 @@ final class CM_FIDO_Packet_Sysop_Archive
         global $wpdb;
         $areas = CM_FIDO_Packet_Bulletins::areas_table();
         $bulletins = CM_FIDO_Packet_Bulletins::bulletins_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         $message = $wpdb->get_row($wpdb->prepare(
             "SELECT b.* FROM %i b INNER JOIN %i a ON a.id=b.area_id WHERE a.area_tag=%s AND a.enabled=1 AND b.message_number=%d",
             $bulletins, $areas, $area, $number
@@ -131,20 +132,24 @@ final class CM_FIDO_Packet_Sysop_Archive
         $bulletins = CM_FIDO_Packet_Bulletins::bulletins_table();
         $bids = CM_FIDO_Packet_Bulletins::bids_table();
         $now = current_time('mysql', true);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
         if ($wpdb->query('START TRANSACTION') === false) {
             return 'failed';
         }
         $committed = false;
         try {
             // Match the receive path's lock order: reserve the BID before the area.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             if ($wpdb->insert($bids, [
                 'bid_key' => $bid, 'message_type' => 'B', 'storage_type' => 'bulletin',
                 'storage_id' => 0, 'state' => 'receiving', 'source_map_peer' => '',
                 'source_bbs' => $sender, 'received_at' => $now, 'updated_at' => $now,
             ]) !== 1) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
                 $existing = $wpdb->get_var($wpdb->prepare("SELECT bid_key FROM %i WHERE bid_key=%s", $bids, $bid));
                 return $existing === null ? 'failed' : 'duplicate';
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
             $row = $wpdb->get_row($wpdb->prepare(
                 "SELECT id,next_message_number FROM %i WHERE area_tag=%s AND enabled=1 FOR UPDATE",
                 $areas, $area
@@ -157,6 +162,7 @@ final class CM_FIDO_Packet_Sysop_Archive
             if (!is_string($body) || !is_string($displaySubject)) {
                 return 'failed';
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $inserted = $wpdb->insert($bulletins, [
                 'area_id' => (int) $row->id, 'message_number' => (int) $row->next_message_number,
                 'bid_key' => $bid, 'message_type' => 'B', 'from_field' => $sender,
@@ -165,10 +171,13 @@ final class CM_FIDO_Packet_Sysop_Archive
                 'source_map_peer' => '', 'source_bbs' => $sender, 'received_at' => $now, 'created_at' => $now,
             ] + CM_FIDO_Packet_Bulletins::bulletin_date_fields('', $raw, $now));
             $id = (int) $wpdb->insert_id;
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             if ($inserted !== 1 || $wpdb->update($bids, [
                 'storage_id' => $id, 'state' => 'stored', 'updated_at' => $now,
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             ], ['bid_key' => $bid, 'state' => 'receiving']) !== 1 || $wpdb->update($areas, [
                 'next_message_number' => (int) $row->next_message_number + 1, 'updated_at' => $now,
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             ], ['id' => (int) $row->id]) !== 1 || $wpdb->query('COMMIT') === false) {
                 return 'failed';
             }
@@ -176,6 +185,7 @@ final class CM_FIDO_Packet_Sysop_Archive
             return 'stored';
         } finally {
             if (!$committed) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
             }
         }

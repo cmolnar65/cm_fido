@@ -77,6 +77,7 @@ final class CM_FIDO_Mail_For
         $local = CM_FIDO_Packet_Bulletins::deferred_table();
         $outgoing = CM_FIDO_Packet_Bulletins::outgoing_table();
         $profiles = $wpdb->prefix . 'cm_fido_packet_users';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $calls = $wpdb->get_col(
             $wpdb->prepare("SELECT DISTINCT p.callsign FROM %i m INNER JOIN %i p ON p.user_id=m.recipient_user_id
              WHERE m.message_type='P' AND m.recipient_status='approved' AND p.approval_status='approved'
@@ -113,6 +114,7 @@ final class CM_FIDO_Mail_For
         $profiles = $wpdb->prefix . 'cm_fido_packet_users';
         $whitePages = CM_FIDO_Packet_White_Pages::table();
         $markers = implode(',', array_fill(0, count($calls), '%s'));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_col($wpdb->prepare(
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- The generated IN placeholders match the bound callsign values.
             "SELECT home_bbs FROM %i WHERE callsign IN ({$markers})

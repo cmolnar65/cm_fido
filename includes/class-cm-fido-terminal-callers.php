@@ -67,6 +67,7 @@ final class CM_FIDO_Terminal_Callers
     public static function byLogin(string $login): ?object
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->get_row($wpdb->prepare(
             'SELECT * FROM %i WHERE caller_login=%s LIMIT 1', CM_FIDO_BPQ_Import::users_table(), strtolower($login)));
     }
@@ -220,6 +221,7 @@ final class CM_FIDO_Terminal_Callers
             return 'Unable to register those details. Choose another username or contact the sysop.';
         }
         $now = current_time('mysql', true);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         $saved = $wpdb->insert(CM_FIDO_BPQ_Import::users_table(), [
             'caller_login' => $login, 'caller_state' => 'pending', 'caller_password_hash' => password_hash($data['password'], PASSWORD_DEFAULT),
             'caller_email' => $data['email'], 'caller_qth' => $data['qth'], 'caller_requested_call' => $call,
@@ -238,10 +240,12 @@ final class CM_FIDO_Terminal_Callers
         }
         $table = self::mailTable();
         if ($number > 0) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             return $wpdb->get_row($wpdb->prepare(
                 "SELECT subject,body,created_at FROM %i WHERE caller_id=%d AND id=%d AND from_sysop=1", $table, $id, $number));
         }
         $order = $oldest ? 'ASC' : 'DESC';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->get_results($wpdb->prepare(
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Sort direction is selected from fixed ASC and DESC values.
             "SELECT id,subject,'SYSOP' AS from_field,created_at AS sent_at FROM %i WHERE caller_id=%d AND from_sysop=1
@@ -263,11 +267,13 @@ final class CM_FIDO_Terminal_Callers
             return 'Enter a valid subject and message.';
         }
         $table = self::mailTable();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         if ($sysop === 0 && (int) $wpdb->get_var($wpdb->prepare(
             "SELECT COUNT(*) FROM %i WHERE caller_id=%d AND from_sysop=0 AND created_at >= %s",
             $table, $id, gmdate('Y-m-d H:i:s', time() - 3600))) >= 5) {
             return 'Please wait before sending another message to the sysop.';
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         return $wpdb->insert($table, [
             'caller_id' => $id, 'from_sysop' => $sysop > 0 ? 1 : 0, 'sysop_id' => $sysop,
             'subject' => $subject, 'body' => $body, 'created_at' => current_time('mysql', true),
@@ -306,6 +312,7 @@ final class CM_FIDO_Terminal_Callers
         $users = CM_FIDO_BPQ_Import::users_table();
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query parameter only selects a read-only view.
         $page = max(1, absint($_GET['caller_page'] ?? 1));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT id,caller_login,caller_state,full_name,caller_email,caller_qth,postal_code,caller_requested_call,home_bbs
              FROM %i WHERE caller_login IS NOT NULL ORDER BY (caller_state='pending') DESC,id DESC LIMIT 26 OFFSET %d",
@@ -316,6 +323,7 @@ final class CM_FIDO_Terminal_Callers
             echo '<p>' . esc_html(implode(' · ', [$row->full_name, $row->caller_email, $row->caller_qth,
                 $row->postal_code, $row->caller_requested_call, $row->home_bbs])) . '</p>';
             $table = self::mailTable();
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             foreach ((array) $wpdb->get_results($wpdb->prepare(
                 "SELECT from_sysop,subject,body,created_at FROM %i WHERE caller_id=%d ORDER BY id DESC LIMIT 30", $table, $id)) as $message) {
                 echo '<p><strong>' . esc_html(($message->from_sysop ? 'SYSOP' : $row->caller_login) . ': ' . $message->subject)
@@ -386,6 +394,7 @@ final class CM_FIDO_Terminal_Callers
                 if ($approve && !self::availableCall($call, $id)) {
                     wp_die('The requested callsign is already claimed. Review the conflicting account before approval.', '', ['response' => 409, 'back_link' => true]);
                 }
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                 $result = $wpdb->update(CM_FIDO_BPQ_Import::users_table(), [
                     'caller_state' => $approve ? 'approved' : 'rejected', 'approved' => (int) $approve,
                     'callsign' => $call, 'callsign_key' => $call ?: 'CALLER:' . strtoupper($row->caller_login),

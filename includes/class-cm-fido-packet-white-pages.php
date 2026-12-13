@@ -39,6 +39,7 @@ final class CM_FIDO_Packet_White_Pages
             candidate_bid varchar(64) NOT NULL DEFAULT '',
             PRIMARY KEY  (callsign)
         ) ENGINE=InnoDB {$collation};");
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) === $table) {
             update_option(self::DB_OPTION, self::DB_VERSION, false);
         }
@@ -90,6 +91,7 @@ final class CM_FIDO_Packet_White_Pages
         $accepted = 0;
         foreach ($records as $call => $entries) {
             foreach ($entries as $record) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                 $current = $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE callsign=%s FOR UPDATE", $table, $call), ARRAY_A);
                 if ($wpdb->last_error !== '') {
                     throw new RuntimeException('White Pages lookup failed.');
@@ -97,7 +99,9 @@ final class CM_FIDO_Packet_White_Pages
                 $changes = self::merge($current, $record, $peer, $bid);
                 if ($changes) {
                     $result = $current === null
+                        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                         ? $wpdb->insert($table, $changes)
+                        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                         : $wpdb->update($table, $changes, ['callsign' => $call]);
                     if ($result === false) {
                         throw new RuntimeException('White Pages write failed.');
@@ -160,7 +164,9 @@ final class CM_FIDO_Packet_White_Pages
         $offset = ($page - 1) * 50;
         $search = '%' . $wpdb->esc_like($query) . '%';
         $rows = $query === ''
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             ? $wpdb->get_results($wpdb->prepare("SELECT callsign,name,home_bbs FROM %i ORDER BY callsign LIMIT 51 OFFSET %d", $table, $offset), ARRAY_A)
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             : $wpdb->get_results($wpdb->prepare(
                 "SELECT callsign,name,home_bbs FROM %i WHERE callsign LIKE %s OR name LIKE %s OR home_bbs LIKE %s ORDER BY callsign LIMIT 51 OFFSET %d",
                 $table, $search, $search, $search, $offset
@@ -213,6 +219,7 @@ final class CM_FIDO_Packet_White_Pages
     {
         global $wpdb;
         $table = self::table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $route = strtoupper(trim((string) $wpdb->get_var($wpdb->prepare(
             "SELECT home_bbs FROM %i WHERE callsign=%s LIMIT 1",
             $table, $callsign
@@ -226,6 +233,7 @@ final class CM_FIDO_Packet_White_Pages
         global $wpdb;
         $table = self::table();
         $match = '%' . $wpdb->esc_like($query) . '%';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT callsign,name,home_bbs FROM %i
              WHERE callsign LIKE %s OR name LIKE %s
@@ -250,6 +258,7 @@ final class CM_FIDO_Packet_White_Pages
         }
         global $wpdb;
         $table = self::table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT callsign,home_bbs FROM %i WHERE callsign LIKE %s ORDER BY (callsign=%s) DESC,callsign LIMIT 20",
             $table, $wpdb->esc_like($query) . '%', $query

@@ -86,6 +86,7 @@ final class CM_FIDO_AXIP_Inbound_FBB
                 continue;
             }
             $profiles = $wpdb->prefix . 'cm_fido_packet_users';
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
             $profile = $wpdb->get_var($wpdb->prepare(
                 "SELECT user_id FROM %i WHERE callsign=%s AND approval_status='approved' AND bbs_user=1 AND excluded=0 LIMIT 1",
                 $profiles, $base
@@ -93,6 +94,7 @@ final class CM_FIDO_AXIP_Inbound_FBB
             if ((int) $profile > 0) {
                 return $route;
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
             $imported = $wpdb->get_row($wpdb->prepare(
                 'SELECT source_flags FROM %i WHERE callsign_key=%s AND approved=1 AND COALESCE(wordpress_user_id,0)=0 LIMIT 1',
                 CM_FIDO_BPQ_Import::users_table(), $base

@@ -32,6 +32,7 @@ final class CM_FIDO_Packet_WP_Outbound
             published_on date NOT NULL,
             PRIMARY KEY  (peer,destination,callsign)
         ) ENGINE=InnoDB {$collate};");
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) === $table) {
             update_option($option, '1', false);
         }
@@ -117,6 +118,7 @@ final class CM_FIDO_Packet_WP_Outbound
         $args = $previous
             ? array_merge([$users, $claims, $table, $partner['callsign'], $destination], $calls, [$today])
             : array_merge([$users, $claims], $calls);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare(
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- The generated IN placeholders match the bound callsign values.
             "SELECT u.callsign,u.home_bbs FROM %i u
@@ -152,6 +154,7 @@ final class CM_FIDO_Packet_WP_Outbound
         echo '</details>';
         global $wpdb;
         $outbox = CM_FIDO_Packet_Bulletins::outgoing_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $latest = $wpdb->get_row($wpdb->prepare(
             "SELECT bid_key,state,state_detail FROM %i WHERE from_user_id=0 AND area_tag=%s AND authored_route=%s
              ORDER BY id DESC LIMIT 1", $outbox, self::PUBLISH . $partner['callsign'], self::destination($partner['wp_destination'])
@@ -178,6 +181,7 @@ final class CM_FIDO_Packet_WP_Outbound
             return;
         }
         $lock = 'cm_wp_publish_' . substr(hash('sha256', self::table()), 0, 36);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         if ((int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,0)', $lock)) !== 1) {
             return;
         }
@@ -189,6 +193,7 @@ final class CM_FIDO_Packet_WP_Outbound
                 }
             }
         } finally {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
         }
     }
@@ -207,6 +212,7 @@ final class CM_FIDO_Packet_WP_Outbound
         $peer = strtoupper((string) $route['callsign']);
         $destination = self::destination($route['wp_destination']);
         $tag = self::PUBLISH . $peer;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
         if (self::publication_peer($tag, $destination, [$route]) === '' || $wpdb->query('START TRANSACTION') === false) {
             return;
         }
@@ -217,12 +223,14 @@ final class CM_FIDO_Packet_WP_Outbound
         $raw = self::envelope($bid, $origin, $destination, 'WP Update', $body);
         try {
             $id = self::insert_outgoing($bid, $origin, $destination, 'WP Update', $raw, $tag, '', $peer);
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $stored = $id > 0 && $wpdb->insert(CM_FIDO_Packet_Bulletins::bids_table(), [
                 'bid_key' => $bid, 'message_type' => 'P', 'storage_type' => 'outgoing', 'storage_id' => $id,
                 'state' => 'queued', 'received_at' => $stamp, 'updated_at' => $stamp,
             ]) === 1;
             if ($stored) {
                 foreach ($pending as $call => $record) {
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                     if ($wpdb->replace(self::table(), ['peer' => $peer, 'destination' => $destination,
                         'callsign' => $call, 'home_bbs' => $record['home'], 'published_on' => $today]) === false) {
                         $stored = false;
@@ -230,10 +238,13 @@ final class CM_FIDO_Packet_WP_Outbound
                     }
                 }
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             if (!$stored || $wpdb->query('COMMIT') === false) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
             }
         } catch (Throwable $error) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
             throw $error;
         }
@@ -282,6 +293,7 @@ final class CM_FIDO_Packet_WP_Outbound
         global $wpdb;
         $now = gmdate('Y-m-d H:i:s');
         $split = explode("\r\n\r\n", $raw, 2);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         return $wpdb->insert(CM_FIDO_Packet_Bulletins::outgoing_table(), [
             'bid_key' => $bid, 'message_type' => 'P', 'from_user_id' => 0, 'from_callsign' => $from,
             'to_callsign' => 'WP', 'area_tag' => $tag, 'authored_route' => $destination, 'route_target' => $destination,

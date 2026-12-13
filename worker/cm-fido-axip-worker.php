@@ -2261,6 +2261,7 @@ function cm_fido_axip_run(array $options): int
 }
 
 try {
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $options = cm_fido_axip_options($argv ?? []);
     if ($options['help']) {
         cm_fido_axip_usage();

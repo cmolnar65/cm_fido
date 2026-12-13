@@ -70,7 +70,9 @@ final class CM_FIDO_BPQ_Import
                 PRIMARY KEY  (id),
                 KEY caller_mail (caller_id,from_sysop,id)
             ) $collate;");
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($callerMail))) !== $callerMail
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                 || $wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM %i LIKE 'caller_login'", $users)) !== 'caller_login') {
                 return;
             }
@@ -99,11 +101,13 @@ final class CM_FIDO_BPQ_Import
         }
         global $wpdb;
         $table = self::legacy_forwarding_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $found = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)));
         if ($found !== $table) {
             update_option(self::FORWARDING_MIGRATION_OPTION, 1, false);
             return;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare("SELECT callsign,settings_json,raw_block,enabled,imported_at,updated_at FROM %i ORDER BY callsign_key ASC", $table));
         if (!is_array($rows)) {
             return;
@@ -139,6 +143,7 @@ final class CM_FIDO_BPQ_Import
                 return;
             }
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.SchemaChange -- Remove the obsolete plugin table after its rows are migrated.
         if ($wpdb->query($wpdb->prepare("DROP TABLE %i", $table)) === false) {
             return;
         }
@@ -217,6 +222,7 @@ final class CM_FIDO_BPQ_Import
         global $wpdb;
         $call = strtoupper(trim($call));
         if ($call === '') { return null; }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $row = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE callsign_key=%s LIMIT 1', self::users_table(), $call));
         return is_object($row) ? $row : null;
     }
@@ -231,6 +237,7 @@ final class CM_FIDO_BPQ_Import
     public static function link_identity(string $call, int $user_id): bool
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $updated = $wpdb->query($wpdb->prepare(
             'UPDATE %i SET wordpress_user_id=%d, updated_at=%s WHERE callsign_key=%s AND caller_login IS NULL AND (wordpress_user_id IS NULL OR wordpress_user_id=%d)',
             self::users_table(), $user_id, current_time('mysql', true), strtoupper($call), $user_id));
@@ -246,6 +253,7 @@ final class CM_FIDO_BPQ_Import
     public static function unlink_other_identities(int $user_id, string $keep_call): bool
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $updated = $wpdb->query($wpdb->prepare(
             'UPDATE %i SET wordpress_user_id=NULL,updated_at=%s WHERE wordpress_user_id=%d AND callsign_key<>%s',
             self::users_table(), current_time('mysql', true), $user_id, strtoupper($keep_call)));
@@ -302,6 +310,7 @@ final class CM_FIDO_BPQ_Import
         }
         self::render_new_identity();
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $user_count = (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i WHERE caller_login IS NULL', self::users_table()));
         $partners = get_option(self::FORWARDING_OPTION, []);
         $forward_count = 0;
@@ -317,6 +326,7 @@ final class CM_FIDO_BPQ_Import
         self::render_upload_form('cm_fido_bpq_import_forwarding', __('Import Forwarding', 'cm-fido'));
         echo '</section>';
         if ($user_count > 0) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $identities = $wpdb->get_results($wpdb->prepare('SELECT id,callsign,full_name,home_bbs,qra,postal_code,source_flags,approved,stats_total,stats_last,wordpress_user_id,imported_at,updated_at FROM %i WHERE caller_login IS NULL ORDER BY callsign_key ASC LIMIT 5000', self::users_table()));
             echo '<h2>' . esc_html__('Packet-only and imported BPQ identities', 'cm-fido') . '</h2><table class="widefat striped"><thead><tr>';
             $headings = [
@@ -405,6 +415,7 @@ final class CM_FIDO_BPQ_Import
 
         global $wpdb;
         $claims = $wpdb->prefix . 'cm_fido_packet_callsigns';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $claim = $wpdb->get_var($wpdb->prepare("SELECT id FROM %i WHERE callsign_key=%s LIMIT 1", $claims, $call));
         if ($wpdb->last_error !== '') {
             wp_die(esc_html__('Could not verify the packet callsign.', 'cm-fido'), '', ['response' => 500]);
@@ -414,6 +425,7 @@ final class CM_FIDO_BPQ_Import
                 '', ['response' => 409, 'back_link' => true]);
         }
         $now = current_time('mysql', true);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         $inserted = $wpdb->insert(self::users_table(), [
             'callsign' => $call,
             'callsign_key' => $call,
@@ -438,12 +450,14 @@ final class CM_FIDO_BPQ_Import
     private static function render_identity_editor(int $identity_id): void
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $identity = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE id=%d LIMIT 1', self::users_table(), $identity_id));
         if (!is_object($identity) || !empty($identity->caller_login)) {
             echo '<div class="notice notice-error"><p>' . esc_html__('Imported BPQ identity not found.', 'cm-fido') . '</p></div>';
             return;
         }
         $profile_table = $wpdb->prefix . 'cm_fido_packet_users';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $suggestion = $wpdb->get_row($wpdb->prepare(
             "SELECT user_id FROM %i WHERE callsign=%s OR requested_callsign=%s ORDER BY (approval_status='approved') DESC LIMIT 1",
             $profile_table, (string) $identity->callsign, (string) $identity->callsign));
@@ -482,6 +496,7 @@ final class CM_FIDO_BPQ_Import
         echo '<tr><th scope="row"><label for="cm-fido-bpq-new-password">' . esc_html__('Set BPQ password', 'cm-fido') . '</label></th><td><input class="regular-text" type="password" autocomplete="new-password" id="cm-fido-bpq-new-password" name="bpq_password" value="" /><p class="description">' . esc_html__('Leave blank to keep the current encrypted password. The existing password is never displayed.', 'cm-fido') . '</p></td></tr>';
         echo '<tr><th scope="row"><label for="cm-fido-bpq-account">' . esc_html__('Linked WordPress account', 'cm-fido') . '</label></th><td><select class="regular-text" id="cm-fido-bpq-account" name="wordpress_user_id"><option value="0">' . esc_html__('Not linked', 'cm-fido') . '</option>';
         foreach (is_array($accounts) ? $accounts : [] as $account) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $other = $wpdb->get_row($wpdb->prepare(
                 'SELECT callsign FROM %i WHERE wordpress_user_id=%d AND id<>%d LIMIT 1',
                 self::users_table(), (int) $account->ID, $identity_id));
@@ -620,6 +635,7 @@ final class CM_FIDO_BPQ_Import
             self::redirect_identity_editor($identity_id, 'error');
         }
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $duplicate = $wpdb->get_var($wpdb->prepare('SELECT id FROM %i WHERE callsign_key=%s AND id<>%d LIMIT 1', self::users_table(), $call, $identity_id));
         if ($duplicate) {
             self::redirect_identity_editor($identity_id, 'error');
@@ -628,10 +644,12 @@ final class CM_FIDO_BPQ_Import
             if (!get_userdata($link_user_id)) {
                 self::redirect_identity_editor($identity_id, 'error');
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $other_link = $wpdb->get_var($wpdb->prepare('SELECT id FROM %i WHERE wordpress_user_id=%d AND id<>%d LIMIT 1', self::users_table(), $link_user_id, $identity_id));
             if ($other_link) {
                 self::redirect_identity_editor($identity_id, 'error');
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $profile = $wpdb->get_row($wpdb->prepare('SELECT callsign,requested_callsign FROM ' . $wpdb->prefix . 'cm_fido_packet_users WHERE user_id=%d LIMIT 1', $link_user_id));
             if (is_object($profile) && (string) $profile->callsign !== '' && strtoupper((string) $profile->callsign) !== $call) {
                 self::redirect_identity_editor($identity_id, 'error');
@@ -661,6 +679,7 @@ final class CM_FIDO_BPQ_Import
             }
             $data['bpq_password_cipher'] = self::encrypt_password($new_password, $key);
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         if ($wpdb->update(self::users_table(), $data, ['id' => $identity_id]) === false) {
             self::redirect_identity_editor($identity_id, 'error');
         }
@@ -678,6 +697,7 @@ final class CM_FIDO_BPQ_Import
     public static function identity_by_id(int $identity_id): ?object
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $identity = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE id=%d LIMIT 1', self::users_table(), $identity_id));
         return is_object($identity) ? $identity : null;
     }
@@ -870,9 +890,11 @@ final class CM_FIDO_BPQ_Import
         global $wpdb;
         $table = self::users_table();
         $counts = ['added' => 0, 'updated' => 0, 'unchanged' => 0, 'skipped' => 0];
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- This statement controls the current database transaction.
         $wpdb->query('START TRANSACTION');
         try {
             foreach ($records as $record) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                 $existing = $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE callsign_key=%s FOR UPDATE", $table, $record['callsign_key']));
                 if ($existing && !empty($existing->caller_login)) {
                     $counts['skipped']++;
@@ -883,6 +905,7 @@ final class CM_FIDO_BPQ_Import
                 if (!$existing) {
                     $now = current_time('mysql', true);
                     $insert = $record + ['bpq_password_cipher' => $password_cipher, 'imported_at' => $now, 'updated_at' => $now];
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                     if ($wpdb->insert($table, $insert) === false) { $counts['skipped']++; continue; }
                     $counts['added']++;
                     self::fill_linked_profile($record);
@@ -896,6 +919,7 @@ final class CM_FIDO_BPQ_Import
                 if ((string) ($existing->bpq_password_cipher ?? '') === '' && $password_cipher !== null) { $fill['bpq_password_cipher'] = $password_cipher; }
                 if ($fill) {
                     $fill['updated_at'] = current_time('mysql', true);
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                     if ($wpdb->update($table, $fill, ['id' => (int) $existing->id]) === false) { $counts['skipped']++; continue; }
                     $counts['updated']++;
                     self::fill_linked_profile(array_merge((array) $existing, $record));
@@ -903,8 +927,10 @@ final class CM_FIDO_BPQ_Import
                     $counts['unchanged']++;
                 }
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('COMMIT');
         } catch (Throwable $error) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
             wp_die(esc_html__('The BPQ user import failed. No partial import was retained.', 'cm-fido'), '', ['response' => 500]);
         }

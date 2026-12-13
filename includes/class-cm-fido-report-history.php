@@ -64,7 +64,9 @@ final class CM_FIDO_Report_History
                 PRIMARY KEY  (protocol,report_day),
                 KEY rollup_due (rolled_up_at,end_utc)
             ) {$collation};");
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($events))) !== $events
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                 || $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($snapshots))) !== $snapshots) {
                 return;
             }
@@ -90,6 +92,7 @@ final class CM_FIDO_Report_History
         $table = self::events();
         $key = hash('sha256', $protocol . ':' . $metric . ':' . ($key !== '' ? $key : wp_generate_uuid4()));
         // Retry of the same logical event keeps the original timestamp and count.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare(
             "INSERT INTO %i (event_key,protocol,occurred_at,peer,metric,reason,quantity)
              VALUES (%s,%s,%s,%s,%s,%s,%d) ON DUPLICATE KEY UPDATE event_key=event_key",
@@ -209,6 +212,7 @@ final class CM_FIDO_Report_History
         }
         global $wpdb;
         $table = self::events();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT peer,metric,reason,SUM(quantity) AS quantity FROM %i
              WHERE protocol=%s AND occurred_at >= %s AND occurred_at < %s
@@ -253,6 +257,7 @@ final class CM_FIDO_Report_History
             if (!is_string($html) || $html === '' || time() >= strtotime($end . ' UTC')) {
                 continue;
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $wpdb->query($wpdb->prepare(
                 "INSERT INTO %i (protocol,report_day,timezone,start_utc,end_utc,sampled_at,report_html,activity)
                  VALUES (%s,%s,%s,%s,%s,%s,%s,'')
@@ -263,6 +268,7 @@ final class CM_FIDO_Report_History
             ));
         }
 
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $due = $wpdb->get_results($wpdb->prepare(
             "SELECT protocol,report_day,start_utc,end_utc FROM %i
              WHERE rolled_up_at IS NULL AND end_utc <= %s ORDER BY end_utc LIMIT 60",
@@ -272,6 +278,7 @@ final class CM_FIDO_Report_History
             $totals = self::totals($row->protocol, $row->start_utc, $row->end_utc);
             $activity = $totals !== null ? wp_json_encode($totals) : false;
             if (is_string($activity)) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                 $wpdb->query($wpdb->prepare(
                     "UPDATE %i SET activity=%s,rolled_up_at=%s
                      WHERE protocol=%s AND report_day=%s AND rolled_up_at IS NULL",
@@ -281,6 +288,7 @@ final class CM_FIDO_Report_History
         }
         $retention = max(1, (int) apply_filters('cm_fido_report_event_retention_days', 30));
         $events = self::events();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare(
             "DELETE e FROM %i e JOIN %i s
              ON e.protocol=s.protocol AND e.occurred_at>=s.start_utc AND e.occurred_at<s.end_utc
@@ -305,6 +313,7 @@ final class CM_FIDO_Report_History
         for ($days = 0; $days < 60 && $day <= $today; ++$days, $day = $day->modify('+1 day')) {
             $date = $day->format('Y-m-d');
             foreach (['packet', 'fidonet'] as $protocol) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                 if ($wpdb->query($wpdb->prepare(
                     "INSERT INTO %i (protocol,report_day,timezone,start_utc,end_utc,report_html,activity)
                      VALUES (%s,%s,%s,%s,%s,'','')
@@ -349,6 +358,7 @@ final class CM_FIDO_Report_History
 
         global $wpdb;
         $table = self::snapshots();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $archive = get_option(self::SCHEMA) === '1' ? $wpdb->get_row($wpdb->prepare(
             "SELECT * FROM %i WHERE protocol=%s AND report_day=%s", $table, $protocol, $selected
         )) : null;

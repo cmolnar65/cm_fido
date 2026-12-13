@@ -96,12 +96,14 @@ final class CM_FIDO_APRS_Messages
         }
         $table = self::table();
         $now = time();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         if ((int) $wpdb->get_var($wpdb->prepare(
             "SELECT COUNT(*) FROM %i WHERE owner_id=%d AND kind='outbound' AND created_at >= %d", $table, $owner, $now - 60
         )) >= 5) {
             return false;
         }
         $id = strtoupper(substr(bin2hex(random_bytes(3)), 0, 5));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         return $wpdb->insert($table, [
             'message_key' => hash('sha256', "out:$source:$target:$id"),
             'kind' => 'outbound', 'owner_id' => $owner, 'source_call' => $source, 'target_call' => $target,
@@ -116,6 +118,7 @@ final class CM_FIDO_APRS_Messages
         $table = self::table();
         $now = time();
         if ($message['receipt'] !== '') {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $wpdb->query($wpdb->prepare(
                 "UPDATE %i SET state=%s WHERE kind='outbound' AND state='awaiting_ack' AND expires_at>%d
                  AND source_call=%s AND target_call=%s AND BINARY wire_id=%s",
@@ -124,6 +127,7 @@ final class CM_FIDO_APRS_Messages
             return;
         }
         $profiles = $wpdb->prefix . 'cm_fido_packet_users';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $owners = $wpdb->get_col($wpdb->prepare(
             "SELECT DISTINCT user_id FROM %i
              WHERE callsign=%s AND approval_status='approved' AND excluded=0 AND permit_email=1 AND user_id>0 LIMIT 2",
@@ -134,11 +138,13 @@ final class CM_FIDO_APRS_Messages
         }
         $owner = (int) $owners[0];
         $key = hash('sha256', implode("\0", ['in', $message['source'], $message['target'], $message['id'], $message['body'], intdiv($now, 3600)]));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $exists = $wpdb->get_var($wpdb->prepare(
             "SELECT id FROM %i WHERE kind='inbound' AND source_call=%s AND target_call=%s AND BINARY wire_id=%s
              AND BINARY body=%s AND created_at >= %d LIMIT 1",
             $table, $message['source'], $message['target'], $message['id'], $message['body'], $now - 3600
         ));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         if (!$exists && $wpdb->query($wpdb->prepare(
             "INSERT IGNORE INTO %i (message_key,kind,owner_id,source_call,target_call,wire_id,body,port,state,created_at)
              VALUES (%s,'inbound',%d,%s,%s,%s,%s,%d,'received',%d)",
@@ -150,6 +156,7 @@ final class CM_FIDO_APRS_Messages
             return;
         }
         $ack = hash('sha256', implode("\0", ['ack', $message['target'], $message['source'], $message['id'], $port, intdiv($now, 30)]));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare(
             "INSERT IGNORE INTO %i (message_key,kind,owner_id,source_call,target_call,wire_id,body,port,map_peer,state,next_attempt,expires_at,created_at)
              VALUES (%s,'ack',%d,%s,%s,%s,%s,%d,%s,'queued',%d,%d,%d)",

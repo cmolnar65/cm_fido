@@ -9,12 +9,14 @@ if (PHP_SAPI !== 'cli') {
 if (PHP_SAPI !== 'cli') {
     exit;
 }
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $options = getopt('', ['wp-path:', 'call:', 'send', 'relay-sync', 'help']);
 if (isset($options['help'])) {
     echo "Usage: php worker/cm-fido-winlink-poll.php --wp-path=/path/to/wordpress --call=CALLSIGN [--send | --relay-sync]\n";
     exit;
 }
 $path = is_string($options['wp-path'] ?? null) ? rtrim($options['wp-path'], '/') . '/wp-load.php' : '';
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $call = is_string($options['call'] ?? null) ? strtoupper($options['call']) : '';
 if (!is_file($path) || !preg_match('/^[A-Z0-9]{1,10}$/D', $call)) {
     fprintf(STDERR, "Specify a WordPress root and one base callsign. Use --help for usage.\n");

@@ -932,6 +932,7 @@ function cm_fido_binkp_claim_outbound_packets(array $remote_akas, array $system,
     }
 
     $table = $wpdb->prefix . 'cm_fido_outbox';
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
     $rows = $wpdb->get_results($wpdb->prepare(
         "SELECT * FROM %i WHERE status IN ('queued','awaiting_zmh') ORDER BY id ASC LIMIT 500", $table
     ));
@@ -1014,6 +1015,7 @@ function cm_fido_binkp_claim_outbound_packets(array $remote_akas, array $system,
         }
         $claimed = [];
         foreach ($group_rows as $row) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
             $updated = $wpdb->query($wpdb->prepare(
                 "UPDATE %i SET status='sending',attempts=attempts+1,updated_at=%s WHERE id=%d AND status IN ('queued','awaiting_zmh')",
                 $table, current_time('mysql', true),
@@ -1025,6 +1027,7 @@ function cm_fido_binkp_claim_outbound_packets(array $remote_akas, array $system,
         }
         if (count($claimed) !== count($group_rows)) {
             foreach ($claimed as $claimed_id) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
                 $wpdb->query($wpdb->prepare(
                     "UPDATE %i SET status='queued',updated_at=%s WHERE id=%d AND status='sending'",
                     $table, current_time('mysql', true),
@@ -1079,6 +1082,7 @@ function cm_fido_binkp_finish_outbound_packet(array $packet, string $status, str
             $values['sent_at'] = current_time('mysql', true);
             $formats = ['%s', '%s', '%s', '%s', '%s', '%s'];
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         $wpdb->update($table, $values, ['id' => (int) $id, 'status' => 'sending'], $formats, ['%d', '%s']);
     }
 }
@@ -1827,6 +1831,7 @@ function cm_fido_binkp_handle_client($client, array $system, array $options): vo
 
 if (!defined('CM_FIDO_BINKP_LIBRARY_ONLY')) {
 try {
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $options = cm_fido_binkp_options($argv);
 if ($options['help']) {
     cm_fido_binkp_usage();
@@ -1840,21 +1845,30 @@ if (!is_string($options['log']) || $options['log'] === '') {
 }
 if ($options['syslog'] && (!function_exists('openlog') || !function_exists('syslog'))) {
     fprintf(STDERR, '%s', "Warning: PHP syslog functions are unavailable; JSONL logging remains enabled.\n");
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $options['syslog'] = false;
 } elseif ($options['syslog']) {
     openlog('cm-fido-binkp', LOG_PID, LOG_DAEMON);
 }
 
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $system = cm_fido_binkp_load_system($options);
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $options['timeout'] = (int) $options['timeout'];
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $port = $system['port'];
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $listen = (string) $options['listen'];
 if ($listen !== 'localhost' && !filter_var($listen, FILTER_VALIDATE_IP)) {
     cm_fido_binkp_fail('--listen must be localhost, an IP address, 0.0.0.0, or ::.');
 }
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $bind_host = strpos($listen, ':') !== false ? '[' . $listen . ']' : $listen;
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $errno = 0;
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $errstr = '';
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $server = @stream_socket_server('tcp://' . $bind_host . ':' . $port, $errno, $errstr, STREAM_SERVER_BIND | STREAM_SERVER_LISTEN);
 if ($server === false) {
     cm_fido_binkp_fail('Could not listen on ' . $listen . ':' . $port . ': ' . $errstr . ' (' . $errno . ').');
@@ -1864,17 +1878,22 @@ stream_set_blocking($server, true);
 fprintf(STDOUT, '%s', sprintf("BinkP receive listener on %s:%d; inbound=%s; log=%s; syslog=%s\n", $listen, $port, $system['receive_directory'], $options['log'], $options['syslog'] ? 'on' : 'off'));
 fprintf(STDOUT, '%s', "Configured node passwords use CRAM-MD5; validated private netmail and echomail are imported separately. Successfully processed packets are deleted from staging.\n");
 
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $next_retention = 0;
 while (true) {
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $now = time();
     if ($now >= $next_retention) {
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
         $next_retention = $now + 3600;
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
         $retention = CM_FIDO_File_Retention::policy();
         if (!CM_FIDO_File_Retention::prune_log($options['log'], (int) ($retention['log_retention_days'] ?? 0), ['finished_at', 'started_at', 'time'], $now)) {
             fprintf(STDERR, '%s', "Could not prune the BinkP handshake log.\n");
         }
         CM_FIDO_File_Retention::prune_binkp_partials($system['receive_directory'], (int) ($retention['spool_retention_days'] ?? 0), $now);
     }
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $client = @stream_socket_accept($server, 1);
     if ($client === false) {
         continue;

@@ -80,6 +80,7 @@ final class CM_FIDO_ISP_Mail
             PRIMARY KEY  (bid_key)
         ) {$collate};");
         foreach ([$outbox, $receipts] as $table) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) !== $table) {
                 return;
             }
@@ -94,6 +95,7 @@ final class CM_FIDO_ISP_Mail
             return [];
         }
         $table = self::table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return (array) $wpdb->get_results($wpdb->prepare(
             "SELECT recipient,subject,state,created_at FROM %i WHERE user_id=%d ORDER BY id DESC LIMIT 10", $table, $user
         ));
@@ -114,10 +116,12 @@ final class CM_FIDO_ISP_Mail
         $table = self::table();
         $now = time();
         $lock = 'cm_isp_submit_' . substr(hash('sha256', $table . ':' . $user), 0, 40);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         if ((int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,2)', $lock)) !== 1) {
             return new WP_Error('isp_busy', __('The ISP queue is busy. Try again shortly.', 'cm-fido'));
         }
         try {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $count = $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE user_id=%d AND created_at >= %d",
                 $table, $user, $now - HOUR_IN_SECONDS));
             if ($count === null) {
@@ -126,11 +130,13 @@ final class CM_FIDO_ISP_Mail
             if ((int) $count >= 20) {
                 return new WP_Error('isp_rate', __('ISP submission limit reached. Try again later.', 'cm-fido'));
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             if ($wpdb->insert($table, ['user_id' => $user, 'callsign' => $call, 'recipient' => $recipient,
                 'subject' => $subject, 'body' => $body, 'next_attempt' => $now, 'created_at' => $now]) !== 1) {
                 return new WP_Error('isp_queue', __('Could not queue ISP mail.', 'cm-fido'));
             }
         } finally {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
         }
         return __('Queued for ISP mail delivery.', 'cm-fido');
@@ -144,6 +150,7 @@ final class CM_FIDO_ISP_Mail
         $now = gmdate('Y-m-d H:i:s');
         $date = gmdate('d M y H:i:s') . ' UTC';
         $headers = "MID: {$bid}\r\nTO: {$recipient['callsign']}\r\nFROM: {$from}\r\nSUBJECT: {$subject}\r\nDATE: {$date}\r\nTYPE: PRIVATE";
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $result = $wpdb->query($wpdb->prepare(
             "INSERT INTO %i (bid_key,message_type,from_field,to_field,subject,message_date,raw_headers,raw_message,
               source_bbs,recipient_user_id,recipient_callsign,recipient_status,state,received_at,processed_at)
@@ -151,6 +158,7 @@ final class CM_FIDO_ISP_Mail
              ON DUPLICATE KEY UPDATE id=id",
             $table, $bid, strlen($from) <= 128 ? $from : 'ISP', $recipient['callsign'], $subject, $date, $headers, $headers . "\r\n\r\n" . $body, $recipient['user_id'], $recipient['callsign'], $now, $now
         ));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $result !== false && (int) $wpdb->get_var($wpdb->prepare(
             "SELECT recipient_user_id FROM %i WHERE bid_key=%s AND source_bbs='ISP' AND message_type='P'", $table, $bid
         )) === (int) $recipient['user_id'];

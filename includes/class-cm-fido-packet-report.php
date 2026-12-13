@@ -52,12 +52,14 @@ final class CM_FIDO_Packet_Report
             $call = strtoupper(trim((string) $card['callsign']));
             $peer = strtoupper((string) ($snapshot['partners'][$call]['peer'] ?? ''));
             $events = $activity['peers'][$peer ?: $call] ?? [];
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $received = $wpdb->get_row($wpdb->prepare(
                 "SELECT (SELECT COUNT(*) FROM %i WHERE message_type='P' AND source_map_peer IN (%s,%s)
                     AND received_at >= %s AND received_at < %s) AS personal,
                         (SELECT COUNT(*) FROM %i WHERE source_map_peer<>'' AND source_map_peer IN (%s,%s)
                     AND received_at >= %s AND received_at < %s) AS bulletins",
                 $private, $peer ?: $call, $call, $start, $end, $bulletins, $peer ?: $call, $call, $start, $end), ARRAY_A);
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $sent = $wpdb->get_row($wpdb->prepare(
                 "SELECT COUNT(CASE WHEN message_type='P' THEN 1 END) AS personal,
                         COUNT(CASE WHEN message_type='B' THEN 1 END) +
@@ -102,6 +104,7 @@ final class CM_FIDO_Packet_Report
 
         echo '<h2>' . esc_html__('Bulletins by area', 'cm-fido') . '</h2>';
         self::table([__('Area', 'cm-fido'), __('Stored', 'cm-fido'), __('Incoming today', 'cm-fido')],
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $wpdb->get_results($wpdb->prepare(
                 "SELECT a.area_tag, COUNT(b.id),
                         COUNT(CASE WHEN b.source_map_peer<>'' AND b.received_at >= %s AND b.received_at < %s THEN 1 END)
@@ -111,6 +114,7 @@ final class CM_FIDO_Packet_Report
 
         echo '<h2>' . esc_html__('Stored private mail by recipient', 'cm-fido') . '</h2>';
         self::table([__('WordPress user ID', 'cm-fido'), __('Account', 'cm-fido'), __('Stored', 'cm-fido'), __('New today', 'cm-fido')],
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $wpdb->get_results($wpdb->prepare(
                 "SELECT d.recipient_user_id, COALESCE(u.display_name,%s), COUNT(*),
                         COUNT(CASE WHEN d.received_at >= %s AND d.received_at < %s THEN 1 END)
@@ -119,6 +123,7 @@ final class CM_FIDO_Packet_Report
                  GROUP BY d.recipient_user_id,u.display_name ORDER BY u.display_name,d.recipient_user_id",
                 __('Deleted account', 'cm-fido'), $start, $end, $private, $wpdb->users), ARRAY_N));
 
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $unassigned = $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE message_type='P' AND COALESCE(recipient_user_id,0)=0", $private));
         /* translators: Number of stored private messages without an assigned account. */
         echo '<p>' . esc_html(sprintf(__('Stored private messages awaiting an account assignment: %s', 'cm-fido'), $unassigned ?? '—')) . '</p>';
@@ -237,6 +242,7 @@ final class CM_FIDO_Packet_Report
 
         echo '<h2>' . esc_html__('Stored packet quarantine by reason', 'cm-fido') . '</h2>';
         self::table([__('Message type', 'cm-fido'), __('Reason', 'cm-fido'), __('Count', 'cm-fido')],
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $wpdb->get_results($wpdb->prepare('SELECT message_type,reason,COUNT(*) FROM %i GROUP BY message_type,reason ORDER BY COUNT(*) DESC,message_type,reason', CM_FIDO_Packet_Bulletins::quarantine_table()), ARRAY_N));
     }
 

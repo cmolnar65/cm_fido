@@ -36,6 +36,7 @@ final class CM_FIDO_NNTP_Settings
     {
         global $wpdb;
         $table = $network === 'packet' ? CM_FIDO_Packet_Bulletins::areas_table() : CM_FIDO_EchoMail::areas_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return array_map('intval', (array) $wpdb->get_col($wpdb->prepare("SELECT id FROM %i", $table)));
     }
 
@@ -47,6 +48,7 @@ final class CM_FIDO_NNTP_Settings
     public static function eligibleAreas(): array
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return (array) $wpdb->get_results($wpdb->prepare('SELECT id,area_tag,display_name FROM %i WHERE enabled=1 ORDER BY area_tag', CM_FIDO_Packet_Bulletins::areas_table()));
     }
 
@@ -119,6 +121,7 @@ final class CM_FIDO_NNTP_Settings
     private static function eligibleEchoAreas(): array
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return (array) $wpdb->get_results($wpdb->prepare('SELECT id,area_tag,display_name FROM %i WHERE enabled=1 ORDER BY area_tag', CM_FIDO_EchoMail::areas_table()));
     }
 

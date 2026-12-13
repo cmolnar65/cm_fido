@@ -200,6 +200,7 @@ final class CM_FIDO_ISP_Settings
         global $wpdb;
         $saved = self::saved();
         $table = $wpdb->prefix . 'cm_fido_packet_users';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $approved = (array) $wpdb->get_col(
             $wpdb->prepare("SELECT p.callsign FROM %i p INNER JOIN %i u ON u.ID=p.user_id
              WHERE p.approval_status='approved' AND p.permit_email=1 AND p.excluded=0

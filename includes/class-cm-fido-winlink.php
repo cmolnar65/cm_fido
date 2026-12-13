@@ -76,6 +76,7 @@ final class CM_FIDO_Winlink
             KEY owner_state (owner_key,state,id)
         ) ENGINE=InnoDB {$collate};");
         foreach ([$accounts, $mail, $partials, $outbox] as $table) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) !== $table) {
                 return;
             }
@@ -271,6 +272,7 @@ final class CM_FIDO_Winlink
         if (!in_array(get_option(self::SCHEMA), ['1', '2', '3'], true)) {
             return null;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE owner_key=%s', self::table('accounts'), self::ownerKey($call))) ?: null;
     }
 
@@ -290,6 +292,7 @@ final class CM_FIDO_Winlink
             wp_die('Enter SSIDs from 0 to 15 and a valid account secret before enabling polling.', '', ['response' => 400, 'back_link' => true]);
         }
         $table = self::table('accounts');
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         if ($wpdb->query($wpdb->prepare(
             "INSERT INTO %i (owner_key,enabled,ssids,secret) VALUES (%s,%d,%s,%s)
              ON DUPLICATE KEY UPDATE enabled=VALUES(enabled),ssids=VALUES(ssids),secret=VALUES(secret)",
@@ -352,6 +355,7 @@ final class CM_FIDO_Winlink
     {
         global $wpdb;
         $table = self::table('outbox');
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT mid,subject,state FROM %i WHERE owner_key=%s ORDER BY id DESC LIMIT 25", $table, self::ownerKey($call)
         ));
@@ -435,6 +439,7 @@ final class CM_FIDO_Winlink
         $raw = implode("\r\n", $headers) . "\r\n\r\n" . $data;
         require_once dirname(__DIR__) . '/worker/class-cm-fido-fbb-encoder.php';
         $encoded = (new CM_FIDO_FBB_Encoder())->encode($raw, true, true);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         return $wpdb->insert(self::table('outbox'), ['owner_key' => self::ownerKey($call), 'mid' => $mid, 'subject' => $subject,
             'envelope_size' => strlen($raw), 'compressed_payload' => $encoded, 'created_at' => gmdate('Y-m-d H:i:s')]) === 1;
     }
@@ -479,6 +484,7 @@ final class CM_FIDO_Winlink
     private static function message(string $call, int $id): ?object
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE id=%d AND owner_key=%s', self::table('messages'), $id, self::ownerKey($call))) ?: null;
     }
 
@@ -488,6 +494,7 @@ final class CM_FIDO_Winlink
         if (!in_array(get_option(self::SCHEMA), ['1', '2', '3'], true)) {
             return;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $messages = $wpdb->get_results($wpdb->prepare(
             'SELECT id,mid,sender,subject,received_at FROM %i WHERE owner_key=%s ORDER BY id DESC LIMIT 50', self::table('messages'), self::ownerKey($call)
         ));
@@ -554,6 +561,7 @@ final class CM_FIDO_Winlink
             throw new RuntimeException('Winlink outbound submission is disabled.');
         }
         $lock = 'cm-fido-winlink-' . substr(hash('sha256', $wpdb->prefix . ':' . $call), 0, 32);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         if ((string) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,0)', $lock)) !== '1') {
             throw new RuntimeException('Winlink account is already polling or the database is unavailable.');
         }
@@ -564,6 +572,7 @@ final class CM_FIDO_Winlink
             require_once dirname(__DIR__) . '/worker/class-cm-fido-winlink-b2.php';
             $table = self::table('messages');
             $exists = static function (string $mid) use ($wpdb, $table, $owner): bool {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                 return (bool) $wpdb->get_var($wpdb->prepare("SELECT id FROM %i WHERE owner_key=%s AND mid=%s", $table, $owner, $mid));
             };
             $store = static function (string $mid, string $raw, array $parsed) use ($wpdb, $table, $call, $owner, $exists, $account): bool {
@@ -575,6 +584,7 @@ final class CM_FIDO_Winlink
                     )) {
                     return false;
                 }
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                 return $wpdb->insert($table, ['owner_key' => $owner, 'mid' => $mid, 'envelope' => $raw,
                     'sender' => wp_check_invalid_utf8(substr($parsed['headers']['FROM'][0], 0, 255), true),
                     'subject' => wp_check_invalid_utf8(substr($parsed['headers']['SUBJECT'][0] ?? '', 0, 255), true), 'received_at' => gmdate('Y-m-d H:i:s')]) === 1
@@ -589,6 +599,7 @@ final class CM_FIDO_Winlink
             $outcome = null;
             if ($send && !empty($settings['outbound']) && get_option(self::SCHEMA) === '3') {
                 $outbox = self::table('outbox');
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                 $row = $wpdb->get_row($wpdb->prepare(
                     "SELECT * FROM %i WHERE owner_key=%s AND state IN ('queued','deferred') ORDER BY id LIMIT 1", $outbox, $owner
                 ));
@@ -596,6 +607,7 @@ final class CM_FIDO_Winlink
                     $outgoing = ['mid' => $row->mid, 'subject' => $row->subject, 'size' => (int) $row->envelope_size,
                         'payload' => $row->compressed_payload];
                     $outcome = static function (string $state) use ($wpdb, $outbox, $row, $owner): void {
+                        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                         if ($wpdb->update($outbox, ['state' => $state], ['id' => (int) $row->id, 'owner_key' => $owner]) === false) {
                             throw new RuntimeException('Winlink outbox outcome could not be saved.');
                         }
@@ -612,7 +624,9 @@ final class CM_FIDO_Winlink
                 // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the protocol socket opened for this connection.
                 fclose($stream);
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->update(self::table('accounts'), ['last_poll_at' => gmdate('Y-m-d H:i:s'), 'last_status' => $result], ['owner_key' => $owner]);
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
         }
     }
@@ -632,12 +646,14 @@ final class CM_FIDO_Winlink
             throw new RuntimeException('Relay SYNC submission is unavailable.');
         }
         $lock = 'cm-fido-winlink-' . substr(hash('sha256', $wpdb->prefix . ':' . $call), 0, 32);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         if ((string) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,0)', $lock)) !== '1') {
             throw new RuntimeException('Winlink account is busy.');
         }
         $stream = null;
         try {
             $table = self::table('outbox');
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $row = $wpdb->get_row($wpdb->prepare(
                 "SELECT * FROM %i WHERE owner_key=%s AND state IN ('queued','deferred') ORDER BY id LIMIT 1", $table, $owner
             ));
@@ -649,6 +665,7 @@ final class CM_FIDO_Winlink
             [$proposal, $payload] = CM_FIDO_Winlink_Relay_Sync::transaction($row->mid, $raw, $gateway);
             $stream = self::connect($settings['sync_host'], (int) $settings['sync_port'], !empty($settings['sync_tls']));
             $state = CM_FIDO_Winlink_Relay_Sync::submit($stream, $gateway, $proposal, $payload);
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             if ($wpdb->update($table, ['state' => $state], ['id' => (int) $row->id, 'owner_key' => $owner]) === false) {
                 throw new RuntimeException('Relay outcome could not be stored.');
             }
@@ -658,6 +675,7 @@ final class CM_FIDO_Winlink
                 // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the protocol socket opened for this connection.
                 fclose($stream);
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
         }
     }
@@ -668,15 +686,18 @@ final class CM_FIDO_Winlink
         $table = self::table('partials');
         return static function (string $proposal, ?string $bytes) use ($wpdb, $table, $owner, $endpoint): string {
             if ($bytes === null) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                 return (string) $wpdb->get_var($wpdb->prepare(
                     "SELECT payload FROM %i WHERE owner_key=%s AND endpoint=%s AND proposal=%s AND updated_at>%s",
                     $table, $owner, $endpoint, $proposal, gmdate('Y-m-d H:i:s', time() - 86400)
                 ));
             }
             if ($bytes === '') {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                 $wpdb->delete($table, ['owner_key' => $owner, 'endpoint' => $endpoint, 'proposal' => $proposal]);
                 return '';
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $wpdb->query($wpdb->prepare(
                 "INSERT INTO %i (owner_key,endpoint,proposal,payload,updated_at) VALUES (%s,%s,%s,%s,%s)
                  ON DUPLICATE KEY UPDATE endpoint=VALUES(endpoint),proposal=VALUES(proposal),

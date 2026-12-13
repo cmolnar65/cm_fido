@@ -50,24 +50,27 @@ final class CM_FIDO_BinkP_Client
 
         // Seed the counter once, then reserve a value with a row-locked update.
         $option = 'cm_fido_ftn_msgid_serial';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         $seeded = $wpdb->query($wpdb->prepare(
-            "INSERT INTO {$wpdb->options} (option_name,option_value,autoload)
+            "INSERT INTO %i (option_name,option_value,autoload)
              VALUES (%s,'0','no') ON DUPLICATE KEY UPDATE option_name=option_name",
-            $option
+            $wpdb->options, $option
         ));
         if ($seeded === false) {
             return null;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         $updated = $wpdb->query($wpdb->prepare(
-            "UPDATE {$wpdb->options}
+            "UPDATE %i
              SET option_value=LAST_INSERT_ID(GREATEST(CAST(option_value AS UNSIGNED)+1, %d))
              WHERE option_name=%s AND CAST(option_value AS UNSIGNED)<4294967295",
-            time(),
+            $wpdb->options, time(),
             $option
         ));
         if ($updated !== 1) {
             return null;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         $serial = (string) $wpdb->get_var('SELECT LAST_INSERT_ID()');
         if (!ctype_digit($serial) || (float) $serial < 1 || (float) $serial > 4294967295) {
             return null;

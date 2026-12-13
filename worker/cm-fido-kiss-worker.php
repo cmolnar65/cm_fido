@@ -502,6 +502,7 @@ function cm_fido_kiss_run(array $options): void
 
 try {
     umask(0027);
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $options = getopt('', ['wp-path:', 'server-name:', 'state-dir:', 'help']);
     if (isset($options['help'])) {
         // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Retain the worker's existing CLI output path.

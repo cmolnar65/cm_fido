@@ -241,9 +241,10 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
 function cm_fido_telnet_reload_options(): array
 {
     global $wpdb;
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
     $rows = $wpdb->get_results($wpdb->prepare(
-        "SELECT option_name,option_value FROM {$wpdb->options} WHERE option_name IN (%s,%s,%s,%s)",
-        CM_FIDO_Packet_Mail_Settings::OPTION_NAME, CM_FIDO_Terminal_Callers::OPTION, CM_FIDO_Terminal_Callers::PASSWORD_MIN_OPTION,
+        "SELECT option_name,option_value FROM %i WHERE option_name IN (%s,%s,%s,%s)",
+        $wpdb->options, CM_FIDO_Packet_Mail_Settings::OPTION_NAME, CM_FIDO_Terminal_Callers::OPTION, CM_FIDO_Terminal_Callers::PASSWORD_MIN_OPTION,
         CM_FIDO_Door_Settings::OPTION
     ), ARRAY_A);
     if ($wpdb->last_error !== '') {
@@ -374,11 +375,13 @@ if (PHP_SAPI !== 'cli' || realpath($_SERVER['SCRIPT_FILENAME'] ?? '') !== __FILE
 }
 
 try {
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $options = getopt('', ['help', 'wp-path:', 'server-name:', 'bind:', 'ssh-port']);
     if (isset($options['help'])) {
         fprintf(STDOUT, "Usage: php cm-fido-telnet-worker.php [--wp-path=PATH] [--server-name=HOST] [--bind=IP] [--ssh-port]\n");
         exit(0);
     }
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $bind = $options['bind'] ?? (getenv('CM_FIDO_TELNET_BIND') ?: '0.0.0.0');
     if (!is_string($bind) || filter_var($bind, FILTER_VALIDATE_IP) === false) {
         throw new RuntimeException('Port 2 bind address must be an IPv4 or IPv6 address.');
@@ -387,15 +390,20 @@ try {
         (string) ($options['wp-path'] ?? getenv('WP_ROOT')),
         (string) ($options['server-name'] ?? (getenv('WP_SERVER_NAME') ?: 'localhost'))
     );
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $system = get_option('cm_fido_settings', []);
     if (!class_exists('CM_FIDO_Packet_Mail_Settings') || empty($system['enable_packet_mail'])) {
         throw new RuntimeException('Enable Amateur Radio Packet Mail before starting Port 2.');
     }
     CM_FIDO_Door_Settings::reload(get_option(CM_FIDO_Door_Settings::OPTION, []));
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $stored = get_option('cm_fido_packet_mail_config', []);
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $config = array_replace_recursive(CM_FIDO_Packet_Mail_Settings::defaults(), (array) $stored);
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $port = $config['port2'];
     if (isset($options['ssh-port'])) {
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
         $sshPort = filter_var($port['sshprt'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]);
         if ($sshPort === false) {
             throw new RuntimeException('Save a valid SSHPRT value in Packet Mail Settings.');
@@ -403,11 +411,16 @@ try {
         fprintf(STDOUT, "%d\n", $sshPort);
         exit(0);
     }
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $addresses = cm_fido_telnet_addresses($bind, $port);
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $limit = cm_fido_telnet_limit($port);
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $station = cm_fido_telnet_station($config);
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     [$listeners, $bound] = cm_fido_telnet_listeners($addresses);
     CM_FIDO_Web_Terminal::useWorkerSetting(isset($listeners['web']));
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $socketPath = getenv('CM_FIDO_SSH_SOCKET');
     if (is_string($socketPath) && $socketPath !== '') {
         if (file_exists($socketPath)) {
@@ -417,7 +430,9 @@ try {
             }
         }
         // Restrict the socket at creation, then let the bridge group connect.
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
         $previousMask = umask(0077);
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
         $sshListener = @stream_socket_server('unix://' . $socketPath, $errno, $error);
         umask($previousMask);
         if ($sshListener === false) {
@@ -428,11 +443,15 @@ try {
             throw new RuntimeException('Could not set the Port 2 SSH socket permissions.');
         }
         stream_set_blocking($sshListener, false);
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
         $listeners['ssh'] = $sshListener;
         fprintf(STDOUT, "Port 2 SSH bridge ready\n");
     }
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $previous = $config;
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $lastError = '';
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $reload = static function (array $listeners) use ($bind, &$previous, &$bound, &$lastError): ?array {
         try {
             $saved = cm_fido_telnet_reload_options();

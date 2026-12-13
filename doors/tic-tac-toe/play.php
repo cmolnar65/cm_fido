@@ -12,7 +12,7 @@ if (PHP_SAPI !== 'cli') {
 
 require_once __DIR__ . '/matches.php';
 
-function boardResult(array $board): ?string
+function cm_fido_tic_tac_toe_board_result(array $board): ?string
 {
     foreach ([[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]] as [$a, $b, $c]) {
         if ($board[$a] !== '' && $board[$a] === $board[$b] && $board[$a] === $board[$c]) {
@@ -22,7 +22,7 @@ function boardResult(array $board): ?string
     return in_array('', $board, true) ? null : 'draw';
 }
 
-function computerMove(array $board): int
+function cm_fido_tic_tac_toe_computer_move(array $board): int
 {
     $empty = array_keys($board, '', true);
     // Take a win, block a win, then prefer the center, corners, and sides.
@@ -30,7 +30,7 @@ function computerMove(array $board): int
         foreach ($empty as $square) {
             $trial = $board;
             $trial[$square] = $mark;
-            if (boardResult($trial) === $mark) {
+            if (cm_fido_tic_tac_toe_board_result($trial) === $mark) {
                 return $square;
             }
         }
@@ -43,7 +43,7 @@ function computerMove(array $board): int
     throw new LogicException('The board is full.');
 }
 
-final class TicTacToeTerminal
+final class CM_FIDO_Tic_Tac_Toe_Terminal
 {
     private bool $ansi;
     private string $input = '';
@@ -131,7 +131,7 @@ final class TicTacToeTerminal
     }
 }
 
-function resultMessage(string $result, string $mark): string
+function cm_fido_tic_tac_toe_result_message(string $result, string $mark): string
 {
     if ($result === 'draw') {
         return 'Draw.';
@@ -143,12 +143,12 @@ function resultMessage(string $result, string $mark): string
 }
 
 /** Returns false when the caller leaves the door. */
-function playComputer(TicTacToeTerminal $terminal): bool
+function cm_fido_tic_tac_toe_play_computer(CM_FIDO_Tic_Tac_Toe_Terminal $terminal): bool
 {
     do {
         $board = array_fill(0, 9, '');
         $notice = '';
-        while (($result = boardResult($board)) === null) {
+        while (($result = cm_fido_tic_tac_toe_board_result($board)) === null) {
             $terminal->frame($board);
             echo "  You are X. The computer is O.\n";
             if ($notice !== '') {
@@ -170,14 +170,14 @@ function playComputer(TicTacToeTerminal $terminal): bool
                 continue;
             }
             $board[$square] = 'X';
-            if (boardResult($board) === null) {
-                $board[computerMove($board)] = 'O';
+            if (cm_fido_tic_tac_toe_board_result($board) === null) {
+                $board[cm_fido_tic_tac_toe_computer_move($board)] = 'O';
             }
             $notice = '';
         }
         $terminal->frame($board);
         // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CLI game output uses terminal text and ANSI sequences.
-        echo '  ', resultMessage($result, 'X'), "\n  Play again? Y/N: ";
+        echo '  ', cm_fido_tic_tac_toe_result_message($result, 'X'), "\n  Play again? Y/N: ";
         do {
             $key = $terminal->key();
         } while ($key !== null && !in_array($key, ['Y', 'N', 'Q', 'M'], true));
@@ -190,7 +190,7 @@ function playComputer(TicTacToeTerminal $terminal): bool
 }
 
 /** Polls the shared queue while still allowing the caller to cancel. */
-function playCaller(TicTacToeTerminal $terminal, TicTacToeMatches $matches): bool
+function cm_fido_tic_tac_toe_play_caller(CM_FIDO_Tic_Tac_Toe_Terminal $terminal, CM_FIDO_Tic_Tac_Toe_Matches $matches): bool
 {
     $player = bin2hex(random_bytes(16));
     $shown = null;
@@ -209,7 +209,7 @@ function playCaller(TicTacToeTerminal $terminal, TicTacToeMatches $matches): boo
                     echo '  You are ', $game['mark'], ".\n";
                     if ($game['result'] !== null) {
                         // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CLI game output uses terminal text and ANSI sequences.
-                        echo '  ', resultMessage($game['result'], $game['mark']), "\n  M for menu, Q to quit: ";
+                        echo '  ', cm_fido_tic_tac_toe_result_message($game['result'], $game['mark']), "\n  M for menu, Q to quit: ";
                     } else {
                         echo ($game['turn'] === $game['mark'] ? '  Your move (1-9).' : '  Waiting for the other caller.'),
                             " M for menu, Q to quit.\n";
@@ -238,43 +238,43 @@ function playCaller(TicTacToeTerminal $terminal, TicTacToeMatches $matches): boo
     }
 }
 
-$mode = $argv[1] ?? 'text';
-if (!in_array($mode, ['ansi', 'text'], true) || $argc > 3) {
+$cm_fido_mode = $argv[1] ?? 'text';
+if (!in_array($cm_fido_mode, ['ansi', 'text'], true) || $argc > 3) {
     fprintf(STDERR, "Usage: play.php [ansi|text] [match-state-directory]\n");
     exit(2);
 }
 
-$terminal = new TicTacToeTerminal($mode === 'ansi');
+$cm_fido_terminal = new CM_FIDO_Tic_Tac_Toe_Terminal($cm_fido_mode === 'ansi');
 // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- The standalone CLI door uses native terminal input and checks its local match directory.
-$matches = isset($argv[2]) && is_dir($argv[2]) && is_writable($argv[2]) ? new TicTacToeMatches($argv[2]) : null;
+$cm_fido_matches = isset($argv[2]) && is_dir($argv[2]) && is_writable($argv[2]) ? new CM_FIDO_Tic_Tac_Toe_Matches($argv[2]) : null;
 while (true) {
-    $terminal->frame();
+    $cm_fido_terminal->frame();
     echo "  1  Play the computer\n";
-    if ($matches !== null) {
+    if ($cm_fido_matches !== null) {
         echo "  2  Play another caller\n";
     }
     echo "  Q  Quit\n\n  Your choice: ";
-    $key = $terminal->key();
-    if ($key === null || $key === 'Q') {
+    $cm_fido_key = $cm_fido_terminal->key();
+    if ($cm_fido_key === null || $cm_fido_key === 'Q') {
         break;
     }
-    if ($key === '1') {
-        $terminal->echoKey($key);
-        if (!playComputer($terminal)) {
+    if ($cm_fido_key === '1') {
+        $cm_fido_terminal->echoKey($cm_fido_key);
+        if (!cm_fido_tic_tac_toe_play_computer($cm_fido_terminal)) {
             break;
         }
-    } elseif ($key === '2' && $matches !== null) {
-        $terminal->echoKey($key);
+    } elseif ($cm_fido_key === '2' && $cm_fido_matches !== null) {
+        $cm_fido_terminal->echoKey($cm_fido_key);
         try {
-            if (!playCaller($terminal, $matches)) {
+            if (!cm_fido_tic_tac_toe_play_caller($cm_fido_terminal, $cm_fido_matches)) {
                 break;
             }
-        } catch (RuntimeException $error) {
+        } catch (RuntimeException $cm_fido_error) {
             echo "  Online matches are unavailable. Press M for menu or Q to quit.\n";
             do {
-                $key = $terminal->key();
-            } while ($key !== null && $key !== 'M' && $key !== 'Q');
-            if ($key !== 'M') {
+                $cm_fido_key = $cm_fido_terminal->key();
+            } while ($cm_fido_key !== null && $cm_fido_key !== 'M' && $cm_fido_key !== 'Q');
+            if ($cm_fido_key !== 'M') {
                 break;
             }
         }

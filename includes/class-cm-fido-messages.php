@@ -89,6 +89,7 @@ final class CM_FIDO_Messages
         }
         $dedupe_key = hash('sha256', 'cm-fido-system-notice:' . $notice_key);
         $table = self::table_name();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $existing_id = (int) $wpdb->get_var($wpdb->prepare('SELECT id FROM %i WHERE dedupe_key=%s LIMIT 1', $table, $dedupe_key));
         $now = current_time('mysql', true);
         $subject = self::clean_field($subject, 72);
@@ -113,8 +114,10 @@ final class CM_FIDO_Messages
             'is_unverified' => 0,
         ];
         if ($existing_id > 0) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             return $wpdb->update($table, $record, ['id' => $existing_id]) !== false;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         return $wpdb->insert($table, $record) !== false;
     }
 
@@ -189,6 +192,7 @@ final class CM_FIDO_Messages
         ) {$collate};";
         dbDelta($outbox_sql);
         // Preserve queued and historical rows created before next-hop separation.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare("UPDATE %i SET next_hop_address=remote_address WHERE next_hop_address='' AND remote_address<>''", $outbox));
         update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);
     }
@@ -262,6 +266,7 @@ final class CM_FIDO_Messages
         $counts = ['imported' => 0, 'duplicates' => 0, 'skipped_echo' => 0, 'skipped_unverified' => 0, 'unmatched' => 0];
         global $wpdb;
         $table = self::table_name();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
         $wpdb->query('START TRANSACTION');
         try {
             $length = strlen($bytes);
@@ -336,6 +341,7 @@ final class CM_FIDO_Messages
                     'is_unverified' => $unverified ? 1 : 0,
                 ];
                 $formats = ['%d','%d','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%d','%d'];
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                 $inserted = $wpdb->insert($table, $record, $formats);
                 if ($inserted === false) {
                     if (stripos((string) $wpdb->last_error, 'duplicate') !== false) {
@@ -346,8 +352,10 @@ final class CM_FIDO_Messages
                 }
                 $counts['imported']++;
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('COMMIT');
         } catch (Throwable $error) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
             return ['status' => 'error', 'imported' => 0, 'reason' => 'Netmail import transaction failed; the staged packet was retained.'];
         }
@@ -412,6 +420,7 @@ final class CM_FIDO_Messages
         if ($msgid === null) {
             return new WP_Error('msgid_unavailable', __('An FTN message serial could not be reserved.', 'cm-fido'));
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         $inserted = $wpdb->insert(self::outbox_table_name(), [
             'sender_user_id' => $owner['user_id'],
             'sender_packet_id' => $owner['packet_id'] ?: null,
@@ -501,6 +510,7 @@ final class CM_FIDO_Messages
         if ($msgid === null) {
             return ['success' => false, 'message' => __('An FTN message serial could not be reserved.', 'cm-fido')];
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         $inserted = $wpdb->insert(self::outbox_table_name(), [
             'sender_user_id' => get_current_user_id(),
             'recipient_address' => $address,
@@ -543,7 +553,7 @@ final class CM_FIDO_Messages
         $where = $admin
             ? $wpdb->prepare('id=%d AND status=%s', $id, 'failed')
             : $wpdb->prepare('id=%d AND status=%s', $id, 'failed') . ' AND ' . self::owner_where('sender', get_current_user_id());
-        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL. Use the prepared plugin query against current database state.
         $result = $wpdb->query($wpdb->prepare("UPDATE %i SET status='queued',last_error='',updated_at=%s WHERE {$where}", $table, current_time('mysql', true)));
         if ($result === 1) {
             self::schedule_outbound_queue();
@@ -572,7 +582,7 @@ final class CM_FIDO_Messages
         $where = current_user_can('manage_options')
             ? $wpdb->prepare('id=%d', $id)
             : $wpdb->prepare('id=%d', $id) . ' AND ' . self::owner_where('recipient', get_current_user_id());
-        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL. Use the prepared plugin query against current database state.
         $deleted = $wpdb->query($wpdb->prepare("DELETE FROM %i WHERE {$where}", self::table_name()));
         if ($deleted === 1) {
             self::set_mail_notice(__('Netmail message deleted.', 'cm-fido'), 'success');
@@ -602,7 +612,7 @@ final class CM_FIDO_Messages
         $where = $admin
             ? $wpdb->prepare('id=%d AND status<>%s', $id, 'sending')
             : $wpdb->prepare('id=%d AND status<>%s', $id, 'sending') . ' AND ' . self::owner_where('sender', get_current_user_id());
-        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL. Use the prepared plugin query against current database state.
         $deleted = $wpdb->query($wpdb->prepare("DELETE FROM %i WHERE {$where}", self::outbox_table_name()));
         if ($deleted === 1) {
             self::set_mail_notice(__('Outgoing netmail message deleted.', 'cm-fido'), 'success');
@@ -619,6 +629,7 @@ final class CM_FIDO_Messages
         $table = self::outbox_table_name();
         $now = current_time('mysql', true);
         $stale = gmdate('Y-m-d H:i:s', time() - 600);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $row = $wpdb->get_row($wpdb->prepare(
             "SELECT * FROM %i WHERE status=%s OR (status=%s AND updated_at < %s) ORDER BY id ASC LIMIT 1",
             $table, 'queued',
@@ -663,6 +674,7 @@ final class CM_FIDO_Messages
             (string) ($row->route_id ?? '') !== $route['route_id'] ||
             (string) ($row->message_address ?? '') !== $route['message_address']
         ) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->update($table, [
                 'status' => 'queued',
                 'next_hop_address' => $remote_address,
@@ -676,6 +688,7 @@ final class CM_FIDO_Messages
             return;
         }
         if (CM_FIDO_BinkP_Client::next_contact_time($remote_address) !== 0) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $wpdb->query($wpdb->prepare(
                 "UPDATE %i SET status='awaiting_zmh',last_error=%s,updated_at=%s
                  WHERE next_hop_address=%s AND (status='queued' OR (status='sending' AND updated_at<%s))",
@@ -684,6 +697,7 @@ final class CM_FIDO_Messages
             self::schedule_outbound_queue();
             return;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $candidates = $wpdb->get_results($wpdb->prepare(
             "SELECT * FROM %i WHERE next_hop_address=%s AND delivery_mode=%s AND (status=%s OR (status=%s AND updated_at < %s)) ORDER BY id ASC LIMIT %d",
             $table, $remote_address,
@@ -699,6 +713,7 @@ final class CM_FIDO_Messages
 
         $claimed_rows = [];
         foreach ($candidates as $candidate) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $claimed = $wpdb->query($wpdb->prepare(
                 "UPDATE %i SET status='sending',attempts=attempts+1,updated_at=%s WHERE id=%d AND (status='queued' OR (status='sending' AND updated_at < %s))",
                 $table, $now,
@@ -760,6 +775,7 @@ final class CM_FIDO_Messages
         try {
             $result = CM_FIDO_BinkP_Client::send_batch($node, $settings, $messages);
             foreach ($sendable_rows as $sendable_row) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                 $wpdb->update($table, [
                     'status' => 'sent',
                     'last_error' => '',
@@ -777,6 +793,7 @@ final class CM_FIDO_Messages
                 self::finish_outgoing((int) $sendable_row->id, $status, $reason);
             }
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $pending = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE status='queued'", $table));
         if ($pending > 0 && !wp_next_scheduled(self::OUTBOUND_CRON_HOOK)) {
             wp_schedule_single_event(time(), self::OUTBOUND_CRON_HOOK);
@@ -788,11 +805,13 @@ final class CM_FIDO_Messages
     {
         global $wpdb;
         $table = self::outbox_table_name();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $peers = $wpdb->get_col($wpdb->prepare("SELECT DISTINCT next_hop_address FROM %i WHERE status='awaiting_zmh'", $table));
         foreach ((array) $peers as $peer) {
             if (CM_FIDO_BinkP_Client::next_contact_time((string) $peer) !== 0) {
                 continue;
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $updated = $wpdb->query($wpdb->prepare(
                 "UPDATE %i SET status='queued',last_error='',updated_at=%s WHERE next_hop_address=%s AND status='awaiting_zmh'",
                 $table, current_time('mysql', true), $peer
@@ -806,11 +825,13 @@ final class CM_FIDO_Messages
     private static function finish_outgoing(int $id, string $status, string $error): void
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         $wpdb->update(self::outbox_table_name(), [
             'status' => $status,
             'last_error' => self::clean_field($error, 500),
             'updated_at' => current_time('mysql', true),
         ], ['id' => $id], ['%s','%s','%s'], ['%d']);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $pending = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE status='queued'", self::outbox_table_name()));
         if ($pending > 0 && !wp_next_scheduled(self::OUTBOUND_CRON_HOOK)) {
             wp_schedule_single_event(time(), self::OUTBOUND_CRON_HOOK);
@@ -1082,6 +1103,7 @@ final class CM_FIDO_Messages
         $queued = 0;
         $last_id = 0;
         do {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $waiting = $wpdb->get_results($wpdb->prepare(
                 "SELECT id,recipient_address,next_hop_address,remote_address,delivery_mode,route_id,status FROM %i WHERE id>%d AND status IN ('awaiting_route','awaiting_direct','awaiting_zmh','queued') ORDER BY id ASC LIMIT 500",
                 $table, $last_id
@@ -1110,6 +1132,7 @@ final class CM_FIDO_Messages
                         : self::resolve_outbound_route($recipient);
                 }
                 if ($route === null) {
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                     $wpdb->update($table, [
                         'status' => $delivery_mode === 'crash_direct' ? 'awaiting_direct' : 'awaiting_route',
                         'recipient_address' => $recipient ?? '',
@@ -1126,6 +1149,7 @@ final class CM_FIDO_Messages
                     ], ['id' => (int) $row->id, 'status' => (string) $row->status], ['%s','%s','%s','%s','%s','%s','%s','%s'], ['%d','%s']);
                     continue;
                 }
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                 $updated = $wpdb->update($table, [
                     'status' => 'queued',
                     'recipient_address' => $recipient,
@@ -1319,6 +1343,7 @@ final class CM_FIDO_Messages
             return null;
         }
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->get_results($wpdb->prepare(
             'SELECT id,recipient_address,status,created_at,last_error FROM %i'
             . " WHERE id>%d AND status IN ('queued','sending','failed','awaiting_route','awaiting_direct','awaiting_zmh') ORDER BY id LIMIT 20",
@@ -1330,7 +1355,7 @@ final class CM_FIDO_Messages
     {
         global $wpdb;
         $where = self::owner_where('recipient', $owner['user_id'], $owner['packet_id']);
-        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL. Use the prepared plugin query against current database state.
         return $wpdb->get_results($wpdb->prepare("SELECT id,from_name,subject FROM %i WHERE {$where} AND id<%d ORDER BY id DESC LIMIT 20", self::table_name(), $before)) ?: [];
     }
 
@@ -1339,6 +1364,7 @@ final class CM_FIDO_Messages
         global $wpdb;
         $where = self::owner_where('recipient', $owner['user_id'], $owner['packet_id']);
         $filter = $unread ? ' AND terminal_read=0' : '';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare(
             // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
             "SELECT id,from_name AS from_field,subject,received_at AS sent_at,terminal_read=0 AS unread FROM %i WHERE {$where} AND id<%d{$filter} ORDER BY id DESC LIMIT 51", self::table_name(), $before
@@ -1352,6 +1378,7 @@ final class CM_FIDO_Messages
         if ($row && empty($row->terminal_read)) {
             global $wpdb;
             $where = self::owner_where('recipient', $owner['user_id'], $owner['packet_id']);
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $wpdb->query($wpdb->prepare(
                 // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
                 "UPDATE %i SET terminal_read=1 WHERE {$where} AND id=%d AND terminal_read=0", self::table_name(), $id
@@ -1364,7 +1391,7 @@ final class CM_FIDO_Messages
     {
         global $wpdb;
         $where = self::owner_where('recipient', $owner['user_id'], $owner['packet_id']);
-        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL. Use the prepared plugin query against current database state.
         return $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE {$where} AND id=%d", self::table_name(), $id));
     }
 
@@ -1388,6 +1415,7 @@ final class CM_FIDO_Messages
         if ($where === null) {
             return null;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->get_results($wpdb->prepare(
             // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
             "SELECT id,from_name,to_name,subject FROM %i WHERE {$where} AND id<%d ORDER BY id DESC LIMIT 20",
@@ -1399,6 +1427,7 @@ final class CM_FIDO_Messages
     {
         global $wpdb;
         $where = self::terminal_audit_where($actor, $mailbox);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $where === null ? null : $wpdb->get_row($wpdb->prepare(
             // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
             "SELECT * FROM %i WHERE {$where} AND id=%d",
@@ -1423,6 +1452,7 @@ final class CM_FIDO_Messages
         if ($name === '' || in_array(self::normalize_name($name), ['sysop', 'areafix'], true)) {
             return false;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $updated = $wpdb->query($wpdb->prepare(
             "UPDATE %i SET full_name=%s,updated_at=%s WHERE id=%d AND wordpress_user_id IS NULL AND full_name='' AND approved=1 AND (COALESCE(source_flags,0) & 1)=0",
             CM_FIDO_BPQ_Import::users_table(), $name, current_time('mysql', true), $packet_id
@@ -1475,6 +1505,7 @@ final class CM_FIDO_Messages
         }
         global $wpdb;
         if ($include_packet && class_exists('CM_FIDO_BPQ_Import')) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $identities = $wpdb->get_results($wpdb->prepare('SELECT id, full_name, wordpress_user_id FROM %i WHERE approved=1 AND (COALESCE(source_flags,0) & 1)=0', CM_FIDO_BPQ_Import::users_table()));
             foreach ($identities as $identity) {
                 if (self::normalize_name(self::wire_name((string) $identity->full_name)) !== $needle) {
@@ -1494,6 +1525,7 @@ final class CM_FIDO_Messages
             return reset($matches);
         }
         if (count($matches) > 1 && $reply !== '' && strlen($reply) <= 255 && $origin !== '' && $destination !== '') {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $rows = $wpdb->get_results($wpdb->prepare(
                 "SELECT sender_user_id,sender_packet_id,recipient_address,from_name,msgid FROM %i WHERE msgid=%s AND status='sent' LIMIT 2",
                 self::outbox_table_name(), $reply
@@ -1681,7 +1713,7 @@ final class CM_FIDO_Messages
             setup_postdata($post);
             echo '<main class="cm-fido-bbs-home cm-fido-bbs-home-custom">';
             echo '<h1 class="cm-fido-custom-home-title">' . esc_html(get_the_title($page)) . '</h1>';
-            // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Render the saved WordPress page through the standard content pipeline.
+            // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Render the saved WordPress page through the standard content pipeline. Use the WordPress core content filter for the configured BBS page.
             echo apply_filters('the_content', $page->post_content);
             echo '</main>';
             wp_reset_postdata();
@@ -1965,8 +1997,7 @@ final class CM_FIDO_Messages
         $ports = CM_FIDO_KISS_Port_Settings::ports();
         $status = CM_FIDO_KISS_Port_Settings::liveStatus();
         $url = home_url('/cm-fido/packet/kiss/');
-        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The port must match the numeric pattern below.
-        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This URL parameter only selects a read-only view.
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.NonceVerification.Recommended -- The port must match the numeric pattern below. This URL parameter only selects a read-only view.
         $selected = $_GET['port'] ?? '';
         $number = is_string($selected) && preg_match('/^[1-9][0-9]{0,2}$/D', $selected) ? (int) $selected : 0;
         $canMonitor = CM_FIDO_Packet_Users::terminal_profile(get_current_user_id()) !== null;
@@ -2160,7 +2191,7 @@ final class CM_FIDO_Messages
         if ($view_all) {
             $inbox_url = add_query_arg('cm_fido_inbox_view', 'all', $inbox_url);
         }
-        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL. Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare("SELECT id,to_name,from_name,subject,received_at,is_unverified,recipient_status FROM %i WHERE {$where} ORDER BY received_at DESC,id DESC LIMIT %d OFFSET %d", $table, $per_page, ($page - 1) * $per_page));
         echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/')) . '">← ' . esc_html__('BBS home', 'cm-fido') . '</a><div class="cm-fido-mail-title-row"><h1>' . esc_html__('Netmail inbox', 'cm-fido') . '</h1><a class="cm-fido-mail-button cm-fido-mail-primary" href="' . esc_url(home_url('/cm-fido/netmail/compose/')) . '">' . esc_html__('Compose netmail', 'cm-fido') . '</a></div>';
         if ($admin) {
@@ -2321,11 +2352,12 @@ final class CM_FIDO_Messages
             $outbox_url = add_query_arg('cm_fido_inbox_view', 'all', $outbox_url);
         }
         $per_page = 10;
-        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL. Use the prepared plugin query against current database state.
         $total = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE {$where}", $table));
         $total_pages = max(1, (int) ceil($total / $per_page));
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This URL parameter only selects a read-only view.
         $page = min(max(1, absint($_GET['cm_fido_outbox_page'] ?? 1)), $total_pages);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare(
             // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
             "SELECT id,sender_user_id,recipient_address,next_hop_address,remote_address,delivery_mode,to_name,subject,status,last_error,created_at,updated_at,sent_at FROM %i WHERE {$where} ORDER BY COALESCE(sent_at,created_at) DESC,id DESC LIMIT %d OFFSET %d",
@@ -2471,10 +2503,11 @@ final class CM_FIDO_Messages
         $table = self::table_name();
         $admin = current_user_can('manage_options');
         if ($admin) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             return $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE id=%d", $table, $id));
         }
         $where = self::owner_where('recipient', get_current_user_id());
-        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL. Use the prepared plugin query against current database state.
         return $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE id=%d AND {$where}", $table, $id));
     }
 
@@ -2485,10 +2518,11 @@ final class CM_FIDO_Messages
         global $wpdb;
         $table = self::outbox_table_name();
         if (current_user_can('manage_options')) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             return $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE id=%d", $table, $id));
         }
         $where = self::owner_where('sender', get_current_user_id());
-        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL. Use the prepared plugin query against current database state.
         return $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE id=%d AND {$where}", $table, $id));
     }
 

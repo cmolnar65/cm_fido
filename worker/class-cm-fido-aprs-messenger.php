@@ -34,7 +34,7 @@ final class CM_FIDO_APRS_Messenger
         $this->next[$port] = $now + 5;
         global $wpdb;
         $table = CM_FIDO_APRS_Messages::table();
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read live worker state and apply queue changes without an object cache.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Read live worker state and apply queue changes without an object cache. Use the prepared plugin query against current database state.
         $row = $wpdb->get_row($wpdb->prepare(
             "SELECT * FROM %i WHERE port=%d AND state IN ('queued','awaiting_ack')
              AND next_attempt<=%d ORDER BY next_attempt,id LIMIT 1", $table, $port, $now

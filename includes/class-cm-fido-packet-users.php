@@ -76,6 +76,7 @@ final class CM_FIDO_Packet_Users
             return ['user_id' => 0, 'callsign' => '', 'status' => 'unmapped'];
         }
 
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $claim = $wpdb->get_row($wpdb->prepare(
             'SELECT user_id, callsign, claim_status FROM %i WHERE callsign_key=%s LIMIT 1',
             self::callsigns_table(), $call
@@ -298,11 +299,13 @@ final class CM_FIDO_Packet_Users
     {
         global $wpdb;
         if ($include_admin_all && current_user_can('manage_options')) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $row = $wpdb->get_row($wpdb->prepare(
                 'SELECT * FROM %i WHERE id=%d AND message_type=%s LIMIT 1',
                 CM_FIDO_Packet_Bulletins::deferred_table(), $message_id, 'P'
             ));
         } else {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $row = $wpdb->get_row($wpdb->prepare(
                 'SELECT * FROM %i WHERE id=%d AND message_type=%s AND recipient_user_id=%d AND recipient_status=%s LIMIT 1',
                 CM_FIDO_Packet_Bulletins::deferred_table(), $message_id, 'P', $user_id, 'approved'
@@ -361,6 +364,7 @@ final class CM_FIDO_Packet_Users
             $table = CM_FIDO_Packet_Bulletins::deferred_table();
             $visible = self::without_personal_flag($user_id, 'deleted');
             $unread = self::without_personal_flag($user_id, 'read');
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $next_id = (int) $wpdb->get_var($wpdb->prepare(
                 // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Mailbox predicates are prepared or selected from fixed SQL clauses.
                 "SELECT id FROM %i WHERE message_type=%s AND recipient_user_id=%d AND recipient_status=%s
@@ -447,6 +451,7 @@ final class CM_FIDO_Packet_Users
             return "Enter a value of up to $limit bytes.";
         }
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         return $wpdb->update(self::profiles_table(), [
             $column => $value, 'updated_at' => current_time('mysql', true),
         ], ['user_id' => $user]) === false ? 'Could not update your packet profile.' : "$field: $value";
@@ -471,6 +476,7 @@ final class CM_FIDO_Packet_Users
         $table = CM_FIDO_Packet_Bulletins::deferred_table();
         $visible = self::without_personal_flag($user, 'deleted');
         $read = self::without_personal_flag($user, 'read');
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $ids = $wpdb->get_col($wpdb->prepare(
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Mailbox predicates are prepared or selected from fixed SQL clauses.
             "SELECT id FROM %i WHERE message_type='P' AND recipient_user_id=%d
@@ -493,6 +499,7 @@ final class CM_FIDO_Packet_Users
         $order = $oldest_first ? 'ASC' : 'DESC';
         $table = CM_FIDO_Packet_Bulletins::deferred_table();
         $visible = self::without_personal_flag($user_id, 'deleted');
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return (array) $wpdb->get_results($wpdb->prepare(
             // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Mailbox predicates are prepared or selected from fixed SQL clauses.
             "SELECT id,from_field,subject FROM %i WHERE message_type=%s AND recipient_user_id=%d AND recipient_status=%s AND id BETWEEN %d AND %d AND {$visible} ORDER BY received_at {$order},id {$order} LIMIT 50",
@@ -510,6 +517,7 @@ final class CM_FIDO_Packet_Users
         $visible = self::without_personal_flag($user, 'deleted');
         $isUnread = self::without_personal_flag($user, 'read');
         $filter = $unread ? " AND {$isUnread}" : '';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return (array) $wpdb->get_results($wpdb->prepare(
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Mailbox predicates are prepared or selected from fixed SQL clauses.
             "SELECT id,from_field,subject,received_at AS sent_at,{$isUnread} AS unread
@@ -551,6 +559,7 @@ final class CM_FIDO_Packet_Users
         global $wpdb;
         $table = CM_FIDO_Packet_Bulletins::deferred_table();
         $visible = self::without_personal_flag($user_id, 'deleted');
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $ids = $wpdb->get_col($wpdb->prepare(
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Mailbox predicates are prepared or selected from fixed SQL clauses.
             "SELECT id FROM %i WHERE message_type='P' AND recipient_user_id=%d
@@ -607,10 +616,11 @@ final class CM_FIDO_Packet_Users
             ? $wpdb->prepare('message_type=%s', 'P')
             : $wpdb->prepare('message_type=%s AND recipient_user_id=%d AND recipient_status=%s', 'P', $user_id, 'approved');
         $where .= ' AND ' . self::without_personal_flag($user_id, 'deleted');
-        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Mailbox predicates are prepared or selected from fixed SQL clauses.
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Mailbox predicates are prepared or selected from fixed SQL clauses. Use the prepared plugin query against current database state.
         $total = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE {$where}", $table));
         $pages = max(1, (int) ceil($total / $per_page));
         $page = min($page, $pages);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare(
             // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Mailbox predicates are prepared or selected from fixed SQL clauses.
             "SELECT id,from_field,to_field,subject,message_date,received_at,recipient_user_id,recipient_status FROM %i WHERE {$where} ORDER BY received_at DESC,id DESC LIMIT %d OFFSET %d",
@@ -692,6 +702,7 @@ final class CM_FIDO_Packet_Users
         global $wpdb;
         $table = CM_FIDO_Packet_Bulletins::outgoing_table();
         $scope = self::outgoing_personal_scope($show_all);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->get_row($wpdb->prepare(
             // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Mailbox predicates are prepared or selected from fixed SQL clauses.
             "SELECT * FROM %i WHERE {$scope} AND id=%d LIMIT 1",
@@ -739,9 +750,10 @@ final class CM_FIDO_Packet_Users
         $table = CM_FIDO_Packet_Bulletins::outgoing_table();
         $scope = self::outgoing_personal_scope($show_all);
         $per_page = 10;
-        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Mailbox predicates are prepared or selected from fixed SQL clauses.
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Mailbox predicates are prepared or selected from fixed SQL clauses. Use the prepared plugin query against current database state.
         $pages = max(1, (int) ceil((int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE {$scope}", $table)) / $per_page));
         $page = min($page, $pages);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare(
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Mailbox predicates are prepared or selected from fixed SQL clauses.
             "SELECT id,from_callsign,to_callsign,subject,state,state_detail,created_at,sent_at
@@ -1023,6 +1035,7 @@ final class CM_FIDO_Packet_Users
         }
 
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $queued_row = $wpdb->get_row($wpdb->prepare(
             'SELECT state,state_detail FROM %i WHERE id=%d LIMIT 1',
             CM_FIDO_Packet_Bulletins::outgoing_table(), (int) $queued
@@ -1043,6 +1056,7 @@ final class CM_FIDO_Packet_Users
         global $wpdb;
         for ($attempt = 0; $attempt < 5; $attempt++) {
             $bid = 'CM' . strtoupper(wp_generate_password(10, false, false));
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $exists = $wpdb->get_var($wpdb->prepare(
                 'SELECT bid_key FROM %i WHERE bid_key=%s LIMIT 1',
                 CM_FIDO_Packet_Bulletins::bids_table(), $bid
@@ -1068,6 +1082,7 @@ final class CM_FIDO_Packet_Users
     private static function profile_for_user(int $user_id): ?object
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $row = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE user_id=%d LIMIT 1', self::profiles_table(), $user_id));
         return is_object($row) ? $row : null;
     }
@@ -1075,6 +1090,7 @@ final class CM_FIDO_Packet_Users
     private static function claims_for_user(int $user_id): array
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare('SELECT * FROM %i WHERE user_id=%d ORDER BY id ASC', self::callsigns_table(), $user_id));
         return is_array($rows) ? $rows : [];
     }
@@ -1175,9 +1191,12 @@ final class CM_FIDO_Packet_Users
 
         global $wpdb;
         $profile = self::profile_for_user($user_id);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $active = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE user_id=%d AND claim_status=%s LIMIT 1', self::callsigns_table(), $user_id, 'active'));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $pending = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE user_id=%d AND claim_status=%s LIMIT 1', self::callsigns_table(), $user_id, 'pending'));
         $same_active = is_object($active) && (string) $active->callsign_key === $call;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $existing_claim = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE callsign_key=%s LIMIT 1', self::callsigns_table(), $call));
         if (is_object($existing_claim) && (int) $existing_claim->user_id !== $user_id) {
             self::set_notice($user_id, 'error', __('That callsign is already claimed by another account or is awaiting review.', 'cm-fido'));
@@ -1235,10 +1254,12 @@ final class CM_FIDO_Packet_Users
         if ($verified_imported_identity && !$profile && class_exists('CM_FIDO_BPQ_Import')) {
             $data = array_merge(CM_FIDO_BPQ_Import::profile_flags($imported_identity->source_flags === null ? null : (int) $imported_identity->source_flags), $data);
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
         $wpdb->query('START TRANSACTION');
         try {
             if ($same_active) {
                 if (is_object($pending)) {
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                     $wpdb->delete(self::callsigns_table(), ['id' => (int) $pending->id], ['%d']);
                 }
                 $data['requested_callsign'] = '';
@@ -1247,12 +1268,15 @@ final class CM_FIDO_Packet_Users
                 if (is_object($pending) && (string) $pending->callsign_key === $call) {
                     $claim_status = ($verified_imported_identity && !$manual_bpq_review) ? 'active' : 'pending';
                     $claim_reason = $manual_bpq_review ? 'bpq_password_forgotten' : '';
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                     $wpdb->update(self::callsigns_table(), ['claim_status' => $claim_status, 'claim_reason' => $claim_reason], ['id' => (int) $pending->id]);
                     $data['requested_callsign'] = $manual_bpq_review ? (string) $pending->callsign : '';
                 } else {
                     if (is_object($pending)) {
+                        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                         $wpdb->delete(self::callsigns_table(), ['id' => (int) $pending->id], ['%d']);
                     }
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                     $inserted = $wpdb->insert(self::callsigns_table(), [
                         'user_id' => $user_id,
                         'callsign' => $call,
@@ -1288,11 +1312,13 @@ final class CM_FIDO_Packet_Users
                     $data['submitted_at'] = $now;
                     $data['rejected_at'] = null;
                 }
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                 $updated = $wpdb->update(self::profiles_table(), $data, ['user_id' => $user_id]);
                 if ($updated === false) {
                     throw new RuntimeException('Packet profile could not be updated.');
                 }
             } else {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                 $inserted = $wpdb->insert(self::profiles_table(), array_merge($data, [
                     'user_id' => $user_id,
                     'approval_status' => ($verified_imported_identity && !$manual_bpq_review) ? 'approved' : 'pending',
@@ -1306,8 +1332,10 @@ final class CM_FIDO_Packet_Users
             if ($verified_imported_identity && !$manual_bpq_review && !CM_FIDO_BPQ_Import::link_identity($call, $user_id)) {
                 throw new RuntimeException('Imported BPQ identity could not be linked.');
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('COMMIT');
         } catch (Throwable $error) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
             self::set_notice($user_id, 'error', __('The profile could not be saved. Check the callsign and try again.', 'cm-fido'));
             self::redirect_profile();
@@ -1370,6 +1398,7 @@ final class CM_FIDO_Packet_Users
             wp_die(esc_html__('You do not have permission to manage packet users.', 'cm-fido'));
         }
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $profiles = $wpdb->get_results($wpdb->prepare('SELECT * FROM %i ORDER BY submitted_at DESC,id DESC LIMIT 100', self::profiles_table()));
         echo '<div class="wrap"><h1>' . esc_html__('Packet Users', 'cm-fido') . '</h1>';
         echo '<p>' . esc_html__('WordPress accounts handle web login. Packet-only and imported BPQ identities can sign in at the packet terminal. The BBS, SYSOP, exclusion, and forwarding flags are administrator-controlled.', 'cm-fido') . '</p>';
@@ -1404,6 +1433,7 @@ final class CM_FIDO_Packet_Users
             }
             echo '<p>' . esc_html((string) $profile->full_name) . ' · ' . esc_html((string) $profile->city_state) . ' · ' . esc_html((string) $profile->postal_code) . ' · ' . esc_html((string) $profile->home_bbs) . ' · ' . esc_html((string) ($profile->qra ?? '')) . '</p>';
             if ($pending_call !== '') {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                 $pending_claim = $wpdb->get_row($wpdb->prepare(
                     'SELECT claim_reason FROM %i WHERE user_id=%d AND callsign_key=%s AND claim_status=%s LIMIT 1',
                     self::callsigns_table(), (int) $profile->user_id, $pending_call, 'pending'
@@ -1441,6 +1471,7 @@ final class CM_FIDO_Packet_Users
         global $wpdb;
         $call = self::clean_call((string) ($record['callsign'] ?? ''));
         if ($call === '') { return; }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $claim = $wpdb->get_row($wpdb->prepare(
             'SELECT user_id FROM %i WHERE callsign_key=%s LIMIT 1',
             self::callsigns_table(), $call
@@ -1462,6 +1493,7 @@ final class CM_FIDO_Packet_Users
         }
         if ($updates) {
             $updates['updated_at'] = current_time('mysql', true);
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->update(self::profiles_table(), $updates, ['user_id' => (int) $claim->user_id]);
         }
     }
@@ -1513,6 +1545,7 @@ final class CM_FIDO_Packet_Users
         }
         global $wpdb;
         $flags['updated_at'] = current_time('mysql', true);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         return $wpdb->update(self::profiles_table(), $flags, ['user_id' => $target]) !== false;
     }
 
@@ -1540,6 +1573,7 @@ final class CM_FIDO_Packet_Users
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The packet field is validated by the receiving method.
         $data['aprs_mail_for_ssid'] = self::clean_text(is_string($_POST['aprs_mail_for_ssid'] ?? null) ? wp_unslash($_POST['aprs_mail_for_ssid']) : '', 2);
         $data['updated_at'] = current_time('mysql', true);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         $wpdb->update(self::profiles_table(), $data, ['user_id' => $user_id]);
         wp_safe_redirect(admin_url('admin.php?page=cm-fido-packet-users'));
         exit;
@@ -1555,12 +1589,16 @@ final class CM_FIDO_Packet_Users
         if (!$profile) {
             wp_die(esc_html__('Packet profile not found.', 'cm-fido'), '', ['response' => 404]);
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $pending = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE user_id=%d AND claim_status=%s LIMIT 1', self::callsigns_table(), $user_id, 'pending'));
         if (!$pending) {
             wp_die(esc_html__('No pending callsign claim is available for approval.', 'cm-fido'), '', ['response' => 409]);
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
         $wpdb->query('START TRANSACTION');
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         $wpdb->delete(self::callsigns_table(), ['user_id' => $user_id, 'claim_status' => 'active'], ['%d','%s']);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         $updated_claim = $wpdb->update(self::callsigns_table(), ['claim_status' => 'active', 'claim_reason' => ''], ['id' => (int) $pending->id], ['%s','%s'], ['%d']);
         $first_approval = $profile->approval_status !== 'approved';
         $data = [
@@ -1576,9 +1614,11 @@ final class CM_FIDO_Packet_Users
             $data['permit_email'] = 1;
             $data['allow_sending_bulls'] = 1;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         $updated = $wpdb->update(self::profiles_table(), $data, ['user_id' => $user_id]);
         $released_personal = 0;
         if ($updated_claim !== false && $updated !== false && class_exists('CM_FIDO_Packet_Bulletins')) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $released_personal = $wpdb->update(
                 CM_FIDO_Packet_Bulletins::deferred_table(),
                 ['recipient_status' => 'approved'],
@@ -1593,20 +1633,24 @@ final class CM_FIDO_Packet_Users
             );
         }
         if ($updated_claim === false || $updated === false || $released_personal === false) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
             wp_die(esc_html__('The packet profile could not be approved.', 'cm-fido'), '', ['response' => 500]);
         }
         if (class_exists('CM_FIDO_BPQ_Import')) {
             if (!CM_FIDO_BPQ_Import::unlink_other_identities($user_id, (string) $pending->callsign)) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
                 wp_die(esc_html__('The previous imported BPQ identity could not be unlinked.', 'cm-fido'), '', ['response' => 500]);
             }
             if (CM_FIDO_BPQ_Import::find_identity((string) $pending->callsign)
                 && !CM_FIDO_BPQ_Import::link_identity((string) $pending->callsign, $user_id)) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
                 wp_die(esc_html__('That imported BPQ identity is already linked to another WordPress account.', 'cm-fido'), '', ['response' => 409]);
             }
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
         $wpdb->query('COMMIT');
         if (class_exists('CM_FIDO_BPQ_Import')) {
             $identity = CM_FIDO_BPQ_Import::find_identity((string) $pending->callsign);
@@ -1626,11 +1670,14 @@ final class CM_FIDO_Packet_Users
         if (!$profile) {
             wp_die(esc_html__('Packet profile not found.', 'cm-fido'), '', ['response' => 404]);
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $pending = $wpdb->get_row($wpdb->prepare('SELECT id FROM %i WHERE user_id=%d AND claim_status=%s LIMIT 1', self::callsigns_table(), $user_id, 'pending'));
         if ($pending) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->delete(self::callsigns_table(), ['id' => (int) $pending->id], ['%d']);
         }
         $approved = $profile->approval_status === 'approved' && (string) $profile->callsign !== '';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         $wpdb->update(self::profiles_table(), [
             'requested_callsign' => '',
             'approval_status' => $approved ? 'approved' : 'rejected',

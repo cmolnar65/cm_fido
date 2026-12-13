@@ -86,6 +86,7 @@ final class CM_FIDO_APRS
         $days = min(365, max(1, (int) self::settings()['history_days']));
         $cutoff = gmdate('Y-m-d H:i:s', time() - $days * DAY_IN_SECONDS);
         for ($batch = 0; $batch < 10; ++$batch) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             if ($wpdb->query($wpdb->prepare(
                 "DELETE FROM %i WHERE received_at < %s ORDER BY received_at,id LIMIT 1000", $packets, $cutoff
             )) !== 1000) {
@@ -93,6 +94,7 @@ final class CM_FIDO_APRS
             }
         }
         $messages = CM_FIDO_APRS_Messages::table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare("DELETE FROM %i WHERE created_at < %d ORDER BY created_at,id LIMIT 1000",
             $messages, time() - $days * DAY_IN_SECONDS));
     }
@@ -167,13 +169,18 @@ final class CM_FIDO_APRS
         $messages = CM_FIDO_APRS_Messages::table();
         foreach (['gateway_queue', 'rf_heard'] as $suffix) {
             $table = CM_FIDO_APRS_Gateway::table($suffix);
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) !== $table) {
                 return;
             }
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($stations))) === $stations
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             && $wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM %i LIKE %s", $stations, $wpdb->esc_like('position_at'))) === 'position_at'
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             && $wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM %i LIKE %s", $packets, $wpdb->esc_like('decoded_fields'))) === 'decoded_fields'
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($messages))) === $messages) {
             update_option(self::SCHEMA_OPTION, self::SCHEMA_VERSION, false);
         }

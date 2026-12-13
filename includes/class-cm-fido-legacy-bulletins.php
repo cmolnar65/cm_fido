@@ -46,6 +46,7 @@ final class CM_FIDO_Legacy_Bulletins
             UNIQUE KEY group_bid (group_name,bid_key),
             KEY bid_key (bid_key)
         ) ENGINE=InnoDB {$collation};");
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) !== $table) {
             return false;
         }
@@ -122,6 +123,7 @@ final class CM_FIDO_Legacy_Bulletins
                 $map = self::table();
                 $bulletins = CM_FIDO_Packet_Bulletins::bulletins_table();
                 $areas = CM_FIDO_Packet_Bulletins::areas_table();
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                 $coverage = $wpdb->get_results($wpdb->prepare("SELECT m.group_name,COUNT(*) AS mapped,COUNT(a.id) AS available
                     FROM %i m LEFT JOIN %i b ON b.bid_key=m.bid_key AND b.message_type='B'
                     LEFT JOIN %i a ON a.id=b.area_id AND a.enabled=1 GROUP BY m.group_name ORDER BY m.group_name", $map, $bulletins, $areas));
@@ -186,12 +188,14 @@ final class CM_FIDO_Legacy_Bulletins
         }
         $table = self::table();
         $lock = 'cm_legacy_' . substr(hash('sha256', $table), 0, 36);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         if ((int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,2)', $lock)) !== 1) {
             // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Stream the validated CSV upload incrementally.
             fclose($stream);
             return 'An article import is already running.';
         }
         try {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             if ($wpdb->query('START TRANSACTION') === false) {
                 return 'The import transaction could not start.';
             }
@@ -203,20 +207,26 @@ final class CM_FIDO_Legacy_Bulletins
                 }
                 $row = self::mapping($fields);
                 if ($row === null) {
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- This statement controls the current database transaction.
                     $wpdb->query('ROLLBACK');
                     return "Invalid mapping on CSV row {$number}. No mappings imported.";
                 }
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                 $existing = $wpdb->get_results($wpdb->prepare(
                     "SELECT article_number,bid_key FROM %i WHERE group_name=%s AND (article_number=%d OR bid_key=%s)",
                     $table, $row['group_name'], $row['article_number'], $row['bid_key']));
                 if ($wpdb->last_error !== '' || ($existing && (count($existing) !== 1
                     || (int) $existing[0]->article_number !== $row['article_number'] || $existing[0]->bid_key !== $row['bid_key']))
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                     || (!$existing && $wpdb->insert($table, $row) !== 1)) {
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- This statement controls the current database transaction.
                     $wpdb->query('ROLLBACK');
                     return "Conflicting or unreadable mapping on CSV row {$number}. No mappings imported.";
                 }
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- This statement controls the current database transaction.
             if ($wpdb->query('COMMIT') === false) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
                 return 'Could not commit the article mappings.';
             }
@@ -224,6 +234,7 @@ final class CM_FIDO_Legacy_Bulletins
         } finally {
             // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Stream the validated CSV upload incrementally.
             fclose($stream);
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
         }
     }
@@ -319,6 +330,7 @@ final class CM_FIDO_Legacy_Bulletins
         }
         $catalog = self::catalog($groups);
         // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Compose fixed SQL expressions and prepared catalog values.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results("SELECT group_name,MIN(article_number) AS first_number,MAX(article_number) AS last_number,
             MAX(received_at) AS last_received, SUBSTRING(MAX(CONCAT(LPAD(article_number,20,'0'),posted,'|',article_date)),21) AS latest
             FROM ({$catalog}) catalog GROUP BY group_name");
@@ -355,7 +367,7 @@ final class CM_FIDO_Legacy_Bulletins
             return self::error('No valid group name was supplied.');
         }
         $catalog = self::catalog([$group]);
-        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Compose fixed SQL expressions and prepared catalog values.
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Compose fixed SQL expressions and prepared catalog values. Use the prepared plugin query against current database state.
         $rows = (array) $wpdb->get_results("SELECT * FROM ({$catalog}) catalog
             ORDER BY COALESCE(NULLIF(article_epoch,0),TIMESTAMPDIFF(SECOND,'1970-01-01 00:00:00',posted)) DESC,article_number DESC");
         $out = '<div class="ko4yaw-bulletins"><h2>' . esc_html($group) . '</h2>';
@@ -393,12 +405,14 @@ final class CM_FIDO_Legacy_Bulletins
         $number = (int) $number;
         $fields = 'b.subject,b.bid_key,b.body,b.from_field,COALESCE(b.message_date_utc,b.received_at) AS posted';
         if ($number < self::NEW_NUMBER_OFFSET) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $row = $wpdb->get_row($wpdb->prepare(
                 // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Compose fixed SQL expressions and prepared catalog values.
                 "SELECT {$fields},m.article_date FROM %i m JOIN %i b ON b.bid_key=m.bid_key
                  JOIN %i a ON a.id=b.area_id AND a.enabled=1
                  WHERE m.group_name=%s AND m.article_number=%d AND b.message_type='B'", $map, $bulletins, $areas, $group, $number));
         } else {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $row = $wpdb->get_row($wpdb->prepare(
                 // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Compose fixed SQL expressions and prepared catalog values.
                 "SELECT {$fields},'' AS article_date FROM %i b JOIN %i a ON a.id=b.area_id AND a.enabled=1

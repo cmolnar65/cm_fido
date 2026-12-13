@@ -40,9 +40,11 @@ final class CM_FIDO_APRS_Mail_Notice
         global $wpdb;
         $queue = CM_FIDO_APRS_Gateway::table('gateway_queue');
         // Also runs on stations that enable notices without installing the APRS-IS worker.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare("DELETE FROM %i WHERE port=0 AND expires<=%d LIMIT 500", $queue, $now));
         $mail = CM_FIDO_Packet_Bulletins::deferred_table();
         $profiles = $wpdb->prefix . 'cm_fido_packet_users';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $row = $wpdb->get_row($wpdb->prepare(
             "SELECT m.id,p.callsign,p.aprs_mail_for_ssid,SHA2(CONCAT('mail:',m.id),256) AS notice_key
              FROM %i m JOIN %i p ON p.user_id=m.recipient_user_id
@@ -62,6 +64,7 @@ final class CM_FIDO_APRS_Mail_Notice
         $target = self::target($row->callsign, $row->aprs_mail_for_ssid);
         $frame = $target === '' ? null : CM_FIDO_APRS_Transmit::frame($this->source,
             CM_FIDO_APRS_Messages::payload($target, 'New packet mail at ' . $this->source), $limit);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         if ($frame === null || $wpdb->query($wpdb->prepare(
             "INSERT IGNORE INTO %i (packet_key,port,packet,expires,claimed) VALUES (%s,0,'',%d,1)",
             $queue, $row->notice_key, $now + 600
@@ -69,6 +72,7 @@ final class CM_FIDO_APRS_Mail_Notice
             return false;
         }
         if (!$send($frame)) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->delete($queue, ['packet_key' => $row->notice_key]);
             return false;
         }

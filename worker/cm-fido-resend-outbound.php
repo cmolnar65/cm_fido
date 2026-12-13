@@ -213,6 +213,7 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $options = cm_fido_retry_options($argv);
 if ($options['help']) {
     cm_fido_retry_usage();
@@ -228,6 +229,7 @@ if (($options['save_packet'] === null) === ($options['packet_file'] === null)) {
     cm_fido_retry_fail('specify exactly one of --save-packet or --packet-file.');
 }
 
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $wp_load = $options['wp_load'] !== null ? (string) $options['wp_load'] : dirname(__DIR__, 4) . '/wp-load.php';
 if (!is_file($wp_load)) {
     cm_fido_retry_fail('WordPress bootstrap not found at ' . $wp_load . '; pass --wp-load=/path/to/wp-load.php.');
@@ -239,8 +241,11 @@ if (!class_exists('CM_FIDO_BinkP_Client') || !class_exists('CM_FIDO_Nodelist') |
 }
 
 global $wpdb;
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $row_id = (int) $options['id'];
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $table = $wpdb->prefix . 'cm_fido_outbox';
+// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Read or change current plugin state without caching across requests or workers. This variable belongs to the standalone CLI entry point.
 $row = $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE id=%d", $table, $row_id));
 if (!$row) {
     cm_fido_retry_fail('outbox row ' . $row_id . ' was not found.');
@@ -252,21 +257,25 @@ if (!in_array((string) $row->status, ['queued', 'failed', 'awaiting_direct'], tr
     cm_fido_retry_fail('outbox row status is ' . (string) $row->status . '; only queued, failed, or awaiting_direct rows can be retried.');
 }
 
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $recipient = cm_fido_retry_canonical_aka((string) $row->recipient_address);
 if ($recipient === null) {
     cm_fido_retry_fail('the outbox recipient address is invalid.');
 }
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $entry = CM_FIDO_Nodelist::find_by_address($recipient);
 if (!is_array($entry)
     || !in_array((string) ($entry['entry_type'] ?? ''), ['node', 'hub', 'host', 'zone', 'region'], true)
     || strtolower((string) ($entry['status'] ?? '')) !== '') {
     cm_fido_retry_fail('the exact recipient does not have an active nodelist entry.');
 }
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $connection = CM_FIDO_Nodelist::connection_details($entry);
 if (empty($connection['binkp']) || trim((string) ($connection['host'] ?? '')) === '') {
     cm_fido_retry_fail('the exact recipient nodelist entry has no complete IBN/INA BinkP endpoint.');
 }
 
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $node = [
     'address' => $recipient,
     'enabled' => true,
@@ -275,21 +284,27 @@ $node = [
     'endpoint_host' => (string) $connection['host'],
     'endpoint_port' => (int) $connection['port'],
 ];
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $configured_nodes = get_option(CM_FIDO_Settings::NODES_OPTION_NAME, []);
 if (is_array($configured_nodes)) {
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     foreach ($configured_nodes as $configured_node) {
         if (!is_array($configured_node)
             || cm_fido_retry_canonical_aka((string) ($configured_node['address'] ?? '')) !== $recipient
             || empty($configured_node['enabled'])) {
             continue;
         }
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
         $node['binkp_password'] = (string) ($configured_node['binkp_password'] ?? '');
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
         $node['packet_password'] = (string) ($configured_node['packet_password'] ?? '');
         break;
     }
 }
 
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $system = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $message = [
     'recipient_address' => $recipient,
     'message_address' => '',
@@ -303,9 +318,11 @@ $message = [
 ];
 
 try {
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $packet = $options['packet_file'] !== null
         ? cm_fido_retry_read_packet((string) $options['packet_file'], $row_id, $recipient, (string) $row->msgid)
         : CM_FIDO_BinkP_Client::build_packet($node, $system, [$message]);
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $packet_sha = hash('sha256', $packet);
     if ($options['save_packet'] !== null) {
         cm_fido_retry_save_packet((string) $options['save_packet'], $packet, $row_id, $recipient, (string) $row->msgid);
@@ -321,6 +338,7 @@ if ($options['save_packet'] !== null) {
     fprintf(STDOUT, '%s', 'Saved private packet and manifest: ' . (string) $options['save_packet'] . "\n");
 }
 
+// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Read or change current plugin state without caching across requests or workers. This variable belongs to the standalone CLI entry point.
 $claimed = $wpdb->query($wpdb->prepare(
     "UPDATE %i SET status='sending',attempts=attempts+1,last_error='',updated_at=%s WHERE id=%d AND status=%s",
     $table, current_time('mysql', true),
@@ -332,7 +350,9 @@ if ($claimed !== 1) {
 }
 
 try {
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $result = CM_FIDO_BinkP_Client::send_batch($node, $system, [$message], $packet);
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Write the plugin record directly through wpdb so other processes see the change. This variable belongs to the standalone CLI entry point.
     $updated = $wpdb->update($table, [
         'status' => 'sent',
         'last_error' => '',
@@ -348,8 +368,11 @@ try {
     fprintf(STDOUT, '%s', 'Remote acknowledged packet with M_GOT. Connected IPv4: ' . $result['connected_ip'] . "; BinkP name: " . $result['endpoint'] . "\n");
     fprintf(STDOUT, '%s', 'Packet SHA-256: ' . $result['packet_sha256'] . '; bytes: ' . $result['packet_bytes'] . "\n");
 } catch (Throwable $error) {
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $reason = preg_replace('/[\x00-\x1F\x7F]+/', ' ', $error->getMessage()) ?? 'Outbound retry failed.';
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $reason = substr(trim($reason), 0, 500);
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
     $wpdb->update($table, [
         'status' => 'failed',
         'last_error' => $reason,
