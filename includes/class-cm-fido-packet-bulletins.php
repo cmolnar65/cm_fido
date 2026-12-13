@@ -1463,11 +1463,14 @@ final class CM_FIDO_Packet_Bulletins
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The number only selects a bulletin for the draft.
         $reply_number = is_scalar($_GET['bulletin_number'] ?? null) ? absint($_GET['bulletin_number']) : 0;
         $original = self::reply_original($reply_area, $reply_number);
-        $subject = $route = '';
+        $subject = $route = $body = '';
         if ($original) {
             $selected_area = $reply_area;
             $subject = CM_FIDO_Messages::reply_subject(self::display_bulletin_subject((string) $original->subject));
             $route = (string) $original->at_route;
+            /* translators: Original bulletin sender. */
+            $attribution = sprintf(__('%s wrote:', 'cm-fido'), (string) $original->from_field);
+            $body = CM_FIDO_Messages::quote_body((string) $original->body, "\n\n" . $attribution . "\n");
             echo '<p><a class="cm-fido-mail-back" href="' . esc_url(self::message_url($reply_area, $reply_number)) . '">← '
                 . esc_html__('Back to original bulletin', 'cm-fido') . '</a> '
                 . esc_html__('This reply will be posted as a public bulletin.', 'cm-fido') . '</p>';
@@ -1488,7 +1491,7 @@ final class CM_FIDO_Packet_Bulletins
         echo '</select></label>';
         echo '<label>' . esc_html__('Subject', 'cm-fido') . '<input type="text" name="subject" value="' . esc_attr($subject) . '" maxlength="255" required /></label>';
         echo '<label>' . esc_html__('Home BBS / @ route (optional)', 'cm-fido') . '<input type="text" name="at_route" value="' . esc_attr($route) . '" maxlength="128" autocomplete="off" /><small>' . esc_html__('A specific route can be recorded when known. Area forwarding rules will be applied when partner forwarding is configured.', 'cm-fido') . '</small></label>';
-        echo '<label>' . esc_html__('Message', 'cm-fido') . '<textarea name="body" rows="14" required></textarea></label>';
+        echo '<label>' . esc_html__('Message', 'cm-fido') . '<textarea name="body" rows="14" required>' . esc_textarea($body) . '</textarea></label>';
         echo '<div class="cm-fido-compose-actions"><button class="cm-fido-mail-button cm-fido-mail-primary" type="submit">' . esc_html__('Post bulletin', 'cm-fido') . '</button></div>';
         echo '</form></main>';
     }

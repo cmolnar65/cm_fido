@@ -2638,7 +2638,7 @@ final class CM_FIDO_Messages
     }
 
     /** Quote original text line-by-line without exceeding the outbound size limit. */
-    private static function quote_body(string $body, string $prefix): string
+    public static function quote_body(string $body, string $prefix): string
     {
         $body = str_replace(["\r\n", "\r", "\0"], ["\n", "\n", ''], $body);
         $result = $prefix;
