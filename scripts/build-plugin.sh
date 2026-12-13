@@ -5,7 +5,47 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 PLUGIN_SLUG="cm-fido"
 DIST_DIR="${PROJECT_ROOT}/dist"
-OUTPUT_ZIP="${DIST_DIR}/${PLUGIN_SLUG}.zip"
+usage() {
+    printf 'Usage: %s [-release MAJOR.MINOR.PATCH]\n' "${0##*/}"
+    printf 'Default: dist/cm-fido-<commit>.zip (adds -dirty for local changes).\n'
+    printf 'Release: dist/cm-fido-<version>.zip\n'
+}
+
+case "$#" in
+    0)
+        if ! command -v git >/dev/null 2>&1 ||
+            ! revision="$(git -C "${PROJECT_ROOT}" rev-parse --short=12 --verify HEAD 2>/dev/null)"; then
+            printf 'Error: a Git checkout with a commit is required for a commit-named build. Use -release MAJOR.MINOR.PATCH for a release archive.\n' >&2
+            exit 1
+        fi
+        changes="$(git -C "${PROJECT_ROOT}" status --porcelain --untracked-files=normal -- . ':(exclude)dist')"
+        if [[ -n "${changes}" ]]; then
+            revision+="-dirty"
+        fi
+        ;;
+    1)
+        if [[ "$1" == '-h' || "$1" == '--help' ]]; then
+            usage
+            exit 0
+        fi
+        usage >&2
+        exit 2
+        ;;
+    2)
+        if [[ "$1" != '-release' && "$1" != '--release' ]] ||
+            [[ ! "$2" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            usage >&2
+            exit 2
+        fi
+        revision="$2"
+        ;;
+    *)
+        usage >&2
+        exit 2
+        ;;
+esac
+
+OUTPUT_ZIP="${DIST_DIR}/${PLUGIN_SLUG}-${revision}.zip"
 
 if ! command -v zip >/dev/null 2>&1; then
     printf 'Error: the zip utility is required to build the plugin package.\n' >&2
@@ -85,6 +125,6 @@ if unzip -Z1 "${TEMP_ZIP}" | grep -Eq '(^|/)docs/reference/|(^|/)bpq32\.cfg(\.ex
 fi
 mv -f -- "${TEMP_ZIP}" "${OUTPUT_ZIP}"
 
-printf 'Built release package: %s\n' "${OUTPUT_ZIP}"
+printf 'Built plugin package: %s\n' "${OUTPUT_ZIP}"
 printf 'Included files:\n'
 unzip -Z1 "${OUTPUT_ZIP}"
