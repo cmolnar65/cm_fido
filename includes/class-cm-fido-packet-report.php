@@ -44,6 +44,7 @@ final class CM_FIDO_Packet_Report
         $outgoing = CM_FIDO_Packet_Bulletins::outgoing_table();
         $deliveries = CM_FIDO_Packet_Bulletins::bulletin_deliveries_table();
         $rows = [];
+        $failureTotal = 0;
 
         foreach (CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes() as $card) {
             if (empty($card['enabled'])) {
@@ -71,6 +72,7 @@ final class CM_FIDO_Packet_Report
             $failures = [];
             foreach (($events['failures'] ?? []) as $reason => $count) {
                 $failures[] = $reason . ' (' . $count . ')';
+                $failureTotal += $count;
             }
             $rows[] = [
                 $call, $peer ?: '—',
@@ -92,7 +94,7 @@ final class CM_FIDO_Packet_Report
             __('Partner', 'cm-fido'), __('MAP peer', 'cm-fido'), __('AX.25 inbound', 'cm-fido'), __('AX.25 outbound', 'cm-fido'),
             __('Inbound FBB opens', 'cm-fido'), __('Outbound FBB attempts', 'cm-fido'), __('Personal received', 'cm-fido'), __('Bulletins received', 'cm-fido'),
             __('Personal sent', 'cm-fido'), __('Bulletins sent', 'cm-fido'), __('Failures', 'cm-fido'),
-        ], $rows);
+        ], $rows, range(2, 9), [10 => $activity['available'] ? $failureTotal : null]);
     }
 
     private static function render_mail_counts(string $start, string $end): void
@@ -110,7 +112,7 @@ final class CM_FIDO_Packet_Report
                         COUNT(CASE WHEN b.source_map_peer<>'' AND b.received_at >= %s AND b.received_at < %s THEN 1 END)
                  FROM %i a LEFT JOIN %i b ON b.area_id=a.id
                  GROUP BY a.id,a.area_tag ORDER BY a.area_tag",
-                $start, $end, $areas, $bulletins), ARRAY_N));
+                $start, $end, $areas, $bulletins), ARRAY_N), [1, 2]);
 
         echo '<h2>' . esc_html__('Stored private mail by recipient', 'cm-fido') . '</h2>';
         self::table([__('WordPress user ID', 'cm-fido'), __('Account', 'cm-fido'), __('Stored', 'cm-fido'), __('New today', 'cm-fido')],
@@ -121,7 +123,7 @@ final class CM_FIDO_Packet_Report
                  FROM %i d LEFT JOIN %i u ON u.ID=d.recipient_user_id
                  WHERE d.message_type='P' AND d.recipient_user_id>0
                  GROUP BY d.recipient_user_id,u.display_name ORDER BY u.display_name,d.recipient_user_id",
-                __('Deleted account', 'cm-fido'), $start, $end, $private, $wpdb->users), ARRAY_N));
+                __('Deleted account', 'cm-fido'), $start, $end, $private, $wpdb->users), ARRAY_N), [2, 3]);
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $unassigned = $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE message_type='P' AND COALESCE(recipient_user_id,0)=0", $private));
@@ -230,7 +232,7 @@ final class CM_FIDO_Packet_Report
                 }
             }
             self::table([__('Peer', 'cm-fido'), __('Frame type', 'cm-fido'), __('Count', 'cm-fido'),
-                __('Oldest received (UTC)', 'cm-fido'), __('FBB recovery references', 'cm-fido')], $rows);
+                __('Oldest received (UTC)', 'cm-fido'), __('FBB recovery references', 'cm-fido')], $rows, [2, 4]);
         }
 
         echo '<h2>' . esc_html__('Packet rejections logged today', 'cm-fido') . '</h2>';
@@ -243,7 +245,7 @@ final class CM_FIDO_Packet_Report
         echo '<h2>' . esc_html__('Stored packet quarantine by reason', 'cm-fido') . '</h2>';
         self::table([__('Message type', 'cm-fido'), __('Reason', 'cm-fido'), __('Count', 'cm-fido')],
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-            $wpdb->get_results($wpdb->prepare('SELECT message_type,reason,COUNT(*) FROM %i GROUP BY message_type,reason ORDER BY COUNT(*) DESC,message_type,reason', CM_FIDO_Packet_Bulletins::quarantine_table()), ARRAY_N));
+            $wpdb->get_results($wpdb->prepare('SELECT message_type,reason,COUNT(*) FROM %i GROUP BY message_type,reason ORDER BY COUNT(*) DESC,message_type,reason', CM_FIDO_Packet_Bulletins::quarantine_table()), ARRAY_N), [2]);
     }
 
     private static function pending_frame_type(array $frame): string
@@ -316,10 +318,10 @@ final class CM_FIDO_Packet_Report
         foreach ($counts as $reason => $count) {
             $rows[] = [$reason, $count];
         }
-        self::table([__('Category or reason', 'cm-fido'), __('Count', 'cm-fido')], $rows);
+        self::table([__('Category or reason', 'cm-fido'), __('Count', 'cm-fido')], $rows, [1]);
     }
 
-    private static function table(array $headers, ?array $rows): void
+    private static function table(array $headers, ?array $rows, array $countColumns, array $totals = []): void
     {
         if ($rows === null) {
             echo '<p>' . esc_html__('Counts are unavailable.', 'cm-fido') . '</p>';
@@ -329,18 +331,30 @@ final class CM_FIDO_Packet_Report
             echo '<p>' . esc_html__('No records in this section.', 'cm-fido') . '</p>';
             return;
         }
+        $totals += array_fill_keys($countColumns, 0);
         echo '<table class="widefat striped"><thead><tr>';
         foreach ($headers as $header) {
             echo '<th scope="col">' . esc_html($header) . '</th>';
         }
         echo '</tr></thead><tbody>';
         foreach ($rows as $row) {
+            foreach ($countColumns as $column) {
+                $count = $row[$column] ?? null;
+                $totals[$column] = $totals[$column] !== null && is_numeric($count)
+                    ? $totals[$column] + (int) $count
+                    : null;
+            }
             echo '<tr>';
             foreach ($row as $value) {
                 echo '<td>' . esc_html((string) $value) . '</td>';
             }
             echo '</tr>';
         }
-        echo '</tbody></table>';
+        echo '</tbody><tfoot><tr><th scope="row">' . esc_html__('Total', 'cm-fido') . '</th>';
+        for ($column = 1; $column < count($headers); $column++) {
+            $value = array_key_exists($column, $totals) ? ($totals[$column] ?? '—') : '';
+            echo '<td>' . esc_html((string) $value) . '</td>';
+        }
+        echo '</tr></tfoot></table>';
     }
 }
