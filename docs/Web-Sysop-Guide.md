@@ -59,6 +59,12 @@ Review each forwarding card's **Enable forwarding**, **FBB blocked mode**, conne
 
 For a bulletin fan-out test, keep the BID and check each intended peer separately. A forwarded result records that leg as delivered. A remote duplicate means the peer reported it already held that BID. When other mail is queued, correlate using per-peer delivery records or the exact BID on the remote BBS. For scripts, NET/ROM mailbox entry, and diagnostics, see [Port 1 BBS forwarding](INSTALL.md#8-configure-port-1-bbs-forwarding).
 
+On a connected transmit-enabled radio card, select a configured position,
+weather, or Mail For beacon and click **Send Beacon Now**. The request bypasses
+the scheduled interval. Check the radio worker journal for the result. The
+[installation guide](INSTALL.md#send-an-rf-beacon-on-demand) also lists the
+equivalent terminal commands.
+
 ## Callers, terminal, and doors
 
 - **Packet Users:** Review and approve callsign claims, manage administrative flags, and add or import packet-only identities where applicable. **Permit Email** governs Personal Mail, including private bulletin replies. **Allow Sending Bulls** governs public bulletin posting. A forwarding card still requires its own configuration and enablement.

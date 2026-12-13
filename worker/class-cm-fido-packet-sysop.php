@@ -112,6 +112,24 @@ final class CM_FIDO_Packet_Sysop
     public static function node(int $user, string $command, string $argument, array $station): ?string
     {
         $value = strtoupper(trim($argument));
+        if ($command === 'BEACON') {
+            if (!CM_FIDO_Packet_Terminal_Data::isSysop($user)) {
+                return 'Sysop access required.';
+            }
+            if (!preg_match('/^([1-9][0-9]{0,2})(?: +(POSITION|WEATHER|MAIL))?$/D', $value, $match)) {
+                return 'Use BEACON port [POSITION|WEATHER|MAIL].';
+            }
+            $port = (int) $match[1];
+            if (!isset($match[2])) {
+                $card = CM_FIDO_KISS_Port_Settings::ports()[$port] ?? [];
+                $status = CM_FIDO_KISS_Port_Settings::liveStatus()[$port] ?? [];
+                $choices = CM_FIDO_RF_Beacon::choices($card, $status);
+                return $choices ? 'Enabled beacon types on Port ' . $port . ': ' . strtoupper(implode(', ', array_keys($choices))) . '.'
+                    : 'No enabled beacons are available on that radio port.';
+            }
+            return CM_FIDO_RF_Beacon::request($port, strtolower($match[2]))
+                ?? 'Beacon request queued for the radio worker.';
+        }
         if ($command === 'SYSOP') {
             if (!CM_FIDO_Packet_Terminal_Data::isSysop($user)) {
                 return 'Sysop access required.';
@@ -125,7 +143,7 @@ final class CM_FIDO_Packet_Sysop
                     ? gmdate('Y-m-d H:i:s', (int) $result['time']) . ' UTC - ' . $result['message']
                     : 'No Port 1 sysop result recorded.';
             }
-            return "MHEARD port CLEAR\nLINKS RESET\nNODES ADD [alias:]call quality neighbour 1\nNODES DEL call\nROUTES call 1 quality\nPOLLNODES 1 / SENDNODES 1\nSTARTPORT 1 / STOPPORT 1\nSTARTROUTE 1 call / STOPROUTE 1 call\nQUALITY 1 0-255 / FRACK 1 100-60000 / RETRIES 1 0-20\nRESTART AXIP - Restart the Port 1 worker\nSYSOP STATUS - Last Port 1 action";
+            return "MHEARD port CLEAR\nLINKS RESET\nNODES ADD [alias:]call quality neighbour 1\nNODES DEL call\nROUTES call 1 quality\nPOLLNODES 1 / SENDNODES 1\nSTARTPORT 1 / STOPPORT 1\nSTARTROUTE 1 call / STOPROUTE 1 call\nQUALITY 1 0-255 / FRACK 1 100-60000 / RETRIES 1 0-20\nBEACON port [POSITION|WEATHER|MAIL] - List or send enabled RF beacons\nRESTART AXIP - Restart the Port 1 worker\nSYSOP STATUS - Last Port 1 action";
         }
 
         $restart = $command === 'RESTART';

@@ -4,6 +4,7 @@ declare(strict_types=1);
 defined('ABSPATH') || exit;
 
 require_once __DIR__ . '/class-cm-fido-kiss-port-status.php';
+require_once __DIR__ . '/class-cm-fido-rf-beacon.php';
 
 /** Persistent configuration for TCP radio ports. */
 final class CM_FIDO_KISS_Port_Settings
@@ -14,6 +15,7 @@ final class CM_FIDO_KISS_Port_Settings
     public static function init(): void
     {
         add_action('admin_post_' . self::ACTION, [self::class, 'save']);
+        add_action('admin_post_cm_fido_rf_beacon', [self::class, 'send_beacon']);
     }
 
     public static function ports(): array
@@ -198,12 +200,35 @@ final class CM_FIDO_KISS_Port_Settings
         exit;
     }
 
+    public static function send_beacon(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('Sysop access required.', 'cm-fido'), '', ['response' => 403]);
+        }
+        check_admin_referer('cm_fido_rf_beacon');
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Port numbers use the bounded integer parser.
+        $port = self::integer($_POST['beacon_port'] ?? null, 3, 255) ?? 0;
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The selected value is validated as an available beacon type.
+        $type = is_string($_POST['beacon_type'] ?? null) ? sanitize_key(wp_unslash($_POST['beacon_type'])) : '';
+        $error = CM_FIDO_RF_Beacon::request($port, $type);
+        set_transient('cm_fido_rf_beacon_notice_' . get_current_user_id(),
+            ['error' => $error !== null, 'message' => $error ?? __('Beacon request queued for the radio worker.', 'cm-fido')],
+            MINUTE_IN_SECONDS);
+        wp_safe_redirect(admin_url('admin.php?page=' . CM_FIDO_Packet_Mail_Settings::PAGE_SLUG . '#cm-fido-kiss-ports'));
+        exit;
+    }
+
     public static function render(): void
     {
         $noticeKey = 'cm_fido_kiss_notice_' . get_current_user_id();
         $notice = get_transient($noticeKey);
         if (is_array($notice)) {
             delete_transient($noticeKey);
+        }
+        $beacon_key = 'cm_fido_rf_beacon_notice_' . get_current_user_id();
+        $beacon_notice = get_transient($beacon_key);
+        if (is_array($beacon_notice)) {
+            delete_transient($beacon_key);
         }
         $ports = self::ports();
         ?>
@@ -219,6 +244,9 @@ final class CM_FIDO_KISS_Port_Settings
                 <div class="notice inline <?php echo $notice['error'] === '' ? 'notice-success' : 'notice-error'; ?>">
                     <p><?php echo esc_html($notice['error'] !== '' ? $notice['error'] : __('Radio port settings saved.', 'cm-fido')); ?></p>
                 </div>
+            <?php endif; ?>
+            <?php if (is_array($beacon_notice)): ?>
+                <div class="notice inline <?php echo !empty($beacon_notice['error']) ? 'notice-error' : 'notice-success'; ?>"><p><?php echo esc_html($beacon_notice['message']); ?></p></div>
             <?php endif; ?>
             <p><?php esc_html_e('Configure each KISS or BPQtoAGW channel as a logical Port 3 or higher. The cm-fido-kiss worker loads saved cards when it starts.', 'cm-fido'); ?></p>
             <?php
@@ -317,6 +345,28 @@ final class CM_FIDO_KISS_Port_Settings
                     <?php endif; ?>
                 </p>
             </form>
+            <?php if (!$new):
+                $choices = CM_FIDO_RF_Beacon::choices($port, $status); ?>
+                <form class="inside" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                    <input type="hidden" name="action" value="cm_fido_rf_beacon">
+                    <input type="hidden" name="beacon_port" value="<?php echo esc_attr((string) $original); ?>">
+                    <?php wp_nonce_field('cm_fido_rf_beacon'); ?>
+                    <?php if ($choices): ?>
+                        <label><?php esc_html_e('Beacon type', 'cm-fido'); ?>
+                            <select name="beacon_type" required>
+                                <option value=""><?php esc_html_e('Select a beacon', 'cm-fido'); ?></option>
+                                <?php foreach ($choices as $key => $label): ?>
+                                    <option value="<?php echo esc_attr($key); ?>"><?php echo esc_html($label); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </label>
+                    <?php endif; ?>
+                    <button type="submit" class="button" <?php disabled(!$choices); ?>><?php esc_html_e('Send Beacon Now', 'cm-fido'); ?></button>
+                    <?php if (!$choices): ?>
+                        <p class="description"><?php esc_html_e('Requires a connected transmit-enabled port with an enabled beacon.', 'cm-fido'); ?></p>
+                    <?php endif; ?>
+                </form>
+            <?php endif; ?>
         </details>
         <?php
     }

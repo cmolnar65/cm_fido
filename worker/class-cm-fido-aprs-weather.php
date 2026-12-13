@@ -26,10 +26,15 @@ final class CM_FIDO_APRS_Weather
         return new self(strtoupper($source), $settings, CM_FIDO_APRS::weather_ports());
     }
 
-    public function frame(int $port, int $limit = 240, ?int $now = null): ?string
+    public function beaconEnabled(int $port): bool
+    {
+        return in_array($port, $this->ports, true);
+    }
+
+    public function frame(int $port, int $limit = 240, ?int $now = null, bool $force = false): ?string
     {
         $now = $now ?? time();
-        if (!in_array($port, $this->ports, true) || $now < ($this->due[$port] ?? 0)
+        if (!$this->beaconEnabled($port) || (!$force && $now < ($this->due[$port] ?? 0))
             || !preg_match('/^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$/D', $this->source)) {
             return null;
         }

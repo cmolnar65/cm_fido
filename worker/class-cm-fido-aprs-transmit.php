@@ -56,11 +56,16 @@ final class CM_FIDO_APRS_Transmit
             $number < 0 ? $negative : $positive);
     }
 
-    public function beacon(int $port, int $limit, int $now): ?string
+    public function beaconEnabled(int $port): bool
+    {
+        return !empty($this->settings['beacon_enabled']) && isset($this->settings['beacon_ports'][$port])
+            && in_array($port, $this->ports, true);
+    }
+
+    public function beacon(int $port, int $limit, int $now, bool $force = false): ?string
     {
         $setting = $this->settings['beacon_ports'][$port] ?? null;
-        if (empty($this->settings['beacon_enabled']) || $setting === null || !in_array($port, $this->ports, true)
-            || ($this->nextBeacon[$port] ?? 0) > $now) {
+        if (!$this->beaconEnabled($port) || (!$force && ($this->nextBeacon[$port] ?? 0) > $now)) {
             return null;
         }
         $this->nextBeacon[$port] = $now + min(1440, max(5, (int) $setting['interval'])) * 60;

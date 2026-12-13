@@ -579,6 +579,22 @@ Both features start off, including on cards with a previously saved DIGIFLAG or 
 
 `MON <port>` shows received headers and frames queued to the modem. The KISS worker status includes a per-receive-port digipeat count since startup. For a cross-port repeat, the receive port records MHEARD and the destination port shows the transmit header.
 
+### Send an RF beacon on demand
+
+Under **Packet Mail → Radio Ports**, open an existing KISS or BPQtoAGW card,
+select an enabled beacon type, and click **Send Beacon Now**. Save any changed
+settings and load them in the radio worker before using the button. The action
+uses the station position, current weather file, or pending Mail For callsigns
+already configured for that port. It uses the live modem connection and honors
+**Listen only**. The worker takes the request on its next check and the modem
+applies its usual channel access rules.
+
+From a sysop Node terminal, use `BEACON 4` to list enabled types, then
+`BEACON 4 POSITION`, `BEACON 4 WEATHER`, or `BEACON 4 MAIL`. The
+`packet_rf_manual_beacon` event in the `cm-fido-kiss.service` journal
+shows whether the worker queued a frame to the modem, found no eligible
+payload, or could not use the port.
+
 ## 8. Configure Port 1 BBS forwarding
 
 1. Add the remote node as an enabled Port 1 MAP using its correct callsign and transport. For raw IPv4 use **Raw IP** with the peer address, and verify that IP protocol 93 reaches both ends. **Packet Station → Routes** shows raw IPv4 MAP peers alongside UDP peers.
