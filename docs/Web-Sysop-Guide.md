@@ -100,6 +100,7 @@ Open **CM-FidoPacket → Packet Report** (page slug cm-fido-packet-report).
 
 | Section | What to look for |
 | --- | --- |
+| Live Packet Port Status | Current AX/IP and terminal worker states and the configured mode and modem state for every enabled KISS, BPQtoAGW, and VARA port. The live table also appears when viewing a historical report. |
 | Enabled forwarding partners today | AX.25 counts are link connections. FBB counts are inbound mailbox opens and outbound attempts. Personal and bulletin mail columns count stored inbound messages and acknowledged outbound deliveries. Read failure reasons alongside the counts. |
 | Bulletins by area | Retained bulletin inventory and incoming traffic by area. |
 | Stored private mail by recipient | Retained and new mail grouped by assigned WordPress account. Check the separate unassigned count when a recipient reports missing mail. |

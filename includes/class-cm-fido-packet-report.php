@@ -14,6 +14,7 @@ final class CM_FIDO_Packet_Report
         }
 
         echo '<div class="wrap"><h1>' . esc_html__('Packet Report', 'cm-fido') . '</h1>';
+        self::render_port_status();
         if (!CM_FIDO_Report_History::render_navigation('packet', 'cm-fido-packet-report')) {
             CM_FIDO_Housekeeping::render_panel();
             $day = current_datetime()->setTime(0, 0);
@@ -24,6 +25,71 @@ final class CM_FIDO_Packet_Report
             );
         }
         echo '</div>';
+    }
+
+    private static function render_port_status(): void
+    {
+        echo '<h2>' . esc_html__('Live Packet Port Status', 'cm-fido') . '</h2>';
+        $system = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
+        if (empty($system['enable_packet_mail'])) {
+            echo '<p>' . esc_html__('Packet Mail is disabled.', 'cm-fido') . '</p>';
+            return;
+        }
+
+        require_once __DIR__ . '/class-cm-fido-worker-status.php';
+        $workers = CM_FIDO_Worker_Status::service_states();
+        $packet = array_replace_recursive(CM_FIDO_Packet_Mail_Settings::defaults(),
+            (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []));
+        $rows = [
+            [1, $packet['port1']['port_id'] ?: __('AX/IP/UDP', 'cm-fido'), 'AX/IP/UDP',
+                self::worker_state($workers, 'cm-fido-axip.service'), '—', '—'],
+            [2, $packet['port2']['port_id'] ?: __('Terminal', 'cm-fido'), __('Terminal', 'cm-fido'),
+                self::worker_state($workers, 'cm-fido-telnet.service'), '—', '—'],
+        ];
+
+        $snapshot = CM_FIDO_KISS_Port_Settings::liveStatus();
+        foreach (CM_FIDO_KISS_Port_Settings::ports() as $number => $port) {
+            if (empty($port['enabled'])) {
+                continue;
+            }
+            $type = $port['driver'] ?? 'kiss';
+            [$driver, $service] = match ($type) {
+                'vara' => ['VARA HF', 'cm-fido-vara.service'],
+                'agw' => ['BPQtoAGW', 'cm-fido-kiss.service'],
+                default => ['KISS', 'cm-fido-kiss.service'],
+            };
+            $live = CM_FIDO_KISS_Port_Status::current($port, $snapshot);
+            if ($live === []) {
+                $link = isset($snapshot[$number]) ? __('Saved settings differ from live settings', 'cm-fido')
+                    : __('No recent modem status', 'cm-fido');
+            } else {
+                $link = CM_FIDO_KISS_Port_Status::stateLabel($port, $live);
+                if ($type === 'vara' && !empty($live['busy'])) {
+                    $link .= ' · ' . __('Radio busy', 'cm-fido');
+                }
+                if (!empty($live['last_error'])) {
+                    $link .= ' · ' . $live['last_error'];
+                }
+            }
+            $rows[] = [$number, $port['id'] ?: $driver, $driver, self::worker_state($workers, $service),
+                !empty($port['listen_only']) ? __('Listen only', 'cm-fido') : __('Receive and transmit', 'cm-fido'), $link];
+        }
+
+        self::table([__('Port', 'cm-fido'), __('Name', 'cm-fido'), __('Driver', 'cm-fido'),
+            __('Worker status', 'cm-fido'), __('Mode', 'cm-fido'), __('Modem status', 'cm-fido')], $rows, []);
+    }
+
+    private static function worker_state(?array $workers, string $name): string
+    {
+        if ($workers === null) {
+            return __('Unavailable', 'cm-fido');
+        }
+        if (!isset($workers[$name])) {
+            return __('Unit not installed', 'cm-fido');
+        }
+        [$state, $substate] = $workers[$name];
+        return $state === '' ? __('Unknown', 'cm-fido')
+            : $state . ($substate === '' || $substate === $state ? '' : " ($substate)");
     }
 
     /** Internal report renderer for the administrator screen and scheduled snapshots. */
@@ -350,7 +416,12 @@ final class CM_FIDO_Packet_Report
             }
             echo '</tr>';
         }
-        echo '</tbody><tfoot><tr><th scope="row">' . esc_html__('Total', 'cm-fido') . '</th>';
+        echo '</tbody>';
+        if ($countColumns === [] && $totals === []) {
+            echo '</table>';
+            return;
+        }
+        echo '<tfoot><tr><th scope="row">' . esc_html__('Total', 'cm-fido') . '</th>';
         for ($column = 1; $column < count($headers); $column++) {
             $value = array_key_exists($column, $totals) ? ($totals[$column] ?? '—') : '';
             echo '<td>' . esc_html((string) $value) . '</td>';

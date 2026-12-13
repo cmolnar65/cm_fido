@@ -149,6 +149,22 @@ final class CM_FIDO_Worker_Status
         return $rows;
     }
 
+    /** @return array<string, array{string, string}>|null Installed service states, or null if systemd is unavailable. */
+    public static function service_states(): ?array
+    {
+        $units = self::units();
+        if ($units === null) {
+            return null;
+        }
+        $states = [];
+        foreach ($units as $name => $unit) {
+            if (str_ends_with($name, '.service')) {
+                $states[$name] = [$unit['ActiveState'] ?? '', $unit['SubState'] ?? ''];
+            }
+        }
+        return $states;
+    }
+
     private static function units(): ?array
     {
         $listing = self::systemctl(['list-unit-files', 'cm-fido-*.service', 'cm-fido-*.timer', '--no-legend']);
