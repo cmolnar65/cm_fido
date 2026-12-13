@@ -261,6 +261,7 @@ final class CM_FIDO_Legacy_Bulletins
         $date = "COALESCE(b.message_date_utc,b.received_at)";
         $fields = "b.id,b.bid_key,b.subject,b.received_at,{$date} AS posted";
         $offset = self::NEW_NUMBER_OFFSET;
+        // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Generated SQL placeholders and replacement values are built together.
         return $wpdb->prepare(
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Compose fixed SQL expressions and prepared catalog values.
             "SELECT m.group_name,m.article_number,m.article_date,m.article_epoch,{$fields}

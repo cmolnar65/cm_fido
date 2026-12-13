@@ -607,7 +607,7 @@ final class CM_FIDO_Winlink
                     $outgoing = ['mid' => $row->mid, 'subject' => $row->subject, 'size' => (int) $row->envelope_size,
                         'payload' => $row->compressed_payload];
                     $outcome = static function (string $state) use ($wpdb, $outbox, $row, $owner): void {
-                        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+                        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                         if ($wpdb->update($outbox, ['state' => $state], ['id' => (int) $row->id, 'owner_key' => $owner]) === false) {
                             throw new RuntimeException('Winlink outbox outcome could not be saved.');
                         }
@@ -624,7 +624,7 @@ final class CM_FIDO_Winlink
                 // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the protocol socket opened for this connection.
                 fclose($stream);
             }
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->update(self::table('accounts'), ['last_poll_at' => gmdate('Y-m-d H:i:s'), 'last_status' => $result], ['owner_key' => $owner]);
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
@@ -665,7 +665,7 @@ final class CM_FIDO_Winlink
             [$proposal, $payload] = CM_FIDO_Winlink_Relay_Sync::transaction($row->mid, $raw, $gateway);
             $stream = self::connect($settings['sync_host'], (int) $settings['sync_port'], !empty($settings['sync_tls']));
             $state = CM_FIDO_Winlink_Relay_Sync::submit($stream, $gateway, $proposal, $payload);
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             if ($wpdb->update($table, ['state' => $state], ['id' => (int) $row->id, 'owner_key' => $owner]) === false) {
                 throw new RuntimeException('Relay outcome could not be stored.');
             }
@@ -693,7 +693,7 @@ final class CM_FIDO_Winlink
                 ));
             }
             if ($bytes === '') {
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                 $wpdb->delete($table, ['owner_key' => $owner, 'endpoint' => $endpoint, 'proposal' => $proposal]);
                 return '';
             }

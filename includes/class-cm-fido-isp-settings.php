@@ -217,12 +217,12 @@ final class CM_FIDO_ISP_Settings
         ];
         $directions = ['pop' => __('Incoming POP3S', 'cm-fido'), 'smtp' => __('Outgoing SMTP', 'cm-fido')];
         $config = $saved !== null ? self::workerConfig() : [];
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The redirect marker only opens the settings card and displays a notice.
+        $show_saved_notice = isset($_GET['isp_saved']);
         ?>
-        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This parameter selects a read-only view or administrative redirect.
-        <details id="cm-fido-isp-mail" <?php if (isset($_GET['isp_saved'])) { echo 'open'; } ?>>
+        <details id="cm-fido-isp-mail" <?php if ($show_saved_notice) { echo 'open'; } ?>>
             <summary><?php esc_html_e('ISP Mail', 'cm-fido'); ?></summary>
-            // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This parameter selects a read-only view or administrative redirect.
-            <?php if (isset($_GET['isp_saved'])) : ?>
+            <?php if ($show_saved_notice) : ?>
                 <p><?php esc_html_e('ISP Mail settings saved.', 'cm-fido'); ?></p>
             <?php endif; ?>
             <?php if ($saved === null) : ?>

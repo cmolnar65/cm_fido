@@ -123,18 +123,18 @@ function cm_fido_isp_send(array $config): string
     }
     foreach ($rows as $row) {
         if (!CM_FIDO_ISP_Mail::address($row->recipient)) {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->update($table, ['state' => 'failed'], ['id' => (int) $row->id, 'state' => 'queued']);
             continue;
         }
         $where = ['id' => (int) $row->id, 'state' => 'queued', 'attempts' => (int) $row->attempts];
         if (CM_FIDO_ISP_Mail::allowed((int) $row->user_id) !== $row->callsign) {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->update($table, ['state' => 'blocked', 'body' => ''], $where);
             continue;
         }
         $attempt = (int) $row->attempts + 1;
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         if ($wpdb->update($table, ['attempts' => $attempt, 'next_attempt' => $now + min(3600, 60 << min(6, $attempt))], $where) !== 1) {
             continue;
         }
@@ -161,7 +161,7 @@ function cm_fido_isp_send(array $config): string
             $hadDeliveryErrors = true;
             $code = (int) ($mailer->getSMTPInstance()->getError()['smtp_code'] ?? 0);
             if (($code >= 500 && $code < 600) || $attempt >= 6) {
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                 $wpdb->update($table, ['state' => 'failed'], $where);
                 fprintf(STDOUT, '%s', "Provider SMTP submission failed. Queue ID={$row->id}\n");
             } else {
@@ -169,7 +169,7 @@ function cm_fido_isp_send(array $config): string
             }
             continue;
         }
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         if ($wpdb->update($table, ['state' => 'sent', 'body' => ''], $where) !== 1) {
             throw new RuntimeException('Provider accepted mail but the delivery status could not be saved.');
         }

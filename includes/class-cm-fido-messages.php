@@ -114,7 +114,7 @@ final class CM_FIDO_Messages
             'is_unverified' => 0,
         ];
         if ($existing_id > 0) {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             return $wpdb->update($table, $record, ['id' => $existing_id]) !== false;
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
@@ -373,6 +373,8 @@ final class CM_FIDO_Messages
         $user_id = get_current_user_id();
         $owner = ['user_id' => $user_id, 'packet_id' => 0];
         $reply = self::find_message(absint($_POST['reply_to'] ?? 0));
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Only the exact checkbox value permits direct delivery.
+        $crash_direct = wp_unslash($_POST['crash_direct'] ?? '') === '1';
         $result = self::queue_netmail($owner, [
             // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- queue_netmail sanitizes the draft for the wire format.
             'address' => is_string($_POST['recipient_address'] ?? null) ? wp_unslash($_POST['recipient_address']) : '',
@@ -382,7 +384,7 @@ final class CM_FIDO_Messages
             'subject' => is_string($_POST['subject'] ?? null) ? wp_unslash($_POST['subject']) : '',
             // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- queue_netmail sanitizes the draft for the wire format.
             'body' => is_string($_POST['body'] ?? null) ? wp_unslash($_POST['body']) : '',
-        ], ($_POST['crash_direct'] ?? '') === '1', $reply);
+        ], $crash_direct, $reply);
         if (is_wp_error($result)) {
             self::set_compose_notice($result->get_error_message(), 'error');
             self::redirect_to_compose();
@@ -674,7 +676,7 @@ final class CM_FIDO_Messages
             (string) ($row->route_id ?? '') !== $route['route_id'] ||
             (string) ($row->message_address ?? '') !== $route['message_address']
         ) {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->update($table, [
                 'status' => 'queued',
                 'next_hop_address' => $remote_address,
@@ -775,7 +777,7 @@ final class CM_FIDO_Messages
         try {
             $result = CM_FIDO_BinkP_Client::send_batch($node, $settings, $messages);
             foreach ($sendable_rows as $sendable_row) {
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                 $wpdb->update($table, [
                     'status' => 'sent',
                     'last_error' => '',
@@ -825,7 +827,7 @@ final class CM_FIDO_Messages
     private static function finish_outgoing(int $id, string $status, string $error): void
     {
         global $wpdb;
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         $wpdb->update(self::outbox_table_name(), [
             'status' => $status,
             'last_error' => self::clean_field($error, 500),
@@ -1132,7 +1134,7 @@ final class CM_FIDO_Messages
                         : self::resolve_outbound_route($recipient);
                 }
                 if ($route === null) {
-                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                     $wpdb->update($table, [
                         'status' => $delivery_mode === 'crash_direct' ? 'awaiting_direct' : 'awaiting_route',
                         'recipient_address' => $recipient ?? '',
@@ -1149,7 +1151,7 @@ final class CM_FIDO_Messages
                     ], ['id' => (int) $row->id, 'status' => (string) $row->status], ['%s','%s','%s','%s','%s','%s','%s','%s'], ['%d','%s']);
                     continue;
                 }
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                 $updated = $wpdb->update($table, [
                     'status' => 'queued',
                     'recipient_address' => $recipient,
@@ -1998,7 +2000,7 @@ final class CM_FIDO_Messages
         $status = CM_FIDO_KISS_Port_Settings::liveStatus();
         $url = home_url('/cm-fido/packet/kiss/');
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.NonceVerification.Recommended -- The port must match the numeric pattern below. This URL parameter only selects a read-only view.
-        $selected = $_GET['port'] ?? '';
+        $selected = wp_unslash($_GET['port'] ?? '');
         $number = is_string($selected) && preg_match('/^[1-9][0-9]{0,2}$/D', $selected) ? (int) $selected : 0;
         $canMonitor = CM_FIDO_Packet_Users::terminal_profile(get_current_user_id()) !== null;
         ?>
@@ -2184,7 +2186,7 @@ final class CM_FIDO_Messages
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This URL parameter only selects a read-only view.
         $view_all = $admin && sanitize_key(wp_unslash($_GET['cm_fido_inbox_view'] ?? '')) === 'all';
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This URL parameter only selects a read-only view.
-        $page = max(1, (int) ($_GET['cm_fido_page'] ?? 1));
+        $page = max(1, (int) sanitize_text_field(wp_unslash($_GET['cm_fido_page'] ?? '1')));
         $per_page = 50;
         $where = $view_all ? '1=1' : self::owner_where('recipient', get_current_user_id());
         $inbox_url = home_url('/cm-fido/netmail/');

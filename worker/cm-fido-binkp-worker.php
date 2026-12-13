@@ -1082,7 +1082,7 @@ function cm_fido_binkp_finish_outbound_packet(array $packet, string $status, str
             $values['sent_at'] = current_time('mysql', true);
             $formats = ['%s', '%s', '%s', '%s', '%s', '%s'];
         }
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         $wpdb->update($table, $values, ['id' => (int) $id, 'status' => 'sending'], $formats, ['%d', '%s']);
     }
 }

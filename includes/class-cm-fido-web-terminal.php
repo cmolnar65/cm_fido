@@ -117,7 +117,7 @@ final class CM_FIDO_Web_Terminal
         }
         $user = self::sessionUser($cookie);
         if ($user <= 0 || $user !== (int) $fields[1]
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             || $wpdb->delete($wpdb->options, ['option_name' => $key, 'option_value' => $record], ['%s', '%s']) !== 1) {
             return 0;
         }

@@ -394,7 +394,7 @@ final class CM_FIDO_Terminal_Callers
                 if ($approve && !self::availableCall($call, $id)) {
                     wp_die('The requested callsign is already claimed. Review the conflicting account before approval.', '', ['response' => 409, 'back_link' => true]);
                 }
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                 $result = $wpdb->update(CM_FIDO_BPQ_Import::users_table(), [
                     'caller_state' => $approve ? 'approved' : 'rejected', 'approved' => (int) $approve,
                     'callsign' => $call, 'callsign_key' => $call ?: 'CALLER:' . strtoupper($row->caller_login),

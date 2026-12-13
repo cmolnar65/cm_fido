@@ -179,7 +179,7 @@ final class CM_FIDO_Packet_NTS_Operations
                 }
                 if (in_array($action, ['delivered', 'undeliverable'], true)) {
                     if ($queued || $row->state !== 'local_delivery'
-                        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+                        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                         || $wpdb->update($traffic, ['state' => $action, 'processed_at' => gmdate('Y-m-d H:i:s', $at),
                             'recipient_user_id' => $actor], ['id' => $id, 'state' => 'local_delivery']) !== 1) {
                         return false;
@@ -187,13 +187,13 @@ final class CM_FIDO_Packet_NTS_Operations
                 }
                 if (in_array($action, ['handoff', 'cancel'], true)) {
                     $handoff = $action === 'handoff';
-                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                     if ($queued && $wpdb->update($outbox, ['state' => 'cancelled',
                         'state_detail' => $handoff ? 'nts_alternate_net' : 'nts_operator_cancelled',
                         'updated_at' => gmdate('Y-m-d H:i:s')], ['id' => (int) $queued->id, 'state' => $queued->state]) !== 1) {
                         return false;
                     }
-                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                     if ($wpdb->update($traffic, ['state' => $handoff ? 'relayed_net' : 'cancelled',
                         'processed_at' => gmdate('Y-m-d H:i:s', $at),
                         'recipient_user_id' => $actor], ['id' => $id, 'state' => $row->state]) !== 1) {

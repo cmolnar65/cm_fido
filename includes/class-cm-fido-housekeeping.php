@@ -119,7 +119,7 @@ final class CM_FIDO_Housekeeping
         $args[] = $default_cutoff;
         $cutoff = $cases === '' ? '%s' : "(CASE route_peer{$cases} ELSE %s END)";
         $eligible = "state IN ('ready_route','deferred') AND queued_at IS NOT NULL AND queued_at < NULLIF({$cutoff},'')";
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Use the prepared plugin query against current database state. Generated placeholders and replacements are built from the same inputs.
         $targets = $wpdb->get_results($wpdb->prepare(
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Retention predicates are fixed SQL with prepared values or matching placeholders.
             "SELECT outgoing_id,route_peer,queued_at FROM %i WHERE {$eligible} AND EXISTS (SELECT 1 FROM %i q WHERE q.id=%i.outgoing_id AND q.message_type='B')
@@ -277,7 +277,7 @@ final class CM_FIDO_Housekeeping
             $condition = "t.message_type='T' AND t.state IN ('pending','local_delivery','undeliverable')
                 AND t.received_at<=%s AND NOT EXISTS (SELECT 1 FROM %i q WHERE q.bid_key=t.bid_key
                     AND q.message_type='T' AND q.state IN ('in_transfer','sent','cancelled'))";
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Use the prepared plugin query against current database state. Generated placeholders and replacements are built from the same inputs.
             $ids = $wpdb->get_col($wpdb->prepare(
                 // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Retention predicates are fixed SQL with prepared values or matching placeholders.
                 "SELECT t.id FROM %i t WHERE {$condition} ORDER BY t.received_at,t.id LIMIT %d",

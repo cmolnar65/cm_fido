@@ -885,7 +885,7 @@ final class CM_FIDO_EchoMail
         if ($number < 1) {
             return 0;
         }
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         $updated = $wpdb->update($areas, ['next_message_number' => $number + 1, 'updated_at' => current_time('mysql', true)], ['id' => $area_id]);
         return $updated === false ? 0 : $number;
     }
@@ -1726,7 +1726,7 @@ final class CM_FIDO_EchoMail
             return;
         }
         if ($inserted === 1) {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->update(self::messages_table(), ['network_status' => 'queued'], ['id' => $message_id], ['%s'], ['%d']);
             self::schedule_outbound_queue();
         } else {
@@ -1779,7 +1779,7 @@ final class CM_FIDO_EchoMail
         }
         $next_contact = CM_FIDO_BinkP_Client::next_contact_time($peer_address);
         if ($next_contact !== 0) {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->update($deliveries, [
                 'next_attempt_at' => gmdate('Y-m-d H:i:s', $next_contact ?? time() + HOUR_IN_SECONDS),
                 'last_error' => __('Waiting for the remote node’s Zone Mail Hour.', 'cm-fido'),
@@ -1800,7 +1800,7 @@ final class CM_FIDO_EchoMail
         $claimed = [];
         foreach ($rows as $row) {
             if (!CM_FIDO_BinkP_Client::valid_msgid((string) $row->msgid)) {
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                 $wpdb->update($deliveries, [
                     'status' => 'failed',
                     'last_error' => __('The stored FTN MSGID does not have an eight-digit hexadecimal serial.', 'cm-fido'),
@@ -1844,7 +1844,7 @@ final class CM_FIDO_EchoMail
             $packet = CM_FIDO_BinkP_Client::build_echomail_packet($node, $settings, $messages);
             $result = CM_FIDO_BinkP_Client::send_echomail_batch($node, $settings, $messages, $packet);
             foreach ($claimed as $row) {
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                 $wpdb->update($deliveries, [
                     'status' => 'sent',
                     'last_error' => '',
@@ -1864,14 +1864,14 @@ final class CM_FIDO_EchoMail
                 $next_contact = CM_FIDO_BinkP_Client::next_contact_time($peer_address);
                 $retry_after = $next_contact === 0 ? time() + $delay : ($next_contact ?? time() + HOUR_IN_SECONDS);
                 $next_attempt = gmdate('Y-m-d H:i:s', $retry_after);
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                 $wpdb->update($deliveries, [
                     'status' => 'queued',
                     'next_attempt_at' => $next_attempt,
                     'last_error' => $reason,
                     'updated_at' => current_time('mysql', true),
                 ], ['id' => (int) $row->delivery_id, 'status' => 'sending'], ['%s','%s','%s','%s'], ['%d','%s']);
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                 $wpdb->update(self::messages_table(), ['network_status' => 'queued'], ['id' => (int) $row->message_id], ['%s'], ['%d']);
             }
         }
@@ -1887,7 +1887,7 @@ final class CM_FIDO_EchoMail
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $sent = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE message_id=%d AND status='sent'", $table, $message_id));
         $status = $pending > 0 ? 'queued' : ($sent > 0 ? 'sent' : 'local');
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         $wpdb->update(self::messages_table(), ['network_status' => $status], ['id' => $message_id], ['%s'], ['%d']);
     }
 
@@ -2512,7 +2512,7 @@ final class CM_FIDO_EchoMail
             'updated_at' => current_time('mysql', true),
         ];
         if ($id > 0) {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             $updated = $wpdb->update(self::areas_table(), $data, ['id' => $id]);
             if ($updated === false) {
                 wp_die(esc_html__('Area changes could not be saved.', 'cm-fido'), '', ['response' => 500]);
@@ -2586,10 +2586,10 @@ final class CM_FIDO_EchoMail
         $operation = sanitize_key((string) ($_POST['operation'] ?? ''));
         if ($id > 0 && in_array($operation, ['enable', 'disable'], true)) {
             global $wpdb;
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->update(self::areas_table(), ['enabled' => $operation === 'enable' ? 1 : 0, 'updated_at' => current_time('mysql', true)], ['id' => $id]);
             if ($operation === 'enable') {
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                 $wpdb->update(self::deliveries_table(), ['next_attempt_at' => current_time('mysql', true)], ['area_id' => $id, 'status' => 'queued'], ['%s'], ['%d', '%s']);
                 self::schedule_outbound_queue();
             }
@@ -2620,13 +2620,13 @@ final class CM_FIDO_EchoMail
         if ($operation === 'approve' && $message->status === 'pending_moderation' && $message->source_type === 'local') {
             // Pending local messages were assigned their area number when saved;
             // approval publishes that same number rather than renumbering it.
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             $updated = $wpdb->update(self::messages_table(), ['status' => 'published'], ['id' => $id]);
             if ($updated !== false) {
                 self::queue_local_delivery($id);
             }
         } elseif ($operation === 'reject' && $message->status === 'pending_moderation' && $message->source_type === 'local') {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->update(self::messages_table(), ['status' => 'hidden'], ['id' => $id]);
         }
         wp_safe_redirect(self::area_url((string) $area->area_tag));
@@ -2665,13 +2665,13 @@ final class CM_FIDO_EchoMail
                 if ($record !== null && $record['is_echo'] && $record['reason'] === '') {
                     $saved = self::store_message($record, $area, ['status' => 'published', 'source_type' => 'inbound', 'packet_sha256' => (string) $item->packet_sha256, 'packet_source' => (string) $item->packet_source, 'packet_destination' => (string) $item->packet_destination]);
                     if ($saved === 'stored' || $saved === 'duplicate') {
-                        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+                        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                         $wpdb->delete(self::quarantine_table(), ['id' => $id]);
                     }
                 }
             }
         } elseif ($item && $operation === 'delete') {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->delete(self::quarantine_table(), ['id' => $id]);
         }
         if ($unknown_area_tag !== null) {
@@ -2704,7 +2704,7 @@ final class CM_FIDO_EchoMail
     private static function delete_unknown_area_quarantines(string $area_tag): int
     {
         global $wpdb;
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         $deleted = $wpdb->delete(self::quarantine_table(), ['area_tag' => $area_tag, 'reason' => 'unknown_area'], ['%s', '%s']);
         return $deleted === false ? -1 : (int) $deleted;
     }

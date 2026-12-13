@@ -175,7 +175,7 @@ final class CM_FIDO_Packet_Chat
     public static function touch(string $session, string $actor, string $label, string $topic, string $remoteNode = '', string $remoteIdentity = '', ?int $seen = null): bool
     {
         global $wpdb;
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         return $wpdb->replace(self::table('sessions'), [
             'session_id' => $session, 'actor' => $actor, 'label' => $label, 'topic' => $topic,
             'remote_node' => $remoteNode, 'remote_identity' => $remoteIdentity, 'seen' => $seen ?? time(),
@@ -185,7 +185,7 @@ final class CM_FIDO_Packet_Chat
     public static function leave(string $session): void
     {
         global $wpdb;
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         $wpdb->delete(self::table('sessions'), ['session_id' => $session], ['%s']);
     }
 

@@ -118,7 +118,7 @@ final class CM_FIDO_Packet_WP_Outbound
         $args = $previous
             ? array_merge([$users, $claims, $table, $partner['callsign'], $destination], $calls, [$today])
             : array_merge([$users, $claims], $calls);
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Use the prepared plugin query against current database state. Generated placeholders and replacements are built from the same inputs.
         $rows = $wpdb->get_results($wpdb->prepare(
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- The generated IN placeholders match the bound callsign values.
             "SELECT u.callsign,u.home_bbs FROM %i u
@@ -230,7 +230,7 @@ final class CM_FIDO_Packet_WP_Outbound
             ]) === 1;
             if ($stored) {
                 foreach ($pending as $call => $record) {
-                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                     if ($wpdb->replace(self::table(), ['peer' => $peer, 'destination' => $destination,
                         'callsign' => $call, 'home_bbs' => $record['home'], 'published_on' => $today]) === false) {
                         $stored = false;

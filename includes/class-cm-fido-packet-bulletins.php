@@ -180,7 +180,7 @@ final class CM_FIDO_Packet_Bulletins
             && $current_sender === strtoupper((string) $row->from_callsign)
             && ((string) $row->message_type === 'P' ? !empty($profile->permit_email) : !empty($profile->allow_sending_bulls)));
         if (!$permission) {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             $updated = $wpdb->update($table, [
                 'state' => 'deferred',
                 'state_detail' => 'sender_permission_revoked',
@@ -218,7 +218,7 @@ final class CM_FIDO_Packet_Bulletins
             return;
         }
 
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         $updated = $wpdb->update($table, [
             'route_target' => (string) $resolution['route_target'],
             'route_peer' => (string) $resolution['route_peer'],
@@ -270,14 +270,14 @@ final class CM_FIDO_Packet_Bulletins
                 && strtoupper((string) $existing->recipient_callsign) === $recipient_call
                 && hash_equals(hash('sha256', (string) $existing->raw_message), hash('sha256', (string) $row->raw_message));
             if (!$same_message) {
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                 $wpdb->update($outgoing_table, ['state' => 'deferred', 'state_detail' => 'local_delivery_conflict', 'updated_at' => current_time('mysql', true)], ['id' => (int) $row->id]);
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('COMMIT');
                 return;
             }
             $deferred_id = (int) $existing->id;
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             $recipient_updated = $wpdb->update($deferred, ['recipient_status' => $recipient_status], ['id' => $deferred_id]);
             if ($recipient_updated === false) {
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
@@ -322,7 +322,7 @@ final class CM_FIDO_Packet_Bulletins
         }
 
         $now = current_time('mysql', true);
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         $queue_updated = $wpdb->update($outgoing_table, [
             'recipient_user_id' => $recipient_id,
             'recipient_status' => $recipient_status,
@@ -333,7 +333,7 @@ final class CM_FIDO_Packet_Bulletins
             'sent_at' => $now,
             'updated_at' => $now,
         ], ['id' => $outgoing_id]);
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         $bid_updated = $wpdb->update(self::bids_table(), [
             'storage_type' => 'deferred',
             'storage_id' => $deferred_id,
@@ -1131,7 +1131,7 @@ final class CM_FIDO_Packet_Bulletins
             if (stripos($firstLine, 'R:') !== 0 && trim($firstLine) === (string) $row['subject']) {
                 $raw = substr($raw, strlen($firstLine));
             }
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->update($table, self::bulletin_date_fields(
                 (string) $row['message_date'],
                 $isB2 ? '' : $raw,
@@ -1213,11 +1213,9 @@ final class CM_FIDO_Packet_Bulletins
         $rows = $wpdb->get_results($wpdb->prepare(
             'SELECT b.id,b.message_number,b.from_field,b.subject,b.received_at,b.message_date_utc,b.message_date_source,r.bulletin_id IS NULL AS is_unread
              FROM %i b LEFT JOIN %i r ON r.bulletin_id=b.id AND r.user_id=%d
-             // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Unread-only mode appends a fixed SQL condition.
-             WHERE b.area_id=%d' . ($unread_only ? ' AND r.bulletin_id IS NULL' : '') .
-            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- LIST_DATE is a constant SQL expression.
-            ' ORDER BY ' . self::LIST_DATE . ' DESC,b.message_number DESC LIMIT %d OFFSET %d',
-            self::bulletins_table(), self::bulletin_reads_table(), get_current_user_id(), (int) $area->id, self::PAGE_SIZE, ($page - 1) * self::PAGE_SIZE));
+             WHERE b.area_id=%d AND (%d=0 OR r.bulletin_id IS NULL)
+             ORDER BY COALESCE(b.message_date_utc,b.received_at) DESC,b.message_number DESC LIMIT %d OFFSET %d',
+            self::bulletins_table(), self::bulletin_reads_table(), get_current_user_id(), (int) $area->id, (int) $unread_only, self::PAGE_SIZE, ($page - 1) * self::PAGE_SIZE));
         $tag = (string) $area->area_tag;
         echo '<a class="cm-fido-mail-back" href="' . esc_url(self::areas_url()) . '">← ' . esc_html__('All bulletin areas', 'cm-fido') . '</a>';
         echo '<header class="cm-fido-mail-heading"><div class="cm-fido-mail-title-row"><div><span class="cm-fido-field-label">' . esc_html($tag) . '</span><h1>' . esc_html($area->display_name !== '' ? (string) $area->display_name : $tag) . '</h1></div></div><p>' . esc_html__('Public packet bulletins, newest message date first.', 'cm-fido') . '</p></header>';
@@ -1936,7 +1934,7 @@ final class CM_FIDO_Packet_Bulletins
                 return new WP_Error('packet_bulletin_area_unavailable', __('The selected bulletin area is not available for posting.', 'cm-fido'));
             }
             $message_number = (int) $area->next_message_number;
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             $area_updated = $wpdb->update(self::areas_table(), [
                 'next_message_number' => $message_number + 1,
                 'updated_at' => $now,
@@ -2076,7 +2074,7 @@ final class CM_FIDO_Packet_Bulletins
             $configured_routes,
             (string) $row->area_tag
         );
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         $updated = $wpdb->update(self::outgoing_table(), [
             'recipient_user_id' => (int) $resolution['recipient_user_id'] ?: null,
             'recipient_status' => (string) $resolution['recipient_status'],
@@ -2327,7 +2325,7 @@ final class CM_FIDO_Packet_Bulletins
                 }
                 $states[$peer] = 'ready_route';
             } elseif ($current === 'deferred') {
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                 if ($wpdb->update($table, [
                     'state' => 'ready_route', 'claim_token' => '', 'updated_at' => $now,
                 ], ['outgoing_id' => $id, 'route_peer' => $peer, 'state' => 'deferred']) === false) {
@@ -2344,7 +2342,7 @@ final class CM_FIDO_Packet_Bulletins
             : (!$expired ? 'sent' : (in_array('sent', $states, true) ? 'completed' : 'expired'));
         $detail = !$complete ? ($ready ? '' : 'no_eligible_bulletin_partner')
             : (!$expired ? 'bulletin_deliveries_complete' : 'bulletin_deliveries_expired');
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         if ($wpdb->update($outgoing, [
             'authored_route' => $distribution,
             'route_target' => $distribution,

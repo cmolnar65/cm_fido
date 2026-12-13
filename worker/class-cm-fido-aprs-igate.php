@@ -202,7 +202,7 @@ final class CM_FIDO_APRS_IGate
             "SELECT packet_key,packet FROM %i WHERE port IN ({$selected}) AND claimed=0 AND expires>%d ORDER BY expires LIMIT 1", $queue, $now
         ));
         $this->next[$channel] = $now + ($row ? $interval : 1);
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         if ($row && $wpdb->update($queue, ['claimed' => 1], ['packet_key' => $row->packet_key, 'claimed' => 0]) === 1) {
             $packet = json_decode($row->packet, true);
             if (is_array($packet)) {

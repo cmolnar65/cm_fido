@@ -147,7 +147,7 @@ final class CM_FIDO_APRS_Receiver
                     }
                 }
                 $changes += ['last_port' => $port, 'last_heard_at' => $received];
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                 if ($wpdb->update($stations, $changes, ['id' => $entity]) === false) {
                     throw new RuntimeException('Could not update APRS station.');
                 }

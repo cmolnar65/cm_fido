@@ -171,7 +171,7 @@ final class CM_FIDO_Packet_Sysop_Archive
                 'source_map_peer' => '', 'source_bbs' => $sender, 'received_at' => $now, 'created_at' => $now,
             ] + CM_FIDO_Packet_Bulletins::bulletin_date_fields('', $raw, $now));
             $id = (int) $wpdb->insert_id;
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             if ($inserted !== 1 || $wpdb->update($bids, [
                 'storage_id' => $id, 'state' => 'stored', 'updated_at' => $now,
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.

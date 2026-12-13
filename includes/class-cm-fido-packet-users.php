@@ -451,7 +451,7 @@ final class CM_FIDO_Packet_Users
             return "Enter a value of up to $limit bytes.";
         }
         global $wpdb;
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         return $wpdb->update(self::profiles_table(), [
             $column => $value, 'updated_at' => current_time('mysql', true),
         ], ['user_id' => $user]) === false ? 'Could not update your packet profile.' : "$field: $value";
@@ -1259,7 +1259,7 @@ final class CM_FIDO_Packet_Users
         try {
             if ($same_active) {
                 if (is_object($pending)) {
-                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                     $wpdb->delete(self::callsigns_table(), ['id' => (int) $pending->id], ['%d']);
                 }
                 $data['requested_callsign'] = '';
@@ -1268,12 +1268,12 @@ final class CM_FIDO_Packet_Users
                 if (is_object($pending) && (string) $pending->callsign_key === $call) {
                     $claim_status = ($verified_imported_identity && !$manual_bpq_review) ? 'active' : 'pending';
                     $claim_reason = $manual_bpq_review ? 'bpq_password_forgotten' : '';
-                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                     $wpdb->update(self::callsigns_table(), ['claim_status' => $claim_status, 'claim_reason' => $claim_reason], ['id' => (int) $pending->id]);
                     $data['requested_callsign'] = $manual_bpq_review ? (string) $pending->callsign : '';
                 } else {
                     if (is_object($pending)) {
-                        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+                        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                         $wpdb->delete(self::callsigns_table(), ['id' => (int) $pending->id], ['%d']);
                     }
                     // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
@@ -1312,7 +1312,7 @@ final class CM_FIDO_Packet_Users
                     $data['submitted_at'] = $now;
                     $data['rejected_at'] = null;
                 }
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                 $updated = $wpdb->update(self::profiles_table(), $data, ['user_id' => $user_id]);
                 if ($updated === false) {
                     throw new RuntimeException('Packet profile could not be updated.');
@@ -1493,7 +1493,7 @@ final class CM_FIDO_Packet_Users
         }
         if ($updates) {
             $updates['updated_at'] = current_time('mysql', true);
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->update(self::profiles_table(), $updates, ['user_id' => (int) $claim->user_id]);
         }
     }
@@ -1545,7 +1545,7 @@ final class CM_FIDO_Packet_Users
         }
         global $wpdb;
         $flags['updated_at'] = current_time('mysql', true);
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         return $wpdb->update(self::profiles_table(), $flags, ['user_id' => $target]) !== false;
     }
 
@@ -1573,7 +1573,7 @@ final class CM_FIDO_Packet_Users
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The packet field is validated by the receiving method.
         $data['aprs_mail_for_ssid'] = self::clean_text(is_string($_POST['aprs_mail_for_ssid'] ?? null) ? wp_unslash($_POST['aprs_mail_for_ssid']) : '', 2);
         $data['updated_at'] = current_time('mysql', true);
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         $wpdb->update(self::profiles_table(), $data, ['user_id' => $user_id]);
         wp_safe_redirect(admin_url('admin.php?page=cm-fido-packet-users'));
         exit;
@@ -1596,9 +1596,9 @@ final class CM_FIDO_Packet_Users
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
         $wpdb->query('START TRANSACTION');
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         $wpdb->delete(self::callsigns_table(), ['user_id' => $user_id, 'claim_status' => 'active'], ['%d','%s']);
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         $updated_claim = $wpdb->update(self::callsigns_table(), ['claim_status' => 'active', 'claim_reason' => ''], ['id' => (int) $pending->id], ['%s','%s'], ['%d']);
         $first_approval = $profile->approval_status !== 'approved';
         $data = [
@@ -1614,11 +1614,11 @@ final class CM_FIDO_Packet_Users
             $data['permit_email'] = 1;
             $data['allow_sending_bulls'] = 1;
         }
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         $updated = $wpdb->update(self::profiles_table(), $data, ['user_id' => $user_id]);
         $released_personal = 0;
         if ($updated_claim !== false && $updated !== false && class_exists('CM_FIDO_Packet_Bulletins')) {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             $released_personal = $wpdb->update(
                 CM_FIDO_Packet_Bulletins::deferred_table(),
                 ['recipient_status' => 'approved'],
@@ -1673,11 +1673,11 @@ final class CM_FIDO_Packet_Users
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $pending = $wpdb->get_row($wpdb->prepare('SELECT id FROM %i WHERE user_id=%d AND claim_status=%s LIMIT 1', self::callsigns_table(), $user_id, 'pending'));
         if ($pending) {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->delete(self::callsigns_table(), ['id' => (int) $pending->id], ['%d']);
         }
         $approved = $profile->approval_status === 'approved' && (string) $profile->callsign !== '';
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         $wpdb->update(self::profiles_table(), [
             'requested_callsign' => '',
             'approval_status' => $approved ? 'approved' : 'rejected',

@@ -72,7 +72,7 @@ final class CM_FIDO_APRS_Mail_Notice
             return false;
         }
         if (!$send($frame)) {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->delete($queue, ['packet_key' => $row->notice_key]);
             return false;
         }

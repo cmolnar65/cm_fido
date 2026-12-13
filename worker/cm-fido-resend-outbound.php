@@ -352,7 +352,7 @@ if ($claimed !== 1) {
 try {
     // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $result = CM_FIDO_BinkP_Client::send_batch($node, $system, [$message], $packet);
-    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Write the plugin record directly through wpdb so other processes see the change. This variable belongs to the standalone CLI entry point.
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change. This variable belongs to the standalone CLI entry point.
     $updated = $wpdb->update($table, [
         'status' => 'sent',
         'last_error' => '',
@@ -372,7 +372,7 @@ try {
     $reason = preg_replace('/[\x00-\x1F\x7F]+/', ' ', $error->getMessage()) ?? 'Outbound retry failed.';
     // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $reason = substr(trim($reason), 0, 500);
-    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
     $wpdb->update($table, [
         'status' => 'failed',
         'last_error' => $reason,

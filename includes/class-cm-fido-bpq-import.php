@@ -73,7 +73,7 @@ final class CM_FIDO_BPQ_Import
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($callerMail))) !== $callerMail
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-                || $wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM %i LIKE 'caller_login'", $users)) !== 'caller_login') {
+                || $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $users, $wpdb->esc_like('caller_login'))) !== 'caller_login') {
                 return;
             }
             update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);
@@ -679,7 +679,7 @@ final class CM_FIDO_BPQ_Import
             }
             $data['bpq_password_cipher'] = self::encrypt_password($new_password, $key);
         }
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         if ($wpdb->update(self::users_table(), $data, ['id' => $identity_id]) === false) {
             self::redirect_identity_editor($identity_id, 'error');
         }
@@ -919,7 +919,7 @@ final class CM_FIDO_BPQ_Import
                 if ((string) ($existing->bpq_password_cipher ?? '') === '' && $password_cipher !== null) { $fill['bpq_password_cipher'] = $password_cipher; }
                 if ($fill) {
                     $fill['updated_at'] = current_time('mysql', true);
-                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                     if ($wpdb->update($table, $fill, ['id' => (int) $existing->id]) === false) { $counts['skipped']++; continue; }
                     $counts['updated']++;
                     self::fill_linked_profile(array_merge((array) $existing, $record));

@@ -78,11 +78,12 @@ final class CM_FIDO_Packet_NTS
             ? ' AND ' . CM_FIDO_Packet_NTS_Operations::activeAlertCondition() : '';
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return (array) $wpdb->get_results($wpdb->prepare(
-            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The optional attention condition is fixed SQL from activeAlertCondition.
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The optional attention condition comes from activeAlertCondition().
             "SELECT t.*,q.state AS relay_state,q.state_detail AS relay_detail,q.route_peer,q.sent_at
              FROM %i t LEFT JOIN %i q ON q.bid_key=t.bid_key AND q.message_type='T'
              WHERE t.message_type='T' AND (%d=0 OR t.id=%d){$filter}
              ORDER BY t.received_at DESC,t.id DESC LIMIT 100 OFFSET %d", $traffic, $queue, $id, $id, $offset
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         ));
     }
 
@@ -266,7 +267,7 @@ final class CM_FIDO_Packet_NTS
     {
         global $wpdb;
         $route = self::route($row->to_callsign, $row->route_target, $row->route_lines, $routes);
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         return $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), [
             'route_peer' => $route ? strtoupper($route['callsign']) : '',
             'state' => $route ? 'ready_route' : 'awaiting_route',
