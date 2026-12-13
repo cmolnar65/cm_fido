@@ -2081,7 +2081,7 @@ final class CM_FIDO_EchoMail
         }
         self::fidonet_report_table(__('Received netmail by recipient', 'cm-fido'), [
             __('Recipient', 'cm-fido'), __('Mapping', 'cm-fido'), __('Stored', 'cm-fido'), __('Received today', 'cm-fido'),
-        ], $rows);
+        ], $rows, [2, 3]);
 
         $queue_rows = [];
         foreach ([[__('Netmail', 'cm-fido'), $outbox], [__('Echomail', 'cm-fido'), $deliveries]] as [$kind, $table]) {
@@ -2097,7 +2097,7 @@ final class CM_FIDO_EchoMail
         }
         self::fidonet_report_table(__('Outbound deliveries by current status', 'cm-fido'), [
             __('Type', 'cm-fido'), __('Status', 'cm-fido'), __('Stored', 'cm-fido'), __('Updated today', 'cm-fido'),
-        ], $queue_rows);
+        ], $queue_rows, [2, 3]);
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $area_counts = $wpdb->get_results($wpdb->prepare(
@@ -2120,7 +2120,7 @@ final class CM_FIDO_EchoMail
         self::fidonet_report_table(__('Echomail groups', 'cm-fido'), [
             __('Area', 'cm-fido'), __('State', 'cm-fido'), __('Uplink', 'cm-fido'), __('Stored', 'cm-fido'),
             __('Received today', 'cm-fido'), __('Local posts today', 'cm-fido'), __('Deliveries sent today', 'cm-fido'),
-        ], $rows);
+        ], $rows, [3, 4, 5, 6]);
 
         self::render_fidonet_systems($netmail, $outbox, $start, $end);
 
@@ -2137,7 +2137,7 @@ final class CM_FIDO_EchoMail
         }
         self::fidonet_report_table(__('Echomail quarantine', 'cm-fido'), [
             __('Reason', 'cm-fido'), __('Stored', 'cm-fido'), __('Received today', 'cm-fido'), __('Oldest (site time)', 'cm-fido'),
-        ], $rows);
+        ], $rows, [1, 2]);
     }
 
     private static function render_fidonet_systems(string $netmail, string $outbox, string $start, string $end): void
@@ -2165,11 +2165,12 @@ final class CM_FIDO_EchoMail
             }
         }
 
-        [$sessions, $coverage, $issues] = self::fidonet_report_sessions($start, $end);
+        [$sessions, $coverage, $issues, $activityAvailable] = self::fidonet_report_sessions($start, $end);
         echo '<h2>' . esc_html__('BinkP activity coverage', 'cm-fido') . '</h2><p>' . esc_html($coverage) . '</p>';
         $addresses = array_unique(array_merge(array_keys($nodes), array_keys($counts), array_keys($sessions)));
         natcasesort($addresses);
         $rows = [];
+        $emptyActivity = $activityAvailable ? 0 : '—';
         foreach ($addresses as $address) {
             $counts_for_peer = $counts[$address] ?? [];
             $activity = $sessions[$address] ?? [];
@@ -2178,13 +2179,14 @@ final class CM_FIDO_EchoMail
                 : __('Unconfigured or unknown', 'cm-fido');
             $rows[] = [$address, $state, $counts_for_peer['netmail_in'] ?? 0, $counts_for_peer['netmail_out'] ?? 0,
                 $counts_for_peer['echo_in'] ?? 0, $counts_for_peer['echo_out'] ?? 0,
-                $activity['inbound'] ?? '—', $activity['polls'] ?? '—', $activity['send_attempts'] ?? '—', $activity['failures'] ?? '—'];
+                $activity['inbound'] ?? $emptyActivity, $activity['polls'] ?? $emptyActivity,
+                $activity['send_attempts'] ?? $emptyActivity, $activity['failures'] ?? $emptyActivity];
         }
         self::fidonet_report_table(__('FidoNet systems today', 'cm-fido'), [
             __('System', 'cm-fido'), __('Configuration', 'cm-fido'), __('Netmail received', 'cm-fido'), __('Netmail sent', 'cm-fido'),
             __('Echomail received', 'cm-fido'), __('Echomail deliveries sent', 'cm-fido'),
             __('Inbound sessions', 'cm-fido'), __('Outbound polls', 'cm-fido'), __('Direct send attempts', 'cm-fido'), __('Session failures', 'cm-fido'),
-        ], $rows);
+        ], $rows, range(2, 9));
 
         arsort($issues);
         $rows = [];
@@ -2193,14 +2195,14 @@ final class CM_FIDO_EchoMail
         }
         self::fidonet_report_table(__('BinkP session and receive failures today', 'cm-fido'), [
             __('Category or reason', 'cm-fido'), __('Observed count', 'cm-fido'),
-        ], $rows);
+        ], $rows, [1]);
     }
 
     private static function fidonet_report_sessions(string $start, string $end): array
     {
         $totals = CM_FIDO_Report_History::totals('fidonet', $start, $end);
         if ($totals === null) {
-            return [[], __('Database activity is unavailable.', 'cm-fido'), []];
+            return [[], __('Database activity is unavailable.', 'cm-fido'), [], false];
         }
         $sessions = [];
         $issues = [];
@@ -2219,29 +2221,41 @@ final class CM_FIDO_EchoMail
                 $issues[$reason] = ($issues[$reason] ?? 0) + $quantity;
             }
         }
-        return [$sessions, CM_FIDO_Report_History::coverage(), $issues];
+        return [$sessions, CM_FIDO_Report_History::coverage(), $issues, true];
     }
 
-    private static function fidonet_report_table(string $title, array $headings, array $rows): void
+    private static function fidonet_report_table(string $title, array $headings, array $rows, array $countColumns): void
     {
         echo '<h2>' . esc_html($title) . '</h2>';
         if (!$rows) {
             echo '<p>' . esc_html__('No matching records.', 'cm-fido') . '</p>';
             return;
         }
+        $totals = array_fill_keys($countColumns, 0);
         echo '<table class="widefat striped"><thead><tr>';
         foreach ($headings as $heading) {
             echo '<th scope="col">' . esc_html($heading) . '</th>';
         }
         echo '</tr></thead><tbody>';
         foreach ($rows as $row) {
+            foreach ($countColumns as $column) {
+                $count = $row[$column] ?? null;
+                $totals[$column] = $totals[$column] !== null && is_numeric($count)
+                    ? $totals[$column] + (int) $count
+                    : null;
+            }
             echo '<tr>';
             foreach ($row as $value) {
                 echo '<td>' . esc_html((string) ($value === '' ? '—' : $value)) . '</td>';
             }
             echo '</tr>';
         }
-        echo '</tbody></table>';
+        echo '</tbody><tfoot><tr><th scope="row">' . esc_html__('Total', 'cm-fido') . '</th>';
+        for ($column = 1; $column < count($headings); $column++) {
+            $value = array_key_exists($column, $totals) ? ($totals[$column] ?? '—') : '';
+            echo '<td>' . esc_html((string) $value) . '</td>';
+        }
+        echo '</tr></tfoot></table>';
     }
 
     public static function render_admin_page(): void

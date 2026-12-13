@@ -376,14 +376,14 @@ final class CM_FIDO_Report_History
             echo '<p>' . esc_html__('No point-in-time snapshot was captured. Mailbox inventory and backlog are unavailable for this date.', 'cm-fido') . '</p>';
         }
         if ($archive->rolled_up_at) {
-            self::render_totals((array) json_decode($archive->activity, true), $protocol === 'packet');
+            self::render_totals((array) json_decode($archive->activity, true));
         } else {
             echo '<p>' . esc_html__('Full-day activity totals are awaiting rollup.', 'cm-fido') . '</p>';
         }
         return true;
     }
 
-    private static function render_totals(array $rows, bool $showTotal): void
+    private static function render_totals(array $rows): void
     {
         echo '<h2>' . esc_html__('Recorded activity for the full day', 'cm-fido') . '</h2>';
         echo '<p>' . esc_html(self::coverage()) . '</p>';
@@ -403,12 +403,8 @@ final class CM_FIDO_Report_History
             }
             echo '</tr>';
         }
-        echo '</tbody>';
-        if ($showTotal) {
-            echo '<tfoot><tr><th scope="row">' . esc_html__('Total', 'cm-fido')
-                . '</th><td></td><td></td><td>' . esc_html((string) array_sum(array_column($rows, 'quantity')))
-                . '</td></tr></tfoot>';
-        }
-        echo '</table>';
+        echo '</tbody><tfoot><tr><th scope="row">' . esc_html__('Total', 'cm-fido')
+            . '</th><td></td><td></td><td>' . esc_html((string) array_sum(array_column($rows, 'quantity')))
+            . '</td></tr></tfoot></table>';
     }
 }
