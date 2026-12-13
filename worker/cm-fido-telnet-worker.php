@@ -105,16 +105,14 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
                 }
             }
             foreach ($sessions as $session) {
-                $port = $session->monitorPort();
-                if ($port === null) {
-                    continue;
-                }
-                if (!array_key_exists($port, $snapshots)) {
-                    $path = $port === 1 ? $monitorPath : CM_FIDO_KISS_Port_Status::monitorPath($port);
-                    $snapshots[$port] = CM_FIDO_KISS_Port_Status::monitorSnapshot($path);
-                }
-                if ($snapshots[$port] !== null) {
-                    $session->monitor($snapshots[$port]);
+                foreach ($session->monitorPorts() as $port) {
+                    if (!array_key_exists($port, $snapshots)) {
+                        $path = $port === 1 ? $monitorPath : CM_FIDO_KISS_Port_Status::monitorPath($port);
+                        $snapshots[$port] = CM_FIDO_KISS_Port_Status::monitorSnapshot($path);
+                    }
+                    if ($snapshots[$port] !== null) {
+                        $session->monitor($snapshots[$port], $port);
+                    }
                 }
             }
         }

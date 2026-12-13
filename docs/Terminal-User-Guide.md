@@ -109,7 +109,7 @@ Use `?` or `HELP` for help in the current menu. In BBS, `AREA -` returns to pack
 | `STATS`, `S` | Summarize Port 1 peers, connected links, known nodes, accepted frames, and transmitted information frames. |
 | `MHEARD port [pattern]`, `MH port [pattern]`, `M port [pattern]` | Show time elapsed since a station was last heard, as days, hours, minutes, and seconds. |
 | `MHU port [pattern]` | Show the last-heard time in UTC. Both heard commands require a port with MHEARD enabled and accept `*` and `?`. Port 1 tracks heard packet stations. Port 2 tracks authenticated terminal callsigns and transports. Radio ports show recent stations from their persistent per-port logs. |
-| `MON port` | Over Telnet, SSH, or the web terminal, show live frame headers on Port 1 or an enabled radio port. Shows UTC, direction, callsigns, frame type, control byte, PID when present, and length. The feed pauses in BBS, FIDO, or a remote connection. |
+| `MON port [port ...]` | Over Telnet, SSH, or the web terminal, show live frame headers on Port 1 and enabled KISS or BPQtoAGW ports. For example, `MON 3 4 5` watches three ports. Every record shows UTC, direction, port number, callsigns, frame type, control byte, PID when present, and length. ANSI mode colors records by port. The feed pauses in BBS, FIDO, or a remote connection. |
 | `MON OFF`, `MON 0` | Stop the text monitor. |
 | `CONNECT [port] callsign-or-alias` | With no port, use Port 1 and its callsign or alias lookup. Specify an enabled transmit-capable radio port and an exact callsign for a direct AX.25 connection. `C`, `CON`, and `NC` use the same handler. Use `/DISCONNECT` to cancel or return. |
 | `UNPROTO port [destination[,digipeaters]]` | Send unconnected UI frames on a radio port where UNPROTO transmission is enabled. |
@@ -131,7 +131,7 @@ An approved linked WordPress packet profile is required for `NODES`, `LINKS`, `R
 
 KISS and BPQtoAGW (AGWPE TCP) use the same terminal commands and logical port numbers. The sysop selects the driver on the port card under **CM-FidoPacket → Packet Mail → Radio Ports**.
 
-For a configured Port 4, use `PORTS 4` for modem status, `MHEARD 4` for elapsed heard times, or `MHU 4 KO4*` to filter the recent log and show UTC timestamps. On Telnet or SSH, use `MON 4` to watch the frame headers and `MON OFF` to stop.
+For a configured Port 4, use `PORTS 4` for modem status, `MHEARD 4` for elapsed heard times, or `MHU 4 KO4*` to filter the recent log and show UTC timestamps. On Telnet or SSH, use `MON 4` to watch that port, `MON 3 4 5` to watch three ports in one session, or `MON OFF` to stop.
 
 Use `CONNECT 4 CALLSIGN` for a direct radio connection from the station's configured **NODECALL**. The modem must be connected, and **Listen only** must be off. Listen-only ports still provide MHEARD and monitoring. The MHEARD view shows the latest matching records from the recent part of the log. The history in each per-port JSONL file follows the shared log retention setting. For the web view, open **Packet Station → KISS Ports** and select a port.
 

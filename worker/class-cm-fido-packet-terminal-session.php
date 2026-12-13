@@ -68,10 +68,8 @@ final class CM_FIDO_Packet_Terminal_Session
     private bool $packet;
     private bool $bpqTerm;
     private array $traceOptions = [];
-    private bool $textMonitor = false;
-    private int $textMonitorPort = 1;
-    private ?string $traceGeneration = null;
-    private int $traceSequence = 0;
+    private array $textMonitorPorts = [];
+    private array $traceCursors = [];
     private string $endpoint;
     private string $loginStage = '';
     private array $application = [];
@@ -845,7 +843,8 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         if (!$this->mail && !$this->fido && $command === 'DOORS' && $this->canUseDoors()) {
             $this->doorsMenu = true;
-            $this->textMonitor = false;
+            $this->textMonitorPorts = [];
+            $this->traceCursors = [];
             $this->showDoors(true);
             return;
         }
@@ -953,7 +952,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('SYSOP - Show node maintenance commands');
                 }
                 $this->printLine('MHEARD port [callsign pattern] shows elapsed time. MHU port [callsign pattern] shows UTC.');
-                $this->printLine('MON port monitors frame headers on Port 1 or a KISS port. MON OFF stops monitoring.');
+                $this->printLine('MON port [port ...] monitors frame headers on Port 1 or enabled KISS/AGW ports. MON OFF stops monitoring.');
                 $this->printLine('UNPROTO port [destination[,digipeaters]] sends UI frames on an enabled KISS port.');
                 if (CM_FIDO_Packet_Chat::enabled()) {
                     $this->printLine('CHAT [topic] - Join packet chat');
@@ -969,23 +968,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 }
                 return;
             case 'MON':
-                $setting = strtoupper($argument);
-                if ($setting === 'OFF' || $setting === '0') {
-                    $this->textMonitor = false;
-                    $this->printLine('Monitor off.');
-                } elseif (!preg_match('/^[1-9][0-9]{0,2}$/D', $setting)
-                    || ($setting !== '1' && empty(CM_FIDO_KISS_Port_Settings::ports()[(int) $setting]['enabled']))) {
-                    $this->printLine('Use MON 1, MON <enabled KISS port>, or MON OFF.');
-                } elseif ($this->packet || $this->bpqTerm) {
-                    $this->printLine('Use MON over Telnet or SSH. BPQTermTCP has its own monitor controls.');
-                } elseif (!CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
-                    $this->printLine('Sign in as an approved linked packet user.');
-                } else {
-                    $this->textMonitor = true;
-                    $this->textMonitorPort = (int) $setting;
-                    $this->traceGeneration = null;
-                    $this->printLine('Monitoring Port ' . $this->textMonitorPort . ' in UTC. Use MON OFF to stop.');
-                }
+                $this->configureTextMonitor($argument);
                 return;
             case 'POLLNODES':
             case 'SENDNODES':
@@ -2197,6 +2180,41 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->composePrompt();
     }
 
+    private function configureTextMonitor(string $argument): void
+    {
+        if (in_array(strtoupper($argument), ['OFF', '0'], true)) {
+            $this->textMonitorPorts = [];
+            $this->traceCursors = [];
+            $this->printLine('Monitor off.');
+            return;
+        }
+        if ($this->packet || $this->bpqTerm) {
+            $this->printLine('Use MON over Telnet, SSH, or the web terminal. BPQTermTCP has its own monitor controls.');
+            return;
+        }
+        if (!CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
+            $this->printLine('Sign in as an approved linked packet user.');
+            return;
+        }
+        if (!preg_match('/^[1-9][0-9]{0,2}(?: +[1-9][0-9]{0,2})*$/D', $argument)) {
+            $this->printLine('Use MON port [port ...], for example MON 3 4 5, or MON OFF.');
+            return;
+        }
+        $ports = array_values(array_unique(array_map('intval', preg_split('/ +/', $argument))));
+        $configured = CM_FIDO_KISS_Port_Settings::ports();
+        foreach ($ports as $number) {
+            $port = $configured[$number] ?? [];
+            if ($number !== 1 && (empty($port['enabled']) || !in_array($port['driver'] ?? 'kiss', ['kiss', 'agw'], true))) {
+                $this->printLine('Port ' . $number . ' does not support frame monitoring or is disabled.');
+                return;
+            }
+        }
+        $this->textMonitorPorts = $ports;
+        $this->traceCursors = array_intersect_key($this->traceCursors, array_flip($ports));
+        $this->printLine('Monitoring ' . (count($ports) === 1 ? 'Port ' : 'Ports ')
+            . implode(', ', $ports) . ' in UTC. Use MON OFF to stop.');
+    }
+
     private function configureTrace(string $line): void
     {
         $parts = preg_split('/\s+/', trim($line));
@@ -2226,7 +2244,7 @@ final class CM_FIDO_Packet_Terminal_Session
             'ui' => (bool) hexdec($parts[5] ?? '0'),
         ] : [];
         if (!$wasEnabled) {
-            $this->traceGeneration = null;
+            $this->traceCursors = [];
         }
         if (hexdec($parts[7] ?? '0') === 1) {
             $port_name = trim((string) preg_replace('/[^\x20-\x7E]|\|/', ' ', (string) ($this->station['port1_id'] ?? '')));
@@ -2241,53 +2259,51 @@ final class CM_FIDO_Packet_Terminal_Session
 
     public function wantsTextMonitor(): bool
     {
-        return $this->textMonitor && !$this->closing;
+        return $this->textMonitorPorts !== [] && !$this->closing;
     }
 
-    public function monitorPort(): ?int
+    public function monitorPorts(): array
     {
         if ($this->wantsTextMonitor()) {
-            return $this->textMonitorPort;
+            return $this->textMonitorPorts;
         }
-        return $this->wantsMonitor() ? 1 : null;
+        return $this->wantsMonitor() ? [1] : [];
     }
 
-    public function monitor(array $snapshot): void
+    public function monitor(array $snapshot, int $port = 1): void
     {
-        if (!$this->wantsMonitor() && !$this->wantsTextMonitor()) {
+        $textMonitor = $this->wantsTextMonitor();
+        if (!in_array($port, $this->monitorPorts(), true)) {
             return;
         }
-        if ($this->textMonitor && ($this->mail || $this->fido || $this->loginStage !== '' || is_resource($this->remote))) {
-            $this->traceGeneration = null;
+        if ($textMonitor && ($this->mail || $this->fido || $this->loginStage !== '' || is_resource($this->remote))) {
+            unset($this->traceCursors[$port]);
             return;
         }
         if (!CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
             $this->traceOptions = [];
-            $this->textMonitor = false;
+            $this->textMonitorPorts = [];
+            $this->traceCursors = [];
             return;
         }
         $generation = (string) $snapshot['generation'];
         $latest = (int) $snapshot['latest'];
-        if ($this->traceGeneration === null) {
-            $this->traceGeneration = $generation;
-            $this->traceSequence = $latest;
+        $cursor = $this->traceCursors[$port] ?? null;
+        if ($cursor === null) {
+            $this->traceCursors[$port] = ['generation' => $generation, 'sequence' => $latest];
             return;
         }
-        if ($this->traceGeneration !== $generation) {
-            $this->traceGeneration = $generation;
-            $this->traceSequence = 0;
-        }
-        if ($latest <= $this->traceSequence) {
+        $after = $cursor['generation'] === $generation ? $cursor['sequence'] : 0;
+        if ($cursor['generation'] === $generation && $latest <= $after) {
             return;
         }
-        $after = $this->traceSequence;
-        $this->traceSequence = $latest;
+        $this->traceCursors[$port] = ['generation' => $generation, 'sequence' => $latest];
         foreach ($snapshot['events'] as $event) {
             if ((int) $event['seq'] <= $after || strlen($this->output) >= 16384) {
                 continue;
             }
             $control = (int) $event['control'];
-            if (!$this->textMonitor && (($event['tx'] && !$this->traceOptions['tx'])
+            if (!$textMonitor && (($event['tx'] && !$this->traceOptions['tx'])
                 || ($event['nodes'] && !$this->traceOptions['nodes'])
                 || (!$event['ui'] && $this->traceOptions['ui'])
                 || (!$event['information'] && !$event['ui'] && ($control & 0xEF) !== 0x87 && !$this->traceOptions['control']))) {
@@ -2299,18 +2315,35 @@ final class CM_FIDO_Packet_Terminal_Session
             $clock = !empty($this->traceOptions['local_time']) ? wp_date('H:i:s', $timestamp) : gmdate('H:i:s', $timestamp);
             $text = sprintf(
                 "%s %s %d %s>%s %s ctl=%02X%s len=%d",
-                $clock, $event['tx'] ? 'T' : 'R', $this->monitorPort() ?? 1,
+                $clock, $event['tx'] ? 'T' : 'R', $port,
                 $event['from'], $event['to'], $kind, $control,
                 $pid >= 0 ? sprintf(' pid=%02X', $pid) : '', $event['length']
             );
-            if ($this->textMonitor) {
-                $this->printLine($text);
+            if ($textMonitor) {
+                if ($this->ansiDisplay()) {
+                    $color = $this->monitorColor($port);
+                    $this->output .= "\x1b[" . $color . "m";
+                    $this->printLine($text);
+                    $this->output .= "\x1b[0m";
+                } else {
+                    $this->printLine($text);
+                }
                 continue;
             }
             // LinBPQ includes the direction selector inside each monitor record.
             $selector = $event['tx'] ? "\x5B" : "\x11";
             $this->output .= "\xFF\x1B" . $selector . self::cleanOutput($text) . "\r\xFE";
         }
+    }
+
+    private function monitorColor(int $port): string
+    {
+        // Use standard bright ANSI colors first, then the extended palette.
+        static $palette = null;
+        $palette ??= array_merge(range(9, 14), range(16, 255), range(0, 8), [15]);
+        $index = array_search($port, $this->textMonitorPorts, true);
+        $color = $palette[$index];
+        return $color >= 9 && $color <= 14 ? (string) (82 + $color) : '38;5;' . $color;
     }
 
     private function connectRemote(string $argument): void
