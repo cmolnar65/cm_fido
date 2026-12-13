@@ -40,7 +40,7 @@ $wpdb = new class {
     }
     public function get_results(array $query): array
     {
-        $this->selected[] = $query[1][0];
+        $this->selected[] = $query[1][2];
         return [];
     }
 };
@@ -71,7 +71,10 @@ $attempts->setValue($forwarder, array_fill_keys($peers, ['forward' => $now, 'rev
 
 $forwarder->tick($routes, $engine, $peers, $send, [], null, true);
 expect(count($wpdb->batches) === 1 && $wpdb->selected === [], 'two idle partners share one empty lookup');
-expect($wpdb->batches[0][1] === [['K1AAA', 'K1BBB', 'K1AAA', 'K1BBB']], 'batch keys use the card callsigns for both queue tables');
+expect($wpdb->batches[0][1] === [[
+    CM_FIDO_Packet_Bulletins::outgoing_table(), 'K1AAA', 'K1BBB',
+    CM_FIDO_Packet_Bulletins::bulletin_deliveries_table(), 'K1AAA', 'K1BBB',
+]], 'batch keys use the card callsigns for both queue tables');
 
 $wpdb->ready = ['K1BBB'];
 $forwarder->tick($routes, $engine, $peers, $send, [], null, true);

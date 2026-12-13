@@ -3,7 +3,7 @@
  * Plugin Name: Fido Packet
  * Plugin URI:  https://github.com/cmolnar65/cm_fido
  * Description: Connects WordPress to FidoNet-style private mail and echomail.
- * Version:     0.2.2
+ * Version:     0.2.3
  * Requires at least: 6.2
  * Requires PHP: 8.0
  * Author:      Christopher Molnar
@@ -14,7 +14,7 @@
 
 defined('ABSPATH') || exit;
 
-define('CM_FIDO_VERSION', '0.2.2');
+define('CM_FIDO_VERSION', '0.2.3');
 define('CM_FIDO_FILE', __FILE__);
 define('CM_FIDO_DIR', plugin_dir_path(__FILE__));
 define('CM_FIDO_URL', plugin_dir_url(__FILE__));

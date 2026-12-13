@@ -75,7 +75,7 @@ final class FanoutDatabase
     public function prepare(string $sql, ...$args): array { return $args; }
     public function get_results(array $ids, string $format): array
     {
-        return array_map(static fn(array $row): object => (object) $row, $this->deliveries[$ids[0]] ?? []);
+        return array_map(static fn(array $row): object => (object) $row, $this->deliveries[$ids[1]] ?? []);
     }
     public function update(string $table, array $changes, array $where): int
     {
