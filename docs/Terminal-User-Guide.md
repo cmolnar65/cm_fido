@@ -36,24 +36,33 @@ In menu mode, **List messages** opens the ANSI reader for NetMail, Packet Bullet
 
 Inside a message, use Up and Down to scroll one line, Page Up and Page Down to scroll a page, and Space to page down in an ANSI terminal client. Use Left or `P` for the previous message, Right or `N` for the next message, and `H` to toggle stored transport headers. `R` opens the existing reply editor when you have permission. The browser command field accepts these letter shortcuts followed by Enter. Plain profiles and command-only sessions keep their existing mail commands.
 
-### Doors
+## Doors and active games
 
-If the station enables a door, approved Telnet and SSH callers
-can choose **Doors** from the Node menu or enter `DOORS`. In text mode,
-`LIST` or `L` lists games, and entering the game number launches it.
-In ANSI menu mode, use the arrow keys and Enter, or enter `PLAY` followed by
-the game number. Doors appear only for their configured terminal modes. The game uses your selected
-terminal display mode. Fido echoes typing at recognized Usurper prompts,
-including the English character-name and menu-choice prompts. Passwords
-and unrecognized prompts keep input hidden. Quit from inside the game to return to Doors, then
-choose **Return to node** or enter `NODE` or `BACK`. Use `BYE`, `QUIT`, or `Q` at the Doors prompt to log off. The browser terminal currently has no door launcher.
+From the **Node** prompt in Telnet or SSH, enter **`DOORS`** (plural) to open the catalog and see the active games. The spelling `DOOR` is unavailable. In the ANSI Node menu, you can also choose **Doors**.
+
+| At the `DOORS>` prompt | What it does |
+| --- | --- |
+| `LIST` or `L` | Show or refresh the list of active doors. |
+| Game number or `PLAY n` | Launch the game with that number. For example, enter `PLAY 2` to launch game 2. In ANSI mode, you can also highlight a game with the arrow keys and press Enter. |
+| `NODE` or `BACK` | Return to the Node prompt. |
+| `BYE`, `QUIT`, or `Q` | Log off from the Doors menu. |
+
+```text
+Node command: DOORS
+DOORS> LIST
+DOORS> PLAY 1
+```
+
+The catalog shows games enabled by the station for your current ANSI or plain-text display mode. Door access requires an approved Telnet or SSH account. The browser terminal currently has no door launcher. Quit from inside a game to return to the Doors menu.
+
+Fido echoes input at recognized Usurper prompts, including the English character-name and menu-choice prompts. Passwords and unrecognized prompts keep input hidden.
 
 In **Tic-Tac-Toe**, press **1** to play the computer or **2** to wait for
 another caller. During a game, press **1–9** to choose a square, **M** to return
 to the game menu, or **Q** to quit to Doors. ANSI callers get a colored board.
 Plain-text callers use the same numbered squares on an ASCII board.
 
-### Chat display
+## Chat display
 
 ANSI Chat shows the active topic above a scrolling transcript, with colored callsigns and a separate `CHAT>` input line. Incoming messages leave your unfinished line intact. Use `/C` to toggle callsign colors and `/B` to return to the Node menu. The **Plain ASCII** profile uses the original Chat layout.
 
@@ -104,7 +113,7 @@ Use `?` or `HELP` for help in the current menu. In BBS, `AREA -` returns to pack
 | `UNPROTO port [destination[,digipeaters]]` | Send unconnected UI frames on a KISS port where UNPROTO transmission is enabled. |
 | `CONNECT CMS` | Open the configured Winlink CMS gateway from an authenticated Telnet session with a callsign. |
 | `STATUS` | Show whether your terminal account application is pending or approved. |
-| `DOORS` | Open the door catalog on Telnet or SSH when doors are enabled and your account is approved. |
+| `DOORS` | Open the door catalog and show active games. At `DOORS>`, use `LIST` or `L` to refresh. See [Doors and active games](#doors-and-active-games). |
 | `DISPLAY [ASCII\|CP437\|UTF8]` | Show or set your terminal display mode. |
 | `MENU`, `MENU OFF` | Open the ANSI menu or switch to typed commands. |
 | `BBS` | Enter packet personal mail and bulletins. |
