@@ -38,7 +38,9 @@ Inside a message, use Up and Down to scroll one line, Page Up and Page Down to s
 
 ## Doors and active games
 
-From the **Node** prompt in Telnet or SSH, enter **`DOORS`** (plural) to open the catalog and see the active games. The spelling `DOOR` is unavailable. In the ANSI Node menu, you can also choose **Doors**.
+**Without a graphical menu:** At the Node prompt in Telnet or SSH, type `DOORS` (plural) and press Enter. The station displays a numbered list of available games. At the `DOORS>` prompt, type `LIST` or `L` and press Enter to show the list again. Type a game number from that list to play.
+
+Games and their numbers vary by station and by display mode. Use the number in your current list. If you have an ANSI Node menu, you can also choose **Doors**.
 
 | At the `DOORS>` prompt | What it does |
 | --- | --- |
