@@ -435,16 +435,14 @@ final class CM_FIDO_KISS_Port_Settings
                     <input type="hidden" name="action" value="cm_fido_rf_beacon">
                     <input type="hidden" name="beacon_port" value="<?php echo esc_attr((string) $original); ?>">
                     <?php wp_nonce_field('cm_fido_rf_beacon'); ?>
-                    <?php if ($choices): ?>
-                        <label><?php esc_html_e('Beacon type', 'cm-fido'); ?>
-                            <select name="beacon_type" required>
-                                <option value=""><?php esc_html_e('Select a beacon', 'cm-fido'); ?></option>
-                                <?php foreach ($choices as $key => $label): ?>
-                                    <option value="<?php echo esc_attr($key); ?>"><?php echo esc_html($label); ?></option>
-                                <?php endforeach; ?>
-                            </select>
-                        </label>
-                    <?php endif; ?>
+                    <label><?php esc_html_e('Beacon type', 'cm-fido'); ?>
+                        <select name="beacon_type" required <?php disabled(!$choices); ?>>
+                            <option value=""><?php esc_html_e('Select a beacon', 'cm-fido'); ?></option>
+                            <?php foreach (CM_FIDO_RF_Beacon::labels() as $key => $label): ?>
+                                <option value="<?php echo esc_attr($key); ?>" <?php disabled(!isset($choices[$key])); ?>><?php echo esc_html($label); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
                     <button type="submit" class="button" <?php disabled(!$choices); ?>><?php esc_html_e('Send Beacon Now', 'cm-fido'); ?></button>
                     <?php if (!$choices): ?>
                         <p class="description"><?php esc_html_e('Requires a connected transmit-enabled port with an enabled beacon.', 'cm-fido'); ?></p>
