@@ -34,7 +34,7 @@ FidoNet opens in **NetMail**. Use a menu number or move the highlight with Up an
 
 In menu mode, **List messages** opens the ANSI reader for NetMail, Packet Bulletins, Personal Mail, or the selected Echomail area. Use arrows or Page Up/Page Down to select a row, Enter to read it, and Esc to return to the same row. An asterisk marks unread mail. Lists open in All messages mode. Use `U` to switch between All messages and Unread only and enter `L` to refresh the current filter. The list keeps its order and membership while you read. Older rows load as you move down.
 
-Inside a message, use Up and Down to scroll one line, Page Up and Page Down to scroll a page, and Space to page down in an ANSI terminal client. Use Left or `P` for the previous message, Right or `N` for the next message, and `H` to toggle stored transport headers. `R` opens the existing reply editor when you have permission. The browser command field accepts these letter shortcuts followed by Enter. Plain profiles and command-only sessions keep their existing mail commands.
+Inside a message, use Up and Down to scroll one line, Page Up and Page Down to scroll a page, and Space to page down in an ANSI terminal client. Use Left or `P` for the previous message, Right or `N` for the next message, and `H` to toggle stored transport headers. `R` opens the reply editor when you have permission. In a packet bulletin, **R** opens a private reply to the sender. Enter `SR n` from the Packet BBS prompt to post a public follow-up. The browser command field accepts these letter shortcuts followed by Enter. Plain profiles and command-only sessions keep their existing mail commands.
 
 ## Doors and active games
 
@@ -96,7 +96,7 @@ Use `?` or `HELP` for help in the current menu. In BBS, `AREA -` returns to pack
 | --- | --- |
 | `?`, `HELP`, `H` | Show node command help. |
 | `INFO`, `I` | Show the station's information text. |
-| `PORTS [port]`, `P [port]` | List configured ports or show a single port. Port 1 is AX/IP, Port 2 is the terminal service, and configured KISS ports start at 3. |
+| `PORTS [port]`, `P [port]` | List configured ports or show a single port. Port 1 is AX/IP, Port 2 is the terminal service, and configured radio ports start at 3 and can use KISS or BPQtoAGW. |
 | `VERSION`, `V` | Show the installed plugin version. |
 | `USERS`, `U` | Show active authenticated terminal users by callsign and transport. Requires an authenticated packet identity. |
 | `NODES`, `N` | Show known NET/ROM destinations by alias with callsign, quality, and next hop. |
@@ -108,11 +108,11 @@ Use `?` or `HELP` for help in the current menu. In BBS, `AREA -` returns to pack
 | `ROUTES V [1]` | Show the route list with counts of received NODES broadcasts. |
 | `STATS`, `S` | Summarize Port 1 peers, connected links, known nodes, accepted frames, and transmitted information frames. |
 | `MHEARD port [pattern]`, `MH port [pattern]`, `M port [pattern]` | Show time elapsed since a station was last heard, as days, hours, minutes, and seconds. |
-| `MHU port [pattern]` | Show the last-heard time in UTC. Both heard commands require a port with MHEARD enabled and accept `*` and `?`. Port 1 tracks heard packet stations. Port 2 tracks authenticated terminal callsigns and transports. KISS ports show recent stations from their persistent per-port logs. |
-| `MON port` | Over Telnet, SSH, or the web terminal, show live frame headers on Port 1 or an enabled KISS port. Shows UTC, direction, callsigns, frame type, control byte, PID when present, and length. The feed pauses in BBS, FIDO, or a remote connection. |
+| `MHU port [pattern]` | Show the last-heard time in UTC. Both heard commands require a port with MHEARD enabled and accept `*` and `?`. Port 1 tracks heard packet stations. Port 2 tracks authenticated terminal callsigns and transports. Radio ports show recent stations from their persistent per-port logs. |
+| `MON port` | Over Telnet, SSH, or the web terminal, show live frame headers on Port 1 or an enabled radio port. Shows UTC, direction, callsigns, frame type, control byte, PID when present, and length. The feed pauses in BBS, FIDO, or a remote connection. |
 | `MON OFF`, `MON 0` | Stop the text monitor. |
-| `CONNECT [port] callsign-or-alias` | With no port, use Port 1 and its callsign or alias lookup. Specify an enabled transmit-capable KISS port and an exact callsign for a direct AX.25 connection. `C`, `CON`, and `NC` use the same handler. Use `/DISCONNECT` to cancel or return. |
-| `UNPROTO port [destination[,digipeaters]]` | Send unconnected UI frames on a KISS port where UNPROTO transmission is enabled. |
+| `CONNECT [port] callsign-or-alias` | With no port, use Port 1 and its callsign or alias lookup. Specify an enabled transmit-capable radio port and an exact callsign for a direct AX.25 connection. `C`, `CON`, and `NC` use the same handler. Use `/DISCONNECT` to cancel or return. |
+| `UNPROTO port [destination[,digipeaters]]` | Send unconnected UI frames on a radio port where UNPROTO transmission is enabled. |
 | `CONNECT CMS` | Open the configured Winlink CMS gateway from an authenticated Telnet session with a callsign. |
 | `STATUS` | Show whether your terminal account application is pending or approved. |
 | `DOORS` | Open the door catalog and show active games. At `DOORS>`, use `LIST` or `L` to refresh. See [Doors and active games](#doors-and-active-games). |
@@ -127,7 +127,9 @@ For Winlink over AX.25, use the station’s configured RMS application callsign 
 
 An approved linked WordPress packet profile is required for `NODES`, `LINKS`, `ROUTES`, `STATS`, `MHEARD`, `MHU`, `MON`, and `CONNECT`. The link and route displays depend on the current Port 1 status. The text monitor shows frame headers and lengths. Mail and terminal payloads are excluded.
 
-## KISS radio ports
+## Radio ports (KISS and BPQtoAGW)
+
+KISS and BPQtoAGW (AGWPE TCP) use the same terminal commands and logical port numbers. The sysop selects the driver on the port card under **CM-FidoPacket → Packet Mail → Radio Ports**.
 
 For a configured Port 4, use `PORTS 4` for modem status, `MHEARD 4` for elapsed heard times, or `MHU 4 KO4*` to filter the recent log and show UTC timestamps. On Telnet or SSH, use `MON 4` to watch the frame headers and `MON OFF` to stop.
 
@@ -181,8 +183,9 @@ Enter `BBS` from the node prompt. A new session starts in personal mail. Packet 
 | `S` | Start a personal message or a bulletin according to the current selection. The personal form accepts the same optional address as `SP`. The bulletin form accepts the same optional route as `SB`. |
 | `SP [CALL[@ROUTE]]` | Compose packet personal mail. If no address is supplied, the terminal prompts for one. Supply a base callsign for new personal mail. |
 | `SB [@ROUTE]` | Compose a bulletin in the selected area. |
-| `SR n [@ROUTE]`, `SRP n [@ROUTE]` | Post a quoted follow-up in the selected bulletin area, or reply to Personal Mail. Use `/NOQUOTE` to remove the bulletin quote. |
-| `REPLY n [@ROUTE]` | Reply privately to a bulletin’s sender. In the ANSI bulletin reader, press **R**. Requires Permit Email. |
+| `SR n [@ROUTE]` | In a bulletin area, open a quoted public follow-up to bulletin `n`. In the Personal Mail inbox, reply to a personal message. |
+| `SRP n [@ROUTE]` | Reply to Personal Mail from any Packet BBS area. |
+| `REPLY n [@ROUTE]` | Reply privately to a bulletin’s sender. In the ANSI bulletin reader, press **R**. Requires **Permit Email**. |
 | `WP name`, `WP callsign` | Search White Pages by full or partial name or callsign. Shows up to 50 numbered matches with callsign, name, and Home BBS. |
 | `SWP line` | Start a packet personal-mail draft to a result from your latest `WP` search. The callsign and Home BBS are filled in. Requires **Permit Email**. |
 | `K n` / `KM` | Hide one message or all read messages from your own Packet Personal Mail inbox. Select `AREA -` first. |
@@ -195,6 +198,8 @@ Enter `BBS` from the node prompt. A new session starts in personal mail. Packet 
 | `X` | Toggle expert mode for this session. |
 | `NODE` | Return to the node prompt. |
 | `B`, `BYE`, `QUIT` | Log off. |
+
+For a public follow-up, select the area with `AREA tag`, then enter `SR n`. The terminal displays the original bulletin as a quote. Type your response and use `/EX` or Ctrl-Z to post it, with the quote below your reply. Include an explicit route such as `SR n @WW` to set the follow-up’s distribution. For a private reply from a bulletin, use `REPLY n` or ANSI **R**. The terminal adds the original bulletin below your response at send time. Enter `/NOQUOTE` on its own line to remove the quote from either draft while keeping your response. Enter `/ABORT` to discard the draft.
 
 Sending personal mail requires **Permit Email**. Posting bulletins requires **Allow Sending Bulls**, an enabled area, and bulletin posting enabled in Packet Mail settings. Terminal-native BBS accounts use `SP SYSOP` for local correspondence and `LP` and `RP n` to read replies.
 
@@ -235,6 +240,7 @@ Use an approved linked WordPress packet profile with the `manage_options` capabi
 
 | Menu | Command | What it does |
 | --- | --- | --- |
+| Node, BBS, FIDO | `SYSOP WORKERS` | Show service and timer states, PIDs, last starts, automatic restarts, trigger times, host uptime, and disk space. In ANSI mode, choose **Sysop → Worker status**. |
 | BBS | `FWD HELP` | Show live forwarding controls. `FWD` lists partners and `FWD call` shows one partner’s settings. |
 | BBS | `EU callsign [+FLAG -FLAG]`, `EDITUSER callsign [+FLAG -FLAG]` | View or edit supported flags for an approved linked packet user. For example, `EU N0ABC +EMAIL -HOLD`. The `SYSOP` flag is a packet profile flag. Terminal sysop access uses the linked WordPress account’s capability. |
 | FIDO | `QUEUE`, `QUEUE MORE` | Show queued or undelivered netmail by ID, destination, status, age, and last error when available. Use `QUEUE MORE` for the next page. The view provides delivery metadata. |
@@ -284,7 +290,7 @@ Archive filenames are resolved within the sysop exchange directory, which defaul
 
 ### Node maintenance
 
-Enter `SYSOP` from the Node prompt for syntax. Use `SYSOP WORKERS` for service and timer status, restart counts, uptime, and disk space. In ANSI menus, open **Sysop → Worker status**. On the host, run `scripts/fido-worker-status.sh` for the same checks. Use `SYSOP STATUS` to see whether a Port 1 action is pending or to view its latest result.
+Enter `SYSOP` from the Node prompt for syntax. Use `SYSOP STATUS` to see whether a Port 1 action is pending or to view its latest result. On the host, run [`scripts/fido-worker-status.sh`](../scripts/fido-worker-status.sh) to check systemd units, timer schedules, uptime, and disk space.
 
 At the node prompt, an authorized sysop can enter `RESTART AXIP` to restart Port 1 and reload saved MAPs. See the [installation guide](INSTALL.md#restart-the-axip-worker-from-the-terminal).
 
@@ -302,7 +308,7 @@ At the node prompt, an authorized sysop can enter `RESTART AXIP` to restart Port
 | `QUALITY 1 0-255` | Set the Port 1 default NET/ROM quality. Explicit neighbor quality overrides still apply. Zero disables NODES broadcasts and polls. |
 | `FRACK 1 100-60000` / `RETRIES 1 0-20` | Change Port 1 AX.25 retry timing in milliseconds and the retry count. |
 
-These commands change running Port 1 state and reset on worker restart. A stopped port or MAP interrupts its active sessions. Saved WordPress settings still apply at startup. Port 2 and KISS port settings are managed separately. BBS and Node maintenance help is shown only to sysops.
+These commands change running Port 1 state and reset on worker restart. A stopped port or MAP interrupts its active sessions. Saved WordPress settings still apply at startup. Port 2 and radio port settings are managed separately. BBS and Node maintenance help is shown only to sysops.
 
 ### NTS traffic
 
