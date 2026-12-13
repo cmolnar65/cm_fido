@@ -95,7 +95,7 @@ expect(count($mailFrames) > 1 && array_merge(...$decoded) === ['KO4YAW-1', 'K0AB
 require_once dirname(__DIR__) . '/worker/class-cm-fido-kiss-tcp.php';
 $kiss = new CM_FIDO_KISS_TCP('localhost', 8001, [0 => ['listen_only' => 1], 1 => ['listen_only' => 0]]);
 expect(!$kiss->sendFrame(1, $mailFrames[0]), 'a disconnected KISS modem cannot queue a Mail For frame');
-$kissState = new ReflectionProperty(CM_FIDO_KISS_TCP::class, 'state');
+$kissState = new ReflectionProperty(CM_FIDO_Radio_TCP::class, 'state');
 if (PHP_VERSION_ID < 80100) {
     $kissState->setAccessible(true);
 }

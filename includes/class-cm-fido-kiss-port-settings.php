@@ -5,7 +5,7 @@ defined('ABSPATH') || exit;
 
 require_once __DIR__ . '/class-cm-fido-kiss-port-status.php';
 
-/** Persistent configuration for KISS-over-TCP logical ports. */
+/** Persistent configuration for TCP radio ports. */
 final class CM_FIDO_KISS_Port_Settings
 {
     public const OPTION_NAME = 'cm_fido_kiss_ports';
@@ -47,8 +47,8 @@ final class CM_FIDO_KISS_Port_Settings
     {
         return [
             'portnum' => ['PORTNUM', 3, 255, 3, 1, __('Unique logical packet port. Ports 1 and 2 are reserved.', 'cm-fido')],
-            'tcpport' => ['TCPPORT', 1, 65535, 8001, 1, __('Dire Wolf KISSPORT listener.', 'cm-fido')],
-            'channel' => ['CHANNEL', 0, 15, 0, 1, __('KISS wire channel. A=0, B=1, C=2. Use 0 with a Dire Wolf single-channel listener.', 'cm-fido')],
+            'tcpport' => ['TCPPORT', 1, 65535, 8001, 1, __('TCP listener for the selected driver.', 'cm-fido')],
+            'channel' => ['CHANNEL', 0, 15, 0, 1, __('Zero-based channel on the selected listener. KISS A=0, B=1, C=2. For AGWPE, use the radio port index.', 'cm-fido')],
             'paclen' => ['PACLEN', 1, 255, 80, 1, __('AX.25 information payload size in bytes.', 'cm-fido')],
             'maxframe' => ['MAXFRAME', 1, 7, 6, 1, __('Outstanding I-frames in a modulo-8 link.', 'cm-fido')],
             'frack' => ['FRACK', 1, 6553500, 10000, 1, __('AX.25 acknowledgment timeout in milliseconds.', 'cm-fido')],
@@ -59,7 +59,7 @@ final class CM_FIDO_KISS_Port_Settings
             'slottime' => ['SLOTTIME', 0, 2550, 100, 10, __('Channel access slot interval in milliseconds.', 'cm-fido')],
             'persist' => ['PERSIST', 0, 255, 64, 1, __('Radio channel access persistence byte.', 'cm-fido')],
             'quality' => ['QUALITY', 0, 255, 0, 1, __('Reserved for NET/ROM support. Zero disables NET/ROM on this port.', 'cm-fido')],
-            'digiport' => ['DIGIPORT', 0, 255, 0, 1, __('Zero uses the receiving KISS port. Otherwise select another enabled transmit-capable KISS port.', 'cm-fido')],
+            'digiport' => ['DIGIPORT', 0, 255, 0, 1, __('Zero uses the receiving radio port. Otherwise select another enabled transmit-capable radio port.', 'cm-fido')],
         ];
     }
 
@@ -96,7 +96,11 @@ final class CM_FIDO_KISS_Port_Settings
     /** @return array|WP_Error */
     private static function sanitize(array $input)
     {
-        $port = ['mheard' => 1];
+        $driver = $input['driver'] ?? 'kiss';
+        if (!in_array($driver, ['kiss', 'agw'], true)) {
+            return new WP_Error('bad_driver', __('Select a supported radio port driver.', 'cm-fido'));
+        }
+        $port = ['mheard' => 1, 'driver' => $driver];
         foreach (self::numberFields() as $key => [$label, $min, $max, $default, $step]) {
             $value = self::integer($input[$key] ?? null, $min, $max);
             if ($value === null || $value % $step !== 0) {
@@ -122,7 +126,7 @@ final class CM_FIDO_KISS_Port_Settings
         $digiflag = self::text($input, 'digiflag');
         if (!in_array($digiflag, ['0', '1', '-1'], true) || $port['digiport'] === 2 || $port['digiport'] === $port['portnum']
             || ($port['enable_digipeating'] && $port['digiport'] === 1)) {
-            return new WP_Error('bad_digipeat', __('Use a valid digipeating mode and DIGIPORT 0 for this port or another KISS port.', 'cm-fido'));
+            return new WP_Error('bad_digipeat', __('Use a valid digipeating mode and DIGIPORT 0 for this port or another radio port.', 'cm-fido'));
         }
         $port['digiflag'] = (int) $digiflag;
 
@@ -148,7 +152,7 @@ final class CM_FIDO_KISS_Port_Settings
     {
         $system = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
         if (!current_user_can('manage_options') || empty($system['enable_packet_mail'])) {
-            wp_die(esc_html__('You do not have permission to configure KISS ports.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('You do not have permission to configure radio ports.', 'cm-fido'), '', ['response' => 403]);
         }
         check_admin_referer(self::ACTION);
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The existing port must pass the bounded integer validator.
@@ -156,7 +160,7 @@ final class CM_FIDO_KISS_Port_Settings
         $ports = self::ports();
         $previous = $ports;
         if ($original === null || ($original !== 0 && !isset($ports[$original]))) {
-            self::redirect(__('This KISS port is no longer available. Reload the settings and try again.', 'cm-fido'));
+            self::redirect(__('This radio port is no longer available. Reload the settings and try again.', 'cm-fido'));
         }
         if (isset($_POST['remove_kiss_port']) && $original !== 0) {
             unset($ports[$original]);
@@ -173,15 +177,16 @@ final class CM_FIDO_KISS_Port_Settings
                 self::redirect(__('That logical port number is already in use.', 'cm-fido'));
             }
             foreach ($ports as $existing) {
-                if ($existing['host'] === $port['host'] && $existing['tcpport'] === $port['tcpport'] && $existing['channel'] === $port['channel']) {
-                    self::redirect(__('That hostname, TCP port, and KISS channel already belong to another logical port.', 'cm-fido'));
+                if (($existing['driver'] ?? 'kiss') === $port['driver'] && $existing['host'] === $port['host']
+                    && $existing['tcpport'] === $port['tcpport'] && $existing['channel'] === $port['channel']) {
+                    self::redirect(__('That hostname, TCP port, and channel for this driver already belong to another logical port.', 'cm-fido'));
                 }
             }
             $ports[$number] = $port;
         }
         ksort($ports, SORT_NUMERIC);
         if ($ports !== $previous && !update_option(self::OPTION_NAME, $ports, false)) {
-            self::redirect(__('The KISS port settings could not be saved.', 'cm-fido'));
+            self::redirect(__('The Radio port settings could not be saved.', 'cm-fido'));
         }
         self::redirect();
     }
@@ -202,14 +207,20 @@ final class CM_FIDO_KISS_Port_Settings
         }
         $ports = self::ports();
         ?>
+        <style>
+            #cm-fido-kiss-ports form:has(.cm-fido-radio-driver option[value="agw"]:checked) .cm-fido-kiss-modem-settings,
+            #cm-fido-kiss-ports form:has(.cm-fido-radio-driver option[value="kiss"]:checked) .cm-fido-agw-help {
+                display: none;
+            }
+        </style>
         <section id="cm-fido-kiss-ports">
-            <h2><?php esc_html_e('KISS Ports', 'cm-fido'); ?></h2>
+            <h2><?php esc_html_e('Radio Ports', 'cm-fido'); ?></h2>
             <?php if (is_array($notice)): ?>
                 <div class="notice inline <?php echo $notice['error'] === '' ? 'notice-success' : 'notice-error'; ?>">
-                    <p><?php echo esc_html($notice['error'] !== '' ? $notice['error'] : __('KISS port settings saved.', 'cm-fido')); ?></p>
+                    <p><?php echo esc_html($notice['error'] !== '' ? $notice['error'] : __('Radio port settings saved.', 'cm-fido')); ?></p>
                 </div>
             <?php endif; ?>
-            <p><?php esc_html_e('Configure each remote Dire Wolf TCP KISS channel as a logical Port 3 or higher. The KISS receive worker loads saved cards when it starts.', 'cm-fido'); ?></p>
+            <p><?php esc_html_e('Configure each KISS or BPQtoAGW channel as a logical Port 3 or higher. The cm-fido-kiss worker loads saved cards when it starts.', 'cm-fido'); ?></p>
             <?php
             $status = self::liveStatus();
             foreach ($ports as $port) {
@@ -230,8 +241,10 @@ final class CM_FIDO_KISS_Port_Settings
     {
         $original = $new ? 0 : (int) $port['portnum'];
         $prefix = 'cm-fido-kiss-' . $original . '-';
-        /* translators: KISS port number. */
-        $heading = $new ? __('Add KISS port', 'cm-fido') : sprintf(__('Port %d: TCP KISS', 'cm-fido'), $original);
+        $driver = $port['driver'] ?? 'kiss';
+        $driverName = $driver === 'agw' ? __('BPQtoAGW', 'cm-fido') : __('TCP KISS', 'cm-fido');
+        /* translators: 1: logical port number. 2: radio port driver. */
+        $heading = $new ? __('Add radio port', 'cm-fido') : sprintf(__('Port %1$d: %2$s', 'cm-fido'), $original, $driverName);
         if (!$new && $port['id'] !== '') {
             $heading .= ' — ' . $port['id'];
         }
@@ -242,16 +255,22 @@ final class CM_FIDO_KISS_Port_Settings
                 <input type="hidden" name="action" value="<?php echo esc_attr(self::ACTION); ?>">
                 <input type="hidden" name="original_port" value="<?php echo esc_attr((string) $original); ?>">
                 <?php wp_nonce_field(self::ACTION); ?>
-                <p><label><input type="checkbox" name="kiss_port[enabled]" value="1" <?php checked(!empty($port['enabled'])); ?>> <?php esc_html_e('Enable this KISS port', 'cm-fido'); ?></label></p>
+                <p><label><input type="checkbox" name="kiss_port[enabled]" value="1" <?php checked(!empty($port['enabled'])); ?>> <?php esc_html_e('Enable this radio port', 'cm-fido'); ?></label></p>
 
                 <p><label><input type="checkbox" name="kiss_port[listen_only]" value="1" <?php checked(!empty($port['listen_only'])); ?>> <?php esc_html_e('Listen only', 'cm-fido'); ?></label></p>
-                <p class="description"><?php esc_html_e('Receive and log AX.25 traffic while suppressing outbound frames and modem settings on this KISS channel.', 'cm-fido'); ?></p>
+                <p class="description"><?php esc_html_e('Receive and log AX.25 traffic while suppressing outbound radio frames and modem commands on this channel.', 'cm-fido'); ?></p>
 
                 <h3><?php esc_html_e('Connection', 'cm-fido'); ?></h3>
+                <p><label for="<?php echo esc_attr($prefix . 'driver'); ?>"><?php esc_html_e('Driver', 'cm-fido'); ?></label>
+                    <select class="cm-fido-radio-driver" id="<?php echo esc_attr($prefix . 'driver'); ?>" name="kiss_port[driver]">
+                        <option value="kiss" <?php selected($driver, 'kiss'); ?>><?php esc_html_e('KISS', 'cm-fido'); ?></option>
+                        <option value="agw" <?php selected($driver, 'agw'); ?>><?php esc_html_e('BPQtoAGW (AGWPE TCP)', 'cm-fido'); ?></option>
+                    </select></p>
+                <p class="description cm-fido-agw-help"><?php esc_html_e('Enter the AGWPE TCP listener and configure modem timing on the AGWPE server.', 'cm-fido'); ?></p>
                 <?php self::renderNumber($prefix, 'portnum', $port); ?>
                 <p><label for="<?php echo esc_attr($prefix . 'id'); ?>"><?php esc_html_e('Port label (ID)', 'cm-fido'); ?></label>
                     <input type="text" class="regular-text" id="<?php echo esc_attr($prefix . 'id'); ?>" name="kiss_port[id]" value="<?php echo esc_attr($port['id'] ?? ''); ?>" maxlength="80"></p>
-                <p><label for="<?php echo esc_attr($prefix . 'host'); ?>"><?php esc_html_e('Dire Wolf hostname or IP address', 'cm-fido'); ?></label>
+                <p><label for="<?php echo esc_attr($prefix . 'host'); ?>"><?php esc_html_e('Modem hostname or IP address', 'cm-fido'); ?></label>
                     <input type="text" class="regular-text" id="<?php echo esc_attr($prefix . 'host'); ?>" name="kiss_port[host]" value="<?php echo esc_attr($port['host'] ?? ''); ?>" maxlength="253" required></p>
                 <?php
                 self::renderNumber($prefix, 'tcpport', $port);
@@ -260,19 +279,21 @@ final class CM_FIDO_KISS_Port_Settings
                 <?php if (!$new) {
                     self::renderStatus($port, $status);
                 } ?>
-                <p><strong><?php esc_html_e('MHEARD', 'cm-fido'); ?></strong> <?php esc_html_e('Persistent heard logging is required for every KISS port.', 'cm-fido'); ?></p>
+                <p><strong><?php esc_html_e('MHEARD', 'cm-fido'); ?></strong> <?php esc_html_e('Persistent heard logging is enabled for every radio port.', 'cm-fido'); ?></p>
 
                 <h3><?php esc_html_e('AX.25 link and timing', 'cm-fido'); ?></h3>
                 <?php foreach (['paclen', 'maxframe', 'frack', 'resptime', 'retries'] as $key) {
                     self::renderNumber($prefix, $key, $port);
                 } ?>
 
-                <h3><?php esc_html_e('Modem transmit settings', 'cm-fido'); ?></h3>
-                <p><label><input type="checkbox" name="kiss_port[apply_kiss_settings]" value="1" <?php checked(!empty($port['apply_kiss_settings'])); ?>> <?php esc_html_e('Apply these KISS parameters on each connection. Leave unchecked to use Dire Wolf settings.', 'cm-fido'); ?></label></p>
-                <?php foreach (['txdelay', 'txtail', 'slottime', 'persist'] as $key) {
-                    self::renderNumber($prefix, $key, $port);
-                } ?>
-                <p><label><input type="checkbox" name="kiss_port[fulldup]" value="1" <?php checked(!empty($port['fulldup'])); ?>> <?php esc_html_e('Full duplex (FULLDUP)', 'cm-fido'); ?></label></p>
+                <div class="cm-fido-kiss-modem-settings">
+                    <h3><?php esc_html_e('Modem transmit settings', 'cm-fido'); ?></h3>
+                    <p><label><input type="checkbox" name="kiss_port[apply_kiss_settings]" value="1" <?php checked(!empty($port['apply_kiss_settings'])); ?>> <?php esc_html_e('Apply these KISS parameters on each connection. Leave unchecked to use Dire Wolf settings.', 'cm-fido'); ?></label></p>
+                    <?php foreach (['txdelay', 'txtail', 'slottime', 'persist'] as $key) {
+                        self::renderNumber($prefix, $key, $port);
+                    } ?>
+                    <p><label><input type="checkbox" name="kiss_port[fulldup]" value="1" <?php checked(!empty($port['fulldup'])); ?>> <?php esc_html_e('Full duplex (FULLDUP)', 'cm-fido'); ?></label></p>
+                </div>
 
                 <h3><?php esc_html_e('RF features', 'cm-fido'); ?></h3>
                 <?php self::renderNumber($prefix, 'quality', $port); ?>
@@ -302,7 +323,8 @@ final class CM_FIDO_KISS_Port_Settings
 
     private static function renderStatus(array $port, array $status): void
     {
-        if ($status !== [] && (($status['host'] ?? '') !== $port['host']
+        if ($status !== [] && (($status['driver'] ?? 'kiss') !== ($port['driver'] ?? 'kiss')
+            || ($status['host'] ?? '') !== $port['host']
             || ($status['tcpport'] ?? null) !== $port['tcpport'] || ($status['channel'] ?? null) !== $port['channel']
             || ($status['listen_only'] ?? null) !== !empty($port['listen_only']) || empty($port['enabled']))) {
             echo '<p>' . esc_html__('The worker is still using an earlier configuration for this port. Restart the KISS worker.', 'cm-fido') . '</p>';

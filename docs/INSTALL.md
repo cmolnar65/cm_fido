@@ -265,7 +265,7 @@ Save the settings in WordPress first. Restart only the installed services that u
 | **General Settings** — scheduled poll interval, outbound netmail routes, nodelist updates, recipient mappings, or BBS home page | No listener restart for these settings alone. WordPress uses them during requests or scheduled work. If the same save also changes inbound peer credentials, restart BinkP as above. |
 | **Packet Mail** — Port 1 listener ports, MAPs, NET/ROM or INP3 options, AX.25 timers, or raw-IP settings | `cm-fido-axip`. If you also change a port name or heard setting displayed by the terminals, restart `cm-fido-telnet` as well. |
 | **Packet Mail** — shared station callsign, alias, welcome or information text, port labels, or MHEARD on either port | Both `cm-fido-axip` and `cm-fido-telnet` if installed. They each load settings for their terminal entry points. |
-| **Packet Mail** — KISS port cards, including Listen only and modem parameter settings | Restart `cm-fido-kiss` after saving. |
+| **Packet Mail** — radio port cards, including Listen only and modem parameter settings | Restart `cm-fido-kiss` after saving. |
 | **Packet Mail** — Port 2 **TCPPORT** and **FBBPORT** | The running Telnet worker checks for changes every 10 seconds. It keeps existing listeners if a new bind fails. |
 | **Terminal Settings** | The worker picks up changes on the same schedule. Reconnect for splash screen, colors, heard tracking, and other per-session settings. |
 | **Packet Mail** — Packet Chat enabled or direct BBS or Chat destination callsigns | Restart `cm-fido-axip` and `cm-fido-telnet` where installed. Reconnect existing SSH terminal sessions. WordPress applies the chat setting on the next request. |
@@ -477,7 +477,7 @@ The site operator verified that messages sent in both directions between the Wor
 
 ## 7. Configure KISS ports
 
-In **CM-FidoPacket → Packet Mail → KISS Ports**, add one card per logical port. Ports **1** and **2** are reserved. Choose any unused number from **3** through **255**. Gaps are allowed.
+In **CM-FidoPacket → Packet Mail → Radio Ports**, add one card per logical port. Ports **1** and **2** are reserved. Choose any unused number from **3** through **255**. Gaps are allowed.
 
 For the HF example, choose logical **Port 4**, enter a label and the Dire Wolf hostname, and set **TCPPORT** to `8100`. Use **CHANNEL** `2` for LinBPQ `CHANNEL=C` on an all-channel KISS listener. If that Dire Wolf TCP listener exposes only one radio channel and remaps it to wire channel zero, use **CHANNEL** `0`. Cards can share a hostname and TCP port when their wire channels differ.
 
@@ -485,9 +485,25 @@ Set the AX.25 link timers and window per port. **FRACK** and **RESPTIME** are in
 
 **Listen only** receives and logs frames on that logical port and suppresses all writes for its KISS channel, including parameter commands. Another enabled channel on the same TCP endpoint can still use its own settings. Listen only controls this worker. Other applications connected to Dire Wolf are configured separately.
 
+### Use a BPQtoAGW listener
+
+On the same radio port card, select **BPQtoAGW (AGWPE TCP)** under **Driver**.
+Enter the modem server hostname, the TCP port of its AGWPE listener, and the
+zero-based AGW radio port under **CHANNEL**. For example, use **TCPPORT**
+`8000` if the server's AGWPE listener is configured there, and **CHANNEL** `0`
+for its first radio port. Check the AGW channel independently of the KISS
+channel. Use a listener that accepts connections without AGW sign-on.
+
+Set modem transmit timing and channel access on the AGWPE server. The AX.25
+timers and window, MHEARD, and **Listen only** work on the existing logical port.
+In listen-only mode the worker subscribes to incoming raw frames and suppresses
+outbound radio frames. KISS and BPQtoAGW cards can run in the same
+`cm-fido-kiss.service`. Restart that service after saving the card and check
+the card's connection status and fresh MHEARD traffic.
+
 ### Install the TCP KISS receive worker
 
-The service uses the existing KISS cards, makes outbound TCP connections to Dire Wolf, and uses no inbound listener. Use a private network or VPN for a remote modem. Hostname lookups use the Linux system resolver through `/usr/bin/getent` and PHP `proc_open`. The worker resolves a hostname at startup and before each reconnect cycle. A healthy connection stays on its current address. The system resolver's DNS cache still applies.
+The service uses the saved radio port cards, makes outbound TCP connections to KISS or AGWPE servers, and uses no inbound listener. Use a private network or VPN for a remote modem. Hostname lookups use the Linux system resolver through `/usr/bin/getent` and PHP `proc_open`. The worker resolves a hostname at startup and before each reconnect cycle. A healthy connection stays on its current address. The system resolver's DNS cache still applies.
 
 From the installed plugin directory, copy the unit and set the service's WordPress path, site hostname, worker path, and service account.
 

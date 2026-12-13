@@ -12,6 +12,7 @@ require_once __DIR__ . '/class-cm-fido-aprs-messenger.php';
 require_once __DIR__ . '/class-cm-fido-aprs-mail-notice.php';
 require_once __DIR__ . '/class-cm-fido-aprs-igate.php';
 require_once __DIR__ . '/class-cm-fido-kiss-tcp.php';
+require_once __DIR__ . '/class-cm-fido-agw-tcp.php';
 require_once __DIR__ . '/class-cm-fido-kiss-ui.php';
 require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
 require_once __DIR__ . '/class-cm-fido-ax25-terminal-bridge.php';
@@ -157,16 +158,21 @@ function cm_fido_kiss_run(array $options): void
             continue;
         }
         $number = $port['portnum'];
-        $endpoint = $port['host'] . '/' . $port['tcpport'];
+        $port['driver'] = $port['driver'] ?? 'kiss';
+        if (!in_array($port['driver'], ['kiss', 'agw'], true)) {
+            throw new RuntimeException('Unsupported driver for radio port ' . $number . '.');
+        }
+        $endpoint = $port['driver'] . '/' . $port['host'] . '/' . $port['tcpport'];
         $channel = $port['channel'];
         if (isset($groups[$endpoint][$channel])) {
-            throw new RuntimeException('Duplicate KISS endpoint and channel in stored configuration.');
+            throw new RuntimeException('Duplicate radio driver, endpoint, and channel in stored configuration.');
         }
         $groups[$endpoint][$channel] = $port;
         $monitors[$number] = new CM_FIDO_AXIP_Monitor(CM_FIDO_KISS_Port_Status::monitorPath($number, $directory));
         $ports[$number] = [
             'port' => $number,
             'id' => $port['id'],
+            'driver' => $port['driver'],
             'channel' => $channel,
             'listen_only' => !empty($port['listen_only']),
             'received_frames' => 0,
@@ -180,7 +186,9 @@ function cm_fido_kiss_run(array $options): void
     $groupStatus = [];
     foreach ($groups as $endpoint => $channels) {
         $first = reset($channels);
-        $connections[$endpoint] = new CM_FIDO_KISS_TCP($first['host'], $first['tcpport'], $channels);
+        $connections[$endpoint] = $first['driver'] === 'agw'
+            ? new CM_FIDO_AGW_TCP($first['host'], $first['tcpport'], $channels)
+            : new CM_FIDO_KISS_TCP($first['host'], $first['tcpport'], $channels);
     }
 
     $packet = (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
@@ -392,7 +400,7 @@ function cm_fido_kiss_run(array $options): void
                         }
                     }
                 }
-                $status = $connection->status($now);
+                $status = ['driver' => reset($groups[$endpoint])['driver']] + $connection->status($now);
                 $previous = $groupStatus[$endpoint] ?? [];
                 if (($previous['connection_state'] ?? null) !== $status['connection_state']
                     || ($previous['last_error'] ?? null) !== $status['last_error']) {
