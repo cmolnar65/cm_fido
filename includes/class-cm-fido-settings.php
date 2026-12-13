@@ -97,6 +97,17 @@ final class CM_FIDO_Settings
             'manage_options',
             self::PAGE_SLUG
         );
+        add_submenu_page(
+            self::PAGE_SLUG,
+            __('Worker Status', 'cm-fido'),
+            __('Worker Status', 'cm-fido'),
+            'manage_options',
+            'cm-fido-worker-status',
+            static function (): void {
+                require_once __DIR__ . '/class-cm-fido-worker-status.php';
+                CM_FIDO_Worker_Status::render();
+            }
+        );
     }
 
     public static function admin_page_hook(): string

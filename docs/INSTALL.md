@@ -255,6 +255,15 @@ a failure status so `Restart=on-failure` can retry after a temporary database
 outage. Intentional exits after a successful WordPress load keep their
 existing status.
 
+### Check worker and host status
+
+Open **CM-FidoPacket → Worker Status** to see local Fido service states,
+automatic restarts, process start times, timer triggers, system uptime, and
+filesystem capacity. Times use the WordPress site time zone. The screen
+uses read-only systemd queries without sudo. It can show host information
+even if the system bus or PHP process execution is unavailable to WordPress.
+Timer scheduling details require systemd's JSON timer listing.
+
 ## 5. Restart services after configuration changes
 
 Save the settings in WordPress first. Restart only the installed services that use the changed settings.

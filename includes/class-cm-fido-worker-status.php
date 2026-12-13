@@ -1,0 +1,195 @@
+<?php
+
+defined('ABSPATH') || exit;
+
+/** Read-only status for the local Fido systemd units and host. */
+final class CM_FIDO_Worker_Status
+{
+    private const PROPERTIES = [
+        'Id', 'UnitFileState', 'ActiveState', 'SubState', 'Result', 'MainPID',
+        'ExecMainStartTimestamp', 'NRestarts', 'Unit',
+    ];
+
+    public static function render(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to view worker status.', 'cm-fido'), '', ['response' => 403]);
+        }
+
+        echo '<div class="wrap"><h1>' . esc_html__('Worker Status', 'cm-fido') . '</h1>';
+        self::render_host();
+        $units = self::units();
+        if ($units === null) {
+            echo '<p>' . esc_html__('Local systemd status is unavailable to WordPress.', 'cm-fido') . '</p></div>';
+            return;
+        }
+
+        $services = $timers = [];
+        $timer_details = self::timer_details();
+        foreach ($units as $unit) {
+            $state = [$unit['UnitFileState'] ?? '', $unit['ActiveState'] ?? '', $unit['SubState'] ?? ''];
+            if (str_ends_with($unit['Id'], '.timer')) {
+                $schedule = $timer_details[$unit['Id']] ?? [];
+                $timers[] = array_merge([$unit['Id']], $state, [
+                    $schedule['activates'] ?? $unit['Unit'] ?? '',
+                    self::timer_date($schedule['last'] ?? null),
+                    self::timer_date($schedule['next'] ?? null),
+                ]);
+            } else {
+                $services[] = array_merge([$unit['Id']], $state, [
+                    $unit['Result'] ?? '', $unit['MainPID'] ?? '', self::date($unit['ExecMainStartTimestamp'] ?? ''),
+                    $unit['NRestarts'] ?? '',
+                ]);
+            }
+        }
+
+        $state_headers = [__('Unit file state', 'cm-fido'), __('State', 'cm-fido'), __('Substate', 'cm-fido')];
+        echo '<h2>' . esc_html__('Services', 'cm-fido') . '</h2><p>'
+            . esc_html__('The restart count covers automatic restarts managed by systemd. A oneshot service can be inactive between timer runs.', 'cm-fido')
+            . '</p>';
+        self::table(array_merge([__('Service', 'cm-fido')], $state_headers, [
+            __('Result', 'cm-fido'), __('PID', 'cm-fido'), __('Last process start', 'cm-fido'), __('Automatic restarts', 'cm-fido'),
+        ]), $services);
+        echo '<h2>' . esc_html__('Timers', 'cm-fido') . '</h2>';
+        if ($timers && $timer_details === null) {
+            echo '<p>' . esc_html__('Timer trigger times are unavailable.', 'cm-fido') . '</p>';
+        }
+        self::table(array_merge([__('Timer', 'cm-fido')], $state_headers, [
+            __('Activates', 'cm-fido'), __('Last trigger', 'cm-fido'), __('Next trigger', 'cm-fido'),
+        ]), $timers);
+        echo '</div>';
+    }
+
+    private static function render_host(): void
+    {
+        echo '<h2>' . esc_html__('Host', 'cm-fido') . '</h2>';
+        $raw = @file_get_contents('/proc/uptime', false, null, 0, 128);
+        if (is_string($raw) && preg_match('/^([0-9]+)(?:\.[0-9]+)?\s/', $raw, $matches)) {
+            $seconds = (int) $matches[1];
+            /* translators: 1: whole days, 2: whole hours, 3: whole minutes. */
+            $uptime = sprintf(__('%1$d days, %2$d hours, %3$d minutes', 'cm-fido'),
+                intdiv($seconds, DAY_IN_SECONDS), intdiv($seconds % DAY_IN_SECONDS, HOUR_IN_SECONDS),
+                intdiv($seconds % HOUR_IN_SECONDS, MINUTE_IN_SECONDS));
+        } else {
+            $uptime = __('Unavailable', 'cm-fido');
+        }
+        /* translators: Host uptime. */
+        echo '<p>' . esc_html(sprintf(__('System uptime: %s', 'cm-fido'), $uptime)) . '</p>';
+        $rows = [];
+        foreach (['/', ABSPATH, '/var/lib/cm-fido', '/var/lib/cm-fido-packet', CM_FIDO_KISS_Port_Settings::stateDirectory()] as $path) {
+            $path = untrailingslashit($path) ?: '/';
+            if (isset($rows[$path]) || !is_dir($path)) {
+                continue;
+            }
+            $total = @disk_total_space($path);
+            $free = @disk_free_space($path);
+            $rows[$path] = $total === false || $free === false || $total <= 0
+                ? [$path, '', '', '']
+                : [$path, size_format($total), size_format($free),
+                    sprintf('%d%%', max(0, min(100, (int) round(100 * ($total - $free) / $total))))];
+        }
+        self::table([__('Filesystem path', 'cm-fido'), __('Capacity', 'cm-fido'),
+            __('Available', 'cm-fido'), __('Used', 'cm-fido')], $rows);
+    }
+
+    private static function units(): ?array
+    {
+        $listing = self::systemctl(['list-unit-files', 'cm-fido-*.service', 'cm-fido-*.timer', '--no-legend']);
+        if ($listing === null) {
+            return null;
+        }
+        preg_match_all('/^\s*(cm-fido-[a-z0-9-]+\.(?:service|timer))(?=\s|$)/m', $listing, $matches);
+        $names = array_values(array_unique($matches[1]));
+        if (!$names) {
+            return [];
+        }
+        $details = self::systemctl(array_merge(['show', '--all', '--property=' . implode(',', self::PROPERTIES), '--'], $names));
+        if ($details === null) {
+            return null;
+        }
+
+        $units = [];
+        foreach (preg_split('/\r?\n[ \t]*\r?\n/', trim($details)) as $block) {
+            $unit = [];
+            foreach (preg_split('/\r?\n/', $block) as $line) {
+                $pair = explode('=', $line, 2);
+                if (count($pair) === 2 && in_array($pair[0], self::PROPERTIES, true)) {
+                    $unit[$pair[0]] = $pair[1];
+                }
+            }
+            if (in_array($unit['Id'] ?? '', $names, true)) {
+                $units[$unit['Id']] = $unit;
+            }
+        }
+        ksort($units);
+        return count($units) === count($names) ? $units : null;
+    }
+
+    private static function systemctl(array $args): ?string
+    {
+        if (!function_exists('proc_open') || !is_executable('/usr/bin/timeout') || !is_executable('/usr/bin/systemctl')) {
+            return null;
+        }
+        // Only fixed read-only subcommands and validated Fido unit names are passed, without a shell.
+        $command = array_merge(['/usr/bin/timeout', '--kill-after=1s', '3s', '/usr/bin/systemctl',
+            '--system', '--no-pager', '--no-ask-password'], $args);
+        $process = @proc_open($command, [
+            0 => ['file', '/dev/null', 'r'],
+            1 => ['pipe', 'w'],
+            2 => ['file', '/dev/null', 'w'],
+        ], $pipes, null, ['LC_ALL' => 'C', 'TZ' => 'UTC', 'SYSTEMD_COLORS' => '0']);
+        if (!is_resource($process)) {
+            return null;
+        }
+        $output = stream_get_contents($pipes[1], 262144);
+        fclose($pipes[1]);
+        return proc_close($process) === 0 && is_string($output) && strlen($output) < 262144 ? $output : null;
+    }
+
+    private static function date(string $value): string
+    {
+        $timestamp = $value === '' || $value === 'n/a' ? false : strtotime($value);
+        return $timestamp === false ? '' : wp_date('Y-m-d H:i:s T', $timestamp);
+    }
+
+    private static function timer_details(): ?array
+    {
+        $output = self::systemctl(['list-timers', '--all', '--output=json', 'cm-fido-*.timer']);
+        $rows = $output === null ? null : json_decode($output, true);
+        return is_array($rows) ? array_column($rows, null, 'unit') : null;
+    }
+
+    private static function timer_date($microseconds): string
+    {
+        // systemctl JSON uses Unix microseconds for the next and last fields.
+        return is_int($microseconds) && $microseconds > 0
+            ? wp_date('Y-m-d H:i:s T', intdiv($microseconds, 1000000))
+            : '';
+    }
+
+    private static function table(array $headers, array $rows): void
+    {
+        if (!$rows) {
+            echo '<p>' . esc_html__('No entries found.', 'cm-fido') . '</p>';
+            return;
+        }
+        echo '<table class="widefat striped"><thead><tr>';
+        foreach ($headers as $heading) {
+            echo '<th scope="col">' . esc_html($heading) . '</th>';
+        }
+        echo '</tr></thead><tbody>';
+        foreach ($rows as $row) {
+            echo '<tr>';
+            foreach ($row as $index => $cell) {
+                $value = esc_html($cell === '' ? '—' : (string) $cell);
+                if ($index === 0) {
+                    echo '<th scope="row">' . $value . '</th>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped above.
+                } else {
+                    echo '<td>' . $value . '</td>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped above.
+                }
+            }
+            echo '</tr>';
+        }
+        echo '</tbody></table>';
+    }
+}
