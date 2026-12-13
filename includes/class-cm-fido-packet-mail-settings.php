@@ -528,7 +528,7 @@ final class CM_FIDO_Packet_Mail_Settings
             'bulletin_areas' => '', 'hierarchical_routes' => '', 'hr_routes' => '', 'bbs_ha' => '',
             'interval' => 3600, 'request_reverse' => 0, 'reverse_interval' => 2400,
             'send_new_without_poll' => 1, 'netrom_mailbox' => 0, 'fbb_blocked' => 1, 'max_block' => 1000,
-            'personal_only' => 0, 'forward_received_bulletins' => 0, 'forward_nts' => 0, 'nts_pickup_only' => 0, 'delivery_retention_days' => '', 'allow_binary' => 1, 'use_b1' => 1, 'use_b2' => 1,
+            'personal_only' => 0, 'bulletins_by_distribution' => 0, 'forward_received_bulletins' => 0, 'forward_nts' => 0, 'nts_pickup_only' => 0, 'delivery_retention_days' => '', 'allow_binary' => 1, 'use_b1' => 1, 'use_b2' => 1,
             'ctrl_z' => 0, 'incoming_timeout' => 120, 'wp_send' => 0, 'wp_destination' => '', 'wp_callsigns' => '',
         ];
     }
@@ -557,8 +557,8 @@ final class CM_FIDO_Packet_Mail_Settings
         self::forward_textarea_row($partner_key, $base, 'at_callsign', __('AT (remote BBS call)', 'cm-fido'), (string) $row['at_callsign'], __('Enter one remote BBS call or NTS route per line. NTS also supports prefix wildcards.', 'cm-fido'));
         self::forward_textarea_row($partner_key, $base, 'times', __('Allowed times (HHMM-HHMM)', 'cm-fido'), (string) $row['times'], __('One time window per line using a 24-hour clock, for example 0100-2359.', 'cm-fido'));
         self::forward_textarea_row($partner_key, $base, 'connect_script', __('Connect script', 'cm-fido'), (string) $row['connect_script'], __('Use one command per line. An initial C 1 callsign selects a MAP for direct AX/IP. Use TEXTFORWARDING to select legacy MBL. See the installation guide for supported directives.', 'cm-fido'));
-        self::forward_textarea_row($partner_key, $base, 'bulletin_areas', __('Bulletin areas for this partner', 'cm-fido'), (string) $row['bulletin_areas'], __('One area tag per line. Only bulletins in these areas may be sent to this partner.', 'cm-fido'));
-        self::forward_textarea_row($partner_key, $base, 'hierarchical_routes', __('Hierarchical Routes (Flood Bulls)', 'cm-fido'), (string) $row['hierarchical_routes'], __('One route per line, for example GBR.EU.', 'cm-fido'));
+        self::forward_textarea_row($partner_key, $base, 'bulletin_areas', __('Bulletin areas for this partner', 'cm-fido'), (string) $row['bulletin_areas'], __('One area tag per line. Required unless Match bulletins by distribution across all areas is enabled.', 'cm-fido'));
+        self::forward_textarea_row($partner_key, $base, 'hierarchical_routes', __('Hierarchical Routes (Flood Bulls)', 'cm-fido'), (string) $row['hierarchical_routes'], __('One distribution per line, for example WW or GBR.EU.', 'cm-fido'));
         self::forward_textarea_row($partner_key, $base, 'hr_routes', __('HR (Personals and Directed Bulls)', 'cm-fido'), (string) $row['hr_routes'], __('One hierarchical route per line.', 'cm-fido'));
         foreach ([
             'interval' => [__('Forwarding interval (seconds)', 'cm-fido'), 60, 604800],
@@ -574,6 +574,7 @@ final class CM_FIDO_Packet_Mail_Settings
             'netrom_mailbox' => __('Open mailbox over NET/ROM on the mapped node', 'cm-fido'),
             'fbb_blocked' => __('FBB blocked mode', 'cm-fido'),
             'personal_only' => __('Send Personal Mail only', 'cm-fido'),
+            'bulletins_by_distribution' => __('Match bulletins by distribution across all areas', 'cm-fido'),
             'forward_received_bulletins' => __('Forward received bulletins', 'cm-fido'),
             'forward_nts' => __('Enable NTS traffic forwarding', 'cm-fido'),
             'nts_pickup_only' => __('NTS MPS (pickup only)', 'cm-fido'),
@@ -584,7 +585,7 @@ final class CM_FIDO_Packet_Mail_Settings
         ] as $key => $label) {
             self::forward_checkbox_row($label, $base . '[' . $key . ']', $row[$key]);
         }
-        echo '</tbody></table><p class="description">' . esc_html__('BBS partner is the approved callsign shown above. The partner must match an enabled AX/IP MAP peer. Bulletin area selection is enforced when forwarding.', 'cm-fido') . '</p>';
+        echo '</tbody></table><p class="description">' . esc_html__('BBS partner is the approved callsign shown above. The partner must match an enabled AX/IP MAP peer. Distribution-only forwarding requires an explicit matching @ distribution.', 'cm-fido') . '</p>';
     }
 
     private static function forward_checkbox_row(string $label, string $name, $value): void
@@ -631,7 +632,7 @@ final class CM_FIDO_Packet_Mail_Settings
                 $clean['delivery_retention_days'] = $raw_days === '' ? '' : (int) $raw_days;
             }
         }
-        foreach (['enabled','request_reverse','send_new_without_poll','netrom_mailbox','fbb_blocked','personal_only','forward_received_bulletins','forward_nts','nts_pickup_only','allow_binary','use_b1','use_b2','ctrl_z'] as $field) {
+        foreach (['enabled','request_reverse','send_new_without_poll','netrom_mailbox','fbb_blocked','personal_only','bulletins_by_distribution','forward_received_bulletins','forward_nts','nts_pickup_only','allow_binary','use_b1','use_b2','ctrl_z'] as $field) {
             $clean[$field] = self::checkbox_value($submitted[$field] ?? null);
         }
         $clean['wp_send'] = self::checkbox_value($submitted['wp_send'] ?? null);

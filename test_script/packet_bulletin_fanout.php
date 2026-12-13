@@ -43,6 +43,23 @@ expect_same($select->invoke(null, 'TEST', 'WW', 'R:261207/2110Z @:N2NOV.#RICH.NY
 expect_same($select->invoke(null, 'TEST', 'N2NOV-7', '', $routes), ['N2NOV'],
     'a directed bulletin can match the card AT address');
 
+$distributionCards = [
+    ['callsign' => 'N2NOV', 'bulletin_routes' => [], 'bulletins_by_distribution' => true] + $card,
+    ['callsign' => 'KO4YAW', 'bulletin_routes' => ['OTHER'], 'bulletins_by_distribution' => true] + $card,
+    ['callsign' => 'K7EK', 'bulletin_routes' => [], 'bulletins_by_distribution' => true, 'personal_only' => true] + $card,
+    ['callsign' => 'NC8Q', 'bulletin_routes' => []] + $card,
+];
+expect_same($select->invoke(null, 'NEWAREA', 'WW', '', $distributionCards), ['N2NOV', 'KO4YAW'],
+    'distribution-only cards fan out to matching peers across area tags');
+expect_same($select->invoke(null, 'NEWAREA', '', '', $distributionCards), [],
+    'distribution-only cards require an explicit distribution');
+expect_same($select->invoke(null, 'NEWAREA', 'XWW', '', $distributionCards), [],
+    'distribution-only cards still reject a non-matching distribution');
+expect_same($select->invoke(null, 'NEWAREA', 'WW', 'R:261207/2110Z @:N2NOV', $distributionCards), ['KO4YAW'],
+    'distribution-only cards still exclude a peer in the routing trace');
+expect_same($select->invoke(null, 'NEWAREA', 'WW', '', $distributionCards, true), [],
+    'distribution-only cards still require opt-in to relay received bulletins');
+
 require_once dirname(__DIR__) . '/worker/cm-fido-ax25-fbb-forwarder.php';
 define('OBJECT_K', 'OBJECT_K');
 
@@ -73,8 +90,18 @@ final class FanoutDatabase
         return 1;
     }
     public function prepare(string $sql, ...$args): array { return $args; }
-    public function get_results(array $ids, string $format): array
+    public function get_results(array $ids, string $format = ''): array
     {
+        if ($format === '' && $ids[0] === CM_FIDO_Packet_Bulletins::bulletin_deliveries_table()) {
+            $peer = $ids[3];
+            $rows = [];
+            foreach ($this->outbox as $row) {
+                if (($this->deliveries[$row['id']][$peer]['state'] ?? '') === 'ready_route') {
+                    $rows[] = (object) ($row + ['delivery_peer' => $peer]);
+                }
+            }
+            return $rows;
+        }
         return array_map(static fn(array $row): object => (object) $row, $this->deliveries[$ids[1]] ?? []);
     }
     public function update(string $table, array $changes, array $where): int
@@ -106,7 +133,7 @@ $card['forward_received_bulletins'] = true;
 $relayRoutes = [
     ['callsign' => 'N2NOV'] + $card,
     ['callsign' => 'K7EK'] + $card,
-    ['callsign' => 'GB7RJJ'] + $card,
+    ['callsign' => 'GB7RJJ', 'bulletin_routes' => [], 'bulletins_by_distribution' => true] + $card,
     ['callsign' => 'KE0GB', 'connect_script' => "C 1 KE0GB-7\nBBS"] + $card,
     ['callsign' => 'NC8Q', 'forward_received_bulletins' => false] + $card,
 ];
@@ -141,6 +168,12 @@ expect_same([str_contains($b2Headers, "X-Test: keep\r\n"), str_ends_with($b2Head
     'B2 relay preserves extension headers and updates the exact body size');
 
 $forwarder = new CM_FIDO_AX25_FBB_Forwarder('KO4YAW', static fn(): bool => true, static function (): void {});
+$next = new ReflectionMethod($forwarder, 'nextMessage');
+$next->setAccessible(true);
+$nextRow = $next->invoke($forwarder, 'GB7RJJ', ['script_types' => 'B'] + $relayRoutes[2], $relayRoutes, 'GB7RJJ-7');
+expect_same([$nextRow->bid_key ?? null, $nextRow->route_peer ?? null], ['RELAY1', 'GB7RJJ'],
+    'the FBB worker selects a queued distribution-only delivery with a blank area list');
+
 $encoder = new CM_FIDO_FBB_Encoder();
 $offer = new ReflectionMethod($forwarder, 'sendProposal');
 $claim = new ReflectionMethod($forwarder, 'markInTransfer');

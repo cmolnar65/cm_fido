@@ -1043,7 +1043,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
             $table, $profiles, $peer, 'SYSTEM-WP:%'
         ));
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-        $bulletins = strpos($types, 'B') === false || !empty($route['personal_only']) || empty($route['bulletin_routes']) ? [] : $wpdb->get_results($wpdb->prepare(
+        $bulletins = strpos($types, 'B') === false || !empty($route['personal_only'])
+            || (empty($route['bulletins_by_distribution']) && empty($route['bulletin_routes'])) ? [] : $wpdb->get_results($wpdb->prepare(
             "SELECT q.*,d.route_peer AS delivery_peer FROM %i d
              INNER JOIN %i q ON q.id=d.outgoing_id
              LEFT JOIN %i p ON p.user_id=q.from_user_id

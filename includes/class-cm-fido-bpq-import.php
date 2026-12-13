@@ -966,9 +966,10 @@ final class CM_FIDO_BPQ_Import
             if (isset($partners[$key]) && is_array($partners[$key])) {
                 $existing = $partners[$key];
                 // Reimports refresh the complete BPQ source record and mapped values,
-                // while keeping the local enable switch and local bulletin-area selection.
+                // while keeping the local enable switch and bulletin selection settings.
                 $imported['enabled'] = !empty($existing['enabled']) ? 1 : 0;
                 $imported['bulletin_areas'] = (string) ($existing['bulletin_areas'] ?? '');
+                $imported['bulletins_by_distribution'] = !empty($existing['bulletins_by_distribution']) ? 1 : 0;
                 if ($imported === $existing) {
                     $counts['unchanged']++;
                     continue;

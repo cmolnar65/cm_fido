@@ -565,9 +565,15 @@ Both features start off, including on cards with a previously saved DIGIFLAG or 
 
 For sysop `IMPORT` and `EXPORT`, create a private exchange directory owned by the account running the terminal worker. The default is `/var/lib/cm-fido-packet/exchange`. Set the absolute path with `CM_FIDO_PACKET_EXCHANGE_DIR` in `wp-config.php` if needed. Give write access only to accounts that maintain bulletin archives.
 
+### Forward bulletins by distribution
+
+For a feed that takes matching distributions across area tags, enable **Match bulletins by distribution across all areas** on its forwarding card. Add accepted distributions such as `WW` under **Hierarchical Routes (Flood Bulls)**, one per line. A bulletin addressed to `TEST@WW` can then qualify on that card even with **Bulletin areas for this partner** blank. An explicit matching distribution is required in this mode, and the area list is ignored. The existing BBS HA, AT, and hierarchical route matching rules still apply.
+
+Leave this option off to restrict the card to explicit area tags. With the option off, an empty area list offers no bulletins. Both modes honor **FBB blocked mode**, **Send Personal Mail only**, and the routing trace.
+
 ### Relay received packet bulletins
 
-Enable **Forward received bulletins** on each intended downstream forwarding card. The card must already be enabled for blocked FBB forwarding and list the bulletin area. An explicit distribution must match the partner's routing filters. A newly accepted bulletin keeps its original BID, carries the original body and routing lines, and adds one local `R:` hop. The ingress peer and partners already in the trace are skipped. Each destination has its own delivery and acknowledgment.
+Enable **Forward received bulletins** on each intended downstream forwarding card. The card must already be enabled for blocked FBB forwarding and match the bulletin using its area list or distribution-only setting. An explicit distribution must match the partner's routing filters. A newly accepted bulletin keeps its original BID, carries the original body and routing lines, and adds one local `R:` hop. The ingress peer and partners already in the trace are skipped. Each destination has its own delivery and acknowledgment.
 
 This setting defaults off. Turning it on applies to newly accepted bulletins with eligible downstream partners. Previously stored bulletins are not backfilled.
 

@@ -2228,9 +2228,10 @@ final class CM_FIDO_Packet_Bulletins
     public static function bulletin_matches_partner(string $area, string $distribution, string $history, array $route, string $transport_peer = '', bool $received = false): bool
     {
         $call = strtoupper(trim((string) ($route['callsign'] ?? '')));
+        $by_distribution = !empty($route['bulletins_by_distribution']);
         if ($call === '' || empty($route['enabled']) || empty($route['fbb_blocked']) || !empty($route['personal_only'])
             || ($received && empty($route['forward_received_bulletins']))
-            || !in_array(strtoupper(trim($area)), (array) ($route['bulletin_routes'] ?? []), true)) {
+            || (!$by_distribution && !in_array(strtoupper(trim($area)), (array) ($route['bulletin_routes'] ?? []), true))) {
             return false;
         }
 
@@ -2247,7 +2248,7 @@ final class CM_FIDO_Packet_Bulletins
 
         $distribution = strtoupper(trim(ltrim($distribution, '@'), " .\t"));
         if ($distribution === '') {
-            return true;
+            return !$by_distribution;
         }
         foreach (array_merge([$call, $bbs], $at) as $identity) {
             if (self::same_route_path($identity, $distribution)
