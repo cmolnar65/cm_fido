@@ -21,7 +21,7 @@ Fido Packet adds a bulletin board system (BBS), amateur radio packet networking,
 
 - AX.25 over raw IPv4 or UDP, with configurable MAP peers and live link status.
 - NET/ROM node discovery, route exchange, circuit connections, and optional transit.
-- TCP KISS modem ports with per-port link settings, listen-only operation, and optional digipeating and UNPROTO.
+- TCP radio ports with a choice of KISS or BPQtoAGW (AGWPE TCP), per-port AX.25 link settings, listen-only operation, and optional digipeating and UNPROTO.
 - Packet station pages for nodes, routes, KISS status, recent frame headers, and MHEARD history by port and date.
 - Web and terminal Packet Chat with topics, online users, and direct messages. Optional links to multiple BPQ Chat peers.
 - Optional station reporting to Packet Nodes and the BPQ Chat Map service.
@@ -30,8 +30,10 @@ Fido Packet adds a bulletin board system (BBS), amateur radio packet networking,
 
 - Private Packet Personal Mail with inbox, composer, reply and forwarding, sent items, and delivery status.
 - Packet bulletin areas with numbered messages, posting permissions, unread counts and filters, Mark All Read, and reader navigation.
+- Quoted public follow-ups and private replies to bulletin senders in the web reader and text or ANSI terminals. Terminal callers can remove the quote with `/NOQUOTE`.
 - Classic FBB and B1/B2 mailbox forwarding on supported packet links, with per-partner routing, forwarding scripts, MBL, scheduled reverse polls, and live sysop controls.
-- Bulletin forwarding to matching partners with independent delivery status per feed and routing-history loop prevention.
+- Bulletin forwarding by area or by an explicit matching distribution across areas, with independent delivery status per feed and routing-history loop prevention.
+- Originating `R:` lines on locally posted bulletins and preserved routing traces on relays. B1 sends the trace and body. B2 carries its message envelope.
 - BID duplicate detection, quarantine and import review, and terminal import and export of BPQ-format bulletin archives.
 - BPQ Mail For beacons and beacon-triggered reverse pickup on configured ports.
 - Packet White Pages lookup, learning from received updates, per-partner publication, and onward forwarding of directed updates.
@@ -67,8 +69,9 @@ Fido Packet adds a bulletin board system (BBS), amateur radio packet networking,
 ## Sysop tools and maintenance
 
 - WordPress administration for station identity, users, ports, peers, routes, mail areas, and service settings.
-- Live Packet and FidoNet reports, daily history, queue status, session logs, and per-peer forwarding diagnostics.
+- Live Packet and FidoNet reports with column totals, historical snapshots and daily activity rollups, queue status, session logs, and per-peer forwarding diagnostics.
+- Read-only Worker Status in WordPress and the sysop terminal, with systemd service and timer states, automatic restart counts, uptime, and disk space. A companion script provides status from the host shell.
 - Configurable retention for stored mail, queues, logs, and spool files, with housekeeping preview and optional non-delivery notices.
 - Linux systemd service definitions and helper scripts, with optional authorized AX/IP restart from the terminal.
 
-See the [Installation Guide](INSTALL.md) for service requirements and configuration, the [Terminal User Guide](Terminal-User-Guide.md) for commands, and the [Deferred Roadmap](deferred-roadmap.md) for pending live interoperability checks.
+See the [Installation Guide](INSTALL.md) for service requirements and configuration, the [Web Sysop Guide](Web-Sysop-Guide.md) for administration and reports, the [Terminal User Guide](Terminal-User-Guide.md) for commands, and the [Deferred Roadmap](deferred-roadmap.md) for pending live interoperability checks.

@@ -9,7 +9,7 @@ This guide covers installing Fido Packet, starting the Linux workers, and adding
 3. [Install the services you need](#3-install-and-start-the-services-you-need), then [verify the network paths and worker logs](#4-open-the-required-network-paths-and-verify).
 4. Add optional services as needed. See [Packet Chat](#6-set-up-packet-chat), [doors](#terminal-door-catalog), [KISS radio ports](#7-configure-kiss-ports), [FBB forwarding](#8-configure-port-1-bbs-forwarding), [APRS](#aprs), and [mail and news services](#mail-and-news-services).
 
-When deploying updated plugin files, see the [restart checklist](#5-restart-services-after-configuration-changes). For an amateur radio station without FidoNet, follow the [packet-only setup](#packet-only-installation).
+When deploying updated plugin files, see the [restart checklist](#5-restart-services-after-configuration-changes). For an amateur radio station without FidoNet, follow the [packet-only setup](#packet-only-installation). After setup, use the [Web Sysop Guide](Web-Sysop-Guide.md) for dashboard operations and reports.
 
 ## Packet-only installation
 
@@ -262,7 +262,7 @@ automatic restarts, process start times, timer triggers, system uptime, and
 filesystem capacity. Times use the WordPress site time zone. The screen
 uses read-only systemd queries without sudo. It can show host information
 even if the system bus or PHP process execution is unavailable to WordPress.
-Timer scheduling details require systemd's JSON timer listing.
+Timer scheduling details require systemd's JSON timer listing. A linked WordPress sysop can also enter `SYSOP WORKERS` in a text or ANSI terminal, or choose **Sysop → Worker status** in the ANSI menu. On the Linux host, use [`scripts/fido-worker-status.sh`](../scripts/fido-worker-status.sh).
 
 ## 5. Restart services after configuration changes
 
@@ -608,6 +608,12 @@ bulletins and Echomail during the current WordPress sign-in. Opening a Packet
 bulletin marks that bulletin read. Existing bulletins start unread when this
 feature is first installed. The Echomail unread list shows individual unread
 messages, and the all-messages view can still group conversations.
+
+### Verify locally posted bulletin replies
+
+On an enabled bulletin area, use **Reply** for a public follow-up or **Reply to Sender** for private Personal Mail. The buttons appear above and below the bulletin when the caller has the relevant permission. The public draft preselects the original area and distribution. Both web drafts include an editable quote. The plugin refreshes its saved rewrite rules when upgrading the bulletin compose route. In a terminal bulletin area, use `SR n [@route]` for a public follow-up or `REPLY n [@route]` for a private reply. The ANSI bulletin reader's **R** key opens the private reply. Enter `/NOQUOTE` while composing to remove the quote.
+
+After installing an updated forwarding worker, restart `cm-fido-axip` before testing. Record the BID of a new local bulletin and verify the exact BID on an intended remote BBS. For B1, the received body should start with the originating `R:` line and contain the message text. The B2 envelope fields belong to B2 transfers. A relayed bulletin keeps its prior routing lines and adds the local hop. The originating line for locally posted bulletins is added at send time, including on older queued drafts. A saved local queue record does not show the serialized B1 payload.
 
 ### Mail For beacons and reverse polls
 
@@ -1272,10 +1278,12 @@ Open the **CM-FidoPacket** menu in the WordPress dashboard as an administrator. 
 | --- | --- |
 | **General Settings** | Configure station identity, optional BBS home page, FTN AKAs, BinkP port and inbound directory, node authentication and polling, nodelist, netmail routes, FTN recipient mappings, and the packet feature switch. |
 | **Echomail Areas** | Create and manage FTN areas, enable posting and moderation options, set the uplink, send AreaFix requests, and review incoming quarantine. |
-| **Packet Mail** | Configure packet identity and BBS defaults, Port 1 AX/IP listeners and MAPs, Port 2 terminal listeners, KISS port cards, Packet Chat, and BPQ Chat peer links. |
+| **Packet Mail** | Configure packet identity and BBS defaults, Port 1 AX/IP listeners and MAPs, Port 2 terminal listeners, KISS and BPQtoAGW radio port cards, Packet Chat, and BPQ Chat peer links. |
 | **Packet Users** | Approve callsign profiles, set packet permissions and flags, and import or link BPQ users. |
 | **Packet BBS Forwarding** | Review and configure packet BBS forwarding partners, timing, and routes. |
 | **Packet Bulletin Quarantine** | Review quarantined bulletins and inspect or clean supported records in the inbound AX/IP spool. |
+| **Worker Status** | Review local systemd service and timer states, automatic restarts, uptime, and disk space. |
+| **Packet Report** and **FidoNet Report** | Review live counters, per-table totals, historical snapshots, and full-day activity rollups. Older snapshot tables retain the layout captured at the time. |
 
 ## MHEARD history
 
