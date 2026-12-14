@@ -1574,6 +1574,10 @@ final class CM_FIDO_Messages
     public static function dispatch_route(): void
     {
         $route = (string) get_query_var('cm_fido_route');
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Selects a page. The page verifies all form submissions.
+        if ($route === 'bbs-home' && isset($_GET['offline_mail'])) {
+            CM_FIDO_QWK_Web::dispatch();
+        }
         if ($route === 'web-terminal') {
             if (!is_ssl()) {
                 wp_safe_redirect(CM_FIDO_Web_Terminal::url());
@@ -1709,6 +1713,7 @@ final class CM_FIDO_Messages
             return;
         }
 
+        echo '<p><a href="' . esc_url(CM_FIDO_QWK_Web::url()) . '">' . esc_html__('Offline mail (QWK/REP)', 'cm-fido') . '</a></p>';
         $contactUrl = add_query_arg('contact_sysop', '1', home_url('/cm-fido/'));
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This query parameter selects a view. Sending requires a separate authenticated POST.
         if (isset($_GET['contact_sysop'])) {

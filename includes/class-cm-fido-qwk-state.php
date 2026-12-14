@@ -23,7 +23,7 @@ final class CM_FIDO_QWK_State
 
     public static function maybe_install(): void
     {
-        if (get_option(self::VERSION_OPTION) === '1') {
+        if (get_option(self::VERSION_OPTION) === '2') {
             return;
         }
         global $wpdb;
@@ -61,13 +61,31 @@ final class CM_FIDO_QWK_State
             PRIMARY KEY  (caller_key)
         ) {$collate};");
 
-        foreach ([$conferences, $scans, $delivered, $packets] as $table) {
+        $receipts = self::table('receipts');
+        $tickets = self::table('tickets');
+        dbDelta("CREATE TABLE {$receipts} (
+            caller_key varchar(32) NOT NULL,
+            fingerprint char(64) NOT NULL,
+            result varchar(12) NOT NULL DEFAULT '',
+            PRIMARY KEY  (caller_key,fingerprint)
+        ) ENGINE=InnoDB {$collate};");
+        dbDelta("CREATE TABLE {$tickets} (
+            token_hash char(64) NOT NULL,
+            user_id bigint unsigned NOT NULL,
+            packet_id bigint unsigned NOT NULL,
+            expires_at bigint unsigned NOT NULL,
+            redeemed tinyint unsigned NOT NULL DEFAULT 0,
+            PRIMARY KEY  (token_hash),
+            KEY expires_at (expires_at)
+        ) ENGINE=InnoDB {$collate};");
+
+        foreach ([$conferences, $scans, $delivered, $packets, $receipts, $tickets] as $table) {
             if ($wpdb->query($wpdb->prepare('SELECT 1 FROM %i LIMIT 1', $table)) === false) {
                 return;
             }
         }
         if (self::register_area('packet') && self::register_area('echo')) {
-            update_option(self::VERSION_OPTION, '1', false);
+            update_option(self::VERSION_OPTION, '2', false);
         }
     }
 
@@ -348,5 +366,82 @@ final class CM_FIDO_QWK_State
                 $wpdb->query('ROLLBACK');
             }
         }
+    }
+
+    /** Claim before submission. An interrupted claim stays reserved for sysop review. */
+    public static function claim_reply(string $key, string $fingerprint): ?string
+    {
+        global $wpdb;
+        $table = self::table('receipts');
+        $inserted = $wpdb->query($wpdb->prepare(
+            "INSERT IGNORE INTO %i (caller_key,fingerprint,result) VALUES (%s,%s,'')", $table, $key, $fingerprint
+        ));
+        if ($inserted === 1) {
+            return 'claimed';
+        }
+        if ($inserted === false) {
+            return null;
+        }
+        return $wpdb->get_var($wpdb->prepare(
+            'SELECT result FROM %i WHERE caller_key=%s AND fingerprint=%s', $table, $key, $fingerprint
+        ));
+    }
+
+    public static function finish_reply(string $key, string $fingerprint, string $result): bool
+    {
+        global $wpdb;
+        $where = ['caller_key' => $key, 'fingerprint' => $fingerprint, 'result' => ''];
+        $table = self::table('receipts');
+        return ($result === 'rejected' ? $wpdb->delete($table, $where)
+            : $wpdb->update($table, ['result' => $result], $where)) === 1;
+    }
+
+    public static function issue_ticket(int $userId, int $packetId): ?string
+    {
+        $caller = self::caller($userId, $packetId);
+        if (!$caller) {
+            return null;
+        }
+        global $wpdb;
+        $table = self::table('tickets');
+        $wpdb->query($wpdb->prepare('DELETE FROM %i WHERE expires_at<=%d LIMIT 100', $table, time()));
+        $code = strtoupper(bin2hex(random_bytes(16)));
+        return $wpdb->insert($table, [
+            'token_hash' => hash('sha256', $code), 'user_id' => $caller['user_id'],
+            'packet_id' => $caller['packet_id'], 'expires_at' => time() + 300,
+        ]) === 1 ? $code : null;
+    }
+
+    public static function redeem_ticket(string $code): ?string
+    {
+        if (!preg_match('/^[A-F0-9]{32}$/D', $code)) {
+            return null;
+        }
+        global $wpdb;
+        $secret = bin2hex(random_bytes(32));
+        $updated = $wpdb->query($wpdb->prepare(
+            'UPDATE %i SET token_hash=%s,redeemed=1,expires_at=%d WHERE token_hash=%s AND redeemed=0 AND expires_at>%d',
+            self::table('tickets'), hash('sha256', $secret), time() + 1800, hash('sha256', $code), time()
+        ));
+        return $updated === 1 ? $secret : null;
+    }
+
+    public static function ticket_caller(string $secret): ?array
+    {
+        if (!preg_match('/^[a-f0-9]{64}$/D', $secret)) {
+            return null;
+        }
+        global $wpdb;
+        $row = $wpdb->get_row($wpdb->prepare(
+            'SELECT user_id,packet_id FROM %i WHERE token_hash=%s AND redeemed=1 AND expires_at>%d',
+            self::table('tickets'), hash('sha256', $secret), time()
+        ));
+        return $row ? self::caller((int) $row->user_id, (int) $row->packet_id) : null;
+    }
+
+    public static function revoke_ticket(string $secret): void
+    {
+        global $wpdb;
+        $wpdb->delete(self::table('tickets'), ['token_hash' => hash('sha256', $secret), 'redeemed' => 1]);
     }
 }

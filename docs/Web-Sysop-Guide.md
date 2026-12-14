@@ -138,3 +138,10 @@ When a BinkP poll shows activity but no new mail, check the handshake log for co
 | **Winlink** | Use the station and per-user controls for RMS polling and the CMS gateway. See the [Winlink User and Sysop Guide](Winlink-User-and-Sysop-Guide.md). |
 
 Use [Features and Functionality](Features-and-Functionality.md) for an overview and the [deferred roadmap](deferred-roadmap.md) for work that still needs implementation or live verification.
+
+
+## Offline mail
+
+The BBS home page links to **Offline mail (QWK/REP)**. Enable the PHP ZIP extension on the WordPress web runtime to support archive generation and reply import. The PHP upload limit must allow up to 4 MiB, with room for multipart form overhead in the POST limit. The transfer page requires HTTPS.
+
+Callers choose all public conferences or a set of conference numbers, prepare and download a QWK, then confirm it after saving. REP imports report each reply separately. An already imported reply shows its prior outcome. An unconfirmed reply may still be processing or may have been interrupted after it was claimed. Check the destination area, moderation queue, and active requests before intervening. The system keeps that receipt reserved to avoid posting the same reply twice.

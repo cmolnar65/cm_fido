@@ -35,6 +35,7 @@ final class CM_FIDO_Packet_Terminal_Session
         'OP n - Set the number of lines per page (pending)',
         'PASS - Set your BBS password (pending)',
         'POLLRMS - Show your RMS polling status',
+        'QWK - Open offline mail transfer; QWK HELP lists scan commands',
         'Q [location] / QTH [location] / ZIP [postal code] - View or set packet profile details',
         'R n - Read in the current area or inbox; RP n always reads personal mail',
         'READ name - Read a file (pending)',
@@ -913,6 +914,11 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->prompt();
             return;
         }
+        if (($this->mail || $this->fido) && $command === 'QWK') {
+            $this->offlineMail($argument);
+            $this->prompt();
+            return;
+        }
         if (($this->mail || $this->fido) && $this->openReader($command, $argument)) {
             return;
         }
@@ -929,6 +935,74 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->openMenu(true);
             }
             $this->prompt();
+        }
+    }
+
+    private function offlineMail(string $argument): void
+    {
+        if (!class_exists('CM_FIDO_QWK_State') || !CM_FIDO_QWK_State::caller($this->userId, $this->packetId)) {
+            $this->printLine('Sign in to your BBS account to use offline mail.');
+            return;
+        }
+        if ($this->packet || $this->bpqTerm) {
+            $this->printLine('Use Telnet, SSH, or the BBS web page to manage offline mail.');
+            return;
+        }
+        [$command, $value] = array_pad(preg_split('/\s+/', $argument, 2), 2, '');
+        switch (strtoupper($command)) {
+            case '':
+                $code = CM_FIDO_QWK_State::issue_ticket($this->userId, $this->packetId);
+                if ($code === null) {
+                    $this->printLine('Could not open offline file transfer.');
+                    return;
+                }
+                $this->printLine('Open ' . CM_FIDO_QWK_Web::url());
+                $this->printLine('Terminal transfer code (one use, five minutes): ' . $code);
+                return;
+            case 'ALL':
+            case 'SELECT':
+                $all = strtoupper($command) === 'ALL';
+                $numbers = $all ? [] : preg_split('/[\s,]+/', trim($value), -1, PREG_SPLIT_NO_EMPTY);
+                foreach ($numbers as $number) {
+                    if (!preg_match('/^[0-9]{1,5}$/D', $number)) {
+                        $this->printLine('Use QWK SELECT followed by conference numbers.');
+                        return;
+                    }
+                }
+                $saved = CM_FIDO_QWK_State::save_scan($this->userId, $this->packetId, $all ? 'all' : 'selected', array_map('intval', $numbers));
+                $this->printLine($saved ? 'Offline scan saved.' : 'Could not save the scan. Check the conference numbers.');
+                return;
+            case 'AREAS':
+                if ($value !== '' && !ctype_digit($value)) {
+                    $this->printLine('Use QWK AREAS [after-number].');
+                    return;
+                }
+                $scan = CM_FIDO_QWK_State::scan($this->userId, $this->packetId);
+                if ($scan === null) {
+                    $this->printLine('The conference list is unavailable.');
+                    return;
+                }
+                $after = (int) $value;
+                $shown = 0;
+                foreach ($scan['available'] as $number => $area) {
+                    if ($number <= $after) {
+                        continue;
+                    }
+                    if ($shown === 15) {
+                        $this->printLine('More: QWK AREAS ' . $after);
+                        return;
+                    }
+                    $this->printLine(sprintf('%5d %s %s %s', $number, isset($scan['conferences'][$number]) ? '*' : ' ',
+                        $area->network === 'packet' ? 'Packet' : 'Echo', $area->area_tag));
+                    $after = $number;
+                    $shown++;
+                }
+                if ($shown === 0) {
+                    $this->printLine('No more offline conferences.');
+                }
+                return;
+            default:
+                $this->printLine('QWK transfers, QWK AREAS [after-number], QWK ALL, QWK SELECT [numbers]. * marks scanned areas.');
         }
     }
 
@@ -1864,7 +1938,7 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         if ($this->usesLocalCallerMailbox()) {
             if (in_array($command, ['?', 'HELP'], true)) {
-                $this->printLine('AREAS / AREA tag / AREA -, L [number or range], R number, LP / RP number, SP SYSOP, SYSOPMAIL [number], NODE, BYE');
+                $this->printLine('AREAS / AREA tag / AREA -, L [number or range], R number, LP / RP number, SP SYSOP, SYSOPMAIL [number], QWK, NODE, BYE');
                 return;
             }
             if ($command === 'NODE') {
@@ -3224,6 +3298,9 @@ final class CM_FIDO_Packet_Terminal_Session
             : ($this->mail
                 ? [[($this->bulletinArea === '' ? 'List personal mail' : 'List bulletins'), 'L'], ['Bulletin areas', 'AREAS'], ['Select personal mail', 'AREA -'], ['Return to node', 'NODE'], ['Help', '?']]
                 : [['Packet BBS', 'BBS'], ['FidoNet mail', 'FIDO'], ['Chat', 'CHAT'], ['Node help', '?']]);
+        if (($this->mail || $this->fido) && !$this->packet && !$this->bpqTerm && ($this->userId > 0 || $this->packetId > 0)) {
+            $this->menu[] = ['Offline mail (QWK/REP)', 'QWK'];
+        }
         if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
             $this->menu[] = ['Sysop', 'SYSOP MENU'];
         }

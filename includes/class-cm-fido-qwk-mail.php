@@ -80,6 +80,13 @@ final class CM_FIDO_QWK_Mail
             : new WP_Error('qwk_stage', __('Could not retain the offline packet. Try again.', 'cm-fido'));
     }
 
+    public static function recover(int $userId, int $packetId = 0)
+    {
+        $packet = CM_FIDO_QWK_State::retained_packet($userId, $packetId);
+        return $packet ? ['filename' => self::board_id() . '.QWK'] + $packet
+            : new WP_Error('qwk_unavailable', __('No retained offline packet is available.', 'cm-fido'));
+    }
+
     /** Return one outcome per reply. The archive's From and To fields never establish identity or routing. */
     public static function import(int $userId, int $packetId, string $archive)
     {
@@ -100,18 +107,39 @@ final class CM_FIDO_QWK_Mail
             return new WP_Error('qwk_scan', __('Could not load the offline conference directory.', 'cm-fido'));
         }
 
-        $results = [];
+        $results = $occurrences = [];
         foreach ($replies as $reply) {
             $number = $reply['conference'];
             $area = $scan['available'][$number] ?? null;
-            $result = $reply['public'] && $area
-                ? self::submit($caller, $area, $reply)
-                : new WP_Error('rep_conference', __('Select a valid public conference for this reply.', 'cm-fido'));
+            $result = new WP_Error('rep_conference', __('Select a valid public conference for this reply.', 'cm-fido'));
+            if ($reply['public'] && $area) {
+                $content = hash('sha256', serialize([$number, $reply['reference'], $reply['subject'], $reply['body']]));
+                $occurrences[$content] = ($occurrences[$content] ?? 0) + 1;
+                $fingerprint = hash('sha256', $content . ':' . $occurrences[$content]);
+                $claim = CM_FIDO_QWK_State::claim_reply($caller['key'], $fingerprint);
+                if ($claim !== 'claimed') {
+                    $results[] = in_array($claim, ['posted', 'pending', 'duplicate'], true)
+                        ? ['conference' => $number, 'status' => 'already_imported', 'prior_status' => $claim]
+                        : self::unconfirmed($number);
+                    continue;
+                }
+                $result = self::submit($caller, $area, $reply);
+                if (!CM_FIDO_QWK_State::finish_reply($caller['key'], $fingerprint, is_wp_error($result) ? 'rejected' : $result)) {
+                    $results[] = self::unconfirmed($number);
+                    continue;
+                }
+            }
             $results[] = is_wp_error($result)
                 ? ['conference' => $number, 'status' => 'rejected', 'code' => $result->get_error_code(), 'detail' => $result->get_error_message()]
                 : ['conference' => $number, 'status' => $result];
         }
         return $results;
+    }
+
+    private static function unconfirmed(int $conference): array
+    {
+        return ['conference' => $conference, 'status' => 'unconfirmed',
+            'detail' => __('The outcome could not be confirmed. Check the conference or contact SYSOP before resubmitting.', 'cm-fido')];
     }
 
     private static function submit(array $caller, object $area, array $reply)

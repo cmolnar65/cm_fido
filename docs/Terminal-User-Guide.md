@@ -334,3 +334,14 @@ The detail page shows HX instructions and can link an operator-entered service
 radiogram to the original traffic. Verify the digital destination and address
 the service report to the original station of origin at the same precedence.
 Saving creates a review item. Release it separately from the NTS workspace.
+
+
+## Offline mail with QWK/REP
+
+Enter `QWK` from Packet BBS or FidoNet mail after signing in over Telnet or SSH. Open the displayed HTTPS address and enter the one-time code within five minutes. This opens a 30-minute offline transfer session under the same BBS account, including terminal-only accounts. The Offline mail link on the BBS web home uses the current WordPress account.
+
+- `QWK AREAS` lists conference numbers. An asterisk marks a conference in your scan. Use `QWK AREAS number` to continue after that number.
+- `QWK ALL` scans all readable public areas. `QWK SELECT 1,3` scans those conference numbers. The same preference applies on the web.
+- Select **Prepare QWK**, then **Download QWK**. After saving or opening the file in your reader, select **Confirm saved download** to advance the offline scan. You can download the retained packet again.
+- Create public replies in your reader and upload its `.REP` file. Check each result for a posted reply, moderation, or rejection. Pending accounts can download public mail. Verified callers need an approved callsign and bulletin posting permission for Packet posts, and must meet the destination area's echomail posting rules.
+- Select **End terminal transfer session** when finished. File transfers for packet-radio sessions use a separate Internet terminal or WordPress login.
