@@ -36,11 +36,9 @@ Revisit as an opt-in server-to-server TCP connector with its own worker. Start w
 
 Enable relaying to BPQ Chat in a later phase after defining how Convers host and user identities map to BPQ callsigns and testing directed-message routing and loop prevention. Verify newer JNOS releases separately, including N2NOV's 2.0r-rc2 when its source or a live test is available.
 
-## BPQ IPv4 gateway (`IPGATEWAY`) — on hold
+## BPQ IPv4 gateway
 
-Revisit when there is a specific IPv4 host or subnet to reach across an AX.25 link. The gateway would route IPv4 traffic to those destinations. Station discovery, packet mail, FBB forwarding, and terminal access already have their own paths.
-
-Start with opt-in static IPv4-over-AX.25 datagram routing on Port 1. Confirm the packet peer, the destination prefix, the IPv4 next hop, and the return path before configuring routes. Consider dynamic AX.25 ARP, AMPRNet IP-in-IP (`44ENCAP`), and SNMP separately if needed.
+Static IPv4 host routes over direct AX.25 datagrams on Port 1 are implemented for lab verification. See the [installation guide](INSTALL.md#optional-bpq-ipv4-gateway-on-port-1). Host-to-host interoperability remains to be verified live. Dynamic AX.25 ARP, connected-mode IPv4, IPv4 prefix transit, AMPRNet IP-in-IP (`44ENCAP`), and SNMP remain deferred.
 
 [LinBPQ gateway source](https://github.com/g8bpq/linbpq/blob/228047d76f410e13a564fb00787516f69b96ff44/IPCode.c)
 

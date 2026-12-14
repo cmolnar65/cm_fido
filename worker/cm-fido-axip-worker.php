@@ -1008,6 +1008,21 @@ function cm_fido_axip_run(array $options): int
         $diagnostics['failure_reason'] = $diagnostics['transport'] . ($sent_bytes === false ? '_send_failed' : '_short_send');
         return false;
     };
+    $gateway = null;
+    $gateway_settings = get_option('cm_fido_settings', []);
+    if (!$options['once'] && !empty($gateway_settings['ip_gateway_enabled'])) {
+        require_once dirname(__DIR__) . '/includes/class-cm-fido-ip-gateway-settings.php';
+        require_once __DIR__ . '/class-cm-fido-ip-gateway.php';
+        $local_ip = (string) ($gateway_settings['ip_gateway_address'] ?? '');
+        $neighbors = CM_FIDO_IP_Gateway_Settings::validate($local_ip, (string) ($gateway_settings['ip_gateway_neighbors'] ?? ''));
+        if ($local_ip !== '' && $neighbors) {
+            $gateway = new CM_FIDO_IP_Gateway($local_ip, $neighbors);
+        }
+        if ($gateway === null || !$gateway->start()) {
+            $gateway = null;
+            cm_fido_axip_log(['event' => 'ipv4_gateway_start_failed'], $log_path, $options['syslog']);
+        }
+    }
     $forwarding_status = get_option('cm_fido_packet_forwarding_status', []);
     $forwarding_history = array_intersect_key((array) ($forwarding_status['history'] ?? []), $peers);
     $forwarding_diagnostics = array_fill_keys(array_keys(array_filter($peers, static fn(array $peer): bool => !empty($peer['diagnostics']))), []);
@@ -1267,6 +1282,15 @@ function cm_fido_axip_run(array $options): int
         $read = array_column($sockets, 'socket');
         $write = [];
         $tcp->addSelectStreams($read, $write);
+        if ($gateway !== null) {
+            if ($gateway->running()) {
+                $read[] = $gateway->stream();
+            } else {
+                $gateway->close();
+                $gateway = null;
+                cm_fido_axip_log(['event' => 'ipv4_gateway_tun_closed'], $log_path, $options['syslog']);
+            }
+        }
         $except = null;
         if ($read === [] && $write === []) {
             usleep(250000);
@@ -1278,6 +1302,17 @@ function cm_fido_axip_run(array $options): int
             cm_fido_axip_log(['event' => 'socket_select_error'], $log_path, $options['syslog']);
             usleep(100000);
             $read = $write = [];
+        }
+        if ($gateway !== null && in_array($gateway->stream(), $read, true)) {
+            $was_ready = $gateway->ready();
+            $outbound = $gateway->outbound((string) $config['nodecall']);
+            if (!$was_ready && $gateway->ready()) {
+                cm_fido_axip_log(['event' => 'ipv4_gateway_ready', 'address' => $local_ip], $log_path, $options['syslog']);
+            }
+            if ($outbound !== null && !empty($peers[$outbound[0]]['raw'])
+                && empty($peers[$outbound[0]]['tcp_mode'])) {
+                $send_link_frame($outbound[0], $outbound[1]);
+            }
         }
         $frames = $tcp->service($read, $write, $active_tcp_maps, microtime(true));
         foreach ($tcp->takeClosed() as $peer_call) {
@@ -1360,6 +1395,13 @@ function cm_fido_axip_run(array $options): int
                 $base_event['source_callsign'] = $source_call;
                 $callsign = $tcp_peer ?? cm_fido_axip_match_map_peer($peers, $source_call, $remote_address, $remote_port, $raw);
                 if (isset($stopped_maps[$source_call]) || ($callsign !== null && isset($stopped_maps[$callsign]))) {
+                    continue;
+                }
+                if ($gateway !== null && CM_FIDO_IP_Gateway::isDatagram($frame)) {
+                    if ($raw && !$port_stopped && $callsign !== null
+                        && $gateway->receive($frame, (string) $config['nodecall'], $callsign)) {
+                        $monitor->record($frame, false);
+                    }
                     continue;
                 }
                 $announced = CM_FIDO_Mail_For::recipients($frame);

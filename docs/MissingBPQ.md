@@ -10,7 +10,7 @@ Reviewed source baselines are [LinBPQ 6.0.26.1 master](https://github.com/g8bpq/
 | Live node, port and forwarding controls | Port 1 has NODES polls and advertisements, port and MAP start/stop, live QUALITY/FRACK/RETRIES, heard clears, idle link reset, and manual routes. Terminal `FWD` shows settings and queue counts, saves polling settings, and requests a one-shot poll with the saved script. | Equivalent live mutation controls for Port 2 and KISS, broader diagnostics and tuning, and one-shot forwarding script overrides. Port 1 live changes reset on worker restart. |
 | KISS and digipeating | TCP KISS has direct AX.25 links, live monitor, per-port heard history, UNPROTO, explicit-path digipeating, and listen-only mode. Packet and APRS receptions can share a port. | Native serial TNC support, broader RF port options, and scheduled outbound FBB over KISS. Mail For-triggered reverse pickup is already supported. |
 | Native drivers and external applications | Dedicated BBS and Chat destinations and TCP KISS modem integration. | AGW host APIs, native VARA/ARDOP/PACTOR and rig control, and general-purpose BPQ APPLICATION slots. |
-| IPv4 gateway | Deferred. | IPGATEWAY, IPv4-over-AX.25, AX.25 ARP, and AMPRNet encapsulation. |
+| IPv4 gateway | Opt-in static IPv4 host routes on Port 1 through raw AX/IP MAPs and Linux TUN. Live interoperability pending. | Connected mode, IPv4 prefix transit, dynamic AX.25 ARP, and AMPRNet encapsulation. |
 
 [Terminal guide](Terminal-User-Guide.md) · [LinBPQ node commands](https://github.com/g8bpq/linbpq/blob/228047d/Cmd.c) · [AGW interface](https://github.com/g8bpq/linbpq/blob/228047d/AGWAPI.c) · [IPv4 gateway](https://github.com/g8bpq/linbpq/blob/228047d/IPCode.c)
 

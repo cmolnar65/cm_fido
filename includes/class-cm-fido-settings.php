@@ -65,6 +65,9 @@ final class CM_FIDO_Settings
             'receive_directory' => '/var/lib/cm-fido/inbound',
             'accept_unauthenticated_netmail' => 0,
             'enable_packet_mail' => 0,
+            'ip_gateway_enabled' => 0,
+            'ip_gateway_address' => '',
+            'ip_gateway_neighbors' => '',
             'ftn_retention_messages' => 0,
             'ftn_retention_days' => 0,
             'housekeeping_enabled' => 0,
@@ -188,6 +191,11 @@ final class CM_FIDO_Settings
         self::add_field('binkp_phn', __('PHN contact value (optional)', 'cm-fido'), 'text', 'cm_fido_binkp', 120);
         self::add_field('ndl_capabilities', __('NDL capability string', 'cm-fido'), 'text', 'cm_fido_binkp', 120);
 
+        add_settings_section('cm_fido_ip_gateway', __('BPQ IPv4 gateway', 'cm-fido'), '__return_empty_string', self::PAGE_SLUG);
+        self::add_field('ip_gateway_enabled', __('Enable IPv4 gateway', 'cm-fido'), 'checkbox', 'cm_fido_ip_gateway');
+        self::add_field('ip_gateway_address', __('Local IPv4 address', 'cm-fido'), 'text', 'cm_fido_ip_gateway', 15);
+        self::add_field('ip_gateway_neighbors', __('Static IPv4 neighbors', 'cm-fido'), 'textarea', 'cm_fido_ip_gateway');
+
         add_settings_section('cm_fido_ftn_retention', __('FidoNet message retention', 'cm-fido'), '__return_empty_string', self::PAGE_SLUG);
         self::add_field('ftn_retention_messages', __('Max messages to keep per mailbox or echomail area', 'cm-fido'), 'retention', 'cm_fido_ftn_retention');
         self::add_field('ftn_retention_days', __('Max message age in days', 'cm-fido'), 'retention', 'cm_fido_ftn_retention');
@@ -252,7 +260,7 @@ final class CM_FIDO_Settings
         }
 
         $card = $input['_card'] ?? '';
-        if (!in_array($card, ['', 'identity', 'binkp', 'packet-mail', 'ftn-retention', 'shared-retention'], true)) {
+        if (!in_array($card, ['', 'identity', 'binkp', 'packet-mail', 'ip-gateway', 'ftn-retention', 'shared-retention'], true)) {
             add_settings_error(self::OPTION_NAME, 'invalid_section', __('The settings section was not recognized.', 'cm-fido'));
             return $clean;
         }
@@ -265,6 +273,23 @@ final class CM_FIDO_Settings
         if ($card === '' || $card === 'packet-mail') {
             $enable = $input['enable_packet_mail'] ?? null;
             $clean['enable_packet_mail'] = is_scalar($enable) && (string) $enable === '1' ? 1 : 0;
+        }
+        if ($card === 'ip-gateway') {
+            $enabled = in_array($input['ip_gateway_enabled'] ?? null, ['1', 1], true);
+            $address = is_string($input['ip_gateway_address'] ?? null) ? trim($input['ip_gateway_address']) : '';
+            $neighbors = is_string($input['ip_gateway_neighbors'] ?? null) ? trim($input['ip_gateway_neighbors']) : '';
+            require_once __DIR__ . '/class-cm-fido-ip-gateway-settings.php';
+            $validated = CM_FIDO_IP_Gateway_Settings::validate($address, $neighbors);
+            if (!$enabled) {
+                $clean['ip_gateway_enabled'] = 0;
+            }
+            if ($validated === null || ($enabled && ($address === '' || $neighbors === ''))) {
+                add_settings_error(self::OPTION_NAME, 'invalid_ip_gateway', __('Enter a local IPv4 address and one unique IPv4 address and Port 1 MAP callsign per line. Previous addresses were kept.', 'cm-fido'));
+            } else {
+                $clean['ip_gateway_enabled'] = (int) $enabled;
+                $clean['ip_gateway_address'] = $address;
+                $clean['ip_gateway_neighbors'] = $neighbors;
+            }
         }
         if ($card === 'shared-retention' || ($card === '' && array_key_exists('housekeeping_enabled', $input))) {
             $clean['housekeeping_enabled'] = ($input['housekeeping_enabled'] ?? '') === '1' || ($input['housekeeping_enabled'] ?? 0) === 1 ? 1 : 0;
@@ -501,7 +526,10 @@ final class CM_FIDO_Settings
                 esc_attr($name),
                 esc_textarea((string) $value)
             );
-            echo '<p id="' . esc_attr($id) . '-description" class="description">' . esc_html__('One complete FTN address per line. Leave blank if this system has only one AKA.', 'cm-fido') . '</p>';
+            $description = $key === 'ip_gateway_neighbors'
+                ? __('One remote IPv4 address and enabled raw AX/IP MAP callsign per line, separated by whitespace. Restart the AX/IP worker to apply changes.', 'cm-fido')
+                : __('One complete FTN address per line. Leave blank if this system has only one AKA.', 'cm-fido');
+            echo '<p id="' . esc_attr($id) . '-description" class="description">' . esc_html($description) . '</p>';
             return;
         }
 
@@ -556,6 +584,10 @@ final class CM_FIDO_Settings
         if ($args['type'] === 'checkbox') {
             if ($key === 'housekeeping_enabled') {
                 echo '<input type="checkbox" name="' . esc_attr($name) . '" value="1"' . checked(!empty($value), true, false) . '> ' . esc_html__('Enable database retention after reviewing the preview in Packet Report. File retention uses its own day limits.', 'cm-fido');
+                return;
+            }
+            if ($key === 'ip_gateway_enabled') {
+                echo '<label><input id="' . esc_attr($id) . '" name="' . esc_attr($name) . '" type="checkbox" value="1"' . checked(!empty($value), true, false) . ' /> ' . esc_html__('Enable static IPv4-over-AX.25 on Port 1. Requires the Linux cmfidoip TUN interface.', 'cm-fido') . '</label>';
                 return;
             }
             $description = $key === 'enable_packet_mail'
@@ -1349,6 +1381,7 @@ final class CM_FIDO_Settings
             self::render_setting_card('ftn-retention', 'cm_fido_ftn_retention', $active_card);
             self::render_setting_card('shared-retention', 'cm_fido_shared_retention', $active_card);
             self::render_setting_card('packet-mail', 'cm_fido_packet_mail', $active_card);
+            self::render_setting_card('ip-gateway', 'cm_fido_ip_gateway', $active_card);
             foreach ([
                 'recipient-mappings' => [__('FTN recipient to WordPress user mappings', 'cm-fido'), [self::class, 'render_user_mappings']],
                 'node-credentials' => [__('Remote-node credentials', 'cm-fido'), [self::class, 'render_nodes_editor']],

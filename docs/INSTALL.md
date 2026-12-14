@@ -127,6 +127,25 @@ sudo systemctl status cm-fido-axip --no-pager
 sudo journalctl -u cm-fido-axip -n 50 --no-pager
 ```
 
+### Optional BPQ IPv4 gateway on Port 1
+
+The **BPQ IPv4 gateway** card in **CM-FidoPacket → General Settings** is off by default and saves independently. Port 1 AX/IP, NET/ROM, and packet applications work independently of the gateway.
+
+This Linux gateway carries IPv4 in direct AX.25 UI frames with PID `0xCC` over enabled Port 1 **Raw IP** MAPs. Configure one local IPv4 host address and one remote IPv4 host address plus MAP callsign per line. Use ordinary IPv4 addresses without CIDR suffixes on the card. Each peer must have a reciprocal static neighbor for the local address using Fido's node callsign. In LinBPQ this is `ARP <FIDO-IP> <FIDO-NODECALL> <BPQ-AXIP-PORT> D` in its `IPGATEWAY` block. The BPQ port number is local to that node. Use one local host address and individual host routes for this setup. The initial gateway accepts unfragmented IPv4 datagrams with a 20-byte header up to 256 bytes.
+
+The AX/IP service needs CLI PHP with `proc_open`, `/usr/bin/python3`, and access to `/dev/net/tun`. Create a persistent TUN owned by the effective AX/IP service user. Substitute the agreed addresses and effective user in these Linux setup commands.
+
+```sh
+sudo ip tuntap add dev cmfidoip mode tun user <AXIP-SERVICE-USER>
+sudo ip link set dev cmfidoip mtu 256 up
+sudo ip address add <FIDO-IP>/32 dev cmfidoip
+sudo ip route add <REMOTE-IP>/32 dev cmfidoip src <FIDO-IP>
+```
+
+Keep the outer AX/IP MAP endpoint reachable via its existing network interface. Add one TUN route per configured inner neighbor. The gateway's inbound destination and outbound source are limited to the configured local host address. The Linux host firewall controls which local services are reachable through `cmfidoip`.
+
+Save the card and restart `cm-fido-axip` to load the settings. Look for `ipv4_gateway_ready` in the AX/IP log. If the TUN helper exits, AX/IP logs `ipv4_gateway_tun_closed` and continues its packet services. Check the worker journal for the helper's error. Verify the round trip with a small ICMP Echo Request and matching Echo Reply on both ends. For rollback, uncheck the gateway, restart the AX/IP worker, and delete the dedicated interface with `sudo ip tuntap del dev cmfidoip mode tun`. Linux removes the routes attached to that interface.
+
 ### Packet Port 2 — Telnet and BPQTermTCP
 
 In **Packet Ports → Port 2: Telnet Server**, save **TCPPORT** and **FBBPORT**. Set **MAXSESSIONS** under **CM-FidoPacket → Terminal Settings**. Typical values are 8010 for Telnet and 8011 for BPQTermTCP. Set **FBBPORT** to `0` to disable that listener. Monitoring uses Port 1 data when `cm-fido-axip` is running.
@@ -272,6 +291,7 @@ Save the settings in WordPress first. Restart only the installed services that u
 | --- | --- |
 | **General Settings** — local FTN AKAs, BinkP port, BinkP files per session, inbound directory, BBS or sysop identity shown in the BinkP greeting, inbound authentication policy, or peer credentials used by the listener | `cm-fido-binkp`. The listener loads these values at startup. A port specified in its unit overrides the WordPress port. |
 | **General Settings** — scheduled poll interval, outbound netmail routes, nodelist updates, recipient mappings, or BBS home page | No listener restart for these settings alone. WordPress uses them during requests or scheduled work. If the same save also changes inbound peer credentials, restart BinkP as above. |
+| **General Settings** — BPQ IPv4 gateway | `cm-fido-axip`. The gateway card loads at startup. |
 | **Packet Ports** — Port 1 listener ports, MAPs, NET/ROM or INP3 options, AX.25 timers, or raw-IP settings | `cm-fido-axip`. If you also change a port name or heard setting displayed by the terminals, restart `cm-fido-telnet` as well. |
 | **Packet Mail** — station callsign, alias, welcome or information text. **Packet Ports** — port labels or Port 1 MHEARD. **Terminal Settings** — Port 2 MHEARD | Both `cm-fido-axip` and `cm-fido-telnet` if installed. They each load settings for their terminal entry points. |
 | **Packet Ports** — radio port cards, including Listen only and modem parameter settings | Restart `cm-fido-kiss` for KISS or BPQtoAGW, or `cm-fido-vara` for VARA HF. |
