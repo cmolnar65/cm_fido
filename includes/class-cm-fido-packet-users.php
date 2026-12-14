@@ -919,7 +919,7 @@ final class CM_FIDO_Packet_Users
         echo '<input type="hidden" name="action" value="cm_fido_packet_personal_send" />';
         wp_nonce_field('cm_fido_packet_personal_send');
         echo '<label>' . esc_html__('To callsign', 'cm-fido') . '<input type="text" name="to_callsign" value="' . esc_attr($reply['recipient'] ?? '') . '" maxlength="128" autocomplete="off" required /><small>' . esc_html__('Enter the recipient’s base callsign without an SSID. International callsign formats, including /, are accepted.', 'cm-fido') . '</small></label>';
-        echo '<label>' . esc_html__('Home BBS / @ route (optional)', 'cm-fido') . '<input type="text" name="at_route" maxlength="128" autocomplete="off" /><small>' . esc_html__('Enter a remote Home BBS when known. Leave blank to hold a message for an unmapped callsign until it can be mapped.', 'cm-fido') . '</small></label>';
+        echo '<label>' . esc_html__('Home BBS / @ route (optional)', 'cm-fido') . '<input type="text" name="at_route" value="' . esc_attr($reply['route'] ?? '') . '" maxlength="128" autocomplete="off" /><small>' . esc_html__('Enter a remote Home BBS when known. Leave blank to hold a message for an unmapped callsign until it can be mapped.', 'cm-fido') . '</small></label>';
         echo '<div data-packet-white-pages data-url="' . esc_url(admin_url('admin-ajax.php')) . '" data-nonce="' . esc_attr(wp_create_nonce('cm_fido_packet_white_pages')) . '"';
         echo ' data-empty="' . esc_attr__('No White Pages entries found.', 'cm-fido') . '" data-error="' . esc_attr__('White Pages lookup failed. Check the callsign and try again.', 'cm-fido') . '"';
         echo ' data-selected="' . esc_attr__('Home BBS filled in.', 'cm-fido') . '">';

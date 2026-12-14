@@ -447,7 +447,7 @@ final class CM_FIDO_Packet_Terminal_Data
             return 'The bulletin or its sender is unavailable for reply.';
         }
         return [
-            'area' => '', 'recipient' => $reply['recipient'], 'route' => strtoupper($match[2] ?? ''),
+            'area' => '', 'recipient' => $reply['recipient'], 'route' => strtoupper($match[2] ?? $reply['route']),
             'subject' => $reply['subject'], 'body' => '', 'quote' => $reply['quote'], 'stage' => 'body',
         ];
     }

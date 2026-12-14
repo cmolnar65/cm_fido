@@ -1391,6 +1391,7 @@ final class CM_FIDO_Packet_Bulletins
         }
         return [
             'recipient' => $callsign,
+            'route' => self::private_reply_route($callsign, (string) $message->from_field, (string) $message->body),
             'subject' => CM_FIDO_Messages::reply_subject(self::display_bulletin_subject((string) $message->subject)),
             'url' => self::message_url($tag, $number),
             'quote' => self::quote_bulletin((string) $message->from_field, (string) $message->body),
@@ -1415,8 +1416,44 @@ final class CM_FIDO_Packet_Bulletins
 
     public static function reply_callsign(string $from): string
     {
-        $call = preg_replace('/-(?:[0-9]|1[0-5])$/D', '', strtoupper(trim($from)));
+        $sender = explode('@', trim($from), 2)[0];
+        $call = preg_replace('/-(?:[0-9]|1[0-5])$/D', '', strtoupper($sender));
         return strlen($call) <= 128 && preg_match('~^[A-Z0-9]+(?:/[A-Z0-9]+)*$~D', $call) ? $call : '';
+    }
+
+    private static function private_reply_route(string $callsign, string $from, string $body): string
+    {
+        $route = strtoupper(explode('@', trim($from), 2)[1] ?? '');
+        if (self::is_reply_bbs_route($route)) {
+            return $route;
+        }
+
+        // Leave known recipients to the ordinary Personal Mail resolver.
+        if (!empty(CM_FIDO_Packet_Users::resolve_personal_recipient($callsign)['user_id'])
+            || (class_exists('CM_FIDO_Packet_White_Pages')
+                && CM_FIDO_Packet_White_Pages::home_bbs_for_callsign($callsign) !== '')) {
+            return '';
+        }
+
+        // Forwarders prepend hops. The final line of the leading trace is the origin.
+        $origin = '';
+        foreach (preg_split('/\r\n|\r|\n/', ltrim($body, "\r\n")) as $line) {
+            if (strncasecmp($line, 'R:', 2) !== 0) {
+                break;
+            }
+            $origin = $line;
+        }
+        if (!preg_match('/^R:(?:[0-9]{6}|[0-9]{8})\/[0-9]{4}Z?[^\r\n@]*@:?([^\s]+)(?:\s|$)/iD', $origin, $match)) {
+            return '';
+        }
+        $route = strtoupper($match[1]);
+        return self::is_reply_bbs_route($route) ? $route : '';
+    }
+
+    private static function is_reply_bbs_route(string $route): bool
+    {
+        return strlen($route) <= 40
+            && preg_match('/^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?(?:\.[A-Z0-9#-]+)*$/D', $route) === 1;
     }
 
     private static function current_user_can_compose_bulletins(): bool
