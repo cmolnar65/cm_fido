@@ -1402,14 +1402,14 @@ final class CM_FIDO_EchoMail
         exit;
     }
 
-    private static function save_area_read_state(int $user_id, int $area_id, int $latest, string $now): bool
+    public static function save_area_read_state(int $user_id, int $area_id, int $latest, string $now, bool $manage_transaction = true): bool
     {
         global $wpdb;
         $messages = self::messages_table();
         $threads = self::thread_state_table();
         $state = self::user_state_table();
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- This statement controls the current database transaction.
-        if ($wpdb->query('START TRANSACTION') === false) {
+        if ($manage_transaction && $wpdb->query('START TRANSACTION') === false) {
             return false;
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
@@ -1426,6 +1426,9 @@ final class CM_FIDO_EchoMail
              ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST(last_read_message_number,VALUES(last_read_message_number)),updated_at=VALUES(updated_at)",
             $state, $user_id, $area_id, $latest, $now)) !== false;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
+        if (!$manage_transaction) {
+            return $saved;
+        }
         if (!$saved || $wpdb->query('COMMIT') === false) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');

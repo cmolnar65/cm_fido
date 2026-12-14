@@ -336,6 +336,12 @@ the service report to the original station of origin at the same precedence.
 Saving creates a review item. Release it separately from the NTS workspace.
 
 
+## New Mail across areas
+
+Use **New Mail** from an authenticated ANSI menu or enter `NEWMAIL` for unread counts across your subscribed Packet bulletin and echomail areas. `NEWMAIL ALL` includes all readable public areas. Select an area from the ANSI list or enter `NEWMAIL OPEN number` using its conference number to open the unread list. In a text session, use `R number` to open a message. Opening the scan leaves messages unread.
+
+On the BBS web home, **New Mail** offers the same scopes and links to the existing unread area readers. To mark the remaining messages in the selected scope as read, choose **Catch up / Mark all read** and confirm. For terminal use, enter `NEWMAIL CATCHUP CONFIRM` for subscribed areas or `NEWMAIL CATCHUP ALL CONFIRM` for all readable areas. A linked account shares read progress between sessions.
+
 ## Offline mail with QWK/REP
 
 After signing in over Telnet, enter Packet BBS or FidoNet mail and use:

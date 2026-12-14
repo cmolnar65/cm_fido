@@ -1466,21 +1466,25 @@ final class CM_FIDO_Packet_Bulletins
             wp_die(esc_html__('That bulletin area is not available.', 'cm-fido'), '', ['response' => 404]);
         }
 
-        $reads = self::bulletin_reads_table();
-        $bulletins = self::bulletins_table();
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-        $saved = $wpdb->query($wpdb->prepare(
-            "INSERT INTO %i (user_id,bulletin_id)
-             SELECT %d,b.id FROM %i b INNER JOIN %i a ON a.id=b.area_id
-             LEFT JOIN %i r ON r.user_id=%d AND r.bulletin_id=b.id
-             WHERE b.area_id=%d AND a.enabled=1 AND r.bulletin_id IS NULL
-             ON DUPLICATE KEY UPDATE bulletin_id=%i.bulletin_id",
-            $reads, get_current_user_id(), $bulletins, $areas, $reads, get_current_user_id(), $area_id, $reads));
-        if ($saved === false) {
+        if (!self::mark_area_read_through(get_current_user_id(), $area_id, PHP_INT_MAX)) {
             wp_die(esc_html__('The read status could not be saved. Please try again.', 'cm-fido'), '', ['response' => 500]);
         }
         wp_safe_redirect(self::area_url((string) $tag), 303);
         exit;
+    }
+
+    public static function mark_area_read_through(int $reader, int $area, int $latest): bool
+    {
+        global $wpdb;
+        $reads = self::bulletin_reads_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
+        return $wpdb->query($wpdb->prepare(
+            "INSERT INTO %i (user_id,bulletin_id)
+             SELECT %d,b.id FROM %i b INNER JOIN %i a ON a.id=b.area_id
+             LEFT JOIN %i r ON r.user_id=%d AND r.bulletin_id=b.id
+             WHERE b.area_id=%d AND a.enabled=1 AND b.message_type='B' AND b.message_number<=%d AND r.bulletin_id IS NULL
+             ON DUPLICATE KEY UPDATE bulletin_id=%i.bulletin_id",
+            $reads, $reader, self::bulletins_table(), self::areas_table(), $reads, $reader, $area, $latest, $reads)) !== false;
     }
 
     private static function adjacent_message_url(string $tag, int $area_id, object $message, bool $newer): ?string

@@ -7,7 +7,7 @@ trait CM_FIDO_Terminal_Mail_Reader
     private ?array $reader = null;
     private float $readerEscapeAt = 0.0;
 
-    private function openReader(string $command, string $argument): bool
+    private function openReader(string $command, string $argument, bool $unread = false): bool
     {
         if (!$this->menuEnabled() || (!in_array($command, ['L', 'LP', 'R', 'RP'], true))
             || (($command === 'L' || $command === 'LP') && $argument !== '')
@@ -33,7 +33,7 @@ trait CM_FIDO_Terminal_Mail_Reader
         }
         $this->reader = [
             'kind' => $kind, 'area' => $area, 'rows' => [], 'index' => 0, 'more' => true,
-            'before' => PHP_INT_MAX, 'unread' => false, 'message' => null, 'id' => 0,
+            'before' => PHP_INT_MAX, 'unread' => $unread, 'message' => null, 'id' => 0,
             'offset' => 0, 'headers' => false, 'notice' => '',
         ];
         $this->appendReaderRows();

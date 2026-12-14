@@ -50,6 +50,11 @@ Fido Packet adds a bulletin board system (BBS), amateur radio packet networking,
 - Echomail area directory, subscriptions, threaded reading, unread tracking, local posting, moderation, and outbound delivery to configured uplinks.
 - AreaFix requests and terminal access to FidoNet mail.
 
+## New Mail scan
+
+- Web and terminal scan of unread public Packet bulletins and echomail, with subscribed areas as the default and an all-readable-areas view.
+- Per-area unread counts and links into the existing readers. Catch up marks the remaining unread messages in the selected scope after confirmation. Online and QWK use the same read state.
+
 ## Offline mail (QWK/REP)
 
 - Download public Packet bulletins and published FidoNet echomail in a QWK archive. Telnet uses ZMODEM by default and also supports YMODEM. The BBS web page offers browser downloads.

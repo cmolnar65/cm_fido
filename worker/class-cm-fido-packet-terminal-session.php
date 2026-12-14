@@ -12,7 +12,7 @@ final class CM_FIDO_Packet_Terminal_Session
 {
     use CM_FIDO_Terminal_Mail_Reader;
 
-    private const NODE_HELP = 'BBS FIDO CONNECT BYE CLR INFO NODES LINKS PORTS ROUTES USERS MHEARD MHU MON STATS VERSION';
+    private const NODE_HELP = 'BBS FIDO NEWMAIL CONNECT BYE CLR INFO NODES LINKS PORTS ROUTES USERS MHEARD MHU MON STATS VERSION';
     private const MAIL_HELP = [
         'A - Abort pending output',
         'AREAS - List enabled bulletin areas',
@@ -934,6 +934,12 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->prompt();
             return;
         }
+        if ($command === 'NEWMAIL') {
+            if (!$this->newMail($argument)) {
+                $this->prompt();
+            }
+            return;
+        }
         if (($this->mail || $this->fido) && $command === 'QWK') {
             $this->offlineMail($argument);
             if ($this->download === null) {
@@ -958,6 +964,109 @@ final class CM_FIDO_Packet_Terminal_Session
             }
             $this->prompt();
         }
+    }
+
+    /** Return true when an ANSI reader or menu already drew the screen. */
+    private function newMail(string $argument): bool
+    {
+        if (!class_exists('CM_FIDO_New_Mail') || !CM_FIDO_QWK_State::caller($this->userId, $this->packetId)) {
+            $this->printLine('Sign in to your BBS account to scan new mail.');
+            return false;
+        }
+        $argument = strtoupper($argument);
+        if (preg_match('/^CATCHUP(?: (ALL))?(?: (CONFIRM))?$/D', $argument, $confirm)) {
+            $all = ($confirm[1] ?? '') === 'ALL';
+            $scope = $all ? 'all readable areas' : 'subscribed areas';
+            if (($confirm[2] ?? '') !== 'CONFIRM') {
+                $this->printLine('Mark remaining unread public messages in ' . $scope . ' as read? Enter NEWMAIL CATCHUP'
+                    . ($all ? ' ALL' : '') . ' CONFIRM to continue.');
+            } else {
+                $this->printLine(CM_FIDO_New_Mail::catch_up($this->userId, $this->packetId, $all)
+                    ? 'Marked the remaining messages in ' . $scope . ' as read.'
+                    : 'Could not mark the messages as read.');
+            }
+            return false;
+        }
+        if (preg_match('/^OPEN ([1-9][0-9]{0,4})$/D', $argument, $match)) {
+            $areas = CM_FIDO_New_Mail::scan($this->userId, $this->packetId, true);
+            $area = $areas[(int) $match[1]] ?? null;
+            $echo = $area && $area->network === 'echo';
+            $owner = $echo ? $this->fidoOwner() : null;
+            $echoArea = $owner ? CM_FIDO_EchoMail::terminal_area($area->area_tag) : null;
+            if (!$area || ($echo && !$echoArea)) {
+                $this->printLine('That conference has no unread messages or is unavailable.');
+                return false;
+            }
+            $this->fido = $area->network === 'echo';
+            $this->mail = !$this->fido;
+            if ($this->fido) {
+                $this->fidoArea = $area->area_tag;
+                $this->netmailAuditMailbox = null;
+            } else {
+                $this->bulletinArea = $area->area_tag;
+            }
+            if ($this->openReader('L', '', true)) {
+                return true;
+            }
+            if ($this->fido) {
+                $rows = CM_FIDO_EchoMail::terminal_reader_rows($owner, $echoArea, PHP_INT_MAX, true);
+            } else {
+                $reader = CM_FIDO_Packet_Bulletins::reader_id($this->userId, $this->packetId);
+                $rows = CM_FIDO_Packet_Bulletins::terminal_reader_rows($reader, $area->area_tag, PHP_INT_MAX, true);
+            }
+            foreach (array_slice($rows, 0, 20) as $row) {
+                $this->printLine(sprintf('%d %-10s %s', $row->id, $row->from_field, $row->subject));
+            }
+            $this->printLine('R number reads a message. NEWMAIL returns to the scan.');
+            return false;
+        }
+        if (!preg_match('/^(?:(ALL)(?: |$))?([0-9]{1,5})?$/D', $argument, $match)) {
+            $this->printLine('Use NEWMAIL [ALL] [after-number], NEWMAIL OPEN number, or NEWMAIL CATCHUP [ALL].');
+            return false;
+        }
+        $all = ($match[1] ?? '') === 'ALL';
+        $after = (int) ($match[2] ?? 0);
+        $areas = CM_FIDO_New_Mail::scan($this->userId, $this->packetId, $all);
+        if ($areas === null) {
+            $this->printLine('The New Mail scan is unavailable.');
+            return false;
+        }
+        $areas = array_filter($areas, static fn(int $number): bool => $number > $after, ARRAY_FILTER_USE_KEY);
+        $title = $all ? 'New Mail > All readable areas' : 'New Mail > Subscribed areas';
+        $page = array_slice($areas, 0, 15, true);
+        $command = 'NEWMAIL' . ($all ? ' ALL' : '');
+        $next = count($areas) > count($page) ? $command . ' ' . array_key_last($page) : '';
+        if ($this->menuEnabled()) {
+            $choices = [];
+            foreach ($page as $number => $area) {
+                $choices[] = [$area->area_tag . ($area->network === 'echo' ? ' [Echo]' : ' [Packet]') . ' (' . $area->unread . ' unread)', 'NEWMAIL OPEN ' . $number];
+            }
+            if ($next !== '') {
+                $choices[] = ['More areas', $next];
+            }
+            $choices[] = [$all ? 'Subscribed areas' : 'All readable areas', $all ? 'NEWMAIL' : 'NEWMAIL ALL'];
+            if ($areas) {
+                $choices[] = ['Catch up / Mark all read', 'NEWMAIL CATCHUP' . ($all ? ' ALL' : '')];
+            }
+            $this->openAreaMenu($title, $choices, false, false);
+            if (!$page) {
+                $this->printLine('No unread messages in this view.');
+            }
+            return true;
+        }
+        $this->printLine($title);
+        foreach ($page as $number => $area) {
+            $this->printLine(sprintf('%5d  %s  %-24s %d unread', $number,
+                $area->network === 'echo' ? 'Echo  ' : 'Packet', $area->area_tag, $area->unread));
+        }
+        if (!$page) {
+            $this->printLine('No unread messages in this view.');
+        }
+        if ($next !== '') {
+            $this->printLine('More: ' . $next);
+        }
+        $this->printLine('NEWMAIL OPEN number  |  NEWMAIL ALL  |  NEWMAIL CATCHUP [ALL]');
+        return false;
     }
 
     private function offlineMail(string $argument): void
@@ -3417,6 +3526,9 @@ final class CM_FIDO_Packet_Terminal_Session
             : ($this->mail
                 ? [[($this->bulletinArea === '' ? 'List personal mail' : 'List bulletins'), 'L'], ['Bulletin areas', 'AREAS'], ['Select personal mail', 'AREA -'], ['Return to node', 'NODE'], ['Help', '?']]
                 : [['Packet BBS', 'BBS'], ['FidoNet mail', 'FIDO'], ['Chat', 'CHAT'], ['Node help', '?']]);
+        if ($this->userId > 0 || $this->packetId > 0) {
+            $this->menu[] = ['New Mail', 'NEWMAIL'];
+        }
         if (($this->mail || $this->fido) && !$this->packet && !$this->bpqTerm && ($this->userId > 0 || $this->packetId > 0)) {
             $this->menu[] = ['Offline mail (QWK/REP)', 'QWK'];
         }

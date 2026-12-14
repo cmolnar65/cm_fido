@@ -1575,6 +1575,10 @@ final class CM_FIDO_Messages
     {
         $route = (string) get_query_var('cm_fido_route');
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Selects a page. The page verifies all form submissions.
+        if ($route === 'bbs-home' && isset($_GET['new_mail'])) {
+            CM_FIDO_New_Mail::web();
+        }
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Selects a page. The page verifies all form submissions.
         if ($route === 'bbs-home' && isset($_GET['offline_mail'])) {
             CM_FIDO_QWK_Web::dispatch();
         }
@@ -1737,7 +1741,7 @@ final class CM_FIDO_Messages
             // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Render the saved WordPress page through the standard content pipeline. Use the WordPress core content filter for the configured BBS page.
             echo apply_filters('the_content', $page->post_content);
             echo '<nav class="cm-fido-bbs-links" aria-label="' . esc_attr__('BBS areas', 'cm-fido') . '">';
-            self::render_offline_mail_tile();
+            self::render_mail_scan_tiles();
             echo '</nav></main>';
             wp_reset_postdata();
             if ($previous_post instanceof WP_Post) {
@@ -1762,7 +1766,7 @@ final class CM_FIDO_Messages
         if (!empty($settings['enable_packet_mail'])) {
             echo '<a class="cm-fido-bbs-card cm-fido-packet-link-card" href="' . esc_url(home_url('/cm-fido/packet/')) . '"><span class="cm-fido-bbs-card-icon" aria-hidden="true">⌁</span><span class="cm-fido-bbs-card-title">' . esc_html__('Packet Station', 'cm-fido') . '</span><span class="cm-fido-bbs-card-description">' . esc_html__('Amateur radio packet mail station.', 'cm-fido') . '</span></a>';
         }
-        self::render_offline_mail_tile();
+        self::render_mail_scan_tiles();
         if (CM_FIDO_APRS::enabled()) {
             echo '<a class="cm-fido-bbs-card" href="' . esc_url(CM_FIDO_APRS::url()) . '"><span class="cm-fido-bbs-card-icon" aria-hidden="true">⌖</span><span class="cm-fido-bbs-card-title">' . esc_html__('APRS', 'cm-fido') . '</span></a>';
         }
@@ -1774,8 +1778,12 @@ final class CM_FIDO_Messages
         echo '</main>';
     }
 
-    private static function render_offline_mail_tile(): void
+    private static function render_mail_scan_tiles(): void
     {
+        echo '<a class="cm-fido-bbs-card" href="' . esc_url(CM_FIDO_New_Mail::url()) . '">'
+            . '<span class="cm-fido-bbs-card-icon" aria-hidden="true">✉</span><span class="cm-fido-bbs-card-title">'
+            . esc_html__('New Mail', 'cm-fido') . '</span><span class="cm-fido-bbs-card-description">'
+            . esc_html__('Read new messages across your bulletin and echomail areas.', 'cm-fido') . '</span></a>';
         echo '<a class="cm-fido-bbs-card" href="' . esc_url(CM_FIDO_QWK_Web::url()) . '"><span class="cm-fido-bbs-card-icon" aria-hidden="true">↓</span><span class="cm-fido-bbs-card-title">' . esc_html__('Offline mail (QWK/REP)', 'cm-fido') . '</span><span class="cm-fido-bbs-card-description">' . esc_html__('Download a QWK packet or upload REP replies.', 'cm-fido') . '</span></a>';
     }
 

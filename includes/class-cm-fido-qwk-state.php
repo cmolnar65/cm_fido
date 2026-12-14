@@ -236,7 +236,7 @@ final class CM_FIDO_QWK_State
                     }
                 }
             } else {
-                $subscribed = isset(($packetSelection ?? $conferences)[$number]);
+                $subscribed = isset(($packetSelection ?? ($row ? $conferences : []))[$number]);
             }
             if ($subscribed) {
                 $subscriptions[$number] = $area;
