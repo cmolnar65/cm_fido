@@ -206,6 +206,16 @@ final class CM_FIDO_QWK_Web
     public static function init(): void
     {
         add_action('admin_post_cm_fido_area_preferences', [self::class, 'save_area_preferences']);
+        add_action('wp_enqueue_scripts', [self::class, 'enqueue_area_preferences']);
+    }
+
+    public static function enqueue_area_preferences(): void
+    {
+        if (is_user_logged_in() && in_array(get_query_var('cm_fido_route'), ['echomail-groups', 'packet-bulletins'], true)) {
+            $script = 'assets/cm-fido-area-preferences.js';
+            wp_enqueue_script('cm-fido-area-preferences', CM_FIDO_URL . $script, [],
+                (string) filemtime(CM_FIDO_DIR . $script), true);
+        }
     }
 
     public static function save_area_preferences(): void
@@ -240,7 +250,7 @@ final class CM_FIDO_QWK_Web
             echo '<p role="status">' . esc_html($status === 'saved' ? __('Area preferences saved.', 'cm-fido')
                 : __('Could not save area preferences. Reload the page and try again.', 'cm-fido')) . '</p>';
         }
-        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+        echo '<form class="cm-fido-area-preferences-form" method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
         wp_nonce_field('cm_fido_area_preferences_' . $network);
         echo '<input type="hidden" name="action" value="cm_fido_area_preferences">'
             . '<input type="hidden" name="network" value="' . esc_attr($network) . '">';
@@ -278,7 +288,10 @@ final class CM_FIDO_QWK_Web
 
     private static function checked_conferences($input): ?array
     {
-        if (!is_array($input)) {
+        if (is_string($input)) {
+            $input = $input === '' ? [] : explode(',', $input);
+        }
+        if (!is_array($input) || count($input) > 65535) {
             return null;
         }
         foreach ($input as $number) {

@@ -1550,3 +1550,31 @@
     .cm-fido-packet-node-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .cm-fido-packet-node-card { font-size: .8rem; }
 }
+
+.cm-fido-area-choice-heading {
+    display: grid;
+    justify-items: center;
+    padding-block: 0.25rem;
+}
+
+.cm-fido-area-bulk:not([hidden]) {
+    display: flex;
+    gap: 0.25rem;
+}
+
+.cm-fido-area-bulk button {
+    font: inherit;
+    padding: 0.15rem 0.3rem;
+    cursor: pointer;
+}
+
+@media (max-width: 700px) {
+    .cm-fido-area-index.cm-fido-area-index-preferences .cm-fido-area-index-heading {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .cm-fido-area-index-preferences .cm-fido-area-index-heading .cm-fido-area-columns {
+        display: none;
+    }
+}

@@ -74,7 +74,7 @@ final class CM_FIDO_Page_Layout
     public static function area_list_header(bool $echomail, bool $preferences = false): void
     {
         ?>
-        <li class="cm-fido-area-index-heading" aria-hidden="true">
+        <li class="cm-fido-area-index-heading"<?php if (!$preferences) { echo ' aria-hidden="true"'; } ?>>
             <div class="cm-fido-area-columns">
                 <span><?php esc_html_e('Area', 'cm-fido'); ?></span>
                 <span><?php esc_html_e('Unread', 'cm-fido'); ?></span>
@@ -84,8 +84,15 @@ final class CM_FIDO_Page_Layout
                 <?php endif; ?>
             </div>
             <?php if ($preferences) : ?>
-                <span class="cm-fido-area-choice"><?php esc_html_e('Subscribe', 'cm-fido'); ?></span>
-                <span class="cm-fido-area-choice"><?php esc_html_e('Download', 'cm-fido'); ?></span>
+                <?php foreach (['subscriptions' => __('Subscribe', 'cm-fido'), 'downloads' => __('Download', 'cm-fido')] as $column => $label) : ?>
+                    <div class="cm-fido-area-choice-heading">
+                        <span><?php echo esc_html($label); ?></span>
+                        <div class="cm-fido-area-bulk" data-area-column="<?php echo esc_attr($column); ?>" hidden>
+                            <button type="button" data-check="all" aria-label="<?php echo esc_attr(sprintf(__('%s: check all', 'cm-fido'), $label)); ?>"><?php esc_html_e('All', 'cm-fido'); ?></button>
+                            <button type="button" data-check="none" aria-label="<?php echo esc_attr(sprintf(__('%s: uncheck all', 'cm-fido'), $label)); ?>"><?php esc_html_e('None', 'cm-fido'); ?></button>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
             <?php endif; ?>
         </li>
         <?php
