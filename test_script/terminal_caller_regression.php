@@ -13,15 +13,20 @@ require_once __DIR__ . '/../worker/class-cm-fido-packet-terminal-data.php';
 function sanitize_text_field(string $value): string { return trim(strip_tags($value)); }
 function wp_unslash(string $value): string { return $value; }
 function is_email(string $value): bool { return filter_var($value, FILTER_VALIDATE_EMAIL) !== false; }
-function get_user_by(string $field, string $value): ?object { return null; }
+function get_user_by(string $field, string $value): ?object { return $GLOBALS['testWebUsers'][$value] ?? null; }
 function get_option(string $key, $default = false) { return $GLOBALS['testOptions'][$key] ?? $default; }
 function get_transient(string $key) { return $GLOBALS['testTransients'][$key] ?? false; }
 function set_transient(string $key, $value, int $duration): void { $GLOBALS['testTransients'][$key] = $value; }
 function current_time(string $format, bool $utc): string { return '2026-12-10 19:00:00'; }
-function user_can(int $id, string $capability): bool { return $id === 4 && $capability === 'manage_options'; }
+function user_can(int $id, string $capability): bool
+{
+    return ($id === 4 && $capability === 'manage_options') || ($id === 70 && $capability === 'read');
+}
 
 final class CM_FIDO_Packet_Users
 {
+    public static function has_approved_profile(int $user): bool { return false; }
+
     public static function resolve_personal_recipient(string $call): array
     {
         return ['user_id' => $call === 'N0CLA' ? 12 : 0];
@@ -56,7 +61,7 @@ final class CallerDatabase
             return $message && $message->caller_id === $args[0] && $message->from_sysop ? $message : null;
         }
         foreach ($this->identities as $row) {
-            foreach (['id' => 'id=%d', 'caller_login' => 'caller_login=%s', 'callsign_key' => 'callsign_key=%s'] as $field => $needle) {
+            foreach (['id' => 'id=%d', 'caller_login' => 'caller_login=%s', 'callsign_key' => 'callsign_key=%s', 'wordpress_user_id' => 'wordpress_user_id=%d'] as $field => $needle) {
                 if (str_contains($sql, $needle) && $row->$field === $args[0]) {
                     return $row;
                 }
@@ -149,6 +154,20 @@ $signup->output = '';
 $signup->receive("secondcaller\r{$secret}\rSTATUS\r");
 verify(!str_contains($signup->output, $secret) && str_contains(strtolower($signup->output), 'pending'),
     'New terminal caller can sign in immediately and see pending status');
+$registered->wordpress_user_id = 70;
+$testWebUsers['secondcaller'] = (object) ['ID' => 70, 'user_login' => 'secondcaller'];
+$linked = CM_FIDO_Packet_Terminal_Auth::authenticate('secondcaller', $secret, '192.0.2.77');
+verify(($linked['user_id'] ?? null) === 70 && ($linked['packet_id'] ?? null) === $registered->id,
+    'Linking preserves the terminal password and returns the shared BBS identity');
+verify(!CM_FIDO_Terminal_Callers::verified(70), 'A linked pending caller remains pending on the web');
+$registered->caller_state = 'approved';
+$registered->approved = 1;
+verify(CM_FIDO_Terminal_Callers::verified(70) && $registered->callsign === '',
+    'BBS approval is shared and leaves an optional callsign blank');
+$registered->caller_state = 'pending';
+$registered->approved = 0;
+$registered->wordpress_user_id = 0;
+unset($testWebUsers['secondcaller']);
 $cancel = new CM_FIDO_Packet_Terminal_Session(['node' => 'TEST', 'bbs' => 'TEST'], true, '192.0.2.11');
 $cancel->receive("NEW\rCancelled Caller\r/ABORT\r");
 verify(count($wpdb->identities) === 2 && str_ends_with($cancel->output, 'Login: '), 'Cancelling signup leaves no account');

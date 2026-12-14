@@ -1297,7 +1297,10 @@ final class CM_FIDO_EchoMail
 
     private static function can_post_as($area, int $reader_id): bool
     {
-        return $reader_id !== 0 && !empty($area->enabled) && self::is_subscribed((int) $area->id, $reader_id);
+        $verified = $reader_id < 0
+            ? CM_FIDO_Terminal_Callers::verified(0, -$reader_id)
+            : CM_FIDO_Terminal_Callers::verified($reader_id);
+        return $verified && !empty($area->enabled) && self::is_subscribed((int) $area->id, $reader_id);
     }
 
     private static function can_moderate($area): bool
@@ -1437,6 +1440,9 @@ final class CM_FIDO_EchoMail
         }
         $area_id = absint($_POST['area_id'] ?? 0);
         check_admin_referer('cm_fido_echo_subscribe_' . $area_id);
+        if (!CM_FIDO_Terminal_Callers::verified(get_current_user_id())) {
+            wp_die(esc_html__('Verify your BBS account before changing echomail subscriptions.', 'cm-fido'), '', ['response' => 403]);
+        }
         $area = self::get_area_by_id($area_id);
         if (!$area || !$area->enabled) {
             wp_die(esc_html__('That echomail group is not available.', 'cm-fido'), '', ['response' => 404]);
@@ -1464,7 +1470,7 @@ final class CM_FIDO_EchoMail
         check_admin_referer('cm_fido_echo_submit_' . $area_id);
         $area = self::get_area_by_id($area_id);
         if (!$area || !$area->enabled || !self::can_post($area)) {
-            wp_die(esc_html__('You must subscribe to an enabled echomail group before posting.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('Verify your BBS account and subscribe to an enabled echomail group before posting.', 'cm-fido'), '', ['response' => 403]);
         }
         $result = self::submit_local_post(
             ['user_id' => get_current_user_id(), 'packet_id' => 0],
@@ -1485,6 +1491,9 @@ final class CM_FIDO_EchoMail
 
     private static function submit_local_post(array $owner, object $area, string $subject, string $body, int $parent_id)
     {
+        if (!CM_FIDO_Terminal_Callers::verified((int) ($owner['user_id'] ?? 0), (int) ($owner['packet_id'] ?? 0))) {
+            return new WP_Error('echo_verification', __('Verify your BBS account before posting echomail. You can still contact SYSOP.', 'cm-fido'));
+        }
         $subject = self::clean_text(sanitize_text_field($subject), 255);
         $body = str_replace("\0", '', sanitize_textarea_field($body));
         if ($subject === '' || strlen($subject) > 72 || trim($body) === '' || strlen($body) > 65536) {
@@ -1688,7 +1697,7 @@ final class CM_FIDO_EchoMail
     {
         $area = self::terminal_area($draft['echo_area']);
         if (!$area || !self::terminal_can_post($owner, $area)) {
-            return new WP_Error('echo_subscription', __('You must subscribe to an enabled echomail group before posting.', 'cm-fido'));
+            return new WP_Error('echo_subscription', __('Verify your BBS account and subscribe to an enabled echomail group before posting.', 'cm-fido'));
         }
         $result = self::submit_local_post($owner, $area, $draft['subject'], $draft['body'], (int) ($draft['reply']->id ?? 0));
         if (is_wp_error($result)) {

@@ -396,6 +396,9 @@ final class CM_FIDO_Messages
     /** Queue mail for an already authenticated mailbox owner. */
     public static function queue_netmail(array $owner, array $draft, bool $crash_direct = false, ?object $reply = null)
     {
+        if (!CM_FIDO_Terminal_Callers::verified((int) ($owner['user_id'] ?? 0), (int) ($owner['packet_id'] ?? 0))) {
+            return new WP_Error('netmail_verification', __('Verify your BBS account before sending netmail. You can still contact SYSOP.', 'cm-fido'));
+        }
         $address = self::canonical_aka(sanitize_text_field($draft['address']));
         $to_name = self::outbound_field($draft['recipient']);
         $subject = self::outbound_field($draft['subject']);
@@ -1579,7 +1582,7 @@ final class CM_FIDO_Messages
             if (!is_user_logged_in()) {
                 auth_redirect();
             }
-            $available = CM_FIDO_Web_Terminal::enabled() && CM_FIDO_Packet_Users::terminal_profile(get_current_user_id()) !== null;
+            $available = CM_FIDO_Web_Terminal::enabled() && CM_FIDO_Web_Terminal::callerCanConnect(get_current_user_id());
             status_header($available ? 200 : 403);
             nocache_headers();
             if ($available) {
@@ -1704,6 +1707,18 @@ final class CM_FIDO_Messages
             echo '</div>';
             echo '</main>';
             return;
+        }
+
+        $contactUrl = add_query_arg('contact_sysop', '1', home_url('/cm-fido/'));
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This query parameter selects a view. Sending requires a separate authenticated POST.
+        if (isset($_GET['contact_sysop'])) {
+            CM_FIDO_Terminal_Callers::renderWebContact();
+            return;
+        }
+        $caller = CM_FIDO_Terminal_Callers::forWordPress(get_current_user_id());
+        if ((!$caller && !CM_FIDO_Terminal_Callers::verified(get_current_user_id()))
+            || CM_FIDO_Terminal_Callers::active($caller)) {
+            echo '<p><a href="' . esc_url($contactUrl) . '">' . esc_html__('Contact Sysop', 'cm-fido') . '</a></p>';
         }
 
         $home_page_id = absint($settings['bbs_home_page'] ?? 0);

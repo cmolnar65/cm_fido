@@ -32,18 +32,21 @@ final class CM_FIDO_Packet_Terminal_Auth
         $identity = CM_FIDO_BPQ_Import::find_identity($login);
         if (class_exists('CM_FIDO_Terminal_Callers')) {
             $caller = CM_FIDO_Terminal_Callers::byLogin($login);
+            $webUser = get_user_by('login', $login);
             if ($caller && (!$identity || (int) $identity->id === (int) $caller->id)
-                && !get_user_by('login', $login)) {
-                if (!CM_FIDO_Terminal_Callers::active($caller)
-                    || !password_verify($password, (string) $caller->caller_password_hash)) {
-                    return null;
-                }
-                return [
-                    'user_id' => 0, 'packet_id' => (int) $caller->id, 'callsign' => (string) $caller->callsign,
-                    'expert' => false, 'terminal_caller' => true,
-                ];
+                && CM_FIDO_Terminal_Callers::active($caller)
+                && password_verify($password, (string) $caller->caller_password_hash)) {
+                return self::callerAccount($caller);
             }
-            if ($identity && !empty($identity->caller_login)) {
+
+            $linked = $webUser ? CM_FIDO_Terminal_Callers::forWordPress((int) $webUser->ID) : null;
+            if ($linked && user_can((int) $webUser->ID, 'read') && (!$identity || (int) $identity->id === (int) $linked->id)
+                && CM_FIDO_Terminal_Callers::active($linked)) {
+                $verified = wp_authenticate((string) $webUser->user_login, $password);
+                return $verified instanceof WP_User && (int) $verified->ID === (int) $webUser->ID
+                    ? self::callerAccount($linked) : null;
+            }
+            if (($caller && !$webUser) || ($linked && !empty($linked->caller_state)) || ($identity && !empty($identity->caller_state))) {
                 return null;
             }
         }
@@ -88,6 +91,14 @@ final class CM_FIDO_Packet_Terminal_Auth
             'packet_id' => (int) ($identity->id ?? 0),
             'callsign' => (string) ($profile->callsign ?? $identity->callsign_key ?? ''),
             'expert' => $profile ? !empty($profile->expert) : false,
+        ];
+    }
+    private static function callerAccount(object $caller): array
+    {
+        $userId = (int) $caller->wordpress_user_id;
+        return [
+            'user_id' => $userId, 'packet_id' => (int) $caller->id, 'callsign' => (string) $caller->callsign,
+            'expert' => false, 'terminal_caller' => true,
         ];
     }
 }

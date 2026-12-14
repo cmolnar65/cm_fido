@@ -193,14 +193,21 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($webUserId > 0) {
             $this->web = true;
             $this->awaitingIdentity = false;
-            $profile = CM_FIDO_Packet_Users::terminal_profile($webUserId);
-            if (!$profile) {
+            if (!CM_FIDO_Web_Terminal::callerCanConnect($webUserId)) {
                 $this->closing = true;
                 return;
             }
             $this->userId = $webUserId;
-            $this->callsign = (string) $profile->callsign;
-            $this->expert = !empty($profile->expert);
+            $identity = CM_FIDO_Terminal_Callers::forWordPress($webUserId);
+            if (CM_FIDO_Terminal_Callers::active($identity)) {
+                $this->terminalCaller = true;
+                $this->packetId = (int) $identity->id;
+                $this->refreshCallerAccess();
+            } else {
+                $profile = CM_FIDO_Packet_Users::terminal_profile($webUserId);
+                $this->callsign = (string) ($profile->callsign ?? '');
+                $this->expert = !empty($profile->expert);
+            }
             $this->greet();
             return;
         }
@@ -709,6 +716,9 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->terminalCaller = !empty($account['terminal_caller']);
         $this->callsign = $account['callsign'];
         $this->expert = $account['expert'];
+        if ($this->terminalCaller && !$this->refreshCallerAccess()) {
+            return;
+        }
         if ($this->bpqTerm) {
             $this->loginStage = 'bpq-marker';
             return;
@@ -953,7 +963,14 @@ final class CM_FIDO_Packet_Terminal_Session
             return false;
         }
         $this->pendingCaller = $identity->caller_state === 'pending';
-        $this->callsign = (string) $identity->callsign;
+        $this->userId = (int) $identity->wordpress_user_id;
+        if ($this->userId > 0 && !user_can($this->userId, 'read')) {
+            $this->printLine('Linked BBS account unavailable.');
+            $this->closing = true;
+            return false;
+        }
+        $sender = $this->userId > 0 ? CM_FIDO_Packet_Users::approved_sender_for_user($this->userId) : null;
+        $this->callsign = (string) ($sender['callsign'] ?? $identity->callsign);
         return true;
     }
 
@@ -1812,13 +1829,19 @@ final class CM_FIDO_Packet_Terminal_Session
         }
     }
 
+    private function usesLocalCallerMailbox(): bool
+    {
+        return $this->terminalCaller && ($this->pendingCaller || $this->userId === 0
+            || CM_FIDO_Packet_Users::approved_sender_for_user($this->userId) === null);
+    }
+
     private function dispatchMail(string $command, string $argument): void
     {
         if ($command === 'AREAS' && $this->menuEnabled()
             && ($argument === '' || strcasecmp($argument, 'MORE') === 0)) {
             $more = $argument !== '';
             $tags = CM_FIDO_Packet_Terminal_Data::bulletinAreaChoices(
-                $this->userId, $this->terminalCaller ? $this->packetId : 0, $more ? $this->bulletinAreaAfter : ''
+                $this->userId, $this->usesLocalCallerMailbox() ? $this->packetId : 0, $more ? $this->bulletinAreaAfter : ''
             );
             $choices = [];
             foreach (array_slice($tags, 0, 20) as $row) {
@@ -1829,14 +1852,19 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->openAreaMenu('Packet BBS > Bulletin Areas', $choices, $more, count($tags) > 20, true);
             return;
         }
-        if ($this->terminalCaller) {
+        if ($this->terminalCaller && $command === 'SP' && strcasecmp($argument, 'SYSOP') === 0) {
+            $this->draft = ['caller_sysop' => true, 'subject' => '', 'body' => '', 'stage' => 'subject'];
+            $this->composePrompt();
+            return;
+        }
+        if ($this->terminalCaller && $command === 'SYSOPMAIL') {
+            $command = $argument === '' ? 'LP' : 'RP';
+            $this->printMailResult($command, CM_FIDO_Packet_Terminal_Data::mail(0, $command, $argument, '', $this->packetId) ?? 'Use SYSOPMAIL or SYSOPMAIL number.');
+            return;
+        }
+        if ($this->usesLocalCallerMailbox()) {
             if (in_array($command, ['?', 'HELP'], true)) {
-                $this->printLine('AREAS / AREA tag / AREA -, L [number or range], R number, LP / RP number, SP SYSOP, NODE, BYE');
-                return;
-            }
-            if ($command === 'SP' && strcasecmp($argument, 'SYSOP') === 0) {
-                $this->draft = ['caller_sysop' => true, 'subject' => '', 'body' => '', 'stage' => 'subject'];
-                $this->composePrompt();
+                $this->printLine('AREAS / AREA tag / AREA -, L [number or range], R number, LP / RP number, SP SYSOP, SYSOPMAIL [number], NODE, BYE');
                 return;
             }
             if ($command === 'NODE') {

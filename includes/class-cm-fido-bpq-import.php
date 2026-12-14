@@ -255,7 +255,7 @@ final class CM_FIDO_BPQ_Import
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $updated = $wpdb->query($wpdb->prepare(
-            'UPDATE %i SET wordpress_user_id=NULL,updated_at=%s WHERE wordpress_user_id=%d AND callsign_key<>%s',
+            "UPDATE %i SET wordpress_user_id=NULL,updated_at=%s WHERE wordpress_user_id=%d AND callsign_key<>%s AND caller_state=''",
             self::users_table(), current_time('mysql', true), $user_id, strtoupper($keep_call)));
         return $updated !== false;
     }

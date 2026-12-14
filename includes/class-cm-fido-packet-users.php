@@ -101,7 +101,8 @@ final class CM_FIDO_Packet_Users
     public static function approved_sender_for_user(int $user_id): ?array
     {
         $profile = self::profile_for_user($user_id);
-        if (!$profile || (string) $profile->approval_status !== 'approved' || (string) $profile->callsign === '') {
+        if (!$profile || (string) $profile->approval_status !== 'approved' || (string) $profile->callsign === ''
+            || !CM_FIDO_Terminal_Callers::verified($user_id)) {
             return null;
         }
         $mapping = self::resolve_personal_recipient((string) $profile->callsign);
@@ -1089,6 +1090,11 @@ final class CM_FIDO_Packet_Users
     {
         wp_safe_redirect(home_url('/cm-fido/packet/personal/compose/'));
         exit;
+    }
+
+    public static function has_approved_profile(int $user_id): bool
+    {
+        return (self::profile_for_user($user_id)->approval_status ?? '') === 'approved';
     }
 
     private static function profile_for_user(int $user_id): ?object

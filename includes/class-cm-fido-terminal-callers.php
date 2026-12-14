@@ -20,6 +20,7 @@ final class CM_FIDO_Terminal_Callers
         foreach (['admin_post_', 'admin_post_nopriv_'] as $prefix) {
             add_action($prefix . self::FORM, [self::class, 'application']);
         }
+        add_action('admin_post_cm_fido_contact_sysop', [self::class, 'contactSysop']);
         add_action('admin_post_cm_fido_terminal_review', [self::class, 'review']);
     }
 
@@ -70,6 +71,103 @@ final class CM_FIDO_Terminal_Callers
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->get_row($wpdb->prepare(
             'SELECT * FROM %i WHERE caller_login=%s LIMIT 1', CM_FIDO_BPQ_Import::users_table(), strtolower($login)));
+    }
+
+    public static function forWordPress(int $userId): ?object
+    {
+        global $wpdb;
+        if ($userId <= 0) {
+            return null;
+        }
+        return $wpdb->get_row($wpdb->prepare(
+            'SELECT * FROM %i WHERE wordpress_user_id=%d LIMIT 1', CM_FIDO_BPQ_Import::users_table(), $userId
+        ));
+    }
+
+    /** BBS verification is independent of the login method and packet callsign. */
+    public static function verified(int $userId, int $packetId = 0): bool
+    {
+        if ($userId > 0 && !user_can($userId, 'read')) {
+            return false;
+        }
+        $identity = $userId > 0 ? self::forWordPress($userId) : null;
+        if (!$identity && $userId === 0 && $packetId > 0) {
+            $identity = CM_FIDO_BPQ_Import::identity_by_id($packetId);
+        }
+        if ($identity) {
+            return !empty($identity->approved) && ((int) $identity->source_flags & 1) === 0
+                && in_array($identity->caller_state, ['', 'approved'], true);
+        }
+        return $userId > 0 && (user_can($userId, 'manage_options')
+            || CM_FIDO_Packet_Users::has_approved_profile($userId));
+    }
+
+    private static function webMailbox(int $userId): ?object
+    {
+        $identity = self::forWordPress($userId);
+        $user = get_userdata($userId);
+        if ($identity || !$user || self::verified($userId)) {
+            return $identity;
+        }
+        global $wpdb;
+        $now = current_time('mysql', true);
+        // The unique WordPress user key also makes concurrent first visits safe.
+        $wpdb->query($wpdb->prepare(
+            "INSERT INTO %i (wordpress_user_id, caller_state, callsign, callsign_key, full_name,
+                 caller_email, approved, source_flags, imported_at, updated_at)
+             VALUES (%d, 'pending', '', %s, %s, %s, 0, 0, %s, %s)
+             ON DUPLICATE KEY UPDATE id=id",
+            CM_FIDO_BPQ_Import::users_table(), $userId, 'WEB:' . $userId,
+            substr($user->display_name, 0, 128), $user->user_email, $now, $now
+        ));
+        return self::forWordPress($userId);
+    }
+
+    public static function renderWebContact(): void
+    {
+        $identity = self::webMailbox(get_current_user_id());
+        if (!self::active($identity)) {
+            echo '<p>' . esc_html__('Local SYSOP mail is unavailable.', 'cm-fido') . '</p>';
+            return;
+        }
+        global $wpdb;
+        $messages = $wpdb->get_results($wpdb->prepare(
+            'SELECT from_sysop,subject,body,created_at FROM %i WHERE caller_id=%d ORDER BY id DESC LIMIT 30',
+            self::mailTable(), (int) $identity->id
+        ));
+        echo '<section class="cm-fido-compose-context"><h2>' . esc_html__('Contact Sysop', 'cm-fido') . '</h2>';
+        $notice = get_transient('cm_fido_sysop_contact_' . get_current_user_id());
+        if (is_string($notice) && $notice !== '') {
+            delete_transient('cm_fido_sysop_contact_' . get_current_user_id());
+            echo '<p role="status">' . esc_html($notice) . '</p>';
+        }
+        foreach ((array) $messages as $message) {
+            echo '<p><strong>' . esc_html(($message->from_sysop ? 'SYSOP: ' : 'You: ') . $message->subject) . '</strong> · '
+                . esc_html($message->created_at) . ' UTC</p><p>' . nl2br(esc_html($message->body)) . '</p>';
+        }
+        echo '<form class="cm-fido-compose-form" method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+        wp_nonce_field('cm_fido_contact_sysop');
+        echo '<input type="hidden" name="action" value="cm_fido_contact_sysop">';
+        echo '<label>' . esc_html__('Subject', 'cm-fido') . '<input name="subject" maxlength="255" required></label>';
+        echo '<label>' . esc_html__('Message', 'cm-fido') . '<textarea name="body" rows="8" maxlength="16000" required></textarea></label>';
+        submit_button(__('Send private message to SYSOP', 'cm-fido'));
+        echo '</form></section>';
+    }
+
+    public static function contactSysop(): void
+    {
+        if (!is_user_logged_in()) {
+            auth_redirect();
+        }
+        check_admin_referer('cm_fido_contact_sysop');
+        $userId = get_current_user_id();
+        $identity = self::webMailbox($userId);
+        $result = self::active($identity)
+            ? self::submitMail((int) $identity->id, self::posted($_POST['subject'] ?? null), self::posted($_POST['body'] ?? null))
+            : __('Local SYSOP mail is unavailable.', 'cm-fido');
+        set_transient('cm_fido_sysop_contact_' . $userId, $result, MINUTE_IN_SECONDS);
+        wp_safe_redirect(add_query_arg('contact_sysop', '1', home_url('/cm-fido/')));
+        exit;
     }
 
     public static function active(?object $identity): bool
@@ -306,7 +404,7 @@ final class CM_FIDO_Terminal_Callers
         }
         global $wpdb;
         $action = admin_url('admin-post.php');
-        echo '<h2>Terminal callers</h2>';
+        echo '<h2>Terminal callers and web SYSOP mail</h2>';
         echo '<p><a href="' . esc_url(admin_url('admin.php?page=' . CM_FIDO_Packet_Mail_Settings::TERMINAL_PAGE_SLUG))
             . '">' . esc_html__('Configure terminal applications in Terminal Settings', 'cm-fido') . '</a></p>';
         $users = CM_FIDO_BPQ_Import::users_table();
@@ -314,19 +412,20 @@ final class CM_FIDO_Terminal_Callers
         $page = max(1, absint($_GET['caller_page'] ?? 1));
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT id,caller_login,caller_state,full_name,caller_email,caller_qth,postal_code,caller_requested_call,home_bbs
-             FROM %i WHERE caller_login IS NOT NULL ORDER BY (caller_state='pending') DESC,id DESC LIMIT 26 OFFSET %d",
+            "SELECT id,caller_login,caller_state,full_name,caller_email,caller_qth,postal_code,caller_requested_call,home_bbs,wordpress_user_id
+             FROM %i WHERE caller_state<>'' ORDER BY (caller_state='pending') DESC,id DESC LIMIT 26 OFFSET %d",
             $users, min($page - 1, 1000000) * 25));
         foreach (array_slice((array) $rows, 0, 25) as $row) {
             $id = (int) $row->id;
-            echo '<details><summary>' . esc_html("$row->caller_login — $row->caller_state") . '</summary>';
+            $account = $row->caller_login ?: (get_userdata((int) $row->wordpress_user_id)->user_login ?? 'WordPress #' . $row->wordpress_user_id);
+            echo '<details><summary>' . esc_html("$account — $row->caller_state") . '</summary>';
             echo '<p>' . esc_html(implode(' · ', [$row->full_name, $row->caller_email, $row->caller_qth,
                 $row->postal_code, $row->caller_requested_call, $row->home_bbs])) . '</p>';
             $table = self::mailTable();
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             foreach ((array) $wpdb->get_results($wpdb->prepare(
                 "SELECT from_sysop,subject,body,created_at FROM %i WHERE caller_id=%d ORDER BY id DESC LIMIT 30", $table, $id)) as $message) {
-                echo '<p><strong>' . esc_html(($message->from_sysop ? 'SYSOP' : $row->caller_login) . ': ' . $message->subject)
+                echo '<p><strong>' . esc_html(($message->from_sysop ? 'SYSOP' : $account) . ': ' . $message->subject)
                     . '</strong> · ' . esc_html($message->created_at) . ' UTC</p><p>' . nl2br(esc_html($message->body)) . '</p>';
             }
             echo '<form method="post" action="' . esc_url($action) . '">';
@@ -343,6 +442,10 @@ final class CM_FIDO_Terminal_Callers
                 echo '<p><label>Subject <input name="subject" maxlength="255"></label></p>';
                 echo '<p><label>Message<br><textarea name="body" maxlength="16000"></textarea></label></p>';
                 submit_button('Send private reply', 'secondary', 'operation_reply', false);
+                if ($row->caller_login && !$row->wordpress_user_id) {
+                    echo '<p><label>WordPress username <input name="link_login" autocomplete="off"></label></p>';
+                    submit_button('Link WordPress account', 'secondary', 'operation_link', false);
+                }
             }
             echo '</form></details>';
         }
@@ -379,7 +482,15 @@ final class CM_FIDO_Terminal_Callers
             if (!self::active($row)) {
                 wp_die('Terminal caller unavailable.', '', ['response' => 404]);
             }
-            if (isset($_POST['operation_reply'])) {
+            if (isset($_POST['operation_link'])) {
+                $user = get_user_by('login', trim(self::posted($_POST['link_login'] ?? null)));
+                if (!$user || !$row->caller_login || $row->wordpress_user_id || self::forWordPress((int) $user->ID)
+                    || $wpdb->update(CM_FIDO_BPQ_Import::users_table(), ['wordpress_user_id' => (int) $user->ID],
+                        ['id' => $id, 'wordpress_user_id' => null, 'caller_state' => $row->caller_state]) !== 1) {
+                    wp_die('Choose a WordPress user without an existing BBS identity.', '', ['response' => 409, 'back_link' => true]);
+                }
+                CM_FIDO_EchoMail::adopt_packet_reader($id, (int) $user->ID);
+            } elseif (isset($_POST['operation_reply'])) {
                 // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- posted unslashes scalar fields, and the receiving handler validates their values.
                 $result = self::submitMail($id, self::posted($_POST['subject'] ?? null), self::posted($_POST['body'] ?? null), get_current_user_id());
                 if ($result !== 'Local personal mail saved.') {
@@ -397,11 +508,14 @@ final class CM_FIDO_Terminal_Callers
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                 $result = $wpdb->update(CM_FIDO_BPQ_Import::users_table(), [
                     'caller_state' => $approve ? 'approved' : 'rejected', 'approved' => (int) $approve,
-                    'callsign' => $call, 'callsign_key' => $call ?: 'CALLER:' . strtoupper($row->caller_login),
+                    'callsign' => $call, 'callsign_key' => $call ?: ($row->caller_login ? 'CALLER:' . strtoupper($row->caller_login) : 'WEB:' . $row->wordpress_user_id),
                     'caller_reviewed_by' => get_current_user_id(), 'updated_at' => current_time('mysql', true),
                 ], ['id' => $id, 'caller_state' => $row->caller_state]);
                 if ($result !== 1) {
                     wp_die('Application status could not be updated. Reload the account list.', '', ['response' => 409]);
+                }
+                if ($approve) {
+                    CM_FIDO_EchoMail::adopt_packet_reader($id, (int) $row->wordpress_user_id);
                 }
             }
         }

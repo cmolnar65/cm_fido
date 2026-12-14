@@ -49,6 +49,19 @@ final class CM_FIDO_Web_Terminal
         return 'https://' . $parts['host'] . (!empty($parts['port']) && (int) $parts['port'] !== 443 ? ':' . $parts['port'] : '');
     }
 
+    public static function callerCanConnect(int $userId): bool
+    {
+        if ($userId <= 0 || !user_can($userId, 'read')) {
+            return false;
+        }
+        $identity = CM_FIDO_Terminal_Callers::forWordPress($userId);
+        if ($identity && $identity->caller_state !== '') {
+            return CM_FIDO_Terminal_Callers::active($identity);
+        }
+        return CM_FIDO_Packet_Users::terminal_profile($userId) !== null
+            && CM_FIDO_Terminal_Callers::verified($userId);
+    }
+
     public static function issueTicket(): void
     {
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Compare the server request method with an exact HTTP verb.
@@ -58,8 +71,8 @@ final class CM_FIDO_Web_Terminal
         check_ajax_referer(self::ACTION);
         $user = get_current_user_id();
         $session = wp_get_session_token();
-        if (!$user || $session === '' || !CM_FIDO_Packet_Users::terminal_profile($user)) {
-            wp_send_json_error(__('An approved linked packet profile is required.', 'cm-fido'), 403);
+        if (!$user || $session === '' || !self::callerCanConnect($user)) {
+            wp_send_json_error(__('A BBS caller account is required.', 'cm-fido'), 403);
         }
 
         global $wpdb;
@@ -94,7 +107,7 @@ final class CM_FIDO_Web_Terminal
         // The CLI worker lives across requests. Refresh user and session metadata.
         clean_user_cache($user);
         $id = (int) wp_validate_auth_cookie($cookie, 'logged_in');
-        return $id > 0 && CM_FIDO_Packet_Users::terminal_profile($id) ? $id : 0;
+        return self::callerCanConnect($id) ? $id : 0;
     }
 
     public static function useTicket(string $ticket, string $cookie): int
