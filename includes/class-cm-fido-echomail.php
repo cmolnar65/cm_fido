@@ -1477,9 +1477,39 @@ final class CM_FIDO_EchoMail
         if (!$area || !$area->enabled) {
             wp_die(esc_html__('That echomail group is not available.', 'cm-fido'), '', ['response' => 404]);
         }
-        self::set_subscription(get_current_user_id(), $area_id, !empty($_POST['subscribe']));
+        if (self::set_subscription(get_current_user_id(), $area_id, !empty($_POST['subscribe']))) {
+            CM_FIDO_QWK_State::discard_staged(get_current_user_id());
+        }
         wp_safe_redirect(self::area_url((string) $area->area_tag));
         exit;
+    }
+
+    public static function subscribed_area_ids(int $user): ?array
+    {
+        global $wpdb;
+        $ids = $wpdb->get_col($wpdb->prepare('SELECT area_id FROM %i WHERE user_id=%d AND subscribed=1',
+            self::user_state_table(), $user));
+        return $wpdb->last_error === '' ? array_map('intval', $ids) : null;
+    }
+
+    /** Apply an explicit area selection while preserving read and display settings. */
+    public static function save_offline_subscriptions(int $user, array $enabled, array $selected): bool
+    {
+        if (!CM_FIDO_Terminal_Callers::verified($user)) {
+            return false;
+        }
+        $existing = self::subscribed_area_ids($user);
+        if ($existing === null) {
+            return false;
+        }
+        $current = array_fill_keys($existing, true);
+        foreach ($enabled as $area) {
+            if (isset($current[$area]) !== isset($selected[$area])
+                && !self::set_subscription($user, $area, isset($selected[$area]))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static function set_subscription(int $reader_id, int $area_id, bool $subscribe): bool
@@ -1662,7 +1692,11 @@ final class CM_FIDO_EchoMail
 
     public static function terminal_subscribe(array $owner, object $area, bool $subscribe): bool
     {
-        return self::set_subscription(self::reader_id($owner), (int) $area->id, $subscribe);
+        $saved = self::set_subscription(self::reader_id($owner), (int) $area->id, $subscribe);
+        if ($saved && $owner['user_id'] > 0) {
+            CM_FIDO_QWK_State::discard_staged($owner['user_id'], $owner['packet_id']);
+        }
+        return $saved;
     }
 
     public static function terminal_can_post(array $owner, object $area): bool

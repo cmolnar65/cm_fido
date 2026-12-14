@@ -343,7 +343,7 @@ After signing in over Telnet, enter Packet BBS or FidoNet mail and use:
 - `QWK DOWNLOAD` or `QWK DOWNLOAD ZMODEM` to receive a QWK in your terminal client's ZMODEM receiver.
 - `QWK DOWNLOAD YMODEM` to use YMODEM. Start the client's YMODEM receive command when prompted.
 - `QWK AREAS` to list conference numbers. An asterisk marks an area in your scan. Use `QWK AREAS number` to continue after that number.
-- `QWK ALL` scans all enabled public conferences, which is the default. `QWK SELECT 1,3` replaces your offline selection with conferences 1 and 3. The area checkboxes in the web **Offline scan** form use the same saved selection, which is separate from online area subscriptions.
+- `QWK SELECT 1,3` replaces the selection with conferences 1 and 3. `QWK ALL` selects all currently enabled areas. For WordPress-linked callers, the terminal commands and web checkboxes use the same area subscriptions. Changing the echomail selection also changes the subscription used for posting. Unlinked terminal callers keep their existing offline scan preferences.
 
 Enable Telnet binary negotiation in the terminal client. After a completed transfer, the BBS updates the echomail read pointers and the caller’s Packet bulletin read marks. In the terminal bulletin reader, press `U` to switch between All and Unread. Read marks persist across sessions, including for terminal-only accounts. If a transfer times out, is cancelled, or disconnects, reconnect if needed and use the same download command to receive the retained QWK again. Changes to your scan selection apply when the BBS builds the next packet.
 

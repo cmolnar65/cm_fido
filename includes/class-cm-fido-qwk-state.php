@@ -205,19 +205,35 @@ final class CM_FIDO_QWK_State
         $row = $wpdb->get_row($wpdb->prepare(
             'SELECT scan_mode,selected FROM %i WHERE caller_key=%s', self::table('scans'), $caller['key']
         ));
-        $mode = $row->scan_mode ?? 'all';
+        $mode = $row->scan_mode ?? ($caller['user_id'] > 0 ? 'selected' : 'all');
         $selected = (array) json_decode($row->selected ?? '[]', true);
         $available = self::conferences();
         if ($available === null) {
             return null;
         }
+        $conferences = $mode === 'all' ? $available : array_intersect_key($available, array_flip($selected));
+        if ($caller['user_id'] > 0) {
+            $subscriptions = CM_FIDO_EchoMail::subscribed_area_ids($caller['user_id']);
+            if ($subscriptions === null) {
+                return null;
+            }
+            $subscribed = array_fill_keys($subscriptions, true);
+            foreach ($available as $number => $area) {
+                if ($area->network === 'echo') {
+                    unset($conferences[$number]);
+                    if (isset($subscribed[(int) $area->area_id])) {
+                        $conferences[$number] = $area;
+                    }
+                }
+            }
+            ksort($conferences);
+        }
         return [
-            'mode' => $mode, 'selected' => $selected, 'available' => $available,
-            'conferences' => $mode === 'all' ? $available : array_intersect_key($available, array_flip($selected)),
+            'mode' => $mode, 'selected' => $selected, 'available' => $available, 'conferences' => $conferences,
         ];
     }
 
-    public static function save_scan(int $userId, int $packetId, string $mode, array $selected): bool
+    public static function save_scan(int $userId, int $packetId, string $mode, array $selected, bool $updateEcho = true): bool
     {
         $caller = self::caller($userId, $packetId);
         if (!$caller || !in_array($mode, ['all', 'selected'], true)) {
@@ -236,11 +252,67 @@ final class CM_FIDO_QWK_State
         }
         sort($numbers);
         global $wpdb;
-        return $wpdb->query($wpdb->prepare(
+        $linked = $caller['user_id'] > 0;
+        $updateEcho = $updateEcho && $linked && $caller['verified'];
+        if ($updateEcho && $wpdb->query('START TRANSACTION') === false) {
+            return false;
+        }
+        $saved = $wpdb->query($wpdb->prepare(
             'INSERT INTO %i (caller_key,scan_mode,selected) VALUES (%s,%s,%s)
              ON DUPLICATE KEY UPDATE scan_mode=VALUES(scan_mode),selected=VALUES(selected)',
             self::table('scans'), $caller['key'], $mode, wp_json_encode($numbers)
         )) !== false;
+        if (!$updateEcho) {
+            return $saved && (!$linked || self::discard_staged($userId, $packetId));
+        }
+        $enabled = $subscribed = [];
+        $checked = array_fill_keys($numbers, true);
+        foreach ($available as $number => $area) {
+            if ($area->network === 'echo') {
+                $id = (int) $area->area_id;
+                $enabled[] = $id;
+                if ($mode === 'all' || isset($checked[$number])) {
+                    $subscribed[$id] = true;
+                }
+            }
+        }
+        if ($saved && CM_FIDO_EchoMail::save_offline_subscriptions($caller['user_id'], $enabled, $subscribed)
+            && self::discard_staged($userId, $packetId) && $wpdb->query('COMMIT') !== false) {
+            return true;
+        }
+        $wpdb->query('ROLLBACK');
+        return false;
+    }
+
+    public static function discard_staged(int $user, int $packet = 0): bool
+    {
+        $caller = self::caller($user, $packet);
+        if (!$caller) {
+            return false;
+        }
+        global $wpdb;
+        return $wpdb->delete(self::table('packets'), ['caller_key' => $caller['key'], 'acknowledged' => 0]) !== false;
+    }
+
+    public static function set_packet_subscription(int $user, int $areaId, bool $subscribe): bool
+    {
+        $scan = self::scan($user);
+        if ($scan === null) {
+            return false;
+        }
+        $selected = [];
+        $found = false;
+        foreach ($scan['available'] as $number => $area) {
+            if ($area->network !== 'packet') {
+                continue;
+            }
+            $target = (int) $area->area_id === $areaId;
+            $found = $found || $target;
+            if ($target ? $subscribe : isset($scan['conferences'][$number])) {
+                $selected[] = $number;
+            }
+        }
+        return $found && self::save_scan($user, 0, 'selected', $selected, false);
     }
 
     /** Exact receipts preserve late-approved posts even if lower numbers were skipped. */
@@ -317,12 +389,16 @@ final class CM_FIDO_QWK_State
         ));
         $manifest = $row ? json_decode($row->manifest, true) : null;
         $available = $row ? self::conferences() : null;
+        if ($available !== null && $caller['user_id'] > 0 && !$row->acknowledged) {
+            $scan = self::scan($userId, $packetId);
+            $available = $scan['conferences'] ?? null;
+        }
         if ($available === null) {
             return null;
         }
         if (!is_array($manifest) || !$manifest || array_diff_key($manifest, $available)) {
             if ($row) {
-                // A disabled or removed area invalidates the archive, regardless of scan preference.
+                // Discard an undelivered archive if its areas are no longer selected or available.
                 $wpdb->delete(self::table('packets'), ['caller_key' => $caller['key'], 'token' => $row->token]);
             }
             return null;

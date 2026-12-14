@@ -119,6 +119,7 @@ final class CM_FIDO_QWK_Web
 
         CM_FIDO_Page_Layout::header();
         echo '<main class="cm-fido-bbs-home"><div class="cm-fido-bbs-home-inner"><h1>' . esc_html__('Offline mail', 'cm-fido') . '</h1>';
+        self::return_to_bbs();
         if ($notice !== '') {
             echo '<p role="status">' . esc_html($notice) . '</p>';
         }
@@ -132,9 +133,16 @@ final class CM_FIDO_QWK_Web
             echo '<label>' . esc_html__('Terminal transfer code', 'cm-fido') . ' <input name="terminal_code" type="password" maxlength="32" required autocomplete="off"></label> ';
             self::button(__('Open terminal transfer', 'cm-fido'));
         }
+        self::return_to_bbs();
         echo '</div></main>';
         CM_FIDO_Page_Layout::footer();
         exit;
+    }
+
+    private static function return_to_bbs(): void
+    {
+        echo '<p><a class="cm-fido-mail-button" href="' . esc_url(home_url('/cm-fido/')) . '">'
+            . esc_html__('Return to BBS', 'cm-fido') . '</a></p>';
     }
 
     private static function upload(int $userId, int $packetId)
@@ -189,7 +197,7 @@ final class CM_FIDO_QWK_Web
             echo '<p>' . esc_html__('Verify your BBS account before uploading replies.', 'cm-fido') . '</p>';
         }
         self::render_results($results);
-        self::render_scan($scan, $action);
+        self::render_scan($scan, $action, $caller['user_id'] > 0, $caller['verified']);
     }
 
     private static function render_results(array $results): void
@@ -217,11 +225,16 @@ final class CM_FIDO_QWK_Web
         echo '</ol>';
     }
 
-    private static function render_scan(array $scan, string $action): void
+    private static function render_scan(array $scan, string $action, bool $linked, bool $verified): void
     {
         echo '<h2>' . esc_html__('Offline scan', 'cm-fido') . '</h2>';
         self::form('save', $action);
         echo '<p>' . esc_html__('Check the areas to include in your next QWK packet, then save your selection.', 'cm-fido') . '</p>';
+        if ($linked) {
+            echo '<p>' . esc_html($verified
+                ? __('Saving also updates your echomail subscriptions used for posting.', 'cm-fido')
+                : __('Verify your BBS account to change echomail subscriptions.', 'cm-fido')) . '</p>';
+        }
         foreach (['packet' => __('Packet bulletins', 'cm-fido'), 'echo' => __('Echomail', 'cm-fido')] as $type => $label) {
             $areas = array_filter($scan['available'], static fn(object $area): bool => $area->network === $type);
             if (!$areas) {
@@ -232,7 +245,8 @@ final class CM_FIDO_QWK_Web
                 $name = $area->display_name && $area->display_name !== $area->area_tag
                     ? $area->area_tag . ' — ' . $area->display_name : $area->area_tag;
                 echo '<div><label><input type="checkbox" name="conferences[]" value="' . esc_attr((string) $number) . '"'
-                    . checked(isset($scan['conferences'][$number]), true, false) . '> '
+                    . checked(isset($scan['conferences'][$number]), true, false)
+                    . disabled($linked && !$verified && $type === 'echo', true, false) . '> '
                     . esc_html($name . ' (#' . $number . ')') . '</label></div>';
             }
             echo '</fieldset>';
