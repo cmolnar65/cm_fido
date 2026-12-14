@@ -2,6 +2,8 @@
 
 Historical reference: Joe Martin’s *Wildcat! User Guide*, preliminary revision November 4, 1991, distributed as `WC30USER.TXT` in `WC30USER.ZIP`. The sample screens identify Wildcat v3.01. Page references below use the guide’s printed page numbers. The guide describes options that varied by board, conference, and caller privileges.
 
+Additional Wildcat BBS material is available in the [RetroArchive Wildcat collection](http://annex.retroarchive.org/cdrom/smsw-modmad-1/WILDCAT/index.html).
+
 CM-Fido baseline: [`develop` at `1d44bb0`](https://github.com/cmolnar65/cm_fido/commit/1d44bb00a0f2e72f274d6b8438effd04ec76c2dd). This is a source and documentation comparison. It does not assume every optional service is enabled on a given station. “Gap” means no corresponding built-in caller workflow was found in the reviewed commands, feature guide, or source. WordPress pages, external doors, and mail clients can cover parts of a workflow.
 
 ## Main menu and caller services
