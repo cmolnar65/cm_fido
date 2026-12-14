@@ -61,20 +61,11 @@ final class CM_FIDO_QWK_Web
                         wp_safe_redirect(self::url(), 303);
                         exit;
                     case 'save':
-                        $mode = self::value($_POST, 'scan_mode');
-                        $numbers = $_POST['conferences'] ?? [];
-                        $valid = self::value($_POST, 'scan_complete') === '1' && is_array($numbers);
-                        if ($mode === 'all') {
-                            $numbers = [];
-                        }
-                        foreach ((array) $numbers as $number) {
-                            if (!is_string($number) || !preg_match('/^[0-9]{1,5}$/D', $number)) {
-                                $valid = false;
-                                break;
-                            }
-                        }
-                        $notice = $valid && CM_FIDO_QWK_State::save_scan($userId, $packetId, $mode, array_map('intval', $numbers))
-                            ? __('Scan preferences saved.', 'cm-fido') : __('Select available conference numbers and try again.', 'cm-fido');
+                        $downloads = self::checked_conferences($_POST['downloads'] ?? []);
+                        $subscriptions = self::checked_conferences($_POST['subscriptions'] ?? []);
+                        $notice = self::value($_POST, 'scan_complete') === '1' && $downloads !== null && $subscriptions !== null
+                            && CM_FIDO_QWK_State::save_scan($userId, $packetId, 'selected', $downloads, $subscriptions)
+                            ? __('Area preferences saved.', 'cm-fido') : __('Could not save area preferences. Reload the page and try again.', 'cm-fido');
                         break;
                     case 'prepare':
                         $packet = CM_FIDO_QWK_Mail::export($userId, $packetId);
@@ -197,7 +188,7 @@ final class CM_FIDO_QWK_Web
             echo '<p>' . esc_html__('Verify your BBS account before uploading replies.', 'cm-fido') . '</p>';
         }
         self::render_results($results);
-        self::render_scan($scan, $action, $caller['user_id'] > 0, $caller['verified']);
+        self::render_scan($scan, $action, $caller['verified']);
     }
 
     private static function render_results(array $results): void
@@ -225,35 +216,48 @@ final class CM_FIDO_QWK_Web
         echo '</ol>';
     }
 
-    private static function render_scan(array $scan, string $action, bool $linked, bool $verified): void
+    private static function render_scan(array $scan, string $action, bool $verified): void
     {
-        echo '<h2>' . esc_html__('Offline scan', 'cm-fido') . '</h2>';
+        echo '<h2>' . esc_html__('Area preferences', 'cm-fido') . '</h2>';
+        echo '<p>' . esc_html__('Subscribe saves your area membership. Echomail uses subscriptions to determine where verified callers can post. Download includes unread messages in your QWK packet.', 'cm-fido') . '</p>';
         self::form('save', $action);
-        echo '<p>' . esc_html__('Check the areas to include in your next QWK packet, then save your selection.', 'cm-fido') . '</p>';
-        if ($linked) {
-            echo '<p>' . esc_html($verified
-                ? __('Saving also updates your echomail subscriptions used for posting.', 'cm-fido')
-                : __('Verify your BBS account to change echomail subscriptions.', 'cm-fido')) . '</p>';
-        }
         foreach (['packet' => __('Packet bulletins', 'cm-fido'), 'echo' => __('Echomail', 'cm-fido')] as $type => $label) {
             $areas = array_filter($scan['available'], static fn(object $area): bool => $area->network === $type);
             if (!$areas) {
                 continue;
             }
-            echo '<fieldset><legend>' . esc_html($label) . '</legend>';
+            echo '<table class="cm-fido-packet-route-table"><caption>' . esc_html($label) . '</caption><thead><tr>'
+                . '<th scope="col">' . esc_html__('Area', 'cm-fido') . '</th><th scope="col">' . esc_html__('Subscribe', 'cm-fido')
+                . '</th><th scope="col">' . esc_html__('Download', 'cm-fido') . '</th></tr></thead><tbody>';
             foreach ($areas as $number => $area) {
                 $name = $area->display_name && $area->display_name !== $area->area_tag
                     ? $area->area_tag . ' — ' . $area->display_name : $area->area_tag;
-                echo '<div><label><input type="checkbox" name="conferences[]" value="' . esc_attr((string) $number) . '"'
-                    . checked(isset($scan['conferences'][$number]), true, false)
-                    . disabled($linked && !$verified && $type === 'echo', true, false) . '> '
-                    . esc_html($name . ' (#' . $number . ')') . '</label></div>';
+                $value = esc_attr((string) $number);
+                echo '<tr><th scope="row">' . esc_html($name) . '</th><td><input type="checkbox" name="subscriptions[]" value="' . $value
+                    . '" aria-label="' . esc_attr(sprintf(__('Subscribe to %s', 'cm-fido'), $name)) . '"'
+                    . checked(isset($scan['subscriptions'][$number]), true, false)
+                    . disabled(!$verified && $type === 'echo', true, false) . '></td>'
+                    . '<td><input type="checkbox" name="downloads[]" value="' . $value
+                    . '" aria-label="' . esc_attr(sprintf(__('Download %s', 'cm-fido'), $name)) . '"'
+                    . checked(isset($scan['conferences'][$number]), true, false) . '></td></tr>';
             }
-            echo '</fieldset>';
+            echo '</tbody></table>';
         }
         echo '<input type="hidden" name="scan_complete" value="1">';
-        echo '<button type="submit" name="scan_mode" value="selected">' . esc_html__('Save selection', 'cm-fido') . '</button> ';
-        echo '<button type="submit" name="scan_mode" value="all">' . esc_html__('Scan all areas', 'cm-fido') . '</button></form>';
+        self::button(__('Save area preferences', 'cm-fido'));
+    }
+
+    private static function checked_conferences($input): ?array
+    {
+        if (!is_array($input)) {
+            return null;
+        }
+        foreach ($input as $number) {
+            if (!is_string($number) || !preg_match('/^[0-9]{1,5}$/D', $number)) {
+                return null;
+            }
+        }
+        return array_map('intval', $input);
     }
 
     private static function form(string $operation, string $action, bool $upload = false): void

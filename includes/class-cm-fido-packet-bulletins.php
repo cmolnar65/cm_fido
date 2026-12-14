@@ -33,7 +33,6 @@ final class CM_FIDO_Packet_Bulletins
         add_action('template_redirect', [self::class, 'dispatch_route'], 2);
         add_action('admin_menu', [self::class, 'add_admin_menu']);
         add_action('admin_post_cm_fido_cleanup_axip_spool', [self::class, 'cleanup_axip_spool_admin']);
-        add_action('admin_post_cm_fido_packet_subscribe', [self::class, 'subscription_action']);
         add_action('admin_post_' . self::MARK_ALL_READ, [self::class, 'mark_all_read_action']);
         add_action('admin_post_cm_fido_packet_bulletin_send', [self::class, 'send_bulletin']);
         add_action('init', [self::class, 'maybe_install'], 0);
@@ -1224,7 +1223,6 @@ final class CM_FIDO_Packet_Bulletins
             $compose_url = add_query_arg('area', $tag, home_url('/cm-fido/packet/bulletins/compose/'));
             echo '<p><a class="cm-fido-mail-button" href="' . esc_url($compose_url) . '">' . esc_html__('Compose a bulletin in this area', 'cm-fido') . '</a></p>';
         }
-        self::subscription_form((int) $area->id);
         CM_FIDO_Page_Layout::message_filter(self::area_url($tag), $unread_only);
         CM_FIDO_Page_Layout::mark_all_read_form(self::MARK_ALL_READ, (int) $area->id,
             __('Mark all bulletins in this area as read?', 'cm-fido'));
@@ -1253,43 +1251,6 @@ final class CM_FIDO_Packet_Bulletins
             }
             echo '</nav>';
         }
-    }
-
-    private static function subscription_form(int $area): void
-    {
-        $scan = CM_FIDO_QWK_State::scan(get_current_user_id());
-        if ($scan === null) {
-            return;
-        }
-        foreach ($scan['available'] as $number => $conference) {
-            if ($conference->network !== 'packet' || (int) $conference->area_id !== $area) {
-                continue;
-            }
-            $subscribed = isset($scan['conferences'][$number]);
-            echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
-            wp_nonce_field('cm_fido_packet_subscribe_' . $area);
-            echo '<input type="hidden" name="action" value="cm_fido_packet_subscribe">'
-                . '<input type="hidden" name="area_id" value="' . esc_attr((string) $area) . '">'
-                . '<input type="hidden" name="subscribe" value="' . ($subscribed ? '0' : '1') . '">'
-                . '<button class="cm-fido-mail-button" type="submit">'
-                . esc_html($subscribed ? __('Unsubscribe from QWK', 'cm-fido') : __('Subscribe for QWK', 'cm-fido'))
-                . '</button></form>';
-            return;
-        }
-    }
-
-    public static function subscription_action(): void
-    {
-        if (!is_user_logged_in()) {
-            auth_redirect();
-        }
-        $area = absint($_POST['area_id'] ?? 0);
-        check_admin_referer('cm_fido_packet_subscribe_' . $area);
-        if (!CM_FIDO_QWK_State::set_packet_subscription(get_current_user_id(), $area, !empty($_POST['subscribe']))) {
-            wp_die(esc_html__('Could not save the Packet area subscription.', 'cm-fido'), '', ['response' => 400]);
-        }
-        wp_safe_redirect(self::areas_url(), 303);
-        exit;
     }
 
     public static function mark_all_read_action(): void

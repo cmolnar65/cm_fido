@@ -45,7 +45,6 @@ final class CM_FIDO_EchoMail
         add_action('admin_post_cm_fido_echo_quarantine_action', [self::class, 'quarantine_action']);
         add_action('admin_post_cm_fido_echo_quarantine_area_action', [self::class, 'quarantine_area_action']);
         add_action('admin_post_cm_fido_echo_submit', [self::class, 'submit_post']);
-        add_action('admin_post_cm_fido_echo_subscribe', [self::class, 'subscription_action']);
         add_action('admin_post_cm_fido_echo_view_mode', [self::class, 'view_mode_action']);
         add_action('admin_post_cm_fido_echo_mark_all_read', [self::class, 'mark_all_read_action']);
     }
@@ -996,7 +995,7 @@ final class CM_FIDO_EchoMail
              FROM %i a LEFT JOIN %i s ON s.area_id=a.id AND s.user_id=%d
              WHERE a.enabled=1 ORDER BY a.area_tag ASC',
             self::messages_table(), self::messages_table(), self::thread_state_table(), $user_id, self::areas_table(), self::user_state_table(), $user_id));
-        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/')) . '">← ' . esc_html__('BBS home', 'cm-fido') . '</a><h1>' . esc_html__('Echomail groups', 'cm-fido') . '</h1><p>' . esc_html__('Browse public discussion areas. Subscribe to an area before posting.', 'cm-fido') . '</p></header>';
+        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/')) . '">← ' . esc_html__('BBS home', 'cm-fido') . '</a><h1>' . esc_html__('Echomail groups', 'cm-fido') . '</h1><p>' . esc_html__('Browse public discussion areas. Manage posting subscriptions in Offline mail.', 'cm-fido') . '</p></header>';
         if (!$areas) {
             echo '<div class="cm-fido-mail-empty">' . esc_html__('No echomail groups are available yet.', 'cm-fido') . '</div>';
             return;
@@ -1015,7 +1014,6 @@ final class CM_FIDO_EchoMail
                 (bool) $area->moderated,
                 (string) $area->description
             );
-            self::subscription_form($area, (bool) $area->subscribed);
             echo '</li>';
         }
         echo '</ul>';
@@ -1055,7 +1053,6 @@ final class CM_FIDO_EchoMail
         if ($area->description !== '') {
             echo '<p>' . esc_html($area->description) . '</p>';
         }
-        self::subscription_form($area);
         self::view_mode_form((int) $area->id, $thread_view);
         self::mark_all_read_form((int) $area->id);
         CM_FIDO_Page_Layout::message_filter(self::area_url((string) $area->area_tag), $unread_only);
@@ -1133,7 +1130,7 @@ final class CM_FIDO_EchoMail
         if (self::can_post($area)) {
             echo '<p><a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('reply_to', (int) $message->id, self::compose_url((string) $area->area_tag))) . '">' . esc_html__('Reply', 'cm-fido') . '</a></p>';
         } elseif (!self::is_subscribed((int) $area->id)) {
-            echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Subscribe to this group before replying.', 'cm-fido') . '</p>';
+            echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Subscribe to this group from Offline mail before replying.', 'cm-fido') . '</p>';
         }
         echo '</article>';
         if ($navigation !== null) {
@@ -1193,7 +1190,7 @@ final class CM_FIDO_EchoMail
             echo '</article>';
         }
         if (!self::can_post($area) && !self::is_subscribed((int) $area->id)) {
-            echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Subscribe to this group before replying.', 'cm-fido') . '</p>';
+            echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Subscribe to this group from Offline mail before replying.', 'cm-fido') . '</p>';
         }
     }
 
@@ -1214,7 +1211,7 @@ final class CM_FIDO_EchoMail
     private static function render_compose($area): void
     {
         if (!self::can_post($area)) {
-            echo '<a class="cm-fido-mail-back" href="' . esc_url(self::area_url((string) $area->area_tag)) . '">← ' . esc_html__('Back to group', 'cm-fido') . '</a><div class="cm-fido-mail-empty">' . esc_html__('Subscribe to this group before posting.', 'cm-fido') . '</div>';
+            echo '<a class="cm-fido-mail-back" href="' . esc_url(self::area_url((string) $area->area_tag)) . '">← ' . esc_html__('Back to group', 'cm-fido') . '</a><div class="cm-fido-mail-empty">' . esc_html__('Subscribe to this group from Offline mail before posting.', 'cm-fido') . '</div>';
             return;
         }
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query parameter only selects a read-only view.
@@ -1241,20 +1238,6 @@ final class CM_FIDO_EchoMail
             <label><?php esc_html_e('Subject (up to 72 bytes)', 'cm-fido'); ?><input type="text" name="subject" maxlength="72" required value="<?php echo esc_attr($subject); ?>" /></label>
             <label><?php esc_html_e('Message', 'cm-fido'); ?><textarea name="body" rows="12" maxlength="65536" required><?php echo esc_textarea($quoted); ?></textarea></label>
             <button class="cm-fido-mail-button cm-fido-mail-primary" type="submit"><?php esc_html_e('Post message', 'cm-fido'); ?></button>
-        </form>
-        <?php
-    }
-
-    private static function subscription_form($area, ?bool $subscribed = null): void
-    {
-        $subscribed = $subscribed ?? self::is_subscribed((int) $area->id);
-        ?>
-        <form class="cm-fido-echo-subscription" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
-            <input type="hidden" name="action" value="cm_fido_echo_subscribe" />
-            <input type="hidden" name="area_id" value="<?php echo esc_attr((string) $area->id); ?>" />
-            <input type="hidden" name="subscribe" value="<?php echo $subscribed ? '0' : '1'; ?>" />
-            <?php wp_nonce_field('cm_fido_echo_subscribe_' . (int) $area->id); ?>
-            <button class="cm-fido-mail-button" type="submit"><?php echo esc_html($subscribed ? __('Unsubscribe', 'cm-fido') : __('Subscribe to post', 'cm-fido')); ?></button>
         </form>
         <?php
     }
@@ -1463,27 +1446,6 @@ final class CM_FIDO_EchoMail
         exit;
     }
 
-    public static function subscription_action(): void
-    {
-        if (!is_user_logged_in()) {
-            auth_redirect();
-        }
-        $area_id = absint($_POST['area_id'] ?? 0);
-        check_admin_referer('cm_fido_echo_subscribe_' . $area_id);
-        if (!CM_FIDO_Terminal_Callers::verified(get_current_user_id())) {
-            wp_die(esc_html__('Verify your BBS account before changing echomail subscriptions.', 'cm-fido'), '', ['response' => 403]);
-        }
-        $area = self::get_area_by_id($area_id);
-        if (!$area || !$area->enabled) {
-            wp_die(esc_html__('That echomail group is not available.', 'cm-fido'), '', ['response' => 404]);
-        }
-        if (self::set_subscription(get_current_user_id(), $area_id, !empty($_POST['subscribe']))) {
-            CM_FIDO_QWK_State::discard_staged(get_current_user_id());
-        }
-        wp_safe_redirect(self::area_url((string) $area->area_tag));
-        exit;
-    }
-
     public static function subscribed_area_ids(int $user): ?array
     {
         global $wpdb;
@@ -1493,11 +1455,12 @@ final class CM_FIDO_EchoMail
     }
 
     /** Apply an explicit area selection while preserving read and display settings. */
-    public static function save_offline_subscriptions(int $user, array $enabled, array $selected): bool
+    public static function save_offline_subscriptions(array $caller, array $enabled, array $selected): bool
     {
-        if (!CM_FIDO_Terminal_Callers::verified($user)) {
+        if (!CM_FIDO_Terminal_Callers::verified($caller['user_id'], $caller['packet_id'])) {
             return false;
         }
+        $user = self::reader_id($caller);
         $existing = self::subscribed_area_ids($user);
         if ($existing === null) {
             return false;
@@ -1692,11 +1655,7 @@ final class CM_FIDO_EchoMail
 
     public static function terminal_subscribe(array $owner, object $area, bool $subscribe): bool
     {
-        $saved = self::set_subscription(self::reader_id($owner), (int) $area->id, $subscribe);
-        if ($saved && $owner['user_id'] > 0) {
-            CM_FIDO_QWK_State::discard_staged($owner['user_id'], $owner['packet_id']);
-        }
-        return $saved;
+        return self::set_subscription(self::reader_id($owner), (int) $area->id, $subscribe);
     }
 
     public static function terminal_can_post(array $owner, object $area): bool
