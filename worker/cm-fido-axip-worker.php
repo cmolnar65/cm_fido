@@ -1015,12 +1015,16 @@ function cm_fido_axip_run(array $options): int
         require_once __DIR__ . '/class-cm-fido-ip-gateway.php';
         $local_ip = (string) ($gateway_settings['ip_gateway_address'] ?? '');
         $neighbors = CM_FIDO_IP_Gateway_Settings::validate($local_ip, (string) ($gateway_settings['ip_gateway_neighbors'] ?? ''));
-        if ($local_ip !== '' && $neighbors) {
+        try {
+            if ($local_ip === '' || !$neighbors) {
+                throw new RuntimeException('Configure the local IPv4 address and static neighbors.');
+            }
             $gateway = new CM_FIDO_IP_Gateway($local_ip, $neighbors);
-        }
-        if ($gateway === null || !$gateway->start()) {
+            $gateway->start();
+            cm_fido_axip_log(['event' => 'ipv4_gateway_ready', 'address' => $local_ip], $log_path, $options['syslog']);
+        } catch (Throwable $error) {
             $gateway = null;
-            cm_fido_axip_log(['event' => 'ipv4_gateway_start_failed'], $log_path, $options['syslog']);
+            cm_fido_axip_log(['event' => 'ipv4_gateway_start_failed', 'reason' => $error->getMessage()], $log_path, $options['syslog']);
         }
     }
     $forwarding_status = get_option('cm_fido_packet_forwarding_status', []);
@@ -1283,13 +1287,7 @@ function cm_fido_axip_run(array $options): int
         $write = [];
         $tcp->addSelectStreams($read, $write);
         if ($gateway !== null) {
-            if ($gateway->running()) {
-                $read[] = $gateway->stream();
-            } else {
-                $gateway->close();
-                $gateway = null;
-                cm_fido_axip_log(['event' => 'ipv4_gateway_tun_closed'], $log_path, $options['syslog']);
-            }
+            $read[] = $gateway->stream();
         }
         $except = null;
         if ($read === [] && $write === []) {
@@ -1304,10 +1302,13 @@ function cm_fido_axip_run(array $options): int
             $read = $write = [];
         }
         if ($gateway !== null && in_array($gateway->stream(), $read, true)) {
-            $was_ready = $gateway->ready();
-            $outbound = $gateway->outbound((string) $config['nodecall']);
-            if (!$was_ready && $gateway->ready()) {
-                cm_fido_axip_log(['event' => 'ipv4_gateway_ready', 'address' => $local_ip], $log_path, $options['syslog']);
+            try {
+                $outbound = $gateway->outbound((string) $config['nodecall']);
+            } catch (Throwable $error) {
+                $gateway->close();
+                $gateway = null;
+                $outbound = null;
+                cm_fido_axip_log(['event' => 'ipv4_gateway_tun_closed', 'reason' => $error->getMessage()], $log_path, $options['syslog']);
             }
             if ($outbound !== null && !empty($peers[$outbound[0]]['raw'])
                 && empty($peers[$outbound[0]]['tcp_mode'])) {

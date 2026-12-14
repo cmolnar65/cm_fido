@@ -133,7 +133,7 @@ The **BPQ IPv4 gateway** card in **CM-FidoPacket → General Settings** is off b
 
 This Linux gateway carries IPv4 in direct AX.25 UI frames with PID `0xCC` over enabled Port 1 **Raw IP** MAPs. Configure one local IPv4 host address and one remote IPv4 host address plus MAP callsign per line. Use ordinary IPv4 addresses without CIDR suffixes on the card. Each peer must have a reciprocal static neighbor for the local address using Fido's node callsign. In LinBPQ this is `ARP <FIDO-IP> <FIDO-NODECALL> <BPQ-AXIP-PORT> D` in its `IPGATEWAY` block. The BPQ port number is local to that node. Use one local host address and individual host routes for this setup. The initial gateway accepts unfragmented IPv4 datagrams with a 20-byte header up to 256 bytes.
 
-The AX/IP service needs CLI PHP with `proc_open`, `/usr/bin/python3`, and access to `/dev/net/tun`. Create a persistent TUN owned by the effective AX/IP service user. Substitute the agreed addresses and effective user in these Linux setup commands.
+The gateway requires Linux CLI PHP with the FFI extension, permission to use `FFI::cdef()`, and access to `/dev/net/tun`. PHP's `ffi.enable=preload` setting permits this in CLI PHP. Check the INI loaded by the PHP executable in the AX/IP unit. FFI is needed only by this optional gateway and can remain disabled for the WordPress web runtime. Create a persistent TUN owned by the effective AX/IP service user. Substitute the agreed addresses and effective user in these Linux setup commands.
 
 ```sh
 sudo ip tuntap add dev cmfidoip mode tun user <AXIP-SERVICE-USER>
@@ -144,7 +144,7 @@ sudo ip route add <REMOTE-IP>/32 dev cmfidoip src <FIDO-IP>
 
 Keep the outer AX/IP MAP endpoint reachable via its existing network interface. Add one TUN route per configured inner neighbor. The gateway's inbound destination and outbound source are limited to the configured local host address. The Linux host firewall controls which local services are reachable through `cmfidoip`.
 
-Save the card and restart `cm-fido-axip` to load the settings. Look for `ipv4_gateway_ready` in the AX/IP log. If the TUN helper exits, AX/IP logs `ipv4_gateway_tun_closed` and continues its packet services. Check the worker journal for the helper's error. Verify the round trip with a small ICMP Echo Request and matching Echo Reply on both ends. For rollback, uncheck the gateway, restart the AX/IP worker, and delete the dedicated interface with `sudo ip tuntap del dev cmfidoip mode tun`. Linux removes the routes attached to that interface.
+Save the card and restart `cm-fido-axip` to load the settings. Look for `ipv4_gateway_ready` in the AX/IP log. If the interface cannot be attached or CLI FFI is unavailable, AX/IP logs `ipv4_gateway_start_failed` with the reason and continues its packet services. A runtime TUN read failure logs `ipv4_gateway_tun_closed` and also leaves Port 1 running. Verify the round trip with a small ICMP Echo Request and matching Echo Reply on both ends. For rollback, uncheck the gateway, restart the AX/IP worker, and delete the dedicated interface with `sudo ip tuntap del dev cmfidoip mode tun`. Linux removes the routes attached to that interface.
 
 ### Packet Port 2 — Telnet and BPQTermTCP
 

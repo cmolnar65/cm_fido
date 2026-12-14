@@ -4,34 +4,62 @@ final class CM_FIDO_IP_Gateway
 {
     public const MAX_PACKET = 256;
 
+    private const INTERFACE = 'cmfidoip';
+    private const TUNSETIFF = 0x400454CA;
+    private const IFF_TUN_NO_PI = 0x1001;
+
     private $channel = null;
-    private $process = null;
-    private bool $ready = false;
+    private ?FFI $libc = null;
+    private int $descriptor = -1;
 
     public function __construct(private string $local, private array $neighbors)
     {
     }
 
-    public function start(): bool
+    public function start(): void
     {
-        if (!function_exists('proc_open') || !is_executable('/usr/bin/python3')) {
-            return false;
+        if (PHP_SAPI !== 'cli' || PHP_OS_FAMILY !== 'Linux' || !extension_loaded('ffi')) {
+            throw new RuntimeException('The IPv4 gateway requires Linux CLI PHP with FFI enabled.');
         }
-        $pair = @stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_DGRAM, STREAM_IPPROTO_IP);
-        if ($pair === false) {
-            return false;
+
+        $libc = FFI::cdef('
+            unsigned int if_nametoindex(const char *name);
+            int open(const char *path, int flags);
+            int ioctl(int fd, unsigned long request, void *arg);
+            long read(int fd, void *buf, unsigned long count);
+            long write(int fd, const char *buf, unsigned long count);
+            int close(int fd);
+            int *__errno_location(void);
+        ');
+        if ($libc->if_nametoindex(self::INTERFACE) === 0) {
+            throw new RuntimeException('Create the cmfidoip TUN before enabling the IPv4 gateway.');
         }
-        [$channel, $child] = $pair;
-        $process = @proc_open(['/usr/bin/python3', __DIR__ . '/cm-fido-ip-gateway-tun.py'], [3 => $child], $pipes);
-        fclose($child);
-        if (!is_resource($process)) {
-            fclose($channel);
-            return false;
+        $fd = $libc->open('/dev/net/tun', 2); // O_RDWR
+        if ($fd < 0) {
+            throw new RuntimeException('Cannot open /dev/net/tun for the IPv4 gateway.');
         }
-        stream_set_blocking($channel, false);
-        $this->channel = $channel;
-        $this->process = $process;
-        return true;
+
+        $this->libc = $libc;
+        $this->descriptor = $fd;
+        try {
+            // Linux ifreq starts with a 16-byte name and a union containing ifr_flags.
+            $request = $libc->new('char[40]');
+            $header = pack('a16S', self::INTERFACE, self::IFF_TUN_NO_PI);
+            FFI::memcpy($request, $header, strlen($header));
+            if ($libc->ioctl($fd, self::TUNSETIFF, $request) < 0) {
+                throw new RuntimeException('Cannot attach to cmfidoip. Check the TUN type and ownership.');
+            }
+
+            // php://fd duplicates the descriptor for stream_select. The two descriptors
+            // share nonblocking status. Use one native read or write per TUN packet.
+            $this->channel = @fopen('php://fd/' . $fd, 'r+b');
+            if (!is_resource($this->channel) || !stream_set_blocking($this->channel, false)) {
+                throw new RuntimeException('Cannot monitor cmfidoip as a nonblocking stream.');
+            }
+        } catch (Throwable $error) {
+            $this->close();
+            throw $error;
+        }
     }
 
     public function stream()
@@ -39,29 +67,16 @@ final class CM_FIDO_IP_Gateway
         return $this->channel;
     }
 
-    public function ready(): bool
-    {
-        return $this->ready;
-    }
-
-    public function running(): bool
-    {
-        return is_resource($this->process) && proc_get_status($this->process)['running'];
-    }
-
     public function close(): void
     {
         if (is_resource($this->channel)) {
             fclose($this->channel);
         }
-        if (is_resource($this->process)) {
-            if ($this->running()) {
-                proc_terminate($this->process);
-            }
-            proc_close($this->process);
+        if ($this->descriptor >= 0) {
+            $this->libc->close($this->descriptor);
         }
-        $this->channel = $this->process = null;
-        $this->ready = false;
+        $this->channel = $this->libc = null;
+        $this->descriptor = -1;
     }
 
     public function __destruct()
@@ -97,7 +112,7 @@ final class CM_FIDO_IP_Gateway
 
     public function receive(array $frame, string $node, ?string $verifiedPeer): bool
     {
-        if (!$this->ready || $verifiedPeer === null || $frame['address_count'] !== 2
+        if ($this->descriptor < 0 || $verifiedPeer === null || $frame['address_count'] !== 2
             || $frame['source'] !== $verifiedPeer || $frame['destination'] !== $node) {
             return false;
         }
@@ -105,18 +120,25 @@ final class CM_FIDO_IP_Gateway
         $addresses = self::addresses($packet);
         return $addresses !== null && $addresses[1] === $this->local
             && ($this->neighbors[$addresses[0]] ?? null) === $verifiedPeer
-            && @stream_socket_sendto($this->channel, $packet) === strlen($packet);
+            && $this->libc->write($this->descriptor, $packet, strlen($packet)) === strlen($packet);
     }
 
     /** Consume one TUN message and return the MAP and AX/IP frame when routable. */
     public function outbound(string $node): ?array
     {
-        $packet = @stream_socket_recvfrom($this->channel, self::MAX_PACKET + 1);
-        if ($packet === 'ready') {
-            $this->ready = true;
+        $buffer = $this->libc->new('char[' . (self::MAX_PACKET + 1) . ']');
+        $length = $this->libc->read($this->descriptor, $buffer, self::MAX_PACKET + 1);
+        if ($length < 0 && in_array($this->libc->__errno_location()[0], [4, 11], true)) {
+            return null; // EINTR or EAGAIN
+        }
+        if ($length <= 0) {
+            throw new RuntimeException('Cannot read a packet from cmfidoip.');
+        }
+        if ($length > self::MAX_PACKET) {
             return null;
         }
-        $addresses = $this->ready && is_string($packet) ? self::addresses($packet) : null;
+        $packet = FFI::string($buffer, $length);
+        $addresses = self::addresses($packet);
         if ($addresses === null || $addresses[0] !== $this->local || !isset($this->neighbors[$addresses[1]])) {
             return null;
         }
