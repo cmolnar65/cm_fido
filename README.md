@@ -2,6 +2,8 @@
 
 WordPress plugin and host-side workers for FidoNet netmail and echomail, amateur radio packet mail, terminal access, and chat.
 
+The `develop` branch reports version **0.2.4**. QWK testing is in progress before release.
+
 ## Start here
 
 1. Read [Features and Functionality](docs/Features-and-Functionality.md) for an overview of the plugin.

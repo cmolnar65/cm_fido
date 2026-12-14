@@ -56,6 +56,12 @@ the BSD 2-Clause License. See assets/leaflet/LICENSE.txt.
 
 == Changelog ==
 
+= 0.2.4 (in development) =
+
+* Add QWK downloads for public Packet bulletins and published echomail through the web and Telnet.
+* Support ZMODEM and YMODEM downloads over Telnet and acknowledge the offline scan after transfer completion.
+* Add web REP import with posting permissions, moderation, and retry receipts.
+
 = 0.2.3 =
 * Improved WordPress Plugin Check compatibility and validation for plugin settings and workers.
 
