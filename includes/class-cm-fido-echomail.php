@@ -183,7 +183,7 @@ final class CM_FIDO_EchoMail
         return $wpdb->prefix . 'cm_fido_echo_user_area_state';
     }
 
-    private static function thread_state_table(): string
+    public static function thread_state_table(): string
     {
         global $wpdb;
         return $wpdb->prefix . 'cm_fido_echo_user_thread_state';
@@ -1346,6 +1346,32 @@ final class CM_FIDO_EchoMail
         $wpdb->query($wpdb->prepare(
             'INSERT INTO %i (user_id,area_id,subscribed,last_read_message_number,updated_at) VALUES (%d,%d,0,%d,%s) ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST(last_read_message_number,VALUES(last_read_message_number)),updated_at=VALUES(updated_at)',
             self::user_state_table(), $reader_id ?? get_current_user_id(), $area_id, $message_number, $now));
+    }
+
+    /** Advance the existing thread and area pointers using the confirmed message IDs. */
+    public static function mark_offline_read(array $caller, int $area, array $ids): bool
+    {
+        global $wpdb;
+        $reader = self::reader_id($caller);
+        $slots = implode(',', array_fill(0, count($ids), '%d'));
+        $messages = self::messages_table();
+        $threads = self::thread_state_table();
+        $state = self::user_state_table();
+        return $wpdb->query($wpdb->prepare(
+            "INSERT INTO %i (user_id,area_id,thread_root_number,last_read_message_number,updated_at)
+             SELECT %d,area_id,thread_root_number,MAX(message_number),UTC_TIMESTAMP() FROM %i
+             WHERE area_id=%d AND status='published' AND message_number IS NOT NULL AND id IN ($slots)
+             GROUP BY area_id,thread_root_number
+             ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST(%i.last_read_message_number,VALUES(last_read_message_number)),updated_at=VALUES(updated_at)",
+            array_merge([$threads, $reader, $messages, $area], $ids, [$threads])
+        )) !== false && $wpdb->query($wpdb->prepare(
+            "INSERT INTO %i (user_id,area_id,subscribed,last_read_message_number,updated_at)
+             SELECT %d,area_id,0,MAX(message_number),UTC_TIMESTAMP() FROM %i
+             WHERE area_id=%d AND status='published' AND message_number IS NOT NULL AND id IN ($slots)
+             GROUP BY area_id
+             ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST(%i.last_read_message_number,VALUES(last_read_message_number)),updated_at=VALUES(updated_at)",
+            array_merge([$state, $reader, $messages, $area], $ids, [$state])
+        )) !== false;
     }
 
     private static function mark_all_read_form(int $area_id): void

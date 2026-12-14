@@ -1722,7 +1722,22 @@ final class CM_FIDO_Packet_Bulletins
         return $row;
     }
 
-    private static function bulletin_reads_table(): string
+    /** Mark only the bulletins included in a confirmed offline packet. */
+    public static function mark_offline_read(int $user, int $area, array $ids): bool
+    {
+        if ($user <= 0) {
+            return true; // Packet's online reader tracks read marks for WordPress users.
+        }
+        global $wpdb;
+        $slots = implode(',', array_fill(0, count($ids), '%d'));
+        return $wpdb->query($wpdb->prepare(
+            "INSERT IGNORE INTO %i (user_id,bulletin_id)
+             SELECT %d,id FROM %i WHERE area_id=%d AND message_type='B' AND id IN ($slots)",
+            self::bulletin_reads_table(), $user, self::bulletins_table(), $area, ...$ids
+        )) !== false;
+    }
+
+    public static function bulletin_reads_table(): string
     {
         global $wpdb;
         return $wpdb->prefix . 'cm_fido_packet_bulletin_reads';

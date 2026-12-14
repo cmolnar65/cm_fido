@@ -32,7 +32,7 @@ final class CM_FIDO_QWK_Mail
             $after = 0;
             $full = false;
             do {
-                $rows = self::message_batch($area, $conference, $caller['key'], $after);
+                $rows = self::message_batch($area, $conference, $caller, $after);
                 if ($rows === null) {
                     return new WP_Error('qwk_messages', __('Could not read the offline messages.', 'cm-fido'));
                 }
@@ -173,7 +173,7 @@ final class CM_FIDO_QWK_Mail
         return $packet ? CM_FIDO_Packet_Bulletins::bulletins_table() : CM_FIDO_Echomail::messages_table();
     }
 
-    private static function message_batch(object $area, int $conference, string $key, int $after): ?array
+    private static function message_batch(object $area, int $conference, array $caller, int $after): ?array
     {
         global $wpdb;
         $delivered = $wpdb->prefix . 'cm_fido_qwk_delivered';
@@ -183,17 +183,20 @@ final class CM_FIDO_QWK_Mail
         if ($area->network === 'packet') {
             $query = "SELECT m.id,m.message_number,m.from_field AS sender,m.subject,LEFT(m.body,65537) AS body,
                              COALESCE(m.message_date_utc,m.received_at) AS posted_at,0 AS reply_number
-                      FROM %i m WHERE m.message_type='B' AND {$where}";
-            $tables = [self::message_table(true)];
+                      FROM %i m LEFT JOIN %i r ON r.bulletin_id=m.id AND r.user_id=%d
+                      WHERE m.message_type='B' AND r.bulletin_id IS NULL AND {$where}";
+            $tables = [self::message_table(true), CM_FIDO_Packet_Bulletins::bulletin_reads_table(), $caller['user_id']];
         } else {
             $table = self::message_table(false);
             $query = "SELECT m.id,m.message_number,m.author_name AS sender,m.subject,LEFT(m.body,65537) AS body,
                              m.created_at AS posted_at,COALESCE(p.message_number,0) AS reply_number
                       FROM %i m LEFT JOIN %i p ON p.id=m.parent_id AND p.area_id=m.area_id AND p.status='published'
-                      WHERE m.status='published' AND {$where}";
-            $tables = [$table, $table];
+                      LEFT JOIN %i r ON r.user_id=%d AND r.area_id=m.area_id AND r.thread_root_number=m.thread_root_number
+                      WHERE m.status='published' AND m.message_number>COALESCE(r.last_read_message_number,0) AND {$where}";
+            $reader = $caller['user_id'] ?: -$caller['packet_id'];
+            $tables = [$table, $table, CM_FIDO_EchoMail::thread_state_table(), $reader];
         }
-        $rows = $wpdb->get_results($wpdb->prepare($query, ...array_merge($tables, [(int) $area->area_id, $after, $delivered, $key, $conference])));
+        $rows = $wpdb->get_results($wpdb->prepare($query, ...array_merge($tables, [(int) $area->area_id, $after, $delivered, $caller['key'], $conference])));
         return $wpdb->last_error === '' ? (array) $rows : null;
     }
 

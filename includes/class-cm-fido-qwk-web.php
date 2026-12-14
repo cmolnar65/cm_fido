@@ -61,14 +61,14 @@ final class CM_FIDO_QWK_Web
                         wp_safe_redirect(self::url(), 303);
                         exit;
                     case 'save':
-                        $numbers = preg_split('/[\s,]+/', trim(self::value($_POST, 'conferences')), -1, PREG_SPLIT_NO_EMPTY);
                         $mode = self::value($_POST, 'scan_mode');
+                        $numbers = $_POST['conferences'] ?? [];
+                        $valid = self::value($_POST, 'scan_complete') === '1' && is_array($numbers);
                         if ($mode === 'all') {
                             $numbers = [];
                         }
-                        $valid = count($numbers) <= 65535;
-                        foreach ($numbers as $number) {
-                            if (!preg_match('/^[0-9]{1,5}$/D', $number)) {
+                        foreach ((array) $numbers as $number) {
+                            if (!is_string($number) || !preg_match('/^[0-9]{1,5}$/D', $number)) {
                                 $valid = false;
                                 break;
                             }
@@ -118,7 +118,7 @@ final class CM_FIDO_QWK_Web
         }
 
         CM_FIDO_Page_Layout::header();
-        echo '<main class="cm-fido-bbs-home"><h1>' . esc_html__('Offline mail', 'cm-fido') . '</h1>';
+        echo '<main class="cm-fido-bbs-home"><div class="cm-fido-bbs-home-inner"><h1>' . esc_html__('Offline mail', 'cm-fido') . '</h1>';
         if ($notice !== '') {
             echo '<p role="status">' . esc_html($notice) . '</p>';
         }
@@ -132,7 +132,7 @@ final class CM_FIDO_QWK_Web
             echo '<label>' . esc_html__('Terminal transfer code', 'cm-fido') . ' <input name="terminal_code" type="password" maxlength="32" required autocomplete="off"></label> ';
             self::button(__('Open terminal transfer', 'cm-fido'));
         }
-        echo '</main>';
+        echo '</div></main>';
         CM_FIDO_Page_Layout::footer();
         exit;
     }
@@ -221,18 +221,25 @@ final class CM_FIDO_QWK_Web
     {
         echo '<h2>' . esc_html__('Offline scan', 'cm-fido') . '</h2>';
         self::form('save', $action);
-        echo '<label>' . esc_html__('Scan', 'cm-fido') . ' <select name="scan_mode">';
-        echo '<option value="all"' . selected($scan['mode'], 'all', false) . '>' . esc_html__('All public conferences', 'cm-fido') . '</option>';
-        echo '<option value="selected"' . selected($scan['mode'], 'selected', false) . '>' . esc_html__('Selected conferences', 'cm-fido') . '</option></select></label> ';
-        echo '<label>' . esc_html__('Conference numbers (separated by commas or spaces)', 'cm-fido')
-            . ' <textarea name="conferences">' . esc_textarea(implode(', ', $scan['selected'])) . '</textarea></label> ';
-        self::button(__('Save scan', 'cm-fido'));
-        echo '<details><summary>' . esc_html__('Conference directory', 'cm-fido') . '</summary><ul>';
-        foreach ($scan['available'] as $number => $area) {
-            $network = $area->network === 'packet' ? __('Packet', 'cm-fido') : __('Echomail', 'cm-fido');
-            echo '<li>' . esc_html($number . ' — ' . $area->area_tag . ' (' . $network . ') ' . $area->display_name) . '</li>';
+        echo '<p>' . esc_html__('Check the areas to include in your next QWK packet, then save your selection.', 'cm-fido') . '</p>';
+        foreach (['packet' => __('Packet bulletins', 'cm-fido'), 'echo' => __('Echomail', 'cm-fido')] as $type => $label) {
+            $areas = array_filter($scan['available'], static fn(object $area): bool => $area->network === $type);
+            if (!$areas) {
+                continue;
+            }
+            echo '<fieldset><legend>' . esc_html($label) . '</legend>';
+            foreach ($areas as $number => $area) {
+                $name = $area->display_name && $area->display_name !== $area->area_tag
+                    ? $area->area_tag . ' — ' . $area->display_name : $area->area_tag;
+                echo '<div><label><input type="checkbox" name="conferences[]" value="' . esc_attr((string) $number) . '"'
+                    . checked(isset($scan['conferences'][$number]), true, false) . '> '
+                    . esc_html($name . ' (#' . $number . ')') . '</label></div>';
+            }
+            echo '</fieldset>';
         }
-        echo '</ul></details>';
+        echo '<input type="hidden" name="scan_complete" value="1">';
+        echo '<button type="submit" name="scan_mode" value="selected">' . esc_html__('Save selection', 'cm-fido') . '</button> ';
+        echo '<button type="submit" name="scan_mode" value="all">' . esc_html__('Scan all areas', 'cm-fido') . '</button></form>';
     }
 
     private static function form(string $operation, string $action, bool $upload = false): void

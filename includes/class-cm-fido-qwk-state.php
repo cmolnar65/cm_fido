@@ -318,7 +318,7 @@ final class CM_FIDO_QWK_State
         return ['token' => $row->token, 'archive' => $row->archive, 'acknowledged' => (bool) $row->acknowledged];
     }
 
-    /** Advance only after successful transfer, independently of web/terminal read marks. */
+    /** Advance shared read state only after successful transfer. */
     public static function acknowledge_packet(int $userId, int $packetId, string $token): bool
     {
         $caller = self::caller($userId, $packetId);
@@ -345,6 +345,16 @@ final class CM_FIDO_QWK_State
                 $values = [];
                 $args = [self::table('delivered')];
                 foreach ($manifest as $conference => $ids) {
+                    if (!is_array($ids) || !$ids) {
+                        return false;
+                    }
+                    $area = $available[$conference];
+                    $marked = $area->network === 'packet'
+                        ? CM_FIDO_Packet_Bulletins::mark_offline_read($caller['user_id'], (int) $area->area_id, $ids)
+                        : CM_FIDO_EchoMail::mark_offline_read($caller, (int) $area->area_id, $ids);
+                    if (!$marked) {
+                        return false;
+                    }
                     foreach ($ids as $id) {
                         $values[] = '(%s,%d,%d)';
                         array_push($args, $caller['key'], $conference, $id);
