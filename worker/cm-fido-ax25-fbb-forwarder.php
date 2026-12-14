@@ -782,6 +782,10 @@ final class CM_FIDO_AX25_FBB_Forwarder
             && (in_array(($row->area_tag ?? ''), ['SYSTEM-NONDELIVERY', 'SYSTEM-WP-TRANSIT'], true)
                 || str_starts_with((string) ($row->area_tag ?? ''), 'SYSTEM-WP:'));
         if ($type === 'B' && $state['mode'] !== 'MBL') {
+            if ($received && $state['mode'] === 'FA') {
+                // A relayed bulletin can store CALL@hierarchy. FA uses the sender callsign.
+                $from = explode('@', $from, 2)[0];
+            }
             $payload = $this->bulletinPayload($row, $raw, $bid, $received, $b2);
             if ($payload === null) {
                 $this->deferMessage($row, 'invalid_relay_envelope');

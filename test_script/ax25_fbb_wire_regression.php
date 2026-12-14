@@ -233,6 +233,30 @@ expect($negotiate->invoke(null, $both, 'BPQ-6.0.25.40-B12FWIHJM$') === 'FC', 'B1
 expect($negotiate->invoke(null, $both, 'JNOS-2.0r-rc2-B1FHIM$') === 'FA', 'a B1-only offer stays B1 when both are enabled');
 expect($negotiate->invoke(null, $route, 'BPQ-6.0.25.40-B2FWIHJM$') === 'FA', 'B1-only card uses the LinBPQ B2-to-B1 fallback');
 expect($negotiate->invoke(null, $route, 'BPQ-6.0.25.40-F$') === null, 'uncompressed-only peers do not start a binary exchange');
+$proposalWrites = [];
+$proposalForwarder = new CM_FIDO_AX25_FBB_Forwarder('KO4YAW', static function (string $peer, string $bytes) use (&$proposalWrites): bool {
+    $proposalWrites[] = $bytes;
+    return true;
+}, static function (array $event): void {});
+$sendProposal = new ReflectionMethod(CM_FIDO_AX25_FBB_Forwarder::class, 'sendProposal');
+$sendProposal->setAccessible(true);
+$body = "R:261213/1200Z @:EA4RKC\r\n\r\nA relayed bulletin.\r\n";
+$bulletin = (object) [
+    'raw_message' => "MID: 2711_EA4RKC\r\nFROM: EA2NN@EA4RKC.EACC.ESP.EU\r\n\r\n" . $body,
+    'bid_key' => '2711_EA4RKC',
+    'message_type' => 'B',
+    'from_callsign' => 'EA2NN@EA4RKC.EACC.ESP.EU',
+    'from_user_id' => 0,
+    'area_tag' => 'TECH',
+    'route_target' => 'WW',
+];
+$proposalState = ['mode' => 'FA', 'message' => $bulletin];
+$sendProposal->invokeArgs($proposalForwarder, ['N2NOV-7', &$proposalState]);
+expect(count($proposalWrites) === 1 && str_starts_with($proposalWrites[0],
+    'FA B EA2NN WW TECH 2711_EA4RKC ' . strlen($body) . "\rF> "),
+    'B1 relay proposes the author callsign with the original distribution, area, BID and routing body length');
+expect($proposalState['phase'] === 'proposal_sent' && $bulletin->from_callsign === 'EA2NN@EA4RKC.EACC.ESP.EU',
+    'B1 proposal keeps the stored hierarchical sender');
 $reverseHandled = [];
 expect(!$forwarder->handleInformation($peer, "FA P TEST", '20261209000000-0000000000000003', $reverseHandled)
     && $reverseHandled === [], 'partial reverse mail stays with the receiver');
