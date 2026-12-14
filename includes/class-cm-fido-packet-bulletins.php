@@ -1184,8 +1184,10 @@ final class CM_FIDO_Packet_Bulletins
             echo '<div class="cm-fido-mail-empty">' . esc_html__('No bulletin areas are available yet.', 'cm-fido') . '</div>';
             return;
         }
-        echo '<ul class="cm-fido-area-index cm-fido-area-index-bulletins" role="list">';
-        CM_FIDO_Page_Layout::area_list_header(false);
+        $preferences = CM_FIDO_QWK_Web::open_area_preferences('packet');
+        echo '<ul class="cm-fido-area-index cm-fido-area-index-bulletins'
+            . ($preferences !== null ? ' cm-fido-area-index-preferences' : '') . '" role="list">';
+        CM_FIDO_Page_Layout::area_list_header(false, $preferences !== null);
         foreach ($areas as $area) {
             $tag = (string) $area->area_tag;
             $latest = $area->latest_received_at !== null ? self::format_received((string) $area->latest_received_at) : '';
@@ -1198,9 +1200,15 @@ final class CM_FIDO_Packet_Bulletins
                 (int) $area->bulletin_count,
                 $latest
             );
+            if ($preferences !== null) {
+                CM_FIDO_QWK_Web::area_preference_checkboxes($preferences[(int) $area->id] ?? null, (string) $area->area_tag);
+            }
             echo '</li>';
         }
         echo '</ul>';
+        if ($preferences !== null) {
+            CM_FIDO_QWK_Web::close_area_preferences();
+        }
     }
 
     private static function render_area($area): void

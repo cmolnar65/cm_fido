@@ -250,7 +250,7 @@ final class CM_FIDO_QWK_State
     }
 
     /** Terminal callers change their downloads only. Web callers may save both columns. */
-    public static function save_scan(int $userId, int $packetId, string $mode, array $selected, ?array $subscriptions = null): bool
+    public static function save_scan(int $userId, int $packetId, string $mode, array $selected, ?array $subscriptions = null, ?string $network = null): bool
     {
         $caller = self::caller($userId, $packetId);
         $scan = $caller ? self::scan($userId, $packetId) : null;
@@ -258,9 +258,15 @@ final class CM_FIDO_QWK_State
             return false;
         }
         foreach (array_merge($selected, $subscriptions ?? []) as $number) {
-            if (!is_int($number) || !isset($scan['available'][$number])) {
+            if (!is_int($number) || !isset($scan['available'][$number])
+                || ($network !== null && $scan['available'][$number]->network !== $network)) {
                 return false;
             }
+        }
+        if ($network !== null) {
+            $outside = static fn(object $area): bool => $area->network !== $network;
+            $selected = array_merge($selected, array_keys(array_filter($scan['conferences'], $outside)));
+            $subscriptions = array_merge($subscriptions ?? [], array_keys(array_filter($scan['subscriptions'], $outside)));
         }
         $selected = array_values(array_unique($selected));
         sort($selected);
@@ -293,7 +299,7 @@ final class CM_FIDO_QWK_State
             )) === false) {
                 return false;
             }
-            if ($subscriptions !== null && $caller['verified']
+            if ($subscriptions !== null && $network !== 'packet' && $caller['verified']
                 && !CM_FIDO_EchoMail::save_offline_subscriptions($caller, $echoAreas, $echoSubs)) {
                 return false;
             }

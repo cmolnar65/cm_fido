@@ -53,7 +53,7 @@ Fido Packet adds a bulletin board system (BBS), amateur radio packet networking,
 ## Offline mail (QWK/REP)
 
 - Download public Packet bulletins and published FidoNet echomail in a QWK archive. Telnet uses ZMODEM by default and also supports YMODEM. The BBS web page offers browser downloads.
-- Manage Packet and echomail subscriptions and QWK download choices in one web table with separate checkboxes. Terminal QWK commands update the same download list.
+- Manage Packet and echomail subscriptions and QWK download choices on the corresponding web area lists with separate checkboxes. Terminal QWK commands update the same download list.
 - The server advances the offline scan after the Telnet receiver confirms completion or the web caller confirms a saved download. A confirmed download updates existing echomail read pointers and linked Packet bulletin read marks. Interrupted transfers can retry the retained packet.
 - Upload REP replies through the web workflow. Import applies the destination area's posting permissions and moderation, with per-reply results and retry receipts.
 

@@ -71,7 +71,7 @@ final class CM_FIDO_Page_Layout
         <?php
     }
 
-    public static function area_list_header(bool $echomail): void
+    public static function area_list_header(bool $echomail, bool $preferences = false): void
     {
         ?>
         <li class="cm-fido-area-index-heading" aria-hidden="true">
@@ -83,8 +83,9 @@ final class CM_FIDO_Page_Layout
                     <span><?php esc_html_e('Latest bulletin', 'cm-fido'); ?></span>
                 <?php endif; ?>
             </div>
-            <?php if ($echomail) : ?>
-                <span class="cm-fido-area-posting-heading"><?php esc_html_e('Posting', 'cm-fido'); ?></span>
+            <?php if ($preferences) : ?>
+                <span class="cm-fido-area-choice"><?php esc_html_e('Subscribe', 'cm-fido'); ?></span>
+                <span class="cm-fido-area-choice"><?php esc_html_e('Download', 'cm-fido'); ?></span>
             <?php endif; ?>
         </li>
         <?php

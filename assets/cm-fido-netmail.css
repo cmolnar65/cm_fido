@@ -707,9 +707,9 @@
     font-weight: 650;
 }
 
-.cm-fido-area-index-echo > li {
+.cm-fido-area-index-preferences > li {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) var(--area-detail-width);
+    grid-template-columns: minmax(0, 1fr) repeat(2, 6rem);
     align-items: center;
 }
 
@@ -732,18 +732,17 @@
     font-variant-numeric: tabular-nums;
 }
 
-.cm-fido-area-posting-heading,
-.cm-fido-area-index .cm-fido-echo-subscription {
-    justify-self: end;
+.cm-fido-area-choice {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 2rem;
     margin: 0;
-    padding: 0.125rem 0.75rem;
 }
 
-.cm-fido-area-index .cm-fido-echo-subscription button {
-    min-height: 2.75rem;
-    padding: 0.25rem 0.65rem;
-    font-size: 0.85rem;
-    line-height: 1.2;
+.cm-fido-area-choice > span {
+    display: none;
 }
 
 .cm-fido-netmail .cm-fido-area-link {
@@ -803,25 +802,22 @@
         display: none;
     }
 
-    .cm-fido-area-index-echo .cm-fido-area-index-row {
-        grid-template-columns: minmax(0, 1fr);
+    .cm-fido-area-index-preferences .cm-fido-area-index-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .cm-fido-area-index-preferences .cm-fido-area-link {
+        grid-column: 1 / -1;
+    }
+
+    .cm-fido-area-choice > span {
+        display: inline;
     }
 
     .cm-fido-area-index .cm-fido-area-link {
         grid-template-columns: minmax(0, 1fr) auto;
         row-gap: 0.2rem;
         padding-block: 0.45rem;
-    }
-
-    .cm-fido-area-index-echo .cm-fido-area-link {
-        grid-area: 1 / 1;
-        grid-template-rows: auto minmax(2.75rem, auto);
-    }
-
-    .cm-fido-area-index-echo .cm-fido-echo-subscription {
-        grid-area: 1 / 1;
-        align-self: end;
-        margin-bottom: 0.325rem;
     }
 
     .cm-fido-area-total {

@@ -100,4 +100,5 @@ add_action('plugins_loaded', static function (): void {
     CM_FIDO_Terminal_Callers::init();
     CM_FIDO_Door_Settings::init();
     CM_FIDO_QWK_State::init();
+    CM_FIDO_QWK_Web::init();
 });

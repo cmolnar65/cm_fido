@@ -60,13 +60,6 @@ final class CM_FIDO_QWK_Web
                         }
                         wp_safe_redirect(self::url(), 303);
                         exit;
-                    case 'save':
-                        $downloads = self::checked_conferences($_POST['downloads'] ?? []);
-                        $subscriptions = self::checked_conferences($_POST['subscriptions'] ?? []);
-                        $notice = self::value($_POST, 'scan_complete') === '1' && $downloads !== null && $subscriptions !== null
-                            && CM_FIDO_QWK_State::save_scan($userId, $packetId, 'selected', $downloads, $subscriptions)
-                            ? __('Area preferences saved.', 'cm-fido') : __('Could not save area preferences. Reload the page and try again.', 'cm-fido');
-                        break;
                     case 'prepare':
                         $packet = CM_FIDO_QWK_Mail::export($userId, $packetId);
                         if (!is_wp_error($packet)) {
@@ -158,11 +151,6 @@ final class CM_FIDO_QWK_Web
             self::form('end', $action);
             self::button(__('End terminal transfer session', 'cm-fido'));
         }
-        $scan = CM_FIDO_QWK_State::scan($caller['user_id'], $caller['packet_id']);
-        if ($scan === null) {
-            echo '<p>' . esc_html__('The conference list is unavailable.', 'cm-fido') . '</p>';
-            return;
-        }
         echo '<h2>' . esc_html__('Download QWK', 'cm-fido') . '</h2>';
         $packet = CM_FIDO_QWK_State::retained_packet($caller['user_id'], $caller['packet_id']);
         if (!$packet || $packet['acknowledged']) {
@@ -188,7 +176,6 @@ final class CM_FIDO_QWK_Web
             echo '<p>' . esc_html__('Verify your BBS account before uploading replies.', 'cm-fido') . '</p>';
         }
         self::render_results($results);
-        self::render_scan($scan, $action, $caller['verified']);
     }
 
     private static function render_results(array $results): void
@@ -216,35 +203,77 @@ final class CM_FIDO_QWK_Web
         echo '</ol>';
     }
 
-    private static function render_scan(array $scan, string $action, bool $verified): void
+    public static function init(): void
     {
-        echo '<h2>' . esc_html__('Area preferences', 'cm-fido') . '</h2>';
-        echo '<p>' . esc_html__('Subscribe saves your area membership. Echomail uses subscriptions to determine where verified callers can post. Download includes unread messages in your QWK packet.', 'cm-fido') . '</p>';
-        self::form('save', $action);
-        foreach (['packet' => __('Packet bulletins', 'cm-fido'), 'echo' => __('Echomail', 'cm-fido')] as $type => $label) {
-            $areas = array_filter($scan['available'], static fn(object $area): bool => $area->network === $type);
-            if (!$areas) {
-                continue;
-            }
-            echo '<table class="cm-fido-packet-route-table"><caption>' . esc_html($label) . '</caption><thead><tr>'
-                . '<th scope="col">' . esc_html__('Area', 'cm-fido') . '</th><th scope="col">' . esc_html__('Subscribe', 'cm-fido')
-                . '</th><th scope="col">' . esc_html__('Download', 'cm-fido') . '</th></tr></thead><tbody>';
-            foreach ($areas as $number => $area) {
-                $name = $area->display_name && $area->display_name !== $area->area_tag
-                    ? $area->area_tag . ' — ' . $area->display_name : $area->area_tag;
-                $value = esc_attr((string) $number);
-                echo '<tr><th scope="row">' . esc_html($name) . '</th><td><input type="checkbox" name="subscriptions[]" value="' . $value
-                    . '" aria-label="' . esc_attr(sprintf(__('Subscribe to %s', 'cm-fido'), $name)) . '"'
-                    . checked(isset($scan['subscriptions'][$number]), true, false)
-                    . disabled(!$verified && $type === 'echo', true, false) . '></td>'
-                    . '<td><input type="checkbox" name="downloads[]" value="' . $value
-                    . '" aria-label="' . esc_attr(sprintf(__('Download %s', 'cm-fido'), $name)) . '"'
-                    . checked(isset($scan['conferences'][$number]), true, false) . '></td></tr>';
-            }
-            echo '</tbody></table>';
+        add_action('admin_post_cm_fido_area_preferences', [self::class, 'save_area_preferences']);
+    }
+
+    public static function save_area_preferences(): void
+    {
+        if (!is_user_logged_in()) {
+            auth_redirect();
         }
-        echo '<input type="hidden" name="scan_complete" value="1">';
-        self::button(__('Save area preferences', 'cm-fido'));
+        $network = self::value($_POST, 'network');
+        if (!in_array($network, ['echo', 'packet'], true)) {
+            wp_die(esc_html__('Invalid area list.', 'cm-fido'), '', ['response' => 400]);
+        }
+        check_admin_referer('cm_fido_area_preferences_' . $network);
+        $downloads = self::checked_conferences($_POST['downloads'] ?? []);
+        $subscriptions = self::checked_conferences($_POST['subscriptions'] ?? []);
+        $saved = self::value($_POST, 'complete') === '1' && $downloads !== null && $subscriptions !== null
+            && CM_FIDO_QWK_State::save_scan(get_current_user_id(), 0, 'selected', $downloads, $subscriptions, $network);
+        $url = home_url($network === 'echo' ? '/cm-fido/echomail/' : '/cm-fido/packet/bulletins/');
+        wp_safe_redirect(add_query_arg('area_preferences', $saved ? 'saved' : 'error', $url), 303);
+        exit;
+    }
+
+    /** Start the form around one of the existing area lists. */
+    public static function open_area_preferences(string $network): ?array
+    {
+        $user = get_current_user_id();
+        $scan = CM_FIDO_QWK_State::scan($user);
+        if ($scan === null) {
+            return null;
+        }
+        $status = self::value($_GET, 'area_preferences');
+        if ($status === 'saved' || $status === 'error') {
+            echo '<p role="status">' . esc_html($status === 'saved' ? __('Area preferences saved.', 'cm-fido')
+                : __('Could not save area preferences. Reload the page and try again.', 'cm-fido')) . '</p>';
+        }
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+        wp_nonce_field('cm_fido_area_preferences_' . $network);
+        echo '<input type="hidden" name="action" value="cm_fido_area_preferences">'
+            . '<input type="hidden" name="network" value="' . esc_attr($network) . '">';
+        $areas = [];
+        $canSubscribe = $network !== 'echo' || CM_FIDO_Terminal_Callers::verified($user);
+        foreach ($scan['available'] as $number => $area) {
+            if ($area->network === $network) {
+                $areas[(int) $area->area_id] = [$number, isset($scan['subscriptions'][$number]),
+                    isset($scan['conferences'][$number]), $canSubscribe];
+            }
+        }
+        return $areas;
+    }
+
+    public static function area_preference_checkboxes(?array $choice, string $area): void
+    {
+        [$number, $subscribed, $download, $canSubscribe] = $choice ?? [0, false, false, false];
+        $value = esc_attr((string) $number);
+        echo '<label class="cm-fido-area-choice"><input type="checkbox" name="subscriptions[]" value="' . $value
+            . '" aria-label="' . esc_attr(sprintf(__('Subscribe to %s', 'cm-fido'), $area)) . '"'
+            . checked($subscribed, true, false) . disabled(!$canSubscribe, true, false) . '>'
+            . '<span>' . esc_html__('Subscribe', 'cm-fido') . '</span></label>';
+        echo '<label class="cm-fido-area-choice"><input type="checkbox" name="downloads[]" value="' . $value
+            . '" aria-label="' . esc_attr(sprintf(__('Download %s', 'cm-fido'), $area)) . '"'
+            . checked($download, true, false) . disabled($number === 0, true, false) . '>'
+            . '<span>' . esc_html__('Download', 'cm-fido') . '</span></label>';
+    }
+
+    public static function close_area_preferences(): void
+    {
+        echo '<input type="hidden" name="complete" value="1">';
+        echo '<p><button class="cm-fido-mail-button" type="submit">' . esc_html__('Save area preferences', 'cm-fido')
+            . '</button></p></form>';
     }
 
     private static function checked_conferences($input): ?array
