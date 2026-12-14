@@ -83,6 +83,8 @@ Open **Echomail Areas** to create, enable, or disable areas, select the uplink, 
 
 ### Packet bulletins and quarantine
 
+Open **CM-FidoPacket → Trace Bulletin by BID** and enter the exact BID. The lookup shows retained ingress and quarantine records, routing history, and the latest persisted outcome for each forwarding peer. **Body forwarded** and **Remote already had BID** are distinct outcomes. A mailbox handshake is not a delivery receipt. The current forwarding-card section uses today's settings, so it can differ from the recorded delivery history. The trace is read-only and shows times in Mountain time.
+
 On the **Packet Station**, the bulletin reader offers **Reply** for a public follow-up and **Reply to Sender** for private Personal Mail. Both quote the original in the web draft. Public replies prefill the area and distribution. Review the selected distribution before posting, particularly on cards that forward by explicit distribution.
 
 Open **Packet Bulletin Quarantine** (page slug cm-fido-packet-quarantine) to review the source, BID, reason, and received message. Personal Mail and NTS traffic use separate private storage. Expand **View message** to see routing and control details. The AX/IP spool section shows staged records and allows diagnostic decoding. **Clean safe old records** applies its listed eligibility rules. Recovery references in the Packet Report identify frame IDs used by saved FBB sessions.

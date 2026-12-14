@@ -390,6 +390,9 @@ final class CM_FIDO_Packet_Bulletins
         add_submenu_page(CM_FIDO_Settings::PAGE_SLUG, __('Packet Report', 'cm-fido'),
             __('Packet Report', 'cm-fido'), 'manage_options', 'cm-fido-packet-report',
             [CM_FIDO_Packet_Report::class, 'render']);
+        add_submenu_page(CM_FIDO_Settings::PAGE_SLUG, __('Trace Bulletin by BID', 'cm-fido'),
+            __('Trace Bulletin by BID', 'cm-fido'), 'manage_options', 'cm-fido-bulletin-trace',
+            [self::class, 'render_bulletin_trace']);
         add_submenu_page(
             CM_FIDO_Settings::PAGE_SLUG,
             __('Fido Packet Bulletin Quarantine', 'cm-fido'),
@@ -399,6 +402,185 @@ final class CM_FIDO_Packet_Bulletins
             [self::class, 'render_quarantine_admin_page'],
             5
         );
+    }
+
+    /** Read-only sysop view of recorded evidence and present-day forwarding rules. */
+    public static function render_bulletin_trace(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to trace packet bulletins.', 'cm-fido'), '', ['response' => 403]);
+        }
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Read-only lookup; the unslashed value is validated as a BID before querying and escaped for display.
+        $input = $_GET['bid'] ?? '';
+        $bid = is_string($input) ? strtoupper(trim(wp_unslash($input))) : '';
+        echo '<div class="wrap"><h1>' . esc_html__('Trace Bulletin by BID', 'cm-fido') . '</h1>';
+        echo '<form method="get" action="' . esc_url(admin_url('admin.php')) . '">'
+            . '<input type="hidden" name="page" value="cm-fido-bulletin-trace">'
+            . '<label for="cm-fido-trace-bid">' . esc_html__('Bulletin ID (BID)', 'cm-fido') . '</label> '
+            . '<input id="cm-fido-trace-bid" name="bid" type="text" maxlength="64" required value="' . esc_attr($bid) . '"> '
+            . '<button class="button button-primary" type="submit">' . esc_html__('Trace', 'cm-fido') . '</button></form>';
+        if ($bid !== '') {
+            if (!preg_match('/^[\x21-\x7e]{1,64}$/D', $bid)) {
+                echo '<p role="alert">' . esc_html__('Enter a BID of up to 64 printable characters without spaces.', 'cm-fido') . '</p>';
+            } else {
+                self::render_bulletin_trace_results($bid);
+            }
+        }
+        echo '</div>';
+    }
+
+    private static function render_bulletin_trace_results(string $bid): void
+    {
+        global $wpdb;
+        $failed = false;
+        $read = static function (string $query, ...$args) use ($wpdb, &$failed): array {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Read-only sysop lookup; fixed queries use prepared arguments.
+            $rows = $wpdb->get_results($wpdb->prepare($query, ...$args));
+            $failed = $failed || $wpdb->last_error !== '';
+            return (array) $rows;
+        };
+        $bulletin = $read("SELECT a.area_tag,b.to_area,b.at_route,b.subject,b.from_field,b.source_map_peer,b.source_bbs,b.received_at,b.body
+            FROM %i b LEFT JOIN %i a ON a.id=b.area_id WHERE b.bid_key=%s AND b.message_type='B'",
+            self::bulletins_table(), self::areas_table(), $bid)[0] ?? null;
+        $incoming = $read("SELECT to_field,at_route,subject,from_field,source_map_peer,source_bbs,state,received_at,processed_at
+            FROM %i WHERE bid_key=%s AND message_type='B'", self::incoming_table(), $bid)[0] ?? null;
+        $registry = $read("SELECT storage_type,state,source_map_peer,source_bbs,received_at,updated_at
+            FROM %i WHERE bid_key=%s AND message_type='B'", self::bids_table(), $bid)[0] ?? null;
+        $outbox = $read("SELECT id,area_tag,authored_route,route_target,route_peer,route_lines,subject,from_user_id,from_callsign,
+            raw_headers,raw_message,state,state_detail,last_error,created_at,updated_at,sent_at FROM %i WHERE bid_key=%s AND message_type='B'",
+            self::outgoing_table(), $bid)[0] ?? null;
+        $events = $read("SELECT event_type,source_map_peer,source_bbs,detail,occurred_at FROM %i WHERE bid_key=%s AND message_type='B'
+            ORDER BY occurred_at DESC,id DESC LIMIT 50", self::events_table(), $bid);
+        $quarantine = $read("SELECT area_tag,reason,detail,source_map_peer,source_bbs,received_at FROM %i WHERE bid=%s AND message_type='B'
+            ORDER BY received_at DESC,id DESC LIMIT 50", self::quarantine_table(), $bid);
+        $deliveries = $outbox ? $read('SELECT route_peer,state,state_detail,queued_at,updated_at,sent_at,expired_at
+            FROM %i WHERE outgoing_id=%d ORDER BY route_peer', self::bulletin_deliveries_table(), (int) $outbox->id) : [];
+        if ($failed) {
+            echo '<p role="alert">' . esc_html__('The bulletin trace could not read all records. Check the database and try again.', 'cm-fido') . '</p>';
+            return;
+        }
+        if (!$bulletin && !$incoming && !$registry && !$outbox && !$events && !$quarantine) {
+            echo '<p>' . esc_html__('No retained Packet bulletin records match this BID.', 'cm-fido') . '</p>';
+            return;
+        }
+
+        $area = (string) ($bulletin->area_tag ?? $bulletin->to_area ?? $outbox->area_tag ?? $incoming->to_field ?? $quarantine[0]->area_tag ?? '');
+        $distribution = (string) ($bulletin->at_route ?? $outbox->authored_route ?? $incoming->at_route ?? '');
+        if (!$bulletin && $outbox && $outbox->authored_route === null
+            && preg_match('/^TO:[ \t]*[^@\r\n]+@([^\r\n]+)/mi', (string) $outbox->raw_headers, $match)) {
+            $distribution = trim($match[1]);
+        }
+        $history = self::bulletin_route_history((string) ($outbox->route_lines ?? ''), (string) ($bulletin->body ?? ''));
+        $source = (string) ($bulletin->source_map_peer ?? $incoming->source_map_peer ?? $registry->source_map_peer ?? '');
+        $sourceBbs = (string) ($bulletin->source_bbs ?? $incoming->source_bbs ?? $registry->source_bbs ?? '');
+        $received = $outbox ? (int) $outbox->from_user_id === 0 : ($source !== '' || $sourceBbs !== '');
+        $cardHistory = $received
+            ? ($outbox ? (string) $outbox->route_lines : $history . "\n" . $source)
+            : self::bulletin_route_history((string) ($outbox->route_lines ?? ''), (string) ($outbox->raw_message ?? $bulletin->body ?? ''));
+        $summary = [
+            [__('BID', 'cm-fido'), $bid],
+            [__('Subject', 'cm-fido'), $bulletin->subject ?? $outbox->subject ?? $incoming->subject ?? ''],
+            [__('From', 'cm-fido'), $bulletin->from_field ?? $outbox->from_callsign ?? $incoming->from_field ?? ''],
+            [__('Area', 'cm-fido'), $area],
+            [__('Distribution', 'cm-fido'), $distribution],
+            [__('Ingress MAP peer', 'cm-fido'), $source],
+            [__('Ingress BBS', 'cm-fido'), $sourceBbs],
+            [__('Received (Mountain time)', 'cm-fido'), self::trace_time($bulletin->received_at ?? $incoming->received_at ?? $registry->received_at ?? null)],
+            [__('Local storage', 'cm-fido'), $registry->storage_type ?? ($bulletin ? 'bulletin' : '')],
+            [__('BID state', 'cm-fido'), $registry->state ?? ''],
+            [__('Toss state', 'cm-fido'), $incoming->state ?? ''],
+            [__('Outbox state', 'cm-fido'), $outbox->state ?? ''],
+            [__('Outbox detail', 'cm-fido'), trim(($outbox->state_detail ?? '') . ' ' . ($outbox->last_error ?? ''))],
+        ];
+        self::render_trace_table(__('Bulletin and ingress', 'cm-fido'), [__('Field', 'cm-fido'), __('Value', 'cm-fido')], $summary);
+        if ($history !== '') {
+            echo '<h2>' . esc_html__('Routing history', 'cm-fido') . '</h2><pre>' . esc_html($history) . '</pre>';
+        }
+
+        // A legacy single-peer queue can predate the independent delivery rows.
+        if (!$deliveries && $outbox && $outbox->route_peer !== '') {
+            $deliveries[] = (object) [
+                'route_peer' => $outbox->route_peer, 'state' => $outbox->state, 'state_detail' => $outbox->state_detail,
+                'queued_at' => $outbox->created_at, 'updated_at' => $outbox->updated_at, 'sent_at' => $outbox->sent_at,
+            ];
+        }
+        echo '<p>' . esc_html__('Times below are Mountain time. Only recorded bulletin delivery outcomes appear here. An AX.25 link or mailbox handshake alone is not evidence of delivery.', 'cm-fido') . '</p>';
+        self::render_trace_table(__('Recorded peer deliveries', 'cm-fido'),
+            [__('Peer', 'cm-fido'), __('Outcome', 'cm-fido'), __('State', 'cm-fido'), __('Latest detail', 'cm-fido'),
+                __('Queued', 'cm-fido'), __('Updated', 'cm-fido'), __('Acknowledged', 'cm-fido')],
+            array_map(static function (object $row): array {
+                $outcome = match (true) {
+                    $row->state === 'sent' && $row->state_detail === 'forwarded' => __('Body forwarded', 'cm-fido'),
+                    $row->state === 'sent' && $row->state_detail === 'remote_duplicate' => __('Remote already had BID', 'cm-fido'),
+                    $row->state === 'ready_route' && $row->state_detail !== '' => __('Queued to retry', 'cm-fido'),
+                    $row->state === 'ready_route' => __('Queued', 'cm-fido'),
+                    default => '—',
+                };
+                return [$row->route_peer, $outcome, $row->state, $row->state_detail,
+                    self::trace_time($row->queued_at), self::trace_time($row->updated_at), self::trace_time($row->sent_at)];
+            }, $deliveries));
+
+        if ($bulletin || $outbox) {
+            self::render_trace_cards($area, $distribution, $cardHistory, $received, $outbox !== null);
+        }
+        self::render_trace_table(__('Receive events (latest 50)', 'cm-fido'),
+            [__('Time', 'cm-fido'), __('Event', 'cm-fido'), __('MAP peer', 'cm-fido'), __('BBS', 'cm-fido'), __('Detail', 'cm-fido')],
+            array_map(static fn(object $row): array => [self::trace_time($row->occurred_at), $row->event_type, $row->source_map_peer, $row->source_bbs, $row->detail], $events));
+        self::render_trace_table(__('Quarantine records (latest 50)', 'cm-fido'),
+            [__('Time', 'cm-fido'), __('Area', 'cm-fido'), __('MAP peer', 'cm-fido'), __('BBS', 'cm-fido'), __('Reason', 'cm-fido'), __('Detail', 'cm-fido')],
+            array_map(static fn(object $row): array => [self::trace_time($row->received_at), $row->area_tag, $row->source_map_peer, $row->source_bbs, $row->reason, $row->detail], $quarantine));
+    }
+
+    private static function render_trace_cards(string $area, string $distribution, string $history, bool $received, bool $queued): void
+    {
+        $rows = [];
+        $reasons = [
+            'match' => __('Matches current card', 'cm-fido'),
+            'disabled' => __('Card disabled', 'cm-fido'),
+            'blocked_mode_off' => __('FBB blocked mode is off', 'cm-fido'),
+            'personal_only' => __('Personal Mail only', 'cm-fido'),
+            'received_off' => __('Forward received bulletins is off', 'cm-fido'),
+            'area_mismatch' => __('Area does not match', 'cm-fido'),
+            'routing_loop' => __('Peer is in the routing history or is the ingress peer', 'cm-fido'),
+            'distribution_required' => __('An explicit distribution is required', 'cm-fido'),
+            'distribution_mismatch' => __('Distribution does not match', 'cm-fido'),
+        ];
+        foreach (CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes() as $card) {
+            $decision = self::bulletin_card_decision($area, $distribution, $history, $card, '', $received);
+            $rows[] = [(string) ($card['callsign'] ?? ''), $reasons[$decision]];
+        }
+        echo '<p>' . esc_html($queued
+            ? __('Card matching uses the current configuration. Recorded peer deliveries above are the history for this BID.', 'cm-fido')
+            : __('There is no retained outbox row. The card matches below show the current rules and do not establish whether a delivery was previously queued.', 'cm-fido')) . '</p>';
+        self::render_trace_table(__('Current forwarding card matches', 'cm-fido'), [__('Card', 'cm-fido'), __('Match result', 'cm-fido')], $rows);
+    }
+
+    private static function trace_time(?string $value): string
+    {
+        $timestamp = $value ? strtotime($value . ' UTC') : false;
+        return $timestamp === false ? '—' : wp_date('Y-m-d H:i:s T', $timestamp, new DateTimeZone('America/Denver'));
+    }
+
+    private static function render_trace_table(string $title, array $headings, array $rows): void
+    {
+        echo '<h2>' . esc_html($title) . '</h2>';
+        if (!$rows) {
+            echo '<p>' . esc_html__('No records.', 'cm-fido') . '</p>';
+            return;
+        }
+        echo '<table class="widefat striped"><thead><tr>';
+        foreach ($headings as $heading) {
+            echo '<th scope="col">' . esc_html($heading) . '</th>';
+        }
+        echo '</tr></thead><tbody>';
+        foreach ($rows as $row) {
+            echo '<tr>';
+            foreach ($row as $value) {
+                echo '<td>' . esc_html($value === '' ? '—' : (string) $value) . '</td>';
+            }
+            echo '</tr>';
+        }
+        echo '</tbody></table>';
     }
 
     /** Show quarantined bulletins to administrators without exposing deferred mail. */
@@ -2400,12 +2582,27 @@ final class CM_FIDO_Packet_Bulletins
 
     public static function bulletin_matches_partner(string $area, string $distribution, string $history, array $route, string $transport_peer = '', bool $received = false): bool
     {
+        return self::bulletin_card_decision($area, $distribution, $history, $route, $transport_peer, $received) === 'match';
+    }
+
+    private static function bulletin_card_decision(string $area, string $distribution, string $history, array $route, string $transport_peer, bool $received): string
+    {
         $call = strtoupper(trim((string) ($route['callsign'] ?? '')));
         $by_distribution = !empty($route['bulletins_by_distribution']);
-        if ($call === '' || empty($route['enabled']) || empty($route['fbb_blocked']) || !empty($route['personal_only'])
-            || ($received && empty($route['forward_received_bulletins']))
-            || (!$by_distribution && !in_array(strtoupper(trim($area)), (array) ($route['bulletin_routes'] ?? []), true))) {
-            return false;
+        if ($call === '' || empty($route['enabled'])) {
+            return 'disabled';
+        }
+        if (empty($route['fbb_blocked'])) {
+            return 'blocked_mode_off';
+        }
+        if (!empty($route['personal_only'])) {
+            return 'personal_only';
+        }
+        if ($received && empty($route['forward_received_bulletins'])) {
+            return 'received_off';
+        }
+        if (!$by_distribution && !in_array(strtoupper(trim($area)), (array) ($route['bulletin_routes'] ?? []), true)) {
+            return 'area_mismatch';
         }
 
         $at = self::personal_route_entries((string) ($route['at_callsign'] ?? ''));
@@ -2415,18 +2612,18 @@ final class CM_FIDO_Packet_Bulletins
         }
         foreach (array_merge([$call, $bbs, $transport_peer], $at) as $identity) {
             if ($identity !== '' && self::bulletin_route_contains_system($history, $identity)) {
-                return false;
+                return 'routing_loop';
             }
         }
 
         $distribution = strtoupper(trim(ltrim($distribution, '@'), " .\t"));
         if ($distribution === '') {
-            return !$by_distribution;
+            return $by_distribution ? 'distribution_required' : 'match';
         }
         foreach (array_merge([$call, $bbs], $at) as $identity) {
             if (self::same_route_path($identity, $distribution)
                 || (strpos($distribution, '.') === false && self::same_route_system($identity, $distribution))) {
-                return true;
+                return 'match';
             }
         }
         $rules = self::personal_route_entries(
@@ -2435,10 +2632,10 @@ final class CM_FIDO_Packet_Bulletins
         foreach ($rules as $rule) {
             $rule = trim($rule, ' .');
             if ($rule !== '' && ($distribution === $rule || substr($distribution, -strlen($rule) - 1) === '.' . $rule)) {
-                return true;
+                return 'match';
             }
         }
-        return false;
+        return 'distribution_mismatch';
     }
 
     private static function bulletin_route_contains_system(string $history, string $identity): bool
