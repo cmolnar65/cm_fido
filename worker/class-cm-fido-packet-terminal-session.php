@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/trait-cm-fido-terminal-mail-reader.php';
 require_once __DIR__ . '/class-cm-fido-terminal-door.php';
+require_once __DIR__ . '/class-cm-fido-terminal-download.php';
 require_once dirname(__DIR__) . '/includes/class-cm-fido-telnet-login-screen.php';
 require_once dirname(__DIR__) . '/includes/class-cm-fido-terminal-colors.php';
 
@@ -35,7 +36,7 @@ final class CM_FIDO_Packet_Terminal_Session
         'OP n - Set the number of lines per page (pending)',
         'PASS - Set your BBS password (pending)',
         'POLLRMS - Show your RMS polling status',
-        'QWK - Open offline mail transfer; QWK HELP lists scan commands',
+        'QWK DOWNLOAD [ZMODEM|YMODEM] - Download offline mail; QWK HELP lists all commands',
         'Q [location] / QTH [location] / ZIP [postal code] - View or set packet profile details',
         'R n - Read in the current area or inbox; RP n always reads personal mail',
         'READ name - Read a file (pending)',
@@ -157,6 +158,8 @@ final class CM_FIDO_Packet_Terminal_Session
     private string $doorInputTail = '';
     private string $doorOutputTail = '';
     private ?CM_FIDO_Terminal_Door $door = null;
+    private ?CM_FIDO_Terminal_Download $download = null;
+    private ?Closure $downloadConfirmed = null;
     private bool $doorAfterLaunch = false;
     private float $doorShortcutUntil = 0.0;
     private bool $doorOutputCr = false;
@@ -384,6 +387,21 @@ final class CM_FIDO_Packet_Terminal_Session
             if ($this->closing) {
                 return;
             }
+            if ($this->download !== null) {
+                $literalIac = $this->telnetState === 1 && $byte === "\xff";
+                $command = $this->consumeTelnet(ord($byte));
+                if (!$this->binaryInput || !$this->binaryOutput) {
+                    $this->download->cancel();
+                } elseif (!$command || $literalIac) {
+                    $this->download->input($byte, microtime(true));
+                }
+                $this->pumpDownload();
+                if ($this->download === null) {
+                    // Discard transfer trailer bytes from this socket read.
+                    return;
+                }
+                continue;
+            }
             if ($this->winlinkGateway !== null) {
                 if ($this->afterCr) {
                     $this->afterCr = false;
@@ -461,7 +479,9 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->negotiation = $byte;
                 } else {
                     $this->telnetState = 0;
-                    if ($byte === 245) { // IAC AO
+                    if ($this->download !== null && in_array($byte, [244, 245], true)) {
+                        $this->download->cancel(); // IAC IP or AO.
+                    } elseif ($byte === 245) { // IAC AO
                         $this->output = '';
                         if ($this->loginStage === 'application') {
                             $this->applicationPrompt();
@@ -916,7 +936,9 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         if (($this->mail || $this->fido) && $command === 'QWK') {
             $this->offlineMail($argument);
-            $this->prompt();
+            if ($this->download === null) {
+                $this->prompt();
+            }
             return;
         }
         if (($this->mail || $this->fido) && $this->openReader($command, $argument)) {
@@ -950,7 +972,10 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         [$command, $value] = array_pad(preg_split('/\s+/', $argument, 2), 2, '');
         switch (strtoupper($command)) {
-            case '':
+            case 'DOWNLOAD':
+                $this->downloadQwk(strtolower($value !== '' ? $value : 'zmodem'));
+                return;
+            case 'WEB':
                 $code = CM_FIDO_QWK_State::issue_ticket($this->userId, $this->packetId);
                 if ($code === null) {
                     $this->printLine('Could not open offline file transfer.');
@@ -1002,8 +1027,94 @@ final class CM_FIDO_Packet_Terminal_Session
                 }
                 return;
             default:
-                $this->printLine('QWK transfers, QWK AREAS [after-number], QWK ALL, QWK SELECT [numbers]. * marks scanned areas.');
+                $this->printLine('QWK DOWNLOAD [ZMODEM|YMODEM], QWK WEB, QWK AREAS [after-number], QWK ALL, QWK SELECT [numbers]. * marks scanned areas.');
         }
+    }
+
+    private function downloadQwk(string $protocol): void
+    {
+        if (!in_array($protocol, ['ymodem', 'zmodem'], true)) {
+            $this->printLine('Use QWK DOWNLOAD ZMODEM or QWK DOWNLOAD YMODEM.');
+            return;
+        }
+        if (!$this->canDownload()) {
+            $this->printLine('Direct file transfer requires a Telnet client with binary mode enabled in both directions.');
+            return;
+        }
+        $userId = $this->userId;
+        $packetId = $this->packetId;
+        $packet = CM_FIDO_QWK_Mail::export($userId, $packetId);
+        if (is_wp_error($packet)) {
+            $this->printLine($packet->get_error_message());
+            return;
+        }
+        $archive = $packet['archive'];
+        $stream = fopen('php://temp', 'w+b');
+        if ($stream === false) {
+            $this->printLine('Could not open the retained offline packet.');
+            return;
+        }
+        if (fwrite($stream, $archive) !== strlen($archive) || !rewind($stream)) {
+            fclose($stream);
+            $this->printLine('Could not read the retained offline packet.');
+            return;
+        }
+        $token = $packet['token'];
+        $this->beginDownload($protocol, $packet['filename'], $stream, strlen($archive),
+            static fn(): bool => CM_FIDO_QWK_State::acknowledge_packet($userId, $packetId, $token));
+    }
+
+    private function canDownload(): bool
+    {
+        return $this->telnet && $this->displayTransport === 'telnet' && $this->binaryInput && $this->binaryOutput
+            && $this->download === null && !$this->closing && $this->loginStage === ''
+            && $this->door === null && $this->winlinkGateway === null && $this->chatSession === '' && !is_resource($this->remote);
+    }
+
+    /**
+     * Shared terminal entry for authorized files. Takes ownership of the stream.
+     * The optional callback runs once after the receiver completes the protocol.
+     *
+     * @param resource $stream
+     */
+    private function beginDownload(string $protocol, string $filename, $stream, int $length, ?Closure $confirmed = null): void
+    {
+        if (!$this->canDownload()) {
+            fclose($stream);
+            $this->printLine('This terminal session cannot start a file transfer.');
+            return;
+        }
+        try {
+            $this->download = new CM_FIDO_Terminal_Download($protocol, $filename, $stream, $length, microtime(true));
+        } catch (InvalidArgumentException $error) {
+            fclose($stream);
+            $this->printLine('Could not start the file transfer.');
+            return;
+        }
+        $this->downloadConfirmed = $confirmed;
+        $this->printLine($filename . ' (' . $length . ' bytes). Start ' . strtoupper($protocol) . ' receive in your terminal.');
+        $this->pumpDownload();
+    }
+
+    private function pumpDownload(): void
+    {
+        $transfer = $this->download;
+        $this->output .= str_replace("\xff", "\xff\xff", $transfer->output());
+        if ($transfer->result() === null) {
+            return;
+        }
+        $confirmed = $this->downloadConfirmed;
+        $this->download = null;
+        $this->downloadConfirmed = null;
+        $this->afterCr = false;
+        if (!$transfer->result()) {
+            $this->printLine('File transfer did not complete.');
+        } elseif ($confirmed !== null && !$confirmed()) {
+            $this->printLine('File received, but the download receipt could not be saved.');
+        } else {
+            $this->printLine('File transfer complete.');
+        }
+        $this->prompt();
     }
 
     private function clearTerminalScreen(): void
@@ -1616,7 +1727,7 @@ final class CM_FIDO_Packet_Terminal_Session
             case '?':
             case 'HELP':
                 $this->printLine('NETMAIL - Open inbox; AREAS [MORE] - List echomail areas; AREA tag - Select area');
-                $this->printLine('L - List next 20; R n - Read; NODE - Return to node; BYE - Log off');
+                $this->printLine('L - List next 20; R n - Read; QWK - Offline mail; NODE - Return to node; BYE - Log off');
                 if ($this->pendingCaller) {
                     $this->printLine('Approval pending. Netmail and echomail are read-only.');
                 } else {
@@ -2386,7 +2497,7 @@ final class CM_FIDO_Packet_Terminal_Session
 
     public function wantsTextMonitor(): bool
     {
-        return $this->textMonitorPorts !== [] && !$this->closing;
+        return $this->textMonitorPorts !== [] && !$this->closing && $this->download === null;
     }
 
     public function monitorPorts(): array
@@ -2629,6 +2740,9 @@ final class CM_FIDO_Packet_Terminal_Session
 
     public function end(): void
     {
+        $this->download?->close();
+        $this->download = null;
+        $this->downloadConfirmed = null;
         $this->door?->close();
         $this->door = null;
         $this->application = [];
@@ -2645,6 +2759,11 @@ final class CM_FIDO_Packet_Terminal_Session
 
     public function tick(): void
     {
+        if ($this->download !== null) {
+            $this->download->tick(microtime(true));
+            $this->pumpDownload();
+            return;
+        }
         $this->settleAnsiLogin();
         if ($this->readerEscapeAt > 0 && $this->readerEscapeAt <= microtime(true) && $this->displayEscape === "\x1b") {
             $this->displayEscape = '';

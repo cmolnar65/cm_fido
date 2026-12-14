@@ -338,10 +338,15 @@ Saving creates a review item. Release it separately from the NTS workspace.
 
 ## Offline mail with QWK/REP
 
-Enter `QWK` from Packet BBS or FidoNet mail after signing in over Telnet or SSH. Open the displayed HTTPS address and enter the one-time code within five minutes. This opens a 30-minute offline transfer session under the same BBS account, including terminal-only accounts. The Offline mail link on the BBS web home uses the current WordPress account.
+After signing in over Telnet, enter Packet BBS or FidoNet mail and use:
 
-- `QWK AREAS` lists conference numbers. An asterisk marks a conference in your scan. Use `QWK AREAS number` to continue after that number.
-- `QWK ALL` scans all readable public areas. `QWK SELECT 1,3` scans those conference numbers. The same preference applies on the web.
-- Select **Prepare QWK**, then **Download QWK**. After saving or opening the file in your reader, select **Confirm saved download** to advance the offline scan. You can download the retained packet again.
-- Create public replies in your reader and upload its `.REP` file. Check each result for a posted reply, moderation, or rejection. Pending accounts can download public mail. Verified callers need an approved callsign and bulletin posting permission for Packet posts, and must meet the destination area's echomail posting rules.
-- Select **End terminal transfer session** when finished. File transfers for packet-radio sessions use a separate Internet terminal or WordPress login.
+- `QWK DOWNLOAD` or `QWK DOWNLOAD ZMODEM` to receive a QWK in your terminal client's ZMODEM receiver.
+- `QWK DOWNLOAD YMODEM` to use YMODEM. Start the client's YMODEM receive command when prompted.
+- `QWK AREAS` to list conference numbers. An asterisk marks an area in your scan. Use `QWK AREAS number` to continue after that number.
+- `QWK ALL` to scan all readable public areas or `QWK SELECT 1,3` to scan specific conferences. These preferences also apply on the web.
+
+Enable Telnet binary negotiation in the terminal client. The BBS advances the offline scan after the receiver completes the transfer. If a transfer times out, is cancelled, or disconnects, reconnect if needed and use the same download command to receive the retained QWK again.
+
+For REP upload, enter `QWK WEB` over Telnet or SSH. Open the displayed HTTPS address and enter the one-time code within five minutes. This opens a 30-minute transfer session under the same BBS account, including terminal-only accounts. You can also download a QWK from that page. Confirm a web download after saving the file, and use **End terminal transfer session** when finished. The BBS web home's Offline mail link uses your signed-in WordPress account.
+
+Pending accounts can download public mail. To upload public replies, sign in with a verified account and check each REP result. Packet posts require an approved callsign and bulletin posting permission. Echomail applies its normal posting and moderation rules.
