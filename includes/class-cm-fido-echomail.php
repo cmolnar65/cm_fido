@@ -762,7 +762,11 @@ final class CM_FIDO_EchoMail
         if ($inserted === false) {
             return [null, false];
         }
-        return [self::find_area_by_tag($tag, true), $inserted === 1];
+        $area = self::find_area_by_tag($tag, true);
+        if ($inserted === 1 && $area && class_exists('CM_FIDO_QWK_State')) {
+            CM_FIDO_QWK_State::register_area('echo', (int) $area->id);
+        }
+        return [$area, $inserted === 1];
     }
 
     private static function find_area_by_tag(string $tag, bool $enabled_only = false)
@@ -2556,6 +2560,9 @@ final class CM_FIDO_EchoMail
             $inserted = $wpdb->insert(self::areas_table(), $data);
             if ($inserted === false) {
                 wp_die(esc_html__('Area could not be added. The area tag may already be in use.', 'cm-fido'), '', ['response' => 400]);
+            }
+            if (class_exists('CM_FIDO_QWK_State')) {
+                CM_FIDO_QWK_State::register_area('echo', (int) $wpdb->insert_id);
             }
         }
         wp_safe_redirect(admin_url('admin.php?page=cm-fido-echomail'));

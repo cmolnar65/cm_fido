@@ -45,3 +45,11 @@ Static IPv4 host routes over direct AX.25 datagrams on Port 1 are implemented fo
 ## VARA HF forwarding and live interoperability
 
 Verify bidirectional terminal traffic and recovery with a controlled VARA HF peer. Extract or adapt the existing FBB session and queue handling to a connected modem stream, with explicit forwarding partner port selection. Verify reverse poll, inbound commit, per-partner acknowledgment and independent BID state. Winlink RMS/B2F and coordination with external RF transmitters remain separate interoperability work.
+
+## QWK/REP caller offline mail
+
+The shared PHP state layer assigns permanent conference numbers across Packet bulletin and FidoNet echomail areas. It backfills on plugin initialization and registers new areas when they are added. Conference zero is reserved. Removed area mappings are kept so another area cannot inherit an old reply address. The wire range is 1–65535 for public areas. Older readers still require boundary testing.
+
+Caller state supports all readable areas or saved selections. Linked logins use one identity. Pending callers may scan public areas, with posting reserved for verified callers subject to each network's permissions. Export state records the exact message IDs acknowledged after transfer, so late-moderated messages remain available and the online read marks stay independent. The state layer can retain the latest archive and recover a download without advancing its receipt prematurely.
+
+Next steps are QWK export, REP import through the normal posting and moderation handlers, the web workflow, and terminal file transfer. Verify MultiMail interoperability before opening private-mail export. QWKnet federation is separate.

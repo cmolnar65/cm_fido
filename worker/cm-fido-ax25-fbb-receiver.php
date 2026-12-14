@@ -1350,6 +1350,9 @@ final class CM_FIDO_AX25_FBB_Receiver
             if ($wpdb->query('COMMIT') === false) {
                 throw new RuntimeException('Could not commit bulletin toss.');
             }
+            if ($areaInsert === 1 && class_exists('CM_FIDO_QWK_State')) {
+                CM_FIDO_QWK_State::register_area('packet', (int) $area['id']);
+            }
             if ($adjustedColumns !== []) {
                 ($this->log)(['event' => 'packet_fbb_bulletin_display_text_adjusted', 'peer' => $peerCall, 'bid' => $bidKey, 'columns' => $adjustedColumns]);
             }
