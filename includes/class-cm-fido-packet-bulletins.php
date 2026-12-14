@@ -1562,7 +1562,7 @@ final class CM_FIDO_Packet_Bulletins
     }
 
     /** Validate and submit a local bulletin and its private forwarding entry. */
-    public static function submit_bulletin(int $user_id, string $area_tag, string $route, string $subject, string $body)
+    public static function submit_bulletin(int $user_id, string $area_tag, string $route, string $subject, string $body, int $expected_area_id = 0)
     {
         if (!self::user_can_compose_bulletins($user_id)) {
             return new WP_Error('packet_bulletin_forbidden', __('An approved packet profile with Allow Sending Bulls is required to post.', 'cm-fido'));
@@ -1577,7 +1577,7 @@ final class CM_FIDO_Packet_Bulletins
         $route = strtoupper(trim(sanitize_text_field($route)));
         $route = ltrim($route, '@');
         $subject = sanitize_text_field($subject);
-        if (!$area || strlen($route) > 128 || preg_match('/[\\r\\n\\x00]/', $route) || $subject === '' || strlen($subject) > 255 || $body === '' || trim($body) === '' || strpos($body, "\0") !== false) {
+        if (!$area || ($expected_area_id && (int) $area->id !== $expected_area_id) || strlen($route) > 128 || preg_match('/[\\r\\n\\x00]/', $route) || $subject === '' || strlen($subject) > 255 || $body === '' || trim($body) === '' || strpos($body, "\0") !== false) {
             return new WP_Error('packet_bulletin_content', __('Select an existing enabled area, enter a subject and message, and check the optional route.', 'cm-fido'));
         }
 

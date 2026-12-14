@@ -1697,13 +1697,19 @@ final class CM_FIDO_EchoMail
         return self::submit_local_post($owner, $area, $subject, $body, $parentId);
     }
 
-    public static function terminal_submit(array $owner, array $draft)
+    /** Shared public posting entry for terminal drafts and offline replies. */
+    public static function submit_area_post(array $owner, string $tag, string $subject, string $body, int $parent_id, int $expected_area_id = 0)
     {
-        $area = self::terminal_area($draft['echo_area']);
-        if (!$area || !self::terminal_can_post($owner, $area)) {
+        $area = self::terminal_area($tag);
+        if (!$area || ($expected_area_id && (int) $area->id !== $expected_area_id) || !self::terminal_can_post($owner, $area)) {
             return new WP_Error('echo_subscription', __('Verify your BBS account and subscribe to an enabled echomail group before posting.', 'cm-fido'));
         }
-        $result = self::submit_local_post($owner, $area, $draft['subject'], $draft['body'], (int) ($draft['reply']->id ?? 0));
+        return self::submit_local_post($owner, $area, $subject, $body, $parent_id);
+    }
+
+    public static function terminal_submit(array $owner, array $draft)
+    {
+        $result = self::submit_area_post($owner, $draft['echo_area'], $draft['subject'], $draft['body'], (int) ($draft['reply']->id ?? 0));
         if (is_wp_error($result)) {
             return $result;
         }

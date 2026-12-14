@@ -51,6 +51,8 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-binkp-client.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-messages.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-echomail.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-qwk-state.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-qwk-codec.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-qwk-mail.php';
 
 register_activation_hook(CM_FIDO_FILE, static function (): void {
     CM_FIDO_Packet_NTS_Operations::install();

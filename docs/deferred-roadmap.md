@@ -52,4 +52,6 @@ The shared PHP state layer assigns permanent conference numbers across Packet bu
 
 Caller state supports all readable areas or saved selections. Linked logins use one identity. Pending callers may scan public areas, with posting reserved for verified callers subject to each network's permissions. Export state records the exact message IDs acknowledged after transfer, so late-moderated messages remain available and the online read marks stay independent. The state layer can retain the latest archive and recover a download without advancing its receipt prematurely.
 
-Next steps are QWK export, REP import through the normal posting and moderation handlers, the web workflow, and terminal file transfer. Verify MultiMail interoperability before opening private-mail export. QWKnet federation is separate.
+The shared caller service now builds classic CP437 ZIP QWK packets from the selected public areas and stages downloads for transfer acknowledgment. It imports classic ZIP REP public replies using the authenticated caller, the current conference mapping, and the normal Packet bulletin or echomail posting rules. Echomail awaiting moderation stays unpublished. PHP ZIP is required when building or importing archives.
+
+Next steps are persistent REP retry receipts, the web workflow, terminal file transfer, and MultiMail interoperability testing. Private mail and QWKnet federation are separate.
