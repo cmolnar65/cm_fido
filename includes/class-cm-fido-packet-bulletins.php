@@ -16,7 +16,7 @@ require_once __DIR__ . '/class-cm-fido-packet-report.php';
 
 final class CM_FIDO_Packet_Bulletins
 {
-    private const DB_VERSION = '10';
+    private const DB_VERSION = '11';
     private const DB_VERSION_OPTION = 'cm_fido_packet_mail_db_version';
     private const ROUTE_VERSION = '3';
     private const ROUTE_VERSION_OPTION = 'cm_fido_packet_bulletin_route_version';
@@ -1662,6 +1662,26 @@ final class CM_FIDO_Packet_Bulletins
         return $wpdb->prefix . 'cm_fido_packet_bulletin_areas';
     }
 
+    /** Positive IDs are WordPress users. Negative IDs are unlinked terminal callers. */
+    public static function reader_id(int $user, int $caller): int
+    {
+        return $user > 0 ? $user : -max(0, $caller);
+    }
+
+    /** Merge bulletin progress when a terminal account is linked. */
+    public static function adopt_packet_reader(int $caller, int $user): void
+    {
+        if ($caller <= 0 || $user <= 0) {
+            return;
+        }
+        global $wpdb;
+        $reads = self::bulletin_reads_table();
+        $wpdb->query($wpdb->prepare(
+            'INSERT IGNORE INTO %i (user_id,bulletin_id)
+             SELECT %d,bulletin_id FROM %i WHERE user_id=%d', $reads, $user, $reads, -$caller
+        ));
+    }
+
     public static function terminal_area_choices(int $user, string $after): array
     {
         global $wpdb;
@@ -1672,7 +1692,7 @@ final class CM_FIDO_Packet_Bulletins
         return (array) $wpdb->get_results($wpdb->prepare(
             "SELECT a.area_tag,
              (SELECT COUNT(*) FROM %i b WHERE b.area_id=a.id) AS total,
-             CASE WHEN %d > 0 THEN (SELECT COUNT(*) FROM %i b LEFT JOIN %i r ON r.bulletin_id=b.id AND r.user_id=%d
+             CASE WHEN %d <> 0 THEN (SELECT COUNT(*) FROM %i b LEFT JOIN %i r ON r.bulletin_id=b.id AND r.user_id=%d
              WHERE b.area_id=a.id AND r.bulletin_id IS NULL) ELSE NULL END AS unread
              FROM %i a WHERE a.enabled=1 AND a.area_tag>%s ORDER BY a.area_tag LIMIT 21",
             $bulletins, $user, $bulletins, $reads, $user, $areas, $after));
@@ -1687,12 +1707,12 @@ final class CM_FIDO_Packet_Bulletins
         }
         $table = self::bulletins_table();
         $reads = self::bulletin_reads_table();
-        $filter = $unread && $user > 0 ? ' AND r.bulletin_id IS NULL' : '';
+        $filter = $unread && $user !== 0 ? ' AND r.bulletin_id IS NULL' : '';
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return (array) $wpdb->get_results($wpdb->prepare(
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The optional SQL clauses and sort expressions are fixed in this method.
             "SELECT b.message_number AS id,b.subject,b.from_field,COALESCE(b.message_date_utc,b.received_at) AS sent_at,
-             r.bulletin_id IS NULL AND %d > 0 AS unread FROM %i b
+             r.bulletin_id IS NULL AND %d <> 0 AS unread FROM %i b
              LEFT JOIN %i r ON r.bulletin_id=b.id AND r.user_id=%d
              WHERE b.area_id=%d AND b.message_number<%d{$filter} ORDER BY b.message_number DESC LIMIT 51",
             // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
@@ -1713,7 +1733,7 @@ final class CM_FIDO_Packet_Bulletins
              COALESCE(message_date_utc,received_at) AS sent_at
              FROM %i WHERE area_id=%d AND message_number=%d",
             $table, (int) $area->id, $number));
-        if ($row && $user > 0) {
+        if ($row && $user !== 0) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $wpdb->query($wpdb->prepare(
                 'INSERT IGNORE INTO %i (user_id,bulletin_id) VALUES (%d,%d)',
@@ -1725,8 +1745,8 @@ final class CM_FIDO_Packet_Bulletins
     /** Mark only the bulletins included in a confirmed offline packet. */
     public static function mark_offline_read(int $user, int $area, array $ids): bool
     {
-        if ($user <= 0) {
-            return true; // Packet's online reader tracks read marks for WordPress users.
+        if ($user === 0 || !$ids) {
+            return true;
         }
         global $wpdb;
         $slots = implode(',', array_fill(0, count($ids), '%d'));
@@ -1735,6 +1755,13 @@ final class CM_FIDO_Packet_Bulletins
              SELECT %d,id FROM %i WHERE area_id=%d AND message_type='B' AND id IN ($slots)",
             self::bulletin_reads_table(), $user, self::bulletins_table(), $area, ...$ids
         )) !== false;
+    }
+
+    public static function bulletin_reads_support_terminal(): bool
+    {
+        global $wpdb;
+        $type = $wpdb->get_row($wpdb->prepare('SHOW COLUMNS FROM %i WHERE Field=%s', self::bulletin_reads_table(), 'user_id'));
+        return isset($type->Type) && stripos($type->Type, 'unsigned') === false;
     }
 
     public static function bulletin_reads_table(): string
@@ -2596,7 +2623,7 @@ final class CM_FIDO_Packet_Bulletins
         // validation/area creation. The toss phase owns this queue.
         $reads = self::bulletin_reads_table();
         dbDelta("CREATE TABLE {$reads} (
-            user_id bigint(20) unsigned NOT NULL,
+            user_id bigint(20) NOT NULL,
             bulletin_id bigint(20) unsigned NOT NULL,
             PRIMARY KEY  (user_id,bulletin_id),
             KEY bulletin_id (bulletin_id)
@@ -2755,7 +2782,7 @@ final class CM_FIDO_Packet_Bulletins
             KEY state_updated (state,updated_at)
         ) {$collate};");
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($reads))) === $reads
+        if (self::bulletin_reads_support_terminal()
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $outgoing, $wpdb->esc_like('non_delivery_notified_at'))) === 'non_delivery_notified_at'
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.

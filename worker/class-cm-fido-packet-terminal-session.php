@@ -2060,7 +2060,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printLine(CM_FIDO_Packet_Terminal_Data::area(0, $argument, $this->bulletinArea, $this->packetId));
                 return;
             }
-            $result = CM_FIDO_Packet_Terminal_Data::mail(0, $command, $argument, $this->bulletinArea, $this->packetId);
+            $result = CM_FIDO_Packet_Terminal_Data::mail($this->userId, $command, $argument, $this->bulletinArea, $this->packetId);
             $this->printMailResult($command, $result ?? 'This mailbox supports reading and local personal mail to SYSOP. Use SP SYSOP.');
             return;
         }

@@ -23,7 +23,7 @@ final class CM_FIDO_QWK_State
 
     public static function maybe_install(): void
     {
-        if (get_option(self::VERSION_OPTION) === '2') {
+        if (get_option(self::VERSION_OPTION) === '3') {
             return;
         }
         global $wpdb;
@@ -84,8 +84,20 @@ final class CM_FIDO_QWK_State
                 return;
             }
         }
+        // Merge previously acknowledged Packet QWK bulletins into the shared read marks.
+        if (!CM_FIDO_Packet_Bulletins::bulletin_reads_support_terminal() || $wpdb->query($wpdb->prepare(
+            "INSERT IGNORE INTO %i (user_id,bulletin_id)
+             SELECT CASE WHEN COALESCE(u.wordpress_user_id,0)>0 THEN CAST(u.wordpress_user_id AS SIGNED) ELSE -CAST(u.id AS SIGNED) END,b.id
+             FROM %i d JOIN %i c ON c.conference_no=d.conference_no AND c.network='packet'
+             JOIN %i u ON d.caller_key=CONCAT('packet:',u.id)
+             JOIN %i b ON b.id=d.message_id AND b.area_id=c.area_id AND b.message_type='B'",
+            CM_FIDO_Packet_Bulletins::bulletin_reads_table(), $delivered, $conferences,
+            CM_FIDO_BPQ_Import::users_table(), CM_FIDO_Packet_Bulletins::bulletins_table()
+        )) === false) {
+            return;
+        }
         if (self::register_area('packet') && self::register_area('echo')) {
-            update_option(self::VERSION_OPTION, '2', false);
+            update_option(self::VERSION_OPTION, '3', false);
         }
     }
 
@@ -350,7 +362,9 @@ final class CM_FIDO_QWK_State
                     }
                     $area = $available[$conference];
                     $marked = $area->network === 'packet'
-                        ? CM_FIDO_Packet_Bulletins::mark_offline_read($caller['user_id'], (int) $area->area_id, $ids)
+                        ? CM_FIDO_Packet_Bulletins::mark_offline_read(
+                            CM_FIDO_Packet_Bulletins::reader_id($caller['user_id'], $caller['packet_id']), (int) $area->area_id, $ids
+                        )
                         : CM_FIDO_EchoMail::mark_offline_read($caller, (int) $area->area_id, $ids);
                     if (!$marked) {
                         return false;

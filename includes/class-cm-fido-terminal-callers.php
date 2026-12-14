@@ -490,6 +490,7 @@ final class CM_FIDO_Terminal_Callers
                     wp_die('Choose a WordPress user without an existing BBS identity.', '', ['response' => 409, 'back_link' => true]);
                 }
                 CM_FIDO_EchoMail::adopt_packet_reader($id, (int) $user->ID);
+                CM_FIDO_Packet_Bulletins::adopt_packet_reader($id, (int) $user->ID);
             } elseif (isset($_POST['operation_reply'])) {
                 // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- posted unslashes scalar fields, and the receiving handler validates their values.
                 $result = self::submitMail($id, self::posted($_POST['subject'] ?? null), self::posted($_POST['body'] ?? null), get_current_user_id());

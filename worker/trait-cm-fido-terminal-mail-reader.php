@@ -68,7 +68,7 @@ trait CM_FIDO_Terminal_Mail_Reader
             $area = CM_FIDO_EchoMail::terminal_area($state['area']);
             $rows = $owner && $area ? CM_FIDO_EchoMail::terminal_reader_rows($owner, $area, $before, $unread) : [];
         } elseif ($state['kind'] === 'bulletin') {
-            $rows = CM_FIDO_Packet_Bulletins::terminal_reader_rows($this->userId, $state['area'], $before, $unread);
+            $rows = CM_FIDO_Packet_Bulletins::terminal_reader_rows(CM_FIDO_Packet_Bulletins::reader_id($this->userId, $this->packetId), $state['area'], $before, $unread);
         } elseif ($this->usesLocalCallerMailbox()) {
             // This mailbox has no persisted per-message read state.
             $rows = (array) CM_FIDO_Terminal_Callers::mail($this->packetId, 0, false, 1, $before - 1);
@@ -125,7 +125,7 @@ trait CM_FIDO_Terminal_Mail_Reader
             $row = null;
             $canReply = false;
             if ($state['kind'] === 'bulletin' && ($profile || $this->terminalCaller)) {
-                $row = CM_FIDO_Packet_Bulletins::terminal_reader_message($this->userId, $state['area'], $id);
+                $row = CM_FIDO_Packet_Bulletins::terminal_reader_message(CM_FIDO_Packet_Bulletins::reader_id($this->userId, $this->packetId), $state['area'], $id);
                 $canReply = $row && !empty($profile->permit_email)
                     && CM_FIDO_Packet_Bulletins::reply_callsign((string) $row->from_field) !== '';
             } elseif ($state['kind'] === 'personal') {
@@ -247,7 +247,7 @@ trait CM_FIDO_Terminal_Mail_Reader
 
     private function readerCanFilter(): bool
     {
-        return !$this->usesLocalCallerMailbox() || in_array($this->reader['kind'], ['netmail', 'echo'], true);
+        return !$this->usesLocalCallerMailbox() || in_array($this->reader['kind'], ['netmail', 'echo', 'bulletin'], true);
     }
 
     private function drawReader(): void

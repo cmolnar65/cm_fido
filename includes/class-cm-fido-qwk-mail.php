@@ -185,7 +185,8 @@ final class CM_FIDO_QWK_Mail
                              COALESCE(m.message_date_utc,m.received_at) AS posted_at,0 AS reply_number
                       FROM %i m LEFT JOIN %i r ON r.bulletin_id=m.id AND r.user_id=%d
                       WHERE m.message_type='B' AND r.bulletin_id IS NULL AND {$where}";
-            $tables = [self::message_table(true), CM_FIDO_Packet_Bulletins::bulletin_reads_table(), $caller['user_id']];
+            $tables = [self::message_table(true), CM_FIDO_Packet_Bulletins::bulletin_reads_table(),
+                CM_FIDO_Packet_Bulletins::reader_id($caller['user_id'], $caller['packet_id'])];
         } else {
             $table = self::message_table(false);
             $query = "SELECT m.id,m.message_number,m.author_name AS sender,m.subject,LEFT(m.body,65537) AS body,

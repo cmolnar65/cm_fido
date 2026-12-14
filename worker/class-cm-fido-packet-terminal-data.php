@@ -279,7 +279,7 @@ final class CM_FIDO_Packet_Terminal_Data
         if ($caller > 0 ? !CM_FIDO_BPQ_Import::identity_by_id($caller) : !CM_FIDO_Packet_Users::terminal_profile($user)) {
             return [];
         }
-        return CM_FIDO_Packet_Bulletins::terminal_area_choices($user, $after);
+        return CM_FIDO_Packet_Bulletins::terminal_area_choices(CM_FIDO_Packet_Bulletins::reader_id($user, $caller), $after);
     }
 
     public static function mail(int $user, string $command, string $argument, string $area, int $caller = 0): ?string
@@ -310,7 +310,14 @@ final class CM_FIDO_Packet_Terminal_Data
             if (!preg_match('/^[1-9][0-9]{0,9}$/D', $argument)) {
                 return 'Use ' . $command . ' message-number. Bulletin numbers refer to the selected AREA.';
             }
-            $message = self::message($user, $selected, (int) $argument, $caller);
+            if ($selected !== '') {
+                $row = CM_FIDO_Packet_Bulletins::terminal_reader_message(
+                    CM_FIDO_Packet_Bulletins::reader_id($user, $caller), $selected, (int) $argument
+                );
+                $message = $row ? ['subject' => $row->subject, 'body' => $row->body, 'from' => $row->from_field] : [];
+            } else {
+                $message = self::message($user, $selected, (int) $argument, $caller);
+            }
             if (!$message) {
                 return 'Message unavailable in this mailbox or area.';
             }
