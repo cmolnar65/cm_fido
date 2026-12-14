@@ -194,7 +194,9 @@ final class CM_FIDO_QWK_Web
             if (isset($result['prior_status'])) {
                 $label .= ' (' . $labels[$result['prior_status']] . ')';
             }
-            echo '<li>' . esc_html(sprintf(__('Conference %1$d — %2$s', 'cm-fido'), $result['conference'], $label));
+            /* translators: 1: QWK conference number. 2: Reply import result. */
+            $summary = sprintf(__('Conference %1$d — %2$s', 'cm-fido'), $result['conference'], $label);
+            echo '<li>' . esc_html($summary);
             if (!empty($result['detail'])) {
                 echo ' ' . esc_html($result['detail']);
             }
@@ -269,12 +271,16 @@ final class CM_FIDO_QWK_Web
     {
         [$number, $subscribed, $download, $canSubscribe] = $choice ?? [0, false, false, false];
         $value = esc_attr((string) $number);
+        /* translators: %s: Message area name. */
+        $subscribeLabel = sprintf(__('Subscribe to %s', 'cm-fido'), $area);
+        /* translators: %s: Message area name. */
+        $downloadLabel = sprintf(__('Download %s', 'cm-fido'), $area);
         echo '<label class="cm-fido-area-choice"><input type="checkbox" name="subscriptions[]" value="' . $value
-            . '" aria-label="' . esc_attr(sprintf(__('Subscribe to %s', 'cm-fido'), $area)) . '"'
+            . '" aria-label="' . esc_attr($subscribeLabel) . '"'
             . checked($subscribed, true, false) . disabled(!$canSubscribe, true, false) . '>'
             . '<span>' . esc_html__('Subscribe', 'cm-fido') . '</span></label>';
         echo '<label class="cm-fido-area-choice"><input type="checkbox" name="downloads[]" value="' . $value
-            . '" aria-label="' . esc_attr(sprintf(__('Download %s', 'cm-fido'), $area)) . '"'
+            . '" aria-label="' . esc_attr($downloadLabel) . '"'
             . checked($download, true, false) . disabled($number === 0, true, false) . '>'
             . '<span>' . esc_html__('Download', 'cm-fido') . '</span></label>';
     }

@@ -86,10 +86,16 @@ final class CM_FIDO_Page_Layout
             <?php if ($preferences) : ?>
                 <?php foreach (['subscriptions' => __('Subscribe', 'cm-fido'), 'downloads' => __('Download', 'cm-fido')] as $column => $label) : ?>
                     <div class="cm-fido-area-choice-heading">
+                        <?php
+                        /* translators: %s: Area preference column heading, Subscribe or Download. */
+                        $checkAll = sprintf(__('%s: check all', 'cm-fido'), $label);
+                        /* translators: %s: Area preference column heading, Subscribe or Download. */
+                        $uncheckAll = sprintf(__('%s: uncheck all', 'cm-fido'), $label);
+                        ?>
                         <span><?php echo esc_html($label); ?></span>
                         <div class="cm-fido-area-bulk" data-area-column="<?php echo esc_attr($column); ?>" hidden>
-                            <button type="button" data-check="all" aria-label="<?php echo esc_attr(sprintf(__('%s: check all', 'cm-fido'), $label)); ?>"><?php esc_html_e('All', 'cm-fido'); ?></button>
-                            <button type="button" data-check="none" aria-label="<?php echo esc_attr(sprintf(__('%s: uncheck all', 'cm-fido'), $label)); ?>"><?php esc_html_e('None', 'cm-fido'); ?></button>
+                            <button type="button" data-check="all" aria-label="<?php echo esc_attr($checkAll); ?>"><?php esc_html_e('All', 'cm-fido'); ?></button>
+                            <button type="button" data-check="none" aria-label="<?php echo esc_attr($uncheckAll); ?>"><?php esc_html_e('None', 'cm-fido'); ?></button>
                         </div>
                     </div>
                 <?php endforeach; ?>
