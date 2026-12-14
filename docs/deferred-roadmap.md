@@ -44,7 +44,13 @@ Static IPv4 host routes over direct AX.25 datagrams on Port 1 are implemented fo
 
 ## VARA HF forwarding and live interoperability
 
-Verify bidirectional terminal traffic and recovery with a controlled VARA HF peer. Extract or adapt the existing FBB session and queue handling to a connected modem stream, with explicit forwarding partner port selection. Verify reverse poll, inbound commit, per-partner acknowledgment and independent BID state. Winlink RMS/B2F and coordination with external RF transmitters remain separate interoperability work.
+Verify bidirectional terminal traffic and recovery with a controlled VARA HF peer. Extract or adapt the existing FBB session and queue handling to a connected modem stream, with explicit forwarding partner port selection. Verify reverse poll, inbound commit, per-partner acknowledgment and independent BID state. Winlink RMS/B2F remains separate interoperability work.
+
+## Shared HF transmitter coordination — on hold
+
+Dire Wolf packet and VARA HF can share the HF SignaLink audio interface. ALSA sharing allows both programs to open the device, so a future transmit interlock needs to give one modem exclusive use of the transmitter for each transmission. It should release ownership after transmission, handle timeouts and worker disconnects, and preserve Listen only behavior.
+
+Overlapping transmissions are infrequent at this station. Hold this work until the higher-priority transmission/protocol work is addressed. When resumed, verify with a controlled test that overlapping requests produce one transmission at a time and that either modem can recover when the other stops unexpectedly.
 
 ## QWK/REP caller offline mail
 
