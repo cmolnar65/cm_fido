@@ -43,7 +43,7 @@ final class CM_FIDO_New_Mail
                         AND m.area_id IN ($slots) GROUP BY m.area_id";
                     $tables = [CM_FIDO_Echomail::messages_table(), CM_FIDO_Echomail::thread_state_table()];
                 }
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- The identifiers and area IDs are prepared.
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared -- These two fixed templates interpolate only generated %d placeholders. All values and identifiers are prepared.
                 $rows = $wpdb->get_results($wpdb->prepare($sql, array_merge($tables, [$reader], $ids)));
                 if ($wpdb->last_error !== '') {
                     return null;
@@ -103,12 +103,12 @@ final class CM_FIDO_New_Mail
             auth_redirect();
         }
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Selects a read-only view; catch-up verifies a scope-specific nonce.
-        $scope = $_GET['new_mail'] ?? '';
+        $scope = isset($_GET['new_mail']) && is_string($_GET['new_mail']) ? sanitize_text_field(wp_unslash($_GET['new_mail'])) : '';
         $user = get_current_user_id();
         $prefs = CM_FIDO_Caller_Settings::preferences($user);
         $all = $scope === 'all' || ($scope === 'default' && ($prefs['newmail'] ?? '') === 'all');
         nocache_headers();
-        if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+        if (isset($_SERVER['REQUEST_METHOD']) && 'POST' === sanitize_text_field(wp_unslash($_SERVER['REQUEST_METHOD']))) {
             check_admin_referer('cm_fido_new_mail_' . (int) $all);
             $saved = self::catch_up($user, 0, $all);
             wp_safe_redirect(add_query_arg('catch_up', $saved ? 'done' : 'error', self::url($all)), 303);
@@ -127,7 +127,7 @@ final class CM_FIDO_New_Mail
         }
         echo '</nav>';
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only displays feedback after the verified POST.
-        $status = $_GET['catch_up'] ?? '';
+        $status = isset($_GET['catch_up']) && is_string($_GET['catch_up']) ? sanitize_text_field(wp_unslash($_GET['catch_up'])) : '';
         if ($status === 'done' || $status === 'error') {
             echo '<p role="status">' . esc_html($status === 'done' ? __('Marked the remaining messages as read.', 'cm-fido')
                 : __('Could not mark the messages as read. Please try again.', 'cm-fido')) . '</p>';

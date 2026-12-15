@@ -335,8 +335,8 @@ final class CM_FIDO_QWK_State
         }
         global $wpdb;
         $slots = implode(',', array_fill(0, count($ids), '%d'));
-        return array_map('intval', (array) $wpdb->get_col($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current plugin table state shared by web and long-running workers.
-            "SELECT message_id FROM %i WHERE caller_key=%s AND conference_no=%d AND message_id IN ({$slots})",
+        return array_map('intval', (array) $wpdb->get_col($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Each requested message ID has one generated %d placeholder.
+            "SELECT message_id FROM %i WHERE caller_key=%s AND conference_no=%d AND message_id IN ({$slots})", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The list contains only generated %d placeholders. IDs are passed separately to prepare().
             self::table('delivered'), $caller['key'], $conference, ...$ids
         )));
     }
@@ -461,13 +461,15 @@ final class CM_FIDO_QWK_State
                     }
                 }
                 $slots = implode(',', $values);
-                if (!$values || $wpdb->query($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Update live plugin table state shared by web and long-running workers.
+                // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The batch interpolates only fixed (%s,%d,%d) placeholder tuples.
+                if (!$values || $wpdb->query($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- The batch contains only generated placeholder tuples. All values are prepared.
                     "INSERT INTO %i (caller_key,conference_no,message_id) VALUES {$slots}
                      ON DUPLICATE KEY UPDATE message_id=VALUES(message_id)", $args
                 )) === false || $wpdb->update($packets, ['acknowledged' => 1],
                     ['caller_key' => $caller['key'], 'token' => $token]) !== 1) {
                     return false;
                 }
+                // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             }
             $committed = $wpdb->query('COMMIT') !== false; // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Transaction control must run on the active database connection.
             return $committed;

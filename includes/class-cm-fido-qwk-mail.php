@@ -148,10 +148,17 @@ final class CM_FIDO_QWK_Mail
         $packet = $area->network === 'packet';
         $parent = null;
         if ($reply['reference'] > 0) {
-            $query = $packet
-                ? "SELECT id,at_route FROM %i WHERE area_id=%d AND message_number=%d AND message_type='B'"
-                : "SELECT id FROM %i WHERE area_id=%d AND message_number=%d AND status='published'";
-            $parent = $wpdb->get_row($wpdb->prepare($query, self::message_table($packet), (int) $area->area_id, $reply['reference'])); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current plugin table state shared by web and long-running workers.
+            if ($packet) {
+                $parent = $wpdb->get_row($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the reply parent from the current bulletin table.
+                    "SELECT id,at_route FROM %i WHERE area_id=%d AND message_number=%d AND message_type='B'",
+                    self::message_table(true), (int) $area->area_id, $reply['reference']
+                ));
+            } else {
+                $parent = $wpdb->get_row($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the reply parent from the current echomail table.
+                    "SELECT id FROM %i WHERE area_id=%d AND message_number=%d AND status='published'",
+                    self::message_table(false), (int) $area->area_id, $reply['reference']
+                ));
+            }
             if (!$parent) {
                 return new WP_Error('rep_parent', __('The original message is no longer available in this conference.', 'cm-fido'));
             }
@@ -197,7 +204,7 @@ final class CM_FIDO_QWK_Mail
             $reader = $caller['user_id'] ?: -$caller['packet_id'];
             $tables = [$table, $table, CM_FIDO_EchoMail::thread_state_table(), $reader];
         }
-        $rows = $wpdb->get_results($wpdb->prepare($query, ...array_merge($tables, [(int) $area->area_id, $after, $delivered, $caller['key'], $conference]))); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current plugin table state shared by web and long-running workers.
+        $rows = $wpdb->get_results($wpdb->prepare($query, ...array_merge($tables, [(int) $area->area_id, $after, $delivered, $caller['key'], $conference]))); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared -- Both query templates and their shared WHERE clause are literals. Identifiers and values are prepared.
         return $wpdb->last_error === '' ? (array) $rows : null;
     }
 

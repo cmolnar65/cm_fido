@@ -1348,7 +1348,8 @@ final class CM_FIDO_EchoMail
         $messages = self::messages_table();
         $threads = self::thread_state_table();
         $state = self::user_state_table();
-        return $wpdb->query($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Update live plugin table state shared by web and long-running workers.
+        // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Two prepared reads of the same confirmed IDs advance the thread and area marks.
+        return $wpdb->query($wpdb->prepare(
             "INSERT INTO %i (user_id,area_id,thread_root_number,last_read_message_number,updated_at)
              SELECT %d,area_id,thread_root_number,MAX(message_number),UTC_TIMESTAMP() FROM %i
              WHERE area_id=%d AND status='published' AND message_number IS NOT NULL AND id IN ($slots)
@@ -1363,6 +1364,7 @@ final class CM_FIDO_EchoMail
              ON DUPLICATE KEY UPDATE last_read_message_number=GREATEST(%i.last_read_message_number,VALUES(last_read_message_number)),updated_at=VALUES(updated_at)",
             array_merge([$state, $reader, $messages, $area], $ids, [$state])
         )) !== false;
+        // phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
     }
 
     private static function mark_all_read_form(int $area_id): void

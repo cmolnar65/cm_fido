@@ -263,7 +263,7 @@ final class CM_FIDO_KISS_Port_Settings
             wp_die(esc_html__('Sysop access required.', 'cm-fido'), '', ['response' => 403]);
         }
         check_admin_referer('cm_fido_rf_beacon');
-        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Port numbers use the bounded integer parser.
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Only the bounded integer parser can produce a port number.
         $port = self::integer($_POST['beacon_port'] ?? null, 3, 255) ?? 0;
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The selected value is validated as an available beacon type.
         $type = is_string($_POST['beacon_type'] ?? null) ? sanitize_key(wp_unslash($_POST['beacon_type'])) : '';

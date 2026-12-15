@@ -163,7 +163,7 @@ final class CM_FIDO_Terminal_Callers
         $userId = get_current_user_id();
         $identity = self::webMailbox($userId);
         $result = self::active($identity)
-            ? self::submitMail((int) $identity->id, self::posted($_POST['subject'] ?? null), self::posted($_POST['body'] ?? null))
+            ? self::submitMail((int) $identity->id, self::posted($_POST['subject'] ?? null), self::posted($_POST['body'] ?? null)) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The scalar helper unslashes the fields and submitMail validates and normalizes the plain-text message.
             : __('Local SYSOP mail is unavailable.', 'cm-fido');
         set_transient('cm_fido_sysop_contact_' . $userId, $result, MINUTE_IN_SECONDS);
         wp_safe_redirect(add_query_arg('contact_sysop', '1', home_url('/cm-fido/')));
@@ -483,7 +483,8 @@ final class CM_FIDO_Terminal_Callers
                 wp_die('Terminal caller unavailable.', '', ['response' => 404]);
             }
             if (isset($_POST['operation_link'])) {
-                $user = get_user_by('login', trim(self::posted($_POST['link_login'] ?? null)));
+                $login = isset($_POST['link_login']) && is_string($_POST['link_login']) ? sanitize_text_field(wp_unslash($_POST['link_login'])) : '';
+                $user = get_user_by('login', $login);
                 if (!$user || !$row->caller_login || $row->wordpress_user_id || self::forWordPress((int) $user->ID)
                     || $wpdb->update(CM_FIDO_BPQ_Import::users_table(), ['wordpress_user_id' => (int) $user->ID], // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Update live plugin table state shared by web and long-running workers.
                         ['id' => $id, 'wordpress_user_id' => null, 'caller_state' => $row->caller_state]) !== 1) {

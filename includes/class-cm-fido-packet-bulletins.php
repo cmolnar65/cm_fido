@@ -411,8 +411,7 @@ final class CM_FIDO_Packet_Bulletins
             wp_die(esc_html__('You do not have permission to trace packet bulletins.', 'cm-fido'), '', ['response' => 403]);
         }
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Read-only lookup; the unslashed value is validated as a BID before querying and escaped for display.
-        $input = $_GET['bid'] ?? '';
-        $bid = is_string($input) ? strtoupper(trim(wp_unslash($input))) : '';
+        $bid = isset($_GET['bid']) && is_string($_GET['bid']) ? strtoupper(trim(wp_unslash($_GET['bid']))) : '';
         echo '<div class="wrap"><h1>' . esc_html__('Trace Bulletin by BID', 'cm-fido') . '</h1>';
         echo '<form method="get" action="' . esc_url(admin_url('admin.php')) . '">'
             . '<input type="hidden" name="page" value="cm-fido-bulletin-trace">'
@@ -434,7 +433,7 @@ final class CM_FIDO_Packet_Bulletins
         global $wpdb;
         $failed = false;
         $read = static function (string $query, ...$args) use ($wpdb, &$failed): array {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Read-only sysop lookup; fixed queries use prepared arguments.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared -- Read-only sysop lookup; fixed queries use prepared arguments.
             $rows = $wpdb->get_results($wpdb->prepare($query, ...$args));
             $failed = $failed || $wpdb->last_error !== '';
             return (array) $rows;
@@ -1944,9 +1943,9 @@ final class CM_FIDO_Packet_Bulletins
         }
         global $wpdb;
         $slots = implode(',', array_fill(0, count($ids), '%d'));
-        return $wpdb->query($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Update live plugin table state shared by web and long-running workers.
+        return $wpdb->query($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Each confirmed bulletin ID has one generated %d placeholder.
             "INSERT IGNORE INTO %i (user_id,bulletin_id)
-             SELECT %d,id FROM %i WHERE area_id=%d AND message_type='B' AND id IN ($slots)",
+             SELECT %d,id FROM %i WHERE area_id=%d AND message_type='B' AND id IN ($slots)", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The list contains only generated %d placeholders. IDs are passed separately to prepare().
             self::bulletin_reads_table(), $user, self::bulletins_table(), $area, ...$ids
         )) !== false;
     }
