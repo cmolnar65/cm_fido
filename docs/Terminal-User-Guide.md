@@ -336,6 +336,12 @@ the service report to the original station of origin at the same precedence.
 Saving creates a review item. Release it separately from the NTS workspace.
 
 
+## Caller Settings
+
+Open **Caller Settings** from the authenticated terminal menu or enter `SETTINGS` to see account access and the current preferences. Use commands such as `SETTINGS NEWMAIL all`, `SETTINGS READER unread`, `SETTINGS DISPLAY cp437`, `SETTINGS MENUS text`, `SETTINGS HELP expert`, `SETTINGS PROTOCOL ymodem`, or `SETTINGS QUOTE off`. The quote preference applies to terminal bulletin replies. For an immediate session override, use the existing display and menu commands.
+
+Use `SETTINGS PROFILE NAME`, `QTH`, `ZIP`, or `HOMEBBS` followed by a value to edit the supported profile fields. Use the Packet profile on the web to request a callsign. The **Caller Settings** tile on the web BBS home shows the same account preferences for linked callers. Account approval and Packet posting grants are managed by the sysop.
+
 ## New Mail across areas
 
 Use **New Mail** from an authenticated ANSI menu or enter `NEWMAIL` for unread counts across your subscribed Packet bulletin and echomail areas. `NEWMAIL ALL` includes all readable public areas. Select an area from the ANSI list or enter `NEWMAIL OPEN number` using its conference number to open the unread list. In a text session, use `R number` to open a message. Opening the scan leaves messages unread.

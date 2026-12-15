@@ -29,7 +29,7 @@ final class CM_FIDO_Page_Layout
         if ($selection === 'unread') {
             set_transient($key, 1, MONTH_IN_SECONDS);
         } else {
-            delete_transient($key);
+            set_transient($key, 0, MONTH_IN_SECONDS);
         }
         nocache_headers();
         wp_safe_redirect($area_url);
@@ -39,7 +39,12 @@ final class CM_FIDO_Page_Layout
     public static function unread_only(string $list): bool
     {
         $key = self::filter_key($list);
-        return $key !== '' && (bool) get_transient($key);
+        $view = $key !== '' ? get_transient($key) : false;
+        if ($view !== false) {
+            return (bool) $view;
+        }
+        return is_user_logged_in()
+            && (CM_FIDO_Caller_Settings::preferences(get_current_user_id())['reader'] ?? '') === 'unread';
     }
 
     public static function message_filter(string $url, bool $unread): void

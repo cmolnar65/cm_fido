@@ -12,7 +12,7 @@ final class CM_FIDO_Packet_Terminal_Session
 {
     use CM_FIDO_Terminal_Mail_Reader;
 
-    private const NODE_HELP = 'BBS FIDO NEWMAIL CONNECT BYE CLR INFO NODES LINKS PORTS ROUTES USERS MHEARD MHU MON STATS VERSION';
+    private const NODE_HELP = 'BBS FIDO SETTINGS NEWMAIL CONNECT BYE CLR INFO NODES LINKS PORTS ROUTES USERS MHEARD MHU MON STATS VERSION';
     private const MAIL_HELP = [
         'A - Abort pending output',
         'AREAS - List enabled bulletin areas',
@@ -934,6 +934,11 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->prompt();
             return;
         }
+        if ($command === 'SETTINGS') {
+            $this->callerSettings($argument);
+            $this->prompt();
+            return;
+        }
         if ($command === 'NEWMAIL') {
             if (!$this->newMail($argument)) {
                 $this->prompt();
@@ -964,6 +969,52 @@ final class CM_FIDO_Packet_Terminal_Session
             }
             $this->prompt();
         }
+    }
+
+    private function callerPreferences(): array
+    {
+        return class_exists('CM_FIDO_Caller_Settings')
+            ? CM_FIDO_Caller_Settings::preferences($this->userId, $this->packetId) : [];
+    }
+
+    private function callerSettings(string $argument): void
+    {
+        $account = class_exists('CM_FIDO_Caller_Settings') ? CM_FIDO_Caller_Settings::account($this->userId, $this->packetId) : null;
+        if (!$account) {
+            $this->printLine('Sign in to view caller settings.');
+            return;
+        }
+        [$field, $value] = array_pad(preg_split('/\s+/', trim($argument), 2), 2, '');
+        $field = strtolower($field);
+        if ($field === 'profile') {
+            [$key, $text] = array_pad(preg_split('/\s+/', $value, 2), 2, '');
+            $this->printLine(CM_FIDO_Caller_Settings::terminal_profile($this->userId, $this->packetId, strtoupper($key), $text));
+            return;
+        }
+        if ($field !== '') {
+            $value = strtolower($value);
+            if (!CM_FIDO_Caller_Settings::save($this->userId, $this->packetId, [$field => $value])) {
+                $this->printLine('Invalid setting. Enter SETTINGS for the available choices.');
+                return;
+            }
+            $this->loadDisplayPreference();
+            $this->printLine('Caller settings saved.');
+            return;
+        }
+        foreach ($account as $label => $status) {
+            $this->printLine($label . ': ' . $status);
+        }
+        $saved = $this->callerPreferences();
+        foreach ([
+            'newmail' => ['subscribed', 'all'], 'reader' => ['all', 'unread'],
+            'display' => ['auto', 'ascii', 'cp437', 'utf8'], 'menus' => ['menu', 'text'],
+            'help' => ['normal', 'expert'], 'protocol' => ['zmodem', 'ymodem'], 'quote' => ['on', 'off'],
+        ] as $key => $choices) {
+            $this->printLine('SETTINGS ' . strtoupper($key) . ' ' . implode('|', $choices)
+                . ' [' . ($saved[$key] ?? $choices[0]) . ']');
+        }
+        $this->printLine('SETTINGS PROFILE NAME|QTH|ZIP|HOMEBBS [value]');
+        $this->printLine('Use SP SYSOP from the BBS to contact the sysop.');
     }
 
     /** Return true when an ANSI reader or menu already drew the screen. */
@@ -1020,11 +1071,12 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->printLine('R number reads a message. NEWMAIL returns to the scan.');
             return false;
         }
-        if (!preg_match('/^(?:(ALL)(?: |$))?([0-9]{1,5})?$/D', $argument, $match)) {
+        if (!preg_match('/^(?:(ALL|SUBSCRIBED)(?: |$))?([0-9]{1,5})?$/D', $argument, $match)) {
             $this->printLine('Use NEWMAIL [ALL] [after-number], NEWMAIL OPEN number, or NEWMAIL CATCHUP [ALL].');
             return false;
         }
-        $all = ($match[1] ?? '') === 'ALL';
+        $scope = $match[1] ?? '';
+        $all = $scope === 'ALL' || ($scope === '' && ($this->callerPreferences()['newmail'] ?? '') === 'all');
         $after = (int) ($match[2] ?? 0);
         $areas = CM_FIDO_New_Mail::scan($this->userId, $this->packetId, $all);
         if ($areas === null) {
@@ -1034,7 +1086,7 @@ final class CM_FIDO_Packet_Terminal_Session
         $areas = array_filter($areas, static fn(int $number): bool => $number > $after, ARRAY_FILTER_USE_KEY);
         $title = $all ? 'New Mail > All readable areas' : 'New Mail > Subscribed areas';
         $page = array_slice($areas, 0, 15, true);
-        $command = 'NEWMAIL' . ($all ? ' ALL' : '');
+        $command = 'NEWMAIL' . ($all ? ' ALL' : ' SUBSCRIBED');
         $next = count($areas) > count($page) ? $command . ' ' . array_key_last($page) : '';
         if ($this->menuEnabled()) {
             $choices = [];
@@ -1044,7 +1096,7 @@ final class CM_FIDO_Packet_Terminal_Session
             if ($next !== '') {
                 $choices[] = ['More areas', $next];
             }
-            $choices[] = [$all ? 'Subscribed areas' : 'All readable areas', $all ? 'NEWMAIL' : 'NEWMAIL ALL'];
+            $choices[] = [$all ? 'Subscribed areas' : 'All readable areas', $all ? 'NEWMAIL SUBSCRIBED' : 'NEWMAIL ALL'];
             if ($areas) {
                 $choices[] = ['Catch up / Mark all read', 'NEWMAIL CATCHUP' . ($all ? ' ALL' : '')];
             }
@@ -1082,7 +1134,7 @@ final class CM_FIDO_Packet_Terminal_Session
         [$command, $value] = array_pad(preg_split('/\s+/', $argument, 2), 2, '');
         switch (strtoupper($command)) {
             case 'DOWNLOAD':
-                $this->downloadQwk(strtolower($value !== '' ? $value : 'zmodem'));
+                $this->downloadQwk(strtolower($value !== '' ? $value : ($this->callerPreferences()['protocol'] ?? 'zmodem')));
                 return;
             case 'WEB':
                 $code = CM_FIDO_QWK_State::issue_ticket($this->userId, $this->packetId);
@@ -2351,6 +2403,9 @@ final class CM_FIDO_Packet_Terminal_Session
         } elseif ($this->draft['stage'] === 'subject') {
             $this->output .= 'Subject: ';
         } else {
+            if (($this->callerPreferences()['quote'] ?? 'on') === 'off' && isset($this->draft['quote'])) {
+                $this->draft['quote'] = '';
+            }
             if (!empty($this->draft['quote'])) {
                 if ($this->draft['area'] !== '') {
                     $quote = $this->draft['quote'];
@@ -3047,6 +3102,13 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function loadDisplayPreference(): void
     {
+        $preferences = $this->callerPreferences();
+        if (isset($preferences['menus'])) {
+            $this->menuMode = $preferences['menus'] === 'menu';
+        }
+        if (isset($preferences['help'])) {
+            $this->expert = $preferences['help'] === 'expert';
+        }
         if ($this->displayTransport === '') {
             return;
         }
@@ -3054,6 +3116,9 @@ final class CM_FIDO_Packet_Terminal_Session
         $saved = $this->userId > 0 && function_exists('get_user_meta')
             ? get_user_meta($this->userId, $key, true)
             : ($this->packetId > 0 ? get_option($key . '_' . $this->packetId, '') : '');
+        if (isset($preferences['display']) && $preferences['display'] !== 'auto') {
+            $saved = strtoupper($preferences['display']);
+        }
         if (in_array($saved, ['ASCII', 'CP437', 'UTF8'], true)) {
             $this->display = $saved;
         } elseif ($this->displayTransport === 'telnet') {
@@ -3528,6 +3593,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 : [['Packet BBS', 'BBS'], ['FidoNet mail', 'FIDO'], ['Chat', 'CHAT'], ['Node help', '?']]);
         if ($this->userId > 0 || $this->packetId > 0) {
             $this->menu[] = ['New Mail', 'NEWMAIL'];
+            $this->menu[] = ['Caller Settings', 'SETTINGS'];
         }
         if (($this->mail || $this->fido) && !$this->packet && !$this->bpqTerm && ($this->userId > 0 || $this->packetId > 0)) {
             $this->menu[] = ['Offline mail (QWK/REP)', 'QWK'];

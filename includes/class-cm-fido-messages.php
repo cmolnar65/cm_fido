@@ -1575,6 +1575,10 @@ final class CM_FIDO_Messages
     {
         $route = (string) get_query_var('cm_fido_route');
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Selects a page. The page verifies all form submissions.
+        if ($route === 'bbs-home' && isset($_GET['caller_settings'])) {
+            CM_FIDO_Caller_Settings::web();
+        }
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Selects a page. The page verifies all form submissions.
         if ($route === 'bbs-home' && isset($_GET['new_mail'])) {
             CM_FIDO_New_Mail::web();
         }
@@ -1780,6 +1784,9 @@ final class CM_FIDO_Messages
 
     private static function render_mail_scan_tiles(): void
     {
+        echo '<a class="cm-fido-bbs-card" href="' . esc_url(CM_FIDO_Caller_Settings::url()) . '">'
+            . '<span class="cm-fido-bbs-card-title">' . esc_html__('Caller Settings', 'cm-fido') . '</span>'
+            . '<span class="cm-fido-bbs-card-description">' . esc_html__('Manage your preferences and see your account access.', 'cm-fido') . '</span></a>';
         echo '<a class="cm-fido-bbs-card" href="' . esc_url(CM_FIDO_New_Mail::url()) . '">'
             . '<span class="cm-fido-bbs-card-icon" aria-hidden="true">✉</span><span class="cm-fido-bbs-card-title">'
             . esc_html__('New Mail', 'cm-fido') . '</span><span class="cm-fido-bbs-card-description">'

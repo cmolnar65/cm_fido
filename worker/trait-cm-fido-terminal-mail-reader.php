@@ -7,7 +7,7 @@ trait CM_FIDO_Terminal_Mail_Reader
     private ?array $reader = null;
     private float $readerEscapeAt = 0.0;
 
-    private function openReader(string $command, string $argument, bool $unread = false): bool
+    private function openReader(string $command, string $argument, ?bool $unread = null): bool
     {
         if (!$this->menuEnabled() || (!in_array($command, ['L', 'LP', 'R', 'RP'], true))
             || (($command === 'L' || $command === 'LP') && $argument !== '')
@@ -30,6 +30,10 @@ trait CM_FIDO_Terminal_Mail_Reader
             $kind = $area === '' ? 'personal' : 'bulletin';
         } else {
             return false;
+        }
+        $unread ??= ($this->callerPreferences()['reader'] ?? '') === 'unread';
+        if ($kind === 'personal' && $this->usesLocalCallerMailbox()) {
+            $unread = false;
         }
         $this->reader = [
             'kind' => $kind, 'area' => $area, 'rows' => [], 'index' => 0, 'more' => true,

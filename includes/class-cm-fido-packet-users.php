@@ -442,12 +442,16 @@ final class CM_FIDO_Packet_Users
             'NAME' => ['full_name', 128],
             'QTH' => ['city_state', 128],
             'ZIP' => ['postal_code', 20],
+            'HOMEBBS' => ['home_bbs', 128],
         ];
         [$column, $limit] = $fields[$field];
         if ($value === '') {
             return $field . ': ' . ($profile->$column ?: '(unset)');
         }
         $value = sanitize_text_field($value);
+        if ($field === 'HOMEBBS') {
+            $value = strtoupper($value);
+        }
         if ($value === '' || strlen($value) > $limit) {
             return "Enter a value of up to $limit bytes.";
         }

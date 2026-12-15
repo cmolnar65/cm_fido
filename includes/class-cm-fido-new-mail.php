@@ -5,9 +5,9 @@ defined('ABSPATH') || exit;
 /** Online unread area scan for the authenticated caller. */
 final class CM_FIDO_New_Mail
 {
-    public static function url(bool $all = false): string
+    public static function url(?bool $all = null): string
     {
-        return add_query_arg('new_mail', $all ? 'all' : 'subscribed', home_url('/cm-fido/'));
+        return add_query_arg('new_mail', $all === null ? 'default' : ($all ? 'all' : 'subscribed'), home_url('/cm-fido/'));
     }
 
     /** Return only areas with unread messages, keyed by stable conference number. */
@@ -103,8 +103,10 @@ final class CM_FIDO_New_Mail
             auth_redirect();
         }
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Selects a read-only view; catch-up verifies a scope-specific nonce.
-        $all = ($_GET['new_mail'] ?? '') === 'all';
+        $scope = $_GET['new_mail'] ?? '';
         $user = get_current_user_id();
+        $prefs = CM_FIDO_Caller_Settings::preferences($user);
+        $all = $scope === 'all' || ($scope === 'default' && ($prefs['newmail'] ?? '') === 'all');
         nocache_headers();
         if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             check_admin_referer('cm_fido_new_mail_' . (int) $all);
