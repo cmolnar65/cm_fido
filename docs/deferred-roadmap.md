@@ -75,3 +75,7 @@ The web catalog and direct YMODEM and ZMODEM downloads have been verified on the
 ## Terminal screen customization
 
 Node and Files support shared menu entries, custom ANSI artwork, native text banners, and independent reset. Broader custom branches, alternate menu trees by caller profile, and an in-browser character-cell editor remain open. Live verification of custom screens after deployment is pending.
+
+## JS8 radio port — proposed
+
+Start with a receive-only PHP worker using the JS8Call TCP API. Consider a headless JS8Net backend after the first interoperability test. See the [JS8 references and integration design](reference/js8.md).
