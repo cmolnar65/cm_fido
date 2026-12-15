@@ -1,0 +1,84 @@
+<?php
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    exit;
+}
+
+function cm_fido_js8_publish(string $path, array $data): void
+{
+    $json = json_encode($data, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR) . "\n";
+    if (file_put_contents($path . '.tmp', $json) !== strlen($json)
+        || !rename($path . '.tmp', $path)) { // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Publish the snapshot atomically.
+        throw new RuntimeException('Could not publish JS8 worker state.');
+    }
+}
+
+function cm_fido_js8_run(): void
+{
+    $root = getenv('WP_ROOT') ?: dirname(__DIR__, 4);
+    if (!is_file($root . '/wp-load.php')) {
+        throw new RuntimeException('Set WP_ROOT to the directory containing wp-load.php.');
+    }
+    $_SERVER['SERVER_NAME'] = $_SERVER['HTTP_HOST'] = getenv('WP_SERVER_NAME') ?: 'localhost';
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    $_SERVER['REQUEST_URI'] = '/';
+    $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+    $_SERVER['HTTPS'] = 'on';
+    require_once __DIR__ . '/wordpress-bootstrap-guard.php';
+    $finishBootstrap = cm_fido_guard_wordpress_bootstrap();
+    try {
+        require_once $root . '/wp-load.php';
+    } finally {
+        $finishBootstrap();
+    }
+    if (!class_exists('CM_FIDO_KISS_Port_Settings')) {
+        throw new RuntimeException('Activate Fido For WordPress before starting the JS8 worker.');
+    }
+    require_once __DIR__ . '/class-cm-fido-js8-port.php';
+    $state = CM_FIDO_KISS_Port_Settings::js8StateDirectory();
+    $lock = fopen($state . '/worker.lock', 'c'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Hold a local worker lock.
+    if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
+        throw new RuntimeException('Could not lock the JS8 worker state directory.');
+    }
+
+    $ports = [];
+    $system = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
+    foreach (CM_FIDO_KISS_Port_Settings::ports() as $number => $port) {
+        if (!empty($system['enable_packet_mail']) && !empty($port['enabled']) && ($port['driver'] ?? '') === 'js8') {
+            $ports[$number] = new CM_FIDO_JS8_Port($port);
+        }
+    }
+    $stop = false;
+    if (function_exists('pcntl_async_signals')) {
+        pcntl_async_signals(true);
+        $handler = static function () use (&$stop): void { $stop = true; };
+        pcntl_signal(SIGTERM, $handler);
+        pcntl_signal(SIGINT, $handler);
+    }
+    $nextStatus = 0;
+    do {
+        foreach ($ports as $port) {
+            $port->tick(microtime(true));
+        }
+        $now = microtime(true);
+        if ($now >= $nextStatus) {
+            foreach ($ports as $number => $port) {
+                cm_fido_js8_publish(CM_FIDO_KISS_Port_Status::monitorPath((int) $number, $state), $port->monitor());
+            }
+            cm_fido_js8_publish($state . '/status.json', ['updated_at' => gmdate('c'), 'running' => true,
+                'ports' => array_values(array_map(static fn(CM_FIDO_JS8_Port $port): array => $port->status(), $ports))]);
+            $nextStatus = $now + 1;
+        }
+        usleep(20000);
+    } while (!$stop && $ports !== []);
+    cm_fido_js8_publish($state . '/status.json', ['updated_at' => gmdate('c'), 'running' => false, 'ports' => []]);
+}
+
+try {
+    umask(0027);
+    cm_fido_js8_run();
+} catch (Throwable $error) {
+    fwrite(STDERR, 'JS8 worker: ' . $error->getMessage() . "\n"); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Write a CLI diagnostic.
+    exit(1);
+}

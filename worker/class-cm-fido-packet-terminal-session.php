@@ -1560,7 +1560,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('SYSOP - Show node maintenance commands');
                 }
                 $this->printLine('MHEARD port [callsign pattern] shows elapsed time. MHU port [callsign pattern] shows UTC.');
-                $this->printLine('MON port [port ...] shows AX.25 headers and VARA events. MON OFF stops monitoring.');
+                $this->printLine('MON port [port ...] shows AX.25 headers, VARA events, and JS8 activity. MON OFF stops monitoring.');
                 $this->printLine('UNPROTO port [destination[,digipeaters]] sends UI frames on an enabled KISS port.');
                 if (CM_FIDO_Packet_Chat::enabled()) {
                     $this->printLine('CHAT [topic] - Join packet chat');
@@ -1622,7 +1622,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     ? CM_FIDO_Packet_Terminal_Data::heard($command, $argument, [
                         1 => ['enabled' => !empty($this->station['mheard']), 'path' => (string) ($this->station['status_path'] ?? '')],
                         2 => ['enabled' => !empty($this->station['port2_mheard']), 'rows' => [CM_FIDO_Packet_Terminal_Activity::class, 'heardRows']],
-                    ] + array_map(static fn(array $port): ?array => ($port['driver'] ?? '') === 'vara' ? null
+                    ] + array_map(static fn(array $port): ?array => in_array($port['driver'] ?? 'kiss', ['vara', 'js8'], true) ? null
                         : ['enabled' => true, 'kiss_log' => true], CM_FIDO_KISS_Port_Settings::ports()))
                     : 'Sign in as an approved linked packet user.');
                 return;
@@ -1685,7 +1685,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 foreach (CM_FIDO_KISS_Port_Settings::ports() as $number => $port) {
                     $running = CM_FIDO_KISS_Port_Status::current($port, $status);
                     $vara = ($port['driver'] ?? '') === 'vara';
-                    $rows[$number] = sprintf('%d %s [%s%s]', $number, $port['id'] ?: ($vara ? 'VARA HF' : 'TCP KISS'),
+                    $rows[$number] = sprintf('%d %s [%s%s]', $number, $port['id'] ?: ($vara ? 'VARA HF' : (($port['driver'] ?? '') === 'js8' ? 'JS8' : 'TCP KISS')),
                         CM_FIDO_KISS_Port_Status::stateLabel($port, $running), !empty($port['listen_only']) ? ', Listen only' : '');
                     if ($vara && isset($running['session_state'])) {
                         $rows[$number] .= sprintf(' %d Hz %s%s%s', $running['vara_bandwidth'], $running['session_state'],
@@ -2832,7 +2832,7 @@ final class CM_FIDO_Packet_Terminal_Session
         $configured = CM_FIDO_KISS_Port_Settings::ports();
         foreach ($ports as $number) {
             $port = $configured[$number] ?? [];
-            if ($number !== 1 && (empty($port['enabled']) || !in_array($port['driver'] ?? 'kiss', ['kiss', 'agw', 'vara'], true))) {
+            if ($number !== 1 && (empty($port['enabled']) || !in_array($port['driver'] ?? 'kiss', ['kiss', 'agw', 'vara', 'js8'], true))) {
                 $this->printLine('Port ' . $number . ' does not support frame monitoring or is disabled.');
                 return;
             }
@@ -2928,6 +2928,13 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->traceCursors[$port] = ['generation' => $generation, 'sequence' => $latest];
         foreach ($snapshot['events'] as $event) {
             if ((int) $event['seq'] <= $after || strlen($this->output) >= 16384) {
+                continue;
+            }
+            if (isset($event['js8'])) {
+                if ($textMonitor && is_string($event['js8'])) {
+                    $this->printMonitorLine(sprintf('%s JS8 %d %s', gmdate('H:i:s', (int) $event['time']),
+                        $port, $event['js8']), $port);
+                }
                 continue;
             }
             if (isset($event['vara'])) {

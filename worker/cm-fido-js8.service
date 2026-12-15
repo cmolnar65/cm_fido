@@ -1,0 +1,24 @@
+[Unit]
+Description=Fido For WordPress JS8 receive worker
+After=network-online.target mariadb.service mysql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+UMask=0027
+StateDirectory=cm-fido-js8
+StateDirectoryMode=0750
+Environment=WP_ROOT=/var/www/wordpress
+Environment=WP_SERVER_NAME=example.com
+ExecStart=/usr/bin/php /var/www/wordpress/wp-content/plugins/cm-fido/worker/cm-fido-js8-worker.php
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1409,3 +1409,11 @@ The paths below are relative to the WordPress site's public URL. If the routes r
 | `/cm-fido/packet/personal/` | Private packet personal mail. Append `<id>/` to read a message or `compose/` to send with permission. |
 | `/cm-fido/packet/chat/` | Signed-in web chat with shared topics, online users, and direct messages. Requires Packet Chat to be enabled. |
 | `/cm-fido/packet/profile/` | Request or manage your packet callsign profile and see its approval status. |
+
+## Optional JS8Call receive port
+
+In **CM-FidoPacket → Packet Ports**, add a radio port and select **JS8 (JS8Call TCP)**. Choose an unused logical port number, enter the JS8Call hostname and TCP API port, then enable and save the card. For the initial station test use `cmolnar.duckdns.org` and TCP `2442`. JS8 is always **Listen only**. Fido subscribes by opening the TCP connection and sends no API commands. JS8Call's own transmitter settings are configured in JS8Call.
+
+Install `worker/cm-fido-js8.service` as a systemd unit. Set its `WP_ROOT`, `WP_SERVER_NAME`, `ExecStart`, and service account to match your deployment and the terminal worker's access to shared state. Reload systemd and start the JS8 worker. Restart the Telnet worker after deploying the new terminal code. If converting a previously active radio card, restart its previous worker to release that configuration.
+
+Sign in to the terminal with an approved linked Packet profile. At the node prompt, enter `MON <port>` before the next decode. A fresh JS8Call `RX.ACTIVITY` event appears as `HH:MM:SS JS8 <port> RX.ACTIVITY ...` in UTC. The port card reports TCP connection and last decode separately. The worker publishes snapshots in `/var/lib/cm-fido-js8`. Use a private network path to the JS8Call API.

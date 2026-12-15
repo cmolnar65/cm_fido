@@ -35,7 +35,12 @@ final class CM_FIDO_KISS_Port_Settings
 
     public static function liveStatus(): array
     {
-        return self::readStatus(self::varaStateDirectory()) + self::readStatus(self::stateDirectory());
+        return self::readStatus(self::js8StateDirectory()) + self::readStatus(self::varaStateDirectory()) + self::readStatus(self::stateDirectory());
+    }
+
+    public static function js8StateDirectory(): string
+    {
+        return defined('CM_FIDO_JS8_STATE_DIR') ? (string) CM_FIDO_JS8_STATE_DIR : '/var/lib/cm-fido-js8';
     }
 
     public static function varaStateDirectory(): string
@@ -114,10 +119,18 @@ final class CM_FIDO_KISS_Port_Settings
     private static function sanitize(array $input)
     {
         $driver = $input['driver'] ?? 'kiss';
-        if (!in_array($driver, ['kiss', 'agw', 'vara'], true)) {
+        if (!in_array($driver, ['kiss', 'agw', 'vara', 'js8'], true)) {
             return new WP_Error('bad_driver', __('Select a supported radio port driver.', 'cm-fido'));
         }
-        $port = ['mheard' => (int) ($driver !== 'vara'), 'driver' => $driver];
+        $port = ['mheard' => (int) in_array($driver, ['kiss', 'agw'], true), 'driver' => $driver];
+        if ($driver === 'js8') {
+            $input = array_intersect_key($input, array_flip(['enabled', 'host', 'id', 'portnum', 'js8_tcpport']));
+            $input['tcpport'] = $input['js8_tcpport'] ?? '2242';
+            $input['listen_only'] = '1';
+            $input['digiflag'] = '0';
+            $input += array_map(static fn(array $field): string => (string) $field[3],
+                array_diff_key(self::numberFields(), array_flip(['portnum', 'tcpport'])));
+        }
         if ($driver === 'vara') {
             $input['tcpport'] = $input['vara_tcpport'] ?? $input['tcpport'] ?? '8300';
             $input = array_replace($input, array_map(
@@ -290,6 +303,8 @@ final class CM_FIDO_KISS_Port_Settings
         $ports = self::ports();
         ?>
         <style>
+            #cm-fido-kiss-ports form:not(:has(.cm-fido-radio-driver option[value="js8"]:checked)) .cm-fido-js8-settings,
+            #cm-fido-kiss-ports form:has(.cm-fido-radio-driver option[value="js8"]:checked) :is(.cm-fido-ax25-settings, .cm-fido-agw-help, .cm-fido-listen-setting),
             #cm-fido-kiss-ports form:not(:has(.cm-fido-radio-driver option[value="vara"]:checked)) .cm-fido-vara-settings,
             #cm-fido-kiss-ports form:has(.cm-fido-radio-driver option[value="vara"]:checked) .cm-fido-ax25-settings,
             #cm-fido-kiss-ports form:has(.cm-fido-radio-driver option[value="vara"]:checked) .cm-fido-agw-help,
@@ -308,7 +323,7 @@ final class CM_FIDO_KISS_Port_Settings
             <?php if (is_array($beacon_notice)): ?>
                 <div class="notice inline <?php echo !empty($beacon_notice['error']) ? 'notice-error' : 'notice-success'; ?>"><p><?php echo esc_html($beacon_notice['message']); ?></p></div>
             <?php endif; ?>
-            <p><?php esc_html_e('Configure each KISS, BPQtoAGW, or VARA HF port as a logical Port 3 or higher. Each worker loads its cards at startup.', 'cm-fido'); ?></p>
+            <p><?php esc_html_e('Configure each KISS, BPQtoAGW, VARA HF, or JS8 port as a logical Port 3 or higher. Each worker loads its cards at startup.', 'cm-fido'); ?></p>
             <?php
             $status = self::liveStatus();
             foreach ($ports as $port) {
@@ -334,6 +349,7 @@ final class CM_FIDO_KISS_Port_Settings
         $driver = $port['driver'] ?? 'kiss';
         $driverName = match ($driver) {
             'vara' => __('VARA HF', 'cm-fido'),
+            'js8' => __('JS8 (JS8Call TCP)', 'cm-fido'),
             'agw' => __('BPQtoAGW', 'cm-fido'),
             default => __('TCP KISS', 'cm-fido'),
         };
@@ -351,7 +367,7 @@ final class CM_FIDO_KISS_Port_Settings
                 <?php wp_nonce_field(self::ACTION); ?>
                 <p><label><input type="checkbox" name="kiss_port[enabled]" value="1" <?php checked(!empty($port['enabled'])); ?>> <?php esc_html_e('Enable this radio port', 'cm-fido'); ?></label></p>
 
-                <p><label><input type="checkbox" name="kiss_port[listen_only]" value="1" <?php checked(!empty($port['listen_only'])); ?>> <?php esc_html_e('Listen only', 'cm-fido'); ?></label></p>
+                <p class="cm-fido-listen-setting"><label><input type="checkbox" name="kiss_port[listen_only]" value="1" <?php checked(!empty($port['listen_only'])); ?>> <?php esc_html_e('Listen only', 'cm-fido'); ?></label></p>
                 <p class="description cm-fido-ax25-settings"><?php esc_html_e('Receive and log AX.25 traffic while suppressing outbound radio frames and modem commands on this channel.', 'cm-fido'); ?></p>
 
                 <h3><?php esc_html_e('Connection', 'cm-fido'); ?></h3>
@@ -359,6 +375,7 @@ final class CM_FIDO_KISS_Port_Settings
                     <select class="cm-fido-radio-driver" id="<?php echo esc_attr($prefix . 'driver'); ?>" name="kiss_port[driver]">
                         <option value="kiss" <?php selected($driver, 'kiss'); ?>><?php esc_html_e('KISS', 'cm-fido'); ?></option>
                         <option value="agw" <?php selected($driver, 'agw'); ?>><?php esc_html_e('BPQtoAGW (AGWPE TCP)', 'cm-fido'); ?></option>
+                        <option value="js8" <?php selected($driver, 'js8'); ?>><?php esc_html_e('JS8 (JS8Call TCP)', 'cm-fido'); ?></option>
                         <option value="vara" <?php selected($driver, 'vara'); ?>><?php esc_html_e('VARA HF', 'cm-fido'); ?></option>
                     </select></p>
                 <p class="description cm-fido-agw-help"><?php esc_html_e('Enter the AGWPE TCP listener and configure modem timing on the AGWPE server.', 'cm-fido'); ?></p>
@@ -367,7 +384,11 @@ final class CM_FIDO_KISS_Port_Settings
                     <input type="text" class="regular-text" id="<?php echo esc_attr($prefix . 'id'); ?>" name="kiss_port[id]" value="<?php echo esc_attr($port['id'] ?? ''); ?>" maxlength="80"></p>
                 <p><label for="<?php echo esc_attr($prefix . 'host'); ?>"><?php esc_html_e('Modem hostname or IP address', 'cm-fido'); ?></label>
                     <input type="text" class="regular-text" id="<?php echo esc_attr($prefix . 'host'); ?>" name="kiss_port[host]" value="<?php echo esc_attr($port['host'] ?? ''); ?>" maxlength="253" required></p>
-                <div class="cm-fido-ax25-settings"><?php self::renderNumber($prefix, 'tcpport', $driver === 'vara' ? [] : $port); ?></div>
+                <div class="cm-fido-ax25-settings"><?php self::renderNumber($prefix, 'tcpport', in_array($driver, ['vara', 'js8'], true) ? [] : $port); ?></div>
+                <div class="cm-fido-js8-settings">
+                    <p><label><?php esc_html_e('JS8Call TCP API port', 'cm-fido'); ?> <input type="number" min="1" max="65535" name="kiss_port[js8_tcpport]" value="<?php echo esc_attr((string) ($driver === 'js8' ? $port['tcpport'] : 2242)); ?>"></label></p>
+                    <p><?php esc_html_e('Listen only is always enabled for JS8. Use MON with this logical port number to see live RX.ACTIVITY.', 'cm-fido'); ?></p>
+                </div>
                 <div class="cm-fido-vara-settings">
                     <p><label><?php esc_html_e('Command TCP port', 'cm-fido'); ?> <input type="number" min="1" max="65534" name="kiss_port[vara_tcpport]" value="<?php echo esc_attr((string) ($driver === 'vara' ? $port['tcpport'] : 8300)); ?>"></label></p>
                     <p><?php esc_html_e('For VARA HF, set the command port (normally 8300). The data port is the next TCP port. Listen only disables RF sessions.', 'cm-fido'); ?></p>
@@ -429,7 +450,7 @@ final class CM_FIDO_KISS_Port_Settings
                     <?php endif; ?>
                 </p>
             </form>
-            <?php if (!$new && $driver !== 'vara'):
+            <?php if (!$new && in_array($driver, ['kiss', 'agw'], true)):
                 $choices = CM_FIDO_RF_Beacon::choices($port, $status); ?>
                 <form class="inside" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                     <input type="hidden" name="action" value="cm_fido_rf_beacon">
@@ -472,6 +493,9 @@ final class CM_FIDO_KISS_Port_Settings
             : ($states[$status['connection_state'] ?? ''] ?? __('No recent worker status', 'cm-fido'));
         ?>
         <p><strong><?php esc_html_e('Connection status', 'cm-fido'); ?></strong> <?php echo esc_html($state); ?></p>
+        <?php if (($port['driver'] ?? '') === 'js8' && !empty($status['last_decode'])): ?>
+            <p><strong><?php esc_html_e('Last decode (UTC)', 'cm-fido'); ?></strong> <?php echo esc_html($status['last_decode']); ?></p>
+        <?php endif; ?>
         <?php if (($port['driver'] ?? '') === 'vara' && isset($status['session_state'])): ?>
             <p><?php echo esc_html(sprintf(
                 /* translators: 1: session state. 2: peer callsign. 3: bandwidth in Hz. */
