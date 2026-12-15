@@ -25,7 +25,7 @@
         const title = document.createElement('strong');
         title.textContent = row.cells[0].textContent + ' — ' + row.cells[1].textContent;
         popup.append(title);
-        for (const text of [row.dataset.lastHeard, row.dataset.frequency]) {
+        for (const text of [row.dataset.lastHeard, row.dataset.frequency, row.dataset.snr]) {
             const detail = document.createElement('div');
             detail.textContent = text;
             popup.append(detail);

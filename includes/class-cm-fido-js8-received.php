@@ -166,8 +166,13 @@ final class CM_FIDO_JS8_Received
             $lastHeard = sprintf(__('Last Heard: %s UTC', 'cm-fido'), $heard);
             /* translators: %s is the received frequency in MHz or an unavailable label. */
             $frequencyLabel = sprintf(__('Frequency: %s', 'cm-fido'), $frequencyDisplay);
+            $snr = $spot['snr'] ?? null;
+            $snrDisplay = is_int($snr) ? number_format_i18n($snr) . ' dB' : __('Unavailable', 'cm-fido');
+            /* translators: %s is the signal-to-noise ratio in dB or an unavailable label. */
+            $snrLabel = sprintf(__('SNR: %s', 'cm-fido'), $snrDisplay);
             echo '<tr data-lat="' . esc_attr((string) $spot['center'][0]) . '" data-lon="' . esc_attr((string) $spot['center'][1])
-                . '" data-last-heard="' . esc_attr($lastHeard) . '" data-frequency="' . esc_attr($frequencyLabel) . '">';
+                . '" data-last-heard="' . esc_attr($lastHeard) . '" data-frequency="' . esc_attr($frequencyLabel)
+                . '" data-snr="' . esc_attr($snrLabel) . '">';
             foreach ([$spot['call'], $spot['grid'], $spot['to'] ?: '—', $spot['port'], $spot['snr'] ?? '—',
                 $heard] as $value) {
                 echo '<td>' . esc_html((string) $value) . '</td>';
