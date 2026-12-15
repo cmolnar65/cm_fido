@@ -15,7 +15,7 @@
         const label = document.createElement('span');
         label.textContent = container.dataset.localLabel;
         const station = L.circleMarker(position, { radius: 8, color: '#763b04', fillColor: '#f4a340', fillOpacity: 1 })
-            .bindTooltip(label, { permanent: true, direction: 'top', offset: [0, -8] })
+            .bindPopup(label)
             .addTo(map);
         markers.push(station);
     }
