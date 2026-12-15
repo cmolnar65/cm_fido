@@ -1,7 +1,7 @@
 (() => {
     const container = document.getElementById('cm-fido-js8-map');
-    const rows = document.querySelectorAll('#cm-fido-js8-stations tbody tr');
-    if (!container || !window.L) return;
+    const results = document.getElementById('cm-fido-js8-results');
+    if (!container || !results || !window.L) return;
 
     const map = L.map(container);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -19,22 +19,61 @@
             .addTo(map);
         markers.push(station);
     }
-    for (const row of rows) {
-        const position = [Number(row.dataset.lat), Number(row.dataset.lon)];
-        const popup = document.createElement('div');
-        const title = document.createElement('strong');
-        title.textContent = row.cells[0].textContent + ' — ' + row.cells[1].textContent;
-        popup.append(title);
-        for (const text of [row.dataset.lastHeard, row.dataset.frequency, row.dataset.snr]) {
-            const detail = document.createElement('div');
-            detail.textContent = text;
-            popup.append(detail);
+    function updateStations() {
+        const heard = new Set();
+        for (const row of results.querySelectorAll('tbody tr')) {
+            const position = [Number(row.dataset.lat), Number(row.dataset.lon)];
+            const popup = document.createElement('div');
+            const title = document.createElement('strong');
+            title.textContent = row.cells[0].textContent + ' — ' + row.cells[1].textContent;
+            popup.append(title);
+            for (const text of [row.dataset.lastHeard, row.dataset.frequency, row.dataset.snr]) {
+                const detail = document.createElement('div');
+                detail.textContent = text;
+                popup.append(detail);
+            }
+            const call = row.cells[0].textContent;
+            heard.add(call);
+            const marker = received.get(call);
+            if (marker) {
+                marker.setLatLng(position).setPopupContent(popup);
+            } else {
+                received.set(call, L.marker(position).bindPopup(popup).addTo(map));
+            }
         }
-        markers.push(L.marker(position).bindPopup(popup).addTo(map));
+        for (const [call, marker] of received) {
+            if (!heard.has(call)) {
+                marker.remove();
+                received.delete(call);
+            }
+        }
     }
+
+    const received = new Map();
+    updateStations();
+    markers.push(...received.values());
     if (markers.length === 0) {
         map.setView([0, 0], 2);
     } else {
         map.fitBounds(L.featureGroup(markers).getBounds(), { padding: [24, 24], maxZoom: 9 });
     }
+
+    async function refresh() {
+        try {
+            const response = await fetch(window.location.href, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+            if (response.ok && !response.redirected) {
+                const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+                const next = page.getElementById(results.id);
+                if (next && next.innerHTML !== results.innerHTML) {
+                    results.replaceChildren(...next.childNodes);
+                    updateStations();
+                }
+            }
+        } catch {
+            // Keep the current display through a temporary network failure.
+        } finally {
+            window.setTimeout(refresh, 30000);
+        }
+    }
+    window.setTimeout(refresh, 30000);
 })();

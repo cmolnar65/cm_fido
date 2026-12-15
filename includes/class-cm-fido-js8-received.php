@@ -146,9 +146,9 @@ final class CM_FIDO_JS8_Received
             echo ' data-local-lat="' . esc_attr((string) $local[0]) . '" data-local-lon="'
                 . esc_attr((string) $local[1]) . '" data-local-label="' . esc_attr($label) . '"';
         }
-        echo '></div>';
+        echo '></div><div id="cm-fido-js8-results">';
         if ($stations === []) {
-            echo '<p>' . esc_html__('No JS8 stations with a reported grid have been received yet.', 'cm-fido') . '</p></div></main>';
+            echo '<p>' . esc_html__('No JS8 stations with a reported grid have been received yet.', 'cm-fido') . '</p></div></div></main>';
             return;
         }
         echo '<table id="cm-fido-js8-stations"><thead><tr>';
@@ -179,6 +179,6 @@ final class CM_FIDO_JS8_Received
             }
             echo '</tr>';
         }
-        echo '</tbody></table></div></main>';
+        echo '</tbody></table></div></div></main>';
     }
 }
