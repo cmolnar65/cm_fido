@@ -651,8 +651,92 @@ function cm_fido_binkp_parse_file_offer(string $argument): array
     ];
 }
 
+/** Resolve an explicitly enabled file feed from the authenticated configured peer. */
+function cm_fido_binkp_file_feed(array $system, array $event, array $peer, bool $authenticated): array
+{
+    if (!$authenticated || empty($peer['enabled']) || empty($peer['binkp_password']) || empty($peer['address'])
+        || !class_exists('CM_FIDO_Files') || !class_exists('CM_FIDO_TIC') || !CM_FIDO_Files::enabled()) {
+        return [];
+    }
+    $matches = [];
+    foreach ($event['remote_akas'] as $aka) {
+        $address = cm_fido_binkp_canonical_address($aka);
+        if (isset($system['peers'][$address])) {
+            $matches[$address] = true;
+        }
+    }
+    // A session that claims more than one configured link may still exchange mail.
+    if (count($matches) !== 1 || !isset($matches[$peer['address']])) {
+        return [];
+    }
+    $feed = CM_FIDO_Files::tic_feed($peer['address']);
+    if (empty($feed['enabled']) || empty($feed['areas'])) {
+        return [];
+    }
+    $address = $peer['address'];
+    return $feed + [
+        'link' => 'binkp-' . substr(hash('sha256', $address), 0, 24),
+        'peer' => $address,
+        'from' => [$address],
+        'to' => $system['akas'],
+        'domain' => substr(strrchr($address, '@'), 1),
+    ];
+}
+
+function cm_fido_binkp_file_echo_kind(string $name, string $extension, bool $bundle, array $feed): string
+{
+    if (!$feed || $extension === 'pkt' || ($bundle && $extension !== 'zip')) {
+        return '';
+    }
+    if ($extension === 'tic') {
+        return 'tic';
+    }
+    if ($extension !== 'zip') {
+        return 'payload';
+    }
+    foreach ($feed['zip_prefixes'] as $prefix) {
+        if (str_starts_with(strtolower($name), $prefix)) {
+            return 'payload';
+        }
+    }
+    return '';
+}
+
+function cm_fido_binkp_stage_file_echo($stream, array $offer, string $path, array $feed, string $kind): array
+{
+    $reply = $offer['name'] . ' ' . $offer['size'] . ' ' . $offer['mtime'];
+    $record = [
+        'remote_filename' => $offer['name'],
+        'size' => $offer['size'],
+        'kind' => 'file_echo_' . $kind,
+        'remote_mtime' => $offer['mtime'],
+    ];
+    $receipt_written = false;
+    try {
+        $receipt = CM_FIDO_TIC::stage($feed, $offer['name'], $path, static function () use ($stream, $reply, &$receipt_written): void {
+            $receipt_written = true;
+            cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_GOT, $reply);
+        });
+        return $record + [
+            'status' => 'staged_file_echo',
+            'receipt_id' => $receipt['id'],
+            'file_echo_status' => $receipt['status'],
+            'duplicate_offer' => $receipt['duplicate_offer'],
+            'processing_error' => $receipt['processing_error'] ?? '',
+        ];
+    } catch (Throwable $error) {
+        if ($receipt_written) {
+            throw $error;
+        }
+        cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_SKIP, $reply);
+        return $record + ['status' => 'skipped', 'reason' => 'Private file echo staging unavailable or full.'];
+    } finally {
+        @unlink($path);
+    }
+}
+
 /** Stage a complete transfer before acknowledging receipt and processing its contents. */
-function cm_fido_binkp_receive_file($stream, array $offer, bool $bundle, array $system, array &$event, array $peer, bool $authenticated, int &$session_bytes, int &$expanded_bytes): array
+function cm_fido_binkp_receive_file($stream, array $offer, bool $bundle, array $system, array &$event, array $peer, bool $authenticated, int &$session_bytes, int &$expanded_bytes, array $feed = [], string $file_echo_kind = ''): array
 {
     $receive_directory = $system['receive_directory'];
     $id = gmdate('YmdHis') . '-' . bin2hex(random_bytes(8));
@@ -666,7 +750,7 @@ function cm_fido_binkp_receive_file($stream, array $offer, bool $bundle, array $
     }
     flock($handle, LOCK_EX);
     // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Preserve native protocol streams and private local packet staging.
-    @chmod($temporary_path, 0640);
+    @chmod($temporary_path, $file_echo_kind === '' ? 0640 : 0600);
     $received = 0;
     try {
         while ($received < $offer['size']) {
@@ -702,6 +786,10 @@ function cm_fido_binkp_receive_file($stream, array $offer, bool $bundle, array $
         // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Preserve native protocol streams and private local packet staging.
         fclose($handle);
         $handle = null;
+        if ($file_echo_kind !== '') {
+            $session_bytes += $received;
+            return cm_fido_binkp_stage_file_echo($stream, $offer, $temporary_path, $feed, $file_echo_kind);
+        }
         // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Preserve native protocol streams and private local packet staging.
         if (!@rename($temporary_path, $final_path)) {
             cm_fido_binkp_fail('Could not finalize the staged packet file.');
@@ -1097,6 +1185,7 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
     $skipped_bytes = 0;
     $skipped_remaining = 0;
     $event['file_exchange'] = true;
+    $feed = cm_fido_binkp_file_feed($system, $event, $peer, $authenticated);
     $outbound = cm_fido_binkp_claim_outbound_packets($event['remote_akas'], $system, $peer, $authenticated);
     $outbound_by_name = [];
     try {
@@ -1131,14 +1220,17 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
             $offer = cm_fido_binkp_parse_file_offer($argument);
             $extension = strtolower(pathinfo($offer['name'], PATHINFO_EXTENSION));
             $bundle = $extension === 'zip' || preg_match('/^(?:mo|tu|we|th|fr|sa|su)[a-z0-9]$/D', $extension) === 1;
+            $file_echo_kind = cm_fido_binkp_file_echo_kind($offer['name'], $extension, $bundle, $feed);
             $reason = '';
-            if ($bundle && (!$authenticated || !class_exists('ZipArchive'))) {
+            if ($file_echo_kind !== '' && ($offer['size'] < 1 || $offer['size'] > ($file_echo_kind === 'tic' ? 65536 : CM_FIDO_BINKP_MAX_INBOUND_FILE))) {
+                $reason = 'File echo object is empty or over its receive limit.';
+            } elseif ($file_echo_kind === '' && $bundle && (!$authenticated || !class_exists('ZipArchive'))) {
                 $reason = 'ZIP bundles require an authenticated session and the PHP zip extension.';
-            } elseif (!$bundle && $extension !== 'pkt') {
+            } elseif ($file_echo_kind === '' && !$bundle && $extension !== 'pkt') {
                 $reason = 'Only .pkt files and ZIP echomail bundles are accepted.';
             } elseif ($offer['offset'] !== 0) {
                 $reason = 'Resumed or partial packet transfers are not supported.';
-            } elseif ($offer['size'] < 60 || $offer['size'] > CM_FIDO_BINKP_MAX_INBOUND_FILE) {
+            } elseif ($file_echo_kind === '' && ($offer['size'] < 60 || $offer['size'] > CM_FIDO_BINKP_MAX_INBOUND_FILE)) {
                 $reason = 'Packet file is empty, too short, or over the 10 MiB per-file limit.';
             } elseif (count($files) >= $system['session_files']) {
                 $reason = sprintf('The %d-file per-session limit has been reached.', $system['session_files']);
@@ -1154,7 +1246,7 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
                     'size' => $offer['size'],
                     'status' => 'skipped',
                     'reason' => $reason,
-                ];
+                ] + ($file_echo_kind !== '' ? ['kind' => 'file_echo_' . $file_echo_kind] : []);
                 continue;
             }
             $files[] = cm_fido_binkp_receive_file(
@@ -1166,7 +1258,9 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
                 $peer,
                 $authenticated,
                 $session_bytes,
-                $expanded_bytes
+                $expanded_bytes,
+                $feed,
+                $file_echo_kind
             );
             continue;
         }
@@ -1499,7 +1593,8 @@ function cm_fido_binkp_poll_nodelist_node(string $address, bool $scheduled = fal
             'remote_akas' => $event['remote_akas'],
             'authentication' => $event['authentication'],
             'result' => $event['result'],
-            'received_packet_count' => count($event['received_files']),
+            'received_packet_count' => count(array_filter($event['received_files'], static fn(array $file): bool => !isset($file['kind']))),
+            'received_file_echo_count' => count(array_filter($event['received_files'], static fn(array $file): bool => ($file['status'] ?? '') === 'staged_file_echo')),
             'netmail_sent_count' => $sent_netmail_count,
             'netmail_recipient_addresses' => $sent_recipients,
         ]);
@@ -1666,6 +1761,7 @@ function cm_fido_binkp_syslog_event(array $event, bool $enabled): void
         'remote_sys' => (string) ($event['remote_info']['SYS'] ?? ''),
         'authentication' => (string) ($event['authentication'] ?? 'unknown'),
         'received_file_count' => count($event['received_files'] ?? []),
+        'received_file_echo_count' => count(array_filter($event['received_files'] ?? [], static fn(array $file): bool => ($file['status'] ?? '') === 'staged_file_echo')),
         'staged_file_count' => count(array_filter($event['received_files'] ?? [], static function ($file): bool {
             return is_array($file) && isset($file['stored_filename']) && empty($file['packet_deleted']);
         })),
@@ -1803,7 +1899,7 @@ function cm_fido_binkp_handle_client($client, array $system, array $options): vo
                 $event['identity_verified'] = $authenticated;
                 $event['result'] = $authenticated ? 'receive_batch_complete_authenticated' : 'receive_batch_complete_unsecured';
                 $event['reason'] = $authenticated
-                    ? 'Authenticated BinkP session completed; validated netmail was imported and packet files remain staged.'
+                    ? 'Authenticated BinkP session completed. See per-file delivery and processing results.'
                     : 'Unauthenticated BinkP session completed; eligible private netmail was imported as unverified.';
                 $event['received_files'] = cm_fido_binkp_receive_files($client, $event, $system, $options, $peer, $authenticated);
                 return;

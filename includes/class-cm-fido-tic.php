@@ -10,6 +10,8 @@ final class CM_FIDO_TIC
     private const RETENTION = 604800;
     private const MAX_RECORDS = 250;
     private const MAX_BYTES = 104857600;
+    private const MAX_LINK_RECORDS = 125;
+    private const MAX_LINK_BYTES = 52428800;
 
     public static function cli(array $args, array $options): void
     {
@@ -40,13 +42,19 @@ final class CM_FIDO_TIC
         WP_CLI::log($result['status'] . ($result['duplicate_offer'] ? ' (repeat offer)' : ''));
     }
 
-    private static function address(string $value): string
+    private static function address(string $value, string $domain = ''): string
     {
-        if (!preg_match('/^(\d{1,5}):(\d{1,5})\/(\d{1,5})(?:\.(\d{1,5}))?(?:@([a-z0-9_-]{1,32}))?$/iD', $value, $m)) {
+        if (!preg_match('/^(\d{1,5}):(\d{1,5})\/(\d{1,5})(?:\.(\d{1,5}))?(?:@([a-z0-9._-]{1,64}))?$/iD', $value, $m)) {
             throw new InvalidArgumentException('Invalid FTN address.');
         }
+        foreach ([1, 2, 3, 4] as $index) {
+            if ((int) ($m[$index] ?? 0) > 65535) {
+                throw new InvalidArgumentException('Invalid FTN address.');
+            }
+        }
         $address = (int) $m[1] . ':' . (int) $m[2] . '/' . (int) $m[3] . '.' . (int) ($m[4] ?? 0);
-        return empty($m[5]) ? $address : $address . '@' . strtolower($m[5]);
+        $domain = strtolower($m[5] ?? $domain);
+        return $domain === '' ? $address : $address . '@' . $domain;
     }
 
     private static function filename(string $value): string
@@ -98,11 +106,13 @@ final class CM_FIDO_TIC
         if (!preg_match('/^[A-Z0-9][A-Z0-9._-]{0,79}$/D', $tag)) {
             throw new InvalidArgumentException('Invalid file echo tag.');
         }
-        $from = self::address($fields['from']);
-        if (!in_array($from, array_map([self::class, 'address'], $policy['from']), true)) {
+        $domain = (string) ($policy['domain'] ?? '');
+        $link_address = static fn(string $aka): string => self::address($aka, $domain);
+        $from = $link_address($fields['from']);
+        if (!in_array($from, array_map($link_address, $policy['from']), true)) {
             throw new InvalidArgumentException('TIC From is outside the authenticated link.');
         }
-        if (isset($fields['to']) && !in_array(self::address($fields['to']), array_map([self::class, 'address'], $policy['to']), true)) {
+        if (isset($fields['to']) && !in_array($link_address($fields['to']), array_map($link_address, $policy['to']), true)) {
             throw new InvalidArgumentException('TIC To is outside the local link.');
         }
         $password = (string) ($policy['password'] ?? '');
@@ -141,7 +151,7 @@ final class CM_FIDO_TIC
     }
 
     /** Admit one complete local object. Call only for a trusted, authorized feed. */
-    public static function stage(array $policy, string $wire_name, string $source): array
+    public static function stage(array $policy, string $wire_name, string $source, ?callable $acknowledge = null): array
     {
         $link = (string) ($policy['link'] ?? '');
         if (!preg_match('/^[a-z0-9][a-z0-9_-]{0,63}$/D', $link) || empty($policy['from']) || !isset($policy['to'], $policy['areas'])) {
@@ -157,7 +167,11 @@ final class CM_FIDO_TIC
         if ($root === null) {
             throw new RuntimeException('Private file storage is unavailable.');
         }
-        $lock = fopen($root . '/inbox.lock', 'c');
+        $lock_path = $root . '/inbox.lock';
+        $lock = @fopen($lock_path, 'c');
+        if ($lock && self::shared($root)) {
+            @chmod($lock_path, 0660);
+        }
         if (!$lock || !flock($lock, LOCK_EX)) {
             if ($lock) {
                 fclose($lock);
@@ -168,7 +182,8 @@ final class CM_FIDO_TIC
             $records = self::records($root);
             self::expire($root, $records);
             $entry = ['link' => $link, 'wire' => $wire, 'type' => $is_tic ? 'tic' : 'payload',
-                'status' => $is_tic ? 'waiting_payload' : 'waiting_tic', 'time' => time()];
+                'status' => $is_tic ? 'waiting_payload' : 'waiting_tic', 'time' => time(),
+                'peer' => (string) ($policy['peer'] ?? '')];
             if ($is_tic) {
                 $text = file_get_contents($source, false, null, 0, self::MAX_TIC + 1);
                 try {
@@ -195,11 +210,14 @@ final class CM_FIDO_TIC
             $id = hash('sha256', json_encode($identity, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR));
             $duplicate = isset($records[$id]) && $records[$id]['status'] !== 'expired';
             if (!$duplicate) {
-                if (!isset($records[$id]) && count($records) >= self::MAX_RECORDS) {
+                $link_records = array_filter($records, static fn(array $record): bool => $record['link'] === $link);
+                if (!isset($records[$id])
+                    && (count($records) >= self::MAX_RECORDS || count($link_records) >= self::MAX_LINK_RECORDS)) {
                     throw new RuntimeException('TIC inbox receipt limit reached.');
                 }
                 if (!$is_tic) {
-                    if (array_sum(array_column($records, 'bytes')) + $size > self::MAX_BYTES) {
+                    if (array_sum(array_column($records, 'bytes')) + $size > self::MAX_BYTES
+                        || array_sum(array_column($link_records, 'bytes')) + $size > self::MAX_LINK_BYTES) {
                         throw new RuntimeException('TIC inbox byte limit reached.');
                     }
                     $blob = $root . '/' . $id . '.blob';
@@ -208,7 +226,18 @@ final class CM_FIDO_TIC
                 self::save($root, $id, $entry);
                 $records[$id] = $entry;
             }
-            self::pair($root, $records, $link);
+            if ($acknowledge !== null) {
+                $acknowledge();
+            }
+            try {
+                self::pair($root, $records, $link);
+            } catch (Throwable $error) {
+                if ($acknowledge === null) {
+                    throw $error;
+                }
+                return ['id' => $id, 'duplicate_offer' => $duplicate,
+                    'processing_error' => 'Pairing could not finish. Staged objects are available for retry.'] + $records[$id];
+            }
             return ['id' => $id, 'duplicate_offer' => $duplicate] + $records[$id];
         } finally {
             fclose($lock);
@@ -221,7 +250,7 @@ final class CM_FIDO_TIC
         $input = fopen($source, 'rb');
         $output = fopen($temporary, 'wb');
         try {
-            if (!$input || !$output || !chmod($temporary, 0600)
+            if (!$input || !$output || !chmod($temporary, self::shared(dirname($blob)) ? 0640 : 0600)
                 || stream_copy_to_stream($input, $output, $bytes + 1) !== $bytes || !fflush($output)
                 || hash_file('sha256', $temporary) !== $sha || !rename($temporary, $blob)) {
                 throw new RuntimeException('Could not persist a complete payload.');
@@ -279,6 +308,11 @@ final class CM_FIDO_TIC
         }
     }
 
+    private static function shared(string $directory): bool
+    {
+        return ((fileperms($directory) ?: 0) & 02000) !== 0;
+    }
+
     private static function root(bool $create = true): ?string
     {
         $storage = CM_FIDO_Files::tic_storage();
@@ -289,8 +323,12 @@ final class CM_FIDO_TIC
         if (is_link($root)) {
             return null;
         }
-        if (!is_dir($root) && (!$create || (!@mkdir($root, 0700) && !is_dir($root)))) {
-            return null;
+        if (!is_dir($root)) {
+            $mode = self::shared($storage) ? 02770 : 0700;
+            if (!$create || (!@mkdir($root, $mode) && !is_dir($root))) {
+                return null;
+            }
+            @chmod($root, $mode);
         }
         return $root;
     }
@@ -313,7 +351,7 @@ final class CM_FIDO_TIC
         $path = $root . '/' . $id . '.json';
         $temp = $path . '.part';
         $json = json_encode($record, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
-        if (file_put_contents($temp, $json) !== strlen($json) || !chmod($temp, 0600) || !rename($temp, $path)) {
+        if (file_put_contents($temp, $json) !== strlen($json) || !chmod($temp, self::shared($root) ? 0640 : 0600) || !rename($temp, $path)) {
             throw new RuntimeException('Could not persist the TIC receipt.');
         }
     }

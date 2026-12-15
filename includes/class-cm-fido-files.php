@@ -9,6 +9,7 @@ final class CM_FIDO_Files
 {
     private const PAGE = 'cm-fido-files';
     private const OPTION = 'cm_fido_files_settings';
+    private const FEEDS_OPTION = 'cm_fido_file_echo_feeds';
     private static string $admin_notice = '';
 
     public static function init(): void
@@ -162,6 +163,8 @@ final class CM_FIDO_Files
                 'max_mib' => max(1, min(100, absint(self::field($_POST, 'max_mib')))),
             ], false);
             $saved = true;
+        } elseif ($operation === 'tic_feed') {
+            return self::save_tic_feed();
         } elseif ($operation === 'area') {
             $name = sanitize_text_field(self::field($_POST, 'name'));
             if ($name === '' || strlen($name) > 100) {
@@ -244,6 +247,7 @@ final class CM_FIDO_Files
             submit_button($area['id'] ? __('Save area', 'cm-fido') : __('Add area', 'cm-fido'), 'secondary');
             echo '</form><hr>';
         }
+        self::render_tic_feeds();
         self::review_queue();
         self::tic_review();
         echo '</div>';
@@ -303,6 +307,104 @@ final class CM_FIDO_Files
         return ['status' => 'pending_review', 'file_id' => (int) $wpdb->insert_id];
     }
 
+    private static function feed_key(string $address): string
+    {
+        if (!preg_match('/^(\d{1,5}):(\d{1,5})\/(\d{1,5})(?:\.(\d{1,5}))?(?:@([a-z0-9._-]{1,64}))?$/iD', trim($address), $m)) {
+            return '';
+        }
+        return (int) $m[1] . ':' . (int) $m[2] . '/' . (int) $m[3] . '.' . (int) ($m[4] ?? 0)
+            . '@' . strtolower($m[5] ?? 'fidonet');
+    }
+
+    public static function tic_feed(string $address): array
+    {
+        $feeds = (array) get_option(self::FEEDS_OPTION, []);
+        return $feeds[self::feed_key($address)] ?? [];
+    }
+
+    private static function feed_nodes(): array
+    {
+        $nodes = [];
+        foreach ((array) get_option('cm_fido_nodes', []) as $node) {
+            if (is_array($node) && ($key = self::feed_key((string) ($node['address'] ?? ''))) !== '') {
+                $nodes[$key] = $node;
+            }
+        }
+        return $nodes;
+    }
+
+    private static function save_tic_feed(): string
+    {
+        $key = self::feed_key(self::field($_POST, 'peer'));
+        $node = self::feed_nodes()[$key] ?? null;
+        $enabled = self::field($_POST, 'enabled') === '1';
+        if (!$node || ($enabled && (empty($node['enabled']) || empty($node['binkp_password'])))) {
+            return __('Choose an enabled remote node with a BinkP session password.', 'cm-fido');
+        }
+        $areas = [];
+        $lines = preg_split('/\r\n|\r|\n/', trim(self::field($_POST, 'mappings')), -1, PREG_SPLIT_NO_EMPTY);
+        foreach ($lines as $line) {
+            if (!preg_match('/^([a-z0-9][a-z0-9._-]{0,79})[ \t]+([1-9][0-9]*)$/iD', trim($line), $m)
+                || !self::area((int) $m[2]) || isset($areas[strtoupper($m[1])])) {
+                return __('Each mapping needs a unique file echo tag and an existing local area ID.', 'cm-fido');
+            }
+            $areas[strtoupper($m[1])] = (int) $m[2];
+        }
+        if ($enabled && !$areas) {
+            return __('Add a file echo mapping before enabling intake.', 'cm-fido');
+        }
+        $prefixes = preg_split('/[\s,]+/', strtolower(trim(self::field($_POST, 'zip_prefixes'))), -1, PREG_SPLIT_NO_EMPTY);
+        foreach ($prefixes as $prefix) {
+            if (!preg_match('/^[a-z0-9][a-z0-9_-]{1,31}[-_]$/D', $prefix)) {
+                return __('ZIP payload prefixes must end in a hyphen or underscore, for example FILES-.', 'cm-fido');
+            }
+        }
+        $feeds = (array) get_option(self::FEEDS_OPTION, []);
+        $password = self::field($_POST, 'tic_password');
+        if (strlen($password) > 255 || preg_match('/[^\x21-\x7e]/D', $password)) {
+            return __('The TIC password must contain only printable characters without spaces.', 'cm-fido');
+        }
+        if ($password === '' && self::field($_POST, 'clear_password') !== '1') {
+            $password = (string) ($feeds[$key]['password'] ?? '');
+        }
+        $feeds[$key] = ['enabled' => $enabled, 'areas' => $areas,
+            'zip_prefixes' => array_values(array_unique($prefixes)), 'password' => $password];
+        update_option(self::FEEDS_OPTION, $feeds, false);
+        return __('Saved.', 'cm-fido');
+    }
+
+    private static function render_tic_feeds(): void
+    {
+        echo '<h2>' . esc_html__('Inbound BinkP file echoes', 'cm-fido') . '</h2><p>'
+            . esc_html__('Enable only agreed file feeds. Use one TAG and local area ID per line. Reserve ZIP prefixes exclusively for file payloads.', 'cm-fido')
+            . '</p><ul>';
+        foreach (self::areas() as $area) {
+            echo '<li>' . esc_html($area['id'] . ' · ' . $area['name']) . '</li>';
+        }
+        echo '</ul>';
+        foreach (self::feed_nodes() as $address => $node) {
+            $feed = self::tic_feed($address);
+            $mappings = [];
+            foreach (($feed['areas'] ?? []) as $tag => $id) {
+                $mappings[] = $tag . ' ' . $id;
+            }
+            echo '<details><summary>' . esc_html($address . (!empty($feed['enabled']) ? ' · ' . __('Enabled', 'cm-fido') : '')) . '</summary>';
+            self::admin_form('tic_feed');
+            echo '<input type="hidden" name="peer" value="' . esc_attr($address) . '"><p>';
+            self::checkbox('enabled', __('Accept inbound file echoes on this link', 'cm-fido'), !empty($feed['enabled']));
+            echo '</p><p><label>' . esc_html__('File echo mappings', 'cm-fido')
+                . ' <textarea name="mappings" rows="4">' . esc_textarea(implode("\n", $mappings)) . '</textarea></label></p>'
+                . '<p><label>' . esc_html__('Reserved ZIP payload prefixes', 'cm-fido')
+                . ' <input name="zip_prefixes" value="' . esc_attr(implode(' ', $feed['zip_prefixes'] ?? [])) . '"></label></p>'
+                . '<p><label>' . esc_html__('New TIC password', 'cm-fido')
+                . ' <input type="password" name="tic_password" autocomplete="new-password"></label> ';
+            self::checkbox('clear_password', __('Clear saved TIC password', 'cm-fido'), false);
+            echo '</p>';
+            submit_button(__('Save file feed', 'cm-fido'), 'secondary');
+            echo '</form></details>';
+        }
+    }
+
     private static function tic_review(): void
     {
         echo '<h2>' . esc_html__('File echo receipts', 'cm-fido') . '</h2>';
@@ -333,7 +435,7 @@ final class CM_FIDO_Files
         foreach ($records as $entry) {
             $status = $labels[$entry['status']] ?? $entry['status'];
             $tic = $entry['tic'] ?? [];
-            $details = array_filter([$entry['link'], $entry['wire'], $tic['tag'] ?? '',
+            $details = array_filter([($entry['peer'] ?? '') ?: $entry['link'], $entry['wire'], $tic['tag'] ?? '',
                 $tic['from'] ?? '', $status, $entry['reason'] ?? '']);
             echo '<li>' . esc_html(implode(' · ', $details)) . '</li>';
         }
