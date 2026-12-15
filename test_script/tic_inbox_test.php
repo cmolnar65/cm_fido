@@ -10,6 +10,7 @@ final class CM_FIDO_Files
 {
     public static string $root;
     public static array $queued = [];
+    public static array $created_areas = [];
 
     public static function tic_storage(): string
     {
@@ -19,6 +20,12 @@ final class CM_FIDO_Files
     public static function queue_tic(array $tic, string $source, array $payload): array
     {
         expect(hash_file('sha256', $source) === $payload['sha'], 'staged bytes changed');
+        if (!$tic['area']) {
+            expect($tic['auto_create'], 'unmapped area passed without opt-in');
+            $area_key = $payload['link'] . ':' . $tic['tag'];
+            self::$created_areas[$area_key] ??= 10 + count(self::$created_areas);
+            $tic['area'] = self::$created_areas[$area_key];
+        }
         $key = $tic['area'] . ':' . strtolower($tic['name']);
         if (isset(self::$queued[$key])) {
             $entry = self::$queued[$key];
@@ -87,6 +94,22 @@ try {
     expect(CM_FIDO_TIC::stage(['areas' => []] + $policy, 'UNKNOWN.TIC', $tic)['status'] === 'quarantined', 'unmapped area quarantined');
     expect(CM_FIDO_TIC::stage(['password' => 'wrong'] + $policy, 'PASSWORD.TIC', $tic)['status'] === 'invalid',
         'bad password rejected');
+    $automatic = ['areas' => [], 'auto_create' => true] + $policy;
+    file_put_contents($payload, '123456789');
+    file_put_contents($tic, announcement('AUTO.BIN'));
+    expect(CM_FIDO_TIC::stage($automatic, 'AUTO.TIC', $tic)['status'] === 'waiting_payload', 'auto area must wait for payload');
+    expect(CM_FIDO_Files::$created_areas === [], 'created an area for unmatched TIC');
+    expect(CM_FIDO_TIC::stage($automatic, 'AUTO.BIN', $payload)['status'] === 'paired', 'automatic area did not pair');
+    expect(CM_FIDO_Files::$created_areas === ['fixture:TESTFILES' => 10], 'wrong tag or upstream for automatic area');
+    expect(CM_FIDO_TIC::stage($automatic, 'AUTO2.TIC', $tic)['status'] === 'duplicate', 'auto area duplicate failed');
+    expect(count(CM_FIDO_Files::$created_areas) === 1, 'duplicate created a second area');
+    file_put_contents($tic, announcement('ALTER.BIN'));
+    CM_FIDO_TIC::stage($automatic, 'ALTER.TIC', $tic);
+    CM_FIDO_TIC::stage(['areas' => [], 'auto_create' => false] + $policy, 'ALTER.BIN', $payload);
+    expect(CM_FIDO_TIC::stage($automatic, 'ALTER.TIC', $tic)['status'] === 'quarantined', 'disabled auto creation accepted a waiting TIC');
+    expect(CM_FIDO_TIC::stage(['auto_create' => true] + $policy, 'MAPPED.TIC', $tic)['status'] === 'pending_review', 'manual mapping did not take precedence');
+    expect(isset(CM_FIDO_Files::$queued['1:alter.bin']), 'mapped file used the wrong area');
+    file_put_contents($tic, announcement());
     $orphan = CM_FIDO_TIC::stage($policy, 'MISSING.BIN', $payload);
     $manifest = $storage . '/tic-inbox/' . $orphan['id'] . '.json';
     $record = json_decode(file_get_contents($manifest), true, 32, JSON_THROW_ON_ERROR);

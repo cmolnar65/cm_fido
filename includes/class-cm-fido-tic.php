@@ -78,7 +78,7 @@ final class CM_FIDO_TIC
         }
         $fields = [];
         $repeated = ['desc', 'ldesc', 'path', 'seenby'];
-        $single = ['area', 'origin', 'from', 'to', 'file', 'lfile', 'size', 'crc', 'pw', 'replaces'];
+        $single = ['area', 'origin', 'from', 'to', 'file', 'lfile', 'size', 'crc', 'pw', 'replaces', 'areadesc'];
         foreach (preg_split('/\r\n|\r|\n/', $text) as $line) {
             if (trim($line) === '') {
                 continue;
@@ -146,7 +146,7 @@ final class CM_FIDO_TIC
             'origin' => self::address($fields['origin']), 'names' => array_values(array_unique([$wire, $long])),
             'name' => $name, 'crc' => $crc, 'size' => isset($fields['size']) ? (int) $fields['size'] : null,
             'description' => function_exists('mb_strcut') ? mb_strcut($description, 0, 1800, 'UTF-8') : substr($description, 0, 1800), 'path' => $fields['path'], 'seenby' => $seen,
-            'replaces' => $fields['replaces'] ?? '',
+            'replaces' => $fields['replaces'] ?? '', 'area_description' => $fields['areadesc'] ?? '',
         ];
     }
 
@@ -188,7 +188,7 @@ final class CM_FIDO_TIC
                 $text = file_get_contents($source, false, null, 0, self::MAX_TIC + 1);
                 try {
                     $entry['tic'] = self::parse((string) $text, $policy);
-                    if (!$entry['tic']['area']) {
+                    if (!$entry['tic']['area'] && empty($policy['auto_create'])) {
                         $entry['status'] = 'quarantined';
                         $entry['reason'] = 'File echo is unmapped or unauthorized for this link.';
                     }
@@ -230,7 +230,7 @@ final class CM_FIDO_TIC
                 $acknowledge();
             }
             try {
-                self::pair($root, $records, $link);
+                self::pair($root, $records, $policy);
             } catch (Throwable $error) {
                 if ($acknowledge === null) {
                     throw $error;
@@ -268,14 +268,25 @@ final class CM_FIDO_TIC
         }
     }
 
-    private static function pair(string $root, array &$records, string $link): void
+    private static function pair(string $root, array &$records, array $policy): void
     {
+        $link = $policy['link'];
         foreach ($records as $id => $entry) {
             if ($entry['link'] !== $link || $entry['type'] !== 'tic'
                 || !in_array($entry['status'], ['waiting_payload', 'mismatch', 'ambiguous'], true)) {
                 continue;
             }
             $tic = $entry['tic'];
+            // Apply the current link's routing rules when the counterpart arrives.
+            $tic['area'] = (int) ($policy['areas'][$tic['tag']] ?? 0);
+            $tic['auto_create'] = !empty($policy['auto_create']);
+            if (!$tic['area'] && !$tic['auto_create']) {
+                $entry['status'] = 'quarantined';
+                $entry['reason'] = 'File echo is unmapped or unauthorized for this link.';
+                self::save($root, $id, $entry);
+                $records[$id] = $entry;
+                continue;
+            }
             $candidates = [];
             $matched_name = false;
             foreach ($records as $payload_id => $payload) {

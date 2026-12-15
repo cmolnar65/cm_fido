@@ -13,12 +13,13 @@ final class CM_FIDO_Files
     public static bool $fail_pair = false;
     public static int $queued = 0;
     public static bool $feed = true;
+    public static bool $auto_create = false;
 
     public static function enabled(): bool { return self::$enabled; }
     public static function tic_storage(): ?string { return self::$storage ? self::$root : null; }
     public static function tic_feed(string $address): array
     {
-        return ['enabled' => self::$feed, 'areas' => ['TESTFILES' => 1], 'zip_prefixes' => ['ef-'], 'password' => 'tic-fixture'];
+        return ['enabled' => self::$feed, 'areas' => self::$auto_create ? [] : ['TESTFILES' => 1], 'auto_create' => self::$auto_create, 'zip_prefixes' => ['ef-'], 'password' => 'tic-fixture'];
     }
 
     public static function queue_tic(array $tic, string $source, array $payload): array
@@ -28,6 +29,7 @@ final class CM_FIDO_Files
         if (self::$fail_pair) {
             throw new RuntimeException('fixture pairing failure');
         }
+        check(self::$auto_create ? (!$tic['area'] && $tic['auto_create']) : $tic['area'] === 1, 'unexpected area creation policy');
         return ['status' => 'pending_review', 'file_id' => ++self::$queued];
     }
 }
@@ -255,6 +257,15 @@ try {
     [$event, $acks] = exchange($system, file_frames('DISK.BIN', $payload) . file_frames('MORE.PKT', packet('Fixture')));
     check($acks === ['DISK.BIN' => CM_FIDO_BINKP_SKIP, 'MORE.PKT' => CM_FIDO_BINKP_GOT],
         'unavailable file storage disrupted mail processing');
+
+    CM_FIDO_Files::$storage = true;
+    CM_FIDO_Files::$auto_create = true;
+    [$event, $acks] = exchange($system, file_frames('AUTO.TIC', tic('AUTO.BIN', $payload)));
+    check($acks['AUTO.TIC'] === CM_FIDO_BINKP_GOT && $event['received_files'][0]['file_echo_status'] === 'waiting_payload',
+        'auto-create-only link did not admit an unmapped TIC');
+    [$event, $acks] = exchange($system, file_frames('AUTO.BIN', $payload));
+    check($event['received_files'][0]['file_echo_status'] === 'paired' && CM_FIDO_Files::$queued === 4,
+        'auto-create-only link did not pair an unmapped TIC');
 
     check(!str_contains(file_get_contents($root . '/fixture.jsonl'), 'tic-fixture'), 'TIC password leaked');
     echo "Local BinkP peer fixtures passed.\n";

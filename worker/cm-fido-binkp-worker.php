@@ -670,7 +670,7 @@ function cm_fido_binkp_file_feed(array $system, array $event, array $peer, bool 
         return [];
     }
     $feed = CM_FIDO_Files::tic_feed($peer['address']);
-    if (empty($feed['enabled']) || empty($feed['areas'])) {
+    if (empty($feed['enabled']) || (empty($feed['areas']) && empty($feed['auto_create']))) {
         return [];
     }
     $address = $peer['address'];

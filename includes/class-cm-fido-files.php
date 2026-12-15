@@ -21,7 +21,7 @@ final class CM_FIDO_Files
 
     public static function install(): void
     {
-        if (get_option('cm_fido_files_schema') === '2' || !current_user_can('manage_options')) {
+        if (get_option('cm_fido_files_schema') === '3' || !current_user_can('manage_options')) {
             return;
         }
         global $wpdb;
@@ -37,7 +37,11 @@ final class CM_FIDO_Files
             can_list tinyint NOT NULL DEFAULT 0,
             can_download tinyint NOT NULL DEFAULT 0,
             can_upload tinyint NOT NULL DEFAULT 0,
-            PRIMARY KEY  (id)
+            tic_area_key char(64) DEFAULT NULL,
+            tic_peer varchar(96) DEFAULT NULL,
+            tic_tag varchar(80) DEFAULT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY tic_area_key (tic_area_key)
         ) $collation;");
         dbDelta("CREATE TABLE $files (
             id bigint unsigned NOT NULL AUTO_INCREMENT,
@@ -69,8 +73,11 @@ final class CM_FIDO_Files
         ) $collation;");
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($areas))) === $areas
             && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($files))) === $files
-            && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($receipts))) === $receipts) {
-            update_option('cm_fido_files_schema', '2', false);
+            && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($receipts))) === $receipts
+            && $wpdb->get_var($wpdb->prepare('SHOW INDEX FROM %i WHERE Key_name = %s AND Non_unique = 0', $areas, 'tic_area_key'), 2) === 'tic_area_key'
+            && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $areas, $wpdb->esc_like('tic_peer'))) === 'tic_peer'
+            && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $areas, $wpdb->esc_like('tic_tag'))) === 'tic_tag') {
+            update_option('cm_fido_files_schema', '3', false);
         }
     }
 
@@ -87,7 +94,7 @@ final class CM_FIDO_Files
 
     public static function enabled(): bool
     {
-        return in_array(get_option('cm_fido_files_schema'), ['1', '2'], true) && !empty(self::settings()['enabled']);
+        return in_array(get_option('cm_fido_files_schema'), ['1', '2', '3'], true) && !empty(self::settings()['enabled']);
     }
 
     public static function url(array $query = []): string
@@ -237,6 +244,9 @@ final class CM_FIDO_Files
         $areas[] = ['id' => 0, 'name' => '', 'description' => '', 'can_list' => 0, 'can_download' => 0, 'can_upload' => 0];
         foreach ($areas as $area) {
             self::admin_form('area', (int) $area['id']);
+            if ($area['id']) {
+                self::render_area_feed($area);
+            }
             echo '<p><label>' . esc_html__('Area name', 'cm-fido') . ' <input name="name" maxlength="100" required value="'
                 . esc_attr($area['name']) . '"></label></p><p><label>' . esc_html__('Description', 'cm-fido')
                 . ' <textarea name="description">' . esc_textarea($area['description']) . '</textarea></label></p><p>';
@@ -259,12 +269,44 @@ final class CM_FIDO_Files
         return self::enabled() ? self::private_directory(self::settings()['directory']) : null;
     }
 
+    private static function auto_create_tic_area(array $tic, array $payload): int
+    {
+        global $wpdb;
+        if (get_option('cm_fido_files_schema') !== '3') {
+            throw new RuntimeException('Open File Settings as a sysop to complete the file-area upgrade.');
+        }
+        $key = hash('sha256', $payload['link'] . ':' . $tic['tag']);
+        $description = sprintf(__('Automatically created for file echo %1$s from %2$s.', 'cm-fido'),
+            $tic['tag'], ($payload['peer'] ?? '') ?: $payload['link']);
+        if (!empty($tic['area_description'])) {
+            $description .= ' ' . sanitize_textarea_field($tic['area_description']);
+        }
+        // A different link with the same tag gets its own area unless explicitly mapped.
+        // The unique key preserves existing permissions and title on repeated imports.
+        $table = self::table('areas');
+        $result = $wpdb->query($wpdb->prepare(
+            'INSERT INTO %i (name, description, tic_area_key, tic_peer, tic_tag) VALUES (%s, %s, %s, %s, %s)
+            ON DUPLICATE KEY UPDATE id = id',
+            $table, $tic['tag'], $description, $key, self::feed_key((string) ($payload['peer'] ?? '')), $tic['tag']
+        ));
+        $id = $result === false ? 0 : (int) $wpdb->get_var($wpdb->prepare(
+            'SELECT id FROM %i WHERE tic_area_key = %s', $table, $key
+        ));
+        if (!$id) {
+            throw new RuntimeException('Could not save the automatically created file area.');
+        }
+        return $id;
+    }
+
     /** Called while the TIC inbox lock is held. Incoming files always require review. */
     public static function queue_tic(array $tic, string $source, array $payload): array
     {
         global $wpdb;
         $directory = self::tic_storage();
-        $area = self::area($tic['area']);
+        if ($directory && !$tic['area'] && !empty($tic['auto_create'])) {
+            $tic['area'] = self::auto_create_tic_area($tic, $payload);
+        }
+        $area = $tic['area'] ? self::area($tic['area']) : null;
         if (!$directory || !$area) {
             return ['status' => 'quarantined', 'file_id' => null];
         }
@@ -318,8 +360,28 @@ final class CM_FIDO_Files
 
     public static function tic_feed(string $address): array
     {
+        $key = self::feed_key($address);
         $feeds = (array) get_option(self::FEEDS_OPTION, []);
-        return $feeds[self::feed_key($address)] ?? [];
+        $feed = $feeds[$key] ?? [];
+        if (!empty($feed['enabled'])) {
+            $feed['areas'] = ($feed['areas'] ?? []) + self::automatic_tic_mappings($key);
+        }
+        return $feed;
+    }
+
+    private static function automatic_tic_mappings(string $key): array
+    {
+        if ($key === '' || get_option('cm_fido_files_schema') !== '3') {
+            return [];
+        }
+        global $wpdb;
+        $rows = $wpdb->get_results($wpdb->prepare('SELECT tic_tag, id FROM %i WHERE tic_peer = %s ORDER BY id',
+            self::table('areas'), $key), ARRAY_A) ?: [];
+        $mappings = [];
+        foreach ($rows as $row) {
+            $mappings[$row['tic_tag']] = (int) $row['id'];
+        }
+        return $mappings;
     }
 
     private static function feed_nodes(): array
@@ -350,8 +412,9 @@ final class CM_FIDO_Files
             }
             $areas[strtoupper($m[1])] = (int) $m[2];
         }
-        if ($enabled && !$areas) {
-            return __('Add a file echo mapping before enabling intake.', 'cm-fido');
+        $auto_create = self::field($_POST, 'auto_create') === '1';
+        if ($enabled && !$areas && !$auto_create && !self::automatic_tic_mappings($key)) {
+            return __('Add a file echo mapping or enable automatic area creation before enabling intake.', 'cm-fido');
         }
         $prefixes = preg_split('/[\s,]+/', strtolower(trim(self::field($_POST, 'zip_prefixes'))), -1, PREG_SPLIT_NO_EMPTY);
         foreach ($prefixes as $prefix) {
@@ -367,31 +430,69 @@ final class CM_FIDO_Files
         if ($password === '' && self::field($_POST, 'clear_password') !== '1') {
             $password = (string) ($feeds[$key]['password'] ?? '');
         }
-        $feeds[$key] = ['enabled' => $enabled, 'areas' => $areas,
+        $feeds[$key] = ['enabled' => $enabled, 'areas' => $areas, 'auto_create' => $auto_create,
             'zip_prefixes' => array_values(array_unique($prefixes)), 'password' => $password];
         update_option(self::FEEDS_OPTION, $feeds, false);
         return __('Saved.', 'cm-fido');
     }
 
+    private static function render_area_feed(array $area): void
+    {
+        $links = [];
+        if (!empty($area['tic_peer']) && !empty($area['tic_tag'])) {
+            $links[$area['tic_peer'] . ' · ' . $area['tic_tag']] = $area['tic_peer'];
+        }
+        foreach ((array) get_option(self::FEEDS_OPTION, []) as $peer => $feed) {
+            foreach (($feed['areas'] ?? []) as $tag => $id) {
+                if ((int) $id === (int) $area['id']) {
+                    $links[$peer . ' · ' . $tag] = $peer;
+                }
+            }
+        }
+        echo '<p>' . esc_html(sprintf(__('Area %d', 'cm-fido'), (int) $area['id'])) . ' · ';
+        if (!$links) {
+            echo esc_html__('Local area', 'cm-fido') . ' · <a href="#cm-fido-file-feeds">'
+                . esc_html__('Map to an upstream file echo', 'cm-fido') . '</a></p>';
+            return;
+        }
+        echo esc_html__('Network file area', 'cm-fido') . '</p><ul>';
+        foreach ($links as $label => $peer) {
+            $address = self::feed_key($peer);
+            echo '<li>' . esc_html($label);
+            if ($address !== '') {
+                echo ' · <a href="#' . esc_attr(self::feed_anchor($address)) . '">' . esc_html__('Upstream settings', 'cm-fido') . '</a>';
+            }
+            echo '</li>';
+        }
+        echo '</ul>';
+    }
+
+    private static function feed_anchor(string $address): string
+    {
+        return 'cm-fido-file-feed-' . substr(hash('sha256', $address), 0, 16);
+    }
+
     private static function render_tic_feeds(): void
     {
-        echo '<h2>' . esc_html__('Inbound BinkP file echoes', 'cm-fido') . '</h2><p>'
+        echo '<h2 id="cm-fido-file-feeds">' . esc_html__('Inbound BinkP file echoes', 'cm-fido') . '</h2><p>'
             . esc_html__('Enable only agreed file feeds. Use one TAG and local area ID per line. Reserve ZIP prefixes exclusively for file payloads.', 'cm-fido')
             . '</p><ul>';
         foreach (self::areas() as $area) {
             echo '<li>' . esc_html($area['id'] . ' · ' . $area['name']) . '</li>';
         }
         echo '</ul>';
-        foreach (self::feed_nodes() as $address => $node) {
-            $feed = self::tic_feed($address);
+        $feeds = (array) get_option(self::FEEDS_OPTION, []);
+        foreach (array_keys(self::feed_nodes()) as $address) {
+            $feed = $feeds[$address] ?? [];
             $mappings = [];
             foreach (($feed['areas'] ?? []) as $tag => $id) {
                 $mappings[] = $tag . ' ' . $id;
             }
-            echo '<details><summary>' . esc_html($address . (!empty($feed['enabled']) ? ' · ' . __('Enabled', 'cm-fido') : '')) . '</summary>';
+            echo '<details id="' . esc_attr(self::feed_anchor($address)) . '"><summary>' . esc_html($address . (!empty($feed['enabled']) ? ' · ' . __('Enabled', 'cm-fido') : '')) . '</summary>';
             self::admin_form('tic_feed');
             echo '<input type="hidden" name="peer" value="' . esc_attr($address) . '"><p>';
             self::checkbox('enabled', __('Accept inbound file echoes on this link', 'cm-fido'), !empty($feed['enabled']));
+            self::checkbox('auto_create', __('Automatically create local areas for unmapped file echoes', 'cm-fido'), !empty($feed['auto_create']));
             echo '</p><p><label>' . esc_html__('File echo mappings', 'cm-fido')
                 . ' <textarea name="mappings" rows="4">' . esc_textarea(implode("\n", $mappings)) . '</textarea></label></p>'
                 . '<p><label>' . esc_html__('Reserved ZIP payload prefixes', 'cm-fido')
@@ -545,7 +646,7 @@ final class CM_FIDO_Files
 
     public static function terminal_enabled(): bool
     {
-        return self::enabled() && get_option('cm_fido_files_schema') === '2';
+        return self::enabled() && in_array(get_option('cm_fido_files_schema'), ['2', '3'], true);
     }
 
     public static function file_details(int $id): ?array
