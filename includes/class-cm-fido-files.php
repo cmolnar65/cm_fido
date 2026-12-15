@@ -245,7 +245,99 @@ final class CM_FIDO_Files
             echo '</form><hr>';
         }
         self::review_queue();
+        self::tic_review();
         echo '</div>';
+    }
+
+    /** Return the private file area directory after WordPress path validation. */
+    public static function tic_storage(): ?string
+    {
+        return self::enabled() ? self::private_directory(self::settings()['directory']) : null;
+    }
+
+    /** Called while the TIC inbox lock is held. Incoming files always require review. */
+    public static function queue_tic(array $tic, string $source, array $payload): array
+    {
+        global $wpdb;
+        $directory = self::tic_storage();
+        $area = self::area($tic['area']);
+        if (!$directory || !$area) {
+            return ['status' => 'quarantined', 'file_id' => null];
+        }
+        $key = hash('sha256', 'tic:' . $tic['area'] . ':' . strtolower($tic['name']) . ':' . $payload['sha']);
+        $entries = self::table('entries');
+        $existing = $wpdb->get_row($wpdb->prepare(
+            "SELECT id, object_key FROM %i WHERE area_id = %d
+            AND (object_key = %s OR (LOWER(filename) = %s AND status IN ('pending', 'published')))
+            ORDER BY (object_key = %s) DESC, id LIMIT 1",
+            $entries, $tic['area'], $key, strtolower($tic['name']), $key
+        ), ARRAY_A);
+        if ($wpdb->last_error !== '') {
+            throw new RuntimeException('Could not check the file catalog.');
+        }
+        if ($existing) {
+            return ['status' => $existing['object_key'] === $key ? 'duplicate' : 'conflict', 'file_id' => (int) $existing['id']];
+        }
+        $path = $directory . DIRECTORY_SEPARATOR . $key;
+        $temporary = $path . '.tic-part';
+        $mode = ((fileperms($directory) ?: 0) & 02000) !== 0 ? 0640 : 0600;
+        // The stable name lets a retry recover if catalog insertion failed after the rename.
+        if (!is_file($path) || is_link($path) || hash_file('sha256', $path) !== $payload['sha']) {
+            if (!copy($source, $temporary) || !chmod($temporary, $mode)
+                || hash_file('sha256', $temporary) !== $payload['sha'] || !rename($temporary, $path)) {
+                if (is_file($temporary)) {
+                    wp_delete_file($temporary);
+                }
+                throw new RuntimeException('Could not stage the catalog file.');
+            }
+        }
+        $description = sanitize_textarea_field($tic['description']) ?: $tic['name'];
+        if (!$wpdb->insert($entries, [
+            'area_id' => $tic['area'], 'caller_key' => 'tic:' . substr($payload['link'], 0, 36),
+            'filename' => $tic['name'], 'description' => $description, 'directory' => $directory,
+            'object_key' => $key, 'byte_count' => $payload['bytes'], 'status' => 'pending',
+            'submitted_at' => current_time('mysql', true),
+        ])) {
+            throw new RuntimeException('Could not record the pending catalog file.');
+        }
+        return ['status' => 'pending_review', 'file_id' => (int) $wpdb->insert_id];
+    }
+
+    private static function tic_review(): void
+    {
+        echo '<h2>' . esc_html__('File echo receipts', 'cm-fido') . '</h2>';
+        try {
+            $records = CM_FIDO_TIC::review();
+        } catch (Throwable $error) {
+            echo '<p>' . esc_html__('The private file echo inbox could not be read.', 'cm-fido') . '</p>';
+            return;
+        }
+        if (!$records) {
+            echo '<p>' . esc_html__('No file echo receipts.', 'cm-fido') . '</p>';
+            return;
+        }
+        $labels = [
+            'waiting_tic' => __('Waiting for TIC', 'cm-fido'),
+            'waiting_payload' => __('Waiting for payload', 'cm-fido'),
+            'pending_review' => __('Sent to file review', 'cm-fido'),
+            'paired' => __('Paired', 'cm-fido'),
+            'invalid' => __('Invalid', 'cm-fido'),
+            'quarantined' => __('Quarantined', 'cm-fido'),
+            'mismatch' => __('Size or CRC mismatch', 'cm-fido'),
+            'ambiguous' => __('Ambiguous payload', 'cm-fido'),
+            'duplicate' => __('Duplicate', 'cm-fido'),
+            'conflict' => __('Catalog filename conflict', 'cm-fido'),
+            'expired' => __('Expired', 'cm-fido'),
+        ];
+        echo '<ul>';
+        foreach ($records as $entry) {
+            $status = $labels[$entry['status']] ?? $entry['status'];
+            $tic = $entry['tic'] ?? [];
+            $details = array_filter([$entry['link'], $entry['wire'], $tic['tag'] ?? '',
+                $tic['from'] ?? '', $status, $entry['reason'] ?? '']);
+            echo '<li>' . esc_html(implode(' · ', $details)) . '</li>';
+        }
+        echo '</ul>';
     }
 
     private static function review_queue(): void
@@ -537,7 +629,8 @@ final class CM_FIDO_Files
                 $user_id = (int) ($identity->wordpress_user_id ?? 0);
             }
             $owner = $user_id ? get_userdata($user_id) : false;
-            $uploader = $owner ? $owner->display_name : __('BBS caller', 'cm-fido');
+            $uploader = str_starts_with($row['caller_key'], 'tic:') ? __('FidoNet file echo', 'cm-fido')
+                : ($owner ? $owner->display_name : __('BBS caller', 'cm-fido'));
             echo '<li><strong>' . esc_html($row['filename']) . '</strong> · '
                 . esc_html($row['area_name'] . ' · ' . size_format((int) $row['byte_count']) . ' · ' . $date . ' · ' . $uploader)
                 . '<p>' . esc_html($row['description']) . '</p>';

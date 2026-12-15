@@ -55,6 +55,14 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-qwk-codec.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-qwk-mail.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-qwk-web.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-files.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-tic.php';
+
+if (defined('WP_CLI') && WP_CLI) {
+    WP_CLI::add_command('cm-fido tic-stage', [CM_FIDO_TIC::class, 'cli'], [
+        'shortdesc' => 'Stage a local file echo test object for review.',
+        'synopsis' => '<path> --link=<name> --from=<AKA> --to=<AKA> --map=<TAG:area-id> [--wire=<filename>]',
+    ]);
+}
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-new-mail.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-caller-settings.php';
 

@@ -165,3 +165,15 @@ Use **Add area** to create an area and set listing, download, and upload access 
 Under **Pending uploads**, the sysop can download an attachment for review, edit its description, and approve or reject it. Only approved files can be served through the caller download handler. Callers see their own recent submission statuses on the Files page.
 
 Open File Settings as a sysop after upgrading so WordPress can install the terminal download receipt table. If WordPress and Telnet run as different service users, use a private setgid storage directory owned by a shared service group (for example, mode `2770`). New uploads use mode `0640` in that directory. Apply equivalent group ownership and read access to existing uploads as needed. Keep the directory and files inaccessible to unrelated accounts.
+
+
+### Local TIC intake testing
+
+The private file-echo inbox accepts a completed .TIC or payload from a local fixture. Run WP-CLI as the account that owns the configured file store and specify a WordPress administrator with `--user`. Use an existing file-area ID in `--map`. Keep the same link and mapping for both commands. The TIC's From must match the configured link AKA, and To, when supplied, must match the local AKA. Multiple AKAs and mappings can be comma-separated. Use `CM_FIDO_TIC_PASSWORD` in the process environment if the fixture uses a TIC password.
+
+```bash
+wp --user=admin cm-fido tic-stage /tmp/SAMPLE.TIC --link=fixture --from=1:104/126 --to=1:104/125 --map=TESTFILES:1
+wp --user=admin cm-fido tic-stage /tmp/TEST.BIN --link=fixture --from=1:104/126 --to=1:104/125 --map=TESTFILES:1
+```
+
+The order of the two commands can be reversed. **File Settings → File echo receipts** shows waiting, rejected, duplicate, conflict, expired, and paired objects. A valid match appears under **Pending uploads** and becomes available to callers only after sysop approval. `Replaces` is recorded for review and does not replace anything automatically. On subsequent intake, unmatched receipts expire after seven days and old receipt records age out after fourteen days. The inbox holds up to 250 receipts and 100 MiB of payloads. This local fixture command makes no BinkP connection.
