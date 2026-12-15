@@ -9,6 +9,7 @@ For service installation, storage paths, and configuration changes that require 
 - [Callers, terminal, and doors](#callers-terminal-and-doors)
 - [Mail operations](#mail-operations)
 - [Reports](#reports)
+- [Offline mail](#offline-mail)
 - [Radio and optional services](#radio-and-optional-services)
 
 ## Start of shift
@@ -73,7 +74,9 @@ equivalent terminal commands.
 
 - **Packet Users:** Review and approve callsign claims, manage administrative flags, and add or import packet-only identities where applicable. **Permit Email** governs Personal Mail, including private bulletin replies. **Allow Sending Bulls** governs public bulletin posting. A forwarding card still requires its own configuration and enablement.
 - **Terminal Settings:** Configure terminal behavior and session limits, ANSI menus and login screens, caller access, and the optional web terminal. Review the [terminal guide](Terminal-User-Guide.md) for caller and sysop workflows.
-- **Door Settings:** Add or edit each door's executable, launcher, arguments, terminal mode, encoding, and time limit. Test from the terminal index with the intended display mode. Web-terminal door launching is deferred. See [Terminal doors and caller accounts](INSTALL.md#terminal-doors-and-caller-accounts).
+- **Door Settings:** Add or edit each door's executable, launcher, arguments, terminal mode, encoding, and time limit. Test from the terminal index with the intended display mode. For browser Tic-Tac-Toe, enable **Browser Door Access** on its existing enabled card. The browser terminal must also be enabled. Validate other doors with their own launchers before enabling browser access. See [Terminal doors and caller accounts](INSTALL.md#terminal-doors-and-caller-accounts).
+
+**Caller Settings** is at the bottom of the BBS home’s right column. It displays the caller’s verification, approved callsign, and access, and lets callers save their reading and terminal preferences. Linked users share settings and permissions across both logins. Review pending callers and their **Contact Sysop** messages under **Terminal callers**, where terminal `SP SYSOP` messages also arrive. Verified callers can post to subscribed echomail groups subject to area read-only and moderation settings. Packet postings require an approved callsign and the applicable station and caller grants.
 
 ## Mail operations
 
@@ -146,7 +149,7 @@ Use [Features and Functionality](Features-and-Functionality.md) for an overview 
 
 The BBS home page has an **Offline mail (QWK/REP)** tile. Enable the PHP ZIP extension for WordPress web requests and for the PHP CLI runtime that runs `cm-fido-telnet.service`. The web runtime uses it for QWK export and REP import. The Telnet worker uses it for QWK export. The PHP upload limit must allow up to 4 MiB, with room for multipart form overhead in the POST limit. The transfer page requires HTTPS.
 
-Callers manage Packet and echomail areas on the **Echomail groups** and **Bulletin areas** lists. Each row has a **Subscribe** and a **Download** checkbox. **Subscribe** preserves the existing echomail posting subscription or saves Packet area membership. **Download** controls which enabled conferences contribute unread messages to QWK. **Save area preferences** saves both choices. Packet posting continues to use the account’s Packet permissions.
+Callers manage Packet and echomail areas on the **Echomail groups** and **Bulletin areas** lists. Each row has a **Subscribe** and a **Download** checkbox. **Subscribe** preserves the existing echomail posting subscription or saves Packet area membership. **Download** controls which enabled conferences contribute unread messages to QWK. Use **All** or **None** at the top of either column to select or clear its enabled checkboxes, then choose **Save area preferences**. The **Offline mail** screen handles transfers. Packet posting continues to use the account’s Packet permissions.
 
 Web callers choose **Prepare QWK**, **Download QWK**, then **Confirm saved download**. Telnet callers open Packet BBS or FidoNet mail and enter `QWK DOWNLOAD` for ZMODEM or `QWK DOWNLOAD YMODEM` for YMODEM. The client must negotiate Telnet binary mode in both directions. Successful protocol completion records receipt automatically. A confirmed download updates the shared echomail read pointers and the Packet bulletin read marks for both linked and terminal-only callers. Previously confirmed Packet QWK downloads are included in the upgrade. An interrupted download leaves the retained packet available to retry. Terminal callers can use `QWK WEB` for browser-based REP uploads.
 

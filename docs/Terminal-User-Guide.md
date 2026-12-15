@@ -32,7 +32,7 @@ Detected ANSI terminals open the Node, Packet BBS, and FidoNet menus automatical
 
 FidoNet opens in **NetMail**. Use a menu number or move the highlight with Up and Down and press Enter. In **Bulletin areas** and **Echomail areas**, use Up, Down, Page Up, and Page Down, then press Enter to select an area. Area lists show one name with Unread and Total counts when space permits. Narrow screens show an unread marker. Longer area lists provide a **Next page of areas** choice. Use `L` to list messages in the selected area. Typed commands such as `AREA tag` and `R n` still work. In the web terminal, leave the command field empty to use the navigation keys and press Enter after typing a menu number.
 
-In menu mode, **List messages** opens the ANSI reader for NetMail, Packet Bulletins, Personal Mail, or the selected Echomail area. Use arrows or Page Up/Page Down to select a row, Enter to read it, and Esc to return to the same row. An asterisk marks unread mail. Lists open in All messages mode. Use `U` to switch between All messages and Unread only and enter `L` to refresh the current filter. The list keeps its order and membership while you read. Older rows load as you move down.
+In menu mode, **List messages** opens the ANSI reader for NetMail, Packet Bulletins, Personal Mail, or the selected Echomail area. Use arrows or Page Up/Page Down to select a row, Enter to read it, and Esc to return to the same row. An asterisk marks unread mail. Lists open in the default reader view saved in **Caller Settings**. Use `U` to switch between All messages and Unread only and enter `L` to refresh the current filter. The list keeps its order and membership while you read. Older rows load as you move down.
 
 Inside a message, use Up and Down to scroll one line, Page Up and Page Down to scroll a page, and Space to page down in an ANSI terminal client. Use Left or `P` for the previous message, Right or `N` for the next message, and `H` to toggle stored transport headers. `R` opens the reply editor when you have permission. In a packet bulletin, **R** opens a private reply to the sender. Enter `SR n` from the Packet BBS prompt to post a public follow-up. In the browser ANSI reader, press the keys directly, including Space to page down. The browser returns to line entry when you leave the reader or start writing a reply. Plain profiles and command-only sessions keep their existing mail commands.
 
@@ -55,7 +55,7 @@ DOORS> LIST
 DOORS> PLAY 1
 ```
 
-The catalog shows games enabled by the station for your current ANSI or plain-text display mode. Door access requires an approved account. In the browser terminal, choose **Doors** or enter `DOORS` from the Node prompt. The bundled Tic-Tac-Toe door appears when the sysop enables **Browser Door Access** on its existing card. Once the game opens, press each game key directly. Quit from inside a game to return to Doors. **Disconnect** ends the browser terminal and releases the door slot.
+The catalog shows games enabled by the station for your current ANSI or plain-text display mode. Door access requires an approved account. In the browser terminal, choose **Doors** or enter `DOORS` from the Node prompt. The bundled Tic-Tac-Toe door appears when the sysop enables **Browser Door Access** on its existing card. Once the game opens, press each game key directly. Quit from inside a game to clear the terminal before returning to Doors. **Disconnect** ends the browser terminal and releases the door slot.
 
 Fido echoes input at recognized Usurper prompts, including the English character-name and menu-choice prompts. Passwords and unrecognized prompts keep input hidden.
 
@@ -202,7 +202,7 @@ Enter `BBS` from the node prompt. A new session starts in personal mail. Packet 
 | `NODE` | Return to the node prompt. |
 | `B`, `BYE`, `QUIT` | Log off. |
 
-For a public follow-up, select the area with `AREA tag`, then enter `SR n`. The terminal displays the original bulletin as a quote. Type your response and use `/EX` or Ctrl-Z to post it, with the quote below your reply. Include an explicit route such as `SR n @WW` to set the follow-up’s distribution. For a private reply from a bulletin, use `REPLY n` or ANSI **R**. The terminal adds the original bulletin below your response at send time. Enter `/NOQUOTE` on its own line to remove the quote from either draft while keeping your response. Enter `/ABORT` to discard the draft.
+For a public follow-up, select the area with `AREA tag`, then enter `SR n`. The terminal displays the original bulletin as a quote. Type your response and use `/EX` or Ctrl-Z to post it, with the quote below your reply. Include an explicit route such as `SR n @WW` to set the follow-up’s distribution. For a private reply from a bulletin, use `REPLY n` or ANSI **R**. When the sender’s stored address lacks a route, Fido can use the originating `R:` line for the private reply. The terminal adds the original bulletin below your response at send time when reply quoting is enabled. Enter `/NOQUOTE` on its own line to remove the quote from either draft while keeping your response. Enter `/ABORT` to discard the draft.
 
 Sending personal mail requires **Permit Email**. Posting bulletins requires **Allow Sending Bulls**, an enabled area, and bulletin posting enabled in Packet Mail settings. Terminal-native BBS accounts use `SP SYSOP` for local correspondence and `LP` and `RP n` to read replies.
 
@@ -340,7 +340,7 @@ Saving creates a review item. Release it separately from the NTS workspace.
 
 Open **Caller Settings** from the authenticated terminal menu or enter `SETTINGS` to see account access and the current preferences. Use commands such as `SETTINGS NEWMAIL all`, `SETTINGS READER unread`, `SETTINGS DISPLAY cp437`, `SETTINGS MENUS text`, `SETTINGS HELP expert`, `SETTINGS PROTOCOL ymodem`, or `SETTINGS QUOTE off`. The quote preference applies to terminal bulletin replies. For an immediate session override, use the existing display and menu commands.
 
-Use `SETTINGS PROFILE NAME`, `QTH`, `ZIP`, or `HOMEBBS` followed by a value to edit the supported profile fields. Use the Packet profile on the web to request a callsign. The **Caller Settings** tile on the web BBS home shows the same account preferences for linked callers. Account approval and Packet posting grants are managed by the sysop.
+Use `SETTINGS PROFILE NAME`, `QTH`, `ZIP`, or `HOMEBBS` followed by a value to edit the supported profile fields. Use the Packet profile on the web to request a callsign. The **Caller Settings** tile at the bottom of the web BBS home’s right column shows the same account preferences for linked callers. Account approval and Packet posting grants are managed by the sysop.
 
 ## New Mail across areas
 
@@ -355,7 +355,7 @@ After signing in over Telnet, enter Packet BBS or FidoNet mail and use:
 - `QWK DOWNLOAD` or `QWK DOWNLOAD ZMODEM` to receive a QWK in your terminal client's ZMODEM receiver.
 - `QWK DOWNLOAD YMODEM` to use YMODEM. Start the client's YMODEM receive command when prompted.
 - `QWK AREAS` to list conference numbers. An asterisk marks an area in your scan. Use `QWK AREAS number` to continue after that number.
-- `QWK SELECT 1,3` sets the QWK download list to conferences 1 and 3. `QWK ALL` downloads from all enabled areas. These commands leave posting subscriptions alone. On the web, **Echomail groups** and **Bulletin areas** use separate **Subscribe** and **Download** checkboxes for each area.
+- `QWK SELECT 1,3` sets the QWK download list to conferences 1 and 3. `QWK ALL` downloads from all enabled areas. These commands leave posting subscriptions alone. On the web, **Echomail groups** and **Bulletin areas** use separate **Subscribe** and **Download** checkboxes for each area. **All** and **None** act on one column at a time. Choose **Save area preferences** before opening **Offline mail** to transfer files.
 
 Enable Telnet binary negotiation in the terminal client. After a completed transfer, the BBS updates the echomail read pointers and the caller’s Packet bulletin read marks. In the terminal bulletin reader, press `U` to switch between All and Unread. Read marks persist across sessions, including for terminal-only accounts. If a transfer times out, is cancelled, or disconnects, reconnect if needed and use the same download command to receive the retained QWK again. Changes to your scan selection apply when the BBS builds the next packet.
 

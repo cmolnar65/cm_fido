@@ -6,7 +6,9 @@ Fido Packet adds a bulletin board system (BBS), amateur radio packet networking,
 
 - BBS home page with links to mail, bulletin areas, chat, APRS, and the browser terminal as enabled.
 - WordPress-linked packet profiles with callsign requests and sysop approval.
-- Packet-only accounts and first-time terminal account applications.
+- Terminal-native accounts and first-time terminal applications. Linked callers retain both logins and share verification, permissions, and caller preferences.
+- The **Caller Settings** tile at the bottom of the BBS home’s right column shows account access and saves defaults for New Mail, the reader, terminal display, menus, help, file transfer, and terminal bulletin reply quoting.
+- Pending web callers can use **Contact Sysop**, which reaches the same local mailbox as terminal `SP SYSOP`. Packet posting requires an approved callsign and the applicable posting permissions.
 - LinBPQ user and forwarding configuration imports.
 
 ## Terminal access and doors
@@ -15,11 +17,12 @@ Fido Packet adds a bulletin board system (BBS), amateur radio packet networking,
 - Interactive AX.25 terminal sessions on configured packet ports, with BBS, chat, and FidoNet menus where enabled.
 - BPQTermTCP monitoring and terminal commands for node status, routes, heard stations, mail, and sysop operations.
 - Configurable door catalog for supported terminal sessions, with ANSI or text modes, encoding, time limits, private per-door state, and standard-I/O launchers with DOOR32.SYS support.
-- Bundled Tic-Tac-Toe with solo play and caller-to-caller matches. Sysops can install compatible external doors separately.
+- Bundled Tic-Tac-Toe with solo play and caller-to-caller matches. Its existing door card can opt in to browser terminal access. The browser accepts single-key input in ANSI message readers, and terminal displays clear before returning to Doors. Sysops can install compatible external doors separately.
 
 ## Packet networking and chat
 
 - AX.25 over raw IPv4 or UDP, with configurable MAP peers and live link status.
+- Optional static IPv4-over-AX.25 gateway on Port 1 with a Linux TUN interface and explicit peer routes. The Port 1 AX/IP transport can operate independently.
 - NET/ROM node discovery, route exchange, circuit connections, and optional transit.
 - TCP radio ports with a choice of KISS or BPQtoAGW (AGWPE TCP), per-port AX.25 link settings, listen-only operation, and optional digipeating and UNPROTO.
 - Packet station pages for nodes, routes, KISS status, recent frame headers, and MHEARD history by port and date.
@@ -33,7 +36,7 @@ Fido Packet adds a bulletin board system (BBS), amateur radio packet networking,
 - Quoted public follow-ups and private replies to bulletin senders in the web reader and text or ANSI terminals. Terminal callers can remove the quote with `/NOQUOTE`.
 - Classic FBB and B1/B2 mailbox forwarding on supported packet links, with per-partner routing, forwarding scripts, MBL, scheduled reverse polls, and live sysop controls.
 - Bulletin forwarding by area or by an explicit matching distribution across areas, with independent delivery status per feed and routing-history loop prevention.
-- Originating `R:` lines on locally posted bulletins and preserved routing traces on relays. B1 sends the trace and body. B2 carries its message envelope.
+- Originating `R:` lines on locally posted bulletins and preserved routing traces on relays. B1 sends the trace and body, with the author callsign in the proposal. Private bulletin replies can recover the sender’s route from the originating `R:` line. B2 carries its message envelope.
 - BID duplicate detection, quarantine and import review, and terminal import and export of BPQ-format bulletin archives.
 - BPQ Mail For beacons and beacon-triggered reverse pickup on configured ports.
 - Packet White Pages lookup, learning from received updates, per-partner publication, and onward forwarding of directed updates.
@@ -58,8 +61,8 @@ Fido Packet adds a bulletin board system (BBS), amateur radio packet networking,
 ## Offline mail (QWK/REP)
 
 - Download public Packet bulletins and published FidoNet echomail in a QWK archive. Telnet uses ZMODEM by default and also supports YMODEM. The BBS web page offers browser downloads.
-- Manage Packet and echomail subscriptions and QWK download choices on the corresponding web area lists with separate checkboxes. Terminal QWK commands update the same download list.
-- The server advances the offline scan after the Telnet receiver confirms completion or the web caller confirms a saved download. A confirmed download updates existing echomail read pointers and linked Packet bulletin read marks. Interrupted transfers can retry the retained packet.
+- Manage Packet and echomail subscriptions and QWK download choices on the corresponding web area lists with separate checkboxes and **All** and **None** controls in each column. Save selections on the area list. Terminal QWK commands update the same download list.
+- The server advances the offline scan after the Telnet receiver confirms completion or the web caller confirms a saved download. A confirmed download updates existing echomail read pointers and Packet bulletin read marks for linked and terminal-only callers. Interrupted transfers can retry the retained packet.
 - Upload REP replies through the web workflow. Import applies the destination area's posting permissions and moderation, with per-reply results and retry receipts.
 
 ## APRS
@@ -82,6 +85,7 @@ Fido Packet adds a bulletin board system (BBS), amateur radio packet networking,
 
 - WordPress administration for station identity, users, ports, peers, routes, mail areas, and service settings.
 - Live Packet and FidoNet reports with column totals, historical snapshots and daily activity rollups, queue status, session logs, and per-peer forwarding diagnostics.
+- Read-only **Trace Bulletin by BID** shows retained ingress, quarantine, routing, and per-peer delivery outcomes.
 - Read-only Worker Status in WordPress and the sysop terminal, with systemd service and timer states, automatic restart counts, uptime, and disk space. A companion script provides status from the host shell.
 - Configurable retention for stored mail, queues, logs, and spool files, with housekeeping preview and optional non-delivery notices.
 - Linux systemd service definitions and helper scripts, with optional authorized AX/IP restart from the terminal.

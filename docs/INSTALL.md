@@ -24,7 +24,7 @@ Packet bulletins, packet personal mail, White Pages, and the terminal `BBS` menu
 ## 1. Check the host and save the station identity
 
 1. Find the directory containing `wp-load.php` and confirm the installed plugin directory. If you use a custom WordPress content directory, use the actual plugin path in every unit and command.
-2. Check the PHP executable and extensions used by the services. Use PHP 8.x for this installation with the terminal workers. PHP must be able to load WordPress and connect to its database. Enable the PHP ZIP extension on both CLI and the web PHP runtime if the site receives ZIP echomail bundles through the listener or polls. Raw IPv4 AX/IP also requires the CLI sockets extension.
+2. Check the PHP executable and extensions used by the services. Use PHP 8.x for this installation with the terminal workers. PHP must be able to load WordPress and connect to its database. Enable the PHP ZIP extension on both CLI and the web PHP runtime if the site receives ZIP echomail bundles through the listener or polls. For QWK/REP, enable PHP ZIP in the web runtime and in the Telnet worker’s CLI runtime. Use HTTPS for Offline mail and allow REP uploads up to 4 MiB, with additional room in the POST limit for multipart overhead. See [Offline mail in the Web Sysop Guide](Web-Sysop-Guide.md#offline-mail). Raw IPv4 AX/IP also requires the CLI sockets extension.
 3. In **CM-FidoPacket → General Settings**, save the BBS name, sysop, and location. For amateur radio packet, enable **Amateur Radio Packet Mail**, then save the station’s **NODECALL** under **Packet Mail** and the port settings under **Packet Ports**.
 4. For FidoNet, save your assigned FTN AKA, BinkP port, and inbound packet directory in **General Settings**. Configure peer credentials, outbound routes, and any nodelist lookup there. Under **FTN recipient to WordPress user mappings**, map the exact FTN name `Sysop` to the administrator who should receive private sysop mail and quarantine notices. Configure areas and uplinks in **Echomail Areas**. Keep WordPress scheduled tasks running for scheduled polls and outbound processing.
 
@@ -493,7 +493,7 @@ In **CM-FidoPacket → Terminal Settings → First-time callers**, enable **Allo
 
 Set **Minimum password length** in the same section. The default is 8. New passwords use ASCII letters and digits only and need at least one uppercase letter, one lowercase letter, and one digit. Existing account passwords continue to work.
 
-Review applications and private `SP SYSOP` messages under **Terminal callers**. Use **Send private reply** to respond in the caller’s local Personal Mail inbox. **Approve** enables normal FidoNet terminal features. **Reject** or **Revoke access** blocks the terminal login. Reload the terminal connection after installing the updated terminal worker. The first WordPress request applies the database upgrade.
+Review applications and local sysop messages under **Terminal callers**. Pending web callers can use **Contact Sysop** on the BBS home, and terminal callers can use `SP SYSOP`. Both use the same local mailbox. Linking an account preserves both logins and shares account permissions. Use **Send private reply** to respond in the caller’s local Personal Mail inbox. **Approve** enables normal FidoNet terminal features. **Reject** or **Revoke access** blocks the terminal login. Reload the terminal connection after installing the updated terminal worker. The first WordPress request applies the database upgrade.
 
 ## Public map reporting
 
