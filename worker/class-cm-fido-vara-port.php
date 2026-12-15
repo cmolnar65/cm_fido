@@ -72,7 +72,9 @@ final class CM_FIDO_VARA_Port
         foreach (['control' => $this->port['tcpport'], 'data' => $this->port['tcpport'] + 1] as $kind => $number) {
             $socket = @stream_socket_client("tcp://{$host}:{$number}", $errno, $error, 0.25);
             if ($socket === false) {
-                throw new RuntimeException('VARA ' . $kind . ' socket unavailable.');
+                throw new RuntimeException($kind === 'control'
+                    ? 'VARA control socket unavailable.'
+                    : 'VARA data socket unavailable.');
             }
             stream_set_blocking($socket, false);
             $this->$kind = $socket;

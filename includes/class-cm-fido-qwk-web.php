@@ -75,6 +75,7 @@ final class CM_FIDO_QWK_Web
                             header('Content-Disposition: attachment; filename="' . $packet['filename'] . '"');
                             header('Content-Length: ' . strlen($packet['archive']));
                             header('X-Content-Type-Options: nosniff');
+                            // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The attachment is a binary ZIP. Escaping would corrupt it.
                             echo $packet['archive'];
                             exit;
                         }
@@ -270,16 +271,15 @@ final class CM_FIDO_QWK_Web
     public static function area_preference_checkboxes(?array $choice, string $area): void
     {
         [$number, $subscribed, $download, $canSubscribe] = $choice ?? [0, false, false, false];
-        $value = esc_attr((string) $number);
         /* translators: %s: Message area name. */
         $subscribeLabel = sprintf(__('Subscribe to %s', 'cm-fido'), $area);
         /* translators: %s: Message area name. */
         $downloadLabel = sprintf(__('Download %s', 'cm-fido'), $area);
-        echo '<label class="cm-fido-area-choice"><input type="checkbox" name="subscriptions[]" value="' . $value
+        echo '<label class="cm-fido-area-choice"><input type="checkbox" name="subscriptions[]" value="' . esc_attr((string) $number)
             . '" aria-label="' . esc_attr($subscribeLabel) . '"'
             . checked($subscribed, true, false) . disabled(!$canSubscribe, true, false) . '>'
             . '<span>' . esc_html__('Subscribe', 'cm-fido') . '</span></label>';
-        echo '<label class="cm-fido-area-choice"><input type="checkbox" name="downloads[]" value="' . $value
+        echo '<label class="cm-fido-area-choice"><input type="checkbox" name="downloads[]" value="' . esc_attr((string) $number)
             . '" aria-label="' . esc_attr($downloadLabel) . '"'
             . checked($download, true, false) . disabled($number === 0, true, false) . '>'
             . '<span>' . esc_html__('Download', 'cm-fido') . '</span></label>';

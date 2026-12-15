@@ -160,7 +160,7 @@ function cm_fido_kiss_run(array $options): void
         $number = $port['portnum'];
         $port['driver'] = $port['driver'] ?? 'kiss';
         if (!in_array($port['driver'], ['kiss', 'agw'], true)) {
-            throw new RuntimeException('Unsupported driver for radio port ' . $number . '.');
+            throw new RuntimeException('Unsupported driver for radio port ' . (int) $number . '.');
         }
         $endpoint = $port['driver'] . '/' . $port['host'] . '/' . $port['tcpport'];
         $channel = $port['channel'];
