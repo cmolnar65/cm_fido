@@ -1746,6 +1746,7 @@ final class CM_FIDO_Messages
             echo apply_filters('the_content', $page->post_content);
             echo '<nav class="cm-fido-bbs-links" aria-label="' . esc_attr__('BBS areas', 'cm-fido') . '">';
             self::render_mail_scan_tiles();
+            self::render_caller_settings_tile();
             echo '</nav></main>';
             wp_reset_postdata();
             if ($previous_post instanceof WP_Post) {
@@ -1777,16 +1778,21 @@ final class CM_FIDO_Messages
         if (CM_FIDO_Web_Terminal::enabled() && CM_FIDO_Packet_Users::terminal_profile(get_current_user_id()) !== null) {
             echo '<a class="cm-fido-bbs-card" target="_blank" rel="noopener" href="' . esc_url(CM_FIDO_Web_Terminal::url()) . '"><span class="cm-fido-bbs-card-title">' . esc_html__('Terminal', 'cm-fido') . '</span><span class="cm-fido-bbs-card-description">' . esc_html__('Open a local packet session in a new tab.', 'cm-fido') . '</span></a>';
         }
+        self::render_caller_settings_tile();
         echo '</nav>';
         echo '</div>';
         echo '</main>';
     }
 
-    private static function render_mail_scan_tiles(): void
+    private static function render_caller_settings_tile(): void
     {
-        echo '<a class="cm-fido-bbs-card" href="' . esc_url(CM_FIDO_Caller_Settings::url()) . '">'
+        echo '<a class="cm-fido-bbs-card cm-fido-bbs-caller-settings" href="' . esc_url(CM_FIDO_Caller_Settings::url()) . '">'
             . '<span class="cm-fido-bbs-card-title">' . esc_html__('Caller Settings', 'cm-fido') . '</span>'
             . '<span class="cm-fido-bbs-card-description">' . esc_html__('Manage your preferences and see your account access.', 'cm-fido') . '</span></a>';
+    }
+
+    private static function render_mail_scan_tiles(): void
+    {
         echo '<a class="cm-fido-bbs-card" href="' . esc_url(CM_FIDO_New_Mail::url()) . '">'
             . '<span class="cm-fido-bbs-card-icon" aria-hidden="true">✉</span><span class="cm-fido-bbs-card-title">'
             . esc_html__('New Mail', 'cm-fido') . '</span><span class="cm-fido-bbs-card-description">'
