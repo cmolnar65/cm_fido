@@ -45,8 +45,9 @@ final class CM_FIDO_JS8_Received
                 }
             }
         } elseif ($type === 'RX.ACTIVITY' && is_string($message['value'] ?? null)) {
+            $value = trim((string) preg_replace('/[^\x20-\x7e]/', ' ', $message['value']));
             if (preg_match('/\A(' . self::CALL . '):\s+(@HB)\s+HEARTBEAT\s+(' . self::GRID . ')(?![A-Z0-9])/iD',
-                trim($message['value']), $match)) {
+                $value, $match)) {
                 [, $call, $to, $grid] = array_map('strtoupper', $match);
             }
         }
