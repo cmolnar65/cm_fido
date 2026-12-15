@@ -73,7 +73,7 @@ final class CM_FIDO_New_Mail
             return true;
         }
         global $wpdb;
-        if ($wpdb->query('START TRANSACTION') === false) {
+        if ($wpdb->query('START TRANSACTION') === false) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Transaction control must run on the active database connection.
             return false;
         }
         $reader = CM_FIDO_Packet_Bulletins::reader_id($caller['user_id'], $caller['packet_id']);
@@ -88,11 +88,11 @@ final class CM_FIDO_New_Mail
                     return false;
                 }
             }
-            $committed = $wpdb->query('COMMIT') !== false;
+            $committed = $wpdb->query('COMMIT') !== false; // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Transaction control must run on the active database connection.
             return $committed;
         } finally {
             if (!$committed) {
-                $wpdb->query('ROLLBACK');
+                $wpdb->query('ROLLBACK'); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Transaction control must run on the active database connection.
             }
         }
     }

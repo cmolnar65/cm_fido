@@ -127,12 +127,12 @@ final class CM_FIDO_Caller_Settings
             wp_die(esc_html__('Caller settings are unavailable for this account.', 'cm-fido'), '', ['response' => 403]);
         }
         $notice = '';
-        if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+        if (isset($_SERVER['REQUEST_METHOD']) && 'POST' === sanitize_text_field(wp_unslash($_SERVER['REQUEST_METHOD']))) {
             check_admin_referer('cm_fido_save_caller_settings');
             $changes = [];
             foreach (self::OPTIONS as $field => $choices) {
-                $value = $_POST[$field] ?? null;
-                $changes[$field] = is_string($value) ? wp_unslash($value) : '';
+                $changes[$field] = isset($_POST[$field]) && is_string($_POST[$field])
+                    ? sanitize_text_field(wp_unslash($_POST[$field])) : '';
             }
             $notice = self::save($user, 0, $changes)
                 ? __('Caller settings saved.', 'cm-fido') : __('Could not save caller settings.', 'cm-fido');

@@ -120,7 +120,7 @@ final class CM_FIDO_Terminal_Download
     public function close(): void
     {
         if (is_resource($this->stream)) {
-            fclose($this->stream);
+            fclose($this->stream); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use PHP stream operations for the binary terminal transfer.
         }
         $this->stream = null;
     }
@@ -157,7 +157,7 @@ final class CM_FIDO_Terminal_Download
             $this->cancel();
             return null;
         }
-        $bytes = fread($this->stream, $length);
+        $bytes = fread($this->stream, $length); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- Use PHP stream operations for the binary terminal transfer.
         if ($bytes === false || strlen($bytes) !== $length) {
             $this->cancel();
             return null;

@@ -1870,7 +1870,7 @@ final class CM_FIDO_Packet_Bulletins
         }
         global $wpdb;
         $reads = self::bulletin_reads_table();
-        $wpdb->query($wpdb->prepare(
+        $wpdb->query($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Update live plugin table state shared by web and long-running workers.
             'INSERT IGNORE INTO %i (user_id,bulletin_id)
              SELECT %d,bulletin_id FROM %i WHERE user_id=%d', $reads, $user, $reads, -$caller
         ));
@@ -1944,7 +1944,7 @@ final class CM_FIDO_Packet_Bulletins
         }
         global $wpdb;
         $slots = implode(',', array_fill(0, count($ids), '%d'));
-        return $wpdb->query($wpdb->prepare(
+        return $wpdb->query($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Update live plugin table state shared by web and long-running workers.
             "INSERT IGNORE INTO %i (user_id,bulletin_id)
              SELECT %d,id FROM %i WHERE area_id=%d AND message_type='B' AND id IN ($slots)",
             self::bulletin_reads_table(), $user, self::bulletins_table(), $area, ...$ids
@@ -1954,7 +1954,7 @@ final class CM_FIDO_Packet_Bulletins
     public static function bulletin_reads_support_terminal(): bool
     {
         global $wpdb;
-        $type = $wpdb->get_row($wpdb->prepare('SHOW COLUMNS FROM %i WHERE Field=%s', self::bulletin_reads_table(), 'user_id'));
+        $type = $wpdb->get_row($wpdb->prepare('SHOW COLUMNS FROM %i WHERE Field=%s', self::bulletin_reads_table(), 'user_id')); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Inspect the current plugin table schema.
         return isset($type->Type) && stripos($type->Type, 'unsigned') === false;
     }
 

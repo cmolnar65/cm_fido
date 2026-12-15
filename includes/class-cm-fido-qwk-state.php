@@ -82,15 +82,15 @@ final class CM_FIDO_QWK_State
         ) ENGINE=InnoDB {$collate};");
 
         foreach ([$conferences, $scans, $delivered, $packets, $receipts, $tickets] as $table) {
-            if ($wpdb->query($wpdb->prepare('SELECT 1 FROM %i LIMIT 1', $table)) === false) {
+            if ($wpdb->query($wpdb->prepare('SELECT 1 FROM %i LIMIT 1', $table)) === false) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Inspect the current plugin table schema.
                 return;
             }
         }
-        if ($wpdb->query($wpdb->prepare('SELECT packet_subscriptions FROM %i LIMIT 0', $scans)) === false) {
+        if ($wpdb->query($wpdb->prepare('SELECT packet_subscriptions FROM %i LIMIT 0', $scans)) === false) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Inspect the current plugin table schema.
             return;
         }
         // Merge previously acknowledged Packet QWK bulletins into the shared read marks.
-        if ($installed < 3 && (!CM_FIDO_Packet_Bulletins::bulletin_reads_support_terminal() || $wpdb->query($wpdb->prepare(
+        if ($installed < 3 && (!CM_FIDO_Packet_Bulletins::bulletin_reads_support_terminal() || $wpdb->query($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Update live plugin table state shared by web and long-running workers.
             "INSERT IGNORE INTO %i (user_id,bulletin_id)
              SELECT CASE WHEN COALESCE(u.wordpress_user_id,0)>0 THEN CAST(u.wordpress_user_id AS SIGNED) ELSE -CAST(u.id AS SIGNED) END,b.id
              FROM %i d JOIN %i c ON c.conference_no=d.conference_no AND c.network='packet'
@@ -124,7 +124,7 @@ final class CM_FIDO_QWK_State
             return false;
         }
         $registry = self::table('conferences');
-        return $wpdb->query($wpdb->prepare(
+        return $wpdb->query($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Update live plugin table state shared by web and long-running workers.
             'INSERT INTO %i (network,area_id)
              SELECT %s,a.id FROM %i a LEFT JOIN %i c ON c.network=%s AND c.area_id=a.id
              WHERE c.conference_no IS NULL AND (%d=0 OR a.id=%d)
@@ -182,7 +182,7 @@ final class CM_FIDO_QWK_State
             if (!self::register_area($network)) {
                 return null;
             }
-            $rows = $wpdb->get_results($wpdb->prepare(
+            $rows = $wpdb->get_results($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current plugin table state shared by web and long-running workers.
                 'SELECT c.conference_no,c.network,a.id AS area_id,a.area_tag,a.display_name
                  FROM %i c JOIN %i a ON a.id=c.area_id
                  WHERE c.network=%s AND a.enabled=1 AND c.conference_no BETWEEN 1 AND %d
@@ -207,7 +207,7 @@ final class CM_FIDO_QWK_State
             return null;
         }
         global $wpdb;
-        $row = $wpdb->get_row($wpdb->prepare(
+        $row = $wpdb->get_row($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current plugin table state shared by web and long-running workers.
             'SELECT scan_mode,selected,packet_subscriptions FROM %i WHERE caller_key=%s', self::table('scans'), $caller['key']
         ));
         if ($wpdb->last_error !== '') {
@@ -287,12 +287,12 @@ final class CM_FIDO_QWK_State
         }
         $downloads = $mode === 'all' ? $scan['available'] : array_intersect_key($scan['available'], array_fill_keys($selected, true));
         global $wpdb;
-        if ($wpdb->query('START TRANSACTION') === false) {
+        if ($wpdb->query('START TRANSACTION') === false) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Transaction control must run on the active database connection.
             return false;
         }
         $committed = false;
         try {
-            if ($wpdb->query($wpdb->prepare(
+            if ($wpdb->query($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Update live plugin table state shared by web and long-running workers.
                 'INSERT INTO %i (caller_key,scan_mode,selected,packet_subscriptions) VALUES (%s,%s,%s,%s)
                  ON DUPLICATE KEY UPDATE scan_mode=VALUES(scan_mode),selected=VALUES(selected),packet_subscriptions=VALUES(packet_subscriptions)',
                 self::table('scans'), $caller['key'], $mode === 'all' ? 'all_new' : 'custom', wp_json_encode($selected), wp_json_encode($packetSubs)
@@ -306,11 +306,11 @@ final class CM_FIDO_QWK_State
             if (array_keys($downloads) !== array_keys($scan['conferences']) && !self::discard_staged($userId, $packetId)) {
                 return false;
             }
-            $committed = $wpdb->query('COMMIT') !== false;
+            $committed = $wpdb->query('COMMIT') !== false; // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Transaction control must run on the active database connection.
             return $committed;
         } finally {
             if (!$committed) {
-                $wpdb->query('ROLLBACK');
+                $wpdb->query('ROLLBACK'); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Transaction control must run on the active database connection.
             }
         }
     }
@@ -322,7 +322,7 @@ final class CM_FIDO_QWK_State
             return false;
         }
         global $wpdb;
-        return $wpdb->delete(self::table('packets'), ['caller_key' => $caller['key'], 'acknowledged' => 0]) !== false;
+        return $wpdb->delete(self::table('packets'), ['caller_key' => $caller['key'], 'acknowledged' => 0]) !== false; // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Update live plugin table state shared by web and long-running workers.
     }
 
     /** Exact receipts preserve late-approved posts even if lower numbers were skipped. */
@@ -335,7 +335,7 @@ final class CM_FIDO_QWK_State
         }
         global $wpdb;
         $slots = implode(',', array_fill(0, count($ids), '%d'));
-        return array_map('intval', (array) $wpdb->get_col($wpdb->prepare(
+        return array_map('intval', (array) $wpdb->get_col($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current plugin table state shared by web and long-running workers.
             "SELECT message_id FROM %i WHERE caller_key=%s AND conference_no=%d AND message_id IN ({$slots})",
             self::table('delivered'), $caller['key'], $conference, ...$ids
         )));
@@ -370,7 +370,7 @@ final class CM_FIDO_QWK_State
         global $wpdb;
         $token = bin2hex(random_bytes(32));
         // Hex encoding gives wpdb ASCII input for the binary archive column.
-        $result = $wpdb->query($wpdb->prepare(
+        $result = $wpdb->query($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Update live plugin table state shared by web and long-running workers.
             'INSERT INTO %i (caller_key,token,manifest,archive,acknowledged)
              VALUES (%s,%s,%s,UNHEX(%s),0) ON DUPLICATE KEY UPDATE
              token=IF(acknowledged,VALUES(token),token),manifest=IF(acknowledged,VALUES(manifest),manifest),
@@ -380,7 +380,7 @@ final class CM_FIDO_QWK_State
         if ($result === false) {
             return null;
         }
-        $stored = $wpdb->get_var($wpdb->prepare(
+        $stored = $wpdb->get_var($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current plugin table state shared by web and long-running workers.
             'SELECT token FROM %i WHERE caller_key=%s', self::table('packets'), $caller['key']
         ));
         return $stored === $token ? $token : null;
@@ -394,7 +394,7 @@ final class CM_FIDO_QWK_State
             return null;
         }
         global $wpdb;
-        $row = $wpdb->get_row($wpdb->prepare(
+        $row = $wpdb->get_row($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current plugin table state shared by web and long-running workers.
             'SELECT token,manifest,archive,acknowledged FROM %i WHERE caller_key=%s', self::table('packets'), $caller['key']
         ));
         $manifest = $row ? json_decode($row->manifest, true) : null;
@@ -409,7 +409,7 @@ final class CM_FIDO_QWK_State
         if (!is_array($manifest) || !$manifest || array_diff_key($manifest, $available)) {
             if ($row) {
                 // Discard an undelivered archive if its areas are no longer selected or available.
-                $wpdb->delete(self::table('packets'), ['caller_key' => $caller['key'], 'token' => $row->token]);
+                $wpdb->delete(self::table('packets'), ['caller_key' => $caller['key'], 'token' => $row->token]); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Update live plugin table state shared by web and long-running workers.
             }
             return null;
         }
@@ -426,12 +426,12 @@ final class CM_FIDO_QWK_State
         global $wpdb;
         $packets = self::table('packets');
         $available = self::conferences();
-        if ($available === null || $wpdb->query('START TRANSACTION') === false) {
+        if ($available === null || $wpdb->query('START TRANSACTION') === false) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Transaction control must run on the active database connection.
             return false;
         }
         $committed = false;
         try {
-            $row = $wpdb->get_row($wpdb->prepare(
+            $row = $wpdb->get_row($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current plugin table state shared by web and long-running workers.
                 'SELECT manifest,acknowledged FROM %i WHERE caller_key=%s AND token=%s FOR UPDATE',
                 $packets, $caller['key'], $token
             ));
@@ -461,7 +461,7 @@ final class CM_FIDO_QWK_State
                     }
                 }
                 $slots = implode(',', $values);
-                if (!$values || $wpdb->query($wpdb->prepare(
+                if (!$values || $wpdb->query($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Update live plugin table state shared by web and long-running workers.
                     "INSERT INTO %i (caller_key,conference_no,message_id) VALUES {$slots}
                      ON DUPLICATE KEY UPDATE message_id=VALUES(message_id)", $args
                 )) === false || $wpdb->update($packets, ['acknowledged' => 1],
@@ -469,11 +469,11 @@ final class CM_FIDO_QWK_State
                     return false;
                 }
             }
-            $committed = $wpdb->query('COMMIT') !== false;
+            $committed = $wpdb->query('COMMIT') !== false; // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Transaction control must run on the active database connection.
             return $committed;
         } finally {
             if (!$committed) {
-                $wpdb->query('ROLLBACK');
+                $wpdb->query('ROLLBACK'); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Transaction control must run on the active database connection.
             }
         }
     }
@@ -483,7 +483,7 @@ final class CM_FIDO_QWK_State
     {
         global $wpdb;
         $table = self::table('receipts');
-        $inserted = $wpdb->query($wpdb->prepare(
+        $inserted = $wpdb->query($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Update live plugin table state shared by web and long-running workers.
             "INSERT IGNORE INTO %i (caller_key,fingerprint,result) VALUES (%s,%s,'')", $table, $key, $fingerprint
         ));
         if ($inserted === 1) {
@@ -492,7 +492,7 @@ final class CM_FIDO_QWK_State
         if ($inserted === false) {
             return null;
         }
-        return $wpdb->get_var($wpdb->prepare(
+        return $wpdb->get_var($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current plugin table state shared by web and long-running workers.
             'SELECT result FROM %i WHERE caller_key=%s AND fingerprint=%s', $table, $key, $fingerprint
         ));
     }
@@ -502,7 +502,7 @@ final class CM_FIDO_QWK_State
         global $wpdb;
         $where = ['caller_key' => $key, 'fingerprint' => $fingerprint, 'result' => ''];
         $table = self::table('receipts');
-        return ($result === 'rejected' ? $wpdb->delete($table, $where)
+        return ($result === 'rejected' ? $wpdb->delete($table, $where) // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Update live plugin table state shared by web and long-running workers.
             : $wpdb->update($table, ['result' => $result], $where)) === 1;
     }
 
@@ -514,9 +514,9 @@ final class CM_FIDO_QWK_State
         }
         global $wpdb;
         $table = self::table('tickets');
-        $wpdb->query($wpdb->prepare('DELETE FROM %i WHERE expires_at<=%d LIMIT 100', $table, time()));
+        $wpdb->query($wpdb->prepare('DELETE FROM %i WHERE expires_at<=%d LIMIT 100', $table, time())); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Update live plugin table state shared by web and long-running workers.
         $code = strtoupper(bin2hex(random_bytes(16)));
-        return $wpdb->insert($table, [
+        return $wpdb->insert($table, [ // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Update live plugin table state shared by web and long-running workers.
             'token_hash' => hash('sha256', $code), 'user_id' => $caller['user_id'],
             'packet_id' => $caller['packet_id'], 'expires_at' => time() + 300,
         ]) === 1 ? $code : null;
@@ -529,7 +529,7 @@ final class CM_FIDO_QWK_State
         }
         global $wpdb;
         $secret = bin2hex(random_bytes(32));
-        $updated = $wpdb->query($wpdb->prepare(
+        $updated = $wpdb->query($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Update live plugin table state shared by web and long-running workers.
             'UPDATE %i SET token_hash=%s,redeemed=1,expires_at=%d WHERE token_hash=%s AND redeemed=0 AND expires_at>%d',
             self::table('tickets'), hash('sha256', $secret), time() + 1800, hash('sha256', $code), time()
         ));
@@ -542,7 +542,7 @@ final class CM_FIDO_QWK_State
             return null;
         }
         global $wpdb;
-        $row = $wpdb->get_row($wpdb->prepare(
+        $row = $wpdb->get_row($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current plugin table state shared by web and long-running workers.
             'SELECT user_id,packet_id FROM %i WHERE token_hash=%s AND redeemed=1 AND expires_at>%d',
             self::table('tickets'), hash('sha256', $secret), time()
         ));
@@ -552,6 +552,6 @@ final class CM_FIDO_QWK_State
     public static function revoke_ticket(string $secret): void
     {
         global $wpdb;
-        $wpdb->delete(self::table('tickets'), ['token_hash' => hash('sha256', $secret), 'redeemed' => 1]);
+        $wpdb->delete(self::table('tickets'), ['token_hash' => hash('sha256', $secret), 'redeemed' => 1]); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Update live plugin table state shared by web and long-running workers.
     }
 }

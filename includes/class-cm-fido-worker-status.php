@@ -206,7 +206,7 @@ final class CM_FIDO_Worker_Status
         // Only fixed read-only subcommands and validated Fido unit names are passed, without a shell.
         $command = array_merge(['/usr/bin/timeout', '--kill-after=1s', '3s', '/usr/bin/systemctl',
             '--system', '--no-pager', '--no-ask-password'], $args);
-        $process = @proc_open($command, [
+        $process = @proc_open($command, [ // phpcs:ignore Generic.PHP.ForbiddenFunctions.Found -- Run the fixed, read-only systemctl query with an argument array and no shell.
             0 => ['file', '/dev/null', 'r'],
             1 => ['pipe', 'w'],
             2 => ['file', '/dev/null', 'w'],
@@ -215,7 +215,7 @@ final class CM_FIDO_Worker_Status
             return null;
         }
         $output = stream_get_contents($pipes[1], 262144);
-        fclose($pipes[1]);
+        fclose($pipes[1]); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the systemctl subprocess pipe.
         return proc_close($process) === 0 && is_string($output) && strlen($output) < 262144 ? $output : null;
     }
 

@@ -207,11 +207,11 @@ final class CM_FIDO_KISS_Port_Settings
         global $wpdb;
         $lock = 'cm_fido_radio_ports_' . md5($wpdb->options);
         // Serialize changes to the shared logical port registry.
-        if ((string) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 5)', $lock)) !== '1') {
+        if ((string) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 5)', $lock)) !== '1') { // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Advisory locks are scoped to the current database connection.
             self::redirect(__('Radio port settings are busy. Try saving again.', 'cm-fido'));
         }
         register_shutdown_function(static function () use ($wpdb, $lock): void {
-            $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
+            $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock)); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Advisory locks are scoped to the current database connection.
         });
         wp_cache_delete(self::OPTION_NAME, 'options');
         wp_cache_delete('notoptions', 'options');

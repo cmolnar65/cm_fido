@@ -1211,13 +1211,13 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         $archive = $packet['archive'];
-        $stream = fopen('php://temp', 'w+b');
+        $stream = fopen('php://temp', 'w+b'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Use PHP stream operations for the binary terminal transfer.
         if ($stream === false) {
             $this->printLine('Could not open the retained offline packet.');
             return;
         }
-        if (fwrite($stream, $archive) !== strlen($archive) || !rewind($stream)) {
-            fclose($stream);
+        if (fwrite($stream, $archive) !== strlen($archive) || !rewind($stream)) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Use PHP stream operations for the binary terminal transfer.
+            fclose($stream); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use PHP stream operations for the binary terminal transfer.
             $this->printLine('Could not read the retained offline packet.');
             return;
         }
@@ -1242,14 +1242,14 @@ final class CM_FIDO_Packet_Terminal_Session
     private function beginDownload(string $protocol, string $filename, $stream, int $length, ?Closure $confirmed = null): void
     {
         if (!$this->canDownload()) {
-            fclose($stream);
+            fclose($stream); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use PHP stream operations for the binary terminal transfer.
             $this->printLine('This terminal session cannot start a file transfer.');
             return;
         }
         try {
             $this->download = new CM_FIDO_Terminal_Download($protocol, $filename, $stream, $length, microtime(true));
         } catch (InvalidArgumentException $error) {
-            fclose($stream);
+            fclose($stream); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use PHP stream operations for the binary terminal transfer.
             $this->printLine('Could not start the file transfer.');
             return;
         }

@@ -92,7 +92,7 @@ final class CM_FIDO_QWK_Codec
             }
             return $bytes;
         } finally {
-            unlink($path);
+            unlink($path); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Clean up the temporary file created for this binary ZIP operation.
         }
     }
 
@@ -172,7 +172,7 @@ final class CM_FIDO_QWK_Codec
                 $zip->close();
             }
         } finally {
-            unlink($path);
+            unlink($path); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Clean up the temporary file created for this binary ZIP operation.
         }
     }
 

@@ -34,7 +34,7 @@ final class CM_FIDO_VARA_Port
 
     public function __construct(private array $port, private array $station, private string $path)
     {
-        if (file_exists($path) && (filetype($path) !== 'socket' || !unlink($path))) {
+        if (file_exists($path) && (filetype($path) !== 'socket' || !unlink($path))) { // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Remove the local UNIX socket owned by the worker.
             throw new RuntimeException('Could not replace VARA terminal socket.');
         }
         $this->listener = stream_socket_server('unix://' . $path);
@@ -88,7 +88,7 @@ final class CM_FIDO_VARA_Port
 
     private static function read($socket): string
     {
-        $bytes = @fread($socket, 8192);
+        $bytes = @fread($socket, 8192); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- Use direct stream I/O on the worker socket.
         if ($bytes === false || feof($socket)) {
             throw new RuntimeException('VARA stream closed.');
         }
@@ -100,7 +100,7 @@ final class CM_FIDO_VARA_Port
         if ($buffer === '') {
             return;
         }
-        $count = @fwrite($socket, $buffer);
+        $count = @fwrite($socket, $buffer); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Use direct stream I/O on the worker socket.
         if ($count === false) {
             throw new RuntimeException('VARA stream write failed.');
         }
@@ -110,7 +110,7 @@ final class CM_FIDO_VARA_Port
     private function finish(): void
     {
         if (is_resource($this->client)) {
-            fclose($this->client);
+            fclose($this->client); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use direct stream I/O on the worker socket.
         }
         $this->session?->end();
         $this->session = $this->client = null;
@@ -125,7 +125,7 @@ final class CM_FIDO_VARA_Port
         $this->finish();
         foreach (['data', 'control'] as $kind) {
             if (is_resource($this->$kind)) {
-                fclose($this->$kind);
+                fclose($this->$kind); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use direct stream I/O on the worker socket.
             }
             $this->$kind = null;
         }
@@ -136,11 +136,11 @@ final class CM_FIDO_VARA_Port
     public function close(): void
     {
         if (is_resource($this->control)) {
-            @fwrite($this->control, "LISTEN OFF\rABORT\r");
+            @fwrite($this->control, "LISTEN OFF\rABORT\r"); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Use direct stream I/O on the worker socket.
         }
         $this->reset();
-        fclose($this->listener);
-        unlink($this->path);
+        fclose($this->listener); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use direct stream I/O on the worker socket.
+        unlink($this->path); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Remove the local UNIX socket owned by the worker.
     }
 
     private function abort(float $now): void
@@ -177,7 +177,7 @@ final class CM_FIDO_VARA_Port
         ]);
         $temporary = $path . '.tmp';
         if (is_string($snapshot) && @file_put_contents($temporary, $snapshot) === strlen($snapshot)
-            && @rename($temporary, $path)) {
+            && @rename($temporary, $path)) { // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Publish a complete worker state snapshot with an atomic local rename.
             $this->monitorPublished = $this->monitorSequence;
         }
     }
@@ -226,8 +226,8 @@ final class CM_FIDO_VARA_Port
         }
         if ($this->phase !== 'idle' || $interlocked || $this->busy || $this->pending || $now < $this->busyUntil
             || !empty($this->port['listen_only'])) {
-            @fwrite($socket, "VARA radio busy or unavailable.\n");
-            fclose($socket);
+            @fwrite($socket, "VARA radio busy or unavailable.\n"); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Use direct stream I/O on the worker socket.
+            fclose($socket); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use direct stream I/O on the worker socket.
             return;
         }
         stream_set_blocking($socket, false);
@@ -270,7 +270,7 @@ final class CM_FIDO_VARA_Port
                     $request = substr($this->request, 0, $end);
                     if ($interlocked || $this->busy || $this->pending
                         || !preg_match('/^([A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?) [A-Z0-9-]{1,9}$/D', $request, $match)) {
-                        @fwrite($this->client, "Invalid VARA request or radio busy.\n");
+                        @fwrite($this->client, "Invalid VARA request or radio busy.\n"); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Use direct stream I/O on the worker socket.
                         $this->finish();
                     } else {
                         $this->peer = $match[1];
@@ -285,7 +285,7 @@ final class CM_FIDO_VARA_Port
             } elseif ($this->phase === 'dialing') {
                 self::read($this->client);
                 if ($now >= $this->deadline) {
-                    @fwrite($this->client, "VARA connection timed out.\n");
+                    @fwrite($this->client, "VARA connection timed out.\n"); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Use direct stream I/O on the worker socket.
                     $this->abort($now);
                 }
             } elseif ($this->phase === 'outbound') {
@@ -319,7 +319,7 @@ final class CM_FIDO_VARA_Port
             }
         } catch (RuntimeException $error) {
             if (is_resource($this->control)) {
-                @fwrite($this->control, "LISTEN OFF\rABORT\r");
+                @fwrite($this->control, "LISTEN OFF\rABORT\r"); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Use direct stream I/O on the worker socket.
             }
             $this->reset();
             $this->error = $error->getMessage();

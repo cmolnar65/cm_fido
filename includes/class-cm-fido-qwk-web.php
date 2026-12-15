@@ -24,7 +24,7 @@ final class CM_FIDO_QWK_Web
         $secret = self::value($_COOKIE, self::COOKIE);
         $ticket = CM_FIDO_QWK_State::ticket_caller($secret);
         $caller = $ticket ?? CM_FIDO_QWK_State::caller(get_current_user_id());
-        $post = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST';
+        $post = isset($_SERVER['REQUEST_METHOD']) && 'POST' === sanitize_text_field(wp_unslash($_SERVER['REQUEST_METHOD']));
         $csrf = self::value($_COOKIE, self::CSRF_COOKIE);
         if (!preg_match('/^[a-f0-9]{64}$/D', $csrf)) {
             if ($post && !$ticket && !is_user_logged_in()) {
@@ -38,11 +38,10 @@ final class CM_FIDO_QWK_Web
         $notice = '';
         $results = [];
         if ($post) {
-            $operation = self::value($_POST, 'offline_operation');
             if (!wp_verify_nonce(self::value($_POST, '_offline_nonce'), $action)) {
                 status_header(403);
                 $notice = __('This offline mail form expired. Reload the page and try again.', 'cm-fido');
-            } elseif ($operation === 'redeem') {
+            } elseif (($operation = self::value($_POST, 'offline_operation')) === 'redeem') {
                 $session = CM_FIDO_QWK_State::redeem_ticket(strtoupper(trim(self::value($_POST, 'terminal_code'))));
                 if ($session !== null && setcookie(self::COOKIE, $session, self::cookie_options(time() + 1800))) {
                     wp_safe_redirect(self::url(), 303);
@@ -132,7 +131,7 @@ final class CM_FIDO_QWK_Web
 
     private static function upload(int $userId, int $packetId)
     {
-        $file = $_FILES['rep_file'] ?? null;
+        $file = $_FILES['rep_file'] ?? null; // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The dispatcher verifies the nonce. Validate PHP upload metadata and the original temporary path below.
         if (!is_array($file) || ($file['error'] ?? null) !== UPLOAD_ERR_OK || !is_string($file['tmp_name'] ?? null)
             || !is_uploaded_file($file['tmp_name']) || ($file['size'] ?? 0) > CM_FIDO_QWK_Codec::MAX_BYTES) {
             return new WP_Error('rep_upload', __('Choose a REP archive no larger than 4 MiB.', 'cm-fido'));
@@ -226,13 +225,13 @@ final class CM_FIDO_QWK_Web
         if (!is_user_logged_in()) {
             auth_redirect();
         }
-        $network = self::value($_POST, 'network');
+        $network = self::value($_POST, 'network'); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Select the nonce action from the allowlisted network before handling the form.
         if (!in_array($network, ['echo', 'packet'], true)) {
             wp_die(esc_html__('Invalid area list.', 'cm-fido'), '', ['response' => 400]);
         }
         check_admin_referer('cm_fido_area_preferences_' . $network);
-        $downloads = self::checked_conferences($_POST['downloads'] ?? []);
-        $subscriptions = self::checked_conferences($_POST['subscriptions'] ?? []);
+        $downloads = self::checked_conferences($_POST['downloads'] ?? []); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The parser unslashes and strictly validates conference numbers.
+        $subscriptions = self::checked_conferences($_POST['subscriptions'] ?? []); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The parser unslashes and strictly validates conference numbers.
         $saved = self::value($_POST, 'complete') === '1' && $downloads !== null && $subscriptions !== null
             && CM_FIDO_QWK_State::save_scan(get_current_user_id(), 0, 'selected', $downloads, $subscriptions, $network);
         $url = home_url($network === 'echo' ? '/cm-fido/echomail/' : '/cm-fido/packet/bulletins/');
@@ -248,7 +247,7 @@ final class CM_FIDO_QWK_Web
         if ($scan === null) {
             return null;
         }
-        $status = self::value($_GET, 'area_preferences');
+        $status = self::value($_GET, 'area_preferences'); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This value only selects a fixed display notice.
         if ($status === 'saved' || $status === 'error') {
             echo '<p role="status">' . esc_html($status === 'saved' ? __('Area preferences saved.', 'cm-fido')
                 : __('Could not save area preferences. Reload the page and try again.', 'cm-fido')) . '</p>';
@@ -294,6 +293,7 @@ final class CM_FIDO_QWK_Web
 
     private static function checked_conferences($input): ?array
     {
+        $input = wp_unslash($input);
         if (is_string($input)) {
             $input = $input === '' ? [] : explode(',', $input);
         }

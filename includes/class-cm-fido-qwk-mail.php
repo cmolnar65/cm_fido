@@ -151,7 +151,7 @@ final class CM_FIDO_QWK_Mail
             $query = $packet
                 ? "SELECT id,at_route FROM %i WHERE area_id=%d AND message_number=%d AND message_type='B'"
                 : "SELECT id FROM %i WHERE area_id=%d AND message_number=%d AND status='published'";
-            $parent = $wpdb->get_row($wpdb->prepare($query, self::message_table($packet), (int) $area->area_id, $reply['reference']));
+            $parent = $wpdb->get_row($wpdb->prepare($query, self::message_table($packet), (int) $area->area_id, $reply['reference'])); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current plugin table state shared by web and long-running workers.
             if (!$parent) {
                 return new WP_Error('rep_parent', __('The original message is no longer available in this conference.', 'cm-fido'));
             }
@@ -197,7 +197,7 @@ final class CM_FIDO_QWK_Mail
             $reader = $caller['user_id'] ?: -$caller['packet_id'];
             $tables = [$table, $table, CM_FIDO_EchoMail::thread_state_table(), $reader];
         }
-        $rows = $wpdb->get_results($wpdb->prepare($query, ...array_merge($tables, [(int) $area->area_id, $after, $delivered, $caller['key'], $conference])));
+        $rows = $wpdb->get_results($wpdb->prepare($query, ...array_merge($tables, [(int) $area->area_id, $after, $delivered, $caller['key'], $conference]))); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current plugin table state shared by web and long-running workers.
         return $wpdb->last_error === '' ? (array) $rows : null;
     }
 

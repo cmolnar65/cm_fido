@@ -8,7 +8,7 @@ if (PHP_SAPI !== 'cli') {
 
 function cm_fido_vara_log(string $event, string $detail = ''): void
 {
-    fwrite(STDERR, json_encode(['time' => gmdate('c'), 'event' => $event, 'detail' => $detail]) . "\n");
+    fwrite(STDERR, json_encode(['time' => gmdate('c'), 'event' => $event, 'detail' => $detail]) . "\n"); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Write a CLI diagnostic to stderr.
 }
 
 function cm_fido_vara_station(array $config): array
@@ -66,7 +66,7 @@ function cm_fido_vara_run(): void
     require_once __DIR__ . '/class-cm-fido-packet-terminal-auth.php';
     require_once __DIR__ . '/class-cm-fido-vara-port.php';
     $state = CM_FIDO_KISS_Port_Settings::varaStateDirectory();
-    $lock = fopen($state . '/worker.lock', 'c');
+    $lock = fopen($state . '/worker.lock', 'c'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Manage the local descriptor that holds the worker lock.
     if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
         throw new RuntimeException('Could not lock the VARA worker state directory.');
     }
@@ -110,7 +110,7 @@ function cm_fido_vara_run(): void
                     'ports' => array_values(array_map(static fn(CM_FIDO_VARA_Port $port): array => $port->status(), $ports))];
                 $file = $state . '/status.json';
                 if (file_put_contents($file . '.tmp', json_encode($snapshot, JSON_INVALID_UTF8_SUBSTITUTE) . "\n") === false
-                    || !rename($file . '.tmp', $file)) {
+                    || !rename($file . '.tmp', $file)) { // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Publish a complete worker state snapshot with an atomic local rename.
                     throw new RuntimeException('Could not publish VARA status.');
                 }
                 $nextStatus = $now + 1;
@@ -121,11 +121,11 @@ function cm_fido_vara_run(): void
         foreach ($ports as $number => $port) {
             $port->close();
             $monitor = CM_FIDO_KISS_Port_Status::monitorPath((int) $number, $state);
-            @unlink($monitor);
-            @unlink($monitor . '.tmp');
+            @unlink($monitor); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Remove transient worker state from the local runtime directory.
+            @unlink($monitor . '.tmp'); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Remove transient worker state from the local runtime directory.
         }
-        @unlink($state . '/status.json');
-        fclose($lock);
+        @unlink($state . '/status.json'); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Remove transient worker state from the local runtime directory.
+        fclose($lock); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Manage the local descriptor that holds the worker lock.
     }
 }
 

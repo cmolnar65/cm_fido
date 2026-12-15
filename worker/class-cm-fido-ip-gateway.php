@@ -52,7 +52,7 @@ final class CM_FIDO_IP_Gateway
 
             // php://fd duplicates the descriptor for stream_select. The two descriptors
             // share nonblocking status. Use one native read or write per TUN packet.
-            $this->channel = @fopen('php://fd/' . $fd, 'r+b');
+            $this->channel = @fopen('php://fd/' . $fd, 'r+b'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Manage the Linux TUN file descriptor as a packet stream.
             if (!is_resource($this->channel) || !stream_set_blocking($this->channel, false)) {
                 throw new RuntimeException('Cannot monitor cmfidoip as a nonblocking stream.');
             }
@@ -70,7 +70,7 @@ final class CM_FIDO_IP_Gateway
     public function close(): void
     {
         if (is_resource($this->channel)) {
-            fclose($this->channel);
+            fclose($this->channel); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Manage the Linux TUN file descriptor as a packet stream.
         }
         if ($this->descriptor >= 0) {
             $this->libc->close($this->descriptor);

@@ -79,7 +79,7 @@ final class CM_FIDO_Terminal_Callers
         if ($userId <= 0) {
             return null;
         }
-        return $wpdb->get_row($wpdb->prepare(
+        return $wpdb->get_row($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current plugin table state shared by web and long-running workers.
             'SELECT * FROM %i WHERE wordpress_user_id=%d LIMIT 1', CM_FIDO_BPQ_Import::users_table(), $userId
         ));
     }
@@ -112,7 +112,7 @@ final class CM_FIDO_Terminal_Callers
         global $wpdb;
         $now = current_time('mysql', true);
         // The unique WordPress user key also makes concurrent first visits safe.
-        $wpdb->query($wpdb->prepare(
+        $wpdb->query($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Update live plugin table state shared by web and long-running workers.
             "INSERT INTO %i (wordpress_user_id, caller_state, callsign, callsign_key, full_name,
                  caller_email, approved, source_flags, imported_at, updated_at)
              VALUES (%d, 'pending', '', %s, %s, %s, 0, 0, %s, %s)
@@ -131,7 +131,7 @@ final class CM_FIDO_Terminal_Callers
             return;
         }
         global $wpdb;
-        $messages = $wpdb->get_results($wpdb->prepare(
+        $messages = $wpdb->get_results($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current plugin table state shared by web and long-running workers.
             'SELECT from_sysop,subject,body,created_at FROM %i WHERE caller_id=%d ORDER BY id DESC LIMIT 30',
             self::mailTable(), (int) $identity->id
         ));
@@ -485,7 +485,7 @@ final class CM_FIDO_Terminal_Callers
             if (isset($_POST['operation_link'])) {
                 $user = get_user_by('login', trim(self::posted($_POST['link_login'] ?? null)));
                 if (!$user || !$row->caller_login || $row->wordpress_user_id || self::forWordPress((int) $user->ID)
-                    || $wpdb->update(CM_FIDO_BPQ_Import::users_table(), ['wordpress_user_id' => (int) $user->ID],
+                    || $wpdb->update(CM_FIDO_BPQ_Import::users_table(), ['wordpress_user_id' => (int) $user->ID], // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Update live plugin table state shared by web and long-running workers.
                         ['id' => $id, 'wordpress_user_id' => null, 'caller_state' => $row->caller_state]) !== 1) {
                     wp_die('Choose a WordPress user without an existing BBS identity.', '', ['response' => 409, 'back_link' => true]);
                 }
