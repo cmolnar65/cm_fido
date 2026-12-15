@@ -94,7 +94,7 @@ final class CM_FIDO_JS8_Received
         wp_enqueue_style('cm-fido-js8-leaflet', CM_FIDO_URL . 'assets/leaflet/leaflet.css', [], '1.9.4');
         wp_enqueue_script('cm-fido-js8-leaflet', CM_FIDO_URL . 'assets/leaflet/leaflet.js', [], '1.9.4', true);
         wp_enqueue_script('cm-fido-js8-received', CM_FIDO_URL . 'assets/cm-fido-js8-received.js',
-            ['cm-fido-js8-leaflet'], CM_FIDO_VERSION, true);
+            ['cm-fido-js8-leaflet'], (string) filemtime(CM_FIDO_DIR . 'assets/cm-fido-js8-received.js'), true);
     }
 
     public static function render(): void
@@ -122,12 +122,29 @@ final class CM_FIDO_JS8_Received
             . esc_html__('Return to Packet Station', 'cm-fido') . '</a></p>';
         echo '<h1>' . esc_html__('JS8 Received Map', 'cm-fido') . '</h1>';
         echo '<p>' . esc_html__('Latest reported grid per station in the past 24 hours. Markers show grid centers.', 'cm-fido') . '</p>';
+        $settings = (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
+        $locator = strtoupper(trim((string) ($settings['locator'] ?? '')));
+        $local = self::center($locator);
+        if ($local === null && preg_match('/\A([+-]?\d+(?:\.\d+)?)\s*:\s*([+-]?\d+(?:\.\d+)?)\z/D', $locator, $match)) {
+            $latitude = (float) $match[1];
+            $longitude = (float) $match[2];
+            if (abs($latitude) <= 90 && abs($longitude) <= 180) {
+                $local = [$latitude, $longitude];
+            }
+        }
+        echo '<div id="cm-fido-js8-map" style="height: min(60vh, 32rem); min-height: 18rem" aria-label="'
+            . esc_attr__('Map of received JS8 stations', 'cm-fido') . '"';
+        if ($local !== null) {
+            $call = trim((string) ($settings['nodecall'] ?? ''));
+            $label = __('Local station', 'cm-fido') . ($call !== '' ? ' — ' . $call : '') . ' (' . $locator . ')';
+            echo ' data-local-lat="' . esc_attr((string) $local[0]) . '" data-local-lon="'
+                . esc_attr((string) $local[1]) . '" data-local-label="' . esc_attr($label) . '"';
+        }
+        echo '></div>';
         if ($stations === []) {
             echo '<p>' . esc_html__('No JS8 stations with a reported grid have been received yet.', 'cm-fido') . '</p></div></main>';
             return;
         }
-        echo '<div id="cm-fido-js8-map" style="height: min(60vh, 32rem); min-height: 18rem" aria-label="'
-            . esc_attr__('Map of received JS8 stations', 'cm-fido') . '"></div>';
         echo '<table id="cm-fido-js8-stations"><thead><tr>';
         foreach ([__('Callsign', 'cm-fido'), __('Grid', 'cm-fido'), __('Addressed to', 'cm-fido'),
             __('Port', 'cm-fido'), __('SNR (dB)', 'cm-fido'), __('Received (UTC)', 'cm-fido')] as $label) {
