@@ -248,9 +248,9 @@ function cm_fido_telnet_reload_options(): array
     global $wpdb;
     // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
     $rows = $wpdb->get_results($wpdb->prepare(
-        "SELECT option_name,option_value FROM %i WHERE option_name IN (%s,%s,%s,%s)",
+        "SELECT option_name,option_value FROM %i WHERE option_name IN (%s,%s,%s,%s,%s)",
         $wpdb->options, CM_FIDO_Packet_Mail_Settings::OPTION_NAME, CM_FIDO_Terminal_Callers::OPTION, CM_FIDO_Terminal_Callers::PASSWORD_MIN_OPTION,
-        CM_FIDO_Door_Settings::OPTION
+        CM_FIDO_Door_Settings::OPTION, CM_FIDO_Terminal_Screens::OPTION
     ), ARRAY_A);
     if ($wpdb->last_error !== '') {
         throw new RuntimeException('Cannot read current terminal settings.');
@@ -401,6 +401,7 @@ try {
         throw new RuntimeException('Enable Amateur Radio Packet Mail before starting Port 2.');
     }
     CM_FIDO_Door_Settings::reload(get_option(CM_FIDO_Door_Settings::OPTION, []));
+    CM_FIDO_Terminal_Screens::reload((array) get_option(CM_FIDO_Terminal_Screens::OPTION, []));
     // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $stored = get_option('cm_fido_packet_mail_config', []);
     // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
@@ -461,6 +462,7 @@ try {
         try {
             $saved = cm_fido_telnet_reload_options();
             CM_FIDO_Door_Settings::reload($saved[CM_FIDO_Door_Settings::OPTION] ?? []);
+            CM_FIDO_Terminal_Screens::reload((array) ($saved[CM_FIDO_Terminal_Screens::OPTION] ?? []));
             CM_FIDO_Terminal_Callers::useWorkerSetting(!empty($saved[CM_FIDO_Terminal_Callers::OPTION]),
                 $saved[CM_FIDO_Terminal_Callers::PASSWORD_MIN_OPTION] ?? null);
             $next = array_replace_recursive(CM_FIDO_Packet_Mail_Settings::defaults(),

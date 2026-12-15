@@ -195,3 +195,12 @@ The WordPress and BinkP accounts both need access to the configured private stor
 Under the upstream link in **Inbound BinkP file echoes**, enable **Automatically create local areas for unmapped file echoes** if that link may introduce new file echoes. After the TIC and its payload match and pass validation, CM-Fido creates an area named for the TIC's `Area` tag and records that tag and the upstream link on the area card. Caller listing, download, and upload access start disabled. The file goes to **Pending uploads** for approval. Later files on the same link and tag use the same area. Turning off auto-create still allows that link to feed areas that it previously created. Disabling inbound intake for the link stops those imports.
 
 To connect an existing local area to a file echo, use its area ID in the upstream's **File echo mappings**, such as `TESTFILES 1`. Its area card then displays the file echo tag and upstream. Explicit mappings override automatically assigned destinations. The same tag on a different upstream can be mapped to the same local area explicitly. The association controls inbound delivery. Open **File Settings** after upgrading to install the area-association columns before enabling auto-create.
+
+
+## Custom Node and Files screens
+
+Open **CM-FidoPacket → Terminal Screens**. The Node and Files cards start with the existing menu entries, titles, and order. You can change labels and order, add a letter shortcut, or hide entries. Callers enter the shortcut followed by Enter. Available actions remain subject to the caller's session permissions. The default Node shortcuts such as `B`, `C`, and `N` remain reserved.
+
+Add a **Native text banner** to display text above the entries in text mode. For ANSI, upload an 80×25 CP437 `.ANS` file up to 32 KiB. Leave an empty rectangle for the live entries, plus one row immediately below it for navigation. Set the menu rectangle and prompt position on the card. Smaller ANSI terminals use the built-in ANSI layout with the configured entries, and native text callers use the text menu. The existing ANSI login screen is still configured under Terminal Settings.
+
+Clear an individual input to use its built-in value. To clear the artwork, select **Clear uploaded artwork** and save. Use **Reset to defaults** to undo all customizations for the selected screen. An unmodified Files card keeps the original file-area and command listing. Reconnect to check changed menus.

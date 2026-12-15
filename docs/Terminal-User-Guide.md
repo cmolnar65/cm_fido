@@ -381,3 +381,8 @@ Enter `FILES` from the Node, Packet BBS, or FidoNet prompt when the sysop has en
 | `BACK` | Return to the menu you came from. |
 
 Use the number shown after `#` in the catalog. Start the corresponding receive command in your terminal client when prompted. A transfer canceled before protocol completion can be started again with `GET`. The Files prompt returns after the transfer.
+
+
+### Custom Node and Files menus
+
+If the sysop configures custom screens, `MENU` displays the current Node or Files menu. In ANSI mode, use arrows and Enter or the displayed numeric shortcuts. In ANSI and native text, enter a configured shortcut letter followed by Enter, or type the original full command. For Files entries that take an argument, selecting an entry shows the command syntax. Use `MENU OFF` in Files to switch to its native text display.
