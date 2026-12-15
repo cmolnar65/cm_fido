@@ -152,6 +152,12 @@ final class CM_FIDO_Packet_Terminal_Session
     private float $displayShortcutUntil = 0.0;
     private bool $menuMode = true;
     private bool $doorsMenu = false;
+    private bool $filesMenu = false;
+    private int $fileArea = 0;
+    private int $filePage = 1;
+    private string $fileSearch = '';
+    private string $fileSince = '';
+    private bool $moreFiles = false;
     private array $doorsShown = [];
     private string $doorDriver = 'usurper';
     private string $doorEncoding = 'CP437';
@@ -873,6 +879,26 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->clearTerminalScreen();
             return;
         }
+        if ($this->filesMenu) {
+            $this->dispatchFiles($command, $argument);
+            return;
+        }
+        if ($command === 'FILES' && $argument === '' && $this->fileCaller() && !$this->doorsMenu
+            && $this->draft === null && $this->loginStage === '') {
+            $this->filesMenu = true;
+            $this->fileArea = 0;
+            $this->filePage = 1;
+            $this->fileSearch = $this->fileSince = '';
+            $this->moreFiles = false;
+            $this->reader = null;
+            $this->menu = $this->displayLines = [];
+            $this->areaMenuTitle = '';
+            $this->areaCounts = false;
+            $this->showFileAreas();
+            $this->printFileHelp();
+            $this->prompt();
+            return;
+        }
         if ($this->doorsMenu) {
             $this->dispatchDoors($command, $argument);
             return;
@@ -1193,6 +1219,156 @@ final class CM_FIDO_Packet_Terminal_Session
         }
     }
 
+    private function fileCaller(): ?array
+    {
+        return !$this->packet && !$this->bpqTerm && class_exists('CM_FIDO_Files') && CM_FIDO_Files::terminal_enabled()
+            ? CM_FIDO_QWK_State::caller($this->userId, $this->packetId) : null;
+    }
+
+    private function showFileAreas(): void
+    {
+        $this->printLine('File areas');
+        $this->printLine('0  All readable areas');
+        foreach (CM_FIDO_Files::areas() as $area) {
+            if ($area['can_list']) {
+                $this->printLine($area['id'] . '  ' . $area['name']);
+            }
+        }
+    }
+
+    private function printFileHelp(): void
+    {
+        $this->printLine('AREAS, AREA <id>, LIST, SEARCH <words>, NEW <YYYY-MM-DD>');
+        $this->printLine('MORE, PREV, INFO <id>, GET <id> [YMODEM|ZMODEM], BACK');
+    }
+
+    private function showFiles(): void
+    {
+        $rows = CM_FIDO_Files::catalog_rows($this->fileArea, $this->fileSearch, $this->fileSince, $this->filePage, 10);
+        $this->moreFiles = count($rows) > 10;
+        foreach (array_slice($rows, 0, 10) as $file) {
+            $date = get_date_from_gmt($file['reviewed_at'], 'Y-m-d');
+            $this->printLine('#' . $file['id'] . '  ' . $file['filename'] . '  (' . size_format((int) $file['byte_count'])
+                . ', ' . $date . ', ' . $file['area_name'] . ')');
+        }
+        if (!$rows) {
+            $this->printLine('No matching files.');
+        }
+        if ($this->moreFiles) {
+            $this->printLine('Enter MORE for the next page.');
+        }
+    }
+
+    private function leaveFiles(): void
+    {
+        $this->filesMenu = false;
+        $this->prompt();
+    }
+
+    private function dispatchFiles(string $command, string $argument): void
+    {
+        $caller = $this->fileCaller();
+        if (!$caller) {
+            $this->printLine('File areas are unavailable.');
+            $this->leaveFiles();
+            return;
+        }
+        switch ($command) {
+            case 'BYE':
+            case 'QUIT':
+                $this->printLine('73');
+                $this->closing = true;
+                return;
+            case 'BACK':
+            case 'NODE':
+                $this->leaveFiles();
+                return;
+            case 'AREAS':
+                $this->showFileAreas();
+                break;
+            case 'AREA':
+                $id = ctype_digit($argument) ? (int) $argument : -1;
+                $available = $id === 0;
+                foreach (CM_FIDO_Files::areas() as $area) {
+                    $available = $available || ((int) $area['id'] === $id && $area['can_list']);
+                }
+                if (!$available) {
+                    $this->printLine('Choose an area from AREAS.');
+                    break;
+                }
+                $this->fileArea = $id;
+                $this->fileSearch = $this->fileSince = '';
+                $this->filePage = 1;
+                $this->showFiles();
+                break;
+            case 'LIST':
+            case 'SEARCH':
+            case 'NEW':
+                if ($command === 'NEW' && !CM_FIDO_Files::valid_date($argument)) {
+                    $this->printLine('Use NEW YYYY-MM-DD.');
+                    break;
+                }
+                $this->fileSearch = $command === 'SEARCH' ? $argument : '';
+                $this->fileSince = $command === 'NEW' ? $argument : '';
+                $this->filePage = 1;
+                $this->showFiles();
+                break;
+            case 'MORE':
+            case 'PREV':
+                if ($command === 'MORE' && $this->moreFiles) {
+                    ++$this->filePage;
+                    $this->showFiles();
+                } elseif ($command === 'PREV' && $this->filePage > 1) {
+                    --$this->filePage;
+                    $this->showFiles();
+                } else {
+                    $this->printLine('No more files in that direction.');
+                }
+                break;
+            case 'INFO':
+                $file = ctype_digit($argument) ? CM_FIDO_Files::file_details((int) $argument) : null;
+                if (!$file) {
+                    $this->printLine('File unavailable. Use INFO <id>.');
+                    break;
+                }
+                $this->printLine('#' . $file['id'] . '  ' . $file['filename'] . '  (' . $file['byte_count'] . ' bytes)');
+                $this->printLine($file['area_name'] . '  ' . get_date_from_gmt($file['reviewed_at'], 'Y-m-d'));
+                $this->printLine($file['description']);
+                $this->printLine($file['can_download'] ? 'Use GET ' . $file['id'] . ' to download.' : 'Downloads are disabled in this area.');
+                break;
+            case 'GET':
+                $this->downloadCatalogFile($argument, $caller['key']);
+                if ($this->download !== null) {
+                    return;
+                }
+                break;
+            default:
+                $this->printFileHelp();
+        }
+        $this->prompt();
+    }
+
+    private function downloadCatalogFile(string $argument, string $caller_key): void
+    {
+        if (!preg_match('/^([1-9][0-9]*)(?: +(YMODEM|ZMODEM))?$/iD', $argument, $parts)) {
+            $this->printLine('Use GET <id> [YMODEM|ZMODEM].');
+            return;
+        }
+        if (!$this->canDownload()) {
+            $this->printLine('Direct file transfer requires a Telnet client with binary mode enabled in both directions.');
+            return;
+        }
+        $id = (int) $parts[1];
+        $file = CM_FIDO_Files::terminal_download($id);
+        if (!$file) {
+            $this->printLine('File unavailable or download access is disabled.');
+            return;
+        }
+        $protocol = strtolower($parts[2] ?? ($this->callerPreferences()['protocol'] ?? 'zmodem'));
+        $this->beginDownload($protocol, $file['filename'], $file['stream'], $file['length'],
+            static fn(): bool => CM_FIDO_Files::record_terminal_download($id, $caller_key, $protocol));
+    }
+
     private function downloadQwk(string $protocol): void
     {
         if (!in_array($protocol, ['ymodem', 'zmodem'], true)) {
@@ -1290,6 +1466,10 @@ final class CM_FIDO_Packet_Terminal_Session
             // Local terminal emulators can clear the screen even with DISPLAY ASCII selected.
             $this->output .= $this->displayTransport !== '' ? "\x1b[2J\x1b[H" : "\x0c";
         }
+        if ($this->filesMenu) {
+            $this->prompt();
+            return;
+        }
         if ($this->doorsMenu) {
             $this->showDoors(true);
             return;
@@ -1336,7 +1516,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             case '?':
             case 'HELP':
-                $this->printLine(self::NODE_HELP . ($this->canUseDoors() ? ' DOORS' : ''));
+                $this->printLine(self::NODE_HELP . ($this->fileCaller() ? ' FILES' : '') . ($this->canUseDoors() ? ' DOORS' : ''));
                 if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
                     $this->printLine('SYSOP - Show node maintenance commands');
                 }
@@ -3345,7 +3525,10 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->menu[] = [$door['title'], 'RUN-DOOR ' . $id];
             }
             $this->menu[] = ['Return to node', 'NODE'];
-            $this->menu[] = ['Text commands', 'MENU OFF'];
+            if ($this->fileCaller()) {
+            $this->menu[] = ['Files', 'FILES'];
+        }
+        $this->menu[] = ['Text commands', 'MENU OFF'];
             $this->drawMenu($clear);
         } else {
             foreach (array_values($doors) as $index => $door) {
@@ -3886,6 +4069,10 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function prompt(): void
     {
+        if ($this->filesMenu) {
+            $this->output .= 'FILES> ';
+            return;
+        }
         if ($this->chatSession !== '') {
             if ($this->ansiChat()) {
                 $this->redrawChatInput();

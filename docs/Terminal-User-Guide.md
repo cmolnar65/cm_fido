@@ -362,3 +362,22 @@ Enable Telnet binary negotiation in the terminal client. After a completed trans
 For REP upload, enter `QWK WEB` over Telnet or SSH. Open the displayed HTTPS address and enter the one-time code within five minutes. This opens a 30-minute transfer session under the same BBS account, including terminal-only accounts. You can also download a QWK from that page. Confirm a web download after saving the file, and use **End terminal transfer session** when finished. The BBS web home's Offline mail link uses your signed-in WordPress account.
 
 Pending accounts can download public mail. To upload public replies, sign in with a verified account and check each REP result. Packet posts require an approved callsign and bulletin posting permission. Echomail applies its normal posting and moderation rules.
+
+
+## Caller file areas
+
+Enter `FILES` from the Node, Packet BBS, or FidoNet prompt when the sysop has enabled the catalog. In ANSI menus, choose **Files**. Signed-in callers can use the catalog from Telnet, SSH, or the browser terminal.
+
+| Command | Action |
+| --- | --- |
+| `AREAS` | List readable file areas and their IDs. |
+| `AREA <id>` | Browse an area. Use `AREA 0` for all readable areas. |
+| `LIST` | List files in the selected area and clear search and date filters. |
+| `SEARCH <words>` | Search names and descriptions in the selected area. |
+| `NEW YYYY-MM-DD` | List files published on or after the given date, using the site's time zone. |
+| `MORE`, `PREV` | Move through the current results. |
+| `INFO <id>` | Read the description and see download availability. |
+| `GET <id> [YMODEM\|ZMODEM]` | Download one file in a Telnet client with binary mode enabled in both directions. The default protocol comes from Caller Settings. |
+| `BACK` | Return to the menu you came from. |
+
+Use the number shown after `#` in the catalog. Start the corresponding receive command in your terminal client when prompted. A transfer canceled before protocol completion can be started again with `GET`. The Files prompt returns after the transfer.

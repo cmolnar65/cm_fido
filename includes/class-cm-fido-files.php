@@ -20,13 +20,14 @@ final class CM_FIDO_Files
 
     public static function install(): void
     {
-        if (get_option('cm_fido_files_schema') === '1' || !current_user_can('manage_options')) {
+        if (get_option('cm_fido_files_schema') === '2' || !current_user_can('manage_options')) {
             return;
         }
         global $wpdb;
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         $areas = self::table('areas');
         $files = self::table('entries');
+        $receipts = self::table('receipts');
         $collation = $wpdb->get_charset_collate();
         dbDelta("CREATE TABLE $areas (
             id bigint unsigned NOT NULL AUTO_INCREMENT,
@@ -56,9 +57,19 @@ final class CM_FIDO_Files
             KEY caller_status (caller_key,status,id),
             KEY review_status (status,id)
         ) $collation;");
+        dbDelta("CREATE TABLE $receipts (
+            id bigint unsigned NOT NULL AUTO_INCREMENT,
+            file_id bigint unsigned NOT NULL,
+            caller_key varchar(40) NOT NULL,
+            protocol varchar(8) NOT NULL,
+            received_at datetime NOT NULL,
+            PRIMARY KEY  (id),
+            KEY file_caller (file_id,caller_key)
+        ) $collation;");
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($areas))) === $areas
-            && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($files))) === $files) {
-            update_option('cm_fido_files_schema', '1', false);
+            && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($files))) === $files
+            && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($receipts))) === $receipts) {
+            update_option('cm_fido_files_schema', '2', false);
         }
     }
 
@@ -75,7 +86,7 @@ final class CM_FIDO_Files
 
     public static function enabled(): bool
     {
-        return get_option('cm_fido_files_schema') === '1' && !empty(self::settings()['enabled']);
+        return in_array(get_option('cm_fido_files_schema'), ['1', '2'], true) && !empty(self::settings()['enabled']);
     }
 
     public static function url(array $query = []): string
@@ -91,12 +102,12 @@ final class CM_FIDO_Files
     private static function private_directory(string $path): ?string
     {
         $document_root_path = self::field($_SERVER, 'DOCUMENT_ROOT');
-        if (!str_starts_with($path, DIRECTORY_SEPARATOR) || $document_root_path === '') {
+        if (!str_starts_with($path, DIRECTORY_SEPARATOR) || ($document_root_path === '' && PHP_SAPI !== 'cli')) {
             return null;
         }
         $directory = realpath($path);
-        $document_root = realpath($document_root_path);
-        if ($directory === false || $directory === DIRECTORY_SEPARATOR || !$document_root || !is_dir($directory)) {
+        $document_root = $document_root_path === '' ? null : realpath($document_root_path);
+        if ($directory === false || $directory === DIRECTORY_SEPARATOR || $document_root === false || !is_dir($directory)) {
             return null;
         }
         foreach ([$document_root, realpath(ABSPATH), realpath(WP_CONTENT_DIR)] as $root) {
@@ -116,7 +127,7 @@ final class CM_FIDO_Files
         }
     }
 
-    private static function areas(): array
+    public static function areas(): array
     {
         global $wpdb;
         return $wpdb->get_results($wpdb->prepare('SELECT * FROM %i ORDER BY name, id', self::table('areas')), ARRAY_A) ?: [];
@@ -309,7 +320,9 @@ final class CM_FIDO_Files
         if (!move_uploaded_file($temporary, $path)) {
             return __('Could not save the uploaded file.', 'cm-fido');
         }
-        if (!chmod($path, 0600) || !$wpdb->insert(self::table('entries'), [
+        $mode = ((fileperms($directory) ?: 0) & 02000) !== 0 ? 0640 : 0600;
+        if (($mode === 0640 && filegroup($path) !== filegroup($directory) && !chgrp($path, filegroup($directory)))
+            || !chmod($path, $mode) || !$wpdb->insert(self::table('entries'), [
             'area_id' => (int) $area['id'], 'caller_key' => self::caller_key($caller),
             'filename' => $name, 'description' => $description, 'directory' => $directory,
             'object_key' => $key, 'byte_count' => $bytes, 'status' => 'pending',
@@ -336,38 +349,90 @@ final class CM_FIDO_Files
         self::send_file($file);
     }
 
-    private static function download(int $id): void
+    public static function terminal_enabled(): bool
+    {
+        return self::enabled() && get_option('cm_fido_files_schema') === '2';
+    }
+
+    public static function file_details(int $id): ?array
     {
         global $wpdb;
-        $file = $wpdb->get_row($wpdb->prepare(
+        return $wpdb->get_row($wpdb->prepare(
+            "SELECT f.id, f.filename, f.description, f.byte_count, f.reviewed_at, a.name AS area_name, a.can_download
+            FROM %i f JOIN %i a ON a.id = f.area_id
+            WHERE f.id = %d AND f.status = 'published' AND a.can_list = 1",
+            self::table('entries'), self::table('areas'), $id
+        ), ARRAY_A);
+    }
+
+    private static function downloadable(int $id): ?array
+    {
+        global $wpdb;
+        return $wpdb->get_row($wpdb->prepare(
             "SELECT f.* FROM %i f JOIN %i a ON a.id = f.area_id
             WHERE f.id = %d AND f.status = 'published' AND a.can_download = 1",
             self::table('entries'), self::table('areas'), $id
         ), ARRAY_A);
-        self::send_file($file);
+    }
+
+    public static function terminal_download(int $id): ?array
+    {
+        $file = self::downloadable($id);
+        $stream = self::open_file($file);
+        if (!$stream) {
+            return null;
+        }
+        // Use the sender's portable filename subset. Keep the file extension
+        // when shortening a catalog name, including names with spaces.
+        $name = str_replace(' ', '_', $file['filename']);
+        $extension = pathinfo($name, PATHINFO_EXTENSION);
+        $suffix = $extension !== '' && strlen($extension) <= 16 ? '.' . $extension : '';
+        if (strlen($name) > 96) {
+            $name = rtrim(substr($name, 0, 96 - strlen($suffix)), '.') . $suffix;
+        }
+        return ['stream' => $stream, 'filename' => $name, 'length' => (int) $file['byte_count']];
+    }
+
+    public static function record_terminal_download(int $id, string $caller_key, string $protocol): bool
+    {
+        global $wpdb;
+        return 1 === $wpdb->insert(self::table('receipts'), [
+            'file_id' => $id,
+            'caller_key' => $caller_key,
+            'protocol' => $protocol,
+            'received_at' => current_time('mysql', true),
+        ], ['%d', '%s', '%s', '%s']);
+    }
+
+    /** @return resource|false */
+    private static function open_file(?array $file)
+    {
+        $directory = $file ? self::private_directory($file['directory']) : null;
+        if (!$directory || !preg_match('/^[a-f0-9]{64}$/D', $file['object_key'])) {
+            return false;
+        }
+        $path = $directory . DIRECTORY_SEPARATOR . $file['object_key'];
+        $stream = is_file($path) && !is_link($path) ? fopen($path, 'rb') : false;
+        if ($stream && (fstat($stream)['size'] ?? -1) !== (int) $file['byte_count']) {
+            fclose($stream);
+            return false;
+        }
+        return $stream;
     }
 
     private static function send_file(?array $file): void
     {
-        $directory = $file ? self::private_directory($file['directory']) : null;
-        if ($directory && preg_match('/^[a-f0-9]{64}$/D', $file['object_key'])) {
-            $path = $directory . DIRECTORY_SEPARATOR . $file['object_key'];
-            $stream = is_file($path) && !is_link($path) ? fopen($path, 'rb') : false;
-            if ($stream) {
-                $stat = fstat($stream);
-                if (($stat['size'] ?? -1) === (int) $file['byte_count']) {
-                    header('Content-Type: application/octet-stream');
-                    header('Content-Disposition: attachment; filename="' . addcslashes($file['filename'], "\"\\\r\n") . '"');
-                    header('Content-Length: ' . (int) $file['byte_count']);
-                    header('X-Content-Type-Options: nosniff');
-                    fpassthru($stream);
-                    fclose($stream);
-                    exit;
-                }
-                fclose($stream);
-            }
+        $stream = self::open_file($file);
+        if (!$stream) {
+            wp_die(esc_html__('File unavailable.', 'cm-fido'), '', ['response' => 404]);
         }
-        wp_die(esc_html__('File unavailable.', 'cm-fido'), '', ['response' => 404]);
+        header('Content-Type: application/octet-stream');
+        header('Content-Disposition: attachment; filename="' . addcslashes($file['filename'], "\"\\\r\n") . '"');
+        header('Content-Length: ' . (int) $file['byte_count']);
+        header('X-Content-Type-Options: nosniff');
+        fpassthru($stream);
+        fclose($stream);
+        exit;
     }
 
     public static function dispatch(): void
@@ -388,7 +453,7 @@ final class CM_FIDO_Files
         $area = $area_id ? self::area($area_id) : null;
         $get = absint(self::field($_GET, 'get_file'));
         if ($get) {
-            self::download($get);
+            self::send_file(self::downloadable($get));
         }
         $notice = self::field($_SERVER, 'REQUEST_METHOD') === 'POST' ? self::upload($area, $caller) : '';
         CM_FIDO_Page_Layout::header();
@@ -428,24 +493,35 @@ final class CM_FIDO_Files
             . '<button type="submit">' . esc_html__('Submit upload', 'cm-fido') . '</button></form>';
     }
 
-    private static function catalog(int $area): void
+    public static function valid_date(string $date): bool
+    {
+        return preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date) === 1
+            && checkdate((int) substr($date, 5, 2), (int) substr($date, 8, 2), (int) $date);
+    }
+
+    public static function catalog_rows(int $area, string $search, string $since, int $page, int $page_size): array
     {
         global $wpdb;
-        $search = sanitize_text_field(self::field($_GET, 'file_search'));
-        $since = self::field($_GET, 'file_since');
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/D', $since) || !checkdate((int) substr($since, 5, 2), (int) substr($since, 8, 2), (int) $since)) {
-            $since = '';
-        }
-        $since_utc = $since ? get_gmt_from_date($since . ' 00:00:00') : '';
-        $page = max(1, absint(self::field($_GET, 'file_page')));
+        $since_utc = $since !== '' ? get_gmt_from_date($since . ' 00:00:00') : '';
         $like = '%' . $wpdb->esc_like($search) . '%';
-        $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT f.*, a.name AS area_name, a.can_download FROM %i f JOIN %i a ON a.id = f.area_id
+        return $wpdb->get_results($wpdb->prepare(
+            "SELECT f.id, f.filename, f.description, f.byte_count, f.reviewed_at, f.caller_key,
+            a.name AS area_name, a.can_download FROM %i f JOIN %i a ON a.id = f.area_id
             WHERE f.status = 'published' AND a.can_list = 1 AND (%d = 0 OR f.area_id = %d)
             AND (f.filename LIKE %s OR f.description LIKE %s) AND (%s = '' OR f.reviewed_at >= %s)
-            ORDER BY f.reviewed_at DESC, f.id DESC LIMIT 26 OFFSET %d",
-            self::table('entries'), self::table('areas'), $area, $area, $like, $like, $since_utc, $since_utc, ($page - 1) * 25
+            ORDER BY f.reviewed_at DESC, f.id DESC LIMIT %d OFFSET %d",
+            self::table('entries'), self::table('areas'), $area, $area, $like, $like, $since_utc, $since_utc,
+            $page_size + 1, ($page - 1) * $page_size
         ), ARRAY_A) ?: [];
+    }
+
+    private static function catalog(int $area): void
+    {
+        $search = sanitize_text_field(self::field($_GET, 'file_search'));
+        $since = self::field($_GET, 'file_since');
+        $since = self::valid_date($since) ? $since : '';
+        $page = max(1, absint(self::field($_GET, 'file_page')));
+        $rows = self::catalog_rows($area, $search, $since, $page, 25);
         echo '<form method="get" action="' . esc_url(home_url('/cm-fido/')) . '"><input type="hidden" name="caller_files" value="1">'
             . '<input type="hidden" name="area" value="' . esc_attr((string) $area) . '"><label>' . esc_html__('Filename or description', 'cm-fido')
             . ' <input name="file_search" value="' . esc_attr($search) . '"></label> <label>' . esc_html__('New since', 'cm-fido')
