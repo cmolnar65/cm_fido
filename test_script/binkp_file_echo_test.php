@@ -4,6 +4,7 @@ define('ABSPATH', __DIR__ . '/');
 define('CM_FIDO_BINKP_LIBRARY_ONLY', true);
 require dirname(__DIR__) . '/worker/cm-fido-binkp-worker.php';
 require dirname(__DIR__) . '/includes/class-cm-fido-tic.php';
+require dirname(__DIR__) . '/includes/class-cm-fido-file-hatch.php';
 
 final class CM_FIDO_Files
 {
@@ -14,7 +15,10 @@ final class CM_FIDO_Files
     public static int $queued = 0;
     public static bool $feed = true;
     public static bool $auto_create = false;
+    public static string $outbound = 'Hatch fixture bytes.';
+    public static function hatch_payload(int $id): ?string { return $id === 100 ? self::$outbound : null; }
 
+    public static function feed_key(string $address): string { return $address; }
     public static function enabled(): bool { return self::$enabled; }
     public static function tic_storage(): ?string { return self::$storage ? self::$root : null; }
     public static function tic_feed(string $address): array
@@ -33,6 +37,60 @@ final class CM_FIDO_Files
         return ['status' => 'pending_review', 'file_id' => ++self::$queued];
     }
 }
+
+// Keep the actual outbox transitions under test with an isolated database fixture.
+defined('ARRAY_A') || define('ARRAY_A', 'ARRAY_A');
+function get_option(string $name): string { return $name === 'cm_fido_files_schema' ? '4' : ''; }
+
+final class Hatch_Fixture_DB
+{
+    public string $prefix = 'fixture_';
+    public array $job = [];
+    public function prepare(string $sql, ...$args): array { return [$sql, $args]; }
+    public function get_row(array $prepared, string $format): ?array
+    {
+        [$sql, $args] = $prepared;
+        if (!$this->job || $this->job['peer'] !== $args[1] || $this->job['cancelled']
+            || ($this->job['payload_sent'] && $this->job['tic_sent'])
+            || $this->job['claim_until'] > $args[3] || $this->job['retry_after'] > $args[2]
+            || $this->job['area_tag'] !== $args[6] || $this->job['area_id'] !== $args[7]) {
+            return null;
+        }
+        return $this->job;
+    }
+    public function query(array $prepared): int
+    {
+        [$sql, $args] = $prepared;
+        if (str_starts_with($sql, 'INSERT INTO')) {
+            if ($this->job) {
+                return 0;
+            }
+            $keys = ['identity_key', 'file_id', 'area_id', 'peer', 'area_tag', 'payload_name',
+                'payload_bytes', 'payload_sha', 'tic_name', 'tic_body', 'wire_time'];
+            $this->job = array_combine($keys, array_slice($args, 1)) + ['id' => 1, 'payload_sent' => 0, 'tic_sent' => 0,
+                'claim_token' => '', 'claim_until' => 0, 'retry_after' => 0, 'last_error' => '', 'cancelled' => 0];
+            return 1;
+        }
+        check(str_starts_with($sql, 'UPDATE'), 'unknown fixture SQL');
+        if ($this->job['claim_until'] > $args[4] || $this->job['cancelled']) {
+            return 0;
+        }
+        $this->job['claim_token'] = $args[1];
+        $this->job['claim_until'] = $args[2];
+        return 1;
+    }
+    public function update(string $table, array $changes, array $where): int
+    {
+        foreach ($where as $key => $value) {
+            if ($this->job[$key] !== $value) {
+                return 0;
+            }
+        }
+        $this->job = array_replace($this->job, $changes);
+        return 1;
+    }
+}
+$wpdb = new Hatch_Fixture_DB();
 
 final class CM_FIDO_Messages
 {
@@ -79,6 +137,9 @@ final class Local_BinkP_Peer
     public static bool $secure = true;
     public static bool $fail_got = false;
     public static bool $got_written = false;
+    public static ?array $hatch_replies = null;
+    public static array $hatch_offers = [];
+    private bool $responded = false;
     private ?string $input = null;
     public function stream_open(...$args): bool { return true; }
     public function stream_set_option(...$args): bool { return true; }
@@ -101,18 +162,45 @@ final class Local_BinkP_Peer
             $this->input = command_frame(CM_FIDO_BINKP_ADR, self::$addresses)
                 . command_frame(CM_FIDO_BINKP_PWD, $pwd) . self::$offers;
         }
+        if ($this->input === '' && !$this->responded && self::$hatch_replies !== null) {
+            $this->responded = true;
+            $wire = self::$written;
+            $offer = '';
+            while (strlen($wire) >= 2) {
+                $header = unpack('n', substr($wire, 0, 2))[1];
+                $length = $header & 0x7fff;
+                $frame = substr($wire, 2, $length);
+                $wire = substr($wire, $length + 2);
+                if (($header & 0x8000) === 0) {
+                    self::$hatch_offers[$offer]['bytes'] .= $frame;
+                } elseif (ord($frame[0]) === CM_FIDO_BINKP_FILE) {
+                    $meta = substr($frame, 1);
+                    $offer = explode(' ', $meta)[0];
+                    self::$hatch_offers[$offer] = ['meta' => $meta, 'bytes' => ''];
+                }
+            }
+            // The peer is finished sending before it answers our offers.
+            $this->input = command_frame(CM_FIDO_BINKP_EOB);
+            foreach (self::$hatch_offers as $name => $file) {
+                $command = self::$hatch_replies[$name] ?? null;
+                if ($command !== null) {
+                    $this->input .= command_frame($command, substr($file['meta'], 0, -2));
+                }
+            }
+        }
         // Avoid PHP retaining unread wrapper bytes when the duplex worker writes a reply.
         $count = min(1, $count);
         $next = substr($this->input, 0, $count);
         $this->input = substr($this->input, strlen($next));
         return $next;
     }
-    public function stream_eof(): bool { return $this->input === ''; }
+    public function stream_eof(): bool { return $this->input === '' && ($this->responded || self::$hatch_replies === null); }
 }
 
 function exchange(array $system, string $offers, bool $complete = true): array
 {
     Local_BinkP_Peer::$written = '';
+    Local_BinkP_Peer::$hatch_offers = [];
     Local_BinkP_Peer::$got_written = false;
     Local_BinkP_Peer::$offers = $offers . ($complete ? command_frame(CM_FIDO_BINKP_EOB) : '');
     $stream = fopen('localbinkp://peer', 'r+');
@@ -268,7 +356,56 @@ try {
         'auto-create-only link did not pair an unmapped TIC');
 
     check(!str_contains(file_get_contents($root . '/fixture.jsonl'), 'tic-fixture'), 'TIC password leaked');
-    echo "Local BinkP peer fixtures passed.\n";
+    CM_FIDO_Files::$auto_create = false;
+    $file = ['id' => 100, 'area_id' => 1, 'filename' => 'HATCH.BIN',
+        'description' => 'Manual BinkP fixture', 'byte_count' => strlen(CM_FIDO_Files::$outbound)];
+    $route = ['peer' => $peer, 'local' => '1:104/125@fidonet', 'tag' => 'TESTFILES', 'password' => 'tic-fixture'];
+    $job = CM_FIDO_File_Hatch::prepare($file, $route, CM_FIDO_Files::$outbound, '', 1770000000);
+    check(CM_FIDO_File_Hatch::enqueue($job) && !CM_FIDO_File_Hatch::enqueue($job), 'manual hatch duplicate was queued');
+    $tic_name = $job['tic_name'];
+    $parsed = CM_FIDO_TIC::parse($job['tic_body'], [
+        'default_domain' => 'fidonet', 'from' => ['1:104/125@fidonet'], 'to' => [$peer],
+        'areas' => ['TESTFILES' => 1], 'password' => 'tic-fixture',
+    ]);
+    check($parsed['tag'] === 'TESTFILES' && $parsed['crc'] === hash('crc32b', CM_FIDO_Files::$outbound), 'invalid outbound TIC');
+    Local_BinkP_Peer::$hatch_replies = ['HATCH.BIN' => CM_FIDO_BINKP_GOT, $tic_name => CM_FIDO_BINKP_SKIP];
+    Local_BinkP_Peer::$secure = false;
+    exchange($system, '', false);
+    check(Local_BinkP_Peer::$hatch_offers === [], 'offered a hatch to an unsecured peer');
+    Local_BinkP_Peer::$secure = true;
+    [$event] = exchange($system, '', false);
+    check(array_keys(Local_BinkP_Peer::$hatch_offers) === ['HATCH.BIN', $tic_name], 'payload did not precede TIC');
+    check(Local_BinkP_Peer::$hatch_offers['HATCH.BIN']['bytes'] === CM_FIDO_Files::$outbound
+        && Local_BinkP_Peer::$hatch_offers[$tic_name]['bytes'] === $job['tic_body'], 'wire bytes changed');
+    check($wpdb->job['payload_sent'] === 1 && $wpdb->job['tic_sent'] === 0 && $wpdb->job['retry_after'] > time(),
+        'split acknowledgment was not persisted');
+    [$event] = exchange($system, '', false);
+    check(Local_BinkP_Peer::$hatch_offers === [], 'skip did not defer retry');
+    $wpdb->job['retry_after'] = 0;
+    Local_BinkP_Peer::$hatch_replies = [];
+    exchange($system, '', false);
+    check(array_keys(Local_BinkP_Peer::$hatch_offers) === [$tic_name] && $wpdb->job['tic_sent'] === 0,
+        'disconnect lost the queued TIC or resent the acknowledged payload');
+    $wpdb->job['retry_after'] = 0;
+    Local_BinkP_Peer::$hatch_replies = [$tic_name => CM_FIDO_BINKP_GOT];
+    [$event] = exchange($system, '', false);
+    check(array_keys(Local_BinkP_Peer::$hatch_offers) === [$tic_name] && $wpdb->job['tic_sent'] === 1,
+        'only the pending TIC should complete on retry');
+    check(str_contains(Local_BinkP_Peer::$hatch_offers[$tic_name]['meta'], ' 1770000000 0'), 'wire metadata changed on retry');
+    $wpdb->job = [];
+    $job = CM_FIDO_File_Hatch::prepare($file, $route, CM_FIDO_Files::$outbound, 'SECOND.BIN', 1770000001);
+    check(CM_FIDO_File_Hatch::enqueue($job), 'second job setup');
+    $tic_name = $job['tic_name'];
+    Local_BinkP_Peer::$hatch_replies = ['SECOND.BIN' => CM_FIDO_BINKP_GOT];
+    exchange(['session_files' => 1] + $system, '', false);
+    check(array_keys(Local_BinkP_Peer::$hatch_offers) === ['SECOND.BIN'] && $wpdb->job['payload_sent'] === 1
+        && $wpdb->job['tic_sent'] === 0, 'one-file session offered more than the payload');
+    Local_BinkP_Peer::$hatch_replies = [$tic_name => CM_FIDO_BINKP_GOT];
+    exchange(['session_files' => 1] + $system, '', false);
+    check(array_keys(Local_BinkP_Peer::$hatch_offers) === [$tic_name] && $wpdb->job['tic_sent'] === 1,
+        'one-file limit did not allow TIC on the next session');
+    check(!str_contains(file_get_contents($root . '/fixture.jsonl'), 'tic-fixture'), 'outbound TIC password leaked');
+    echo "Local BinkP inbound and manual hatch peer fixtures passed.\n";
 } finally {
     clean_fixture($root);
 }

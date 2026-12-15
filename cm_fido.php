@@ -56,6 +56,7 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-qwk-state.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-qwk-codec.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-qwk-mail.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-qwk-web.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-file-hatch.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-files.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-tic.php';
 

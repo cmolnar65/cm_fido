@@ -204,3 +204,12 @@ Open **CM-FidoPacket → Terminal Screens**. The Node and Files cards start with
 Add a **Native text banner** to display text above the entries in text mode. For ANSI, upload an 80×25 CP437 `.ANS` file up to 32 KiB. Leave an empty rectangle for the live entries, plus one row immediately below it for navigation. Set the menu rectangle and prompt position on the card. Smaller ANSI terminals use the built-in ANSI layout with the configured entries, and native text callers use the text menu. The existing ANSI login screen is still configured under Terminal Settings.
 
 Clear an individual input to use its built-in value. To clear the artwork, select **Clear uploaded artwork** and save. Use **Reset to defaults** to undo all customizations for the selected screen. An unmodified Files card keeps the original file-area and command listing. Reconnect to check changed menus.
+
+
+### Manually hatch an approved file
+
+Open **File Settings** as sysop after upgrading so WordPress can create the outbound queue. Under **Manual file hatch**, enter the approved local file ID (shown to sysops in the caller file catalog) and select an upstream file echo for that file's area. The upstream must be enabled, use a BinkP session password, and have an enabled file-echo mapping. The TIC uses the primary local AKA as Origin and From, the selected upstream as To, and the configured TIC password if present.
+
+Use **Queue hatch for BinkP** to stage the delivery for the next authenticated session with that upstream, whether it connects to you or you make an ordinary FidoNet poll. Queueing does not initiate a connection. Files up to 10 MiB are supported. An optional 8.3 wire name can match the receiving system's ZIP naming convention. For example, if the upstream reserves the prefix `EF-` for file-echo ZIPs, enter a name such as `EF-1.ZIP`. The generated TIC carries the payload's exact wire name, size and CRC, and includes the original catalog name as `Lfile` when needed.
+
+**Recent hatches** shows separate payload and TIC receipts. The worker offers the payload first when both are outstanding. A skipped or interrupted object stays queued for a later session; a recorded acknowledgment prevents that object being reoffered. **Transport delivered** means the upstream acknowledged both objects. The upstream's validation and publication are separate. Cancel remaining delivery from the queue when it is idle. Each approved file can be hatched once per upstream and tag. Imported TIC files are ineligible for manual hatching so their original provenance is retained.

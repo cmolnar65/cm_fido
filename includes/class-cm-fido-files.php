@@ -21,7 +21,7 @@ final class CM_FIDO_Files
 
     public static function install(): void
     {
-        if (get_option('cm_fido_files_schema') === '3' || !current_user_can('manage_options')) {
+        if (get_option('cm_fido_files_schema') === '4' || !current_user_can('manage_options')) {
             return;
         }
         global $wpdb;
@@ -71,13 +71,14 @@ final class CM_FIDO_Files
             PRIMARY KEY  (id),
             KEY file_caller (file_id,caller_key)
         ) $collation;");
-        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($areas))) === $areas
+        if (CM_FIDO_File_Hatch::install($collation)
+            && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($areas))) === $areas
             && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($files))) === $files
             && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($receipts))) === $receipts
             && $wpdb->get_var($wpdb->prepare('SHOW INDEX FROM %i WHERE Key_name = %s AND Non_unique = 0', $areas, 'tic_area_key'), 2) === 'tic_area_key'
             && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $areas, $wpdb->esc_like('tic_peer'))) === 'tic_peer'
             && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $areas, $wpdb->esc_like('tic_tag'))) === 'tic_tag') {
-            update_option('cm_fido_files_schema', '3', false);
+            update_option('cm_fido_files_schema', '4', false);
         }
     }
 
@@ -94,7 +95,7 @@ final class CM_FIDO_Files
 
     public static function enabled(): bool
     {
-        return in_array(get_option('cm_fido_files_schema'), ['1', '2', '3'], true) && !empty(self::settings()['enabled']);
+        return in_array(get_option('cm_fido_files_schema'), ['1', '2', '3', '4'], true) && !empty(self::settings()['enabled']);
     }
 
     public static function url(array $query = []): string
@@ -172,6 +173,10 @@ final class CM_FIDO_Files
             $saved = true;
         } elseif ($operation === 'tic_feed') {
             return self::save_tic_feed();
+        } elseif ($operation === 'hatch') {
+            return self::save_hatch($id);
+        } elseif ($operation === 'cancel_hatch' && CM_FIDO_File_Hatch::ready()) {
+            $saved = CM_FIDO_File_Hatch::cancel($id);
         } elseif ($operation === 'area') {
             $name = sanitize_text_field(self::field($_POST, 'name'));
             if ($name === '' || strlen($name) > 100) {
@@ -200,10 +205,12 @@ final class CM_FIDO_Files
             . checked($checked, true, false) . '> ' . esc_html($label) . '</label> ';
     }
 
-    private static function admin_form(string $operation, int $id = 0): void
+    private static function admin_form(string $operation, ?int $id = 0): void
     {
-        echo '<form method="post"><input type="hidden" name="operation" value="' . esc_attr($operation)
-            . '"><input type="hidden" name="id" value="' . esc_attr((string) $id) . '">';
+        echo '<form method="post"><input type="hidden" name="operation" value="' . esc_attr($operation) . '">';
+        if ($id !== null) {
+            echo '<input type="hidden" name="id" value="' . esc_attr((string) $id) . '">';
+        }
         wp_nonce_field('cm_fido_files_admin');
     }
 
@@ -260,7 +267,130 @@ final class CM_FIDO_Files
         self::render_tic_feeds();
         self::review_queue();
         self::tic_review();
+        self::render_hatches();
         echo '</div>';
+    }
+
+    private static function published_file(int $id): ?array
+    {
+        global $wpdb;
+        return $wpdb->get_row($wpdb->prepare(
+            "SELECT * FROM %i WHERE id = %d AND status = 'published'",
+            self::table('entries'), $id
+        ), ARRAY_A);
+    }
+
+    public static function hatch_payload(int $id): ?string
+    {
+        $file = self::published_file($id);
+        if (!$file || (int) $file['byte_count'] > CM_FIDO_File_Hatch::MAX_BYTES) {
+            return null;
+        }
+        $stream = self::open_file($file);
+        if (!$stream) {
+            return null;
+        }
+        try {
+            $bytes = stream_get_contents($stream, CM_FIDO_File_Hatch::MAX_BYTES + 1);
+            return is_string($bytes) && strlen($bytes) === (int) $file['byte_count'] ? $bytes : null;
+        } finally {
+            fclose($stream);
+        }
+    }
+
+    private static function hatch_routes(): array
+    {
+        $routes = [];
+        $settings = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
+        $local = self::feed_key((string) ($settings['primary_aka'] ?? ''));
+        if ($local === '') {
+            return $routes;
+        }
+        foreach (self::feed_nodes() as $peer => $node) {
+            if (empty($node['enabled']) || empty($node['binkp_password'])) {
+                continue;
+            }
+            $feed = self::tic_feed($peer);
+            if (empty($feed['enabled'])) {
+                continue;
+            }
+            foreach ($feed['areas'] as $tag => $area) {
+                $routes[$peer . '|' . $tag] = [
+                    'peer' => $peer, 'tag' => $tag, 'area' => (int) $area,
+                    'local' => $local, 'password' => (string) ($feed['password'] ?? ''),
+                ];
+            }
+        }
+        return $routes;
+    }
+
+    private static function save_hatch(int $id): string
+    {
+        if (!self::enabled() || !CM_FIDO_File_Hatch::ready()) {
+            return __('Enable file areas and complete the file settings upgrade first.', 'cm-fido');
+        }
+        $route = self::hatch_routes()[self::field($_POST, 'hatch_route')] ?? null;
+        $file = self::published_file($id);
+        if (!$route || !$file || $route['area'] !== (int) $file['area_id']) {
+            return __('Choose an approved file and an enabled upstream mapping for its area.', 'cm-fido');
+        }
+        if (str_starts_with($file['caller_key'], 'tic:')) {
+            return __('Imported file echoes retain their original origin. Choose a locally uploaded file to hatch.', 'cm-fido');
+        }
+        $bytes = self::hatch_payload($id);
+        if ($bytes === null) {
+            return __('The approved file is unavailable or exceeds 10 MiB.', 'cm-fido');
+        }
+        try {
+            $job = CM_FIDO_File_Hatch::prepare($file, $route, $bytes, self::field($_POST, 'wire_name'), time());
+        } catch (InvalidArgumentException $error) {
+            return $error->getMessage();
+        }
+        return CM_FIDO_File_Hatch::enqueue($job) ? __('Saved.', 'cm-fido')
+            : __('The file could not be queued or was already hatched to that link and tag.', 'cm-fido');
+    }
+
+    private static function render_hatches(): void
+    {
+        echo '<h2>' . esc_html__('Manual file hatch', 'cm-fido') . '</h2>';
+        if (!CM_FIDO_File_Hatch::ready()) {
+            echo '<p>' . esc_html__('The outbound file queue is unavailable until the database upgrade completes.', 'cm-fido') . '</p>';
+            return;
+        }
+        $routes = self::hatch_routes();
+        if (self::enabled() && $routes) {
+            self::admin_form('hatch', null);
+            echo '<p><label>' . esc_html__('Approved local file ID', 'cm-fido')
+                . ' <input name="id" type="number" min="1" required></label></p>'
+                . '<p><label>' . esc_html__('Upstream file echo', 'cm-fido') . ' <select name="hatch_route" required>';
+            foreach ($routes as $value => $route) {
+                echo '<option value="' . esc_attr($value) . '">' . esc_html($route['tag'] . ' → ' . $route['peer'] . ' · Area ' . $route['area']) . '</option>';
+            }
+            echo '</select></label></p><p><label>' . esc_html__('Payload wire name (optional 8.3)', 'cm-fido')
+                . ' <input name="wire_name" maxlength="12"></label></p>';
+            submit_button(__('Queue hatch for BinkP', 'cm-fido'), 'secondary');
+            echo '</form>';
+        } else {
+            echo '<p>' . esc_html__('Enable file areas and map an area to a password-protected upstream to hatch files.', 'cm-fido') . '</p>';
+        }
+        echo '<h3>' . esc_html__('Recent hatches', 'cm-fido') . '</h3><ul>';
+        foreach (CM_FIDO_File_Hatch::recent() as $job) {
+            $status = $job['cancelled'] ? __('Cancelled', 'cm-fido')
+                : ($job['payload_sent'] && $job['tic_sent'] ? __('Transport delivered', 'cm-fido') : __('Queued', 'cm-fido'));
+            echo '<li>' . esc_html($job['payload_name'] . ' · ' . $job['peer'] . ' · ' . $job['area_tag'] . ' · ' . $status)
+                . ' · ' . esc_html($job['payload_sent'] ? __('Payload received', 'cm-fido') : __('Payload pending', 'cm-fido'))
+                . ' · ' . esc_html($job['tic_sent'] ? __('TIC received', 'cm-fido') : __('TIC pending', 'cm-fido'));
+            if ($job['last_error'] !== '') {
+                echo ' · ' . esc_html($job['last_error']);
+            }
+            if (!$job['cancelled'] && !($job['payload_sent'] && $job['tic_sent']) && (int) $job['claim_until'] <= time()) {
+                self::admin_form('cancel_hatch', (int) $job['id']);
+                submit_button(__('Cancel remaining delivery', 'cm-fido'), 'secondary small', 'submit', false);
+                echo '</form>';
+            }
+            echo '</li>';
+        }
+        echo '</ul>';
     }
 
     /** Return the private file area directory after WordPress path validation. */
@@ -272,7 +402,7 @@ final class CM_FIDO_Files
     private static function auto_create_tic_area(array $tic, array $payload): int
     {
         global $wpdb;
-        if (get_option('cm_fido_files_schema') !== '3') {
+        if (!in_array(get_option('cm_fido_files_schema'), ['3', '4'], true)) {
             throw new RuntimeException('Open File Settings as a sysop to complete the file-area upgrade.');
         }
         $key = hash('sha256', $payload['link'] . ':' . $tic['tag']);
@@ -349,7 +479,7 @@ final class CM_FIDO_Files
         return ['status' => 'pending_review', 'file_id' => (int) $wpdb->insert_id];
     }
 
-    private static function feed_key(string $address): string
+    public static function feed_key(string $address): string
     {
         if (!preg_match('/^(\d{1,5}):(\d{1,5})\/(\d{1,5})(?:\.(\d{1,5}))?(?:@([a-z0-9._-]{1,64}))?$/iD', trim($address), $m)) {
             return '';
@@ -371,7 +501,7 @@ final class CM_FIDO_Files
 
     private static function automatic_tic_mappings(string $key): array
     {
-        if ($key === '' || get_option('cm_fido_files_schema') !== '3') {
+        if ($key === '' || !in_array(get_option('cm_fido_files_schema'), ['3', '4'], true)) {
             return [];
         }
         global $wpdb;
@@ -646,7 +776,7 @@ final class CM_FIDO_Files
 
     public static function terminal_enabled(): bool
     {
-        return self::enabled() && in_array(get_option('cm_fido_files_schema'), ['2', '3'], true);
+        return self::enabled() && in_array(get_option('cm_fido_files_schema'), ['2', '3', '4'], true);
     }
 
     public static function file_details(int $id): ?array
@@ -835,6 +965,7 @@ final class CM_FIDO_Files
             $uploader = str_starts_with($row['caller_key'], 'tic:') ? __('FidoNet file echo', 'cm-fido')
                 : ($owner ? $owner->display_name : __('BBS caller', 'cm-fido'));
             echo '<li><strong>' . esc_html($row['filename']) . '</strong> · '
+                . (current_user_can('manage_options') ? esc_html('#' . $row['id'] . ' · ') : '')
                 . esc_html($row['area_name'] . ' · ' . size_format((int) $row['byte_count']) . ' · ' . $date . ' · ' . $uploader)
                 . '<p>' . esc_html($row['description']) . '</p>';
             if ($row['can_download']) {

@@ -1188,7 +1188,16 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
     $feed = cm_fido_binkp_file_feed($system, $event, $peer, $authenticated);
     $outbound = cm_fido_binkp_claim_outbound_packets($event['remote_akas'], $system, $peer, $authenticated);
     $outbound_by_name = [];
+    $remote_eob = false;
     try {
+    if ($feed && class_exists('CM_FIDO_File_Hatch')) {
+        $hatches = CM_FIDO_File_Hatch::claim(
+            CM_FIDO_Files::feed_key($peer['address']),
+            $feed['areas'],
+            max(0, $system['session_files'] - count($outbound))
+        );
+        $outbound = array_merge($outbound, $hatches);
+    }
     foreach ($outbound as $index => $packet) {
         $size = strlen((string) $packet['bytes']);
         cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_FILE, $packet['filename'] . ' ' . $size . ' ' . $packet['mtime'] . ' 0');
@@ -1199,6 +1208,9 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
     cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_EOB);
 
     while (true) {
+        if ($remote_eob && !array_filter($outbound, static fn(array $file): bool => empty($file['acknowledged']))) {
+            return $files;
+        }
         $frame = cm_fido_binkp_read_frame($stream);
         if ($frame['type'] !== 'command') {
             $length = strlen($frame['argument']);
@@ -1266,23 +1278,7 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
         }
         if ($id === CM_FIDO_BINKP_EOB) {
             $skipped_remaining = 0;
-            $event['sent_files'] = array_map(static function (array $packet): array {
-                return [
-                    'remote_filename' => $packet['filename'],
-                    'size' => strlen((string) $packet['bytes']),
-                    'status' => (string) $packet['status'],
-                    'peer_address' => (string) ($packet['address'] ?? ''),
-                    'message_count' => (int) ($packet['message_count'] ?? 0),
-                    'recipient_addresses' => (array) ($packet['recipient_addresses'] ?? []),
-                ];
-            }, $outbound);
-            $all_acknowledged = true;
-            foreach ($outbound as $packet) {
-                $all_acknowledged = $all_acknowledged && !empty($packet['acknowledged']);
-            }
-            if ($all_acknowledged) {
-                return $files;
-            }
+            $remote_eob = true;
             continue;
         }
         if ($id === CM_FIDO_BINKP_GOT || $id === CM_FIDO_BINKP_GET || $id === CM_FIDO_BINKP_SKIP) {
@@ -1295,14 +1291,26 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
             if ((int) $reply[2] !== $packet_size || (int) $reply[3] !== (int) $packet['mtime']) {
                 cm_fido_binkp_fail('Remote packet reply did not match the offered file metadata.');
             }
+            if (!empty($packet['acknowledged'])) {
+                unset($packet);
+                continue;
+            }
             if ($id === CM_FIDO_BINKP_GOT) {
+                if (isset($packet['hatch_id'])) {
+                    CM_FIDO_File_Hatch::acknowledge($packet);
+                } else {
+                    cm_fido_binkp_finish_outbound_packet($packet, 'sent');
+                }
                 $packet['acknowledged'] = true;
                 $packet['status'] = 'sent';
-                cm_fido_binkp_finish_outbound_packet($packet, 'sent');
             } elseif ($id === CM_FIDO_BINKP_SKIP) {
                 $packet['acknowledged'] = true;
-                $packet['status'] = 'failed';
-                cm_fido_binkp_finish_outbound_packet($packet, 'failed', 'Remote skipped this queued packet.');
+                if (isset($packet['hatch_id'])) {
+                    $packet['status'] = 'deferred';
+                } else {
+                    $packet['status'] = 'failed';
+                    cm_fido_binkp_finish_outbound_packet($packet, 'failed', 'Remote skipped this queued packet.');
+                }
             } else {
                 $offset = isset($reply[4]) ? (int) $reply[4] : 0;
                 // Offset zero is the file already sent in this offer.
@@ -1326,12 +1334,41 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
         cm_fido_binkp_fail('Unexpected command during the inbound file-transfer batch.');
     }
     } catch (Throwable $error) {
-        foreach ($outbound as $packet) {
+        foreach ($outbound as $index => $packet) {
             if (empty($packet['acknowledged'])) {
-                cm_fido_binkp_finish_outbound_packet($packet, 'failed', 'BinkP delivery ended before M_GOT: ' . cm_fido_binkp_clean_text($error->getMessage(), 180));
+                $outbound[$index]['status'] = isset($packet['hatch_id']) ? 'deferred' : 'failed';
+                if (!isset($packet['hatch_id'])) {
+                    cm_fido_binkp_finish_outbound_packet($packet, 'failed', 'BinkP delivery ended before M_GOT: ' . cm_fido_binkp_clean_text($error->getMessage(), 180));
+                }
             }
         }
         throw $error;
+    } finally {
+        $event['sent_files'] = [];
+        $claimed_hatch = null;
+        $hatch_error = '';
+        foreach ($outbound as $packet) {
+            $entry = [
+                'remote_filename' => $packet['filename'],
+                'size' => strlen((string) $packet['bytes']),
+                'status' => (string) $packet['status'],
+                'peer_address' => (string) ($packet['address'] ?? ''),
+                'message_count' => (int) ($packet['message_count'] ?? 0),
+                'recipient_addresses' => (array) ($packet['recipient_addresses'] ?? []),
+            ];
+            if (isset($packet['hatch_id'])) {
+                $claimed_hatch = $packet;
+                $entry['kind'] = $packet['kind'];
+                $entry['hatch_id'] = $packet['hatch_id'];
+                if ($packet['status'] !== 'sent') {
+                    $hatch_error = 'BinkP deferred an unacknowledged file echo object.';
+                }
+            }
+            $event['sent_files'][] = $entry;
+        }
+        if ($claimed_hatch !== null) {
+            CM_FIDO_File_Hatch::release($claimed_hatch['hatch_id'], $claimed_hatch['claim'], $hatch_error);
+        }
     }
 }
 
@@ -1575,7 +1612,7 @@ function cm_fido_binkp_poll_nodelist_node(string $address, bool $scheduled = fal
         $sent_netmail_count = 0;
         $sent_recipients = [];
         foreach (($event['sent_files'] ?? []) as $sent_file) {
-            if (!is_array($sent_file) || (string) ($sent_file['status'] ?? '') !== 'sent') {
+            if (!is_array($sent_file) || isset($sent_file['hatch_id']) || (string) ($sent_file['status'] ?? '') !== 'sent') {
                 continue;
             }
             $sent_netmail_count += (int) ($sent_file['message_count'] ?? 0);
@@ -1723,7 +1760,7 @@ function cm_fido_binkp_syslog_event(array $event, bool $enabled): void
 
     $outbound_netmail_by_node = [];
     foreach (($event['sent_files'] ?? []) as $file) {
-        if (!is_array($file) || (string) ($file['status'] ?? '') !== 'sent') {
+        if (!is_array($file) || isset($file['hatch_id']) || (string) ($file['status'] ?? '') !== 'sent') {
             continue;
         }
         $node = trim((string) ($file['peer_address'] ?? ''));

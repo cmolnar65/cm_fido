@@ -1,0 +1,213 @@
+<?php
+declare(strict_types=1);
+
+defined('ABSPATH') || exit;
+
+/** Durable per-link delivery state for sysop-originated file echoes. */
+final class CM_FIDO_File_Hatch
+{
+    public const MAX_BYTES = 10485760;
+    private const CLAIM_SECONDS = 3600;
+    private const RETRY_SECONDS = 300;
+
+    public static function table(): string
+    {
+        global $wpdb;
+        return $wpdb->prefix . 'cm_fido_file_hatches';
+    }
+
+    public static function install(string $collation): bool
+    {
+        global $wpdb;
+        $table = self::table();
+        dbDelta("CREATE TABLE $table (
+            id bigint unsigned NOT NULL AUTO_INCREMENT,
+            identity_key char(64) NOT NULL,
+            file_id bigint unsigned NOT NULL,
+            area_id bigint unsigned NOT NULL,
+            peer varchar(96) NOT NULL,
+            area_tag varchar(80) NOT NULL,
+            payload_name varchar(12) NOT NULL,
+            payload_bytes bigint unsigned NOT NULL,
+            payload_sha char(64) NOT NULL,
+            tic_name varchar(12) NOT NULL,
+            tic_body blob NOT NULL,
+            wire_time bigint unsigned NOT NULL,
+            payload_sent tinyint NOT NULL DEFAULT 0,
+            tic_sent tinyint NOT NULL DEFAULT 0,
+            claim_token char(32) NOT NULL DEFAULT '',
+            claim_until bigint unsigned NOT NULL DEFAULT 0,
+            retry_after bigint unsigned NOT NULL DEFAULT 0,
+            last_error varchar(200) NOT NULL DEFAULT '',
+            cancelled tinyint NOT NULL DEFAULT 0,
+            PRIMARY KEY  (id),
+            UNIQUE KEY identity_key (identity_key),
+            UNIQUE KEY tic_name (tic_name),
+            KEY peer_queue (peer,cancelled,tic_sent,id)
+        ) $collation;");
+        return $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) === $table;
+    }
+
+    public static function ready(): bool
+    {
+        return get_option('cm_fido_files_schema') === '4';
+    }
+
+    /** Create immutable wire metadata once, before any network session can claim it. */
+    public static function prepare(array $file, array $route, string $bytes, string $wire_name, int $now): array
+    {
+        $size = strlen($bytes);
+        if (!$size || $size > self::MAX_BYTES || $size !== (int) $file['byte_count']) {
+            throw new InvalidArgumentException('The approved file must be nonempty and at most 10 MiB.');
+        }
+        $name = strtoupper(trim($wire_name));
+        if ($name === '') {
+            $original = strtoupper($file['filename']);
+            $extension = pathinfo($original, PATHINFO_EXTENSION);
+            $extension = preg_match('/^[A-Z0-9]{1,3}$/D', $extension) ? '.' . $extension : '.BIN';
+            $name = preg_match('/^[A-Z0-9][A-Z0-9_-]{0,7}(?:\.[A-Z0-9]{1,3})?$/D', $original)
+                ? $original : 'F' . strtoupper(substr(hash('sha256', $original . ':' . $file['id']), 0, 7)) . $extension;
+        }
+        if (!preg_match('/^[A-Z0-9][A-Z0-9_-]{0,7}(?:\.[A-Z0-9]{1,3})?$/D', $name)
+            || preg_match('/\.(?:TIC|PKT|(?:MO|TU|WE|TH|FR|SA|SU)[A-Z0-9])$/D', $name)
+            || preg_match('/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/D', $name)) {
+            throw new InvalidArgumentException('Choose a safe 8.3 payload name. TIC, PKT and weekday mail bundle extensions are reserved.');
+        }
+        $fields = [
+            'Area ' . $route['tag'],
+            'Origin ' . $route['local'],
+            'From ' . $route['local'],
+            'To ' . $route['peer'],
+            'File ' . $name,
+            'Size ' . $size,
+            'Crc ' . strtoupper(hash('crc32b', $bytes)),
+            'Date ' . $now,
+        ];
+        if (strcasecmp($name, $file['filename']) !== 0) {
+            $fields[] = 'Lfile ' . $file['filename'];
+        }
+        $description = preg_replace('/[\x00-\x1f\x7f]+/', ' ', $file['description']) ?: $file['filename'];
+        if (preg_match('/[^\x20-\x7e]/', $description)) {
+            $cp437 = function_exists('iconv') ? @iconv('UTF-8', 'CP437//TRANSLIT', $description) : false;
+            $description = $cp437 ?: preg_replace('/[^\x20-\x7e]/', '?', $description);
+        }
+        $fields[] = 'Desc ' . substr(trim($description), 0, 255);
+        $fields[] = 'Created CM-Fido';
+        $fields[] = 'Path ' . $route['local'] . ' ' . $now;
+        $fields[] = 'Seenby ' . $route['local'];
+        $fields[] = 'Seenby ' . $route['peer'];
+        if ($route['password'] !== '') {
+            $fields[] = 'Pw ' . $route['password'];
+        }
+        return [
+            'identity_key' => hash('sha256', $file['id'] . ':' . $route['peer'] . ':' . $route['tag']),
+            'file_id' => (int) $file['id'], 'area_id' => (int) $file['area_id'],
+            'peer' => $route['peer'], 'area_tag' => $route['tag'],
+            'payload_name' => $name, 'payload_bytes' => $size, 'payload_sha' => hash('sha256', $bytes),
+            'tic_name' => strtoupper(bin2hex(random_bytes(4))) . '.TIC',
+            'tic_body' => implode("\r\n", $fields) . "\r\n", 'wire_time' => $now,
+        ];
+    }
+
+    public static function enqueue(array $job): bool
+    {
+        global $wpdb;
+        // A second click or another admin queues no second copy of this published file.
+
+        return 1 === $wpdb->query($wpdb->prepare(
+            'INSERT INTO %i (identity_key,file_id,area_id,peer,area_tag,payload_name,payload_bytes,payload_sha,tic_name,tic_body,wire_time)
+            VALUES (%s,%d,%d,%s,%s,%s,%d,%s,%s,%s,%d) ON DUPLICATE KEY UPDATE id = id',
+            self::table(), $job['identity_key'], $job['file_id'], $job['area_id'], $job['peer'], $job['area_tag'],
+            $job['payload_name'], $job['payload_bytes'], $job['payload_sha'], $job['tic_name'], $job['tic_body'], $job['wire_time']
+        ));
+    }
+
+    public static function claim(string $peer, array $areas, int $slots): array
+    {
+        if (!$slots || !$areas || !self::ready()) {
+            return [];
+        }
+        global $wpdb;
+        $now = time();
+        $routes = [];
+        $args = [self::table(), $peer, $now, $now, self::table(), $now];
+        foreach ($areas as $tag => $area) {
+            $routes[] = '(area_tag = %s AND area_id = %d)';
+            $args[] = $tag;
+            $args[] = $area;
+        }
+        $route_sql = implode(' OR ', $routes);
+        $job = $wpdb->get_row($wpdb->prepare(
+            "SELECT queue.* FROM %i queue WHERE peer = %s AND cancelled = 0 AND (payload_sent = 0 OR tic_sent = 0)
+            AND retry_after <= %d AND claim_until <= %d
+            AND NOT EXISTS (SELECT 1 FROM %i active WHERE active.peer = queue.peer AND active.claim_until > %d)
+            AND ($route_sql) ORDER BY id LIMIT 1", ...$args
+        ), ARRAY_A);
+        if (!$job) {
+            return [];
+        }
+        $claim = bin2hex(random_bytes(16));
+        if (1 !== $wpdb->query($wpdb->prepare(
+            'UPDATE %i SET claim_token = %s, claim_until = %d WHERE id = %d AND claim_until <= %d AND cancelled = 0 AND (payload_sent = 0 OR tic_sent = 0)',
+            self::table(), $claim, $now + self::CLAIM_SECONDS, $job['id'], $now
+        ))) {
+            return [];
+        }
+        $job['claim_token'] = $claim;
+        try {
+            $offers = [];
+            $base = ['hatch_id' => (int) $job['id'], 'claim' => $claim, 'address' => $peer,
+                'mtime' => (int) $job['wire_time'], 'acknowledged' => false, 'resume_requests' => 0, 'status' => 'sending'];
+            if (empty($job['payload_sent'])) {
+                $bytes = CM_FIDO_Files::hatch_payload((int) $job['file_id']);
+                if (!is_string($bytes) || strlen($bytes) !== (int) $job['payload_bytes'] || hash('sha256', $bytes) !== $job['payload_sha']) {
+                    throw new RuntimeException('Approved payload is unavailable or changed.');
+                }
+                $offers[] = $base + ['filename' => $job['payload_name'], 'bytes' => $bytes, 'kind' => 'file_echo_payload'];
+            }
+            if (empty($job['tic_sent']) && $slots > count($offers)) {
+                $offers[] = $base + ['filename' => $job['tic_name'], 'bytes' => $job['tic_body'], 'kind' => 'file_echo_tic'];
+            }
+            return $offers;
+        } catch (Throwable $error) {
+            self::release((int) $job['id'], $claim, 'Approved payload is unavailable or changed.');
+            return [];
+        }
+    }
+
+    public static function acknowledge(array $offer): void
+    {
+        global $wpdb;
+        $field = $offer['kind'] === 'file_echo_tic' ? 'tic_sent' : 'payload_sent';
+        if (1 !== $wpdb->update(self::table(), [$field => 1], ['id' => $offer['hatch_id'], 'claim_token' => $offer['claim']])) {
+            throw new RuntimeException('Could not record the file echo acknowledgment.');
+        }
+    }
+
+    public static function release(int $id, string $claim, string $error): void
+    {
+        global $wpdb;
+        $wpdb->update(self::table(), [
+            'claim_token' => '', 'claim_until' => 0, 'retry_after' => $error === '' ? 0 : time() + self::RETRY_SECONDS,
+            'last_error' => $error,
+        ], ['id' => $id, 'claim_token' => $claim]);
+    }
+
+    public static function cancel(int $id): bool
+    {
+        global $wpdb;
+        return 1 === $wpdb->query($wpdb->prepare(
+            'UPDATE %i SET cancelled = 1 WHERE id = %d AND claim_until <= %d AND cancelled = 0
+            AND (payload_sent = 0 OR tic_sent = 0)', self::table(), $id, time()
+        ));
+    }
+
+    public static function recent(): array
+    {
+        global $wpdb;
+        return $wpdb->get_results($wpdb->prepare(
+            'SELECT id, file_id, peer, area_tag, payload_name, payload_sent, tic_sent, last_error, cancelled, claim_until
+            FROM %i ORDER BY id DESC LIMIT 50', self::table()
+        ), ARRAY_A) ?: [];
+    }
+}
