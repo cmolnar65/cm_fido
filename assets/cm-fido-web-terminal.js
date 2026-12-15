@@ -12,7 +12,7 @@
     let socket = null;
     let request = null;
     let ready = false;
-    let doorInput = false;
+    let inputMode = '';
     const commandPlaceholder = input.placeholder;
     let decoder = new TextDecoder();
     let escape = '';
@@ -86,7 +86,7 @@
 
     function append(value) {
         const follow = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 32;
-        const chunks = (escape + value).split(/(\x1b\[[?0-9;]*[A-Za-z])/);
+        const chunks = (escape + value).split(/(\x0c|\x1b\[[?0-9;]*[A-Za-z])/);
         escape = '';
         for (let index = 0; index < chunks.length; index++) {
             const chunk = chunks[index];
@@ -95,7 +95,7 @@
                 if (partial) escape = partial[0];
                 const text = partial ? chunk.slice(0, -escape.length) : chunk;
                 appendText(text.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ''));
-            } else if (chunk === '\x1b[2J') {
+            } else if (chunk === '\x1b[2J' || chunk === '\x0c') {
                 transcript.replaceChildren();
                 transcriptLength = 0;
             } else if (chunk === '\x1b[2K') {
@@ -132,16 +132,17 @@
         socket.send(`\x1b[8;${rows};${columns}t`);
     }
 
-    function setDoorInput(active) {
-        doorInput = active;
+    function setInputMode(mode) {
+        if (inputMode === mode) return;
+        inputMode = mode;
         input.value = '';
-        input.placeholder = active ? 'Press a game key' : commandPlaceholder;
-        sendButton.disabled = !ready || active;
-        if (active) input.focus();
+        input.placeholder = mode === 'door' ? 'Press a game key' : (mode ? 'Press a reader key' : commandPlaceholder);
+        sendButton.disabled = !ready || mode !== '';
+        if (ready) input.focus();
     }
 
     function sendDoorKeys(value) {
-        if (!doorInput || !ready || !socket || socket.readyState !== WebSocket.OPEN) return;
+        if (inputMode !== 'door' || !ready || !socket || socket.readyState !== WebSocket.OPEN) return;
         if (socket.bufferedAmount > 16384) {
             status.textContent = 'Terminal is busy. Wait and try again.';
             return;
@@ -158,7 +159,7 @@
         const closing = socket;
         socket = null;
         ready = false;
-        setDoorInput(false);
+        setInputMode('');
         if (closing && closing.readyState < WebSocket.CLOSING) closing.close();
         update('Disconnected', false);
     }
@@ -200,8 +201,12 @@
                     update('Connected', true);
                     input.focus();
                     sendSize();
-                } else if (event.data === 'door-on' || event.data === 'door-off') {
-                    setDoorInput(event.data === 'door-on');
+                } else if (event.data === 'door-on') {
+                    setInputMode('door');
+                } else if (event.data === 'reader-list' || event.data === 'reader-detail') {
+                    setInputMode(event.data === 'reader-list' ? 'list' : 'detail');
+                } else if (event.data === 'door-off' || event.data === 'reader-off') {
+                    setInputMode('');
                 } else if (event.data instanceof ArrayBuffer) {
                     append(decoder.decode(event.data, { stream: true }));
                 }
@@ -211,7 +216,7 @@
                 append(decoder.decode());
                 socket = null;
                 ready = false;
-                setDoorInput(false);
+                setInputMode('');
                 update(event.reason || (event.wasClean ? 'Disconnected' : 'Connection failed. Check the web terminal service.'), false);
             });
         } catch (error) {
@@ -241,19 +246,48 @@
 
     form.addEventListener('submit', event => {
         event.preventDefault();
-        if (!doorInput) transmit('\r');
+        if (!inputMode) transmit('\r');
+        else if (inputMode !== 'door') sendReaderKey('Enter');
     });
+    function readerKey(key) {
+        const keys = {
+            ArrowUp: '\x1b[A', ArrowDown: '\x1b[B', ArrowRight: '\x1b[C', ArrowLeft: '\x1b[D',
+            PageUp: '\x1b[5~', PageDown: '\x1b[6~', Escape: '\x1b[27~', Enter: '\r', ' ': ' ',
+        };
+        if (Object.hasOwn(keys, key)) return keys[key];
+        const letter = key.toUpperCase();
+        if (letter === 'L') return '\x1b[28~';
+        return (inputMode === 'list' ? /^U$/ : /^[NPHR]$/).test(letter) ? letter : '';
+    }
+
+    function sendReaderKey(key) {
+        if (!ready || socket?.readyState !== WebSocket.OPEN || socket.bufferedAmount > 16384) return;
+        const bytes = readerKey(key);
+        if (bytes) socket.send(bytes);
+    }
+
     input.addEventListener('input', () => {
-        if (doorInput) {
+        if (inputMode === 'door') {
             sendDoorKeys(input.value);
-            input.value = '';
+        } else if (inputMode) {
+            if (input.value.length === 1) sendReaderKey(input.value);
+        } else {
+            return;
         }
+        input.value = '';
     });
     input.addEventListener('keydown', event => {
-        if (doorInput) {
+        if (inputMode === 'door') {
             if (!event.ctrlKey && !event.altKey && !event.metaKey && /^[1-9mqyn]$/i.test(event.key)) {
                 event.preventDefault();
                 if (!event.repeat) sendDoorKeys(event.key);
+            }
+            return;
+        }
+        if (inputMode) {
+            if (!event.ctrlKey && !event.altKey && !event.metaKey && readerKey(event.key)) {
+                event.preventDefault();
+                sendReaderKey(event.key);
             }
             return;
         }

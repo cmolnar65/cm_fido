@@ -3232,6 +3232,8 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->displayEscape = '';
             if ($this->displayTransport === 'ssh' && preg_match('/^\x1b\[8;([0-9]{1,5});([0-9]{1,5})t$/D', $sequence, $size)) {
                 $this->resizeDisplay((int) $size[2], (int) $size[1]);
+            } elseif ($reading && $this->line === '' && $this->displayTransport === 'web' && $sequence === "\x1b[28~") {
+                $this->readerKey('REFRESH');
             } elseif ($reading && $this->line === '' && preg_match('/^\x1b(?:\[|O)([ABCD]|[56]~|27~)$/D', $sequence, $key)) {
                 $this->readerKey(['A' => 'UP', 'B' => 'DOWN', 'C' => 'N', 'D' => 'P', '5~' => 'PGUP', '6~' => 'PGDN', '27~' => 'ESC'][$key[1]]);
             } elseif ($shortcuts && $this->line === '' && preg_match('/^\x1b(?:\[|O)([AB]|[56]~)$/D', $sequence, $key)) {
@@ -3263,7 +3265,7 @@ final class CM_FIDO_Packet_Terminal_Session
             }
             $key = strtoupper($byte);
             $detail = $this->reader['message'] !== null;
-            if ($detail && $byte === ' ') {
+            if ($byte === ' ') {
                 $this->afterCr = false;
                 $this->readerKey('PGDN');
                 return true;
@@ -3292,6 +3294,14 @@ final class CM_FIDO_Packet_Terminal_Session
             return true;
         }
         return false;
+    }
+
+    public function browserReaderMode(): string
+    {
+        if ($this->displayTransport !== 'web' || !$this->menuEnabled() || $this->draft !== null || $this->reader === null) {
+            return '';
+        }
+        return $this->reader['message'] === null ? 'list' : 'detail';
     }
 
     public function browserDoorActive(): bool
@@ -3586,11 +3596,7 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($this->closing) {
             return;
         }
-        // Keep the game's final output visible, including its goodbye message.
-        if ($this->ansiDisplay()) {
-            $this->output .= "\x1b[0m\x1b[?25h";
-        }
-        $this->printLine('');
+        $this->output .= $this->ansiDisplay() ? "\x1b[0m\x1b[?25h\x1b[2J\x1b[H" : "\x0c";
         if ($notice !== '') {
             $this->printLine($notice);
         }

@@ -46,6 +46,18 @@ final class CM_FIDO_Packet_Terminal_Auth
 }
 function wp_check_invalid_utf8(string $text, bool $strip): string { return $text; }
 
+final class CM_FIDO_Web_Terminal
+{
+    public static function callerCanConnect(int $user): bool { return $user > 0; }
+}
+final class CM_FIDO_Terminal_Callers
+{
+    public static function enabled(): bool { return false; }
+    public static function forWordPress(int $user): ?object { return null; }
+    public static function active(?object $identity): bool { return false; }
+    public static function verified(int $user, int $packet = 0): bool { return $user > 0; }
+}
+
 function readerFixtures(int $before, bool $unread): array
 {
     return array_values(array_filter([
@@ -59,6 +71,8 @@ $readerMarkedOne = false;
 
 final class CM_FIDO_Packet_Bulletins
 {
+    public static function reader_id(int $user, int $packet): int { return $user ?: -$packet; }
+    public static function reply_callsign(string $from): string { return ''; }
     public static function terminal_reader_rows(int $user, string $tag, int $before, bool $unread): array
     {
         return readerFixtures($before, $unread);
@@ -187,7 +201,7 @@ foreach (str_split("\xff\xfb\x18\xff\xfa\x18\x00ANSI-BBS\xff\xf0\xff\xfb\x00\xff
 $telnet->receive("test\rpassword\r");
 check($telnet->terminalType() === 'ANSI-BBS' && str_contains($telnet->output, str_repeat("\xc4", 38)),
     'Split negotiation selects CP437 and sets the window width');
-check(str_contains($telnet->output, "\x1b[36mNode") && str_contains($telnet->output, '5 Text commands'),
+check(str_contains($telnet->output, "\x1b[36mNode") && str_contains($telnet->output, 'Text commands'),
     'ANSI detection opens a colored Node menu at sign-in');
 $telnet->output = '';
 $telnet->receive("INFO\r");
@@ -258,8 +272,11 @@ check(str_contains($web->output, 'FidoNet > Echomail Areas') && preg_match('/ECH
 $web->output = '';
 $web->receive("\x1b[B\r");
 check(str_contains($web->output, 'FidoNet > ECHO2'), 'Echomail area selection updates the navigation location');
+$webMenu = (new ReflectionProperty(CM_FIDO_Packet_Terminal_Session::class, 'menu'))->getValue($web);
+$textEntry = array_search('MENU OFF', array_column($webMenu, 1), true);
+check($textEntry !== false, 'Text commands is available in the menu');
 $web->output = '';
-$web->receive("5\r");
+$web->receive(($textEntry + 1) . "\r");
 check(str_contains($web->output, 'Menu mode off'), 'Text commands turns menu mode off from a numbered menu');
 
 $telnet->receive("\xff\xfd\x01NODE\rCHAT\r");
@@ -305,10 +322,12 @@ check($plain->output === "N0PEER: Plain\r\nCHAT> ", 'Plain Chat message output s
 $readerSession = new CM_FIDO_Packet_Terminal_Session($station, false, '', false, false, '', 1, 'web');
 $readerSession->output = '';
 $readerSession->receive("BBS\rAREA TEST\rL\rU\r");
+check($readerSession->browserReaderMode() === 'list', 'Bulletin list asks the browser for immediate reader keys');
 check(str_contains($readerSession->output, 'Bulletins > TEST | Unread only')
     && str_contains($readerSession->output, '2026-12-09'), 'ANSI bulletin list shows unread filter and dates');
 $readerSession->output = '';
 $readerSession->receive("\x1b[B\r");
+check($readerSession->browserReaderMode() === 'detail', 'Bulletin detail keeps the browser in immediate-key mode');
 check(str_contains($readerSession->output, 'Subject: Bulletin #1') && str_contains($readerSession->output, '    columns   aligned')
     && !str_contains($readerSession->output, 'R Reply'), 'Reader preserves preformatted text and hides unauthorized reply');
 $readerSession->output = '';
@@ -320,11 +339,12 @@ $readerSession->receive("\x1b[27~");
 check(str_contains($readerSession->output, "\x1b[7m  1 ") && str_contains($readerSession->output, 'Second subject'),
     'Esc restores selected row in the unread snapshot even after marking it read');
 $readerSession->output = '';
-$readerSession->receive("L\r");
+$readerSession->receive("\x1b[28~");
 check(!str_contains($readerSession->output, 'Second subject'), 'Refresh reapplies the unread filter to current read state');
 $readerSession->receive("LP\r");
 $readerSession->output = '';
 $readerSession->receive("\r");
+check($readerSession->browserReaderMode() === 'detail', 'Packet Personal Mail uses immediate reader keys');
 check(str_contains($readerSession->output, 'Subject: Private #2') && str_contains($readerSession->output, 'R Reply'),
     'Personal list opens the authorized reader with reply available');
 $readerSession->output = '';
@@ -349,6 +369,11 @@ $readerSession->output = '';
 $readerSession->receive("\rH");
 check(str_contains($readerSession->output, 'Subject: Echomail #2') && str_contains($readerSession->output, 'MSGID: 1:104/125 abcdef')
     && str_contains($readerSession->output, 'PATH: 104/125'), 'Echomail reader shows FTN transport metadata');
+check($readerSession->browserReaderMode() === 'detail', 'Echomail uses immediate reader keys');
+$readerSession->receive("\x1b[27~\x1b[27~");
+check($readerSession->browserReaderMode() === '', 'Leaving the ANSI reader restores browser command input');
+$readerSession->receive("NETMAIL\rL\r");
+check($readerSession->browserReaderMode() === 'list', 'NetMail uses immediate reader keys');
 
 $themedStation = $station + ['terminal_colors' => ['menu' => '92', 'highlight' => '95', 'information' => 94, 'navigation' => 91]];
 $themed = new CM_FIDO_Packet_Terminal_Session($themedStation, false, '', false, false, '', 1, 'web');
@@ -376,14 +401,14 @@ check(CM_FIDO_Terminal_Colors::normalize(['menu' => "\x1b[2J", 'navigation' => 9
     'Only known palette colors can reach terminal output');
 
 $sysop = new CM_FIDO_Packet_Terminal_Session($station, false, '', false, false, '', 9, 'web');
-check(str_contains($sysop->output, '5 Sysop'), 'Node menu shows Sysop to an authorized operator');
-$sysop->receive("5\r");
+check((bool) preg_match('/[1-9] Sysop/', $sysop->output), 'Node menu shows Sysop to an authorized operator');
+$sysop->receive("SYSOP MENU\r");
 check(str_contains($sysop->output, 'Node > Sysop') && str_contains($sysop->output, 'Port 1 action status'),
     'Node Sysop submenu offers existing maintenance tools');
-$sysop->receive("BBS\r6\r");
+$sysop->receive("BBS\rSYSOP MENU\r");
 check(str_contains($sysop->output, 'Packet BBS > Personal Mail > Sysop') && str_contains($sysop->output, 'Forwarding queue'),
     'Packet BBS Sysop submenu offers forwarding tools');
-$sysop->receive("NODE\rFIDO\r5\r");
+$sysop->receive("NODE\rFIDO\rSYSOP MENU\r");
 check(str_contains($sysop->output, 'FidoNet > NetMail > Sysop') && str_contains($sysop->output, 'Read-only local netmail'),
     'FidoNet Sysop submenu offers queue and mailbox tools');
 $sysop->receive("NODE\rCHAT\r/SYSOP\r");
@@ -395,8 +420,10 @@ $caller->receive("SYSOP MENU\r");
 check(str_contains($caller->output, 'Sysop access required.') && !str_contains($caller->output, 'Node > Sysop'),
     'Typing the hidden menu command cannot bypass the Sysop check');
 
-foreach ([1 => 6, 9 => 7] as $user => $item) {
+foreach ([1, 9] as $user) {
     $logout = new CM_FIDO_Packet_Terminal_Session($station, false, '', false, false, '', $user, 'web');
+    $logoutMenu = (new ReflectionProperty(CM_FIDO_Packet_Terminal_Session::class, 'menu'))->getValue($logout);
+    $item = count($logoutMenu);
     check(strpos($logout->output, $item . ' Logout') > strpos($logout->output, 'Text commands')
         && strpos($logout->output, $item . ' Logout') < strpos($logout->output, 'Arrows + Enter'),
         'Logout is the final Node menu choice for user ' . $user);
