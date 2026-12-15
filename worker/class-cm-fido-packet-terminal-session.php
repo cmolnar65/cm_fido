@@ -71,6 +71,8 @@ final class CM_FIDO_Packet_Terminal_Session
     private bool $bpqTerm;
     private array $traceOptions = [];
     private array $textMonitorPorts = [];
+    private array $monitorLines = [];
+    private int $monitorPaneTop = 0;
     private array $traceCursors = [];
     private string $endpoint;
     private string $loginStage = '';
@@ -879,6 +881,11 @@ final class CM_FIDO_Packet_Terminal_Session
         [$word, $argument] = array_pad(preg_split('/ +/', trim($line), 2), 2, '');
         $argument = trim($argument);
         $command = strtoupper($word);
+        if ($this->monitorPaneTop !== 0 && !in_array($command, ['MON', 'CLR'], true)) {
+            $this->closeMonitorPane();
+            $this->textMonitorPorts = [];
+            $this->traceCursors = [];
+        }
         if ($command === 'CLR' && $argument === '') {
             $this->clearTerminalScreen();
             return;
@@ -2811,6 +2818,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private function configureTextMonitor(string $argument): void
     {
         if (in_array(strtoupper($argument), ['OFF', '0'], true)) {
+            $this->closeMonitorPane();
             $this->textMonitorPorts = [];
             $this->traceCursors = [];
             $this->printLine('Monitor off.');
@@ -2836,6 +2844,9 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printLine('Port ' . $number . ' does not support frame monitoring or is disabled.');
                 return;
             }
+        }
+        if ($ports !== $this->textMonitorPorts) {
+            $this->monitorLines = [];
         }
         $this->textMonitorPorts = $ports;
         $this->traceCursors = array_intersect_key($this->traceCursors, array_flip($ports));
@@ -2926,6 +2937,7 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         $this->traceCursors[$port] = ['generation' => $generation, 'sequence' => $latest];
+        $monitorLinesBefore = $this->monitorLines;
         foreach ($snapshot['events'] as $event) {
             if ((int) $event['seq'] <= $after || strlen($this->output) >= 16384) {
                 continue;
@@ -2969,10 +2981,20 @@ final class CM_FIDO_Packet_Terminal_Session
             $selector = $event['tx'] ? "\x5B" : "\x11";
             $this->output .= "\xFF\x1B" . $selector . self::cleanOutput($text) . "\r\xFE";
         }
+        if ($this->monitorPaneTop !== 0 && $monitorLinesBefore !== $this->monitorLines) {
+            $this->drawMonitorLines();
+        }
     }
 
     private function printMonitorLine(string $text, int $port): void
     {
+        if ($this->monitorPaneTop !== 0) {
+            $this->monitorLines[] = [$text, $port];
+            if (count($this->monitorLines) >= 100) {
+                array_shift($this->monitorLines);
+            }
+            return;
+        }
         if ($this->ansiDisplay()) {
             $this->output .= "\x1b[" . $this->monitorColor($port) . "m";
             $this->printLine($text);
@@ -3422,6 +3444,11 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         if ($rows > 0) {
             $this->rows = max(8, min(100, $rows));
+        }
+        if ($this->monitorPaneTop !== 0) {
+            $this->drawMenu(true);
+            $this->prompt();
+            $this->output .= $this->encodeDisplay($this->line);
         }
     }
 
@@ -4081,11 +4108,46 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->output .= "\x1b[0m";
     }
 
+    private function splitMonitor(): bool
+    {
+        return $this->textMonitorPorts !== [] && $this->menuEnabled() && $this->screenContext() === 'node';
+    }
+
+    private function closeMonitorPane(): void
+    {
+        if ($this->monitorPaneTop !== 0) {
+            $this->output .= "\x1b[r\x1b[2J\x1b[H";
+            $this->monitorPaneTop = 0;
+        }
+        $this->monitorLines = [];
+    }
+
+    private function drawMonitorLines(): void
+    {
+        $height = $this->rows - $this->monitorPaneTop;
+        $lines = array_slice($this->monitorLines, -$height);
+        $this->output .= "\x1b7";
+        for ($i = 0; $i < $height; ++$i) {
+            $this->output .= sprintf("\x1b[%d;1H\x1b[2K", $this->monitorPaneTop + $i);
+            if (isset($lines[$i])) {
+                [$text, $port] = $lines[$i];
+                $this->output .= "\x1b[" . $this->monitorColor($port) . 'm'
+                    . $this->encodeDisplay($this->displayLabel($text)) . "\x1b[0m";
+            }
+        }
+        $this->output .= "\x1b8";
+    }
+
     private function drawMenu(bool $clear): void
     {
+        $split = $this->splitMonitor();
+        if ($split) {
+            $clear = true;
+            $this->output .= "\x1b[r";
+        }
         $screen = $this->screenContext();
         $settings = $screen !== null ? CM_FIDO_Terminal_Screens::settings($screen) : null;
-        if ($clear && $settings && $this->drawArtworkMenu($settings)) {
+        if (!$split && $clear && $settings && $this->drawArtworkMenu($settings)) {
             return;
         }
         $this->screenArtworkActive = false;
@@ -4114,6 +4176,16 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->printLine($this->displayLabel($prefix . $label));
             $this->output .= "\x1b[0m";
         }
+        if ($split) {
+            $separator = ($this->rows >= 12 ? 3 : 1) + $pageSize + 1;
+            $label = '--- MON ' . implode(' ', $this->textMonitorPorts) . ' (UTC) | MON OFF ---';
+            $this->output .= sprintf("\x1b[%d;1H", $separator);
+            $this->terminalColoredLine('navigation', $this->displayLabel(str_pad($label, $this->columns - 2, '-')));
+            $this->monitorPaneTop = $separator + 1;
+            $this->output .= sprintf("\x1b[%d;%dr", $this->monitorPaneTop, $this->rows);
+            $this->drawMonitorLines();
+            return;
+        }
         $this->terminalColoredLine('navigation', $this->areaMenuTitle === ''
             ? 'Arrows + Enter, number, or type a command.' : 'Arrows / Page Up / Page Down + Enter.');
     }
@@ -4134,6 +4206,9 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function menuPageSize(): int
     {
+        if ($this->splitMonitor()) {
+            return max(2, intdiv($this->rows, 2) - 2);
+        }
         if ($this->screenArtworkActive && ($screen = $this->screenContext()) !== null) {
             return CM_FIDO_Terminal_Screens::settings($screen)['layout']['lines'];
         }
@@ -4286,6 +4361,9 @@ final class CM_FIDO_Packet_Terminal_Session
             && $this->loginStage === '' && $this->draft === null
             && !$this->closing && !is_resource($this->remote)) {
             $this->openMenu(false);
+        }
+        if ($this->monitorPaneTop !== 0) {
+            $this->output .= sprintf("\x1b[%d;1H\x1b[2K", $this->rows);
         }
         $text = $this->fido ? 'FIDO> ' : ($this->mail ? 'de ' . $this->station['bbs'] . '> ' : $this->station['node'] . '} ');
         $this->output .= $this->encodeDisplay($text);
