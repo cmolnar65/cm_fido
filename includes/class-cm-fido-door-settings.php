@@ -87,7 +87,14 @@ final class CM_FIDO_Door_Settings
             }
         }
         return ['title' => $title, 'program' => $program, 'mode' => $mode, 'driver' => $driver, 'encoding' => $encoding,
-            'arguments' => $arguments, 'minutes' => $minutes, 'enabled' => !empty($door['enabled'])];
+            'arguments' => $arguments, 'minutes' => $minutes, 'enabled' => !empty($door['enabled'])]
+            + (!empty($door['browser_access']) ? ['browser_access' => true] : []);
+    }
+
+    public static function browser_compatible(array $door): bool
+    {
+        return !empty($door['browser_access']) && ($door['driver'] ?? '') === 'stdio'
+            && ($door['program'] ?? '') === 'tic-tac-toe/play.php';
     }
 
     public static function render(): void
@@ -118,6 +125,9 @@ final class CM_FIDO_Door_Settings
         echo '<input type="hidden" name="id" value="' . esc_attr($id) . '">';
         echo '<p><label><input type="checkbox" name="enabled" value="1"' . checked($door['enabled'], true, false)
             . '> Enabled</label></p>';
+        echo '<p><label><input type="checkbox" name="browser_access" value="1"' . checked(!empty($door['browser_access']), true, false)
+            . '> ' . esc_html__('Browser Door Access', 'cm-fido') . '</label><br>'
+            . esc_html__('The first browser release supports the bundled Tic-Tac-Toe door.', 'cm-fido') . '</p>';
         echo '<p><label>Display name<br><input class="regular-text" name="title" maxlength="80" required value="'
             . esc_attr($door['title']) . '"></label></p>';
         echo '<p><label>Executable path relative to the doors directory<br><input class="regular-text" name="program"'

@@ -4,7 +4,7 @@ This file records features that are intentionally incomplete or on hold. Update 
 
 ## Doors in the web terminal
 
-Add **Doors** to the browser's Node menu and support the `DOORS` command for eligible signed-in callers. Reuse the existing door catalog, access checks, and standard-I/O launcher. Verify game launch, browser keyboard input, ANSI and plain-text output, return to the Doors menu on quit, and cleanup when the browser disconnects. Confirm existing Telnet and SSH doors still work.
+The browser Node menu and `DOORS` support the bundled Tic-Tac-Toe game through the existing door card's opt-in **Browser Door Access** setting. Live browser verification remains open. Broader door support depends on testing cursor-addressed ANSI, terminal input handling, and process cleanup with each launcher.
 
 ## Onward FBB forwarding — live verification pending
 

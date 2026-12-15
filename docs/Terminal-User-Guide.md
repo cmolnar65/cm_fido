@@ -55,7 +55,7 @@ DOORS> LIST
 DOORS> PLAY 1
 ```
 
-The catalog shows games enabled by the station for your current ANSI or plain-text display mode. Door access requires an approved Telnet or SSH account. The browser terminal currently has no door launcher. Quit from inside a game to return to the Doors menu.
+The catalog shows games enabled by the station for your current ANSI or plain-text display mode. Door access requires an approved account. In the browser terminal, choose **Doors** or enter `DOORS` from the Node prompt. The bundled Tic-Tac-Toe door appears when the sysop enables **Browser Door Access** on its existing card. Once the game opens, press each game key directly. Quit from inside a game to return to Doors. **Disconnect** ends the browser terminal and releases the door slot.
 
 Fido echoes input at recognized Usurper prompts, including the English character-name and menu-choice prompts. Passwords and unrecognized prompts keep input hidden.
 

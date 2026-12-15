@@ -20,6 +20,7 @@ final class CM_FIDO_Web_Terminal_Connection
     private int $nextPing = 0;
     private int $pongDeadline = 0;
     private int $nextAuth = 0;
+    private bool $doorInput = false;
     private ?CM_FIDO_Packet_Terminal_Session $session = null;
 
     public function __construct(array $station, int $now)
@@ -93,6 +94,14 @@ final class CM_FIDO_Web_Terminal_Connection
             $this->nextPing = $now + 20;
         }
         $this->session->tick();
+        $doorInput = $this->session->browserDoorActive();
+        if ($doorInput !== $this->doorInput) {
+            $this->doorInput = $doorInput;
+            $this->queue(0x1, $doorInput ? 'door-on' : 'door-off', $now);
+            if ($this->closing) {
+                return;
+            }
+        }
         if ($this->session->output !== '') {
             $bytes = $this->session->output;
             $this->session->output = '';

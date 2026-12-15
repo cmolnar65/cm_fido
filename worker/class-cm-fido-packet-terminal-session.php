@@ -158,6 +158,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private string $doorInputTail = '';
     private string $doorOutputTail = '';
     private ?CM_FIDO_Terminal_Door $door = null;
+    private string $browserDoorId = '';
     private ?CM_FIDO_Terminal_Download $download = null;
     private ?Closure $downloadConfirmed = null;
     private bool $doorAfterLaunch = false;
@@ -2948,9 +2949,10 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         $this->refreshPresence();
         if ($this->door !== null) {
-            if ($this->terminalCaller && time() >= $this->nextDoorAccessCheck) {
+            if (($this->terminalCaller || $this->browserDoorId !== '') && time() >= $this->nextDoorAccessCheck) {
                 $this->nextDoorAccessCheck = time() + 15;
-                if (!$this->refreshCallerAccess() || $this->pendingCaller) {
+                if (($this->terminalCaller && (!$this->refreshCallerAccess() || $this->pendingCaller))
+                    || ($this->browserDoorId !== '' && !isset($this->availableDoors()[$this->browserDoorId]))) {
                     $this->door->close();
                 }
             }
@@ -3292,12 +3294,20 @@ final class CM_FIDO_Packet_Terminal_Session
         return false;
     }
 
+    public function browserDoorActive(): bool
+    {
+        return $this->displayTransport === 'web' && $this->door !== null;
+    }
+
     private function canUseDoors(): bool
     {
-        return in_array($this->displayTransport, ['telnet', 'ssh'], true)
+        $browser = $this->displayTransport === 'web';
+        return ($browser || in_array($this->displayTransport, ['telnet', 'ssh'], true))
             && !$this->pendingCaller && ($this->userId > 0 || $this->packetId > 0)
             && class_exists('CM_FIDO_Door_Settings')
-            && array_filter(CM_FIDO_Door_Settings::settings(), static fn(array $door): bool => $door['enabled']) !== [];
+            && (!$browser || CM_FIDO_Terminal_Callers::verified($this->userId, $this->packetId))
+            && array_filter(CM_FIDO_Door_Settings::settings(), static fn(array $door): bool => $door['enabled']
+                && (!$browser || CM_FIDO_Door_Settings::browser_compatible($door))) !== [];
     }
 
     private function availableDoors(): array
@@ -3305,9 +3315,11 @@ final class CM_FIDO_Packet_Terminal_Session
         if (!$this->canUseDoors()) {
             return [];
         }
+        $browser = $this->displayTransport === 'web';
         $mode = $this->ansiDisplay() ? 'ansi' : 'text';
         return array_filter(CM_FIDO_Door_Settings::settings(),
-            static fn(array $door): bool => $door['enabled'] && in_array($door['mode'], ['both', $mode], true));
+            static fn(array $door): bool => $door['enabled'] && in_array($door['mode'], ['both', $mode], true)
+                && (!$browser || CM_FIDO_Door_Settings::browser_compatible($door)));
     }
 
     private function showDoors(bool $clear): void
@@ -3393,6 +3405,7 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         try {
             $this->door = CM_FIDO_Terminal_Door::start($id, $door, $this->userId, $this->packetId, $this->ansiDisplay());
+            $this->browserDoorId = $this->displayTransport === 'web' ? $id : '';
             $this->doorDriver = $door['driver'];
             $this->doorEncoding = $door['encoding'];
             $this->doorInputTail = $this->doorOutputTail = '';
@@ -3569,6 +3582,7 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         $notice = $this->door->notice();
         $this->door = null;
+        $this->browserDoorId = '';
         if ($this->closing) {
             return;
         }

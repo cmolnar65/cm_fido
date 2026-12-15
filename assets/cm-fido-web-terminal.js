@@ -12,6 +12,8 @@
     let socket = null;
     let request = null;
     let ready = false;
+    let doorInput = false;
+    const commandPlaceholder = input.placeholder;
     let decoder = new TextDecoder();
     let escape = '';
     let color = '';
@@ -84,12 +86,12 @@
 
     function append(value) {
         const follow = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 32;
-        const chunks = (escape + value).split(/(\x1b\[[0-9;]*[A-Za-z])/);
+        const chunks = (escape + value).split(/(\x1b\[[?0-9;]*[A-Za-z])/);
         escape = '';
         for (let index = 0; index < chunks.length; index++) {
             const chunk = chunks[index];
             if (index % 2 === 0) {
-                const partial = index === chunks.length - 1 ? chunk.match(/\x1b(?:\[[0-9;]{0,16})?$/) : null;
+                const partial = index === chunks.length - 1 ? chunk.match(/\x1b(?:\[[?0-9;]{0,16})?$/) : null;
                 if (partial) escape = partial[0];
                 const text = partial ? chunk.slice(0, -escape.length) : chunk;
                 appendText(text.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ''));
@@ -98,16 +100,21 @@
                 transcriptLength = 0;
             } else if (chunk === '\x1b[2K') {
                 eraseCurrentLine();
-            } else if (/^\x1b\[(?:3[0-79]|9[0-7])m$/.test(chunk)) {
-                const value = chunk.slice(2, -1);
-                color = value === '39' ? '' : value;
-            } else if (chunk === '\x1b[4m') {
-                underlined = true;
-            } else if (chunk === '\x1b[7m') {
-                selected = true;
-            } else if (chunk === '\x1b[0m') {
-                color = '';
-                selected = underlined = false;
+            } else if (/^\x1b\[[0-9;]*m$/.test(chunk)) {
+                for (const value of chunk.slice(2, -1).split(';')) {
+                    if (value === '0' || value === '') {
+                        color = '';
+                        selected = underlined = false;
+                    } else if (value === '39') {
+                        color = '';
+                    } else if (ansiColors[value]) {
+                        color = value;
+                    } else if (value === '4') {
+                        underlined = true;
+                    } else if (value === '7') {
+                        selected = true;
+                    }
+                }
             }
         }
         if (follow) transcript.scrollTop = transcript.scrollHeight;
@@ -125,6 +132,24 @@
         socket.send(`\x1b[8;${rows};${columns}t`);
     }
 
+    function setDoorInput(active) {
+        doorInput = active;
+        input.value = '';
+        input.placeholder = active ? 'Press a game key' : commandPlaceholder;
+        sendButton.disabled = !ready || active;
+        if (active) input.focus();
+    }
+
+    function sendDoorKeys(value) {
+        if (!doorInput || !ready || !socket || socket.readyState !== WebSocket.OPEN) return;
+        if (socket.bufferedAmount > 16384) {
+            status.textContent = 'Terminal is busy. Wait and try again.';
+            return;
+        }
+        const keys = value.replace(/[^1-9mqyn]/gi, '').slice(0, 32);
+        if (keys) socket.send(keys);
+    }
+
     function disconnect() {
         if (request) {
             request.abort();
@@ -133,6 +158,7 @@
         const closing = socket;
         socket = null;
         ready = false;
+        setDoorInput(false);
         if (closing && closing.readyState < WebSocket.CLOSING) closing.close();
         update('Disconnected', false);
     }
@@ -174,6 +200,8 @@
                     update('Connected', true);
                     input.focus();
                     sendSize();
+                } else if (event.data === 'door-on' || event.data === 'door-off') {
+                    setDoorInput(event.data === 'door-on');
                 } else if (event.data instanceof ArrayBuffer) {
                     append(decoder.decode(event.data, { stream: true }));
                 }
@@ -183,6 +211,7 @@
                 append(decoder.decode());
                 socket = null;
                 ready = false;
+                setDoorInput(false);
                 update(event.reason || (event.wasClean ? 'Disconnected' : 'Connection failed. Check the web terminal service.'), false);
             });
         } catch (error) {
@@ -212,9 +241,22 @@
 
     form.addEventListener('submit', event => {
         event.preventDefault();
-        transmit('\r');
+        if (!doorInput) transmit('\r');
+    });
+    input.addEventListener('input', () => {
+        if (doorInput) {
+            sendDoorKeys(input.value);
+            input.value = '';
+        }
     });
     input.addEventListener('keydown', event => {
+        if (doorInput) {
+            if (!event.ctrlKey && !event.altKey && !event.metaKey && /^[1-9mqyn]$/i.test(event.key)) {
+                event.preventDefault();
+                if (!event.repeat) sendDoorKeys(event.key);
+            }
+            return;
+        }
         const keys = {ArrowUp: 'A', ArrowDown: 'B', ArrowRight: 'C', ArrowLeft: 'D', PageUp: '5~', PageDown: '6~', Escape: '27~'};
         if (ready && !input.value && Object.hasOwn(keys, event.key) && socket?.readyState === WebSocket.OPEN) {
             event.preventDefault();

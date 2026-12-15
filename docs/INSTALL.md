@@ -425,6 +425,8 @@ sudo install -d -o www-data -g www-data -m 0750 /var/lib/cm-fido-doors
 
 ### Tic-Tac-Toe door
 
+For browser play, enable **Browser Door Access** on the existing Tic-Tac-Toe card in **Door Settings** and save it. The browser uses the same launcher and match state as Telnet and SSH. Both **Enabled** and **Browser Door Access** must be checked. The browser terminal must already be enabled and working.
+
 The bundled game runs on the same PHP CLI as the Telnet worker. To install
 it, run the following from the plugin directory or a repository checkout:
 
