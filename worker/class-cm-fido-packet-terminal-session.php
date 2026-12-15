@@ -3525,10 +3525,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->menu[] = [$door['title'], 'RUN-DOOR ' . $id];
             }
             $this->menu[] = ['Return to node', 'NODE'];
-            if ($this->fileCaller()) {
-            $this->menu[] = ['Files', 'FILES'];
-        }
-        $this->menu[] = ['Text commands', 'MENU OFF'];
+            $this->menu[] = ['Text commands', 'MENU OFF'];
             $this->drawMenu($clear);
         } else {
             foreach (array_values($doors) as $index => $door) {
@@ -3797,6 +3794,9 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($this->userId > 0 || $this->packetId > 0) {
             $this->menu[] = ['New Mail', 'NEWMAIL'];
             $this->menu[] = ['Caller Settings', 'SETTINGS'];
+        }
+        if ($this->fileCaller()) {
+            $this->menu[] = ['Files', 'FILES'];
         }
         if (($this->mail || $this->fido) && !$this->packet && !$this->bpqTerm && ($this->userId > 0 || $this->packetId > 0)) {
             $this->menu[] = ['Offline mail (QWK/REP)', 'QWK'];
