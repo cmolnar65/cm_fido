@@ -2,7 +2,7 @@
 
 WordPress plugin and host-side workers for FidoNet netmail and echomail, amateur radio packet mail, terminal access, and chat.
 
-The `develop` branch reports version **0.2.5**. QWK testing is in progress before release.
+The `develop` branch includes caller file areas, inbound FidoNet file echoes, manual file hatching, and customizable terminal screens. See the [feature list](docs/Features-and-Functionality.md) for current coverage and the [deferred roadmap](docs/deferred-roadmap.md) for pending verification.
 
 ## Start here
 
@@ -11,11 +11,13 @@ The `develop` branch reports version **0.2.5**. QWK testing is in progress befor
 3. Use the [Web Sysop Guide](docs/Web-Sysop-Guide.md) for WordPress administration, mail operations, and reports.
 4. Use the [Terminal User Guide](docs/Terminal-User-Guide.md) for caller and sysop commands, and the [Winlink guide](docs/Winlink-User-and-Sysop-Guide.md) for Winlink setup and use.
 
-This README covers [FidoNet mail](#fidonet-mail), [packet networking and terminal access](#packet-networking-and-terminal-access), and [host requirements](#requirements).
+This README covers [FidoNet mail](#fidonet-mail), [packet networking and terminal access](#packet-networking-and-terminal-access), [caller file areas and file echoes](#caller-file-areas-and-file-echoes), and [host requirements](#requirements).
 
 ## Current scope
 
-- FidoNet netmail and echomail through WordPress, terminal menus, and a host-side BinkP worker.
+- FidoNet netmail, echomail, and opt-in file echoes with a host-side BinkP worker.
+- Caller file catalog with moderated web uploads, web downloads, and direct YMODEM or ZMODEM downloads over binary Telnet.
+- Custom Node and Files screens for ANSI and native text callers.
 - AX.25 packet networking, NET/ROM, Packet Personal Mail, bulletins, FBB forwarding, White Pages, and NTS traffic.
 - Terminal access, door games, Packet Chat, APRS, NNTP, Internet mail gateways, and Winlink, depending on the services enabled.
 
@@ -27,8 +29,16 @@ See the [deferred roadmap](docs/deferred-roadmap.md) for open interoperability c
 
 On systemd hosts, Linux Syslog records use the `cm-fido-binkp` identifier. Inbound records include the peer, connection result, netmail import count, and echomail received/imported/duplicate/quarantined counts by area. Outbound records include the connected node, connection result, netmail recipient node addresses and message count, and echomail counts by area. Message subjects, bodies, personal sender/recipient names, and credentials are not logged. Review entries with `sudo journalctl -t cm-fido-binkp --since today`.
 
-The receive phase accepts standalone `.pkt` files and, for authenticated peers, ZIP echomail bundles with `.zip` or ArcMail weekday extensions such as `.mo0`. Enable the PHP `zip` extension for the CLI PHP binary used by `cm-fido-binkp` and restart the service after enabling it. Receive limits are 10 MiB per file and 25 MiB per session. **BinkP files per session** accepts 1–100 files and defaults to 10. It applies to received files in either connection direction and to outbound packet batches. ZIP bundles can contain up to 100 top-level packets each, with a cumulative 100 MiB expansion limit per session and the same 10 MiB limit per packet. Each packet is validated and tossed separately. Completed bundles are removed after all their packets finish processing. Incomplete bundles and unreadable archives are retained in private staging, with member results in the BinkP log. 
+The receive phase accepts standalone `.pkt` files and, for authenticated peers, ZIP echomail bundles with `.zip` or ArcMail weekday extensions such as `.mo0`. Enable the PHP `zip` extension for the CLI PHP binary used by `cm-fido-binkp` and restart the service after enabling it. Receive limits are 10 MiB per file and 25 MiB per session. **BinkP files per session** accepts 1–100 files and defaults to 10. It applies to received files in either connection direction and to outbound batches of mail packets and queued file-echo objects. ZIP bundles can contain up to 100 top-level packets each, with a cumulative 100 MiB expansion limit per session and the same 10 MiB limit per packet. Each packet is validated and tossed separately. Completed bundles are removed after all their packets finish processing. Incomplete bundles and unreadable archives are retained in private staging, with member results in the BinkP log. 
 The worker validates packet framing, source and destination AKAs, and the configured FTN packet password. It stages incoming files under generated names and records their SHA-256 and validation status. Validated private netmail and authenticated echomail are imported into separate dedicated database tables. Unknown or malformed echo messages are quarantined individually. Unknown-area quarantines generate or refresh one private netmail notice for the mapped Sysop administrator; admins can create/enable the area and retry messages or bulk-delete all unknown-area quarantines for that tag. Successfully processed authenticated packets are deleted; unverified packets remain staged for review. The optional **Accept unauthenticated netmail** setting is off by default. When enabled, missing BinkP and/or FTN packet passwords are accepted for private netmail to resolved WordPress recipients, which is marked unverified; echomail is never imported from an unverified packet. A supplied but incorrect password is still rejected. With the option off, unauthenticated netmail remains limited to `Sysop`. Logged-in users can compose and send private outbound netmail through an enabled BinkP node; outgoing messages are held in a separate owner-scoped table with delivery status. When an unauthenticated peer polls the listener, queued mail is offered only when the final recipient address exactly matches one of the peer's announced node numbers or AKAs.
+
+### Caller file areas and file echoes
+
+Enable the catalog in **CM-FidoPacket → File Settings** after configuring private storage outside the web root. Set each area's list, download, and upload permissions separately. Verified callers can submit files for sysop review on the web. Eligible callers can browse and search with `FILES` over Telnet, SSH, or the browser terminal. Direct binary transfers use Telnet.
+
+Enable inbound file echoes per password-protected BinkP link. An authorized TIC and its payload can arrive in separate sessions in either order. Pairing validates the area, filename, size when supplied, and CRC-32. Approved caller access is separate from the BinkP receipt. Automatic creation of unmapped areas is optional per link and starts those areas with caller access disabled. Ordinary .ZIP files use the mail bundle path unless an agreed reserved prefix identifies a payload on that link.
+
+Sysops can queue an approved local file and its generated TIC for a mapped upstream. The next authenticated session offers the pending objects and records an acknowledgment for each. Hatching does not call the peer on its own. See [installation and upgrade](docs/INSTALL.md#optional-caller-file-areas-and-binkp-file-echoes), [file-echo operations](docs/Web-Sysop-Guide.md#caller-file-areas), and [caller commands](docs/Terminal-User-Guide.md#caller-file-areas).
 
 ### Scheduled BinkP polls and Zone Mail Hour
 
@@ -340,7 +350,7 @@ sudo tail -F /var/lib/cm-fido-packet/axip.jsonl | grep --line-buffered 'axip_tem
 
 ### Port 2 terminal services
 
-See the [Terminal User Guide](docs/Terminal-User-Guide.md) for the command reference, including BBS, FIDO, and sysop commands.
+See the [Terminal User Guide](docs/Terminal-User-Guide.md) for BBS, FIDO, Files, and sysop commands. Configure custom Node and Files screens under [Terminal Screens](docs/Web-Sysop-Guide.md#custom-node-and-files-screens).
 
 #### Install the Telnet service
 
@@ -492,4 +502,4 @@ On **Packet Personal Mail → Compose**, use **Find Home BBS** to search by call
 
 ## Standards basis
 
-The implementation follows BinkP `SYS`, `ZYZ`, `LOC`, `NDL`, `TIME`, `VER`, optional `PHN`, `ADR`, CRAM-MD5, and file-batch commands; FTN Type-2/Type-2+ packet addressing; and echomail `AREA`, `MSGID`, `REPLY`, `SEEN-BY`, `PATH`, and origin conventions. The echomail export format follows the FTS-0004 EchoMail specification and FTS-0009 message identification conventions. The plugin imports validated private netmail, imports authenticated echomail into configured areas, and transmits queued private netmail and published local echomail.
+The implementation follows BinkP `SYS`, `ZYZ`, `LOC`, `NDL`, `TIME`, `VER`, optional `PHN`, `ADR`, CRAM-MD5, and file-batch commands; FTN Type-2/Type-2+ packet addressing; and echomail `AREA`, `MSGID`, `REPLY`, `SEEN-BY`, `PATH`, and origin conventions. The echomail export format follows the FTS-0004 EchoMail specification and FTS-0009 message identification conventions. File-echo transport uses the FTS-1026 BinkP file exchange and the FTS-5006 TIC format and CRC-32. The plugin imports validated private netmail, imports authenticated echomail into configured areas, and transmits queued private netmail and published local echomail.

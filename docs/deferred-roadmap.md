@@ -60,4 +60,18 @@ Caller state supports all readable areas or saved selections. Linked logins use 
 
 The shared caller service now builds classic CP437 ZIP QWK packets from the selected public areas and stages downloads for transfer acknowledgment. It imports classic ZIP REP public replies using the authenticated caller, the current conference mapping, and the normal Packet bulletin or echomail posting rules. Echomail awaiting moderation stays unpublished. PHP ZIP is required when building or importing archives.
 
-The BBS web home links to Offline mail. Telnet callers can use `QWK DOWNLOAD` with ZMODEM or YMODEM. The reusable PHP sender accepts an authorized file stream and reports completion after the client's final protocol response. QWK uses that response to acknowledge its manifest and update the caller’s existing echomail and Packet bulletin read markers, including Packet marks for terminal-only accounts. Callers can also use `QWK WEB` for an HTTPS transfer code, including callers with terminal-only accounts. Browser downloads require the caller to confirm the saved file. REP receipts prevent a successful reply from being posted again after the archive is repacked or uploaded again. A reply interrupted after its receipt was claimed remains unconfirmed and requires sysop review before retrying. Direct terminal REP upload, file areas, and MultiMail interoperability testing remain open. Private mail and QWKnet federation are separate.
+The BBS web home links to Offline mail. Telnet callers can use `QWK DOWNLOAD` with ZMODEM or YMODEM. The reusable PHP sender accepts an authorized file stream and reports completion after the client's final protocol response. QWK uses that response to acknowledge its manifest and update the caller’s existing echomail and Packet bulletin read markers, including Packet marks for terminal-only accounts. Callers can also use `QWK WEB` for an HTTPS transfer code, including callers with terminal-only accounts. Browser downloads require the caller to confirm the saved file. REP receipts prevent a successful reply from being posted again after the archive is repacked or uploaded again. A reply interrupted after its receipt was claimed remains unconfirmed and requires sysop review before retrying. Direct terminal REP upload and MultiMail interoperability testing remain open. Private mail and QWKnet federation are separate.
+
+
+## Caller files and FidoNet file echoes
+
+The web catalog and direct YMODEM and ZMODEM downloads have been verified on the station. Inbound TIC intake from `1:154/10` has been observed through pairing, automatic area creation, upstream association, and sysop approval. The manual hatch implementation passed the scripted local BinkP peer fixture. Live outbound delivery and upstream import verification are still pending.
+
+- Verify a manual hatch with one agreed upstream. Check both local acknowledgments, then verify the remote file processor imported the pair. Check the receiver's ZIP naming policy before testing an archive.
+- Add explicit outbound forwarding of received files, with per-downlink policy, preservation of `Origin` and `Path`, loop prevention using ingress and `Seenby`, and independent delivery state. Manual hatching covers approved local uploads.
+- Decide whether to add FileFix and file-echo rescan requests, transit-only areas, and sysop-controlled handling of `Replaces`.
+- Consider direct terminal uploads, batch selection, archive browsing, and a new-files scan since the caller's prior visit.
+
+## Terminal screen customization
+
+Node and Files support shared menu entries, custom ANSI artwork, native text banners, and independent reset. Broader custom branches, alternate menu trees by caller profile, and an in-browser character-cell editor remain open. Live verification of custom screens after deployment is pending.

@@ -8,13 +8,18 @@ Stable tag: 0.2.5
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Run a FidoNet and amateur radio packet BBS with netmail, echomail, chat, and APRS.
+Run a FidoNet and amateur radio packet BBS with mail, file areas, chat, and APRS.
 
 == Description ==
 
 Fido Packet provides a web interface for private netmail, echomail, packet
 bulletins, and packet personal mail. Where configured, separate host workers
 provide BinkP, AX.25, Telnet, packet chat, and APRS network access.
+
+Current development adds caller file areas and customizable Node and Files
+screens. The file catalog supports moderated web uploads and direct Telnet
+YMODEM and ZMODEM downloads. Opt-in BinkP file echoes support inbound TIC
+pairing, optional area creation, and manual hatching of approved local files.
 
 The plugin includes an APRS station map with weather reports and APRS-IS
 support. Review the [installation guide](https://github.com/cmolnar65/cm_fido/blob/develop/docs/INSTALL.md)
@@ -56,7 +61,14 @@ the BSD 2-Clause License. See assets/leaflet/LICENSE.txt.
 
 == Changelog ==
 
-= 0.2.5 (in development) =
+= Development after 0.2.5 =
+
+* Add a caller file catalog, private storage, area permissions, upload moderation, and web and Telnet downloads.
+* Receive TIC and payload pairs from opted-in BinkP links, with optional area creation and sysop approval.
+* Queue manual file hatches to a mapped upstream and track separate TIC and payload acknowledgments.
+* Customize Node and Files ANSI and native text menus with per-screen defaults and reset.
+
+= 0.2.5 =
 
 * Improve WordPress Plugin Check compatibility for radio workers, QWK, and mail screens.
 

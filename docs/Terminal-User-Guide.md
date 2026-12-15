@@ -97,6 +97,7 @@ Use `?` or `HELP` for help in the current menu. In BBS, `AREA -` returns to pack
 | Command | What it does |
 | --- | --- |
 | `?`, `HELP`, `H` | Show node command help. |
+| `FILES` | Open the caller file catalog if enabled and available on this connection. |
 | `INFO`, `I` | Show the station's information text. |
 | `PORTS [port]`, `P [port]` | List configured ports or show a single port. Port 1 is AX/IP, Port 2 is the terminal service, and configured radio ports start at 3 and can use KISS or BPQtoAGW. |
 | `VERSION`, `V` | Show the installed plugin version. |
@@ -366,7 +367,7 @@ Pending accounts can download public mail. To upload public replies, sign in wit
 
 ## Caller file areas
 
-Enter `FILES` from the Node, Packet BBS, or FidoNet prompt when the sysop has enabled the catalog. In ANSI menus, choose **Files**. Signed-in callers can use the catalog from Telnet, SSH, or the browser terminal.
+Enter `FILES` from the Node, Packet BBS, or FidoNet prompt when the sysop has enabled the catalog. In ANSI menus, choose **Files**. Signed-in callers can use the catalog from Telnet, SSH, or the browser terminal. Interactive AX.25 and BPQTermTCP sessions do not offer this catalog. For uploads, use the BBS home **Files** tile and submit to an area that permits uploads. Verified callers can track the submission there while the sysop reviews it.
 
 | Command | Action |
 | --- | --- |
@@ -380,9 +381,9 @@ Enter `FILES` from the Node, Packet BBS, or FidoNet prompt when the sysop has en
 | `GET <id> [YMODEM\|ZMODEM]` | Download one file in a Telnet client with binary mode enabled in both directions. The default protocol comes from Caller Settings. |
 | `BACK` | Return to the menu you came from. |
 
-Use the number shown after `#` in the catalog. Start the corresponding receive command in your terminal client when prompted. A transfer canceled before protocol completion can be started again with `GET`. The Files prompt returns after the transfer.
+Use the number shown after `#` in the catalog. Start the corresponding receive command in your terminal client when prompted. A transfer canceled before protocol completion can be started again with `GET`. The Files prompt returns after the transfer. A successful catalog download records a file receipt, independently of QWK and mail read state.
 
 
 ### Custom Node and Files menus
 
-If the sysop configures custom screens, `MENU` displays the current Node or Files menu. In ANSI mode, use arrows and Enter or the displayed numeric shortcuts. In ANSI and native text, enter a configured shortcut letter followed by Enter, or type the original full command. For Files entries that take an argument, selecting an entry shows the command syntax. Use `MENU OFF` in Files to switch to its native text display.
+If the sysop configures custom screens, `MENU` displays the current Node or Files menu. In ANSI mode, use arrows and Enter or the displayed numeric shortcuts. In ANSI and native text, enter a configured shortcut letter followed by Enter, or type the original full command. For Files entries that take an argument, selecting an entry shows the command syntax. Use `MENU OFF` in Files to switch to its native text display. When an uploaded ANSI screen needs more space than your terminal reports, the built-in ANSI layout displays the configured entries. See [Terminal Screens settings](Web-Sysop-Guide.md#custom-node-and-files-screens).

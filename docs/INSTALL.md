@@ -76,7 +76,7 @@ Use the copy commands for fresh installations. For upgrades with existing units,
 
 ### BinkP
 
-Under **General Settings → BinkP advertisement**, set **BinkP files per session** to a whole number from 1 to 100. The default is 10. This setting caps received files on both inbound calls and outbound polls, and also caps packets per outbound batch. The 10 MiB per-file and 25 MiB per-session receive limits still apply. Restart the listener after saving. Scheduled polls load the setting when they run.
+Under **General Settings → BinkP advertisement**, set **BinkP files per session** to a whole number from 1 to 100. The default is 10. This setting caps received files on both inbound calls and outbound polls, and also caps the combined outbound mail-packet and file-echo offers. The 10 MiB per-file and 25 MiB per-session receive limits still apply. Restart the listener after saving. Scheduled polls load the setting when they run.
 
 ```sh
 cd /var/www/wordpress/wp-content/plugins/cm-fido
@@ -92,6 +92,29 @@ sudo systemctl enable --now cm-fido-binkp
 sudo systemctl status cm-fido-binkp --no-pager
 sudo journalctl -u cm-fido-binkp -n 50 --no-pager
 ```
+
+### Optional caller file areas and BinkP file echoes
+
+1. Create a private directory outside the document root and WordPress content directories. Give the WordPress PHP account access. Add access for Port 2 Telnet if you plan to offer direct downloads, and for the BinkP listener and the PHP account that runs scheduled polls if you plan to exchange file echoes.
+
+   Example for a shared service account, using a dedicated path:
+
+   ```sh
+   sudo install -d -o www-data -g www-data -m 0700 /var/lib/cm-fido-files
+   ```
+
+   When workers run under different accounts, use a shared service group and a private setgid directory such as mode `2770`. Keep it outside web-server aliases. For an existing `tic-inbox` created under a different account, see [file inbox permissions](Web-Sysop-Guide.md#inbound-binkp-file-feeds).
+2. Open **CM-FidoPacket → File Settings** as an administrator after deploying the upgrade. This initializes the catalog, area associations, download receipts, and hatch queue. Enter the private directory, choose an upload limit, enable caller file areas, and save. Create an area and choose listing, download, and upload permissions. PHP's web upload and POST limits still apply.
+3. For file echoes, add and enable the upstream in **General Settings → Node authentication** with a BinkP session password. In **File Settings → Inbound BinkP file echoes**, enable only the agreed link and add `TAG area-id` mappings or enable auto-create for unmapped tags. Set the separate TIC password if agreed. Reserve a ZIP prefix only when the peer uses it for file payloads. See [inbound file feeds](Web-Sysop-Guide.md#inbound-binkp-file-feeds).
+4. Restart the BinkP listener after deploying worker changes or changing an active file feed. Restart Telnet after deploying new terminal worker code. Verify the effective paths and drop-ins first. Leave feeds off until ready for the agreed transfer, since an enabled upstream can send on its next normal authenticated session.
+5. Verify upload, approval, and web download with a small test file. Then verify `FILES` and `GET <id>` on binary Telnet. For BinkP, run the local fixtures below before an agreed peer test. Check both the handshake log and **File Settings** for processing results.
+
+```sh
+php test_script/tic_inbox_test.php
+php test_script/binkp_file_echo_test.php
+```
+
+Run these from the repository checkout with the PHP ZIP extension. They use disposable private state and a scripted peer. For manual hatching and log checks, see the [Web Sysop Guide](Web-Sysop-Guide.md#manually-hatch-an-approved-file).
 
 ### Packet Port 1 — AX/IP
 
@@ -175,6 +198,10 @@ Under **CM-FidoPacket → Terminal Settings → ANSI menu colors**, choose separ
 In **CM-FidoPacket → Terminal Settings → ANSI login screen**, upload a CP437 `.ANS` file up to 32 KiB, enable the screen, and save. Artwork is stored with the WordPress settings and survives plugin upgrades. Use an 80×25 layout and leave space from each prompt column to the right edge. Set the one-based row and column of **Login**, **Password**, and the **NEW hint**. Login and Password can share a row. Use a separate row for the NEW hint, which appears only when terminal applications are enabled.
 
 The worker allows standard ANSI graphics and cursor positioning and strips SAUCE trailers. It gives Telnet negotiation about one second to finish. A non-ANSI client, a session that cannot negotiate the required mode, or a window smaller than 80×25 gets the plain login prompt. A caller entering `NEW` proceeds to the normal in-terminal signup. Reconnect after the worker picks up the new screen.
+
+### Optional custom Node and Files screens
+
+Open **CM-FidoPacket → Terminal Screens** to configure Node and Files separately. Start with the prefilled defaults. For ANSI, upload an 80×25 CP437 artwork file and reserve space for live menu rows, one navigation row, and the prompt. For native text, enter an optional banner. Both modes use the same authorized menu entries. Clear an entry setting to restore its default, or reset the whole screen independently. See [custom screen settings](Web-Sysop-Guide.md#custom-node-and-files-screens).
 
 ### Optional SSH terminal access
 
@@ -296,7 +323,8 @@ Save the settings in WordPress first. Restart only the installed services that u
 | **Packet Mail** — station callsign, alias, welcome or information text. **Packet Ports** — port labels or Port 1 MHEARD. **Terminal Settings** — Port 2 MHEARD | Both `cm-fido-axip` and `cm-fido-telnet` if installed. They each load settings for their terminal entry points. |
 | **Packet Ports** — radio port cards, including Listen only and modem parameter settings | Restart `cm-fido-kiss` for KISS or BPQtoAGW, or `cm-fido-vara` for VARA HF. |
 | **Packet Ports** — Port 2 **TCPPORT** and **FBBPORT** | The running Telnet worker checks for changes every 10 seconds. It keeps existing listeners if a new bind fails. |
-| **Terminal Settings** | The worker picks up changes on the same schedule. Reconnect for splash screen, colors, heard tracking, and other per-session settings. |
+| **Terminal Settings** or **Terminal Screens** | The Telnet worker reloads settings on the same schedule. Reconnect for per-session settings or redraw the menu after a custom screen change. Restart the worker when deploying updated PHP code. |
+| **File Settings** — BinkP file-feed mappings, auto-create, ZIP prefix, or TIC password | Restart `cm-fido-binkp` when idle so the listener uses the saved feed settings. Scheduled polls read settings when they run. Queuing a hatch or approving a caller file does not require a restart. |
 | **Packet Mail** — Packet Chat enabled or direct BBS or Chat destination callsigns | Restart `cm-fido-axip` and `cm-fido-telnet` where installed. Reconnect existing SSH terminal sessions. WordPress applies the chat setting on the next request. |
 | **Packet Mail** — BPQ Chat link mode, alias, peer list, or public map reporting | Restart `cm-fido-axip`. |
 | **Packet Ports** — **SSHPRT** | Re-run `setup-cm-fido-ssh.sh` without a key file after saving the port. It regenerates the dedicated SSH configuration and restarts both `cm-fido-telnet` and `cm-fido-ssh`. |
@@ -1344,6 +1372,8 @@ Open the **CM-FidoPacket** menu in the WordPress dashboard as an administrator. 
 | **Echomail Areas** | Create and manage FTN areas, enable posting and moderation options, set the uplink, send AreaFix requests, and review incoming quarantine. |
 | **Packet Mail** | Configure packet identity, BBS defaults, Packet Chat, and BPQ Chat peer links. |
 | **Packet Ports** | Configure Port 1 AX/IP listeners and MAPs, Port 2 terminal listeners, and KISS, BPQtoAGW, and VARA HF radio ports. Save each port from its own card. |
+| **File Settings** | Set private storage and caller permissions, review uploads and inbound TIC receipts, configure file feeds and auto-create, and manage manual outbound hatches. |
+| **Terminal Screens** | Customize Node and Files ANSI artwork, text banners, entries, and shortcuts, or reset either screen. |
 | **Packet Users** | Approve callsign profiles, set packet permissions and flags, and import or link BPQ users. |
 | **Packet BBS Forwarding** | Review and configure packet BBS forwarding partners, timing, and routes. |
 | **Packet Bulletin Quarantine** | Review quarantined bulletins and inspect or clean supported records in the inbound AX/IP spool. |
@@ -1365,6 +1395,7 @@ The paths below are relative to the WordPress site's public URL. If the routes r
 | Path | Purpose |
 | --- | --- |
 | `/cm-fido/` | BBS landing page, with links to netmail, echomail, and the Packet Station when enabled. |
+| `/cm-fido/?caller_files=1` | Signed-in caller file catalog when enabled. Open it from the **Files** tile. |
 | `/cm-fido/netmail/` | Private FidoNet inbox and outbound status. Use `compose/` for a new message, `<id>/` for an inbox message, and `outgoing/<id>/` for an outbound item. |
 | `/cm-fido/echomail/` | Echomail group directory and subscriptions. An area opens at `<tag>/`, a post at `<tag>/<number>/`, a thread at `<tag>/thread/<number>/`, and the composer at `<tag>/new/`. |
 | `/cm-fido/packet/` | Packet Station home and navigation. |

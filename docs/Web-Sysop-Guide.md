@@ -10,6 +10,8 @@ For service installation, storage paths, and configuration changes that require 
 - [Mail operations](#mail-operations)
 - [Reports](#reports)
 - [Offline mail](#offline-mail)
+- [Caller file areas](#caller-file-areas)
+- [Custom Node and Files screens](#custom-node-and-files-screens)
 - [Radio and optional services](#radio-and-optional-services)
 
 ## Start of shift
@@ -144,7 +146,6 @@ When a BinkP poll shows activity but no new mail, check the handshake log for co
 
 Use [Features and Functionality](Features-and-Functionality.md) for an overview and the [deferred roadmap](deferred-roadmap.md) for work that still needs implementation or live verification.
 
-
 ## Offline mail
 
 The BBS home page has an **Offline mail (QWK/REP)** tile. Enable the PHP ZIP extension for WordPress web requests and for the PHP CLI runtime that runs `cm-fido-telnet.service`. The web runtime uses it for QWK export and REP import. The Telnet worker uses it for QWK export. The PHP upload limit must allow up to 4 MiB, with room for multipart form overhead in the POST limit. The transfer page requires HTTPS.
@@ -155,7 +156,6 @@ Web callers choose **Prepare QWK**, **Download QWK**, then **Confirm saved downl
 
 REP imports report each reply separately. An already imported reply shows its prior outcome. An unconfirmed reply may still be processing or may have been interrupted after it was claimed. Check the destination area, moderation queue, and active requests before intervening. The system keeps that receipt reserved to avoid posting the same reply twice.
 
-
 ## Caller file areas
 
 Open **CM-FidoPacket → File Settings** to set the private storage directory and upload limit, configure areas, and review uploads. File areas start disabled. Create an absolute directory writable by the WordPress PHP service account, outside the site document root and without a web-server alias. Uploaded files use private generated storage names. Changing the directory affects future uploads. Keep the previous directory available for existing catalog entries. The site's PHP upload and POST limits also apply.
@@ -164,8 +164,7 @@ Use **Add area** to create an area and set listing, download, and upload access 
 
 Under **Pending uploads**, the sysop can download an attachment for review, edit its description, and approve or reject it. Only approved files can be served through the caller download handler. Callers see their own recent submission statuses on the Files page.
 
-Open File Settings as a sysop after upgrading so WordPress can install the terminal download receipt table. If WordPress and Telnet run as different service users, use a private setgid storage directory owned by a shared service group (for example, mode `2770`). New uploads use mode `0640` in that directory. Apply equivalent group ownership and read access to existing uploads as needed. Keep the directory and files inaccessible to unrelated accounts.
-
+Open File Settings as a sysop after upgrading so WordPress can initialize or upgrade the catalog, terminal download receipts, area associations, and outbound hatch queue. If WordPress and Telnet run as different service users, use a private setgid storage directory owned by a shared service group (for example, mode `2770`). New uploads use mode `0640` in that directory. Apply equivalent group ownership and read access to existing uploads as needed. Keep the directory and files inaccessible to unrelated accounts.
 
 ### Local TIC intake testing
 
@@ -178,24 +177,53 @@ wp --user=admin cm-fido tic-stage /tmp/TEST.BIN --link=fixture --from=1:104/126 
 
 The order of the two commands can be reversed. **File Settings → File echo receipts** shows waiting, rejected, duplicate, conflict, expired, and paired objects. A valid match appears under **Pending uploads** and becomes available to callers only after sysop approval. `Replaces` is recorded for review and does not replace anything automatically. On subsequent intake, unmatched receipts expire after seven days and old receipt records age out after fourteen days. The inbox holds up to 250 receipts and 100 MiB of payloads. This local fixture command makes no BinkP connection.
 
-
 ### Inbound BinkP file feeds
 
 File-echo intake defaults to off. In **File Settings → Inbound BinkP file echoes**, expand a saved remote node and enable intake only for an agreed feed. The remote node must be enabled and use a BinkP session password. Map each allowed file echo to a local file area with one `TAG area-id` line, for example `TESTFILES 1`. Set a separate TIC password when the feed requires one. Leave the password blank to keep the stored password, or use **Clear saved TIC password**. The TIC From must match that link's configured AKA. When To is supplied, it must match a local AKA on that link. The link's domain is used for addresses that omit a domain.
 
-On enabled links, ordinary payload files and .TIC files enter the private inbox. .PKT and weekday-suffixed bundles keep their mail meaning. Generic .ZIP files also keep their mail meaning unless their wire names start with a prefix explicitly reserved on the link, such as `EF-`. Agree that prefix with the peer before using it. A prefixed ZIP can arrive before its TIC. A ZIP without an agreed prefix travels through the echomail bundle path.
+On enabled links, ordinary payload files and `.TIC` files enter the private inbox. `.PKT` and weekday-suffixed bundles keep their mail meaning. Generic `.ZIP` files also keep their mail meaning unless their wire names start with a prefix explicitly reserved on the link, such as `EF-`. Agree that prefix with the peer before using it. A prefixed ZIP can arrive before its TIC. A ZIP without an agreed prefix travels through the echomail bundle path.
 
 BinkP records an individual `M_GOT` after writing the private receipt and any payload bytes. The handshake log then records the file-echo processing result separately from netmail and echomail. A size or CRC mismatch, denied area, or wrong TIC password is visible in **File echo receipts** and never publishes a file. A complete valid pair goes to **Pending uploads** for approval. If private staging is unavailable or full, the worker uses `M_SKIP`; the peer can offer the object again later. If catalog processing fails after receipt, a subsequent object or reoffer from that link retries pairing. Existing BinkP session limits apply, and TIC control files have a 64 KiB limit. Each link can hold up to 125 receipts and 50 MiB of payloads within the shared inbox limits.
 
 The WordPress and BinkP accounts both need access to the configured private storage. If they are distinct, use a shared service group and a private setgid directory as described above. If a local fixture already created a private `tic-inbox`, give the group access to that subdirectory (mode `2770`), group read access to existing receipts and blobs (mode `0640`), and group read/write access to `inbox.lock` (mode `0660`). After deploying the code, the running BinkP listener must be restarted to load it. Restart the listener after changing an active file feed so its next session uses the saved settings. The local protocol fixture can be run with `php test_script/binkp_file_echo_test.php` with the PHP ZIP extension.
 
-
 #### Automatically create file areas
 
 Under the upstream link in **Inbound BinkP file echoes**, enable **Automatically create local areas for unmapped file echoes** if that link may introduce new file echoes. After the TIC and its payload match and pass validation, CM-Fido creates an area named for the TIC's `Area` tag and records that tag and the upstream link on the area card. Caller listing, download, and upload access start disabled. The file goes to **Pending uploads** for approval. Later files on the same link and tag use the same area. Turning off auto-create still allows that link to feed areas that it previously created. Disabling inbound intake for the link stops those imports.
 
-To connect an existing local area to a file echo, use its area ID in the upstream's **File echo mappings**, such as `TESTFILES 1`. Its area card then displays the file echo tag and upstream. Explicit mappings override automatically assigned destinations. The same tag on a different upstream can be mapped to the same local area explicitly. The association controls inbound delivery. Open **File Settings** after upgrading to install the area-association columns before enabling auto-create.
+To connect an existing local area to a file echo, use its area ID in the upstream's **File echo mappings**, such as `TESTFILES 1`. Its area card then displays the file echo tag and upstream. Explicit mappings override automatically assigned destinations. The same tag on a different upstream can be mapped to the same local area explicitly. The association controls inbound delivery and makes that upstream and tag selectable for a manual hatch. Open **File Settings** after upgrading to install the area-association columns before enabling auto-create.
 
+### Manually hatch an approved file
+
+Open **File Settings** as sysop after upgrading so WordPress can create the outbound queue. Under **Manual file hatch**, enter the approved local file ID (shown to sysops in the caller file catalog) and select an upstream file echo for that file's area. The upstream must be enabled, use a BinkP session password, and have an enabled file-echo mapping. The TIC uses the primary local AKA as Origin and From, the selected upstream as To, and the configured TIC password if present.
+
+Use **Queue hatch for BinkP** to stage the delivery for the next authenticated session with that upstream, whether it connects to you or you make an ordinary FidoNet poll. Queueing does not initiate a connection. Files up to 10 MiB are supported. An optional 8.3 wire name can match the receiving system's ZIP naming convention. For example, if the upstream reserves the prefix `EF-` for file-echo ZIPs, enter a name such as `EF-1.ZIP`. The generated TIC carries the payload's exact wire name, size and CRC, and includes the original catalog name as `Lfile` when needed.
+
+**Recent hatches** shows separate payload and TIC receipts. The worker offers the payload first when both are outstanding. A skipped or interrupted object stays queued for a later session; a recorded acknowledgment prevents that object being reoffered. **Transport delivered** means the upstream acknowledged both objects. The upstream's validation and publication are separate. Cancel remaining delivery from the queue when it is idle. Each approved file can be hatched once per upstream and tag. Imported TIC files are ineligible for manual hatching so their original provenance is retained.
+
+### Check BinkP file-echo results
+
+The default handshake log is `/var/lib/cm-fido/handshakes.jsonl`. Each record is written when its session ends. In `received_files`, status `staged_file_echo` records transport receipt and `file_echo_status` records the processing result. A waiting status identifies the missing TIC or payload. A paired payload or `pending_review` TIC points to **Pending uploads**. A skipped offer includes a reason. A paired entry on disk can be newer than the historical status in the first object's log entry.
+
+For example, inspect the last eight hours for peer `1:154/10`. Replace the address in the regular expression for another link. The output uses UTC, includes the session result, shows skipped offers even when classification never reached the TIC handler, and lists outbound hatch states alongside inbound file results.
+
+```bash
+sudo jq -r --arg since "$(date -u -d '8 hours ago' +%Y-%m-%dT%H:%M:%S)" '
+  select(((.completed_at // .started_at // "")[0:19]) >= $since) |
+  select((.remote_node // "") | test("^1:154/10(\\.0)?(@[^ ]+)?$"; "i")) |
+  (
+    ["SESSION", (.completed_at // .started_at), (.result // "-")],
+    (.received_files[]? |
+      select(((.kind // "") | startswith("file_echo_")) or .status == "skipped") |
+      ["IN", .remote_filename, (.status // "-"), (.file_echo_status // "-"),
+       ([.processing_error, .reason] | map(select(type == "string" and length > 0)) | first // "-")]),
+    (.sent_files[]? | select(has("hatch_id")) |
+      ["HATCH", (.hatch_id | tostring), .remote_filename, .kind, .status])
+  ) | @tsv
+' /var/lib/cm-fido/handshakes.jsonl
+```
+
+For live monitoring, pipe `sudo tail -n 0 -F /var/lib/cm-fido/handshakes.jsonl` into the same `jq` filter. Remove the filename at the end and add `--unbuffered`. A completed outbound pair is **Transport delivered** in **Recent hatches**. This records acknowledgment by the peer's mailer. Check with the upstream sysop for its import and publication result. A blank result for an idle link can simply mean the upstream has offered no files. FileFix commands and upstream file rescans are still deferred.
 
 ## Custom Node and Files screens
 
@@ -205,11 +233,3 @@ Add a **Native text banner** to display text above the entries in text mode. For
 
 Clear an individual input to use its built-in value. To clear the artwork, select **Clear uploaded artwork** and save. Use **Reset to defaults** to undo all customizations for the selected screen. An unmodified Files card keeps the original file-area and command listing. Reconnect to check changed menus.
 
-
-### Manually hatch an approved file
-
-Open **File Settings** as sysop after upgrading so WordPress can create the outbound queue. Under **Manual file hatch**, enter the approved local file ID (shown to sysops in the caller file catalog) and select an upstream file echo for that file's area. The upstream must be enabled, use a BinkP session password, and have an enabled file-echo mapping. The TIC uses the primary local AKA as Origin and From, the selected upstream as To, and the configured TIC password if present.
-
-Use **Queue hatch for BinkP** to stage the delivery for the next authenticated session with that upstream, whether it connects to you or you make an ordinary FidoNet poll. Queueing does not initiate a connection. Files up to 10 MiB are supported. An optional 8.3 wire name can match the receiving system's ZIP naming convention. For example, if the upstream reserves the prefix `EF-` for file-echo ZIPs, enter a name such as `EF-1.ZIP`. The generated TIC carries the payload's exact wire name, size and CRC, and includes the original catalog name as `Lfile` when needed.
-
-**Recent hatches** shows separate payload and TIC receipts. The worker offers the payload first when both are outstanding. A skipped or interrupted object stays queued for a later session; a recorded acknowledgment prevents that object being reoffered. **Transport delivered** means the upstream acknowledged both objects. The upstream's validation and publication are separate. Cancel remaining delivery from the queue when it is idle. Each approved file can be hatched once per upstream and tag. Imported TIC files are ineligible for manual hatching so their original provenance is retained.

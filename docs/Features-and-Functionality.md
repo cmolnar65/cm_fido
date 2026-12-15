@@ -4,7 +4,7 @@ Fido Packet adds a bulletin board system (BBS), amateur radio packet networking,
 
 ## WordPress BBS and user accounts
 
-- BBS home page with links to mail, bulletin areas, chat, APRS, and the browser terminal as enabled.
+- BBS home page with links to mail, bulletin areas, Files, chat, APRS, and the browser terminal as enabled.
 - WordPress-linked packet profiles with callsign requests and sysop approval.
 - Terminal-native accounts and first-time terminal applications. Linked callers retain both logins and share verification, permissions, and caller preferences.
 - The **Caller Settings** tile at the bottom of the BBS home’s right column shows account access and saves defaults for New Mail, the reader, terminal display, menus, help, file transfer, and terminal bulletin reply quoting.
@@ -14,6 +14,7 @@ Fido Packet adds a bulletin board system (BBS), amateur radio packet networking,
 ## Terminal access and doors
 
 - Telnet with ANSI or plain-text display, optional SSH access, and a browser terminal for approved linked users.
+- Custom Node and Files screens with uploaded CP437 ANSI artwork, a native text banner, editable labels and order, optional letter shortcuts, and per-entry visibility. Both modes use the same authorized actions. Blanking a setting or resetting a screen restores built-in defaults.
 - Interactive AX.25 terminal sessions on configured packet ports, with BBS, chat, and FidoNet menus where enabled.
 - BPQTermTCP monitoring and terminal commands for node status, routes, heard stations, mail, and sysop operations.
 - Configurable door catalog for supported terminal sessions, with ANSI or text modes, encoding, time limits, private per-door state, and standard-I/O launchers with DOOR32.SYS support.
@@ -52,6 +53,14 @@ Fido Packet adds a bulletin board system (BBS), amateur radio packet networking,
 - Private netmail inbox and composer with replies, forwarding, sent and queued status, and configurable outbound routes.
 - Echomail area directory, subscriptions, threaded reading, unread tracking, local posting, moderation, and outbound delivery to configured uplinks.
 - AreaFix requests and terminal access to FidoNet mail.
+
+## Caller file areas and FidoNet file echoes
+
+- Shared catalog with area browsing, filename and description search, and publication-date filters. Each area has separate listing, download, and upload settings. Verified callers can submit uploads on the web. Sysops can inspect, edit descriptions, approve, or reject submissions in **File Settings**.
+- Private file storage outside the web root. Published files download through the web or directly over binary Telnet with YMODEM or ZMODEM. Terminal transfer receipts record protocol completion independently of QWK read state. SSH and browser terminal callers can browse the catalog.
+- Opt-in inbound BinkP file echoes per authenticated link. TIC and payload receipts persist across sessions, either object can arrive first, and pairing checks peer, area, size when present, and CRC-32 before sysop review. File-echo outcomes appear separately from mail toss results.
+- Optional per-link creation of unmapped areas from the TIC's tag. The new area records its upstream and starts with caller access disabled. Sysops can map an existing local area to a network tag.
+- Manual hatching of an approved local file to a selected upstream. CM-Fido generates the TIC, queues both objects for a normal authenticated BinkP session, and tracks the payload and TIC acknowledgments separately. Deferred objects can retry and queued deliveries can be cancelled.
 
 ## New Mail scan
 

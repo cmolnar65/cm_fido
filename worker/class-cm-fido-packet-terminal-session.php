@@ -31,7 +31,6 @@ final class CM_FIDO_Packet_Terminal_Session
         'LL n - List one message',
         'LP / LM - List personal mail; LB lists the selected bulletin area',
         'LN LY LH LK LF L$ LD - Filter by message status (pending)',
-        'LISTFILES / FILES - List files (pending)',
         'N [name] / NAME [name] - View or set your packet profile name',
         'NODE - Return to the node prompt',
         'OP n - Set the number of lines per page (pending)',
@@ -2110,6 +2109,9 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'HELP':
                 $this->printLine('NETMAIL - Open inbox; AREAS [MORE] - List echomail areas; AREA tag - Select area');
                 $this->printLine('L - List next 20; R n - Read; QWK - Offline mail; NODE - Return to node; BYE - Log off');
+                if ($this->fileCaller()) {
+                    $this->printLine('FILES - Browse the caller file catalog');
+                }
                 if ($this->pendingCaller) {
                     $this->printLine('Approval pending. Netmail and echomail are read-only.');
                 } else {
@@ -2480,6 +2482,9 @@ final class CM_FIDO_Packet_Terminal_Session
             case '?':
             case 'HELP':
                 $this->printLine(implode("\n", self::MAIL_HELP));
+                if ($this->fileCaller()) {
+                    $this->printLine('FILES - Browse the caller file catalog');
+                }
                 if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
                     $this->printLine(CM_FIDO_Packet_Terminal_Data::sysopHelp());
                     if (function_exists('user_can') && user_can($this->userId, 'manage_options')) {
