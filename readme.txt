@@ -4,7 +4,7 @@ Tags: bbs, fidonet, packet radio, aprs, amateur radio
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 0.2.4
+Stable tag: 0.2.5
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -56,7 +56,11 @@ the BSD 2-Clause License. See assets/leaflet/LICENSE.txt.
 
 == Changelog ==
 
-= 0.2.4 (in development) =
+= 0.2.5 (in development) =
+
+* Improve WordPress Plugin Check compatibility for radio workers, QWK, and mail screens.
+
+= 0.2.4 (development history) =
 
 * Add QWK downloads for public Packet bulletins and published echomail through the web and Telnet.
 * Support ZMODEM and YMODEM downloads over Telnet and acknowledge the offline scan after transfer completion.
