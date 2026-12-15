@@ -1412,8 +1412,16 @@ The paths below are relative to the WordPress site's public URL. If the routes r
 
 ## Optional JS8Call receive port
 
-In **CM-FidoPacket → Packet Ports**, add a radio port and select **JS8 (JS8Call TCP)**. Choose an unused logical port number, enter the JS8Call hostname and TCP API port, then enable and save the card. For the initial station test use `cmolnar.duckdns.org` and TCP `2442`. JS8 is always **Listen only**. Fido subscribes by opening the TCP connection and sends no API commands. JS8Call's own transmitter settings are configured in JS8Call.
+In **CM-FidoPacket → Packet Ports**, add a radio port and select **JS8 (JS8Call TCP)**. Choose an unused logical port number, enter the JS8Call hostname and TCP API port, then enable and save the card. For the initial station test use `cmolnar.duckdns.org` and TCP `2442`. JS8 defaults to **Listen only**. Fido reads the TCP event stream without sending requests while Listen only is enabled.
 
 Install `worker/cm-fido-js8.service` as a systemd unit. Set its `WP_ROOT`, `WP_SERVER_NAME`, `ExecStart`, and service account to match your deployment and the terminal worker's access to shared state. Reload systemd and start the JS8 worker. Restart the Telnet worker after deploying the new terminal code. If converting a previously active radio card, restart its previous worker to release that configuration.
 
 Sign in to the terminal with an approved linked Packet profile. At the node prompt, enter `MON <port>` before the next decode. A fresh JS8Call `RX.ACTIVITY` event appears as `HH:MM:SS JS8 <port> RX.ACTIVITY ...` in UTC. The port card reports TCP connection and last decode separately. The worker publishes snapshots in `/var/lib/cm-fido-js8`. Use a private network path to the JS8Call API.
+
+### JS8 heartbeats
+
+Leave **Listen only** checked for receive-only operation. Before enabling Fido transmission, turn off the JS8Call heartbeat timer and heartbeat acknowledgments. Enable JS8Call transmit and configure its callsign and Maidenhead grid. Limit API access to the Fido host and coordinate transmitter use.
+
+On the JS8 port card, uncheck **Listen only** and save to enable **Send Heartbeat**. **Send Heartbeat Every** defaults to 0, with no scheduled sends. **Auto Respond to Heartbeats** defaults off. When enabled, Fido replies to decoded `@HB` announcements with a directed `HEARTBEAT SNR` report. Fido checks the modem's transmit readiness first, skips busy scheduled slots, and limits automatic replies to one per minute. JS8Call chooses the native announcement offset. Directed replies use the app's current transmit offset through its text API.
+
+`MON <port>` shows the outbound request and separate JS8Call transmit events. A request shows what Fido submitted. Use a second station to verify the on-air heartbeat and response. Keep both automatic controls off for the first manual test.

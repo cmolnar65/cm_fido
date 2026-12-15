@@ -3046,6 +3046,10 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printLine('That port is unavailable for a connection. Use PORTS to list packet ports.');
                 return;
             }
+            if (($port['driver'] ?? '') === 'js8') {
+                $this->printLine('JS8 does not support connected AX.25 sessions. Use MON ' . $portNumber . '.');
+                return;
+            }
             if (!empty($port['listen_only'])) {
                 $this->printLine('Port ' . $portNumber . ' is listen only.');
                 return;

@@ -124,9 +124,16 @@ final class CM_FIDO_KISS_Port_Settings
         }
         $port = ['mheard' => (int) in_array($driver, ['kiss', 'agw'], true), 'driver' => $driver];
         if ($driver === 'js8') {
+            $interval = self::integer($input['js8_heartbeat_interval'] ?? '0', 0, 1440);
+            if ($interval === null) {
+                return new WP_Error('bad_js8_interval', __('Enter 0 to 1440 minutes for JS8 heartbeats.', 'cm-fido'));
+            }
+            $port['js8_heartbeat_interval'] = $interval;
+            $port['js8_auto_reply'] = self::text($input, 'js8_auto_reply') === '1';
+            $listenOnly = self::text($input, 'js8_listen_only') !== '0';
             $input = array_intersect_key($input, array_flip(['enabled', 'host', 'id', 'portnum', 'js8_tcpport']));
             $input['tcpport'] = $input['js8_tcpport'] ?? '2242';
-            $input['listen_only'] = '1';
+            $input['listen_only'] = $listenOnly ? '1' : '0';
             $input['digiflag'] = '0';
             $input += array_map(static fn(array $field): string => (string) $field[3],
                 array_diff_key(self::numberFields(), array_flip(['portnum', 'tcpport'])));
@@ -387,7 +394,12 @@ final class CM_FIDO_KISS_Port_Settings
                 <div class="cm-fido-ax25-settings"><?php self::renderNumber($prefix, 'tcpport', in_array($driver, ['vara', 'js8'], true) ? [] : $port); ?></div>
                 <div class="cm-fido-js8-settings">
                     <p><label><?php esc_html_e('JS8Call TCP API port', 'cm-fido'); ?> <input type="number" min="1" max="65535" name="kiss_port[js8_tcpport]" value="<?php echo esc_attr((string) ($driver === 'js8' ? $port['tcpport'] : 2242)); ?>"></label></p>
-                    <p><?php esc_html_e('Listen only is always enabled for JS8. Use MON with this logical port number to see live RX.ACTIVITY.', 'cm-fido'); ?></p>
+                    <input type="hidden" name="kiss_port[js8_listen_only]" value="0">
+                    <p><label><input type="checkbox" name="kiss_port[js8_listen_only]" value="1" <?php checked($driver !== 'js8' || !isset($port['listen_only']) || !empty($port['listen_only'])); ?>> <?php esc_html_e('Listen only', 'cm-fido'); ?></label></p>
+                    <p><label><?php esc_html_e('Send Heartbeat Every (minutes, 0 for off)', 'cm-fido'); ?>
+                        <input type="number" min="0" max="1440" name="kiss_port[js8_heartbeat_interval]" value="<?php echo esc_attr((string) ($port['js8_heartbeat_interval'] ?? 0)); ?>"></label></p>
+                    <p><label><input type="checkbox" name="kiss_port[js8_auto_reply]" value="1" <?php checked(!empty($port['js8_auto_reply'])); ?>> <?php esc_html_e('Auto Respond to Heartbeats', 'cm-fido'); ?></label></p>
+                    <p class="description"><?php esc_html_e('Listen only blocks heartbeat sends and replies. Disable the JS8Call heartbeat timer and heartbeat acknowledgments before letting Fido transmit. Use MON with this logical port number to see received activity and outbound events.', 'cm-fido'); ?></p>
                 </div>
                 <div class="cm-fido-vara-settings">
                     <p><label><?php esc_html_e('Command TCP port', 'cm-fido'); ?> <input type="number" min="1" max="65534" name="kiss_port[vara_tcpport]" value="<?php echo esc_attr((string) ($driver === 'vara' ? $port['tcpport'] : 8300)); ?>"></label></p>
@@ -450,21 +462,26 @@ final class CM_FIDO_KISS_Port_Settings
                     <?php endif; ?>
                 </p>
             </form>
-            <?php if (!$new && in_array($driver, ['kiss', 'agw'], true)):
+            <?php if (!$new && in_array($driver, ['kiss', 'agw', 'js8'], true)):
                 $choices = CM_FIDO_RF_Beacon::choices($port, $status); ?>
                 <form class="inside" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                     <input type="hidden" name="action" value="cm_fido_rf_beacon">
                     <input type="hidden" name="beacon_port" value="<?php echo esc_attr((string) $original); ?>">
                     <?php wp_nonce_field('cm_fido_rf_beacon'); ?>
+                    <?php if ($driver === 'js8'): ?>
+                        <input type="hidden" name="beacon_type" value="heartbeat">
+                        <button type="submit" class="button" <?php disabled(!isset($choices['heartbeat'])); ?>><?php esc_html_e('Send Heartbeat', 'cm-fido'); ?></button>
+                    <?php else: ?>
                     <label><?php esc_html_e('Beacon type', 'cm-fido'); ?>
                         <select name="beacon_type" required <?php disabled(!$choices); ?>>
                             <option value=""><?php esc_html_e('Select a beacon', 'cm-fido'); ?></option>
-                            <?php foreach (CM_FIDO_RF_Beacon::labels() as $key => $label): ?>
+                            <?php foreach (array_diff_key(CM_FIDO_RF_Beacon::labels(), ['heartbeat' => true]) as $key => $label): ?>
                                 <option value="<?php echo esc_attr($key); ?>" <?php disabled(!isset($choices[$key])); ?>><?php echo esc_html($label); ?></option>
                             <?php endforeach; ?>
                         </select>
                     </label>
                     <button type="submit" class="button" <?php disabled(!$choices); ?>><?php esc_html_e('Send Beacon Now', 'cm-fido'); ?></button>
+                    <?php endif; ?>
                     <?php if (!$choices): ?>
                         <p class="description"><?php esc_html_e('Requires a connected transmit-enabled port with an enabled beacon.', 'cm-fido'); ?></p>
                     <?php endif; ?>

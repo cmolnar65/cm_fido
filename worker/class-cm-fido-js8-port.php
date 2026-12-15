@@ -7,6 +7,14 @@ defined('ABSPATH') || exit;
 final class CM_FIDO_JS8_Port
 {
     private const LINE_LIMIT = 16384;
+    private const PREFLIGHT = [
+        'STATION.GET_CONFIG' => 'STATION.CONFIG',
+        'STATION.GET_CALLSIGN' => 'STATION.CALLSIGN',
+        'STATION.GET_GRID' => 'STATION.GRID',
+        'RIG.GET_PTT' => 'RIG.PTT_STATUS',
+        'TX.GET_QUEUE_DEPTH' => 'TX.QUEUE_DEPTH',
+        'TX.GET_TEXT' => 'TX.TEXT',
+    ];
     private $socket = null;
     private string $buffer = '';
     private float $retryAt = 0;
@@ -14,10 +22,22 @@ final class CM_FIDO_JS8_Port
     private int $sequence = 0;
     private array $events = [];
     private ?string $lastDecode = null;
+    private array $checks = [];
+    private ?array $job = null;
+    private ?array $reply = null;
+    private int $requestId = 0;
+    private int $deadline = 0;
+    private int $interval = 0;
+    private int $nextHeartbeat = 0;
+    private int $nextReply = 0;
+    private int $nextSend = 0;
+    private bool $busy = false;
+    private bool $listenOnly = true;
 
     public function __construct(private array $port, private array $receivedStations = [])
     {
         $this->generation = bin2hex(random_bytes(12));
+        $this->listenOnly = (bool) ($port['listen_only'] ?? true);
     }
 
     public function tick(float $now): void
@@ -64,6 +84,9 @@ final class CM_FIDO_JS8_Port
         $this->socket = null;
         $this->buffer = '';
         $this->retryAt = $now + 5;
+        $this->job = $this->reply = null;
+        $this->checks = [];
+        $this->busy = false;
     }
 
     private function receive(string $line, int $now): void
@@ -72,6 +95,7 @@ final class CM_FIDO_JS8_Port
         if (!is_array($message)) {
             return;
         }
+        $this->handleRadioEvent($message, $now);
         $spot = CM_FIDO_JS8_Received::spot($message, $now);
         if ($spot !== null) {
             unset($this->receivedStations[$spot['call']]);
@@ -98,17 +122,168 @@ final class CM_FIDO_JS8_Port
             $description .= ' [' . implode(' ', $details) . ']';
         }
         $this->lastDecode = gmdate('c', $now);
+        $this->record($description, $now);
+    }
+
+    private function record(string $description, int $now): void
+    {
         $this->events[] = ['seq' => ++$this->sequence, 'time' => $now, 'js8' => $description];
         if (count($this->events) > 64) {
             array_shift($this->events);
         }
     }
 
+    private function handleRadioEvent(array $message, int $now): void
+    {
+        $type = $message['type'] ?? '';
+        $params = is_array($message['params'] ?? null) ? $message['params'] : [];
+        if ($type === 'RIG.PTT') {
+            $this->busy = ($params['PTT'] ?? true) !== false;
+            $this->record($this->busy ? 'TX PTT on' : 'TX PTT off', $now);
+        } elseif ($type === 'TX.START' || $type === 'TX.END') {
+            $this->record($type, $now);
+        } elseif ($this->job !== null && in_array($type, self::PREFLIGHT, true)
+            && (string) ($params['_ID'] ?? -1) === (string) $this->requestId) {
+            $this->checks[$type] = $message;
+        }
+        if ($this->listenOnly || $type !== 'RX.DIRECTED' || $now < $this->nextReply || $this->reply !== null
+            || ($params['TO'] ?? '') !== '@HB' || (!is_string($params['CMD'] ?? null) || !in_array(trim($params['CMD']), ['HB', 'HEARTBEAT'], true))) {
+            return;
+        }
+        $call = $params['FROM'] ?? null;
+        $snr = $params['SNR'] ?? null;
+        if (is_string($call) && preg_match('~\A(?=[A-Z0-9/]*[0-9])[A-Z0-9]{3,8}(?:/[A-Z0-9]{1,8}){0,2}\z~D', $call)
+            && is_int($snr) && $snr >= -60 && $snr <= 60) {
+            $this->reply = ['call' => $call, 'snr' => max(-30, min(31, $snr)), 'expires' => $now + 20];
+        }
+    }
+
+    public function heartbeatTick(int $now, array $saved, bool $manual): void
+    {
+        $endpointMatches = ($saved['driver'] ?? '') === 'js8' && !empty($saved['enabled'])
+            && $saved['host'] === $this->port['host'] && $saved['tcpport'] === $this->port['tcpport'];
+        $this->listenOnly = !$endpointMatches || (bool) ($saved['listen_only'] ?? true);
+        $interval = $this->listenOnly ? 0 : max(0, min(1440, (int) ($saved['js8_heartbeat_interval'] ?? 0)));
+        if ($interval !== $this->interval) {
+            $this->interval = $interval;
+            $this->nextHeartbeat = $now + $interval * 60;
+        }
+        if ($this->listenOnly || empty($saved['js8_auto_reply']) || ($this->reply['expires'] ?? 0) < $now) {
+            $this->reply = null;
+        }
+        if ($this->listenOnly || !is_resource($this->socket)) {
+            $this->job = $this->reply = null;
+            if ($manual) {
+                $this->record('TX skipped: JS8 port is listen only or disconnected', $now);
+            }
+            return;
+        }
+
+        if ($this->job !== null) {
+            if ($manual) {
+                $this->record('TX skipped: another heartbeat request is being checked', $now);
+            }
+            if ($now >= $this->deadline) {
+                $this->record('TX skipped: JS8Call readiness check timed out', $now);
+                $this->job = null;
+            } elseif (count($this->checks) === count(self::PREFLIGHT)) {
+                $this->completeHeartbeat($now, !empty($saved['js8_auto_reply']));
+            }
+            return;
+        }
+
+        $scheduled = $interval > 0 && $now >= $this->nextHeartbeat;
+        if ($scheduled) {
+            $this->nextHeartbeat = $now + $interval * 60;
+        }
+        if (!$manual && !$scheduled && $this->reply === null) {
+            return;
+        }
+        if ($this->busy || $now < $this->nextSend) {
+            if ($manual || $scheduled) {
+                $this->record('TX skipped: JS8Call busy or heartbeat sent recently', $now);
+            }
+            return;
+        }
+        $this->job = $manual || $scheduled
+            ? ['kind' => $manual ? 'manual' : 'scheduled']
+            : ['kind' => 'reply'] + $this->reply;
+        if ($this->job['kind'] === 'reply') {
+            $this->reply = null;
+        }
+        $this->checks = [];
+        $this->requestId = (int) (microtime(true) * 1000);
+        $this->deadline = $now + 5;
+        $commands = '';
+        foreach (array_keys(self::PREFLIGHT) as $type) {
+            $commands .= self::command($type, '', $this->requestId);
+        }
+        $this->write($commands, $now);
+    }
+
+    private function completeHeartbeat(int $now, bool $autoReply): void
+    {
+        $job = $this->job;
+        $this->job = null;
+        $config = $this->checks['STATION.CONFIG']['params'] ?? [];
+        $call = $this->checks['STATION.CALLSIGN']['value'] ?? '';
+        $grid = $this->checks['STATION.GRID']['value'] ?? '';
+        if ($this->busy || ($this->checks['RIG.PTT_STATUS']['params']['PTT'] ?? true) !== false
+            || ($this->checks['TX.QUEUE_DEPTH']['params']['DEPTH'] ?? -1) !== 0
+            || ($this->checks['TX.TEXT']['value'] ?? null) !== ''
+            || ($config['TX_ENABLED'] ?? false) !== true || ($config['CAN_HB'] ?? false) !== true
+            || ($config['HB_TIMER_ACTIVE'] ?? true) !== false || ($config['HBACK'] ?? true) !== false
+            || !is_string($call) || !preg_match('~\A[A-Z0-9]+(?:/[A-Z0-9]+){0,2}\z~D', $call)) {
+            $this->record('TX skipped: JS8Call busy, TX unavailable, or its heartbeat controls are enabled', $now);
+            return;
+        }
+        if ($job['kind'] === 'reply') {
+            if (!$autoReply || $job['expires'] < $now || $job['call'] === $call) {
+                return;
+            }
+            $type = 'TX.SEND_MESSAGE';
+            $value = sprintf('%s HEARTBEAT SNR %+03d', $job['call'], $job['snr']);
+            $label = $value;
+            $this->nextReply = $now + 60;
+            $this->reply = null;
+        } else {
+            if (($job['kind'] === 'scheduled' && $this->interval === 0) || !is_string($grid)
+                || !preg_match('/\A[A-R]{2}[0-9]{2}/iD', $grid)) {
+                $this->record('TX skipped: heartbeat requires a JS8Call grid and an enabled schedule', $now);
+                return;
+            }
+            $type = 'STATION.SEND_HB';
+            $value = '';
+            $label = $call . ': @HB HEARTBEAT ' . strtoupper(substr($grid, 0, 4));
+        }
+        if ($this->write(self::command($type, $value, $this->requestId + 1), $now)) {
+            $this->record('TX requested (' . $job['kind'] . ') ' . $label, $now);
+            $this->nextSend = $now + 30;
+        }
+    }
+
+    private static function command(string $type, string $value, int $id): string
+    {
+        return json_encode(['type' => $type, 'value' => $value, 'params' => ['_ID' => $id]], JSON_THROW_ON_ERROR) . "\n";
+    }
+
+    private function write(string $bytes, int $now): bool
+    {
+        $sent = @fwrite($this->socket, $bytes); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Write to the live JS8Call API socket.
+        if ($sent !== strlen($bytes)) {
+            $this->record('TX request interrupted: JS8Call API connection lost', $now);
+            $this->disconnect($now);
+            return false;
+        }
+        return true;
+    }
+
     public function status(): array
     {
         return [
             'port' => $this->port['portnum'], 'driver' => 'js8', 'host' => $this->port['host'],
-            'tcpport' => $this->port['tcpport'], 'channel' => $this->port['channel'], 'listen_only' => true,
+            'tcpport' => $this->port['tcpport'], 'channel' => $this->port['channel'], 'listen_only' => $this->listenOnly,
+            'beacon_types' => $this->listenOnly ? [] : ['heartbeat'],
             'connection_state' => is_resource($this->socket) ? 'connected' : 'waiting',
             'last_decode' => $this->lastDecode,
         ];
