@@ -1,12 +1,14 @@
 # JS8 integration references and design
 
-These upstream repositories are read-only references. The links pin the revisions reviewed. Fido Packet continues to use PHP for installed plugin code.
+These upstream repositories are read-only references. Source links for the core JS8 projects pin the revisions reviewed. Fido Packet continues to use PHP for installed plugin code.
 
 | Repository | Role and source |
 | --- | --- |
 | [JS8Call-improved](https://github.com/JS8Call-improved/JS8Call-improved.git) | Desktop transceiver and first adapter target. [API](https://github.com/JS8Call-improved/JS8Call-improved/blob/a455f086c3b80aadeb7c66a8e68fb2ae31d52a18/docs/API.md), [TCP server](https://github.com/JS8Call-improved/JS8Call-improved/blob/a455f086c3b80aadeb7c66a8e68fb2ae31d52a18/JS8_Main/MessageServer.cpp). |
 | [JS8Net](https://github.com/JS8Call-improved/JS8Net.git) | Headless transceiver candidate with a separate HTTP/WebSocket API. [Architecture](https://github.com/JS8Call-improved/JS8Net/blob/5019ceb2e51b75ac655f47dc7d1edac6c6329ff4/README.md), [server](https://github.com/JS8Call-improved/JS8Net/blob/5019ceb2e51b75ac655f47dc7d1edac6c6329ff4/server/js8server.py). |
 | [JS8Core](https://github.com/JS8Call-improved/JS8Core.git) | MIT-licensed C++20 modem, decoder, timing and JS8 framing engine. [Integration notes](https://github.com/JS8Call-improved/JS8Core/blob/f609849cbd3ae27e2e9b1223a6668e458556baa6/README.md). |
+| [JS8Call-WX_Station](https://github.com/f4iey/JS8Call-WX_Station.git) | Reference for reporting weather station data on request over JS8Call. |
+| [ham-microblog](https://github.com/KD9YQK/ham-microblog.git) | Reference for experimental microblogging through the JS8Call API. |
 
 ## First port
 
