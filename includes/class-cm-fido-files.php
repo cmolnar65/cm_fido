@@ -1,0 +1,500 @@
+<?php
+/**
+ * Caller file catalog and WordPress file-area administration.
+ */
+
+defined('ABSPATH') || exit;
+
+final class CM_FIDO_Files
+{
+    private const PAGE = 'cm-fido-files';
+    private const OPTION = 'cm_fido_files_settings';
+    private static string $admin_notice = '';
+
+    public static function init(): void
+    {
+        add_action('admin_menu', [self::class, 'menu'], 20);
+        add_action('admin_init', [self::class, 'install']);
+        add_action('admin_post_cm_fido_review_file', [self::class, 'review_download']);
+    }
+
+    public static function install(): void
+    {
+        if (get_option('cm_fido_files_schema') === '1' || !current_user_can('manage_options')) {
+            return;
+        }
+        global $wpdb;
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        $areas = self::table('areas');
+        $files = self::table('entries');
+        $collation = $wpdb->get_charset_collate();
+        dbDelta("CREATE TABLE $areas (
+            id bigint unsigned NOT NULL AUTO_INCREMENT,
+            name varchar(100) NOT NULL,
+            description text NOT NULL,
+            can_list tinyint NOT NULL DEFAULT 0,
+            can_download tinyint NOT NULL DEFAULT 0,
+            can_upload tinyint NOT NULL DEFAULT 0,
+            PRIMARY KEY  (id)
+        ) $collation;");
+        dbDelta("CREATE TABLE $files (
+            id bigint unsigned NOT NULL AUTO_INCREMENT,
+            area_id bigint unsigned NOT NULL,
+            caller_key varchar(40) NOT NULL,
+            filename varchar(128) NOT NULL,
+            description text NOT NULL,
+            directory text NOT NULL,
+            object_key char(64) NOT NULL,
+            byte_count bigint unsigned NOT NULL,
+            status varchar(12) NOT NULL,
+            submitted_at datetime NOT NULL,
+            reviewed_at datetime DEFAULT NULL,
+            reviewer bigint unsigned DEFAULT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY object_key (object_key),
+            KEY area_status (area_id,status,id),
+            KEY caller_status (caller_key,status,id),
+            KEY review_status (status,id)
+        ) $collation;");
+        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($areas))) === $areas
+            && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($files))) === $files) {
+            update_option('cm_fido_files_schema', '1', false);
+        }
+    }
+
+    private static function table(string $suffix): string
+    {
+        global $wpdb;
+        return $wpdb->prefix . 'cm_fido_file_' . $suffix;
+    }
+
+    private static function settings(): array
+    {
+        return (array) get_option(self::OPTION, []) + ['enabled' => false, 'directory' => '', 'max_mib' => 10];
+    }
+
+    public static function enabled(): bool
+    {
+        return get_option('cm_fido_files_schema') === '1' && !empty(self::settings()['enabled']);
+    }
+
+    public static function url(array $query = []): string
+    {
+        return add_query_arg(['caller_files' => '1'] + $query, home_url('/cm-fido/'));
+    }
+
+    private static function field(array $input, string $key): string
+    {
+        return isset($input[$key]) && is_string($input[$key]) ? wp_unslash($input[$key]) : '';
+    }
+
+    private static function private_directory(string $path): ?string
+    {
+        $document_root_path = self::field($_SERVER, 'DOCUMENT_ROOT');
+        if (!str_starts_with($path, DIRECTORY_SEPARATOR) || $document_root_path === '') {
+            return null;
+        }
+        $directory = realpath($path);
+        $document_root = realpath($document_root_path);
+        if ($directory === false || $directory === DIRECTORY_SEPARATOR || !$document_root || !is_dir($directory)) {
+            return null;
+        }
+        foreach ([$document_root, realpath(ABSPATH), realpath(WP_CONTENT_DIR)] as $root) {
+            if ($root && ($directory === $root || str_starts_with($directory, rtrim($root, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR))) {
+                return null;
+            }
+        }
+        return $directory;
+    }
+
+    public static function menu(): void
+    {
+        $hook = add_submenu_page(CM_FIDO_Settings::PAGE_SLUG, __('File Settings', 'cm-fido'), __('File Settings', 'cm-fido'),
+            'manage_options', self::PAGE, [self::class, 'admin']);
+        if ($hook) {
+            add_action('load-' . $hook, [self::class, 'handle_admin_post']);
+        }
+    }
+
+    private static function areas(): array
+    {
+        global $wpdb;
+        return $wpdb->get_results($wpdb->prepare('SELECT * FROM %i ORDER BY name, id', self::table('areas')), ARRAY_A) ?: [];
+    }
+
+    private static function area(int $id): ?array
+    {
+        global $wpdb;
+        return $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE id = %d', self::table('areas'), $id), ARRAY_A);
+    }
+
+    private static function save_admin(): string
+    {
+        global $wpdb;
+        check_admin_referer('cm_fido_files_admin');
+        $operation = self::field($_POST, 'operation');
+        $id = absint(self::field($_POST, 'id'));
+        $saved = false;
+        if ($operation === 'review') {
+            $operation = self::field($_POST, 'decision');
+        }
+        if ($operation === 'settings') {
+            $enabled = self::field($_POST, 'enabled') === '1';
+            $input = trim(self::field($_POST, 'directory'));
+            $directory = $input === '' ? '' : self::private_directory($input);
+            if ($directory === null || ($enabled && (!$directory || !is_writable($directory)))) {
+                return __('Choose an existing writable directory outside the web root.', 'cm-fido');
+            }
+            update_option(self::OPTION, [
+                'enabled' => $enabled,
+                'directory' => $directory,
+                'max_mib' => max(1, min(100, absint(self::field($_POST, 'max_mib')))),
+            ], false);
+            $saved = true;
+        } elseif ($operation === 'area') {
+            $name = sanitize_text_field(self::field($_POST, 'name'));
+            if ($name === '' || strlen($name) > 100) {
+                return __('Enter an area name of up to 100 bytes.', 'cm-fido');
+            }
+            $values = ['name' => $name, 'description' => sanitize_textarea_field(self::field($_POST, 'description'))];
+            foreach (['can_list', 'can_download', 'can_upload'] as $right) {
+                $values[$right] = self::field($_POST, $right) === '1' ? 1 : 0;
+            }
+            $saved = $id ? false !== $wpdb->update(self::table('areas'), $values, ['id' => $id])
+                : false !== $wpdb->insert(self::table('areas'), $values);
+        } elseif (in_array($operation, ['approve', 'reject'], true)) {
+            $saved = 1 === $wpdb->update(self::table('entries'), [
+                'status' => $operation === 'approve' ? 'published' : 'rejected',
+                'description' => sanitize_textarea_field(self::field($_POST, 'description')),
+                'reviewed_at' => current_time('mysql', true),
+                'reviewer' => get_current_user_id(),
+            ], ['id' => $id, 'status' => 'pending']);
+        }
+        return $saved ? __('Saved.', 'cm-fido') : __('The change could not be saved or was already reviewed.', 'cm-fido');
+    }
+
+    private static function checkbox(string $name, string $label, bool $checked): void
+    {
+        echo '<label><input type="checkbox" name="' . esc_attr($name) . '" value="1"'
+            . checked($checked, true, false) . '> ' . esc_html($label) . '</label> ';
+    }
+
+    private static function admin_form(string $operation, int $id = 0): void
+    {
+        echo '<form method="post"><input type="hidden" name="operation" value="' . esc_attr($operation)
+            . '"><input type="hidden" name="id" value="' . esc_attr((string) $id) . '">';
+        wp_nonce_field('cm_fido_files_admin');
+    }
+
+    public static function handle_admin_post(): void
+    {
+        if (!current_user_can('manage_options') || self::field($_SERVER, 'REQUEST_METHOD') !== 'POST') {
+            return;
+        }
+        self::$admin_notice = self::save_admin();
+        if (self::$admin_notice === __('Saved.', 'cm-fido')) {
+            wp_safe_redirect(add_query_arg(['page' => self::PAGE, 'saved' => '1'], admin_url('admin.php')), 303);
+            exit;
+        }
+    }
+
+    public static function admin(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You cannot manage file areas.', 'cm-fido'), '', ['response' => 403]);
+        }
+        $notice = self::$admin_notice;
+        $settings = self::settings();
+        echo '<div class="wrap"><h1>' . esc_html__('File Settings', 'cm-fido') . '</h1>';
+        if ($notice !== '' || self::field($_GET, 'saved') === '1') {
+            echo '<div class="notice notice-info"><p>' . esc_html($notice ?: __('Saved.', 'cm-fido')) . '</p></div>';
+        }
+        self::admin_form('settings');
+        echo '<p>';
+        self::checkbox('enabled', __('Enable caller file areas', 'cm-fido'), (bool) $settings['enabled']);
+        echo '</p><p><label>' . esc_html__('Private storage directory', 'cm-fido')
+            . ' <input class="regular-text" name="directory" value="' . esc_attr($settings['directory']) . '"></label></p>'
+            . '<p>' . esc_html__('Use a writable directory outside the web root with no web-server alias. Changing it affects future uploads.', 'cm-fido') . '</p>'
+            . '<p><label>' . esc_html__('Maximum upload size (MiB)', 'cm-fido')
+            . ' <input type="number" name="max_mib" min="1" max="100" value="' . esc_attr((string) $settings['max_mib']) . '"></label></p>';
+        submit_button(__('Save file settings', 'cm-fido'));
+        echo '</form><h2>' . esc_html__('File areas', 'cm-fido') . '</h2>';
+        $areas = self::areas();
+        $areas[] = ['id' => 0, 'name' => '', 'description' => '', 'can_list' => 0, 'can_download' => 0, 'can_upload' => 0];
+        foreach ($areas as $area) {
+            self::admin_form('area', (int) $area['id']);
+            echo '<p><label>' . esc_html__('Area name', 'cm-fido') . ' <input name="name" maxlength="100" required value="'
+                . esc_attr($area['name']) . '"></label></p><p><label>' . esc_html__('Description', 'cm-fido')
+                . ' <textarea name="description">' . esc_textarea($area['description']) . '</textarea></label></p><p>';
+            self::checkbox('can_list', __('Allow signed-in callers to list', 'cm-fido'), (bool) $area['can_list']);
+            self::checkbox('can_download', __('Allow signed-in callers to download', 'cm-fido'), (bool) $area['can_download']);
+            self::checkbox('can_upload', __('Allow verified callers to upload', 'cm-fido'), (bool) $area['can_upload']);
+            echo '</p>';
+            submit_button($area['id'] ? __('Save area', 'cm-fido') : __('Add area', 'cm-fido'), 'secondary');
+            echo '</form><hr>';
+        }
+        self::review_queue();
+        echo '</div>';
+    }
+
+    private static function review_queue(): void
+    {
+        global $wpdb;
+        $page = max(1, absint(self::field($_GET, 'review_page')));
+        $pending = $wpdb->get_results($wpdb->prepare(
+            "SELECT f.*, a.name AS area_name FROM %i f JOIN %i a ON a.id = f.area_id
+            WHERE f.status = 'pending' ORDER BY f.id LIMIT 26 OFFSET %d",
+            self::table('entries'), self::table('areas'), ($page - 1) * 25
+        ), ARRAY_A) ?: [];
+        echo '<h2>' . esc_html__('Pending uploads', 'cm-fido') . '</h2>';
+        foreach (array_slice($pending, 0, 25) as $file) {
+            echo '<h3>' . esc_html($file['area_name'] . ' / ' . $file['filename']) . '</h3><p>'
+                . esc_html($file['caller_key'] . ' · ' . size_format((int) $file['byte_count'])) . '</p>';
+            $preview = wp_nonce_url(add_query_arg(['action' => 'cm_fido_review_file', 'id' => (int) $file['id']],
+                admin_url('admin-post.php')), 'cm_fido_review_file_' . (int) $file['id']);
+            echo '<p><a href="' . esc_url($preview) . '">' . esc_html__('Download for review', 'cm-fido') . '</a></p>';
+            self::admin_form('review', (int) $file['id']);
+            echo '<p><label>' . esc_html__('Description', 'cm-fido') . ' <textarea name="description">'
+                . esc_textarea($file['description']) . '</textarea></label></p>';
+            echo '<p><button class="button button-primary" name="decision" value="approve">' . esc_html__('Approve', 'cm-fido')
+                . '</button> <button class="button" name="decision" value="reject">' . esc_html__('Reject', 'cm-fido')
+                . '</button></p></form>';
+        }
+        if (!$pending) {
+            echo '<p>' . esc_html__('No pending uploads on this page.', 'cm-fido') . '</p>';
+        }
+        foreach ([$page - 1 => __('Previous', 'cm-fido'), $page + 1 => __('Next', 'cm-fido')] as $target => $label) {
+            if ($target > 0 && ($target < $page || count($pending) > 25)) {
+                echo '<a class="button" href="' . esc_url(add_query_arg(['page' => self::PAGE, 'review_page' => $target], admin_url('admin.php')))
+                    . '">' . esc_html($label) . '</a> ';
+            }
+        }
+    }
+
+    private static function caller_key(array $caller): string
+    {
+        return $caller['key'];
+    }
+
+    private static function upload(?array $area, array $caller): string
+    {
+        global $wpdb;
+        check_admin_referer('cm_fido_file_upload_' . (int) ($area['id'] ?? 0));
+        if (!$area || !$area['can_upload'] || !$caller['verified']) {
+            wp_die(esc_html__('You cannot upload to this area.', 'cm-fido'), '', ['response' => 403]);
+        }
+        $settings = self::settings();
+        $directory = self::private_directory($settings['directory']);
+        $upload = $_FILES['caller_file'] ?? [];
+        $name = self::field($upload, 'name');
+        $temporary = self::field($upload, 'tmp_name');
+        $description = sanitize_textarea_field(self::field($_POST, 'description'));
+        if (($upload['error'] ?? null) !== UPLOAD_ERR_OK || !is_uploaded_file($temporary)) {
+            return __('Upload failed. Check the file and the server upload limit.', 'cm-fido');
+        }
+        $bytes = filesize($temporary);
+        if (!preg_match('/^[a-zA-Z0-9][a-zA-Z0-9 ._-]{0,127}$/D', $name)
+            || str_ends_with($name, '.') || str_ends_with($name, ' ')
+            || preg_match('/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:[. ]|$)/i', $name)) {
+            return __('Choose a filename using letters, numbers, spaces, periods, underscores, or hyphens.', 'cm-fido');
+        }
+        if (!$bytes || $bytes > $settings['max_mib'] * 1048576 || $description === '' || strlen($description) > 4000) {
+            return __('Provide a description and a nonempty file within the upload limit.', 'cm-fido');
+        }
+        if (!$directory || !is_writable($directory)) {
+            return __('Private file storage is unavailable.', 'cm-fido');
+        }
+        $key = bin2hex(random_bytes(32));
+        $path = $directory . DIRECTORY_SEPARATOR . $key;
+        if (!move_uploaded_file($temporary, $path)) {
+            return __('Could not save the uploaded file.', 'cm-fido');
+        }
+        if (!chmod($path, 0600) || !$wpdb->insert(self::table('entries'), [
+            'area_id' => (int) $area['id'], 'caller_key' => self::caller_key($caller),
+            'filename' => $name, 'description' => $description, 'directory' => $directory,
+            'object_key' => $key, 'byte_count' => $bytes, 'status' => 'pending',
+            'submitted_at' => current_time('mysql', true),
+        ])) {
+            wp_delete_file($path);
+            return __('Could not record the upload.', 'cm-fido');
+        }
+        wp_safe_redirect(self::url(['area' => (int) $area['id'], 'submitted' => '1']), 303);
+        exit;
+    }
+
+    public static function review_download(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You cannot review file uploads.', 'cm-fido'), '', ['response' => 403]);
+        }
+        $id = absint(self::field($_GET, 'id'));
+        check_admin_referer('cm_fido_review_file_' . $id);
+        nocache_headers();
+        global $wpdb;
+        $file = $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE id = %d AND status = 'pending'",
+            self::table('entries'), $id), ARRAY_A);
+        self::send_file($file);
+    }
+
+    private static function download(int $id): void
+    {
+        global $wpdb;
+        $file = $wpdb->get_row($wpdb->prepare(
+            "SELECT f.* FROM %i f JOIN %i a ON a.id = f.area_id
+            WHERE f.id = %d AND f.status = 'published' AND a.can_download = 1",
+            self::table('entries'), self::table('areas'), $id
+        ), ARRAY_A);
+        self::send_file($file);
+    }
+
+    private static function send_file(?array $file): void
+    {
+        $directory = $file ? self::private_directory($file['directory']) : null;
+        if ($directory && preg_match('/^[a-f0-9]{64}$/D', $file['object_key'])) {
+            $path = $directory . DIRECTORY_SEPARATOR . $file['object_key'];
+            $stream = is_file($path) && !is_link($path) ? fopen($path, 'rb') : false;
+            if ($stream) {
+                $stat = fstat($stream);
+                if (($stat['size'] ?? -1) === (int) $file['byte_count']) {
+                    header('Content-Type: application/octet-stream');
+                    header('Content-Disposition: attachment; filename="' . addcslashes($file['filename'], "\"\\\r\n") . '"');
+                    header('Content-Length: ' . (int) $file['byte_count']);
+                    header('X-Content-Type-Options: nosniff');
+                    fpassthru($stream);
+                    fclose($stream);
+                    exit;
+                }
+                fclose($stream);
+            }
+        }
+        wp_die(esc_html__('File unavailable.', 'cm-fido'), '', ['response' => 404]);
+    }
+
+    public static function dispatch(): void
+    {
+        if (!self::enabled()) {
+            wp_die(esc_html__('File areas are unavailable.', 'cm-fido'), '', ['response' => 404]);
+        }
+        if (!is_user_logged_in()) {
+            auth_redirect();
+        }
+        nocache_headers();
+        header('X-Robots-Tag: noindex, nofollow');
+        $caller = CM_FIDO_QWK_State::caller(get_current_user_id());
+        if (!$caller) {
+            wp_die(esc_html__('A caller account is required.', 'cm-fido'), '', ['response' => 403]);
+        }
+        $area_id = absint(self::field($_GET, 'area'));
+        $area = $area_id ? self::area($area_id) : null;
+        $get = absint(self::field($_GET, 'get_file'));
+        if ($get) {
+            self::download($get);
+        }
+        $notice = self::field($_SERVER, 'REQUEST_METHOD') === 'POST' ? self::upload($area, $caller) : '';
+        CM_FIDO_Page_Layout::header();
+        echo '<main class="cm-fido-bbs-home"><div class="cm-fido-bbs-home-inner"><p><a href="'
+            . esc_url(home_url('/cm-fido/')) . '">' . esc_html__('Return to BBS', 'cm-fido') . '</a></p><h1>'
+            . esc_html__('Files', 'cm-fido') . '</h1>';
+        if ($notice !== '' || self::field($_GET, 'submitted') === '1') {
+            echo '<p role="status">' . esc_html($notice ?: __('Upload received for sysop review.', 'cm-fido')) . '</p>';
+        }
+        echo '<ul><li><a href="' . esc_url(self::url()) . '">' . esc_html__('All readable areas', 'cm-fido') . '</a></li>';
+        foreach (self::areas() as $entry) {
+            if ($entry['can_list'] || ($entry['can_upload'] && $caller['verified'])) {
+                echo '<li><a href="' . esc_url(self::url(['area' => (int) $entry['id']])) . '">' . esc_html($entry['name'])
+                    . '</a> ' . esc_html($entry['description']) . '</li>';
+            }
+        }
+        echo '</ul>';
+        if ($area && $area['can_upload'] && $caller['verified']) {
+            self::upload_form($area_id);
+        }
+        if (!$area_id || ($area && $area['can_list'])) {
+            self::catalog($area_id);
+        }
+        self::submissions($caller);
+        echo '</div></main>';
+        CM_FIDO_Page_Layout::footer();
+        exit;
+    }
+
+    private static function upload_form(int $area): void
+    {
+        echo '<h2>' . esc_html__('Upload for review', 'cm-fido') . '</h2><form method="post" enctype="multipart/form-data" action="'
+            . esc_url(self::url(['area' => $area])) . '">';
+        wp_nonce_field('cm_fido_file_upload_' . $area);
+        echo '<p><label>' . esc_html__('File', 'cm-fido') . ' <input type="file" name="caller_file" required></label></p>'
+            . '<p><label>' . esc_html__('Description', 'cm-fido') . ' <textarea name="description" maxlength="4000" required></textarea></label></p>'
+            . '<button type="submit">' . esc_html__('Submit upload', 'cm-fido') . '</button></form>';
+    }
+
+    private static function catalog(int $area): void
+    {
+        global $wpdb;
+        $search = sanitize_text_field(self::field($_GET, 'file_search'));
+        $since = self::field($_GET, 'file_since');
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/D', $since) || !checkdate((int) substr($since, 5, 2), (int) substr($since, 8, 2), (int) $since)) {
+            $since = '';
+        }
+        $since_utc = $since ? get_gmt_from_date($since . ' 00:00:00') : '';
+        $page = max(1, absint(self::field($_GET, 'file_page')));
+        $like = '%' . $wpdb->esc_like($search) . '%';
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT f.*, a.name AS area_name, a.can_download FROM %i f JOIN %i a ON a.id = f.area_id
+            WHERE f.status = 'published' AND a.can_list = 1 AND (%d = 0 OR f.area_id = %d)
+            AND (f.filename LIKE %s OR f.description LIKE %s) AND (%s = '' OR f.reviewed_at >= %s)
+            ORDER BY f.reviewed_at DESC, f.id DESC LIMIT 26 OFFSET %d",
+            self::table('entries'), self::table('areas'), $area, $area, $like, $like, $since_utc, $since_utc, ($page - 1) * 25
+        ), ARRAY_A) ?: [];
+        echo '<form method="get" action="' . esc_url(home_url('/cm-fido/')) . '"><input type="hidden" name="caller_files" value="1">'
+            . '<input type="hidden" name="area" value="' . esc_attr((string) $area) . '"><label>' . esc_html__('Filename or description', 'cm-fido')
+            . ' <input name="file_search" value="' . esc_attr($search) . '"></label> <label>' . esc_html__('New since', 'cm-fido')
+            . ' <input type="date" name="file_since" value="' . esc_attr($since) . '"></label> <button>'
+            . esc_html__('Find files', 'cm-fido') . '</button></form><ul>';
+        foreach (array_slice($rows, 0, 25) as $row) {
+            $date = get_date_from_gmt($row['reviewed_at'], get_option('date_format'));
+            $user_id = 0;
+            if (preg_match('/^wp:(\d+)$/D', $row['caller_key'], $id)) {
+                $user_id = (int) $id[1];
+            } elseif (preg_match('/^packet:(\d+)$/D', $row['caller_key'], $id)) {
+                $identity = CM_FIDO_BPQ_Import::identity_by_id((int) $id[1]);
+                $user_id = (int) ($identity->wordpress_user_id ?? 0);
+            }
+            $owner = $user_id ? get_userdata($user_id) : false;
+            $uploader = $owner ? $owner->display_name : __('BBS caller', 'cm-fido');
+            echo '<li><strong>' . esc_html($row['filename']) . '</strong> · '
+                . esc_html($row['area_name'] . ' · ' . size_format((int) $row['byte_count']) . ' · ' . $date . ' · ' . $uploader)
+                . '<p>' . esc_html($row['description']) . '</p>';
+            if ($row['can_download']) {
+                echo '<a href="' . esc_url(self::url(['get_file' => (int) $row['id']])) . '">' . esc_html__('Download', 'cm-fido') . '</a>';
+            }
+            echo '</li>';
+        }
+        echo '</ul>';
+        if (!$rows) {
+            echo '<p>' . esc_html__('No matching files.', 'cm-fido') . '</p>';
+        }
+        foreach ([$page - 1 => __('Previous', 'cm-fido'), $page + 1 => __('Next', 'cm-fido')] as $target => $label) {
+            if ($target > 0 && ($target < $page || count($rows) > 25)) {
+                echo '<a href="' . esc_url(self::url(['area' => $area, 'file_search' => $search, 'file_since' => $since, 'file_page' => $target]))
+                    . '">' . esc_html($label) . '</a> ';
+            }
+        }
+    }
+
+    private static function submissions(array $caller): void
+    {
+        global $wpdb;
+        $rows = $wpdb->get_results($wpdb->prepare('SELECT filename, status FROM %i WHERE caller_key = %s ORDER BY id DESC LIMIT 25',
+            self::table('entries'), self::caller_key($caller)), ARRAY_A);
+        if (!$rows) {
+            return;
+        }
+        $labels = ['pending' => __('Pending review', 'cm-fido'), 'published' => __('Published', 'cm-fido'), 'rejected' => __('Rejected', 'cm-fido')];
+        echo '<h2>' . esc_html__('Your recent uploads', 'cm-fido') . '</h2><ul>';
+        foreach ($rows as $row) {
+            echo '<li>' . esc_html($row['filename'] . ' · ' . ($labels[$row['status']] ?? $row['status'])) . '</li>';
+        }
+        echo '</ul>';
+    }
+}

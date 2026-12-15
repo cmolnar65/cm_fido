@@ -154,3 +154,12 @@ Callers manage Packet and echomail areas on the **Echomail groups** and **Bullet
 Web callers choose **Prepare QWK**, **Download QWK**, then **Confirm saved download**. Telnet callers open Packet BBS or FidoNet mail and enter `QWK DOWNLOAD` for ZMODEM or `QWK DOWNLOAD YMODEM` for YMODEM. The client must negotiate Telnet binary mode in both directions. Successful protocol completion records receipt automatically. A confirmed download updates the shared echomail read pointers and the Packet bulletin read marks for both linked and terminal-only callers. Previously confirmed Packet QWK downloads are included in the upgrade. An interrupted download leaves the retained packet available to retry. Terminal callers can use `QWK WEB` for browser-based REP uploads.
 
 REP imports report each reply separately. An already imported reply shows its prior outcome. An unconfirmed reply may still be processing or may have been interrupted after it was claimed. Check the destination area, moderation queue, and active requests before intervening. The system keeps that receipt reserved to avoid posting the same reply twice.
+
+
+## Caller file areas
+
+Open **CM-FidoPacket → File Settings** to set the private storage directory and upload limit, configure areas, and review uploads. File areas start disabled. Create an absolute directory writable by the WordPress PHP service account, outside the site document root and without a web-server alias. Uploaded files use private generated storage names. Changing the directory affects future uploads. Keep the previous directory available for existing catalog entries. The site's PHP upload and POST limits also apply.
+
+Use **Add area** to create an area and set listing, download, and upload access independently. Listing and downloading are available to signed-in callers where enabled. Uploading also requires BBS verification. Save each area with its own button. Once enabled, callers open **Files** from the BBS home to browse, search, filter by publication date, or submit an upload in an eligible area.
+
+Under **Pending uploads**, the sysop can download an attachment for review, edit its description, and approve or reject it. Only approved files can be served through the caller download handler. Callers see their own recent submission statuses on the Files page.

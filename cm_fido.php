@@ -54,6 +54,7 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-qwk-state.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-qwk-codec.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-qwk-mail.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-qwk-web.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-files.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-new-mail.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-caller-settings.php';
 
@@ -103,4 +104,5 @@ add_action('plugins_loaded', static function (): void {
     CM_FIDO_Door_Settings::init();
     CM_FIDO_QWK_State::init();
     CM_FIDO_QWK_Web::init();
+    CM_FIDO_Files::init();
 });

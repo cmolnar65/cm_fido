@@ -1586,6 +1586,10 @@ final class CM_FIDO_Messages
         if ($route === 'bbs-home' && isset($_GET['offline_mail'])) {
             CM_FIDO_QWK_Web::dispatch();
         }
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Selects the file catalog. Uploads verify their own nonce.
+        if ($route === 'bbs-home' && isset($_GET['caller_files'])) {
+            CM_FIDO_Files::dispatch();
+        }
         if ($route === 'web-terminal') {
             if (!is_ssl()) {
                 wp_safe_redirect(CM_FIDO_Web_Terminal::url());
@@ -1797,6 +1801,11 @@ final class CM_FIDO_Messages
             . '<span class="cm-fido-bbs-card-icon" aria-hidden="true">✉</span><span class="cm-fido-bbs-card-title">'
             . esc_html__('New Mail', 'cm-fido') . '</span><span class="cm-fido-bbs-card-description">'
             . esc_html__('Read new messages across your bulletin and echomail areas.', 'cm-fido') . '</span></a>';
+        if (CM_FIDO_Files::enabled()) {
+            echo '<a class="cm-fido-bbs-card" href="' . esc_url(CM_FIDO_Files::url()) . '"><span class="cm-fido-bbs-card-title">'
+                . esc_html__('Files', 'cm-fido') . '</span><span class="cm-fido-bbs-card-description">'
+                . esc_html__('Browse and download files from the BBS.', 'cm-fido') . '</span></a>';
+        }
         echo '<a class="cm-fido-bbs-card" href="' . esc_url(CM_FIDO_QWK_Web::url()) . '"><span class="cm-fido-bbs-card-icon" aria-hidden="true">↓</span><span class="cm-fido-bbs-card-title">' . esc_html__('Offline mail (QWK/REP)', 'cm-fido') . '</span><span class="cm-fido-bbs-card-description">' . esc_html__('Download a QWK packet or upload REP replies.', 'cm-fido') . '</span></a>';
     }
 
