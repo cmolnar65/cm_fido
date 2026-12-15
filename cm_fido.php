@@ -40,6 +40,7 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-aprs-message-pages.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-aprs-views.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-aprs-gateway.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-aprs.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-js8-received.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-web-terminal.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-telnet-login-screen.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-terminal-screens.php';

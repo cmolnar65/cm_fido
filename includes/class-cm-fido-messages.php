@@ -229,7 +229,7 @@ final class CM_FIDO_Messages
     /** Load netmail styles only on the plugin's front-end routes. */
     public static function enqueue_assets(): void
     {
-        if (!in_array((string) get_query_var('cm_fido_route'), ['bbs-home', 'packet-home', 'packet-routes', 'packet-nodes', 'packet-node', 'packet-mheard', 'packet-kiss', 'packet-white-pages', 'packet-chat', 'aprs', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true)) {
+        if (!in_array((string) get_query_var('cm_fido_route'), ['bbs-home', 'packet-home', 'packet-js8-received', 'packet-routes', 'packet-nodes', 'packet-node', 'packet-mheard', 'packet-kiss', 'packet-white-pages', 'packet-chat', 'aprs', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true)) {
             return;
         }
         $style_path = CM_FIDO_DIR . 'assets/cm-fido-netmail.css';
@@ -1609,11 +1609,11 @@ final class CM_FIDO_Messages
             CM_FIDO_Page_Layout::footer();
             exit;
         }
-        if (!in_array($route, ['bbs-home', 'packet-home', 'packet-routes', 'packet-nodes', 'packet-node', 'packet-mheard', 'packet-kiss', 'packet-white-pages', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true)) { return; }
-        if (in_array($route, ['packet-routes', 'packet-nodes', 'packet-node', 'packet-mheard', 'packet-kiss', 'packet-white-pages', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true) && !is_user_logged_in()) {
+        if (!in_array($route, ['bbs-home', 'packet-home', 'packet-js8-received', 'packet-routes', 'packet-nodes', 'packet-node', 'packet-mheard', 'packet-kiss', 'packet-white-pages', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true)) { return; }
+        if (in_array($route, ['packet-js8-received', 'packet-routes', 'packet-nodes', 'packet-node', 'packet-mheard', 'packet-kiss', 'packet-white-pages', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true) && !is_user_logged_in()) {
             auth_redirect();
         }
-        if (in_array($route, ['packet-home', 'packet-routes', 'packet-nodes', 'packet-node', 'packet-mheard', 'packet-kiss', 'packet-white-pages'], true) && empty(get_option(CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Settings::defaults())['enable_packet_mail'])) {
+        if (in_array($route, ['packet-home', 'packet-js8-received', 'packet-routes', 'packet-nodes', 'packet-node', 'packet-mheard', 'packet-kiss', 'packet-white-pages'], true) && empty(get_option(CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Settings::defaults())['enable_packet_mail'])) {
             status_header(404);
             nocache_headers();
             CM_FIDO_Page_Layout::header();
@@ -1658,8 +1658,13 @@ final class CM_FIDO_Messages
             }
         }
         nocache_headers();
+        if ($route === 'packet-js8-received') {
+            CM_FIDO_JS8_Received::enqueue();
+        }
         CM_FIDO_Page_Layout::header();
-        if ($route === 'packet-home') {
+        if ($route === 'packet-js8-received') {
+            CM_FIDO_JS8_Received::render();
+        } elseif ($route === 'packet-home') {
             self::render_packet_home();
         } elseif ($route === 'packet-routes') {
             self::render_packet_routes();
@@ -2218,6 +2223,9 @@ final class CM_FIDO_Messages
             echo '<a class="cm-fido-packet-page-card" href="' . esc_url(home_url('/cm-fido/packet/nodes/')) . '"><span class="cm-fido-packet-page-icon" aria-hidden="true">⌘</span><span class="cm-fido-packet-page-title">' . esc_html__('NET/ROM nodes', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('Browse learned nodes and their neighbour routes.', 'cm-fido') . '</span></a>';
             echo '<a class="cm-fido-packet-page-card" href="' . esc_url(home_url('/cm-fido/packet/routes/')) . '"><span class="cm-fido-packet-page-icon" aria-hidden="true">⌁</span><span class="cm-fido-packet-page-title">' . esc_html__('Packet routes', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('View live AX.25 links and NET/ROM route metrics.', 'cm-fido') . '</span></a>';
             echo '<a class="cm-fido-packet-page-card" href="' . esc_url(home_url('/cm-fido/packet/mheard/')) . '"><span class="cm-fido-packet-page-title">' . esc_html__('Display MHeard', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('Look up heard stations by port and date.', 'cm-fido') . '</span></a>';
+            if (CM_FIDO_JS8_Received::ports() !== []) {
+                echo '<a class="cm-fido-packet-page-card" href="' . esc_url(add_query_arg('cm_fido_route', 'packet-js8-received', home_url('/'))) . '"><span class="cm-fido-packet-page-title">' . esc_html__('JS8 Received Map', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('Plot grid squares reported by heard JS8 stations.', 'cm-fido') . '</span></a>';
+            }
             if (CM_FIDO_KISS_Port_Settings::ports() !== []) {
                 echo '<a class="cm-fido-packet-page-card" href="' . esc_url(home_url('/cm-fido/packet/kiss/')) . '"><span class="cm-fido-packet-page-title">' . esc_html__('Radio Ports', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('View radio port status, heard stations, and recent frame headers.', 'cm-fido') . '</span></a>';
             }

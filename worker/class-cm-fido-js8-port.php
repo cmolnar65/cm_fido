@@ -15,7 +15,7 @@ final class CM_FIDO_JS8_Port
     private array $events = [];
     private ?string $lastDecode = null;
 
-    public function __construct(private array $port)
+    public function __construct(private array $port, private array $receivedStations = [])
     {
         $this->generation = bin2hex(random_bytes(12));
     }
@@ -69,7 +69,18 @@ final class CM_FIDO_JS8_Port
     private function receive(string $line, int $now): void
     {
         $message = json_decode($line, true, 16);
-        if (!is_array($message) || ($message['type'] ?? '') !== 'RX.ACTIVITY' || !is_string($message['value'] ?? null)) {
+        if (!is_array($message)) {
+            return;
+        }
+        $spot = CM_FIDO_JS8_Received::spot($message, $now);
+        if ($spot !== null) {
+            unset($this->receivedStations[$spot['call']]);
+            $this->receivedStations[$spot['call']] = $spot;
+            if (count($this->receivedStations) > CM_FIDO_JS8_Received::MAX_STATIONS) {
+                array_shift($this->receivedStations);
+            }
+        }
+        if (($message['type'] ?? '') !== 'RX.ACTIVITY' || !is_string($message['value'] ?? null)) {
             return;
         }
 
@@ -101,6 +112,11 @@ final class CM_FIDO_JS8_Port
             'connection_state' => is_resource($this->socket) ? 'connected' : 'waiting',
             'last_decode' => $this->lastDecode,
         ];
+    }
+
+    public function stations(): array
+    {
+        return $this->receivedStations;
     }
 
     public function monitor(): array

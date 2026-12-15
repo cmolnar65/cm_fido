@@ -1,0 +1,147 @@
+<?php
+declare(strict_types=1);
+
+defined('ABSPATH') || exit;
+
+final class CM_FIDO_JS8_Received
+{
+    public const MAX_STATIONS = 512;
+    private const GRID = '[A-R]{2}[0-9]{2}(?:[A-X]{2}(?:[0-9]{2})?)?';
+    private const CALL = '(?=[A-Z0-9\/]*[0-9])[A-Z0-9]{3,8}(?:\/[A-Z0-9]{1,8}){0,2}';
+
+    public static function ports(): array
+    {
+        return array_filter(CM_FIDO_KISS_Port_Settings::ports(), static fn(array $port): bool =>
+            !empty($port['enabled']) && ($port['driver'] ?? '') === 'js8');
+    }
+
+    public static function path(int $port): string
+    {
+        return CM_FIDO_KISS_Port_Settings::js8StateDirectory() . '/received-port-' . $port . '.json';
+    }
+
+    public static function read(int $port): array
+    {
+        $raw = @file_get_contents(self::path($port), false, null, 0, 262144);
+        $rows = is_string($raw) ? json_decode($raw, true) : null;
+        return is_array($rows) ? array_slice($rows, -self::MAX_STATIONS, null, true) : [];
+    }
+
+    public static function spot(array $message, int $now): ?array
+    {
+        $params = is_array($message['params'] ?? null) ? $message['params'] : [];
+        $type = $message['type'] ?? '';
+        $call = '';
+        $grid = '';
+        $to = '';
+        if ($type === 'RX.DIRECTED' || $type === 'RX.SPOT') {
+            $call = self::field($params, $type === 'RX.SPOT' ? 'CALL' : 'FROM');
+            $to = self::field($params, 'TO');
+            $grid = self::field($params, 'GRID');
+            if ($grid === '' && $type === 'RX.DIRECTED' && self::field($params, 'CMD') === 'GRID') {
+                if (preg_match('/\AGRID\s+(' . self::GRID . ')(?![A-Z0-9])/D',
+                    ltrim(substr(self::field($params, 'TEXT'), strlen($to))), $match)) {
+                    $grid = $match[1];
+                }
+            }
+        } elseif ($type === 'RX.ACTIVITY' && is_string($message['value'] ?? null)) {
+            if (preg_match('/\A(' . self::CALL . '):\s+(@HB)\s+HEARTBEAT\s+(' . self::GRID . ')(?![A-Z0-9])/iD',
+                trim($message['value']), $match)) {
+                [, $call, $to, $grid] = array_map('strtoupper', $match);
+            }
+        }
+        if (!preg_match('/\A' . self::CALL . '\z/D', $call) || !preg_match('/\A' . self::GRID . '\z/D', $grid)) {
+            return null;
+        }
+        if (!preg_match('/\A(?:' . self::CALL . '|@[A-Z0-9]{1,16})\z/D', $to)) {
+            $to = '';
+        }
+        return ['call' => $call, 'to' => $to, 'grid' => $grid, 'time' => $now,
+            'snr' => is_int($params['SNR'] ?? null) ? $params['SNR'] : null];
+    }
+
+    private static function field(array $params, string $key): string
+    {
+        return is_string($params[$key] ?? null) ? strtoupper(trim($params[$key])) : '';
+    }
+
+    public static function center(string $grid): ?array
+    {
+        if (!preg_match('/\A' . self::GRID . '\z/D', $grid)) {
+            return null;
+        }
+        $lon = (ord($grid[0]) - 65) * 20 + (int) $grid[2] * 2 - 180;
+        $lat = (ord($grid[1]) - 65) * 10 + (int) $grid[3] - 90;
+        $width = 2;
+        $height = 1;
+        if (strlen($grid) >= 6) {
+            $width /= 24;
+            $height /= 24;
+            $lon += (ord($grid[4]) - 65) * $width;
+            $lat += (ord($grid[5]) - 65) * $height;
+        }
+        if (strlen($grid) === 8) {
+            $width /= 10;
+            $height /= 10;
+            $lon += (int) $grid[6] * $width;
+            $lat += (int) $grid[7] * $height;
+        }
+        return [$lat + $height / 2, $lon + $width / 2];
+    }
+
+    public static function enqueue(): void
+    {
+        wp_enqueue_style('cm-fido-js8-leaflet', CM_FIDO_URL . 'assets/leaflet/leaflet.css', [], '1.9.4');
+        wp_enqueue_script('cm-fido-js8-leaflet', CM_FIDO_URL . 'assets/leaflet/leaflet.js', [], '1.9.4', true);
+        wp_enqueue_script('cm-fido-js8-received', CM_FIDO_URL . 'assets/cm-fido-js8-received.js',
+            ['cm-fido-js8-leaflet'], CM_FIDO_VERSION, true);
+    }
+
+    public static function render(): void
+    {
+        $stations = [];
+        $cutoff = time() - 86400;
+        foreach (self::ports() as $number => $port) {
+            foreach (self::read((int) $number) as $spot) {
+                if (!is_array($spot) || !is_int($spot['time'] ?? null) || $spot['time'] < $cutoff
+                    || !is_string($spot['call'] ?? null) || !is_string($spot['grid'] ?? null)) {
+                    continue;
+                }
+                $center = self::center($spot['grid']);
+                $call = $spot['call'];
+                if ($center === null || ($stations[$call]['time'] ?? 0) >= $spot['time']) {
+                    continue;
+                }
+                $stations[$call] = $spot + ['center' => $center];
+                $stations[$call]['port'] = (int) $number;
+            }
+        }
+        uasort($stations, static fn(array $a, array $b): int => $b['time'] <=> $a['time']);
+        echo '<main class="cm-fido-packet-home"><div class="cm-fido-packet-content">';
+        echo '<p><a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">'
+            . esc_html__('Return to Packet Station', 'cm-fido') . '</a></p>';
+        echo '<h1>' . esc_html__('JS8 Received Map', 'cm-fido') . '</h1>';
+        echo '<p>' . esc_html__('Latest reported grid per station in the past 24 hours. Markers show grid centers.', 'cm-fido') . '</p>';
+        if ($stations === []) {
+            echo '<p>' . esc_html__('No JS8 stations with a reported grid have been received yet.', 'cm-fido') . '</p></div></main>';
+            return;
+        }
+        echo '<div id="cm-fido-js8-map" style="height: min(60vh, 32rem); min-height: 18rem" aria-label="'
+            . esc_attr__('Map of received JS8 stations', 'cm-fido') . '"></div>';
+        echo '<table id="cm-fido-js8-stations"><thead><tr>';
+        foreach ([__('Callsign', 'cm-fido'), __('Grid', 'cm-fido'), __('Addressed to', 'cm-fido'),
+            __('Port', 'cm-fido'), __('SNR (dB)', 'cm-fido'), __('Received (UTC)', 'cm-fido')] as $label) {
+            echo '<th scope="col">' . esc_html($label) . '</th>';
+        }
+        echo '</tr></thead><tbody>';
+        foreach ($stations as $spot) {
+            echo '<tr data-lat="' . esc_attr((string) $spot['center'][0]) . '" data-lon="' . esc_attr((string) $spot['center'][1]) . '">';
+            foreach ([$spot['call'], $spot['grid'], $spot['to'] ?: '—', $spot['port'], $spot['snr'] ?? '—',
+                gmdate('Y-m-d H:i:s', $spot['time'])] as $value) {
+                echo '<td>' . esc_html((string) $value) . '</td>';
+            }
+            echo '</tr>';
+        }
+        echo '</tbody></table></div></main>';
+    }
+}
