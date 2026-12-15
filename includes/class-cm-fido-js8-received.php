@@ -57,8 +57,13 @@ final class CM_FIDO_JS8_Received
         if (!preg_match('/\A(?:' . self::CALL . '|@[A-Z0-9]{1,16})\z/D', $to)) {
             $to = '';
         }
+        $frequency = $params['FREQ'] ?? null;
+        if (!is_int($frequency) && is_int($params['DIAL'] ?? null) && is_int($params['OFFSET'] ?? null)) {
+            $frequency = $params['DIAL'] + $params['OFFSET'];
+        }
         return ['call' => $call, 'to' => $to, 'grid' => $grid, 'time' => $now,
-            'snr' => is_int($params['SNR'] ?? null) ? $params['SNR'] : null];
+            'snr' => is_int($params['SNR'] ?? null) ? $params['SNR'] : null,
+            'frequency' => is_int($frequency) && $frequency > 0 ? $frequency : null];
     }
 
     private static function field(array $params, string $key): string
@@ -153,9 +158,18 @@ final class CM_FIDO_JS8_Received
         }
         echo '</tr></thead><tbody>';
         foreach ($stations as $spot) {
-            echo '<tr data-lat="' . esc_attr((string) $spot['center'][0]) . '" data-lon="' . esc_attr((string) $spot['center'][1]) . '">';
+            $heard = gmdate('Y-m-d H:i:s', $spot['time']);
+            $frequency = $spot['frequency'] ?? null;
+            $frequencyDisplay = is_int($frequency) && $frequency > 0
+                ? number_format_i18n($frequency / 1000000, 6) . ' MHz' : __('Unavailable', 'cm-fido');
+            /* translators: %s is the UTC receive timestamp. */
+            $lastHeard = sprintf(__('Last Heard: %s UTC', 'cm-fido'), $heard);
+            /* translators: %s is the received frequency in MHz or an unavailable label. */
+            $frequencyLabel = sprintf(__('Frequency: %s', 'cm-fido'), $frequencyDisplay);
+            echo '<tr data-lat="' . esc_attr((string) $spot['center'][0]) . '" data-lon="' . esc_attr((string) $spot['center'][1])
+                . '" data-last-heard="' . esc_attr($lastHeard) . '" data-frequency="' . esc_attr($frequencyLabel) . '">';
             foreach ([$spot['call'], $spot['grid'], $spot['to'] ?: '—', $spot['port'], $spot['snr'] ?? '—',
-                gmdate('Y-m-d H:i:s', $spot['time'])] as $value) {
+                $heard] as $value) {
                 echo '<td>' . esc_html((string) $value) . '</td>';
             }
             echo '</tr>';

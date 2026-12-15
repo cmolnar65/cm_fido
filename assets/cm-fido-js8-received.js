@@ -21,9 +21,16 @@
     }
     for (const row of rows) {
         const position = [Number(row.dataset.lat), Number(row.dataset.lon)];
-        const label = document.createElement('span');
-        label.textContent = row.cells[0].textContent + ' — ' + row.cells[1].textContent;
-        markers.push(L.marker(position).bindPopup(label).addTo(map));
+        const popup = document.createElement('div');
+        const title = document.createElement('strong');
+        title.textContent = row.cells[0].textContent + ' — ' + row.cells[1].textContent;
+        popup.append(title);
+        for (const text of [row.dataset.lastHeard, row.dataset.frequency]) {
+            const detail = document.createElement('div');
+            detail.textContent = text;
+            popup.append(detail);
+        }
+        markers.push(L.marker(position).bindPopup(popup).addTo(map));
     }
     if (markers.length === 0) {
         map.setView([0, 0], 2);
