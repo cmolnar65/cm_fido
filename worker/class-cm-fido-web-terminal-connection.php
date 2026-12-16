@@ -83,7 +83,7 @@ final class CM_FIDO_Web_Terminal_Connection
             }
             $this->nextAuth = $now + 30;
         }
-        if ($now - $this->session->lastInput >= CM_FIDO_TELNET_IDLE_SECONDS
+        if ($this->session->idleExpired($now, CM_FIDO_TELNET_IDLE_SECONDS)
             || ($this->pongDeadline !== 0 && $now >= $this->pongDeadline)) {
             $this->close(1001, 'Connection timed out', $now);
             return;

@@ -66,8 +66,7 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
                 $client['last_write'] = $now;
             }
             $client['session']->tick();
-            if (($now - $client['session']->lastInput >= CM_FIDO_TELNET_IDLE_SECONDS
-                    && !$client['session']->wantsMonitor())
+            if ($client['session']->idleExpired($now, CM_FIDO_TELNET_IDLE_SECONDS)
                 || ($now - $client['last_write'] >= 30 && $client['session']->output !== '')
                 || ($client['session']->closing && $client['session']->output === '')) {
                 $client['session']->end();

@@ -2901,6 +2901,12 @@ final class CM_FIDO_Packet_Terminal_Session
         return $this->textMonitorPorts !== [] && !$this->closing && $this->download === null;
     }
 
+    public function idleExpired(int $now, int $idleSeconds): bool
+    {
+        return $now - $this->lastInput >= $idleSeconds && !$this->wantsMonitor()
+            && !$this->wantsTextMonitor();
+    }
+
     public function monitorPorts(): array
     {
         if ($this->wantsTextMonitor()) {
