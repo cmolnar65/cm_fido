@@ -105,25 +105,44 @@ final class CM_FIDO_JS8_Port
                 array_shift($this->receivedStations);
             }
         }
-        if (($message['type'] ?? '') !== 'RX.ACTIVITY' || !is_string($message['value'] ?? null)) {
+        $type = $message['type'] ?? '';
+        if (!in_array($type, ['RX.ACTIVITY', 'RX.DIRECTED'], true) || !is_string($message['value'] ?? null)) {
             return;
         }
 
-        // Only printable ASCII reaches the terminal, including when callers use an ANSI monitor.
-        $value = trim((string) preg_replace('/[^\x20-\x7e]/', ' ', $message['value']));
+        $value = self::monitorText($message['value'], 300);
         $params = is_array($message['params'] ?? null) ? $message['params'] : [];
+        $from = self::monitorText($params['FROM'] ?? '', 30);
+        $to = self::monitorText($params['TO'] ?? '', 30);
+        if ($from !== '') {
+            // Some API versions include the sender in the value as well as in FROM.
+            $prefix = $from . ':';
+            if (strncasecmp($value, $prefix, strlen($prefix)) === 0) {
+                $value = ltrim(substr($value, strlen($prefix)));
+            }
+            if ($to !== '' && strncasecmp($value . ' ', $to . ' ', strlen($to) + 1) === 0) {
+                $value = ltrim(substr($value, strlen($to)));
+            }
+            $value = $from . ($to !== '' ? ' > ' . $to : '') . ': ' . $value;
+        }
         $details = [];
         foreach (['SNR' => 'SNR', 'DIAL' => 'dial', 'OFFSET' => 'offset', 'SPEED' => 'speed'] as $key => $label) {
             if (is_int($params[$key] ?? null) || is_float($params[$key] ?? null)) {
                 $details[] = $label . '=' . $params[$key];
             }
         }
-        $description = 'RX.ACTIVITY ' . substr($value, 0, 300);
+        $description = $type . ' ' . $value;
         if ($details !== []) {
             $description .= ' [' . implode(' ', $details) . ']';
         }
         $this->lastDecode = gmdate('c', $now);
         $this->record($description, $now);
+    }
+
+    private static function monitorText($value, int $limit): string
+    {
+        // Keep escape sequences and line breaks from controlling the terminal.
+        return is_string($value) ? substr(trim((string) preg_replace('/[^\x20-\x7e]/', ' ', $value)), 0, $limit) : '';
     }
 
     private function record(string $description, int $now): void
