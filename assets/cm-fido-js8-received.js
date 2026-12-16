@@ -50,6 +50,8 @@
     function closeActivity() {
         activityRow?.remove();
         activityToggle?.setAttribute('aria-expanded', 'false');
+        const query = activityToggle?.closest('tr')?.querySelector('.cm-fido-js8-query[open]');
+        if (query) query.open = false;
         activeCall = '';
         activityRow = activityToggle = activityScroll = null;
     }
@@ -89,7 +91,16 @@
     document.addEventListener('click', event => {
         const row = event.target.closest('#cm-fido-js8-stations tr[data-lat]');
         if (row && results.contains(row)) {
-            if (row.querySelector('.cm-fido-js8-activity-toggle').textContent === activeCall) {
+            const query = event.target.closest('.cm-fido-js8-query');
+            const sameStation = row.querySelector('.cm-fido-js8-activity-toggle').textContent === activeCall;
+            if (query) {
+                // Keep form interactions within the selected station.
+                if (event.target.closest('summary') && !query.open && !sameStation) {
+                    openActivity(row);
+                }
+                return;
+            }
+            if (sameStation) {
                 closeActivity();
             } else {
                 openActivity(row);
