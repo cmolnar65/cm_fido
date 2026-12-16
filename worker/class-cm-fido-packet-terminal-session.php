@@ -13,7 +13,7 @@ final class CM_FIDO_Packet_Terminal_Session
 {
     use CM_FIDO_Terminal_Mail_Reader;
 
-    private const NODE_HELP = 'BBS FIDO SETTINGS NEWMAIL CONNECT BYE CLR INFO NODES LINKS PORTS ROUTES USERS MHEARD MHU MON STATS VERSION';
+    private const NODE_HELP = 'BBS FIDO SETTINGS NEWMAIL CONNECT BYE CLR INFO NODES LINKS PORTS ROUTES USERS MHEARD MHU MON JS8 STATS VERSION';
     private const MAIL_HELP = [
         'A - Abort pending output',
         'AREAS - List enabled bulletin areas',
@@ -881,7 +881,7 @@ final class CM_FIDO_Packet_Terminal_Session
         [$word, $argument] = array_pad(preg_split('/ +/', trim($line), 2), 2, '');
         $argument = trim($argument);
         $command = strtoupper($word);
-        if ($this->monitorPaneTop !== 0 && !in_array($command, ['MON', 'CLR'], true)) {
+        if ($this->monitorPaneTop !== 0 && !in_array($command, ['MON', 'CLR', 'JS8'], true)) {
             $this->closeMonitorPane();
             $this->textMonitorPorts = [];
             $this->traceCursors = [];
@@ -1572,6 +1572,18 @@ final class CM_FIDO_Packet_Terminal_Session
                 if (CM_FIDO_Packet_Chat::enabled()) {
                     $this->printLine('CHAT [topic] - Join packet chat');
                 }
+                return;
+            case 'JS8':
+                if ($argument === '' || strcasecmp($argument, 'HELP') === 0) {
+                    $this->printLine('JS8 [port] callsign SNR?|INFO?|GRID?|STATUS?|HEARING?|QUERY CALL callsign?');
+                    return;
+                }
+                if (!preg_match('/\A(?:(\d{1,3}) +)?(\S+) +(.+)\z/D', $argument, $query)) {
+                    $this->printLine('Use JS8 HELP for station query syntax.');
+                    return;
+                }
+                $error = CM_FIDO_JS8_Queries::request($this->userId, $this->packetId, (int) $query[1], $query[2], $query[3]);
+                $this->printLine($error ?? 'JS8 query queued. Watch MON for transmit and receive activity.');
                 return;
             case 'FIDO':
                 if ($this->userId === 0 && $this->packetId === 0) {

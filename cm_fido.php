@@ -42,6 +42,7 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-aprs-views.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-aprs-gateway.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-aprs.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-js8-received.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-js8-queries.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-web-terminal.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-telnet-login-screen.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-terminal-screens.php';
@@ -97,6 +98,7 @@ add_action('plugins_loaded', static function (): void {
     CM_FIDO_Report_History::init();
     CM_FIDO_Housekeeping::init();
     CM_FIDO_Settings::init();
+    add_action('admin_post_cm_fido_js8_query', [CM_FIDO_JS8_Queries::class, 'webSubmit']);
     add_action('init', [CM_FIDO_BBS_URL::class, 'maybeFlushRules'], 99);
     CM_FIDO_Packet_Mail_Settings::init();
     CM_FIDO_NNTP_Settings::init();

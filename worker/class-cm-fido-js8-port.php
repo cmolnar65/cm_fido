@@ -28,6 +28,7 @@ final class CM_FIDO_JS8_Port
     private ?array $job = null;
     private ?array $reply = null;
     private ?array $query = null;
+    private ?array $outboundQuery = null;
     private bool $autoQueries = false;
     private array $heard = [];
     private ?array $lastQueryReply = null;
@@ -92,7 +93,7 @@ final class CM_FIDO_JS8_Port
         $this->activityBuffers = [];
         $this->retryAt = $now + 5;
         $this->job = $this->reply = null;
-        $this->query = $this->lastQueryReply = null;
+        $this->query = $this->lastQueryReply = $this->outboundQuery = null;
         $this->checks = [];
         $this->busy = false;
     }
@@ -260,6 +261,16 @@ final class CM_FIDO_JS8_Port
         }
     }
 
+    public function canQueueStationQuery(): bool
+    {
+        return $this->outboundQuery === null;
+    }
+
+    public function queueStationQuery(array $job): void
+    {
+        $this->outboundQuery = ['kind' => 'station-query'] + $job;
+    }
+
     public function heartbeatTick(int $now, array $saved, bool $manual): void
     {
         $endpointMatches = ($saved['driver'] ?? '') === 'js8' && !empty($saved['enabled'])
@@ -268,6 +279,12 @@ final class CM_FIDO_JS8_Port
         $this->autoQueries = !$this->listenOnly && !empty($saved['js8_auto_query_reply']);
         if (!$this->autoQueries || ($this->query['expires'] ?? 0) < $now) {
             $this->query = null;
+        }
+        if ($this->outboundQuery !== null && ($this->listenOnly || !is_resource($this->socket)
+            || $this->outboundQuery['endpoint'] !== CM_FIDO_RF_Beacon::endpoint($saved)
+            || $this->outboundQuery['expires'] < $now)) {
+            $this->outboundQuery = null;
+            $this->record('TX skipped: caller station query expired or port unavailable', $now);
         }
         $interval = $this->listenOnly ? 0 : max(0, min(1440, (int) ($saved['js8_heartbeat_interval'] ?? 0)));
         if ($interval !== $this->interval) {
@@ -303,7 +320,7 @@ final class CM_FIDO_JS8_Port
         if ($scheduled) {
             $this->nextHeartbeat = $now + $interval * 60;
         }
-        if (!$manual && !$scheduled && $this->reply === null && $this->query === null) {
+        if (!$manual && !$scheduled && $this->reply === null && $this->query === null && $this->outboundQuery === null) {
             return;
         }
         if ($this->busy || $now < $this->nextSend) {
@@ -314,9 +331,11 @@ final class CM_FIDO_JS8_Port
         }
         $this->job = $manual || $scheduled
             ? ['kind' => $manual ? 'manual' : 'scheduled']
-            : ($this->reply !== null ? ['kind' => 'reply'] + $this->reply : $this->query);
+            : ($this->reply !== null ? ['kind' => 'reply'] + $this->reply : ($this->outboundQuery ?? $this->query));
         if ($this->job['kind'] === 'reply') {
             $this->reply = null;
+        } elseif ($this->job['kind'] === 'station-query') {
+            $this->outboundQuery = null;
         } elseif ($this->job['kind'] === 'query') {
             $this->query = null;
         }
@@ -349,6 +368,14 @@ final class CM_FIDO_JS8_Port
         $call = $this->checks['STATION.CALLSIGN']['value'] ?? '';
         $grid = $this->checks['STATION.GRID']['value'] ?? '';
         $isQuery = $job['kind'] === 'query';
+        $callerQuery = $job['kind'] === 'station-query';
+        if ($callerQuery && (!is_string($call) || $call !== $this->localCall
+            || $call !== ($saved['station_query_callsign'] ?? '')
+            || $job['endpoint'] !== CM_FIDO_RF_Beacon::endpoint($saved)
+            || !CM_FIDO_JS8_Queries::authorized($job, $call, $now))) {
+            $this->record('TX skipped: caller station query expired or authorization changed', $now);
+            return;
+        }
         if ($isQuery && (!$this->autoQueries || $job['expires'] < $now || $call !== $this->localCall
             || ($config['AUTO_REPLY'] ?? true) !== false)) {
             $this->record('TX skipped: JS8 query replies disabled, expired, or JS8Call station or auto-reply settings differ', $now);
@@ -357,7 +384,7 @@ final class CM_FIDO_JS8_Port
         if ($this->busy || ($this->checks['RIG.PTT_STATUS']['params']['PTT'] ?? true) !== false
             || ($this->checks['TX.QUEUE_DEPTH']['params']['DEPTH'] ?? -1) !== 0
             || ($this->checks['TX.TEXT']['value'] ?? null) !== ''
-            || ($config['TX_ENABLED'] ?? false) !== true || (!$isQuery && ($config['CAN_HB'] ?? false) !== true)
+            || ($config['TX_ENABLED'] ?? false) !== true || (!$isQuery && !$callerQuery && ($config['CAN_HB'] ?? false) !== true)
             || ($config['HB_TIMER_ACTIVE'] ?? true) !== false || ($config['HBACK'] ?? true) !== false
             || !is_string($call) || !preg_match('~\A[A-Z0-9]+(?:/[A-Z0-9]+){0,2}\z~D', $call)) {
             $this->record('TX skipped: JS8Call busy, TX unavailable, or its heartbeat controls are enabled', $now);
@@ -372,6 +399,10 @@ final class CM_FIDO_JS8_Port
             $label = $value;
             $this->nextReply = $now + 60;
             $this->reply = null;
+        } elseif ($callerQuery) {
+            $type = 'TX.SEND_MESSAGE';
+            $value = $job['destination'] . ' ' . $job['command'];
+            $label = $job['operator'] . ': ' . $value;
         } elseif ($isQuery) {
             $type = 'TX.SEND_MESSAGE';
             $value = $this->queryResponse($job, $now, $saved);
@@ -392,6 +423,13 @@ final class CM_FIDO_JS8_Port
         if ($this->write(self::command($type, $value, ++$this->requestId), $now)) {
             $this->record('TX requested (' . $job['kind'] . ') ' . $label, $now);
             $this->nextSend = $now + 30;
+            if ($callerQuery) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Record the authenticated operator in the worker journal.
+                fwrite(STDOUT, 'JS8 station query queued at modem ' . wp_json_encode([
+                    'port' => $job['port'], 'operator' => $job['operator'], 'user' => $job['user'], 'packet' => $job['packet'],
+                    'destination' => $job['destination'], 'command' => $job['command'],
+                ]) . "\n");
+            }
             if ($isQuery && $job['command'] !== 'AGN?') {
                 $this->lastQueryReply = ['call' => $job['call'], 'value' => $value, 'expires' => $now + 300];
             }

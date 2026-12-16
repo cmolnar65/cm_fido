@@ -241,3 +241,9 @@ Clear an individual input to use its built-in value. To clear the artwork, selec
 On a JS8 port card, **Auto Reply to Queries** is off by default. Disable JS8Call’s **AUTO** setting and set its Auto Reply whitelist to the local callsign before enabling Fido replies. In the supported JS8Call build, some direct queries can still trigger native replies with **AUTO** off. The whitelist prevents JS8Call from answering those remote callers itself. The modem callsign must match the Packet Mail NODECALL without its AX.25 SSID. Keep Listen only checked until the port is ready to transmit. The running worker reads the checkbox on its next settings poll.
 
 Fido answers direct `SNR?`, `INFO?`, `GRID?`, `STATUS?`, `HEARING?`, and `QUERY CALL <call>?` requests. **Station Info** and **Station Status** override the corresponding JS8Call values when set. Leave them blank to use JS8Call’s values. GRID comes from JS8Call. Heard-station answers use the port’s last 30 minutes of receptions. `AGN?` can repeat the last query reply Fido queued to the same caller within five minutes. Watch the port in **MON** for transmit requests and modem events.
+
+### Caller-initiated JS8 station queries
+
+On the **JS8 Received Map**, open **Send Query** beside a station. Choose a port and query, then select **Transmit Query**. **QUERY CALL** also needs the callsign the remote station should look up. The same queries are available through **JS8 HELP** at the terminal Node prompt.
+
+Fido requires a verified BBS account and an approved callsign matching both the configured station callsign and the modem’s callsign. The modem includes that callsign in the directed RF frame. The worker checks the live port and caller again before sending. Other operator callsigns remain disabled pending interoperability tests. This caller action is independent of **Auto Reply to Queries**. Restart the JS8 worker and the relevant terminal worker after upgrading.

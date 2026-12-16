@@ -387,3 +387,9 @@ Use the number shown after `#` in the catalog. Start the corresponding receive c
 ### Custom Node and Files menus
 
 If the sysop configures custom screens, `MENU` displays the current Node or Files menu. In ANSI mode, use arrows and Enter or the displayed numeric shortcuts. In ANSI and native text, enter a configured shortcut letter followed by Enter, or type the original full command. For Files entries that take an argument, selecting an entry shows the command syntax. Use `MENU OFF` in Files to switch to its native text display. When an uploaded ANSI screen needs more space than your terminal reports, the built-in ANSI layout displays the configured entries. See [Terminal Screens settings](Web-Sysop-Guide.md#custom-node-and-files-screens).
+
+## Sending JS8 station queries
+
+From the Node prompt, enter `JS8 KOXXX STATUS?` or select the port explicitly with `JS8 7 KOXXX STATUS?`. Replace `KOXXX` with the remote callsign. `JS8 HELP` lists the queries. Use `MON 7` to see transmit requests and decoded replies on that port.
+
+You must have a verified BBS account and an approved callsign matching the local JS8 callsign on air. The radio port must be enabled, connected, and out of Listen only. **Queued** means the request is waiting for the worker’s authorization and radio checks.

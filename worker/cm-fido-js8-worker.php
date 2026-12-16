@@ -71,15 +71,26 @@ function cm_fido_js8_run(): void
         if ($now >= $nextStatus) {
             global $wpdb;
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current transmit settings across processes before sending.
-            $rows = $wpdb->get_results($wpdb->prepare('SELECT option_name,option_value FROM %i WHERE option_name IN (%s,%s)',
-                $wpdb->options, CM_FIDO_Settings::OPTION_NAME, CM_FIDO_KISS_Port_Settings::OPTION_NAME), ARRAY_A);
+            $rows = $wpdb->get_results($wpdb->prepare('SELECT option_name,option_value FROM %i WHERE option_name IN (%s,%s,%s)',
+                $wpdb->options, CM_FIDO_Settings::OPTION_NAME, CM_FIDO_KISS_Port_Settings::OPTION_NAME,
+                CM_FIDO_Packet_Mail_Settings::OPTION_NAME), ARRAY_A);
             $options = array_column((array) $rows, 'option_value', 'option_name');
             $settings = (array) maybe_unserialize($options[CM_FIDO_Settings::OPTION_NAME] ?? '');
             $saved = !empty($settings['enable_packet_mail'])
                 ? (array) maybe_unserialize($options[CM_FIDO_KISS_Port_Settings::OPTION_NAME] ?? '') : [];
             $manual = CM_FIDO_RF_Beacon::take((int) $now, true);
+            $packet = (array) maybe_unserialize($options[CM_FIDO_Packet_Mail_Settings::OPTION_NAME] ?? '');
+            $stationCall = CM_FIDO_JS8_Queries::stationCall($packet);
+            $query = CM_FIDO_JS8_Queries::take((int) $now, static fn(int $number): bool =>
+                isset($ports[$number]) && $ports[$number]->canQueueStationQuery());
+            if ($query !== null) {
+                $ports[$query['port']]->queueStationQuery($query);
+            }
             foreach ($ports as $number => $port) {
                 $card = $saved[$number] ?? [];
+                if ($card !== []) {
+                    $card['station_query_callsign'] = $stationCall;
+                }
                 $requested = ($manual['port'] ?? null) === (int) $number && $card !== []
                     && $manual['endpoint'] === CM_FIDO_RF_Beacon::endpoint($card);
                 $port->heartbeatTick((int) $now, $card, $requested);

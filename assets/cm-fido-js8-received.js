@@ -129,7 +129,7 @@
             if (response.ok && !response.redirected) {
                 const page = new DOMParser().parseFromString(await response.text(), 'text/html');
                 const next = page.getElementById(results.id);
-                if (next && next.innerHTML !== savedResults) {
+                if (next && next.innerHTML !== savedResults && !results.querySelector('.cm-fido-js8-query[open]')) {
                     const previousCall = activeCall;
                     const previousScroll = activityScroll?.scrollTop || 0;
                     const focused = activityScroll === document.activeElement;

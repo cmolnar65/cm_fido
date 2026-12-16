@@ -164,6 +164,14 @@ final class CM_FIDO_JS8_Received
             . esc_html__('Return to Packet Station', 'cm-fido') . '</a></p>';
         echo '<h1>' . esc_html__('JS8 Received Map', 'cm-fido') . '</h1>';
         echo '<p>' . esc_html__('Markers show each station’s latest grid center from the past 24 hours. Select a callsign in the table for recent activity.', 'cm-fido') . '</p>';
+        $user = get_current_user_id();
+        $notice = $user > 0 ? get_transient('cm_fido_js8_query_notice_' . $user) : false;
+        if (is_string($notice)) {
+            delete_transient('cm_fido_js8_query_notice_' . $user);
+            echo '<p role="status">' . esc_html($notice) . '</p>';
+        }
+        $operator = CM_FIDO_JS8_Queries::operator($user, 0);
+        $queryPorts = $operator !== '' && $operator === CM_FIDO_JS8_Queries::station() ? CM_FIDO_JS8_Queries::ports() : [];
         $settings = (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
         $locator = strtoupper(trim((string) ($settings['locator'] ?? '')));
         $local = self::center($locator);
@@ -191,6 +199,9 @@ final class CM_FIDO_JS8_Received
         foreach ([__('Callsign', 'cm-fido'), __('Grid', 'cm-fido'), __('Addressed to', 'cm-fido'),
             __('Port', 'cm-fido'), __('Local SNR (dB)', 'cm-fido'), __('Received (UTC)', 'cm-fido')] as $label) {
             echo '<th scope="col">' . esc_html($label) . '</th>';
+        }
+        if ($queryPorts !== []) {
+            echo '<th scope="col">' . esc_html__('Station query', 'cm-fido') . '</th>';
         }
         echo '</tr></thead><tbody>';
         foreach ($stations as $spot) {
@@ -229,8 +240,38 @@ final class CM_FIDO_JS8_Received
                 $heard] as $value) {
                 echo '<td>' . esc_html((string) $value) . '</td>';
             }
+            if ($queryPorts !== []) {
+                self::renderQueryForm($spot['call'], $spot['port'], $operator, $queryPorts);
+            }
             echo '</tr>';
         }
         echo '</tbody></table></div></div></main>';
+    }
+    private static function renderQueryForm(string $call, int $heardPort, string $operator, array $ports): void
+    {
+        if ($call === $operator) {
+            echo '<td></td>';
+            return;
+        }
+        $preferredPort = isset($ports[$heardPort]) ? $heardPort : (int) array_key_first($ports);
+        echo '<td><details class="cm-fido-js8-query"><summary>' . esc_html__('Send Query', 'cm-fido') . '</summary>';
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
+            . '<input type="hidden" name="action" value="cm_fido_js8_query">'
+            . '<input type="hidden" name="destination" value="' . esc_attr($call) . '">';
+        wp_nonce_field('cm_fido_js8_query', '_wpnonce', false);
+        /* translators: %s is the operator callsign sent on air. */
+        echo '<p>' . esc_html(sprintf(__('Transmit as %s', 'cm-fido'), $operator)) . '</p>';
+        echo '<p><label>' . esc_html__('Port', 'cm-fido') . ' <select name="port">';
+        foreach (array_keys($ports) as $port) {
+            echo '<option value="' . esc_attr((string) $port) . '"' . selected($port, $preferredPort, false) . '>'
+                . esc_html((string) $port) . '</option>';
+        }
+        echo '</select></label></p><p><label>' . esc_html__('Query', 'cm-fido') . ' <select name="command">';
+        foreach (CM_FIDO_JS8_Queries::COMMANDS as $command) {
+            echo '<option>' . esc_html($command) . '</option>';
+        }
+        echo '</select></label></p><p><label>' . esc_html__('Callsign for QUERY CALL', 'cm-fido')
+            . ' <input name="heard_call" type="text" maxlength="26" autocomplete="off"></label></p>';
+        echo '<button type="submit">' . esc_html__('Transmit Query', 'cm-fido') . '</button></form></details></td>';
     }
 }
