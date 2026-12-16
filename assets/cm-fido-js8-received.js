@@ -19,9 +19,74 @@
             .addTo(map);
         markers.push(station);
     }
+    let activeCall = '';
+    let activityRow = null;
+    let activityToggle = null;
+    let activityScroll = null;
+    let savedResults = results.innerHTML;
+
+    function closeActivity() {
+        activityRow?.remove();
+        activityToggle?.setAttribute('aria-expanded', 'false');
+        activeCall = '';
+        activityRow = activityToggle = activityScroll = null;
+    }
+
+    function openActivity(row) {
+        closeActivity();
+        activityToggle = row.querySelector('.cm-fido-js8-activity-toggle');
+        activeCall = activityToggle.textContent;
+        activityToggle.setAttribute('aria-expanded', 'true');
+
+        activityRow = document.createElement('tr');
+        const cell = document.createElement('td');
+        cell.colSpan = row.cells.length;
+        activityScroll = document.createElement('div');
+        activityScroll.tabIndex = 0;
+        activityScroll.setAttribute('aria-label', activeCall);
+        activityScroll.style.maxHeight = '16rem';
+        activityScroll.style.overflow = 'auto';
+        activityScroll.style.overscrollBehavior = 'contain';
+        const reports = JSON.parse(row.dataset.activity || '[]');
+        if (reports.length) {
+            const list = document.createElement('ol');
+            for (const [time, text] of reports) {
+                const item = document.createElement('li');
+                item.textContent = time + ' — ' + text;
+                list.append(item);
+            }
+            activityScroll.append(list);
+        } else {
+            activityScroll.textContent = container.dataset.activityEmpty;
+        }
+        cell.append(activityScroll);
+        activityRow.append(cell);
+        row.after(activityRow);
+    }
+
+    document.addEventListener('click', event => {
+        const row = event.target.closest('#cm-fido-js8-stations tr[data-lat]');
+        if (row && results.contains(row)) {
+            if (row.querySelector('.cm-fido-js8-activity-toggle').textContent === activeCall) {
+                closeActivity();
+            } else {
+                openActivity(row);
+            }
+        } else if (activityRow && !activityRow.contains(event.target)) {
+            closeActivity();
+        }
+    });
+    results.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && activityRow) {
+            const toggle = activityToggle;
+            closeActivity();
+            toggle.focus();
+        }
+    });
+
     function updateStations() {
         const heard = new Set();
-        for (const row of results.querySelectorAll('tbody tr')) {
+        for (const row of results.querySelectorAll('tbody tr[data-lat]')) {
             const position = [Number(row.dataset.lat), Number(row.dataset.lon)];
             const popup = document.createElement('div');
             const title = document.createElement('strong');
@@ -64,9 +129,21 @@
             if (response.ok && !response.redirected) {
                 const page = new DOMParser().parseFromString(await response.text(), 'text/html');
                 const next = page.getElementById(results.id);
-                if (next && next.innerHTML !== results.innerHTML) {
+                if (next && next.innerHTML !== savedResults) {
+                    const previousCall = activeCall;
+                    const previousScroll = activityScroll?.scrollTop || 0;
+                    const focused = activityScroll === document.activeElement;
+                    closeActivity();
+                    savedResults = next.innerHTML;
                     results.replaceChildren(...next.childNodes);
                     updateStations();
+                    const row = Array.from(results.querySelectorAll('tbody tr[data-lat]'))
+                        .find(candidate => candidate.cells[0].textContent === previousCall);
+                    if (row) {
+                        openActivity(row);
+                        if (focused) activityScroll.focus({ preventScroll: true });
+                        activityScroll.scrollTop = previousScroll;
+                    }
                 }
             }
         } catch {

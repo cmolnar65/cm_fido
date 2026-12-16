@@ -36,7 +36,7 @@ final class CM_FIDO_JS8_Port
     private bool $busy = false;
     private bool $listenOnly = true;
 
-    public function __construct(private array $port, private array $receivedStations = [])
+    public function __construct(private array $port, private array $receivedStations = [], private array $activityHistory = [])
     {
         $this->generation = bin2hex(random_bytes(12));
         $this->listenOnly = (bool) ($port['listen_only'] ?? true);
@@ -139,7 +139,14 @@ final class CM_FIDO_JS8_Port
         }
         $this->lastDecode = gmdate('c', $now);
         $this->record($description, $now);
+        if ($type === 'RX.DIRECTED' && $from !== '') {
+            $this->rememberActivity($from, $description, $now);
+        }
         if ($type === 'RX.ACTIVITY') {
+            if (((is_int($params['BITS'] ?? null) && ($params['BITS'] & 3) === 3) || ($spot !== null && $spot['to'] === '@HB'))
+                && preg_match('~\A([A-Z0-9]+(?:/[A-Z0-9]+){0,2}):~i', $value, $match)) {
+                $this->rememberActivity($match[1], $description, $now);
+            }
             $this->assembleActivity($message['value'], $params, $now);
         }
     }
@@ -175,7 +182,7 @@ final class CM_FIDO_JS8_Port
             if (count($this->activityBuffers) >= 32) {
                 array_shift($this->activityBuffers);
             }
-            $this->activityBuffers[$key] = ['text' => $frame, 'last' => $now];
+            $this->activityBuffers[$key] = ['text' => $frame, 'last' => $now, 'call' => $match[1]];
             return;
         }
 
@@ -203,7 +210,9 @@ final class CM_FIDO_JS8_Port
         }
         if ($last) {
             unset($this->activityBuffers[$key]);
-            $this->record('RX.ASSEMBLED ' . self::monitorText($buffer['text'], 2048), $now);
+            $description = 'RX.ASSEMBLED ' . self::monitorText($buffer['text'], 2048);
+            $this->record($description, $now);
+            $this->rememberActivity($buffer['call'], $description, $now);
             return;
         }
         $buffer['last'] = $now;
@@ -377,6 +386,25 @@ final class CM_FIDO_JS8_Port
             'connection_state' => is_resource($this->socket) ? 'connected' : 'waiting',
             'last_decode' => $this->lastDecode,
         ];
+    }
+
+    private function rememberActivity(string $call, string $text, int $now): void
+    {
+        $call = strtoupper($call);
+        if (!preg_match('~\A[A-Z0-9]{1,8}(?:/[A-Z0-9]{1,8}){0,2}\z~D', $call)) {
+            return;
+        }
+        $this->activityHistory[] = ['call' => $call, 'time' => $now, 'text' => substr($text, 0, 600)];
+        if (count($this->activityHistory) > CM_FIDO_JS8_Received::MAX_ACTIVITY) {
+            array_shift($this->activityHistory);
+        }
+    }
+
+    public function activity(int $cutoff): array
+    {
+        $this->activityHistory = array_values(array_filter($this->activityHistory,
+            static fn(array $row): bool => $row['time'] >= $cutoff));
+        return $this->activityHistory;
     }
 
     public function stations(): array

@@ -128,6 +128,11 @@ final class CM_FIDO_KISS_Port_Settings
             if ($interval === null) {
                 return new WP_Error('bad_js8_interval', __('Enter 0 to 1440 minutes for JS8 heartbeats.', 'cm-fido'));
             }
+            $hours = self::integer($input['js8_history_hours'] ?? '24', 1, 168);
+            if ($hours === null) {
+                return new WP_Error('bad_js8_history', __('Enter 1 to 168 hours for JS8 activity retention.', 'cm-fido'));
+            }
+            $port['js8_history_hours'] = $hours;
             $port['js8_heartbeat_interval'] = $interval;
             $port['js8_auto_reply'] = self::text($input, 'js8_auto_reply') === '1';
             $listenOnly = self::text($input, 'js8_listen_only') !== '0';
@@ -396,6 +401,9 @@ final class CM_FIDO_KISS_Port_Settings
                     <p><label><?php esc_html_e('JS8Call TCP API port', 'cm-fido'); ?> <input type="number" min="1" max="65535" name="kiss_port[js8_tcpport]" value="<?php echo esc_attr((string) ($driver === 'js8' ? $port['tcpport'] : 2242)); ?>"></label></p>
                     <input type="hidden" name="kiss_port[js8_listen_only]" value="0">
                     <p><label><input type="checkbox" name="kiss_port[js8_listen_only]" value="1" <?php checked($driver !== 'js8' || !isset($port['listen_only']) || !empty($port['listen_only'])); ?>> <?php esc_html_e('Listen only', 'cm-fido'); ?></label></p>
+                    <p><label><?php esc_html_e('Received activity retention (hours)', 'cm-fido'); ?>
+                        <input type="number" min="1" max="168" name="kiss_port[js8_history_hours]" value="<?php echo esc_attr((string) ($port['js8_history_hours'] ?? 24)); ?>"></label>
+                        <span class="description"><?php esc_html_e('Default 24 hours. Up to 2,048 messages are kept per port.', 'cm-fido'); ?></span></p>
                     <p><label><?php esc_html_e('Send Heartbeat Every (minutes, 0 for off)', 'cm-fido'); ?>
                         <input type="number" min="0" max="1440" name="kiss_port[js8_heartbeat_interval]" value="<?php echo esc_attr((string) ($port['js8_heartbeat_interval'] ?? 0)); ?>"></label></p>
                     <p><label><input type="checkbox" name="kiss_port[js8_auto_reply]" value="1" <?php checked(!empty($port['js8_auto_reply'])); ?>> <?php esc_html_e('Auto Respond to Heartbeats', 'cm-fido'); ?></label></p>

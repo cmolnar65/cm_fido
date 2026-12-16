@@ -44,10 +44,12 @@ function cm_fido_js8_run(): void
 
     $ports = [];
     $published = [];
+    $publishedActivity = [];
     $system = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
     foreach (CM_FIDO_KISS_Port_Settings::ports() as $number => $port) {
         if (!empty($system['enable_packet_mail']) && !empty($port['enabled']) && ($port['driver'] ?? '') === 'js8') {
-            $ports[$number] = new CM_FIDO_JS8_Port($port, CM_FIDO_JS8_Received::read((int) $number));
+            $ports[$number] = new CM_FIDO_JS8_Port($port, CM_FIDO_JS8_Received::read((int) $number),
+                CM_FIDO_JS8_Received::readActivity((int) $number));
         }
     }
     $stop = false;
@@ -78,6 +80,11 @@ function cm_fido_js8_run(): void
                 $requested = ($manual['port'] ?? null) === (int) $number && $card !== []
                     && $manual['endpoint'] === CM_FIDO_RF_Beacon::endpoint($card);
                 $port->heartbeatTick((int) $now, $card, $requested);
+                $activity = $port->activity(CM_FIDO_JS8_Received::activityCutoff($card, (int) $now));
+                if (!array_key_exists($number, $publishedActivity) || $activity !== $publishedActivity[$number]) {
+                    cm_fido_js8_publish(CM_FIDO_JS8_Received::activityPath((int) $number), $activity);
+                    $publishedActivity[$number] = $activity;
+                }
                 $stations = $port->stations();
                 if ($stations !== ($published[$number] ?? [])) {
                     cm_fido_js8_publish(CM_FIDO_JS8_Received::path((int) $number), $stations);

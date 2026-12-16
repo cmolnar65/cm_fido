@@ -6,6 +6,7 @@ defined('ABSPATH') || exit;
 final class CM_FIDO_JS8_Received
 {
     public const MAX_STATIONS = 512;
+    public const MAX_ACTIVITY = 2048;
     private const GRID = '[A-R]{2}[0-9]{2}(?:[A-X]{2}(?:[0-9]{2})?)?';
     private const CALL = '(?=[A-Z0-9\/]*[0-9])[A-Z0-9]{3,8}(?:\/[A-Z0-9]{1,8}){0,2}';
 
@@ -25,6 +26,28 @@ final class CM_FIDO_JS8_Received
         $raw = @file_get_contents(self::path($port), false, null, 0, 262144);
         $rows = is_string($raw) ? json_decode($raw, true) : null;
         return is_array($rows) ? array_slice($rows, -self::MAX_STATIONS, null, true) : [];
+    }
+
+    public static function activityPath(int $port): string
+    {
+        return CM_FIDO_KISS_Port_Settings::js8StateDirectory() . '/activity-port-' . $port . '.json';
+    }
+
+    public static function activityCutoff(array $port, int $now): int
+    {
+        return $now - max(1, min(168, (int) ($port['js8_history_hours'] ?? 24))) * 3600;
+    }
+
+    public static function readActivity(int $port): array
+    {
+        $raw = @file_get_contents(self::activityPath($port), false, null, 0, 3145728);
+        $rows = is_string($raw) ? json_decode($raw, true) : null;
+        if (!is_array($rows)) {
+            return [];
+        }
+        return array_values(array_filter(array_slice($rows, -self::MAX_ACTIVITY), static fn($row): bool =>
+            is_array($row) && is_string($row['call'] ?? null) && is_int($row['time'] ?? null)
+            && is_string($row['text'] ?? null)));
     }
 
     public static function spot(array $message, int $now): ?array
@@ -106,10 +129,17 @@ final class CM_FIDO_JS8_Received
     public static function render(): void
     {
         $stations = [];
-        $cutoff = time() - 86400;
+        $activity = [];
+        $now = time();
         foreach (self::ports() as $number => $port) {
+            $cutoff = self::activityCutoff($port, $now);
+            foreach (self::readActivity((int) $number) as $row) {
+                if ($row['time'] >= $cutoff) {
+                    $activity[$row['call']][] = $row;
+                }
+            }
             foreach (self::read((int) $number) as $spot) {
-                if (!is_array($spot) || !is_int($spot['time'] ?? null) || $spot['time'] < $cutoff
+                if (!is_array($spot) || !is_int($spot['time'] ?? null) || $spot['time'] < $now - 86400
                     || !is_string($spot['call'] ?? null) || !is_string($spot['grid'] ?? null)) {
                     continue;
                 }
@@ -127,7 +157,7 @@ final class CM_FIDO_JS8_Received
         echo '<p><a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">'
             . esc_html__('Return to Packet Station', 'cm-fido') . '</a></p>';
         echo '<h1>' . esc_html__('JS8 Received Map', 'cm-fido') . '</h1>';
-        echo '<p>' . esc_html__('Latest reported grid per station in the past 24 hours. Markers show grid centers.', 'cm-fido') . '</p>';
+        echo '<p>' . esc_html__('Markers show each station’s latest grid center from the past 24 hours. Select a callsign in the table for recent activity.', 'cm-fido') . '</p>';
         $settings = (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
         $locator = strtoupper(trim((string) ($settings['locator'] ?? '')));
         $local = self::center($locator);
@@ -138,7 +168,7 @@ final class CM_FIDO_JS8_Received
                 $local = [$latitude, $longitude];
             }
         }
-        echo '<div id="cm-fido-js8-map" style="height: min(60vh, 32rem); min-height: 18rem" aria-label="'
+        echo '<div id="cm-fido-js8-map" data-activity-empty="' . esc_attr__('No recent activity recorded for this station.', 'cm-fido') . '" style="height: min(60vh, 32rem); min-height: 18rem" aria-label="'
             . esc_attr__('Map of received JS8 stations', 'cm-fido') . '"';
         if ($local !== null) {
             $call = trim((string) ($settings['nodecall'] ?? ''));
@@ -170,10 +200,16 @@ final class CM_FIDO_JS8_Received
             $snrDisplay = is_int($snr) ? number_format_i18n($snr) . ' dB' : __('Unavailable', 'cm-fido');
             /* translators: %s is the signal-to-noise ratio in dB or an unavailable label. */
             $snrLabel = sprintf(__('SNR: %s', 'cm-fido'), $snrDisplay);
+            $recent = $activity[$spot['call']] ?? [];
+            usort($recent, static fn(array $a, array $b): int => $b['time'] <=> $a['time']);
+            $history = array_map(static fn(array $row): array =>
+                [gmdate('Y-m-d H:i:s', $row['time']) . ' UTC', $row['text']], array_slice($recent, 0, 100));
             echo '<tr data-lat="' . esc_attr((string) $spot['center'][0]) . '" data-lon="' . esc_attr((string) $spot['center'][1])
                 . '" data-last-heard="' . esc_attr($lastHeard) . '" data-frequency="' . esc_attr($frequencyLabel)
-                . '" data-snr="' . esc_attr($snrLabel) . '">';
-            foreach ([$spot['call'], $spot['grid'], $spot['to'] ?: '—', $spot['port'], $spot['snr'] ?? '—',
+                . '" data-snr="' . esc_attr($snrLabel) . '" data-activity="' . esc_attr((string) wp_json_encode($history)) . '">';
+            echo '<td><button type="button" class="cm-fido-js8-activity-toggle" aria-expanded="false">'
+                . esc_html($spot['call']) . '</button></td>';
+            foreach ([$spot['grid'], $spot['to'] ?: '—', $spot['port'], $spot['snr'] ?? '—',
                 $heard] as $value) {
                 echo '<td>' . esc_html((string) $value) . '</td>';
             }
