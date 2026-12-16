@@ -21,6 +21,7 @@ final class CM_FIDO_JS8_Port
     private string $generation;
     private int $sequence = 0;
     private array $events = [];
+    private array $activityBuffers = [];
     private ?string $lastDecode = null;
     private array $checks = [];
     private array $preflightIds = [];
@@ -84,6 +85,7 @@ final class CM_FIDO_JS8_Port
         fclose($this->socket); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the TCP stream.
         $this->socket = null;
         $this->buffer = '';
+        $this->activityBuffers = [];
         $this->retryAt = $now + 5;
         $this->job = $this->reply = null;
         $this->checks = [];
@@ -137,12 +139,75 @@ final class CM_FIDO_JS8_Port
         }
         $this->lastDecode = gmdate('c', $now);
         $this->record($description, $now);
+        if ($type === 'RX.ACTIVITY') {
+            $this->assembleActivity($message['value'], $params, $now);
+        }
     }
 
     private static function monitorText($value, int $limit): string
     {
         // Keep escape sequences and line breaks from controlling the terminal.
         return is_string($value) ? substr(trim((string) preg_replace('/[^\x20-\x7e]/', ' ', $value)), 0, $limit) : '';
+    }
+
+    private function assembleActivity(string $frame, array $params, int $now): void
+    {
+        $bits = $params['BITS'] ?? null;
+        $dial = $params['DIAL'] ?? null;
+        $offset = $params['OFFSET'] ?? null;
+        $speed = $params['SPEED'] ?? null;
+        if (!is_int($bits) || !is_int($dial) || !is_int($offset) || !is_int($speed)) {
+            return;
+        }
+
+        $this->activityBuffers = array_filter($this->activityBuffers,
+            static fn(array $buffer): bool => $buffer['last'] >= $now - 60);
+        $channel = $dial . ':' . $speed . ':';
+        $key = $channel . $offset;
+        // Varicode::JS8CallFirst and Varicode::JS8CallLast.
+        $first = ($bits & 1) !== 0;
+        $last = ($bits & 2) !== 0;
+        if ($first) {
+            unset($this->activityBuffers[$key]);
+            if ($last || !preg_match('~\A\s*((?=[A-Z0-9/]*[0-9])[A-Z0-9]{1,8}(?:/[A-Z0-9]{1,8}){0,2}):~i', $frame, $match)) {
+                return;
+            }
+            if (count($this->activityBuffers) >= 32) {
+                array_shift($this->activityBuffers);
+            }
+            $this->activityBuffers[$key] = ['text' => $frame, 'last' => $now];
+            return;
+        }
+
+        if (!isset($this->activityBuffers[$key])) {
+            // Follow small offset drift only when there is one unambiguous nearby buffer.
+            $nearby = [];
+            for ($delta = -2; $delta <= 2; ++$delta) {
+                $candidate = $channel . ($offset + $delta);
+                if (isset($this->activityBuffers[$candidate])) {
+                    $nearby[] = $candidate;
+                }
+            }
+            if (count($nearby) === 1) {
+                $key = $nearby[0];
+            }
+        }
+        $buffer = $this->activityBuffers[$key] ?? null;
+        if ($buffer === null) {
+            return;
+        }
+        $buffer['text'] .= $frame;
+        if (strlen($buffer['text']) > 2048) {
+            unset($this->activityBuffers[$key]);
+            return;
+        }
+        if ($last) {
+            unset($this->activityBuffers[$key]);
+            $this->record('RX.ASSEMBLED ' . self::monitorText($buffer['text'], 2048), $now);
+            return;
+        }
+        $buffer['last'] = $now;
+        $this->activityBuffers[$key] = $buffer;
     }
 
     private function record(string $description, int $now): void
