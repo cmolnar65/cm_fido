@@ -135,6 +135,10 @@ final class CM_FIDO_KISS_Port_Settings
             $port['js8_history_hours'] = $hours;
             $port['js8_heartbeat_interval'] = $interval;
             $port['js8_auto_reply'] = self::text($input, 'js8_auto_reply') === '1';
+            $port['js8_auto_query_reply'] = !empty($input['js8_auto_query_reply']);
+            foreach (['js8_station_info', 'js8_station_status'] as $field) {
+                $port[$field] = is_string($input[$field] ?? null) ? substr(sanitize_text_field($input[$field]), 0, 120) : '';
+            }
             $listenOnly = self::text($input, 'js8_listen_only') !== '0';
             $input = array_intersect_key($input, array_flip(['enabled', 'host', 'id', 'portnum', 'js8_tcpport']));
             $input['tcpport'] = $input['js8_tcpport'] ?? '2242';
@@ -407,6 +411,13 @@ final class CM_FIDO_KISS_Port_Settings
                     <p><label><?php esc_html_e('Send Heartbeat Every (minutes, 0 for off)', 'cm-fido'); ?>
                         <input type="number" min="0" max="1440" name="kiss_port[js8_heartbeat_interval]" value="<?php echo esc_attr((string) ($port['js8_heartbeat_interval'] ?? 0)); ?>"></label></p>
                     <p><label><input type="checkbox" name="kiss_port[js8_auto_reply]" value="1" <?php checked(!empty($port['js8_auto_reply'])); ?>> <?php esc_html_e('Auto Respond to Heartbeats', 'cm-fido'); ?></label></p>
+                    <p><label><input type="checkbox" name="kiss_port[js8_auto_query_reply]" value="1" <?php checked(!empty($port['js8_auto_query_reply'])); ?>> <?php esc_html_e('Auto Reply to Queries', 'cm-fido'); ?></label></p>
+                    <p><label><?php esc_html_e('Station Info', 'cm-fido'); ?>
+                        <input type="text" class="regular-text" maxlength="120" name="kiss_port[js8_station_info]" value="<?php echo esc_attr($port['js8_station_info'] ?? ''); ?>"></label></p>
+                    <p><label><?php esc_html_e('Station Status', 'cm-fido'); ?>
+                        <input type="text" class="regular-text" maxlength="120" name="kiss_port[js8_station_status]" value="<?php echo esc_attr($port['js8_station_status'] ?? ''); ?>"></label></p>
+                    <p class="description"><?php esc_html_e('Optional text for public INFO? and STATUS? replies. Blank fields use the corresponding JS8Call setting.', 'cm-fido'); ?></p>
+                    <p class="description"><?php esc_html_e('Reply only to station queries addressed to this station. Disable JS8Call AUTO and restrict its Auto Reply whitelist to your own callsign to prevent native replies. Listen only blocks all Fido transmissions.', 'cm-fido'); ?></p>
                     <p class="description"><?php esc_html_e('Listen only blocks heartbeat sends and replies. Disable the JS8Call heartbeat timer and heartbeat acknowledgments before letting Fido transmit. Use MON with this logical port number to see received activity and outbound events.', 'cm-fido'); ?></p>
                 </div>
                 <div class="cm-fido-vara-settings">

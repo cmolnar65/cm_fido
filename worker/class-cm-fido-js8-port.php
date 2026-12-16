@@ -27,6 +27,10 @@ final class CM_FIDO_JS8_Port
     private array $preflightIds = [];
     private ?array $job = null;
     private ?array $reply = null;
+    private ?array $query = null;
+    private bool $autoQueries = false;
+    private array $heard = [];
+    private ?array $lastQueryReply = null;
     private int $requestId = 0;
     private int $deadline = 0;
     private int $interval = 0;
@@ -88,6 +92,7 @@ final class CM_FIDO_JS8_Port
         $this->activityBuffers = [];
         $this->retryAt = $now + 5;
         $this->job = $this->reply = null;
+        $this->query = $this->lastQueryReply = null;
         $this->checks = [];
         $this->busy = false;
     }
@@ -236,10 +241,12 @@ final class CM_FIDO_JS8_Port
             $this->record($this->busy ? 'TX PTT on' : 'TX PTT off', $now);
         } elseif ($type === 'TX.START' || $type === 'TX.END') {
             $this->record($type, $now);
-        } elseif ($this->job !== null && in_array($type, self::PREFLIGHT, true)
-            && isset($this->preflightIds[$type])
+        } elseif ($this->job !== null && isset($this->preflightIds[$type])
             && (string) ($params['_ID'] ?? -1) === (string) $this->preflightIds[$type]) {
             $this->checks[$type] = $message;
+        }
+        if ($type === 'RX.DIRECTED' || $type === 'RX.ACTIVITY') {
+            $this->receiveQuery($message, $params, $now);
         }
         if ($this->listenOnly || $type !== 'RX.DIRECTED' || $now < $this->nextReply || $this->reply !== null
             || ($params['TO'] ?? '') !== '@HB' || (!is_string($params['CMD'] ?? null) || !in_array(trim($params['CMD']), ['HB', 'HEARTBEAT'], true))) {
@@ -258,6 +265,10 @@ final class CM_FIDO_JS8_Port
         $endpointMatches = ($saved['driver'] ?? '') === 'js8' && !empty($saved['enabled'])
             && $saved['host'] === $this->port['host'] && $saved['tcpport'] === $this->port['tcpport'];
         $this->listenOnly = !$endpointMatches || (bool) ($saved['listen_only'] ?? true);
+        $this->autoQueries = !$this->listenOnly && !empty($saved['js8_auto_query_reply']);
+        if (!$this->autoQueries || ($this->query['expires'] ?? 0) < $now) {
+            $this->query = null;
+        }
         $interval = $this->listenOnly ? 0 : max(0, min(1440, (int) ($saved['js8_heartbeat_interval'] ?? 0)));
         if ($interval !== $this->interval) {
             $this->interval = $interval;
@@ -276,12 +287,12 @@ final class CM_FIDO_JS8_Port
 
         if ($this->job !== null) {
             if ($manual) {
-                $this->record('TX skipped: another heartbeat request is being checked', $now);
+                $this->record('TX skipped: another JS8 transmit request is being checked', $now);
             }
-            if (count($this->checks) === count(self::PREFLIGHT)) {
-                $this->completeHeartbeat($now, !empty($saved['js8_auto_reply']));
+            if (count($this->checks) === count($this->preflightIds)) {
+                $this->completeHeartbeat($now, $saved);
             } elseif ($now >= $this->deadline) {
-                $missing = array_diff(array_values(self::PREFLIGHT), array_keys($this->checks));
+                $missing = array_diff(array_keys($this->preflightIds), array_keys($this->checks));
                 $this->record('TX skipped: JS8Call readiness check timed out waiting for ' . implode(', ', $missing), $now);
                 $this->job = null;
             }
@@ -292,7 +303,7 @@ final class CM_FIDO_JS8_Port
         if ($scheduled) {
             $this->nextHeartbeat = $now + $interval * 60;
         }
-        if (!$manual && !$scheduled && $this->reply === null) {
+        if (!$manual && !$scheduled && $this->reply === null && $this->query === null) {
             return;
         }
         if ($this->busy || $now < $this->nextSend) {
@@ -303,16 +314,26 @@ final class CM_FIDO_JS8_Port
         }
         $this->job = $manual || $scheduled
             ? ['kind' => $manual ? 'manual' : 'scheduled']
-            : ['kind' => 'reply'] + $this->reply;
+            : ($this->reply !== null ? ['kind' => 'reply'] + $this->reply : $this->query);
         if ($this->job['kind'] === 'reply') {
             $this->reply = null;
+        } elseif ($this->job['kind'] === 'query') {
+            $this->query = null;
         }
         $this->checks = [];
         $this->preflightIds = [];
         $this->requestId = max($this->requestId, (int) (microtime(true) * 1000));
         $this->deadline = $now + 5;
         $commands = '';
-        foreach (self::PREFLIGHT as $command => $response) {
+        $preflight = self::PREFLIGHT;
+        if ($this->job['kind'] === 'query') {
+            $preflight += match ($this->job['command']) {
+                'INFO?' => ['STATION.GET_INFO' => 'STATION.INFO'],
+                'STATUS?' => ['STATION.GET_STATUS' => 'STATION.STATUS'],
+                default => [],
+            };
+        }
+        foreach ($preflight as $command => $response) {
             // JS8Call removes the pending TCP request when its first response is sent.
             $this->preflightIds[$response] = ++$this->requestId;
             $commands .= self::command($command, '', $this->requestId);
@@ -320,24 +341,30 @@ final class CM_FIDO_JS8_Port
         $this->write($commands, $now);
     }
 
-    private function completeHeartbeat(int $now, bool $autoReply): void
+    private function completeHeartbeat(int $now, array $saved): void
     {
         $job = $this->job;
         $this->job = null;
         $config = $this->checks['STATION.CONFIG']['params'] ?? [];
         $call = $this->checks['STATION.CALLSIGN']['value'] ?? '';
         $grid = $this->checks['STATION.GRID']['value'] ?? '';
+        $isQuery = $job['kind'] === 'query';
+        if ($isQuery && (!$this->autoQueries || $job['expires'] < $now || $call !== $this->localCall
+            || ($config['AUTO_REPLY'] ?? true) !== false)) {
+            $this->record('TX skipped: JS8 query replies disabled, expired, or JS8Call station or auto-reply settings differ', $now);
+            return;
+        }
         if ($this->busy || ($this->checks['RIG.PTT_STATUS']['params']['PTT'] ?? true) !== false
             || ($this->checks['TX.QUEUE_DEPTH']['params']['DEPTH'] ?? -1) !== 0
             || ($this->checks['TX.TEXT']['value'] ?? null) !== ''
-            || ($config['TX_ENABLED'] ?? false) !== true || ($config['CAN_HB'] ?? false) !== true
+            || ($config['TX_ENABLED'] ?? false) !== true || (!$isQuery && ($config['CAN_HB'] ?? false) !== true)
             || ($config['HB_TIMER_ACTIVE'] ?? true) !== false || ($config['HBACK'] ?? true) !== false
             || !is_string($call) || !preg_match('~\A[A-Z0-9]+(?:/[A-Z0-9]+){0,2}\z~D', $call)) {
             $this->record('TX skipped: JS8Call busy, TX unavailable, or its heartbeat controls are enabled', $now);
             return;
         }
         if ($job['kind'] === 'reply') {
-            if (!$autoReply || $job['expires'] < $now || $job['call'] === $call) {
+            if (empty($saved['js8_auto_reply']) || $job['expires'] < $now || $job['call'] === $call) {
                 return;
             }
             $type = 'TX.SEND_MESSAGE';
@@ -345,6 +372,13 @@ final class CM_FIDO_JS8_Port
             $label = $value;
             $this->nextReply = $now + 60;
             $this->reply = null;
+        } elseif ($isQuery) {
+            $type = 'TX.SEND_MESSAGE';
+            $value = $this->queryResponse($job, $now, $saved);
+            if ($value === '') {
+                return;
+            }
+            $label = $value;
         } else {
             if (($job['kind'] === 'scheduled' && $this->interval === 0) || !is_string($grid)
                 || !preg_match('/\A[A-R]{2}[0-9]{2}/iD', $grid)) {
@@ -358,7 +392,76 @@ final class CM_FIDO_JS8_Port
         if ($this->write(self::command($type, $value, ++$this->requestId), $now)) {
             $this->record('TX requested (' . $job['kind'] . ') ' . $label, $now);
             $this->nextSend = $now + 30;
+            if ($isQuery && $job['command'] !== 'AGN?') {
+                $this->lastQueryReply = ['call' => $job['call'], 'value' => $value, 'expires' => $now + 300];
+            }
+
         }
+    }
+
+    private function receiveQuery(array $message, array $params, int $now): void
+    {
+        $call = strtoupper(self::monitorText($params['FROM'] ?? '', 30));
+        if ($call === '' && ($message['type'] ?? '') === 'RX.ACTIVITY'
+            && preg_match('~^([A-Z0-9/]+):~i', self::monitorText($message['value'] ?? '', 300), $match)) {
+            $call = strtoupper($match[1]);
+        }
+        $snr = $params['SNR'] ?? null;
+        if ($call === $this->localCall || !preg_match('~\A(?=[A-Z0-9/]*[0-9])[A-Z0-9]{3,8}(?:/[A-Z0-9]{1,8}){0,2}\z~D', $call)
+            || !is_int($snr) || $snr < -60 || $snr > 60) {
+            return;
+        }
+        unset($this->heard[$call]);
+        $this->heard[$call] = ['time' => $now, 'snr' => $snr];
+        if (count($this->heard) > 256) {
+            array_shift($this->heard);
+        }
+        if (!$this->autoQueries || $this->query !== null || ($message['type'] ?? '') !== 'RX.DIRECTED'
+            || ($params['TO'] ?? '') !== $this->localCall) {
+            return;
+        }
+        $command = trim(self::monitorText($params['CMD'] ?? '', 30));
+        if (in_array($command, ['SNR?', 'INFO?', 'GRID?', 'STATUS?', 'HEARING?', 'QUERY CALL', 'AGN?'], true)) {
+            $this->query = ['kind' => 'query', 'command' => $command, 'call' => $call, 'snr' => $snr,
+                'text' => strtoupper(self::monitorText($params['TEXT'] ?? '', 30)), 'expires' => $now + 45];
+        }
+    }
+
+    private function queryResponse(array $job, int $now, array $saved): string
+    {
+        $call = $job['call'];
+        $command = $job['command'];
+        if ($command === 'AGN?') {
+            $last = $this->lastQueryReply;
+            return $last !== null && $last['call'] === $call && $last['expires'] >= $now ? $last['value'] : '';
+        }
+        if ($command === 'SNR?') {
+            return sprintf('%s SNR %+03d', $call, $job['snr']);
+        }
+        if ($command === 'HEARING?' || $command === 'QUERY CALL') {
+            $heard = array_filter(array_reverse($this->heard, true), static fn(array $entry): bool => $entry['time'] >= $now - 1800);
+            if ($command === 'HEARING?') {
+                unset($heard[$call]);
+                $calls = array_slice(array_keys($heard), 0, 4);
+                return $call . ' HEARING' . ($calls === [] ? '' : ' ' . implode(' ', $calls));
+            }
+            $target = rtrim($job['text'], '? ');
+            foreach ($heard as $station => $entry) {
+                if ($station === $target || in_array($target, explode('/', $station), true)) {
+                    return sprintf('%s YES %+03d (%dM)', $call, $entry['snr'], intdiv($now - $entry['time'], 60));
+                }
+            }
+            return '';
+        }
+        $label = rtrim($command, '?');
+        $configured = $label === 'INFO' || $label === 'STATUS'
+            ? self::monitorText($saved['js8_station_' . strtolower($label)] ?? '', 120) : '';
+        $value = strtoupper($configured !== '' ? $configured
+            : self::monitorText($this->checks['STATION.' . $label]['value'] ?? '', 120));
+        if ($label === 'GRID' && !preg_match('/\A[A-R]{2}[0-9]{2}(?:[A-X]{2}(?:[0-9]{2})?)?\z/D', $value)) {
+            return '';
+        }
+        return $value === '' ? '' : $call . ' ' . $label . ' ' . $value;
     }
 
     private static function command(string $type, string $value, int $id): string
