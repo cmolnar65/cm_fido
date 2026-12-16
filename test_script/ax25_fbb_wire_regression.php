@@ -175,7 +175,7 @@ $mblSender->tick([$mblRoute], $mblEngine, [$peer], static fn(): bool => true);
 $mblSender->onLinkConnected($peer);
 $mblSender->handleInformation($peer, "[BPQ-6.0.26.1-HM$]\rde KO4YAW>\r");
 $mblSender->handleInformation($peer, ">\r");
-expect($mblWrites === ["[CMFIDO-0.2.0-HM$]\r", "F>\r"] && $mblSender->reverseMode($peer) === 'MBL',
+expect($mblWrites === ["[ANYGO-0.2.0-HM$]\r", "F>\r"] && $mblSender->reverseMode($peer) === 'MBL',
     'a text-only script negotiates MBL and requests the reverse turn');
 
 $forwarder->tick([$route], $engine, ['KO4YAW-4', $peer], $send);
@@ -220,7 +220,7 @@ $forwarder->handleInformation($peer, "[BPQ-6.0.25.40-B12FWIHJM$]\rConnected to",
 expect($signonHandled === [], 'a partial sign-on stays staged before the mailbox prompt');
 $forwarder->handleInformation($peer, " BBS\rde KO4YAW-1>\r", $promptId, $signonHandled);
 expect($signonHandled === [$signonId, $promptId], 'completing the mailbox prompt retires both sign-on fragments');
-expect($writes === ["BBS\r", ";FW: KO4YAW\r[CMFIDO-0.2.0-B1FHIM$]\r", "FF\r"],
+expect($writes === ["BBS\r", ";FW: KO4YAW\r[ANYGO-0.2.0-B1FHIM$]\r", "FF\r"],
     'B12 offer with B1-only card yields B1 SID followed by FF');
 expect($forwarder->reverseMode($peer) === 'FA', 'the negotiated B1 mode governs the reverse receive turn');
 expect(CM_FIDO_FBB_Calling_Station::matches(';FW: N2NOV', 'N2NOV-7'), 'a bare claim matches the verified station');
@@ -650,7 +650,7 @@ function verifyInboundNetrom(callable $log): void
         $packets = $drain();
         expect(cm_fido_axip_decode_address(substr($packets[0], 0, 7)) === $bbs
             && substr($packets[0], 15) === "\x07\x02\x1b\x01\x02\x01"
-            && substr($packets[1], 19) === "\x05[CMFIDO-0.2.0-B1FHIM$]\rde KO4YAW>\r",
+            && substr($packets[1], 19) === "\x05[ANYGO-0.2.0-B1FHIM$]\rde KO4YAW>\r",
             'NET/ROM CONNECT ACK echoes remote identifiers and precedes the B1 FBB greeting');
         $inject($request, $peer);
         expect($opens === 1 && $drain() === [$packets[0]], 'duplicate NET/ROM connect repeats the ACK without reopening the mailbox');

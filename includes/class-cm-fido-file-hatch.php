@@ -92,7 +92,7 @@ final class CM_FIDO_File_Hatch
             $description = $cp437 ?: preg_replace('/[^\x20-\x7e]/', '?', $description);
         }
         $fields[] = 'Desc ' . substr(trim($description), 0, 255);
-        $fields[] = 'Created CM-Fido';
+        $fields[] = 'Created Anything Goes BBS';
         $fields[] = 'Path ' . $route['local'] . ' ' . $now;
         $fields[] = 'Seenby ' . $route['local'];
         $fields[] = 'Seenby ' . $route['peer'];

@@ -590,7 +590,7 @@ final class CM_FIDO_BPQ_Import
         echo '<label for="cm-fido-bpq-aprs-ssid">' . esc_html__('APRS SSID', 'anything-goes-bbs') . '</label> ';
         printf('<input id="cm-fido-bpq-aprs-ssid" name="bpq_aprs_ssid" type="number" min="0" max="15" step="1" value="%d" />',
             (int) (($word >> 28) & 15));
-        echo '</fieldset><p class="description">' . esc_html__('These settings apply to the imported packet identity. BPQ flags without a CM-Fido equivalent are stored for compatibility.', 'anything-goes-bbs') . '</p>';
+        echo '</fieldset><p class="description">' . esc_html__('These settings apply to the imported packet identity. BPQ flags without an Anything Goes BBS equivalent are stored for compatibility.', 'anything-goes-bbs') . '</p>';
         echo '<p>' . esc_html__('Saved numeric BPQ flags', 'anything-goes-bbs') . ' <code>' . esc_html($stored ?? '—') . '</code></p></td></tr>';
     }
 

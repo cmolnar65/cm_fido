@@ -138,7 +138,7 @@ final class CM_FIDO_Winlink_Poll
                     }
                 }
                 $version = defined('CM_FIDO_VERSION') ? CM_FIDO_VERSION : '0';
-                $this->write(implode("\r", [';FW: ' . implode(' ', $addresses), '[CMFIDO-' . $version . '-B2FHM$]', ';PR: ' . $response, '']));
+                $this->write(implode("\r", [';FW: ' . implode(' ', $addresses), '[ANYGO-' . $version . '-B2FHM$]', ';PR: ' . $response, '']));
                 if ($outgoing && $outcome) {
                     $this->sendOne($outgoing, $outcome);
                 }

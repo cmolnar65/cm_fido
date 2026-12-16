@@ -24,7 +24,7 @@ final class CM_FIDO_QWK_Mail
             return new WP_Error('qwk_scan', __('Could not load the offline mail scan.', 'anything-goes-bbs'));
         }
 
-        $data = str_pad('CM-Fido QWK Mail Packet', 128);
+        $data = str_pad('Anything Goes BBS QWK Mail Packet', 128);
         $files = $manifest = [];
         $count = 0;
         foreach ($scan['conferences'] as $conference => $area) {
@@ -229,7 +229,7 @@ final class CM_FIDO_QWK_Mail
     {
         $settings = get_option(CM_FIDO_Settings::OPTION_NAME, []);
         $lines = [
-            $settings['bbs_name'] ?? 'CM-Fido', '', '', $settings['sysop_name'] ?? 'Sysop',
+            $settings['bbs_name'] ?? 'Anything Goes BBS', '', '', $settings['sysop_name'] ?? 'Sysop',
             '0,' . $boardId, gmdate('m-d-Y,H:i:s'), strtoupper(CM_FIDO_Messages::terminal_sender_name($caller)),
             '', '0', (string) $count, (string) count($conferences), '0', 'Main Board',
         ];

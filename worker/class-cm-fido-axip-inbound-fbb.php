@@ -70,7 +70,7 @@ final class CM_FIDO_AXIP_Inbound_FBB
         $flags = $binary ? 'B' : '';
         $flags .= $binary && !empty($route['use_b1']) ? '1' : '';
         $flags .= $binary && !empty($route['use_b2']) ? '2' : '';
-        $sid = '[CMFIDO-' . CM_FIDO_VERSION . '-' . ($text ? 'HM$]' : $flags . 'FHIM$]');
+        $sid = '[ANYGO-' . CM_FIDO_VERSION . '-' . ($text ? 'HM$]' : $flags . 'FHIM$]');
         $this->output = $sid . "\rde " . explode('-', $destination, 2)[0] . ">\r";
         $log(['event' => 'packet_fbb_inbound_mailbox_opened', 'peer' => $peer,
             'destination' => $destination, 'local_sid' => $sid]);

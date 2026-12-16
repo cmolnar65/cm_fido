@@ -584,7 +584,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 }
                 $state['mode'] = $mode;
                 $flags = $mode === 'FC' ? 'B2F' : 'B1F';
-                $sid = '[CMFIDO-' . CM_FIDO_VERSION . '-' . $flags . 'HIM$]';
+                $sid = '[ANYGO-' . CM_FIDO_VERSION . '-' . $flags . 'HIM$]';
                 $opening = $sid . "\r";
                 // LinBPQ uses the ;FW preamble for Winlink exchanges, not merely for I.
                 if (preg_match('/-(?=[A-Z0-9]*I)(?=[A-Z0-9]*W)[A-Z0-9]+\$?$/iD', $state['remote_sid'])) {
@@ -679,7 +679,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
     {
         if ($state['phase'] === 'waiting_prompt' && substr($line, -1) === '>') {
             $state['mode'] = 'MBL';
-            if (!(($this->sendText)($peer, '[CMFIDO-' . CM_FIDO_VERSION . "-HM$]\r"))) {
+            if (!(($this->sendText)($peer, '[ANYGO-' . CM_FIDO_VERSION . "-HM$]\r"))) {
                 $this->fail($peer, 'mbl_sid_send_failed');
             } else {
                 $state['phase'] = 'mbl_ready';
