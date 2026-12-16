@@ -1,5 +1,5 @@
 [Unit]
-Description=Poll and deliver Fido For WordPress ISP mail
+Description=Poll and deliver Anything Goes BBS ISP mail
 
 [Timer]
 OnBootSec=2min

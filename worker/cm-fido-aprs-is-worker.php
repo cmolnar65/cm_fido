@@ -34,7 +34,7 @@ $_SERVER += ['HTTP_HOST' => $host, 'SERVER_NAME' => $host, 'REQUEST_METHOD' => '
 define('WP_USE_THEMES', false);
 require rtrim($root, '/') . '/wp-load.php';
 if (!class_exists('CM_FIDO_APRS')) {
-    fprintf(STDERR, '%s', "Fido For WordPress is unavailable.\n");
+    fprintf(STDERR, '%s', "Anything Goes BBS is unavailable.\n");
     exit(1);
 }
 

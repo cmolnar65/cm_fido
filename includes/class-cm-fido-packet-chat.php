@@ -208,20 +208,20 @@ final class CM_FIDO_Packet_Chat
         global $wpdb;
         $body = trim($body);
         if ($body === '' || strlen($body) > 400 || !preg_match('//u', $body) || preg_match('/\p{Cc}/u', $body)) {
-            return __('Enter a single line of chat text up to 400 bytes.', 'cm-fido');
+            return __('Enter a single line of chat text up to 400 bytes.', 'anything-goes-bbs');
         }
         if ($recipient !== '' && ($recipient === $sender || !in_array($recipient, array_column(self::presence(), 'actor'), true))) {
-            return __('Choose a different, online chat recipient.', 'cm-fido');
+            return __('Choose a different, online chat recipient.', 'anything-goes-bbs');
         }
         $table = self::table('messages');
         $now = time();
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         if ((int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i WHERE sender = %s AND sent >= %d', $table, $sender, $now - 10)) >= 8) {
-            return __('Please wait before sending another message.', 'cm-fido');
+            return __('Please wait before sending another message.', 'anything-goes-bbs');
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         if (!$wpdb->insert($table, compact('sender', 'recipient', 'label', 'topic', 'body') + ['sent' => $now], ['%s', '%s', '%s', '%s', '%s', '%d'])) {
-            return __('The message could not be sent.', 'cm-fido');
+            return __('The message could not be sent.', 'anything-goes-bbs');
         }
         return null;
     }
@@ -264,7 +264,7 @@ final class CM_FIDO_Packet_Chat
     public static function ajax(): void
     {
         if (!is_user_logged_in() || !self::enabled()) {
-            wp_send_json_error(__('Chat is unavailable.', 'cm-fido'), 403);
+            wp_send_json_error(__('Chat is unavailable.', 'anything-goes-bbs'), 403);
         }
         check_ajax_referer('cm_fido_packet_chat');
         $post = static function (string $key): string {
@@ -274,7 +274,7 @@ final class CM_FIDO_Packet_Chat
         $tab = $post('tab');
         $topic = self::topic($post('topic'));
         if (!preg_match('/^[a-f0-9]{32}$/D', $tab) || $topic === null) {
-            wp_send_json_error(__('Choose a valid topic.', 'cm-fido'), 400);
+            wp_send_json_error(__('Choose a valid topic.', 'anything-goes-bbs'), 400);
         }
         $user = wp_get_current_user();
         $profile = CM_FIDO_Packet_Users::terminal_profile((int) $user->ID);
@@ -287,11 +287,11 @@ final class CM_FIDO_Packet_Chat
         $idle = $post('idle_seconds');
         if (!preg_match('/^[0-9]{1,5}$/D', $idle)) {
             self::leave($session);
-            wp_send_json_error(__('Reload the page to rejoin Chat.', 'cm-fido'), 400);
+            wp_send_json_error(__('Reload the page to rejoin Chat.', 'anything-goes-bbs'), 400);
         }
         if ((int) $idle >= self::WEB_IDLE_SECONDS) {
             self::leave($session);
-            wp_send_json_error(__('Chat disconnected after 15 minutes of inactivity.', 'cm-fido'), 409);
+            wp_send_json_error(__('Chat disconnected after 15 minutes of inactivity.', 'anything-goes-bbs'), 409);
         }
 
         $actor = self::actor((int) $user->ID);
@@ -299,7 +299,7 @@ final class CM_FIDO_Packet_Chat
         // presence lease expire at the idle deadline instead of a minute later.
         $seen = time() - max(0, (int) $idle - self::WEB_IDLE_SECONDS + self::PRESENCE_SECONDS + 1);
         if (!self::touch($session, $actor, $label, $topic, '', '', $seen)) {
-            wp_send_json_error(__('Chat is temporarily unavailable.', 'cm-fido'), 503);
+            wp_send_json_error(__('Chat is temporarily unavailable.', 'anything-goes-bbs'), 503);
         }
         if ($post('send') === '1') {
             $error = self::send($actor, $label, $topic, $post('body'), $post('recipient'));
@@ -341,44 +341,44 @@ final class CM_FIDO_Packet_Chat
         CM_FIDO_Page_Layout::header();
         ?>
         <main class="cm-fido-packet-home">
-            <a href="<?php echo esc_url(CM_FIDO_BBS_URL::url('packet/')); ?>"><?php esc_html_e('Packet Station', 'cm-fido'); ?></a>
-            <h1><?php esc_html_e('Packet Chat', 'cm-fido'); ?></h1>
+            <a href="<?php echo esc_url(CM_FIDO_BBS_URL::url('packet/')); ?>"><?php esc_html_e('Packet Station', 'anything-goes-bbs'); ?></a>
+            <h1><?php esc_html_e('Packet Chat', 'anything-goes-bbs'); ?></h1>
             <?php if ($enabled): ?>
             <section data-packet-chat data-url="<?php echo esc_url(admin_url('admin-ajax.php')); ?>"
                 data-nonce="<?php echo esc_attr(wp_create_nonce('cm_fido_packet_chat')); ?>"
                 data-tab="<?php echo esc_attr(bin2hex(random_bytes(16))); ?>"
                 data-idle-seconds="<?php echo esc_attr((string) self::WEB_IDLE_SECONDS); ?>">
                 <form data-topic-form>
-                    <label><?php esc_html_e('Topic', 'cm-fido'); ?>
+                    <label><?php esc_html_e('Topic', 'anything-goes-bbs'); ?>
                         <input name="topic" value="General" maxlength="32" list="cm-fido-chat-topics" required>
                     </label>
                     <datalist id="cm-fido-chat-topics"></datalist>
-                    <button><?php esc_html_e('Join', 'cm-fido'); ?></button>
+                    <button><?php esc_html_e('Join', 'anything-goes-bbs'); ?></button>
                 </form>
                 <h2 id="cm-fido-chat-topic-heading" data-topic-heading>General</h2>
                 <p data-chat-status role="status"></p>
-                <button type="button" data-chat-rejoin hidden><?php esc_html_e('Rejoin Chat', 'cm-fido'); ?></button>
+                <button type="button" data-chat-rejoin hidden><?php esc_html_e('Rejoin Chat', 'anything-goes-bbs'); ?></button>
                 <ul class="cm-fido-chat-conversation" data-messages role="log" aria-labelledby="cm-fido-chat-topic-heading" tabindex="0"></ul>
                 <details data-chat-links>
-                    <summary><?php esc_html_e('Chat links', 'cm-fido'); ?></summary>
+                    <summary><?php esc_html_e('Chat links', 'anything-goes-bbs'); ?></summary>
                     <ul data-chat-link-list></ul>
                 </details>
                 <form data-message-form>
-                    <label><?php esc_html_e('Send to', 'cm-fido'); ?>
-                        <select name="recipient"><option value=""><?php esc_html_e('Current topic', 'cm-fido'); ?></option></select>
+                    <label><?php esc_html_e('Send to', 'anything-goes-bbs'); ?>
+                        <select name="recipient"><option value=""><?php esc_html_e('Current topic', 'anything-goes-bbs'); ?></option></select>
                     </label>
                     <div class="cm-fido-chat-compose">
-                        <label for="cm-fido-chat-message"><?php esc_html_e('Message', 'cm-fido'); ?></label>
+                        <label for="cm-fido-chat-message"><?php esc_html_e('Message', 'anything-goes-bbs'); ?></label>
                         <input id="cm-fido-chat-message" name="message" maxlength="400" autocomplete="off"
-                            placeholder="<?php esc_attr_e('Type your message…', 'cm-fido'); ?>" required>
-                        <button type="submit"><?php esc_html_e('Send', 'cm-fido'); ?></button>
+                            placeholder="<?php esc_attr_e('Type your message…', 'anything-goes-bbs'); ?>" required>
+                        <button type="submit"><?php esc_html_e('Send', 'anything-goes-bbs'); ?></button>
                     </div>
                 </form>
-                <h2><?php esc_html_e('Online in this topic', 'cm-fido'); ?></h2>
+                <h2><?php esc_html_e('Online in this topic', 'anything-goes-bbs'); ?></h2>
                 <ul data-users></ul>
             </section>
             <?php else: ?>
-                <p><?php esc_html_e('Packet Chat is currently unavailable.', 'cm-fido'); ?></p>
+                <p><?php esc_html_e('Packet Chat is currently unavailable.', 'anything-goes-bbs'); ?></p>
             <?php endif; ?>
         </main>
         <?php

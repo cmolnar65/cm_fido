@@ -50,7 +50,7 @@ final class CM_FIDO_Housekeeping
         if (is_scalar($input) && preg_match('/^[0-9]{1,7}$/D', (string) $input) && (int) $input <= $max) {
             return (int) $input;
         }
-        add_settings_error($option, 'invalid_' . $key, __('Invalid retention value. The previous value was kept.', 'cm-fido'));
+        add_settings_error($option, 'invalid_' . $key, __('Invalid retention value. The previous value was kept.', 'anything-goes-bbs'));
         return $previous;
     }
 
@@ -524,7 +524,7 @@ final class CM_FIDO_Housekeeping
     public static function handle_admin(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('Sysop access required.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('Sysop access required.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         check_admin_referer('cm_fido_housekeeping');
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Accept only the exact supported form value.
@@ -535,8 +535,8 @@ final class CM_FIDO_Housekeeping
 
     public static function render_panel(): void
     {
-        echo '<h2>' . esc_html__('Housekeeping', 'cm-fido') . '</h2>';
-        foreach ([self::LAST_RUN => __('Last run', 'cm-fido'), self::PREVIEW => __('Last preview (next batch)', 'cm-fido')] as $key => $label) {
+        echo '<h2>' . esc_html__('Housekeeping', 'anything-goes-bbs') . '</h2>';
+        foreach ([self::LAST_RUN => __('Last run', 'anything-goes-bbs'), self::PREVIEW => __('Last preview (next batch)', 'anything-goes-bbs')] as $key => $label) {
             $result = get_option($key, []);
             if (empty($result['at'])) {
                 continue;
@@ -568,15 +568,15 @@ final class CM_FIDO_Housekeeping
                 FROM %i WHERE message_type='B'", $outbox), ARRAY_A);
             if ($counts) {
                 /* translators: 1: records delivered to all feeds. 2: records partly expired. 3: records expired on all feeds. */
-                echo '<p>' . esc_html(sprintf(__('Bulletin queue records · All feeds delivered: %1$d · Partly expired: %2$d · All expired: %3$d', 'cm-fido'),
+                echo '<p>' . esc_html(sprintf(__('Bulletin queue records · All feeds delivered: %1$d · Partly expired: %2$d · All expired: %3$d', 'anything-goes-bbs'),
                     (int) $counts['sent'], (int) $counts['partly_expired'], (int) $counts['expired'])) . '</p>';
             }
         }
         echo '<form action="' . esc_url(admin_url('admin-post.php')) . '" method="post"><input type="hidden" name="action" value="cm_fido_housekeeping">';
         wp_nonce_field('cm_fido_housekeeping');
-        echo '<button class="button" type="submit" name="mode" value="preview">' . esc_html__('Preview saved retention policies', 'cm-fido') . '</button> ';
+        echo '<button class="button" type="submit" name="mode" value="preview">' . esc_html__('Preview saved retention policies', 'anything-goes-bbs') . '</button> ';
         if (self::enabled()) {
-            echo '<button class="button" type="submit" name="mode" value="run">' . esc_html__('Run housekeeping now', 'cm-fido') . '</button>';
+            echo '<button class="button" type="submit" name="mode" value="run">' . esc_html__('Run housekeeping now', 'anything-goes-bbs') . '</button>';
         }
         echo '</form>';
     }

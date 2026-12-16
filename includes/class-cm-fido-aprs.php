@@ -188,7 +188,7 @@ final class CM_FIDO_APRS
 
     private static function ports(): array
     {
-        $ports = [1 => ['label' => __('Port 1 · AX/IP', 'cm-fido'), 'enabled' => true, 'transmit' => true]];
+        $ports = [1 => ['label' => __('Port 1 · AX/IP', 'anything-goes-bbs'), 'enabled' => true, 'transmit' => true]];
         foreach (CM_FIDO_KISS_Port_Settings::ports() as $number => $port) {
             $number = (int) $number;
             if ($number < 3 || $number > 255 || !is_array($port)) {
@@ -197,7 +197,7 @@ final class CM_FIDO_APRS
             $label = trim((string) ($port['id'] ?? ''));
             $ports[$number] = [
                 /* translators: 1: KISS port number. 2: port name. */
-                'label' => sprintf(__('Port %1$d · %2$s', 'cm-fido'), $number, $label === '' ? 'KISS' : $label),
+                'label' => sprintf(__('Port %1$d · %2$s', 'anything-goes-bbs'), $number, $label === '' ? 'KISS' : $label),
                 'enabled' => !empty($port['enabled']),
                 'transmit' => !empty($port['enabled']) && empty($port['listen_only']),
             ];
@@ -264,14 +264,14 @@ final class CM_FIDO_APRS
         }
         $call = is_string($input['callsign'] ?? null) ? strtoupper(trim($input['callsign'])) : '';
         if ($call !== '' && !preg_match('/^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$/D', $call)) {
-            add_settings_error(self::OPTION_NAME, 'bad_callsign', __('Enter a callsign of up to six letters or digits with an optional SSID from 0 through 15.', 'cm-fido'));
+            add_settings_error(self::OPTION_NAME, 'bad_callsign', __('Enter a callsign of up to six letters or digits with an optional SSID from 0 through 15.', 'anything-goes-bbs'));
             return $saved;
         }
         $days = filter_var($input['history_days'] ?? null, FILTER_VALIDATE_INT, [
             'options' => ['min_range' => 1, 'max_range' => 365],
         ]);
         if ($days === false) {
-            add_settings_error(self::OPTION_NAME, 'bad_history_days', __('Enter a packet history duration from 1 through 365 days.', 'cm-fido'));
+            add_settings_error(self::OPTION_NAME, 'bad_history_days', __('Enter a packet history duration from 1 through 365 days.', 'anything-goes-bbs'));
             return $saved;
         }
         $weatherEnabled = empty($input['weather_enabled']) ? 0 : 1;
@@ -286,21 +286,21 @@ final class CM_FIDO_APRS
             || ($lon !== '' && (!is_numeric($lon) || abs((float) $lon) > 180))
             || (($weatherEnabled || !empty($input['is_weather_enabled'])) && ($file === '' || $lat === '' || $lon === ''))
             || ($weatherEnabled && !$ports)) {
-            add_settings_error(self::OPTION_NAME, 'bad_weather', __('Weather transmission requires an absolute local file path, valid decimal coordinates, and a 5–1440 minute interval. RF weather transmission also requires a transmit port.', 'cm-fido'));
+            add_settings_error(self::OPTION_NAME, 'bad_weather', __('Weather transmission requires an absolute local file path, valid decimal coordinates, and a 5–1440 minute interval. RF weather transmission also requires a transmit port.', 'anything-goes-bbs'));
             return $saved;
         }
         $transmit = CM_FIDO_APRS_TX_Settings::sanitize($input, self::ports());
         if ($transmit === null) {
-            add_settings_error(self::OPTION_NAME, 'bad_beacon', __('Check the station beacon coordinates, symbol, comment, port intervals, and digipeater paths.', 'cm-fido'));
+            add_settings_error(self::OPTION_NAME, 'bad_beacon', __('Check the station beacon coordinates, symbol, comment, port intervals, and digipeater paths.', 'anything-goes-bbs'));
             return $saved;
         }
         $gateway = CM_FIDO_APRS_Gateway::sanitize($input, self::ports());
         if ($gateway === null) {
-            add_settings_error(self::OPTION_NAME, 'bad_gateway', __('Check the APRS-IS host, TCP port, filter, and 5–1440 minute beacon and weather intervals.', 'cm-fido'));
+            add_settings_error(self::OPTION_NAME, 'bad_gateway', __('Check the APRS-IS host, TCP port, filter, and 5–1440 minute beacon and weather intervals.', 'anything-goes-bbs'));
             return $saved;
         }
         if ($gateway['is_beacon_enabled'] && ($transmit['beacon_latitude'] === '' || $transmit['beacon_longitude'] === '')) {
-            add_settings_error(self::OPTION_NAME, 'bad_is_beacon', __('Enter the station beacon coordinates before enabling the APRS-IS beacon.', 'cm-fido'));
+            add_settings_error(self::OPTION_NAME, 'bad_is_beacon', __('Enter the station beacon coordinates before enabling the APRS-IS beacon.', 'anything-goes-bbs'));
             return $saved;
         }
         return [
@@ -319,63 +319,63 @@ final class CM_FIDO_APRS
 
     public static function menu(): void
     {
-        add_submenu_page(CM_FIDO_Settings::PAGE_SLUG, __('APRS Settings', 'cm-fido'), __('APRS', 'cm-fido'),
+        add_submenu_page(CM_FIDO_Settings::PAGE_SLUG, __('APRS Settings', 'anything-goes-bbs'), __('APRS', 'anything-goes-bbs'),
             'manage_options', self::PAGE, [self::class, 'admin_page']);
     }
 
     public static function admin_page(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to manage APRS.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('You do not have permission to manage APRS.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         $settings = self::settings();
         $selected = array_map('intval', (array) $settings['receive_ports']);
         ?>
         <div class="wrap">
-            <h1><?php esc_html_e('APRS Settings', 'cm-fido'); ?></h1>
+            <h1><?php esc_html_e('APRS Settings', 'anything-goes-bbs'); ?></h1>
             <?php settings_errors(); ?>
-            <p><?php esc_html_e('Configure APRS reception and optional weather transmission.', 'cm-fido'); ?></p>
+            <p><?php esc_html_e('Configure APRS reception and optional weather transmission.', 'anything-goes-bbs'); ?></p>
             <form action="options.php" method="post">
                 <?php settings_fields(self::GROUP); ?>
-                <h2><?php esc_html_e('General', 'cm-fido'); ?></h2>
+                <h2><?php esc_html_e('General', 'anything-goes-bbs'); ?></h2>
                 <p><label><input type="checkbox" name="cm_fido_aprs_settings[enabled]" value="1" <?php checked($settings['enabled']); ?>>
-                    <?php esc_html_e('Show APRS in the BBS when Packet Mail is enabled', 'cm-fido'); ?></label></p>
-                <p><label for="cm-fido-aprs-call"><?php esc_html_e('APRS callsign', 'cm-fido'); ?></label>
+                    <?php esc_html_e('Show APRS in the BBS when Packet Mail is enabled', 'anything-goes-bbs'); ?></label></p>
+                <p><label for="cm-fido-aprs-call"><?php esc_html_e('APRS callsign', 'anything-goes-bbs'); ?></label>
                     <input id="cm-fido-aprs-call" name="cm_fido_aprs_settings[callsign]" maxlength="9" value="<?php echo esc_attr($settings['callsign']); ?>">
-                    <span class="description"><?php esc_html_e('Leave blank to inherit NODECALL.', 'cm-fido'); ?></span></p>
-                <p><label for="cm-fido-aprs-days"><?php esc_html_e('Packet history days', 'cm-fido'); ?></label>
+                    <span class="description"><?php esc_html_e('Leave blank to inherit NODECALL.', 'anything-goes-bbs'); ?></span></p>
+                <p><label for="cm-fido-aprs-days"><?php esc_html_e('Packet history days', 'anything-goes-bbs'); ?></label>
                     <input id="cm-fido-aprs-days" type="number" min="1" max="365" required name="cm_fido_aprs_settings[history_days]" value="<?php echo esc_attr((string) $settings['history_days']); ?>"></p>
-                <h2><?php esc_html_e('Receive ports', 'cm-fido'); ?></h2>
+                <h2><?php esc_html_e('Receive ports', 'anything-goes-bbs'); ?></h2>
                 <fieldset>
-                    <legend class="screen-reader-text"><?php esc_html_e('Receive ports', 'cm-fido'); ?></legend>
+                    <legend class="screen-reader-text"><?php esc_html_e('Receive ports', 'anything-goes-bbs'); ?></legend>
                     <?php foreach (self::ports() as $number => $port): ?>
                         <p><label><input type="checkbox" name="cm_fido_aprs_settings[receive_ports][]" value="<?php echo esc_attr((string) $number); ?>" <?php checked(in_array($number, $selected, true)); ?>>
                             <?php echo esc_html($port['label']); ?></label>
                             <?php if (!$port['enabled']): ?>
-                                <span class="description"><?php esc_html_e('Disabled in Packet Mail settings.', 'cm-fido'); ?></span>
+                                <span class="description"><?php esc_html_e('Disabled in Packet Mail settings.', 'anything-goes-bbs'); ?></span>
                             <?php endif; ?>
                         </p>
                     <?php endforeach; ?>
                 </fieldset>
-                <h2><?php esc_html_e('Weather transmission', 'cm-fido'); ?></h2>
+                <h2><?php esc_html_e('Weather transmission', 'anything-goes-bbs'); ?></h2>
                 <p><label><input type="checkbox" name="cm_fido_aprs_settings[weather_enabled]" value="1" <?php checked($settings['weather_enabled']); ?>>
-                    <?php esc_html_e('Transmit APRS weather beacons', 'cm-fido'); ?></label></p>
-                <p><label for="cm-fido-aprs-wxfile"><?php esc_html_e('Weather text file (WXFileName)', 'cm-fido'); ?></label>
+                    <?php esc_html_e('Transmit APRS weather beacons', 'anything-goes-bbs'); ?></label></p>
+                <p><label for="cm-fido-aprs-wxfile"><?php esc_html_e('Weather text file (WXFileName)', 'anything-goes-bbs'); ?></label>
                     <input id="cm-fido-aprs-wxfile" class="regular-text" name="cm_fido_aprs_settings[weather_file]" maxlength="512" value="<?php echo esc_attr($settings['weather_file']); ?>">
-                    <span class="description"><?php esc_html_e('Absolute path on the worker host, readable by the packet service.', 'cm-fido'); ?></span></p>
-                <p><label for="cm-fido-aprs-lat"><?php esc_html_e('Latitude (decimal degrees)', 'cm-fido'); ?></label>
+                    <span class="description"><?php esc_html_e('Absolute path on the worker host, readable by the packet service.', 'anything-goes-bbs'); ?></span></p>
+                <p><label for="cm-fido-aprs-lat"><?php esc_html_e('Latitude (decimal degrees)', 'anything-goes-bbs'); ?></label>
                     <input id="cm-fido-aprs-lat" type="number" step="any" min="-90" max="90" name="cm_fido_aprs_settings[weather_latitude]" value="<?php echo esc_attr($settings['weather_latitude']); ?>">
-                    <label for="cm-fido-aprs-lon"><?php esc_html_e('Longitude (decimal degrees)', 'cm-fido'); ?></label>
+                    <label for="cm-fido-aprs-lon"><?php esc_html_e('Longitude (decimal degrees)', 'anything-goes-bbs'); ?></label>
                     <input id="cm-fido-aprs-lon" type="number" step="any" min="-180" max="180" name="cm_fido_aprs_settings[weather_longitude]" value="<?php echo esc_attr($settings['weather_longitude']); ?>"></p>
-                <p><label for="cm-fido-aprs-wxinterval"><?php esc_html_e('Weather interval (minutes)', 'cm-fido'); ?></label>
+                <p><label for="cm-fido-aprs-wxinterval"><?php esc_html_e('Weather interval (minutes)', 'anything-goes-bbs'); ?></label>
                     <input id="cm-fido-aprs-wxinterval" type="number" min="5" max="1440" required name="cm_fido_aprs_settings[weather_interval]" value="<?php echo esc_attr((string) $settings['weather_interval']); ?>"></p>
                 <fieldset>
-                    <legend><?php esc_html_e('Weather transmit ports', 'cm-fido'); ?></legend>
+                    <legend><?php esc_html_e('Weather transmit ports', 'anything-goes-bbs'); ?></legend>
                     <?php foreach (self::ports() as $number => $port): ?>
                         <p><label><input type="checkbox" name="cm_fido_aprs_settings[weather_ports][]" value="<?php echo esc_attr((string) $number); ?>" <?php checked(in_array($number, array_map('intval', (array) $settings['weather_ports']), true)); ?> <?php disabled(!$port['transmit']); ?>>
                             <?php echo esc_html($port['label']); ?></label>
                             <?php if (!$port['transmit']): ?>
-                                <span class="description"><?php esc_html_e('Disabled or listen only.', 'cm-fido'); ?></span>
+                                <span class="description"><?php esc_html_e('Disabled or listen only.', 'anything-goes-bbs'); ?></span>
                             <?php endif; ?>
                         </p>
                     <?php endforeach; ?>
@@ -410,7 +410,7 @@ final class CM_FIDO_APRS
         if ($enabled) {
             CM_FIDO_APRS_Views::render($view, $station);
         } else {
-            echo '<h1>APRS</h1><p>' . esc_html__('APRS is disabled on this station.', 'cm-fido') . '</p>';
+            echo '<h1>APRS</h1><p>' . esc_html__('APRS is disabled on this station.', 'anything-goes-bbs') . '</p>';
         }
         echo '</main>';
         CM_FIDO_Page_Layout::footer();

@@ -66,7 +66,7 @@ final class CM_FIDO_Mail_Session
 
     public function pop(): void
     {
-        $this->reply('+OK Fido Packet Personal Mail');
+        $this->reply('+OK Anything Goes BBS Personal Mail');
         $name = '';
         $ids = $sizes = $deleted = [];
         while (($line = $this->line()) !== null) {
@@ -206,7 +206,7 @@ final class CM_FIDO_Mail_Session
 
     public function smtp(): void
     {
-        $this->reply('220 ' . $this->domain . ' Fido Packet submission');
+        $this->reply('220 ' . $this->domain . ' Anything Goes BBS submission');
         $hello = $sender = false;
         $target = null;
         while (($line = $this->line()) !== null) {

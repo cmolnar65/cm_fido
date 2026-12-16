@@ -1,5 +1,5 @@
 [Unit]
-Description=Fido For WordPress VARA HF modem worker
+Description=Anything Goes BBS VARA HF modem worker
 After=network-online.target mariadb.service mysql.service
 Wants=network-online.target
 
@@ -14,7 +14,7 @@ RuntimeDirectory=cm-fido-vara
 RuntimeDirectoryMode=0700
 Environment=WP_ROOT=/var/www/wordpress
 Environment=WP_SERVER_NAME=example.com
-ExecStart=/usr/bin/php /var/www/wordpress/wp-content/plugins/cm-fido/worker/cm-fido-vara-worker.php
+ExecStart=/usr/bin/php /var/www/wordpress/wp-content/plugins/anything-goes-bbs/worker/cm-fido-vara-worker.php
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true

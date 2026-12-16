@@ -1,5 +1,5 @@
 [Unit]
-Description=Fido For WordPress POP3S and SMTP submission
+Description=Anything Goes BBS POP3S and SMTP submission
 After=network-online.target
 Wants=network-online.target
 
@@ -12,7 +12,7 @@ RuntimeDirectoryMode=0750
 Environment=WP_ROOT=/var/www/wordpress
 Environment=WP_SERVER_NAME=example.com
 EnvironmentFile=-/etc/cm-fido/mail.env
-ExecStart=/usr/bin/php /var/www/wordpress/wp-content/plugins/cm-fido/worker/cm-fido-mail-worker.php
+ExecStart=/usr/bin/php /var/www/wordpress/wp-content/plugins/anything-goes-bbs/worker/cm-fido-mail-worker.php
 Restart=on-failure
 RestartSec=5
 AmbientCapabilities=CAP_NET_BIND_SERVICE

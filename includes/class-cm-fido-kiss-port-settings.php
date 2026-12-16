@@ -68,20 +68,20 @@ final class CM_FIDO_KISS_Port_Settings
     private static function numberFields(): array
     {
         return [
-            'portnum' => ['PORTNUM', 3, 255, 3, 1, __('Unique logical packet port. Ports 1 and 2 are reserved.', 'cm-fido')],
-            'tcpport' => ['TCPPORT', 1, 65535, 8001, 1, __('TCP listener for the selected driver.', 'cm-fido')],
-            'channel' => ['CHANNEL', 0, 15, 0, 1, __('Zero-based channel on the selected listener. KISS A=0, B=1, C=2. For AGWPE, use the radio port index.', 'cm-fido')],
-            'paclen' => ['PACLEN', 1, 255, 80, 1, __('AX.25 information payload size in bytes.', 'cm-fido')],
-            'maxframe' => ['MAXFRAME', 1, 7, 6, 1, __('Outstanding I-frames in a modulo-8 link.', 'cm-fido')],
-            'frack' => ['FRACK', 1, 6553500, 10000, 1, __('AX.25 acknowledgment timeout in milliseconds.', 'cm-fido')],
-            'resptime' => ['RESPTIME', 0, 6553500, 3000, 1, __('AX.25 delayed acknowledgment interval in milliseconds. Zero means immediate.', 'cm-fido')],
-            'retries' => ['RETRIES', 0, 255, 5, 1, __('AX.25 retransmission limit.', 'cm-fido')],
-            'txdelay' => ['TXDELAY', 0, 2550, 100, 10, __('Radio key-up lead time in milliseconds.', 'cm-fido')],
-            'txtail' => ['TXTAIL', 0, 2550, 100, 10, __('Radio transmit tail in milliseconds.', 'cm-fido')],
-            'slottime' => ['SLOTTIME', 0, 2550, 100, 10, __('Channel access slot interval in milliseconds.', 'cm-fido')],
-            'persist' => ['PERSIST', 0, 255, 64, 1, __('Radio channel access persistence byte.', 'cm-fido')],
-            'quality' => ['QUALITY', 0, 255, 0, 1, __('Reserved for NET/ROM support. Zero disables NET/ROM on this port.', 'cm-fido')],
-            'digiport' => ['DIGIPORT', 0, 255, 0, 1, __('Zero uses the receiving radio port. Otherwise select another enabled transmit-capable radio port.', 'cm-fido')],
+            'portnum' => ['PORTNUM', 3, 255, 3, 1, __('Unique logical packet port. Ports 1 and 2 are reserved.', 'anything-goes-bbs')],
+            'tcpport' => ['TCPPORT', 1, 65535, 8001, 1, __('TCP listener for the selected driver.', 'anything-goes-bbs')],
+            'channel' => ['CHANNEL', 0, 15, 0, 1, __('Zero-based channel on the selected listener. KISS A=0, B=1, C=2. For AGWPE, use the radio port index.', 'anything-goes-bbs')],
+            'paclen' => ['PACLEN', 1, 255, 80, 1, __('AX.25 information payload size in bytes.', 'anything-goes-bbs')],
+            'maxframe' => ['MAXFRAME', 1, 7, 6, 1, __('Outstanding I-frames in a modulo-8 link.', 'anything-goes-bbs')],
+            'frack' => ['FRACK', 1, 6553500, 10000, 1, __('AX.25 acknowledgment timeout in milliseconds.', 'anything-goes-bbs')],
+            'resptime' => ['RESPTIME', 0, 6553500, 3000, 1, __('AX.25 delayed acknowledgment interval in milliseconds. Zero means immediate.', 'anything-goes-bbs')],
+            'retries' => ['RETRIES', 0, 255, 5, 1, __('AX.25 retransmission limit.', 'anything-goes-bbs')],
+            'txdelay' => ['TXDELAY', 0, 2550, 100, 10, __('Radio key-up lead time in milliseconds.', 'anything-goes-bbs')],
+            'txtail' => ['TXTAIL', 0, 2550, 100, 10, __('Radio transmit tail in milliseconds.', 'anything-goes-bbs')],
+            'slottime' => ['SLOTTIME', 0, 2550, 100, 10, __('Channel access slot interval in milliseconds.', 'anything-goes-bbs')],
+            'persist' => ['PERSIST', 0, 255, 64, 1, __('Radio channel access persistence byte.', 'anything-goes-bbs')],
+            'quality' => ['QUALITY', 0, 255, 0, 1, __('Reserved for NET/ROM support. Zero disables NET/ROM on this port.', 'anything-goes-bbs')],
+            'digiport' => ['DIGIPORT', 0, 255, 0, 1, __('Zero uses the receiving radio port. Otherwise select another enabled transmit-capable radio port.', 'anything-goes-bbs')],
         ];
     }
 
@@ -120,17 +120,17 @@ final class CM_FIDO_KISS_Port_Settings
     {
         $driver = $input['driver'] ?? 'kiss';
         if (!in_array($driver, ['kiss', 'agw', 'vara', 'js8'], true)) {
-            return new WP_Error('bad_driver', __('Select a supported radio port driver.', 'cm-fido'));
+            return new WP_Error('bad_driver', __('Select a supported radio port driver.', 'anything-goes-bbs'));
         }
         $port = ['mheard' => (int) in_array($driver, ['kiss', 'agw'], true), 'driver' => $driver];
         if ($driver === 'js8') {
             $interval = self::integer($input['js8_heartbeat_interval'] ?? '0', 0, 1440);
             if ($interval === null) {
-                return new WP_Error('bad_js8_interval', __('Enter 0 to 1440 minutes for JS8 heartbeats.', 'cm-fido'));
+                return new WP_Error('bad_js8_interval', __('Enter 0 to 1440 minutes for JS8 heartbeats.', 'anything-goes-bbs'));
             }
             $hours = self::integer($input['js8_history_hours'] ?? '24', 1, 168);
             if ($hours === null) {
-                return new WP_Error('bad_js8_history', __('Enter 1 to 168 hours for JS8 activity retention.', 'cm-fido'));
+                return new WP_Error('bad_js8_history', __('Enter 1 to 168 hours for JS8 activity retention.', 'anything-goes-bbs'));
             }
             $port['js8_history_hours'] = $hours;
             $port['js8_heartbeat_interval'] = $interval;
@@ -163,7 +163,7 @@ final class CM_FIDO_KISS_Port_Settings
             $interlock = self::integer($input['vara_interlock'] ?? null, 1, 255);
             if (!preg_match('/^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$/D', $call)
                 || !in_array($bandwidth, [500, 2300, 2750], true) || $interlock === null) {
-                return new WP_Error('bad_vara', __('Enter a valid VARA callsign, bandwidth, and radio interlock group.', 'cm-fido'));
+                return new WP_Error('bad_vara', __('Enter a valid VARA callsign, bandwidth, and radio interlock group.', 'anything-goes-bbs'));
             }
             $port += ['vara_call' => $call, 'vara_bandwidth' => $bandwidth, 'vara_interlock' => $interlock,
                 'vara_inbound' => self::text($input, 'vara_inbound') === '1' && self::text($input, 'listen_only') !== '1'];
@@ -174,7 +174,7 @@ final class CM_FIDO_KISS_Port_Settings
             if ($value === null || $value % $step !== 0) {
                 return new WP_Error('bad_number', sprintf(
                     /* translators: 1: field name. 2: minimum. 3: maximum. 4: increment. */
-                    __('%1$s must be between %2$d and %3$d in increments of %4$d.', 'cm-fido'),
+                    __('%1$s must be between %2$d and %3$d in increments of %4$d.', 'anything-goes-bbs'),
                     $label, $min, $max, $step
                 ));
             }
@@ -182,7 +182,7 @@ final class CM_FIDO_KISS_Port_Settings
         }
         $address = self::endpoint(self::text($input, 'host'));
         if ($address === null) {
-            return new WP_Error('bad_host', __('Enter a DNS hostname, IPv4 address, or IPv6 address for the modem.', 'cm-fido'));
+            return new WP_Error('bad_host', __('Enter a DNS hostname, IPv4 address, or IPv6 address for the modem.', 'anything-goes-bbs'));
         }
         $port['host'] = $address;
         $label = sanitize_text_field(self::text($input, 'id'));
@@ -196,19 +196,19 @@ final class CM_FIDO_KISS_Port_Settings
             $interval = $input['id_interval'] ?? '';
             $port['id_interval'] = $interval === '' ? null : self::integer($interval, 0, 1440);
             if ($interval !== '' && $port['id_interval'] === null) {
-                return new WP_Error('bad_id_interval', __('Leave the station ID interval blank to inherit IDINTERVAL, or enter 0 to 1440 minutes.', 'cm-fido'));
+                return new WP_Error('bad_id_interval', __('Leave the station ID interval blank to inherit IDINTERVAL, or enter 0 to 1440 minutes.', 'anything-goes-bbs'));
             }
         }
         $digiflag = self::text($input, 'digiflag');
         if (!in_array($digiflag, ['0', '1', '-1'], true) || $port['digiport'] === 2 || $port['digiport'] === $port['portnum']
             || ($port['enable_digipeating'] && $port['digiport'] === 1)) {
-            return new WP_Error('bad_digipeat', __('Use a valid digipeating mode and DIGIPORT 0 for this port or another radio port.', 'cm-fido'));
+            return new WP_Error('bad_digipeat', __('Use a valid digipeating mode and DIGIPORT 0 for this port or another radio port.', 'anything-goes-bbs'));
         }
         $port['digiflag'] = (int) $digiflag;
 
         $path = self::parseUnproto(self::text($input, 'unproto'));
         if ($path === null) {
-            return new WP_Error('bad_unproto', __('UNPROTO accepts a destination callsign and up to eight comma-separated digipeater callsigns.', 'cm-fido'));
+            return new WP_Error('bad_unproto', __('UNPROTO accepts a destination callsign and up to eight comma-separated digipeater callsigns.', 'anything-goes-bbs'));
         }
         $port['unproto'] = implode(',', $path);
         return $port;
@@ -228,7 +228,7 @@ final class CM_FIDO_KISS_Port_Settings
     {
         $system = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
         if (!current_user_can('manage_options') || empty($system['enable_packet_mail'])) {
-            wp_die(esc_html__('You do not have permission to configure radio ports.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('You do not have permission to configure radio ports.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         check_admin_referer(self::ACTION);
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The existing port must pass the bounded integer validator.
@@ -237,7 +237,7 @@ final class CM_FIDO_KISS_Port_Settings
         $lock = 'cm_fido_radio_ports_' . md5($wpdb->options);
         // Serialize changes to the shared logical port registry.
         if ((string) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 5)', $lock)) !== '1') { // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Advisory locks are scoped to the current database connection.
-            self::redirect(__('Radio port settings are busy. Try saving again.', 'cm-fido'));
+            self::redirect(__('Radio port settings are busy. Try saving again.', 'anything-goes-bbs'));
         }
         register_shutdown_function(static function () use ($wpdb, $lock): void {
             $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock)); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Advisory locks are scoped to the current database connection.
@@ -247,7 +247,7 @@ final class CM_FIDO_KISS_Port_Settings
         $ports = self::ports();
         $previous = $ports;
         if ($original === null || ($original !== 0 && !isset($ports[$original]))) {
-            self::redirect(__('This radio port is no longer available. Reload the settings and try again.', 'cm-fido'));
+            self::redirect(__('This radio port is no longer available. Reload the settings and try again.', 'anything-goes-bbs'));
         }
         if (isset($_POST['remove_kiss_port']) && $original !== 0) {
             unset($ports[$original]);
@@ -261,20 +261,20 @@ final class CM_FIDO_KISS_Port_Settings
             $number = $port['portnum'];
             unset($ports[$original]);
             if (isset($ports[$number])) {
-                self::redirect(__('That logical port number is already in use.', 'cm-fido'), $port, $original);
+                self::redirect(__('That logical port number is already in use.', 'anything-goes-bbs'), $port, $original);
             }
             foreach ($ports as $existing) {
                 if (($existing['driver'] ?? 'kiss') === $port['driver'] && $existing['host'] === $port['host']
                     && (($port['driver'] === 'vara' && abs($existing['tcpport'] - $port['tcpport']) <= 1)
                         || ($existing['tcpport'] === $port['tcpport'] && $existing['channel'] === $port['channel']))) {
-                    self::redirect(__('That modem endpoint overlaps with another port using this driver.', 'cm-fido'), $port, $original);
+                    self::redirect(__('That modem endpoint overlaps with another port using this driver.', 'anything-goes-bbs'), $port, $original);
                 }
             }
             $ports[$number] = $port;
         }
         ksort($ports, SORT_NUMERIC);
         if ($ports !== $previous && !update_option(self::OPTION_NAME, $ports, false)) {
-            self::redirect(__('The Radio port settings could not be saved.', 'cm-fido'));
+            self::redirect(__('The Radio port settings could not be saved.', 'anything-goes-bbs'));
         }
         self::redirect();
     }
@@ -289,7 +289,7 @@ final class CM_FIDO_KISS_Port_Settings
     public static function send_beacon(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('Sysop access required.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('Sysop access required.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         check_admin_referer('cm_fido_rf_beacon');
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Only the bounded integer parser can produce a port number.
@@ -298,7 +298,7 @@ final class CM_FIDO_KISS_Port_Settings
         $type = is_string($_POST['beacon_type'] ?? null) ? sanitize_key(wp_unslash($_POST['beacon_type'])) : '';
         $error = CM_FIDO_RF_Beacon::request($port, $type);
         set_transient('cm_fido_rf_beacon_notice_' . get_current_user_id(),
-            ['error' => $error !== null, 'message' => $error ?? __('Beacon request queued for the radio worker.', 'cm-fido')],
+            ['error' => $error !== null, 'message' => $error ?? __('Beacon request queued for the radio worker.', 'anything-goes-bbs')],
             MINUTE_IN_SECONDS);
         wp_safe_redirect(admin_url('admin.php?page=' . CM_FIDO_Packet_Mail_Settings::PORTS_PAGE_SLUG . '#cm-fido-kiss-ports'));
         exit;
@@ -330,16 +330,16 @@ final class CM_FIDO_KISS_Port_Settings
             }
         </style>
         <section id="cm-fido-kiss-ports">
-            <h2><?php esc_html_e('Radio Ports', 'cm-fido'); ?></h2>
+            <h2><?php esc_html_e('Radio Ports', 'anything-goes-bbs'); ?></h2>
             <?php if (is_array($notice)): ?>
                 <div class="notice inline <?php echo $notice['error'] === '' ? 'notice-success' : 'notice-error'; ?>">
-                    <p><?php echo esc_html($notice['error'] !== '' ? $notice['error'] : __('Radio port settings saved.', 'cm-fido')); ?></p>
+                    <p><?php echo esc_html($notice['error'] !== '' ? $notice['error'] : __('Radio port settings saved.', 'anything-goes-bbs')); ?></p>
                 </div>
             <?php endif; ?>
             <?php if (is_array($beacon_notice)): ?>
                 <div class="notice inline <?php echo !empty($beacon_notice['error']) ? 'notice-error' : 'notice-success'; ?>"><p><?php echo esc_html($beacon_notice['message']); ?></p></div>
             <?php endif; ?>
-            <p><?php esc_html_e('Configure each KISS, BPQtoAGW, VARA HF, or JS8 port as a logical Port 3 or higher. Each worker loads its cards at startup.', 'cm-fido'); ?></p>
+            <p><?php esc_html_e('Configure each KISS, BPQtoAGW, VARA HF, or JS8 port as a logical Port 3 or higher. Each worker loads its cards at startup.', 'anything-goes-bbs'); ?></p>
             <?php
             $status = self::liveStatus();
             foreach ($ports as $port) {
@@ -364,13 +364,13 @@ final class CM_FIDO_KISS_Port_Settings
         $port = array_replace($port, $draft);
         $driver = $port['driver'] ?? 'kiss';
         $driverName = match ($driver) {
-            'vara' => __('VARA HF', 'cm-fido'),
-            'js8' => __('JS8 (JS8Call TCP)', 'cm-fido'),
-            'agw' => __('BPQtoAGW', 'cm-fido'),
-            default => __('TCP KISS', 'cm-fido'),
+            'vara' => __('VARA HF', 'anything-goes-bbs'),
+            'js8' => __('JS8 (JS8Call TCP)', 'anything-goes-bbs'),
+            'agw' => __('BPQtoAGW', 'anything-goes-bbs'),
+            default => __('TCP KISS', 'anything-goes-bbs'),
         };
         /* translators: 1: logical port number. 2: radio port driver. */
-        $heading = $new ? __('Add radio port', 'cm-fido') : sprintf(__('Port %1$d: %2$s', 'cm-fido'), $original, $driverName);
+        $heading = $new ? __('Add radio port', 'anything-goes-bbs') : sprintf(__('Port %1$d: %2$s', 'anything-goes-bbs'), $original, $driverName);
         if (!$new && $port['id'] !== '') {
             $heading .= ' — ' . $port['id'];
         }
@@ -381,103 +381,103 @@ final class CM_FIDO_KISS_Port_Settings
                 <input type="hidden" name="action" value="<?php echo esc_attr(self::ACTION); ?>">
                 <input type="hidden" name="original_port" value="<?php echo esc_attr((string) $original); ?>">
                 <?php wp_nonce_field(self::ACTION); ?>
-                <p><label><input type="checkbox" name="kiss_port[enabled]" value="1" <?php checked(!empty($port['enabled'])); ?>> <?php esc_html_e('Enable this radio port', 'cm-fido'); ?></label></p>
+                <p><label><input type="checkbox" name="kiss_port[enabled]" value="1" <?php checked(!empty($port['enabled'])); ?>> <?php esc_html_e('Enable this radio port', 'anything-goes-bbs'); ?></label></p>
 
-                <p class="cm-fido-listen-setting"><label><input type="checkbox" name="kiss_port[listen_only]" value="1" <?php checked(!empty($port['listen_only'])); ?>> <?php esc_html_e('Listen only', 'cm-fido'); ?></label></p>
-                <p class="description cm-fido-ax25-settings"><?php esc_html_e('Receive and log AX.25 traffic while suppressing outbound radio frames and modem commands on this channel.', 'cm-fido'); ?></p>
+                <p class="cm-fido-listen-setting"><label><input type="checkbox" name="kiss_port[listen_only]" value="1" <?php checked(!empty($port['listen_only'])); ?>> <?php esc_html_e('Listen only', 'anything-goes-bbs'); ?></label></p>
+                <p class="description cm-fido-ax25-settings"><?php esc_html_e('Receive and log AX.25 traffic while suppressing outbound radio frames and modem commands on this channel.', 'anything-goes-bbs'); ?></p>
 
-                <h3><?php esc_html_e('Connection', 'cm-fido'); ?></h3>
-                <p><label for="<?php echo esc_attr($prefix . 'driver'); ?>"><?php esc_html_e('Driver', 'cm-fido'); ?></label>
+                <h3><?php esc_html_e('Connection', 'anything-goes-bbs'); ?></h3>
+                <p><label for="<?php echo esc_attr($prefix . 'driver'); ?>"><?php esc_html_e('Driver', 'anything-goes-bbs'); ?></label>
                     <select class="cm-fido-radio-driver" id="<?php echo esc_attr($prefix . 'driver'); ?>" name="kiss_port[driver]">
-                        <option value="kiss" <?php selected($driver, 'kiss'); ?>><?php esc_html_e('KISS', 'cm-fido'); ?></option>
-                        <option value="agw" <?php selected($driver, 'agw'); ?>><?php esc_html_e('BPQtoAGW (AGWPE TCP)', 'cm-fido'); ?></option>
-                        <option value="js8" <?php selected($driver, 'js8'); ?>><?php esc_html_e('JS8 (JS8Call TCP)', 'cm-fido'); ?></option>
-                        <option value="vara" <?php selected($driver, 'vara'); ?>><?php esc_html_e('VARA HF', 'cm-fido'); ?></option>
+                        <option value="kiss" <?php selected($driver, 'kiss'); ?>><?php esc_html_e('KISS', 'anything-goes-bbs'); ?></option>
+                        <option value="agw" <?php selected($driver, 'agw'); ?>><?php esc_html_e('BPQtoAGW (AGWPE TCP)', 'anything-goes-bbs'); ?></option>
+                        <option value="js8" <?php selected($driver, 'js8'); ?>><?php esc_html_e('JS8 (JS8Call TCP)', 'anything-goes-bbs'); ?></option>
+                        <option value="vara" <?php selected($driver, 'vara'); ?>><?php esc_html_e('VARA HF', 'anything-goes-bbs'); ?></option>
                     </select></p>
-                <p class="description cm-fido-agw-help"><?php esc_html_e('Enter the AGWPE TCP listener and configure modem timing on the AGWPE server.', 'cm-fido'); ?></p>
+                <p class="description cm-fido-agw-help"><?php esc_html_e('Enter the AGWPE TCP listener and configure modem timing on the AGWPE server.', 'anything-goes-bbs'); ?></p>
                 <?php self::renderNumber($prefix, 'portnum', $port); ?>
-                <p><label for="<?php echo esc_attr($prefix . 'id'); ?>"><?php esc_html_e('Port label (ID)', 'cm-fido'); ?></label>
+                <p><label for="<?php echo esc_attr($prefix . 'id'); ?>"><?php esc_html_e('Port label (ID)', 'anything-goes-bbs'); ?></label>
                     <input type="text" class="regular-text" id="<?php echo esc_attr($prefix . 'id'); ?>" name="kiss_port[id]" value="<?php echo esc_attr($port['id'] ?? ''); ?>" maxlength="80"></p>
-                <p><label for="<?php echo esc_attr($prefix . 'host'); ?>"><?php esc_html_e('Modem hostname or IP address', 'cm-fido'); ?></label>
+                <p><label for="<?php echo esc_attr($prefix . 'host'); ?>"><?php esc_html_e('Modem hostname or IP address', 'anything-goes-bbs'); ?></label>
                     <input type="text" class="regular-text" id="<?php echo esc_attr($prefix . 'host'); ?>" name="kiss_port[host]" value="<?php echo esc_attr($port['host'] ?? ''); ?>" maxlength="253" required></p>
                 <div class="cm-fido-ax25-settings"><?php self::renderNumber($prefix, 'tcpport', in_array($driver, ['vara', 'js8'], true) ? [] : $port); ?></div>
                 <div class="cm-fido-js8-settings">
-                    <p><label><?php esc_html_e('JS8Call TCP API port', 'cm-fido'); ?> <input type="number" min="1" max="65535" name="kiss_port[js8_tcpport]" value="<?php echo esc_attr((string) ($driver === 'js8' ? $port['tcpport'] : 2242)); ?>"></label></p>
+                    <p><label><?php esc_html_e('JS8Call TCP API port', 'anything-goes-bbs'); ?> <input type="number" min="1" max="65535" name="kiss_port[js8_tcpport]" value="<?php echo esc_attr((string) ($driver === 'js8' ? $port['tcpport'] : 2242)); ?>"></label></p>
                     <input type="hidden" name="kiss_port[js8_listen_only]" value="0">
-                    <p><label><input type="checkbox" name="kiss_port[js8_listen_only]" value="1" <?php checked($driver !== 'js8' || !isset($port['listen_only']) || !empty($port['listen_only'])); ?>> <?php esc_html_e('Listen only', 'cm-fido'); ?></label></p>
-                    <p><label><?php esc_html_e('Received activity retention (hours)', 'cm-fido'); ?>
+                    <p><label><input type="checkbox" name="kiss_port[js8_listen_only]" value="1" <?php checked($driver !== 'js8' || !isset($port['listen_only']) || !empty($port['listen_only'])); ?>> <?php esc_html_e('Listen only', 'anything-goes-bbs'); ?></label></p>
+                    <p><label><?php esc_html_e('Received activity retention (hours)', 'anything-goes-bbs'); ?>
                         <input type="number" min="1" max="168" name="kiss_port[js8_history_hours]" value="<?php echo esc_attr((string) ($port['js8_history_hours'] ?? 24)); ?>"></label>
-                        <span class="description"><?php esc_html_e('Default 24 hours. Up to 2,048 messages are kept per port.', 'cm-fido'); ?></span></p>
-                    <p><label><?php esc_html_e('Send Heartbeat Every (minutes, 0 for off)', 'cm-fido'); ?>
+                        <span class="description"><?php esc_html_e('Default 24 hours. Up to 2,048 messages are kept per port.', 'anything-goes-bbs'); ?></span></p>
+                    <p><label><?php esc_html_e('Send Heartbeat Every (minutes, 0 for off)', 'anything-goes-bbs'); ?>
                         <input type="number" min="0" max="1440" name="kiss_port[js8_heartbeat_interval]" value="<?php echo esc_attr((string) ($port['js8_heartbeat_interval'] ?? 0)); ?>"></label></p>
-                    <p><label><input type="checkbox" name="kiss_port[js8_auto_reply]" value="1" <?php checked(!empty($port['js8_auto_reply'])); ?>> <?php esc_html_e('Auto Respond to Heartbeats', 'cm-fido'); ?></label></p>
-                    <p><label><input type="checkbox" name="kiss_port[js8_auto_query_reply]" value="1" <?php checked(!empty($port['js8_auto_query_reply'])); ?>> <?php esc_html_e('Auto Reply to Queries', 'cm-fido'); ?></label></p>
-                    <p><label><?php esc_html_e('Station Info', 'cm-fido'); ?>
+                    <p><label><input type="checkbox" name="kiss_port[js8_auto_reply]" value="1" <?php checked(!empty($port['js8_auto_reply'])); ?>> <?php esc_html_e('Auto Respond to Heartbeats', 'anything-goes-bbs'); ?></label></p>
+                    <p><label><input type="checkbox" name="kiss_port[js8_auto_query_reply]" value="1" <?php checked(!empty($port['js8_auto_query_reply'])); ?>> <?php esc_html_e('Auto Reply to Queries', 'anything-goes-bbs'); ?></label></p>
+                    <p><label><?php esc_html_e('Station Info', 'anything-goes-bbs'); ?>
                         <input type="text" class="regular-text" maxlength="120" name="kiss_port[js8_station_info]" value="<?php echo esc_attr($port['js8_station_info'] ?? ''); ?>"></label></p>
-                    <p><label><?php esc_html_e('Station Status', 'cm-fido'); ?>
+                    <p><label><?php esc_html_e('Station Status', 'anything-goes-bbs'); ?>
                         <input type="text" class="regular-text" maxlength="120" name="kiss_port[js8_station_status]" value="<?php echo esc_attr($port['js8_station_status'] ?? ''); ?>"></label></p>
-                    <p class="description"><?php esc_html_e('Optional text for public INFO? and STATUS? replies. Blank fields use the corresponding JS8Call setting.', 'cm-fido'); ?></p>
-                    <p class="description"><?php esc_html_e('Reply only to station queries addressed to this station. Disable JS8Call AUTO and restrict its Auto Reply whitelist to your own callsign to prevent native replies. Listen only blocks all Fido transmissions.', 'cm-fido'); ?></p>
-                    <p class="description"><?php esc_html_e('Listen only blocks heartbeat sends and replies. Disable the JS8Call heartbeat timer and heartbeat acknowledgments before letting Fido transmit. Use MON with this logical port number to see received activity and outbound events.', 'cm-fido'); ?></p>
+                    <p class="description"><?php esc_html_e('Optional text for public INFO? and STATUS? replies. Blank fields use the corresponding JS8Call setting.', 'anything-goes-bbs'); ?></p>
+                    <p class="description"><?php esc_html_e('Reply only to station queries addressed to this station. Disable JS8Call AUTO and restrict its Auto Reply whitelist to your own callsign to prevent native replies. Listen only blocks all Fido transmissions.', 'anything-goes-bbs'); ?></p>
+                    <p class="description"><?php esc_html_e('Listen only blocks heartbeat sends and replies. Disable the JS8Call heartbeat timer and heartbeat acknowledgments before letting Fido transmit. Use MON with this logical port number to see received activity and outbound events.', 'anything-goes-bbs'); ?></p>
                 </div>
                 <div class="cm-fido-vara-settings">
-                    <p><label><?php esc_html_e('Command TCP port', 'cm-fido'); ?> <input type="number" min="1" max="65534" name="kiss_port[vara_tcpport]" value="<?php echo esc_attr((string) ($driver === 'vara' ? $port['tcpport'] : 8300)); ?>"></label></p>
-                    <p><?php esc_html_e('For VARA HF, set the command port (normally 8300). The data port is the next TCP port. Listen only disables RF sessions.', 'cm-fido'); ?></p>
-                    <p><label><?php esc_html_e('Station callsign', 'cm-fido'); ?> <input name="kiss_port[vara_call]" maxlength="9" value="<?php echo esc_attr($port['vara_call'] ?? ''); ?>"></label></p>
-                    <p><label><?php esc_html_e('Bandwidth (Hz)', 'cm-fido'); ?>
+                    <p><label><?php esc_html_e('Command TCP port', 'anything-goes-bbs'); ?> <input type="number" min="1" max="65534" name="kiss_port[vara_tcpport]" value="<?php echo esc_attr((string) ($driver === 'vara' ? $port['tcpport'] : 8300)); ?>"></label></p>
+                    <p><?php esc_html_e('For VARA HF, set the command port (normally 8300). The data port is the next TCP port. Listen only disables RF sessions.', 'anything-goes-bbs'); ?></p>
+                    <p><label><?php esc_html_e('Station callsign', 'anything-goes-bbs'); ?> <input name="kiss_port[vara_call]" maxlength="9" value="<?php echo esc_attr($port['vara_call'] ?? ''); ?>"></label></p>
+                    <p><label><?php esc_html_e('Bandwidth (Hz)', 'anything-goes-bbs'); ?>
                         <select name="kiss_port[vara_bandwidth]">
                         <?php foreach ([500, 2300, 2750] as $bandwidth): ?>
                             <option <?php selected($port['vara_bandwidth'] ?? 2300, $bandwidth); ?>><?php echo esc_html((string) $bandwidth); ?></option>
                         <?php endforeach; ?>
                         </select></label></p>
-                    <p><label><?php esc_html_e('Radio interlock group', 'cm-fido'); ?> <input type="number" min="1" max="255" name="kiss_port[vara_interlock]" value="<?php echo esc_attr((string) ($port['vara_interlock'] ?? 1)); ?>"></label></p>
-                    <p><label><input type="checkbox" name="kiss_port[vara_inbound]" value="1" <?php checked(!empty($port['vara_inbound'])); ?>> <?php esc_html_e('Accept inbound node connections', 'cm-fido'); ?></label></p>
+                    <p><label><?php esc_html_e('Radio interlock group', 'anything-goes-bbs'); ?> <input type="number" min="1" max="255" name="kiss_port[vara_interlock]" value="<?php echo esc_attr((string) ($port['vara_interlock'] ?? 1)); ?>"></label></p>
+                    <p><label><input type="checkbox" name="kiss_port[vara_inbound]" value="1" <?php checked(!empty($port['vara_inbound'])); ?>> <?php esc_html_e('Accept inbound node connections', 'anything-goes-bbs'); ?></label></p>
                 </div>
                 <?php if (!$new) {
                     self::renderStatus($port, $status);
                 } ?>
                 <div class="cm-fido-ax25-settings">
                 <?php self::renderNumber($prefix, 'channel', $port); ?>
-                <p><strong><?php esc_html_e('MHEARD', 'cm-fido'); ?></strong> <?php esc_html_e('Persistent heard logging is enabled for every radio port.', 'cm-fido'); ?></p>
+                <p><strong><?php esc_html_e('MHEARD', 'anything-goes-bbs'); ?></strong> <?php esc_html_e('Persistent heard logging is enabled for every radio port.', 'anything-goes-bbs'); ?></p>
 
-                <h3><?php esc_html_e('AX.25 link and timing', 'cm-fido'); ?></h3>
+                <h3><?php esc_html_e('AX.25 link and timing', 'anything-goes-bbs'); ?></h3>
                 <?php foreach (['paclen', 'maxframe', 'frack', 'resptime', 'retries'] as $key) {
                     self::renderNumber($prefix, $key, $port);
                 } ?>
 
                 <div class="cm-fido-kiss-modem-settings">
-                    <h3><?php esc_html_e('Modem transmit settings', 'cm-fido'); ?></h3>
-                    <p><label><input type="checkbox" name="kiss_port[apply_kiss_settings]" value="1" <?php checked(!empty($port['apply_kiss_settings'])); ?>> <?php esc_html_e('Apply these KISS parameters on each connection. Leave unchecked to use Dire Wolf settings.', 'cm-fido'); ?></label></p>
+                    <h3><?php esc_html_e('Modem transmit settings', 'anything-goes-bbs'); ?></h3>
+                    <p><label><input type="checkbox" name="kiss_port[apply_kiss_settings]" value="1" <?php checked(!empty($port['apply_kiss_settings'])); ?>> <?php esc_html_e('Apply these KISS parameters on each connection. Leave unchecked to use Dire Wolf settings.', 'anything-goes-bbs'); ?></label></p>
                     <?php foreach (['txdelay', 'txtail', 'slottime', 'persist'] as $key) {
                         self::renderNumber($prefix, $key, $port);
                     } ?>
-                    <p><label><input type="checkbox" name="kiss_port[fulldup]" value="1" <?php checked(!empty($port['fulldup'])); ?>> <?php esc_html_e('Full duplex (FULLDUP)', 'cm-fido'); ?></label></p>
+                    <p><label><input type="checkbox" name="kiss_port[fulldup]" value="1" <?php checked(!empty($port['fulldup'])); ?>> <?php esc_html_e('Full duplex (FULLDUP)', 'anything-goes-bbs'); ?></label></p>
                 </div>
 
-                <h3><?php esc_html_e('RF features', 'cm-fido'); ?></h3>
+                <h3><?php esc_html_e('RF features', 'anything-goes-bbs'); ?></h3>
                 <?php self::renderNumber($prefix, 'quality', $port); ?>
-                <p><label><input type="checkbox" name="kiss_port[enable_digipeating]" value="1" <?php checked(!empty($port['enable_digipeating'])); ?>> <?php esc_html_e('Enable explicit-path digipeating', 'cm-fido'); ?></label></p>
-                <p><label for="<?php echo esc_attr($prefix . 'digiflag'); ?>"><?php esc_html_e('DIGIFLAG', 'cm-fido'); ?></label>
+                <p><label><input type="checkbox" name="kiss_port[enable_digipeating]" value="1" <?php checked(!empty($port['enable_digipeating'])); ?>> <?php esc_html_e('Enable explicit-path digipeating', 'anything-goes-bbs'); ?></label></p>
+                <p><label for="<?php echo esc_attr($prefix . 'digiflag'); ?>"><?php esc_html_e('DIGIFLAG', 'anything-goes-bbs'); ?></label>
                     <select id="<?php echo esc_attr($prefix . 'digiflag'); ?>" name="kiss_port[digiflag]">
-                        <option value="0" <?php selected($port['digiflag'] ?? 0, 0); ?>><?php esc_html_e('Off', 'cm-fido'); ?></option>
-                        <option value="1" <?php selected($port['digiflag'] ?? 0, 1); ?>><?php esc_html_e('Enabled', 'cm-fido'); ?></option>
-                        <option value="-1" <?php selected($port['digiflag'] ?? 0, -1); ?>><?php esc_html_e('UI frames only', 'cm-fido'); ?></option>
+                        <option value="0" <?php selected($port['digiflag'] ?? 0, 0); ?>><?php esc_html_e('Off', 'anything-goes-bbs'); ?></option>
+                        <option value="1" <?php selected($port['digiflag'] ?? 0, 1); ?>><?php esc_html_e('Enabled', 'anything-goes-bbs'); ?></option>
+                        <option value="-1" <?php selected($port['digiflag'] ?? 0, -1); ?>><?php esc_html_e('UI frames only', 'anything-goes-bbs'); ?></option>
                     </select></p>
                 <?php self::renderNumber($prefix, 'digiport', $port); ?>
-                <p><label><input type="checkbox" name="kiss_port[beacon_id]" value="1" <?php checked(!empty($port['beacon_id'])); ?>> <?php esc_html_e('Send station ID (IDMSG)', 'cm-fido'); ?></label></p>
-                <p><label for="<?php echo esc_attr($prefix . 'id_interval'); ?>"><?php esc_html_e('Station ID interval override (minutes)', 'cm-fido'); ?></label>
+                <p><label><input type="checkbox" name="kiss_port[beacon_id]" value="1" <?php checked(!empty($port['beacon_id'])); ?>> <?php esc_html_e('Send station ID (IDMSG)', 'anything-goes-bbs'); ?></label></p>
+                <p><label for="<?php echo esc_attr($prefix . 'id_interval'); ?>"><?php esc_html_e('Station ID interval override (minutes)', 'anything-goes-bbs'); ?></label>
                     <input type="number" class="small-text" min="0" max="1440" step="1" id="<?php echo esc_attr($prefix . 'id_interval'); ?>" name="kiss_port[id_interval]" value="<?php echo esc_attr((string) ($port['id_interval'] ?? '')); ?>">
-                    <span class="description"><?php esc_html_e('Blank uses the station IDINTERVAL from Packet Mail. Zero disables scheduled IDs. Listen only blocks transmission.', 'cm-fido'); ?></span></p>
-                <p><label><input type="checkbox" name="kiss_port[beacon_mail]" value="1" <?php checked(!empty($port['beacon_mail'])); ?>> <?php esc_html_e('Send Mail For beacons', 'cm-fido'); ?></label></p>
-                <p><label><input type="checkbox" name="kiss_port[enable_unproto]" value="1" <?php checked(!empty($port['enable_unproto'])); ?>> <?php esc_html_e('Allow UNPROTO transmission', 'cm-fido'); ?></label></p>
-                <p><label for="<?php echo esc_attr($prefix . 'unproto'); ?>"><?php esc_html_e('UNPROTO destination and path', 'cm-fido'); ?></label>
+                    <span class="description"><?php esc_html_e('Blank uses the station IDINTERVAL from Packet Mail. Zero disables scheduled IDs. Listen only blocks transmission.', 'anything-goes-bbs'); ?></span></p>
+                <p><label><input type="checkbox" name="kiss_port[beacon_mail]" value="1" <?php checked(!empty($port['beacon_mail'])); ?>> <?php esc_html_e('Send Mail For beacons', 'anything-goes-bbs'); ?></label></p>
+                <p><label><input type="checkbox" name="kiss_port[enable_unproto]" value="1" <?php checked(!empty($port['enable_unproto'])); ?>> <?php esc_html_e('Allow UNPROTO transmission', 'anything-goes-bbs'); ?></label></p>
+                <p><label for="<?php echo esc_attr($prefix . 'unproto'); ?>"><?php esc_html_e('UNPROTO destination and path', 'anything-goes-bbs'); ?></label>
                     <input type="text" class="regular-text" id="<?php echo esc_attr($prefix . 'unproto'); ?>" name="kiss_port[unproto]" value="<?php echo esc_attr($port['unproto'] ?? ''); ?>" maxlength="89"></p>
 
                 </div>
                 <p>
-                    <?php submit_button($new ? __('Add port', 'cm-fido') : __('Save port', 'cm-fido'), 'primary', 'submit', false); ?>
+                    <?php submit_button($new ? __('Add port', 'anything-goes-bbs') : __('Save port', 'anything-goes-bbs'), 'primary', 'submit', false); ?>
                     <?php if (!$new): ?>
-                        <button type="submit" class="button button-link-delete" name="remove_kiss_port" value="1" formnovalidate><?php esc_html_e('Remove port', 'cm-fido'); ?></button>
+                        <button type="submit" class="button button-link-delete" name="remove_kiss_port" value="1" formnovalidate><?php esc_html_e('Remove port', 'anything-goes-bbs'); ?></button>
                     <?php endif; ?>
                 </p>
             </form>
@@ -489,20 +489,20 @@ final class CM_FIDO_KISS_Port_Settings
                     <?php wp_nonce_field('cm_fido_rf_beacon'); ?>
                     <?php if ($driver === 'js8'): ?>
                         <input type="hidden" name="beacon_type" value="heartbeat">
-                        <button type="submit" class="button" <?php disabled(!isset($choices['heartbeat'])); ?>><?php esc_html_e('Send Heartbeat', 'cm-fido'); ?></button>
+                        <button type="submit" class="button" <?php disabled(!isset($choices['heartbeat'])); ?>><?php esc_html_e('Send Heartbeat', 'anything-goes-bbs'); ?></button>
                     <?php else: ?>
-                    <label><?php esc_html_e('Beacon type', 'cm-fido'); ?>
+                    <label><?php esc_html_e('Beacon type', 'anything-goes-bbs'); ?>
                         <select name="beacon_type" required <?php disabled(!$choices); ?>>
-                            <option value=""><?php esc_html_e('Select a beacon', 'cm-fido'); ?></option>
+                            <option value=""><?php esc_html_e('Select a beacon', 'anything-goes-bbs'); ?></option>
                             <?php foreach (array_diff_key(CM_FIDO_RF_Beacon::labels(), ['heartbeat' => true]) as $key => $label): ?>
                                 <option value="<?php echo esc_attr($key); ?>" <?php disabled(!isset($choices[$key])); ?>><?php echo esc_html($label); ?></option>
                             <?php endforeach; ?>
                         </select>
                     </label>
-                    <button type="submit" class="button" <?php disabled(!$choices); ?>><?php esc_html_e('Send Beacon Now', 'cm-fido'); ?></button>
+                    <button type="submit" class="button" <?php disabled(!$choices); ?>><?php esc_html_e('Send Beacon Now', 'anything-goes-bbs'); ?></button>
                     <?php endif; ?>
                     <?php if (!$choices): ?>
-                        <p class="description"><?php esc_html_e('Requires a connected transmit-enabled port with an enabled beacon.', 'cm-fido'); ?></p>
+                        <p class="description"><?php esc_html_e('Requires a connected transmit-enabled port with an enabled beacon.', 'anything-goes-bbs'); ?></p>
                     <?php endif; ?>
                 </form>
             <?php endif; ?>
@@ -516,41 +516,41 @@ final class CM_FIDO_KISS_Port_Settings
             || ($status['host'] ?? '') !== $port['host']
             || ($status['tcpport'] ?? null) !== $port['tcpport'] || ($status['channel'] ?? null) !== $port['channel']
             || ($status['listen_only'] ?? null) !== !empty($port['listen_only']) || empty($port['enabled']))) {
-            echo '<p>' . esc_html__('The worker is still using an earlier configuration for this port. Restart the worker for the selected driver.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('The worker is still using an earlier configuration for this port. Restart the worker for the selected driver.', 'anything-goes-bbs') . '</p>';
             return;
         }
         $states = [
-            'waiting' => __('Waiting to retry', 'cm-fido'),
-            'resolving' => __('Resolving hostname', 'cm-fido'),
-            'connecting' => __('Connecting', 'cm-fido'),
-            'connected' => __('Connected', 'cm-fido'),
+            'waiting' => __('Waiting to retry', 'anything-goes-bbs'),
+            'resolving' => __('Resolving hostname', 'anything-goes-bbs'),
+            'connecting' => __('Connecting', 'anything-goes-bbs'),
+            'connected' => __('Connected', 'anything-goes-bbs'),
         ];
-        $state = empty($port['enabled']) ? __('Disabled', 'cm-fido')
-            : ($states[$status['connection_state'] ?? ''] ?? __('No recent worker status', 'cm-fido'));
+        $state = empty($port['enabled']) ? __('Disabled', 'anything-goes-bbs')
+            : ($states[$status['connection_state'] ?? ''] ?? __('No recent worker status', 'anything-goes-bbs'));
         ?>
-        <p><strong><?php esc_html_e('Connection status', 'cm-fido'); ?></strong> <?php echo esc_html($state); ?></p>
+        <p><strong><?php esc_html_e('Connection status', 'anything-goes-bbs'); ?></strong> <?php echo esc_html($state); ?></p>
         <?php if (($port['driver'] ?? '') === 'js8' && !empty($status['last_decode'])): ?>
-            <p><strong><?php esc_html_e('Last decode (UTC)', 'cm-fido'); ?></strong> <?php echo esc_html($status['last_decode']); ?></p>
+            <p><strong><?php esc_html_e('Last decode (UTC)', 'anything-goes-bbs'); ?></strong> <?php echo esc_html($status['last_decode']); ?></p>
         <?php endif; ?>
         <?php if (($port['driver'] ?? '') === 'vara' && isset($status['session_state'])): ?>
             <p><?php echo esc_html(sprintf(
                 /* translators: 1: session state. 2: peer callsign. 3: bandwidth in Hz. */
-                __('Session: %1$s. Peer: %2$s. Bandwidth: %3$d Hz.', 'cm-fido'),
+                __('Session: %1$s. Peer: %2$s. Bandwidth: %3$d Hz.', 'anything-goes-bbs'),
                 $status['session_state'], $status['peer'] ?: '—', $status['vara_bandwidth']
             )); ?></p>
-            <?php if (!empty($status['busy'])): ?><p><?php esc_html_e('Radio busy', 'cm-fido'); ?></p><?php endif; ?>
+            <?php if (!empty($status['busy'])): ?><p><?php esc_html_e('Radio busy', 'anything-goes-bbs'); ?></p><?php endif; ?>
         <?php endif; ?>
         <?php if (!empty($status['resolved_address'])): ?>
-            <p><?php echo esc_html(sprintf(/* translators: Resolved endpoint address. */ __('Resolved address: %s', 'cm-fido'), $status['resolved_address'])); ?></p>
+            <p><?php echo esc_html(sprintf(/* translators: Resolved endpoint address. */ __('Resolved address: %s', 'anything-goes-bbs'), $status['resolved_address'])); ?></p>
         <?php endif; ?>
         <?php if (isset($status['retry_in_seconds'])): ?>
-            <p><?php echo esc_html(sprintf(/* translators: Seconds until the next retry. */ __('Next retry in %d seconds at the time of the snapshot.', 'cm-fido'), $status['retry_in_seconds'])); ?></p>
+            <p><?php echo esc_html(sprintf(/* translators: Seconds until the next retry. */ __('Next retry in %d seconds at the time of the snapshot.', 'anything-goes-bbs'), $status['retry_in_seconds'])); ?></p>
         <?php endif; ?>
         <?php if (!empty($status['last_error'])): ?>
             <p><?php echo esc_html($status['last_error']); ?></p>
         <?php endif; ?>
         <?php if (!empty($status['last_heard']['source'])): ?>
-            <p><?php echo esc_html(sprintf(/* translators: 1: last-heard callsign. 2: reception time. */ __('Last heard: %1$s at %2$s', 'cm-fido'), $status['last_heard']['source'], $status['last_heard']['received_at'])); ?></p>
+            <p><?php echo esc_html(sprintf(/* translators: 1: last-heard callsign. 2: reception time. */ __('Last heard: %1$s at %2$s', 'anything-goes-bbs'), $status['last_heard']['source'], $status['last_heard']['received_at'])); ?></p>
         <?php endif; ?>
         <?php if (!empty($status['mheard_error'])): ?>
             <p><?php echo esc_html($status['mheard_error']); ?></p>

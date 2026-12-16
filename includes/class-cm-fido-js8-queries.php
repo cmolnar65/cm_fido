@@ -70,22 +70,22 @@ final class CM_FIDO_JS8_Queries
     {
         $operator = self::operator($user, $packet);
         if ($operator === '') {
-            return __('An approved callsign and a verified account are required to transmit JS8 queries.', 'cm-fido');
+            return __('An approved callsign and a verified account are required to transmit JS8 queries.', 'anything-goes-bbs');
         }
         if ($operator !== self::station()) {
-            return __('JS8 queries require your approved callsign to match the station callsign on air.', 'cm-fido');
+            return __('JS8 queries require your approved callsign to match the station callsign on air.', 'anything-goes-bbs');
         }
         $destination = strtoupper(trim($destination));
         $command = self::command($query);
         if (!preg_match(self::CALL, $destination) || $destination === $operator || $command === null) {
-            return __('Choose a remote callsign and a supported JS8 station query.', 'cm-fido');
+            return __('Choose a remote callsign and a supported JS8 station query.', 'anything-goes-bbs');
         }
         $ports = self::ports();
         if ($port === 0 && count($ports) === 1) {
             $port = (int) array_key_first($ports);
         }
         if (!isset($ports[$port])) {
-            return __('Select an available transmit-enabled JS8 port.', 'cm-fido');
+            return __('Select an available transmit-enabled JS8 port.', 'anything-goes-bbs');
         }
         $now = time();
         $value = $now . ' ' . wp_json_encode([
@@ -108,7 +108,7 @@ final class CM_FIDO_JS8_Queries
         if ($saved === 1) {
             return null;
         }
-        return $saved === false ? __('Could not queue the JS8 query.', 'cm-fido') : __('A JS8 query is already queued. Try again shortly.', 'cm-fido');
+        return $saved === false ? __('Could not queue the JS8 query.', 'anything-goes-bbs') : __('A JS8 query is already queued. Try again shortly.', 'anything-goes-bbs');
     }
 
     public static function take(int $now, callable $canAccept): ?array
@@ -153,7 +153,7 @@ final class CM_FIDO_JS8_Queries
         $error = self::request($user, 0, absint($fields['port']), $fields['destination'], $query);
         if ($user > 0) {
             set_transient('cm_fido_js8_query_notice_' . $user,
-                $error ?? __('JS8 query queued. Watch MON or the station activity for the reply.', 'cm-fido'), MINUTE_IN_SECONDS);
+                $error ?? __('JS8 query queued. Watch MON or the station activity for the reply.', 'anything-goes-bbs'), MINUTE_IN_SECONDS);
         }
         wp_safe_redirect(CM_FIDO_BBS_URL::url('packet/js8map/'), 303);
         exit;

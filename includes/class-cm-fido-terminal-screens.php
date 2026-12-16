@@ -73,8 +73,8 @@ final class CM_FIDO_Terminal_Screens
 
     public static function register(): void
     {
-        $hook = add_submenu_page(CM_FIDO_Settings::PAGE_SLUG, __('Terminal Screens', 'cm-fido'),
-            __('Terminal Screens', 'cm-fido'), 'manage_options', self::PAGE, [self::class, 'admin']);
+        $hook = add_submenu_page(CM_FIDO_Settings::PAGE_SLUG, __('Terminal Screens', 'anything-goes-bbs'),
+            __('Terminal Screens', 'anything-goes-bbs'), 'manage_options', self::PAGE, [self::class, 'admin']);
         if ($hook) {
             add_action('load-' . $hook, [self::class, 'save']);
         }
@@ -99,7 +99,7 @@ final class CM_FIDO_Terminal_Screens
         $post = wp_unslash($_POST);
         $screen = self::field($post, 'screen');
         if (!in_array($screen, ['node', 'files'], true)) {
-            self::reject(__('Unknown terminal screen.', 'cm-fido'));
+            self::reject(__('Unknown terminal screen.', 'anything-goes-bbs'));
         }
         $saved = (array) get_option(self::OPTION, []);
         if (self::field($post, 'reset') === '1') {
@@ -127,7 +127,7 @@ final class CM_FIDO_Terminal_Screens
         $text = sanitize_textarea_field(self::field($post, 'text'));
         if ($text !== '') {
             if (strlen($text) > 4096) {
-                self::reject(__('The text banner must be 4 KiB or smaller.', 'cm-fido'));
+                self::reject(__('The text banner must be 4 KiB or smaller.', 'anything-goes-bbs'));
             }
             $output['text'] = $text;
         }
@@ -136,11 +136,11 @@ final class CM_FIDO_Terminal_Screens
             $path = self::field($upload, 'tmp_name');
             if (($upload['error'] ?? null) !== UPLOAD_ERR_OK || !is_uploaded_file($path)
                 || !preg_match('/\.ans$/iD', self::field($upload, 'name'))) {
-                self::reject(__('Upload a CP437 .ANS file.', 'cm-fido'));
+                self::reject(__('Upload a CP437 .ANS file.', 'anything-goes-bbs'));
             }
             $bytes = file_get_contents($path, false, null, 0, CM_FIDO_Telnet_Login_Screen::MAX_BYTES + 1);
             if (!is_string($bytes) || CM_FIDO_Telnet_Login_Screen::artwork($bytes) === null) {
-                self::reject(__('The ANSI file is too large or contains unsupported controls.', 'cm-fido'));
+                self::reject(__('The ANSI file is too large or contains unsupported controls.', 'anything-goes-bbs'));
             }
             $art = base64_encode($bytes);
         }
@@ -152,7 +152,7 @@ final class CM_FIDO_Terminal_Screens
             $raw = self::field((array) ($post['layout'] ?? []), $key);
             if ($raw !== '') {
                 if (!ctype_digit($raw) || (int) $raw < 1 || (int) $raw > 80) {
-                    self::reject(__('Enter valid ANSI screen coordinates.', 'cm-fido'));
+                    self::reject(__('Enter valid ANSI screen coordinates.', 'anything-goes-bbs'));
                 }
                 $layout[$key] = (int) $raw;
             }
@@ -160,7 +160,7 @@ final class CM_FIDO_Terminal_Screens
         if ($layout['column'] + $layout['width'] > 81 || $layout['row'] + $layout['lines'] > 25
             || $layout['prompt_row'] > 25 || $layout['prompt_column'] > 64
             || ($layout['prompt_row'] >= $layout['row'] && $layout['prompt_row'] <= $layout['row'] + $layout['lines'])) {
-            self::reject(__('Keep the menu and its navigation row inside 80×25 and place the prompt on a separate row.', 'cm-fido'));
+            self::reject(__('Keep the menu and its navigation row inside 80×25 and place the prompt on a separate row.', 'anything-goes-bbs'));
         }
         if ($layout !== self::LAYOUT) {
             $output['layout'] = $layout;
@@ -177,7 +177,7 @@ final class CM_FIDO_Terminal_Screens
             if ($key !== '') {
                 if (!preg_match('/^[A-Z]$/D', $key) || isset($used[$key])
                     || ($screen === 'node' && str_contains('BCHILMNPQRSUV', $key))) {
-                    self::reject(__('Use a unique letter outside the built-in Node shortcuts.', 'cm-fido'));
+                    self::reject(__('Use a unique letter outside the built-in Node shortcuts.', 'anything-goes-bbs'));
                 }
                 $used[$key] = true;
                 $entry['key'] = $key;
@@ -186,7 +186,7 @@ final class CM_FIDO_Terminal_Screens
             $default_order = array_search($command, array_keys(self::entries($screen)), true) + 1;
             if ($order !== '' && $order !== (string) $default_order) {
                 if (!ctype_digit($order) || (int) $order < 1 || (int) $order > 99) {
-                    self::reject(__('Menu order must be between 1 and 99.', 'cm-fido'));
+                    self::reject(__('Menu order must be between 1 and 99.', 'anything-goes-bbs'));
                 }
                 $entry['order'] = (int) $order;
             }
@@ -205,32 +205,32 @@ final class CM_FIDO_Terminal_Screens
         if (!current_user_can('manage_options')) {
             return;
         }
-        echo '<div class="wrap"><h1>' . esc_html__('Terminal Screens', 'cm-fido') . '</h1>';
+        echo '<div class="wrap"><h1>' . esc_html__('Terminal Screens', 'anything-goes-bbs') . '</h1>';
         if (($_GET['saved'] ?? '') === '1') {
-            echo '<p role="status">' . esc_html__('Screen settings saved.', 'cm-fido') . '</p>';
+            echo '<p role="status">' . esc_html__('Screen settings saved.', 'anything-goes-bbs') . '</p>';
         }
         foreach (['node' => 'Node', 'files' => 'Files'] as $screen => $name) {
             $settings = self::settings($screen);
             echo '<h2 id="' . esc_attr($screen) . '">' . esc_html($name) . '</h2><form method="post" enctype="multipart/form-data">'
                 . '<input type="hidden" name="screen" value="' . esc_attr($screen) . '">';
             wp_nonce_field('cm_fido_terminal_screens');
-            echo '<p><label>' . esc_html__('Title', 'cm-fido') . ' <input name="title" value="' . esc_attr($settings['title']) . '"></label></p>'
-                . '<p><label>' . esc_html__('Native text banner', 'cm-fido') . ' <textarea name="text" rows="4">'
+            echo '<p><label>' . esc_html__('Title', 'anything-goes-bbs') . ' <input name="title" value="' . esc_attr($settings['title']) . '"></label></p>'
+                . '<p><label>' . esc_html__('Native text banner', 'anything-goes-bbs') . ' <textarea name="text" rows="4">'
                 . esc_textarea($settings['text']) . '</textarea></label></p>'
-                . '<p><label>' . esc_html__('ANSI artwork (80×25 CP437 .ANS, up to 32 KiB)', 'cm-fido')
+                . '<p><label>' . esc_html__('ANSI artwork (80×25 CP437 .ANS, up to 32 KiB)', 'anything-goes-bbs')
                 . ' <input name="artwork" type="file" accept=".ans"></label> ';
             if ($settings['artwork'] !== '') {
-                echo '<label><input name="clear_artwork" type="checkbox" value="1"> ' . esc_html__('Clear uploaded artwork', 'cm-fido') . '</label>';
+                echo '<label><input name="clear_artwork" type="checkbox" value="1"> ' . esc_html__('Clear uploaded artwork', 'anything-goes-bbs') . '</label>';
             } else {
-                echo esc_html__('Built-in ANSI screen', 'cm-fido');
+                echo esc_html__('Built-in ANSI screen', 'anything-goes-bbs');
             }
-            echo '</p><p>' . esc_html__('ANSI coordinates apply when artwork is uploaded. Clear an input to restore its default.', 'cm-fido') . '</p>';
+            echo '</p><p>' . esc_html__('ANSI coordinates apply when artwork is uploaded. Clear an input to restore its default.', 'anything-goes-bbs') . '</p>';
             foreach (['row' => 'Menu row', 'column' => 'Menu column', 'width' => 'Menu width', 'lines' => 'Menu rows',
                 'prompt_row' => 'Prompt row', 'prompt_column' => 'Prompt column'] as $key => $label) {
                 echo '<label>' . esc_html($label) . ' <input type="number" min="1" max="80" name="layout[' . esc_attr($key)
                     . ']" value="' . esc_attr((string) $settings['layout'][$key]) . '"></label> ';
             }
-            echo '<p>' . esc_html__('Enter a shortcut letter followed by Enter. The default is no extra shortcut. Built-in commands remain available.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('Enter a shortcut letter followed by Enter. The default is no extra shortcut. Built-in commands remain available.', 'anything-goes-bbs') . '</p>';
             echo '<table class="widefat striped"><thead><tr>';
             foreach (['Command', 'Label', 'Order', 'Shortcut', 'Hide'] as $label) {
                 echo '<th scope="col">' . esc_html($label) . '</th>';
@@ -249,8 +249,8 @@ final class CM_FIDO_Terminal_Screens
                 echo '<td><input type="checkbox" aria-label="' . esc_attr('Hide ' . $command) . '" name="' . esc_attr($name . '[hide]')
                     . '" value="1"' . checked(!empty($entry['hide']), true, false) . '></td></tr>';
             }
-            echo '</tbody></table><p><button type="submit" class="button button-primary">' . esc_html__('Save screen', 'cm-fido')
-                . '</button> <button type="submit" class="button" name="reset" value="1">' . esc_html__('Reset to defaults', 'cm-fido')
+            echo '</tbody></table><p><button type="submit" class="button button-primary">' . esc_html__('Save screen', 'anything-goes-bbs')
+                . '</button> <button type="submit" class="button" name="reset" value="1">' . esc_html__('Reset to defaults', 'anything-goes-bbs')
                 . '</button></p></form>';
         }
         echo '</div>';

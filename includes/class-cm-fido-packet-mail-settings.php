@@ -161,8 +161,8 @@ final class CM_FIDO_Packet_Mail_Settings
         }
         add_submenu_page(
             CM_FIDO_Settings::PAGE_SLUG,
-            __('Terminal Settings', 'cm-fido'),
-            __('Terminal Settings', 'cm-fido'),
+            __('Terminal Settings', 'anything-goes-bbs'),
+            __('Terminal Settings', 'anything-goes-bbs'),
             'manage_options',
             self::TERMINAL_PAGE_SLUG,
             [self::class, 'render_terminal_page'],
@@ -170,8 +170,8 @@ final class CM_FIDO_Packet_Mail_Settings
         );
         add_submenu_page(
             CM_FIDO_Settings::PAGE_SLUG,
-            __('Packet Mail Settings', 'cm-fido'),
-            __('Packet Mail', 'cm-fido'),
+            __('Packet Mail Settings', 'anything-goes-bbs'),
+            __('Packet Mail', 'anything-goes-bbs'),
             'manage_options',
             self::PAGE_SLUG,
             [self::class, 'render_page'],
@@ -179,8 +179,8 @@ final class CM_FIDO_Packet_Mail_Settings
         );
         add_submenu_page(
             CM_FIDO_Settings::PAGE_SLUG,
-            __('Packet Ports', 'cm-fido'),
-            __('Packet Ports', 'cm-fido'),
+            __('Packet Ports', 'anything-goes-bbs'),
+            __('Packet Ports', 'anything-goes-bbs'),
             'manage_options',
             self::PORTS_PAGE_SLUG,
             [self::class, 'render_ports_page'],
@@ -188,8 +188,8 @@ final class CM_FIDO_Packet_Mail_Settings
         );
         add_submenu_page(
             CM_FIDO_Settings::PAGE_SLUG,
-            __('Packet BBS Forwarding', 'cm-fido'),
-            __('Packet BBS Forwarding', 'cm-fido'),
+            __('Packet BBS Forwarding', 'anything-goes-bbs'),
+            __('Packet BBS Forwarding', 'anything-goes-bbs'),
             'manage_options',
             self::FORWARDING_PAGE_SLUG,
             [self::class, 'render_forwarding_page'],
@@ -357,10 +357,10 @@ final class CM_FIDO_Packet_Mail_Settings
     public static function render_forwarding_page(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to manage packet forwarding.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('You do not have permission to manage packet forwarding.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         if (!self::is_enabled()) {
-            wp_die(esc_html__('Enable Amateur Radio Packet Mail to open packet forwarding settings.', 'cm-fido'));
+            wp_die(esc_html__('Enable Amateur Radio Packet Mail to open packet forwarding settings.', 'anything-goes-bbs'));
         }
         $partners = self::forwarding_partners();
         $status = get_option('cm_fido_packet_forwarding_status', []);
@@ -368,10 +368,10 @@ final class CM_FIDO_Packet_Mail_Settings
         $notice = sanitize_key(wp_unslash($_GET['saved'] ?? ''));
         ?>
         <div class="wrap cm-fido-packet-mail-settings">
-            <h1><?php echo esc_html__('Packet BBS Forwarding', 'cm-fido'); ?></h1>
-            <p><?php echo esc_html__('Configure scheduled FBB forwarding for approved packet users with the administrator-assigned BBS flag. The AX/IP worker connects to enabled MAP peers, sends queued Personal Mail and selected bulletin areas, and honors each partner’s B1, B2, and uncompressed transfer settings.', 'cm-fido'); ?></p>
-            <?php if ($notice === '1') : ?><div class="notice notice-success is-dismissible"><p><?php echo esc_html__('Packet BBS forwarding settings saved.', 'cm-fido'); ?></p></div><?php endif; ?>
-            <?php if ($notice === 'error') : ?><div class="notice notice-error"><p><?php echo esc_html__('Forwarding settings could not be saved. Review the fields and try again.', 'cm-fido'); ?></p></div><?php endif; ?>
+            <h1><?php echo esc_html__('Packet BBS Forwarding', 'anything-goes-bbs'); ?></h1>
+            <p><?php echo esc_html__('Configure scheduled FBB forwarding for approved packet users with the administrator-assigned BBS flag. The AX/IP worker connects to enabled MAP peers, sends queued Personal Mail and selected bulletin areas, and honors each partner’s B1, B2, and uncompressed transfer settings.', 'anything-goes-bbs'); ?></p>
+            <?php if ($notice === '1') : ?><div class="notice notice-success is-dismissible"><p><?php echo esc_html__('Packet BBS forwarding settings saved.', 'anything-goes-bbs'); ?></p></div><?php endif; ?>
+            <?php if ($notice === 'error') : ?><div class="notice notice-error"><p><?php echo esc_html__('Forwarding settings could not be saved. Review the fields and try again.', 'anything-goes-bbs'); ?></p></div><?php endif; ?>
             <?php CM_FIDO_Packet_Mail_Rules::render(); ?>
             <?php
             $profiles = self::forwarding_partner_profiles();
@@ -386,7 +386,7 @@ final class CM_FIDO_Packet_Mail_Settings
             }
             ?>
             <?php if (!$profiles && !$imported_partners) : ?>
-                <div class="notice notice-info inline"><p><?php echo esc_html__('No forwarding partners with the BBS flag are available.', 'cm-fido'); ?></p></div>
+                <div class="notice notice-info inline"><p><?php echo esc_html__('No forwarding partners with the BBS flag are available.', 'anything-goes-bbs'); ?></p></div>
             <?php endif; ?>
             <?php if ($profiles || $imported_partners) : ?>
                     <?php foreach ($profiles as $profile) :
@@ -404,8 +404,8 @@ final class CM_FIDO_Packet_Mail_Settings
                         <details class="postbox" style="<?php echo esc_attr($card_style); ?>">
                             <summary style="cursor:pointer;display:flex;align-items:center;gap:.75rem;flex-wrap:wrap">
                                 <strong><?php echo esc_html($call . ' — ' . (string) $profile->full_name); ?></strong>
-                                <span class="description"><?php echo esc_html(sprintf(/* translators: Home BBS address. */ __('Home BBS: %s', 'cm-fido'), (string) $profile->home_bbs)); ?></span>
-                                <span class="<?php echo $enabled ? 'notice-success' : 'notice-warning'; ?>" style="font-weight:600"><?php echo esc_html($enabled ? __('Enabled', 'cm-fido') : __('Disabled', 'cm-fido')); ?></span>
+                                <span class="description"><?php echo esc_html(sprintf(/* translators: Home BBS address. */ __('Home BBS: %s', 'anything-goes-bbs'), (string) $profile->home_bbs)); ?></span>
+                                <span class="<?php echo $enabled ? 'notice-success' : 'notice-warning'; ?>" style="font-weight:600"><?php echo esc_html($enabled ? __('Enabled', 'anything-goes-bbs') : __('Disabled', 'anything-goes-bbs')); ?></span>
                             </summary>
                             <?php self::render_forwarding_status($call, $enabled, (array) $status); ?>
                             <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
@@ -413,16 +413,16 @@ final class CM_FIDO_Packet_Mail_Settings
                                 <input type="hidden" name="partner_key" value="<?php echo esc_attr((string) $user_id); ?>" />
                                 <?php wp_nonce_field('cm_fido_save_packet_forwarding_' . $user_id); ?>
                             <div style="padding-top:.75rem">
-                                <p><?php echo esc_html(sprintf(/* translators: WordPress user ID. */ __('WordPress user ID: %d', 'cm-fido'), $user_id)); ?></p>
+                                <p><?php echo esc_html(sprintf(/* translators: WordPress user ID. */ __('WordPress user ID: %d', 'anything-goes-bbs'), $user_id)); ?></p>
                                 <?php self::render_forwarding_partner_fields((string) $user_id, $row); ?>
                             </div>
-                                <?php submit_button(__('Save this partner', 'cm-fido'), 'secondary'); ?>
+                                <?php submit_button(__('Save this partner', 'anything-goes-bbs'), 'secondary'); ?>
                             </form>
                         </details>
                     <?php endforeach; ?>
                     <?php if ($imported_partners) : ?>
-                        <h2><?php echo esc_html__('Packet-only and imported LinBPQ partners', 'cm-fido'); ?></h2>
-                        <p><?php echo esc_html__('Packet-only BBS users appear here as soon as they are approved and their BBS flag is set. New cards start with forwarding disabled.', 'cm-fido'); ?></p>
+                        <h2><?php echo esc_html__('Packet-only and imported LinBPQ partners', 'anything-goes-bbs'); ?></h2>
+                        <p><?php echo esc_html__('Packet-only BBS users appear here as soon as they are approved and their BBS flag is set. New cards start with forwarding disabled.', 'anything-goes-bbs'); ?></p>
                         <?php foreach ($imported_partners as $partner_key => $row) :
                             $call = strtoupper((string) ($row['callsign'] ?? substr($partner_key, 4)));
                             $row = array_replace(self::forwarding_defaults($call), $row, ['to_calls' => self::recipient_rules($row)]);
@@ -433,9 +433,9 @@ final class CM_FIDO_Packet_Mail_Settings
                         ?>
                             <details class="postbox" style="<?php echo esc_attr($card_style); ?>">
                                 <summary style="cursor:pointer;display:flex;align-items:center;gap:.75rem;flex-wrap:wrap">
-                                    <strong><?php echo esc_html($call . ' — ' . ((string) $identities[$partner_key]->full_name ?: __('Packet BBS partner', 'cm-fido'))); ?></strong>
-                                    <span class="description"><?php echo esc_html(sprintf(/* translators: Home BBS address. */ __('Home BBS: %s', 'cm-fido'), (string) $identities[$partner_key]->home_bbs)); ?></span>
-                                    <span style="font-weight:600"><?php echo esc_html($enabled ? __('Enabled', 'cm-fido') : __('Disabled', 'cm-fido')); ?></span>
+                                    <strong><?php echo esc_html($call . ' — ' . ((string) $identities[$partner_key]->full_name ?: __('Packet BBS partner', 'anything-goes-bbs'))); ?></strong>
+                                    <span class="description"><?php echo esc_html(sprintf(/* translators: Home BBS address. */ __('Home BBS: %s', 'anything-goes-bbs'), (string) $identities[$partner_key]->home_bbs)); ?></span>
+                                    <span style="font-weight:600"><?php echo esc_html($enabled ? __('Enabled', 'anything-goes-bbs') : __('Disabled', 'anything-goes-bbs')); ?></span>
                                 </summary>
                                 <?php self::render_forwarding_status($call, $enabled, (array) $status); ?>
                                 <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
@@ -443,14 +443,14 @@ final class CM_FIDO_Packet_Mail_Settings
                                     <input type="hidden" name="partner_key" value="<?php echo esc_attr($partner_key); ?>" />
                                     <?php wp_nonce_field('cm_fido_save_packet_forwarding_' . $partner_key); ?>
                                 <div style="padding-top:.75rem">
-                                    <p><?php echo esc_html__('This station does not need a WordPress account. Imported partners start disabled; enabling here allows the worker to poll or forward with this station.', 'cm-fido'); ?></p>
+                                    <p><?php echo esc_html__('This station does not need a WordPress account. Imported partners start disabled; enabling here allows the worker to poll or forward with this station.', 'anything-goes-bbs'); ?></p>
                                     <?php self::render_forwarding_partner_fields($partner_key, $row); ?>
                                     <?php if (!empty($row['source_settings']) && is_array($row['source_settings'])) : ?>
-                                        <details><summary><?php echo esc_html__('View all imported BPQ fields', 'cm-fido'); ?></summary>
+                                        <details><summary><?php echo esc_html__('View all imported BPQ fields', 'anything-goes-bbs'); ?></summary>
                                             <table class="widefat striped" style="margin-top:.75rem"><tbody>
                                             <?php foreach ($row['source_settings'] as $source_key => $source_value) :
                                                 $display_value = is_scalar($source_value) ? (string) $source_value : (string) wp_json_encode($source_value);
-                                                if (preg_match('/pass(word)?|secret|credential/i', (string) $source_key)) { $display_value = __('Stored in the imported record; hidden here.', 'cm-fido'); }
+                                                if (preg_match('/pass(word)?|secret|credential/i', (string) $source_key)) { $display_value = __('Stored in the imported record; hidden here.', 'anything-goes-bbs'); }
                                             ?>
                                                 <tr><th scope="row"><?php echo esc_html((string) $source_key); ?></th><td><span style="white-space:pre-wrap"><?php echo esc_html($display_value); ?></span></td></tr>
                                             <?php endforeach; ?>
@@ -458,7 +458,7 @@ final class CM_FIDO_Packet_Mail_Settings
                                         </details>
                                     <?php endif; ?>
                                 </div>
-                                    <?php submit_button(__('Save this partner', 'cm-fido'), 'secondary'); ?>
+                                    <?php submit_button(__('Save this partner', 'anything-goes-bbs'), 'secondary'); ?>
                                 </form>
                             </details>
                         <?php endforeach; ?>
@@ -476,17 +476,17 @@ final class CM_FIDO_Packet_Mail_Settings
         $diagnostics = $snapshot['diagnostics'][$peer] ?? null;
         $fresh = (int) ($snapshot['published_at'] ?? 0) >= time() - 45;
         $labels = [
-            'idle' => __('Idle', 'cm-fido'),
-            'connecting' => __('Connecting', 'cm-fido'),
-            'connected' => __('Connected', 'cm-fido'),
-            'receiving' => __('Receiving', 'cm-fido'),
-            'forwarding' => __('Forwarding', 'cm-fido'),
-            'unmapped' => __('No enabled MAP peer', 'cm-fido'),
-            'blocked_mode_required' => __('Polling requires FBB blocked mode', 'cm-fido'),
+            'idle' => __('Idle', 'anything-goes-bbs'),
+            'connecting' => __('Connecting', 'anything-goes-bbs'),
+            'connected' => __('Connected', 'anything-goes-bbs'),
+            'receiving' => __('Receiving', 'anything-goes-bbs'),
+            'forwarding' => __('Forwarding', 'anything-goes-bbs'),
+            'unmapped' => __('No enabled MAP peer', 'anything-goes-bbs'),
+            'blocked_mode_required' => __('Polling requires FBB blocked mode', 'anything-goes-bbs'),
         ];
-        $state = !$enabled ? __('Disabled', 'cm-fido') : ($fresh
-            ? ($labels[$entry['state'] ?? ''] ?? __('Waiting for worker update', 'cm-fido'))
-            : __('Worker status unavailable', 'cm-fido'));
+        $state = !$enabled ? __('Disabled', 'anything-goes-bbs') : ($fresh
+            ? ($labels[$entry['state'] ?? ''] ?? __('Waiting for worker update', 'anything-goes-bbs'))
+            : __('Worker status unavailable', 'anything-goes-bbs'));
         $date = static function (int $timestamp): string {
             return wp_date(get_option('date_format') . ' ' . get_option('time_format'), $timestamp);
         };
@@ -494,20 +494,20 @@ final class CM_FIDO_Packet_Mail_Settings
         $transferred = (int) ($history['transferred_at'] ?? 0);
         $due = $enabled && $fresh ? (int) ($entry['next_poll'] ?? 0) : 0;
         $last_transfer = $transferred > 0
-            ? sprintf(($history['direction'] ?? '') === 'sent' ? /* translators: Successful transfer time. */ __('%s (sent)', 'cm-fido') : /* translators: Successful transfer time. */ __('%s (received)', 'cm-fido'), $date($transferred))
-            : __('None recorded', 'cm-fido');
+            ? sprintf(($history['direction'] ?? '') === 'sent' ? /* translators: Successful transfer time. */ __('%s (sent)', 'anything-goes-bbs') : /* translators: Successful transfer time. */ __('%s (received)', 'anything-goes-bbs'), $date($transferred))
+            : __('None recorded', 'anything-goes-bbs');
         ?>
         <p class="description">
-            <?php echo esc_html(sprintf(/* translators: Current status. */ __('Status: %s', 'cm-fido'), $state)); ?> ·
-            <?php echo esc_html(sprintf(/* translators: Time of the last connection. */ __('Last connected: %s', 'cm-fido'), $connected > 0 ? $date($connected) : __('None recorded', 'cm-fido'))); ?> ·
-            <?php echo esc_html(sprintf(/* translators: Time and direction of the last successful transfer. */ __('Last successful transfer: %s', 'cm-fido'), $last_transfer)); ?> ·
-            <?php echo esc_html(sprintf(/* translators: Next scheduled poll time. */ __('Next poll due: %s', 'cm-fido'), $due > 0 ? ($due <= time() ? __('Due now', 'cm-fido') : $date($due)) : __('Unavailable', 'cm-fido'))); ?>
+            <?php echo esc_html(sprintf(/* translators: Current status. */ __('Status: %s', 'anything-goes-bbs'), $state)); ?> ·
+            <?php echo esc_html(sprintf(/* translators: Time of the last connection. */ __('Last connected: %s', 'anything-goes-bbs'), $connected > 0 ? $date($connected) : __('None recorded', 'anything-goes-bbs'))); ?> ·
+            <?php echo esc_html(sprintf(/* translators: Time and direction of the last successful transfer. */ __('Last successful transfer: %s', 'anything-goes-bbs'), $last_transfer)); ?> ·
+            <?php echo esc_html(sprintf(/* translators: Next scheduled poll time. */ __('Next poll due: %s', 'anything-goes-bbs'), $due > 0 ? ($due <= time() ? __('Due now', 'anything-goes-bbs') : $date($due)) : __('Unavailable', 'anything-goes-bbs'))); ?>
         </p>
         <?php if ($fresh && is_array($diagnostics)): ?>
             <details>
-                <summary><?php esc_html_e('Recent forwarding diagnostics', 'cm-fido'); ?></summary>
+                <summary><?php esc_html_e('Recent forwarding diagnostics', 'anything-goes-bbs'); ?></summary>
                 <?php if (!$diagnostics): ?>
-                    <p><?php esc_html_e('Diagnostics enabled. No events captured yet.', 'cm-fido'); ?></p>
+                    <p><?php esc_html_e('Diagnostics enabled. No events captured yet.', 'anything-goes-bbs'); ?></p>
                 <?php else: ?>
                     <ul>
                         <?php foreach (array_reverse($diagnostics) as $event): ?>
@@ -547,55 +547,55 @@ final class CM_FIDO_Packet_Mail_Settings
     {
         $base = 'partner';
         $id_key = sanitize_html_class($partner_key);
-        $text_fields = ['bbs_ha' => __('BBS HA', 'cm-fido')];
+        $text_fields = ['bbs_ha' => __('BBS HA', 'anything-goes-bbs')];
         echo '<table class="form-table" role="presentation"><tbody>';
-        echo '<tr><th scope="row">' . esc_html__('TO', 'cm-fido') . '</th><td><code>' . esc_html((string) $row['to_call']) . '</code><p class="description">' . esc_html__('Derived from this approved packet callsign.', 'cm-fido') . '</p></td></tr>';
-        self::forward_checkbox_row(__('Enable forwarding', 'cm-fido'), $base . '[enabled]', $row['enabled']);
-        self::forward_checkbox_row(__('Send White Pages updates', 'cm-fido'), $base . '[wp_send]', !empty($row['wp_send']));
-        echo '<tr><th scope="row"><label for="cm-fido-wp-' . esc_attr($id_key) . '">' . esc_html__('White Pages destination', 'cm-fido') . '</label></th><td><input class="regular-text" id="cm-fido-wp-' . esc_attr($id_key) . '" name="partner[wp_destination]" maxlength="43" value="' . esc_attr($row['wp_destination'] ?? '') . '" placeholder="WP@BBS.#CO.USA.NOAM"></td></tr>';
-        self::forward_textarea_row($partner_key, $base, 'wp_callsigns', __('Publish White Pages for these callsigns', 'cm-fido'), (string) ($row['wp_callsigns'] ?? ''), __('One approved local account callsign per line. Blank shares no profiles. Only callsign and Home BBS are published.', 'cm-fido'));
+        echo '<tr><th scope="row">' . esc_html__('TO', 'anything-goes-bbs') . '</th><td><code>' . esc_html((string) $row['to_call']) . '</code><p class="description">' . esc_html__('Derived from this approved packet callsign.', 'anything-goes-bbs') . '</p></td></tr>';
+        self::forward_checkbox_row(__('Enable forwarding', 'anything-goes-bbs'), $base . '[enabled]', $row['enabled']);
+        self::forward_checkbox_row(__('Send White Pages updates', 'anything-goes-bbs'), $base . '[wp_send]', !empty($row['wp_send']));
+        echo '<tr><th scope="row"><label for="cm-fido-wp-' . esc_attr($id_key) . '">' . esc_html__('White Pages destination', 'anything-goes-bbs') . '</label></th><td><input class="regular-text" id="cm-fido-wp-' . esc_attr($id_key) . '" name="partner[wp_destination]" maxlength="43" value="' . esc_attr($row['wp_destination'] ?? '') . '" placeholder="WP@BBS.#CO.USA.NOAM"></td></tr>';
+        self::forward_textarea_row($partner_key, $base, 'wp_callsigns', __('Publish White Pages for these callsigns', 'anything-goes-bbs'), (string) ($row['wp_callsigns'] ?? ''), __('One approved local account callsign per line. Blank shares no profiles. Only callsign and Home BBS are published.', 'anything-goes-bbs'));
         CM_FIDO_Packet_WP_Outbound::render_preview(array_replace($row, ['callsign' => $row['callsign'] ?? $row['to_call']]));
         $delivery_days = $row['delivery_retention_days'] ?? '';
-        echo '<tr><th scope="row">' . esc_html__('Pending bulletin delivery age (days)', 'cm-fido') . '</th><td><input type="number" min="0" max="36500" name="'
+        echo '<tr><th scope="row">' . esc_html__('Pending bulletin delivery age (days)', 'anything-goes-bbs') . '</th><td><input type="number" min="0" max="36500" name="'
             . esc_attr($base . '[delivery_retention_days]') . '" value="' . esc_attr((string) $delivery_days) . '"><p class="description">'
-            . esc_html__('Blank inherits the Packet BBS setting. Use 0 to disable expiration for this partner.', 'cm-fido') . '</p></td></tr>';
+            . esc_html__('Blank inherits the Packet BBS setting. Use 0 to disable expiration for this partner.', 'anything-goes-bbs') . '</p></td></tr>';
 
         foreach ($text_fields as $key => $label) {
             printf('<tr><th scope="row"><label for="cm-fido-forward-%1$s-%2$s">%3$s</label></th><td><input class="regular-text" id="cm-fido-forward-%1$s-%2$s" name="%4$s[%2$s]" value="%5$s" maxlength="255" /></td></tr>', esc_attr($id_key), esc_attr($key), esc_html($label), esc_attr($base), esc_attr((string) $row[$key]));
         }
-        self::forward_textarea_row($partner_key, $base, 'to_calls', __('TO (Personal recipients / NTS postal routing)', 'cm-fido'), self::recipient_rules($row), __('Enter exact Personal callsigns or NTS postal rules, one per line. NTS also supports prefix wildcards and exclusions.', 'cm-fido'));
-        self::forward_textarea_row($partner_key, $base, 'at_callsign', __('AT (remote BBS call)', 'cm-fido'), (string) $row['at_callsign'], __('Enter one remote BBS call or NTS route per line. NTS also supports prefix wildcards.', 'cm-fido'));
-        self::forward_textarea_row($partner_key, $base, 'times', __('Allowed times (HHMM-HHMM)', 'cm-fido'), (string) $row['times'], __('One time window per line using a 24-hour clock, for example 0100-2359.', 'cm-fido'));
-        self::forward_textarea_row($partner_key, $base, 'connect_script', __('Connect script', 'cm-fido'), (string) $row['connect_script'], __('Use one command per line. An initial C 1 callsign selects a MAP for direct AX/IP. Use TEXTFORWARDING to select legacy MBL. See the installation guide for supported directives.', 'cm-fido'));
-        self::forward_textarea_row($partner_key, $base, 'bulletin_areas', __('Bulletin areas for this partner', 'cm-fido'), (string) $row['bulletin_areas'], __('One area tag per line. Required unless Match bulletins by distribution across all areas is enabled.', 'cm-fido'));
-        self::forward_textarea_row($partner_key, $base, 'hierarchical_routes', __('Hierarchical Routes (Flood Bulls)', 'cm-fido'), (string) $row['hierarchical_routes'], __('One distribution per line, for example WW or GBR.EU.', 'cm-fido'));
-        self::forward_textarea_row($partner_key, $base, 'hr_routes', __('HR (Personals and Directed Bulls)', 'cm-fido'), (string) $row['hr_routes'], __('One hierarchical route per line.', 'cm-fido'));
+        self::forward_textarea_row($partner_key, $base, 'to_calls', __('TO (Personal recipients / NTS postal routing)', 'anything-goes-bbs'), self::recipient_rules($row), __('Enter exact Personal callsigns or NTS postal rules, one per line. NTS also supports prefix wildcards and exclusions.', 'anything-goes-bbs'));
+        self::forward_textarea_row($partner_key, $base, 'at_callsign', __('AT (remote BBS call)', 'anything-goes-bbs'), (string) $row['at_callsign'], __('Enter one remote BBS call or NTS route per line. NTS also supports prefix wildcards.', 'anything-goes-bbs'));
+        self::forward_textarea_row($partner_key, $base, 'times', __('Allowed times (HHMM-HHMM)', 'anything-goes-bbs'), (string) $row['times'], __('One time window per line using a 24-hour clock, for example 0100-2359.', 'anything-goes-bbs'));
+        self::forward_textarea_row($partner_key, $base, 'connect_script', __('Connect script', 'anything-goes-bbs'), (string) $row['connect_script'], __('Use one command per line. An initial C 1 callsign selects a MAP for direct AX/IP. Use TEXTFORWARDING to select legacy MBL. See the installation guide for supported directives.', 'anything-goes-bbs'));
+        self::forward_textarea_row($partner_key, $base, 'bulletin_areas', __('Bulletin areas for this partner', 'anything-goes-bbs'), (string) $row['bulletin_areas'], __('One area tag per line. Required unless Match bulletins by distribution across all areas is enabled.', 'anything-goes-bbs'));
+        self::forward_textarea_row($partner_key, $base, 'hierarchical_routes', __('Hierarchical Routes (Flood Bulls)', 'anything-goes-bbs'), (string) $row['hierarchical_routes'], __('One distribution per line, for example WW or GBR.EU.', 'anything-goes-bbs'));
+        self::forward_textarea_row($partner_key, $base, 'hr_routes', __('HR (Personals and Directed Bulls)', 'anything-goes-bbs'), (string) $row['hr_routes'], __('One hierarchical route per line.', 'anything-goes-bbs'));
         foreach ([
-            'interval' => [__('Forwarding interval (seconds)', 'cm-fido'), 60, 604800],
-            'reverse_interval' => [__('Request reverse interval (seconds)', 'cm-fido'), 60, 604800],
-            'max_block' => [__('FBB maximum block size', 'cm-fido'), 1, 65535],
-            'incoming_timeout' => [__('Incoming connect timeout (seconds)', 'cm-fido'), 1, 3600],
+            'interval' => [__('Forwarding interval (seconds)', 'anything-goes-bbs'), 60, 604800],
+            'reverse_interval' => [__('Request reverse interval (seconds)', 'anything-goes-bbs'), 60, 604800],
+            'max_block' => [__('FBB maximum block size', 'anything-goes-bbs'), 1, 65535],
+            'incoming_timeout' => [__('Incoming connect timeout (seconds)', 'anything-goes-bbs'), 1, 3600],
         ] as $key => [$label, $min, $max]) {
             printf('<tr><th scope="row"><label for="cm-fido-forward-%1$s-%2$s">%3$s</label></th><td><input class="small-text" type="number" min="%4$d" max="%5$d" id="cm-fido-forward-%1$s-%2$s" name="%6$s[%2$s]" value="%7$d" /></td></tr>', esc_attr($id_key), esc_attr($key), esc_html($label), (int) $min, (int) $max, esc_attr($base), (int) $row[$key]);
         }
         foreach ([
-            'request_reverse' => __('Request reverse', 'cm-fido'),
-            'send_new_without_poll' => __('Send new messages without waiting for poll timer', 'cm-fido'),
-            'netrom_mailbox' => __('Open mailbox over NET/ROM on the mapped node', 'cm-fido'),
-            'fbb_blocked' => __('FBB blocked mode', 'cm-fido'),
-            'personal_only' => __('Send Personal Mail only', 'cm-fido'),
-            'bulletins_by_distribution' => __('Match bulletins by distribution across all areas', 'cm-fido'),
-            'forward_received_bulletins' => __('Forward received bulletins', 'cm-fido'),
-            'forward_nts' => __('Enable NTS traffic forwarding', 'cm-fido'),
-            'nts_pickup_only' => __('NTS MPS (pickup only)', 'cm-fido'),
-            'allow_binary' => __('Allow binary', 'cm-fido'),
-            'use_b1' => __('Use B1 protocol', 'cm-fido'),
-            'use_b2' => __('Use B2 protocol', 'cm-fido'),
-            'ctrl_z' => __('Send Ctrl/Z instead of /ex in text forwarding', 'cm-fido'),
+            'request_reverse' => __('Request reverse', 'anything-goes-bbs'),
+            'send_new_without_poll' => __('Send new messages without waiting for poll timer', 'anything-goes-bbs'),
+            'netrom_mailbox' => __('Open mailbox over NET/ROM on the mapped node', 'anything-goes-bbs'),
+            'fbb_blocked' => __('FBB blocked mode', 'anything-goes-bbs'),
+            'personal_only' => __('Send Personal Mail only', 'anything-goes-bbs'),
+            'bulletins_by_distribution' => __('Match bulletins by distribution across all areas', 'anything-goes-bbs'),
+            'forward_received_bulletins' => __('Forward received bulletins', 'anything-goes-bbs'),
+            'forward_nts' => __('Enable NTS traffic forwarding', 'anything-goes-bbs'),
+            'nts_pickup_only' => __('NTS MPS (pickup only)', 'anything-goes-bbs'),
+            'allow_binary' => __('Allow binary', 'anything-goes-bbs'),
+            'use_b1' => __('Use B1 protocol', 'anything-goes-bbs'),
+            'use_b2' => __('Use B2 protocol', 'anything-goes-bbs'),
+            'ctrl_z' => __('Send Ctrl/Z instead of /ex in text forwarding', 'anything-goes-bbs'),
         ] as $key => $label) {
             self::forward_checkbox_row($label, $base . '[' . $key . ']', $row[$key]);
         }
-        echo '</tbody></table><p class="description">' . esc_html__('BBS partner is the approved callsign shown above. The partner must match an enabled AX/IP MAP peer. Distribution-only forwarding requires an explicit matching @ distribution.', 'cm-fido') . '</p>';
+        echo '</tbody></table><p class="description">' . esc_html__('BBS partner is the approved callsign shown above. The partner must match an enabled AX/IP MAP peer. Distribution-only forwarding requires an explicit matching @ distribution.', 'anything-goes-bbs') . '</p>';
     }
 
     private static function forward_checkbox_row(string $label, string $name, $value): void
@@ -661,13 +661,13 @@ final class CM_FIDO_Packet_Mail_Settings
     public static function save_forwarding_page(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to manage packet forwarding.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('You do not have permission to manage packet forwarding.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         $key = sanitize_text_field((string) wp_unslash($_POST['partner_key'] ?? ''));
         if (strpos($key, 'bpq:') === 0) {
             $call = strtoupper(substr($key, 4));
             if ($call === '' || $key !== 'bpq:' . $call || !isset(self::bpq_forwarding_identities(self::forwarding_partner_profiles())[$key])) {
-                wp_die(esc_html__('Invalid imported forwarding partner.', 'cm-fido'), '', ['response' => 400]);
+                wp_die(esc_html__('Invalid imported forwarding partner.', 'anything-goes-bbs'), '', ['response' => 400]);
             }
             $nonce_action = 'cm_fido_save_packet_forwarding_' . $key;
         } elseif (ctype_digit($key) && (int) $key > 0) {
@@ -677,12 +677,12 @@ final class CM_FIDO_Packet_Mail_Settings
                 if ((int) $candidate->user_id === $user_id) { $profile = $candidate; break; }
             }
             if (!$profile) {
-                wp_die(esc_html__('Approved BBS packet user not found.', 'cm-fido'), '', ['response' => 404]);
+                wp_die(esc_html__('Approved BBS packet user not found.', 'anything-goes-bbs'), '', ['response' => 404]);
             }
             $call = strtoupper((string) $profile->callsign);
             $nonce_action = 'cm_fido_save_packet_forwarding_' . $user_id;
         } else {
-            wp_die(esc_html__('Invalid forwarding partner.', 'cm-fido'), '', ['response' => 400]);
+            wp_die(esc_html__('Invalid forwarding partner.', 'anything-goes-bbs'), '', ['response' => 400]);
         }
         check_admin_referer($nonce_action);
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The handler validates each field before use.
@@ -720,7 +720,7 @@ final class CM_FIDO_Packet_Mail_Settings
         $old = get_option(self::OPTION_NAME, $defaults);
         $old = is_array($old) ? array_replace_recursive($defaults, $old) : $defaults;
         if (!is_array($input)) {
-            add_settings_error(self::OPTION_NAME, 'invalid_packet_mail_settings', __('Packet Mail settings were not saved because the submitted data was invalid.', 'cm-fido'));
+            add_settings_error(self::OPTION_NAME, 'invalid_packet_mail_settings', __('Packet Mail settings were not saved because the submitted data was invalid.', 'anything-goes-bbs'));
             return $old;
         }
 
@@ -734,7 +734,7 @@ final class CM_FIDO_Packet_Mail_Settings
         }
         if ($section === 'port1' || $section === 'port2') {
             if (!isset($input[$section]) || !is_array($input[$section])) {
-                add_settings_error(self::OPTION_NAME, 'invalid_packet_port', __('The port settings were not saved because the submitted data was invalid.', 'cm-fido'));
+                add_settings_error(self::OPTION_NAME, 'invalid_packet_port', __('The port settings were not saved because the submitted data was invalid.', 'anything-goes-bbs'));
                 return $old;
             }
             $old[$section] = $section === 'port1'
@@ -778,7 +778,7 @@ final class CM_FIDO_Packet_Mail_Settings
             $value = self::bounded_integer($input[$key] ?? null, $bounds[0], $bounds[1]);
             if ($value === null) {
                 /* translators: Configuration field name. */
-                add_settings_error(self::OPTION_NAME, 'invalid_' . $key, sprintf(__('The value for %s is invalid; the previous value was kept.', 'cm-fido'), $key));
+                add_settings_error(self::OPTION_NAME, 'invalid_' . $key, sprintf(__('The value for %s is invalid; the previous value was kept.', 'anything-goes-bbs'), $key));
             } else {
                 $clean[$key] = $value;
             }
@@ -793,7 +793,7 @@ final class CM_FIDO_Packet_Mail_Settings
         if (array_key_exists('chat_appl_no', $input)) {
             $slot = self::bounded_integer($input['chat_appl_no'], 1, 32);
             if ($slot === null) {
-                add_settings_error(self::OPTION_NAME, 'invalid_chat_slot', __('Chat application number must be between 1 and 32.', 'cm-fido'));
+                add_settings_error(self::OPTION_NAME, 'invalid_chat_slot', __('Chat application number must be between 1 and 32.', 'anything-goes-bbs'));
                 return $old;
             }
             $clean['chat_appl_no'] = $slot;
@@ -805,14 +805,14 @@ final class CM_FIDO_Packet_Mail_Settings
             }
             $call = is_string($input[$key]) ? strtoupper(trim($input[$key])) : '!';
             if ($call !== '' && (!preg_match('/^[A-Z0-9]{1,6}(?:-(?:[1-9]|1[0-5]))?$/D', $call) || $call === $clean['nodecall'])) {
-                add_settings_error(self::OPTION_NAME, 'invalid_application_call', __('Enter a valid application callsign distinct from NODECALL, or leave it blank.', 'cm-fido'));
+                add_settings_error(self::OPTION_NAME, 'invalid_application_call', __('Enter a valid application callsign distinct from NODECALL, or leave it blank.', 'anything-goes-bbs'));
                 return $old;
             }
             $clean[$key] = $call;
         }
         if ($clean['chat_enabled'] && ($clean['chat_appl_no'] === $clean['bbs_appl_no']
             || ($clean['chat_appl_call'] !== '' && $clean['chat_appl_call'] === $clean['bbs_appl_call']))) {
-            add_settings_error(self::OPTION_NAME, 'duplicate_application', __('BBS and Chat must use distinct application numbers and destination callsigns.', 'cm-fido'));
+            add_settings_error(self::OPTION_NAME, 'duplicate_application', __('BBS and Chat must use distinct application numbers and destination callsigns.', 'anything-goes-bbs'));
             return $old;
         }
 
@@ -823,7 +823,7 @@ final class CM_FIDO_Packet_Mail_Settings
             if (($alias !== '' && !preg_match('/^[A-Z0-9]{1,6}$/D', $alias)) || $peers === null
                 || ($linkEnabled && (!$clean['chat_enabled'] || $clean['chat_appl_call'] === '' || $alias === '' || $peers === []
                     || isset($peers[$clean['chat_appl_call']]) || isset($peers[$clean['nodecall']])))) {
-                add_settings_error(self::OPTION_NAME, 'invalid_chat_links', __('Chat linking requires a Chat destination, an alias of up to six letters or numbers, and distinct peer callsigns with an IN, OUT, or BOTH mode.', 'cm-fido'));
+                add_settings_error(self::OPTION_NAME, 'invalid_chat_links', __('Chat linking requires a Chat destination, an alias of up to six letters or numbers, and distinct peer callsigns with an IN, OUT, or BOTH mode.', 'anything-goes-bbs'));
                 return $old;
             }
             $clean['chat_link_enabled'] = $linkEnabled;
@@ -837,7 +837,7 @@ final class CM_FIDO_Packet_Mail_Settings
 
         $interval = self::bounded_integer($input['idinterval'] ?? null, 0, 1440);
         if ($interval === null) {
-            add_settings_error(self::OPTION_NAME, 'invalid_idinterval', __('IDINTERVAL must be between 0 and 1440 minutes; the previous value was kept.', 'cm-fido'));
+            add_settings_error(self::OPTION_NAME, 'invalid_idinterval', __('IDINTERVAL must be between 0 and 1440 minutes; the previous value was kept.', 'anything-goes-bbs'));
         } else {
             $clean['idinterval'] = $interval;
         }
@@ -926,7 +926,7 @@ final class CM_FIDO_Packet_Mail_Settings
         $port['auto_connect'] = self::checkbox_value($port_input['auto_connect'] ?? null);
         $reconnect_delay = self::bounded_integer($port_input['reconnect_delay'] ?? null, 10, 86400);
         if ($reconnect_delay === null) {
-            add_settings_error(self::OPTION_NAME, 'invalid_reconnect_delay', __('Link retry delay must be between 10 and 86400 seconds; the previous value was kept.', 'cm-fido'));
+            add_settings_error(self::OPTION_NAME, 'invalid_reconnect_delay', __('Link retry delay must be between 10 and 86400 seconds; the previous value was kept.', 'anything-goes-bbs'));
         } else {
             $port['reconnect_delay'] = $reconnect_delay;
         }
@@ -947,7 +947,7 @@ final class CM_FIDO_Packet_Mail_Settings
         if ($callsign === '' || ($callsign !== null && preg_match('/^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$/D', $callsign))) {
             $port['cmscall'] = $callsign;
         } else {
-            add_settings_error(self::OPTION_NAME, 'invalid_cmscall', __('CMSCALL must be blank or a callsign with an optional SSID from 0 to 15. The previous value was kept.', 'cm-fido'));
+            add_settings_error(self::OPTION_NAME, 'invalid_cmscall', __('CMSCALL must be blank or a callsign with an optional SSID from 0 to 15. The previous value was kept.', 'anything-goes-bbs'));
         }
 
         $listeners = [];
@@ -955,7 +955,7 @@ final class CM_FIDO_Packet_Mail_Settings
             $value = self::bounded_integer($input[$key] ?? null, $minimum, 65535);
             if ($value === null) {
                 /* translators: Configuration field name. */
-                add_settings_error(self::OPTION_NAME, 'invalid_' . $key, sprintf(__('The value for %s is invalid. The previous value was kept.', 'cm-fido'), strtoupper($key)));
+                add_settings_error(self::OPTION_NAME, 'invalid_' . $key, sprintf(__('The value for %s is invalid. The previous value was kept.', 'anything-goes-bbs'), strtoupper($key)));
             }
             $listeners[$key] = $value ?? $port[$key];
         }
@@ -963,7 +963,7 @@ final class CM_FIDO_Packet_Mail_Settings
         if (count($active_ports) === count(array_unique($active_ports))) {
             $port = array_replace($port, $listeners);
         } else {
-            add_settings_error(self::OPTION_NAME, 'duplicate_port2_listeners', __('SSHPRT, TCPPORT, and any enabled FBBPORT must use different ports. The previous listener ports were kept.', 'cm-fido'));
+            add_settings_error(self::OPTION_NAME, 'duplicate_port2_listeners', __('SSHPRT, TCPPORT, and any enabled FBBPORT must use different ports. The previous listener ports were kept.', 'anything-goes-bbs'));
         }
 
         $password = $input['cmspass'] ?? '';
@@ -973,7 +973,7 @@ final class CM_FIDO_Packet_Mail_Settings
             if (is_string($password) && strlen($password) <= 255 && !preg_match('/[\x00-\x1F\x7F]/', $password)) {
                 $port['cmspass'] = $password;
             } else {
-                add_settings_error(self::OPTION_NAME, 'invalid_cmspass', __('CMSPASS must be a single line of up to 255 bytes. The previous value was kept.', 'cm-fido'));
+                add_settings_error(self::OPTION_NAME, 'invalid_cmspass', __('CMSPASS must be a single line of up to 255 bytes. The previous value was kept.', 'anything-goes-bbs'));
             }
         }
         if (isset($input['ansi_login']) && is_array($input['ansi_login'])) {
@@ -989,7 +989,7 @@ final class CM_FIDO_Packet_Mail_Settings
         }
         $maxsessions = self::bounded_integer($input['maxsessions'] ?? null, 1, 26);
         if ($maxsessions === null) {
-            add_settings_error(self::OPTION_NAME, 'invalid_maxsessions', __('MAXSESSIONS must be between 1 and 26. The previous value was kept.', 'cm-fido'));
+            add_settings_error(self::OPTION_NAME, 'invalid_maxsessions', __('MAXSESSIONS must be between 1 and 26. The previous value was kept.', 'anything-goes-bbs'));
         } else {
             $port['maxsessions'] = $maxsessions;
         }
@@ -1005,7 +1005,7 @@ final class CM_FIDO_Packet_Mail_Settings
         $positions = CM_FIDO_Telnet_Login_Screen::positions((array) ($input['positions'] ?? []));
         if ($positions === null) {
             add_settings_error(self::OPTION_NAME, 'invalid_ansi_login_positions',
-                __('Invalid ANSI login coordinates. Put the NEW hint on its own row. The previous layout was kept.', 'cm-fido'));
+                __('Invalid ANSI login coordinates. Put the NEW hint on its own row. The previous layout was kept.', 'anything-goes-bbs'));
         } else {
             $saved['positions'] = $positions;
         }
@@ -1024,14 +1024,14 @@ final class CM_FIDO_Packet_Mail_Settings
             $art = is_string($file) ? CM_FIDO_Telnet_Login_Screen::artwork($file) : null;
             if ($art === null) {
                 add_settings_error(self::OPTION_NAME, 'invalid_ansi_login_art',
-                    __('Upload a CP437 ANSI file of up to 32 KiB with supported display commands. The previous artwork was kept.', 'cm-fido'));
+                    __('Upload a CP437 ANSI file of up to 32 KiB with supported display commands. The previous artwork was kept.', 'anything-goes-bbs'));
             } else {
                 $saved['artwork'] = base64_encode($art);
             }
         }
         $saved['enabled'] = self::checkbox_value($input['enabled'] ?? null);
         if ($saved['enabled'] && empty($saved['artwork'])) {
-            add_settings_error(self::OPTION_NAME, 'missing_ansi_login_art', __('Upload ANSI artwork before enabling the login screen.', 'cm-fido'));
+            add_settings_error(self::OPTION_NAME, 'missing_ansi_login_art', __('Upload ANSI artwork before enabling the login screen.', 'anything-goes-bbs'));
             $saved['enabled'] = 0;
         }
         return $saved;
@@ -1139,91 +1139,91 @@ final class CM_FIDO_Packet_Mail_Settings
     public static function render_page(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to manage Packet Mail settings.', 'cm-fido'));
+            wp_die(esc_html__('You do not have permission to manage Packet Mail settings.', 'anything-goes-bbs'));
         }
         if (!self::is_enabled()) {
-            wp_die(esc_html__('Enable Amateur Radio Packet Mail on the Fido For WordPress settings page to open these settings.', 'cm-fido'));
+            wp_die(esc_html__('Enable Amateur Radio Packet Mail on the Anything Goes BBS settings page to open these settings.', 'anything-goes-bbs'));
         }
         $settings = array_replace_recursive(self::defaults(), (array) get_option(self::OPTION_NAME, []));
         ?>
         <div class="wrap cm-fido-packet-mail-settings">
-            <h1><?php echo esc_html__('Packet Mail Settings', 'cm-fido'); ?></h1>
-            <p><a href="<?php echo esc_url(admin_url('admin.php?page=' . self::PORTS_PAGE_SLUG)); ?>"><?php esc_html_e('Configure Packet Ports', 'cm-fido'); ?></a></p>
+            <h1><?php echo esc_html__('Packet Mail Settings', 'anything-goes-bbs'); ?></h1>
+            <p><a href="<?php echo esc_url(admin_url('admin.php?page=' . self::PORTS_PAGE_SLUG)); ?>"><?php esc_html_e('Configure Packet Ports', 'anything-goes-bbs'); ?></a></p>
             <?php settings_errors(self::OPTION_NAME); ?>
             <form action="options.php" method="post">
                 <?php settings_fields(self::OPTION_GROUP); ?>
 
-                <h2><?php echo esc_html__('System identity and messages', 'cm-fido'); ?></h2>
+                <h2><?php echo esc_html__('System identity and messages', 'anything-goes-bbs'); ?></h2>
                 <table class="form-table" role="presentation"><tbody>
-                    <?php self::render_text_row('NODECALL', 'nodecall', $settings['nodecall'], 32, __('Station callsign. BPQ requires this value.', 'cm-fido')); ?>
-                    <?php self::render_text_row('LOCATOR', 'locator', $settings['locator'], 40, __('Maidenhead locator or latitude:longitude used for map reporting.', 'cm-fido')); ?>
-                    <?php self::render_text_row('NODEALIAS', 'nodealias', $settings['nodealias'], 32, __('Node alias advertised with the station identity.', 'cm-fido')); ?>
-                    <?php self::render_text_row('MAPCOMMENT', 'mapcomment', $settings['mapcomment'], 250, __('Additional node-map text.', 'cm-fido')); ?>
-                    <?php self::render_checkbox_row('AUTOSAVE', 'autosave', $settings['autosave'], __('Save the node list automatically on exit.', 'cm-fido')); ?>
-                    <?php self::render_number_row('IDINTERVAL', 'idinterval', $settings['idinterval'], 0, 1440, __('ID/beacon broadcast interval in minutes; 0 disables the interval.', 'cm-fido')); ?>
-                    <?php self::render_checkbox_row('SAVEMH', 'savemh', $settings['savemh'], __('Load and save the MHeard list automatically.', 'cm-fido')); ?>
-                    <?php self::render_checkbox_row('FULL_CTEXT', 'full_ctext', $settings['full_ctext'], __('Apply CTEXT on all connects when enabled.', 'cm-fido')); ?>
-                    <?php self::render_textarea_row('CTEXT', 'ctext', $settings['ctext'], 4, __('Text shown to connecting stations.', 'cm-fido')); ?>
-                    <?php self::render_textarea_row('IDMSG', 'idmsg', $settings['idmsg'], 4, __('Identification or beacon message text.', 'cm-fido')); ?>
-                    <?php self::render_textarea_row('INFOMSG', 'infomsg', $settings['infomsg'], 5, __('Text returned by the node INFO command.', 'cm-fido')); ?>
+                    <?php self::render_text_row('NODECALL', 'nodecall', $settings['nodecall'], 32, __('Station callsign. BPQ requires this value.', 'anything-goes-bbs')); ?>
+                    <?php self::render_text_row('LOCATOR', 'locator', $settings['locator'], 40, __('Maidenhead locator or latitude:longitude used for map reporting.', 'anything-goes-bbs')); ?>
+                    <?php self::render_text_row('NODEALIAS', 'nodealias', $settings['nodealias'], 32, __('Node alias advertised with the station identity.', 'anything-goes-bbs')); ?>
+                    <?php self::render_text_row('MAPCOMMENT', 'mapcomment', $settings['mapcomment'], 250, __('Additional node-map text.', 'anything-goes-bbs')); ?>
+                    <?php self::render_checkbox_row('AUTOSAVE', 'autosave', $settings['autosave'], __('Save the node list automatically on exit.', 'anything-goes-bbs')); ?>
+                    <?php self::render_number_row('IDINTERVAL', 'idinterval', $settings['idinterval'], 0, 1440, __('ID/beacon broadcast interval in minutes; 0 disables the interval.', 'anything-goes-bbs')); ?>
+                    <?php self::render_checkbox_row('SAVEMH', 'savemh', $settings['savemh'], __('Load and save the MHeard list automatically.', 'anything-goes-bbs')); ?>
+                    <?php self::render_checkbox_row('FULL_CTEXT', 'full_ctext', $settings['full_ctext'], __('Apply CTEXT on all connects when enabled.', 'anything-goes-bbs')); ?>
+                    <?php self::render_textarea_row('CTEXT', 'ctext', $settings['ctext'], 4, __('Text shown to connecting stations.', 'anything-goes-bbs')); ?>
+                    <?php self::render_textarea_row('IDMSG', 'idmsg', $settings['idmsg'], 4, __('Identification or beacon message text.', 'anything-goes-bbs')); ?>
+                    <?php self::render_textarea_row('INFOMSG', 'infomsg', $settings['infomsg'], 5, __('Text returned by the node INFO command.', 'anything-goes-bbs')); ?>
                 </tbody></table>
 
-                <h2><?php echo esc_html__('Public map reporting', 'cm-fido'); ?></h2>
+                <h2><?php echo esc_html__('Public map reporting', 'anything-goes-bbs'); ?></h2>
                 <input type="hidden" name="<?php echo esc_attr(self::OPTION_NAME . '[report_bpq_chat_map]'); ?>" value="0" />
                 <input type="hidden" name="<?php echo esc_attr(self::OPTION_NAME . '[report_packet_nodes_map]'); ?>" value="0" />
                 <table class="form-table" role="presentation"><tbody>
-                    <?php self::render_checkbox_row('Report to BPQ Chat Map', 'report_bpq_chat_map', $settings['report_bpq_chat_map'], __('Publish the Chat destination, location, map comment, and Chat peer link status. Requires Packet Chat and a Chat destination.', 'cm-fido')); ?>
-                    <?php self::render_checkbox_row('Report to Packet Nodes', 'report_packet_nodes_map', $settings['report_packet_nodes_map'], __('Publish the node callsign, alias, location, and software version to the public UK Packet Network map.', 'cm-fido')); ?>
+                    <?php self::render_checkbox_row('Report to BPQ Chat Map', 'report_bpq_chat_map', $settings['report_bpq_chat_map'], __('Publish the Chat destination, location, map comment, and Chat peer link status. Requires Packet Chat and a Chat destination.', 'anything-goes-bbs')); ?>
+                    <?php self::render_checkbox_row('Report to Packet Nodes', 'report_packet_nodes_map', $settings['report_packet_nodes_map'], __('Publish the node callsign, alias, location, and software version to the public UK Packet Network map.', 'anything-goes-bbs')); ?>
                 </tbody></table>
 
-                <h2><?php echo esc_html__('Packet Chat', 'cm-fido'); ?></h2>
+                <h2><?php echo esc_html__('Packet Chat', 'anything-goes-bbs'); ?></h2>
                 <table class="form-table" role="presentation"><tbody>
-                    <?php self::render_checkbox_row('Enable Packet Chat', 'chat_enabled', $settings['chat_enabled'], __('Allow signed-in users to chat on the packet portal and at the terminal.', 'cm-fido')); ?>
-                    <?php self::render_number_row('Chat APPL No', 'chat_appl_no', $settings['chat_appl_no'], 1, 32, __('BPQ-compatible application slot.', 'cm-fido')); ?>
-                    <?php self::render_text_row('Chat destination', 'chat_appl_call', $settings['chat_appl_call'], 9, __('Optional Port 1 application callsign, for example KO4YAW-2. Blank disables direct Chat access.', 'cm-fido')); ?>
-                    <?php self::render_checkbox_row('Link to BPQ Chat', 'chat_link_enabled', $settings['chat_link_enabled'], __('Exchange chat with multiple configured BPQ peers over Port 1 MAPs.', 'cm-fido')); ?>
-                    <?php self::render_text_row('Chat alias', 'chat_link_alias', $settings['chat_link_alias'], 6, __('Chat application alias, for example YAWCHT.', 'cm-fido')); ?>
-                    <?php self::render_textarea_row('Chat link peers', 'chat_link_peers', $settings['chat_link_peers'], 4, __('One Chat callsign per line followed by IN, OUT, or BOTH. BOTH accepts inbound and retries outbound. Optional paths: DIGI CALL[,CALL], OUT NETROM NEXT-HOP, or OUT VIA NEXT-HOP|C CALL|CHAT. Each path needs an enabled MAP for its first hop.', 'cm-fido')); ?>
+                    <?php self::render_checkbox_row('Enable Packet Chat', 'chat_enabled', $settings['chat_enabled'], __('Allow signed-in users to chat on the packet portal and at the terminal.', 'anything-goes-bbs')); ?>
+                    <?php self::render_number_row('Chat APPL No', 'chat_appl_no', $settings['chat_appl_no'], 1, 32, __('BPQ-compatible application slot.', 'anything-goes-bbs')); ?>
+                    <?php self::render_text_row('Chat destination', 'chat_appl_call', $settings['chat_appl_call'], 9, __('Optional Port 1 application callsign, for example KO4YAW-2. Blank disables direct Chat access.', 'anything-goes-bbs')); ?>
+                    <?php self::render_checkbox_row('Link to BPQ Chat', 'chat_link_enabled', $settings['chat_link_enabled'], __('Exchange chat with multiple configured BPQ peers over Port 1 MAPs.', 'anything-goes-bbs')); ?>
+                    <?php self::render_text_row('Chat alias', 'chat_link_alias', $settings['chat_link_alias'], 6, __('Chat application alias, for example YAWCHT.', 'anything-goes-bbs')); ?>
+                    <?php self::render_textarea_row('Chat link peers', 'chat_link_peers', $settings['chat_link_peers'], 4, __('One Chat callsign per line followed by IN, OUT, or BOTH. BOTH accepts inbound and retries outbound. Optional paths: DIGI CALL[,CALL], OUT NETROM NEXT-HOP, or OUT VIA NEXT-HOP|C CALL|CHAT. Each path needs an enabled MAP for its first hop.', 'anything-goes-bbs')); ?>
                 </tbody></table>
 
-                <h2><?php echo esc_html__('BBS-wide settings', 'cm-fido'); ?></h2>
-                <p><?php echo esc_html__('These settings apply to the BBS/mail service and are stored separately from Port 1. BBS CALL is derived from the base portion of NODECALL. SYSOP CALL is independent and may be different.', 'cm-fido'); ?></p>
+                <h2><?php echo esc_html__('BBS-wide settings', 'anything-goes-bbs'); ?></h2>
+                <p><?php echo esc_html__('These settings apply to the BBS/mail service and are stored separately from Port 1. BBS CALL is derived from the base portion of NODECALL. SYSOP CALL is independent and may be different.', 'anything-goes-bbs'); ?></p>
                 <table class="form-table" role="presentation"><tbody>
                     <?php
                     $bbs_call = strtoupper(trim((string) $settings['nodecall']));
                     $bbs_call = preg_replace('/-[0-9]+$/', '', $bbs_call);
                     ?>
-                    <tr><th scope="row"><?php echo esc_html__('BBS CALL', 'cm-fido'); ?></th><td><code><?php echo esc_html($bbs_call !== '' ? $bbs_call : __('Set NODECALL first', 'cm-fido')); ?></code><p class="description"><?php echo esc_html__('Derived from NODECALL with its trailing SSID removed.', 'cm-fido'); ?></p></td></tr>
-                    <?php self::render_text_row('SYSOP CALL', 'sysop_call', $settings['sysop_call'], 32, __('Independent of NODECALL and BBS CALL.', 'cm-fido')); ?>
-                    <?php self::render_text_row('H Route', 'h_route', $settings['h_route'], 128, __('Hierarchical route advertised or used by BBS mail.', 'cm-fido')); ?>
-                    <?php self::render_checkbox_row('Redirect messages to BBS CALL to SYSOP CALL', 'redirect_bbs_to_sysop', $settings['redirect_bbs_to_sysop'], __('Store this policy for BBS message handling.', 'cm-fido')); ?>
-                    <?php self::render_number_row('BBS APPL No', 'bbs_appl_no', $settings['bbs_appl_no'], 1, 255, __('BBS application number.', 'cm-fido')); ?>
-                    <?php self::render_text_row('BBS destination', 'bbs_appl_call', $settings['bbs_appl_call'], 9, __('Optional Port 1 application callsign, for example KO4YAW-1. Blank disables direct BBS access.', 'cm-fido')); ?>
-                    <?php self::render_number_row('Max messages to keep per packet mailbox or bulletin area', 'packet_retention_messages', $settings['packet_retention_messages'], 0, 1000000, __('Use 0 to leave this limit unset. Either configured limit can protect a message.', 'cm-fido')); ?>
-                    <?php self::render_number_row('Max packet message age (days)', 'packet_retention_days', $settings['packet_retention_days'], 0, 36500, __('Use 0 to leave this limit unset.', 'cm-fido')); ?>
-                    <?php self::render_number_row('Packet BID retention (days)', 'bid_retention_days', $settings['bid_retention_days'], 0, 36500, __('Only unreferenced BIDs can expire. Use 0 to retain them indefinitely.', 'cm-fido')); ?>
-                    <?php self::render_number_row('Closed NTS retention (days)', 'nts_closed_retention_days', $settings['nts_closed_retention_days'], 0, 36500, __('Applies to confirmed local delivery and acknowledged relay. Zero retains closed traffic indefinitely.', 'cm-fido')); ?>
-                    <?php self::render_number_row('Unresolved NTS retention (days)', 'nts_unresolved_retention_days', $settings['nts_unresolved_retention_days'], 0, 36500, __('Age from receipt or local entry. Zero disables expiration.', 'cm-fido')); ?>
-                    <?php self::render_checkbox_row('Notify sender when unresolved NTS expires', 'nts_notify_sender', $settings['nts_notify_sender'], __('Queue a private notice including the original radiogram before removing it.', 'cm-fido')); ?>
-                    <?php self::render_number_row('Personal mail non-delivery notice wait (days)', 'packet_non_delivery_wait_days', $settings['packet_non_delivery_wait_days'], 0, 36500, __('Notify the local sender once if queued Packet Personal Mail has not cleared. Zero disables notices.', 'cm-fido')); ?>
-                    <?php self::render_number_row('Pending bulletin delivery age (days)', 'delivery_retention_days', $settings['delivery_retention_days'], 0, 36500, __('Site default for per-partner expiration. Use 0 to disable the default.', 'cm-fido')); ?>
-                    <?php self::render_number_row('Streams', 'streams', $settings['streams'], 1, 255, __('Maximum BBS streams.', 'cm-fido')); ?>
-                    <?php self::render_checkbox_row('Send System Msgs to SYSOP CALL', 'send_system_msgs_to_sysop', $settings['send_system_msgs_to_sysop'], __('Store system-message routing preference.', 'cm-fido')); ?>
-                    <?php self::render_checkbox_row('Refuse Bulls', 'refuse_bulls', $settings['refuse_bulls'], __('Store the BBS bulletin refusal setting.', 'cm-fido')); ?>
-                    <?php self::render_checkbox_row('Enable FBB UI System', 'enable_fbb_ui', $settings['enable_fbb_ui'], __('Enable the FBB user interface capability when supported by the BBS service.', 'cm-fido')); ?>
-                    <?php self::render_checkbox_row('Send Mail For on Port 1', 'beacon_mail_port1', $settings['beacon_mail_port1'], __('Broadcast waiting callsigns to enabled MAPs with Broadcast selected.', 'cm-fido')); ?>
-                    <?php self::render_number_row('Send Mail For Beacons every (minutes)', 'beacon_mail_interval', $settings['beacon_mail_interval'], 0, 1440, __('Use 0 to disable beacon-mail generation.', 'cm-fido')); ?>
-                    <?php self::render_checkbox_row('Don’t Hold Messages From New Users', 'dont_hold_new_user_messages', $settings['dont_hold_new_user_messages'], __('Store the new-user message hold policy.', 'cm-fido')); ?>
-                    <?php self::render_checkbox_row('Set Don’t add WINLINK.ORG flag on new users', 'dont_add_winlink_flag_on_new_users', $settings['dont_add_winlink_flag_on_new_users'], __('Store the default Winlink flag policy for new users.', 'cm-fido')); ?>
-                    <?php self::render_checkbox_row('Don’t Request Name', 'dont_request_name', $settings['dont_request_name'], __('Store the user onboarding prompt setting.', 'cm-fido')); ?>
-                    <?php self::render_checkbox_row('Don’t Request Home BBS', 'dont_request_home_bbs', $settings['dont_request_home_bbs'], __('Store the user onboarding prompt setting.', 'cm-fido')); ?>
-                    <?php self::render_checkbox_row('Don’t Check From Call', 'dont_check_from_call', $settings['dont_check_from_call'], __('Store the sender callsign check policy.', 'cm-fido')); ?>
-                    <?php self::render_checkbox_row('Allow users to kill T messages', 'allow_kill_t_messages', $settings['allow_kill_t_messages'], __('Store the NTS/traffic message deletion policy.', 'cm-fido')); ?>
-                    <?php self::render_checkbox_row('Forward Messages to BBS CALL', 'forward_messages_to_bbs_call', $settings['forward_messages_to_bbs_call'], __('Store the BBS-address forwarding policy.', 'cm-fido')); ?>
-                    <?php self::render_checkbox_row('Don’t allow unknown users', 'dont_allow_unknown_users', $settings['dont_allow_unknown_users'], __('Store the unknown-user policy.', 'cm-fido')); ?>
-                    <?php self::render_checkbox_row('Enable Event Reporting', 'enable_event_reporting', $settings['enable_event_reporting'], __('Store the BBS event reporting setting.', 'cm-fido')); ?>
+                    <tr><th scope="row"><?php echo esc_html__('BBS CALL', 'anything-goes-bbs'); ?></th><td><code><?php echo esc_html($bbs_call !== '' ? $bbs_call : __('Set NODECALL first', 'anything-goes-bbs')); ?></code><p class="description"><?php echo esc_html__('Derived from NODECALL with its trailing SSID removed.', 'anything-goes-bbs'); ?></p></td></tr>
+                    <?php self::render_text_row('SYSOP CALL', 'sysop_call', $settings['sysop_call'], 32, __('Independent of NODECALL and BBS CALL.', 'anything-goes-bbs')); ?>
+                    <?php self::render_text_row('H Route', 'h_route', $settings['h_route'], 128, __('Hierarchical route advertised or used by BBS mail.', 'anything-goes-bbs')); ?>
+                    <?php self::render_checkbox_row('Redirect messages to BBS CALL to SYSOP CALL', 'redirect_bbs_to_sysop', $settings['redirect_bbs_to_sysop'], __('Store this policy for BBS message handling.', 'anything-goes-bbs')); ?>
+                    <?php self::render_number_row('BBS APPL No', 'bbs_appl_no', $settings['bbs_appl_no'], 1, 255, __('BBS application number.', 'anything-goes-bbs')); ?>
+                    <?php self::render_text_row('BBS destination', 'bbs_appl_call', $settings['bbs_appl_call'], 9, __('Optional Port 1 application callsign, for example KO4YAW-1. Blank disables direct BBS access.', 'anything-goes-bbs')); ?>
+                    <?php self::render_number_row('Max messages to keep per packet mailbox or bulletin area', 'packet_retention_messages', $settings['packet_retention_messages'], 0, 1000000, __('Use 0 to leave this limit unset. Either configured limit can protect a message.', 'anything-goes-bbs')); ?>
+                    <?php self::render_number_row('Max packet message age (days)', 'packet_retention_days', $settings['packet_retention_days'], 0, 36500, __('Use 0 to leave this limit unset.', 'anything-goes-bbs')); ?>
+                    <?php self::render_number_row('Packet BID retention (days)', 'bid_retention_days', $settings['bid_retention_days'], 0, 36500, __('Only unreferenced BIDs can expire. Use 0 to retain them indefinitely.', 'anything-goes-bbs')); ?>
+                    <?php self::render_number_row('Closed NTS retention (days)', 'nts_closed_retention_days', $settings['nts_closed_retention_days'], 0, 36500, __('Applies to confirmed local delivery and acknowledged relay. Zero retains closed traffic indefinitely.', 'anything-goes-bbs')); ?>
+                    <?php self::render_number_row('Unresolved NTS retention (days)', 'nts_unresolved_retention_days', $settings['nts_unresolved_retention_days'], 0, 36500, __('Age from receipt or local entry. Zero disables expiration.', 'anything-goes-bbs')); ?>
+                    <?php self::render_checkbox_row('Notify sender when unresolved NTS expires', 'nts_notify_sender', $settings['nts_notify_sender'], __('Queue a private notice including the original radiogram before removing it.', 'anything-goes-bbs')); ?>
+                    <?php self::render_number_row('Personal mail non-delivery notice wait (days)', 'packet_non_delivery_wait_days', $settings['packet_non_delivery_wait_days'], 0, 36500, __('Notify the local sender once if queued Packet Personal Mail has not cleared. Zero disables notices.', 'anything-goes-bbs')); ?>
+                    <?php self::render_number_row('Pending bulletin delivery age (days)', 'delivery_retention_days', $settings['delivery_retention_days'], 0, 36500, __('Site default for per-partner expiration. Use 0 to disable the default.', 'anything-goes-bbs')); ?>
+                    <?php self::render_number_row('Streams', 'streams', $settings['streams'], 1, 255, __('Maximum BBS streams.', 'anything-goes-bbs')); ?>
+                    <?php self::render_checkbox_row('Send System Msgs to SYSOP CALL', 'send_system_msgs_to_sysop', $settings['send_system_msgs_to_sysop'], __('Store system-message routing preference.', 'anything-goes-bbs')); ?>
+                    <?php self::render_checkbox_row('Refuse Bulls', 'refuse_bulls', $settings['refuse_bulls'], __('Store the BBS bulletin refusal setting.', 'anything-goes-bbs')); ?>
+                    <?php self::render_checkbox_row('Enable FBB UI System', 'enable_fbb_ui', $settings['enable_fbb_ui'], __('Enable the FBB user interface capability when supported by the BBS service.', 'anything-goes-bbs')); ?>
+                    <?php self::render_checkbox_row('Send Mail For on Port 1', 'beacon_mail_port1', $settings['beacon_mail_port1'], __('Broadcast waiting callsigns to enabled MAPs with Broadcast selected.', 'anything-goes-bbs')); ?>
+                    <?php self::render_number_row('Send Mail For Beacons every (minutes)', 'beacon_mail_interval', $settings['beacon_mail_interval'], 0, 1440, __('Use 0 to disable beacon-mail generation.', 'anything-goes-bbs')); ?>
+                    <?php self::render_checkbox_row('Don’t Hold Messages From New Users', 'dont_hold_new_user_messages', $settings['dont_hold_new_user_messages'], __('Store the new-user message hold policy.', 'anything-goes-bbs')); ?>
+                    <?php self::render_checkbox_row('Set Don’t add WINLINK.ORG flag on new users', 'dont_add_winlink_flag_on_new_users', $settings['dont_add_winlink_flag_on_new_users'], __('Store the default Winlink flag policy for new users.', 'anything-goes-bbs')); ?>
+                    <?php self::render_checkbox_row('Don’t Request Name', 'dont_request_name', $settings['dont_request_name'], __('Store the user onboarding prompt setting.', 'anything-goes-bbs')); ?>
+                    <?php self::render_checkbox_row('Don’t Request Home BBS', 'dont_request_home_bbs', $settings['dont_request_home_bbs'], __('Store the user onboarding prompt setting.', 'anything-goes-bbs')); ?>
+                    <?php self::render_checkbox_row('Don’t Check From Call', 'dont_check_from_call', $settings['dont_check_from_call'], __('Store the sender callsign check policy.', 'anything-goes-bbs')); ?>
+                    <?php self::render_checkbox_row('Allow users to kill T messages', 'allow_kill_t_messages', $settings['allow_kill_t_messages'], __('Store the NTS/traffic message deletion policy.', 'anything-goes-bbs')); ?>
+                    <?php self::render_checkbox_row('Forward Messages to BBS CALL', 'forward_messages_to_bbs_call', $settings['forward_messages_to_bbs_call'], __('Store the BBS-address forwarding policy.', 'anything-goes-bbs')); ?>
+                    <?php self::render_checkbox_row('Don’t allow unknown users', 'dont_allow_unknown_users', $settings['dont_allow_unknown_users'], __('Store the unknown-user policy.', 'anything-goes-bbs')); ?>
+                    <?php self::render_checkbox_row('Enable Event Reporting', 'enable_event_reporting', $settings['enable_event_reporting'], __('Store the BBS event reporting setting.', 'anything-goes-bbs')); ?>
                 </tbody></table>
-                <?php submit_button(__('Save general Packet Mail settings', 'cm-fido')); ?>
+                <?php submit_button(__('Save general Packet Mail settings', 'anything-goes-bbs')); ?>
             </form>
 
             <?php CM_FIDO_NNTP_Settings::render(); ?>
@@ -1237,56 +1237,56 @@ final class CM_FIDO_Packet_Mail_Settings
     public static function render_ports_page(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to manage Packet Ports.', 'cm-fido'));
+            wp_die(esc_html__('You do not have permission to manage Packet Ports.', 'anything-goes-bbs'));
         }
         if (!self::is_enabled()) {
-            wp_die(esc_html__('Enable Amateur Radio Packet Mail on the Fido For WordPress settings page to open these settings.', 'cm-fido'));
+            wp_die(esc_html__('Enable Amateur Radio Packet Mail on the Anything Goes BBS settings page to open these settings.', 'anything-goes-bbs'));
         }
         $settings = array_replace_recursive(self::defaults(), (array) get_option(self::OPTION_NAME, []));
         $port = $settings['port1'];
         ?>
         <div class="wrap">
-            <h1><?php esc_html_e('Packet Ports', 'cm-fido'); ?></h1>
+            <h1><?php esc_html_e('Packet Ports', 'anything-goes-bbs'); ?></h1>
             <?php settings_errors(); ?>
             <details class="postbox">
-                <summary class="inside"><?php echo esc_html__('Port 1: AX/IP/UDP Link', 'cm-fido'); ?></summary>
+                <summary class="inside"><?php echo esc_html__('Port 1: AX/IP/UDP Link', 'anything-goes-bbs'); ?></summary>
                 <form class="inside" action="options.php" method="post">
                     <?php settings_fields(self::OPTION_GROUP); ?>
                     <input type="hidden" name="<?php echo esc_attr(self::OPTION_NAME . '[settings_section]'); ?>" value="port1" />
                     <table class="form-table" role="presentation"><tbody>
-                        <tr><th scope="row"><?php echo esc_html__('PORTNUM', 'cm-fido'); ?></th><td><code>1</code><input type="hidden" name="<?php echo esc_attr(self::OPTION_NAME . '[port1][portnum]'); ?>" value="1" /></td></tr>
+                        <tr><th scope="row"><?php echo esc_html__('PORTNUM', 'anything-goes-bbs'); ?></th><td><code>1</code><input type="hidden" name="<?php echo esc_attr(self::OPTION_NAME . '[port1][portnum]'); ?>" value="1" /></td></tr>
                         <?php self::render_port_text_row('ID', 'port_id', $port['port_id'], 80); ?>
                         <?php self::render_port_text_row('TYPE', 'type', $port['type'], 40); ?>
                         <?php self::render_port_text_row('DLLNAME', 'dllname', $port['dllname'], 80); ?>
                         <?php self::render_port_text_row('QUALITY', 'quality', $port['quality'], 16); ?>
-                        <?php self::render_port_rows('MINQUAL', 'minqual', $port['minqual'], __('This directive appears more than once in the reference block.', 'cm-fido')); ?>
+                        <?php self::render_port_rows('MINQUAL', 'minqual', $port['minqual'], __('This directive appears more than once in the reference block.', 'anything-goes-bbs')); ?>
                         <?php self::render_port_text_row('MAXFRAME', 'maxframe', $port['maxframe'], 16); ?>
-                        <?php self::render_port_text_row('FRACK', 'frack', $port['frack'], 16, __('SABM retry timeout in milliseconds. Defaults to 5000 ms when blank.', 'cm-fido')); ?>
+                        <?php self::render_port_text_row('FRACK', 'frack', $port['frack'], 16, __('SABM retry timeout in milliseconds. Defaults to 5000 ms when blank.', 'anything-goes-bbs')); ?>
                         <?php self::render_port_text_row('PACLEN', 'paclen', $port['paclen'], 16); ?>
                         <?php self::render_port_text_row('RESPTIME', 'resptime', $port['resptime'], 16); ?>
-                        <?php self::render_port_text_row('RETRIES', 'retries', $port['retries'], 16, __('Maximum SABM retransmissions in one attempt cycle. Defaults to 5 when blank.', 'cm-fido')); ?>
-                        <?php self::render_checkbox_row('Allow terminal AX/IP restart', 'allow_terminal_restart', $port['allow_terminal_restart'], __('Allow an authorized sysop to use RESTART AXIP. Requires the systemd self-restart settings. Defaults off.', 'cm-fido'), 'port1'); ?>
-                        <?php self::render_checkbox_row('Automatic link initiation', 'auto_connect', $port['auto_connect'], __('Initiate an AX.25 link to enabled UDP, Raw IP, and ready TCP MAP peers and reconnect after a link closes.', 'cm-fido'), 'port1'); ?>
-                        <?php self::render_port_number_row('Link retry delay (seconds)', 'reconnect_delay', (int) $port['reconnect_delay'], 10, 86400, __('After FRACK retries are exhausted or a link closes, wait this long before starting a new SABM attempt cycle. FRACK sets the interval within a cycle; RETRIES sets its retry count.', 'cm-fido')); ?>
+                        <?php self::render_port_text_row('RETRIES', 'retries', $port['retries'], 16, __('Maximum SABM retransmissions in one attempt cycle. Defaults to 5 when blank.', 'anything-goes-bbs')); ?>
+                        <?php self::render_checkbox_row('Allow terminal AX/IP restart', 'allow_terminal_restart', $port['allow_terminal_restart'], __('Allow an authorized sysop to use RESTART AXIP. Requires the systemd self-restart settings. Defaults off.', 'anything-goes-bbs'), 'port1'); ?>
+                        <?php self::render_checkbox_row('Automatic link initiation', 'auto_connect', $port['auto_connect'], __('Initiate an AX.25 link to enabled UDP, Raw IP, and ready TCP MAP peers and reconnect after a link closes.', 'anything-goes-bbs'), 'port1'); ?>
+                        <?php self::render_port_number_row('Link retry delay (seconds)', 'reconnect_delay', (int) $port['reconnect_delay'], 10, 86400, __('After FRACK retries are exhausted or a link closes, wait this long before starting a new SABM attempt cycle. FRACK sets the interval within a cycle; RETRIES sets its retry count.', 'anything-goes-bbs')); ?>
                         <?php self::render_port_text_row('UNPROTO', 'unproto', $port['unproto'], 64); ?>
                         <?php self::render_port_text_row('BCALL', 'bcall', $port['bcall'], 16); ?>
-                        <?php self::render_checkbox_row('CONFIG block', 'config_enabled', $port['config_enabled'], __('Include the driver configuration block.', 'cm-fido'), 'port1'); ?>
+                        <?php self::render_checkbox_row('CONFIG block', 'config_enabled', $port['config_enabled'], __('Include the driver configuration block.', 'anything-goes-bbs'), 'port1'); ?>
                         <?php self::render_udp_ports($port['udp_ports']); ?>
-                        <?php self::render_checkbox_row('MHEARD', 'mheard', $port['mheard'], __('Enable the AX/IP port heard list.', 'cm-fido'), 'port1'); ?>
-                        <?php self::render_checkbox_row('AUTOADDMAP', 'auto_add_map', $port['auto_add_map'], __('Learn temporary MAPs from unconfigured UDP or Raw IP stations and include them in outgoing NODES broadcasts. Leave off unless you want dynamic peers.', 'cm-fido'), 'port1'); ?>
-                        <?php self::render_checkbox_row('AUTOADDQUIET', 'auto_add_quiet', $port['auto_add_quiet'], __('Learn temporary MAPs without sending them NODES broadcasts. Takes precedence if both auto-add options are checked.', 'cm-fido'), 'port1'); ?>
-                        <?php self::render_checkbox_row('DONTCHECKSOURCECALL', 'dont_check_source_call', $port['dont_check_source_call'], __('Accept unconfigured UDP or Raw IP stations without learning a MAP. Overrides both auto-add options. Interactive access still requires login.', 'cm-fido'), 'port1'); ?>
-                        <?php self::render_checkbox_row('ALLOWINP3', 'allow_inp3', $port['allow_inp3'], __('Accept INP3 RTT requests from connected peers. Defaults off.', 'cm-fido'), 'port1'); ?>
-                        <?php self::render_checkbox_row('ENABLEINP3', 'enable_inp3', $port['enable_inp3'], __('Send periodic INP3 RTT probes to connected peers. Also accepts and replies to their requests. Defaults off.', 'cm-fido'), 'port1'); ?>
-                        <?php self::render_checkbox_row('Enable NET/ROM transit', 'netrom_transit', $port['netrom_transit'], __('Switch NET/ROM packets between configured MAP peers that allow transit. Defaults off.', 'cm-fido'), 'port1'); ?>
-                        <?php self::render_checkbox_row('Prefer INP3 routes', 'prefer_inp3_routes', $port['prefer_inp3_routes'], __('Enable INP3 route exchange and prefer fresh measured routes among transit peers. Enable ENABLEINP3 for periodic RTT measurement. Defaults off.', 'cm-fido'), 'port1'); ?>
-                        <?php self::render_port_rows('BROADCAST', 'broadcasts', $port['broadcasts'], __('Callsigns listed here receive AX/IP broadcasts.', 'cm-fido'), true); ?>
+                        <?php self::render_checkbox_row('MHEARD', 'mheard', $port['mheard'], __('Enable the AX/IP port heard list.', 'anything-goes-bbs'), 'port1'); ?>
+                        <?php self::render_checkbox_row('AUTOADDMAP', 'auto_add_map', $port['auto_add_map'], __('Learn temporary MAPs from unconfigured UDP or Raw IP stations and include them in outgoing NODES broadcasts. Leave off unless you want dynamic peers.', 'anything-goes-bbs'), 'port1'); ?>
+                        <?php self::render_checkbox_row('AUTOADDQUIET', 'auto_add_quiet', $port['auto_add_quiet'], __('Learn temporary MAPs without sending them NODES broadcasts. Takes precedence if both auto-add options are checked.', 'anything-goes-bbs'), 'port1'); ?>
+                        <?php self::render_checkbox_row('DONTCHECKSOURCECALL', 'dont_check_source_call', $port['dont_check_source_call'], __('Accept unconfigured UDP or Raw IP stations without learning a MAP. Overrides both auto-add options. Interactive access still requires login.', 'anything-goes-bbs'), 'port1'); ?>
+                        <?php self::render_checkbox_row('ALLOWINP3', 'allow_inp3', $port['allow_inp3'], __('Accept INP3 RTT requests from connected peers. Defaults off.', 'anything-goes-bbs'), 'port1'); ?>
+                        <?php self::render_checkbox_row('ENABLEINP3', 'enable_inp3', $port['enable_inp3'], __('Send periodic INP3 RTT probes to connected peers. Also accepts and replies to their requests. Defaults off.', 'anything-goes-bbs'), 'port1'); ?>
+                        <?php self::render_checkbox_row('Enable NET/ROM transit', 'netrom_transit', $port['netrom_transit'], __('Switch NET/ROM packets between configured MAP peers that allow transit. Defaults off.', 'anything-goes-bbs'), 'port1'); ?>
+                        <?php self::render_checkbox_row('Prefer INP3 routes', 'prefer_inp3_routes', $port['prefer_inp3_routes'], __('Enable INP3 route exchange and prefer fresh measured routes among transit peers. Enable ENABLEINP3 for periodic RTT measurement. Defaults off.', 'anything-goes-bbs'), 'port1'); ?>
+                        <?php self::render_port_rows('BROADCAST', 'broadcasts', $port['broadcasts'], __('Callsigns listed here receive AX/IP broadcasts.', 'anything-goes-bbs'), true); ?>
                     </tbody></table>
 
-                    <h3><?php echo esc_html__('MAP entries', 'cm-fido'); ?></h3>
-                    <p><?php echo esc_html__('Each entry can be disabled without removing its saved values. BPQAXIP accepts a callsign and IP address or host, with optional UDP or TCP transport, port, KEEPALIVE, and B broadcast flag. NET/ROM crosslink sends one standards-format L3RTT I-frame after the AX.25 link connects; enable it only for peers that should become NET/ROM neighbours. It does not enable periodic INP3 probes. New entries start enabled with B checked and crosslink off.', 'cm-fido'); ?></p>
+                    <h3><?php echo esc_html__('MAP entries', 'anything-goes-bbs'); ?></h3>
+                    <p><?php echo esc_html__('Each entry can be disabled without removing its saved values. BPQAXIP accepts a callsign and IP address or host, with optional UDP or TCP transport, port, KEEPALIVE, and B broadcast flag. NET/ROM crosslink sends one standards-format L3RTT I-frame after the AX.25 link connects; enable it only for peers that should become NET/ROM neighbours. It does not enable periodic INP3 probes. New entries start enabled with B checked and crosslink off.', 'anything-goes-bbs'); ?></p>
                     <?php self::render_maps($port['maps']); ?>
-                    <?php submit_button(__('Save Port 1', 'cm-fido')); ?>
+                    <?php submit_button(__('Save Port 1', 'anything-goes-bbs')); ?>
                 </form>
             </details>
 
@@ -1300,37 +1300,37 @@ final class CM_FIDO_Packet_Mail_Settings
     {
         ?>
         <details class="postbox">
-            <summary class="inside"><?php echo esc_html__('Port 2: Telnet Server', 'cm-fido'); ?></summary>
+            <summary class="inside"><?php echo esc_html__('Port 2: Telnet Server', 'anything-goes-bbs'); ?></summary>
             <form class="inside" action="options.php" method="post">
                 <?php settings_fields(self::OPTION_GROUP); ?>
                 <input type="hidden" name="<?php echo esc_attr(self::OPTION_NAME . '[settings_section]'); ?>" value="port2" />
-                <p><?php echo esc_html__('Configure Port 2 listener ports and CMS here. Use Terminal Settings for login and session options.', 'cm-fido'); ?></p>
+                <p><?php echo esc_html__('Configure Port 2 listener ports and CMS here. Use Terminal Settings for login and session options.', 'anything-goes-bbs'); ?></p>
                 <table class="form-table" role="presentation"><tbody>
-                    <tr><th scope="row"><?php echo esc_html__('PORTNUM', 'cm-fido'); ?></th><td><code>2</code></td></tr>
+                    <tr><th scope="row"><?php echo esc_html__('PORTNUM', 'anything-goes-bbs'); ?></th><td><code>2</code></td></tr>
                     <?php self::render_port_text_row('ID', 'port_id', $port['port_id'], 80, '', 'port2'); ?>
-                    <tr><th scope="row"><?php echo esc_html__('DRIVER', 'cm-fido'); ?></th><td><code>TELNET</code></td></tr>
-                    <?php self::render_checkbox_row('CMS', 'cms', $port['cms'], __('Save the gateway preference for future Winlink CMS support.', 'cm-fido'), 'port2'); ?>
-                    <?php self::render_port_text_row('CMSCALL', 'cmscall', $port['cmscall'], 9, __('Secure CMS gateway callsign. Leave blank to use NODECALL.', 'cm-fido'), 'port2'); ?>
+                    <tr><th scope="row"><?php echo esc_html__('DRIVER', 'anything-goes-bbs'); ?></th><td><code>TELNET</code></td></tr>
+                    <?php self::render_checkbox_row('CMS', 'cms', $port['cms'], __('Save the gateway preference for future Winlink CMS support.', 'anything-goes-bbs'), 'port2'); ?>
+                    <?php self::render_port_text_row('CMSCALL', 'cmscall', $port['cmscall'], 9, __('Secure CMS gateway callsign. Leave blank to use NODECALL.', 'anything-goes-bbs'), 'port2'); ?>
                     <tr>
-                        <th scope="row"><label for="cm-fido-port2-cmspass"><?php echo esc_html__('CMSPASS', 'cm-fido'); ?></label></th>
+                        <th scope="row"><label for="cm-fido-port2-cmspass"><?php echo esc_html__('CMSPASS', 'anything-goes-bbs'); ?></label></th>
                         <td>
                             <input class="regular-text" id="cm-fido-port2-cmspass" name="<?php echo esc_attr(self::OPTION_NAME . '[port2][cmspass]'); ?>" type="password" maxlength="255" autocomplete="new-password" />
                             <p class="description"><?php echo esc_html($port['cmspass'] !== ''
-                                ? __('A password is saved in plain text. Leave this field empty to keep it.', 'cm-fido')
-                                : __('No password is saved. A new password is stored in plain text.', 'cm-fido')); ?></p>
-                            <label><input type="checkbox" name="<?php echo esc_attr(self::OPTION_NAME . '[port2][clear_cmspass]'); ?>" value="1" /> <?php echo esc_html__('Clear the saved CMS password', 'cm-fido'); ?></label>
+                                ? __('A password is saved in plain text. Leave this field empty to keep it.', 'anything-goes-bbs')
+                                : __('No password is saved. A new password is stored in plain text.', 'anything-goes-bbs')); ?></p>
+                            <label><input type="checkbox" name="<?php echo esc_attr(self::OPTION_NAME . '[port2][clear_cmspass]'); ?>" value="1" /> <?php echo esc_html__('Clear the saved CMS password', 'anything-goes-bbs'); ?></label>
                         </td>
                     </tr>
-                    <?php self::render_port_number_row('SSHPRT', 'sshprt', $port['sshprt'], 1, 65535, __('Port for SSH access. Run the server setup command after changing this value.', 'cm-fido'), 'port2'); ?>
-                    <tr><th scope="row"><?php echo esc_html__('SSH bridge', 'cm-fido'); ?></th><td><?php
+                    <?php self::render_port_number_row('SSHPRT', 'sshprt', $port['sshprt'], 1, 65535, __('Port for SSH access. Run the server setup command after changing this value.', 'anything-goes-bbs'), 'port2'); ?>
+                    <tr><th scope="row"><?php echo esc_html__('SSH bridge', 'anything-goes-bbs'); ?></th><td><?php
                         echo esc_html(@filetype('/run/cm-fido-terminal/terminal.sock') === 'socket'
-                            ? __('Local bridge socket available.', 'cm-fido')
-                            : __('Local bridge socket unavailable. See the server setup instructions.', 'cm-fido'));
+                            ? __('Local bridge socket available.', 'anything-goes-bbs')
+                            : __('Local bridge socket unavailable. See the server setup instructions.', 'anything-goes-bbs'));
                     ?></td></tr>
-                    <?php self::render_port_number_row('TCPPORT', 'tcpport', $port['tcpport'], 1, 65535, __('Port for Telnet access.', 'cm-fido'), 'port2'); ?>
-                    <?php self::render_port_number_row('FBBPORT', 'fbbport', $port['fbbport'], 0, 65535, __('Optional TCP port for BPQTermTCP access and Port 1 frame monitoring. Use 0 to disable it.', 'cm-fido'), 'port2'); ?>
+                    <?php self::render_port_number_row('TCPPORT', 'tcpport', $port['tcpport'], 1, 65535, __('Port for Telnet access.', 'anything-goes-bbs'), 'port2'); ?>
+                    <?php self::render_port_number_row('FBBPORT', 'fbbport', $port['fbbport'], 0, 65535, __('Optional TCP port for BPQTermTCP access and Port 1 frame monitoring. Use 0 to disable it.', 'anything-goes-bbs'), 'port2'); ?>
                 </tbody></table>
-                <?php submit_button(__('Save Port 2', 'cm-fido')); ?>
+                <?php submit_button(__('Save Port 2', 'anything-goes-bbs')); ?>
             </form>
         </details>
         <?php
@@ -1345,22 +1345,22 @@ final class CM_FIDO_Packet_Mail_Settings
         $port = array_replace_recursive(self::defaults()['port2'], (array) ($stored['port2'] ?? []));
         ?>
         <div class="wrap">
-            <h1><?php esc_html_e('Terminal Settings', 'cm-fido'); ?></h1>
+            <h1><?php esc_html_e('Terminal Settings', 'anything-goes-bbs'); ?></h1>
             <?php settings_errors(); ?>
             <form action="options.php" method="post" enctype="multipart/form-data">
                 <?php settings_fields(self::OPTION_GROUP); ?>
                 <input type="hidden" name="<?php echo esc_attr(self::OPTION_NAME . '[settings_section]'); ?>" value="terminal" />
-                <p><?php esc_html_e('The running worker checks for saved changes about every 10 seconds. Reconnect to see presentation changes. Listener ports are configured in Packet Ports.', 'cm-fido'); ?></p>
+                <p><?php esc_html_e('The running worker checks for saved changes about every 10 seconds. Reconnect to see presentation changes. Listener ports are configured in Packet Ports.', 'anything-goes-bbs'); ?></p>
                 <table class="form-table" role="presentation"><tbody>
-                    <?php self::render_checkbox_row('LOGGING', 'logging', $port['logging'], __('Log terminal session events.', 'cm-fido'), 'port2'); ?>
-                    <?php self::render_checkbox_row('MHEARD', 'mheard', $port['mheard'], __('Track authenticated Telnet, SSH, and BPQTermTCP callsigns for the Port 2 heard list.', 'cm-fido'), 'port2'); ?>
-                    <?php self::render_port_number_row('MAXSESSIONS', 'maxsessions', $port['maxsessions'], 1, 26, __('Maximum simultaneous Telnet, SSH, and BPQTermTCP sessions combined.', 'cm-fido'), 'port2'); ?>
-                    <?php self::render_checkbox_row('Web Terminal', 'web_terminal', $port['web_terminal'], __('Enable the signed-in browser terminal. Requires an HTTPS proxy route to the local worker.', 'cm-fido'), 'port2'); ?>
-                    <?php self::render_checkbox_row('CloseOnDisconnect', 'close_on_disconnect', $port['close_on_disconnect'], __('Close the terminal session when the connected node disconnects.', 'cm-fido'), 'port2'); ?>
+                    <?php self::render_checkbox_row('LOGGING', 'logging', $port['logging'], __('Log terminal session events.', 'anything-goes-bbs'), 'port2'); ?>
+                    <?php self::render_checkbox_row('MHEARD', 'mheard', $port['mheard'], __('Track authenticated Telnet, SSH, and BPQTermTCP callsigns for the Port 2 heard list.', 'anything-goes-bbs'), 'port2'); ?>
+                    <?php self::render_port_number_row('MAXSESSIONS', 'maxsessions', $port['maxsessions'], 1, 26, __('Maximum simultaneous Telnet, SSH, and BPQTermTCP sessions combined.', 'anything-goes-bbs'), 'port2'); ?>
+                    <?php self::render_checkbox_row('Web Terminal', 'web_terminal', $port['web_terminal'], __('Enable the signed-in browser terminal. Requires an HTTPS proxy route to the local worker.', 'anything-goes-bbs'), 'port2'); ?>
+                    <?php self::render_checkbox_row('CloseOnDisconnect', 'close_on_disconnect', $port['close_on_disconnect'], __('Close the terminal session when the connected node disconnects.', 'anything-goes-bbs'), 'port2'); ?>
                 </tbody></table>
                 <?php self::render_terminal_colors((array) $port['terminal_colors']); ?>
                 <?php self::render_ansi_login((array) $port['ansi_login']); ?>
-                <?php submit_button(__('Save Terminal Settings', 'cm-fido')); ?>
+                <?php submit_button(__('Save Terminal Settings', 'anything-goes-bbs')); ?>
             </form>
             <?php CM_FIDO_Terminal_Callers::renderSettings(); ?>
         </div>
@@ -1372,13 +1372,13 @@ final class CM_FIDO_Packet_Mail_Settings
         $colors = CM_FIDO_Terminal_Colors::normalize($saved);
         $choices = CM_FIDO_Terminal_Colors::choices();
         ?>
-        <h3><?php esc_html_e('ANSI menu colors', 'cm-fido'); ?></h3>
+        <h3><?php esc_html_e('ANSI menu colors', 'anything-goes-bbs'); ?></h3>
         <table class="form-table" role="presentation"><tbody>
             <?php foreach ([
-                'menu' => __('Menu text', 'cm-fido'),
-                'highlight' => __('Selected item', 'cm-fido'),
-                'information' => __('Information and headings', 'cm-fido'),
-                'navigation' => __('Navigation and footer', 'cm-fido'),
+                'menu' => __('Menu text', 'anything-goes-bbs'),
+                'highlight' => __('Selected item', 'anything-goes-bbs'),
+                'information' => __('Information and headings', 'anything-goes-bbs'),
+                'navigation' => __('Navigation and footer', 'anything-goes-bbs'),
             ] as $role => $label) : ?>
                 <tr><th scope="row"><label for="cm-fido-ansi-<?php echo esc_attr($role); ?>"><?php echo esc_html($label); ?></label></th><td>
                     <select id="cm-fido-ansi-<?php echo esc_attr($role); ?>" name="<?php echo esc_attr(self::OPTION_NAME . '[port2][terminal_colors][' . $role . ']'); ?>">
@@ -1397,22 +1397,22 @@ final class CM_FIDO_Packet_Mail_Settings
         $name = self::OPTION_NAME . '[port2][ansi_login]';
         $positions = CM_FIDO_Telnet_Login_Screen::positions((array) ($saved['positions'] ?? [])) ?? CM_FIDO_Telnet_Login_Screen::positions([]);
         ?>
-        <h3><?php esc_html_e('ANSI login screen', 'cm-fido'); ?></h3>
+        <h3><?php esc_html_e('ANSI login screen', 'anything-goes-bbs'); ?></h3>
         <p><label><input type="checkbox" name="<?php echo esc_attr($name . '[enabled]'); ?>" value="1" <?php checked(!empty($saved['enabled'])); ?> />
-            <?php esc_html_e('Show a custom login screen to compatible Telnet callers', 'cm-fido'); ?></label></p>
-        <p><label><?php esc_html_e('CP437 ANSI artwork', 'cm-fido'); ?>
+            <?php esc_html_e('Show a custom login screen to compatible Telnet callers', 'anything-goes-bbs'); ?></label></p>
+        <p><label><?php esc_html_e('CP437 ANSI artwork', 'anything-goes-bbs'); ?>
             <input type="file" name="cm_fido_ansi_login_art" accept=".ans,.ansi" /></label>
             <?php if (!empty($saved['artwork'])) : ?>
                 <label><input type="checkbox" name="<?php echo esc_attr($name . '[remove]'); ?>" value="1" />
-                    <?php esc_html_e('Remove saved artwork', 'cm-fido'); ?></label>
+                    <?php esc_html_e('Remove saved artwork', 'anything-goes-bbs'); ?></label>
             <?php endif; ?>
         </p>
-        <p class="description"><?php esc_html_e('Use an 80×25 screen and leave space to the right of the prompts. The NEW hint needs its own row. Login and Password may share a row.', 'cm-fido'); ?></p>
+        <p class="description"><?php esc_html_e('Use an 80×25 screen and leave space to the right of the prompts. The NEW hint needs its own row. Login and Password may share a row.', 'anything-goes-bbs'); ?></p>
         <table class="form-table" role="presentation"><tbody>
             <?php foreach (CM_FIDO_Telnet_Login_Screen::POSITIONS as $key => $bounds) : ?>
-                <tr><th scope="row"><?php echo esc_html(['login' => __('Login', 'cm-fido'), 'password' => __('Password', 'cm-fido'), 'new' => __('NEW hint', 'cm-fido')][$key]); ?></th><td>
+                <tr><th scope="row"><?php echo esc_html(['login' => __('Login', 'anything-goes-bbs'), 'password' => __('Password', 'anything-goes-bbs'), 'new' => __('NEW hint', 'anything-goes-bbs')][$key]); ?></th><td>
                     <?php foreach (['row' => CM_FIDO_Telnet_Login_Screen::ROWS, 'column' => $bounds['last_column']] as $axis => $max) : ?>
-                        <label><?php echo esc_html($axis === 'row' ? __('Row', 'cm-fido') : __('Column', 'cm-fido')); ?>
+                        <label><?php echo esc_html($axis === 'row' ? __('Row', 'anything-goes-bbs') : __('Column', 'anything-goes-bbs')); ?>
                             <input class="small-text" type="number" min="1" max="<?php echo esc_attr((string) $max); ?>"
                                 name="<?php echo esc_attr($name . '[positions][' . $key . '][' . $axis . ']'); ?>"
                                 value="<?php echo esc_attr((string) $positions[$key][$axis]); ?>" />
@@ -1487,7 +1487,7 @@ final class CM_FIDO_Packet_Mail_Settings
         foreach ($rows as $index => $value) {
             self::render_simple_row($base . '[' . $index . ']', $value, $uppercase);
         }
-        echo '</tbody></table><p><button type="button" class="button" data-add-row="' . esc_attr($target) . '" data-template="' . esc_attr($template) . '">' . esc_html__('Add row', 'cm-fido') . '</button></p>';
+        echo '</tbody></table><p><button type="button" class="button" data-add-row="' . esc_attr($target) . '" data-template="' . esc_attr($template) . '">' . esc_html__('Add row', 'anything-goes-bbs') . '</button></p>';
         echo '<p class="description">' . esc_html($description) . '</p>';
         echo '<template id="' . esc_attr($template) . '">';
         self::render_simple_row($base . '[__INDEX__]', '', $uppercase);
@@ -1496,7 +1496,7 @@ final class CM_FIDO_Packet_Mail_Settings
 
     private static function render_simple_row(string $name, string $value, bool $uppercase = false): void
     {
-        echo '<tr><td><input class="regular-text" type="text" name="' . esc_attr($name) . '" value="' . esc_attr($value) . '"' . ($uppercase ? ' style="text-transform:uppercase"' : '') . ' /></td><td><button type="button" class="button-link-delete" data-remove-row>' . esc_html__('Remove', 'cm-fido') . '</button></td></tr>';
+        echo '<tr><td><input class="regular-text" type="text" name="' . esc_attr($name) . '" value="' . esc_attr($value) . '"' . ($uppercase ? ' style="text-transform:uppercase"' : '') . ' /></td><td><button type="button" class="button-link-delete" data-remove-row>' . esc_html__('Remove', 'anything-goes-bbs') . '</button></td></tr>';
     }
 
     private static function render_udp_ports(array $rows): void
@@ -1508,16 +1508,16 @@ final class CM_FIDO_Packet_Mail_Settings
         foreach ($rows as $index => $row) {
             self::render_udp_row($base . '[' . $index . ']', $row);
         }
-        echo '</tbody></table><p><button type="button" class="button" data-add-row="' . esc_attr($target) . '" data-template="' . esc_attr($template) . '">' . esc_html__('Add UDP listener', 'cm-fido') . '</button></p>';
-        echo '<p class="description">' . esc_html__('Listening UDP port(s) for the BPQAXIP driver. IPv6 is optional.', 'cm-fido') . '</p><template id="' . esc_attr($template) . '">';
+        echo '</tbody></table><p><button type="button" class="button" data-add-row="' . esc_attr($target) . '" data-template="' . esc_attr($template) . '">' . esc_html__('Add UDP listener', 'anything-goes-bbs') . '</button></p>';
+        echo '<p class="description">' . esc_html__('Listening UDP port(s) for the BPQAXIP driver. IPv6 is optional.', 'anything-goes-bbs') . '</p><template id="' . esc_attr($template) . '">';
         self::render_udp_row($base . '[__INDEX__]', ['port' => '', 'ipv6' => 0]);
         echo '</template></td></tr>';
     }
 
     private static function render_udp_row(string $base, array $row): void
     {
-        echo '<tr><td><label>' . esc_html__('Port', 'cm-fido') . ' <input class="small-text" type="number" min="1" max="65535" name="' . esc_attr($base . '[port]') . '" value="' . esc_attr((string) ($row['port'] ?? '')) . '" /></label> ';
-        echo '<label><input type="checkbox" name="' . esc_attr($base . '[ipv6]') . '" value="1"' . checked(!empty($row['ipv6']), true, false) . ' /> ' . esc_html__('IPv6', 'cm-fido') . '</label></td><td><button type="button" class="button-link-delete" data-remove-row>' . esc_html__('Remove', 'cm-fido') . '</button></td></tr>';
+        echo '<tr><td><label>' . esc_html__('Port', 'anything-goes-bbs') . ' <input class="small-text" type="number" min="1" max="65535" name="' . esc_attr($base . '[port]') . '" value="' . esc_attr((string) ($row['port'] ?? '')) . '" /></label> ';
+        echo '<label><input type="checkbox" name="' . esc_attr($base . '[ipv6]') . '" value="1"' . checked(!empty($row['ipv6']), true, false) . ' /> ' . esc_html__('IPv6', 'anything-goes-bbs') . '</label></td><td><button type="button" class="button-link-delete" data-remove-row>' . esc_html__('Remove', 'anything-goes-bbs') . '</button></td></tr>';
     }
 
     private static function render_maps(array $maps): void
@@ -1532,8 +1532,8 @@ final class CM_FIDO_Packet_Mail_Settings
         foreach ($maps as $index => $map) {
             self::render_map_row((string) $index, is_array($map) ? $map : []);
         }
-        echo '</tbody></table><p><button type="button" class="button" data-add-row="' . esc_attr($target) . '" data-template="' . esc_attr($template) . '">' . esc_html__('Add MAP entry', 'cm-fido') . '</button></p>';
-        echo '<p class="description">' . esc_html__('SOURCEPORT selects an existing local UDP listener for outgoing frames. NOUPDATE keeps received frames from changing the configured destination. DNS refresh still applies.', 'cm-fido') . '</p>';
+        echo '</tbody></table><p><button type="button" class="button" data-add-row="' . esc_attr($target) . '" data-template="' . esc_attr($template) . '">' . esc_html__('Add MAP entry', 'anything-goes-bbs') . '</button></p>';
+        echo '<p class="description">' . esc_html__('SOURCEPORT selects an existing local UDP listener for outgoing frames. NOUPDATE keeps received frames from changing the configured destination. DNS refresh still applies.', 'anything-goes-bbs') . '</p>';
         echo '<template id="' . esc_attr($template) . '">';
         self::render_map_row('__INDEX__', ['enabled' => 1, 'callsign' => '', 'address' => '', 'port' => '', 'protocol' => '', 'keepalive' => '', 'broadcast' => 1, 'netrom_crosslink' => 0]);
         echo '</template>';
@@ -1566,22 +1566,22 @@ final class CM_FIDO_Packet_Mail_Settings
     {
         $base = self::OPTION_NAME . '[port1][maps][' . $index . ']';
         $protocol = (string) ($map['protocol'] ?? '');
-        echo '<tr><td><label><input type="checkbox" name="' . esc_attr($base . '[enabled]') . '" value="1"' . checked(!empty($map['enabled']), true, false) . ' /> ' . esc_html__('Enabled', 'cm-fido') . '</label></td>';
+        echo '<tr><td><label><input type="checkbox" name="' . esc_attr($base . '[enabled]') . '" value="1"' . checked(!empty($map['enabled']), true, false) . ' /> ' . esc_html__('Enabled', 'anything-goes-bbs') . '</label></td>';
         echo '<td><input class="small-text" style="width:12ch" type="text" maxlength="16" name="' . esc_attr($base . '[callsign]') . '" value="' . esc_attr((string) ($map['callsign'] ?? '')) . '" /></td>';
         echo '<td><input class="regular-text" type="text" maxlength="253" name="' . esc_attr($base . '[address]') . '" value="' . esc_attr((string) ($map['address'] ?? '')) . '" /></td>';
         echo '<td><input class="small-text" type="number" min="1" max="65535" name="' . esc_attr($base . '[port]') . '" value="' . esc_attr((string) ($map['port'] ?? '')) . '" /></td>';
         echo '<td><select name="' . esc_attr($base . '[protocol]') . '">';
-        foreach (['' => __('Raw IP', 'cm-fido'), 'UDP' => 'UDP', 'TCP-Master' => 'TCP-Master', 'TCP-Slave' => 'TCP-Slave'] as $value => $label) {
+        foreach (['' => __('Raw IP', 'anything-goes-bbs'), 'UDP' => 'UDP', 'TCP-Master' => 'TCP-Master', 'TCP-Slave' => 'TCP-Slave'] as $value => $label) {
             echo '<option value="' . esc_attr($value) . '"' . selected($protocol, $value, false) . '>' . esc_html($label) . '</option>';
         }
         echo '</select></td>';
-        echo '<td><input class="small-text" type="number" min="1" max="65535" aria-label="' . esc_attr__('SOURCEPORT', 'cm-fido') . '" name="' . esc_attr($base . '[source_port]') . '" value="' . esc_attr((string) ($map['source_port'] ?? '')) . '" /></td>';
-        echo '<td><label><input type="checkbox" name="' . esc_attr($base . '[no_update]') . '" value="1"' . checked(!empty($map['no_update']), true, false) . ' /> ' . esc_html__('Enable', 'cm-fido') . '</label></td>';
+        echo '<td><input class="small-text" type="number" min="1" max="65535" aria-label="' . esc_attr__('SOURCEPORT', 'anything-goes-bbs') . '" name="' . esc_attr($base . '[source_port]') . '" value="' . esc_attr((string) ($map['source_port'] ?? '')) . '" /></td>';
+        echo '<td><label><input type="checkbox" name="' . esc_attr($base . '[no_update]') . '" value="1"' . checked(!empty($map['no_update']), true, false) . ' /> ' . esc_html__('Enable', 'anything-goes-bbs') . '</label></td>';
         echo '<td><input class="small-text" type="number" min="1" max="86400" name="' . esc_attr($base . '[keepalive]') . '" value="' . esc_attr((string) ($map['keepalive'] ?? '')) . '" /></td>';
         echo '<td><label><input type="checkbox" name="' . esc_attr($base . '[broadcast]') . '" value="1"' . checked(!empty($map['broadcast']), true, false) . ' /> B</label></td>';
-        echo '<td><label><input type="checkbox" name="' . esc_attr($base . '[netrom_crosslink]') . '" value="1"' . checked(!empty($map['netrom_crosslink']), true, false) . ' /> ' . esc_html__('Enable', 'cm-fido') . '</label></td>';
-        echo '<td><label><input type="checkbox" name="' . esc_attr($base . '[allow_transit]') . '" value="1"' . checked(!empty($map['allow_transit']), true, false) . ' /> ' . esc_html__('Enable', 'cm-fido') . '</label></td>';
-        echo '<td><label><input type="checkbox" name="' . esc_attr($base . '[diagnostics]') . '" value="1"' . checked(!empty($map['diagnostics']), true, false) . ' /> ' . esc_html__('Enable diagnostics', 'cm-fido') . '</label></td>';
-        echo '<td><button type="button" class="button-link-delete" data-remove-row>' . esc_html__('Remove', 'cm-fido') . '</button></td></tr>';
+        echo '<td><label><input type="checkbox" name="' . esc_attr($base . '[netrom_crosslink]') . '" value="1"' . checked(!empty($map['netrom_crosslink']), true, false) . ' /> ' . esc_html__('Enable', 'anything-goes-bbs') . '</label></td>';
+        echo '<td><label><input type="checkbox" name="' . esc_attr($base . '[allow_transit]') . '" value="1"' . checked(!empty($map['allow_transit']), true, false) . ' /> ' . esc_html__('Enable', 'anything-goes-bbs') . '</label></td>';
+        echo '<td><label><input type="checkbox" name="' . esc_attr($base . '[diagnostics]') . '" value="1"' . checked(!empty($map['diagnostics']), true, false) . ' /> ' . esc_html__('Enable diagnostics', 'anything-goes-bbs') . '</label></td>';
+        echo '<td><button type="button" class="button-link-delete" data-remove-row>' . esc_html__('Remove', 'anything-goes-bbs') . '</button></td></tr>';
     }
 }

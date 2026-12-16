@@ -245,33 +245,33 @@ final class CM_FIDO_Nodelist
         wp_localize_script('cm-fido-node-lookup', 'cmFidoNodeLookup', [
             'ajaxUrl' => admin_url('admin-ajax.php'),
             'nonce' => wp_create_nonce('cm_fido_nodelist_lookup'),
-            'searching' => __('Searching nodelist…', 'cm-fido'),
-            'minimum' => __('Enter at least two characters to search.', 'cm-fido'),
-            'noResults' => __('No matching nodelist entries found. You can still enter any FTN address manually.', 'cm-fido'),
-            'error' => __('Nodelist search failed. You can still enter any FTN address manually.', 'cm-fido'),
-            'select' => __('Use this node', 'cm-fido'),
-            'binkp' => __('BinkP', 'cm-fido'),
-            'notAdvertised' => __('BinkP endpoint not advertised in this entry.', 'cm-fido'),
-            'hostMissing' => __('BinkP is listed, but the nodelist entry has no INA hostname.', 'cm-fido'),
-            'sysopLabel' => __('Sysop', 'cm-fido'),
-            'statusLabel' => __('Nodelist status', 'cm-fido'),
-            'routingLabel' => __('Outbound routing', 'cm-fido'),
-            'noRoute' => __('No configured outbound route is available for this address.', 'cm-fido'),
-            'viaLabel' => __('Via', 'cm-fido'),
-            'messageAddressLabel' => __('Message routing AKA', 'cm-fido'),
-            'candidateLabel' => __('Nodelist candidates', 'cm-fido'),
-            'enabledPeer' => __('enabled peer', 'cm-fido'),
-            'peerNotConfigured' => __('not configured as an enabled peer', 'cm-fido'),
-            'hubLabel' => __('Hub', 'cm-fido'),
-            'hostLabel' => __('Host', 'cm-fido'),
-            'searchTitle' => __('Search results', 'cm-fido'),
-            'addressLabel' => __('Address', 'cm-fido'),
-            'typeLabel' => __('Type / status', 'cm-fido'),
-            'systemLabel' => __('System', 'cm-fido'),
-            'locationLabel' => __('Location', 'cm-fido'),
-            'routeLabel' => __('Route', 'cm-fido'),
-            'searchFailed' => __('Nodelist search failed. Please try again.', 'cm-fido'),
-            'limitNote' => __('Showing up to 25 entries. Refine the search by address, system name, location, sysop, zone, or net.', 'cm-fido'),
+            'searching' => __('Searching nodelist…', 'anything-goes-bbs'),
+            'minimum' => __('Enter at least two characters to search.', 'anything-goes-bbs'),
+            'noResults' => __('No matching nodelist entries found. You can still enter any FTN address manually.', 'anything-goes-bbs'),
+            'error' => __('Nodelist search failed. You can still enter any FTN address manually.', 'anything-goes-bbs'),
+            'select' => __('Use this node', 'anything-goes-bbs'),
+            'binkp' => __('BinkP', 'anything-goes-bbs'),
+            'notAdvertised' => __('BinkP endpoint not advertised in this entry.', 'anything-goes-bbs'),
+            'hostMissing' => __('BinkP is listed, but the nodelist entry has no INA hostname.', 'anything-goes-bbs'),
+            'sysopLabel' => __('Sysop', 'anything-goes-bbs'),
+            'statusLabel' => __('Nodelist status', 'anything-goes-bbs'),
+            'routingLabel' => __('Outbound routing', 'anything-goes-bbs'),
+            'noRoute' => __('No configured outbound route is available for this address.', 'anything-goes-bbs'),
+            'viaLabel' => __('Via', 'anything-goes-bbs'),
+            'messageAddressLabel' => __('Message routing AKA', 'anything-goes-bbs'),
+            'candidateLabel' => __('Nodelist candidates', 'anything-goes-bbs'),
+            'enabledPeer' => __('enabled peer', 'anything-goes-bbs'),
+            'peerNotConfigured' => __('not configured as an enabled peer', 'anything-goes-bbs'),
+            'hubLabel' => __('Hub', 'anything-goes-bbs'),
+            'hostLabel' => __('Host', 'anything-goes-bbs'),
+            'searchTitle' => __('Search results', 'anything-goes-bbs'),
+            'addressLabel' => __('Address', 'anything-goes-bbs'),
+            'typeLabel' => __('Type / status', 'anything-goes-bbs'),
+            'systemLabel' => __('System', 'anything-goes-bbs'),
+            'locationLabel' => __('Location', 'anything-goes-bbs'),
+            'routeLabel' => __('Route', 'anything-goes-bbs'),
+            'searchFailed' => __('Nodelist search failed. Please try again.', 'anything-goes-bbs'),
+            'limitNote' => __('Showing up to 25 entries. Refine the search by address, system name, location, sysop, zone, or net.', 'anything-goes-bbs'),
         ]);
     }
 
@@ -280,7 +280,7 @@ final class CM_FIDO_Nodelist
     {
         check_ajax_referer('cm_fido_nodelist_lookup', 'nonce');
         if (!current_user_can('manage_options')) {
-            wp_send_json_error(['message' => __('You do not have permission to search the nodelist.', 'cm-fido')], 403);
+            wp_send_json_error(['message' => __('You do not have permission to search the nodelist.', 'anything-goes-bbs')], 403);
         }
 
         self::maybe_install();
@@ -443,7 +443,7 @@ final class CM_FIDO_Nodelist
             'weekly_day' => $weekly_day,
         ], false);
         self::schedule_next();
-        self::set_notice('success', [__('Nodelist update schedule saved.', 'cm-fido')]);
+        self::set_notice('success', [__('Nodelist update schedule saved.', 'anything-goes-bbs')]);
         self::redirect_to_settings();
     }
 
@@ -484,11 +484,11 @@ final class CM_FIDO_Nodelist
             $message = !empty($result['changed'])
                 ? sprintf(
                     /* translators: 1: edition identifier, 2: number of entries. */
-                    __('Nodelist %1$s imported with %2$d entries.', 'cm-fido'),
+                    __('Nodelist %1$s imported with %2$d entries.', 'anything-goes-bbs'),
                     $result['edition'],
                     $result['count']
                 )
-                : __('The downloaded nodelist matches the copy already stored; no database changes were needed.', 'cm-fido');
+                : __('The downloaded nodelist matches the copy already stored; no database changes were needed.', 'anything-goes-bbs');
             self::set_notice('success', [$message]);
             if (!empty($result['changed'])) {
                 // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Record operational nodelist updates for the site administrator.
@@ -519,7 +519,7 @@ final class CM_FIDO_Nodelist
         if (is_wp_error($download)) {
             return self::record_failure(new WP_Error('nodelist_download_failed', sprintf(
                 /* translators: %s is a network error. */
-                __('Could not download the nodelist: %s', 'cm-fido'),
+                __('Could not download the nodelist: %s', 'anything-goes-bbs'),
                 $download->get_error_message()
             )));
         }
@@ -527,13 +527,13 @@ final class CM_FIDO_Nodelist
         if ($status < 200 || $status >= 300) {
             return self::record_failure(new WP_Error('nodelist_http_error', sprintf(
                 /* translators: %d is an HTTP status code. */
-                __('The nodelist server returned HTTP %d.', 'cm-fido'),
+                __('The nodelist server returned HTTP %d.', 'anything-goes-bbs'),
                 $status
             )));
         }
         $body = wp_remote_retrieve_body($download);
         if (!is_string($body) || $body === '' || strlen($body) >= self::MAX_DOWNLOAD_BYTES) {
-            return self::record_failure(new WP_Error('nodelist_size_error', __('The nodelist response was empty or exceeded the 2 MiB safety limit.', 'cm-fido')));
+            return self::record_failure(new WP_Error('nodelist_size_error', __('The nodelist response was empty or exceeded the 2 MiB safety limit.', 'anything-goes-bbs')));
         }
 
         $parsed = self::parse_nodelist($body);
@@ -606,11 +606,11 @@ final class CM_FIDO_Nodelist
     private static function parse_nodelist(string $body)
     {
         if (strpos(substr($body, 0, 512), '<html') !== false || stripos(substr($body, 0, 512), '<!doctype') !== false) {
-            return new WP_Error('nodelist_not_text', __('The nodelist server returned HTML instead of a nodelist.', 'cm-fido'));
+            return new WP_Error('nodelist_not_text', __('The nodelist server returned HTML instead of a nodelist.', 'anything-goes-bbs'));
         }
         $body = preg_replace('/\x1A\z/', '', $body);
         if (!is_string($body) || strpos($body, "\x1A") !== false || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $body)) {
-            return new WP_Error('nodelist_control_character', __('The nodelist contains an unexpected control character.', 'cm-fido'));
+            return new WP_Error('nodelist_control_character', __('The nodelist contains an unexpected control character.', 'anything-goes-bbs'));
         }
 
         // Normalize platform line endings while retaining the required CRLF
@@ -620,17 +620,17 @@ final class CM_FIDO_Nodelist
         $lines = explode("\n", substr($lf_body, 0, -1));
         $header = (string) array_shift($lines);
         if (!preg_match('/Day number\s+(\d{1,3})\s*:\s*(\d{1,5})\s*$/i', $header, $matches)) {
-            return new WP_Error('nodelist_header_invalid', __('The nodelist header did not contain a valid day number and CRC.', 'cm-fido'));
+            return new WP_Error('nodelist_header_invalid', __('The nodelist header did not contain a valid day number and CRC.', 'anything-goes-bbs'));
         }
         $day = (int) $matches[1];
         $expected_crc = (int) $matches[2];
         if ($day < 1 || $day > 366 || $expected_crc > 65535 || count($lines) < 2) {
-            return new WP_Error('nodelist_header_range', __('The nodelist header values or file contents were invalid.', 'cm-fido'));
+            return new WP_Error('nodelist_header_range', __('The nodelist header values or file contents were invalid.', 'anything-goes-bbs'));
         }
 
         $crc_data = implode("\r\n", $lines) . "\r\n";
         if (self::crc16_xmodem($crc_data) !== $expected_crc) {
-            return new WP_Error('nodelist_crc_invalid', __('The nodelist CRC did not match its header. The stored directory was left unchanged.', 'cm-fido'));
+            return new WP_Error('nodelist_crc_invalid', __('The nodelist CRC did not match its header. The stored directory was left unchanged.', 'anything-goes-bbs'));
         }
 
         $zone = null;
@@ -644,7 +644,7 @@ final class CM_FIDO_Nodelist
             if (count($fields) < 7) {
                 return new WP_Error('nodelist_record_invalid', sprintf(
                     /* translators: %d is a one-based line number. */
-                    __('Nodelist data line %d has fewer than seven fields.', 'cm-fido'),
+                    __('Nodelist data line %d has fewer than seven fields.', 'anything-goes-bbs'),
                     $line_number + 2
                 ));
             }
@@ -653,7 +653,7 @@ final class CM_FIDO_Nodelist
             if (!ctype_digit($number_text)) {
                 return new WP_Error('nodelist_node_invalid', sprintf(
                     /* translators: %d is a one-based line number. */
-                    __('Nodelist data line %d has an invalid node number.', 'cm-fido'),
+                    __('Nodelist data line %d has an invalid node number.', 'anything-goes-bbs'),
                     $line_number + 2
                 ));
             }
@@ -661,7 +661,7 @@ final class CM_FIDO_Nodelist
             if ($number < 1 || $number > 32767) {
                 return new WP_Error('nodelist_node_range', sprintf(
                     /* translators: %d is a one-based line number. */
-                    __('Nodelist data line %d has a node number outside the FTS-5000 range.', 'cm-fido'),
+                    __('Nodelist data line %d has a node number outside the FTS-5000 range.', 'anything-goes-bbs'),
                     $line_number + 2
                 ));
             }
@@ -674,7 +674,7 @@ final class CM_FIDO_Nodelist
             }
             if (strcasecmp($keyword, 'Region') === 0) {
                 if ($zone === null) {
-                    return new WP_Error('nodelist_hierarchy_invalid', __('A Region entry appeared before a Zone entry.', 'cm-fido'));
+                    return new WP_Error('nodelist_hierarchy_invalid', __('A Region entry appeared before a Zone entry.', 'anything-goes-bbs'));
                 }
                 $net = $number;
                 $entries[] = self::make_entry($zone, $net, 0, 'region', '', $fields);
@@ -682,14 +682,14 @@ final class CM_FIDO_Nodelist
             }
             if (strcasecmp($keyword, 'Host') === 0) {
                 if ($zone === null) {
-                    return new WP_Error('nodelist_hierarchy_invalid', __('A Host entry appeared before a Zone entry.', 'cm-fido'));
+                    return new WP_Error('nodelist_hierarchy_invalid', __('A Host entry appeared before a Zone entry.', 'anything-goes-bbs'));
                 }
                 $net = $number;
                 $entries[] = self::make_entry($zone, $net, 0, 'host', '', $fields);
                 continue;
             }
             if ($zone === null || $net === null) {
-                return new WP_Error('nodelist_hierarchy_invalid', __('A member or Hub entry appeared before its Zone and net entries.', 'cm-fido'));
+                return new WP_Error('nodelist_hierarchy_invalid', __('A member or Hub entry appeared before its Zone and net entries.', 'anything-goes-bbs'));
             }
             if (strcasecmp($keyword, 'Hub') === 0) {
                 $entries[] = self::make_entry($zone, $net, $number, 'hub', '', $fields);
@@ -701,7 +701,7 @@ final class CM_FIDO_Nodelist
         }
 
         if ($zone === null || $entries === []) {
-            return new WP_Error('nodelist_empty', __('No valid nodelist entries were found.', 'cm-fido'));
+            return new WP_Error('nodelist_empty', __('No valid nodelist entries were found.', 'anything-goes-bbs'));
         }
         $year = '';
         if (preg_match('/\b(19|20)\d{2}\b/', $header, $year_match)) {
@@ -764,7 +764,7 @@ final class CM_FIDO_Nodelist
         if ($wpdb->query($wpdb->prepare('DELETE FROM %i', $table)) === false) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
-            return new WP_Error('nodelist_table_clear_failed', __('Could not clear the existing nodelist table; no update was applied.', 'cm-fido'));
+            return new WP_Error('nodelist_table_clear_failed', __('Could not clear the existing nodelist table; no update was applied.', 'anything-goes-bbs'));
         }
         foreach ($entries as $entry) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
@@ -772,7 +772,7 @@ final class CM_FIDO_Nodelist
             if ($inserted === false) {
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
-                return new WP_Error('nodelist_insert_failed', __('A database error occurred while importing the nodelist. The previous directory was preserved.', 'cm-fido'));
+                return new WP_Error('nodelist_insert_failed', __('A database error occurred while importing the nodelist. The previous directory was preserved.', 'anything-goes-bbs'));
             }
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
@@ -784,7 +784,7 @@ final class CM_FIDO_Nodelist
     private static function require_admin(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to manage the FidoNet nodelist.', 'cm-fido'));
+            wp_die(esc_html__('You do not have permission to manage the FidoNet nodelist.', 'anything-goes-bbs'));
         }
     }
 
@@ -831,50 +831,50 @@ final class CM_FIDO_Nodelist
         $entry_count = $table_exists ? (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i', $table)) : 0;
         $config = self::config();
         ?>
-        <p><?php echo esc_html__('The full distribution nodelist is downloaded, CRC-checked, parsed, and stored in its own indexed database table. It is separate from remote-node credentials and passwords.', 'cm-fido'); ?></p>
+        <p><?php echo esc_html__('The full distribution nodelist is downloaded, CRC-checked, parsed, and stored in its own indexed database table. It is separate from remote-node credentials and passwords.', 'anything-goes-bbs'); ?></p>
         <table class="widefat striped" style="max-width: 900px">
             <tbody>
-                <tr><th scope="row"><?php echo esc_html__('Stored edition', 'cm-fido'); ?></th><td><?php echo esc_html((string) ($state['edition'] ?? __('Not downloaded', 'cm-fido'))); ?></td></tr>
-                <tr><th scope="row"><?php echo esc_html__('Entries', 'cm-fido'); ?></th><td><?php echo esc_html(number_format_i18n($entry_count)); ?></td></tr>
-                <tr><th scope="row"><?php echo esc_html__('Last checked', 'cm-fido'); ?></th><td><?php echo esc_html(self::format_local_time((string) ($state['last_checked_at'] ?? ''))); ?></td></tr>
-                <tr><th scope="row"><?php echo esc_html__('Last successful update', 'cm-fido'); ?></th><td><?php echo esc_html(self::format_local_time((string) ($state['last_updated_at'] ?? ''))); ?></td></tr>
-                <?php if (!empty($state['header'])) : ?><tr><th scope="row"><?php echo esc_html__('Nodelist header', 'cm-fido'); ?></th><td><?php echo esc_html((string) $state['header']); ?></td></tr><?php endif; ?>
-                <?php if (!empty($state['last_error'])) : ?><tr><th scope="row"><?php echo esc_html__('Last error', 'cm-fido'); ?></th><td><?php echo esc_html((string) $state['last_error']); ?></td></tr><?php endif; ?>
+                <tr><th scope="row"><?php echo esc_html__('Stored edition', 'anything-goes-bbs'); ?></th><td><?php echo esc_html((string) ($state['edition'] ?? __('Not downloaded', 'anything-goes-bbs'))); ?></td></tr>
+                <tr><th scope="row"><?php echo esc_html__('Entries', 'anything-goes-bbs'); ?></th><td><?php echo esc_html(number_format_i18n($entry_count)); ?></td></tr>
+                <tr><th scope="row"><?php echo esc_html__('Last checked', 'anything-goes-bbs'); ?></th><td><?php echo esc_html(self::format_local_time((string) ($state['last_checked_at'] ?? ''))); ?></td></tr>
+                <tr><th scope="row"><?php echo esc_html__('Last successful update', 'anything-goes-bbs'); ?></th><td><?php echo esc_html(self::format_local_time((string) ($state['last_updated_at'] ?? ''))); ?></td></tr>
+                <?php if (!empty($state['header'])) : ?><tr><th scope="row"><?php echo esc_html__('Nodelist header', 'anything-goes-bbs'); ?></th><td><?php echo esc_html((string) $state['header']); ?></td></tr><?php endif; ?>
+                <?php if (!empty($state['last_error'])) : ?><tr><th scope="row"><?php echo esc_html__('Last error', 'anything-goes-bbs'); ?></th><td><?php echo esc_html((string) $state['last_error']); ?></td></tr><?php endif; ?>
             </tbody>
         </table>
         <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post" style="margin-top: 12px">
             <input type="hidden" name="action" value="cm_fido_nodelist_update" />
             <?php wp_nonce_field('cm_fido_nodelist_update'); ?>
-            <?php submit_button(__('Download and update nodelist now', 'cm-fido'), 'secondary', 'submit', false); ?>
+            <?php submit_button(__('Download and update nodelist now', 'anything-goes-bbs'), 'secondary', 'submit', false); ?>
         </form>
 
-        <h3><?php echo esc_html__('Automatic updates', 'cm-fido'); ?></h3>
+        <h3><?php echo esc_html__('Automatic updates', 'anything-goes-bbs'); ?></h3>
         <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
             <input type="hidden" name="action" value="cm_fido_nodelist_save_schedule" />
             <?php wp_nonce_field('cm_fido_nodelist_save_schedule'); ?>
-            <p><label><input type="checkbox" name="enabled" value="1" <?php checked(!empty($config['enabled'])); ?> /> <?php echo esc_html__('Enable scheduled nodelist checks', 'cm-fido'); ?></label></p>
+            <p><label><input type="checkbox" name="enabled" value="1" <?php checked(!empty($config['enabled'])); ?> /> <?php echo esc_html__('Enable scheduled nodelist checks', 'anything-goes-bbs'); ?></label></p>
             <p>
-                <label for="cm-fido-nodelist-frequency"><?php echo esc_html__('Check frequency', 'cm-fido'); ?></label>
+                <label for="cm-fido-nodelist-frequency"><?php echo esc_html__('Check frequency', 'anything-goes-bbs'); ?></label>
                 <select id="cm-fido-nodelist-frequency" name="frequency">
-                    <option value="daily" <?php selected($config['frequency'], 'daily'); ?>><?php echo esc_html__('Daily; import only when changed', 'cm-fido'); ?></option>
-                    <option value="weekly" <?php selected($config['frequency'], 'weekly'); ?>><?php echo esc_html__('Weekly', 'cm-fido'); ?></option>
+                    <option value="daily" <?php selected($config['frequency'], 'daily'); ?>><?php echo esc_html__('Daily; import only when changed', 'anything-goes-bbs'); ?></option>
+                    <option value="weekly" <?php selected($config['frequency'], 'weekly'); ?>><?php echo esc_html__('Weekly', 'anything-goes-bbs'); ?></option>
                 </select>
-                <label for="cm-fido-nodelist-weekday"><?php echo esc_html__('Weekly day', 'cm-fido'); ?></label>
+                <label for="cm-fido-nodelist-weekday"><?php echo esc_html__('Weekly day', 'anything-goes-bbs'); ?></label>
                 <select id="cm-fido-nodelist-weekday" name="weekly_day">
-                    <?php foreach ([__('Sunday', 'cm-fido'), __('Monday', 'cm-fido'), __('Tuesday', 'cm-fido'), __('Wednesday', 'cm-fido'), __('Thursday', 'cm-fido'), __('Friday', 'cm-fido'), __('Saturday', 'cm-fido')] as $day => $label) : ?>
+                    <?php foreach ([__('Sunday', 'anything-goes-bbs'), __('Monday', 'anything-goes-bbs'), __('Tuesday', 'anything-goes-bbs'), __('Wednesday', 'anything-goes-bbs'), __('Thursday', 'anything-goes-bbs'), __('Friday', 'anything-goes-bbs'), __('Saturday', 'anything-goes-bbs')] as $day => $label) : ?>
                         <option value="<?php echo (int) $day; ?>" <?php selected((int) $config['weekly_day'], $day); ?>><?php echo esc_html($label); ?></option>
                     <?php endforeach; ?>
                 </select>
             </p>
-            <p class="description"><?php echo esc_html__('Runs at 3:00 a.m. in the WordPress site timezone. Daily checks are recommended for the configured source; the table is rewritten only when parsed directory entries change. WordPress cron runs when the site receives traffic.', 'cm-fido'); ?></p>
-            <?php submit_button(__('Save nodelist schedule', 'cm-fido'), 'secondary'); ?>
+            <p class="description"><?php echo esc_html__('Runs at 3:00 a.m. in the WordPress site timezone. Daily checks are recommended for the configured source; the table is rewritten only when parsed directory entries change. WordPress cron runs when the site receives traffic.', 'anything-goes-bbs'); ?></p>
+            <?php submit_button(__('Save nodelist schedule', 'anything-goes-bbs'), 'secondary'); ?>
         </form>
 
-        <h3><?php echo esc_html__('Search stored nodes', 'cm-fido'); ?></h3>
+        <h3><?php echo esc_html__('Search stored nodes', 'anything-goes-bbs'); ?></h3>
         <div class="cm-fido-directory-search">
-            <label class="screen-reader-text" for="cm-fido-nodelist-search"><?php echo esc_html__('Search address, system, location, sysop, zone, or net', 'cm-fido'); ?></label>
-            <input id="cm-fido-nodelist-search" type="search" class="regular-text cm-fido-directory-search-input" autocomplete="off" placeholder="<?php echo esc_attr__('Address, system, location, Zone 1, or Net 1:105', 'cm-fido'); ?>" />
-            <button type="button" class="button button-secondary cm-fido-directory-search-submit"><?php echo esc_html__('Search nodelist', 'cm-fido'); ?></button>
+            <label class="screen-reader-text" for="cm-fido-nodelist-search"><?php echo esc_html__('Search address, system, location, sysop, zone, or net', 'anything-goes-bbs'); ?></label>
+            <input id="cm-fido-nodelist-search" type="search" class="regular-text cm-fido-directory-search-input" autocomplete="off" placeholder="<?php echo esc_attr__('Address, system, location, Zone 1, or Net 1:105', 'anything-goes-bbs'); ?>" />
+            <button type="button" class="button button-secondary cm-fido-directory-search-submit"><?php echo esc_html__('Search nodelist', 'anything-goes-bbs'); ?></button>
             <div class="cm-fido-directory-search-results" aria-live="polite" style="margin-top: 12px"></div>
         </div>
         <?php
@@ -884,7 +884,7 @@ final class CM_FIDO_Nodelist
     private static function format_local_time(string $mysql_time): string
     {
         if ($mysql_time === '') {
-            return __('Never', 'cm-fido');
+            return __('Never', 'anything-goes-bbs');
         }
         $timestamp = mysql2date('U', $mysql_time, false);
         if (!$timestamp) {

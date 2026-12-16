@@ -47,15 +47,15 @@ final class CM_FIDO_KISS_Port_Status
     public static function stateLabel(array $port, array $running): string
     {
         if (empty($port['enabled'])) {
-            return __('Disabled', 'cm-fido');
+            return __('Disabled', 'anything-goes-bbs');
         }
         $labels = [
-            'waiting' => __('Waiting to retry', 'cm-fido'),
-            'resolving' => __('Resolving hostname', 'cm-fido'),
-            'connecting' => __('Connecting', 'cm-fido'),
-            'connected' => __('Connected', 'cm-fido'),
+            'waiting' => __('Waiting to retry', 'anything-goes-bbs'),
+            'resolving' => __('Resolving hostname', 'anything-goes-bbs'),
+            'connecting' => __('Connecting', 'anything-goes-bbs'),
+            'connected' => __('Connected', 'anything-goes-bbs'),
         ];
-        return $labels[$running['connection_state'] ?? ''] ?? __('Worker unavailable', 'cm-fido');
+        return $labels[$running['connection_state'] ?? ''] ?? __('Worker unavailable', 'anything-goes-bbs');
     }
 
     /** Return a bounded latest-per-station view from the persistent MHEARD log. */

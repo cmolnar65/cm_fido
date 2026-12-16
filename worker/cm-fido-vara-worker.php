@@ -58,7 +58,7 @@ function cm_fido_vara_run(): void
     }
 
     if (!class_exists('CM_FIDO_KISS_Port_Settings')) {
-        throw new RuntimeException('Activate Fido For WordPress before starting the VARA worker.');
+        throw new RuntimeException('Activate Anything Goes BBS before starting the VARA worker.');
     }
     require_once __DIR__ . '/class-cm-fido-packet-terminal-session.php';
     require_once __DIR__ . '/class-cm-fido-packet-terminal-data.php';

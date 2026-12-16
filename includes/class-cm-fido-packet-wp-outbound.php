@@ -144,9 +144,9 @@ final class CM_FIDO_Packet_WP_Outbound
             return;
         }
         $pending = self::pending($partner);
-        echo '<tr><th scope="row">' . esc_html__('White Pages preview', 'cm-fido') . '</th><td><details><summary>'
+        echo '<tr><th scope="row">' . esc_html__('White Pages preview', 'anything-goes-bbs') . '</th><td><details><summary>'
             /* translators: 1: pending record count. 2: remote node. 3: route. */
-            . esc_html(sprintf(__('%1$d pending records for %2$s via %3$s (saved settings)', 'cm-fido'),
+            . esc_html(sprintf(__('%1$d pending records for %2$s via %3$s (saved settings)', 'anything-goes-bbs'),
                 count($pending), $partner['wp_destination'], $partner['callsign'])) . '</summary>';
         if ($pending) {
             echo '<pre>' . esc_html(implode("\n", array_column($pending, 'wire'))) . '</pre>';
@@ -161,7 +161,7 @@ final class CM_FIDO_Packet_WP_Outbound
         ));
         if ($latest) {
             /* translators: 1: time of the latest batch. 2: batch status. */
-            echo '<p class="description">' . esc_html(sprintf(__('Latest batch %1$s · %2$s', 'cm-fido'),
+            echo '<p class="description">' . esc_html(sprintf(__('Latest batch %1$s · %2$s', 'anything-goes-bbs'),
                 $latest->bid_key, $latest->state . ($latest->state_detail !== '' ? ' · ' . $latest->state_detail : ''))) . '</p>';
         }
         echo '</td></tr>';

@@ -1729,7 +1729,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 }
                 return;
             case 'VERSION':
-                $this->printLine('Fido For WordPress ' . $this->station['version']);
+                $this->printLine('Anything Goes BBS ' . $this->station['version']);
                 return;
         }
         $this->printLine(in_array($command, self::NODE_PENDING, true)

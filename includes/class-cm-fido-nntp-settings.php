@@ -55,7 +55,7 @@ final class CM_FIDO_NNTP_Settings
     public static function save(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('Access denied.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('Access denied.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         check_admin_referer('cm_fido_nntp_save');
         $settings = self::settings();
@@ -63,7 +63,7 @@ final class CM_FIDO_NNTP_Settings
             // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Accept only a decimal port in the range 0 to 65535.
             $value = is_string($_POST[$field] ?? null) ? wp_unslash($_POST[$field]) : '';
             if (!is_string($value) || !preg_match('/^[0-9]{1,5}$/D', $value) || (int) $value > 65535) {
-                wp_die(esc_html__('Enter a TCP port from 0 to 65535.', 'cm-fido'), '', ['response' => 400, 'back_link' => true]);
+                wp_die(esc_html__('Enter a TCP port from 0 to 65535.', 'anything-goes-bbs'), '', ['response' => 400, 'back_link' => true]);
             }
             $settings[$field] = (int) $value;
         }
@@ -71,7 +71,7 @@ final class CM_FIDO_NNTP_Settings
             // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The bind address or absolute TLS path is validated below.
             $value = is_string($_POST[$field] ?? null) ? trim(wp_unslash($_POST[$field])) : '';
             if (filter_var($value, FILTER_VALIDATE_IP) === false) {
-                wp_die(esc_html__('Enter a valid IPv4 or IPv6 bind address for each NNTP listener.', 'cm-fido'),
+                wp_die(esc_html__('Enter a valid IPv4 or IPv6 bind address for each NNTP listener.', 'anything-goes-bbs'),
                     '', ['response' => 400, 'back_link' => true]);
             }
             $settings[$field] = inet_ntop(inet_pton($value));
@@ -80,19 +80,19 @@ final class CM_FIDO_NNTP_Settings
             // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The bind address or absolute TLS path is validated below.
             $value = is_string($_POST[$field] ?? null) ? trim(wp_unslash($_POST[$field])) : '';
             if ($value !== '' && ($value[0] !== '/' || strlen($value) > 1024 || preg_match('/[\x00-\x1f\x7f]/', $value))) {
-                wp_die(esc_html__('Use an absolute certificate or key path.', 'cm-fido'), '', ['response' => 400, 'back_link' => true]);
+                wp_die(esc_html__('Use an absolute certificate or key path.', 'anything-goes-bbs'), '', ['response' => 400, 'back_link' => true]);
             }
             $settings[$field] = $value;
         }
         if (($settings['port'] && $settings['port'] === $settings['tls_port'])
             || ($settings['tls_port'] && (!$settings['cert'] || !$settings['key']))) {
-            wp_die(esc_html__('Use distinct ports and configure a certificate and key for TLS.', 'cm-fido'),
+            wp_die(esc_html__('Use distinct ports and configure a certificate and key for TLS.', 'anything-goes-bbs'),
                 '', ['response' => 400, 'back_link' => true]);
         }
         foreach (self::listeners($settings) as $listener) {
             if (!self::portAccessible($listener, self::liveStatus())) {
                 /* translators: 1: TCP port number. 2: listener address. */
-                wp_die(esc_html(sprintf(__('NNTP cannot use TCP port %1$d on %2$s. Check for a port conflict, listener permissions, or a local firewall rule. The settings were not saved.', 'cm-fido'),
+                wp_die(esc_html(sprintf(__('NNTP cannot use TCP port %1$d on %2$s. Check for a port conflict, listener permissions, or a local firewall rule. The settings were not saved.', 'anything-goes-bbs'),
                     $listener['port'], $listener['bind'])), '', ['response' => 400, 'back_link' => true]);
             }
         }
@@ -136,13 +136,13 @@ final class CM_FIDO_NNTP_Settings
     {
         $settings = self::settings();
         $status = self::liveStatus();
-        echo '<details class="postbox" style="padding:1rem"><summary><strong>' . esc_html__('NNTP reader', 'cm-fido') . '</strong></summary>';
-        echo '<p>' . esc_html__('Select areas to publish to authenticated newsreaders. Restart the NNTP service after saving.', 'cm-fido') . '</p>';
+        echo '<details class="postbox" style="padding:1rem"><summary><strong>' . esc_html__('NNTP reader', 'anything-goes-bbs') . '</strong></summary>';
+        echo '<p>' . esc_html__('Select areas to publish to authenticated newsreaders. Restart the NNTP service after saving.', 'anything-goes-bbs') . '</p>';
         if ($status) {
             /* translators: Configured NNTP listener addresses. */
-            echo '<p>' . esc_html(sprintf(__('Worker listening on %s', 'cm-fido'), implode(', ', (array) ($status['listeners'] ?? [])))) . '</p>';
+            echo '<p>' . esc_html(sprintf(__('Worker listening on %s', 'anything-goes-bbs'), implode(', ', (array) ($status['listeners'] ?? [])))) . '</p>';
         } else {
-            echo '<p>' . esc_html__('No recent NNTP worker status.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('No recent NNTP worker status.', 'anything-goes-bbs') . '</p>';
         }
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="cm_fido_nntp_save">';
         wp_nonce_field('cm_fido_nntp_save');
@@ -152,16 +152,16 @@ final class CM_FIDO_NNTP_Settings
             echo '<label>' . esc_html($label . ' port') . ' <input type="number" name="' . esc_attr($field)
                 . '" min="0" max="65535" value="' . (int) $settings[$field] . '"></label></p>';
         }
-        echo '<p>' . esc_html__('Use 127.0.0.1 for local IPv4, 0.0.0.0 for all IPv4 interfaces, or enter a local IPv4 or IPv6 address. Use 0 as the port to disable a listener. Use TLS for an externally reachable listener. Saving checks local access.', 'cm-fido') . '</p>';
+        echo '<p>' . esc_html__('Use 127.0.0.1 for local IPv4, 0.0.0.0 for all IPv4 interfaces, or enter a local IPv4 or IPv6 address. Use 0 as the port to disable a listener. Use TLS for an externally reachable listener. Saving checks local access.', 'anything-goes-bbs') . '</p>';
         foreach (['cert' => 'TLS certificate chain path', 'key' => 'TLS private key path'] as $field => $label) {
             echo '<p><label>' . esc_html($label) . ' <input class="regular-text" name="' . esc_attr($field)
                 . '" value="' . esc_attr($settings[$field]) . '"></label></p>';
         }
-        self::renderAreas('packet', __('Packet bulletin areas', 'cm-fido'), $settings, self::eligibleAreas());
+        self::renderAreas('packet', __('Packet bulletin areas', 'anything-goes-bbs'), $settings, self::eligibleAreas());
         echo '<p><label><input type="checkbox" name="echo_enabled" value="1"' . checked(1, $settings['echo_enabled'], false)
-            . '> ' . esc_html__('Enable FidoNet echomail reading', 'cm-fido') . '</label></p>';
-        self::renderAreas('fidonet', __('FidoNet echomail areas', 'cm-fido'), $settings, self::eligibleEchoAreas());
-        submit_button(__('Save NNTP settings', 'cm-fido'));
+            . '> ' . esc_html__('Enable FidoNet echomail reading', 'anything-goes-bbs') . '</label></p>';
+        self::renderAreas('fidonet', __('FidoNet echomail areas', 'anything-goes-bbs'), $settings, self::eligibleEchoAreas());
+        submit_button(__('Save NNTP settings', 'anything-goes-bbs'));
         echo '</form></details>';
     }
 
@@ -174,10 +174,10 @@ final class CM_FIDO_NNTP_Settings
             echo '<input type="hidden" name="' . esc_attr($network) . '_present[]" value="' . esc_attr((string) $id) . '">';
             echo '<label><input type="checkbox" name="' . esc_attr($network) . '_approved[]" value="' . esc_attr((string) $id) . '"'
                 . checked(!in_array($id, $settings[$network . '_excluded'], true), true, false) . '> '
-                . esc_html__('Approve for NNTP', 'cm-fido') . '</label> ';
+                . esc_html__('Approve for NNTP', 'anything-goes-bbs') . '</label> ';
             echo '<label><input type="checkbox" name="' . esc_attr($network) . '_read_only[]" value="' . esc_attr((string) $id) . '"'
                 . checked(in_array($id, $settings[$network . '_read_only'], true), true, false) . '> '
-                . esc_html__('Read only (NNTP)', 'cm-fido') . '</label></p>';
+                . esc_html__('Read only (NNTP)', 'anything-goes-bbs') . '</label></p>';
         }
         echo '</fieldset>';
     }

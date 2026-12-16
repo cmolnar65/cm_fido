@@ -33,7 +33,7 @@ function cm_fido_js8_run(): void
         $finishBootstrap();
     }
     if (!class_exists('CM_FIDO_KISS_Port_Settings')) {
-        throw new RuntimeException('Activate Fido For WordPress before starting the JS8 worker.');
+        throw new RuntimeException('Activate Anything Goes BBS before starting the JS8 worker.');
     }
     require_once __DIR__ . '/class-cm-fido-js8-port.php';
     $state = CM_FIDO_KISS_Port_Settings::js8StateDirectory();

@@ -34,10 +34,10 @@ final class CM_FIDO_APRS_Message_Pages
     {
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Compare the server request method with an exact HTTP verb.
         if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
-            wp_die(esc_html__('This action requires POST.', 'cm-fido'), '', ['response' => 405]);
+            wp_die(esc_html__('This action requires POST.', 'anything-goes-bbs'), '', ['response' => 405]);
         }
         if (!CM_FIDO_APRS::enabled() || CM_FIDO_APRS_Messages::identity(get_current_user_id()) === '') {
-            wp_die(esc_html__('APRS messaging requires an approved linked packet profile with Permit Email.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('APRS messaging requires an approved linked packet profile with Permit Email.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         check_admin_referer(self::ACTION);
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The APRS queue validates the destination and on-air text before transmission.
@@ -57,20 +57,20 @@ final class CM_FIDO_APRS_Message_Pages
         $owner = get_current_user_id();
         $identity = CM_FIDO_APRS_Messages::identity($owner);
         if ($identity === '') {
-            echo '<p>' . esc_html__('APRS messaging requires an approved linked packet profile with Permit Email.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('APRS messaging requires an approved linked packet profile with Permit Email.', 'anything-goes-bbs') . '</p>';
             return;
         }
-        echo '<nav class="cm-fido-mail-pagination" aria-label="' . esc_attr__('APRS message folders', 'cm-fido') . '">';
-        foreach (['' => __('Inbox', 'cm-fido'), 'sent/' => __('Sent', 'cm-fido'), 'compose/' => __('Compose', 'cm-fido')] as $suffix => $label) {
+        echo '<nav class="cm-fido-mail-pagination" aria-label="' . esc_attr__('APRS message folders', 'anything-goes-bbs') . '">';
+        foreach (['' => __('Inbox', 'anything-goes-bbs'), 'sent/' => __('Sent', 'anything-goes-bbs'), 'compose/' => __('Compose', 'anything-goes-bbs')] as $suffix => $label) {
             echo '<a class="cm-fido-mail-button" href="' . esc_url(self::base() . $suffix) . '">' . esc_html($label) . '</a> ';
         }
         echo '</nav>';
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- This parameter selects a read-only view or administrative redirect.
         $notice = $_GET['notice'] ?? '';
         if ($notice === 'queued') {
-            echo '<p role="status">' . esc_html__('Message queued for transmission.', 'cm-fido') . '</p>';
+            echo '<p role="status">' . esc_html__('Message queued for transmission.', 'anything-goes-bbs') . '</p>';
         } elseif ($notice === 'error') {
-            echo '<p role="alert">' . esc_html__('Message could not be queued. Check the callsign, text, and port, or wait before retrying.', 'cm-fido') . '</p>';
+            echo '<p role="alert">' . esc_html__('Message could not be queued. Check the callsign, text, and port, or wait before retrying.', 'anything-goes-bbs') . '</p>';
         }
         if ($view === 'compose') {
             self::compose($identity);
@@ -94,13 +94,13 @@ final class CM_FIDO_APRS_Message_Pages
             // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         )) ?: [];
         if (!$rows) {
-            echo '<p>' . esc_html__('No messages on this page.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('No messages on this page.', 'anything-goes-bbs') . '</p>';
         }
         $states = [
-            'received' => __('Received', 'cm-fido'), 'queued' => __('Queued', 'cm-fido'),
-            'awaiting_ack' => __('Awaiting acknowledgment', 'cm-fido'), 'delivered' => __('Acknowledged', 'cm-fido'),
-            'rejected' => __('Rejected by recipient', 'cm-fido'), 'expired' => __('Expired', 'cm-fido'),
-            'blocked' => __('Sender no longer permitted', 'cm-fido'), 'too_long' => __('Too long for this port', 'cm-fido'),
+            'received' => __('Received', 'anything-goes-bbs'), 'queued' => __('Queued', 'anything-goes-bbs'),
+            'awaiting_ack' => __('Awaiting acknowledgment', 'anything-goes-bbs'), 'delivered' => __('Acknowledged', 'anything-goes-bbs'),
+            'rejected' => __('Rejected by recipient', 'anything-goes-bbs'), 'expired' => __('Expired', 'anything-goes-bbs'),
+            'blocked' => __('Sender no longer permitted', 'anything-goes-bbs'), 'too_long' => __('Too long for this port', 'anything-goes-bbs'),
         ];
         foreach (array_slice($rows, 0, 40) as $row) {
             $call = $row->kind === 'inbound' ? $row->source_call : $row->target_call;
@@ -109,17 +109,17 @@ final class CM_FIDO_APRS_Message_Pages
             echo '<article class="cm-fido-message-view"><h2><a href="' . esc_url(self::base() . rawurlencode($call) . '/') .
                 '">' . esc_html($call) . '</a></h2><p>' . esc_html(sprintf(
                     /* translators: 1: message time. 2: receive port number. 3: APRS message state. */
-                    __('%1$s · Port %2$d · %3$s', 'cm-fido'),
+                    __('%1$s · Port %2$d · %3$s', 'anything-goes-bbs'),
                     wp_date(get_option('date_format') . ' ' . get_option('time_format'), (int) $row->created_at),
                     (int) $row->port, $states[$state] ?? $state
                 )) . '</p><p>' . esc_html($row->body) . '</p></article>';
         }
         $url = self::base() . ($view === 'conversation' ? rawurlencode($peer) . '/' : ($view === 'sent' ? 'sent/' : ''));
         if ($page > 1) {
-            echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('aprs_page', $page - 1, $url)) . '">' . esc_html__('Newer', 'cm-fido') . '</a> ';
+            echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('aprs_page', $page - 1, $url)) . '">' . esc_html__('Newer', 'anything-goes-bbs') . '</a> ';
         }
         if (count($rows) > 40 && $page < 1000) {
-            echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('aprs_page', $page + 1, $url)) . '">' . esc_html__('Older', 'cm-fido') . '</a>';
+            echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('aprs_page', $page + 1, $url)) . '">' . esc_html__('Older', 'anything-goes-bbs') . '</a>';
         }
     }
 
@@ -127,25 +127,25 @@ final class CM_FIDO_APRS_Message_Pages
     {
         $ports = CM_FIDO_APRS::message_ports();
         if (!$ports) {
-            echo '<p>' . esc_html__('No APRS messaging transmit ports are enabled.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('No APRS messaging transmit ports are enabled.', 'anything-goes-bbs') . '</p>';
             return;
         }
         ?>
         <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="cm-fido-message-view">
             <input type="hidden" name="action" value="<?php echo esc_attr(self::ACTION); ?>">
             <?php wp_nonce_field(self::ACTION); ?>
-            <p><?php echo esc_html(sprintf(/* translators: Sending station callsign. */ __('Sending as %s. APRS messages are transmitted in clear text.', 'cm-fido'), $identity)); ?></p>
-            <p><label for="cm-fido-aprs-recipient"><?php esc_html_e('Recipient callsign', 'cm-fido'); ?></label>
+            <p><?php echo esc_html(sprintf(/* translators: Sending station callsign. */ __('Sending as %s. APRS messages are transmitted in clear text.', 'anything-goes-bbs'), $identity)); ?></p>
+            <p><label for="cm-fido-aprs-recipient"><?php esc_html_e('Recipient callsign', 'anything-goes-bbs'); ?></label>
                 <input id="cm-fido-aprs-recipient" name="target" maxlength="9" required></p>
-            <p><label for="cm-fido-aprs-message-port"><?php esc_html_e('Transmit port', 'cm-fido'); ?></label>
+            <p><label for="cm-fido-aprs-message-port"><?php esc_html_e('Transmit port', 'anything-goes-bbs'); ?></label>
                 <select id="cm-fido-aprs-message-port" name="port">
                     <?php foreach ($ports as $port): ?>
-                        <option value="<?php echo esc_attr((string) $port); ?>"><?php echo esc_html(sprintf(/* translators: Packet port number. */ __('Port %d', 'cm-fido'), $port)); ?></option>
+                        <option value="<?php echo esc_attr((string) $port); ?>"><?php echo esc_html(sprintf(/* translators: Packet port number. */ __('Port %d', 'anything-goes-bbs'), $port)); ?></option>
                     <?php endforeach; ?>
                 </select></p>
-            <p><label for="cm-fido-aprs-body"><?php esc_html_e('Message (67 printable ASCII characters)', 'cm-fido'); ?></label>
+            <p><label for="cm-fido-aprs-body"><?php esc_html_e('Message (67 printable ASCII characters)', 'anything-goes-bbs'); ?></label>
                 <input id="cm-fido-aprs-body" name="body" maxlength="67" required></p>
-            <button class="cm-fido-mail-button cm-fido-mail-primary" type="submit"><?php esc_html_e('Queue message', 'cm-fido'); ?></button>
+            <button class="cm-fido-mail-button cm-fido-mail-primary" type="submit"><?php esc_html_e('Queue message', 'anything-goes-bbs'); ?></button>
         </form>
         <?php
     }

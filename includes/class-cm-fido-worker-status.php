@@ -13,31 +13,31 @@ final class CM_FIDO_Worker_Status
     public static function render(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to view worker status.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('You do not have permission to view worker status.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
 
-        echo '<div class="wrap"><h1>' . esc_html__('Worker Status', 'cm-fido') . '</h1>';
+        echo '<div class="wrap"><h1>' . esc_html__('Worker Status', 'anything-goes-bbs') . '</h1>';
         self::render_host();
         $status = self::worker_rows();
         if ($status === null) {
-            echo '<p>' . esc_html__('Local systemd status is unavailable to WordPress.', 'cm-fido') . '</p></div>';
+            echo '<p>' . esc_html__('Local systemd status is unavailable to WordPress.', 'anything-goes-bbs') . '</p></div>';
             return;
         }
         [$services, $timers, $timer_details] = $status;
 
-        $state_headers = [__('Unit file state', 'cm-fido'), __('State', 'cm-fido'), __('Substate', 'cm-fido')];
-        echo '<h2>' . esc_html__('Services', 'cm-fido') . '</h2><p>'
-            . esc_html__('The restart count covers automatic restarts managed by systemd. A oneshot service can be inactive between timer runs.', 'cm-fido')
+        $state_headers = [__('Unit file state', 'anything-goes-bbs'), __('State', 'anything-goes-bbs'), __('Substate', 'anything-goes-bbs')];
+        echo '<h2>' . esc_html__('Services', 'anything-goes-bbs') . '</h2><p>'
+            . esc_html__('The restart count covers automatic restarts managed by systemd. A oneshot service can be inactive between timer runs.', 'anything-goes-bbs')
             . '</p>';
-        self::table(array_merge([__('Service', 'cm-fido')], $state_headers, [
-            __('Result', 'cm-fido'), __('PID', 'cm-fido'), __('Last process start', 'cm-fido'), __('Automatic restarts', 'cm-fido'),
+        self::table(array_merge([__('Service', 'anything-goes-bbs')], $state_headers, [
+            __('Result', 'anything-goes-bbs'), __('PID', 'anything-goes-bbs'), __('Last process start', 'anything-goes-bbs'), __('Automatic restarts', 'anything-goes-bbs'),
         ]), $services);
-        echo '<h2>' . esc_html__('Timers', 'cm-fido') . '</h2>';
+        echo '<h2>' . esc_html__('Timers', 'anything-goes-bbs') . '</h2>';
         if ($timers && $timer_details === null) {
-            echo '<p>' . esc_html__('Timer trigger times are unavailable.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('Timer trigger times are unavailable.', 'anything-goes-bbs') . '</p>';
         }
-        self::table(array_merge([__('Timer', 'cm-fido')], $state_headers, [
-            __('Activates', 'cm-fido'), __('Last trigger', 'cm-fido'), __('Next trigger', 'cm-fido'),
+        self::table(array_merge([__('Timer', 'anything-goes-bbs')], $state_headers, [
+            __('Activates', 'anything-goes-bbs'), __('Last trigger', 'anything-goes-bbs'), __('Next trigger', 'anything-goes-bbs'),
         ]), $timers);
         echo '</div>';
     }
@@ -109,11 +109,11 @@ final class CM_FIDO_Worker_Status
 
     private static function render_host(): void
     {
-        echo '<h2>' . esc_html__('Host', 'cm-fido') . '</h2>';
+        echo '<h2>' . esc_html__('Host', 'anything-goes-bbs') . '</h2>';
         /* translators: Host uptime. */
-        echo '<p>' . esc_html(sprintf(__('System uptime: %s', 'cm-fido'), self::uptime())) . '</p>';
-        self::table([__('Filesystem path', 'cm-fido'), __('Capacity', 'cm-fido'),
-            __('Available', 'cm-fido'), __('Used', 'cm-fido')], self::disk_rows());
+        echo '<p>' . esc_html(sprintf(__('System uptime: %s', 'anything-goes-bbs'), self::uptime())) . '</p>';
+        self::table([__('Filesystem path', 'anything-goes-bbs'), __('Capacity', 'anything-goes-bbs'),
+            __('Available', 'anything-goes-bbs'), __('Used', 'anything-goes-bbs')], self::disk_rows());
     }
 
     private static function uptime(): string
@@ -122,11 +122,11 @@ final class CM_FIDO_Worker_Status
         if (is_string($raw) && preg_match('/^([0-9]+)(?:\.[0-9]+)?\s/', $raw, $matches)) {
             $seconds = (int) $matches[1];
             /* translators: 1: whole days, 2: whole hours, 3: whole minutes. */
-            $uptime = sprintf(__('%1$d days, %2$d hours, %3$d minutes', 'cm-fido'),
+            $uptime = sprintf(__('%1$d days, %2$d hours, %3$d minutes', 'anything-goes-bbs'),
                 intdiv($seconds, DAY_IN_SECONDS), intdiv($seconds % DAY_IN_SECONDS, HOUR_IN_SECONDS),
                 intdiv($seconds % HOUR_IN_SECONDS, MINUTE_IN_SECONDS));
         } else {
-            $uptime = __('Unavailable', 'cm-fido');
+            $uptime = __('Unavailable', 'anything-goes-bbs');
         }
         return $uptime;
     }
@@ -243,7 +243,7 @@ final class CM_FIDO_Worker_Status
     private static function table(array $headers, array $rows): void
     {
         if (!$rows) {
-            echo '<p>' . esc_html__('No entries found.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('No entries found.', 'anything-goes-bbs') . '</p>';
             return;
         }
         echo '<table class="widefat striped"><thead><tr>';

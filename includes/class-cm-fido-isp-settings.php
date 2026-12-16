@@ -148,7 +148,7 @@ final class CM_FIDO_ISP_Settings
     public static function save(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to manage ISP Mail.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('You do not have permission to manage ISP Mail.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         check_admin_referer(self::ACTION);
         $input = wp_unslash($_POST);
@@ -169,7 +169,7 @@ final class CM_FIDO_ISP_Settings
             } elseif ($password !== '') {
                 $key = self::key();
                 if ($key === null || strlen($password) > 512 || preg_match('/[\x00-\x1F\x7F]/', $password)) {
-                    wp_die(esc_html__('ISP Mail settings were not saved. Password storage requires PHP sodium, stable WordPress keys and salts, and a single-line password of at most 512 bytes.', 'cm-fido'), '', ['response' => 400]);
+                    wp_die(esc_html__('ISP Mail settings were not saved. Password storage requires PHP sodium, stable WordPress keys and salts, and a single-line password of at most 512 bytes.', 'anything-goes-bbs'), '', ['response' => 400]);
                 }
                 $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
                 $saved['secret'] = base64_encode($nonce . sodium_crypto_secretbox($password, $nonce, $key));
@@ -189,7 +189,7 @@ final class CM_FIDO_ISP_Settings
         )));
 
         if (!update_option(self::OPTION, $settings, false) && self::saved() !== $settings) {
-            wp_die(esc_html__('Could not save the ISP Mail settings.', 'cm-fido'), '', ['response' => 500]);
+            wp_die(esc_html__('Could not save the ISP Mail settings.', 'anything-goes-bbs'), '', ['response' => 500]);
         }
         wp_safe_redirect(admin_url('admin.php?page=' . CM_FIDO_Packet_Mail_Settings::PAGE_SLUG . '&isp_saved=1#cm-fido-isp-mail'));
         exit;
@@ -209,35 +209,35 @@ final class CM_FIDO_ISP_Settings
         $sendCalls = (array) ($saved['send_calls'] ?? []);
         $status = (array) get_option(self::STATUS, []);
         $labels = [
-            'disabled' => __('Disabled', 'cm-fido'),
-            'needs_configuration' => __('Needs configuration', 'cm-fido'),
-            'completed' => __('Completed', 'cm-fido'),
-            'delivery_errors' => __('Completed with delivery errors', 'cm-fido'),
-            'failed' => __('Failed. Check the ISP service journal.', 'cm-fido'),
+            'disabled' => __('Disabled', 'anything-goes-bbs'),
+            'needs_configuration' => __('Needs configuration', 'anything-goes-bbs'),
+            'completed' => __('Completed', 'anything-goes-bbs'),
+            'delivery_errors' => __('Completed with delivery errors', 'anything-goes-bbs'),
+            'failed' => __('Failed. Check the ISP service journal.', 'anything-goes-bbs'),
         ];
-        $directions = ['pop' => __('Incoming POP3S', 'cm-fido'), 'smtp' => __('Outgoing SMTP', 'cm-fido')];
+        $directions = ['pop' => __('Incoming POP3S', 'anything-goes-bbs'), 'smtp' => __('Outgoing SMTP', 'anything-goes-bbs')];
         $config = $saved !== null ? self::workerConfig() : [];
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The redirect marker only opens the settings card and displays a notice.
         $show_saved_notice = isset($_GET['isp_saved']);
         ?>
         <details id="cm-fido-isp-mail" <?php if ($show_saved_notice) { echo 'open'; } ?>>
-            <summary><?php esc_html_e('ISP Mail', 'cm-fido'); ?></summary>
+            <summary><?php esc_html_e('ISP Mail', 'anything-goes-bbs'); ?></summary>
             <?php if ($show_saved_notice) : ?>
-                <p><?php esc_html_e('ISP Mail settings saved.', 'cm-fido'); ?></p>
+                <p><?php esc_html_e('ISP Mail settings saved.', 'anything-goes-bbs'); ?></p>
             <?php endif; ?>
             <?php if ($saved === null) : ?>
-                <p><?php esc_html_e('Until you save this card, any existing server environment configuration remains in use. Saving this card makes WordPress the source of ISP Mail settings.', 'cm-fido'); ?></p>
+                <p><?php esc_html_e('Until you save this card, any existing server environment configuration remains in use. Saving this card makes WordPress the source of ISP Mail settings.', 'anything-goes-bbs'); ?></p>
             <?php endif; ?>
             <?php if (!empty($status['time'])) : ?>
-                <p><?php echo esc_html(sprintf(/* translators: Time of the last ISP worker run. */ __('Last worker run %s', 'cm-fido'), wp_date('Y-m-d H:i:s', (int) $status['time']))); ?></p>
+                <p><?php echo esc_html(sprintf(/* translators: Time of the last ISP worker run. */ __('Last worker run %s', 'anything-goes-bbs'), wp_date('Y-m-d H:i:s', (int) $status['time']))); ?></p>
             <?php else : ?>
-                <p><?php esc_html_e('The ISP Mail worker has not reported a run. The server operator may need to install or start its timer.', 'cm-fido'); ?></p>
+                <p><?php esc_html_e('The ISP Mail worker has not reported a run. The server operator may need to install or start its timer.', 'anything-goes-bbs'); ?></p>
             <?php endif; ?>
             <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
                 <input type="hidden" name="action" value="<?php echo esc_attr(self::ACTION); ?>">
                 <?php wp_nonce_field(self::ACTION); ?>
                 <p><label><input type="checkbox" name="enabled" value="1" <?php checked(!empty($saved['enabled'])); ?>>
-                    <?php esc_html_e('Enable ISP Mail', 'cm-fido'); ?></label></p>
+                    <?php esc_html_e('Enable ISP Mail', 'anything-goes-bbs'); ?></label></p>
                 <?php foreach ($directions as $direction => $label) :
                     $fields = $saved[$direction] ?? [];
                     $result = $status['results'][$direction] ?? '';
@@ -245,44 +245,44 @@ final class CM_FIDO_ISP_Settings
                     <fieldset>
                         <legend><strong><?php echo esc_html($label); ?></strong></legend>
                         <p><label><input type="checkbox" name="<?php echo esc_attr($direction . '[enabled]'); ?>" value="1" <?php checked(!empty($fields['enabled'])); ?>>
-                            <?php echo esc_html(sprintf(/* translators: Name of the provider mail operation. */ __('Enable %s', 'cm-fido'), $label)); ?></label></p>
+                            <?php echo esc_html(sprintf(/* translators: Name of the provider mail operation. */ __('Enable %s', 'anything-goes-bbs'), $label)); ?></label></p>
                         <?php if (!empty($saved['enabled']) && !empty($fields['enabled']) && !self::ready($direction, $config[$direction])) : ?>
                             <p><?php echo esc_html($labels['needs_configuration']); ?></p>
                         <?php endif; ?>
                         <?php if (isset($labels[$result])) : ?>
-                            <p><?php echo esc_html(sprintf(/* translators: Result of the last worker run. */ __('Last run result — %s', 'cm-fido'), $labels[$result])); ?></p>
+                            <p><?php echo esc_html(sprintf(/* translators: Result of the last worker run. */ __('Last run result — %s', 'anything-goes-bbs'), $labels[$result])); ?></p>
                         <?php endif; ?>
-                        <?php self::input($direction, 'host', __('Provider hostname', 'cm-fido'), $fields); ?>
-                        <?php self::input($direction, 'port', __('Provider port (blank uses the TLS default)', 'cm-fido'), $fields); ?>
-                        <?php self::input($direction, 'user', __('Provider account', 'cm-fido'), $fields); ?>
-                        <p><label><?php esc_html_e('Provider password (leave blank to keep saved password)', 'cm-fido'); ?>
+                        <?php self::input($direction, 'host', __('Provider hostname', 'anything-goes-bbs'), $fields); ?>
+                        <?php self::input($direction, 'port', __('Provider port (blank uses the TLS default)', 'anything-goes-bbs'), $fields); ?>
+                        <?php self::input($direction, 'user', __('Provider account', 'anything-goes-bbs'), $fields); ?>
+                        <p><label><?php esc_html_e('Provider password (leave blank to keep saved password)', 'anything-goes-bbs'); ?>
                             <input type="password" autocomplete="new-password" name="<?php echo esc_attr($direction . '[password]'); ?>"></label>
                             <label><input type="checkbox" name="<?php echo esc_attr($direction . '[clear_password]'); ?>" value="1">
-                                <?php esc_html_e('Clear saved password', 'cm-fido'); ?></label></p>
+                                <?php esc_html_e('Clear saved password', 'anything-goes-bbs'); ?></label></p>
                         <?php if ($direction === 'pop') : ?>
-                            <p><label><?php esc_html_e('Approved packet recipient callsign', 'cm-fido'); ?>
+                            <p><label><?php esc_html_e('Approved packet recipient callsign', 'anything-goes-bbs'); ?>
                                 <select name="pop[recipient]">
-                                    <option value=""><?php esc_html_e('Select a callsign', 'cm-fido'); ?></option>
+                                    <option value=""><?php esc_html_e('Select a callsign', 'anything-goes-bbs'); ?></option>
                                     <?php self::callOptions($approved, [(string) ($fields['recipient'] ?? '')]); ?>
                                 </select></label></p>
                             <p><label><input type="checkbox" name="pop[delete]" value="1" <?php checked(!empty($fields['delete'])); ?>>
-                                <?php esc_html_e('Delete provider copies after successful import', 'cm-fido'); ?></label></p>
+                                <?php esc_html_e('Delete provider copies after successful import', 'anything-goes-bbs'); ?></label></p>
                         <?php else : ?>
-                            <?php self::input($direction, 'from', __('Authorized From address', 'cm-fido'), $fields); ?>
-                            <p><label><?php esc_html_e('SMTP encryption', 'cm-fido'); ?>
+                            <?php self::input($direction, 'from', __('Authorized From address', 'anything-goes-bbs'), $fields); ?>
+                            <p><label><?php esc_html_e('SMTP encryption', 'anything-goes-bbs'); ?>
                                 <select name="smtp[tls]">
                                     <option value="starttls" <?php selected($fields['tls'] ?? 'starttls', 'starttls'); ?>>STARTTLS</option>
-                                    <option value="implicit" <?php selected($fields['tls'] ?? '', 'implicit'); ?>><?php esc_html_e('Implicit TLS', 'cm-fido'); ?></option>
+                                    <option value="implicit" <?php selected($fields['tls'] ?? '', 'implicit'); ?>><?php esc_html_e('Implicit TLS', 'anything-goes-bbs'); ?></option>
                                 </select></label></p>
-                            <p><label><?php esc_html_e('Allowed sender callsigns', 'cm-fido'); ?><br>
+                            <p><label><?php esc_html_e('Allowed sender callsigns', 'anything-goes-bbs'); ?><br>
                                 <select name="send_calls[]" multiple size="5">
                                     <?php self::callOptions($approved, $sendCalls); ?>
                                 </select></label></p>
                         <?php endif; ?>
                     </fieldset>
                 <?php endforeach; ?>
-                <p><?php esc_html_e('Recipient and sender profiles must be approved, linked to WordPress accounts, and have Permit Email enabled.', 'cm-fido'); ?></p>
-                <?php submit_button(__('Save ISP Mail', 'cm-fido')); ?>
+                <p><?php esc_html_e('Recipient and sender profiles must be approved, linked to WordPress accounts, and have Permit Email enabled.', 'anything-goes-bbs'); ?></p>
+                <?php submit_button(__('Save ISP Mail', 'anything-goes-bbs')); ?>
             </form>
         </details>
         <?php

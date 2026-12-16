@@ -1,6 +1,6 @@
 <?php
 /**
- * Administrator settings for Fido For WordPress.
+ * Administrator settings for Anything Goes BBS.
  *
  * @package CM_FIDO
  */
@@ -87,8 +87,8 @@ final class CM_FIDO_Settings
     public static function add_menu(): void
     {
         self::$admin_page_hook = add_menu_page(
-            __('Fido For WordPress', 'cm-fido'),
-            __('CM-FidoPacket', 'cm-fido'),
+            __('Anything Goes BBS', 'anything-goes-bbs'),
+            __('Anything Goes BBS', 'anything-goes-bbs'),
             'manage_options',
             self::PAGE_SLUG,
             [self::class, 'render_page'],
@@ -96,15 +96,15 @@ final class CM_FIDO_Settings
         );
         add_submenu_page(
             self::PAGE_SLUG,
-            __('Fido For WordPress', 'cm-fido'),
-            __('General Settings', 'cm-fido'),
+            __('Anything Goes BBS', 'anything-goes-bbs'),
+            __('General Settings', 'anything-goes-bbs'),
             'manage_options',
             self::PAGE_SLUG
         );
         add_submenu_page(
             self::PAGE_SLUG,
-            __('Worker Status', 'cm-fido'),
-            __('Worker Status', 'cm-fido'),
+            __('Worker Status', 'anything-goes-bbs'),
+            __('Worker Status', 'anything-goes-bbs'),
             'manage_options',
             'cm-fido-worker-status',
             static function (): void {
@@ -165,55 +165,55 @@ final class CM_FIDO_Settings
 
         add_settings_section(
             'cm_fido_identity',
-            __('System identity', 'cm-fido'),
+            __('System identity', 'anything-goes-bbs'),
             [self::class, 'identity_intro'],
             self::PAGE_SLUG
         );
-        self::add_field('bbs_name', __('BBS name', 'cm-fido'), 'text', 'cm_fido_identity', 80);
-        self::add_field('bbs_url_slug', __('BBS URL Slug', 'cm-fido'), 'text', 'cm_fido_identity', 64);
-        self::add_field('bbs_home_page', __('BBS Home Page', 'cm-fido'), 'page', 'cm_fido_identity');
-        self::add_field('sysop_name', __('Sysop name', 'cm-fido'), 'text', 'cm_fido_identity', 80);
-        self::add_field('primary_aka', __('Primary FTN address (AKA)', 'cm-fido'), 'text', 'cm_fido_identity', 64);
-        self::add_field('additional_akas', __('Additional local AKAs', 'cm-fido'), 'textarea', 'cm_fido_identity');
-        self::add_field('location_city', __('City', 'cm-fido'), 'text', 'cm_fido_identity', 80);
-        self::add_field('location_state', __('State / province', 'cm-fido'), 'text', 'cm_fido_identity', 80);
-        self::add_field('location_country', __('Country', 'cm-fido'), 'text', 'cm_fido_identity', 80);
+        self::add_field('bbs_name', __('BBS name', 'anything-goes-bbs'), 'text', 'cm_fido_identity', 80);
+        self::add_field('bbs_url_slug', __('BBS URL Slug', 'anything-goes-bbs'), 'text', 'cm_fido_identity', 64);
+        self::add_field('bbs_home_page', __('BBS Home Page', 'anything-goes-bbs'), 'page', 'cm_fido_identity');
+        self::add_field('sysop_name', __('Sysop name', 'anything-goes-bbs'), 'text', 'cm_fido_identity', 80);
+        self::add_field('primary_aka', __('Primary FTN address (AKA)', 'anything-goes-bbs'), 'text', 'cm_fido_identity', 64);
+        self::add_field('additional_akas', __('Additional local AKAs', 'anything-goes-bbs'), 'textarea', 'cm_fido_identity');
+        self::add_field('location_city', __('City', 'anything-goes-bbs'), 'text', 'cm_fido_identity', 80);
+        self::add_field('location_state', __('State / province', 'anything-goes-bbs'), 'text', 'cm_fido_identity', 80);
+        self::add_field('location_country', __('Country', 'anything-goes-bbs'), 'text', 'cm_fido_identity', 80);
 
         add_settings_section(
             'cm_fido_binkp',
-            __('BinkP advertisement', 'cm-fido'),
+            __('BinkP advertisement', 'anything-goes-bbs'),
             [self::class, 'binkp_intro'],
             self::PAGE_SLUG
         );
-        self::add_field('binkp_hostname', __('Inbound BinkP hostname', 'cm-fido'), 'text', 'cm_fido_binkp', 253);
-        self::add_field('binkp_port', __('Inbound BinkP port', 'cm-fido'), 'number', 'cm_fido_binkp');
-        self::add_field('binkp_session_files', __('BinkP files per session', 'cm-fido'), 'binkp-session-files', 'cm_fido_binkp');
-        self::add_field('receive_directory', __('Inbound packet directory', 'cm-fido'), 'path', 'cm_fido_binkp', 500);
-        self::add_field('accept_unauthenticated_netmail', __('Accept unauthenticated netmail', 'cm-fido'), 'checkbox', 'cm_fido_binkp');
-        self::add_field('binkp_phn', __('PHN contact value (optional)', 'cm-fido'), 'text', 'cm_fido_binkp', 120);
-        self::add_field('ndl_capabilities', __('NDL capability string', 'cm-fido'), 'text', 'cm_fido_binkp', 120);
+        self::add_field('binkp_hostname', __('Inbound BinkP hostname', 'anything-goes-bbs'), 'text', 'cm_fido_binkp', 253);
+        self::add_field('binkp_port', __('Inbound BinkP port', 'anything-goes-bbs'), 'number', 'cm_fido_binkp');
+        self::add_field('binkp_session_files', __('BinkP files per session', 'anything-goes-bbs'), 'binkp-session-files', 'cm_fido_binkp');
+        self::add_field('receive_directory', __('Inbound packet directory', 'anything-goes-bbs'), 'path', 'cm_fido_binkp', 500);
+        self::add_field('accept_unauthenticated_netmail', __('Accept unauthenticated netmail', 'anything-goes-bbs'), 'checkbox', 'cm_fido_binkp');
+        self::add_field('binkp_phn', __('PHN contact value (optional)', 'anything-goes-bbs'), 'text', 'cm_fido_binkp', 120);
+        self::add_field('ndl_capabilities', __('NDL capability string', 'anything-goes-bbs'), 'text', 'cm_fido_binkp', 120);
 
-        add_settings_section('cm_fido_ip_gateway', __('BPQ IPv4 gateway', 'cm-fido'), '__return_empty_string', self::PAGE_SLUG);
-        self::add_field('ip_gateway_enabled', __('Enable IPv4 gateway', 'cm-fido'), 'checkbox', 'cm_fido_ip_gateway');
-        self::add_field('ip_gateway_address', __('Local IPv4 address', 'cm-fido'), 'text', 'cm_fido_ip_gateway', 15);
-        self::add_field('ip_gateway_neighbors', __('Static IPv4 neighbors', 'cm-fido'), 'textarea', 'cm_fido_ip_gateway');
+        add_settings_section('cm_fido_ip_gateway', __('BPQ IPv4 gateway', 'anything-goes-bbs'), '__return_empty_string', self::PAGE_SLUG);
+        self::add_field('ip_gateway_enabled', __('Enable IPv4 gateway', 'anything-goes-bbs'), 'checkbox', 'cm_fido_ip_gateway');
+        self::add_field('ip_gateway_address', __('Local IPv4 address', 'anything-goes-bbs'), 'text', 'cm_fido_ip_gateway', 15);
+        self::add_field('ip_gateway_neighbors', __('Static IPv4 neighbors', 'anything-goes-bbs'), 'textarea', 'cm_fido_ip_gateway');
 
-        add_settings_section('cm_fido_ftn_retention', __('FidoNet message retention', 'cm-fido'), '__return_empty_string', self::PAGE_SLUG);
-        self::add_field('ftn_retention_messages', __('Max messages to keep per mailbox or echomail area', 'cm-fido'), 'retention', 'cm_fido_ftn_retention');
-        self::add_field('ftn_retention_days', __('Max message age in days', 'cm-fido'), 'retention', 'cm_fido_ftn_retention');
+        add_settings_section('cm_fido_ftn_retention', __('FidoNet message retention', 'anything-goes-bbs'), '__return_empty_string', self::PAGE_SLUG);
+        self::add_field('ftn_retention_messages', __('Max messages to keep per mailbox or echomail area', 'anything-goes-bbs'), 'retention', 'cm_fido_ftn_retention');
+        self::add_field('ftn_retention_days', __('Max message age in days', 'anything-goes-bbs'), 'retention', 'cm_fido_ftn_retention');
 
-        add_settings_section('cm_fido_shared_retention', __('Shared log and spool retention', 'cm-fido'), '__return_empty_string', self::PAGE_SLUG);
-        self::add_field('housekeeping_enabled', __('Enable scheduled and manual housekeeping', 'cm-fido'), 'checkbox', 'cm_fido_shared_retention');
-        self::add_field('log_retention_days', __('Packet and BinkP file log retention (days)', 'cm-fido'), 'retention', 'cm_fido_shared_retention');
-        self::add_field('spool_retention_days', __('Packet and BinkP safe spool retention (days)', 'cm-fido'), 'retention', 'cm_fido_shared_retention');
+        add_settings_section('cm_fido_shared_retention', __('Shared log and spool retention', 'anything-goes-bbs'), '__return_empty_string', self::PAGE_SLUG);
+        self::add_field('housekeeping_enabled', __('Enable scheduled and manual housekeeping', 'anything-goes-bbs'), 'checkbox', 'cm_fido_shared_retention');
+        self::add_field('log_retention_days', __('Packet and BinkP file log retention (days)', 'anything-goes-bbs'), 'retention', 'cm_fido_shared_retention');
+        self::add_field('spool_retention_days', __('Packet and BinkP safe spool retention (days)', 'anything-goes-bbs'), 'retention', 'cm_fido_shared_retention');
 
         add_settings_section(
             'cm_fido_packet_mail',
-            __('Amateur radio packet mail', 'cm-fido'),
+            __('Amateur radio packet mail', 'anything-goes-bbs'),
             [self::class, 'packet_mail_intro'],
             self::PAGE_SLUG
         );
-        self::add_field('enable_packet_mail', __('Enable Amateur Radio Packet Mail', 'cm-fido'), 'checkbox', 'cm_fido_packet_mail');
+        self::add_field('enable_packet_mail', __('Enable Amateur Radio Packet Mail', 'anything-goes-bbs'), 'checkbox', 'cm_fido_packet_mail');
     }
 
     /**
@@ -257,13 +257,13 @@ final class CM_FIDO_Settings
         }
         $clean = array_merge(self::defaults(), $old);
         if (!is_array($input)) {
-            add_settings_error(self::OPTION_NAME, 'invalid_settings', __('Settings were not saved because the submitted data was invalid.', 'cm-fido'));
+            add_settings_error(self::OPTION_NAME, 'invalid_settings', __('Settings were not saved because the submitted data was invalid.', 'anything-goes-bbs'));
             return $clean;
         }
 
         $card = $input['_card'] ?? '';
         if (!in_array($card, ['', 'identity', 'binkp', 'packet-mail', 'ip-gateway', 'ftn-retention', 'shared-retention'], true)) {
-            add_settings_error(self::OPTION_NAME, 'invalid_section', __('The settings section was not recognized.', 'cm-fido'));
+            add_settings_error(self::OPTION_NAME, 'invalid_section', __('The settings section was not recognized.', 'anything-goes-bbs'));
             return $clean;
         }
         if ($card === '' || $card === 'identity') {
@@ -286,7 +286,7 @@ final class CM_FIDO_Settings
                 $clean['ip_gateway_enabled'] = 0;
             }
             if ($validated === null || ($enabled && ($address === '' || $neighbors === ''))) {
-                add_settings_error(self::OPTION_NAME, 'invalid_ip_gateway', __('Enter a local IPv4 address and one unique IPv4 address and Port 1 MAP callsign per line. Previous addresses were kept.', 'cm-fido'));
+                add_settings_error(self::OPTION_NAME, 'invalid_ip_gateway', __('Enter a local IPv4 address and one unique IPv4 address and Port 1 MAP callsign per line. Previous addresses were kept.', 'anything-goes-bbs'));
             } else {
                 $clean['ip_gateway_enabled'] = (int) $enabled;
                 $clean['ip_gateway_address'] = $address;
@@ -318,7 +318,7 @@ final class CM_FIDO_Settings
         if (array_key_exists('bbs_url_slug', $input)) {
             $slug = CM_FIDO_BBS_URL::validateSlug($input['bbs_url_slug']);
             if ($slug === null) {
-                add_settings_error(self::OPTION_NAME, 'invalid_bbs_url_slug', __('Choose an unused BBS URL slug using only letters, digits and hyphens. The previous slug was kept.', 'cm-fido'));
+                add_settings_error(self::OPTION_NAME, 'invalid_bbs_url_slug', __('Choose an unused BBS URL slug using only letters, digits and hyphens. The previous slug was kept.', 'anything-goes-bbs'));
             } else {
                 $clean['bbs_url_slug'] = $slug;
             }
@@ -332,12 +332,12 @@ final class CM_FIDO_Settings
         } elseif (get_post_type($home_page_id) === 'page' && get_post_status($home_page_id) === 'publish') {
             $clean['bbs_home_page'] = $home_page_id;
         } else {
-            add_settings_error(self::OPTION_NAME, 'invalid_bbs_home_page', __('BBS Home Page must be a published WordPress page; the previous selection was kept.', 'cm-fido'));
+            add_settings_error(self::OPTION_NAME, 'invalid_bbs_home_page', __('BBS Home Page must be a published WordPress page; the previous selection was kept.', 'anything-goes-bbs'));
         }
 
         $primary = self::normalize_aka((string) ($input['primary_aka'] ?? ''));
         if ($primary === null) {
-            add_settings_error(self::OPTION_NAME, 'invalid_primary_aka', __('Primary FTN address must use Zone:Net/Node, optionally followed by .Point and @domain. Invalid value was not saved.', 'cm-fido'));
+            add_settings_error(self::OPTION_NAME, 'invalid_primary_aka', __('Primary FTN address must use Zone:Net/Node, optionally followed by .Point and @domain. Invalid value was not saved.', 'anything-goes-bbs'));
         } else {
             $clean['primary_aka'] = $primary;
         }
@@ -353,7 +353,7 @@ final class CM_FIDO_Settings
             if ($aka === null) {
                 add_settings_error(self::OPTION_NAME, 'invalid_additional_aka', sprintf(
                     /* translators: %s is a malformed FTN address. */
-                    __('Additional AKA “%s” was skipped because it is not a valid FTN address.', 'cm-fido'),
+                    __('Additional AKA “%s” was skipped because it is not a valid FTN address.', 'anything-goes-bbs'),
                     esc_html($line)
                 ));
                 continue;
@@ -384,7 +384,7 @@ final class CM_FIDO_Settings
         if ($hostname === '' || self::is_valid_hostname($hostname)) {
             $clean['binkp_hostname'] = $hostname;
         } else {
-            add_settings_error(self::OPTION_NAME, 'invalid_binkp_hostname', __('Inbound hostname must be a DNS name or IP address; the previous value was kept.', 'cm-fido'));
+            add_settings_error(self::OPTION_NAME, 'invalid_binkp_hostname', __('Inbound hostname must be a DNS name or IP address; the previous value was kept.', 'anything-goes-bbs'));
         }
 
         $port = filter_var($input['binkp_port'] ?? null, FILTER_VALIDATE_INT, [
@@ -393,14 +393,14 @@ final class CM_FIDO_Settings
         if ($port !== false) {
             $clean['binkp_port'] = (int) $port;
         } else {
-            add_settings_error(self::OPTION_NAME, 'invalid_binkp_port', __('BinkP port must be between 1 and 65535; the previous value was kept.', 'cm-fido'));
+            add_settings_error(self::OPTION_NAME, 'invalid_binkp_port', __('BinkP port must be between 1 and 65535; the previous value was kept.', 'anything-goes-bbs'));
         }
 
         $session_files = self::validate_binkp_session_files($input['binkp_session_files'] ?? $clean['binkp_session_files']);
         if ($session_files !== false) {
             $clean['binkp_session_files'] = $session_files;
         } else {
-            add_settings_error(self::OPTION_NAME, 'invalid_binkp_session_files', __('BinkP files per session must be a whole number from 1 to 100. The previous value was kept.', 'cm-fido'));
+            add_settings_error(self::OPTION_NAME, 'invalid_binkp_session_files', __('BinkP files per session must be a whole number from 1 to 100. The previous value was kept.', 'anything-goes-bbs'));
         }
 
         $raw_receive_directory = $input['receive_directory'] ?? $clean['receive_directory'];
@@ -418,21 +418,21 @@ final class CM_FIDO_Settings
         ) {
             $clean['receive_directory'] = $receive_directory;
         } else {
-            add_settings_error(self::OPTION_NAME, 'invalid_receive_directory', __('Inbound packet directory must be an absolute path outside the WordPress web root and may not contain . or .. path segments; the previous value was kept.', 'cm-fido'));
+            add_settings_error(self::OPTION_NAME, 'invalid_receive_directory', __('Inbound packet directory must be an absolute path outside the WordPress web root and may not contain . or .. path segments; the previous value was kept.', 'anything-goes-bbs'));
         }
 
         $phn = sanitize_text_field((string) ($input['binkp_phn'] ?? ''));
         if (strlen($phn) <= 120) {
             $clean['binkp_phn'] = $phn;
         } else {
-            add_settings_error(self::OPTION_NAME, 'invalid_binkp_phn', __('The PHN value is too long; the previous value was kept.', 'cm-fido'));
+            add_settings_error(self::OPTION_NAME, 'invalid_binkp_phn', __('The PHN value is too long; the previous value was kept.', 'anything-goes-bbs'));
         }
 
         $ndl = sanitize_text_field((string) ($input['ndl_capabilities'] ?? ''));
         if (strlen($ndl) <= 120) {
             $clean['ndl_capabilities'] = $ndl;
         } else {
-            add_settings_error(self::OPTION_NAME, 'invalid_ndl', __('The NDL capability string is too long; the previous value was kept.', 'cm-fido'));
+            add_settings_error(self::OPTION_NAME, 'invalid_ndl', __('The NDL capability string is too long; the previous value was kept.', 'anything-goes-bbs'));
         }
 
         return $clean;
@@ -492,7 +492,7 @@ final class CM_FIDO_Settings
      */
     public static function identity_intro(): void
     {
-        echo '<p>' . esc_html__('These values identify this BBS in BinkP session greetings, packet origin addresses, and echomail origin lines. Enter only addresses assigned to this system.', 'cm-fido') . '</p>';
+        echo '<p>' . esc_html__('These values identify this BBS in BinkP session greetings, packet origin addresses, and echomail origin lines. Enter only addresses assigned to this system.', 'anything-goes-bbs') . '</p>';
     }
 
     /**
@@ -502,13 +502,13 @@ final class CM_FIDO_Settings
      */
     public static function binkp_intro(): void
     {
-        echo '<p>' . esc_html__('The hostname and port describe an inbound BinkP mailer if one is available. WordPress itself does not open a TCP listener; an external mailer or service will be needed for inbound sessions.', 'cm-fido') . '</p>';
+        echo '<p>' . esc_html__('The hostname and port describe an inbound BinkP mailer if one is available. WordPress itself does not open a TCP listener; an external mailer or service will be needed for inbound sessions.', 'anything-goes-bbs') . '</p>';
     }
 
     /** Introductory copy for the optional packet mail settings page. */
     public static function packet_mail_intro(): void
     {
-        echo '<p>' . esc_html__('Enable this option to add a separate administrator-only Packet Mail Settings page. It stores configuration only and does not change BinkP mail handling.', 'cm-fido') . '</p>';
+        echo '<p>' . esc_html__('Enable this option to add a separate administrator-only Packet Mail Settings page. It stores configuration only and does not change BinkP mail handling.', 'anything-goes-bbs') . '</p>';
     }
 
     /**
@@ -538,8 +538,8 @@ final class CM_FIDO_Settings
                 esc_textarea((string) $value)
             );
             $description = $key === 'ip_gateway_neighbors'
-                ? __('One remote IPv4 address and enabled raw AX/IP MAP callsign per line, separated by whitespace. Restart the AX/IP worker to apply changes.', 'cm-fido')
-                : __('One complete FTN address per line. Leave blank if this system has only one AKA.', 'cm-fido');
+                ? __('One remote IPv4 address and enabled raw AX/IP MAP callsign per line, separated by whitespace. Restart the AX/IP worker to apply changes.', 'anything-goes-bbs')
+                : __('One complete FTN address per line. Leave blank if this system has only one AKA.', 'anything-goes-bbs');
             echo '<p id="' . esc_attr($id) . '-description" class="description">' . esc_html($description) . '</p>';
             return;
         }
@@ -548,8 +548,8 @@ final class CM_FIDO_Settings
             $max = substr($key, -9) === '_messages' ? 1000000 : 36500;
             printf('<input id="%s" name="%s" type="number" min="0" max="%d" value="%d" />', esc_attr($id), esc_attr($name), (int) $max, (int) $value);
             echo '<p class="description">' . esc_html(strpos($key, 'ftn_') === 0
-                ? __('Use 0 to leave this limit unset. A message is kept if either configured limit protects it.', 'cm-fido')
-                : __('Use 0 to leave the existing file cleanup policy in effect.', 'cm-fido')) . '</p>';
+                ? __('Use 0 to leave this limit unset. A message is kept if either configured limit protects it.', 'anything-goes-bbs')
+                : __('Use 0 to leave the existing file cleanup policy in effect.', 'anything-goes-bbs')) . '</p>';
             return;
         }
 
@@ -564,7 +564,7 @@ final class CM_FIDO_Settings
             printf(
                 '<p id="%1$s-description" class="description">%2$s</p>',
                 esc_attr($id),
-                esc_html__('Limits received files per session and packets per outbound batch. The default is 10. Byte limits still apply. Restart the BinkP listener after saving.', 'cm-fido')
+                esc_html__('Limits received files per session and packets per outbound batch. The default is 10. Byte limits still apply. Restart the BinkP listener after saving.', 'anything-goes-bbs')
             );
             return;
         }
@@ -576,7 +576,7 @@ final class CM_FIDO_Settings
                 esc_attr($name),
                 esc_attr((string) $value)
             );
-            echo '<p class="description">' . esc_html__('Default BinkP TCP port is 24554. This setting is descriptive; a separate mailer must listen on this port for inbound calls.', 'cm-fido') . '</p>';
+            echo '<p class="description">' . esc_html__('Default BinkP TCP port is 24554. This setting is descriptive; a separate mailer must listen on this port for inbound calls.', 'anything-goes-bbs') . '</p>';
             return;
         }
 
@@ -588,22 +588,22 @@ final class CM_FIDO_Settings
                 esc_attr((string) $value),
                 (int) $args['max_length']
             );
-            echo '<p class="description">' . esc_html__('Absolute server path outside the web root. The BinkP service account must be able to write here. The directory is created on worker startup if needed. Packets are deleted after all eligible netmail and echomail imports complete; packets that fail validation or import remain staged for recovery. Default: /var/lib/cm-fido/inbound.', 'cm-fido') . '</p>';
+            echo '<p class="description">' . esc_html__('Absolute server path outside the web root. The BinkP service account must be able to write here. The directory is created on worker startup if needed. Packets are deleted after all eligible netmail and echomail imports complete; packets that fail validation or import remain staged for recovery. Default: /var/lib/cm-fido/inbound.', 'anything-goes-bbs') . '</p>';
             return;
         }
 
         if ($args['type'] === 'checkbox') {
             if ($key === 'housekeeping_enabled') {
-                echo '<input type="checkbox" name="' . esc_attr($name) . '" value="1"' . checked(!empty($value), true, false) . '> ' . esc_html__('Enable database retention after reviewing the preview in Packet Report. File retention uses its own day limits.', 'cm-fido');
+                echo '<input type="checkbox" name="' . esc_attr($name) . '" value="1"' . checked(!empty($value), true, false) . '> ' . esc_html__('Enable database retention after reviewing the preview in Packet Report. File retention uses its own day limits.', 'anything-goes-bbs');
                 return;
             }
             if ($key === 'ip_gateway_enabled') {
-                echo '<label><input id="' . esc_attr($id) . '" name="' . esc_attr($name) . '" type="checkbox" value="1"' . checked(!empty($value), true, false) . ' /> ' . esc_html__('Enable static IPv4-over-AX.25 on Port 1. Requires the Linux cmfidoip TUN interface.', 'cm-fido') . '</label>';
+                echo '<label><input id="' . esc_attr($id) . '" name="' . esc_attr($name) . '" type="checkbox" value="1"' . checked(!empty($value), true, false) . ' /> ' . esc_html__('Enable static IPv4-over-AX.25 on Port 1. Requires the Linux cmfidoip TUN interface.', 'anything-goes-bbs') . '</label>';
                 return;
             }
             $description = $key === 'enable_packet_mail'
-                ? __('Show the separate Packet Mail Settings page. This setting is off by default.', 'cm-fido')
-                : __('Accept private netmail without a BinkP and/or packet password when the sender omits a credential. Messages are marked unverified and may be delivered to any resolved WordPress recipient. A supplied incorrect password is still rejected; echomail is never imported from an unverified packet.', 'cm-fido');
+                ? __('Show the separate Packet Mail Settings page. This setting is off by default.', 'anything-goes-bbs')
+                : __('Accept private netmail without a BinkP and/or packet password when the sender omits a credential. Messages are marked unverified and may be delivered to any resolved WordPress recipient. A supplied incorrect password is still rejected; echomail is never imported from an unverified packet.', 'anything-goes-bbs');
             echo '<label><input id="' . esc_attr($id) . '" name="' . esc_attr($name) . '" type="checkbox" value="1"' . checked(!empty($value), true, false) . ' /> ' . esc_html($description) . '</label>';
             return;
         }
@@ -615,12 +615,12 @@ final class CM_FIDO_Settings
                 'sort_order' => 'ASC',
             ]);
             echo '<select id="' . esc_attr($id) . '" name="' . esc_attr($name) . '">';
-            echo '<option value="0"' . selected((int) $value, 0, false) . '>' . esc_html__('Use the built-in Fido For WordPress landing page', 'cm-fido') . '</option>';
+            echo '<option value="0"' . selected((int) $value, 0, false) . '>' . esc_html__('Use the built-in Anything Goes BBS landing page', 'anything-goes-bbs') . '</option>';
             foreach ($pages as $page) {
                 echo '<option value="' . (int) $page->ID . '"' . selected((int) $value, (int) $page->ID, false) . '>' . esc_html($page->post_title) . '</option>';
             }
             echo '</select>';
-            echo '<p class="description">' . esc_html__('Optional. The selected published page’s content replaces the built-in landing page at the BBS URL.', 'cm-fido') . '</p>';
+            echo '<p class="description">' . esc_html__('Optional. The selected published page’s content replaces the built-in landing page at the BBS URL.', 'anything-goes-bbs') . '</p>';
             return;
         }
 
@@ -633,16 +633,16 @@ final class CM_FIDO_Settings
         );
 
         if ($key === 'bbs_url_slug') {
-            echo '<p class="description">' . esc_html__('One URL segment for all public BBS pages. Leave blank to restore the default.', 'cm-fido') . ' <code>'
+            echo '<p class="description">' . esc_html__('One URL segment for all public BBS pages. Leave blank to restore the default.', 'anything-goes-bbs') . ' <code>'
                 . esc_html(CM_FIDO_BBS_URL::DEFAULT_SLUG) . '</code></p>';
         } elseif ($key === 'primary_aka') {
-            echo '<p class="description">' . esc_html__('Use Zone:Net/Node, for example 1:999/999. A point and FTN domain are optional. This field is blank until you set your actual address.', 'cm-fido') . '</p>';
+            echo '<p class="description">' . esc_html__('Use Zone:Net/Node, for example 1:999/999. A point and FTN domain are optional. This field is blank until you set your actual address.', 'anything-goes-bbs') . '</p>';
         } elseif ($key === 'binkp_hostname') {
-            echo '<p class="description">' . esc_html__('Optional public DNS name or IP address; do not include a scheme or port.', 'cm-fido') . '</p>';
+            echo '<p class="description">' . esc_html__('Optional public DNS name or IP address; do not include a scheme or port.', 'anything-goes-bbs') . '</p>';
         } elseif ($key === 'binkp_phn') {
-            echo '<p class="description">' . esc_html__('Optional BinkP PHN greeting value, such as a public contact number. Leave blank if you do not publish one.', 'cm-fido') . '</p>';
+            echo '<p class="description">' . esc_html__('Optional BinkP PHN greeting value, such as a public contact number. Leave blank if you do not publish one.', 'anything-goes-bbs') . '</p>';
         } elseif ($key === 'ndl_capabilities') {
-            echo '<p class="description">' . esc_html__('Sent as the BinkP NDL session value. The default is a common TCP BinkP description; only advertise capabilities your mailer supports.', 'cm-fido') . '</p>';
+            echo '<p class="description">' . esc_html__('Sent as the BinkP NDL session value. The default is a common TCP BinkP description; only advertise capabilities your mailer supports.', 'anything-goes-bbs') . '</p>';
         }
     }
 
@@ -656,7 +656,7 @@ final class CM_FIDO_Settings
     public static function save_nodes(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to manage Fido For WordPress node credentials.', 'cm-fido'));
+            wp_die(esc_html__('You do not have permission to manage Anything Goes BBS node credentials.', 'anything-goes-bbs'));
         }
         check_admin_referer('cm_fido_save_nodes');
 
@@ -664,7 +664,7 @@ final class CM_FIDO_Settings
         $submitted = isset($_POST['nodes']) && is_array($_POST['nodes']) ? wp_unslash($_POST['nodes']) : [];
         $messages = [];
         if (count($submitted) > 250) {
-            $messages[] = __('A maximum of 250 remote nodes can be saved at once.', 'cm-fido');
+            $messages[] = __('A maximum of 250 remote nodes can be saved at once.', 'anything-goes-bbs');
         }
 
         $current = get_option(self::NODES_OPTION_NAME, []);
@@ -696,14 +696,14 @@ final class CM_FIDO_Settings
             }
             $address = self::normalize_aka($raw_address);
             if ($address === null || $address === '') {
-                $messages[] = __('A node address is invalid. Use Zone:Net/Node, optionally followed by .Point and @domain.', 'cm-fido');
+                $messages[] = __('A node address is invalid. Use Zone:Net/Node, optionally followed by .Point and @domain.', 'anything-goes-bbs');
                 continue;
             }
             if (strpos($address, '@') === false) {
                 $address .= '@fidonet';
             }
             if (isset($seen[$address])) {
-                $messages[] = __('Each remote node address can appear only once.', 'cm-fido');
+                $messages[] = __('Each remote node address can appear only once.', 'anything-goes-bbs');
                 continue;
             }
             $seen[$address] = true;
@@ -712,7 +712,7 @@ final class CM_FIDO_Settings
             $session_input = trim((string) ($row['binkp_password'] ?? ''));
             $clear_session = !empty($row['clear_binkp_password']);
             if ($clear_session && $session_input !== '') {
-                $messages[] = __('For a BinkP password, enter a new value or select Clear, not both.', 'cm-fido');
+                $messages[] = __('For a BinkP password, enter a new value or select Clear, not both.', 'anything-goes-bbs');
                 continue;
             }
             if ($clear_session) {
@@ -720,7 +720,7 @@ final class CM_FIDO_Settings
             } elseif ($session_input === '') {
                 $session_password = (string) ($previous['binkp_password'] ?? '');
             } elseif (strlen($session_input) > 255 || preg_match('/[^\x20-\x7E]/', $session_input)) {
-                $messages[] = __('BinkP session passwords must be at most 255 printable ASCII characters.', 'cm-fido');
+                $messages[] = __('BinkP session passwords must be at most 255 printable ASCII characters.', 'anything-goes-bbs');
                 continue;
             } else {
                 $session_password = $session_input;
@@ -729,7 +729,7 @@ final class CM_FIDO_Settings
             $packet_input = strtoupper(trim((string) ($row['packet_password'] ?? '')));
             $clear_packet = !empty($row['clear_packet_password']);
             if ($clear_packet && $packet_input !== '') {
-                $messages[] = __('For a packet password, enter a new value or select Clear, not both.', 'cm-fido');
+                $messages[] = __('For a packet password, enter a new value or select Clear, not both.', 'anything-goes-bbs');
                 continue;
             }
             if ($clear_packet) {
@@ -737,7 +737,7 @@ final class CM_FIDO_Settings
             } elseif ($packet_input === '') {
                 $packet_password = (string) ($previous['packet_password'] ?? '');
             } elseif (strlen($packet_input) > 8 || !preg_match('/^[A-Z0-9]{1,8}$/', $packet_input)) {
-                $messages[] = __('FTN packet passwords must be 1–8 letters or digits; they are saved in uppercase.', 'cm-fido');
+                $messages[] = __('FTN packet passwords must be 1–8 letters or digits; they are saved in uppercase.', 'anything-goes-bbs');
                 continue;
             } else {
                 $packet_password = $packet_input;
@@ -748,13 +748,13 @@ final class CM_FIDO_Settings
                 $areafix_name = (string) ($previous['areafix_name'] ?? 'AreaFix');
             }
             if (strlen($areafix_name) > 36 || preg_match('/[\x00-\x1F\x7F]/', $areafix_name)) {
-                $messages[] = __('AreaFix recipient names must be at most 36 bytes and cannot contain control characters.', 'cm-fido');
+                $messages[] = __('AreaFix recipient names must be at most 36 bytes and cannot contain control characters.', 'anything-goes-bbs');
                 continue;
             }
             $areafix_input = trim((string) ($row['areafix_password'] ?? ''));
             $clear_areafix = !empty($row['clear_areafix_password']);
             if ($clear_areafix && $areafix_input !== '') {
-                $messages[] = __('For an AreaFix password, enter a new value or select Clear, not both.', 'cm-fido');
+                $messages[] = __('For an AreaFix password, enter a new value or select Clear, not both.', 'anything-goes-bbs');
                 continue;
             }
             if ($clear_areafix) {
@@ -762,7 +762,7 @@ final class CM_FIDO_Settings
             } elseif ($areafix_input === '') {
                 $areafix_password = (string) ($previous['areafix_password'] ?? '');
             } elseif (strlen($areafix_input) > 72 || preg_match('/[^\x20-\x7E]/', $areafix_input)) {
-                $messages[] = __('AreaFix passwords must be at most 72 printable ASCII characters.', 'cm-fido');
+                $messages[] = __('AreaFix passwords must be at most 72 printable ASCII characters.', 'anything-goes-bbs');
                 continue;
             } else {
                 $areafix_password = $areafix_input;
@@ -770,14 +770,14 @@ final class CM_FIDO_Settings
 
             $endpoint_host = strtolower(trim((string) ($row['endpoint_host'] ?? '')));
             if ($endpoint_host !== '' && !self::is_valid_hostname($endpoint_host)) {
-                $messages[] = __('A remote BinkP endpoint must be a DNS name or IP address without a scheme or port.', 'cm-fido');
+                $messages[] = __('A remote BinkP endpoint must be a DNS name or IP address without a scheme or port.', 'anything-goes-bbs');
                 continue;
             }
             $endpoint_port = filter_var($row['endpoint_port'] ?? 24554, FILTER_VALIDATE_INT, [
                 'options' => ['min_range' => 1, 'max_range' => 65535],
             ]);
             if ($endpoint_port === false) {
-                $messages[] = __('A remote BinkP port must be between 1 and 65535.', 'cm-fido');
+                $messages[] = __('A remote BinkP port must be between 1 and 65535.', 'anything-goes-bbs');
                 continue;
             }
 
@@ -786,7 +786,7 @@ final class CM_FIDO_Settings
                 'options' => ['min_range' => 1, 'max_range' => 525600],
             ]);
             if ($poll_minutes === false) {
-                $messages[] = __('Poll Node must be blank or a whole number from 1 to 525,600 minutes.', 'cm-fido');
+                $messages[] = __('Poll Node must be blank or a whole number from 1 to 525,600 minutes.', 'anything-goes-bbs');
                 continue;
             }
 
@@ -809,7 +809,7 @@ final class CM_FIDO_Settings
             self::set_nodes_notice('error', $messages);
         } else {
             update_option(self::NODES_OPTION_NAME, $clean, false);
-            self::set_nodes_notice('success', [__('Remote-node credentials saved. Password fields remain blank when you return to this page.', 'cm-fido')]);
+            self::set_nodes_notice('success', [__('Remote-node credentials saved. Password fields remain blank when you return to this page.', 'anything-goes-bbs')]);
             if (class_exists('CM_FIDO_Messages')) {
                 CM_FIDO_Messages::routes_updated();
             }
@@ -823,7 +823,7 @@ final class CM_FIDO_Settings
     public static function save_routes(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to manage Fido For WordPress routes.', 'cm-fido'));
+            wp_die(esc_html__('You do not have permission to manage Anything Goes BBS routes.', 'anything-goes-bbs'));
         }
         check_admin_referer('cm_fido_save_routes');
 
@@ -857,7 +857,7 @@ final class CM_FIDO_Settings
         $clean = [];
         $seen = [];
         if (count($submitted) > 250) {
-            $messages[] = __('A maximum of 250 outbound routes can be saved at once.', 'cm-fido');
+            $messages[] = __('A maximum of 250 outbound routes can be saved at once.', 'anything-goes-bbs');
         }
         foreach (array_slice($submitted, 0, 250) as $row) {
             if (!is_array($row) || !empty($row['remove'])) {
@@ -872,13 +872,13 @@ final class CM_FIDO_Settings
                 continue;
             }
             if (!in_array($type, ['exact', 'net', 'zone', 'default'], true)) {
-                $messages[] = __('A route must match an exact address, net, zone, or the default destination.', 'cm-fido');
+                $messages[] = __('A route must match an exact address, net, zone, or the default destination.', 'anything-goes-bbs');
                 continue;
             }
             if ($type === 'exact') {
                 $match = self::normalize_aka($raw_match);
                 if ($match === null || $match === '') {
-                    $messages[] = __('An exact route requires a valid Zone:Net/Node address.', 'cm-fido');
+                    $messages[] = __('An exact route requires a valid Zone:Net/Node address.', 'anything-goes-bbs');
                     continue;
                 }
                 if (strpos($match, '@') === false) {
@@ -887,13 +887,13 @@ final class CM_FIDO_Settings
                 $raw_match = $match;
             } elseif ($type === 'net') {
                 if (!preg_match('/^(\d{1,5}):(\d{1,5})$/', $raw_match, $parts) || (int) $parts[1] > 32767 || (int) $parts[2] > 32767) {
-                    $messages[] = __('A net route must use Zone:Net, such as 2:451.', 'cm-fido');
+                    $messages[] = __('A net route must use Zone:Net, such as 2:451.', 'anything-goes-bbs');
                     continue;
                 }
                 $raw_match = (int) $parts[1] . ':' . (int) $parts[2];
             } elseif ($type === 'zone') {
                 if (!preg_match('/^\d{1,5}$/', $raw_match) || (int) $raw_match > 32767) {
-                    $messages[] = __('A zone route must use a numeric zone, such as 2.', 'cm-fido');
+                    $messages[] = __('A zone route must use a numeric zone, such as 2.', 'anything-goes-bbs');
                     continue;
                 }
                 $raw_match = (string) (int) $raw_match;
@@ -901,7 +901,7 @@ final class CM_FIDO_Settings
                 $raw_match = '';
             }
             if ($next_hop === null || $next_hop === '' || !isset($enabled_nodes[$next_hop])) {
-                $messages[] = __('Every route must point to an enabled remote node. Configure and enable that BinkP peer first.', 'cm-fido');
+                $messages[] = __('Every route must point to an enabled remote node. Configure and enable that BinkP peer first.', 'anything-goes-bbs');
                 continue;
             }
             try {
@@ -912,14 +912,14 @@ final class CM_FIDO_Settings
             if (empty($endpoint['host'])) {
                 $messages[] = sprintf(
                     /* translators: %s is an FTN address. */
-                    __('The selected next hop %s has no usable BinkP endpoint.', 'cm-fido'),
+                    __('The selected next hop %s has no usable BinkP endpoint.', 'anything-goes-bbs'),
                     $next_hop
                 );
                 continue;
             }
             $key = $type . ':' . strtolower($raw_match);
             if (isset($seen[$key])) {
-                $messages[] = __('Each route match can appear only once.', 'cm-fido');
+                $messages[] = __('Each route match can appear only once.', 'anything-goes-bbs');
                 continue;
             }
             $seen[$key] = true;
@@ -929,7 +929,7 @@ final class CM_FIDO_Settings
             if ($raw_message_address !== '') {
                 $message_address = self::normalize_aka($raw_message_address);
                 if ($message_address === null || $message_address === '') {
-                    $messages[] = __('A message routing AKA must be a valid Zone:Net/Node address or left blank.', 'cm-fido');
+                    $messages[] = __('A message routing AKA must be a valid Zone:Net/Node address or left blank.', 'anything-goes-bbs');
                     continue;
                 }
                 if (strpos($message_address, '@') === false) {
@@ -950,7 +950,7 @@ final class CM_FIDO_Settings
             self::set_routes_notice('error', $messages);
         } else {
             update_option(self::ROUTES_OPTION_NAME, $clean, false);
-            self::set_routes_notice('success', [__('Outbound routes saved.', 'cm-fido')]);
+            self::set_routes_notice('success', [__('Outbound routes saved.', 'anything-goes-bbs')]);
             if (class_exists('CM_FIDO_Messages')) {
                 CM_FIDO_Messages::routes_updated();
             }
@@ -990,21 +990,21 @@ final class CM_FIDO_Settings
         }
         $row_count = max(3, count($routes) + 1);
         ?>
-        <p><?php echo esc_html__('A route maps the final recipient address to a configured BinkP next hop. Rules are checked from most specific to least specific: exact address, net, zone, then default. A matching explicit rule takes precedence over direct delivery. Without a matching rule, an enabled peer whose AKA equals the recipient can be used directly. If the recipient is listed in your local zone, the plugin can then select its Hub or net Host from the nodelist when that system is an enabled peer.', 'cm-fido'); ?></p>
-        <p><?php echo esc_html__('For a zone gateway, set Message routing AKA to the gateway address when that system expects the message header to be routed to the gate. Leave it blank for ordinary routing; INTL always retains the final destination and local origin.', 'cm-fido'); ?></p>
+        <p><?php echo esc_html__('A route maps the final recipient address to a configured BinkP next hop. Rules are checked from most specific to least specific: exact address, net, zone, then default. A matching explicit rule takes precedence over direct delivery. Without a matching rule, an enabled peer whose AKA equals the recipient can be used directly. If the recipient is listed in your local zone, the plugin can then select its Hub or net Host from the nodelist when that system is an enabled peer.', 'anything-goes-bbs'); ?></p>
+        <p><?php echo esc_html__('For a zone gateway, set Message routing AKA to the gateway address when that system expects the message header to be routed to the gate. Leave it blank for ordinary routing; INTL always retains the final destination and local origin.', 'anything-goes-bbs'); ?></p>
         <?php if ($nodes === []) : ?>
-            <div class="notice notice-warning inline"><p><?php echo esc_html__('Add and enable at least one remote BinkP peer before configuring routes.', 'cm-fido'); ?></p></div>
+            <div class="notice notice-warning inline"><p><?php echo esc_html__('Add and enable at least one remote BinkP peer before configuring routes.', 'anything-goes-bbs'); ?></p></div>
         <?php endif; ?>
         <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
             <input type="hidden" name="action" value="cm_fido_save_routes" />
             <?php wp_nonce_field('cm_fido_save_routes'); ?>
             <table class="widefat striped" style="max-width: 1200px">
                 <thead><tr>
-                    <th><?php echo esc_html__('Match', 'cm-fido'); ?></th>
-                    <th><?php echo esc_html__('Match value', 'cm-fido'); ?></th>
-                    <th><?php echo esc_html__('BinkP next hop', 'cm-fido'); ?></th>
-                    <th><?php echo esc_html__('Message routing AKA (optional)', 'cm-fido'); ?></th>
-                    <th><?php echo esc_html__('Remove', 'cm-fido'); ?></th>
+                    <th><?php echo esc_html__('Match', 'anything-goes-bbs'); ?></th>
+                    <th><?php echo esc_html__('Match value', 'anything-goes-bbs'); ?></th>
+                    <th><?php echo esc_html__('BinkP next hop', 'anything-goes-bbs'); ?></th>
+                    <th><?php echo esc_html__('Message routing AKA (optional)', 'anything-goes-bbs'); ?></th>
+                    <th><?php echo esc_html__('Remove', 'anything-goes-bbs'); ?></th>
                 </tr></thead>
                 <tbody>
                     <?php for ($index = 0; $index < $row_count; $index++) : ?>
@@ -1013,27 +1013,27 @@ final class CM_FIDO_Settings
                             <td>
                                 <input type="hidden" name="routes[<?php echo (int) $index; ?>][id]" value="<?php echo esc_attr((string) ($route['id'] ?? '')); ?>" />
                                 <select name="routes[<?php echo (int) $index; ?>][match_type]">
-                                    <option value="" <?php selected((string) ($route['match_type'] ?? ''), ''); ?>><?php echo esc_html__('Choose match type', 'cm-fido'); ?></option>
-                                    <?php foreach (['exact' => __('Exact address', 'cm-fido'), 'net' => __('Net', 'cm-fido'), 'zone' => __('Zone', 'cm-fido'), 'default' => __('Default', 'cm-fido')] as $value => $label) : ?>
+                                    <option value="" <?php selected((string) ($route['match_type'] ?? ''), ''); ?>><?php echo esc_html__('Choose match type', 'anything-goes-bbs'); ?></option>
+                                    <?php foreach (['exact' => __('Exact address', 'anything-goes-bbs'), 'net' => __('Net', 'anything-goes-bbs'), 'zone' => __('Zone', 'anything-goes-bbs'), 'default' => __('Default', 'anything-goes-bbs')] as $value => $label) : ?>
                                         <option value="<?php echo esc_attr($value); ?>" <?php selected((string) ($route['match_type'] ?? ''), $value); ?>><?php echo esc_html($label); ?></option>
                                     <?php endforeach; ?>
                                 </select>
                             </td>
                             <td><input type="text" class="regular-text" maxlength="128" name="routes[<?php echo (int) $index; ?>][match_value]" value="<?php echo esc_attr((string) ($route['match_value'] ?? '')); ?>" placeholder="2:451/666, 2:451, or 2" /></td>
                             <td><select name="routes[<?php echo (int) $index; ?>][next_hop]">
-                                <option value=""><?php echo esc_html__('Choose enabled peer', 'cm-fido'); ?></option>
+                                <option value=""><?php echo esc_html__('Choose enabled peer', 'anything-goes-bbs'); ?></option>
                                 <?php foreach ($nodes as $node) : $peer = self::normalize_aka((string) $node['address']); if ($peer === null) { continue; } ?>
                                     <option value="<?php echo esc_attr($peer); ?>" <?php selected((string) ($route['next_hop'] ?? ''), $peer); ?>><?php echo esc_html($peer); ?></option>
                                 <?php endforeach; ?>
                             </select></td>
                             <td><input type="text" class="regular-text" maxlength="128" name="routes[<?php echo (int) $index; ?>][message_address]" value="<?php echo esc_attr((string) ($route['message_address'] ?? '')); ?>" placeholder="Leave blank to address final node" /></td>
-                            <td><?php if (!empty($route['id'])) : ?><label><input type="checkbox" name="routes[<?php echo (int) $index; ?>][remove]" value="1" /> <?php echo esc_html__('Remove route', 'cm-fido'); ?></label><?php endif; ?></td>
+                            <td><?php if (!empty($route['id'])) : ?><label><input type="checkbox" name="routes[<?php echo (int) $index; ?>][remove]" value="1" /> <?php echo esc_html__('Remove route', 'anything-goes-bbs'); ?></label><?php endif; ?></td>
                         </tr>
                     <?php endfor; ?>
                 </tbody>
             </table>
-            <p class="description"><?php echo esc_html__('A net uses Zone:Net (for example 2:451); a zone uses its number (for example 2); a default rule has no match value. Routes can target only enabled remote peers with saved BinkP endpoints.', 'cm-fido'); ?></p>
-            <?php submit_button(__('Save outbound routes', 'cm-fido')); ?>
+            <p class="description"><?php echo esc_html__('A net uses Zone:Net (for example 2:451); a zone uses its number (for example 2); a default rule has no match value. Routes can target only enabled remote peers with saved BinkP endpoints.', 'anything-goes-bbs'); ?></p>
+            <?php submit_button(__('Save outbound routes', 'anything-goes-bbs')); ?>
         </form>
         <?php
     }
@@ -1073,20 +1073,20 @@ final class CM_FIDO_Settings
 
         $row_count = max(3, count($nodes) + 1);
         ?>
-        <p><?php echo esc_html__('Add each remote FTN peer address, connection endpoint, and its independent BinkP, packet, and AreaFix credentials. This supports private/test nodes that are not in the public nodelist. If the endpoint is left blank, the plugin uses the listed BinkP endpoint when available. Enabled peers can be used for direct delivery or selected as next hops in Outbound netmail routes.', 'cm-fido'); ?></p>
-        <p class="description"><?php echo esc_html__('Password values are stored in a non-autoloaded WordPress option and never displayed after saving. Leave a password field blank to keep its current value. Use Clear to remove a saved value. The listener uses BinkP session passwords for CRAM-MD5; packet passwords are reserved for packet exchange. AreaFix passwords are sent only in the subject of AreaFix netmail requests.', 'cm-fido'); ?></p>
+        <p><?php echo esc_html__('Add each remote FTN peer address, connection endpoint, and its independent BinkP, packet, and AreaFix credentials. This supports private/test nodes that are not in the public nodelist. If the endpoint is left blank, the plugin uses the listed BinkP endpoint when available. Enabled peers can be used for direct delivery or selected as next hops in Outbound netmail routes.', 'anything-goes-bbs'); ?></p>
+        <p class="description"><?php echo esc_html__('Password values are stored in a non-autoloaded WordPress option and never displayed after saving. Leave a password field blank to keep its current value. Use Clear to remove a saved value. The listener uses BinkP session passwords for CRAM-MD5; packet passwords are reserved for packet exchange. AreaFix passwords are sent only in the subject of AreaFix netmail requests.', 'anything-goes-bbs'); ?></p>
         <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
             <input type="hidden" name="action" value="cm_fido_save_nodes" />
             <?php wp_nonce_field('cm_fido_save_nodes'); ?>
             <table class="widefat striped" style="max-width: 1200px">
                 <thead>
                     <tr>
-                        <th scope="col"><?php echo esc_html__('Enabled', 'cm-fido'); ?></th>
-                        <th scope="col"><?php echo esc_html__('Remote FTN address and BinkP endpoint', 'cm-fido'); ?></th>
-                        <th scope="col"><?php echo esc_html__('BinkP session password', 'cm-fido'); ?></th>
-                        <th scope="col"><?php echo esc_html__('FTN packet password', 'cm-fido'); ?></th>
-                        <th scope="col"><?php echo esc_html__('AreaFix recipient and password', 'cm-fido'); ?></th>
-                        <th scope="col"><?php echo esc_html__('Remove', 'cm-fido'); ?></th>
+                        <th scope="col"><?php echo esc_html__('Enabled', 'anything-goes-bbs'); ?></th>
+                        <th scope="col"><?php echo esc_html__('Remote FTN address and BinkP endpoint', 'anything-goes-bbs'); ?></th>
+                        <th scope="col"><?php echo esc_html__('BinkP session password', 'anything-goes-bbs'); ?></th>
+                        <th scope="col"><?php echo esc_html__('FTN packet password', 'anything-goes-bbs'); ?></th>
+                        <th scope="col"><?php echo esc_html__('AreaFix recipient and password', 'anything-goes-bbs'); ?></th>
+                        <th scope="col"><?php echo esc_html__('Remove', 'anything-goes-bbs'); ?></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -1102,24 +1102,24 @@ final class CM_FIDO_Settings
                         ?>
                         <tr>
                             <td>
-                                <label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][enabled]" value="1" <?php checked(!$is_saved || !empty($node['enabled'])); ?> /> <?php echo esc_html__('Enabled', 'cm-fido'); ?></label>
+                                <label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][enabled]" value="1" <?php checked(!$is_saved || !empty($node['enabled'])); ?> /> <?php echo esc_html__('Enabled', 'anything-goes-bbs'); ?></label>
                             </td>
                             <td>
                                 <input type="text" class="regular-text cm-fido-peer-address" maxlength="128" name="nodes[<?php echo (int) $index; ?>][address]" value="<?php echo esc_attr($address); ?>" placeholder="1:999/998" />
-                                <p><label><?php esc_html_e('Poll Node', 'cm-fido'); ?>
+                                <p><label><?php esc_html_e('Poll Node', 'anything-goes-bbs'); ?>
                                     <input type="number" min="1" max="525600" step="1" name="nodes[<?php echo (int) $index; ?>][poll_minutes]" value="<?php echo esc_attr(!empty($node['poll_minutes']) ? (string) $node['poll_minutes'] : ''); ?>" style="width:7em" />
-                                    <?php esc_html_e('minutes', 'cm-fido'); ?>
+                                    <?php esc_html_e('minutes', 'anything-goes-bbs'); ?>
                                 </label></p>
                                 <p><label><input class="cm-fido-peer-zmh" type="checkbox" name="nodes[<?php echo (int) $index; ?>][zmh_only]" value="1" data-manual="<?php echo !empty($node['zmh_only']) ? '1' : '0'; ?>" <?php checked($list_zmh || !empty($node['zmh_only'])); ?> <?php disabled($list_zmh); ?> />
-                                    <?php esc_html_e('ZMH (Zone Mail Hour only)', 'cm-fido'); ?>
+                                    <?php esc_html_e('ZMH (Zone Mail Hour only)', 'anything-goes-bbs'); ?>
                                 </label></p>
-                                <p class="description"><?php esc_html_e('Leave the poll interval blank to disable scheduled polling. The nodelist can enforce ZMH automatically.', 'cm-fido'); ?></p>
-                                <p style="margin: 6px 0 2px"><label><?php echo esc_html__('DNS name or IP', 'cm-fido'); ?><br /><input type="text" class="regular-text cm-fido-peer-host" maxlength="253" name="nodes[<?php echo (int) $index; ?>][endpoint_host]" value="<?php echo esc_attr((string) ($node['endpoint_host'] ?? '')); ?>" placeholder="ko4yaw.duckdns.org" /></label></p>
-                                <label><?php echo esc_html__('BinkP port', 'cm-fido'); ?> <input type="number" class="small-text cm-fido-peer-port" min="1" max="65535" name="nodes[<?php echo (int) $index; ?>][endpoint_port]" value="<?php echo esc_attr((string) ($node['endpoint_port'] ?? 24554)); ?>" /></label>
+                                <p class="description"><?php esc_html_e('Leave the poll interval blank to disable scheduled polling. The nodelist can enforce ZMH automatically.', 'anything-goes-bbs'); ?></p>
+                                <p style="margin: 6px 0 2px"><label><?php echo esc_html__('DNS name or IP', 'anything-goes-bbs'); ?><br /><input type="text" class="regular-text cm-fido-peer-host" maxlength="253" name="nodes[<?php echo (int) $index; ?>][endpoint_host]" value="<?php echo esc_attr((string) ($node['endpoint_host'] ?? '')); ?>" placeholder="ko4yaw.duckdns.org" /></label></p>
+                                <label><?php echo esc_html__('BinkP port', 'anything-goes-bbs'); ?> <input type="number" class="small-text cm-fido-peer-port" min="1" max="65535" name="nodes[<?php echo (int) $index; ?>][endpoint_port]" value="<?php echo esc_attr((string) ($node['endpoint_port'] ?? 24554)); ?>" /></label>
                                 <div class="cm-fido-node-lookup" style="margin-top: 6px; max-width: 520px">
-                                    <label class="screen-reader-text" for="cm-fido-node-lookup-<?php echo (int) $index; ?>"><?php echo esc_html__('Find a node in the nodelist', 'cm-fido'); ?></label>
-                                    <input id="cm-fido-node-lookup-<?php echo (int) $index; ?>" type="search" class="regular-text cm-fido-node-lookup-search" placeholder="<?php echo esc_attr__('Search nodelist by address, system, location, or sysop', 'cm-fido'); ?>" autocomplete="off" />
-                                    <button type="button" class="button button-small cm-fido-node-lookup-submit"><?php echo esc_html__('Search nodelist', 'cm-fido'); ?></button>
+                                    <label class="screen-reader-text" for="cm-fido-node-lookup-<?php echo (int) $index; ?>"><?php echo esc_html__('Find a node in the nodelist', 'anything-goes-bbs'); ?></label>
+                                    <input id="cm-fido-node-lookup-<?php echo (int) $index; ?>" type="search" class="regular-text cm-fido-node-lookup-search" placeholder="<?php echo esc_attr__('Search nodelist by address, system, location, or sysop', 'anything-goes-bbs'); ?>" autocomplete="off" />
+                                    <button type="button" class="button button-small cm-fido-node-lookup-submit"><?php echo esc_html__('Search nodelist', 'anything-goes-bbs'); ?></button>
                                     <div class="cm-fido-node-lookup-results" role="listbox" aria-live="polite"></div>
                                     <div class="cm-fido-node-lookup-details" aria-live="polite">
                                         <?php self::render_node_directory_details($address); ?>
@@ -1127,27 +1127,27 @@ final class CM_FIDO_Settings
                                 </div>
                             </td>
                             <td>
-                                <input type="password" class="regular-text" maxlength="255" name="nodes[<?php echo (int) $index; ?>][binkp_password]" value="" autocomplete="new-password" placeholder="<?php echo $has_session_password ? esc_attr__('Saved; leave blank to keep', 'cm-fido') : esc_attr__('Not set', 'cm-fido'); ?>" />
-                                <label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][clear_binkp_password]" value="1" /> <?php echo esc_html__('Clear', 'cm-fido'); ?></label>
+                                <input type="password" class="regular-text" maxlength="255" name="nodes[<?php echo (int) $index; ?>][binkp_password]" value="" autocomplete="new-password" placeholder="<?php echo $has_session_password ? esc_attr__('Saved; leave blank to keep', 'anything-goes-bbs') : esc_attr__('Not set', 'anything-goes-bbs'); ?>" />
+                                <label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][clear_binkp_password]" value="1" /> <?php echo esc_html__('Clear', 'anything-goes-bbs'); ?></label>
                             </td>
                             <td>
-                                <input type="password" class="small-text" maxlength="8" name="nodes[<?php echo (int) $index; ?>][packet_password]" value="" autocomplete="new-password" placeholder="<?php echo $has_packet_password ? esc_attr__('Saved; leave blank to keep', 'cm-fido') : esc_attr__('Not set', 'cm-fido'); ?>" />
-                                <label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][clear_packet_password]" value="1" /> <?php echo esc_html__('Clear', 'cm-fido'); ?></label>
+                                <input type="password" class="small-text" maxlength="8" name="nodes[<?php echo (int) $index; ?>][packet_password]" value="" autocomplete="new-password" placeholder="<?php echo $has_packet_password ? esc_attr__('Saved; leave blank to keep', 'anything-goes-bbs') : esc_attr__('Not set', 'anything-goes-bbs'); ?>" />
+                                <label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][clear_packet_password]" value="1" /> <?php echo esc_html__('Clear', 'anything-goes-bbs'); ?></label>
                             </td>
                             <td>
-                                <label><?php echo esc_html__('Netmail recipient', 'cm-fido'); ?><br /><input type="text" class="regular-text" maxlength="36" name="nodes[<?php echo (int) $index; ?>][areafix_name]" value="<?php echo esc_attr((string) ($node['areafix_name'] ?? 'AreaFix')); ?>" /></label>
-                                <label><?php echo esc_html__('AreaFix password', 'cm-fido'); ?><br /><input type="password" class="regular-text" maxlength="72" name="nodes[<?php echo (int) $index; ?>][areafix_password]" value="" autocomplete="new-password" placeholder="<?php echo $has_areafix_password ? esc_attr__('Saved; leave blank to keep', 'cm-fido') : esc_attr__('Not set', 'cm-fido'); ?>" /></label>
-                                <label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][clear_areafix_password]" value="1" /> <?php echo esc_html__('Clear', 'cm-fido'); ?></label>
-                                <p><label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][auto_add_echo_areas]" value="1" <?php checked(!empty($node['auto_add_echo_areas'])); ?> /> <?php echo esc_html__('Auto-add echomail areas', 'cm-fido'); ?></label></p>
-                                <p class="description"><?php echo esc_html__('Create missing areas from verified echomail and use this peer as their uplink.', 'cm-fido'); ?></p>
+                                <label><?php echo esc_html__('Netmail recipient', 'anything-goes-bbs'); ?><br /><input type="text" class="regular-text" maxlength="36" name="nodes[<?php echo (int) $index; ?>][areafix_name]" value="<?php echo esc_attr((string) ($node['areafix_name'] ?? 'AreaFix')); ?>" /></label>
+                                <label><?php echo esc_html__('AreaFix password', 'anything-goes-bbs'); ?><br /><input type="password" class="regular-text" maxlength="72" name="nodes[<?php echo (int) $index; ?>][areafix_password]" value="" autocomplete="new-password" placeholder="<?php echo $has_areafix_password ? esc_attr__('Saved; leave blank to keep', 'anything-goes-bbs') : esc_attr__('Not set', 'anything-goes-bbs'); ?>" /></label>
+                                <label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][clear_areafix_password]" value="1" /> <?php echo esc_html__('Clear', 'anything-goes-bbs'); ?></label>
+                                <p><label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][auto_add_echo_areas]" value="1" <?php checked(!empty($node['auto_add_echo_areas'])); ?> /> <?php echo esc_html__('Auto-add echomail areas', 'anything-goes-bbs'); ?></label></p>
+                                <p class="description"><?php echo esc_html__('Create missing areas from verified echomail and use this peer as their uplink.', 'anything-goes-bbs'); ?></p>
                             </td>
-                            <td><?php if ($is_saved) : ?><label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][remove]" value="1" /> <?php echo esc_html__('Remove node', 'cm-fido'); ?></label><?php endif; ?></td>
+                            <td><?php if ($is_saved) : ?><label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][remove]" value="1" /> <?php echo esc_html__('Remove node', 'anything-goes-bbs'); ?></label><?php endif; ?></td>
                         </tr>
                     <?php endfor; ?>
                 </tbody>
             </table>
-        <p class="description" style="max-width: 1200px"><?php echo esc_html__('Use the exact BinkP session secret configured by the peer. Packet passwords are limited to eight letters or digits and are stored in uppercase. An empty endpoint uses the current nodelist INA/IBN values; enter a host and port for private or unlisted nodes. Blank rows are ignored; three new rows are shown each time.', 'cm-fido'); ?></p>
-            <?php submit_button(__('Save node credentials', 'cm-fido')); ?>
+        <p class="description" style="max-width: 1200px"><?php echo esc_html__('Use the exact BinkP session secret configured by the peer. Packet passwords are limited to eight letters or digits and are stored in uppercase. An empty endpoint uses the current nodelist INA/IBN values; enter a host and port for private or unlisted nodes. Blank rows are ignored; three new rows are shown each time.', 'anything-goes-bbs'); ?></p>
+            <?php submit_button(__('Save node credentials', 'anything-goes-bbs')); ?>
         </form>
         <?php
     }
@@ -1156,14 +1156,14 @@ final class CM_FIDO_Settings
     public static function save_user_mappings(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to manage Fido For WordPress user mappings.', 'cm-fido'));
+            wp_die(esc_html__('You do not have permission to manage Anything Goes BBS user mappings.', 'anything-goes-bbs'));
         }
         check_admin_referer('cm_fido_save_user_mappings');
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The handler validates each field before use.
         $submitted = isset($_POST['mappings']) && is_array($_POST['mappings']) ? wp_unslash($_POST['mappings']) : [];
         $messages = [];
         if (count($submitted) > 250) {
-            $messages[] = __('A maximum of 250 FTN recipient mappings can be saved at once.', 'cm-fido');
+            $messages[] = __('A maximum of 250 FTN recipient mappings can be saved at once.', 'anything-goes-bbs');
         }
 
         $clean = [];
@@ -1180,23 +1180,23 @@ final class CM_FIDO_Settings
                 continue;
             }
             if ($ftn_name === '' || strlen($ftn_name) > 36 || preg_match('/[\x00-\x1F\x7F]/', $ftn_name)) {
-                $messages[] = __('Each FTN recipient name must be 1–36 bytes and cannot contain control characters.', 'cm-fido');
+                $messages[] = __('Each FTN recipient name must be 1–36 bytes and cannot contain control characters.', 'anything-goes-bbs');
                 continue;
             }
             $user = get_userdata($user_id);
             if (!$user) {
                 /* translators: FTN recipient name. */
-                $messages[] = sprintf(__('No WordPress user was selected for FTN recipient %s.', 'cm-fido'), $ftn_name);
+                $messages[] = sprintf(__('No WordPress user was selected for FTN recipient %s.', 'anything-goes-bbs'), $ftn_name);
                 continue;
             }
             if (strcasecmp($ftn_name, 'Sysop') === 0 && !user_can($user, 'manage_options')) {
-                $messages[] = __('The reserved FTN name Sysop can only be mapped to a WordPress administrator.', 'cm-fido');
+                $messages[] = __('The reserved FTN name Sysop can only be mapped to a WordPress administrator.', 'anything-goes-bbs');
                 continue;
             }
             $key = self::normalize_mapping_name($ftn_name);
             if (isset($seen[$key])) {
                 /* translators: FTN recipient name. */
-                $messages[] = sprintf(__('FTN recipient name %s appears more than once; each name can map to only one WordPress user.', 'cm-fido'), $ftn_name);
+                $messages[] = sprintf(__('FTN recipient name %s appears more than once; each name can map to only one WordPress user.', 'anything-goes-bbs'), $ftn_name);
                 continue;
             }
             $seen[$key] = true;
@@ -1207,7 +1207,7 @@ final class CM_FIDO_Settings
             self::set_mapping_notice('error', $messages);
         } else {
             update_option(self::MAPPINGS_OPTION_NAME, $clean, false);
-            self::set_mapping_notice('success', [__('FTN recipient mappings saved.', 'cm-fido')]);
+            self::set_mapping_notice('success', [__('FTN recipient mappings saved.', 'anything-goes-bbs')]);
         }
         wp_safe_redirect(self::card_url('recipient-mappings'));
         exit;
@@ -1246,36 +1246,36 @@ final class CM_FIDO_Settings
         }
         $row_count = max(4, count($mappings) + 2);
         ?>
-        <p><?php echo esc_html__('Map the name in an incoming FTN To field to one WordPress account. Explicit mappings take precedence over username or unique display-name matching. Add Sysop here to deliver Sysop mail to the administrator account you choose; Sysop may only be mapped to an administrator. Without that mapping, Sysop mail remains visible to administrators only.', 'cm-fido'); ?></p>
+        <p><?php echo esc_html__('Map the name in an incoming FTN To field to one WordPress account. Explicit mappings take precedence over username or unique display-name matching. Add Sysop here to deliver Sysop mail to the administrator account you choose; Sysop may only be mapped to an administrator. Without that mapping, Sysop mail remains visible to administrators only.', 'anything-goes-bbs'); ?></p>
         <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
             <input type="hidden" name="action" value="cm_fido_save_user_mappings" />
             <?php wp_nonce_field('cm_fido_save_user_mappings'); ?>
             <table class="widefat striped" style="max-width: 1000px">
                 <thead><tr>
-                    <th scope="col"><?php echo esc_html__('FTN recipient name (To)', 'cm-fido'); ?></th>
-                    <th scope="col"><?php echo esc_html__('WordPress user', 'cm-fido'); ?></th>
-                    <th scope="col"><?php echo esc_html__('Remove', 'cm-fido'); ?></th>
+                    <th scope="col"><?php echo esc_html__('FTN recipient name (To)', 'anything-goes-bbs'); ?></th>
+                    <th scope="col"><?php echo esc_html__('WordPress user', 'anything-goes-bbs'); ?></th>
+                    <th scope="col"><?php echo esc_html__('Remove', 'anything-goes-bbs'); ?></th>
                 </tr></thead>
                 <tbody>
                     <?php for ($index = 0; $index < $row_count; $index++) : ?>
                         <?php $mapping = $mappings[$index] ?? []; $selected_user = (int) ($mapping['user_id'] ?? 0); $ftn_name = (string) ($mapping['ftn_name'] ?? ''); ?>
                         <tr>
-                            <td><input type="text" class="regular-text" maxlength="36" name="mappings[<?php echo (int) $index; ?>][ftn_name]" value="<?php echo esc_attr($ftn_name); ?>" placeholder="<?php echo esc_attr__('For example: Sysop', 'cm-fido'); ?>" /></td>
+                            <td><input type="text" class="regular-text" maxlength="36" name="mappings[<?php echo (int) $index; ?>][ftn_name]" value="<?php echo esc_attr($ftn_name); ?>" placeholder="<?php echo esc_attr__('For example: Sysop', 'anything-goes-bbs'); ?>" /></td>
                             <td>
                                 <select name="mappings[<?php echo (int) $index; ?>][user_id]">
-                                    <option value="0"><?php echo esc_html__('— Select a WordPress user —', 'cm-fido'); ?></option>
+                                    <option value="0"><?php echo esc_html__('— Select a WordPress user —', 'anything-goes-bbs'); ?></option>
                                     <?php foreach ($users as $user) : ?>
                                         <option value="<?php echo (int) $user->ID; ?>" <?php selected($selected_user, (int) $user->ID); ?>><?php echo esc_html($user->display_name . ' (' . $user->user_login . ')'); ?></option>
                                     <?php endforeach; ?>
                                 </select>
                             </td>
-                            <td><?php if ($ftn_name !== '') : ?><label><input type="checkbox" name="mappings[<?php echo (int) $index; ?>][remove]" value="1" /> <?php echo esc_html__('Remove mapping', 'cm-fido'); ?></label><?php endif; ?></td>
+                            <td><?php if ($ftn_name !== '') : ?><label><input type="checkbox" name="mappings[<?php echo (int) $index; ?>][remove]" value="1" /> <?php echo esc_html__('Remove mapping', 'anything-goes-bbs'); ?></label><?php endif; ?></td>
                         </tr>
                     <?php endfor; ?>
                 </tbody>
             </table>
-            <p class="description" style="max-width: 1000px"><?php echo esc_html__('Names are matched without regard to case and with surrounding/repeated spaces normalized. Each FTN name maps to one WordPress account. Unmapped names retain the existing username/unique display-name matching behavior; unresolved or ambiguous messages stay administrator-only.', 'cm-fido'); ?></p>
-            <?php submit_button(__('Save recipient mappings', 'cm-fido')); ?>
+            <p class="description" style="max-width: 1000px"><?php echo esc_html__('Names are matched without regard to case and with surrounding/repeated spaces normalized. Each FTN name maps to one WordPress account. Unmapped names retain the existing username/unique display-name matching behavior; unresolved or ambiguous messages stay administrator-only.', 'anything-goes-bbs'); ?></p>
+            <?php submit_button(__('Save recipient mappings', 'anything-goes-bbs')); ?>
         </form>
         <?php
     }
@@ -1284,12 +1284,12 @@ final class CM_FIDO_Settings
     private static function render_node_directory_details(string $address): void
     {
         if ($address === '') {
-            echo '<p class="description">' . esc_html__('Directory lookup is optional. You may enter and save any valid FTN address, including test addresses not in the nodelist.', 'cm-fido') . '</p>';
+            echo '<p class="description">' . esc_html__('Directory lookup is optional. You may enter and save any valid FTN address, including test addresses not in the nodelist.', 'anything-goes-bbs') . '</p>';
             return;
         }
         $entry = CM_FIDO_Nodelist::find_by_address($address);
         if ($entry === null) {
-            echo '<p class="description">' . esc_html__('This address is not in the current nodelist. It can still be used for a manually configured or test peer.', 'cm-fido') . '</p>';
+            echo '<p class="description">' . esc_html__('This address is not in the current nodelist. It can still be used for a manually configured or test peer.', 'anything-goes-bbs') . '</p>';
             return;
         }
         $endpoint = CM_FIDO_Nodelist::connection_details($entry);
@@ -1298,7 +1298,7 @@ final class CM_FIDO_Settings
             (string) ($entry['location'] ?? ''),
             !empty($entry['sysop']) ? sprintf(
                 /* translators: %s is the listed sysop name. */
-                __('Sysop: %s', 'cm-fido'),
+                __('Sysop: %s', 'anything-goes-bbs'),
                 (string) $entry['sysop']
             ) : '',
         ]);
@@ -1306,19 +1306,19 @@ final class CM_FIDO_Settings
         if (!empty($endpoint['binkp']) && $endpoint['host'] !== '') {
             echo '<br />' . esc_html(sprintf(
                 /* translators: 1: host name, 2: TCP port number. */
-                __('BinkP endpoint: %1$s:%2$d', 'cm-fido'),
+                __('BinkP endpoint: %1$s:%2$d', 'anything-goes-bbs'),
                 $endpoint['host'],
                 $endpoint['port']
             ));
         } elseif (!empty($endpoint['binkp'])) {
-            echo '<br />' . esc_html__('BinkP is listed, but this entry does not advertise an INA hostname.', 'cm-fido');
+            echo '<br />' . esc_html__('BinkP is listed, but this entry does not advertise an INA hostname.', 'anything-goes-bbs');
         } else {
-            echo '<br />' . esc_html__('No BinkP endpoint is advertised in this nodelist entry.', 'cm-fido');
+            echo '<br />' . esc_html__('No BinkP endpoint is advertised in this nodelist entry.', 'anything-goes-bbs');
         }
         if (!empty($entry['status'])) {
             echo '<br />' . esc_html(sprintf(
                 /* translators: %s is the nodelist node status. */
-                __('Nodelist status: %s', 'cm-fido'),
+                __('Nodelist status: %s', 'anything-goes-bbs'),
                 (string) $entry['status']
             ));
         }
@@ -1359,14 +1359,14 @@ final class CM_FIDO_Settings
         echo '<table class="form-table" role="presentation">';
         do_settings_fields(self::PAGE_SLUG, $section);
         echo '</table>';
-        submit_button(__('Save this section', 'cm-fido'), 'primary', 'save-' . $card);
+        submit_button(__('Save this section', 'anything-goes-bbs'), 'primary', 'save-' . $card);
         echo '</form></div></details>';
     }
 
     public static function render_page(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to manage Fido For WordPress settings.', 'cm-fido'));
+            wp_die(esc_html__('You do not have permission to manage Anything Goes BBS settings.', 'anything-goes-bbs'));
         }
         $settings = array_merge(self::defaults(), (array) get_option(self::OPTION_NAME, []));
         $location = implode(', ', array_filter([
@@ -1384,10 +1384,10 @@ final class CM_FIDO_Settings
             $settings['location_city'] !== '' && $settings['location_state'] !== '' && $settings['location_country'] !== '';
         ?>
         <div class="wrap cm-fido-settings">
-            <h1><?php echo esc_html__('Fido For WordPress', 'cm-fido'); ?></h1>
-            <p><?php echo esc_html__('Initial system identity settings for the FidoNet mail integration.', 'cm-fido'); ?></p>
+            <h1><?php echo esc_html__('Anything Goes BBS', 'anything-goes-bbs'); ?></h1>
+            <p><?php echo esc_html__('Initial system identity settings for the FidoNet mail integration.', 'anything-goes-bbs'); ?></p>
             <div class="notice <?php echo $ready ? 'notice-success' : 'notice-info'; ?> inline">
-                <p><strong><?php echo $ready ? esc_html__('System identity is ready for protocol work.', 'cm-fido') : esc_html__('Complete the required identity fields before using this system for FTN traffic.', 'cm-fido'); ?></strong></p>
+                <p><strong><?php echo $ready ? esc_html__('System identity is ready for protocol work.', 'anything-goes-bbs') : esc_html__('Complete the required identity fields before using this system for FTN traffic.', 'anything-goes-bbs'); ?></strong></p>
             </div>
             <?php
             self::render_setting_card('identity', 'cm_fido_identity', $active_card);
@@ -1397,31 +1397,31 @@ final class CM_FIDO_Settings
             self::render_setting_card('packet-mail', 'cm_fido_packet_mail', $active_card);
             self::render_setting_card('ip-gateway', 'cm_fido_ip_gateway', $active_card);
             foreach ([
-                'recipient-mappings' => [__('FTN recipient to WordPress user mappings', 'cm-fido'), [self::class, 'render_user_mappings']],
-                'node-credentials' => [__('Remote-node credentials', 'cm-fido'), [self::class, 'render_nodes_editor']],
-                'outbound-routes' => [__('Outbound netmail routes', 'cm-fido'), [self::class, 'render_routes_editor']],
-                'nodelist' => [__('FidoNet nodelist', 'cm-fido'), [CM_FIDO_Nodelist::class, 'render_admin_panel']],
-                'nodelist-poll' => [__('Poll a nodelist node', 'cm-fido'), [self::class, 'render_nodelist_poll_panel']],
+                'recipient-mappings' => [__('FTN recipient to WordPress user mappings', 'anything-goes-bbs'), [self::class, 'render_user_mappings']],
+                'node-credentials' => [__('Remote-node credentials', 'anything-goes-bbs'), [self::class, 'render_nodes_editor']],
+                'outbound-routes' => [__('Outbound netmail routes', 'anything-goes-bbs'), [self::class, 'render_routes_editor']],
+                'nodelist' => [__('FidoNet nodelist', 'anything-goes-bbs'), [CM_FIDO_Nodelist::class, 'render_admin_panel']],
+                'nodelist-poll' => [__('Poll a nodelist node', 'anything-goes-bbs'), [self::class, 'render_nodelist_poll_panel']],
             ] as $card => [$label, $render]) {
                 self::open_card($card, $label, $active_card);
                 $render();
                 echo '</div></details>';
             }
-            self::open_card('protocol-values', __('Generated protocol values', 'cm-fido'), $active_card);
+            self::open_card('protocol-values', __('Generated protocol values', 'anything-goes-bbs'), $active_card);
             ?>
             <table class="widefat striped" style="max-width: 900px">
                 <tbody>
-                    <tr><th scope="row"><?php echo esc_html__('LOC', 'cm-fido'); ?></th><td><?php echo esc_html($location !== '' ? $location : __('Not configured', 'cm-fido')); ?></td></tr>
-                    <tr><th scope="row"><?php echo esc_html__('M_ADR', 'cm-fido'); ?></th><td><?php echo esc_html($aka_list ? implode(', ', $aka_list) : __('Not configured', 'cm-fido')); ?></td></tr>
-                    <tr><th scope="row"><?php echo esc_html__('PHN', 'cm-fido'); ?></th><td><?php echo esc_html($settings['binkp_phn'] !== '' ? $settings['binkp_phn'] : __('Not published', 'cm-fido')); ?></td></tr>
-                    <tr><th scope="row"><?php echo esc_html__('VER', 'cm-fido'); ?></th><td><?php echo esc_html('Fido For WordPress/' . CM_FIDO_VERSION . ' binkp/1.0'); ?></td></tr>
-                    <tr><th scope="row"><?php echo esc_html__('TIME zone', 'cm-fido'); ?></th><td><?php echo esc_html(wp_timezone_string() ?: 'UTC'); ?> <span class="description"><?php echo esc_html__('Uses the WordPress site timezone.', 'cm-fido'); ?></span></td></tr>
-                    <tr><th scope="row"><?php echo esc_html__('Packet format', 'cm-fido'); ?></th><td><?php echo esc_html__('Outbound private netmail is generated as an FTN Type-2+ packet.', 'cm-fido'); ?></td></tr>
-                    <tr><th scope="row"><?php echo esc_html__('Echomail origin', 'cm-fido'); ?></th><td><?php echo esc_html(($settings['bbs_name'] ?: __('BBS name', 'cm-fido')) . ' (' . ($settings['primary_aka'] ?: __('primary AKA', 'cm-fido')) . ')'); ?></td></tr>
-                    <tr><th scope="row"><?php echo esc_html__('Peer passwords', 'cm-fido'); ?></th><td><?php echo esc_html__('Stored per remote node in the credential table above; no global password is used.', 'cm-fido'); ?></td></tr>
+                    <tr><th scope="row"><?php echo esc_html__('LOC', 'anything-goes-bbs'); ?></th><td><?php echo esc_html($location !== '' ? $location : __('Not configured', 'anything-goes-bbs')); ?></td></tr>
+                    <tr><th scope="row"><?php echo esc_html__('M_ADR', 'anything-goes-bbs'); ?></th><td><?php echo esc_html($aka_list ? implode(', ', $aka_list) : __('Not configured', 'anything-goes-bbs')); ?></td></tr>
+                    <tr><th scope="row"><?php echo esc_html__('PHN', 'anything-goes-bbs'); ?></th><td><?php echo esc_html($settings['binkp_phn'] !== '' ? $settings['binkp_phn'] : __('Not published', 'anything-goes-bbs')); ?></td></tr>
+                    <tr><th scope="row"><?php echo esc_html__('VER', 'anything-goes-bbs'); ?></th><td><?php echo esc_html('Anything Goes BBS/' . CM_FIDO_VERSION . ' binkp/1.0'); ?></td></tr>
+                    <tr><th scope="row"><?php echo esc_html__('TIME zone', 'anything-goes-bbs'); ?></th><td><?php echo esc_html(wp_timezone_string() ?: 'UTC'); ?> <span class="description"><?php echo esc_html__('Uses the WordPress site timezone.', 'anything-goes-bbs'); ?></span></td></tr>
+                    <tr><th scope="row"><?php echo esc_html__('Packet format', 'anything-goes-bbs'); ?></th><td><?php echo esc_html__('Outbound private netmail is generated as an FTN Type-2+ packet.', 'anything-goes-bbs'); ?></td></tr>
+                    <tr><th scope="row"><?php echo esc_html__('Echomail origin', 'anything-goes-bbs'); ?></th><td><?php echo esc_html(($settings['bbs_name'] ?: __('BBS name', 'anything-goes-bbs')) . ' (' . ($settings['primary_aka'] ?: __('primary AKA', 'anything-goes-bbs')) . ')'); ?></td></tr>
+                    <tr><th scope="row"><?php echo esc_html__('Peer passwords', 'anything-goes-bbs'); ?></th><td><?php echo esc_html__('Stored per remote node in the credential table above; no global password is used.', 'anything-goes-bbs'); ?></td></tr>
                 </tbody>
             </table>
-            <p class="description" style="max-width: 900px"><?php echo esc_html__('BinkP SYS, ZYZ, LOC, NDL, TIME, VER, and ADR values come from these settings. Outbound routes map final recipients to enabled BinkP peers; connection and packet passwords remain per peer. Echo area tags, SEEN-BY, and PATH remain area- and message-specific.', 'cm-fido'); ?></p>
+            <p class="description" style="max-width: 900px"><?php echo esc_html__('BinkP SYS, ZYZ, LOC, NDL, TIME, VER, and ADR values come from these settings. Outbound routes map final recipients to enabled BinkP peers; connection and packet passwords remain per peer. Echo area tags, SEEN-BY, and PATH remain area- and message-specific.', 'anything-goes-bbs'); ?></p>
             </div></details>
         </div>
         <?php
@@ -1450,15 +1450,15 @@ final class CM_FIDO_Settings
         }
         ?>
         <section class="cm-fido-nodelist-poll">
-            <p><?php echo esc_html__('Connect to an exact active node using its current nodelist IBN and INA values. The session announces the primary AKA and every additional local AKA, receives and validates offered packets, and sends the node any matching queued netmail. The connection uses IPv4.', 'cm-fido'); ?></p>
+            <p><?php echo esc_html__('Connect to an exact active node using its current nodelist IBN and INA values. The session announces the primary AKA and every additional local AKA, receives and validates offered packets, and sends the node any matching queued netmail. The connection uses IPv4.', 'anything-goes-bbs'); ?></p>
             <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
                 <input type="hidden" name="action" value="cm_fido_poll_node" />
                 <?php wp_nonce_field('cm_fido_poll_node'); ?>
-                <label for="cm-fido-poll-address"><?php echo esc_html__('FTN node address', 'cm-fido'); ?></label>
+                <label for="cm-fido-poll-address"><?php echo esc_html__('FTN node address', 'anything-goes-bbs'); ?></label>
                 <input id="cm-fido-poll-address" name="node_address" type="text" class="regular-text" maxlength="128" placeholder="1:104/115" required />
-                <?php submit_button(__('Poll node now', 'cm-fido'), 'secondary', 'submit', false); ?>
+                <?php submit_button(__('Poll node now', 'anything-goes-bbs'), 'secondary', 'submit', false); ?>
             </form>
-            <p class="description"><?php echo esc_html__('The node must exist as an active exact node in the current nodelist and advertise both IBN and INA. Saved peer credentials are used when present; otherwise the poll uses an unauthenticated BinkP session. For unauthenticated inbound sessions, only queued mail addressed exactly to an AKA announced by the peer is offered.', 'cm-fido'); ?></p>
+            <p class="description"><?php echo esc_html__('The node must exist as an active exact node in the current nodelist and advertise both IBN and INA. Saved peer credentials are used when present; otherwise the poll uses an unauthenticated BinkP session. For unauthenticated inbound sessions, only queued mail addressed exactly to an AKA announced by the peer is offered.', 'anything-goes-bbs'); ?></p>
         </section>
         <?php
     }
@@ -1466,7 +1466,7 @@ final class CM_FIDO_Settings
     /** Poll one exact nodelist node and report the receive/send result to the administrator. */
     public static function poll_cron_schedule(array $schedules): array
     {
-        $schedules['cm_fido_minutely'] = ['interval' => MINUTE_IN_SECONDS, 'display' => __('Every minute (Fido)', 'cm-fido')];
+        $schedules['cm_fido_minutely'] = ['interval' => MINUTE_IN_SECONDS, 'display' => __('Every minute (Fido)', 'anything-goes-bbs')];
         return $schedules;
     }
 
@@ -1533,7 +1533,7 @@ final class CM_FIDO_Settings
     public static function poll_nodelist_node(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to poll BinkP nodes.', 'cm-fido'));
+            wp_die(esc_html__('You do not have permission to poll BinkP nodes.', 'anything-goes-bbs'));
         }
         check_admin_referer('cm_fido_poll_node');
         if (function_exists('set_time_limit')) {
@@ -1550,11 +1550,11 @@ final class CM_FIDO_Settings
             $received = is_array($result['received_files'] ?? null) ? $result['received_files'] : [];
             $sent = is_array($result['sent_files'] ?? null) ? $result['sent_files'] : [];
             if ($received === []) {
-                $message = __('Poll completed; nothing was waiting for pickup.', 'cm-fido');
+                $message = __('Poll completed; nothing was waiting for pickup.', 'anything-goes-bbs');
             } else {
                 $message = sprintf(
                     /* translators: %d is the number of received BinkP packet files. */
-                    __('Poll completed; received %d packet file(s).', 'cm-fido'),
+                    __('Poll completed; received %d packet file(s).', 'anything-goes-bbs'),
                     count($received)
                 );
             }
@@ -1576,7 +1576,7 @@ final class CM_FIDO_Settings
             if ($sent_count > 0) {
                 $message .= ' ' . sprintf(
                     /* translators: %d is the number of outbound packets acknowledged by the peer. */
-                    __('Sent %d queued packet(s) to the node.', 'cm-fido'),
+                    __('Sent %d queued packet(s) to the node.', 'anything-goes-bbs'),
                     $sent_count
                 );
             }
@@ -1589,7 +1589,7 @@ final class CM_FIDO_Settings
             set_transient('cm_fido_poll_notice_' . (int) get_current_user_id(), [
                 'success' => false,
                 /* translators: BinkP poll error message. */
-                'message' => sprintf(__('BinkP poll failed: %s', 'cm-fido'), sanitize_text_field($error->getMessage())),
+                'message' => sprintf(__('BinkP poll failed: %s', 'anything-goes-bbs'), sanitize_text_field($error->getMessage())),
                 'details' => [],
             ], MINUTE_IN_SECONDS);
         }

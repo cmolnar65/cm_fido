@@ -6,7 +6,7 @@ usage() {
 Usage: sudo bash scripts/fido-worker-setup.sh [--wp-root PATH] [--plugin-dir PATH]
                                              [--server-name HOST] [--aprs-is] [--isp] [--install-only]
 
-Defaults: /var/www/cmolnar.com, its wp-content/plugins/cm-fido directory, and cmolnar.com.
+Defaults: /var/www/cmolnar.com, its wp-content/plugins/anything-goes-bbs directory, and cmolnar.com.
 Save APRS settings in WordPress before passing --aprs-is.
 Mail listeners use /etc/cm-fido/mail.env. Pass --isp to start the ISP timer for the WordPress ISP Mail card.
 EOF
@@ -45,7 +45,7 @@ if ((EUID != 0)); then
     exit 1
 fi
 wp_root=${wp_root%/}
-plugin_dir=${plugin_dir:-"$wp_root/wp-content/plugins/cm-fido"}
+plugin_dir=${plugin_dir:-"$wp_root/wp-content/plugins/anything-goes-bbs"}
 plugin_dir=${plugin_dir%/}
 if [[ ! "$wp_root" =~ ^/[A-Za-z0-9_./-]+$ || ! "$plugin_dir" =~ ^/[A-Za-z0-9_./-]+$ ||
       ! "$server_name" =~ ^[A-Za-z0-9.-]+$ || ! -f "$wp_root/wp-load.php" ]]; then

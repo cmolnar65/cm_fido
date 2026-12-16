@@ -40,14 +40,14 @@ final class CM_FIDO_QWK_Web
         if ($post) {
             if (!wp_verify_nonce(self::value($_POST, '_offline_nonce'), $action)) {
                 status_header(403);
-                $notice = __('This offline mail form expired. Reload the page and try again.', 'cm-fido');
+                $notice = __('This offline mail form expired. Reload the page and try again.', 'anything-goes-bbs');
             } elseif (($operation = self::value($_POST, 'offline_operation')) === 'redeem') {
                 $session = CM_FIDO_QWK_State::redeem_ticket(strtoupper(trim(self::value($_POST, 'terminal_code'))));
                 if ($session !== null && setcookie(self::COOKIE, $session, self::cookie_options(time() + 1800))) {
                     wp_safe_redirect(self::url(), 303);
                     exit;
                 }
-                $notice = __('The terminal code is invalid, expired, or already used.', 'cm-fido');
+                $notice = __('The terminal code is invalid, expired, or already used.', 'anything-goes-bbs');
             } elseif ($caller) {
                 $userId = $caller['user_id'];
                 $packetId = $caller['packet_id'];
@@ -82,13 +82,13 @@ final class CM_FIDO_QWK_Web
                         break;
                     case 'ack':
                         $notice = CM_FIDO_QWK_State::acknowledge_packet($userId, $packetId, self::value($_POST, 'packet_token'))
-                            ? __('Download confirmed. The next packet will scan for new messages.', 'cm-fido')
-                            : __('That packet is no longer available to confirm.', 'cm-fido');
+                            ? __('Download confirmed. The next packet will scan for new messages.', 'anything-goes-bbs')
+                            : __('That packet is no longer available to confirm.', 'anything-goes-bbs');
                         break;
                     case 'upload':
                         if (!$caller['verified']) {
                             status_header(403);
-                            $notice = __('Verify your BBS account before uploading replies.', 'cm-fido');
+                            $notice = __('Verify your BBS account before uploading replies.', 'anything-goes-bbs');
                             break;
                         }
                         $results = self::upload($userId, $packetId);
@@ -102,7 +102,7 @@ final class CM_FIDO_QWK_Web
         }
 
         CM_FIDO_Page_Layout::header();
-        echo '<main class="cm-fido-bbs-home"><div class="cm-fido-bbs-home-inner"><h1>' . esc_html__('Offline mail', 'cm-fido') . '</h1>';
+        echo '<main class="cm-fido-bbs-home"><div class="cm-fido-bbs-home-inner"><h1>' . esc_html__('Offline mail', 'anything-goes-bbs') . '</h1>';
         self::return_to_bbs();
         if ($notice !== '') {
             echo '<p role="status">' . esc_html($notice) . '</p>';
@@ -110,12 +110,12 @@ final class CM_FIDO_QWK_Web
         if ($caller) {
             self::render_mail($caller, $ticket !== null, $action, $results);
         } else {
-            echo '<p><a href="' . esc_url(wp_login_url(self::url())) . '">' . esc_html__('Log in with WordPress', 'cm-fido') . '</a></p>';
+            echo '<p><a href="' . esc_url(wp_login_url(self::url())) . '">' . esc_html__('Log in with WordPress', 'anything-goes-bbs') . '</a></p>';
         }
         if (!$ticket) {
             self::form('redeem', $action);
-            echo '<label>' . esc_html__('Terminal transfer code', 'cm-fido') . ' <input name="terminal_code" type="password" maxlength="32" required autocomplete="off"></label> ';
-            self::button(__('Open terminal transfer', 'cm-fido'));
+            echo '<label>' . esc_html__('Terminal transfer code', 'anything-goes-bbs') . ' <input name="terminal_code" type="password" maxlength="32" required autocomplete="off"></label> ';
+            self::button(__('Open terminal transfer', 'anything-goes-bbs'));
         }
         self::return_to_bbs();
         echo '</div></main>';
@@ -126,7 +126,7 @@ final class CM_FIDO_QWK_Web
     private static function return_to_bbs(): void
     {
         echo '<p><a class="cm-fido-mail-button" href="' . esc_url(CM_FIDO_BBS_URL::url()) . '">'
-            . esc_html__('Return to BBS', 'cm-fido') . '</a></p>';
+            . esc_html__('Return to BBS', 'anything-goes-bbs') . '</a></p>';
     }
 
     private static function upload(int $userId, int $packetId)
@@ -134,11 +134,11 @@ final class CM_FIDO_QWK_Web
         $file = $_FILES['rep_file'] ?? null; // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The dispatcher verifies the nonce. Validate PHP upload metadata and the original temporary path below.
         if (!is_array($file) || ($file['error'] ?? null) !== UPLOAD_ERR_OK || !is_string($file['tmp_name'] ?? null)
             || !is_uploaded_file($file['tmp_name']) || ($file['size'] ?? 0) > CM_FIDO_QWK_Codec::MAX_BYTES) {
-            return new WP_Error('rep_upload', __('Choose a REP archive no larger than 4 MiB.', 'cm-fido'));
+            return new WP_Error('rep_upload', __('Choose a REP archive no larger than 4 MiB.', 'anything-goes-bbs'));
         }
         $archive = file_get_contents($file['tmp_name'], false, null, 0, CM_FIDO_QWK_Codec::MAX_BYTES + 1);
         return is_string($archive) ? CM_FIDO_QWK_Mail::import($userId, $packetId, $archive)
-            : new WP_Error('rep_read', __('Could not read the uploaded REP archive.', 'cm-fido'));
+            : new WP_Error('rep_read', __('Could not read the uploaded REP archive.', 'anything-goes-bbs'));
     }
 
     private static function render_mail(array $caller, bool $ticket, string $action, array $results): void
@@ -149,31 +149,31 @@ final class CM_FIDO_QWK_Web
         }
         if ($ticket) {
             self::form('end', $action);
-            self::button(__('End terminal transfer session', 'cm-fido'));
+            self::button(__('End terminal transfer session', 'anything-goes-bbs'));
         }
-        echo '<h2>' . esc_html__('Download QWK', 'cm-fido') . '</h2>';
+        echo '<h2>' . esc_html__('Download QWK', 'anything-goes-bbs') . '</h2>';
         $packet = CM_FIDO_QWK_State::retained_packet($caller['user_id'], $caller['packet_id']);
         if (!$packet || $packet['acknowledged']) {
             self::form('prepare', $action);
-            self::button(__('Prepare QWK', 'cm-fido'));
+            self::button(__('Prepare QWK', 'anything-goes-bbs'));
         }
         if ($packet) {
             self::form('download', $action);
-            self::button($packet['acknowledged'] ? __('Download the retained packet again', 'cm-fido') : __('Download QWK', 'cm-fido'));
+            self::button($packet['acknowledged'] ? __('Download the retained packet again', 'anything-goes-bbs') : __('Download QWK', 'anything-goes-bbs'));
             if (!$packet['acknowledged']) {
-                echo '<p>' . esc_html__('After saving or opening the QWK file, confirm the download to advance your offline scan.', 'cm-fido') . '</p>';
+                echo '<p>' . esc_html__('After saving or opening the QWK file, confirm the download to advance your offline scan.', 'anything-goes-bbs') . '</p>';
                 self::form('ack', $action);
                 echo '<input type="hidden" name="packet_token" value="' . esc_attr($packet['token']) . '">';
-                self::button(__('Confirm saved download', 'cm-fido'));
+                self::button(__('Confirm saved download', 'anything-goes-bbs'));
             }
         }
-        echo '<h2>' . esc_html__('Upload REP', 'cm-fido') . '</h2>';
+        echo '<h2>' . esc_html__('Upload REP', 'anything-goes-bbs') . '</h2>';
         if ($caller['verified']) {
             self::form('upload', $action, true);
-            echo '<label>' . esc_html__('REP file', 'cm-fido') . ' <input type="file" name="rep_file" accept=".rep,.zip" required></label> ';
-            self::button(__('Import replies', 'cm-fido'));
+            echo '<label>' . esc_html__('REP file', 'anything-goes-bbs') . ' <input type="file" name="rep_file" accept=".rep,.zip" required></label> ';
+            self::button(__('Import replies', 'anything-goes-bbs'));
         } else {
-            echo '<p>' . esc_html__('Verify your BBS account before uploading replies.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('Verify your BBS account before uploading replies.', 'anything-goes-bbs') . '</p>';
         }
         self::render_results($results);
     }
@@ -184,18 +184,18 @@ final class CM_FIDO_QWK_Web
             return;
         }
         $labels = [
-            'posted' => __('Posted', 'cm-fido'), 'pending' => __('Awaiting moderation', 'cm-fido'),
-            'duplicate' => __('Duplicate', 'cm-fido'), 'already_imported' => __('Already imported', 'cm-fido'),
-            'rejected' => __('Rejected', 'cm-fido'), 'unconfirmed' => __('Unconfirmed', 'cm-fido'),
+            'posted' => __('Posted', 'anything-goes-bbs'), 'pending' => __('Awaiting moderation', 'anything-goes-bbs'),
+            'duplicate' => __('Duplicate', 'anything-goes-bbs'), 'already_imported' => __('Already imported', 'anything-goes-bbs'),
+            'rejected' => __('Rejected', 'anything-goes-bbs'), 'unconfirmed' => __('Unconfirmed', 'anything-goes-bbs'),
         ];
-        echo '<h3>' . esc_html__('Reply results', 'cm-fido') . '</h3><ol>';
+        echo '<h3>' . esc_html__('Reply results', 'anything-goes-bbs') . '</h3><ol>';
         foreach ($results as $result) {
             $label = $labels[$result['status']];
             if (isset($result['prior_status'])) {
                 $label .= ' (' . $labels[$result['prior_status']] . ')';
             }
             /* translators: 1: QWK conference number. 2: Reply import result. */
-            $summary = sprintf(__('Conference %1$d — %2$s', 'cm-fido'), $result['conference'], $label);
+            $summary = sprintf(__('Conference %1$d — %2$s', 'anything-goes-bbs'), $result['conference'], $label);
             echo '<li>' . esc_html($summary);
             if (!empty($result['detail'])) {
                 echo ' ' . esc_html($result['detail']);
@@ -227,7 +227,7 @@ final class CM_FIDO_QWK_Web
         }
         $network = self::value($_POST, 'network'); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Select the nonce action from the allowlisted network before handling the form.
         if (!in_array($network, ['echo', 'packet'], true)) {
-            wp_die(esc_html__('Invalid area list.', 'cm-fido'), '', ['response' => 400]);
+            wp_die(esc_html__('Invalid area list.', 'anything-goes-bbs'), '', ['response' => 400]);
         }
         check_admin_referer('cm_fido_area_preferences_' . $network);
         $downloads = self::checked_conferences($_POST['downloads'] ?? []); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The parser unslashes and strictly validates conference numbers.
@@ -249,8 +249,8 @@ final class CM_FIDO_QWK_Web
         }
         $status = self::value($_GET, 'area_preferences'); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This value only selects a fixed display notice.
         if ($status === 'saved' || $status === 'error') {
-            echo '<p role="status">' . esc_html($status === 'saved' ? __('Area preferences saved.', 'cm-fido')
-                : __('Could not save area preferences. Reload the page and try again.', 'cm-fido')) . '</p>';
+            echo '<p role="status">' . esc_html($status === 'saved' ? __('Area preferences saved.', 'anything-goes-bbs')
+                : __('Could not save area preferences. Reload the page and try again.', 'anything-goes-bbs')) . '</p>';
         }
         echo '<form class="cm-fido-area-preferences-form" method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
         wp_nonce_field('cm_fido_area_preferences_' . $network);
@@ -271,23 +271,23 @@ final class CM_FIDO_QWK_Web
     {
         [$number, $subscribed, $download, $canSubscribe] = $choice ?? [0, false, false, false];
         /* translators: %s: Message area name. */
-        $subscribeLabel = sprintf(__('Subscribe to %s', 'cm-fido'), $area);
+        $subscribeLabel = sprintf(__('Subscribe to %s', 'anything-goes-bbs'), $area);
         /* translators: %s: Message area name. */
-        $downloadLabel = sprintf(__('Download %s', 'cm-fido'), $area);
+        $downloadLabel = sprintf(__('Download %s', 'anything-goes-bbs'), $area);
         echo '<label class="cm-fido-area-choice"><input type="checkbox" name="subscriptions[]" value="' . esc_attr((string) $number)
             . '" aria-label="' . esc_attr($subscribeLabel) . '"'
             . checked($subscribed, true, false) . disabled(!$canSubscribe, true, false) . '>'
-            . '<span>' . esc_html__('Subscribe', 'cm-fido') . '</span></label>';
+            . '<span>' . esc_html__('Subscribe', 'anything-goes-bbs') . '</span></label>';
         echo '<label class="cm-fido-area-choice"><input type="checkbox" name="downloads[]" value="' . esc_attr((string) $number)
             . '" aria-label="' . esc_attr($downloadLabel) . '"'
             . checked($download, true, false) . disabled($number === 0, true, false) . '>'
-            . '<span>' . esc_html__('Download', 'cm-fido') . '</span></label>';
+            . '<span>' . esc_html__('Download', 'anything-goes-bbs') . '</span></label>';
     }
 
     public static function close_area_preferences(): void
     {
         echo '<input type="hidden" name="complete" value="1">';
-        echo '<p><button class="cm-fido-mail-button" type="submit">' . esc_html__('Save area preferences', 'cm-fido')
+        echo '<p><button class="cm-fido-mail-button" type="submit">' . esc_html__('Save area preferences', 'anything-goes-bbs')
             . '</button></p></form>';
     }
 

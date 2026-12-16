@@ -16,16 +16,16 @@ final class CM_FIDO_Packet_Heard
 
     private static function portLabels(): array
     {
-        $labels = [1 => __('AX/IP', 'cm-fido'), 2 => __('Terminal', 'cm-fido')];
+        $labels = [1 => __('AX/IP', 'anything-goes-bbs'), 2 => __('Terminal', 'anything-goes-bbs')];
         foreach (CM_FIDO_KISS_Port_Settings::ports() as $number => $port) {
-            $labels[$number] = $port['id'] ?: __('TCP KISS', 'cm-fido');
+            $labels[$number] = $port['id'] ?: __('TCP KISS', 'anything-goes-bbs');
         }
         $base = CM_FIDO_KISS_Port_Settings::stateDirectory();
         foreach (glob($base . '/mheard-port-*.jsonl*') ?: [] as $file) {
             if (preg_match('/^mheard-port-([1-9][0-9]{0,2})\.jsonl(?:[.-].*)?$/D', basename($file), $match)) {
                 $number = (int) $match[1];
                 if ($number >= 3 && $number <= 255 && !isset($labels[$number])) {
-                    $labels[$number] = __('KISS history', 'cm-fido');
+                    $labels[$number] = __('KISS history', 'anything-goes-bbs');
                 }
             }
         }
@@ -191,15 +191,15 @@ final class CM_FIDO_Packet_Heard
         ?>
         <main class="cm-fido-packet-home cm-fido-packet-routes">
             <header class="cm-fido-packet-route-heading">
-                <a class="cm-fido-packet-back" href="<?php echo esc_url(CM_FIDO_BBS_URL::url('packet/')); ?>"><span aria-hidden="true">←</span> <?php esc_html_e('Back to Packet Station', 'cm-fido'); ?></a>
-                <h1><?php esc_html_e('Display MHeard', 'cm-fido'); ?></h1>
+                <a class="cm-fido-packet-back" href="<?php echo esc_url(CM_FIDO_BBS_URL::url('packet/')); ?>"><span aria-hidden="true">←</span> <?php esc_html_e('Back to Packet Station', 'anything-goes-bbs'); ?></a>
+                <h1><?php esc_html_e('Display MHeard', 'anything-goes-bbs'); ?></h1>
             </header>
             <?php if (!$canRead): ?>
-                <p><?php esc_html_e('An approved linked packet profile is required to view heard stations.', 'cm-fido'); ?></p>
+                <p><?php esc_html_e('An approved linked packet profile is required to view heard stations.', 'anything-goes-bbs'); ?></p>
             <?php else: ?>
                 <form method="get" action="<?php echo esc_url(CM_FIDO_BBS_URL::url('packet/mheard/')); ?>">
                     <p>
-                        <label for="cm-fido-mh-port"><?php esc_html_e('Port', 'cm-fido'); ?></label>
+                        <label for="cm-fido-mh-port"><?php esc_html_e('Port', 'anything-goes-bbs'); ?></label>
                         <select id="cm-fido-mh-port" name="mh_port">
                             <?php foreach ($ports as $number => $label): ?>
                                 <option value="<?php echo esc_attr((string) $number); ?>" <?php selected($port, $number); ?>>
@@ -207,36 +207,36 @@ final class CM_FIDO_Packet_Heard
                                 </option>
                             <?php endforeach; ?>
                         </select>
-                        <label for="cm-fido-mh-date"><?php esc_html_e('Date', 'cm-fido'); ?></label>
+                        <label for="cm-fido-mh-date"><?php esc_html_e('Date', 'anything-goes-bbs'); ?></label>
                         <input id="cm-fido-mh-date" type="date" name="mh_date" value="<?php echo esc_attr($validDate ? $date : $today->format('Y-m-d')); ?>" required>
-                        <label for="cm-fido-mh-zone"><?php esc_html_e('Time zone', 'cm-fido'); ?></label>
+                        <label for="cm-fido-mh-zone"><?php esc_html_e('Time zone', 'anything-goes-bbs'); ?></label>
                         <select id="cm-fido-mh-zone" name="mh_zone">
                             <option value="utc" <?php selected(!$local); ?>>UTC</option>
-                            <option value="local" <?php selected($local); ?>><?php echo esc_html(sprintf(/* translators: WordPress time zone. */ __('Local time (%s)', 'cm-fido'), wp_timezone_string())); ?></option>
+                            <option value="local" <?php selected($local); ?>><?php echo esc_html(sprintf(/* translators: WordPress time zone. */ __('Local time (%s)', 'anything-goes-bbs'), wp_timezone_string())); ?></option>
                         </select>
-                        <button type="submit"><?php esc_html_e('Display', 'cm-fido'); ?></button>
+                        <button type="submit"><?php esc_html_e('Display', 'anything-goes-bbs'); ?></button>
                     </p>
                 </form>
                 <?php if (!$validDate): ?>
-                    <p><?php esc_html_e('Choose a valid date.', 'cm-fido'); ?></p>
+                    <p><?php esc_html_e('Choose a valid date.', 'anything-goes-bbs'); ?></p>
                 <?php else: ?>
-                    <h2><?php echo esc_html(sprintf(/* translators: 1: packet port number. 2: date of receptions. */ __('Port %1$d heard on %2$s', 'cm-fido'), $port, $date)); ?></h2>
+                    <h2><?php echo esc_html(sprintf(/* translators: 1: packet port number. 2: date of receptions. */ __('Port %1$d heard on %2$s', 'anything-goes-bbs'), $port, $date)); ?></h2>
                     <?php if ($port === 2): ?>
-                        <p><?php esc_html_e('Port 2 stores the latest activity per station. Earlier activity can be replaced by a later session.', 'cm-fido'); ?></p>
+                        <p><?php esc_html_e('Port 2 stores the latest activity per station. Earlier activity can be replaced by a later session.', 'anything-goes-bbs'); ?></p>
                     <?php elseif ($port === 1): ?>
-                        <p><?php esc_html_e('Port 1 history comes from retained AX/IP receive records and the latest heard snapshot.', 'cm-fido'); ?></p>
+                        <p><?php esc_html_e('Port 1 history comes from retained AX/IP receive records and the latest heard snapshot.', 'anything-goes-bbs'); ?></p>
                     <?php endif; ?>
                     <?php if ($port !== 2 && $files === []): ?>
-                        <p><?php esc_html_e('No readable historical log is available for this port.', 'cm-fido'); ?></p>
+                        <p><?php esc_html_e('No readable historical log is available for this port.', 'anything-goes-bbs'); ?></p>
                     <?php endif; ?>
                     <?php if ($heard === []): ?>
-                        <p><?php esc_html_e('No stations found for the selected date in the available records.', 'cm-fido'); ?></p>
+                        <p><?php esc_html_e('No stations found for the selected date in the available records.', 'anything-goes-bbs'); ?></p>
                     <?php else: ?>
                         <div class="cm-fido-packet-route-table-wrap"><table class="cm-fido-packet-route-table">
                             <thead><tr>
-                                <th scope="col"><?php esc_html_e('Callsign', 'cm-fido'); ?></th>
-                                <th scope="col"><?php esc_html_e('Last heard on this date', 'cm-fido'); ?></th>
-                                <th scope="col"><?php esc_html_e('Transport', 'cm-fido'); ?></th>
+                                <th scope="col"><?php esc_html_e('Callsign', 'anything-goes-bbs'); ?></th>
+                                <th scope="col"><?php esc_html_e('Last heard on this date', 'anything-goes-bbs'); ?></th>
+                                <th scope="col"><?php esc_html_e('Transport', 'anything-goes-bbs'); ?></th>
                             </tr></thead>
                             <tbody>
                             <?php foreach ($heard as $row): ?>

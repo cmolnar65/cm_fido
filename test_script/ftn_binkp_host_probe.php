@@ -261,7 +261,7 @@ try {
     fwrite(STDOUT, 'Connected to ' . $host . ':' . $options['port'] . "\n");
     fwrite(STDOUT, 'Local AKA: ' . $local_aka . "\n");
 
-    host_probe_send_command($stream, HOST_PROBE_M_NUL, 'SYS Fido For WordPress laptop handshake probe');
+    host_probe_send_command($stream, HOST_PROBE_M_NUL, 'SYS Anything Goes BBS laptop handshake probe');
     host_probe_send_command($stream, HOST_PROBE_M_NUL, 'ZYZ Test caller');
     host_probe_send_command($stream, HOST_PROBE_M_NUL, 'LOC Command line test');
     host_probe_send_command($stream, HOST_PROBE_M_NUL, 'VER Fido-Host-Probe/0.1 binkp/1.0');

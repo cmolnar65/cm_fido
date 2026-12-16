@@ -113,7 +113,7 @@ final class CM_FIDO_Packet_Map_Reporter
             'body' => wp_json_encode([
                 'nodeAlias' => (string) ($this->settings['nodealias'] ?? ''),
                 'location' => $this->location,
-                'software' => ['name' => 'Fido For WordPress', 'version' => CM_FIDO_VERSION],
+                'software' => ['name' => 'Anything Goes BBS', 'version' => CM_FIDO_VERSION],
                 'source' => 'ReportedByNode',
             ]),
             'timeout' => 2,

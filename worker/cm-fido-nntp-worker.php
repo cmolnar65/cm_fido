@@ -46,7 +46,7 @@ try {
         $finishBootstrap();
     }
     if (!class_exists('CM_FIDO_NNTP_Settings')) {
-        throw new RuntimeException('Fido For WordPress is unavailable.');
+        throw new RuntimeException('Anything Goes BBS is unavailable.');
     }
     // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $config = CM_FIDO_NNTP_Settings::settings();

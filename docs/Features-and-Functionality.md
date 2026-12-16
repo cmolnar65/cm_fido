@@ -1,6 +1,6 @@
 # Features and Functionality
 
-Fido Packet adds a bulletin board system (BBS), amateur radio packet networking, and FidoNet mail to WordPress. Sysops can enable the services they need, including a packet-only setup. Radio and network services use host-side workers.
+Anything Goes BBS adds a bulletin board system (BBS), amateur radio packet networking, and FidoNet mail to WordPress. Sysops can enable the services they need, including a packet-only setup. Radio and network services use host-side workers.
 
 ## WordPress BBS and user accounts
 

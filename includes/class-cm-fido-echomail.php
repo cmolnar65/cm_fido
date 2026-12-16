@@ -69,7 +69,7 @@ final class CM_FIDO_EchoMail
     {
         $schedules['cm_fido_weekly'] = [
             'interval' => WEEK_IN_SECONDS,
-            'display' => __('Once weekly', 'cm-fido'),
+            'display' => __('Once weekly', 'anything-goes-bbs'),
         ];
         return $schedules;
     }
@@ -138,15 +138,15 @@ final class CM_FIDO_EchoMail
     public static function refresh_backbone_action(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to refresh the backbone area list.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('You do not have permission to refresh the backbone area list.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         check_admin_referer('cm_fido_echo_refresh_backbone');
         $success = self::refresh_backbone_list();
         set_transient('cm_fido_echomail_backbone_notice_' . (int) get_current_user_id(), [
             'type' => $success ? 'success' : 'error',
             'message' => $success
-                ? __('BACKBONE.NA area list refreshed.', 'cm-fido')
-                : __('BACKBONE.NA could not be refreshed. The previous cached list was kept.', 'cm-fido'),
+                ? __('BACKBONE.NA area list refreshed.', 'anything-goes-bbs')
+                : __('BACKBONE.NA could not be refreshed. The previous cached list was kept.', 'anything-goes-bbs'),
         ], MINUTE_IN_SECONDS);
         wp_safe_redirect(admin_url('admin.php?page=cm-fido-echomail'));
         exit;
@@ -519,7 +519,7 @@ final class CM_FIDO_EchoMail
         $url = admin_url('admin.php?page=cm-fido-echomail');
         if ($count > 0) {
             /* translators: Echomail area tag. */
-            $subject = sprintf(__('Unknown echomail area: %s', 'cm-fido'), $area_tag);
+            $subject = sprintf(__('Unknown echomail area: %s', 'anything-goes-bbs'), $area_tag);
             $body = sprintf(
                 "Warning: %1\$s echomail message(s) for area %2\$s are quarantined.\n\nCreate and enable the area with this exact tag under Settings → Fido Echomail Areas, then retry the messages. To discard them, use the bulk delete for this area on the same page.\n\nReview: %3\$s",
                 number_format_i18n($count),
@@ -528,7 +528,7 @@ final class CM_FIDO_EchoMail
             );
         } else {
             /* translators: Echomail area tag. */
-            $subject = sprintf(__('Resolved: echomail area %s', 'cm-fido'), $area_tag);
+            $subject = sprintf(__('Resolved: echomail area %s', 'anything-goes-bbs'), $area_tag);
             $body = sprintf(
                 "No quarantined messages remain for the unknown echomail area %1\$s. This notice will be refreshed if new messages for this tag arrive.\n\nReview areas: %2\$s",
                 $area_tag,
@@ -995,9 +995,9 @@ final class CM_FIDO_EchoMail
              FROM %i a LEFT JOIN %i s ON s.area_id=a.id AND s.user_id=%d
              WHERE a.enabled=1 ORDER BY a.area_tag ASC',
             self::messages_table(), self::messages_table(), self::thread_state_table(), $user_id, self::areas_table(), self::user_state_table(), $user_id));
-        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url()) . '">← ' . esc_html__('BBS home', 'cm-fido') . '</a><h1>' . esc_html__('Echomail groups', 'cm-fido') . '</h1><p>' . esc_html__('Browse public discussion areas. Subscribe to post, or select Download to include unread messages in QWK.', 'cm-fido') . '</p></header>';
+        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url()) . '">← ' . esc_html__('BBS home', 'anything-goes-bbs') . '</a><h1>' . esc_html__('Echomail groups', 'anything-goes-bbs') . '</h1><p>' . esc_html__('Browse public discussion areas. Subscribe to post, or select Download to include unread messages in QWK.', 'anything-goes-bbs') . '</p></header>';
         if (!$areas) {
-            echo '<div class="cm-fido-mail-empty">' . esc_html__('No echomail groups are available yet.', 'cm-fido') . '</div>';
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('No echomail groups are available yet.', 'anything-goes-bbs') . '</div>';
             return;
         }
         $preferences = CM_FIDO_QWK_Web::open_area_preferences('echo');
@@ -1052,10 +1052,10 @@ final class CM_FIDO_EchoMail
                 . ($unread_only ? ' AND m.message_number>COALESCE(ts.last_read_message_number,0)' : '') . ' ORDER BY m.message_number DESC LIMIT %d OFFSET %d',
                 self::messages_table(), self::thread_state_table(), get_current_user_id(), (int) $area->id, self::PAGE_SIZE, ($page - 1) * self::PAGE_SIZE));
         }
-        echo '<a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('echomail/')) . '">← ' . esc_html__('All echomail groups', 'cm-fido') . '</a>';
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('echomail/')) . '">← ' . esc_html__('All echomail groups', 'anything-goes-bbs') . '</a>';
         echo '<header class="cm-fido-mail-heading"><div class="cm-fido-mail-title-row"><div><span class="cm-fido-field-label">' . esc_html((string) $area->area_tag) . '</span><h1>' . esc_html($area->display_name !== '' ? $area->display_name : $area->area_tag) . '</h1></div>';
         if (self::can_post($area)) {
-            echo '<a class="cm-fido-mail-button cm-fido-mail-primary" href="' . esc_url(self::compose_url((string) $area->area_tag)) . '">' . esc_html__('New message', 'cm-fido') . '</a>';
+            echo '<a class="cm-fido-mail-button cm-fido-mail-primary" href="' . esc_url(self::compose_url((string) $area->area_tag)) . '">' . esc_html__('New message', 'anything-goes-bbs') . '</a>';
         }
         echo '</div>';
         if ($area->description !== '') {
@@ -1065,12 +1065,12 @@ final class CM_FIDO_EchoMail
         self::mark_all_read_form((int) $area->id);
         CM_FIDO_Page_Layout::message_filter(self::area_url((string) $area->area_tag), $unread_only);
         if (!empty($area->moderated)) {
-            echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Local posts in this area require moderator approval. Imported network messages remain visible as received.', 'cm-fido') . '</p>';
+            echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Local posts in this area require moderator approval. Imported network messages remain visible as received.', 'anything-goes-bbs') . '</p>';
         }
         echo '</header>';
         self::render_moderation_queue($area);
         if (!$rows) {
-            echo '<div class="cm-fido-mail-empty">' . esc_html($unread_only ? __('No unread messages on this page.', 'cm-fido') : __('There are no published messages on this page.', 'cm-fido')) . '</div>';
+            echo '<div class="cm-fido-mail-empty">' . esc_html($unread_only ? __('No unread messages on this page.', 'anything-goes-bbs') : __('There are no published messages on this page.', 'anything-goes-bbs')) . '</div>';
         }
         if ($rows) {
             echo '<ul class="cm-fido-message-list">';
@@ -1082,16 +1082,16 @@ final class CM_FIDO_EchoMail
                 $row_type = $grouped ? 'cm-fido-echo-group-row' : 'cm-fido-echo-single-row';
                 echo '<li class="cm-fido-message-row cm-fido-echo-list-row ' . esc_attr($row_type . ($unread ? ' cm-fido-echo-unread' : '')) . '">';
                 /* translators: Echomail message number. */
-                echo '<span class="cm-fido-echo-message-number">' . esc_html(sprintf(__('Msg #%s', 'cm-fido'), number_format_i18n((int) $row->message_number))) . '</span>';
+                echo '<span class="cm-fido-echo-message-number">' . esc_html(sprintf(__('Msg #%s', 'anything-goes-bbs'), number_format_i18n((int) $row->message_number))) . '</span>';
                 echo '<a class="cm-fido-message-subject" href="' . esc_url($url) . '">';
                 if ($grouped) {
                     echo '<span class="cm-fido-echo-expand-icon" aria-hidden="true">&#9662;</span>';
                 }
-                echo '<span class="cm-fido-echo-subject-text">' . esc_html($row->subject !== '' ? $row->subject : __('(no subject)', 'cm-fido')) . '</span></a>';
+                echo '<span class="cm-fido-echo-subject-text">' . esc_html($row->subject !== '' ? $row->subject : __('(no subject)', 'anything-goes-bbs')) . '</span></a>';
                 if ($grouped) {
                     $count = (int) $row->message_count;
                     /* translators: Number of messages in the conversation. */
-                    $count_label = sprintf(_n('%s message in conversation', '%s messages in conversation', $count, 'cm-fido'), number_format_i18n($count));
+                    $count_label = sprintf(_n('%s message in conversation', '%s messages in conversation', $count, 'anything-goes-bbs'), number_format_i18n($count));
                     echo '<span class="cm-fido-echo-message-count" aria-label="' . esc_attr($count_label) . '" title="' . esc_attr($count_label) . '">' . esc_html(number_format_i18n($count)) . '</span>';
                 }
                 echo '<time class="cm-fido-message-date">' . esc_html($created) . '</time>';
@@ -1105,10 +1105,10 @@ final class CM_FIDO_EchoMail
         if ($page > 1 || count($rows) === self::PAGE_SIZE) {
             echo '<nav class="cm-fido-mail-pagination">';
             if ($page > 1) {
-                echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('cm_fido_echo_page', $page - 1, self::area_url((string) $area->area_tag))) . '">' . esc_html__('Newer messages', 'cm-fido') . '</a>';
+                echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('cm_fido_echo_page', $page - 1, self::area_url((string) $area->area_tag))) . '">' . esc_html__('Newer messages', 'anything-goes-bbs') . '</a>';
             }
             if (count($rows) === self::PAGE_SIZE) {
-                echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('cm_fido_echo_page', $page + 1, self::area_url((string) $area->area_tag))) . '">' . esc_html($grouped ? __('Older conversations', 'cm-fido') : __('Older messages', 'cm-fido')) . '</a>';
+                echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('cm_fido_echo_page', $page + 1, self::area_url((string) $area->area_tag))) . '">' . esc_html($grouped ? __('Older conversations', 'anything-goes-bbs') : __('Older messages', 'anything-goes-bbs')) . '</a>';
             }
             echo '</nav>';
         }
@@ -1116,9 +1116,9 @@ final class CM_FIDO_EchoMail
 
     private static function render_message($area, $message, bool $unread = false): void
     {
-        echo '<a class="cm-fido-mail-back" href="' . esc_url(self::area_url((string) $area->area_tag)) . '">← ' . esc_html__('Back to group', 'cm-fido') . '</a>';
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(self::area_url((string) $area->area_tag)) . '">← ' . esc_html__('Back to group', 'anything-goes-bbs') . '</a>';
         if (!$message) {
-            echo '<div class="cm-fido-mail-empty">' . esc_html__('That echomail message is not available.', 'cm-fido') . '</div>';
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('That echomail message is not available.', 'anything-goes-bbs') . '</div>';
             return;
         }
         $navigation = null;
@@ -1133,12 +1133,12 @@ final class CM_FIDO_EchoMail
             self::render_message_navigation(...$navigation);
         }
         /* translators: 1: sender name. 2: message time. */
-        echo '<article class="cm-fido-message-view' . ($unread ? ' cm-fido-echo-unread' : '') . '"><header><p class="cm-fido-field-label">' . esc_html($area->area_tag . ' · #' . $message->message_number) . '</p><h1>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'cm-fido')) . '</h1><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'cm-fido'), $message->author_name, get_date_from_gmt($message->created_at, get_option('date_format') . ' ' . get_option('time_format')))) . '</p></header>';
+        echo '<article class="cm-fido-message-view' . ($unread ? ' cm-fido-echo-unread' : '') . '"><header><p class="cm-fido-field-label">' . esc_html($area->area_tag . ' · #' . $message->message_number) . '</p><h1>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'anything-goes-bbs')) . '</h1><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'anything-goes-bbs'), $message->author_name, get_date_from_gmt($message->created_at, get_option('date_format') . ' ' . get_option('time_format')))) . '</p></header>';
         echo '<div class="cm-fido-message-body">' . esc_html((string) $message->body) . '</div>';
         if (self::can_post($area)) {
-            echo '<p><a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('reply_to', (int) $message->id, self::compose_url((string) $area->area_tag))) . '">' . esc_html__('Reply', 'cm-fido') . '</a></p>';
+            echo '<p><a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('reply_to', (int) $message->id, self::compose_url((string) $area->area_tag))) . '">' . esc_html__('Reply', 'anything-goes-bbs') . '</a></p>';
         } elseif (!self::is_subscribed((int) $area->id)) {
-            echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Subscribe to this group from Echomail groups before replying.', 'cm-fido') . '</p>';
+            echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Subscribe to this group from Echomail groups before replying.', 'anything-goes-bbs') . '</p>';
         }
         echo '</article>';
         if ($navigation !== null) {
@@ -1180,25 +1180,25 @@ final class CM_FIDO_EchoMail
     /** Render one conversation in chronological order, emphasizing messages beyond its saved read cursor. */
     private static function render_thread($area, array $messages, int $last_read): void
     {
-        echo '<a class="cm-fido-mail-back" href="' . esc_url(self::area_url((string) $area->area_tag)) . '">← ' . esc_html__('Back to group', 'cm-fido') . '</a>';
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(self::area_url((string) $area->area_tag)) . '">← ' . esc_html__('Back to group', 'anything-goes-bbs') . '</a>';
         if (!$messages) {
-            echo '<div class="cm-fido-mail-empty">' . esc_html__('That echomail conversation is not available.', 'cm-fido') . '</div>';
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('That echomail conversation is not available.', 'anything-goes-bbs') . '</div>';
             return;
         }
         $has_unread = (int) end($messages)->message_number > $last_read;
         /* translators: Number of messages. */
-        echo '<header class="cm-fido-mail-heading cm-fido-echo-thread-heading' . ($has_unread ? ' cm-fido-echo-unread' : '') . '"><p class="cm-fido-field-label">' . esc_html($area->area_tag) . ' · ' . esc_html(sprintf(_n('%s message', '%s messages', count($messages), 'cm-fido'), number_format_i18n(count($messages)))) . '</p><h1>' . esc_html($messages[0]->subject !== '' ? $messages[0]->subject : __('(no subject)', 'cm-fido')) . '</h1></header>';
+        echo '<header class="cm-fido-mail-heading cm-fido-echo-thread-heading' . ($has_unread ? ' cm-fido-echo-unread' : '') . '"><p class="cm-fido-field-label">' . esc_html($area->area_tag) . ' · ' . esc_html(sprintf(_n('%s message', '%s messages', count($messages), 'anything-goes-bbs'), number_format_i18n(count($messages)))) . '</p><h1>' . esc_html($messages[0]->subject !== '' ? $messages[0]->subject : __('(no subject)', 'anything-goes-bbs')) . '</h1></header>';
         foreach ($messages as $message) {
             $unread = (int) $message->message_number > $last_read;
             /* translators: 1: sender name. 2: message time. */
-            echo '<article class="cm-fido-message-view cm-fido-echo-thread-message' . ($unread ? ' cm-fido-echo-unread' : '') . '"><header><p class="cm-fido-field-label">' . esc_html($area->area_tag . ' · #' . $message->message_number) . '</p><h2>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'cm-fido')) . '</h2><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'cm-fido'), $message->author_name, get_date_from_gmt($message->created_at, get_option('date_format') . ' ' . get_option('time_format')))) . '</p></header><div class="cm-fido-message-body">' . esc_html((string) $message->body) . '</div>';
+            echo '<article class="cm-fido-message-view cm-fido-echo-thread-message' . ($unread ? ' cm-fido-echo-unread' : '') . '"><header><p class="cm-fido-field-label">' . esc_html($area->area_tag . ' · #' . $message->message_number) . '</p><h2>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'anything-goes-bbs')) . '</h2><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'anything-goes-bbs'), $message->author_name, get_date_from_gmt($message->created_at, get_option('date_format') . ' ' . get_option('time_format')))) . '</p></header><div class="cm-fido-message-body">' . esc_html((string) $message->body) . '</div>';
             if (self::can_post($area)) {
-                echo '<p class="cm-fido-echo-reply-link"><a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('reply_to', (int) $message->id, self::compose_url((string) $area->area_tag))) . '">' . esc_html__('Reply', 'cm-fido') . '</a></p>';
+                echo '<p class="cm-fido-echo-reply-link"><a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('reply_to', (int) $message->id, self::compose_url((string) $area->area_tag))) . '">' . esc_html__('Reply', 'anything-goes-bbs') . '</a></p>';
             }
             echo '</article>';
         }
         if (!self::can_post($area) && !self::is_subscribed((int) $area->id)) {
-            echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Subscribe to this group from Echomail groups before replying.', 'cm-fido') . '</p>';
+            echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Subscribe to this group from Echomail groups before replying.', 'anything-goes-bbs') . '</p>';
         }
     }
 
@@ -1210,8 +1210,8 @@ final class CM_FIDO_EchoMail
             <input type="hidden" name="area_id" value="<?php echo esc_attr((string) $area_id); ?>" />
             <input type="hidden" name="group_threads" value="<?php echo $grouped ? '0' : '1'; ?>" />
             <?php wp_nonce_field('cm_fido_echo_view_mode_' . $area_id); ?>
-            <button class="cm-fido-mail-button" type="submit"><?php echo esc_html($grouped ? __('Show all messages', 'cm-fido') : __('Group replies', 'cm-fido')); ?></button>
-            <span><?php echo esc_html($grouped ? __('Replies are grouped under their original message.', 'cm-fido') : __('Messages are shown individually.', 'cm-fido')); ?></span>
+            <button class="cm-fido-mail-button" type="submit"><?php echo esc_html($grouped ? __('Show all messages', 'anything-goes-bbs') : __('Group replies', 'anything-goes-bbs')); ?></button>
+            <span><?php echo esc_html($grouped ? __('Replies are grouped under their original message.', 'anything-goes-bbs') : __('Messages are shown individually.', 'anything-goes-bbs')); ?></span>
         </form>
         <?php
     }
@@ -1219,21 +1219,21 @@ final class CM_FIDO_EchoMail
     private static function render_compose($area): void
     {
         if (!self::can_post($area)) {
-            echo '<a class="cm-fido-mail-back" href="' . esc_url(self::area_url((string) $area->area_tag)) . '">← ' . esc_html__('Back to group', 'cm-fido') . '</a><div class="cm-fido-mail-empty">' . esc_html__('Subscribe to this group from Echomail groups before posting.', 'cm-fido') . '</div>';
+            echo '<a class="cm-fido-mail-back" href="' . esc_url(self::area_url((string) $area->area_tag)) . '">← ' . esc_html__('Back to group', 'anything-goes-bbs') . '</a><div class="cm-fido-mail-empty">' . esc_html__('Subscribe to this group from Echomail groups before posting.', 'anything-goes-bbs') . '</div>';
             return;
         }
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query parameter only selects a read-only view.
         $reply_id = absint($_GET['reply_to'] ?? 0);
         $original = $reply_id > 0 ? self::get_message_by_id_in_area($reply_id, (int) $area->id) : null;
         if ($reply_id > 0 && !$original) {
-            echo '<div class="cm-fido-mail-empty">' . esc_html__('The message you selected cannot be replied to.', 'cm-fido') . '</div>';
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('The message you selected cannot be replied to.', 'anything-goes-bbs') . '</div>';
             return;
         }
         $subject = $original ? self::reply_subject((string) $original->subject) : '';
         $quoted = $original ? self::quote_body((string) $original->body) : '';
-        echo '<a class="cm-fido-mail-back" href="' . esc_url(self::area_url((string) $area->area_tag)) . '">← ' . esc_html__('Back to group', 'cm-fido') . '</a><header class="cm-fido-mail-heading"><h1>' . esc_html($original ? __('Reply to echomail', 'cm-fido') : __('New echomail message', 'cm-fido')) . '</h1><p>' . esc_html($area->area_tag) . '</p>';
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(self::area_url((string) $area->area_tag)) . '">← ' . esc_html__('Back to group', 'anything-goes-bbs') . '</a><header class="cm-fido-mail-heading"><h1>' . esc_html($original ? __('Reply to echomail', 'anything-goes-bbs') : __('New echomail message', 'anything-goes-bbs')) . '</h1><p>' . esc_html($area->area_tag) . '</p>';
         if (!empty($area->moderated)) {
-            echo '<p>' . esc_html__('Your post will appear after a moderator approves it.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('Your post will appear after a moderator approves it.', 'anything-goes-bbs') . '</p>';
         }
         echo '</header>';
         ?>
@@ -1242,10 +1242,10 @@ final class CM_FIDO_EchoMail
             <input type="hidden" name="area_id" value="<?php echo esc_attr((string) $area->id); ?>" />
             <input type="hidden" name="parent_id" value="<?php echo esc_attr((string) ($original ? $original->id : 0)); ?>" />
             <?php wp_nonce_field('cm_fido_echo_submit_' . (int) $area->id); ?>
-            <p><?php echo esc_html(sprintf(/* translators: Current user’s sender name. */ __('From: %s', 'cm-fido'), CM_FIDO_Messages::sender_name(wp_get_current_user()))); ?></p>
-            <label><?php esc_html_e('Subject (up to 72 bytes)', 'cm-fido'); ?><input type="text" name="subject" maxlength="72" required value="<?php echo esc_attr($subject); ?>" /></label>
-            <label><?php esc_html_e('Message', 'cm-fido'); ?><textarea name="body" rows="12" maxlength="65536" required><?php echo esc_textarea($quoted); ?></textarea></label>
-            <button class="cm-fido-mail-button cm-fido-mail-primary" type="submit"><?php esc_html_e('Post message', 'cm-fido'); ?></button>
+            <p><?php echo esc_html(sprintf(/* translators: Current user’s sender name. */ __('From: %s', 'anything-goes-bbs'), CM_FIDO_Messages::sender_name(wp_get_current_user()))); ?></p>
+            <label><?php esc_html_e('Subject (up to 72 bytes)', 'anything-goes-bbs'); ?><input type="text" name="subject" maxlength="72" required value="<?php echo esc_attr($subject); ?>" /></label>
+            <label><?php esc_html_e('Message', 'anything-goes-bbs'); ?><textarea name="body" rows="12" maxlength="65536" required><?php echo esc_textarea($quoted); ?></textarea></label>
+            <button class="cm-fido-mail-button cm-fido-mail-primary" type="submit"><?php esc_html_e('Post message', 'anything-goes-bbs'); ?></button>
         </form>
         <?php
     }
@@ -1261,18 +1261,18 @@ final class CM_FIDO_EchoMail
         if (!$pending) {
             return;
         }
-        echo '<section class="cm-fido-echo-moderation-queue"><h2>' . esc_html__('Posts awaiting approval', 'cm-fido') . '</h2>';
+        echo '<section class="cm-fido-echo-moderation-queue"><h2>' . esc_html__('Posts awaiting approval', 'anything-goes-bbs') . '</h2>';
         foreach ($pending as $message) {
             /* translators: 1: sender name. 2: message time. */
-            echo '<article class="cm-fido-message-row"><h3>' . esc_html($message->subject) . '</h3><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'cm-fido'), $message->author_name, get_date_from_gmt($message->created_at, get_option('date_format') . ' ' . get_option('time_format')))) . '</p><div>' . nl2br(esc_html((string) $message->body), false) . '</div>';
+            echo '<article class="cm-fido-message-row"><h3>' . esc_html($message->subject) . '</h3><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'anything-goes-bbs'), $message->author_name, get_date_from_gmt($message->created_at, get_option('date_format') . ' ' . get_option('time_format')))) . '</p><div>' . nl2br(esc_html((string) $message->body), false) . '</div>';
             ?>
             <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
                 <input type="hidden" name="action" value="cm_fido_echo_message_action" />
                 <input type="hidden" name="message_id" value="<?php echo esc_attr((string) $message->id); ?>" />
                 <input type="hidden" name="area_id" value="<?php echo esc_attr((string) $area->id); ?>" />
                 <?php wp_nonce_field('cm_fido_echo_message_' . (int) $message->id); ?>
-                <button class="cm-fido-mail-button cm-fido-mail-primary" name="operation" value="approve" type="submit"><?php esc_html_e('Approve', 'cm-fido'); ?></button>
-                <button class="cm-fido-mail-button" name="operation" value="reject" type="submit"><?php esc_html_e('Reject', 'cm-fido'); ?></button>
+                <button class="cm-fido-mail-button cm-fido-mail-primary" name="operation" value="approve" type="submit"><?php esc_html_e('Approve', 'anything-goes-bbs'); ?></button>
+                <button class="cm-fido-mail-button" name="operation" value="reject" type="submit"><?php esc_html_e('Reject', 'anything-goes-bbs'); ?></button>
             </form>
             <?php
             echo '</article>';
@@ -1282,7 +1282,7 @@ final class CM_FIDO_EchoMail
 
     private static function render_not_found(): void
     {
-        echo '<a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('echomail/')) . '">← ' . esc_html__('All echomail groups', 'cm-fido') . '</a><div class="cm-fido-mail-empty">' . esc_html__('That echomail group is not available.', 'cm-fido') . '</div>';
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('echomail/')) . '">← ' . esc_html__('All echomail groups', 'anything-goes-bbs') . '</a><div class="cm-fido-mail-empty">' . esc_html__('That echomail group is not available.', 'anything-goes-bbs') . '</div>';
     }
 
     private static function can_post($area): bool
@@ -1370,7 +1370,7 @@ final class CM_FIDO_EchoMail
     private static function mark_all_read_form(int $area_id): void
     {
         CM_FIDO_Page_Layout::mark_all_read_form('cm_fido_echo_mark_all_read', $area_id,
-            __('Mark all published messages in this area as read?', 'cm-fido'));
+            __('Mark all published messages in this area as read?', 'anything-goes-bbs'));
     }
 
     public static function mark_all_read_action(): void
@@ -1380,13 +1380,13 @@ final class CM_FIDO_EchoMail
         }
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Check the server request method by exact comparison.
         if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
-            wp_die(esc_html__('Use the Mark All Read button in the echomail area.', 'cm-fido'), '', ['response' => 405]);
+            wp_die(esc_html__('Use the Mark All Read button in the echomail area.', 'anything-goes-bbs'), '', ['response' => 405]);
         }
         $area_id = absint($_POST['area_id'] ?? 0);
         check_admin_referer('cm_fido_echo_mark_all_read_' . $area_id);
         $area = self::get_area_by_id($area_id);
         if (!$area || !$area->enabled) {
-            wp_die(esc_html__('That echomail group is not available.', 'cm-fido'), '', ['response' => 404]);
+            wp_die(esc_html__('That echomail group is not available.', 'anything-goes-bbs'), '', ['response' => 404]);
         }
 
         global $wpdb;
@@ -1398,7 +1398,7 @@ final class CM_FIDO_EchoMail
             "SELECT COALESCE(MAX(message_number),0) FROM %i WHERE area_id=%d AND status='published'",
             $messages, $area_id));
         if ($latest === null || ((int) $latest > 0 && !self::save_area_read_state($user_id, $area_id, (int) $latest, $now))) {
-            wp_die(esc_html__('The read status could not be saved. Please try again.', 'cm-fido'), '', ['response' => 500]);
+            wp_die(esc_html__('The read status could not be saved. Please try again.', 'anything-goes-bbs'), '', ['response' => 500]);
         }
         wp_safe_redirect(self::area_url((string) $area->area_tag));
         exit;
@@ -1448,7 +1448,7 @@ final class CM_FIDO_EchoMail
         check_admin_referer('cm_fido_echo_view_mode_' . $area_id);
         $area = self::get_area_by_id($area_id);
         if (!$area || !$area->enabled) {
-            wp_die(esc_html__('That echomail group is not available.', 'cm-fido'), '', ['response' => 404]);
+            wp_die(esc_html__('That echomail group is not available.', 'anything-goes-bbs'), '', ['response' => 404]);
         }
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
@@ -1506,7 +1506,7 @@ final class CM_FIDO_EchoMail
         check_admin_referer('cm_fido_echo_submit_' . $area_id);
         $area = self::get_area_by_id($area_id);
         if (!$area || !$area->enabled || !self::can_post($area)) {
-            wp_die(esc_html__('Verify your BBS account and subscribe to an enabled echomail group before posting.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('Verify your BBS account and subscribe to an enabled echomail group before posting.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         $result = self::submit_local_post(
             ['user_id' => get_current_user_id(), 'packet_id' => 0],
@@ -1528,33 +1528,33 @@ final class CM_FIDO_EchoMail
     private static function submit_local_post(array $owner, object $area, string $subject, string $body, int $parent_id)
     {
         if (!CM_FIDO_Terminal_Callers::verified((int) ($owner['user_id'] ?? 0), (int) ($owner['packet_id'] ?? 0))) {
-            return new WP_Error('echo_verification', __('Verify your BBS account before posting echomail. You can still contact SYSOP.', 'cm-fido'));
+            return new WP_Error('echo_verification', __('Verify your BBS account before posting echomail. You can still contact SYSOP.', 'anything-goes-bbs'));
         }
         $subject = self::clean_text(sanitize_text_field($subject), 255);
         $body = str_replace("\0", '', sanitize_textarea_field($body));
         if ($subject === '' || strlen($subject) > 72 || trim($body) === '' || strlen($body) > 65536) {
-            return new WP_Error('echo_fields', __('Enter a subject of at most 72 bytes and a message of at most 65,536 bytes.', 'cm-fido'));
+            return new WP_Error('echo_fields', __('Enter a subject of at most 72 bytes and a message of at most 65,536 bytes.', 'anything-goes-bbs'));
         }
         $parent = $parent_id ? self::get_message_by_id_in_area($parent_id, (int) $area->id) : null;
         if ($parent_id && !$parent) {
-            return new WP_Error('echo_parent', __('The reply target is not in this group.', 'cm-fido'));
+            return new WP_Error('echo_parent', __('The reply target is not in this group.', 'anything-goes-bbs'));
         }
         if ($parent) {
             $subject = self::limit_utf8_bytes(self::reply_subject($subject), 72);
         }
         $author = CM_FIDO_Messages::terminal_sender_name($owner);
         if ($author === '') {
-            return new WP_Error('echo_name', __('A sender name is required.', 'cm-fido'));
+            return new WP_Error('echo_name', __('A sender name is required.', 'anything-goes-bbs'));
         }
         $settings = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
         $origin = trim((string) ($settings['primary_aka'] ?? ''));
         $bbs_name = self::clean_text((string) ($settings['bbs_name'] ?? ''), 160);
         $msgid = CM_FIDO_BinkP_Client::allocate_msgid($origin);
         if ($msgid === null) {
-            return new WP_Error('echo_msgid', __('A valid local FTN address and an available message serial are required before posting.', 'cm-fido'));
+            return new WP_Error('echo_msgid', __('A valid local FTN address and an available message serial are required before posting.', 'anything-goes-bbs'));
         }
         $origin_line = CM_FIDO_BinkP_Client::echomail_origin_line($bbs_name, $origin);
-        $display_body = trim($body . "\n\n--- Fido For WordPress\n" . $origin_line);
+        $display_body = trim($body . "\n\n--- Anything Goes BBS\n" . $origin_line);
         $reply_msgid = $parent ? (string) $parent->msgid : '';
         $record = [
             'area_tag' => (string) $area->area_tag,
@@ -1571,7 +1571,7 @@ final class CM_FIDO_EchoMail
         $status = !empty($area->moderated) ? 'pending_moderation' : 'published';
         $saved = self::store_message($record, $area, ['status' => $status, 'source_type' => 'local', 'parent_id' => $parent ? (int) $parent->id : null, 'created_by_user_id' => $owner['user_id'] ?: null, 'created_by_packet_id' => $owner['packet_id'] ?: null]);
         if ($saved === 'error') {
-            return new WP_Error('echo_storage', __('The echomail post could not be stored.', 'cm-fido'));
+            return new WP_Error('echo_storage', __('The echomail post could not be stored.', 'anything-goes-bbs'));
         }
         if ($saved === 'stored' && $status === 'published') {
             global $wpdb;
@@ -1724,7 +1724,7 @@ final class CM_FIDO_EchoMail
             'SELECT * FROM %i WHERE id=%d AND enabled=1', self::areas_table(), $areaId));
         $owner = user_can($user, 'read') ? CM_FIDO_Messages::mailbox_owner($user, 0) : null;
         if (!$area || !$owner) {
-            return new WP_Error('echo_nntp_unavailable', __('Echomail posting is unavailable.', 'cm-fido'));
+            return new WP_Error('echo_nntp_unavailable', __('Echomail posting is unavailable.', 'anything-goes-bbs'));
         }
         return self::submit_local_post($owner, $area, $subject, $body, $parentId);
     }
@@ -1734,7 +1734,7 @@ final class CM_FIDO_EchoMail
     {
         $area = self::terminal_area($tag);
         if (!$area || ($expected_area_id && (int) $area->id !== $expected_area_id) || !self::terminal_can_post($owner, $area)) {
-            return new WP_Error('echo_subscription', __('Verify your BBS account and subscribe to an enabled echomail group before posting.', 'cm-fido'));
+            return new WP_Error('echo_subscription', __('Verify your BBS account and subscribe to an enabled echomail group before posting.', 'anything-goes-bbs'));
         }
         return self::submit_local_post($owner, $area, $subject, $body, $parent_id);
     }
@@ -1746,9 +1746,9 @@ final class CM_FIDO_EchoMail
             return $result;
         }
         return match ($result) {
-            'pending' => __('Echomail post submitted for moderation.', 'cm-fido'),
-            'duplicate' => __('This echomail post already exists.', 'cm-fido'),
-            'posted' => __('Echomail post published.', 'cm-fido'),
+            'pending' => __('Echomail post submitted for moderation.', 'anything-goes-bbs'),
+            'duplicate' => __('This echomail post already exists.', 'anything-goes-bbs'),
+            'posted' => __('Echomail post published.', 'anything-goes-bbs'),
         };
     }
 
@@ -1800,21 +1800,21 @@ final class CM_FIDO_EchoMail
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare(
             "UPDATE %i SET status='queued',next_attempt_at=%s,last_error=%s,updated_at=%s WHERE status='sending' AND updated_at<%s",
-            $deliveries, $now, __('Previous BinkP attempt did not finish; retrying with the same message IDs.', 'cm-fido'), $now, $stale));
+            $deliveries, $now, __('Previous BinkP attempt did not finish; retrying with the same message IDs.', 'anything-goes-bbs'), $now, $stale));
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare(
             "UPDATE %i d INNER JOIN %i a ON a.id=d.area_id SET d.status='cancelled',d.last_error=%s,d.updated_at=%s WHERE d.status='queued' AND a.uplink_address<>d.peer_address",
-            $deliveries, $areas, __('The area uplink changed before this message was sent.', 'cm-fido'), $now));
+            $deliveries, $areas, __('The area uplink changed before this message was sent.', 'anything-goes-bbs'), $now));
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare(
             "UPDATE %i d INNER JOIN %i m ON m.id=d.message_id SET d.status='cancelled',d.last_error=%s,d.updated_at=%s WHERE d.status='queued' AND (m.status<>'published' OR m.source_type<>'local')",
-            $deliveries, $messages_table, __('This message is no longer eligible for outbound echomail.', 'cm-fido'), $now));
+            $deliveries, $messages_table, __('This message is no longer eligible for outbound echomail.', 'anything-goes-bbs'), $now));
         self::refresh_cancelled_network_statuses();
         $postponed = gmdate('Y-m-d H:i:s', time() + HOUR_IN_SECONDS);
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare(
             "UPDATE %i d INNER JOIN %i a ON a.id=d.area_id SET d.next_attempt_at=%s,d.last_error=%s,d.updated_at=%s WHERE d.status='queued' AND d.next_attempt_at<=%s AND a.enabled=0",
-            $deliveries, $areas, $postponed, __('The echomail area is disabled; delivery will resume if it is enabled again.', 'cm-fido'), $now, $now));
+            $deliveries, $areas, $postponed, __('The echomail area is disabled; delivery will resume if it is enabled again.', 'anything-goes-bbs'), $now, $now));
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $first = $wpdb->get_row($wpdb->prepare(
             "SELECT d.peer_address FROM %i d INNER JOIN %i m ON m.id=d.message_id INNER JOIN %i a ON a.id=d.area_id WHERE d.status='queued' AND d.next_attempt_at<=%s AND a.enabled=1 AND a.uplink_address=d.peer_address AND m.status='published' AND m.source_type='local' ORDER BY d.created_at ASC,d.id ASC LIMIT 1",
@@ -1833,7 +1833,7 @@ final class CM_FIDO_EchoMail
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->update($deliveries, [
                 'next_attempt_at' => gmdate('Y-m-d H:i:s', $next_contact ?? time() + HOUR_IN_SECONDS),
-                'last_error' => __('Waiting for the remote node’s Zone Mail Hour.', 'cm-fido'),
+                'last_error' => __('Waiting for the remote node’s Zone Mail Hour.', 'anything-goes-bbs'),
                 'updated_at' => $now,
             ], ['peer_address' => $peer_address, 'status' => 'queued']);
             self::schedule_next_outbound_attempt();
@@ -1854,7 +1854,7 @@ final class CM_FIDO_EchoMail
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                 $wpdb->update($deliveries, [
                     'status' => 'failed',
-                    'last_error' => __('The stored FTN MSGID does not have an eight-digit hexadecimal serial.', 'cm-fido'),
+                    'last_error' => __('The stored FTN MSGID does not have an eight-digit hexadecimal serial.', 'anything-goes-bbs'),
                     'updated_at' => $now,
                 ], ['id' => (int) $row->delivery_id, 'status' => 'queued']);
                 self::refresh_message_network_status((int) $row->message_id);
@@ -2062,8 +2062,8 @@ final class CM_FIDO_EchoMail
     {
         add_submenu_page(
             CM_FIDO_Settings::PAGE_SLUG,
-            __('Fido Echomail Areas', 'cm-fido'),
-            __('Echomail Areas', 'cm-fido'),
+            __('Fido Echomail Areas', 'anything-goes-bbs'),
+            __('Echomail Areas', 'anything-goes-bbs'),
             'manage_options',
             'cm-fido-echomail',
             [self::class, 'render_admin_page'],
@@ -2071,8 +2071,8 @@ final class CM_FIDO_EchoMail
         );
         add_submenu_page(
             CM_FIDO_Settings::PAGE_SLUG,
-            __('FidoNet Report', 'cm-fido'),
-            __('FidoNet Report', 'cm-fido'),
+            __('FidoNet Report', 'anything-goes-bbs'),
+            __('FidoNet Report', 'anything-goes-bbs'),
             'manage_options',
             'cm-fido-fidonet-report',
             [self::class, 'render_fidonet_report']
@@ -2082,10 +2082,10 @@ final class CM_FIDO_EchoMail
     public static function render_fidonet_report(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to view FidoNet reports.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('You do not have permission to view FidoNet reports.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
 
-        echo '<div class="wrap"><h1>' . esc_html__('FidoNet Report', 'cm-fido') . '</h1>';
+        echo '<div class="wrap"><h1>' . esc_html__('FidoNet Report', 'anything-goes-bbs') . '</h1>';
         if (!CM_FIDO_Report_History::render_navigation('fidonet', 'cm-fido-fidonet-report')) {
             $day = current_datetime()->setTime(0, 0);
             $utc = new DateTimeZone('UTC');
@@ -2108,7 +2108,7 @@ final class CM_FIDO_EchoMail
         $deliveries = self::deliveries_table();
         $quarantine = self::quarantine_table();
 
-        echo '<p>' . esc_html(__('Stored counts include all retained dates. Daily counts cover the report date in the site time zone.', 'cm-fido')) . '</p>';
+        echo '<p>' . esc_html(__('Stored counts include all retained dates. Daily counts cover the report date in the site time zone.', 'anything-goes-bbs')) . '</p>';
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $netmail_by_recipient = $wpdb->get_results($wpdb->prepare(
@@ -2120,22 +2120,22 @@ final class CM_FIDO_EchoMail
         $rows = [];
         foreach ((array) $netmail_by_recipient as $row) {
             $user = $row->recipient_user_id ? get_userdata((int) $row->recipient_user_id) : false;
-            $recipient = $user ? $user->user_login : __('Unassigned', 'cm-fido');
+            $recipient = $user ? $user->user_login : __('Unassigned', 'anything-goes-bbs');
             if (!$user && $row->recipient_packet_id) {
                 /* translators: Packet identity ID. */
-                $recipient = sprintf(__('Packet identity #%d', 'cm-fido'), (int) $row->recipient_packet_id);
+                $recipient = sprintf(__('Packet identity #%d', 'anything-goes-bbs'), (int) $row->recipient_packet_id);
             } elseif (!$user && $row->recipient_user_id) {
                 /* translators: WordPress user ID. */
-                $recipient = sprintf(__('WordPress user #%d', 'cm-fido'), (int) $row->recipient_user_id);
+                $recipient = sprintf(__('WordPress user #%d', 'anything-goes-bbs'), (int) $row->recipient_user_id);
             }
             $rows[] = [$recipient, $row->recipient_status, $row->stored, $row->today];
         }
-        self::fidonet_report_table(__('Received netmail by recipient', 'cm-fido'), [
-            __('Recipient', 'cm-fido'), __('Mapping', 'cm-fido'), __('Stored', 'cm-fido'), __('Received today', 'cm-fido'),
+        self::fidonet_report_table(__('Received netmail by recipient', 'anything-goes-bbs'), [
+            __('Recipient', 'anything-goes-bbs'), __('Mapping', 'anything-goes-bbs'), __('Stored', 'anything-goes-bbs'), __('Received today', 'anything-goes-bbs'),
         ], $rows, [2, 3]);
 
         $queue_rows = [];
-        foreach ([[__('Netmail', 'cm-fido'), $outbox], [__('Echomail', 'cm-fido'), $deliveries]] as [$kind, $table]) {
+        foreach ([[__('Netmail', 'anything-goes-bbs'), $outbox], [__('Echomail', 'anything-goes-bbs'), $deliveries]] as [$kind, $table]) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $counts = $wpdb->get_results($wpdb->prepare(
                 "SELECT status,COUNT(*) AS stored,
@@ -2146,8 +2146,8 @@ final class CM_FIDO_EchoMail
                 $queue_rows[] = [$kind, $row->status, $row->stored, $row->updated_today];
             }
         }
-        self::fidonet_report_table(__('Outbound deliveries by current status', 'cm-fido'), [
-            __('Type', 'cm-fido'), __('Status', 'cm-fido'), __('Stored', 'cm-fido'), __('Updated today', 'cm-fido'),
+        self::fidonet_report_table(__('Outbound deliveries by current status', 'anything-goes-bbs'), [
+            __('Type', 'anything-goes-bbs'), __('Status', 'anything-goes-bbs'), __('Stored', 'anything-goes-bbs'), __('Updated today', 'anything-goes-bbs'),
         ], $queue_rows, [2, 3]);
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
@@ -2165,12 +2165,12 @@ final class CM_FIDO_EchoMail
             $deliveries, $start, $end), OBJECT_K);
         $rows = [];
         foreach ((array) $area_counts as $row) {
-            $rows[] = [$row->area_tag, $row->enabled ? __('Enabled', 'cm-fido') : __('Disabled', 'cm-fido'),
+            $rows[] = [$row->area_tag, $row->enabled ? __('Enabled', 'anything-goes-bbs') : __('Disabled', 'anything-goes-bbs'),
                 $row->uplink_address, $row->stored, $row->received_today, $row->local_today, $area_sent[$row->id]->total ?? 0];
         }
-        self::fidonet_report_table(__('Echomail groups', 'cm-fido'), [
-            __('Area', 'cm-fido'), __('State', 'cm-fido'), __('Uplink', 'cm-fido'), __('Stored', 'cm-fido'),
-            __('Received today', 'cm-fido'), __('Local posts today', 'cm-fido'), __('Deliveries sent today', 'cm-fido'),
+        self::fidonet_report_table(__('Echomail groups', 'anything-goes-bbs'), [
+            __('Area', 'anything-goes-bbs'), __('State', 'anything-goes-bbs'), __('Uplink', 'anything-goes-bbs'), __('Stored', 'anything-goes-bbs'),
+            __('Received today', 'anything-goes-bbs'), __('Local posts today', 'anything-goes-bbs'), __('Deliveries sent today', 'anything-goes-bbs'),
         ], $rows, [3, 4, 5, 6]);
 
         self::render_fidonet_systems($netmail, $outbox, $start, $end);
@@ -2186,8 +2186,8 @@ final class CM_FIDO_EchoMail
         foreach ((array) $quarantined as $row) {
             $rows[] = [$row->reason, $row->stored, $row->today, get_date_from_gmt($row->oldest)];
         }
-        self::fidonet_report_table(__('Echomail quarantine', 'cm-fido'), [
-            __('Reason', 'cm-fido'), __('Stored', 'cm-fido'), __('Received today', 'cm-fido'), __('Oldest (site time)', 'cm-fido'),
+        self::fidonet_report_table(__('Echomail quarantine', 'anything-goes-bbs'), [
+            __('Reason', 'anything-goes-bbs'), __('Stored', 'anything-goes-bbs'), __('Received today', 'anything-goes-bbs'), __('Oldest (site time)', 'anything-goes-bbs'),
         ], $rows, [1, 2]);
     }
 
@@ -2217,7 +2217,7 @@ final class CM_FIDO_EchoMail
         }
 
         [$sessions, $coverage, $issues, $activityAvailable] = self::fidonet_report_sessions($start, $end);
-        echo '<h2>' . esc_html__('BinkP activity coverage', 'cm-fido') . '</h2><p>' . esc_html($coverage) . '</p>';
+        echo '<h2>' . esc_html__('BinkP activity coverage', 'anything-goes-bbs') . '</h2><p>' . esc_html($coverage) . '</p>';
         $addresses = array_unique(array_merge(array_keys($nodes), array_keys($counts), array_keys($sessions)));
         natcasesort($addresses);
         $rows = [];
@@ -2226,17 +2226,17 @@ final class CM_FIDO_EchoMail
             $counts_for_peer = $counts[$address] ?? [];
             $activity = $sessions[$address] ?? [];
             $state = isset($nodes[$address])
-                ? (!empty($nodes[$address]['enabled']) ? __('Enabled', 'cm-fido') : __('Disabled', 'cm-fido'))
-                : __('Unconfigured or unknown', 'cm-fido');
+                ? (!empty($nodes[$address]['enabled']) ? __('Enabled', 'anything-goes-bbs') : __('Disabled', 'anything-goes-bbs'))
+                : __('Unconfigured or unknown', 'anything-goes-bbs');
             $rows[] = [$address, $state, $counts_for_peer['netmail_in'] ?? 0, $counts_for_peer['netmail_out'] ?? 0,
                 $counts_for_peer['echo_in'] ?? 0, $counts_for_peer['echo_out'] ?? 0,
                 $activity['inbound'] ?? $emptyActivity, $activity['polls'] ?? $emptyActivity,
                 $activity['send_attempts'] ?? $emptyActivity, $activity['failures'] ?? $emptyActivity];
         }
-        self::fidonet_report_table(__('FidoNet systems today', 'cm-fido'), [
-            __('System', 'cm-fido'), __('Configuration', 'cm-fido'), __('Netmail received', 'cm-fido'), __('Netmail sent', 'cm-fido'),
-            __('Echomail received', 'cm-fido'), __('Echomail deliveries sent', 'cm-fido'),
-            __('Inbound sessions', 'cm-fido'), __('Outbound polls', 'cm-fido'), __('Direct send attempts', 'cm-fido'), __('Session failures', 'cm-fido'),
+        self::fidonet_report_table(__('FidoNet systems today', 'anything-goes-bbs'), [
+            __('System', 'anything-goes-bbs'), __('Configuration', 'anything-goes-bbs'), __('Netmail received', 'anything-goes-bbs'), __('Netmail sent', 'anything-goes-bbs'),
+            __('Echomail received', 'anything-goes-bbs'), __('Echomail deliveries sent', 'anything-goes-bbs'),
+            __('Inbound sessions', 'anything-goes-bbs'), __('Outbound polls', 'anything-goes-bbs'), __('Direct send attempts', 'anything-goes-bbs'), __('Session failures', 'anything-goes-bbs'),
         ], $rows, range(2, 9));
 
         arsort($issues);
@@ -2244,8 +2244,8 @@ final class CM_FIDO_EchoMail
         foreach ($issues as $reason => $count) {
             $rows[] = [$reason, $count];
         }
-        self::fidonet_report_table(__('BinkP session and receive failures today', 'cm-fido'), [
-            __('Category or reason', 'cm-fido'), __('Observed count', 'cm-fido'),
+        self::fidonet_report_table(__('BinkP session and receive failures today', 'anything-goes-bbs'), [
+            __('Category or reason', 'anything-goes-bbs'), __('Observed count', 'anything-goes-bbs'),
         ], $rows, [1]);
     }
 
@@ -2253,7 +2253,7 @@ final class CM_FIDO_EchoMail
     {
         $totals = CM_FIDO_Report_History::totals('fidonet', $start, $end);
         if ($totals === null) {
-            return [[], __('Database activity is unavailable.', 'cm-fido'), [], false];
+            return [[], __('Database activity is unavailable.', 'anything-goes-bbs'), [], false];
         }
         $sessions = [];
         $issues = [];
@@ -2279,7 +2279,7 @@ final class CM_FIDO_EchoMail
     {
         echo '<h2>' . esc_html($title) . '</h2>';
         if (!$rows) {
-            echo '<p>' . esc_html__('No matching records.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('No matching records.', 'anything-goes-bbs') . '</p>';
             return;
         }
         $totals = array_fill_keys($countColumns, 0);
@@ -2301,7 +2301,7 @@ final class CM_FIDO_EchoMail
             }
             echo '</tr>';
         }
-        echo '</tbody><tfoot><tr><th scope="row">' . esc_html__('Total', 'cm-fido') . '</th>';
+        echo '</tbody><tfoot><tr><th scope="row">' . esc_html__('Total', 'anything-goes-bbs') . '</th>';
         for ($column = 1; $column < count($headings); $column++) {
             $value = array_key_exists($column, $totals) ? ($totals[$column] ?? '—') : '';
             echo '<td>' . esc_html((string) $value) . '</td>';
@@ -2312,7 +2312,7 @@ final class CM_FIDO_EchoMail
     public static function render_admin_page(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to manage echomail areas.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('You do not have permission to manage echomail areas.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
@@ -2322,7 +2322,7 @@ final class CM_FIDO_EchoMail
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $unknown_area_groups = $wpdb->get_results($wpdb->prepare('SELECT area_tag,COUNT(*) AS message_count FROM %i WHERE reason=\'unknown_area\' GROUP BY area_tag ORDER BY area_tag ASC', self::quarantine_table()));
         $users = get_users(['fields' => ['ID', 'display_name', 'user_login'], 'number' => 500]);
-        echo '<div class="wrap"><h1>' . esc_html__('Fido Echomail Areas', 'cm-fido') . '</h1><p>' . esc_html__('Area management is local to this BBS. Inbound packet messages for configured areas are imported without changing their network content.', 'cm-fido') . '</p>';
+        echo '<div class="wrap"><h1>' . esc_html__('Fido Echomail Areas', 'anything-goes-bbs') . '</h1><p>' . esc_html__('Area management is local to this BBS. Inbound packet messages for configured areas are imported without changing their network content.', 'anything-goes-bbs') . '</p>';
         $areafix_notice_key = 'cm_fido_echomail_areafix_notice_' . (int) get_current_user_id();
         $areafix_notice = get_transient($areafix_notice_key);
         if (is_array($areafix_notice) && !empty($areafix_notice['message'])) {
@@ -2338,9 +2338,9 @@ final class CM_FIDO_EchoMail
             delete_transient($backbone_notice_key);
         }
         self::render_areafix_panel();
-        echo '<h2>' . esc_html__('Add an area', 'cm-fido') . '</h2>';
+        echo '<h2>' . esc_html__('Add an area', 'anything-goes-bbs') . '</h2>';
         self::area_editor_form(null, $users);
-        echo '<h2>' . esc_html__('Configured areas', 'cm-fido') . '</h2>';
+        echo '<h2>' . esc_html__('Configured areas', 'anything-goes-bbs') . '</h2>';
         if ($areas) {
             foreach ($areas as $area) {
                 echo '<div class="card" style="max-width:900px"><h3>' . esc_html($area->area_tag) . '</h3>';
@@ -2349,42 +2349,42 @@ final class CM_FIDO_EchoMail
                 <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                     <input type="hidden" name="action" value="cm_fido_echo_area_action" /><input type="hidden" name="area_id" value="<?php echo esc_attr((string) $area->id); ?>" />
                     <?php wp_nonce_field('cm_fido_echo_area_' . (int) $area->id); ?>
-                    <button class="button" name="operation" value="<?php echo !empty($area->enabled) ? 'disable' : 'enable'; ?>" type="submit"><?php echo esc_html(!empty($area->enabled) ? __('Disable area', 'cm-fido') : __('Enable area', 'cm-fido')); ?></button>
+                    <button class="button" name="operation" value="<?php echo !empty($area->enabled) ? 'disable' : 'enable'; ?>" type="submit"><?php echo esc_html(!empty($area->enabled) ? __('Disable area', 'anything-goes-bbs') : __('Enable area', 'anything-goes-bbs')); ?></button>
                 </form></div>
                 <?php
             }
         } else {
-            echo '<p>' . esc_html__('No areas have been configured.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('No areas have been configured.', 'anything-goes-bbs') . '</p>';
         }
-        echo '<h2>' . esc_html__('Inbound messages needing review', 'cm-fido') . '</h2>';
+        echo '<h2>' . esc_html__('Inbound messages needing review', 'anything-goes-bbs') . '</h2>';
         if (!$quarantined) {
-            echo '<p>' . esc_html__('No echomail messages are quarantined.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('No echomail messages are quarantined.', 'anything-goes-bbs') . '</p>';
         } else {
             if ($unknown_area_groups) {
-                echo '<h3>' . esc_html__('Unknown-area bulk actions', 'cm-fido') . '</h3><p>' . esc_html__('Create and enable an area to retry its messages, or permanently delete all unknown-area quarantine records for that tag.', 'cm-fido') . '</p><ul>';
+                echo '<h3>' . esc_html__('Unknown-area bulk actions', 'anything-goes-bbs') . '</h3><p>' . esc_html__('Create and enable an area to retry its messages, or permanently delete all unknown-area quarantine records for that tag.', 'anything-goes-bbs') . '</p><ul>';
                 foreach ($unknown_area_groups as $group) {
                     $tag = (string) $group->area_tag;
                     /* translators: Number of quarantined messages. */
-                    echo '<li><strong>' . esc_html($tag) . '</strong> · ' . esc_html(sprintf(_n('%s quarantined message', '%s quarantined messages', (int) $group->message_count, 'cm-fido'), number_format_i18n((int) $group->message_count))) . ' ';
+                    echo '<li><strong>' . esc_html($tag) . '</strong> · ' . esc_html(sprintf(_n('%s quarantined message', '%s quarantined messages', (int) $group->message_count, 'anything-goes-bbs'), number_format_i18n((int) $group->message_count))) . ' ';
                     ?>
                     <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="display:inline">
                         <input type="hidden" name="action" value="cm_fido_echo_quarantine_area_action" /><input type="hidden" name="area_tag" value="<?php echo esc_attr($tag); ?>" />
                         <?php wp_nonce_field('cm_fido_echo_quarantine_area_' . strtoupper($tag)); ?>
-                        <button class="button" type="submit"><?php echo esc_html(sprintf(/* translators: Echomail area tag. */ __('Delete all quarantined messages for %s', 'cm-fido'), $tag)); ?></button>
+                        <button class="button" type="submit"><?php echo esc_html(sprintf(/* translators: Echomail area tag. */ __('Delete all quarantined messages for %s', 'anything-goes-bbs'), $tag)); ?></button>
                     </form>
                     <?php
                     echo '</li>';
                 }
                 echo '</ul>';
             }
-            echo '<table class="widefat striped"><thead><tr><th>' . esc_html__('Area', 'cm-fido') . '</th><th>' . esc_html__('Reason', 'cm-fido') . '</th><th>' . esc_html__('Packet source', 'cm-fido') . '</th><th>' . esc_html__('Received', 'cm-fido') . '</th><th>' . esc_html__('Action', 'cm-fido') . '</th></tr></thead><tbody>';
+            echo '<table class="widefat striped"><thead><tr><th>' . esc_html__('Area', 'anything-goes-bbs') . '</th><th>' . esc_html__('Reason', 'anything-goes-bbs') . '</th><th>' . esc_html__('Packet source', 'anything-goes-bbs') . '</th><th>' . esc_html__('Received', 'anything-goes-bbs') . '</th><th>' . esc_html__('Action', 'anything-goes-bbs') . '</th></tr></thead><tbody>';
             foreach ($quarantined as $item) {
                 $payload = json_decode((string) $item->message_data, true);
                 $preview = is_array($payload) ? $payload : [];
                 echo '<tr><td>' . esc_html($item->area_tag ?: '—') . '</td><td>' . esc_html($item->detail);
                 if ($preview) {
                     /* translators: 1: sender name. 2: message subject. */
-                    echo '<br /><small>' . esc_html(sprintf(__('From: %1$s · Subject: %2$s', 'cm-fido'), (string) ($preview['author_name'] ?? ''), (string) ($preview['subject'] ?? ''))) . '</small>';
+                    echo '<br /><small>' . esc_html(sprintf(__('From: %1$s · Subject: %2$s', 'anything-goes-bbs'), (string) ($preview['author_name'] ?? ''), (string) ($preview['subject'] ?? ''))) . '</small>';
                     if (!empty($preview['body_preview'])) {
                         echo '<br /><small>' . esc_html((string) $preview['body_preview']) . '</small>';
                     }
@@ -2394,8 +2394,8 @@ final class CM_FIDO_EchoMail
                 <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="display:inline">
                     <input type="hidden" name="action" value="cm_fido_echo_quarantine_action" /><input type="hidden" name="quarantine_id" value="<?php echo esc_attr((string) $item->id); ?>" />
                     <?php wp_nonce_field('cm_fido_echo_quarantine_' . (int) $item->id); ?>
-                    <?php if ($item->reason === 'unknown_area') : ?><button class="button" name="operation" value="retry" type="submit"><?php esc_html_e('Retry after area setup', 'cm-fido'); ?></button><?php endif; ?>
-                    <button class="button" name="operation" value="delete" type="submit"><?php esc_html_e('Delete quarantine record', 'cm-fido'); ?></button>
+                    <?php if ($item->reason === 'unknown_area') : ?><button class="button" name="operation" value="retry" type="submit"><?php esc_html_e('Retry after area setup', 'anything-goes-bbs'); ?></button><?php endif; ?>
+                    <button class="button" name="operation" value="delete" type="submit"><?php esc_html_e('Delete quarantine record', 'anything-goes-bbs'); ?></button>
                 </form>
                 <?php
                 echo '</td></tr>';
@@ -2427,19 +2427,19 @@ final class CM_FIDO_EchoMail
                 }
             }
         }
-        echo '<h2>' . esc_html__('AreaFix requests', 'cm-fido') . '</h2>';
-        echo '<p>' . esc_html__('AreaFix uses private netmail to manage echomail links with a remote hub. The configured AreaFix password is inserted as the request subject when sent and is not shown in the outbox. Replies, including area lists, arrive as private netmail in the Sysop inbox.', 'cm-fido') . '</p>';
-        echo '<p><a href="' . esc_url(self::BACKBONE_SOURCE_URL) . '" target="_blank" rel="noopener noreferrer">' . esc_html__('BACKBONE.NA source', 'cm-fido') . '</a> · ';
+        echo '<h2>' . esc_html__('AreaFix requests', 'anything-goes-bbs') . '</h2>';
+        echo '<p>' . esc_html__('AreaFix uses private netmail to manage echomail links with a remote hub. The configured AreaFix password is inserted as the request subject when sent and is not shown in the outbox. Replies, including area lists, arrive as private netmail in the Sysop inbox.', 'anything-goes-bbs') . '</p>';
+        echo '<p><a href="' . esc_url(self::BACKBONE_SOURCE_URL) . '" target="_blank" rel="noopener noreferrer">' . esc_html__('BACKBONE.NA source', 'anything-goes-bbs') . '</a> · ';
         echo $fetched_at !== ''
             /* translators: 1: cache update time. 2: number of area tags. */
-            ? esc_html(sprintf(__('Cached %1$s (%2$d area tags).', 'cm-fido'), get_date_from_gmt($fetched_at, get_option('date_format') . ' ' . get_option('time_format')), count($entries)))
-            : esc_html__('No cached copy yet.', 'cm-fido');
-        echo ' ' . esc_html__('This is an advisory backbone area list; the selected peer’s AreaFix response determines what it offers.', 'cm-fido') . '</p>';
+            ? esc_html(sprintf(__('Cached %1$s (%2$d area tags).', 'anything-goes-bbs'), get_date_from_gmt($fetched_at, get_option('date_format') . ' ' . get_option('time_format')), count($entries)))
+            : esc_html__('No cached copy yet.', 'anything-goes-bbs');
+        echo ' ' . esc_html__('This is an advisory backbone area list; the selected peer’s AreaFix response determines what it offers.', 'anything-goes-bbs') . '</p>';
         ?>
         <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="margin:8px 0 14px">
             <input type="hidden" name="action" value="cm_fido_echo_refresh_backbone" />
             <?php wp_nonce_field('cm_fido_echo_refresh_backbone'); ?>
-            <button class="button" type="submit"><?php esc_html_e('Refresh BACKBONE.NA now', 'cm-fido'); ?></button>
+            <button class="button" type="submit"><?php esc_html_e('Refresh BACKBONE.NA now', 'anything-goes-bbs'); ?></button>
         </form>
         <?php
         if ($entries !== []) {
@@ -2450,26 +2450,26 @@ final class CM_FIDO_EchoMail
             echo '</datalist>';
         }
         if ($nodes === []) {
-            echo '<p class="description">' . esc_html__('No enabled peer has an AreaFix password yet. Configure the peer recipient name and password in Fido Settings → Remote-node credentials.', 'cm-fido') . '</p>';
+            echo '<p class="description">' . esc_html__('No enabled peer has an AreaFix password yet. Configure the peer recipient name and password in Fido Settings → Remote-node credentials.', 'anything-goes-bbs') . '</p>';
             return;
         }
         ?>
         <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="max-width:900px">
             <input type="hidden" name="action" value="cm_fido_echo_areafix_request" />
             <?php wp_nonce_field('cm_fido_echo_areafix_request'); ?>
-            <p><label><?php esc_html_e('Remote AreaFix peer', 'cm-fido'); ?> <select name="peer_address" required>
+            <p><label><?php esc_html_e('Remote AreaFix peer', 'anything-goes-bbs'); ?> <select name="peer_address" required>
                 <?php foreach ($nodes as $node) : ?>
                     <option value="<?php echo esc_attr($node['address']); ?>"><?php echo esc_html($node['name'] . ' — ' . $node['address']); ?></option>
                 <?php endforeach; ?>
             </select></label></p>
-            <p><label><?php esc_html_e('Request', 'cm-fido'); ?> <select name="command" required>
-                <option value="list"><?php esc_html_e('List available areas (%LIST)', 'cm-fido'); ?></option>
-                <option value="query"><?php esc_html_e('List my current links (%QUERY)', 'cm-fido'); ?></option>
-                <option value="subscribe"><?php esc_html_e('Request an area link (+TAG)', 'cm-fido'); ?></option>
-                <option value="unsubscribe"><?php esc_html_e('Request an area unlink (-TAG)', 'cm-fido'); ?></option>
+            <p><label><?php esc_html_e('Request', 'anything-goes-bbs'); ?> <select name="command" required>
+                <option value="list"><?php esc_html_e('List available areas (%LIST)', 'anything-goes-bbs'); ?></option>
+                <option value="query"><?php esc_html_e('List my current links (%QUERY)', 'anything-goes-bbs'); ?></option>
+                <option value="subscribe"><?php esc_html_e('Request an area link (+TAG)', 'anything-goes-bbs'); ?></option>
+                <option value="unsubscribe"><?php esc_html_e('Request an area unlink (-TAG)', 'anything-goes-bbs'); ?></option>
             </select></label>
-            <label><?php esc_html_e('Area tag for link/unlink', 'cm-fido'); ?> <input type="text" name="area_tag" maxlength="64" list="cm-fido-backbone-area-tags" placeholder="FIDO_AREA" /></label></p>
-            <p><button class="button button-primary" type="submit"><?php esc_html_e('Queue AreaFix request', 'cm-fido'); ?></button></p>
+            <label><?php esc_html_e('Area tag for link/unlink', 'anything-goes-bbs'); ?> <input type="text" name="area_tag" maxlength="64" list="cm-fido-backbone-area-tags" placeholder="FIDO_AREA" /></label></p>
+            <p><button class="button button-primary" type="submit"><?php esc_html_e('Queue AreaFix request', 'anything-goes-bbs'); ?></button></p>
         </form>
         <?php
     }
@@ -2478,7 +2478,7 @@ final class CM_FIDO_EchoMail
     public static function areafix_request(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to send AreaFix requests.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('You do not have permission to send AreaFix requests.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         check_admin_referer('cm_fido_echo_areafix_request');
         $address = sanitize_text_field((string) wp_unslash($_POST['peer_address'] ?? ''));
@@ -2495,13 +2495,13 @@ final class CM_FIDO_EchoMail
             }
         }
         if ($command === '' || !class_exists('CM_FIDO_Messages')) {
-            $result = ['success' => false, 'message' => __('Enter a valid area tag and select a supported AreaFix request.', 'cm-fido')];
+            $result = ['success' => false, 'message' => __('Enter a valid area tag and select a supported AreaFix request.', 'anything-goes-bbs')];
         } else {
             $result = CM_FIDO_Messages::queue_areafix_request($address, [$command]);
         }
         set_transient('cm_fido_echomail_areafix_notice_' . (int) get_current_user_id(), [
             'type' => !empty($result['success']) ? 'success' : 'error',
-            'message' => (string) ($result['message'] ?? __('The AreaFix request could not be queued.', 'cm-fido')),
+            'message' => (string) ($result['message'] ?? __('The AreaFix request could not be queued.', 'anything-goes-bbs')),
         ], MINUTE_IN_SECONDS);
         wp_safe_redirect(admin_url('admin.php?page=cm-fido-echomail'));
         exit;
@@ -2517,21 +2517,21 @@ final class CM_FIDO_EchoMail
             <input type="hidden" name="action" value="cm_fido_echo_save_area" />
             <input type="hidden" name="area_id" value="<?php echo esc_attr($editing ? (string) $area->id : '0'); ?>" />
             <?php wp_nonce_field('cm_fido_echo_save_area_' . ($editing ? (int) $area->id : 0)); ?>
-            <p><label><?php esc_html_e('Area tag', 'cm-fido'); ?> <input class="regular-text" name="area_tag" maxlength="64" required value="<?php echo esc_attr($editing ? (string) $area->area_tag : ''); ?>" <?php disabled($editing); ?> /></label>
-            <label><?php esc_html_e('Display name', 'cm-fido'); ?> <input class="regular-text" name="display_name" maxlength="160" value="<?php echo esc_attr($editing ? (string) $area->display_name : ''); ?>" /></label></p>
-            <p><label><?php esc_html_e('Description', 'cm-fido'); ?><br /><textarea name="description" rows="3" cols="80"><?php echo esc_textarea($editing ? (string) $area->description : ''); ?></textarea></label></p>
-            <p><label><?php esc_html_e('Outbound uplink', 'cm-fido'); ?> <select name="uplink_address"><option value=""><?php esc_html_e('None — keep new posts local', 'cm-fido'); ?></option>
+            <p><label><?php esc_html_e('Area tag', 'anything-goes-bbs'); ?> <input class="regular-text" name="area_tag" maxlength="64" required value="<?php echo esc_attr($editing ? (string) $area->area_tag : ''); ?>" <?php disabled($editing); ?> /></label>
+            <label><?php esc_html_e('Display name', 'anything-goes-bbs'); ?> <input class="regular-text" name="display_name" maxlength="160" value="<?php echo esc_attr($editing ? (string) $area->display_name : ''); ?>" /></label></p>
+            <p><label><?php esc_html_e('Description', 'anything-goes-bbs'); ?><br /><textarea name="description" rows="3" cols="80"><?php echo esc_textarea($editing ? (string) $area->description : ''); ?></textarea></label></p>
+            <p><label><?php esc_html_e('Outbound uplink', 'anything-goes-bbs'); ?> <select name="uplink_address"><option value=""><?php esc_html_e('None — keep new posts local', 'anything-goes-bbs'); ?></option>
                 <?php foreach ($uplink_nodes as $address => $node) : ?>
-                    <option value="<?php echo esc_attr($address); ?>" <?php selected($uplink_address, $address); ?>><?php echo esc_html((trim((string) ($node['areafix_name'] ?? '')) ?: __('Remote peer', 'cm-fido')) . ' — ' . $address); ?></option>
+                    <option value="<?php echo esc_attr($address); ?>" <?php selected($uplink_address, $address); ?>><?php echo esc_html((trim((string) ($node['areafix_name'] ?? '')) ?: __('Remote peer', 'anything-goes-bbs')) . ' — ' . $address); ?></option>
                 <?php endforeach; ?>
-                <?php if ($uplink_address !== '' && !isset($uplink_nodes[$uplink_address])) : ?><option value="<?php echo esc_attr($uplink_address); ?>" selected><?php echo esc_html(sprintf(/* translators: Configured uplink address. */ __('Unavailable configured peer — %s', 'cm-fido'), $uplink_address)); ?></option><?php endif; ?>
-            </select></label><br /><span class="description"><?php esc_html_e('New locally authored messages in this area are sent to this enabled peer. This does not limit inbound echomail. Existing local posts are not sent when an uplink is first selected.', 'cm-fido'); ?></span></p>
-            <p><label><input type="checkbox" name="moderated" value="1" <?php checked($editing && !empty($area->moderated)); ?> /> <?php esc_html_e('Require approval for local posts in this area', 'cm-fido'); ?></label>
-            <label><?php esc_html_e('Area moderator', 'cm-fido'); ?> <select name="moderator_user_id"><option value="0"><?php esc_html_e('Administrators', 'cm-fido'); ?></option>
+                <?php if ($uplink_address !== '' && !isset($uplink_nodes[$uplink_address])) : ?><option value="<?php echo esc_attr($uplink_address); ?>" selected><?php echo esc_html(sprintf(/* translators: Configured uplink address. */ __('Unavailable configured peer — %s', 'anything-goes-bbs'), $uplink_address)); ?></option><?php endif; ?>
+            </select></label><br /><span class="description"><?php esc_html_e('New locally authored messages in this area are sent to this enabled peer. This does not limit inbound echomail. Existing local posts are not sent when an uplink is first selected.', 'anything-goes-bbs'); ?></span></p>
+            <p><label><input type="checkbox" name="moderated" value="1" <?php checked($editing && !empty($area->moderated)); ?> /> <?php esc_html_e('Require approval for local posts in this area', 'anything-goes-bbs'); ?></label>
+            <label><?php esc_html_e('Area moderator', 'anything-goes-bbs'); ?> <select name="moderator_user_id"><option value="0"><?php esc_html_e('Administrators', 'anything-goes-bbs'); ?></option>
                 <?php foreach ($users as $user) : ?><option value="<?php echo esc_attr((string) $user->ID); ?>" <?php selected($editing ? (int) $area->moderator_user_id : 0, (int) $user->ID); ?>><?php echo esc_html($user->display_name . ' (' . $user->user_login . ')'); ?></option><?php endforeach; ?>
             </select></label></p>
-            <p><label><input type="checkbox" name="enabled" value="1" <?php checked(!$editing || !empty($area->enabled)); ?> /> <?php esc_html_e('Enabled for reading and inbound import', 'cm-fido'); ?></label></p>
-            <p><button class="button button-primary" type="submit"><?php echo esc_html($editing ? __('Save area', 'cm-fido') : __('Add area', 'cm-fido')); ?></button></p>
+            <p><label><input type="checkbox" name="enabled" value="1" <?php checked(!$editing || !empty($area->enabled)); ?> /> <?php esc_html_e('Enabled for reading and inbound import', 'anything-goes-bbs'); ?></label></p>
+            <p><button class="button button-primary" type="submit"><?php echo esc_html($editing ? __('Save area', 'anything-goes-bbs') : __('Add area', 'anything-goes-bbs')); ?></button></p>
         </form>
         <?php
     }
@@ -2539,24 +2539,24 @@ final class CM_FIDO_EchoMail
     public static function save_area(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to manage echomail areas.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('You do not have permission to manage echomail areas.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         $id = absint($_POST['area_id'] ?? 0);
         check_admin_referer('cm_fido_echo_save_area_' . $id);
         global $wpdb;
         $tag = self::normalize_area_tag(sanitize_text_field((string) wp_unslash($_POST['area_tag'] ?? '')));
         if ($tag === null && $id === 0) {
-            wp_die(esc_html__('Enter a valid area tag. Tags cannot contain spaces or control characters or begin with + or -.', 'cm-fido'), '', ['response' => 400]);
+            wp_die(esc_html__('Enter a valid area tag. Tags cannot contain spaces or control characters or begin with + or -.', 'anything-goes-bbs'), '', ['response' => 400]);
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $current_area = $id > 0 ? $wpdb->get_row($wpdb->prepare('SELECT id,uplink_address FROM %i WHERE id=%d LIMIT 1', self::areas_table(), $id)) : null;
         if ($id > 0 && !$current_area) {
-            wp_die(esc_html__('The echomail area no longer exists.', 'cm-fido'), '', ['response' => 404]);
+            wp_die(esc_html__('The echomail area no longer exists.', 'anything-goes-bbs'), '', ['response' => 404]);
         }
         $raw_uplink = trim(sanitize_text_field((string) wp_unslash($_POST['uplink_address'] ?? '')));
         $uplink_address = $raw_uplink === '' ? '' : self::normalize_peer_address($raw_uplink);
         if ($raw_uplink !== '' && $uplink_address === null) {
-            wp_die(esc_html__('Select a valid configured BinkP peer as the area uplink.', 'cm-fido'), '', ['response' => 400]);
+            wp_die(esc_html__('Select a valid configured BinkP peer as the area uplink.', 'anything-goes-bbs'), '', ['response' => 400]);
         }
         $uplink_address = (string) $uplink_address;
         if ($uplink_address !== '') {
@@ -2564,7 +2564,7 @@ final class CM_FIDO_EchoMail
             $peer = $nodes[$uplink_address] ?? null;
             $unchanged = $current_area && self::normalize_peer_address((string) $current_area->uplink_address) === $uplink_address;
             if ((!is_array($peer) || empty($peer['enabled'])) && !$unchanged) {
-                wp_die(esc_html__('The outbound uplink must be an enabled peer in Fido Settings → Remote-node credentials.', 'cm-fido'), '', ['response' => 400]);
+                wp_die(esc_html__('The outbound uplink must be an enabled peer in Fido Settings → Remote-node credentials.', 'anything-goes-bbs'), '', ['response' => 400]);
             }
         }
         $data = [
@@ -2580,7 +2580,7 @@ final class CM_FIDO_EchoMail
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             $updated = $wpdb->update(self::areas_table(), $data, ['id' => $id]);
             if ($updated === false) {
-                wp_die(esc_html__('Area changes could not be saved.', 'cm-fido'), '', ['response' => 500]);
+                wp_die(esc_html__('Area changes could not be saved.', 'anything-goes-bbs'), '', ['response' => 500]);
             }
             $old_uplink = self::normalize_peer_address((string) $current_area->uplink_address) ?: '';
             if ($old_uplink !== $uplink_address) {
@@ -2588,7 +2588,7 @@ final class CM_FIDO_EchoMail
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                 $wpdb->query($wpdb->prepare(
                     "UPDATE %i SET status='cancelled',last_error=%s,updated_at=%s WHERE area_id=%d AND status='queued' AND peer_address=%s",
-                    $deliveries, __('The area uplink changed before this message was sent.', 'cm-fido'), current_time('mysql', true), $id, $old_uplink));
+                    $deliveries, __('The area uplink changed before this message was sent.', 'anything-goes-bbs'), current_time('mysql', true), $id, $old_uplink));
                 self::refresh_cancelled_network_statuses();
             }
         } else {
@@ -2597,7 +2597,7 @@ final class CM_FIDO_EchoMail
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $inserted = $wpdb->insert(self::areas_table(), $data);
             if ($inserted === false) {
-                wp_die(esc_html__('Area could not be added. The area tag may already be in use.', 'cm-fido'), '', ['response' => 400]);
+                wp_die(esc_html__('Area could not be added. The area tag may already be in use.', 'anything-goes-bbs'), '', ['response' => 400]);
             }
             if (class_exists('CM_FIDO_QWK_State')) {
                 CM_FIDO_QWK_State::register_area('echo', (int) $wpdb->insert_id);
@@ -2647,7 +2647,7 @@ final class CM_FIDO_EchoMail
     public static function area_action(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to manage echomail areas.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('You do not have permission to manage echomail areas.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         $id = absint($_POST['area_id'] ?? 0);
         check_admin_referer('cm_fido_echo_area_' . $id);
@@ -2676,13 +2676,13 @@ final class CM_FIDO_EchoMail
         check_admin_referer('cm_fido_echo_message_' . $id);
         $area = self::get_area_by_id($area_id);
         if (!$area || !self::can_moderate($area)) {
-            wp_die(esc_html__('You cannot moderate this area.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('You cannot moderate this area.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $message = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE id=%d AND area_id=%d LIMIT 1', self::messages_table(), $id, $area_id));
         if (!$message) {
-            wp_die(esc_html__('The echomail message no longer exists.', 'cm-fido'), '', ['response' => 404]);
+            wp_die(esc_html__('The echomail message no longer exists.', 'anything-goes-bbs'), '', ['response' => 404]);
         }
         $operation = sanitize_key((string) ($_POST['operation'] ?? ''));
         if ($operation === 'approve' && $message->status === 'pending_moderation' && $message->source_type === 'local') {
@@ -2704,7 +2704,7 @@ final class CM_FIDO_EchoMail
     public static function quarantine_action(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to review quarantined echomail.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('You do not have permission to review quarantined echomail.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         $id = absint($_POST['quarantine_id'] ?? 0);
         check_admin_referer('cm_fido_echo_quarantine_' . $id);
@@ -2752,16 +2752,16 @@ final class CM_FIDO_EchoMail
     public static function quarantine_area_action(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to delete echomail quarantine records.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('You do not have permission to delete echomail quarantine records.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         $tag = self::normalize_area_tag(sanitize_text_field((string) wp_unslash($_POST['area_tag'] ?? '')));
         if ($tag === null) {
-            wp_die(esc_html__('The echomail area tag is invalid.', 'cm-fido'), '', ['response' => 400]);
+            wp_die(esc_html__('The echomail area tag is invalid.', 'anything-goes-bbs'), '', ['response' => 400]);
         }
         check_admin_referer('cm_fido_echo_quarantine_area_' . strtoupper($tag));
         $deleted = self::delete_unknown_area_quarantines($tag);
         if ($deleted < 0) {
-            wp_die(esc_html__('Unknown-area quarantine records could not be deleted.', 'cm-fido'), '', ['response' => 500]);
+            wp_die(esc_html__('Unknown-area quarantine records could not be deleted.', 'anything-goes-bbs'), '', ['response' => 500]);
         }
         self::refresh_unknown_area_notice($tag);
         wp_safe_redirect(admin_url('admin.php?page=cm-fido-echomail'));

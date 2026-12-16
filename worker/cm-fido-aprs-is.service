@@ -1,5 +1,5 @@
 [Unit]
-Description=Fido For WordPress APRS-IS gateway
+Description=Anything Goes BBS APRS-IS gateway
 After=network-online.target
 Wants=network-online.target
 
@@ -11,7 +11,7 @@ WorkingDirectory=/
 Environment=WP_ROOT=/var/www/wordpress
 Environment=WP_SERVER_NAME=example.com
 EnvironmentFile=-/etc/cm-fido/aprs-is.env
-ExecStart=/usr/bin/php /var/www/wordpress/wp-content/plugins/cm-fido/worker/cm-fido-aprs-is-worker.php
+ExecStart=/usr/bin/php /var/www/wordpress/wp-content/plugins/anything-goes-bbs/worker/cm-fido-aprs-is-worker.php
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true

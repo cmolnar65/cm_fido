@@ -84,27 +84,27 @@ final class CM_FIDO_APRS_Gateway
         $status = get_option('cm_fido_aprs_is_status', []);
         $state = time() - (int) ($status['time'] ?? 0) < 90 ? ($status['state'] ?? '') : '';
         ?>
-        <h2><?php esc_html_e('APRS-IS gateway', 'cm-fido'); ?></h2>
-        <p><?php echo esc_html(sprintf(/* translators: Current APRS-IS worker status. */ __('Worker status: %s', 'cm-fido'), $state ?: __('Offline or no recent status', 'cm-fido'))); ?></p>
-        <p><label><input type="checkbox" name="<?php echo esc_attr($name); ?>[is_enabled]" value="1" <?php checked($s['is_enabled']); ?>> <?php esc_html_e('Enable the APRS-IS connection', 'cm-fido'); ?></label></p>
-        <?php foreach (['is_host' => __('Server host', 'cm-fido'), 'is_port' => __('Server TCP port', 'cm-fido'), 'is_filter' => __('Server filter', 'cm-fido')] as $key => $label): ?>
+        <h2><?php esc_html_e('APRS-IS gateway', 'anything-goes-bbs'); ?></h2>
+        <p><?php echo esc_html(sprintf(/* translators: Current APRS-IS worker status. */ __('Worker status: %s', 'anything-goes-bbs'), $state ?: __('Offline or no recent status', 'anything-goes-bbs'))); ?></p>
+        <p><label><input type="checkbox" name="<?php echo esc_attr($name); ?>[is_enabled]" value="1" <?php checked($s['is_enabled']); ?>> <?php esc_html_e('Enable the APRS-IS connection', 'anything-goes-bbs'); ?></label></p>
+        <?php foreach (['is_host' => __('Server host', 'anything-goes-bbs'), 'is_port' => __('Server TCP port', 'anything-goes-bbs'), 'is_filter' => __('Server filter', 'anything-goes-bbs')] as $key => $label): ?>
             <p><label><?php echo esc_html($label); ?> <input name="<?php echo esc_attr($name . '[' . $key . ']'); ?>" value="<?php echo esc_attr((string) $s[$key]); ?>"></label></p>
         <?php endforeach; ?>
-        <p><label><input type="checkbox" name="<?php echo esc_attr($name); ?>[is_ipv4_only]" value="1" <?php checked($s['is_ipv4_only']); ?>> <?php esc_html_e('Use IPv4 only for the APRS-IS connection', 'cm-fido'); ?></label></p>
+        <p><label><input type="checkbox" name="<?php echo esc_attr($name); ?>[is_ipv4_only]" value="1" <?php checked($s['is_ipv4_only']); ?>> <?php esc_html_e('Use IPv4 only for the APRS-IS connection', 'anything-goes-bbs'); ?></label></p>
         <p><label><input type="checkbox" name="<?php echo esc_attr($name); ?>[is_beacon_enabled]" value="1" <?php checked($s['is_beacon_enabled']); ?>>
-            <?php esc_html_e('Send station beacon to APRS-IS', 'cm-fido'); ?></label></p>
-        <p><label><?php esc_html_e('APRS-IS beacon interval (minutes)', 'cm-fido'); ?>
+            <?php esc_html_e('Send station beacon to APRS-IS', 'anything-goes-bbs'); ?></label></p>
+        <p><label><?php esc_html_e('APRS-IS beacon interval (minutes)', 'anything-goes-bbs'); ?>
             <input type="number" name="<?php echo esc_attr($name); ?>[is_beacon_interval]" min="5" max="1440" step="1"
                 value="<?php echo esc_attr((string) $s['is_beacon_interval']); ?>"></label></p>
-        <p><?php esc_html_e('Uses the coordinates, symbol, and comment under Station beaconing. The APRS-IS worker sends the beacon in the background after a verified APRS-IS login.', 'cm-fido'); ?></p>
+        <p><?php esc_html_e('Uses the coordinates, symbol, and comment under Station beaconing. The APRS-IS worker sends the beacon in the background after a verified APRS-IS login.', 'anything-goes-bbs'); ?></p>
         <p><label><input type="checkbox" name="<?php echo esc_attr($name); ?>[is_weather_enabled]" value="1" <?php checked($s['is_weather_enabled']); ?>>
-            <?php esc_html_e('Send station weather to APRS-IS', 'cm-fido'); ?></label></p>
-        <p><label><?php esc_html_e('APRS-IS weather interval (minutes)', 'cm-fido'); ?>
+            <?php esc_html_e('Send station weather to APRS-IS', 'anything-goes-bbs'); ?></label></p>
+        <p><label><?php esc_html_e('APRS-IS weather interval (minutes)', 'anything-goes-bbs'); ?>
             <input type="number" name="<?php echo esc_attr($name); ?>[is_weather_interval]" min="5" max="1440" step="1"
                 value="<?php echo esc_attr((string) $s['is_weather_interval']); ?>"></label></p>
-        <p><?php esc_html_e('Uses the weather text file and coordinates under Weather transmission. The APRS-IS worker sends weather in the background after a verified APRS-IS login.', 'cm-fido'); ?></p>
-        <p><?php esc_html_e('Set the authorized APRS-IS passcode in the worker environment. Use KISS ports connected to RF for gating.', 'cm-fido'); ?></p>
-        <?php foreach (['is_uplink' => __('Gate RF to APRS-IS', 'cm-fido'), 'is_downlink' => __('Gate APRS-IS messages to RF', 'cm-fido')] as $key => $label): ?>
+        <p><?php esc_html_e('Uses the weather text file and coordinates under Weather transmission. The APRS-IS worker sends weather in the background after a verified APRS-IS login.', 'anything-goes-bbs'); ?></p>
+        <p><?php esc_html_e('Set the authorized APRS-IS passcode in the worker environment. Use KISS ports connected to RF for gating.', 'anything-goes-bbs'); ?></p>
+        <?php foreach (['is_uplink' => __('Gate RF to APRS-IS', 'anything-goes-bbs'), 'is_downlink' => __('Gate APRS-IS messages to RF', 'anything-goes-bbs')] as $key => $label): ?>
             <fieldset><legend><?php echo esc_html($label); ?></legend>
                 <?php foreach ($ports as $number => $port): ?>
                     <?php if ($number < 3 || !$port['enabled'] || ($key === 'is_downlink' && !$port['transmit'])) { continue; } ?>
@@ -112,9 +112,9 @@ final class CM_FIDO_APRS_Gateway
                 <?php endforeach; ?>
             </fieldset>
         <?php endforeach; ?>
-        <h2><?php esc_html_e('APRS Mail For notifications', 'cm-fido'); ?></h2>
-        <p><label><?php esc_html_e('Notification transmit port', 'cm-fido'); ?> <select name="<?php echo esc_attr($name); ?>[mail_notice_port]">
-            <option value="0"><?php esc_html_e('Disabled', 'cm-fido'); ?></option>
+        <h2><?php esc_html_e('APRS Mail For notifications', 'anything-goes-bbs'); ?></h2>
+        <p><label><?php esc_html_e('Notification transmit port', 'anything-goes-bbs'); ?> <select name="<?php echo esc_attr($name); ?>[mail_notice_port]">
+            <option value="0"><?php esc_html_e('Disabled', 'anything-goes-bbs'); ?></option>
             <?php foreach ($ports as $number => $port): ?>
                 <?php if (!$port['transmit']) { continue; } ?>
                 <option value="<?php echo esc_attr((string) $number); ?>" <?php selected($number, $s['mail_notice_port']); ?>><?php echo esc_html($port['label']); ?></option>

@@ -1,6 +1,6 @@
-# LinBPQ and Fido For WordPress feature comparison
+# LinBPQ and Anything Goes BBS feature comparison
 
-Reviewed source baselines are [LinBPQ 6.0.26.1 master](https://github.com/g8bpq/linbpq/commit/228047d76f410e13a564fb00787516f69b96ff44) and [Fido For WordPress develop](https://github.com/cmolnar65/cm_fido/commit/cbd728d5fcf662b4756671e9283d8602fafe6cd0). Both matched their remote branch heads at review time. The feature tables also include subsequent Fido develop changes. The live observations section records the narrower set exercised on the deployed site.
+Reviewed source baselines are [LinBPQ 6.0.26.1 master](https://github.com/g8bpq/linbpq/commit/228047d76f410e13a564fb00787516f69b96ff44) and [Anything Goes BBS develop](https://github.com/cmolnar65/cm_fido/commit/cbd728d5fcf662b4756671e9283d8602fafe6cd0). Both matched their remote branch heads at review time. The feature tables also include subsequent Fido develop changes. The live observations section records the narrower set exercised on the deployed site.
 
 ## Packet network and operator controls
 

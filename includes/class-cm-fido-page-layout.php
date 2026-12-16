@@ -49,8 +49,8 @@ final class CM_FIDO_Page_Layout
 
     public static function message_filter(string $url, bool $unread): void
     {
-        echo '<nav aria-label="' . esc_attr__('Message filter', 'cm-fido') . '">';
-        foreach (['all' => __('Show All', 'cm-fido'), 'unread' => __('Show Unread', 'cm-fido')] as $view => $label) {
+        echo '<nav aria-label="' . esc_attr__('Message filter', 'anything-goes-bbs') . '">';
+        foreach (['all' => __('Show All', 'anything-goes-bbs'), 'unread' => __('Show Unread', 'anything-goes-bbs')] as $view => $label) {
             $selected = ($view === 'unread') === $unread;
             echo '<a class="cm-fido-mail-button' . ($selected ? ' cm-fido-mail-primary' : '') . '" href="' . esc_url(wp_nonce_url(add_query_arg('cm_fido_messages', $view, $url), 'cm_fido_message_filter')) . '"'
                 . ($selected ? ' aria-current="true"' : '') . '>' . esc_html($label) . '</a> ';
@@ -61,16 +61,16 @@ final class CM_FIDO_Page_Layout
     public static function mark_all_read_form(string $action, int $area_id, string $prompt): void
     {
         ?>
-        <button type="button" class="cm-fido-mail-button" onclick="this.nextElementSibling.showModal()"><?php esc_html_e('Mark All Read', 'cm-fido'); ?></button>
+        <button type="button" class="cm-fido-mail-button" onclick="this.nextElementSibling.showModal()"><?php esc_html_e('Mark All Read', 'anything-goes-bbs'); ?></button>
         <dialog aria-labelledby="cm-fido-mark-all-read-title">
             <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                 <input type="hidden" name="action" value="<?php echo esc_attr($action); ?>" />
                 <input type="hidden" name="area_id" value="<?php echo (int) $area_id; ?>" />
                 <?php wp_nonce_field($action . '_' . $area_id); ?>
-                <h2 id="cm-fido-mark-all-read-title"><?php esc_html_e('Are you sure?', 'cm-fido'); ?></h2>
+                <h2 id="cm-fido-mark-all-read-title"><?php esc_html_e('Are you sure?', 'anything-goes-bbs'); ?></h2>
                 <p><?php echo esc_html($prompt); ?></p>
-                <button type="button" class="cm-fido-mail-button" autofocus onclick="this.closest('dialog').close()"><?php esc_html_e('Cancel', 'cm-fido'); ?></button>
-                <button type="submit" class="cm-fido-mail-button cm-fido-mail-primary"><?php esc_html_e('Continue', 'cm-fido'); ?></button>
+                <button type="button" class="cm-fido-mail-button" autofocus onclick="this.closest('dialog').close()"><?php esc_html_e('Cancel', 'anything-goes-bbs'); ?></button>
+                <button type="submit" class="cm-fido-mail-button cm-fido-mail-primary"><?php esc_html_e('Continue', 'anything-goes-bbs'); ?></button>
             </form>
         </dialog>
         <?php
@@ -81,26 +81,26 @@ final class CM_FIDO_Page_Layout
         ?>
         <li class="cm-fido-area-index-heading"<?php if (!$preferences) { echo ' aria-hidden="true"'; } ?>>
             <div class="cm-fido-area-columns">
-                <span><?php esc_html_e('Area', 'cm-fido'); ?></span>
-                <span><?php esc_html_e('Unread', 'cm-fido'); ?></span>
-                <span><?php esc_html_e('Total', 'cm-fido'); ?></span>
+                <span><?php esc_html_e('Area', 'anything-goes-bbs'); ?></span>
+                <span><?php esc_html_e('Unread', 'anything-goes-bbs'); ?></span>
+                <span><?php esc_html_e('Total', 'anything-goes-bbs'); ?></span>
                 <?php if (!$echomail) : ?>
-                    <span><?php esc_html_e('Latest bulletin', 'cm-fido'); ?></span>
+                    <span><?php esc_html_e('Latest bulletin', 'anything-goes-bbs'); ?></span>
                 <?php endif; ?>
             </div>
             <?php if ($preferences) : ?>
-                <?php foreach (['subscriptions' => __('Subscribe', 'cm-fido'), 'downloads' => __('Download', 'cm-fido')] as $column => $label) : ?>
+                <?php foreach (['subscriptions' => __('Subscribe', 'anything-goes-bbs'), 'downloads' => __('Download', 'anything-goes-bbs')] as $column => $label) : ?>
                     <div class="cm-fido-area-choice-heading">
                         <?php
                         /* translators: %s: Area preference column heading, Subscribe or Download. */
-                        $checkAll = sprintf(__('%s: check all', 'cm-fido'), $label);
+                        $checkAll = sprintf(__('%s: check all', 'anything-goes-bbs'), $label);
                         /* translators: %s: Area preference column heading, Subscribe or Download. */
-                        $uncheckAll = sprintf(__('%s: uncheck all', 'cm-fido'), $label);
+                        $uncheckAll = sprintf(__('%s: uncheck all', 'anything-goes-bbs'), $label);
                         ?>
                         <span><?php echo esc_html($label); ?></span>
                         <div class="cm-fido-area-bulk" data-area-column="<?php echo esc_attr($column); ?>" hidden>
-                            <button type="button" data-check="all" aria-label="<?php echo esc_attr($checkAll); ?>"><?php esc_html_e('All', 'cm-fido'); ?></button>
-                            <button type="button" data-check="none" aria-label="<?php echo esc_attr($uncheckAll); ?>"><?php esc_html_e('None', 'cm-fido'); ?></button>
+                            <button type="button" data-check="all" aria-label="<?php echo esc_attr($checkAll); ?>"><?php esc_html_e('All', 'anything-goes-bbs'); ?></button>
+                            <button type="button" data-check="none" aria-label="<?php echo esc_attr($uncheckAll); ?>"><?php esc_html_e('None', 'anything-goes-bbs'); ?></button>
                         </div>
                     </div>
                 <?php endforeach; ?>
@@ -125,7 +125,7 @@ final class CM_FIDO_Page_Layout
             <span class="cm-fido-area-name">
                 <span class="cm-fido-area-title"><?php echo esc_html($title); ?></span>
                 <?php if ($moderated) : ?>
-                    <span class="cm-fido-mail-badge cm-fido-mail-badge-neutral"><?php esc_html_e('Moderated', 'cm-fido'); ?></span>
+                    <span class="cm-fido-mail-badge cm-fido-mail-badge-neutral"><?php esc_html_e('Moderated', 'anything-goes-bbs'); ?></span>
                 <?php endif; ?>
                 <?php if (strcasecmp($title, $tag) !== 0) : ?>
                     <span class="cm-fido-area-detail"><?php echo esc_html($tag); ?></span>
@@ -135,17 +135,17 @@ final class CM_FIDO_Page_Layout
                 <?php endif; ?>
             </span>
             <span class="cm-fido-area-count cm-fido-area-unread-count">
-                <span class="cm-fido-area-count-label"><?php esc_html_e('Unread', 'cm-fido'); ?></span>
+                <span class="cm-fido-area-count-label"><?php esc_html_e('Unread', 'anything-goes-bbs'); ?></span>
                 <?php echo esc_html(number_format_i18n($unread)); ?>
             </span>
             <span class="cm-fido-area-count cm-fido-area-total">
-                <span class="cm-fido-area-count-label"><?php esc_html_e('Total', 'cm-fido'); ?></span>
+                <span class="cm-fido-area-count-label"><?php esc_html_e('Total', 'anything-goes-bbs'); ?></span>
                 <?php echo esc_html(number_format_i18n($total)); ?>
             </span>
             <?php if ($latest !== null) : ?>
                 <span class="cm-fido-area-latest">
-                    <span class="cm-fido-area-count-label"><?php esc_html_e('Latest bulletin', 'cm-fido'); ?></span>
-                    <?php echo esc_html($latest !== '' ? $latest : __('No messages yet', 'cm-fido')); ?>
+                    <span class="cm-fido-area-count-label"><?php esc_html_e('Latest bulletin', 'anything-goes-bbs'); ?></span>
+                    <?php echo esc_html($latest !== '' ? $latest : __('No messages yet', 'anything-goes-bbs')); ?>
                 </span>
             <?php endif; ?>
         </a>
@@ -154,16 +154,16 @@ final class CM_FIDO_Page_Layout
 
     public static function message_navigation(?string $previous_url, ?string $next_url): void
     {
-        echo '<nav class="cm-fido-echo-message-navigation" aria-label="' . esc_attr__('Message navigation', 'cm-fido') . '">';
+        echo '<nav class="cm-fido-echo-message-navigation" aria-label="' . esc_attr__('Message navigation', 'anything-goes-bbs') . '">';
         if ($previous_url !== null) {
-            echo '<a class="cm-fido-mail-button" href="' . esc_url($previous_url) . '">' . esc_html__('← Previous Message', 'cm-fido') . '</a>';
+            echo '<a class="cm-fido-mail-button" href="' . esc_url($previous_url) . '">' . esc_html__('← Previous Message', 'anything-goes-bbs') . '</a>';
         } else {
-            echo '<span class="cm-fido-mail-button" aria-disabled="true">' . esc_html__('← Previous Message', 'cm-fido') . '</span>';
+            echo '<span class="cm-fido-mail-button" aria-disabled="true">' . esc_html__('← Previous Message', 'anything-goes-bbs') . '</span>';
         }
         if ($next_url !== null) {
-            echo '<a class="cm-fido-mail-button" href="' . esc_url($next_url) . '">' . esc_html__('Next Message →', 'cm-fido') . '</a>';
+            echo '<a class="cm-fido-mail-button" href="' . esc_url($next_url) . '">' . esc_html__('Next Message →', 'anything-goes-bbs') . '</a>';
         } else {
-            echo '<span class="cm-fido-mail-button" aria-disabled="true">' . esc_html__('Next Message →', 'cm-fido') . '</span>';
+            echo '<span class="cm-fido-mail-button" aria-disabled="true">' . esc_html__('Next Message →', 'anything-goes-bbs') . '</span>';
         }
         echo '</nav>';
     }

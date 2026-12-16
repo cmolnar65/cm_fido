@@ -232,7 +232,7 @@ final class CM_FIDO_Packet_Users
                 status_header(404);
                 nocache_headers();
                 CM_FIDO_Page_Layout::header();
-                echo '<main class="cm-fido-packet-home"><div class="cm-fido-packet-content"><section class="cm-fido-packet-pages"><h1>' . esc_html__('Packet station unavailable', 'cm-fido') . '</h1><p>' . esc_html__('Amateur Radio Packet Mail is currently disabled.', 'cm-fido') . '</p></section></div></main>';
+                echo '<main class="cm-fido-packet-home"><div class="cm-fido-packet-content"><section class="cm-fido-packet-pages"><h1>' . esc_html__('Packet station unavailable', 'anything-goes-bbs') . '</h1><p>' . esc_html__('Amateur Radio Packet Mail is currently disabled.', 'anything-goes-bbs') . '</p></section></div></main>';
                 CM_FIDO_Page_Layout::footer();
                 exit;
             }
@@ -284,7 +284,7 @@ final class CM_FIDO_Packet_Users
             status_header(404);
             nocache_headers();
             CM_FIDO_Page_Layout::header();
-            echo '<main class="cm-fido-packet-home"><div class="cm-fido-packet-content"><section class="cm-fido-packet-pages"><h1>' . esc_html__('Packet station unavailable', 'cm-fido') . '</h1><p>' . esc_html__('Amateur Radio Packet Mail is currently disabled.', 'cm-fido') . '</p></section></div></main>';
+            echo '<main class="cm-fido-packet-home"><div class="cm-fido-packet-content"><section class="cm-fido-packet-pages"><h1>' . esc_html__('Packet station unavailable', 'anything-goes-bbs') . '</h1><p>' . esc_html__('Amateur Radio Packet Mail is currently disabled.', 'anything-goes-bbs') . '</p></section></div></main>';
             CM_FIDO_Page_Layout::footer();
             exit;
         }
@@ -342,7 +342,7 @@ final class CM_FIDO_Packet_Users
     {
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Check the server request method by exact comparison.
         if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
-            wp_die(esc_html__('This action requires POST.', 'cm-fido'), '', ['response' => 405]);
+            wp_die(esc_html__('This action requires POST.', 'anything-goes-bbs'), '', ['response' => 405]);
         }
         $message_id = absint($_POST['message_id'] ?? 0);
         check_admin_referer('cm_fido_packet_personal_delete_' . $message_id);
@@ -350,12 +350,12 @@ final class CM_FIDO_Packet_Users
         $user_id = get_current_user_id();
         $message = self::personal_message_for_user($message_id, $user_id);
         if (!$message || !self::owns_personal_message($message, $user_id)) {
-            wp_die(esc_html__('That Personal Mail message is not available.', 'cm-fido'), '', ['response' => 404]);
+            wp_die(esc_html__('That Personal Mail message is not available.', 'anything-goes-bbs'), '', ['response' => 404]);
         }
 
         $deleted_key = '_cm_fido_personal_deleted_' . $message_id;
         if (!update_user_meta($user_id, $deleted_key, 1) && !get_user_meta($user_id, $deleted_key, true)) {
-            wp_die(esc_html__('Could not delete the message. Please try again.', 'cm-fido'), '', ['response' => 500]);
+            wp_die(esc_html__('Could not delete the message. Please try again.', 'anything-goes-bbs'), '', ['response' => 500]);
         }
 
         $url = CM_FIDO_BBS_URL::url('packet/personal/');
@@ -399,14 +399,14 @@ final class CM_FIDO_Packet_Users
             echo '<input type="hidden" name="view" value="all">';
         }
         wp_nonce_field('cm_fido_packet_personal_delete_' . $message_id, '_wpnonce', false);
-        echo '<button type="submit" class="cm-fido-mail-button">' . esc_html__('Delete message', 'cm-fido') . '</button></form>';
+        echo '<button type="submit" class="cm-fido-mail-button">' . esc_html__('Delete message', 'anything-goes-bbs') . '</button></form>';
     }
 
     private static function display_personal_subject(string $subject): string
     {
         // Older classic FBB imports could store the first routing line as the title.
         return $subject === '' || preg_match('/^R:\d{6}\/\d{4}/i', $subject)
-            ? __('(no subject)', 'cm-fido')
+            ? __('(no subject)', 'anything-goes-bbs')
             : $subject;
     }
 
@@ -632,25 +632,25 @@ final class CM_FIDO_Packet_Users
             $table, $per_page, ($page - 1) * $per_page
         ));
         echo '<main class="cm-fido-netmail cm-fido-packet-personal">';
-        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Packet station', 'cm-fido') . '</a><h1>' . esc_html($show_all ? __('All Personal Messages', 'cm-fido') : __('Personal Mail', 'cm-fido')) . '</h1><p>' . esc_html($show_all
-            ? __('Administrator review of all received Personal messages, including unmapped or pending messages. NTS messages remain private and are not shown here.', 'cm-fido')
-            : __('Private packet messages addressed to your approved callsign.', 'cm-fido')) . '</p></header>';
+        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Packet station', 'anything-goes-bbs') . '</a><h1>' . esc_html($show_all ? __('All Personal Messages', 'anything-goes-bbs') : __('Personal Mail', 'anything-goes-bbs')) . '</h1><p>' . esc_html($show_all
+            ? __('Administrator review of all received Personal messages, including unmapped or pending messages. NTS messages remain private and are not shown here.', 'anything-goes-bbs')
+            : __('Private packet messages addressed to your approved callsign.', 'anything-goes-bbs')) . '</p></header>';
         if (current_user_can('manage_options')) {
             $view_url = CM_FIDO_BBS_URL::url('packet/personal/');
             if ($show_all) {
-                echo '<p><a class="cm-fido-mail-button" href="' . esc_url($view_url) . '">' . esc_html__('My Personal Mail', 'cm-fido') . '</a></p>';
+                echo '<p><a class="cm-fido-mail-button" href="' . esc_url($view_url) . '">' . esc_html__('My Personal Mail', 'anything-goes-bbs') . '</a></p>';
             } else {
-                echo '<p><a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('view', 'all', $view_url)) . '">' . esc_html__('All Personal Messages', 'cm-fido') . '</a></p>';
+                echo '<p><a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('view', 'all', $view_url)) . '">' . esc_html__('All Personal Messages', 'anything-goes-bbs') . '</a></p>';
             }
         }
         $sender = self::approved_sender_for_user($user_id);
         if ($sender && !empty($sender['profile']->permit_email)) {
-            echo '<p><a class="cm-fido-mail-button" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/personal/compose/')) . '">' . esc_html__('Compose Personal Mail', 'cm-fido') . '</a></p>';
+            echo '<p><a class="cm-fido-mail-button" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/personal/compose/')) . '">' . esc_html__('Compose Personal Mail', 'anything-goes-bbs') . '</a></p>';
         } elseif (!$sender || empty($sender['profile']->permit_email)) {
-            echo '<p class="cm-fido-compose-context">' . esc_html__('To send packet Personal Mail, complete your packet profile and wait for administrator approval.', 'cm-fido') . ' <a href="' . esc_url(CM_FIDO_BBS_URL::url('packet/profile/')) . '">' . esc_html__('Packet profile', 'cm-fido') . '</a></p>';
+            echo '<p class="cm-fido-compose-context">' . esc_html__('To send packet Personal Mail, complete your packet profile and wait for administrator approval.', 'anything-goes-bbs') . ' <a href="' . esc_url(CM_FIDO_BBS_URL::url('packet/profile/')) . '">' . esc_html__('Packet profile', 'anything-goes-bbs') . '</a></p>';
         }
         if (!$rows) {
-            echo '<div class="cm-fido-mail-empty">' . esc_html__('No Personal Mail is available in your inbox.', 'cm-fido') . '</div>';
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('No Personal Mail is available in your inbox.', 'anything-goes-bbs') . '</div>';
         } else {
             echo '<ul class="cm-fido-message-list">';
             foreach ($rows as $row) {
@@ -661,14 +661,14 @@ final class CM_FIDO_Packet_Users
                     $url = add_query_arg('view', 'all', $url);
                 }
                 /* translators: 1: packet message recipient. 2: message date. */
-                $summary = sprintf(__('To %1$s · %2$s', 'cm-fido'), (string) $row->to_field, (string) $row->message_date);
+                $summary = sprintf(__('To %1$s · %2$s', 'anything-goes-bbs'), (string) $row->to_field, (string) $row->message_date);
                 if ($show_all) {
                     $recipient_id = (int) ($row->recipient_user_id ?? 0);
                     $recipient = $recipient_id > 0 ? get_userdata($recipient_id) : false;
-                    $mapping = $recipient ? $recipient->user_login : __('Unmapped', 'cm-fido');
+                    $mapping = $recipient ? $recipient->user_login : __('Unmapped', 'anything-goes-bbs');
                     $status = (string) ($row->recipient_status ?? 'unmapped');
                     /* translators: 1: account mapping. 2: mapping status. */
-                    $summary .= ' · ' . sprintf(__('Account: %1$s (%2$s)', 'cm-fido'), $mapping, $status);
+                    $summary .= ' · ' . sprintf(__('Account: %1$s (%2$s)', 'anything-goes-bbs'), $mapping, $status);
                 }
                 echo '<li class="cm-fido-message-row"><div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html((string) $row->from_field) . '</span><a class="cm-fido-message-subject" href="' . esc_url($url) . '">' . esc_html($subject) . '</a><p>' . esc_html($summary) . '</p></div><div class="cm-fido-message-date">' . esc_html($received);
                 if (self::owns_personal_message($row, $user_id)) {
@@ -678,14 +678,14 @@ final class CM_FIDO_Packet_Users
             }
             echo '</ul>';
             if ($pages > 1) {
-                echo '<nav class="cm-fido-echo-message-navigation" aria-label="' . esc_attr__('Personal Mail pages', 'cm-fido') . '">';
+                echo '<nav class="cm-fido-echo-message-navigation" aria-label="' . esc_attr__('Personal Mail pages', 'anything-goes-bbs') . '">';
                 if ($page > 1) {
                     $newer_url = add_query_arg('paged', $page - 1, self::personal_outbox_url($show_all, $show_all_outgoing, $outgoing_page));
-                    echo '<a class="cm-fido-mail-button" href="' . esc_url($newer_url) . '">' . esc_html__('← Newer messages', 'cm-fido') . '</a>';
+                    echo '<a class="cm-fido-mail-button" href="' . esc_url($newer_url) . '">' . esc_html__('← Newer messages', 'anything-goes-bbs') . '</a>';
                 }
                 if ($page < $pages) {
                     $older_url = add_query_arg('paged', $page + 1, self::personal_outbox_url($show_all, $show_all_outgoing, $outgoing_page));
-                    echo '<a class="cm-fido-mail-button" href="' . esc_url($older_url) . '">' . esc_html__('Older messages →', 'cm-fido') . '</a>';
+                    echo '<a class="cm-fido-mail-button" href="' . esc_url($older_url) . '">' . esc_html__('Older messages →', 'anything-goes-bbs') . '</a>';
                 }
                 echo '</nav>';
             }
@@ -733,18 +733,18 @@ final class CM_FIDO_Packet_Users
     private static function outgoing_personal_status(object $row): string
     {
         $labels = [
-            'pending_mapping' => __('Awaiting recipient mapping', 'cm-fido'),
-            'ready_local' => __('Queued for local delivery', 'cm-fido'),
-            'awaiting_route' => __('Awaiting route', 'cm-fido'),
-            'ready_route' => __('Queued for forwarding', 'cm-fido'),
-            'in_transfer' => __('In transfer', 'cm-fido'),
-            'deferred' => __('Deferred', 'cm-fido'),
-            'held' => __('Held', 'cm-fido'),
-            'sent' => __('Sent', 'cm-fido'),
-            'failed' => __('Failed', 'cm-fido'),
+            'pending_mapping' => __('Awaiting recipient mapping', 'anything-goes-bbs'),
+            'ready_local' => __('Queued for local delivery', 'anything-goes-bbs'),
+            'awaiting_route' => __('Awaiting route', 'anything-goes-bbs'),
+            'ready_route' => __('Queued for forwarding', 'anything-goes-bbs'),
+            'in_transfer' => __('In transfer', 'anything-goes-bbs'),
+            'deferred' => __('Deferred', 'anything-goes-bbs'),
+            'held' => __('Held', 'anything-goes-bbs'),
+            'sent' => __('Sent', 'anything-goes-bbs'),
+            'failed' => __('Failed', 'anything-goes-bbs'),
         ];
         if ($row->state === 'sent' && $row->state_detail === 'delivered_local') {
-            return __('Delivered locally', 'cm-fido');
+            return __('Delivered locally', 'anything-goes-bbs');
         }
         return $labels[$row->state] ?? (string) $row->state;
     }
@@ -767,25 +767,25 @@ final class CM_FIDO_Packet_Users
             $table, $per_page, ($page - 1) * $per_page
         ));
         $url = self::personal_outbox_url($show_all_incoming, $show_all, $page);
-        echo '<section class="cm-fido-outbox" id="packet-personal-outbox"><h2>' . esc_html__('Sent and queued messages', 'cm-fido') . '</h2>';
+        echo '<section class="cm-fido-outbox" id="packet-personal-outbox"><h2>' . esc_html__('Sent and queued messages', 'anything-goes-bbs') . '</h2>';
         if (current_user_can('manage_options')) {
             $switch_url = self::personal_outbox_url($show_all_incoming, !$show_all);
             echo '<p><a class="cm-fido-mail-button" href="' . esc_url($switch_url . '#packet-personal-outbox') . '">'
-                . esc_html($show_all ? __('My outgoing personal mail', 'cm-fido') : __('See all outgoing personal mail', 'cm-fido')) . '</a></p>';
+                . esc_html($show_all ? __('My outgoing personal mail', 'anything-goes-bbs') : __('See all outgoing personal mail', 'anything-goes-bbs')) . '</a></p>';
         }
         if (!$rows) {
-            echo '<div class="cm-fido-mail-empty">' . esc_html__('No outgoing Personal Mail yet.', 'cm-fido') . '</div></section>';
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('No outgoing Personal Mail yet.', 'anything-goes-bbs') . '</div></section>';
             return;
         }
         echo '<ul class="cm-fido-message-list">';
         foreach ($rows as $row) {
-            $subject = $row->subject !== '' ? (string) $row->subject : __('(no subject)', 'cm-fido');
+            $subject = $row->subject !== '' ? (string) $row->subject : __('(no subject)', 'anything-goes-bbs');
             $message_url = add_query_arg('outgoing', (int) $row->id, $url);
             $address = $show_all
                 /* translators: 1: sender callsign. 2: recipient callsign. */
-                ? sprintf(__('From %1$s to %2$s', 'cm-fido'), $row->from_callsign, $row->to_callsign)
+                ? sprintf(__('From %1$s to %2$s', 'anything-goes-bbs'), $row->from_callsign, $row->to_callsign)
                 /* translators: Recipient callsign. */
-                : sprintf(__('To %s', 'cm-fido'), $row->to_callsign);
+                : sprintf(__('To %s', 'anything-goes-bbs'), $row->to_callsign);
             echo '<li class="cm-fido-message-row cm-fido-outbox-row"><div class="cm-fido-message-summary">';
             echo '<span class="cm-fido-field-label">' . esc_html($address) . '</span><a class="cm-fido-message-subject" href="'
                 . esc_url($message_url) . '">' . esc_html($subject) . '</a><p>' . esc_html(self::outgoing_personal_status($row)) . '</p></div>';
@@ -793,14 +793,14 @@ final class CM_FIDO_Packet_Users
         }
         echo '</ul>';
         if ($pages > 1) {
-            echo '<nav class="cm-fido-echo-message-navigation" aria-label="' . esc_attr__('Outgoing Personal Mail pages', 'cm-fido') . '">';
+            echo '<nav class="cm-fido-echo-message-navigation" aria-label="' . esc_attr__('Outgoing Personal Mail pages', 'anything-goes-bbs') . '">';
             if ($page > 1) {
                 $newer_url = self::personal_outbox_url($show_all_incoming, $show_all, $page - 1);
-                echo '<a class="cm-fido-mail-button" href="' . esc_url($newer_url . '#packet-personal-outbox') . '">' . esc_html__('← Newer messages', 'cm-fido') . '</a>';
+                echo '<a class="cm-fido-mail-button" href="' . esc_url($newer_url . '#packet-personal-outbox') . '">' . esc_html__('← Newer messages', 'anything-goes-bbs') . '</a>';
             }
             if ($page < $pages) {
                 $older_url = self::personal_outbox_url($show_all_incoming, $show_all, $page + 1);
-                echo '<a class="cm-fido-mail-button" href="' . esc_url($older_url . '#packet-personal-outbox') . '">' . esc_html__('Older messages →', 'cm-fido') . '</a>';
+                echo '<a class="cm-fido-mail-button" href="' . esc_url($older_url . '#packet-personal-outbox') . '">' . esc_html__('Older messages →', 'anything-goes-bbs') . '</a>';
             }
             echo '</nav>';
         }
@@ -811,22 +811,22 @@ final class CM_FIDO_Packet_Users
     {
         $url = self::personal_outbox_url($show_all_incoming, $show_all, $page);
         echo '<main class="cm-fido-netmail cm-fido-packet-personal"><a class="cm-fido-mail-back" href="'
-            . esc_url($url . '#packet-personal-outbox') . '">← ' . esc_html__('Back to sent and queued messages', 'cm-fido') . '</a>';
+            . esc_url($url . '#packet-personal-outbox') . '">← ' . esc_html__('Back to sent and queued messages', 'anything-goes-bbs') . '</a>';
         if (!$message) {
-            echo '<div class="cm-fido-mail-empty">' . esc_html__('That Personal Mail message is not available.', 'cm-fido') . '</div></main>';
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('That Personal Mail message is not available.', 'anything-goes-bbs') . '</div></main>';
             return;
         }
-        $subject = $message->subject !== '' ? (string) $message->subject : __('(no subject)', 'cm-fido');
+        $subject = $message->subject !== '' ? (string) $message->subject : __('(no subject)', 'anything-goes-bbs');
         echo '<article class="cm-fido-message-card"><header class="cm-fido-message-header"><div><p class="cm-fido-message-eyebrow">'
-            . esc_html__('Outgoing packet Personal Mail', 'cm-fido') . '</p><h1>' . esc_html($subject) . '</h1></div>';
+            . esc_html__('Outgoing packet Personal Mail', 'anything-goes-bbs') . '</p><h1>' . esc_html($subject) . '</h1></div>';
         echo '<span class="cm-fido-mail-badge">' . esc_html(self::outgoing_personal_status($message)) . '</span></header>';
         $fields = [
-            __('From', 'cm-fido') => (string) $message->from_callsign,
-            __('To', 'cm-fido') => (string) $message->to_callsign,
-            __('Home BBS', 'cm-fido') => (string) $message->route_target,
-            __('Forwarding partner', 'cm-fido') => (string) $message->route_peer,
-            __('Created', 'cm-fido') => self::personal_received_date((string) $message->created_at),
-            __('Sent', 'cm-fido') => self::personal_received_date((string) $message->sent_at),
+            __('From', 'anything-goes-bbs') => (string) $message->from_callsign,
+            __('To', 'anything-goes-bbs') => (string) $message->to_callsign,
+            __('Home BBS', 'anything-goes-bbs') => (string) $message->route_target,
+            __('Forwarding partner', 'anything-goes-bbs') => (string) $message->route_peer,
+            __('Created', 'anything-goes-bbs') => self::personal_received_date((string) $message->created_at),
+            __('Sent', 'anything-goes-bbs') => self::personal_received_date((string) $message->sent_at),
         ];
         echo '<dl class="cm-fido-message-meta">';
         foreach ($fields as $label => $value) {
@@ -849,33 +849,33 @@ final class CM_FIDO_Packet_Users
         if ($show_admin_all) {
             $back_url = add_query_arg('view', 'all', $back_url);
         }
-        echo '<a class="cm-fido-mail-back" href="' . esc_url($back_url) . '">← ' . esc_html($show_admin_all ? __('Back to All Personal Messages', 'cm-fido') : __('Back to Personal Mail', 'cm-fido')) . '</a>';
+        echo '<a class="cm-fido-mail-back" href="' . esc_url($back_url) . '">← ' . esc_html($show_admin_all ? __('Back to All Personal Messages', 'anything-goes-bbs') : __('Back to Personal Mail', 'anything-goes-bbs')) . '</a>';
         if (!$message) {
-            echo '<div class="cm-fido-mail-empty">' . esc_html__('That Personal Mail message is not available.', 'cm-fido') . '</div></main>';
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('That Personal Mail message is not available.', 'anything-goes-bbs') . '</div></main>';
             return;
         }
         $subject = self::display_personal_subject((string) $message->subject);
-        echo '<article class="cm-fido-message-card"><header class="cm-fido-message-header"><div><p class="cm-fido-message-eyebrow">' . esc_html__('Private packet Personal Mail', 'cm-fido') . '</p><h1>' . esc_html($subject) . '</h1></div></header>';
-        echo '<dl class="cm-fido-message-meta"><div><dt>' . esc_html__('From', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->from_field) . '</dd></div><div><dt>' . esc_html__('To', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->to_field) . '</dd></div><div><dt>' . esc_html__('Received', 'cm-fido') . '</dt><dd>' . esc_html(self::personal_received_date((string) $message->received_at)) . '</dd></div><div><dt>' . esc_html__('Message date', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->message_date) . '</dd></div>';
+        echo '<article class="cm-fido-message-card"><header class="cm-fido-message-header"><div><p class="cm-fido-message-eyebrow">' . esc_html__('Private packet Personal Mail', 'anything-goes-bbs') . '</p><h1>' . esc_html($subject) . '</h1></div></header>';
+        echo '<dl class="cm-fido-message-meta"><div><dt>' . esc_html__('From', 'anything-goes-bbs') . '</dt><dd>' . esc_html((string) $message->from_field) . '</dd></div><div><dt>' . esc_html__('To', 'anything-goes-bbs') . '</dt><dd>' . esc_html((string) $message->to_field) . '</dd></div><div><dt>' . esc_html__('Received', 'anything-goes-bbs') . '</dt><dd>' . esc_html(self::personal_received_date((string) $message->received_at)) . '</dd></div><div><dt>' . esc_html__('Message date', 'anything-goes-bbs') . '</dt><dd>' . esc_html((string) $message->message_date) . '</dd></div>';
         if ((string) $message->source_map_peer !== '') {
-            echo '<div><dt>' . esc_html__('Source peer', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->source_map_peer) . '</dd></div>';
+            echo '<div><dt>' . esc_html__('Source peer', 'anything-goes-bbs') . '</dt><dd>' . esc_html((string) $message->source_map_peer) . '</dd></div>';
         }
         if ((string) $message->at_route !== '') {
-            echo '<div><dt>' . esc_html__('Route', 'cm-fido') . '</dt><dd>' . nl2br(esc_html((string) $message->at_route), false) . '</dd></div>';
+            echo '<div><dt>' . esc_html__('Route', 'anything-goes-bbs') . '</dt><dd>' . nl2br(esc_html((string) $message->at_route), false) . '</dd></div>';
         }
         if ($show_admin_all) {
             $recipient_id = (int) ($message->recipient_user_id ?? 0);
             $recipient = $recipient_id > 0 ? get_userdata($recipient_id) : false;
-            echo '<div><dt>' . esc_html__('WordPress user', 'cm-fido') . '</dt><dd>' . esc_html($recipient ? $recipient->user_login : __('Unmapped', 'cm-fido')) . '</dd></div>';
-            echo '<div><dt>' . esc_html__('Mapping status', 'cm-fido') . '</dt><dd>' . esc_html((string) ($message->recipient_status ?? 'unmapped')) . '</dd></div>';
-            echo '<div><dt>' . esc_html__('BID', 'cm-fido') . '</dt><dd>' . esc_html((string) ($message->bid_key ?? '')) . '</dd></div>';
+            echo '<div><dt>' . esc_html__('WordPress user', 'anything-goes-bbs') . '</dt><dd>' . esc_html($recipient ? $recipient->user_login : __('Unmapped', 'anything-goes-bbs')) . '</dd></div>';
+            echo '<div><dt>' . esc_html__('Mapping status', 'anything-goes-bbs') . '</dt><dd>' . esc_html((string) ($message->recipient_status ?? 'unmapped')) . '</dd></div>';
+            echo '<div><dt>' . esc_html__('BID', 'anything-goes-bbs') . '</dt><dd>' . esc_html((string) ($message->bid_key ?? '')) . '</dd></div>';
         }
         echo '</dl><div class="cm-fido-message-body">' . esc_html(self::personal_message_body((string) $message->raw_message)) . '</div>';
         if ((string) $message->raw_headers !== '') {
-            echo '<details class="cm-fido-personal-raw"><summary>' . esc_html__('Message headers', 'cm-fido') . '</summary><pre>' . esc_html((string) $message->raw_headers) . '</pre></details>';
+            echo '<details class="cm-fido-personal-raw"><summary>' . esc_html__('Message headers', 'anything-goes-bbs') . '</summary><pre>' . esc_html((string) $message->raw_headers) . '</pre></details>';
         }
         if ($show_admin_all) {
-            echo '<details class="cm-fido-personal-raw"><summary>' . esc_html__('Complete received message', 'cm-fido') . '</summary><pre>' . esc_html((string) $message->raw_message) . '</pre></details>';
+            echo '<details class="cm-fido-personal-raw"><summary>' . esc_html__('Complete received message', 'anything-goes-bbs') . '</summary><pre>' . esc_html((string) $message->raw_message) . '</pre></details>';
         }
         if (self::owns_personal_message($message, get_current_user_id())) {
             self::render_personal_delete((int) $message->id, true, $show_admin_all);
@@ -894,13 +894,13 @@ final class CM_FIDO_Packet_Users
         }
 
         echo '<main class="cm-fido-netmail cm-fido-packet-personal">';
-        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/personal/')) . '">← ' . esc_html__('Back to Personal Mail', 'cm-fido') . '</a><h1>' . esc_html__('Compose Personal Mail', 'cm-fido') . '</h1><p>' . esc_html__('Send a private, one-to-one packet message.', 'cm-fido') . '</p></header>';
+        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/personal/')) . '">← ' . esc_html__('Back to Personal Mail', 'anything-goes-bbs') . '</a><h1>' . esc_html__('Compose Personal Mail', 'anything-goes-bbs') . '</h1><p>' . esc_html__('Send a private, one-to-one packet message.', 'anything-goes-bbs') . '</p></header>';
         if (is_array($notice) && isset($notice['message'])) {
             echo '<p class="' . esc_attr(($notice['type'] ?? '') === 'success' ? 'cm-fido-compose-success' : 'cm-fido-compose-error') . '" role="status">' . esc_html((string) $notice['message']) . '</p>';
         }
         if (!$sender || empty($sender['profile']->permit_email)) {
-            echo '<div class="cm-fido-compose-context">' . esc_html__('Packet sending requires an approved packet profile with Permit Email enabled by an administrator.', 'cm-fido') . '</div>';
-            echo '<p><a class="cm-fido-mail-button" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/profile/')) . '">' . esc_html__('View packet profile', 'cm-fido') . '</a></p></main>';
+            echo '<div class="cm-fido-compose-context">' . esc_html__('Packet sending requires an approved packet profile with Permit Email enabled by an administrator.', 'anything-goes-bbs') . '</div>';
+            echo '<p><a class="cm-fido-mail-button" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/profile/')) . '">' . esc_html__('View packet profile', 'anything-goes-bbs') . '</a></p></main>';
             return;
         }
 
@@ -911,35 +911,35 @@ final class CM_FIDO_Packet_Users
         $reply = CM_FIDO_Packet_Bulletins::personal_reply_fields($reply_area, $reply_number);
         if ($reply) {
             echo '<p><a class="cm-fido-mail-back" href="' . esc_url($reply['url']) . '">← '
-                . esc_html__('Back to original bulletin', 'cm-fido') . '</a></p>';
+                . esc_html__('Back to original bulletin', 'anything-goes-bbs') . '</a></p>';
         } elseif ($reply_area !== '' || $reply_number !== 0) {
-            echo '<p role="status">' . esc_html__('The bulletin or its sender is unavailable for reply.', 'cm-fido') . '</p>';
+            echo '<p role="status">' . esc_html__('The bulletin or its sender is unavailable for reply.', 'anything-goes-bbs') . '</p>';
         }
 
-        echo '<div class="cm-fido-compose-context">' . esc_html__('Messages to a callsign without a local mapping may include a Home BBS route. If there is no route, the message is accepted into a private pending-mapping queue.', 'cm-fido') . '</div>';
+        echo '<div class="cm-fido-compose-context">' . esc_html__('Messages to a callsign without a local mapping may include a Home BBS route. If there is no route, the message is accepted into a private pending-mapping queue.', 'anything-goes-bbs') . '</div>';
         if (CM_FIDO_ISP_Mail::allowed($user_id) !== null) {
-            echo '<p>' . esc_html__('For Internet mail, enter SMTP:address@example.org in the recipient field and leave the Home BBS route blank.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('For Internet mail, enter SMTP:address@example.org in the recipient field and leave the Home BBS route blank.', 'anything-goes-bbs') . '</p>';
         }
         echo '<form class="cm-fido-compose-form" action="' . esc_url(admin_url('admin-post.php')) . '" method="post">';
         echo '<input type="hidden" name="action" value="cm_fido_packet_personal_send" />';
         wp_nonce_field('cm_fido_packet_personal_send');
-        echo '<label>' . esc_html__('To callsign', 'cm-fido') . '<input type="text" name="to_callsign" value="' . esc_attr($reply['recipient'] ?? '') . '" maxlength="128" autocomplete="off" required /><small>' . esc_html__('Enter the recipient’s base callsign without an SSID. International callsign formats, including /, are accepted.', 'cm-fido') . '</small></label>';
-        echo '<label>' . esc_html__('Home BBS / @ route (optional)', 'cm-fido') . '<input type="text" name="at_route" value="' . esc_attr($reply['route'] ?? '') . '" maxlength="128" autocomplete="off" /><small>' . esc_html__('Enter a remote Home BBS when known. Leave blank to hold a message for an unmapped callsign until it can be mapped.', 'cm-fido') . '</small></label>';
+        echo '<label>' . esc_html__('To callsign', 'anything-goes-bbs') . '<input type="text" name="to_callsign" value="' . esc_attr($reply['recipient'] ?? '') . '" maxlength="128" autocomplete="off" required /><small>' . esc_html__('Enter the recipient’s base callsign without an SSID. International callsign formats, including /, are accepted.', 'anything-goes-bbs') . '</small></label>';
+        echo '<label>' . esc_html__('Home BBS / @ route (optional)', 'anything-goes-bbs') . '<input type="text" name="at_route" value="' . esc_attr($reply['route'] ?? '') . '" maxlength="128" autocomplete="off" /><small>' . esc_html__('Enter a remote Home BBS when known. Leave blank to hold a message for an unmapped callsign until it can be mapped.', 'anything-goes-bbs') . '</small></label>';
         echo '<div data-packet-white-pages data-url="' . esc_url(admin_url('admin-ajax.php')) . '" data-nonce="' . esc_attr(wp_create_nonce('cm_fido_packet_white_pages')) . '"';
-        echo ' data-empty="' . esc_attr__('No White Pages entries found.', 'cm-fido') . '" data-error="' . esc_attr__('White Pages lookup failed. Check the callsign and try again.', 'cm-fido') . '"';
-        echo ' data-selected="' . esc_attr__('Home BBS filled in.', 'cm-fido') . '">';
-        echo '<label>' . esc_html__('White Pages callsign', 'cm-fido') . '<input type="text" data-wp-callsign maxlength="6" autocomplete="off" /></label>';
-        echo '<button type="button" class="cm-fido-mail-button" data-wp-search>' . esc_html__('Find Home BBS', 'cm-fido') . '</button>';
+        echo ' data-empty="' . esc_attr__('No White Pages entries found.', 'anything-goes-bbs') . '" data-error="' . esc_attr__('White Pages lookup failed. Check the callsign and try again.', 'anything-goes-bbs') . '"';
+        echo ' data-selected="' . esc_attr__('Home BBS filled in.', 'anything-goes-bbs') . '">';
+        echo '<label>' . esc_html__('White Pages callsign', 'anything-goes-bbs') . '<input type="text" data-wp-callsign maxlength="6" autocomplete="off" /></label>';
+        echo '<button type="button" class="cm-fido-mail-button" data-wp-search>' . esc_html__('Find Home BBS', 'anything-goes-bbs') . '</button>';
         echo '<p role="status" data-wp-status></p><ul data-wp-results hidden></ul></div>';
-        echo '<label>' . esc_html__('Subject', 'cm-fido') . '<input type="text" name="subject" value="' . esc_attr($reply['subject'] ?? '') . '" maxlength="255" required /></label>';
-        echo '<label>' . esc_html__('Message', 'cm-fido') . '<textarea name="body" rows="14" required>' . esc_textarea($reply['quote'] ?? '') . '</textarea></label>';
-        echo '<div class="cm-fido-compose-actions"><button class="cm-fido-mail-button cm-fido-mail-primary" type="submit">' . esc_html__('Save to packet outbox', 'cm-fido') . '</button></div>';
+        echo '<label>' . esc_html__('Subject', 'anything-goes-bbs') . '<input type="text" name="subject" value="' . esc_attr($reply['subject'] ?? '') . '" maxlength="255" required /></label>';
+        echo '<label>' . esc_html__('Message', 'anything-goes-bbs') . '<textarea name="body" rows="14" required>' . esc_textarea($reply['quote'] ?? '') . '</textarea></label>';
+        echo '<div class="cm-fido-compose-actions"><button class="cm-fido-mail-button cm-fido-mail-primary" type="submit">' . esc_html__('Save to packet outbox', 'anything-goes-bbs') . '</button></div>';
         echo '</form>';
         $isp_outbox = CM_FIDO_ISP_Mail::recent($user_id);
         if ($isp_outbox) {
-            $labels = ['queued' => __('Queued', 'cm-fido'), 'sent' => __('Accepted by provider', 'cm-fido'),
-                'failed' => __('Delivery failed', 'cm-fido'), 'blocked' => __('Sender permission revoked', 'cm-fido')];
-            echo '<h2>' . esc_html__('Recent ISP mail', 'cm-fido') . '</h2><ul>';
+            $labels = ['queued' => __('Queued', 'anything-goes-bbs'), 'sent' => __('Accepted by provider', 'anything-goes-bbs'),
+                'failed' => __('Delivery failed', 'anything-goes-bbs'), 'blocked' => __('Sender permission revoked', 'anything-goes-bbs')];
+            echo '<h2>' . esc_html__('Recent ISP mail', 'anything-goes-bbs') . '</h2><ul>';
             foreach ($isp_outbox as $item) {
                 echo '<li>' . esc_html($item->recipient . ' · ' . $item->subject . ' · ' . ($labels[$item->state] ?? $item->state)) . '</li>';
             }
@@ -975,16 +975,16 @@ final class CM_FIDO_Packet_Users
     {
         $sender = self::approved_sender_for_user($user_id);
         if (!$sender || empty($sender['profile']->permit_email)) {
-            return new WP_Error('packet_personal_forbidden', __('An approved packet profile with Permit Email enabled is required to send.', 'cm-fido'));
+            return new WP_Error('packet_personal_forbidden', __('An approved packet profile with Permit Email enabled is required to send.', 'anything-goes-bbs'));
         }
         $settings = get_option(CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Settings::defaults());
         if (!is_array($settings) || empty($settings['enable_packet_mail'])) {
-            return new WP_Error('packet_mail_disabled', __('Packet mail is currently disabled.', 'cm-fido'));
+            return new WP_Error('packet_mail_disabled', __('Packet mail is currently disabled.', 'anything-goes-bbs'));
         }
 
         if (str_starts_with(strtoupper(trim($recipient)), 'SMTP:')) {
             if (trim($route) !== '') {
-                return new WP_Error('isp_route', __('Leave the Home BBS route blank for an SMTP address.', 'cm-fido'));
+                return new WP_Error('isp_route', __('Leave the Home BBS route blank for an SMTP address.', 'anything-goes-bbs'));
             }
             return CM_FIDO_ISP_Mail::queue($user_id, trim(substr(trim($recipient), 5)), sanitize_text_field($subject), $body);
         }
@@ -994,10 +994,10 @@ final class CM_FIDO_Packet_Users
         $route = ltrim($route, '@');
         $subject = sanitize_text_field($subject);
         if ($recipient === '' || strlen($recipient) > 128 || preg_match('/[\\s@]/', $recipient) || preg_match('/-[0-9]{1,2}$/', $recipient)) {
-            return new WP_Error('packet_personal_recipient', __('Enter a valid base callsign without an SSID.', 'cm-fido'));
+            return new WP_Error('packet_personal_recipient', __('Enter a valid base callsign without an SSID.', 'anything-goes-bbs'));
         }
         if (strlen($route) > 128 || preg_match('/[\\r\\n\\x00]/', $route) || $subject === '' || $body === '' || trim($body) === '' || strpos($body, "\0") !== false) {
-            return new WP_Error('packet_personal_content', __('Enter a subject and message, and check the optional Home BBS route.', 'cm-fido'));
+            return new WP_Error('packet_personal_content', __('Enter a subject and message, and check the optional Home BBS route.', 'anything-goes-bbs'));
         }
 
         $rule = class_exists('CM_FIDO_Packet_Mail_Rules')
@@ -1048,7 +1048,7 @@ final class CM_FIDO_Packet_Users
 
         if ($hold_line) {
             /* translators: Mail rule line number. */
-            return sprintf(__('Message held in the private packet outbox by mail rule on line %d.', 'cm-fido'), $hold_line);
+            return sprintf(__('Message held in the private packet outbox by mail rule on line %d.', 'anything-goes-bbs'), $hold_line);
         }
 
         global $wpdb;
@@ -1059,12 +1059,12 @@ final class CM_FIDO_Packet_Users
         ));
         $state = is_object($queued_row) ? (string) $queued_row->state : '';
         $notice = $state === 'pending_mapping'
-            ? __('Message saved privately and held until the recipient callsign can be mapped.', 'cm-fido')
+            ? __('Message saved privately and held until the recipient callsign can be mapped.', 'anything-goes-bbs')
             : ($state === 'sent' && (string) ($queued_row->state_detail ?? '') === 'delivered_local'
-                ? __('Message delivered to the recipient’s private packet inbox.', 'cm-fido')
+                ? __('Message delivered to the recipient’s private packet inbox.', 'anything-goes-bbs')
                 : ($state === 'ready_local'
-                    ? __('Message saved in the private packet outbox for local delivery.', 'cm-fido')
-                    : __('Message saved in the private packet outbox for forwarding.', 'cm-fido')));
+                    ? __('Message saved in the private packet outbox for local delivery.', 'anything-goes-bbs')
+                    : __('Message saved in the private packet outbox for forwarding.', 'anything-goes-bbs')));
         return $notice;
     }
 
@@ -1082,7 +1082,7 @@ final class CM_FIDO_Packet_Users
                 return $bid;
             }
         }
-        return new WP_Error('packet_bid_generation_failed', __('A unique packet BID could not be generated. Please try again.', 'cm-fido'));
+        return new WP_Error('packet_bid_generation_failed', __('A unique packet BID could not be generated. Please try again.', 'anything-goes-bbs'));
     }
 
     private static function set_compose_notice(int $user_id, string $type, string $message): void
@@ -1132,40 +1132,40 @@ final class CM_FIDO_Packet_Users
         }
 
         echo '<main class="cm-fido-netmail cm-fido-packet-profile">';
-        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Packet station', 'cm-fido') . '</a><h1>' . esc_html__('Packet user profile', 'cm-fido') . '</h1>';
+        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Packet station', 'anything-goes-bbs') . '</a><h1>' . esc_html__('Packet user profile', 'anything-goes-bbs') . '</h1>';
         if (is_array($notice) && isset($notice['message'])) {
             echo '<p class="' . esc_attr(($notice['type'] ?? '') === 'success' ? 'cm-fido-compose-success' : 'cm-fido-compose-error') . '" role="status">' . esc_html((string) $notice['message']) . '</p>';
         }
         if ($status === 'approved') {
-            echo '<p>' . esc_html__('Your packet profile is approved. You may send when the packet Personal Mail service is available.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('Your packet profile is approved. You may send when the packet Personal Mail service is available.', 'anything-goes-bbs') . '</p>';
         } elseif ($status === 'pending') {
-            echo '<p>' . esc_html__('Your profile is awaiting administrator approval. Packet sending remains unavailable until approval.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('Your profile is awaiting administrator approval. Packet sending remains unavailable until approval.', 'anything-goes-bbs') . '</p>';
         } elseif ($status === 'rejected') {
-            echo '<p>' . esc_html__('Your previous profile request was not approved. Update the information and resubmit it for review.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('Your previous profile request was not approved. Update the information and resubmit it for review.', 'anything-goes-bbs') . '</p>';
         } else {
-            echo '<p>' . esc_html__('Complete this profile and submit it for administrator approval before packet sending can be enabled.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('Complete this profile and submit it for administrator approval before packet sending can be enabled.', 'anything-goes-bbs') . '</p>';
         }
         echo '</header>';
         echo '<form class="cm-fido-compose-form" action="' . esc_url(admin_url('admin-post.php')) . '" method="post">';
         echo '<input type="hidden" name="action" value="cm_fido_packet_profile_save" />';
         wp_nonce_field('cm_fido_packet_profile_save');
-        self::render_profile_field('callsign', __('Callsign', 'cm-fido'), $callsign_value, 128, __('Enter your base callsign only. Do not enter an SSID. International callsign formats, including /, are accepted; letters will be changed to uppercase.', 'cm-fido'), true);
-        self::render_profile_field('full_name', __('Name', 'cm-fido'), (string) ($profile->full_name ?? ''), 128, '', true);
-        self::render_profile_field('city_state', __('City / State', 'cm-fido'), (string) ($profile->city_state ?? ''), 128, '', true);
-        self::render_profile_field('postal_code', __('ZIP / Postal Code', 'cm-fido'), (string) ($profile->postal_code ?? ''), 32, __('Letters and numbers are accepted.', 'cm-fido'), true);
-        self::render_profile_field('home_bbs', __('Home BBS', 'cm-fido'), (string) ($profile->home_bbs ?? ''), 128, __('Letters will be changed to uppercase.', 'cm-fido'), true);
-        self::render_profile_field('qra', __('QRA / Grid Locator', 'cm-fido'), (string) ($profile->qra ?? ''), 16, __('Optional Maidenhead locator.', 'cm-fido'), false);
-        echo '<fieldset><legend>' . esc_html__('User preferences', 'cm-fido') . '</legend>';
-        self::render_user_checkbox('expert', __('Expert', 'cm-fido'), !empty($profile->expert));
-        self::render_user_checkbox('hold_messages', __('Hold Messages', 'cm-fido'), !empty($profile->hold_messages));
+        self::render_profile_field('callsign', __('Callsign', 'anything-goes-bbs'), $callsign_value, 128, __('Enter your base callsign only. Do not enter an SSID. International callsign formats, including /, are accepted; letters will be changed to uppercase.', 'anything-goes-bbs'), true);
+        self::render_profile_field('full_name', __('Name', 'anything-goes-bbs'), (string) ($profile->full_name ?? ''), 128, '', true);
+        self::render_profile_field('city_state', __('City / State', 'anything-goes-bbs'), (string) ($profile->city_state ?? ''), 128, '', true);
+        self::render_profile_field('postal_code', __('ZIP / Postal Code', 'anything-goes-bbs'), (string) ($profile->postal_code ?? ''), 32, __('Letters and numbers are accepted.', 'anything-goes-bbs'), true);
+        self::render_profile_field('home_bbs', __('Home BBS', 'anything-goes-bbs'), (string) ($profile->home_bbs ?? ''), 128, __('Letters will be changed to uppercase.', 'anything-goes-bbs'), true);
+        self::render_profile_field('qra', __('QRA / Grid Locator', 'anything-goes-bbs'), (string) ($profile->qra ?? ''), 16, __('Optional Maidenhead locator.', 'anything-goes-bbs'), false);
+        echo '<fieldset><legend>' . esc_html__('User preferences', 'anything-goes-bbs') . '</legend>';
+        self::render_user_checkbox('expert', __('Expert', 'anything-goes-bbs'), !empty($profile->expert));
+        self::render_user_checkbox('hold_messages', __('Hold Messages', 'anything-goes-bbs'), !empty($profile->hold_messages));
         echo '</fieldset>';
-        echo '<p><strong>' . esc_html__('Imported BPQ callsign', 'cm-fido') . '</strong> ' . esc_html__('To link an imported callsign, enter its BPQ packet password. Your WordPress password remains unchanged. If you cannot remember the BPQ password, select administrator review; the callsign stays pending until reviewed.', 'cm-fido') . '</p>';
-        echo '<p><label for="cm-fido-bpq-password">' . esc_html__('BPQ packet password', 'cm-fido') . '</label><br /><input class="regular-text" id="cm-fido-bpq-password" name="bpq_password" type="password" autocomplete="off" maxlength="128" value="" /></p>';
-        echo '<p><label><input type="checkbox" name="bpq_password_forgotten" value="1" /> ' . esc_html__('I cannot remember the BPQ password; request administrator review.', 'cm-fido') . '</label></p>';
-        submit_button(__('Save and submit for approval', 'cm-fido'));
+        echo '<p><strong>' . esc_html__('Imported BPQ callsign', 'anything-goes-bbs') . '</strong> ' . esc_html__('To link an imported callsign, enter its BPQ packet password. Your WordPress password remains unchanged. If you cannot remember the BPQ password, select administrator review; the callsign stays pending until reviewed.', 'anything-goes-bbs') . '</p>';
+        echo '<p><label for="cm-fido-bpq-password">' . esc_html__('BPQ packet password', 'anything-goes-bbs') . '</label><br /><input class="regular-text" id="cm-fido-bpq-password" name="bpq_password" type="password" autocomplete="off" maxlength="128" value="" /></p>';
+        echo '<p><label><input type="checkbox" name="bpq_password_forgotten" value="1" /> ' . esc_html__('I cannot remember the BPQ password; request administrator review.', 'anything-goes-bbs') . '</label></p>';
+        submit_button(__('Save and submit for approval', 'anything-goes-bbs'));
         echo '</form>';
         CM_FIDO_Winlink::renderAccount((string) ($profile->callsign ?? ''));
-        echo '<a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Return to Packet Station', 'cm-fido') . '</a>';
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Return to Packet Station', 'anything-goes-bbs') . '</a>';
         echo '</main>';
     }
 
@@ -1207,7 +1207,7 @@ final class CM_FIDO_Packet_Users
         $bpq_password = is_string($_POST['bpq_password'] ?? null) ? wp_unslash($_POST['bpq_password']) : '';
         $bpq_password_forgotten = !empty($_POST['bpq_password_forgotten']);
         if ($call === '' || $name === '' || $city_state === '' || $postal === '' || $home_bbs === '') {
-            self::set_notice($user_id, 'error', __('Please complete all packet profile fields.', 'cm-fido'));
+            self::set_notice($user_id, 'error', __('Please complete all packet profile fields.', 'anything-goes-bbs'));
             self::redirect_profile();
         }
 
@@ -1221,7 +1221,7 @@ final class CM_FIDO_Packet_Users
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $existing_claim = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE callsign_key=%s LIMIT 1', self::callsigns_table(), $call));
         if (is_object($existing_claim) && (int) $existing_claim->user_id !== $user_id) {
-            self::set_notice($user_id, 'error', __('That callsign is already claimed by another account or is awaiting review.', 'cm-fido'));
+            self::set_notice($user_id, 'error', __('That callsign is already claimed by another account or is awaiting review.', 'anything-goes-bbs'));
             self::redirect_profile();
         }
 
@@ -1231,7 +1231,7 @@ final class CM_FIDO_Packet_Users
         if ($imported_identity) {
             $identity_owner = (int) ($imported_identity->wordpress_user_id ?? 0);
             if ($identity_owner > 0 && $identity_owner !== $user_id) {
-                self::set_notice($user_id, 'error', __('That imported BPQ callsign is already linked to a WordPress account.', 'cm-fido'));
+                self::set_notice($user_id, 'error', __('That imported BPQ callsign is already linked to a WordPress account.', 'anything-goes-bbs'));
                 self::redirect_profile();
             }
             if ($identity_owner === $user_id) {
@@ -1242,7 +1242,7 @@ final class CM_FIDO_Packet_Users
                 $attempt_key = 'cm_fido_bpq_claim_' . $user_id . '_' . substr(hash('sha256', $call), 0, 20);
                 $attempts = (int) get_transient($attempt_key);
                 if ($attempts >= 5) {
-                    self::set_notice($user_id, 'error', __('Too many BPQ password attempts. Try again later or request administrator review.', 'cm-fido'));
+                    self::set_notice($user_id, 'error', __('Too many BPQ password attempts. Try again later or request administrator review.', 'anything-goes-bbs'));
                     self::redirect_profile();
                 }
                 if (CM_FIDO_BPQ_Import::verify_identity_password($imported_identity, $bpq_password)) {
@@ -1250,7 +1250,7 @@ final class CM_FIDO_Packet_Users
                     $verified_imported_identity = true;
                 } else {
                     set_transient($attempt_key, $attempts + 1, 15 * MINUTE_IN_SECONDS);
-                    self::set_notice($user_id, 'error', __('The BPQ password could not be verified. You may try again or request administrator review.', 'cm-fido'));
+                    self::set_notice($user_id, 'error', __('The BPQ password could not be verified. You may try again or request administrator review.', 'anything-goes-bbs'));
                     self::redirect_profile();
                 }
             }
@@ -1359,7 +1359,7 @@ final class CM_FIDO_Packet_Users
         } catch (Throwable $error) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
-            self::set_notice($user_id, 'error', __('The profile could not be saved. Check the callsign and try again.', 'cm-fido'));
+            self::set_notice($user_id, 'error', __('The profile could not be saved. Check the callsign and try again.', 'anything-goes-bbs'));
             self::redirect_profile();
         }
 
@@ -1367,10 +1367,10 @@ final class CM_FIDO_Packet_Users
             CM_FIDO_BPQ_Import::adopt_echo_reader((int) $imported_identity->id, $user_id);
         }
         $success_message = $manual_bpq_review
-            ? __('Packet profile saved. Your imported BPQ callsign is awaiting administrator review because its password was not verified.', 'cm-fido')
+            ? __('Packet profile saved. Your imported BPQ callsign is awaiting administrator review because its password was not verified.', 'anything-goes-bbs')
             : ($verified_imported_identity
-                ? __('Packet profile saved and imported BPQ callsign linked.', 'cm-fido')
-                : __('Packet profile saved and submitted for review.', 'cm-fido'));
+                ? __('Packet profile saved and imported BPQ callsign linked.', 'anything-goes-bbs')
+                : __('Packet profile saved and submitted for review.', 'anything-goes-bbs'));
         self::set_notice($user_id, 'success', $success_message);
         self::redirect_profile();
     }
@@ -1405,8 +1405,8 @@ final class CM_FIDO_Packet_Users
         }
         add_submenu_page(
             CM_FIDO_Settings::PAGE_SLUG,
-            __('Packet Users', 'cm-fido'),
-            __('Packet Users', 'cm-fido'),
+            __('Packet Users', 'anything-goes-bbs'),
+            __('Packet Users', 'anything-goes-bbs'),
             'manage_options',
             'cm-fido-packet-users',
             [self::class, 'render_admin_page'],
@@ -1417,13 +1417,13 @@ final class CM_FIDO_Packet_Users
     public static function render_admin_page(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to manage packet users.', 'cm-fido'));
+            wp_die(esc_html__('You do not have permission to manage packet users.', 'anything-goes-bbs'));
         }
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $profiles = $wpdb->get_results($wpdb->prepare('SELECT * FROM %i ORDER BY submitted_at DESC,id DESC LIMIT 100', self::profiles_table()));
-        echo '<div class="wrap"><h1>' . esc_html__('Packet Users', 'cm-fido') . '</h1>';
-        echo '<p>' . esc_html__('WordPress accounts handle web login. Packet-only and imported BPQ identities can sign in at the packet terminal. The BBS, SYSOP, exclusion, and forwarding flags are administrator-controlled.', 'cm-fido') . '</p>';
+        echo '<div class="wrap"><h1>' . esc_html__('Packet Users', 'anything-goes-bbs') . '</h1>';
+        echo '<p>' . esc_html__('WordPress accounts handle web login. Packet-only and imported BPQ identities can sign in at the packet terminal. The BBS, SYSOP, exclusion, and forwarding flags are administrator-controlled.', 'anything-goes-bbs') . '</p>';
         if (class_exists('CM_FIDO_BPQ_Import')) {
             CM_FIDO_Terminal_Callers::renderAdmin();
             CM_FIDO_BPQ_Import::render_admin_panel();
@@ -1433,7 +1433,7 @@ final class CM_FIDO_Packet_Users
             }
         }
         if (!$profiles) {
-            echo '<p>' . esc_html__('No packet user profiles have been submitted.', 'cm-fido') . '</p></div>';
+            echo '<p>' . esc_html__('No packet user profiles have been submitted.', 'anything-goes-bbs') . '</p></div>';
             return;
         }
         foreach ($profiles as $profile) {
@@ -1443,15 +1443,15 @@ final class CM_FIDO_Packet_Users
             $title_call = $pending_call !== '' ? $pending_call : $current_call;
             $review_status = (string) $profile->approval_status;
             if ($pending_call !== '' && $current_call !== '') {
-                $review_status .= ' · ' . __('Callsign change awaiting approval', 'cm-fido');
+                $review_status .= ' · ' . __('Callsign change awaiting approval', 'anything-goes-bbs');
             }
-            echo '<section class="postbox" style="padding:1rem;margin:1rem 0"><h2>' . esc_html($title_call !== '' ? $title_call : __('Unassigned callsign', 'cm-fido')) . ' — ' . esc_html($user ? $user->user_login : __('Deleted WordPress account', 'cm-fido')) . '</h2>';
-            echo '<p><strong>' . esc_html__('Status:', 'cm-fido') . '</strong> ' . esc_html($review_status) . '</p>';
+            echo '<section class="postbox" style="padding:1rem;margin:1rem 0"><h2>' . esc_html($title_call !== '' ? $title_call : __('Unassigned callsign', 'anything-goes-bbs')) . ' — ' . esc_html($user ? $user->user_login : __('Deleted WordPress account', 'anything-goes-bbs')) . '</h2>';
+            echo '<p><strong>' . esc_html__('Status:', 'anything-goes-bbs') . '</strong> ' . esc_html($review_status) . '</p>';
             if ($current_call !== '') {
-                echo '<p><strong>' . esc_html__('Current approved callsign:', 'cm-fido') . '</strong> ' . esc_html($current_call) . '</p>';
+                echo '<p><strong>' . esc_html__('Current approved callsign:', 'anything-goes-bbs') . '</strong> ' . esc_html($current_call) . '</p>';
             }
             if ($pending_call !== '') {
-                echo '<p><strong>' . esc_html($current_call !== '' ? __('Requested callsign:', 'cm-fido') : __('Submitted callsign:', 'cm-fido')) . '</strong> ' . esc_html($pending_call) . '</p>';
+                echo '<p><strong>' . esc_html($current_call !== '' ? __('Requested callsign:', 'anything-goes-bbs') : __('Submitted callsign:', 'anything-goes-bbs')) . '</strong> ' . esc_html($pending_call) . '</p>';
             }
             echo '<p>' . esc_html((string) $profile->full_name) . ' · ' . esc_html((string) $profile->city_state) . ' · ' . esc_html((string) $profile->postal_code) . ' · ' . esc_html((string) $profile->home_bbs) . ' · ' . esc_html((string) ($profile->qra ?? '')) . '</p>';
             if ($pending_call !== '') {
@@ -1461,23 +1461,23 @@ final class CM_FIDO_Packet_Users
                     self::callsigns_table(), (int) $profile->user_id, $pending_call, 'pending'
                 ));
                 if (is_object($pending_claim) && (string) $pending_claim->claim_reason === 'bpq_password_forgotten') {
-                    echo '<p><strong>' . esc_html__('Manual BPQ ownership review requested: the user could not verify the imported password.', 'cm-fido') . '</strong></p>';
+                    echo '<p><strong>' . esc_html__('Manual BPQ ownership review requested: the user could not verify the imported password.', 'anything-goes-bbs') . '</strong></p>';
                 }
             }
             /* translators: 1: inbound connections. 2: outbound connections. 3: inbound messages. 4: outbound messages. 5: inbound rejects. 6: outbound rejects. 7: inbound bytes. 8: outbound bytes. 9: last connection time. 10: last listed message number. */
-            echo '<p>' . esc_html(sprintf(__('Connects In %1$d · Out %2$d | Messages In %3$d · Out %4$d | Rejects In %5$d · Out %6$d | Bytes In %7$d · Out %8$d | Last Connect %9$s | Last Listed %10$d', 'cm-fido'),
+            echo '<p>' . esc_html(sprintf(__('Connects In %1$d · Out %2$d | Messages In %3$d · Out %4$d | Rejects In %5$d · Out %6$d | Bytes In %7$d · Out %8$d | Last Connect %9$s | Last Listed %10$d', 'anything-goes-bbs'),
                 (int) $profile->connects_in,(int) $profile->connects_out,(int) $profile->messages_in,(int) $profile->messages_out,(int) $profile->rejects_in,(int) $profile->rejects_out,(int) $profile->bytes_in,(int) $profile->bytes_out,(string) ($profile->last_connect_at ?? '—'),(int) $profile->last_listed
             )) . '</p>';
             if ($profile->approval_status !== 'approved' || $pending_call !== '') {
                 echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline-block;margin-right:.5rem">';
                 echo '<input type="hidden" name="action" value="cm_fido_packet_user_approve" /><input type="hidden" name="user_id" value="' . esc_attr((string) $profile->user_id) . '" />';
                 wp_nonce_field('cm_fido_packet_user_approve_' . (int) $profile->user_id);
-                submit_button(__('Approve profile / callsign', 'cm-fido'), 'primary', 'submit', false);
+                submit_button(__('Approve profile / callsign', 'anything-goes-bbs'), 'primary', 'submit', false);
                 echo '</form>';
                 echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline-block">';
                 echo '<input type="hidden" name="action" value="cm_fido_packet_user_reject" /><input type="hidden" name="user_id" value="' . esc_attr((string) $profile->user_id) . '" />';
                 wp_nonce_field('cm_fido_packet_user_reject_' . (int) $profile->user_id);
-                submit_button(__('Reject pending request', 'cm-fido'), 'secondary', 'submit', false);
+                submit_button(__('Reject pending request', 'anything-goes-bbs'), 'secondary', 'submit', false);
                 echo '</form>';
             }
             self::render_admin_flags($profile);
@@ -1523,33 +1523,33 @@ final class CM_FIDO_Packet_Users
     private static function render_admin_flags(object $profile): void
     {
         $boxes = [
-            'bbs_user' => __('BBS', 'cm-fido'),
-            'pms_user' => __('PMS', 'cm-fido'),
-            'sysop_user' => __('SYSOP', 'cm-fido'),
-            'expert' => __('Expert', 'cm-fido'),
-            'excluded' => __('Excluded', 'cm-fido'),
-            'include_sysop_msgs_lm' => __('Include SYSOP msgs in LM', 'cm-fido'),
-            'allow_sending_bulls' => __('Allow Sending Bulls', 'cm-fido'),
-            'redirect_to_rms' => __('Redirect to RMS', 'cm-fido'),
-            'send_aprs_mail_for_ssid' => __('Send APRS Mail For to SSID', 'cm-fido'),
-            'rms_express_user' => __('RMS Express User', 'cm-fido'),
-            'permit_email' => __('Permit Email', 'cm-fido'),
-            'hold_messages' => __('Hold Messages', 'cm-fido'),
-            'dont_add_winlink' => __('Don’t add @winlink.org', 'cm-fido'),
-            'nts_mps' => __('NTS MPS', 'cm-fido'),
+            'bbs_user' => __('BBS', 'anything-goes-bbs'),
+            'pms_user' => __('PMS', 'anything-goes-bbs'),
+            'sysop_user' => __('SYSOP', 'anything-goes-bbs'),
+            'expert' => __('Expert', 'anything-goes-bbs'),
+            'excluded' => __('Excluded', 'anything-goes-bbs'),
+            'include_sysop_msgs_lm' => __('Include SYSOP msgs in LM', 'anything-goes-bbs'),
+            'allow_sending_bulls' => __('Allow Sending Bulls', 'anything-goes-bbs'),
+            'redirect_to_rms' => __('Redirect to RMS', 'anything-goes-bbs'),
+            'send_aprs_mail_for_ssid' => __('Send APRS Mail For to SSID', 'anything-goes-bbs'),
+            'rms_express_user' => __('RMS Express User', 'anything-goes-bbs'),
+            'permit_email' => __('Permit Email', 'anything-goes-bbs'),
+            'hold_messages' => __('Hold Messages', 'anything-goes-bbs'),
+            'dont_add_winlink' => __('Don’t add @winlink.org', 'anything-goes-bbs'),
+            'nts_mps' => __('NTS MPS', 'anything-goes-bbs'),
         ];
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="cm_fido_packet_user_flags" /><input type="hidden" name="user_id" value="' . esc_attr((string) $profile->user_id) . '" />';
         wp_nonce_field('cm_fido_packet_user_flags_' . (int) $profile->user_id);
-        echo '<h3>' . esc_html__('Administrative user flags', 'cm-fido') . '</h3><div style="display:grid;grid-template-columns:repeat(3,minmax(12rem,1fr));gap:.35rem">';
+        echo '<h3>' . esc_html__('Administrative user flags', 'anything-goes-bbs') . '</h3><div style="display:grid;grid-template-columns:repeat(3,minmax(12rem,1fr));gap:.35rem">';
         foreach ($boxes as $key => $label) {
             echo '<label><input type="checkbox" name="' . esc_attr($key) . '" value="1"' . checked(!empty($profile->{$key}), true, false) . ' /> ' . esc_html($label) . '</label>';
         }
         foreach (['ssid_1','ssid_2','ssid_3','ssid_4'] as $key) {
             echo '<label>' . esc_html(strtoupper(str_replace('_', ' ', $key))) . ' <input type="text" name="' . esc_attr($key) . '" maxlength="2" value="' . esc_attr((string) $profile->{$key}) . '" /></label>';
         }
-        echo '</div><p><label>' . esc_html__('Send APRS Mail For to SSID', 'cm-fido') . ' <input type="text" name="aprs_mail_for_ssid" maxlength="2" value="' . esc_attr((string) $profile->aprs_mail_for_ssid) . '" /></label></p>';
-        echo '<p class="description">' . esc_html__('Poll RMS and CMS Pass are deferred. Password is the user’s WordPress login password and is not stored here.', 'cm-fido') . '</p>';
-        submit_button(__('Save administrative flags', 'cm-fido'), 'secondary');
+        echo '</div><p><label>' . esc_html__('Send APRS Mail For to SSID', 'anything-goes-bbs') . ' <input type="text" name="aprs_mail_for_ssid" maxlength="2" value="' . esc_attr((string) $profile->aprs_mail_for_ssid) . '" /></label></p>';
+        echo '<p class="description">' . esc_html__('Poll RMS and CMS Pass are deferred. Password is the user’s WordPress login password and is not stored here.', 'anything-goes-bbs') . '</p>';
+        submit_button(__('Save administrative flags', 'anything-goes-bbs'), 'secondary');
         echo '</form>';
     }
 
@@ -1574,14 +1574,14 @@ final class CM_FIDO_Packet_Users
     public static function save_admin_flags(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to manage packet users.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('You do not have permission to manage packet users.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         $user_id = absint($_POST['user_id'] ?? 0);
         check_admin_referer('cm_fido_packet_user_flags_' . $user_id);
         global $wpdb;
         $profile = self::profile_for_user($user_id);
         if (!$profile) {
-            wp_die(esc_html__('Packet profile not found.', 'cm-fido'), '', ['response' => 404]);
+            wp_die(esc_html__('Packet profile not found.', 'anything-goes-bbs'), '', ['response' => 404]);
         }
         $keys = ['bbs_user','pms_user','sysop_user','expert','excluded','include_sysop_msgs_lm','allow_sending_bulls','redirect_to_rms','send_aprs_mail_for_ssid','rms_express_user','permit_email','hold_messages','dont_add_winlink','nts_mps'];
         $data = [];
@@ -1609,12 +1609,12 @@ final class CM_FIDO_Packet_Users
         global $wpdb;
         $profile = self::profile_for_user($user_id);
         if (!$profile) {
-            wp_die(esc_html__('Packet profile not found.', 'cm-fido'), '', ['response' => 404]);
+            wp_die(esc_html__('Packet profile not found.', 'anything-goes-bbs'), '', ['response' => 404]);
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $pending = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE user_id=%d AND claim_status=%s LIMIT 1', self::callsigns_table(), $user_id, 'pending'));
         if (!$pending) {
-            wp_die(esc_html__('No pending callsign claim is available for approval.', 'cm-fido'), '', ['response' => 409]);
+            wp_die(esc_html__('No pending callsign claim is available for approval.', 'anything-goes-bbs'), '', ['response' => 409]);
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
         $wpdb->query('START TRANSACTION');
@@ -1657,19 +1657,19 @@ final class CM_FIDO_Packet_Users
         if ($updated_claim === false || $updated === false || $released_personal === false) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
-            wp_die(esc_html__('The packet profile could not be approved.', 'cm-fido'), '', ['response' => 500]);
+            wp_die(esc_html__('The packet profile could not be approved.', 'anything-goes-bbs'), '', ['response' => 500]);
         }
         if (class_exists('CM_FIDO_BPQ_Import')) {
             if (!CM_FIDO_BPQ_Import::unlink_other_identities($user_id, (string) $pending->callsign)) {
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
-                wp_die(esc_html__('The previous imported BPQ identity could not be unlinked.', 'cm-fido'), '', ['response' => 500]);
+                wp_die(esc_html__('The previous imported BPQ identity could not be unlinked.', 'anything-goes-bbs'), '', ['response' => 500]);
             }
             if (CM_FIDO_BPQ_Import::find_identity((string) $pending->callsign)
                 && !CM_FIDO_BPQ_Import::link_identity((string) $pending->callsign, $user_id)) {
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
-                wp_die(esc_html__('That imported BPQ identity is already linked to another WordPress account.', 'cm-fido'), '', ['response' => 409]);
+                wp_die(esc_html__('That imported BPQ identity is already linked to another WordPress account.', 'anything-goes-bbs'), '', ['response' => 409]);
             }
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
@@ -1690,7 +1690,7 @@ final class CM_FIDO_Packet_Users
         global $wpdb;
         $profile = self::profile_for_user($user_id);
         if (!$profile) {
-            wp_die(esc_html__('Packet profile not found.', 'cm-fido'), '', ['response' => 404]);
+            wp_die(esc_html__('Packet profile not found.', 'anything-goes-bbs'), '', ['response' => 404]);
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $pending = $wpdb->get_row($wpdb->prepare('SELECT id FROM %i WHERE user_id=%d AND claim_status=%s LIMIT 1', self::callsigns_table(), $user_id, 'pending'));
@@ -1713,7 +1713,7 @@ final class CM_FIDO_Packet_Users
     private static function require_admin(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to manage packet users.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('You do not have permission to manage packet users.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
     }
 }

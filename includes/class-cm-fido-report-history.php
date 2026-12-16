@@ -24,7 +24,7 @@ final class CM_FIDO_Report_History
     public static function init(): void
     {
         add_filter('cron_schedules', static function (array $schedules): array {
-            $schedules[self::INTERVAL] = ['interval' => 900, 'display' => __('Every 15 minutes', 'cm-fido')];
+            $schedules[self::INTERVAL] = ['interval' => 900, 'display' => __('Every 15 minutes', 'anything-goes-bbs')];
             return $schedules;
         });
         add_action('init', [self::class, 'install'], 20);
@@ -225,7 +225,7 @@ final class CM_FIDO_Report_History
     public static function coverage(): string
     {
         /* translators: UTC time when collection was enabled. */
-        return sprintf(__('Activity uses the database. Collection was enabled at %s UTC. Workers must have been running the updated build to contribute.', 'cm-fido'),
+        return sprintf(__('Activity uses the database. Collection was enabled at %s UTC. Workers must have been running the updated build to contribute.', 'anything-goes-bbs'),
             (string) get_option('cm_fido_report_history_started_at', '—'));
     }
 
@@ -341,15 +341,15 @@ final class CM_FIDO_Report_History
         $selected = $day->format('Y-m-d');
         echo '<form method="get" action="' . esc_url(admin_url('admin.php')) . '"><p>';
         echo '<input type="hidden" name="page" value="' . esc_attr($page) . '">';
-        echo '<label>' . esc_html__('Report date', 'cm-fido') . ' <input type="date" name="report_date" value="'
+        echo '<label>' . esc_html__('Report date', 'anything-goes-bbs') . ' <input type="date" name="report_date" value="'
             . esc_attr($selected) . '" max="' . esc_attr($today->format('Y-m-d')) . '"></label> ';
-        echo '<button type="submit" class="button">' . esc_html__('View report', 'cm-fido') . '</button> ';
+        echo '<button type="submit" class="button">' . esc_html__('View report', 'anything-goes-bbs') . '</button> ';
         $url = add_query_arg('page', $page, admin_url('admin.php'));
         echo '<a class="button" href="' . esc_url(add_query_arg('report_date', $day->modify('-1 day')->format('Y-m-d'), $url))
-            . '">' . esc_html__('Previous day', 'cm-fido') . '</a> ';
+            . '">' . esc_html__('Previous day', 'anything-goes-bbs') . '</a> ';
         if ($day < $today) {
             echo '<a class="button" href="' . esc_url(add_query_arg('report_date', $day->modify('+1 day')->format('Y-m-d'), $url))
-                . '">' . esc_html__('Next day', 'cm-fido') . '</a> ';
+                . '">' . esc_html__('Next day', 'anything-goes-bbs') . '</a> ';
         }
         echo '</p></form>';
         if ($day == $today) {
@@ -363,36 +363,36 @@ final class CM_FIDO_Report_History
             "SELECT * FROM %i WHERE protocol=%s AND report_day=%s", $table, $protocol, $selected
         )) : null;
         if (!$archive) {
-            echo '<p>' . esc_html__('No report snapshot was captured for this date. Historical backlog and activity totals are unavailable.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('No report snapshot was captured for this date. Historical backlog and activity totals are unavailable.', 'anything-goes-bbs') . '</p>';
             return true;
         }
 
         if ($archive->sampled_at) {
             /* translators: 1: UTC snapshot time. 2: report time zone. */
-            echo '<p>' . esc_html(sprintf(__('Snapshot captured at %1$s UTC. Report time zone: %2$s. Tables reflect counts at capture time.', 'cm-fido'),
+            echo '<p>' . esc_html(sprintf(__('Snapshot captured at %1$s UTC. Report time zone: %2$s. Tables reflect counts at capture time.', 'anything-goes-bbs'),
                 $archive->sampled_at, $archive->timezone)) . '</p>';
             echo wp_kses_post($archive->report_html);
         } else {
-            echo '<p>' . esc_html__('No point-in-time snapshot was captured. Mailbox inventory and backlog are unavailable for this date.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('No point-in-time snapshot was captured. Mailbox inventory and backlog are unavailable for this date.', 'anything-goes-bbs') . '</p>';
         }
         if ($archive->rolled_up_at) {
             self::render_totals((array) json_decode($archive->activity, true));
         } else {
-            echo '<p>' . esc_html__('Full-day activity totals are awaiting rollup.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('Full-day activity totals are awaiting rollup.', 'anything-goes-bbs') . '</p>';
         }
         return true;
     }
 
     private static function render_totals(array $rows): void
     {
-        echo '<h2>' . esc_html__('Recorded activity for the full day', 'cm-fido') . '</h2>';
+        echo '<h2>' . esc_html__('Recorded activity for the full day', 'anything-goes-bbs') . '</h2>';
         echo '<p>' . esc_html(self::coverage()) . '</p>';
         if (!$rows) {
-            echo '<p>' . esc_html__('No activity records were collected for this day.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('No activity records were collected for this day.', 'anything-goes-bbs') . '</p>';
             return;
         }
         echo '<table class="widefat striped"><thead><tr>';
-        foreach ([__('Peer', 'cm-fido'), __('Event', 'cm-fido'), __('Reason', 'cm-fido'), __('Count', 'cm-fido')] as $heading) {
+        foreach ([__('Peer', 'anything-goes-bbs'), __('Event', 'anything-goes-bbs'), __('Reason', 'anything-goes-bbs'), __('Count', 'anything-goes-bbs')] as $heading) {
             echo '<th scope="col">' . esc_html($heading) . '</th>';
         }
         echo '</tr></thead><tbody>';
@@ -403,7 +403,7 @@ final class CM_FIDO_Report_History
             }
             echo '</tr>';
         }
-        echo '</tbody><tfoot><tr><th scope="row">' . esc_html__('Total', 'cm-fido')
+        echo '</tbody><tfoot><tr><th scope="row">' . esc_html__('Total', 'anything-goes-bbs')
             . '</th><td></td><td></td><td>' . esc_html((string) array_sum(array_column($rows, 'quantity')))
             . '</td></tr></tfoot></table>';
     }

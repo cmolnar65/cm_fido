@@ -67,13 +67,13 @@ final class CM_FIDO_Web_Terminal
     {
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Compare the server request method with an exact HTTP verb.
         if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !is_ssl() || !self::enabled()) {
-            wp_send_json_error(__('Web terminal unavailable.', 'cm-fido'), 403);
+            wp_send_json_error(__('Web terminal unavailable.', 'anything-goes-bbs'), 403);
         }
         check_ajax_referer(self::ACTION);
         $user = get_current_user_id();
         $session = wp_get_session_token();
         if (!$user || $session === '' || !self::callerCanConnect($user)) {
-            wp_send_json_error(__('A BBS caller account is required.', 'cm-fido'), 403);
+            wp_send_json_error(__('A BBS caller account is required.', 'anything-goes-bbs'), 403);
         }
 
         global $wpdb;
@@ -90,7 +90,7 @@ final class CM_FIDO_Web_Terminal
         // Store outside the Options API cache so the worker can consume the row atomically.
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         if ($wpdb->insert($wpdb->options, ['option_name' => $key, 'option_value' => $record, 'autoload' => 'no']) !== 1) {
-            wp_send_json_error(__('Could not start a web terminal session.', 'cm-fido'), 503);
+            wp_send_json_error(__('Could not start a web terminal session.', 'anything-goes-bbs'), 503);
         }
         wp_send_json_success(['ticket' => $ticket]);
     }
@@ -156,25 +156,25 @@ final class CM_FIDO_Web_Terminal
         $socket = preg_replace('/^https:/i', 'wss:', self::socketUrl());
         ?>
         <main class="cm-fido-web-terminal">
-            <h1><?php esc_html_e('Packet Terminal', 'cm-fido'); ?></h1>
+            <h1><?php esc_html_e('Packet Terminal', 'anything-goes-bbs'); ?></h1>
             <?php if ($available): ?>
                 <section data-web-terminal data-endpoint="<?php echo esc_url(admin_url('admin-ajax.php', 'https')); ?>"
                     data-socket="<?php echo esc_attr($socket); ?>"
                     data-nonce="<?php echo esc_attr(wp_create_nonce(self::ACTION)); ?>">
                     <div class="cm-fido-web-terminal-actions">
                         <p role="status" data-terminal-status></p>
-                        <button type="button" data-terminal-connect><?php esc_html_e('Connect', 'cm-fido'); ?></button>
-                        <button type="button" data-terminal-disconnect disabled><?php esc_html_e('Disconnect', 'cm-fido'); ?></button>
+                        <button type="button" data-terminal-connect><?php esc_html_e('Connect', 'anything-goes-bbs'); ?></button>
+                        <button type="button" data-terminal-disconnect disabled><?php esc_html_e('Disconnect', 'anything-goes-bbs'); ?></button>
                     </div>
-                    <pre role="log" tabindex="0" aria-label="<?php esc_attr_e('Terminal output', 'cm-fido'); ?>" data-terminal-log></pre>
+                    <pre role="log" tabindex="0" aria-label="<?php esc_attr_e('Terminal output', 'anything-goes-bbs'); ?>" data-terminal-log></pre>
                     <form data-terminal-form>
-                        <label for="cm-fido-web-command"><?php esc_html_e('Command', 'cm-fido'); ?></label>
+                        <label for="cm-fido-web-command"><?php esc_html_e('Command', 'anything-goes-bbs'); ?></label>
                         <input id="cm-fido-web-command" maxlength="512" autocomplete="off" spellcheck="false" disabled>
-                        <button type="submit" disabled><?php esc_html_e('Send', 'cm-fido'); ?></button>
+                        <button type="submit" disabled><?php esc_html_e('Send', 'anything-goes-bbs'); ?></button>
                     </form>
                 </section>
             <?php else: ?>
-                <p><?php esc_html_e('An approved linked packet profile and an enabled HTTPS web terminal are required.', 'cm-fido'); ?></p>
+                <p><?php esc_html_e('An approved linked packet profile and an enabled HTTPS web terminal are required.', 'anything-goes-bbs'); ?></p>
             <?php endif; ?>
         </main>
         <?php

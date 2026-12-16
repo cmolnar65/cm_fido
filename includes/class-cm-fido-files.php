@@ -129,7 +129,7 @@ final class CM_FIDO_Files
 
     public static function menu(): void
     {
-        $hook = add_submenu_page(CM_FIDO_Settings::PAGE_SLUG, __('File Settings', 'cm-fido'), __('File Settings', 'cm-fido'),
+        $hook = add_submenu_page(CM_FIDO_Settings::PAGE_SLUG, __('File Settings', 'anything-goes-bbs'), __('File Settings', 'anything-goes-bbs'),
             'manage_options', self::PAGE, [self::class, 'admin']);
         if ($hook) {
             add_action('load-' . $hook, [self::class, 'handle_admin_post']);
@@ -163,7 +163,7 @@ final class CM_FIDO_Files
             $input = trim(self::field($_POST, 'directory'));
             $directory = $input === '' ? '' : self::private_directory($input);
             if ($directory === null || ($enabled && (!$directory || !is_writable($directory)))) {
-                return __('Choose an existing writable directory outside the web root.', 'cm-fido');
+                return __('Choose an existing writable directory outside the web root.', 'anything-goes-bbs');
             }
             update_option(self::OPTION, [
                 'enabled' => $enabled,
@@ -180,7 +180,7 @@ final class CM_FIDO_Files
         } elseif ($operation === 'area') {
             $name = sanitize_text_field(self::field($_POST, 'name'));
             if ($name === '' || strlen($name) > 100) {
-                return __('Enter an area name of up to 100 bytes.', 'cm-fido');
+                return __('Enter an area name of up to 100 bytes.', 'anything-goes-bbs');
             }
             $values = ['name' => $name, 'description' => sanitize_textarea_field(self::field($_POST, 'description'))];
             foreach (['can_list', 'can_download', 'can_upload'] as $right) {
@@ -196,7 +196,7 @@ final class CM_FIDO_Files
                 'reviewer' => get_current_user_id(),
             ], ['id' => $id, 'status' => 'pending']);
         }
-        return $saved ? __('Saved.', 'cm-fido') : __('The change could not be saved or was already reviewed.', 'cm-fido');
+        return $saved ? __('Saved.', 'anything-goes-bbs') : __('The change could not be saved or was already reviewed.', 'anything-goes-bbs');
     }
 
     private static function checkbox(string $name, string $label, bool $checked): void
@@ -220,7 +220,7 @@ final class CM_FIDO_Files
             return;
         }
         self::$admin_notice = self::save_admin();
-        if (self::$admin_notice === __('Saved.', 'cm-fido')) {
+        if (self::$admin_notice === __('Saved.', 'anything-goes-bbs')) {
             wp_safe_redirect(add_query_arg(['page' => self::PAGE, 'saved' => '1'], admin_url('admin.php')), 303);
             exit;
         }
@@ -229,24 +229,24 @@ final class CM_FIDO_Files
     public static function admin(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You cannot manage file areas.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('You cannot manage file areas.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         $notice = self::$admin_notice;
         $settings = self::settings();
-        echo '<div class="wrap"><h1>' . esc_html__('File Settings', 'cm-fido') . '</h1>';
+        echo '<div class="wrap"><h1>' . esc_html__('File Settings', 'anything-goes-bbs') . '</h1>';
         if ($notice !== '' || self::field($_GET, 'saved') === '1') {
-            echo '<div class="notice notice-info"><p>' . esc_html($notice ?: __('Saved.', 'cm-fido')) . '</p></div>';
+            echo '<div class="notice notice-info"><p>' . esc_html($notice ?: __('Saved.', 'anything-goes-bbs')) . '</p></div>';
         }
         self::admin_form('settings');
         echo '<p>';
-        self::checkbox('enabled', __('Enable caller file areas', 'cm-fido'), (bool) $settings['enabled']);
-        echo '</p><p><label>' . esc_html__('Private storage directory', 'cm-fido')
+        self::checkbox('enabled', __('Enable caller file areas', 'anything-goes-bbs'), (bool) $settings['enabled']);
+        echo '</p><p><label>' . esc_html__('Private storage directory', 'anything-goes-bbs')
             . ' <input class="regular-text" name="directory" value="' . esc_attr($settings['directory']) . '"></label></p>'
-            . '<p>' . esc_html__('Use a writable directory outside the web root with no web-server alias. Changing it affects future uploads.', 'cm-fido') . '</p>'
-            . '<p><label>' . esc_html__('Maximum upload size (MiB)', 'cm-fido')
+            . '<p>' . esc_html__('Use a writable directory outside the web root with no web-server alias. Changing it affects future uploads.', 'anything-goes-bbs') . '</p>'
+            . '<p><label>' . esc_html__('Maximum upload size (MiB)', 'anything-goes-bbs')
             . ' <input type="number" name="max_mib" min="1" max="100" value="' . esc_attr((string) $settings['max_mib']) . '"></label></p>';
-        submit_button(__('Save file settings', 'cm-fido'));
-        echo '</form><h2>' . esc_html__('File areas', 'cm-fido') . '</h2>';
+        submit_button(__('Save file settings', 'anything-goes-bbs'));
+        echo '</form><h2>' . esc_html__('File areas', 'anything-goes-bbs') . '</h2>';
         $areas = self::areas();
         $areas[] = ['id' => 0, 'name' => '', 'description' => '', 'can_list' => 0, 'can_download' => 0, 'can_upload' => 0];
         foreach ($areas as $area) {
@@ -254,14 +254,14 @@ final class CM_FIDO_Files
             if ($area['id']) {
                 self::render_area_feed($area);
             }
-            echo '<p><label>' . esc_html__('Area name', 'cm-fido') . ' <input name="name" maxlength="100" required value="'
-                . esc_attr($area['name']) . '"></label></p><p><label>' . esc_html__('Description', 'cm-fido')
+            echo '<p><label>' . esc_html__('Area name', 'anything-goes-bbs') . ' <input name="name" maxlength="100" required value="'
+                . esc_attr($area['name']) . '"></label></p><p><label>' . esc_html__('Description', 'anything-goes-bbs')
                 . ' <textarea name="description">' . esc_textarea($area['description']) . '</textarea></label></p><p>';
-            self::checkbox('can_list', __('Allow signed-in callers to list', 'cm-fido'), (bool) $area['can_list']);
-            self::checkbox('can_download', __('Allow signed-in callers to download', 'cm-fido'), (bool) $area['can_download']);
-            self::checkbox('can_upload', __('Allow verified callers to upload', 'cm-fido'), (bool) $area['can_upload']);
+            self::checkbox('can_list', __('Allow signed-in callers to list', 'anything-goes-bbs'), (bool) $area['can_list']);
+            self::checkbox('can_download', __('Allow signed-in callers to download', 'anything-goes-bbs'), (bool) $area['can_download']);
+            self::checkbox('can_upload', __('Allow verified callers to upload', 'anything-goes-bbs'), (bool) $area['can_upload']);
             echo '</p>';
-            submit_button($area['id'] ? __('Save area', 'cm-fido') : __('Add area', 'cm-fido'), 'secondary');
+            submit_button($area['id'] ? __('Save area', 'anything-goes-bbs') : __('Add area', 'anything-goes-bbs'), 'secondary');
             echo '</form><hr>';
         }
         self::render_tic_feeds();
@@ -327,65 +327,65 @@ final class CM_FIDO_Files
     private static function save_hatch(int $id): string
     {
         if (!self::enabled() || !CM_FIDO_File_Hatch::ready()) {
-            return __('Enable file areas and complete the file settings upgrade first.', 'cm-fido');
+            return __('Enable file areas and complete the file settings upgrade first.', 'anything-goes-bbs');
         }
         $route = self::hatch_routes()[self::field($_POST, 'hatch_route')] ?? null;
         $file = self::published_file($id);
         if (!$route || !$file || $route['area'] !== (int) $file['area_id']) {
-            return __('Choose an approved file and an enabled upstream mapping for its area.', 'cm-fido');
+            return __('Choose an approved file and an enabled upstream mapping for its area.', 'anything-goes-bbs');
         }
         if (str_starts_with($file['caller_key'], 'tic:')) {
-            return __('Imported file echoes retain their original origin. Choose a locally uploaded file to hatch.', 'cm-fido');
+            return __('Imported file echoes retain their original origin. Choose a locally uploaded file to hatch.', 'anything-goes-bbs');
         }
         $bytes = self::hatch_payload($id);
         if ($bytes === null) {
-            return __('The approved file is unavailable or exceeds 10 MiB.', 'cm-fido');
+            return __('The approved file is unavailable or exceeds 10 MiB.', 'anything-goes-bbs');
         }
         try {
             $job = CM_FIDO_File_Hatch::prepare($file, $route, $bytes, self::field($_POST, 'wire_name'), time());
         } catch (InvalidArgumentException $error) {
             return $error->getMessage();
         }
-        return CM_FIDO_File_Hatch::enqueue($job) ? __('Saved.', 'cm-fido')
-            : __('The file could not be queued or was already hatched to that link and tag.', 'cm-fido');
+        return CM_FIDO_File_Hatch::enqueue($job) ? __('Saved.', 'anything-goes-bbs')
+            : __('The file could not be queued or was already hatched to that link and tag.', 'anything-goes-bbs');
     }
 
     private static function render_hatches(): void
     {
-        echo '<h2>' . esc_html__('Manual file hatch', 'cm-fido') . '</h2>';
+        echo '<h2>' . esc_html__('Manual file hatch', 'anything-goes-bbs') . '</h2>';
         if (!CM_FIDO_File_Hatch::ready()) {
-            echo '<p>' . esc_html__('The outbound file queue is unavailable until the database upgrade completes.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('The outbound file queue is unavailable until the database upgrade completes.', 'anything-goes-bbs') . '</p>';
             return;
         }
         $routes = self::hatch_routes();
         if (self::enabled() && $routes) {
             self::admin_form('hatch', null);
-            echo '<p><label>' . esc_html__('Approved local file ID', 'cm-fido')
+            echo '<p><label>' . esc_html__('Approved local file ID', 'anything-goes-bbs')
                 . ' <input name="id" type="number" min="1" required></label></p>'
-                . '<p><label>' . esc_html__('Upstream file echo', 'cm-fido') . ' <select name="hatch_route" required>';
+                . '<p><label>' . esc_html__('Upstream file echo', 'anything-goes-bbs') . ' <select name="hatch_route" required>';
             foreach ($routes as $value => $route) {
                 echo '<option value="' . esc_attr($value) . '">' . esc_html($route['tag'] . ' → ' . $route['peer'] . ' · Area ' . $route['area']) . '</option>';
             }
-            echo '</select></label></p><p><label>' . esc_html__('Payload wire name (optional 8.3)', 'cm-fido')
+            echo '</select></label></p><p><label>' . esc_html__('Payload wire name (optional 8.3)', 'anything-goes-bbs')
                 . ' <input name="wire_name" maxlength="12"></label></p>';
-            submit_button(__('Queue hatch for BinkP', 'cm-fido'), 'secondary');
+            submit_button(__('Queue hatch for BinkP', 'anything-goes-bbs'), 'secondary');
             echo '</form>';
         } else {
-            echo '<p>' . esc_html__('Enable file areas and map an area to a password-protected upstream to hatch files.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('Enable file areas and map an area to a password-protected upstream to hatch files.', 'anything-goes-bbs') . '</p>';
         }
-        echo '<h3>' . esc_html__('Recent hatches', 'cm-fido') . '</h3><ul>';
+        echo '<h3>' . esc_html__('Recent hatches', 'anything-goes-bbs') . '</h3><ul>';
         foreach (CM_FIDO_File_Hatch::recent() as $job) {
-            $status = $job['cancelled'] ? __('Cancelled', 'cm-fido')
-                : ($job['payload_sent'] && $job['tic_sent'] ? __('Transport delivered', 'cm-fido') : __('Queued', 'cm-fido'));
+            $status = $job['cancelled'] ? __('Cancelled', 'anything-goes-bbs')
+                : ($job['payload_sent'] && $job['tic_sent'] ? __('Transport delivered', 'anything-goes-bbs') : __('Queued', 'anything-goes-bbs'));
             echo '<li>' . esc_html($job['payload_name'] . ' · ' . $job['peer'] . ' · ' . $job['area_tag'] . ' · ' . $status)
-                . ' · ' . esc_html($job['payload_sent'] ? __('Payload received', 'cm-fido') : __('Payload pending', 'cm-fido'))
-                . ' · ' . esc_html($job['tic_sent'] ? __('TIC received', 'cm-fido') : __('TIC pending', 'cm-fido'));
+                . ' · ' . esc_html($job['payload_sent'] ? __('Payload received', 'anything-goes-bbs') : __('Payload pending', 'anything-goes-bbs'))
+                . ' · ' . esc_html($job['tic_sent'] ? __('TIC received', 'anything-goes-bbs') : __('TIC pending', 'anything-goes-bbs'));
             if ($job['last_error'] !== '') {
                 echo ' · ' . esc_html($job['last_error']);
             }
             if (!$job['cancelled'] && !($job['payload_sent'] && $job['tic_sent']) && (int) $job['claim_until'] <= time()) {
                 self::admin_form('cancel_hatch', (int) $job['id']);
-                submit_button(__('Cancel remaining delivery', 'cm-fido'), 'secondary small', 'submit', false);
+                submit_button(__('Cancel remaining delivery', 'anything-goes-bbs'), 'secondary small', 'submit', false);
                 echo '</form>';
             }
             echo '</li>';
@@ -406,7 +406,7 @@ final class CM_FIDO_Files
             throw new RuntimeException('Open File Settings as a sysop to complete the file-area upgrade.');
         }
         $key = hash('sha256', $payload['link'] . ':' . $tic['tag']);
-        $description = sprintf(__('Automatically created for file echo %1$s from %2$s.', 'cm-fido'),
+        $description = sprintf(__('Automatically created for file echo %1$s from %2$s.', 'anything-goes-bbs'),
             $tic['tag'], ($payload['peer'] ?? '') ?: $payload['link']);
         if (!empty($tic['area_description'])) {
             $description .= ' ' . sanitize_textarea_field($tic['area_description']);
@@ -531,31 +531,31 @@ final class CM_FIDO_Files
         $node = self::feed_nodes()[$key] ?? null;
         $enabled = self::field($_POST, 'enabled') === '1';
         if (!$node || ($enabled && (empty($node['enabled']) || empty($node['binkp_password'])))) {
-            return __('Choose an enabled remote node with a BinkP session password.', 'cm-fido');
+            return __('Choose an enabled remote node with a BinkP session password.', 'anything-goes-bbs');
         }
         $areas = [];
         $lines = preg_split('/\r\n|\r|\n/', trim(self::field($_POST, 'mappings')), -1, PREG_SPLIT_NO_EMPTY);
         foreach ($lines as $line) {
             if (!preg_match('/^([a-z0-9][a-z0-9._-]{0,79})[ \t]+([1-9][0-9]*)$/iD', trim($line), $m)
                 || !self::area((int) $m[2]) || isset($areas[strtoupper($m[1])])) {
-                return __('Each mapping needs a unique file echo tag and an existing local area ID.', 'cm-fido');
+                return __('Each mapping needs a unique file echo tag and an existing local area ID.', 'anything-goes-bbs');
             }
             $areas[strtoupper($m[1])] = (int) $m[2];
         }
         $auto_create = self::field($_POST, 'auto_create') === '1';
         if ($enabled && !$areas && !$auto_create && !self::automatic_tic_mappings($key)) {
-            return __('Add a file echo mapping or enable automatic area creation before enabling intake.', 'cm-fido');
+            return __('Add a file echo mapping or enable automatic area creation before enabling intake.', 'anything-goes-bbs');
         }
         $prefixes = preg_split('/[\s,]+/', strtolower(trim(self::field($_POST, 'zip_prefixes'))), -1, PREG_SPLIT_NO_EMPTY);
         foreach ($prefixes as $prefix) {
             if (!preg_match('/^[a-z0-9][a-z0-9_-]{1,31}[-_]$/D', $prefix)) {
-                return __('ZIP payload prefixes must end in a hyphen or underscore, for example FILES-.', 'cm-fido');
+                return __('ZIP payload prefixes must end in a hyphen or underscore, for example FILES-.', 'anything-goes-bbs');
             }
         }
         $feeds = (array) get_option(self::FEEDS_OPTION, []);
         $password = self::field($_POST, 'tic_password');
         if (strlen($password) > 255 || preg_match('/[^\x21-\x7e]/D', $password)) {
-            return __('The TIC password must contain only printable characters without spaces.', 'cm-fido');
+            return __('The TIC password must contain only printable characters without spaces.', 'anything-goes-bbs');
         }
         if ($password === '' && self::field($_POST, 'clear_password') !== '1') {
             $password = (string) ($feeds[$key]['password'] ?? '');
@@ -563,7 +563,7 @@ final class CM_FIDO_Files
         $feeds[$key] = ['enabled' => $enabled, 'areas' => $areas, 'auto_create' => $auto_create,
             'zip_prefixes' => array_values(array_unique($prefixes)), 'password' => $password];
         update_option(self::FEEDS_OPTION, $feeds, false);
-        return __('Saved.', 'cm-fido');
+        return __('Saved.', 'anything-goes-bbs');
     }
 
     private static function render_area_feed(array $area): void
@@ -579,18 +579,18 @@ final class CM_FIDO_Files
                 }
             }
         }
-        echo '<p>' . esc_html(sprintf(__('Area %d', 'cm-fido'), (int) $area['id'])) . ' · ';
+        echo '<p>' . esc_html(sprintf(__('Area %d', 'anything-goes-bbs'), (int) $area['id'])) . ' · ';
         if (!$links) {
-            echo esc_html__('Local area', 'cm-fido') . ' · <a href="#cm-fido-file-feeds">'
-                . esc_html__('Map to an upstream file echo', 'cm-fido') . '</a></p>';
+            echo esc_html__('Local area', 'anything-goes-bbs') . ' · <a href="#cm-fido-file-feeds">'
+                . esc_html__('Map to an upstream file echo', 'anything-goes-bbs') . '</a></p>';
             return;
         }
-        echo esc_html__('Network file area', 'cm-fido') . '</p><ul>';
+        echo esc_html__('Network file area', 'anything-goes-bbs') . '</p><ul>';
         foreach ($links as $label => $peer) {
             $address = self::feed_key($peer);
             echo '<li>' . esc_html($label);
             if ($address !== '') {
-                echo ' · <a href="#' . esc_attr(self::feed_anchor($address)) . '">' . esc_html__('Upstream settings', 'cm-fido') . '</a>';
+                echo ' · <a href="#' . esc_attr(self::feed_anchor($address)) . '">' . esc_html__('Upstream settings', 'anything-goes-bbs') . '</a>';
             }
             echo '</li>';
         }
@@ -604,8 +604,8 @@ final class CM_FIDO_Files
 
     private static function render_tic_feeds(): void
     {
-        echo '<h2 id="cm-fido-file-feeds">' . esc_html__('Inbound BinkP file echoes', 'cm-fido') . '</h2><p>'
-            . esc_html__('Enable only agreed file feeds. Use one TAG and local area ID per line. Reserve ZIP prefixes exclusively for file payloads.', 'cm-fido')
+        echo '<h2 id="cm-fido-file-feeds">' . esc_html__('Inbound BinkP file echoes', 'anything-goes-bbs') . '</h2><p>'
+            . esc_html__('Enable only agreed file feeds. Use one TAG and local area ID per line. Reserve ZIP prefixes exclusively for file payloads.', 'anything-goes-bbs')
             . '</p><ul>';
         foreach (self::areas() as $area) {
             echo '<li>' . esc_html($area['id'] . ' · ' . $area['name']) . '</li>';
@@ -618,49 +618,49 @@ final class CM_FIDO_Files
             foreach (($feed['areas'] ?? []) as $tag => $id) {
                 $mappings[] = $tag . ' ' . $id;
             }
-            echo '<details id="' . esc_attr(self::feed_anchor($address)) . '"><summary>' . esc_html($address . (!empty($feed['enabled']) ? ' · ' . __('Enabled', 'cm-fido') : '')) . '</summary>';
+            echo '<details id="' . esc_attr(self::feed_anchor($address)) . '"><summary>' . esc_html($address . (!empty($feed['enabled']) ? ' · ' . __('Enabled', 'anything-goes-bbs') : '')) . '</summary>';
             self::admin_form('tic_feed');
             echo '<input type="hidden" name="peer" value="' . esc_attr($address) . '"><p>';
-            self::checkbox('enabled', __('Accept inbound file echoes on this link', 'cm-fido'), !empty($feed['enabled']));
-            self::checkbox('auto_create', __('Automatically create local areas for unmapped file echoes', 'cm-fido'), !empty($feed['auto_create']));
-            echo '</p><p><label>' . esc_html__('File echo mappings', 'cm-fido')
+            self::checkbox('enabled', __('Accept inbound file echoes on this link', 'anything-goes-bbs'), !empty($feed['enabled']));
+            self::checkbox('auto_create', __('Automatically create local areas for unmapped file echoes', 'anything-goes-bbs'), !empty($feed['auto_create']));
+            echo '</p><p><label>' . esc_html__('File echo mappings', 'anything-goes-bbs')
                 . ' <textarea name="mappings" rows="4">' . esc_textarea(implode("\n", $mappings)) . '</textarea></label></p>'
-                . '<p><label>' . esc_html__('Reserved ZIP payload prefixes', 'cm-fido')
+                . '<p><label>' . esc_html__('Reserved ZIP payload prefixes', 'anything-goes-bbs')
                 . ' <input name="zip_prefixes" value="' . esc_attr(implode(' ', $feed['zip_prefixes'] ?? [])) . '"></label></p>'
-                . '<p><label>' . esc_html__('New TIC password', 'cm-fido')
+                . '<p><label>' . esc_html__('New TIC password', 'anything-goes-bbs')
                 . ' <input type="password" name="tic_password" autocomplete="new-password"></label> ';
-            self::checkbox('clear_password', __('Clear saved TIC password', 'cm-fido'), false);
+            self::checkbox('clear_password', __('Clear saved TIC password', 'anything-goes-bbs'), false);
             echo '</p>';
-            submit_button(__('Save file feed', 'cm-fido'), 'secondary');
+            submit_button(__('Save file feed', 'anything-goes-bbs'), 'secondary');
             echo '</form></details>';
         }
     }
 
     private static function tic_review(): void
     {
-        echo '<h2>' . esc_html__('File echo receipts', 'cm-fido') . '</h2>';
+        echo '<h2>' . esc_html__('File echo receipts', 'anything-goes-bbs') . '</h2>';
         try {
             $records = CM_FIDO_TIC::review();
         } catch (Throwable $error) {
-            echo '<p>' . esc_html__('The private file echo inbox could not be read.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('The private file echo inbox could not be read.', 'anything-goes-bbs') . '</p>';
             return;
         }
         if (!$records) {
-            echo '<p>' . esc_html__('No file echo receipts.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('No file echo receipts.', 'anything-goes-bbs') . '</p>';
             return;
         }
         $labels = [
-            'waiting_tic' => __('Waiting for TIC', 'cm-fido'),
-            'waiting_payload' => __('Waiting for payload', 'cm-fido'),
-            'pending_review' => __('Sent to file review', 'cm-fido'),
-            'paired' => __('Paired', 'cm-fido'),
-            'invalid' => __('Invalid', 'cm-fido'),
-            'quarantined' => __('Quarantined', 'cm-fido'),
-            'mismatch' => __('Size or CRC mismatch', 'cm-fido'),
-            'ambiguous' => __('Ambiguous payload', 'cm-fido'),
-            'duplicate' => __('Duplicate', 'cm-fido'),
-            'conflict' => __('Catalog filename conflict', 'cm-fido'),
-            'expired' => __('Expired', 'cm-fido'),
+            'waiting_tic' => __('Waiting for TIC', 'anything-goes-bbs'),
+            'waiting_payload' => __('Waiting for payload', 'anything-goes-bbs'),
+            'pending_review' => __('Sent to file review', 'anything-goes-bbs'),
+            'paired' => __('Paired', 'anything-goes-bbs'),
+            'invalid' => __('Invalid', 'anything-goes-bbs'),
+            'quarantined' => __('Quarantined', 'anything-goes-bbs'),
+            'mismatch' => __('Size or CRC mismatch', 'anything-goes-bbs'),
+            'ambiguous' => __('Ambiguous payload', 'anything-goes-bbs'),
+            'duplicate' => __('Duplicate', 'anything-goes-bbs'),
+            'conflict' => __('Catalog filename conflict', 'anything-goes-bbs'),
+            'expired' => __('Expired', 'anything-goes-bbs'),
         ];
         echo '<ul>';
         foreach ($records as $entry) {
@@ -682,24 +682,24 @@ final class CM_FIDO_Files
             WHERE f.status = 'pending' ORDER BY f.id LIMIT 26 OFFSET %d",
             self::table('entries'), self::table('areas'), ($page - 1) * 25
         ), ARRAY_A) ?: [];
-        echo '<h2>' . esc_html__('Pending uploads', 'cm-fido') . '</h2>';
+        echo '<h2>' . esc_html__('Pending uploads', 'anything-goes-bbs') . '</h2>';
         foreach (array_slice($pending, 0, 25) as $file) {
             echo '<h3>' . esc_html($file['area_name'] . ' / ' . $file['filename']) . '</h3><p>'
                 . esc_html($file['caller_key'] . ' · ' . size_format((int) $file['byte_count'])) . '</p>';
             $preview = wp_nonce_url(add_query_arg(['action' => 'cm_fido_review_file', 'id' => (int) $file['id']],
                 admin_url('admin-post.php')), 'cm_fido_review_file_' . (int) $file['id']);
-            echo '<p><a href="' . esc_url($preview) . '">' . esc_html__('Download for review', 'cm-fido') . '</a></p>';
+            echo '<p><a href="' . esc_url($preview) . '">' . esc_html__('Download for review', 'anything-goes-bbs') . '</a></p>';
             self::admin_form('review', (int) $file['id']);
-            echo '<p><label>' . esc_html__('Description', 'cm-fido') . ' <textarea name="description">'
+            echo '<p><label>' . esc_html__('Description', 'anything-goes-bbs') . ' <textarea name="description">'
                 . esc_textarea($file['description']) . '</textarea></label></p>';
-            echo '<p><button class="button button-primary" name="decision" value="approve">' . esc_html__('Approve', 'cm-fido')
-                . '</button> <button class="button" name="decision" value="reject">' . esc_html__('Reject', 'cm-fido')
+            echo '<p><button class="button button-primary" name="decision" value="approve">' . esc_html__('Approve', 'anything-goes-bbs')
+                . '</button> <button class="button" name="decision" value="reject">' . esc_html__('Reject', 'anything-goes-bbs')
                 . '</button></p></form>';
         }
         if (!$pending) {
-            echo '<p>' . esc_html__('No pending uploads on this page.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('No pending uploads on this page.', 'anything-goes-bbs') . '</p>';
         }
-        foreach ([$page - 1 => __('Previous', 'cm-fido'), $page + 1 => __('Next', 'cm-fido')] as $target => $label) {
+        foreach ([$page - 1 => __('Previous', 'anything-goes-bbs'), $page + 1 => __('Next', 'anything-goes-bbs')] as $target => $label) {
             if ($target > 0 && ($target < $page || count($pending) > 25)) {
                 echo '<a class="button" href="' . esc_url(add_query_arg(['page' => self::PAGE, 'review_page' => $target], admin_url('admin.php')))
                     . '">' . esc_html($label) . '</a> ';
@@ -717,7 +717,7 @@ final class CM_FIDO_Files
         global $wpdb;
         check_admin_referer('cm_fido_file_upload_' . (int) ($area['id'] ?? 0));
         if (!$area || !$area['can_upload'] || !$caller['verified']) {
-            wp_die(esc_html__('You cannot upload to this area.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('You cannot upload to this area.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         $settings = self::settings();
         $directory = self::private_directory($settings['directory']);
@@ -726,24 +726,24 @@ final class CM_FIDO_Files
         $temporary = self::field($upload, 'tmp_name');
         $description = sanitize_textarea_field(self::field($_POST, 'description'));
         if (($upload['error'] ?? null) !== UPLOAD_ERR_OK || !is_uploaded_file($temporary)) {
-            return __('Upload failed. Check the file and the server upload limit.', 'cm-fido');
+            return __('Upload failed. Check the file and the server upload limit.', 'anything-goes-bbs');
         }
         $bytes = filesize($temporary);
         if (!preg_match('/^[a-zA-Z0-9][a-zA-Z0-9 ._-]{0,127}$/D', $name)
             || str_ends_with($name, '.') || str_ends_with($name, ' ')
             || preg_match('/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:[. ]|$)/i', $name)) {
-            return __('Choose a filename using letters, numbers, spaces, periods, underscores, or hyphens.', 'cm-fido');
+            return __('Choose a filename using letters, numbers, spaces, periods, underscores, or hyphens.', 'anything-goes-bbs');
         }
         if (!$bytes || $bytes > $settings['max_mib'] * 1048576 || $description === '' || strlen($description) > 4000) {
-            return __('Provide a description and a nonempty file within the upload limit.', 'cm-fido');
+            return __('Provide a description and a nonempty file within the upload limit.', 'anything-goes-bbs');
         }
         if (!$directory || !is_writable($directory)) {
-            return __('Private file storage is unavailable.', 'cm-fido');
+            return __('Private file storage is unavailable.', 'anything-goes-bbs');
         }
         $key = bin2hex(random_bytes(32));
         $path = $directory . DIRECTORY_SEPARATOR . $key;
         if (!move_uploaded_file($temporary, $path)) {
-            return __('Could not save the uploaded file.', 'cm-fido');
+            return __('Could not save the uploaded file.', 'anything-goes-bbs');
         }
         $mode = ((fileperms($directory) ?: 0) & 02000) !== 0 ? 0640 : 0600;
         if (($mode === 0640 && filegroup($path) !== filegroup($directory) && !chgrp($path, filegroup($directory)))
@@ -754,7 +754,7 @@ final class CM_FIDO_Files
             'submitted_at' => current_time('mysql', true),
         ])) {
             wp_delete_file($path);
-            return __('Could not record the upload.', 'cm-fido');
+            return __('Could not record the upload.', 'anything-goes-bbs');
         }
         wp_safe_redirect(self::url(['area' => (int) $area['id'], 'submitted' => '1']), 303);
         exit;
@@ -763,7 +763,7 @@ final class CM_FIDO_Files
     public static function review_download(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You cannot review file uploads.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('You cannot review file uploads.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         $id = absint(self::field($_GET, 'id'));
         check_admin_referer('cm_fido_review_file_' . $id);
@@ -849,7 +849,7 @@ final class CM_FIDO_Files
     {
         $stream = self::open_file($file);
         if (!$stream) {
-            wp_die(esc_html__('File unavailable.', 'cm-fido'), '', ['response' => 404]);
+            wp_die(esc_html__('File unavailable.', 'anything-goes-bbs'), '', ['response' => 404]);
         }
         header('Content-Type: application/octet-stream');
         header('Content-Disposition: attachment; filename="' . addcslashes($file['filename'], "\"\\\r\n") . '"');
@@ -863,7 +863,7 @@ final class CM_FIDO_Files
     public static function dispatch(): void
     {
         if (!self::enabled()) {
-            wp_die(esc_html__('File areas are unavailable.', 'cm-fido'), '', ['response' => 404]);
+            wp_die(esc_html__('File areas are unavailable.', 'anything-goes-bbs'), '', ['response' => 404]);
         }
         if (!is_user_logged_in()) {
             auth_redirect();
@@ -872,7 +872,7 @@ final class CM_FIDO_Files
         header('X-Robots-Tag: noindex, nofollow');
         $caller = CM_FIDO_QWK_State::caller(get_current_user_id());
         if (!$caller) {
-            wp_die(esc_html__('A caller account is required.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('A caller account is required.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         $area_id = absint(self::field($_GET, 'area'));
         $area = $area_id ? self::area($area_id) : null;
@@ -883,12 +883,12 @@ final class CM_FIDO_Files
         $notice = self::field($_SERVER, 'REQUEST_METHOD') === 'POST' ? self::upload($area, $caller) : '';
         CM_FIDO_Page_Layout::header();
         echo '<main class="cm-fido-bbs-home"><div class="cm-fido-bbs-home-inner"><p><a href="'
-            . esc_url(CM_FIDO_BBS_URL::url()) . '">' . esc_html__('Return to BBS', 'cm-fido') . '</a></p><h1>'
-            . esc_html__('Files', 'cm-fido') . '</h1>';
+            . esc_url(CM_FIDO_BBS_URL::url()) . '">' . esc_html__('Return to BBS', 'anything-goes-bbs') . '</a></p><h1>'
+            . esc_html__('Files', 'anything-goes-bbs') . '</h1>';
         if ($notice !== '' || self::field($_GET, 'submitted') === '1') {
-            echo '<p role="status">' . esc_html($notice ?: __('Upload received for sysop review.', 'cm-fido')) . '</p>';
+            echo '<p role="status">' . esc_html($notice ?: __('Upload received for sysop review.', 'anything-goes-bbs')) . '</p>';
         }
-        echo '<ul><li><a href="' . esc_url(self::url()) . '">' . esc_html__('All readable areas', 'cm-fido') . '</a></li>';
+        echo '<ul><li><a href="' . esc_url(self::url()) . '">' . esc_html__('All readable areas', 'anything-goes-bbs') . '</a></li>';
         foreach (self::areas() as $entry) {
             if ($entry['can_list'] || ($entry['can_upload'] && $caller['verified'])) {
                 echo '<li><a href="' . esc_url(self::url(['area' => (int) $entry['id']])) . '">' . esc_html($entry['name'])
@@ -910,12 +910,12 @@ final class CM_FIDO_Files
 
     private static function upload_form(int $area): void
     {
-        echo '<h2>' . esc_html__('Upload for review', 'cm-fido') . '</h2><form method="post" enctype="multipart/form-data" action="'
+        echo '<h2>' . esc_html__('Upload for review', 'anything-goes-bbs') . '</h2><form method="post" enctype="multipart/form-data" action="'
             . esc_url(self::url(['area' => $area])) . '">';
         wp_nonce_field('cm_fido_file_upload_' . $area);
-        echo '<p><label>' . esc_html__('File', 'cm-fido') . ' <input type="file" name="caller_file" required></label></p>'
-            . '<p><label>' . esc_html__('Description', 'cm-fido') . ' <textarea name="description" maxlength="4000" required></textarea></label></p>'
-            . '<button type="submit">' . esc_html__('Submit upload', 'cm-fido') . '</button></form>';
+        echo '<p><label>' . esc_html__('File', 'anything-goes-bbs') . ' <input type="file" name="caller_file" required></label></p>'
+            . '<p><label>' . esc_html__('Description', 'anything-goes-bbs') . ' <textarea name="description" maxlength="4000" required></textarea></label></p>'
+            . '<button type="submit">' . esc_html__('Submit upload', 'anything-goes-bbs') . '</button></form>';
     }
 
     public static function valid_date(string $date): bool
@@ -948,10 +948,10 @@ final class CM_FIDO_Files
         $page = max(1, absint(self::field($_GET, 'file_page')));
         $rows = self::catalog_rows($area, $search, $since, $page, 25);
         echo '<form method="get" action="' . esc_url(CM_FIDO_BBS_URL::url()) . '"><input type="hidden" name="caller_files" value="1">'
-            . '<input type="hidden" name="area" value="' . esc_attr((string) $area) . '"><label>' . esc_html__('Filename or description', 'cm-fido')
-            . ' <input name="file_search" value="' . esc_attr($search) . '"></label> <label>' . esc_html__('New since', 'cm-fido')
+            . '<input type="hidden" name="area" value="' . esc_attr((string) $area) . '"><label>' . esc_html__('Filename or description', 'anything-goes-bbs')
+            . ' <input name="file_search" value="' . esc_attr($search) . '"></label> <label>' . esc_html__('New since', 'anything-goes-bbs')
             . ' <input type="date" name="file_since" value="' . esc_attr($since) . '"></label> <button>'
-            . esc_html__('Find files', 'cm-fido') . '</button></form><ul>';
+            . esc_html__('Find files', 'anything-goes-bbs') . '</button></form><ul>';
         foreach (array_slice($rows, 0, 25) as $row) {
             $date = get_date_from_gmt($row['reviewed_at'], get_option('date_format'));
             $user_id = 0;
@@ -962,22 +962,22 @@ final class CM_FIDO_Files
                 $user_id = (int) ($identity->wordpress_user_id ?? 0);
             }
             $owner = $user_id ? get_userdata($user_id) : false;
-            $uploader = str_starts_with($row['caller_key'], 'tic:') ? __('FidoNet file echo', 'cm-fido')
-                : ($owner ? $owner->display_name : __('BBS caller', 'cm-fido'));
+            $uploader = str_starts_with($row['caller_key'], 'tic:') ? __('FidoNet file echo', 'anything-goes-bbs')
+                : ($owner ? $owner->display_name : __('BBS caller', 'anything-goes-bbs'));
             echo '<li><strong>' . esc_html($row['filename']) . '</strong> · '
                 . (current_user_can('manage_options') ? esc_html('#' . $row['id'] . ' · ') : '')
                 . esc_html($row['area_name'] . ' · ' . size_format((int) $row['byte_count']) . ' · ' . $date . ' · ' . $uploader)
                 . '<p>' . esc_html($row['description']) . '</p>';
             if ($row['can_download']) {
-                echo '<a href="' . esc_url(self::url(['get_file' => (int) $row['id']])) . '">' . esc_html__('Download', 'cm-fido') . '</a>';
+                echo '<a href="' . esc_url(self::url(['get_file' => (int) $row['id']])) . '">' . esc_html__('Download', 'anything-goes-bbs') . '</a>';
             }
             echo '</li>';
         }
         echo '</ul>';
         if (!$rows) {
-            echo '<p>' . esc_html__('No matching files.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('No matching files.', 'anything-goes-bbs') . '</p>';
         }
-        foreach ([$page - 1 => __('Previous', 'cm-fido'), $page + 1 => __('Next', 'cm-fido')] as $target => $label) {
+        foreach ([$page - 1 => __('Previous', 'anything-goes-bbs'), $page + 1 => __('Next', 'anything-goes-bbs')] as $target => $label) {
             if ($target > 0 && ($target < $page || count($rows) > 25)) {
                 echo '<a href="' . esc_url(self::url(['area' => $area, 'file_search' => $search, 'file_since' => $since, 'file_page' => $target]))
                     . '">' . esc_html($label) . '</a> ';
@@ -993,8 +993,8 @@ final class CM_FIDO_Files
         if (!$rows) {
             return;
         }
-        $labels = ['pending' => __('Pending review', 'cm-fido'), 'published' => __('Published', 'cm-fido'), 'rejected' => __('Rejected', 'cm-fido')];
-        echo '<h2>' . esc_html__('Your recent uploads', 'cm-fido') . '</h2><ul>';
+        $labels = ['pending' => __('Pending review', 'anything-goes-bbs'), 'published' => __('Published', 'anything-goes-bbs'), 'rejected' => __('Rejected', 'anything-goes-bbs')];
+        echo '<h2>' . esc_html__('Your recent uploads', 'anything-goes-bbs') . '</h2><ul>';
         foreach ($rows as $row) {
             echo '<li>' . esc_html($row['filename'] . ' · ' . ($labels[$row['status']] ?? $row['status'])) . '</li>';
         }

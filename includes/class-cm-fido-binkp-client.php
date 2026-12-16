@@ -107,7 +107,7 @@ final class CM_FIDO_BinkP_Client
         );
         if ($message !== false) {
             $level = $priority ?? (defined('LOG_INFO') ? LOG_INFO : 6);
-            @syslog($level, 'Fido For WordPress ' . $message);
+            @syslog($level, 'Anything Goes BBS ' . $message);
         }
     }
 
@@ -553,13 +553,13 @@ final class CM_FIDO_BinkP_Client
             if (self::valid_msgid($reply)) {
                 $text .= "\x01REPLY: " . $reply . "\r";
             }
-            $text .= "\x01PID: Fido For WordPress " . CM_FIDO_VERSION . "\r";
+            $text .= "\x01PID: Anything Goes BBS " . CM_FIDO_VERSION . "\r";
             $text .= "\x01CHRS: UTF-8 4\r";
             $body = str_replace(["\r\n", "\n"], "\r", $body);
             // Rebuild only the final generated footer, including footers in older queued posts.
             $body = rtrim($body, "\r");
             $body = preg_replace_callback(
-                '/(\r--- Fido For WordPress\r) ?\* Origin: (.*) \(([0-9]{1,5}:[0-9]{1,5}\/[0-9]{1,5}(?:\.[0-9]{1,5})?)(?:@[A-Za-z0-9._-]+)?\)\z/',
+                '/(\r--- (?:Anything Goes BBS|Fido For WordPress)\r) ?\* Origin: (.*) \(([0-9]{1,5}:[0-9]{1,5}\/[0-9]{1,5}(?:\.[0-9]{1,5})?)(?:@[A-Za-z0-9._-]+)?\)\z/',
                 static fn(array $match): string => $match[1] . self::echomail_origin_line($match[2], $match[3]),
                 $body
             ) ?? $body;
@@ -671,7 +671,7 @@ final class CM_FIDO_BinkP_Client
         if (!empty($system['binkp_phn'])) {
             self::send_command($stream, self::M_NUL, 'PHN ' . self::protocol_text((string) $system['binkp_phn'], 120));
         }
-        self::send_command($stream, self::M_NUL, 'VER Fido For WordPress/' . CM_FIDO_VERSION . ' binkp/1.0');
+        self::send_command($stream, self::M_NUL, 'VER Anything Goes BBS/' . CM_FIDO_VERSION . ' binkp/1.0');
         self::send_command($stream, self::M_NUL, 'TIME ' . gmdate('D, d M Y H:i:s') . ' +0000');
         self::send_command($stream, self::M_ADR, implode(' ', $akas));
     }
@@ -807,7 +807,7 @@ final class CM_FIDO_BinkP_Client
             if (strlen($reply) <= 255 && self::valid_msgid($reply)) {
                 $control .= "\x01REPLY: " . $reply . "\r";
             }
-            $control .= "\x01PID: Fido For WordPress " . CM_FIDO_VERSION . "\r\x01CHRS: UTF-8 4\r";
+            $control .= "\x01PID: Anything Goes BBS " . CM_FIDO_VERSION . "\r\x01CHRS: UTF-8 4\r";
             $body = str_replace(["\0", "\r\n", "\n", "\r"], ['', "\r", "\r", "\r"], (string) ($message['body'] ?? ''));
             $header .= $message_header . $control . $body . "\r\0";
         }
@@ -874,7 +874,7 @@ final class CM_FIDO_BinkP_Client
         while ($name !== '' && preg_match('//u', $name) !== 1) {
             $name = substr($name, 0, -1);
         }
-        return $prefix . rtrim($name !== '' ? $name : 'Fido For WordPress') . $suffix;
+        return $prefix . rtrim($name !== '' ? $name : 'Anything Goes BBS') . $suffix;
     }
 
     private static function address_parts(string $address): array

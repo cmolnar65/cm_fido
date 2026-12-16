@@ -351,7 +351,7 @@ function payload_probe_make_echo_packet(array $from, array $to, string $packet_p
         }
         $body .= "\x01CHRS: UTF-8 4\r";
         $body .= sprintf("Synthetic local echomail test message %02d of %02d. No personal data is included.\r", $index, $count);
-        $body .= "--- Fido For WordPress echomail test\r";
+        $body .= "--- Anything Goes BBS echomail test\r";
         $body .= ' * Origin: cm_fido Echomail Test (' . $from_text . ")\r";
         $body .= 'SEEN-BY: ' . $seen_by . "\r";
         $body .= "\x01PATH: " . $from['net'] . '/' . $from['node'] . "\r";
@@ -533,7 +533,7 @@ try {
         fwrite(STDOUT, 'Test packet: ' . $from_text . ' -> ' . $to_text . " (private message to Sysop)\n");
     }
 
-    payload_probe_send_command($stream, PAYLOAD_PROBE_M_NUL, 'SYS Fido For WordPress synthetic payload probe');
+    payload_probe_send_command($stream, PAYLOAD_PROBE_M_NUL, 'SYS Anything Goes BBS synthetic payload probe');
     payload_probe_send_command($stream, PAYLOAD_PROBE_M_NUL, 'ZYZ Test caller');
     payload_probe_send_command($stream, PAYLOAD_PROBE_M_NUL, 'LOC Command line test');
     payload_probe_send_command($stream, PAYLOAD_PROBE_M_NUL, 'VER Fido-Payload-Probe/0.1 binkp/1.0');

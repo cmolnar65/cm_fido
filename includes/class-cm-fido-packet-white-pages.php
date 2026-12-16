@@ -173,25 +173,25 @@ final class CM_FIDO_Packet_White_Pages
             ), ARRAY_A);
 
         echo '<main class="cm-fido-packet-home cm-fido-packet-white-pages">';
-        echo '<h1 class="cm-fido-packet-node-heading">' . esc_html__('White Pages', 'cm-fido') . '</h1>';
+        echo '<h1 class="cm-fido-packet-node-heading">' . esc_html__('White Pages', 'anything-goes-bbs') . '</h1>';
         echo '<form action="' . esc_url($url) . '" method="get">';
-        echo '<label for="cm-fido-wp-search">' . esc_html__('Callsign, name, or Home BBS', 'cm-fido') . '</label> ';
+        echo '<label for="cm-fido-wp-search">' . esc_html__('Callsign, name, or Home BBS', 'anything-goes-bbs') . '</label> ';
         echo '<input type="search" id="cm-fido-wp-search" name="wp_search" maxlength="128" value="' . esc_attr($query) . '" /> ';
-        echo '<button type="submit">' . esc_html__('Search', 'cm-fido') . '</button>';
+        echo '<button type="submit">' . esc_html__('Search', 'anything-goes-bbs') . '</button>';
         if ($query !== '') {
-            echo ' <a href="' . esc_url($url) . '">' . esc_html__('Clear search', 'cm-fido') . '</a>';
+            echo ' <a href="' . esc_url($url) . '">' . esc_html__('Clear search', 'anything-goes-bbs') . '</a>';
         }
         echo '</form>';
 
         if ($wpdb->last_error !== '') {
-            echo '<p role="status">' . esc_html__('The White Pages directory is temporarily unavailable.', 'cm-fido') . '</p>';
+            echo '<p role="status">' . esc_html__('The White Pages directory is temporarily unavailable.', 'anything-goes-bbs') . '</p>';
         } elseif (!$rows) {
-            $notice = $query !== '' ? __('No matching White Pages entries.', 'cm-fido')
-                : ($page > 1 ? __('No entries on this page.', 'cm-fido') : __('No White Pages entries have been received yet.', 'cm-fido'));
+            $notice = $query !== '' ? __('No matching White Pages entries.', 'anything-goes-bbs')
+                : ($page > 1 ? __('No entries on this page.', 'anything-goes-bbs') : __('No White Pages entries have been received yet.', 'anything-goes-bbs'));
             echo '<p role="status">' . esc_html($notice) . '</p>';
         } else {
             echo '<div class="cm-fido-packet-node-neighbours-wrap"><table class="cm-fido-packet-node-neighbours"><thead><tr>';
-            foreach ([__('Callsign', 'cm-fido'), __('Name', 'cm-fido'), __('Home BBS', 'cm-fido')] as $label) {
+            foreach ([__('Callsign', 'anything-goes-bbs'), __('Name', 'anything-goes-bbs'), __('Home BBS', 'anything-goes-bbs')] as $label) {
                 echo '<th scope="col">' . esc_html($label) . '</th>';
             }
             echo '</tr></thead><tbody>';
@@ -203,16 +203,16 @@ final class CM_FIDO_Packet_White_Pages
         }
         if ($page > 1 || count((array) $rows) > 50) {
             $args = $query === '' ? [] : ['wp_search' => $query];
-            echo '<nav class="cm-fido-packet-node-sort" aria-label="' . esc_attr__('White Pages pagination', 'cm-fido') . '">';
+            echo '<nav class="cm-fido-packet-node-sort" aria-label="' . esc_attr__('White Pages pagination', 'anything-goes-bbs') . '">';
             if ($page > 1) {
-                echo '<a class="cm-fido-packet-node-sort-button" href="' . esc_url(add_query_arg($args + ['wp_page' => $page - 1], $url)) . '">' . esc_html__('Previous', 'cm-fido') . '</a>';
+                echo '<a class="cm-fido-packet-node-sort-button" href="' . esc_url(add_query_arg($args + ['wp_page' => $page - 1], $url)) . '">' . esc_html__('Previous', 'anything-goes-bbs') . '</a>';
             }
             if (count((array) $rows) > 50) {
-                echo '<a class="cm-fido-packet-node-sort-button" href="' . esc_url(add_query_arg($args + ['wp_page' => $page + 1], $url)) . '">' . esc_html__('Next', 'cm-fido') . '</a>';
+                echo '<a class="cm-fido-packet-node-sort-button" href="' . esc_url(add_query_arg($args + ['wp_page' => $page + 1], $url)) . '">' . esc_html__('Next', 'anything-goes-bbs') . '</a>';
             }
             echo '</nav>';
         }
-        echo '<a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Return to packet station', 'cm-fido') . '</a></main>';
+        echo '<a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Return to packet station', 'anything-goes-bbs') . '</a></main>';
     }
 
     public static function home_bbs_for_callsign(string $callsign): string

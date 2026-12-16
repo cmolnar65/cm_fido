@@ -3,12 +3,12 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
-PLUGIN_SLUG="cm-fido"
+PLUGIN_SLUG="anything-goes-bbs"
 DIST_DIR="${PROJECT_ROOT}/dist"
 usage() {
     printf 'Usage: %s [-release MAJOR.MINOR.PATCH]\n' "${0##*/}"
-    printf 'Default: dist/cm-fido-<commit>.zip (adds -dirty for local changes).\n'
-    printf 'Release: dist/cm-fido-<version>.zip\n'
+    printf 'Default: dist/anything-goes-bbs-<commit>.zip (adds -dirty for local changes).\n'
+    printf 'Release: dist/anything-goes-bbs-<version>.zip\n'
 }
 
 case "$#" in
@@ -56,12 +56,12 @@ if ! command -v unzip >/dev/null 2>&1; then
     exit 1
 fi
 
-if [[ ! -f "${PROJECT_ROOT}/cm_fido.php" ]]; then
-    printf 'Error: cm_fido.php was not found at the project root.\n' >&2
+if [[ ! -f "${PROJECT_ROOT}/anything-goes-bbs.php" ]]; then
+    printf 'Error: anything-goes-bbs.php was not found at the project root.\n' >&2
     exit 1
 fi
 
-STAGING_DIR="$(mktemp -d "${TMPDIR:-/tmp}/cm-fido-build.XXXXXX")"
+STAGING_DIR="$(mktemp -d "${TMPDIR:-/tmp}/anything-goes-bbs-build.XXXXXX")"
 trap 'rm -rf -- "${STAGING_DIR}"' EXIT
 PACKAGE_DIR="${STAGING_DIR}/${PLUGIN_SLUG}"
 mkdir -p -- "${PACKAGE_DIR}"
@@ -70,7 +70,7 @@ mkdir -p -- "${PACKAGE_DIR}"
 # developer scripts, test scripts, generated images, Git metadata, and dist
 # artifacts out of the release archive by construction. The development-only
 # BPQ configuration reference under docs/reference is intentionally excluded.
-cp -- "${PROJECT_ROOT}/cm_fido.php" "${PACKAGE_DIR}/cm_fido.php"
+cp -- "${PROJECT_ROOT}/anything-goes-bbs.php" "${PACKAGE_DIR}/anything-goes-bbs.php"
 
 copy_runtime_tree() {
     local source_dir="$1"

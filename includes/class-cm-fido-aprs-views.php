@@ -24,12 +24,12 @@ final class CM_FIDO_APRS_Views
     private static function labels(): array
     {
         return [
-            'map' => __('Map', 'cm-fido'),
-            'stations' => __('Stations', 'cm-fido'),
-            'objects' => __('Objects', 'cm-fido'),
-            'weather' => __('Weather', 'cm-fido'),
-            'activity' => __('Packet activity', 'cm-fido'),
-            'messages' => __('Messages', 'cm-fido'),
+            'map' => __('Map', 'anything-goes-bbs'),
+            'stations' => __('Stations', 'anything-goes-bbs'),
+            'objects' => __('Objects', 'anything-goes-bbs'),
+            'weather' => __('Weather', 'anything-goes-bbs'),
+            'activity' => __('Packet activity', 'anything-goes-bbs'),
+            'messages' => __('Messages', 'anything-goes-bbs'),
         ];
     }
 
@@ -57,7 +57,7 @@ final class CM_FIDO_APRS_Views
     private static function port_label(int $port): string
     {
         /* translators: Packet port number. */
-        return $port === 0 ? __('APRS-IS', 'cm-fido') : sprintf(__('Port %d', 'cm-fido'), $port);
+        return $port === 0 ? __('APRS-IS', 'anything-goes-bbs') : sprintf(__('Port %d', 'anything-goes-bbs'), $port);
     }
 
     private static function date(?string $utc): string
@@ -79,11 +79,11 @@ final class CM_FIDO_APRS_Views
     public static function render(string $view, ?object $station): void
     {
         $labels = self::labels();
-        $label = $view === 'station' ? ($station->source_call ?? __('Station unavailable', 'cm-fido')) : ($labels[CM_FIDO_APRS_Message_Pages::is_message_view($view) ? 'messages' : $view] ?? 'APRS');
+        $label = $view === 'station' ? ($station->source_call ?? __('Station unavailable', 'anything-goes-bbs')) : ($labels[CM_FIDO_APRS_Message_Pages::is_message_view($view) ? 'messages' : $view] ?? 'APRS');
         echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' .
             esc_url($view === '' ? CM_FIDO_BBS_URL::url() : CM_FIDO_APRS::url()) . '">← ' .
-            esc_html($view === '' ? __('BBS home', 'cm-fido') : __('APRS dashboard', 'cm-fido')) . '</a><h1>' . esc_html($label) . '</h1></header>';
-        echo '<nav class="cm-fido-mail-pagination" aria-label="' . esc_attr__('APRS pages', 'cm-fido') . '">';
+            esc_html($view === '' ? __('BBS home', 'anything-goes-bbs') : __('APRS dashboard', 'anything-goes-bbs')) . '</a><h1>' . esc_html($label) . '</h1></header>';
+        echo '<nav class="cm-fido-mail-pagination" aria-label="' . esc_attr__('APRS pages', 'anything-goes-bbs') . '">';
         foreach ($labels as $key => $name) {
             echo '<a class="cm-fido-mail-button" href="' . esc_url(self::url($key)) . '"' .
                 ($view === $key ? ' aria-current="page"' : '') . '>' . esc_html($name) . '</a> ';
@@ -152,7 +152,7 @@ final class CM_FIDO_APRS_Views
             ));
         });
         if (!$rows) {
-            echo '<p>' . esc_html__('No records on this page.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('No records on this page.', 'anything-goes-bbs') . '</p>';
         }
         foreach (array_slice($rows, 0, self::PAGE_SIZE) as $row) {
             echo '<article class="cm-fido-message-view"><h2>';
@@ -174,10 +174,10 @@ final class CM_FIDO_APRS_Views
     private static function summary(object $row): void
     {
         /* translators: 1: last-heard time. 2: receive port label. */
-        echo '<p>' . esc_html(sprintf(__('Last heard %1$s · %2$s', 'cm-fido'), self::date($row->last_heard_at), self::port_label((int) $row->last_port))) . '</p>';
+        echo '<p>' . esc_html(sprintf(__('Last heard %1$s · %2$s', 'anything-goes-bbs'), self::date($row->last_heard_at), self::port_label((int) $row->last_port))) . '</p>';
         if ($row->latitude !== null && $row->longitude !== null) {
             /* translators: 1: latitude. 2: longitude. 3: APRS symbol pair. */
-            echo '<p>' . esc_html(sprintf(__('Position %1$s, %2$s · Symbol %3$s', 'cm-fido'),
+            echo '<p>' . esc_html(sprintf(__('Position %1$s, %2$s · Symbol %3$s', 'anything-goes-bbs'),
                 $row->latitude, $row->longitude, $row->symbol_table . $row->symbol_code)) . '</p>';
         }
     }
@@ -188,11 +188,11 @@ final class CM_FIDO_APRS_Views
             return [];
         }
         $labels = [
-            'temperature_f' => __('Temperature (°F)', 'cm-fido'), 'humidity_pct' => __('Humidity (%)', 'cm-fido'),
-            'wind_direction_deg' => __('Wind direction (°)', 'cm-fido'), 'wind_speed_mph' => __('Wind (mph)', 'cm-fido'),
-            'wind_gust_mph' => __('Gust (mph)', 'cm-fido'), 'pressure_hpa' => __('Pressure (hPa)', 'cm-fido'),
-            'rain_hour_in' => __('Rain, last hour (in)', 'cm-fido'), 'rain_24h_in' => __('Rain, last 24 hours (in)', 'cm-fido'),
-            'rain_since_midnight_in' => __('Rain since midnight (in)', 'cm-fido'),
+            'temperature_f' => __('Temperature (°F)', 'anything-goes-bbs'), 'humidity_pct' => __('Humidity (%)', 'anything-goes-bbs'),
+            'wind_direction_deg' => __('Wind direction (°)', 'anything-goes-bbs'), 'wind_speed_mph' => __('Wind (mph)', 'anything-goes-bbs'),
+            'wind_gust_mph' => __('Gust (mph)', 'anything-goes-bbs'), 'pressure_hpa' => __('Pressure (hPa)', 'anything-goes-bbs'),
+            'rain_hour_in' => __('Rain, last hour (in)', 'anything-goes-bbs'), 'rain_24h_in' => __('Rain, last 24 hours (in)', 'anything-goes-bbs'),
+            'rain_since_midnight_in' => __('Rain since midnight (in)', 'anything-goes-bbs'),
         ];
         $readings = [];
         foreach ($labels as $field => $label) {
@@ -210,7 +210,7 @@ final class CM_FIDO_APRS_Views
             return;
         }
         /* translators: Time the weather report was received. */
-        echo '<p>' . esc_html(sprintf(__('Weather received %s', 'cm-fido'), self::date($row->weather_at))) . '</p><dl class="cm-fido-aprs-weather">';
+        echo '<p>' . esc_html(sprintf(__('Weather received %s', 'anything-goes-bbs'), self::date($row->weather_at))) . '</p><dl class="cm-fido-aprs-weather">';
         foreach ($readings as $label => $value) {
             echo '<div><dt>' . esc_html($label) . '</dt><dd>' . esc_html($value) . '</dd></div>';
         }
@@ -237,7 +237,7 @@ final class CM_FIDO_APRS_Views
         )) ?: [];
         $trail = array_map(static fn(object $row): array => [(float) $row->latitude, (float) $row->longitude], array_reverse($history));
         self::map_element($station->latitude === null || $station->longitude === null ? [] : [self::marker($station)], $trail);
-        echo '<h2>' . esc_html__('Recent packets', 'cm-fido') . '</h2>';
+        echo '<h2>' . esc_html__('Recent packets', 'anything-goes-bbs') . '</h2>';
         self::activity((int) $station->id);
     }
 
@@ -246,7 +246,7 @@ final class CM_FIDO_APRS_Views
         $port = (int) $row->last_port;
         $weather = self::weather_readings(json_decode((string) $row->weather_json, true));
         /* translators: 1: latitude. 2: longitude. */
-        $details = [sprintf(__('Position %1$s, %2$s', 'cm-fido'), $row->latitude, $row->longitude)];
+        $details = [sprintf(__('Position %1$s, %2$s', 'anything-goes-bbs'), $row->latitude, $row->longitude)];
         foreach ([$row->status_text, $row->comment] as $text) {
             if ($text !== null && $text !== '') {
                 $details[] = $text;
@@ -256,14 +256,14 @@ final class CM_FIDO_APRS_Views
             'point' => [(float) $row->latitude, (float) $row->longitude],
             'label' => $row->entity_type === 'object' ? $row->object_name . ' · ' . $row->source_call : $row->source_call,
             /* translators: 1: last-heard time. 2: receive port label. */
-            'heard' => sprintf(__('Last heard %1$s · %2$s', 'cm-fido'), self::date($row->last_heard_at), self::port_label((int) $row->last_port)),
+            'heard' => sprintf(__('Last heard %1$s · %2$s', 'anything-goes-bbs'), self::date($row->last_heard_at), self::port_label((int) $row->last_port)),
             'port' => $port,
             'portLabel' => self::port_label($port),
             'details' => $details,
             'symbol' => $row->symbol_table . $row->symbol_code,
             'weather' => $weather,
             /* translators: Time the weather report was received. */
-            'weatherHeard' => $weather ? sprintf(__('Weather received %s', 'cm-fido'), self::date($row->weather_at)) : '',
+            'weatherHeard' => $weather ? sprintf(__('Weather received %s', 'anything-goes-bbs'), self::date($row->weather_at)) : '',
             'url' => $row->entity_type === 'station' ? self::url('station', $row->source_call) : self::url('objects'),
         ];
     }
@@ -295,20 +295,20 @@ final class CM_FIDO_APRS_Views
             if ($observation !== null) {
                 $weather = self::weather_readings($observation['weather']);
                 /* translators: Weather observation time. */
-                $weatherTime = sprintf(__('Weather observed %s', 'cm-fido'),
+                $weatherTime = sprintf(__('Weather observed %s', 'anything-goes-bbs'),
                     self::date(gmdate('Y-m-d H:i:s', $observation['time'])));
             }
         }
 
         /* translators: 1: latitude. 2: longitude. */
-        $details = [sprintf(__('Position %1$s, %2$s', 'cm-fido'), $lat, $lon)];
+        $details = [sprintf(__('Position %1$s, %2$s', 'anything-goes-bbs'), $lat, $lon)];
         if (!empty($settings['is_beacon_enabled']) && $settings['beacon_comment'] !== '') {
             $details[] = $settings['beacon_comment'];
         }
         return [
             'point' => [(float) $lat, (float) $lon],
             'label' => $call,
-            'heard' => __('Local station · APRS-IS', 'cm-fido'),
+            'heard' => __('Local station · APRS-IS', 'anything-goes-bbs'),
             'port' => 0,
             'portLabel' => self::port_label(0),
             'details' => $details,
@@ -343,15 +343,15 @@ final class CM_FIDO_APRS_Views
     private static function map_element(array $markers, array $trail): void
     {
         if (!$markers && !$trail) {
-            echo '<p>' . esc_html__('No positions have been received.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('No positions have been received.', 'anything-goes-bbs') . '</p>';
             return;
         }
         echo '<div class="cm-fido-aprs-map" data-aprs-map="' . esc_attr(wp_json_encode([
             'markers' => $markers, 'trail' => $trail,
-            'symbolLabel' => __('Symbol', 'cm-fido'),
-            'weatherLegend' => __('w = Weather report', 'cm-fido'),
+            'symbolLabel' => __('Symbol', 'anything-goes-bbs'),
+            'weatherLegend' => __('w = Weather report', 'anything-goes-bbs'),
         ], JSON_INVALID_UTF8_SUBSTITUTE)) .
-            '" aria-label="' . esc_attr__('APRS map', 'cm-fido') . '"></div>';
+            '" aria-label="' . esc_attr__('APRS map', 'anything-goes-bbs') . '"></div>';
     }
 
     private static function activity(int $entity = 0): void
@@ -366,13 +366,13 @@ final class CM_FIDO_APRS_Views
             $table, $entity, $entity, self::PAGE_SIZE + 1, ($page - 1) * self::PAGE_SIZE
         )) ?: [];
         if (!$rows) {
-            echo '<p>' . esc_html__('No packets on this page.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('No packets on this page.', 'anything-goes-bbs') . '</p>';
         }
         foreach (array_slice($rows, 0, self::PAGE_SIZE) as $row) {
             echo '<article class="cm-fido-message-view"><h3>' . esc_html($row->source_call . ' → ' . $row->destination_call) . '</h3><p>' .
                 /* translators: 1: packet reception time. 2: receive port label. 3: packet type. */
-                esc_html(sprintf(__('%1$s · %2$s · %3$s', 'cm-fido'), self::date($row->received_at), self::port_label((int) $row->port), $row->packet_type)) .
-                (!empty($row->is_duplicate) ? ' · ' . esc_html__('Duplicate reception', 'cm-fido') : '') . '</p>';
+                esc_html(sprintf(__('%1$s · %2$s · %3$s', 'anything-goes-bbs'), self::date($row->received_at), self::port_label((int) $row->port), $row->packet_type)) .
+                (!empty($row->is_duplicate) ? ' · ' . esc_html__('Duplicate reception', 'anything-goes-bbs') : '') . '</p>';
             if ($row->digipeater_path !== '') {
                 echo '<p>' . esc_html($row->digipeater_path) . '</p>';
             }
@@ -393,12 +393,12 @@ final class CM_FIDO_APRS_Views
         if ($page <= 1 && $count <= self::PAGE_SIZE) {
             return;
         }
-        echo '<nav class="cm-fido-mail-pagination" aria-label="' . esc_attr__('APRS results pages', 'cm-fido') . '">';
+        echo '<nav class="cm-fido-mail-pagination" aria-label="' . esc_attr__('APRS results pages', 'anything-goes-bbs') . '">';
         if ($page > 1) {
-            echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('aprs_page', $page - 1, $url)) . '">' . esc_html__('Newer', 'cm-fido') . '</a> ';
+            echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('aprs_page', $page - 1, $url)) . '">' . esc_html__('Newer', 'anything-goes-bbs') . '</a> ';
         }
         if ($count > self::PAGE_SIZE && $page < 2000) {
-            echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('aprs_page', $page + 1, $url)) . '">' . esc_html__('Older', 'cm-fido') . '</a>';
+            echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('aprs_page', $page + 1, $url)) . '">' . esc_html__('Older', 'anything-goes-bbs') . '</a>';
         }
         echo '</nav>';
     }

@@ -1,5 +1,5 @@
 [Unit]
-Description=Fido For WordPress Port 2 SSH terminal
+Description=Anything Goes BBS Port 2 SSH terminal
 Wants=cm-fido-telnet.service
 After=cm-fido-telnet.service network-online.target
 

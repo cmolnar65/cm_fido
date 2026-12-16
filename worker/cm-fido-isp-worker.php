@@ -203,7 +203,7 @@ $_SERVER += ['HTTP_HOST' => $host, 'SERVER_NAME' => $host, 'REQUEST_METHOD' => '
 define('WP_USE_THEMES', false);
 require rtrim($root, '/') . '/wp-load.php';
 if (!class_exists('CM_FIDO_ISP_Mail')) {
-    fprintf(STDERR, '%s', "Fido For WordPress is unavailable.\n");
+    fprintf(STDERR, '%s', "Anything Goes BBS is unavailable.\n");
     exit(1);
 }
 // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.

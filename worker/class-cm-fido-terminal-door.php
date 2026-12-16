@@ -133,7 +133,7 @@ final class CM_FIDO_Terminal_Door
 
     private static function dropContents(array $identity, bool $ansi, int $minutes, int $slot): string
     {
-        return implode("\r\n", [0, 0, 0, 'Fido For WordPress', $identity[0], $identity[1], $identity[1],
+        return implode("\r\n", [0, 0, 0, 'Anything Goes BBS', $identity[0], $identity[1], $identity[1],
             10, $minutes, (int) $ansi, $slot]) . "\r\n";
     }
 

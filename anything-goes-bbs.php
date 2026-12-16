@@ -1,20 +1,41 @@
 <?php
 /**
- * Plugin Name: Fido Packet
+ * Plugin Name: Anything Goes BBS
  * Plugin URI:  https://github.com/cmolnar65/cm_fido
- * Description: Connects WordPress to FidoNet-style private mail and echomail.
- * Version:     0.2.5
+ * Description: A WordPress BBS for FidoNet, amateur radio, message and file areas, chat, and doors.
+ * Version:     0.5.0
  * Requires at least: 6.2
  * Requires PHP: 8.0
  * Author:      Christopher Molnar
  * License:     GPL-2.0-or-later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
- * Text Domain: cm-fido
+ * Text Domain: anything-goes-bbs
  */
 
 defined('ABSPATH') || exit;
 
-define('CM_FIDO_VERSION', '0.2.5');
+// A legacy copy shares these classes and the same storage. Refuse to load alongside it.
+$agb_active_plugins = array_merge(
+    (array) get_option('active_plugins', []),
+    is_multisite() ? array_keys((array) get_site_option('active_sitewide_plugins', [])) : []
+);
+if (defined('CM_FIDO_FILE') || array_intersect($agb_active_plugins, ['cm-fido/cm_fido.php', 'cm_fido/cm_fido.php'])) {
+    unset($agb_active_plugins);
+    register_activation_hook(__FILE__, static function (): void {
+        wp_die(esc_html__('Deactivate the old Fido Packet plugin before activating Anything Goes BBS. Your existing data will be reused.', 'anything-goes-bbs'));
+    });
+    add_action('admin_notices', static function (): void {
+        if (current_user_can('activate_plugins')) {
+            echo '<div class="notice notice-error"><p>'
+                . esc_html__('Anything Goes BBS is waiting for the old Fido Packet plugin to be deactivated.', 'anything-goes-bbs')
+                . '</p></div>';
+        }
+    });
+    return;
+}
+unset($agb_active_plugins);
+
+define('CM_FIDO_VERSION', '0.5.0');
 define('CM_FIDO_FILE', __FILE__);
 define('CM_FIDO_DIR', plugin_dir_path(__FILE__));
 define('CM_FIDO_URL', plugin_dir_url(__FILE__));

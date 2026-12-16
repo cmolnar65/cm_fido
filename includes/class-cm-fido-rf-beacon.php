@@ -13,11 +13,11 @@ final class CM_FIDO_RF_Beacon
     public static function labels(): array
     {
         return [
-            'heartbeat' => __('JS8 Heartbeat', 'cm-fido'),
-            'id' => __('Station ID (IDMSG)', 'cm-fido'),
-            'position' => __('APRS position', 'cm-fido'),
-            'weather' => __('APRS weather', 'cm-fido'),
-            'mail' => __('Packet Mail For', 'cm-fido'),
+            'heartbeat' => __('JS8 Heartbeat', 'anything-goes-bbs'),
+            'id' => __('Station ID (IDMSG)', 'anything-goes-bbs'),
+            'position' => __('APRS position', 'anything-goes-bbs'),
+            'weather' => __('APRS weather', 'anything-goes-bbs'),
+            'mail' => __('Packet Mail For', 'anything-goes-bbs'),
         ];
     }
 
@@ -42,7 +42,7 @@ final class CM_FIDO_RF_Beacon
         $card = CM_FIDO_KISS_Port_Settings::ports()[$port] ?? [];
         $status = CM_FIDO_KISS_Port_Settings::liveStatus()[$port] ?? [];
         if (!isset(self::choices($card, $status)[$type])) {
-            return __('That beacon is unavailable on the selected radio port.', 'cm-fido');
+            return __('That beacon is unavailable on the selected radio port.', 'anything-goes-bbs');
         }
         global $wpdb;
         $now = time();
@@ -55,8 +55,8 @@ final class CM_FIDO_RF_Beacon
         $saved = $wpdb->query($wpdb->prepare("INSERT IGNORE INTO %i (option_name,option_value,autoload) VALUES (%s,%s,'no')",
             $wpdb->options, $option, $value));
         return $saved === 1 ? null : ($saved === false
-            ? __('Could not queue the beacon request.', 'cm-fido')
-            : __('A beacon request is already pending.', 'cm-fido'));
+            ? __('Could not queue the beacon request.', 'anything-goes-bbs')
+            : __('A beacon request is already pending.', 'anything-goes-bbs'));
     }
 
     public static function endpoint(array $port): string

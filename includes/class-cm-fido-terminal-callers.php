@@ -127,7 +127,7 @@ final class CM_FIDO_Terminal_Callers
     {
         $identity = self::webMailbox(get_current_user_id());
         if (!self::active($identity)) {
-            echo '<p>' . esc_html__('Local SYSOP mail is unavailable.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('Local SYSOP mail is unavailable.', 'anything-goes-bbs') . '</p>';
             return;
         }
         global $wpdb;
@@ -135,7 +135,7 @@ final class CM_FIDO_Terminal_Callers
             'SELECT from_sysop,subject,body,created_at FROM %i WHERE caller_id=%d ORDER BY id DESC LIMIT 30',
             self::mailTable(), (int) $identity->id
         ));
-        echo '<section class="cm-fido-compose-context"><h2>' . esc_html__('Contact Sysop', 'cm-fido') . '</h2>';
+        echo '<section class="cm-fido-compose-context"><h2>' . esc_html__('Contact Sysop', 'anything-goes-bbs') . '</h2>';
         $notice = get_transient('cm_fido_sysop_contact_' . get_current_user_id());
         if (is_string($notice) && $notice !== '') {
             delete_transient('cm_fido_sysop_contact_' . get_current_user_id());
@@ -148,9 +148,9 @@ final class CM_FIDO_Terminal_Callers
         echo '<form class="cm-fido-compose-form" method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
         wp_nonce_field('cm_fido_contact_sysop');
         echo '<input type="hidden" name="action" value="cm_fido_contact_sysop">';
-        echo '<label>' . esc_html__('Subject', 'cm-fido') . '<input name="subject" maxlength="255" required></label>';
-        echo '<label>' . esc_html__('Message', 'cm-fido') . '<textarea name="body" rows="8" maxlength="16000" required></textarea></label>';
-        submit_button(__('Send private message to SYSOP', 'cm-fido'));
+        echo '<label>' . esc_html__('Subject', 'anything-goes-bbs') . '<input name="subject" maxlength="255" required></label>';
+        echo '<label>' . esc_html__('Message', 'anything-goes-bbs') . '<textarea name="body" rows="8" maxlength="16000" required></textarea></label>';
+        submit_button(__('Send private message to SYSOP', 'anything-goes-bbs'));
         echo '</form></section>';
     }
 
@@ -164,7 +164,7 @@ final class CM_FIDO_Terminal_Callers
         $identity = self::webMailbox($userId);
         $result = self::active($identity)
             ? self::submitMail((int) $identity->id, self::posted($_POST['subject'] ?? null), self::posted($_POST['body'] ?? null)) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The scalar helper unslashes the fields and submitMail validates and normalizes the plain-text message.
-            : __('Local SYSOP mail is unavailable.', 'cm-fido');
+            : __('Local SYSOP mail is unavailable.', 'anything-goes-bbs');
         set_transient('cm_fido_sysop_contact_' . $userId, $result, MINUTE_IN_SECONDS);
         wp_safe_redirect(add_query_arg('contact_sysop', '1', CM_FIDO_BBS_URL::url()));
         exit;
@@ -384,7 +384,7 @@ final class CM_FIDO_Terminal_Callers
             return;
         }
         $action = admin_url('admin-post.php');
-        echo '<h2>' . esc_html__('First-time callers', 'cm-fido') . '</h2>';
+        echo '<h2>' . esc_html__('First-time callers', 'anything-goes-bbs') . '</h2>';
         echo '<form method="post" action="' . esc_url($action) . '">';
         wp_nonce_field('cm_fido_terminal_review');
         echo '<input type="hidden" name="action" value="cm_fido_terminal_review">';
@@ -406,7 +406,7 @@ final class CM_FIDO_Terminal_Callers
         $action = admin_url('admin-post.php');
         echo '<h2>Terminal callers and web SYSOP mail</h2>';
         echo '<p><a href="' . esc_url(admin_url('admin.php?page=' . CM_FIDO_Packet_Mail_Settings::TERMINAL_PAGE_SLUG))
-            . '">' . esc_html__('Configure terminal applications in Terminal Settings', 'cm-fido') . '</a></p>';
+            . '">' . esc_html__('Configure terminal applications in Terminal Settings', 'anything-goes-bbs') . '</a></p>';
         $users = CM_FIDO_BPQ_Import::users_table();
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query parameter only selects a read-only view.
         $page = max(1, absint($_GET['caller_page'] ?? 1));

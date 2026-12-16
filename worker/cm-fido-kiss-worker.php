@@ -132,7 +132,7 @@ function cm_fido_kiss_run(array $options): void
     }
 
     if (!class_exists('CM_FIDO_KISS_Port_Settings')) {
-        throw new RuntimeException('Activate Fido For WordPress before starting the KISS worker.');
+        throw new RuntimeException('Activate Anything Goes BBS before starting the KISS worker.');
     }
     $system = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
     if (empty($system['enable_packet_mail'])) {

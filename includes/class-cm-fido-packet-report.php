@@ -10,10 +10,10 @@ final class CM_FIDO_Packet_Report
     public static function render(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to view packet reports.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('You do not have permission to view packet reports.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
 
-        echo '<div class="wrap"><h1>' . esc_html__('Packet Report', 'cm-fido') . '</h1>';
+        echo '<div class="wrap"><h1>' . esc_html__('Packet Report', 'anything-goes-bbs') . '</h1>';
         self::render_port_status();
         if (!CM_FIDO_Report_History::render_navigation('packet', 'cm-fido-packet-report')) {
             CM_FIDO_Housekeeping::render_panel();
@@ -29,10 +29,10 @@ final class CM_FIDO_Packet_Report
 
     private static function render_port_status(): void
     {
-        echo '<h2>' . esc_html__('Live Packet Port Status', 'cm-fido') . '</h2>';
+        echo '<h2>' . esc_html__('Live Packet Port Status', 'anything-goes-bbs') . '</h2>';
         $system = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
         if (empty($system['enable_packet_mail'])) {
-            echo '<p>' . esc_html__('Packet Mail is disabled.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('Packet Mail is disabled.', 'anything-goes-bbs') . '</p>';
             return;
         }
 
@@ -41,9 +41,9 @@ final class CM_FIDO_Packet_Report
         $packet = array_replace_recursive(CM_FIDO_Packet_Mail_Settings::defaults(),
             (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []));
         $rows = [
-            [1, $packet['port1']['port_id'] ?: __('AX/IP/UDP', 'cm-fido'), 'AX/IP/UDP',
+            [1, $packet['port1']['port_id'] ?: __('AX/IP/UDP', 'anything-goes-bbs'), 'AX/IP/UDP',
                 self::worker_state($workers, 'cm-fido-axip.service'), '—', '—'],
-            [2, $packet['port2']['port_id'] ?: __('Terminal', 'cm-fido'), __('Terminal', 'cm-fido'),
+            [2, $packet['port2']['port_id'] ?: __('Terminal', 'anything-goes-bbs'), __('Terminal', 'anything-goes-bbs'),
                 self::worker_state($workers, 'cm-fido-telnet.service'), '—', '—'],
         ];
 
@@ -60,35 +60,35 @@ final class CM_FIDO_Packet_Report
             };
             $live = CM_FIDO_KISS_Port_Status::current($port, $snapshot);
             if ($live === []) {
-                $link = isset($snapshot[$number]) ? __('Saved settings differ from live settings', 'cm-fido')
-                    : __('No recent modem status', 'cm-fido');
+                $link = isset($snapshot[$number]) ? __('Saved settings differ from live settings', 'anything-goes-bbs')
+                    : __('No recent modem status', 'anything-goes-bbs');
             } else {
                 $link = CM_FIDO_KISS_Port_Status::stateLabel($port, $live);
                 if ($type === 'vara' && !empty($live['busy'])) {
-                    $link .= ' · ' . __('Radio busy', 'cm-fido');
+                    $link .= ' · ' . __('Radio busy', 'anything-goes-bbs');
                 }
                 if (!empty($live['last_error'])) {
                     $link .= ' · ' . $live['last_error'];
                 }
             }
             $rows[] = [$number, $port['id'] ?: $driver, $driver, self::worker_state($workers, $service),
-                !empty($port['listen_only']) ? __('Listen only', 'cm-fido') : __('Receive and transmit', 'cm-fido'), $link];
+                !empty($port['listen_only']) ? __('Listen only', 'anything-goes-bbs') : __('Receive and transmit', 'anything-goes-bbs'), $link];
         }
 
-        self::table([__('Port', 'cm-fido'), __('Name', 'cm-fido'), __('Driver', 'cm-fido'),
-            __('Worker status', 'cm-fido'), __('Mode', 'cm-fido'), __('Modem status', 'cm-fido')], $rows, []);
+        self::table([__('Port', 'anything-goes-bbs'), __('Name', 'anything-goes-bbs'), __('Driver', 'anything-goes-bbs'),
+            __('Worker status', 'anything-goes-bbs'), __('Mode', 'anything-goes-bbs'), __('Modem status', 'anything-goes-bbs')], $rows, []);
     }
 
     private static function worker_state(?array $workers, string $name): string
     {
         if ($workers === null) {
-            return __('Unavailable', 'cm-fido');
+            return __('Unavailable', 'anything-goes-bbs');
         }
         if (!isset($workers[$name])) {
-            return __('Unit not installed', 'cm-fido');
+            return __('Unit not installed', 'anything-goes-bbs');
         }
         [$state, $substate] = $workers[$name];
-        return $state === '' ? __('Unknown', 'cm-fido')
+        return $state === '' ? __('Unknown', 'anything-goes-bbs')
             : $state . ($substate === '' || $substate === $state ? '' : " ($substate)");
     }
 
@@ -152,14 +152,14 @@ final class CM_FIDO_Packet_Report
             ];
         }
 
-        echo '<h2>' . esc_html__('Enabled forwarding partners today', 'cm-fido') . '</h2><p>'
-            . esc_html__('AX.25 counts link connections. FBB counts inbound mailbox opens and outbound session attempts. Mail counts use stored inbound messages and acknowledged outbound deliveries.', 'cm-fido')
+        echo '<h2>' . esc_html__('Enabled forwarding partners today', 'anything-goes-bbs') . '</h2><p>'
+            . esc_html__('AX.25 counts link connections. FBB counts inbound mailbox opens and outbound session attempts. Mail counts use stored inbound messages and acknowledged outbound deliveries.', 'anything-goes-bbs')
             . '</p>';
         echo '<p>' . esc_html($activity['coverage']) . '</p>';
         self::table([
-            __('Partner', 'cm-fido'), __('MAP peer', 'cm-fido'), __('AX.25 inbound', 'cm-fido'), __('AX.25 outbound', 'cm-fido'),
-            __('Inbound FBB opens', 'cm-fido'), __('Outbound FBB attempts', 'cm-fido'), __('Personal received', 'cm-fido'), __('Bulletins received', 'cm-fido'),
-            __('Personal sent', 'cm-fido'), __('Bulletins sent', 'cm-fido'), __('Failures', 'cm-fido'),
+            __('Partner', 'anything-goes-bbs'), __('MAP peer', 'anything-goes-bbs'), __('AX.25 inbound', 'anything-goes-bbs'), __('AX.25 outbound', 'anything-goes-bbs'),
+            __('Inbound FBB opens', 'anything-goes-bbs'), __('Outbound FBB attempts', 'anything-goes-bbs'), __('Personal received', 'anything-goes-bbs'), __('Bulletins received', 'anything-goes-bbs'),
+            __('Personal sent', 'anything-goes-bbs'), __('Bulletins sent', 'anything-goes-bbs'), __('Failures', 'anything-goes-bbs'),
         ], $rows, range(2, 9), [10 => $activity['available'] ? $failureTotal : null]);
     }
 
@@ -170,8 +170,8 @@ final class CM_FIDO_Packet_Report
         $bulletins = CM_FIDO_Packet_Bulletins::bulletins_table();
         $private = CM_FIDO_Packet_Bulletins::deferred_table();
 
-        echo '<h2>' . esc_html__('Bulletins by area', 'cm-fido') . '</h2>';
-        self::table([__('Area', 'cm-fido'), __('Stored', 'cm-fido'), __('Incoming today', 'cm-fido')],
+        echo '<h2>' . esc_html__('Bulletins by area', 'anything-goes-bbs') . '</h2>';
+        self::table([__('Area', 'anything-goes-bbs'), __('Stored', 'anything-goes-bbs'), __('Incoming today', 'anything-goes-bbs')],
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $wpdb->get_results($wpdb->prepare(
                 "SELECT a.area_tag, COUNT(b.id),
@@ -180,8 +180,8 @@ final class CM_FIDO_Packet_Report
                  GROUP BY a.id,a.area_tag ORDER BY a.area_tag",
                 $start, $end, $areas, $bulletins), ARRAY_N), [1, 2]);
 
-        echo '<h2>' . esc_html__('Stored private mail by recipient', 'cm-fido') . '</h2>';
-        self::table([__('WordPress user ID', 'cm-fido'), __('Account', 'cm-fido'), __('Stored', 'cm-fido'), __('New today', 'cm-fido')],
+        echo '<h2>' . esc_html__('Stored private mail by recipient', 'anything-goes-bbs') . '</h2>';
+        self::table([__('WordPress user ID', 'anything-goes-bbs'), __('Account', 'anything-goes-bbs'), __('Stored', 'anything-goes-bbs'), __('New today', 'anything-goes-bbs')],
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $wpdb->get_results($wpdb->prepare(
                 "SELECT d.recipient_user_id, COALESCE(u.display_name,%s), COUNT(*),
@@ -189,19 +189,19 @@ final class CM_FIDO_Packet_Report
                  FROM %i d LEFT JOIN %i u ON u.ID=d.recipient_user_id
                  WHERE d.message_type='P' AND d.recipient_user_id>0
                  GROUP BY d.recipient_user_id,u.display_name ORDER BY u.display_name,d.recipient_user_id",
-                __('Deleted account', 'cm-fido'), $start, $end, $private, $wpdb->users), ARRAY_N), [2, 3]);
+                __('Deleted account', 'anything-goes-bbs'), $start, $end, $private, $wpdb->users), ARRAY_N), [2, 3]);
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $unassigned = $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE message_type='P' AND COALESCE(recipient_user_id,0)=0", $private));
         /* translators: Number of stored private messages without an assigned account. */
-        echo '<p>' . esc_html(sprintf(__('Stored private messages awaiting an account assignment: %s', 'cm-fido'), $unassigned ?? '—')) . '</p>';
+        echo '<p>' . esc_html(sprintf(__('Stored private messages awaiting an account assignment: %s', 'anything-goes-bbs'), $unassigned ?? '—')) . '</p>';
     }
 
     private static function read_activity(string $start, string $end): array
     {
         $totals = CM_FIDO_Report_History::totals('packet', $start, $end);
         $result = ['available' => $totals !== null, 'peers' => [], 'rejections' => [], 'suppressed' => 0,
-            'coverage' => $totals !== null ? CM_FIDO_Report_History::coverage() : __('Database activity is unavailable.', 'cm-fido')];
+            'coverage' => $totals !== null ? CM_FIDO_Report_History::coverage() : __('Database activity is unavailable.', 'anything-goes-bbs')];
         foreach ($totals ?? [] as $row) {
             $peer = $row['peer'];
             $metric = $row['metric'];
@@ -223,10 +223,10 @@ final class CM_FIDO_Packet_Report
     private static function render_spool(array $activity): void
     {
         global $wpdb;
-        echo '<h2>' . esc_html__('AX/IP inbound spool', 'cm-fido') . '</h2>';
+        echo '<h2>' . esc_html__('AX/IP inbound spool', 'anything-goes-bbs') . '</h2>';
         $directory = @opendir(self::SPOOL);
         if ($directory === false) {
-            echo '<p>' . esc_html__('The AX/IP spool directory is unavailable.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('The AX/IP spool directory is unavailable.', 'anything-goes-bbs') . '</p>';
         } else {
             $counts = [];
             $pending = [];
@@ -237,24 +237,24 @@ final class CM_FIDO_Packet_Report
                     continue;
                 }
                 if (substr($name, -4) === '.tmp') {
-                    $key = __('Temporary file', 'cm-fido');
+                    $key = __('Temporary file', 'anything-goes-bbs');
                 } elseif (!preg_match('/^\d{14}-[a-f0-9]{16}(?:\.processed)?\.json$/D', $name)) {
-                    $key = __('Unexpected filename', 'cm-fido');
+                    $key = __('Unexpected filename', 'anything-goes-bbs');
                 } else {
                     $raw = @file_get_contents($path, false, null, 0, 65537);
                     $record = is_string($raw) && strlen($raw) <= 65536 ? json_decode($raw, true) : null;
                     if (!is_array($record) || !is_string($record['frame_base64'] ?? null)) {
-                        $key = __('Unreadable, oversized, or invalid spool record', 'cm-fido');
+                        $key = __('Unreadable, oversized, or invalid spool record', 'anything-goes-bbs');
                     } else {
                         $frame = base64_decode($record['frame_base64'], true);
                         $decoded = is_string($frame) ? CM_FIDO_Packet_Bulletins::decode_ax25_frame($frame) : null;
                         if ($decoded === null) {
-                            $key = __('Invalid AX.25 frame encoding or length', 'cm-fido');
+                            $key = __('Invalid AX.25 frame encoding or length', 'anything-goes-bbs');
                         } else {
                             $key = (string) ($record['processing_result'] ?? '');
                             if ($key === '' && !str_ends_with($name, '.processed.json')) {
                                 $peer = strtoupper((string) ($record['peer_callsign'] ?? ''));
-                                $peer = preg_match('/^[A-Z0-9-]{1,16}$/D', $peer) ? $peer : __('Unknown peer', 'cm-fido');
+                                $peer = preg_match('/^[A-Z0-9-]{1,16}$/D', $peer) ? $peer : __('Unknown peer', 'anything-goes-bbs');
                                 $type = self::pending_frame_type($decoded);
                                 $timestamp = strtotime((string) ($record['received_at'] ?? ''));
                                 if ($timestamp === false) {
@@ -273,7 +273,7 @@ final class CM_FIDO_Packet_Report
                                 continue;
                             }
                             if ($key === '') {
-                                $key = __('Processed debug record', 'cm-fido');
+                                $key = __('Processed debug record', 'anything-goes-bbs');
                             }
                         }
                     }
@@ -284,8 +284,8 @@ final class CM_FIDO_Packet_Report
             if ($counts) {
                 self::count_table($counts);
             }
-            echo '<h3>' . esc_html__('Pending frames by peer and type', 'cm-fido') . '</h3><p>'
-                . esc_html__('Recovery references count frame IDs in saved FBB sessions. Frame types describe observed traffic and do not determine whether a file can be removed.', 'cm-fido')
+            echo '<h3>' . esc_html__('Pending frames by peer and type', 'anything-goes-bbs') . '</h3><p>'
+                . esc_html__('Recovery references count frame IDs in saved FBB sessions. Frame types describe observed traffic and do not determine whether a file can be removed.', 'anything-goes-bbs')
                 . '</p>';
             $rows = [];
             ksort($pending);
@@ -297,19 +297,19 @@ final class CM_FIDO_Packet_Report
                         $protection === null ? '—' : $group['recovery']];
                 }
             }
-            self::table([__('Peer', 'cm-fido'), __('Frame type', 'cm-fido'), __('Count', 'cm-fido'),
-                __('Oldest received (UTC)', 'cm-fido'), __('FBB recovery references', 'cm-fido')], $rows, [2, 4]);
+            self::table([__('Peer', 'anything-goes-bbs'), __('Frame type', 'anything-goes-bbs'), __('Count', 'anything-goes-bbs'),
+                __('Oldest received (UTC)', 'anything-goes-bbs'), __('FBB recovery references', 'anything-goes-bbs')], $rows, [2, 4]);
         }
 
-        echo '<h2>' . esc_html__('Packet rejections logged today', 'cm-fido') . '</h2>';
+        echo '<h2>' . esc_html__('Packet rejections logged today', 'anything-goes-bbs') . '</h2>';
         self::count_table($activity['rejections']);
         if ($activity['suppressed'] > 0) {
             /* translators: Number of omitted rate-limited rejection events. */
-            echo '<p>' . esc_html(sprintf(__('Additional rate-limited rejection events: %d', 'cm-fido'), $activity['suppressed'])) . '</p>';
+            echo '<p>' . esc_html(sprintf(__('Additional rate-limited rejection events: %d', 'anything-goes-bbs'), $activity['suppressed'])) . '</p>';
         }
 
-        echo '<h2>' . esc_html__('Stored packet quarantine by reason', 'cm-fido') . '</h2>';
-        self::table([__('Message type', 'cm-fido'), __('Reason', 'cm-fido'), __('Count', 'cm-fido')],
+        echo '<h2>' . esc_html__('Stored packet quarantine by reason', 'anything-goes-bbs') . '</h2>';
+        self::table([__('Message type', 'anything-goes-bbs'), __('Reason', 'anything-goes-bbs'), __('Count', 'anything-goes-bbs')],
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $wpdb->get_results($wpdb->prepare('SELECT message_type,reason,COUNT(*) FROM %i GROUP BY message_type,reason ORDER BY COUNT(*) DESC,message_type,reason', CM_FIDO_Packet_Bulletins::quarantine_table()), ARRAY_N), [2]);
     }
@@ -322,59 +322,59 @@ final class CM_FIDO_Packet_Report
         if (($control & 1) !== 0) {
             if (($control & 0xEF) === 0x03 && $pid === 0xCF) {
                 if ($payload !== '' && $payload[0] === "\xFF") {
-                    return __('NET/ROM NODES broadcast', 'cm-fido');
+                    return __('NET/ROM NODES broadcast', 'anything-goes-bbs');
                 }
                 if (strlen($payload) === 7 && $payload[0] === "\xFE") {
-                    return __('NET/ROM NODES request', 'cm-fido');
+                    return __('NET/ROM NODES request', 'anything-goes-bbs');
                 }
-                return __('NET/ROM UI frame', 'cm-fido');
+                return __('NET/ROM UI frame', 'anything-goes-bbs');
             }
             return (string) $frame['type'];
         }
         if ($pid === 0xCF) {
             if (strlen($payload) < 20) {
-                return __('Short NET/ROM frame', 'cm-fido');
+                return __('Short NET/ROM frame', 'anything-goes-bbs');
             }
             $rtt = "\x98\x66\xA4\xA8\xA8\x40"; // AX.25-shifted L3RTT.
             if (substr($payload, 0, 6) === $rtt || substr($payload, 7, 6) === $rtt) {
-                return __('NET/ROM L3RTT probe or echo', 'cm-fido');
+                return __('NET/ROM L3RTT probe or echo', 'anything-goes-bbs');
             }
             $opcode = ord($payload[19]) & 0x0F;
             $controls = [
-                1 => __('NET/ROM connect request', 'cm-fido'),
-                2 => __('NET/ROM connect acknowledgment', 'cm-fido'),
-                3 => __('NET/ROM disconnect request', 'cm-fido'),
-                4 => __('NET/ROM disconnect acknowledgment', 'cm-fido'),
-                6 => __('NET/ROM information acknowledgment', 'cm-fido'),
+                1 => __('NET/ROM connect request', 'anything-goes-bbs'),
+                2 => __('NET/ROM connect acknowledgment', 'anything-goes-bbs'),
+                3 => __('NET/ROM disconnect request', 'anything-goes-bbs'),
+                4 => __('NET/ROM disconnect acknowledgment', 'anything-goes-bbs'),
+                6 => __('NET/ROM information acknowledgment', 'anything-goes-bbs'),
             ];
             if ($opcode !== 5) {
                 /* translators: NET/ROM opcode in hexadecimal. */
-                return $controls[$opcode] ?? sprintf(__('NET/ROM opcode 0x%X', 'cm-fido'), $opcode);
+                return $controls[$opcode] ?? sprintf(__('NET/ROM opcode 0x%X', 'anything-goes-bbs'), $opcode);
             }
             $payload = substr($payload, 20);
             $transport = 'NET/ROM';
         } elseif ($pid === 0xF0) {
             $transport = 'AX.25';
         } else {
-            return $pid === null ? __('AX.25 I-frame without PID', 'cm-fido')
+            return $pid === null ? __('AX.25 I-frame without PID', 'anything-goes-bbs')
                 /* translators: AX.25 protocol ID in hexadecimal. */
-                : sprintf(__('AX.25 I-frame PID 0x%02X', 'cm-fido'), $pid);
+                : sprintf(__('AX.25 I-frame PID 0x%02X', 'anything-goes-bbs'), $pid);
         }
 
         if ($payload === '' || preg_match('/[^\x09\x0A\x0D\x20-\x7E]/', $payload)) {
             /* translators: Packet transport name. */
-            return sprintf(__('%s information data', 'cm-fido'), $transport);
+            return sprintf(__('%s information data', 'anything-goes-bbs'), $transport);
         }
         if (preg_match('/(?:^|[\r\n])(?:\[[^\]\r\n]+-[A-Z0-9]+\$?\](?=[\r\n]|$)|(?:Welcome|Hello)\b|de [A-Z0-9-]+>)/i', $payload)) {
             /* translators: Packet transport name. */
-            return sprintf(__('%s mailbox SID, greeting, or prompt', 'cm-fido'), $transport);
+            return sprintf(__('%s mailbox SID, greeting, or prompt', 'anything-goes-bbs'), $transport);
         }
         if (preg_match('/(?:^|[\r\n])(?:F[ABCSFQ](?=[ \r\n]|$)|F>)/i', $payload)) {
             /* translators: Packet transport name. */
-            return sprintf(__('%s FBB command', 'cm-fido'), $transport);
+            return sprintf(__('%s FBB command', 'anything-goes-bbs'), $transport);
         }
         /* translators: Packet transport name. */
-        return sprintf(__('%s application text', 'cm-fido'), $transport);
+        return sprintf(__('%s application text', 'anything-goes-bbs'), $transport);
     }
 
     private static function count_table(array $counts): void
@@ -384,17 +384,17 @@ final class CM_FIDO_Packet_Report
         foreach ($counts as $reason => $count) {
             $rows[] = [$reason, $count];
         }
-        self::table([__('Category or reason', 'cm-fido'), __('Count', 'cm-fido')], $rows, [1]);
+        self::table([__('Category or reason', 'anything-goes-bbs'), __('Count', 'anything-goes-bbs')], $rows, [1]);
     }
 
     private static function table(array $headers, ?array $rows, array $countColumns, array $totals = []): void
     {
         if ($rows === null) {
-            echo '<p>' . esc_html__('Counts are unavailable.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('Counts are unavailable.', 'anything-goes-bbs') . '</p>';
             return;
         }
         if (!$rows) {
-            echo '<p>' . esc_html__('No records in this section.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('No records in this section.', 'anything-goes-bbs') . '</p>';
             return;
         }
         $totals += array_fill_keys($countColumns, 0);
@@ -421,7 +421,7 @@ final class CM_FIDO_Packet_Report
             echo '</table>';
             return;
         }
-        echo '<tfoot><tr><th scope="row">' . esc_html__('Total', 'cm-fido') . '</th>';
+        echo '<tfoot><tr><th scope="row">' . esc_html__('Total', 'anything-goes-bbs') . '</th>';
         for ($column = 1; $column < count($headers); $column++) {
             $value = array_key_exists($column, $totals) ? ($totals[$column] ?? '—') : '';
             echo '<td>' . esc_html((string) $value) . '</td>';

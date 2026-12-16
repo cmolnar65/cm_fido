@@ -59,14 +59,14 @@ final class CM_FIDO_APRS_TX_Settings
     {
         $name = 'cm_fido_aprs_settings';
         ?>
-        <h2><?php esc_html_e('Station beaconing', 'cm-fido'); ?></h2>
+        <h2><?php esc_html_e('Station beaconing', 'anything-goes-bbs'); ?></h2>
         <p><label><input type="checkbox" name="<?php echo esc_attr($name . '[beacon_enabled]'); ?>" value="1" <?php checked($settings['beacon_enabled']); ?>>
-            <?php esc_html_e('Transmit station position beacons', 'cm-fido'); ?></label></p>
+            <?php esc_html_e('Transmit station position beacons', 'anything-goes-bbs'); ?></label></p>
         <?php foreach ([
-            'beacon_latitude' => __('Latitude (decimal degrees)', 'cm-fido'),
-            'beacon_longitude' => __('Longitude (decimal degrees)', 'cm-fido'),
-            'beacon_symbol' => __('APRS symbol table and code', 'cm-fido'),
-            'beacon_comment' => __('Beacon comment', 'cm-fido'),
+            'beacon_latitude' => __('Latitude (decimal degrees)', 'anything-goes-bbs'),
+            'beacon_longitude' => __('Longitude (decimal degrees)', 'anything-goes-bbs'),
+            'beacon_symbol' => __('APRS symbol table and code', 'anything-goes-bbs'),
+            'beacon_comment' => __('Beacon comment', 'anything-goes-bbs'),
         ] as $field => $label): ?>
             <p><label for="<?php echo esc_attr($field); ?>"><?php echo esc_html($label); ?></label>
                 <input id="<?php echo esc_attr($field); ?>" name="<?php echo esc_attr($name . '[' . $field . ']'); ?>"
@@ -74,11 +74,11 @@ final class CM_FIDO_APRS_TX_Settings
         <?php endforeach; ?>
         <table class="widefat">
             <thead><tr>
-                <th scope="col"><?php esc_html_e('Port', 'cm-fido'); ?></th>
-                <th scope="col"><?php esc_html_e('Station beacon', 'cm-fido'); ?></th>
-                <th scope="col"><?php esc_html_e('Interval (minutes)', 'cm-fido'); ?></th>
-                <th scope="col"><?php esc_html_e('Digipeater path', 'cm-fido'); ?></th>
-                <th scope="col"><?php esc_html_e('APRS messaging', 'cm-fido'); ?></th>
+                <th scope="col"><?php esc_html_e('Port', 'anything-goes-bbs'); ?></th>
+                <th scope="col"><?php esc_html_e('Station beacon', 'anything-goes-bbs'); ?></th>
+                <th scope="col"><?php esc_html_e('Interval (minutes)', 'anything-goes-bbs'); ?></th>
+                <th scope="col"><?php esc_html_e('Digipeater path', 'anything-goes-bbs'); ?></th>
+                <th scope="col"><?php esc_html_e('APRS messaging', 'anything-goes-bbs'); ?></th>
             </tr></thead>
             <tbody>
                 <?php foreach ($ports as $number => $port):
@@ -87,19 +87,19 @@ final class CM_FIDO_APRS_TX_Settings
                     ?>
                     <tr>
                         <th scope="row"><?php echo esc_html($port['label']); ?></th>
-                        <td><input type="checkbox" aria-label="<?php echo esc_attr(sprintf(/* translators: Packet port number. */ __('Station beacon on port %d', 'cm-fido'), $number)); ?>" name="<?php echo esc_attr($base . '[enabled]'); ?>"
+                        <td><input type="checkbox" aria-label="<?php echo esc_attr(sprintf(/* translators: Packet port number. */ __('Station beacon on port %d', 'anything-goes-bbs'), $number)); ?>" name="<?php echo esc_attr($base . '[enabled]'); ?>"
                             value="1" <?php checked((bool) $beacon); ?> <?php disabled(!$port['transmit']); ?>></td>
-                        <td><input type="number" aria-label="<?php echo esc_attr(sprintf(/* translators: Packet port number. */ __('Beacon interval on port %d', 'cm-fido'), $number)); ?>" min="5" max="1440" name="<?php echo esc_attr($base . '[interval]'); ?>"
+                        <td><input type="number" aria-label="<?php echo esc_attr(sprintf(/* translators: Packet port number. */ __('Beacon interval on port %d', 'anything-goes-bbs'), $number)); ?>" min="5" max="1440" name="<?php echo esc_attr($base . '[interval]'); ?>"
                             value="<?php echo esc_attr((string) ($beacon['interval'] ?? 30)); ?>" <?php disabled(!$port['transmit']); ?>></td>
-                        <td><input type="text" aria-label="<?php echo esc_attr(sprintf(/* translators: Packet port number. */ __('Digipeater path on port %d', 'cm-fido'), $number)); ?>" name="<?php echo esc_attr($base . '[path]'); ?>"
+                        <td><input type="text" aria-label="<?php echo esc_attr(sprintf(/* translators: Packet port number. */ __('Digipeater path on port %d', 'anything-goes-bbs'), $number)); ?>" name="<?php echo esc_attr($base . '[path]'); ?>"
                             value="<?php echo esc_attr((string) ($beacon['path'] ?? '')); ?>" maxlength="87" <?php disabled(!$port['transmit']); ?>></td>
-                        <td><input type="checkbox" aria-label="<?php echo esc_attr(sprintf(/* translators: Packet port number. */ __('APRS messaging on port %d', 'cm-fido'), $number)); ?>" name="<?php echo esc_attr($name . '[message_ports][]'); ?>"
+                        <td><input type="checkbox" aria-label="<?php echo esc_attr(sprintf(/* translators: Packet port number. */ __('APRS messaging on port %d', 'anything-goes-bbs'), $number)); ?>" name="<?php echo esc_attr($name . '[message_ports][]'); ?>"
                             value="<?php echo esc_attr((string) $number); ?>" <?php checked(in_array($number, $settings['message_ports'], true)); ?> <?php disabled(!$port['transmit']); ?>></td>
                     </tr>
                 <?php endforeach; ?>
             </tbody>
         </table>
-        <p class="description"><?php esc_html_e('Leave a beacon path blank for direct transmission. Select each messaging port under Receive ports to receive replies and acknowledgments.', 'cm-fido'); ?></p>
+        <p class="description"><?php esc_html_e('Leave a beacon path blank for direct transmission. Select each messaging port under Receive ports to receive replies and acknowledgments.', 'anything-goes-bbs'); ?></p>
         <?php
     }
 }

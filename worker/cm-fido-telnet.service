@@ -1,5 +1,5 @@
 [Unit]
-Description=Fido For WordPress Port 2 Telnet terminal
+Description=Anything Goes BBS Port 2 Telnet terminal
 After=network-online.target mariadb.service mysql.service
 Wants=network-online.target
 
@@ -12,7 +12,7 @@ StateDirectoryMode=0750
 WorkingDirectory=/
 Environment=WP_ROOT=/var/www/wordpress
 Environment=WP_SERVER_NAME=example.com
-ExecStart=/usr/bin/php /var/www/wordpress/wp-content/plugins/cm-fido/worker/cm-fido-telnet-worker.php
+ExecStart=/usr/bin/php /var/www/wordpress/wp-content/plugins/anything-goes-bbs/worker/cm-fido-telnet-worker.php
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true

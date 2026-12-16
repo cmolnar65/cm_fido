@@ -163,7 +163,7 @@ try {
     [$file2] = glob($path . '/node-2-*/door32.sys');
     $drop1 = explode("\r\n", file_get_contents($file1));
     $drop2 = explode("\r\n", file_get_contents($file2));
-    check($drop1 === ['0', '0', '0', 'Fido For WordPress', '24', 'wp-12', 'wp-12', '10', '1', '0', '1', '']
+    check($drop1 === ['0', '0', '0', 'Anything Goes BBS', '24', 'wp-12', 'wp-12', '10', '1', '0', '1', '']
         && $drop2[4] === '23' && $drop2[6] === 'packet-12' && $drop2[9] === '1' && $drop2[10] === '2'
         && (fileperms($file1) & 0777) === 0600,
         'Each caller gets a private 11-line drop file and a unique persistent identity and slot');

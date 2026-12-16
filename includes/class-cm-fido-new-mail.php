@@ -117,10 +117,10 @@ final class CM_FIDO_New_Mail
         $areas = self::scan($user, 0, $all);
         CM_FIDO_Page_Layout::header();
         echo '<main class="cm-fido-netmail"><header class="cm-fido-mail-heading">'
-            . '<a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url()) . '">' . esc_html__('Return to BBS', 'cm-fido')
-            . '</a><h1>' . esc_html__('New Mail', 'cm-fido') . '</h1></header>';
-        echo '<nav aria-label="' . esc_attr__('New Mail scope', 'cm-fido') . '">';
-        foreach ([__('Subscribed areas', 'cm-fido'), __('All readable areas', 'cm-fido')] as $scope => $label) {
+            . '<a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url()) . '">' . esc_html__('Return to BBS', 'anything-goes-bbs')
+            . '</a><h1>' . esc_html__('New Mail', 'anything-goes-bbs') . '</h1></header>';
+        echo '<nav aria-label="' . esc_attr__('New Mail scope', 'anything-goes-bbs') . '">';
+        foreach ([__('Subscribed areas', 'anything-goes-bbs'), __('All readable areas', 'anything-goes-bbs')] as $scope => $label) {
             $active = $scope === (int) $all;
             echo '<a class="cm-fido-mail-button' . ($active ? ' cm-fido-mail-primary' : '') . '" href="' . esc_url(self::url((bool) $scope)) . '"'
                 . ($active ? ' aria-current="page"' : '') . '>' . esc_html($label) . '</a> ';
@@ -129,13 +129,13 @@ final class CM_FIDO_New_Mail
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only displays feedback after the verified POST.
         $status = isset($_GET['catch_up']) && is_string($_GET['catch_up']) ? sanitize_text_field(wp_unslash($_GET['catch_up'])) : '';
         if ($status === 'done' || $status === 'error') {
-            echo '<p role="status">' . esc_html($status === 'done' ? __('Marked the remaining messages as read.', 'cm-fido')
-                : __('Could not mark the messages as read. Please try again.', 'cm-fido')) . '</p>';
+            echo '<p role="status">' . esc_html($status === 'done' ? __('Marked the remaining messages as read.', 'anything-goes-bbs')
+                : __('Could not mark the messages as read. Please try again.', 'anything-goes-bbs')) . '</p>';
         }
         if ($areas === null) {
-            echo '<p>' . esc_html__('The New Mail scan is unavailable.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('The New Mail scan is unavailable.', 'anything-goes-bbs') . '</p>';
         } elseif (!$areas) {
-            echo '<p>' . esc_html__('No unread messages in this view.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('No unread messages in this view.', 'anything-goes-bbs') . '</p>';
         } else {
             self::render_areas($areas, $all);
         }
@@ -146,7 +146,7 @@ final class CM_FIDO_New_Mail
 
     private static function render_areas(array $areas, bool $all): void
     {
-        foreach (['packet' => __('Packet bulletins', 'cm-fido'), 'echo' => __('Echomail', 'cm-fido')] as $network => $label) {
+        foreach (['packet' => __('Packet bulletins', 'anything-goes-bbs'), 'echo' => __('Echomail', 'anything-goes-bbs')] as $network => $label) {
             $group = array_filter($areas, static fn(object $area): bool => $area->network === $network);
             if (!$group) {
                 continue;
@@ -157,17 +157,17 @@ final class CM_FIDO_New_Mail
                 $url = CM_FIDO_BBS_URL::url($path . rawurlencode($area->area_tag) . '/');
                 $url = wp_nonce_url(add_query_arg('cm_fido_messages', 'unread', $url), 'cm_fido_message_filter');
                 /* translators: %s: Number of unread messages in the area. */
-                $count = sprintf(_n('%s unread message', '%s unread messages', $area->unread, 'cm-fido'), number_format_i18n($area->unread));
+                $count = sprintf(_n('%s unread message', '%s unread messages', $area->unread, 'anything-goes-bbs'), number_format_i18n($area->unread));
                 echo '<li><a href="' . esc_url($url) . '">' . esc_html($area->display_name ?: $area->area_tag)
                     . '</a> <span>· ' . esc_html($count) . '</span></li>';
             }
             echo '</ul>';
         }
-        echo '<details><summary class="cm-fido-mail-button">' . esc_html__('Catch up / Mark all read', 'cm-fido') . '</summary>';
+        echo '<details><summary class="cm-fido-mail-button">' . esc_html__('Catch up / Mark all read', 'anything-goes-bbs') . '</summary>';
         echo '<form method="post" action="' . esc_url(self::url($all)) . '"><p>'
-            . esc_html($all ? __('Mark all remaining unread messages in all readable public areas as read?', 'cm-fido')
-                : __('Mark all remaining unread messages in your subscribed public areas as read?', 'cm-fido')) . '</p>';
+            . esc_html($all ? __('Mark all remaining unread messages in all readable public areas as read?', 'anything-goes-bbs')
+                : __('Mark all remaining unread messages in your subscribed public areas as read?', 'anything-goes-bbs')) . '</p>';
         wp_nonce_field('cm_fido_new_mail_' . (int) $all);
-        echo '<button class="cm-fido-mail-button" type="submit">' . esc_html__('Confirm mark all read', 'cm-fido') . '</button></form></details>';
+        echo '<button class="cm-fido-mail-button" type="submit">' . esc_html__('Confirm mark all read', 'anything-goes-bbs') . '</button></form></details>';
     }
 }

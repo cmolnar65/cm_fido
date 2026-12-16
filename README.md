@@ -1,10 +1,12 @@
-# Fido Packet
+# Anything Goes BBS
 
 WordPress plugin and host-side workers for FidoNet netmail and echomail, amateur radio packet mail, terminal access, and chat.
 
 The `develop` branch includes caller file areas, inbound FidoNet file echoes, manual file hatching, customizable terminal screens, and a JS8Call radio port. See the [feature list](docs/Features-and-Functionality.md) for current coverage and the [deferred roadmap](docs/deferred-roadmap.md) for pending verification.
 
 ## Start here
+
+Upgrading an existing Fido Packet installation? Follow the [migration guide](docs/Upgrade-from-Fido-Packet.md) before activating this build.
 
 1. Read [Features and Functionality](docs/Features-and-Functionality.md) for an overview of the plugin.
 2. Follow the [Installation Guide](docs/INSTALL.md) to install the package and start the workers for the services you want.
@@ -35,7 +37,7 @@ The worker validates packet framing, source and destination AKAs, and the config
 
 ### Caller file areas and file echoes
 
-Enable the catalog in **CM-FidoPacket → File Settings** after configuring private storage outside the web root. Set each area's list, download, and upload permissions separately. Verified callers can submit files for sysop review on the web. Eligible callers can browse and search with `FILES` over Telnet, SSH, or the browser terminal. Direct binary transfers use Telnet.
+Enable the catalog in **Anything Goes BBS → File Settings** after configuring private storage outside the web root. Set each area's list, download, and upload permissions separately. Verified callers can submit files for sysop review on the web. Eligible callers can browse and search with `FILES` over Telnet, SSH, or the browser terminal. Direct binary transfers use Telnet.
 
 Enable inbound file echoes per password-protected BinkP link. An authorized TIC and its payload can arrive in separate sessions in either order. Pairing validates the area, filename, size when supplied, and CRC-32. Approved caller access is separate from the BinkP receipt. Automatic creation of unmapped areas is optional per link and starts those areas with caller access disabled. Ordinary .ZIP files use the mail bundle path unless an agreed reserved prefix identifies a payload on that link.
 
@@ -43,7 +45,7 @@ Sysops can queue an approved local file and its generated TIC for a mapped upstr
 
 ### Scheduled BinkP polls and Zone Mail Hour
 
-In **CM-FidoPacket → General Settings → Node authentication**, enter **Poll Node** in minutes for each enabled peer you want WordPress to call. A blank field disables scheduled polling. Scheduled polls use the saved endpoint and credentials, falling back to the nodelist for an endpoint when available. The separate manual nodelist poll uses the exact advertised endpoint. WP-Cron checks for due peers every minute. On low-traffic sites, run WordPress cron from the system scheduler to keep poll times regular.
+In **Anything Goes BBS → General Settings → Node authentication**, enter **Poll Node** in minutes for each enabled peer you want WordPress to call. A blank field disables scheduled polling. Scheduled polls use the saved endpoint and credentials, falling back to the nodelist for an endpoint when available. The separate manual nodelist poll uses the exact advertised endpoint. WP-Cron checks for due peers every minute. On low-traffic sites, run WordPress cron from the system scheduler to keep poll times regular.
 
 **ZMH** restricts new outbound BinkP connections to the remote FidoNet zone's published UTC mail hour. The checkbox is automatically enforced when the FidoNet nodelist indicates ZMH-only availability. A continuous-mail or additional online-hours flag prevents the implicit ZMH-only classification. Manual polls show the next available window outside it, and scheduled polls and queued outbound delivery wait. Inbound sessions can still pick up eligible queued netmail. No outbound call is made to a manually restricted peer when its network or zone has no known ZMH window.
 
@@ -61,7 +63,7 @@ The user-facing BBS portal lives under the site's `/cm-fido/` URL prefix, render
 - `/cm-fido/netmail/compose/` — compose and queue outbound private netmail.
 - `/cm-fido/netmail/{message-id}/` — view a private message.
 
-Users must be logged into WordPress. A normal user can list and open only messages delivered to their WordPress user account. An administrator's inbox defaults to mail addressed to their own account and offers an **All users’ mail** view for messages addressed to other accounts, plus unmatched messages and unverified mail addressed to `Sysop`. Under **CM-FidoPacket → General Settings → FTN recipient to WordPress user mappings**, an administrator can map an FTN `To` name such as `Sysop` to a specific WordPress account. Explicit mappings take precedence; unmapped names fall back to exact username matching and then unique display-name matching. Ambiguous or unresolved names remain administrator-only. `Sysop` may be mapped only to a WordPress administrator; without an explicit mapping, it remains visible only in the administrator's all-users view. Messages are stored in the `cm_fido_netmail` database table, not as WordPress posts or comments, and deduplicated by FTN MSGID when present.
+Users must be logged into WordPress. A normal user can list and open only messages delivered to their WordPress user account. An administrator's inbox defaults to mail addressed to their own account and offers an **All users’ mail** view for messages addressed to other accounts, plus unmatched messages and unverified mail addressed to `Sysop`. Under **Anything Goes BBS → General Settings → FTN recipient to WordPress user mappings**, an administrator can map an FTN `To` name such as `Sysop` to a specific WordPress account. Explicit mappings take precedence; unmapped names fall back to exact username matching and then unique display-name matching. Ambiguous or unresolved names remain administrator-only. `Sysop` may be mapped only to a WordPress administrator; without an explicit mapping, it remains visible only in the administrator's all-users view. Messages are stored in the `cm_fido_netmail` database table, not as WordPress posts or comments, and deduplicated by FTN MSGID when present.
 
 The inbox uses a responsive, spaced message list; opening a message shows its sender, recipient, FTN addresses, received time, and readable preserved body text. From a message, users can reply to the original sender when the message has a valid FTN origin address, forward a quoted copy to any final FTN address, or delete the message. Replies and forwards use the same route resolver as new messages. Quoted text is editable in the composer and is bounded by the normal outbound message size limit. Users can delete only messages delivered to their WordPress account; administrators can delete any inbox message. Deletions remove the selected message from the netmail table.
 
@@ -69,11 +71,11 @@ The compose screen accepts the final recipient's FTN address, whether or not the
 
 ### Echomail areas
 
-Administrators create and manage areas under **CM-FidoPacket → Echomail Areas**. Each area has a unique FTN tag, display name, description, enabled state, optional outbound BinkP uplink, and a per-area moderation setting with an optional assigned WordPress moderator. The uplink is selected from enabled remote-node peers and applies to new locally authored messages only; it does not restrict inbound echomail or backfill older local posts. Area tags are normalized case-insensitively, must not contain spaces or control characters, and cannot begin with `+` or `-`.
+Administrators create and manage areas under **Anything Goes BBS → Echomail Areas**. Each area has a unique FTN tag, display name, description, enabled state, optional outbound BinkP uplink, and a per-area moderation setting with an optional assigned WordPress moderator. The uplink is selected from enabled remote-node peers and applies to new locally authored messages only; it does not restrict inbound echomail or backfill older local posts. Area tags are normalized case-insensitively, must not contain spaces or control characters, and cannot begin with `+` or `-`.
 
 All logged-in users can read enabled areas. Users subscribe per area before they can post or reply; subscriptions, each user's per-area last-read high-water mark, sticky per-area grouping preference, and per-thread read cursors are stored separately. Message numbering starts independently in every area. The default list groups messages by their `REPLY`/`MSGID` chain, sorts threads with unread messages first and then by latest activity, and collapses replies until the thread is opened. Grouped and individual message headers each use a compact, aligned single-line row; conversation rows show a small expand cue, message count, and latest activity time. All unread messages are bold. The **Show all messages** / **Group replies** control is remembered for that user in that area. In the ungrouped view, individual message pages link to the previous newer message and next older message in the area, with unavailable directions disabled at the ends. Posts in an unmoderated area appear immediately. Local posts in a moderated area wait for the assigned moderator or an administrator to approve or reject them. Published inbound messages remain visible with their received network content intact.
 
-Authenticated, packet-validated inbound echomail for configured enabled areas is imported and displayed as received. Area moderation does not hold or rewrite inbound network messages. Unknown area tags and malformed echomail messages are quarantined individually under **CM-FidoPacket → Echomail Areas**; after creating/enabling an area, an administrator can retry unknown-area messages. Successfully processed packet files are deleted after their message data and quarantine entries are committed; the packet hash and import counts remain in the receive log. Failed processing leaves the packet staged for recovery. Duplicate messages are skipped using the area tag and `MSGID` when present, with a message fingerprint fallback when it is absent.
+Authenticated, packet-validated inbound echomail for configured enabled areas is imported and displayed as received. Area moderation does not hold or rewrite inbound network messages. Unknown area tags and malformed echomail messages are quarantined individually under **Anything Goes BBS → Echomail Areas**; after creating/enabling an area, an administrator can retry unknown-area messages. Successfully processed packet files are deleted after their message data and quarantine entries are committed; the packet hash and import counts remain in the receive log. Failed processing leaves the packet staged for recovery. Duplicate messages are skipped using the area tag and `MSGID` when present, with a message fingerprint fallback when it is absent.
 
 Echo records are stored in `cm_fido_echo_messages`, separately from private `cm_fido_netmail` and the owner-scoped outbound netmail queue. Echomail routes query only the echo tables; netmail routes continue using their existing private user-scoped checks. Message control data such as `MSGID`, `REPLY`, kludges, `SEEN-BY`, and `PATH` is retained separately from the readable body. The display hides control lines but keeps ordinary text such as tear and origin lines readable.
 
@@ -105,7 +107,7 @@ The plugin derives `VER` from its name and version and uses UTC for BinkP `TIME`
 
 ### Nodelist directory
 
-Under **CM-FidoPacket → General Settings → FidoNet nodelist**, an administrator can download and update the local directory manually. The update downloads the full list from `https://nodelist.5001.ru/download/latest?domain=fidonet`, checks its FTS-5000 header CRC, parses the hierarchy and node fields, and replaces the indexed directory rows only after the download and parse succeed. A failed or unchanged download leaves the existing rows in place. The settings screen shows the stored edition, entry count, last check time, last successful update time, and a directory search.
+Under **Anything Goes BBS → General Settings → FidoNet nodelist**, an administrator can download and update the local directory manually. The update downloads the full list from `https://nodelist.5001.ru/download/latest?domain=fidonet`, checks its FTS-5000 header CRC, parses the hierarchy and node fields, and replaces the indexed directory rows only after the download and parse succeed. A failed or unchanged download leaves the existing rows in place. The settings screen shows the stored edition, entry count, last check time, last successful update time, and a directory search.
 
 Scheduled updates are enabled by default and check daily at 3:00 a.m. in the WordPress site timezone. A check only rewrites the table when parsed directory entries have changed. Administrators can disable scheduling or select a weekly check and day from the same screen. WordPress cron is traffic-triggered, so a scheduled event runs when WordPress next processes cron after its due time. Changed imports and errors are written to the PHP error log, which is typically available in the Apache error log for web-triggered cron or manual updates. The settings screen shows the edition, last check, last successful directory refresh, and any recent update error.
 
@@ -115,7 +117,7 @@ In **Remote-node credentials**, each row includes an optional nodelist search. S
 
 ### Remote-node credentials
 
-Under **CM-FidoPacket → General Settings → Remote-node credentials**, add one row for each remote FTN address. For the laptop handshake test, use `1:999/998`; the server's local AKA remains `1:999/999`.
+Under **Anything Goes BBS → General Settings → Remote-node credentials**, add one row for each remote FTN address. For the laptop handshake test, use `1:999/998`; the server's local AKA remains `1:999/999`.
 
 - **BinkP session password** is the password negotiated during the BinkP connection. Use the exact secret configured by the remote peer.
 - **FTN packet password** is the separate password carried in packet headers. It is limited to eight letters or digits and saved in uppercase.
@@ -128,7 +130,7 @@ The listener uses the **BinkP session password** for CRAM-MD5 authentication. Af
 
 ### Outbound netmail routes
 
-Under **CM-FidoPacket → General Settings → Outbound netmail routes**, administrators can route final destinations through configured BinkP peers. Add an exact FTN address, `Zone:Net`, zone number, or default match and select an enabled peer as the next hop. Explicit rules are checked in this order: exact address, net, zone. A matching rule takes precedence over automatic selection. If no explicit rule matches, an enabled peer whose AKA equals the final recipient is used directly. For other recipients in the local zone, the plugin reads the destination's Hub segment and net Host from the imported nodelist and selects the first matching enabled peer, preferring Hub over Host. A default route is the final fallback. Automatic host/hub selection does not infer cross-zone gateways; configure an explicit zone route for those. Every route and automatically selected host or hub must be an enabled peer with a usable BinkP endpoint.
+Under **Anything Goes BBS → General Settings → Outbound netmail routes**, administrators can route final destinations through configured BinkP peers. Add an exact FTN address, `Zone:Net`, zone number, or default match and select an enabled peer as the next hop. Explicit rules are checked in this order: exact address, net, zone. A matching rule takes precedence over automatic selection. If no explicit rule matches, an enabled peer whose AKA equals the final recipient is used directly. For other recipients in the local zone, the plugin reads the destination's Hub segment and net Host from the imported nodelist and selects the first matching enabled peer, preferring Hub over Host. A default route is the final fallback. Automatic host/hub selection does not infer cross-zone gateways; configure an explicit zone route for those. Every route and automatically selected host or hub must be an enabled peer with a usable BinkP endpoint.
 
 For cross-zone routing, configure a zone rule such as match type **Zone**, value `2`, and select the reachable outbound Zone 2 gateway peer as **BinkP next hop**. If that gateway expects the packed message header to address the message to the gate, enter the gate's AKA in **Message routing AKA**. Leave this field blank for ordinary routing; `INTL` still carries the final destination and local origin. The next hop must be explicitly configured with its endpoint and credentials; the plugin does not assume a coordinator or gateway is reachable just because it appears in the nodelist.
 
@@ -142,7 +144,7 @@ For a one-message Crash / Direct retry, run `worker/cm-fido-resend-outbound.php`
 
 ```sh
 sudo install -d -o www-data -g www-data -m 0700 /var/lib/cm-fido/outbound-retry
-sudo -u www-data php /var/www/cmolnar.com/wp-content/plugins/cm-fido/worker/cm-fido-resend-outbound.php --id=OUTBOX_ID --save-packet=/var/lib/cm-fido/outbound-retry/netmail-OUTBOX_ID.pkt --yes
+sudo -u www-data php /var/www/cmolnar.com/wp-content/plugins/anything-goes-bbs/worker/cm-fido-resend-outbound.php --id=OUTBOX_ID --save-packet=/var/lib/cm-fido/outbound-retry/netmail-OUTBOX_ID.pkt --yes
 ```
 
 For a byte-for-byte retry of the newly saved packet, replace `--save-packet=...` with `--packet-file=...` using the same path. Each packet is private mail and is saved mode `0600`; keep it protected. The script reports the IPv4 address and the BinkP phase that failed. A retry may create a duplicate if the remote accepted the earlier packet but its `M_GOT` response was lost.
@@ -181,7 +183,7 @@ The script sends one generated packet and does not read arbitrary files from you
 
 #### Send ten LOCAL echomail test messages
 
-Create and send ten public Type-2 echomail messages to the configured `LOCAL` area with `test_script/ftn_binkp_echomail_probe.php`. Confirm that `LOCAL` exists and is enabled under **CM-FidoPacket → Echomail Areas** and that the laptop peer `1:999/998` is enabled. The generated messages have distinct `MSGID`s, `AREA:LOCAL`, origin lines, `SEEN-BY`, `PATH`, and a reply chain. The script can save the exact packet it sends; it does not read an arbitrary local packet file.
+Create and send ten public Type-2 echomail messages to the configured `LOCAL` area with `test_script/ftn_binkp_echomail_probe.php`. Confirm that `LOCAL` exists and is enabled under **Anything Goes BBS → Echomail Areas** and that the laptop peer `1:999/998` is enabled. The generated messages have distinct `MSGID`s, `AREA:LOCAL`, origin lines, `SEEN-BY`, `PATH`, and a reply chain. The script can save the exact packet it sends; it does not read an arbitrary local packet file.
 
 From the repository root on the laptop:
 
@@ -249,15 +251,15 @@ The received `.pkt` files themselves are in `/var/lib/cm-fido-test/inbound`. Add
 
 The WordPress plugin supplies the PHP worker and a systemd unit template. WordPress activation does not start a network listener; a Linux administrator installs and manages the service separately. The listener needs PHP CLI and an available TCP port, normally 24554. It runs as an unprivileged service account, stores its JSONL log outside the web root in `/var/lib/cm-fido/handshakes.jsonl`, and creates the configured inbound directory on startup if it does not exist. The service account must be able to write to the configured path. After changing plugin files or the receive directory, restart `cm-fido-binkp` so the running worker reloads the code and settings.
 
-1. Install and activate the plugin ZIP. In **CM-FidoPacket → General Settings**, save the BBS name, sysop, local AKA, location, and inbound packet directory. Under **FTN recipient to WordPress user mappings**, one WordPress administrator **MUST** have the exact FTN alias `Sysop`. This is required for private Sysop mail and for unknown-area quarantine alerts to reach an administrator's inbox. Use an assigned AKA for public network traffic; reserve test addresses for controlled testing. The default `/var/lib/cm-fido/inbound` works with the supplied systemd unit's `www-data` account on a typical Debian/Ubuntu host.
+1. Install and activate the plugin ZIP. In **Anything Goes BBS → General Settings**, save the BBS name, sysop, local AKA, location, and inbound packet directory. Under **FTN recipient to WordPress user mappings**, one WordPress administrator **MUST** have the exact FTN alias `Sysop`. This is required for private Sysop mail and for unknown-area quarantine alerts to reach an administrator's inbox. Use an assigned AKA for public network traffic; reserve test addresses for controlled testing. The default `/var/lib/cm-fido/inbound` works with the supplied systemd unit's `www-data` account on a typical Debian/Ubuntu host.
 2. Confirm PHP CLI is installed and find its path with `command -v php`. Confirm port 24554 is available with `sudo ss -ltnp | grep ':24554'`.
 3. Copy the unit template into systemd:
 
    ```sh
-   sudo cp /var/www/wordpress/wp-content/plugins/cm-fido/worker/cm-fido-binkp.service /etc/systemd/system/cm-fido-binkp.service
+   sudo cp /var/www/wordpress/wp-content/plugins/anything-goes-bbs/worker/cm-fido-binkp.service /etc/systemd/system/cm-fido-binkp.service
    ```
 
-   Replace the worker path `/var/www/wordpress/wp-content/plugins/cm-fido/worker/cm-fido-binkp-worker.php` with the installed plugin path. Replace `example.com` with the hostname used by the WordPress site. Adjust `/usr/bin/php`, `User=www-data`, and `Group=www-data` for the host. The worker automatically searches upward from its own installed location for `wp-load.php`, so no WordPress root argument is needed in the service. The service account must be able to read WordPress and write to `/var/lib/cm-fido`.
+   Replace the worker path `/var/www/wordpress/wp-content/plugins/anything-goes-bbs/worker/cm-fido-binkp-worker.php` with the installed plugin path. Replace `example.com` with the hostname used by the WordPress site. Adjust `/usr/bin/php`, `User=www-data`, and `Group=www-data` for the host. The worker automatically searches upward from its own installed location for `wp-load.php`, so no WordPress root argument is needed in the service. The service account must be able to read WordPress and write to `/var/lib/cm-fido`.
 4. Start the listener:
 
    ```sh
@@ -293,7 +295,7 @@ For a new installation, start with the [Packet Port 1](docs/INSTALL.md#packet-po
 
 ### Amateur Radio Packet UDP listener (AX.25 links and NET/ROM routes)
 
-Packet mail is an optional feature and is off by default. Enable **Enable Amateur Radio Packet Mail** under **CM-FidoPacket → General Settings**, then save the station identity in **CM-FidoPacket → Packet Mail** and configure the ports in **CM-FidoPacket → Packet Ports**. The service reads the saved Port 1 UDP listener ports and enabled MAP rows; it does not change or share the BinkP listener.
+Packet mail is an optional feature and is off by default. Enable **Enable Amateur Radio Packet Mail** under **Anything Goes BBS → General Settings**, then save the station identity in **Anything Goes BBS → Packet Mail** and configure the ports in **Anything Goes BBS → Packet Ports**. The service reads the saved Port 1 UDP listener ports and enabled MAP rows; it does not change or share the BinkP listener.
 
 Configure UDP peers with **Protocol = UDP** and raw AX/IP peers with **Protocol = Raw IP**. Raw IP uses IPv4 protocol 93 and has no port. Use **TCP-Master** for a peer that listens on TCP and **TCP-Slave** for a peer that connects to this worker. If a UDP MAP port is blank, the first configured UDP listener port is used. **SOURCEPORT** selects an existing local UDP listener for outgoing AX.25 frames. When blank it prefers a listener matching the configured UDP destination port. If the preferred port is unavailable on that address family, the first compatible UDP listener is used. **NOUPDATE** prevents a received frame from replacing the MAP destination IP or port. The configured hostname can still change its resolved address on DNS refresh. TCP MAPs use their connected streams. The MAP **B / Broadcast** checkbox controls whether the worker sends NET/ROM NODES route announcements to that peer. **NET/ROM crosslink** is a separate per-peer, default-off option. When selected, the worker sends one standard L3RTT NET/ROM I-frame after the AX.25 connection is established. This is an activation packet only; it does not enable recurring INP3 probes. Select it only for a mapped NET/ROM-capable peer.
 
@@ -473,7 +475,7 @@ When **Enable Amateur Radio Packet Mail** is active, the default Fido BBS home p
 
 #### Port 1 mailbox forwarding
 
-In **CM-FidoPacket → Packet BBS Forwarding**, an enabled FBB partner can use direct AX.25 mailbox entry or **Open mailbox over NET/ROM on the mapped node**. The NET/ROM option opens a mailbox circuit on the mapped node and can reuse its AX.25 link. Use it for a peer such as a JNOS node that presents its mailbox through NET/ROM. Enable **Request reverse** to ask that partner for queued mail and bulletins. Forward and reverse polls have independent schedules. See [Port 1 forwarding setup and diagnostics](docs/INSTALL.md#8-configure-port-1-bbs-forwarding).
+In **Anything Goes BBS → Packet BBS Forwarding**, an enabled FBB partner can use direct AX.25 mailbox entry or **Open mailbox over NET/ROM on the mapped node**. The NET/ROM option opens a mailbox circuit on the mapped node and can reuse its AX.25 link. Use it for a peer such as a JNOS node that presents its mailbox through NET/ROM. Enable **Request reverse** to ask that partner for queued mail and bulletins. Forward and reverse polls have independent schedules. See [Port 1 forwarding setup and diagnostics](docs/INSTALL.md#8-configure-port-1-bbs-forwarding).
 
 #### Bulletin subjects and dates
 

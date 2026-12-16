@@ -129,7 +129,7 @@ final class CM_FIDO_JS8_Received
     private static function remoteSnrLabel(int $snr): string
     {
         /* translators: %s is the signal-to-noise ratio reported by the remote station, in dB. */
-        return sprintf(__('Remote SNR: %s dB', 'cm-fido'), number_format_i18n($snr));
+        return sprintf(__('Remote SNR: %s dB', 'anything-goes-bbs'), number_format_i18n($snr));
     }
 
     public static function render(): void
@@ -161,9 +161,9 @@ final class CM_FIDO_JS8_Received
         uasort($stations, static fn(array $a, array $b): int => $b['time'] <=> $a['time']);
         echo '<main class="cm-fido-packet-home"><div class="cm-fido-packet-content">';
         echo '<p><a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">'
-            . esc_html__('Return to Packet Station', 'cm-fido') . '</a></p>';
-        echo '<h1>' . esc_html__('JS8 Received Map', 'cm-fido') . '</h1>';
-        echo '<p>' . esc_html__('Markers show each station’s latest grid center from the past 24 hours. Select a callsign in the table for recent activity.', 'cm-fido') . '</p>';
+            . esc_html__('Return to Packet Station', 'anything-goes-bbs') . '</a></p>';
+        echo '<h1>' . esc_html__('JS8 Received Map', 'anything-goes-bbs') . '</h1>';
+        echo '<p>' . esc_html__('Markers show each station’s latest grid center from the past 24 hours. Select a callsign in the table for recent activity.', 'anything-goes-bbs') . '</p>';
         $user = get_current_user_id();
         $notice = $user > 0 ? get_transient('cm_fido_js8_query_notice_' . $user) : false;
         if (is_string($notice)) {
@@ -182,41 +182,41 @@ final class CM_FIDO_JS8_Received
                 $local = [$latitude, $longitude];
             }
         }
-        echo '<div id="cm-fido-js8-map" data-activity-empty="' . esc_attr__('No recent activity recorded for this station.', 'cm-fido') . '" style="height: min(60vh, 32rem); min-height: 18rem" aria-label="'
-            . esc_attr__('Map of received JS8 stations', 'cm-fido') . '"';
+        echo '<div id="cm-fido-js8-map" data-activity-empty="' . esc_attr__('No recent activity recorded for this station.', 'anything-goes-bbs') . '" style="height: min(60vh, 32rem); min-height: 18rem" aria-label="'
+            . esc_attr__('Map of received JS8 stations', 'anything-goes-bbs') . '"';
         if ($local !== null) {
             $call = trim((string) ($settings['nodecall'] ?? ''));
-            $label = __('Local station', 'cm-fido') . ($call !== '' ? ' — ' . $call : '') . ' (' . $locator . ')';
+            $label = __('Local station', 'anything-goes-bbs') . ($call !== '' ? ' — ' . $call : '') . ' (' . $locator . ')';
             echo ' data-local-lat="' . esc_attr((string) $local[0]) . '" data-local-lon="'
                 . esc_attr((string) $local[1]) . '" data-local-label="' . esc_attr($label) . '"';
         }
         echo '></div><div id="cm-fido-js8-results">';
         if ($stations === []) {
-            echo '<p>' . esc_html__('No JS8 stations with a reported grid have been received yet.', 'cm-fido') . '</p></div></div></main>';
+            echo '<p>' . esc_html__('No JS8 stations with a reported grid have been received yet.', 'anything-goes-bbs') . '</p></div></div></main>';
             return;
         }
         echo '<table id="cm-fido-js8-stations"><thead><tr>';
-        foreach ([__('Callsign', 'cm-fido'), __('Grid', 'cm-fido'), __('Addressed to', 'cm-fido'),
-            __('Port', 'cm-fido'), __('Local SNR (dB)', 'cm-fido'), __('Received (UTC)', 'cm-fido')] as $label) {
+        foreach ([__('Callsign', 'anything-goes-bbs'), __('Grid', 'anything-goes-bbs'), __('Addressed to', 'anything-goes-bbs'),
+            __('Port', 'anything-goes-bbs'), __('Local SNR (dB)', 'anything-goes-bbs'), __('Received (UTC)', 'anything-goes-bbs')] as $label) {
             echo '<th scope="col">' . esc_html($label) . '</th>';
         }
         if ($queryPorts !== []) {
-            echo '<th scope="col" class="cm-fido-js8-query-column">' . esc_html__('Station query', 'cm-fido') . '</th>';
+            echo '<th scope="col" class="cm-fido-js8-query-column">' . esc_html__('Station query', 'anything-goes-bbs') . '</th>';
         }
         echo '</tr></thead><tbody>';
         foreach ($stations as $spot) {
             $heard = gmdate('Y-m-d H:i:s', $spot['time']);
             $frequency = $spot['frequency'] ?? null;
             $frequencyDisplay = is_int($frequency) && $frequency > 0
-                ? number_format_i18n($frequency / 1000000, 6) . ' MHz' : __('Unavailable', 'cm-fido');
+                ? number_format_i18n($frequency / 1000000, 6) . ' MHz' : __('Unavailable', 'anything-goes-bbs');
             /* translators: %s is the UTC receive timestamp. */
-            $lastHeard = sprintf(__('Last Heard: %s UTC', 'cm-fido'), $heard);
+            $lastHeard = sprintf(__('Last Heard: %s UTC', 'anything-goes-bbs'), $heard);
             /* translators: %s is the received frequency in MHz or an unavailable label. */
-            $frequencyLabel = sprintf(__('Frequency: %s', 'cm-fido'), $frequencyDisplay);
+            $frequencyLabel = sprintf(__('Frequency: %s', 'anything-goes-bbs'), $frequencyDisplay);
             $snr = $spot['snr'] ?? null;
-            $snrDisplay = is_int($snr) ? number_format_i18n($snr) . ' dB' : __('Unavailable', 'cm-fido');
+            $snrDisplay = is_int($snr) ? number_format_i18n($snr) . ' dB' : __('Unavailable', 'anything-goes-bbs');
             /* translators: %s is the signal-to-noise ratio in dB or an unavailable label. */
-            $snrLabel = sprintf(__('Local SNR: %s', 'cm-fido'), $snrDisplay);
+            $snrLabel = sprintf(__('Local SNR: %s', 'anything-goes-bbs'), $snrDisplay);
             $recent = $activity[$spot['call']] ?? [];
             usort($recent, static fn(array $a, array $b): int => $b['time'] <=> $a['time']);
             $remoteLabel = '';
@@ -254,24 +254,24 @@ final class CM_FIDO_JS8_Received
             return;
         }
         $preferredPort = isset($ports[$heardPort]) ? $heardPort : (int) array_key_first($ports);
-        echo '<td class="cm-fido-js8-query-column"><details class="cm-fido-js8-query"><summary>' . esc_html__('Send Query', 'cm-fido') . '</summary>';
+        echo '<td class="cm-fido-js8-query-column"><details class="cm-fido-js8-query"><summary>' . esc_html__('Send Query', 'anything-goes-bbs') . '</summary>';
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . '<input type="hidden" name="action" value="cm_fido_js8_query">'
             . '<input type="hidden" name="destination" value="' . esc_attr($call) . '">';
         wp_nonce_field('cm_fido_js8_query', '_wpnonce', false);
         /* translators: %s is the operator callsign sent on air. */
-        echo '<p>' . esc_html(sprintf(__('Verified operator: %s', 'cm-fido'), $operator)) . '</p>';
-        echo '<p><label>' . esc_html__('Port', 'cm-fido') . ' <select name="port">';
+        echo '<p>' . esc_html(sprintf(__('Verified operator: %s', 'anything-goes-bbs'), $operator)) . '</p>';
+        echo '<p><label>' . esc_html__('Port', 'anything-goes-bbs') . ' <select name="port">';
         foreach (array_keys($ports) as $port) {
             echo '<option value="' . esc_attr((string) $port) . '"' . selected($port, $preferredPort, false) . '>'
                 . esc_html((string) $port) . '</option>';
         }
-        echo '</select></label></p><p><label>' . esc_html__('Query', 'cm-fido') . ' <select name="command">';
+        echo '</select></label></p><p><label>' . esc_html__('Query', 'anything-goes-bbs') . ' <select name="command">';
         foreach (CM_FIDO_JS8_Queries::COMMANDS as $command) {
             echo '<option>' . esc_html($command) . '</option>';
         }
-        echo '</select></label></p><p class="cm-fido-js8-heard-call"><label>' . esc_html__('Callsign to look up', 'cm-fido')
+        echo '</select></label></p><p class="cm-fido-js8-heard-call"><label>' . esc_html__('Callsign to look up', 'anything-goes-bbs')
             . ' <input name="heard_call" type="text" maxlength="26" autocomplete="off"></label></p>';
-        echo '<button type="submit">' . esc_html__('Transmit Query', 'cm-fido') . '</button></form></details></td>';
+        echo '<button type="submit">' . esc_html__('Transmit Query', 'anything-goes-bbs') . '</button></form></details></td>';
     }
 }

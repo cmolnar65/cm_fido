@@ -27,7 +27,7 @@ From the server, run one poll for the approved callsign using the actual
 installed plugin path.
 
 ```sh
-php /var/www/cmolnar.com/wp-content/plugins/cm-fido/worker/cm-fido-winlink-poll.php \
+php /var/www/cmolnar.com/wp-content/plugins/anything-goes-bbs/worker/cm-fido-winlink-poll.php \
   --wp-path=/var/www/cmolnar.com --call=KO4YAW
 ```
 

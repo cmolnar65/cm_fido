@@ -1,6 +1,6 @@
 # JS8 integration references and design
 
-These upstream repositories are read-only references. Source links for the core JS8 projects pin the revisions reviewed. Fido Packet continues to use PHP for installed plugin code.
+These upstream repositories are read-only references. Source links for the core JS8 projects pin the revisions reviewed. Anything Goes BBS continues to use PHP for installed plugin code.
 
 | Repository | Role and source |
 | --- | --- |

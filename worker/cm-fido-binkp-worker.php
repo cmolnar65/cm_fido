@@ -45,7 +45,7 @@ if (PHP_SAPI !== 'cli' && !defined('CM_FIDO_BINKP_LIBRARY_ONLY')) {
 function cm_fido_binkp_usage(): void
 {
     $text = <<<'TXT'
-Fido For WordPress BinkP listener (inbound and queued packet exchange)
+Anything Goes BBS BinkP listener (inbound and queued packet exchange)
 
 Usage:
   php worker/cm-fido-binkp-worker.php [options]
@@ -247,7 +247,7 @@ function cm_fido_binkp_load_system(array $options): array
             continue;
         }
         if (!preg_match('/^\d{1,5}:\d{1,5}\/\d{1,5}(?:\.\d{1,5})?(?:@[A-Za-z0-9._-]{1,64})?$/', $aka)) {
-            cm_fido_binkp_fail('A configured local AKA is malformed. Correct it in the Fido For WordPress settings.');
+            cm_fido_binkp_fail('A configured local AKA is malformed. Correct it in the Anything Goes BBS settings.');
         }
         if (strpos($aka, '@') === false) {
             $aka .= '@fidonet';
@@ -257,7 +257,7 @@ function cm_fido_binkp_load_system(array $options): array
         }
     }
     if ($akas === []) {
-        cm_fido_binkp_fail('Set a primary FTN address in the Fido For WordPress settings before starting the listener.');
+        cm_fido_binkp_fail('Set a primary FTN address in the Anything Goes BBS settings before starting the listener.');
     }
 
     $peer_nodes = get_option('cm_fido_nodes', []);
@@ -305,7 +305,7 @@ function cm_fido_binkp_load_system(array $options): array
     );
 
     return [
-        'bbs_name' => cm_fido_binkp_clean_text((string) ($settings['bbs_name'] ?? ''), 200) ?: 'Fido For WordPress',
+        'bbs_name' => cm_fido_binkp_clean_text((string) ($settings['bbs_name'] ?? ''), 200) ?: 'Anything Goes BBS',
         'sysop_name' => cm_fido_binkp_clean_text((string) ($settings['sysop_name'] ?? ''), 200) ?: 'Sysop',
         'location' => $location_parts ? implode(', ', $location_parts) : 'Unknown',
         'akas' => $akas,
@@ -1050,7 +1050,7 @@ function cm_fido_binkp_claim_outbound_packets(array $remote_akas, array $system,
     }
     $packet_system = [
         'primary_aka' => $local_aka,
-        'bbs_name' => (string) ($system['bbs_name'] ?? 'Fido For WordPress'),
+        'bbs_name' => (string) ($system['bbs_name'] ?? 'Anything Goes BBS'),
         'sysop_name' => (string) ($system['sysop_name'] ?? 'Sysop'),
         'timezone' => (string) ($system['timezone'] ?? 'UTC'),
     ];
@@ -1384,7 +1384,7 @@ function cm_fido_binkp_send_poll_greeting($stream, array $system): void
     if ($system['phn'] !== '') {
         cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_NUL, 'PHN ' . $system['phn']);
     }
-    cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_NUL, 'VER Fido For WordPress/' . $system['version'] . ' binkp/1.0');
+    cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_NUL, 'VER Anything Goes BBS/' . $system['version'] . ' binkp/1.0');
     cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_NUL, 'TIME ' . gmdate('D, d M Y H:i:s') . ' +0000');
     cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_ADR, implode(' ', $system['akas']));
 }
@@ -1393,7 +1393,7 @@ function cm_fido_binkp_send_poll_greeting($stream, array $system): void
 function cm_fido_binkp_poll_nodelist_node(string $address, bool $scheduled = false): array
 {
     if (!class_exists('CM_FIDO_Nodelist') || !class_exists('CM_FIDO_BinkP_Client')) {
-        cm_fido_binkp_fail('The Fido For WordPress plugin classes are not loaded.');
+        cm_fido_binkp_fail('The Anything Goes BBS plugin classes are not loaded.');
     }
     $canonical = cm_fido_binkp_canonical_address($address);
     if ($canonical === null) {
@@ -1828,7 +1828,7 @@ function cm_fido_binkp_send_greeting($stream, array $system, string $challenge_h
     if ($system['phn'] !== '') {
         cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_NUL, 'PHN ' . $system['phn']);
     }
-    cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_NUL, 'VER Fido For WordPress/' . $system['version'] . ' binkp/1.0');
+    cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_NUL, 'VER Anything Goes BBS/' . $system['version'] . ' binkp/1.0');
     cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_NUL, 'TIME ' . gmdate('D, d M Y H:i:s') . ' +0000');
     cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_ADR, implode(' ', $system['akas']));
 }

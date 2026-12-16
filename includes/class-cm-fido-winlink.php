@@ -246,7 +246,7 @@ final class CM_FIDO_Winlink
     public static function renderSettings(): void
     {
         $settings = self::settings();
-        echo '<details class="postbox" style="padding:1rem"><summary><strong>' . esc_html__('Winlink CMS and RMS', 'cm-fido') . '</strong></summary>';
+        echo '<details class="postbox" style="padding:1rem"><summary><strong>' . esc_html__('Winlink CMS and RMS', 'anything-goes-bbs') . '</strong></summary>';
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="cm_fido_winlink_settings">';
         wp_nonce_field('cm_fido_winlink_settings');
         foreach (['poll' => 'Allow per-account mailbox polling', 'outbound' => 'Allow explicit per-account Winlink submission',

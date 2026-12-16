@@ -1,0 +1,62 @@
+# Upgrade from Fido Packet to Anything Goes BBS
+
+Anything Goes BBS installs as `wp-content/plugins/anything-goes-bbs/anything-goes-bbs.php`. The old Fido Packet plugin uses `cm-fido/cm_fido.php`. The new plugin reuses the same database tables and options, caller accounts and read markers, forwarding configuration and queues, encryption keys, and existing file, door and worker state. The plugin starts only after the old copy is inactive.
+
+The **BBS URL Slug** is independent of the installed directory. Existing public URLs and WordPress page IDs still apply. Existing `cm-fido-*.service` unit names, systemd state directories, cron hooks, and `/etc/cm-fido` configuration remain in use.
+
+## Before the cutover
+
+1. Keep the currently deployed plugin and its release ZIP available for rollback. Take a verified WordPress database backup and retain a backup of worker, spool, file and door state, plus service configuration and credential files. Store these backups outside the web root with restricted permissions.
+2. Schedule a maintenance window. Let active BinkP transfers, packet sessions and caller downloads finish before stopping any workers. Save the list of workers and timers that are running and review what should return to service.
+3. Install the new ZIP with activation off. In WordPress, use **Plugins → Add New Plugin → Upload Plugin**, then skip activation. In WP-CLI, use `wp plugin install /path/to/anything-goes-bbs.zip` without `--activate`.
+4. Preview the worker path changes from the source checkout. This checks installed Fido unit fragments, their effective drop-ins, and the dedicated Fido SSH configuration. Check external crontabs, environment files and custom launchers separately if they invoke PHP files by absolute path.
+
+   ```sh
+   bash scripts/fido-worker-migrate-plugin-path.sh /var/www/cmolnar.com
+   ```
+
+## Switch the active plugin and workers
+
+Use your installation's WordPress path. The example commands are for the production site on `mail.cmolnar.com` and are run from the source checkout as root.
+
+```bash
+wp_root=/var/www/cmolnar.com
+wp_cmd=(wp --path="$wp_root" --allow-root)
+"${wp_cmd[@]}" plugin list --fields=name,status,version
+systemctl list-units 'cm-fido-*' --all --no-pager
+```
+
+1. Stop the maintenance-window workers and timers you recorded. Stop the ISP timer before its oneshot if it is configured. Leave their boot enablement alone. Confirm the WordPress backup and old deployment are available.
+2. Switch plugins using separate WP-CLI invocations. If activation fails, reactivate the old copy and resolve the error before starting workers. On multisite, deactivate the old copy wherever it is active, including Network Admin, before activating the new copy at the appropriate scope.
+
+   ```bash
+   "${wp_cmd[@]}" plugin deactivate cm-fido
+   "${wp_cmd[@]}" plugin activate anything-goes-bbs
+   "${wp_cmd[@]}" plugin list --fields=name,status,version
+   ```
+
+   If your old installed directory actually uses `cm_fido`, use that name for the deactivate command. Leave the unrelated old bulletin plugin in place if it still serves indexed bulletin links.
+
+3. Apply the path changes. Keep the backup directory printed by the helper. It replaces exact old plugin-directory paths in existing unit files and drop-ins, retaining service arguments, environment settings and overrides. It does not start services. If it reports an external or symlinked configuration file, inspect and migrate that file or its effective override before continuing.
+
+   ```sh
+   sudo bash scripts/fido-worker-migrate-plugin-path.sh /var/www/cmolnar.com --apply
+   sudo systemctl daemon-reload
+   ```
+
+4. Inspect each worker's effective `ExecStart` and drop-ins. For SSH installations, also check the dedicated `ForceCommand` path and validate the config with `sudo /usr/sbin/sshd -t -f /etc/cm-fido-ssh/sshd_config`. Start only the services and timers you stopped for the cutover.
+
+   ```sh
+   systemctl show cm-fido-axip.service -p ExecStart -p FragmentPath -p DropInPaths --no-pager
+   systemctl show cm-fido-telnet.service -p ExecStart -p FragmentPath -p DropInPaths --no-pager
+   ```
+
+## Verify and remove the old copy
+
+Open the existing BBS URL and the dashboard. Check caller sign-in, saved ports and peers, existing mail and files, and read markers. Inspect worker status and the journal for the new startup window. Check the BinkP and AX/IP listener paths, then confirm ordinary poll, connect or decode activity on the services you use. The displayed version can match the old deployment, so inspect the effective path and the source archive identity as well.
+
+After verification, remove the **inactive** Fido Packet plugin files. The old packaged plugin has no uninstall routine. Remove only its plugin directory. Preserve `/var/lib/cm-fido*`, `/etc/cm-fido*`, existing WordPress tables and pages, and any externally configured storage paths. If any custom data was stored inside the old directory, move and verify it before removing those files.
+
+## Roll back before removing the old copy
+
+Stop the cutover workers and timers. Deactivate Anything Goes BBS and reactivate Fido Packet. If the path helper ran, restore just the saved configuration files from its backup directory with `sudo cp -a /var/backups/anything-goes-bbs-paths.<id>/etc/. /etc/`, substituting the actual backup path. Restore any manually changed launchers separately. Reload systemd, verify effective paths, then start the previously running services. The shared database can ordinarily remain in place for this rename. Restore a database backup only if needed, because restoring it replaces newer activity.

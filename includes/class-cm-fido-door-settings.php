@@ -126,8 +126,8 @@ final class CM_FIDO_Door_Settings
         echo '<p><label><input type="checkbox" name="enabled" value="1"' . checked($door['enabled'], true, false)
             . '> Enabled</label></p>';
         echo '<p><label><input type="checkbox" name="browser_access" value="1"' . checked(!empty($door['browser_access']), true, false)
-            . '> ' . esc_html__('Browser Door Access', 'cm-fido') . '</label><br>'
-            . esc_html__('The first browser release supports the bundled Tic-Tac-Toe door.', 'cm-fido') . '</p>';
+            . '> ' . esc_html__('Browser Door Access', 'anything-goes-bbs') . '</label><br>'
+            . esc_html__('The first browser release supports the bundled Tic-Tac-Toe door.', 'anything-goes-bbs') . '</p>';
         echo '<p><label>Display name<br><input class="regular-text" name="title" maxlength="80" required value="'
             . esc_attr($door['title']) . '"></label></p>';
         echo '<p><label>Executable path relative to the doors directory<br><input class="regular-text" name="program"'

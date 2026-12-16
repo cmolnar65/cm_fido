@@ -9,6 +9,7 @@
 declare(strict_types=1);
 
 define('ABSPATH', __DIR__ . '/');
+require_once __DIR__ . '/../includes/class-cm-fido-bbs-url.php';
 
 function wp_json_encode($value, int $flags = 0, int $depth = 512) { return json_encode($value, $flags, $depth); }
 function wp_strip_all_tags(string $value, bool $remove_breaks = false): string { return strip_tags($value); }
@@ -32,6 +33,7 @@ function get_users(array $args = []): array { return [(object) ['ID' => 42, 'use
 
 final class CM_FIDO_Settings
 {
+    public const OPTION_NAME = 'cm_fido_settings';
     public const MAPPINGS_OPTION_NAME = 'cm_fido_user_mappings';
 }
 
@@ -331,12 +333,12 @@ foreach (["\n", "\r\n", "\r"] as $newline) {
                 'body' => implode($newline, [
                     'Visible text',
                     '* Origin: Example inside the message',
-                    '--- Fido For WordPress',
+                    '--- Anything Goes BBS',
                     $leading_space . '* Origin: Test BBS (1:2/3)',
                 ]),
             ]]
         );
-        expect(strpos($packet, "\r--- Fido For WordPress\r * Origin: Test BBS (1:2/3)\rSEEN-BY:") !== false
+        expect(strpos($packet, "\r--- Anything Goes BBS\r * Origin: Test BBS (1:2/3)\rSEEN-BY:") !== false
             && strpos($packet, "\r* Origin: Example inside the message\r") !== false,
             'outbound packet uses one leading space on the local origin line and preserves body text');
     }
@@ -371,7 +373,7 @@ $long_name = 'A' . str_repeat('é', 50);
 $point_echo = [
     'area_tag' => 'FIDO.TEST', 'author_name' => $long_name, 'subject' => $long_name,
     'msgid' => '1:2/3.5 ABCD1234', 'ftn_date' => '01 Jan 26 12:00:00',
-    'body' => "Test\n--- Fido For WordPress\n* Origin: {$long_name} (1:2/3.5@fidonet)\n",
+    'body' => "Test\n--- Anything Goes BBS\n* Origin: {$long_name} (1:2/3.5@fidonet)\n",
 ];
 $point_netmail = [
     'to_name' => 'Test Recipient', 'from_name' => 'Test Sender', 'subject' => 'Private test',
@@ -381,6 +383,12 @@ $point_netmail = [
 $echo_packet = CM_FIDO_BinkP_Client::build_echomail_packet($node, $system, [
     $point_echo, array_replace($point_echo, ['msgid' => '1:2/3.5 ABCD1235']),
 ]);
+$legacy_echo = array_replace($point_echo, ['body' => str_replace('Anything Goes BBS', 'Fido For WordPress', $point_echo['body'])]);
+$legacy_packet = CM_FIDO_BinkP_Client::build_echomail_packet($node, $system, [$legacy_echo]);
+expect(str_replace('Fido For WordPress', 'Anything Goes BBS', $legacy_packet) ===
+    CM_FIDO_BinkP_Client::build_echomail_packet($node, $system, [$point_echo]),
+    'Queued echomail with a legacy tearline still receives the same normalized origin footer');
+
 $netmail_packet = CM_FIDO_BinkP_Client::build_packet($node, $system, [
     $point_netmail, array_replace($point_netmail, ['msgid' => '1:2/3.5 ABCD1237', 'recipient_address' => '3:4/5', 'body' => 'Second record']),
 ]);

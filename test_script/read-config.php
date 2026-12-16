@@ -1,7 +1,7 @@
 #!/usr/bin/env php
 <?php
 /**
- * Read the Fido For WordPress settings from a WordPress installation.
+ * Read the Anything Goes BBS settings from a WordPress installation.
  *
  * Usage:
  *   php test_script/read-config.php
@@ -22,7 +22,7 @@ if (PHP_SAPI !== 'cli') {
 function cm_fido_config_usage(): void
 {
     $help = <<<'TXT'
-Read Fido For WordPress settings from a WordPress installation.
+Read Anything Goes BBS settings from a WordPress installation.
 
 Usage:
   php test_script/read-config.php [--wp-path=/path/to/wordpress] [--json]

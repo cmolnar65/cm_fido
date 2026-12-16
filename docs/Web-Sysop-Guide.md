@@ -1,6 +1,6 @@
-# Fido Packet Web Sysop Guide
+# Anything Goes BBS Web Sysop Guide
 
-Use the **CM-FidoPacket** menu in the WordPress dashboard to configure the station, manage callers and mail, and review reports. The administration screens require the WordPress **manage_options** capability. Enable **Amateur Radio Packet Mail** in **General Settings** to expose the Packet Mail, Packet Ports, Packet Users, and Packet BBS Forwarding screens.
+Use the **Anything Goes BBS** menu in the WordPress dashboard to configure the station, manage callers and mail, and review reports. The administration screens require the WordPress **manage_options** capability. Enable **Amateur Radio Packet Mail** in **General Settings** to expose the Packet Mail, Packet Ports, Packet Users, and Packet BBS Forwarding screens.
 
 For service installation, storage paths, and configuration changes that require a worker restart, see the [Installation Guide](INSTALL.md). For sysop commands over a terminal connection, see the [Terminal User Guide](Terminal-User-Guide.md).
 
@@ -22,7 +22,7 @@ For service installation, storage paths, and configuration changes that require 
 
 ### Worker Status
 
-Open **CM-FidoPacket → Worker Status** (page slug cm-fido-worker-status). This read-only page shows system uptime, disk capacity and available space for the host and existing Fido data paths, systemd service state, and timer schedules.
+Open **Anything Goes BBS → Worker Status** (page slug cm-fido-worker-status). This read-only page shows system uptime, disk capacity and available space for the host and existing Fido data paths, systemd service state, and timer schedules.
 
 | What you see | How to read it |
 | --- | --- |
@@ -51,7 +51,7 @@ Use **Packet Mail** for the station’s node and BBS identity, greetings, and ma
 
 ### Packet Ports
 
-Open **CM-FidoPacket → Packet Ports** to configure the Port 1 AX/IP listeners and MAPs, the Port 2 terminal listeners, and the KISS, BPQtoAGW, or VARA HF radio ports. Each card saves its own settings. For radio ports, choose the modem driver and set **Listen only** per logical port. See the [restart table](INSTALL.md#5-restart-services-after-configuration-changes) for which worker loads each saved port.
+Open **Anything Goes BBS → Packet Ports** to configure the Port 1 AX/IP listeners and MAPs, the Port 2 terminal listeners, and the KISS, BPQtoAGW, or VARA HF radio ports. Each card saves its own settings. For radio ports, choose the modem driver and set **Listen only** per logical port. See the [restart table](INSTALL.md#5-restart-services-after-configuration-changes) for which worker loads each saved port.
 
 The same screen contains **Packet Chat** and **Public map reporting**. Configure the local Chat service and any intended BPQ Chat peers, then verify the peer handshake before testing messages. Packet Nodes and BPQ Chat Map have distinct reporting settings and identifiers. Check the published viewer when you need to verify public visibility.
 
@@ -90,7 +90,7 @@ Open **Echomail Areas** to create, enable, or disable areas, select the uplink, 
 
 ### Packet bulletins and quarantine
 
-Open **CM-FidoPacket → Trace Bulletin by BID** and enter the exact BID. The lookup shows retained ingress and quarantine records, routing history, and the latest persisted outcome for each forwarding peer. **Body forwarded** and **Remote already had BID** are distinct outcomes. A mailbox handshake is not a delivery receipt. The current forwarding-card section uses today's settings, so it can differ from the recorded delivery history. The trace is read-only and shows times in Mountain time.
+Open **Anything Goes BBS → Trace Bulletin by BID** and enter the exact BID. The lookup shows retained ingress and quarantine records, routing history, and the latest persisted outcome for each forwarding peer. **Body forwarded** and **Remote already had BID** are distinct outcomes. A mailbox handshake is not a delivery receipt. The current forwarding-card section uses today's settings, so it can differ from the recorded delivery history. The trace is read-only and shows times in Mountain time.
 
 On the **Packet Station**, the bulletin reader offers **Reply** for a public follow-up and **Reply to Sender** for private Personal Mail. Both quote the original in the web draft. Public replies prefill the area and distribution. Review the selected distribution before posting, particularly on cards that forward by explicit distribution.
 
@@ -109,7 +109,7 @@ Historical reports have two parts. The saved snapshot shows inventory and queues
 
 ### Packet Report
 
-Open **CM-FidoPacket → Packet Report** (page slug cm-fido-packet-report).
+Open **Anything Goes BBS → Packet Report** (page slug cm-fido-packet-report).
 
 | Section | What to look for |
 | --- | --- |
@@ -124,7 +124,7 @@ For housekeeping, review the saved retention policies and use **Preview saved re
 
 ### FidoNet Report
 
-Open **CM-FidoPacket → FidoNet Report** (page slug cm-fido-fidonet-report).
+Open **Anything Goes BBS → FidoNet Report** (page slug cm-fido-fidonet-report).
 
 | Section | What to look for |
 | --- | --- |
@@ -161,7 +161,7 @@ REP imports report each reply separately. An already imported reply shows its pr
 
 ## Caller file areas
 
-Open **CM-FidoPacket → File Settings** to set the private storage directory and upload limit, configure areas, and review uploads. File areas start disabled. Create an absolute directory writable by the WordPress PHP service account, outside the site document root and without a web-server alias. Uploaded files use private generated storage names. Changing the directory affects future uploads. Keep the previous directory available for existing catalog entries. The site's PHP upload and POST limits also apply.
+Open **Anything Goes BBS → File Settings** to set the private storage directory and upload limit, configure areas, and review uploads. File areas start disabled. Create an absolute directory writable by the WordPress PHP service account, outside the site document root and without a web-server alias. Uploaded files use private generated storage names. Changing the directory affects future uploads. Keep the previous directory available for existing catalog entries. The site's PHP upload and POST limits also apply.
 
 Use **Add area** to create an area and set listing, download, and upload access independently. Listing and downloading are available to signed-in callers where enabled. Uploading also requires BBS verification. Save each area with its own button. Once enabled, callers open **Files** from the BBS home to browse, search, filter by publication date, or submit an upload in an eligible area.
 
@@ -230,7 +230,7 @@ For live monitoring, pipe `sudo tail -n 0 -F /var/lib/cm-fido/handshakes.jsonl` 
 
 ## Custom Node and Files screens
 
-Open **CM-FidoPacket → Terminal Screens**. The Node and Files cards start with the existing menu entries, titles, and order. You can change labels and order, add a letter shortcut, or hide entries. Callers enter the shortcut followed by Enter. Available actions remain subject to the caller's session permissions. The default Node shortcuts such as `B`, `C`, and `N` remain reserved.
+Open **Anything Goes BBS → Terminal Screens**. The Node and Files cards start with the existing menu entries, titles, and order. You can change labels and order, add a letter shortcut, or hide entries. Callers enter the shortcut followed by Enter. Available actions remain subject to the caller's session permissions. The default Node shortcuts such as `B`, `C`, and `N` remain reserved.
 
 Add a **Native text banner** to display text above the entries in text mode. For ANSI, upload an 80×25 CP437 `.ANS` file up to 32 KiB. Leave an empty rectangle for the live entries, plus one row immediately below it for navigation. Set the menu rectangle and prompt position on the card. Smaller ANSI terminals use the built-in ANSI layout with the configured entries, and native text callers use the text menu. The existing ANSI login screen is still configured under Terminal Settings.
 

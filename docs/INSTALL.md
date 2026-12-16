@@ -1,19 +1,23 @@
-# INSTALL — Fido For WordPress
+# INSTALL — Anything Goes BBS
 
-This guide covers installing Fido Packet, starting the Linux workers, and adding optional services. The examples use systemd, WordPress at `/var/www/wordpress`, PHP CLI at `/usr/bin/php`, and the unprivileged service account `www-data`. Substitute your own paths, account, hostnames, and ports.
+This guide covers installing Anything Goes BBS, starting the Linux workers, and adding optional services. The examples use systemd, WordPress at `/var/www/wordpress`, PHP CLI at `/usr/bin/php`, and the unprivileged service account `www-data`. Substitute your own paths, account, hostnames, and ports.
 
 ### Installation at a glance
 
-1. Upload and activate `cm-fido.zip` in WordPress. Activation creates the plugin’s data structures. The ZIP also includes the worker scripts and systemd templates.
+1. Upload and activate the `anything-goes-bbs-<version>.zip` package in WordPress. Activation creates the plugin’s data structures. The ZIP also includes the worker scripts and systemd templates.
 2. [Check the host and configure the station](#1-check-the-host-and-save-the-station-identity), then [create the private state directories](#2-create-the-private-state-directories).
 3. [Install the services you need](#3-install-and-start-the-services-you-need), then [verify the network paths and worker logs](#4-open-the-required-network-paths-and-verify).
 4. Add optional services as needed. See [Packet Chat](#6-set-up-packet-chat), [doors](#terminal-door-catalog), [KISS radio ports](#7-configure-kiss-ports), [FBB forwarding](#8-configure-port-1-bbs-forwarding), [APRS](#aprs), and [mail and news services](#mail-and-news-services).
 
 When deploying updated plugin files, see the [restart checklist](#5-restart-services-after-configuration-changes). For an amateur radio station without FidoNet, follow the [packet-only setup](#packet-only-installation). After setup, use the [Web Sysop Guide](Web-Sysop-Guide.md) for dashboard operations and reports.
 
+## Upgrade from Fido Packet
+
+Follow the [migration guide](Upgrade-from-Fido-Packet.md) to switch the active plugin and repoint installed workers without starting over.
+
 ## Packet-only installation
 
-A packet-only station can leave the FidoNet AKA, BinkP peer credentials, FTN mappings, netmail routes, and echomail areas blank. In **CM-FidoPacket → General Settings**, turn on **Enable Amateur Radio Packet Mail**. In **Packet Mail**, save the station's packet callsign (**NODECALL**) and configure the ports you use in **Packet Ports**. Skip the FidoNet configuration in step 1, the BinkP directories in step 2, and the BinkP service in step 3.
+A packet-only station can leave the FidoNet AKA, BinkP peer credentials, FTN mappings, netmail routes, and echomail areas blank. In **Anything Goes BBS → General Settings**, turn on **Enable Amateur Radio Packet Mail**. In **Packet Mail**, save the station's packet callsign (**NODECALL**) and configure the ports you use in **Packet Ports**. Skip the FidoNet configuration in step 1, the BinkP directories in step 2, and the BinkP service in step 3.
 
 - Start `cm-fido-axip` for Port 1 packet links and forwarding.
 - Start `cm-fido-telnet` for Port 2 terminal sessions. Set up `cm-fido-ssh` only if you want SSH access.
@@ -25,7 +29,7 @@ Packet bulletins, packet personal mail, White Pages, and the terminal `BBS` menu
 
 1. Find the directory containing `wp-load.php` and confirm the installed plugin directory. If you use a custom WordPress content directory, use the actual plugin path in every unit and command.
 2. Check the PHP executable and extensions used by the services. Use PHP 8.x for this installation with the terminal workers. PHP must be able to load WordPress and connect to its database. Enable the PHP ZIP extension on both CLI and the web PHP runtime if the site receives ZIP echomail bundles through the listener or polls. For QWK/REP, enable PHP ZIP in the web runtime and in the Telnet worker’s CLI runtime. Use HTTPS for Offline mail and allow REP uploads up to 4 MiB, with additional room in the POST limit for multipart overhead. See [Offline mail in the Web Sysop Guide](Web-Sysop-Guide.md#offline-mail). Raw IPv4 AX/IP also requires the CLI sockets extension.
-3. In **CM-FidoPacket → General Settings**, save the BBS name, sysop, and location. For amateur radio packet, enable **Amateur Radio Packet Mail**, then save the station’s **NODECALL** under **Packet Mail** and the port settings under **Packet Ports**.
+3. In **Anything Goes BBS → General Settings**, save the BBS name, sysop, and location. For amateur radio packet, enable **Amateur Radio Packet Mail**, then save the station’s **NODECALL** under **Packet Mail** and the port settings under **Packet Ports**.
 4. For FidoNet, save your assigned FTN AKA, BinkP port, and inbound packet directory in **General Settings**. Configure peer credentials, outbound routes, and any nodelist lookup there. Under **FTN recipient to WordPress user mappings**, map the exact FTN name `Sysop` to the administrator who should receive private sysop mail and quarantine notices. Configure areas and uplinks in **Echomail Areas**. Keep WordPress scheduled tasks running for scheduled polls and outbound processing.
 
 ```sh
@@ -33,7 +37,7 @@ command -v php
 /usr/bin/php -v
 /usr/bin/php -m
 test -f /var/www/wordpress/wp-load.php
-test -f /var/www/wordpress/wp-content/plugins/cm-fido/cm_fido.php
+test -f /var/www/wordpress/wp-content/plugins/anything-goes-bbs/anything-goes-bbs.php
 ```
 
 ## 2. Create the private state directories
@@ -79,7 +83,7 @@ Use the copy commands for fresh installations. For upgrades with existing units,
 Under **General Settings → BinkP advertisement**, set **BinkP files per session** to a whole number from 1 to 100. The default is 10. This setting caps received files on both inbound calls and outbound polls, and also caps the combined outbound mail-packet and file-echo offers. The 10 MiB per-file and 25 MiB per-session receive limits still apply. Restart the listener after saving. Scheduled polls load the setting when they run.
 
 ```sh
-cd /var/www/wordpress/wp-content/plugins/cm-fido
+cd /var/www/wordpress/wp-content/plugins/anything-goes-bbs
 sudo cp worker/cm-fido-binkp.service /etc/systemd/system/cm-fido-binkp.service
 sudoedit /etc/systemd/system/cm-fido-binkp.service
 ```
@@ -104,7 +108,7 @@ sudo journalctl -u cm-fido-binkp -n 50 --no-pager
    ```
 
    When workers run under different accounts, use a shared service group and a private setgid directory such as mode `2770`. Keep it outside web-server aliases. For an existing `tic-inbox` created under a different account, see [file inbox permissions](Web-Sysop-Guide.md#inbound-binkp-file-feeds).
-2. Open **CM-FidoPacket → File Settings** as an administrator after deploying the upgrade. This initializes the catalog, area associations, download receipts, and hatch queue. Enter the private directory, choose an upload limit, enable caller file areas, and save. Create an area and choose listing, download, and upload permissions. PHP's web upload and POST limits still apply.
+2. Open **Anything Goes BBS → File Settings** as an administrator after deploying the upgrade. This initializes the catalog, area associations, download receipts, and hatch queue. Enter the private directory, choose an upload limit, enable caller file areas, and save. Create an area and choose listing, download, and upload permissions. PHP's web upload and POST limits still apply.
 3. For file echoes, add and enable the upstream in **General Settings → Node authentication** with a BinkP session password. In **File Settings → Inbound BinkP file echoes**, enable only the agreed link and add `TAG area-id` mappings or enable auto-create for unmapped tags. Set the separate TIC password if agreed. Reserve a ZIP prefix only when the peer uses it for file payloads. See [inbound file feeds](Web-Sysop-Guide.md#inbound-binkp-file-feeds).
 4. Restart the BinkP listener after deploying worker changes or changing an active file feed. Restart Telnet after deploying new terminal worker code. Verify the effective paths and drop-ins first. Leave feeds off until ready for the agreed transfer, since an enabled upstream can send on its next normal authenticated session.
 5. Verify upload, approval, and web download with a small test file. Then verify `FILES` and `GET <id>` on binary Telnet. For BinkP, run the local fixtures below before an agreed peer test. Check both the handshake log and **File Settings** for processing results.
@@ -121,7 +125,7 @@ Run these from the repository checkout with the PHP ZIP extension. They use disp
 Turn on **Enable Amateur Radio Packet Mail** in **General Settings**. Save your station callsign in **Packet Mail**. Set the Port 1 listener ports and upstream MAP entries in **Packet Ports**. Choose the transport for each peer. For UDP, coordinate the port with the other station. For AX/TCP, configure complementary TCP-Master and TCP-Slave modes. Start with the documented defaults for dynamic admission, switching, and INP3 preference unless you intend to enable those features.
 
 ```sh
-cd /var/www/wordpress/wp-content/plugins/cm-fido
+cd /var/www/wordpress/wp-content/plugins/anything-goes-bbs
 sudo cp worker/cm-fido-axip.service /etc/systemd/system/cm-fido-axip.service
 sudoedit /etc/systemd/system/cm-fido-axip.service
 ```
@@ -152,7 +156,7 @@ sudo journalctl -u cm-fido-axip -n 50 --no-pager
 
 ### Optional BPQ IPv4 gateway on Port 1
 
-The **BPQ IPv4 gateway** card in **CM-FidoPacket → General Settings** is off by default and saves independently. Port 1 AX/IP, NET/ROM, and packet applications work independently of the gateway.
+The **BPQ IPv4 gateway** card in **Anything Goes BBS → General Settings** is off by default and saves independently. Port 1 AX/IP, NET/ROM, and packet applications work independently of the gateway.
 
 This Linux gateway carries IPv4 in direct AX.25 UI frames with PID `0xCC` over enabled Port 1 **Raw IP** MAPs. Configure one local IPv4 host address and one remote IPv4 host address plus MAP callsign per line. Use ordinary IPv4 addresses without CIDR suffixes on the card. Each peer must have a reciprocal static neighbor for the local address using Fido's node callsign. In LinBPQ this is `ARP <FIDO-IP> <FIDO-NODECALL> <BPQ-AXIP-PORT> D` in its `IPGATEWAY` block. The BPQ port number is local to that node. Use one local host address and individual host routes for this setup. The initial gateway accepts unfragmented IPv4 datagrams with a 20-byte header up to 256 bytes.
 
@@ -171,10 +175,10 @@ Save the card and restart `cm-fido-axip` to load the settings. Look for `ipv4_ga
 
 ### Packet Port 2 — Telnet and BPQTermTCP
 
-In **Packet Ports → Port 2: Telnet Server**, save **TCPPORT** and **FBBPORT**. Set **MAXSESSIONS** under **CM-FidoPacket → Terminal Settings**. Typical values are 8010 for Telnet and 8011 for BPQTermTCP. Set **FBBPORT** to `0` to disable that listener. Monitoring uses Port 1 data when `cm-fido-axip` is running.
+In **Packet Ports → Port 2: Telnet Server**, save **TCPPORT** and **FBBPORT**. Set **MAXSESSIONS** under **Anything Goes BBS → Terminal Settings**. Typical values are 8010 for Telnet and 8011 for BPQTermTCP. Set **FBBPORT** to `0` to disable that listener. Monitoring uses Port 1 data when `cm-fido-axip` is running.
 
 ```sh
-cd /var/www/wordpress/wp-content/plugins/cm-fido
+cd /var/www/wordpress/wp-content/plugins/anything-goes-bbs
 sudo cp worker/cm-fido-telnet.service /etc/systemd/system/cm-fido-telnet.service
 sudoedit /etc/systemd/system/cm-fido-telnet.service
 ```
@@ -191,24 +195,24 @@ telnet 127.0.0.1 8010
 
 Use the configured address and port for the connection check. Sign in, enter `?`, then `BYE`. For BPQTermTCP use a compatible client pointed at FBBPORT. See the [Terminal User Guide](Terminal-User-Guide.md) for commands and account requirements.
 
-Under **CM-FidoPacket → Terminal Settings → ANSI menu colors**, choose separate terminal colors for menu text, the selected item, information and headings, and navigation and footer text. The default selection uses reverse video. A custom selection color uses underlined text. Save Terminal Settings and reconnect after the worker picks up the new palette.
+Under **Anything Goes BBS → Terminal Settings → ANSI menu colors**, choose separate terminal colors for menu text, the selected item, information and headings, and navigation and footer text. The default selection uses reverse video. A custom selection color uses underlined text. Save Terminal Settings and reconnect after the worker picks up the new palette.
 
 ### Optional ANSI Telnet login
 
-In **CM-FidoPacket → Terminal Settings → ANSI login screen**, upload a CP437 `.ANS` file up to 32 KiB, enable the screen, and save. Artwork is stored with the WordPress settings and survives plugin upgrades. Use an 80×25 layout and leave space from each prompt column to the right edge. Set the one-based row and column of **Login**, **Password**, and the **NEW hint**. Login and Password can share a row. Use a separate row for the NEW hint, which appears only when terminal applications are enabled.
+In **Anything Goes BBS → Terminal Settings → ANSI login screen**, upload a CP437 `.ANS` file up to 32 KiB, enable the screen, and save. Artwork is stored with the WordPress settings and survives plugin upgrades. Use an 80×25 layout and leave space from each prompt column to the right edge. Set the one-based row and column of **Login**, **Password**, and the **NEW hint**. Login and Password can share a row. Use a separate row for the NEW hint, which appears only when terminal applications are enabled.
 
 The worker allows standard ANSI graphics and cursor positioning and strips SAUCE trailers. It gives Telnet negotiation about one second to finish. A non-ANSI client, a session that cannot negotiate the required mode, or a window smaller than 80×25 gets the plain login prompt. A caller entering `NEW` proceeds to the normal in-terminal signup. Reconnect after the worker picks up the new screen.
 
 ### Optional custom Node and Files screens
 
-Open **CM-FidoPacket → Terminal Screens** to configure Node and Files separately. Start with the prefilled defaults. For ANSI, upload an 80×25 CP437 artwork file and reserve space for live menu rows, one navigation row, and the prompt. For native text, enter an optional banner. Both modes use the same authorized menu entries. Clear an entry setting to restore its default, or reset the whole screen independently. See [custom screen settings](Web-Sysop-Guide.md#custom-node-and-files-screens).
+Open **Anything Goes BBS → Terminal Screens** to configure Node and Files separately. Start with the prefilled defaults. For ANSI, upload an 80×25 CP437 artwork file and reserve space for live menu rows, one navigation row, and the prompt. For native text, enter an optional banner. Both modes use the same authorized menu entries. Clear an entry setting to restore its default, or reset the whole screen independently. See [custom screen settings](Web-Sysop-Guide.md#custom-node-and-files-screens).
 
 ### Optional SSH terminal access
 
 On a Debian-style systemd host, install OpenSSH Server and first configure `cm-fido-telnet`. Save **SSHPRT** in the Port 2 settings. Supply the operator's **public key** or an authorized-keys file. The script configures the dedicated menu-only SSH service, installs its local Port 2 bridge, and starts it. Preserve the complete key list when replacing that file. See the [SSH setup and key mapping notes](../README.md#enable-ssh-on-port-2).
 
 ```sh
-cd /var/www/wordpress/wp-content/plugins/cm-fido
+cd /var/www/wordpress/wp-content/plugins/anything-goes-bbs
 sudo WP_ROOT=/var/www/wordpress WP_SERVER_NAME=example.com \
   sh worker/setup-cm-fido-ssh.sh /path/to/operator.pub
 sudo systemctl status cm-fido-ssh cm-fido-telnet --no-pager
@@ -219,7 +223,7 @@ From a client with the matching private key, run `ssh -p 8022 cm-fido-terminal@e
 
 ### Optional Web Terminal
 
-1. In **CM-FidoPacket → Terminal Settings**, enable **Web Terminal** and save. The default BBS home displays the **Terminal** tile for signed-in WordPress users with approved linked packet profiles. For a custom BBS home page, add a link to `/cm-fido/terminal/` that opens in a new tab.
+1. In **Anything Goes BBS → Terminal Settings**, enable **Web Terminal** and save. The default BBS home displays the **Terminal** tile for signed-in WordPress users with approved linked packet profiles. For a custom BBS home page, add a link to `/cm-fido/terminal/` that opens in a new tab.
 2. On Debian or Ubuntu with Apache, find the site's HTTPS virtual host and enable WebSocket proxy support.
 
    ```bash
@@ -305,7 +309,7 @@ existing status.
 
 ### Check worker and host status
 
-Open **CM-FidoPacket → Worker Status** to see local Fido service states,
+Open **Anything Goes BBS → Worker Status** to see local Fido service states,
 automatic restarts, process start times, timer triggers, system uptime, and
 filesystem capacity. Times use the WordPress site time zone. The screen
 uses read-only systemd queries without sudo. It can show host information
@@ -393,8 +397,8 @@ to diagnose startup issues. This command operates on AX/IP only.
 
 ### Enable local web and terminal chat
 
-1. In **CM-FidoPacket → General Settings**, enable **Amateur Radio Packet Mail** if it is off.
-2. In **CM-FidoPacket → Packet Mail → Packet Chat**, select **Enable Packet Chat** and save. Chat is off by default. The web page and terminal use the same conversations and online user list.
+1. In **Anything Goes BBS → General Settings**, enable **Amateur Radio Packet Mail** if it is off.
+2. In **Anything Goes BBS → Packet Mail → Packet Chat**, select **Enable Packet Chat** and save. Chat is off by default. The web page and terminal use the same conversations and online user list.
 3. Restart the installed packet workers using the [restart table](#5-restart-services-after-configuration-changes). Chat uses the existing workers and WordPress.
 4. Sign in to WordPress and open **Packet Station → Communications → Chat** at `/cm-fido/packet/chat/`. At the node prompt, sign in with credentials accepted by the terminal and enter `CHAT`. Both open **General** by default.
 
@@ -427,7 +431,7 @@ Enable a MAP for the first hop named after `VIA`, `NETROM`, or `DIGI`. A direct 
 
 ### Terminal door catalog
 
-Use **CM-FidoPacket → Door Settings** to add a door or expand an existing
+Use **Anything Goes BBS → Door Settings** to add a door or expand an existing
 card to edit, disable, or remove it. Each door has a display name, time limit,
 and one terminal mode: **ANSI only**, **Text only**, or **ANSI and text**.
 Removing a card removes it from the terminal menu and keeps the game's saved
@@ -507,7 +511,7 @@ by the worker too. The game shares one SQLite database at
 database for standalone tests. Keep the state directory private to the
 worker account. Back up the shared database as game data.
 
-In **CM-FidoPacket → Door Settings**, enable **Usurper Reborn** and choose the
+In **Anything Goes BBS → Door Settings**, enable **Usurper Reborn** and choose the
 allowed display modes and maximum play time. The Telnet worker reloads these
 settings for new door launches. After deploying the plugin code, restart
 `cm-fido-telnet.service` once. The launcher accepts approved Telnet and SSH
@@ -521,7 +525,7 @@ that option if callers should stay in the local world.
 
 ### First-time terminal callers
 
-In **CM-FidoPacket → Terminal Settings → First-time callers**, enable **Allow terminal applications**. The Telnet login prompt offers `NEW` and collects the application in the terminal. Interactive AX/IP offers the HTTPS form. Each application creates a terminal-native account with a separate username and a hashed password. The optional callsign is assigned at approval after checking existing packet identities and WordPress claims.
+In **Anything Goes BBS → Terminal Settings → First-time callers**, enable **Allow terminal applications**. The Telnet login prompt offers `NEW` and collects the application in the terminal. Interactive AX/IP offers the HTTPS form. Each application creates a terminal-native account with a separate username and a hashed password. The optional callsign is assigned at approval after checking existing packet identities and WordPress claims.
 
 Set **Minimum password length** in the same section. The default is 8. New passwords use ASCII letters and digits only and need at least one uppercase letter, one lowercase letter, and one digit. Existing account passwords continue to work.
 
@@ -529,7 +533,7 @@ Review applications and local sysop messages under **Terminal callers**. Pending
 
 ## Public map reporting
 
-In **CM-FidoPacket → Packet Mail → Public map reporting**, **Report to BPQ Chat Map** and **Report to Packet Nodes** are independently enabled by default, including on existing installations with no saved preference. Clear either checkbox to opt out of that report, save, and restart `cm-fido-axip`.
+In **Anything Goes BBS → Packet Mail → Public map reporting**, **Report to BPQ Chat Map** and **Report to Packet Nodes** are independently enabled by default, including on existing installations with no saved preference. Clear either checkbox to opt out of that report, save, and restart `cm-fido-axip`.
 
 - **BPQ Chat Map** uses the configured Chat destination callsign and sends AX.25 UI reports directly to `chatupdate.g8bpq.net` on UDP 81. Enable Packet Chat and set a Chat destination. Set `LOCATOR` for the map position. The Chat Map INFO report uses decimal latitude and longitude. A Maidenhead locator is converted to the center of its grid square. `MAPCOMMENT` becomes public popup text. The report also publishes configured Chat peer callsigns and their link status. A Port 1 MAP entry for the reporting server is unnecessary.
 - **Packet Nodes** sends the node callsign, alias, location and software version to the UK Packet Network API. Set `LOCATOR` to a Maidenhead grid or latitude and longitude. Reports start after about two minutes and repeat every 15 minutes while Port 1 is running.
@@ -540,7 +544,7 @@ The site operator verified that messages sent in both directions between the Wor
 
 ## 7. Configure KISS ports
 
-In **CM-FidoPacket → Packet Ports → Radio Ports**, add one card per logical port. Ports **1** and **2** are reserved. Choose any unused number from **3** through **255**. Gaps are allowed.
+In **Anything Goes BBS → Packet Ports → Radio Ports**, add one card per logical port. Ports **1** and **2** are reserved. Choose any unused number from **3** through **255**. Gaps are allowed.
 
 For the HF example, choose logical **Port 4**, enter a label and the Dire Wolf hostname, and set **TCPPORT** to `8100`. Use **CHANNEL** `2` for LinBPQ `CHANNEL=C` on an all-channel KISS listener. If that Dire Wolf TCP listener exposes only one radio channel and remaps it to wire channel zero, use **CHANNEL** `0`. Cards can share a hostname and TCP port when their wire channels differ.
 
@@ -586,7 +590,7 @@ set -euo pipefail
 cd /var/www/cmolnar.com
 site=cmolnar.com
 wp_root=$(pwd -P)
-worker_dir="$wp_root/wp-content/plugins/cm-fido/worker"
+worker_dir="$wp_root/wp-content/plugins/anything-goes-bbs/worker"
 unit=/etc/systemd/system/cm-fido-kiss.service
 
 test -f "$wp_root/wp-load.php"
@@ -669,7 +673,7 @@ Install `worker/cm-fido-vara.service` on the WordPress host. Set `WP_ROOT`, `WP_
 Environment=WP_ROOT=/var/www/example.com
 Environment=WP_SERVER_NAME=example.com
 ExecStart=
-ExecStart=/usr/bin/php /var/www/example.com/wp-content/plugins/cm-fido/worker/cm-fido-vara-worker.php
+ExecStart=/usr/bin/php /var/www/example.com/wp-content/plugins/anything-goes-bbs/worker/cm-fido-vara-worker.php
 ```
 
 Run `sudo systemctl daemon-reload` and `sudo systemctl start cm-fido-vara.service`. The worker status is available in the radio port card and `PORTS`. Use `CONNECT <port> <callsign>` from an approved linked terminal account. Inbound callers reach the node login when inbound acceptance is enabled. Restart the VARA worker after changing its cards. If converting an active KISS or BPQtoAGW card, restart the KISS worker to release the previous configuration.
@@ -678,7 +682,7 @@ Run `sudo systemctl daemon-reload` and `sudo systemctl start cm-fido-vara.servic
 ## 8. Configure Port 1 BBS forwarding
 
 1. Add the remote node as an enabled Port 1 MAP using its correct callsign and transport. For raw IPv4 use **Raw IP** with the peer address, and verify that IP protocol 93 reaches both ends. **Packet Station → Routes** shows raw IPv4 MAP peers alongside UDP peers.
-2. In **CM-FidoPacket → Packet BBS Forwarding**, enable forwarding and **FBB blocked mode** for the intended partner. Keep its partner callsign and the MAP association correct. The **AT (remote BBS call)** field supplies mail routing information. The mailbox circuit uses the mapped node callsign.
+2. In **Anything Goes BBS → Packet BBS Forwarding**, enable forwarding and **FBB blocked mode** for the intended partner. Keep its partner callsign and the MAP association correct. The **AT (remote BBS call)** field supplies mail routing information. The mailbox circuit uses the mapped node callsign.
 3. Enable **Open mailbox over NET/ROM on the mapped node** if the peer presents its mailbox through NET/ROM, as in the verified JNOS setup. On N2NOV, the MAP is `N2NOV-7` and the imported partner is `N2NOV`. The circuit can reuse the node's connected AX.25 link. This option does not require enabling NET/ROM transit. For a direct AX.25 mailbox, leave the option off. A peer that opens at a node menu can receive the built-in `BBS` command, while a peer that presents a mailbox SID immediately can enter forwarding directly. The **Connect script** can run a sequence of remote mailbox or node commands.
 4. Enable **Request reverse** to ask the partner for its queued mail. Set the forward and reverse intervals separately and confirm the allowed times in the WordPress site time zone. **Next poll due** shows the earlier eligible schedule. It can show a future time while the current attempt is still running. Active application sessions can defer a due poll. Direct AX.25 polling can reopen an idle peer link before entry. NET/ROM mailbox mode uses a separate circuit and leaves the underlying link available.
 
@@ -780,7 +784,7 @@ An accepted circuit sends the FBB SID and prompt and uses the card's existing re
 
 ### Outbound White Pages and transit updates
 
-In **CM-FidoPacket → Packet BBS Forwarding**, open the card for the peer
+In **Anything Goes BBS → Packet BBS Forwarding**, open the card for the peer
 that should carry the updates. Enter the receiving address under **White
 Pages destination**, such as `WP@BBS.#CO.USA.NOAM`, and enter the approved
 local profile callsigns to publish. The receiving BBS may differ from the
@@ -873,7 +877,7 @@ candidates and regular runs report removals and queued notices.
 
 ### Packet NTS traffic
 
-**CM-FidoPacket → NTS Traffic** is an administrator workspace for the private
+**Anything Goes BBS → NTS Traffic** is an administrator workspace for the private
 traffic store. Existing received type T records appear there with their existing
 numbers and BIDs. Newly received and locally entered traffic also starts in
 operator review. Review the digital address and radiogram before queuing it for
@@ -908,7 +912,7 @@ two-hour alert. Alerts leave the disposition to the traffic handler.
 
 ### APRS settings and landing page
 
-Open **CM-FidoPacket → APRS** to enable the APRS tile on the default BBS
+Open **Anything Goes BBS → APRS** to enable the APRS tile on the default BBS
 home page, set an optional APRS callsign, and select receive ports. Packet
 Mail must also be enabled. The default APRS callsign inherits NODECALL.
 The receive list includes AX/IP Port 1 and the configured KISS ports.
@@ -929,7 +933,7 @@ The station and weather lists also work without map assets.
 
 ### APRS weather text file and beacon
 
-In **CM-FidoPacket → APRS → Weather transmission**, enter the absolute path
+In **Anything Goes BBS → APRS → Weather transmission**, enter the absolute path
 to the existing weather file in **Weather text file (WXFileName)**. Use a
 regular file readable by the packet worker. The reader accepts LinBPQ-style
 weather text and wview exports. A plain file can contain the following
@@ -955,7 +959,7 @@ The successful queue event is `packet_aprs_weather_sent`.
 
 ### APRS station beacons and messaging
 
-Under **CM-FidoPacket → APRS → Station beaconing**, enter the fixed station
+Under **Anything Goes BBS → APRS → Station beaconing**, enter the fixed station
 coordinates, a two-character APRS symbol (for example `/>`), and an optional
 ASCII comment. Enable the station beacon on each intended transmit port
 and give each port its own interval and optional comma-separated digipeater
@@ -982,7 +986,7 @@ these settings.
 
 ### APRS-IS gateway
 
-Enable the APRS-IS connection under **CM-FidoPacket → APRS**. Set the server
+Enable the APRS-IS connection under **Anything Goes BBS → APRS**. Set the server
 host, TCP port and an APRS-IS server filter such as `r/39.73/-104.83/50`.
 An empty filter uses the server's default feed. Install the worker service
 from the active plugin directory, adjusting its WordPress path, plugin path
@@ -1073,7 +1077,7 @@ sudo bash scripts/fido-worker-setup.sh --aprs-is
 ```
 
 The defaults use `/var/www/cmolnar.com` and the deployed plugin directory
-`/var/www/cmolnar.com/wp-content/plugins/cm-fido`. Override these using
+`/var/www/cmolnar.com/wp-content/plugins/anything-goes-bbs`. Override these using
 `--wp-root`, `--plugin-dir`, and `--server-name` if needed. The script installs
 APRS-IS, POP3S/SMTP, and the ISP service and timer. It writes a dedicated
 systemd drop-in for each worker's paths and preserves customized units and
@@ -1232,7 +1236,7 @@ mail through a provider's authenticated SMTP server. Either direction can be
 enabled independently. Use a provider account that supports password or
 app-password authentication. Both directions verify the provider's TLS certificate.
 
-Open **CM-FidoPacket → Packet Mail → ISP Mail**. Enable ISP Mail and the
+Open **Anything Goes BBS → Packet Mail → ISP Mail**. Enable ISP Mail and the
 directions you want to use. For POP3S, enter the provider hostname, account and
 password, then select the approved linked packet recipient. All collected mail
 goes to this callsign. Use a dedicated provider inbox. Provider copies are
@@ -1303,7 +1307,7 @@ provider. The provider handles onward delivery and any later bounce.
 
 ### Preview and enable Packet Personal Mail rules
 
-In **CM-FidoPacket → Packet BBS Forwarding**, open **Packet Personal Mail rules** above the partner cards.
+In **Anything Goes BBS → Packet BBS Forwarding**, open **Packet Personal Mail rules** above the partner cards.
 Rules apply to new Packet Personal Mail submitted through the web,
 terminal, or SMTP submission service. Enter one rule per line as
 `FROM TO VIA ACTION [TARGET]`. Callsigns and routes match exactly, `*`
@@ -1344,7 +1348,7 @@ styles. It makes no NNTP requests or schedules NNTP cache refreshes.
    `groupname,message_id,bid,date`. The optional date preserves the old
    list display. The BID must identify the original message. Never derive
    the legacy number from Fido's per-area numbering.
-2. Open **CM-FidoPacket → Legacy Bulletin Pages**. Upload the CSV and enter
+2. Open **Anything Goes BBS → Legacy Bulletin Pages**. Upload the CSV and enter
    only the old NNTP group names you want accessible without a login.
    Saving with the compatibility checkbox off lets you review mapping
    coverage while the old plugin still owns the pages.
@@ -1368,7 +1372,7 @@ the public views.
 
 ## WordPress administration screens
 
-Open the **CM-FidoPacket** menu in the WordPress dashboard as an administrator. Packet Mail, Packet Ports, Packet Users, and Packet BBS Forwarding appear after you enable Amateur Radio Packet Mail.
+Open the **Anything Goes BBS** menu in the WordPress dashboard as an administrator. Packet Mail, Packet Ports, Packet Users, and Packet BBS Forwarding appear after you enable Amateur Radio Packet Mail.
 
 | Screen | Purpose |
 | --- | --- |
@@ -1394,7 +1398,7 @@ Open **Packet Station → Station Pages → Display MHeard** with an approved li
 
 ## Visitor and operator pages
 
-These examples use the default **BBS URL Slug**, `cm-fido`. Change it under **CM-FidoPacket → General Settings → System identity**. WordPress refreshes the rules automatically and retains the original default-prefix URLs. The paths below are relative to the WordPress site's public URL. If the routes return 404 after activation, check that WordPress pretty permalinks work and save **Settings → Permalinks** to refresh the rewrite rules. Packet routes require the packet feature to be enabled. Mail and posting views enforce the appropriate login and account permissions.
+These examples use the default **BBS URL Slug**, `cm-fido`. Change it under **Anything Goes BBS → General Settings → System identity**. WordPress refreshes the rules automatically and retains the original default-prefix URLs. The paths below are relative to the WordPress site's public URL. If the routes return 404 after activation, check that WordPress pretty permalinks work and save **Settings → Permalinks** to refresh the rewrite rules. Packet routes require the packet feature to be enabled. Mail and posting views enforce the appropriate login and account permissions.
 
 | Path | Purpose |
 | --- | --- |
@@ -1420,11 +1424,11 @@ These examples use the default **BBS URL Slug**, `cm-fido`. Change it under **CM
 JS8Call runs on the radio host and handles audio, rig control, timing and PTT. Fido uses the JS8Call TCP API through a separate PHP worker. Use a private connection or restrict the radio host’s API to the Fido host. The API accepts rig and transmit commands.
 
 1. In JS8Call **Settings → Reporting**, enable the **TCP Server API** and choose the listen address and port. Enable **Accept TCP Requests** when Fido will send API commands. The Fido card defaults to TCP **2242**. Enter the actual number shown under **TCP Server Port** in JS8Call. The Anything Goes test setup used **2442**; the UDP API setting is separate.
-2. In **CM-FidoPacket → General Settings**, enable **Amateur Radio Packet Mail**. Set **NODECALL** and the local Maidenhead **LOCATOR** under **Packet Mail**. In **Packet Ports**, add an unused logical port, choose **JS8 (JS8Call TCP)**, enter the radio host and TCP API port, and save the enabled card with **Listen only** checked. Keep JS8Call’s own automatic transmissions off during receive-only testing.
+2. In **Anything Goes BBS → General Settings**, enable **Amateur Radio Packet Mail**. Set **NODECALL** and the local Maidenhead **LOCATOR** under **Packet Mail**. In **Packet Ports**, add an unused logical port, choose **JS8 (JS8Call TCP)**, enter the radio host and TCP API port, and save the enabled card with **Listen only** checked. Keep JS8Call’s own automatic transmissions off during receive-only testing.
 3. Install the systemd unit from the deployed plugin. Adjust the example plugin path for your site, then set the effective `WP_ROOT`, `WP_SERVER_NAME` and `ExecStart` in the unit. The example runs as `www-data`; the WordPress web process and terminal workers need read access to the JS8 state snapshots. Keep those files private when adjusting ownership or permissions. Systemd creates `/var/lib/cm-fido-js8` through `StateDirectory`.
 
    ```sh
-   plugin_dir=/var/www/wordpress/wp-content/plugins/cm-fido
+   plugin_dir=/var/www/wordpress/wp-content/plugins/anything-goes-bbs
    sudo install -m 0644 "$plugin_dir/worker/cm-fido-js8.service" /etc/systemd/system/cm-fido-js8.service
    sudoedit /etc/systemd/system/cm-fido-js8.service
    sudo systemctl daemon-reload

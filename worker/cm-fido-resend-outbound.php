@@ -237,7 +237,7 @@ if (!is_file($wp_load)) {
 require_once $wp_load;
 
 if (!class_exists('CM_FIDO_BinkP_Client') || !class_exists('CM_FIDO_Nodelist') || !class_exists('CM_FIDO_Settings')) {
-    cm_fido_retry_fail('Fido For WordPress is not loaded by this WordPress installation.');
+    cm_fido_retry_fail('Anything Goes BBS is not loaded by this WordPress installation.');
 }
 
 global $wpdb;

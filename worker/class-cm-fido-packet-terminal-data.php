@@ -482,7 +482,7 @@ final class CM_FIDO_Packet_Terminal_Data
     public static function submit(int $user, array $draft)
     {
         if (!CM_FIDO_Packet_Users::terminal_profile($user)) {
-            return new WP_Error('packet_terminal_sign_in', __('Sign in as an approved linked packet user.', 'cm-fido'));
+            return new WP_Error('packet_terminal_sign_in', __('Sign in as an approved linked packet user.', 'anything-goes-bbs'));
         }
         $body = $draft['body'];
         if (!empty($draft['quote']) && trim($body) !== '') {

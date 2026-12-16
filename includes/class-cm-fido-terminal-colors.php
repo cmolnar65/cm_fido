@@ -9,14 +9,14 @@ final class CM_FIDO_Terminal_Colors
     public static function choices(): array
     {
         return [
-            39 => __('Terminal default', 'cm-fido'),
-            30 => __('Black', 'cm-fido'), 31 => __('Red', 'cm-fido'), 32 => __('Green', 'cm-fido'),
-            33 => __('Yellow', 'cm-fido'), 34 => __('Blue', 'cm-fido'), 35 => __('Magenta', 'cm-fido'),
-            36 => __('Cyan', 'cm-fido'), 37 => __('White', 'cm-fido'),
-            90 => __('Bright black', 'cm-fido'), 91 => __('Bright red', 'cm-fido'),
-            92 => __('Bright green', 'cm-fido'), 93 => __('Bright yellow', 'cm-fido'),
-            94 => __('Bright blue', 'cm-fido'), 95 => __('Bright magenta', 'cm-fido'),
-            96 => __('Bright cyan', 'cm-fido'), 97 => __('Bright white', 'cm-fido'),
+            39 => __('Terminal default', 'anything-goes-bbs'),
+            30 => __('Black', 'anything-goes-bbs'), 31 => __('Red', 'anything-goes-bbs'), 32 => __('Green', 'anything-goes-bbs'),
+            33 => __('Yellow', 'anything-goes-bbs'), 34 => __('Blue', 'anything-goes-bbs'), 35 => __('Magenta', 'anything-goes-bbs'),
+            36 => __('Cyan', 'anything-goes-bbs'), 37 => __('White', 'anything-goes-bbs'),
+            90 => __('Bright black', 'anything-goes-bbs'), 91 => __('Bright red', 'anything-goes-bbs'),
+            92 => __('Bright green', 'anything-goes-bbs'), 93 => __('Bright yellow', 'anything-goes-bbs'),
+            94 => __('Bright blue', 'anything-goes-bbs'), 95 => __('Bright magenta', 'anything-goes-bbs'),
+            96 => __('Bright cyan', 'anything-goes-bbs'), 97 => __('Bright white', 'anything-goes-bbs'),
         ];
     }
 

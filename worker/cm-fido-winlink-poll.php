@@ -24,7 +24,7 @@ if (!is_file($path) || !preg_match('/^[A-Z0-9]{1,10}$/D', $call)) {
 }
 require $path;
 if (!class_exists('CM_FIDO_Winlink')) {
-    fprintf(STDERR, "Fido For WordPress is unavailable.\n");
+    fprintf(STDERR, "Anything Goes BBS is unavailable.\n");
     exit(1);
 }
 try {

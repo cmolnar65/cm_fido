@@ -106,11 +106,11 @@ final class CM_FIDO_ISP_Mail
         global $wpdb;
         $call = self::allowed($user);
         if ($call === null || !self::address($recipient)) {
-            return new WP_Error('isp_forbidden', __('ISP mail is unavailable for this sender or address.', 'cm-fido'));
+            return new WP_Error('isp_forbidden', __('ISP mail is unavailable for this sender or address.', 'anything-goes-bbs'));
         }
         if (trim($subject) === '' || strlen($subject) > 255 || trim($body) === '' || strlen($body) > self::MAX_BYTES
             || preg_match('/[\x00-\x1f\x7f]/', $subject) || str_contains($body, "\0") || !preg_match('//u', $subject . $body)) {
-            return new WP_Error('isp_content', __('ISP mail requires a valid subject and a plain-text body of up to 64 KiB.', 'cm-fido'));
+            return new WP_Error('isp_content', __('ISP mail requires a valid subject and a plain-text body of up to 64 KiB.', 'anything-goes-bbs'));
         }
         self::install();
         $table = self::table();
@@ -118,28 +118,28 @@ final class CM_FIDO_ISP_Mail
         $lock = 'cm_isp_submit_' . substr(hash('sha256', $table . ':' . $user), 0, 40);
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         if ((int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,2)', $lock)) !== 1) {
-            return new WP_Error('isp_busy', __('The ISP queue is busy. Try again shortly.', 'cm-fido'));
+            return new WP_Error('isp_busy', __('The ISP queue is busy. Try again shortly.', 'anything-goes-bbs'));
         }
         try {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $count = $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE user_id=%d AND created_at >= %d",
                 $table, $user, $now - HOUR_IN_SECONDS));
             if ($count === null) {
-                return new WP_Error('isp_queue', __('Could not access the ISP mail queue.', 'cm-fido'));
+                return new WP_Error('isp_queue', __('Could not access the ISP mail queue.', 'anything-goes-bbs'));
             }
             if ((int) $count >= 20) {
-                return new WP_Error('isp_rate', __('ISP submission limit reached. Try again later.', 'cm-fido'));
+                return new WP_Error('isp_rate', __('ISP submission limit reached. Try again later.', 'anything-goes-bbs'));
             }
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             if ($wpdb->insert($table, ['user_id' => $user, 'callsign' => $call, 'recipient' => $recipient,
                 'subject' => $subject, 'body' => $body, 'next_attempt' => $now, 'created_at' => $now]) !== 1) {
-                return new WP_Error('isp_queue', __('Could not queue ISP mail.', 'cm-fido'));
+                return new WP_Error('isp_queue', __('Could not queue ISP mail.', 'anything-goes-bbs'));
             }
         } finally {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
         }
-        return __('Queued for ISP mail delivery.', 'cm-fido');
+        return __('Queued for ISP mail delivery.', 'anything-goes-bbs');
     }
 
     public static function import(string $bid, array $recipient, string $from, string $subject, string $body): bool

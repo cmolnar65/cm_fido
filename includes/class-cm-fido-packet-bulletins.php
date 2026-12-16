@@ -54,7 +54,7 @@ final class CM_FIDO_Packet_Bulletins
     {
         $schedules['cm_fido_packet_minute'] = [
             'interval' => 60,
-            'display' => __('Every minute for packet outbox processing', 'cm-fido'),
+            'display' => __('Every minute for packet outbox processing', 'anything-goes-bbs'),
         ];
         return $schedules;
     }
@@ -387,16 +387,16 @@ final class CM_FIDO_Packet_Bulletins
 
     public static function add_admin_menu(): void
     {
-        add_submenu_page(CM_FIDO_Settings::PAGE_SLUG, __('Packet Report', 'cm-fido'),
-            __('Packet Report', 'cm-fido'), 'manage_options', 'cm-fido-packet-report',
+        add_submenu_page(CM_FIDO_Settings::PAGE_SLUG, __('Packet Report', 'anything-goes-bbs'),
+            __('Packet Report', 'anything-goes-bbs'), 'manage_options', 'cm-fido-packet-report',
             [CM_FIDO_Packet_Report::class, 'render']);
-        add_submenu_page(CM_FIDO_Settings::PAGE_SLUG, __('Trace Bulletin by BID', 'cm-fido'),
-            __('Trace Bulletin by BID', 'cm-fido'), 'manage_options', 'cm-fido-bulletin-trace',
+        add_submenu_page(CM_FIDO_Settings::PAGE_SLUG, __('Trace Bulletin by BID', 'anything-goes-bbs'),
+            __('Trace Bulletin by BID', 'anything-goes-bbs'), 'manage_options', 'cm-fido-bulletin-trace',
             [self::class, 'render_bulletin_trace']);
         add_submenu_page(
             CM_FIDO_Settings::PAGE_SLUG,
-            __('Fido Packet Bulletin Quarantine', 'cm-fido'),
-            __('Packet Bulletin Quarantine', 'cm-fido'),
+            __('Anything Goes BBS Bulletin Quarantine', 'anything-goes-bbs'),
+            __('Packet Bulletin Quarantine', 'anything-goes-bbs'),
             'manage_options',
             'cm-fido-packet-quarantine',
             [self::class, 'render_quarantine_admin_page'],
@@ -408,19 +408,19 @@ final class CM_FIDO_Packet_Bulletins
     public static function render_bulletin_trace(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to trace packet bulletins.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('You do not have permission to trace packet bulletins.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Read-only lookup; the unslashed value is validated as a BID before querying and escaped for display.
         $bid = isset($_GET['bid']) && is_string($_GET['bid']) ? strtoupper(trim(wp_unslash($_GET['bid']))) : '';
-        echo '<div class="wrap"><h1>' . esc_html__('Trace Bulletin by BID', 'cm-fido') . '</h1>';
+        echo '<div class="wrap"><h1>' . esc_html__('Trace Bulletin by BID', 'anything-goes-bbs') . '</h1>';
         echo '<form method="get" action="' . esc_url(admin_url('admin.php')) . '">'
             . '<input type="hidden" name="page" value="cm-fido-bulletin-trace">'
-            . '<label for="cm-fido-trace-bid">' . esc_html__('Bulletin ID (BID)', 'cm-fido') . '</label> '
+            . '<label for="cm-fido-trace-bid">' . esc_html__('Bulletin ID (BID)', 'anything-goes-bbs') . '</label> '
             . '<input id="cm-fido-trace-bid" name="bid" type="text" maxlength="64" required value="' . esc_attr($bid) . '"> '
-            . '<button class="button button-primary" type="submit">' . esc_html__('Trace', 'cm-fido') . '</button></form>';
+            . '<button class="button button-primary" type="submit">' . esc_html__('Trace', 'anything-goes-bbs') . '</button></form>';
         if ($bid !== '') {
             if (!preg_match('/^[\x21-\x7e]{1,64}$/D', $bid)) {
-                echo '<p role="alert">' . esc_html__('Enter a BID of up to 64 printable characters without spaces.', 'cm-fido') . '</p>';
+                echo '<p role="alert">' . esc_html__('Enter a BID of up to 64 printable characters without spaces.', 'anything-goes-bbs') . '</p>';
             } else {
                 self::render_bulletin_trace_results($bid);
             }
@@ -455,11 +455,11 @@ final class CM_FIDO_Packet_Bulletins
         $deliveries = $outbox ? $read('SELECT route_peer,state,state_detail,queued_at,updated_at,sent_at,expired_at
             FROM %i WHERE outgoing_id=%d ORDER BY route_peer', self::bulletin_deliveries_table(), (int) $outbox->id) : [];
         if ($failed) {
-            echo '<p role="alert">' . esc_html__('The bulletin trace could not read all records. Check the database and try again.', 'cm-fido') . '</p>';
+            echo '<p role="alert">' . esc_html__('The bulletin trace could not read all records. Check the database and try again.', 'anything-goes-bbs') . '</p>';
             return;
         }
         if (!$bulletin && !$incoming && !$registry && !$outbox && !$events && !$quarantine) {
-            echo '<p>' . esc_html__('No retained Packet bulletin records match this BID.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('No retained Packet bulletin records match this BID.', 'anything-goes-bbs') . '</p>';
             return;
         }
 
@@ -477,23 +477,23 @@ final class CM_FIDO_Packet_Bulletins
             ? ($outbox ? (string) $outbox->route_lines : $history . "\n" . $source)
             : self::bulletin_route_history((string) ($outbox->route_lines ?? ''), (string) ($outbox->raw_message ?? $bulletin->body ?? ''));
         $summary = [
-            [__('BID', 'cm-fido'), $bid],
-            [__('Subject', 'cm-fido'), $bulletin->subject ?? $outbox->subject ?? $incoming->subject ?? ''],
-            [__('From', 'cm-fido'), $bulletin->from_field ?? $outbox->from_callsign ?? $incoming->from_field ?? ''],
-            [__('Area', 'cm-fido'), $area],
-            [__('Distribution', 'cm-fido'), $distribution],
-            [__('Ingress MAP peer', 'cm-fido'), $source],
-            [__('Ingress BBS', 'cm-fido'), $sourceBbs],
-            [__('Received (Mountain time)', 'cm-fido'), self::trace_time($bulletin->received_at ?? $incoming->received_at ?? $registry->received_at ?? null)],
-            [__('Local storage', 'cm-fido'), $registry->storage_type ?? ($bulletin ? 'bulletin' : '')],
-            [__('BID state', 'cm-fido'), $registry->state ?? ''],
-            [__('Toss state', 'cm-fido'), $incoming->state ?? ''],
-            [__('Outbox state', 'cm-fido'), $outbox->state ?? ''],
-            [__('Outbox detail', 'cm-fido'), trim(($outbox->state_detail ?? '') . ' ' . ($outbox->last_error ?? ''))],
+            [__('BID', 'anything-goes-bbs'), $bid],
+            [__('Subject', 'anything-goes-bbs'), $bulletin->subject ?? $outbox->subject ?? $incoming->subject ?? ''],
+            [__('From', 'anything-goes-bbs'), $bulletin->from_field ?? $outbox->from_callsign ?? $incoming->from_field ?? ''],
+            [__('Area', 'anything-goes-bbs'), $area],
+            [__('Distribution', 'anything-goes-bbs'), $distribution],
+            [__('Ingress MAP peer', 'anything-goes-bbs'), $source],
+            [__('Ingress BBS', 'anything-goes-bbs'), $sourceBbs],
+            [__('Received (Mountain time)', 'anything-goes-bbs'), self::trace_time($bulletin->received_at ?? $incoming->received_at ?? $registry->received_at ?? null)],
+            [__('Local storage', 'anything-goes-bbs'), $registry->storage_type ?? ($bulletin ? 'bulletin' : '')],
+            [__('BID state', 'anything-goes-bbs'), $registry->state ?? ''],
+            [__('Toss state', 'anything-goes-bbs'), $incoming->state ?? ''],
+            [__('Outbox state', 'anything-goes-bbs'), $outbox->state ?? ''],
+            [__('Outbox detail', 'anything-goes-bbs'), trim(($outbox->state_detail ?? '') . ' ' . ($outbox->last_error ?? ''))],
         ];
-        self::render_trace_table(__('Bulletin and ingress', 'cm-fido'), [__('Field', 'cm-fido'), __('Value', 'cm-fido')], $summary);
+        self::render_trace_table(__('Bulletin and ingress', 'anything-goes-bbs'), [__('Field', 'anything-goes-bbs'), __('Value', 'anything-goes-bbs')], $summary);
         if ($history !== '') {
-            echo '<h2>' . esc_html__('Routing history', 'cm-fido') . '</h2><pre>' . esc_html($history) . '</pre>';
+            echo '<h2>' . esc_html__('Routing history', 'anything-goes-bbs') . '</h2><pre>' . esc_html($history) . '</pre>';
         }
 
         // A legacy single-peer queue can predate the independent delivery rows.
@@ -503,16 +503,16 @@ final class CM_FIDO_Packet_Bulletins
                 'queued_at' => $outbox->created_at, 'updated_at' => $outbox->updated_at, 'sent_at' => $outbox->sent_at,
             ];
         }
-        echo '<p>' . esc_html__('Times below are Mountain time. Only recorded bulletin delivery outcomes appear here. An AX.25 link or mailbox handshake alone is not evidence of delivery.', 'cm-fido') . '</p>';
-        self::render_trace_table(__('Recorded peer deliveries', 'cm-fido'),
-            [__('Peer', 'cm-fido'), __('Outcome', 'cm-fido'), __('State', 'cm-fido'), __('Latest detail', 'cm-fido'),
-                __('Queued', 'cm-fido'), __('Updated', 'cm-fido'), __('Acknowledged', 'cm-fido')],
+        echo '<p>' . esc_html__('Times below are Mountain time. Only recorded bulletin delivery outcomes appear here. An AX.25 link or mailbox handshake alone is not evidence of delivery.', 'anything-goes-bbs') . '</p>';
+        self::render_trace_table(__('Recorded peer deliveries', 'anything-goes-bbs'),
+            [__('Peer', 'anything-goes-bbs'), __('Outcome', 'anything-goes-bbs'), __('State', 'anything-goes-bbs'), __('Latest detail', 'anything-goes-bbs'),
+                __('Queued', 'anything-goes-bbs'), __('Updated', 'anything-goes-bbs'), __('Acknowledged', 'anything-goes-bbs')],
             array_map(static function (object $row): array {
                 $outcome = match (true) {
-                    $row->state === 'sent' && $row->state_detail === 'forwarded' => __('Body forwarded', 'cm-fido'),
-                    $row->state === 'sent' && $row->state_detail === 'remote_duplicate' => __('Remote already had BID', 'cm-fido'),
-                    $row->state === 'ready_route' && $row->state_detail !== '' => __('Queued to retry', 'cm-fido'),
-                    $row->state === 'ready_route' => __('Queued', 'cm-fido'),
+                    $row->state === 'sent' && $row->state_detail === 'forwarded' => __('Body forwarded', 'anything-goes-bbs'),
+                    $row->state === 'sent' && $row->state_detail === 'remote_duplicate' => __('Remote already had BID', 'anything-goes-bbs'),
+                    $row->state === 'ready_route' && $row->state_detail !== '' => __('Queued to retry', 'anything-goes-bbs'),
+                    $row->state === 'ready_route' => __('Queued', 'anything-goes-bbs'),
                     default => '—',
                 };
                 return [$row->route_peer, $outcome, $row->state, $row->state_detail,
@@ -522,11 +522,11 @@ final class CM_FIDO_Packet_Bulletins
         if ($bulletin || $outbox) {
             self::render_trace_cards($area, $distribution, $cardHistory, $received, $outbox !== null);
         }
-        self::render_trace_table(__('Receive events (latest 50)', 'cm-fido'),
-            [__('Time', 'cm-fido'), __('Event', 'cm-fido'), __('MAP peer', 'cm-fido'), __('BBS', 'cm-fido'), __('Detail', 'cm-fido')],
+        self::render_trace_table(__('Receive events (latest 50)', 'anything-goes-bbs'),
+            [__('Time', 'anything-goes-bbs'), __('Event', 'anything-goes-bbs'), __('MAP peer', 'anything-goes-bbs'), __('BBS', 'anything-goes-bbs'), __('Detail', 'anything-goes-bbs')],
             array_map(static fn(object $row): array => [self::trace_time($row->occurred_at), $row->event_type, $row->source_map_peer, $row->source_bbs, $row->detail], $events));
-        self::render_trace_table(__('Quarantine records (latest 50)', 'cm-fido'),
-            [__('Time', 'cm-fido'), __('Area', 'cm-fido'), __('MAP peer', 'cm-fido'), __('BBS', 'cm-fido'), __('Reason', 'cm-fido'), __('Detail', 'cm-fido')],
+        self::render_trace_table(__('Quarantine records (latest 50)', 'anything-goes-bbs'),
+            [__('Time', 'anything-goes-bbs'), __('Area', 'anything-goes-bbs'), __('MAP peer', 'anything-goes-bbs'), __('BBS', 'anything-goes-bbs'), __('Reason', 'anything-goes-bbs'), __('Detail', 'anything-goes-bbs')],
             array_map(static fn(object $row): array => [self::trace_time($row->received_at), $row->area_tag, $row->source_map_peer, $row->source_bbs, $row->reason, $row->detail], $quarantine));
     }
 
@@ -534,24 +534,24 @@ final class CM_FIDO_Packet_Bulletins
     {
         $rows = [];
         $reasons = [
-            'match' => __('Matches current card', 'cm-fido'),
-            'disabled' => __('Card disabled', 'cm-fido'),
-            'blocked_mode_off' => __('FBB blocked mode is off', 'cm-fido'),
-            'personal_only' => __('Personal Mail only', 'cm-fido'),
-            'received_off' => __('Forward received bulletins is off', 'cm-fido'),
-            'area_mismatch' => __('Area does not match', 'cm-fido'),
-            'routing_loop' => __('Peer is in the routing history or is the ingress peer', 'cm-fido'),
-            'distribution_required' => __('An explicit distribution is required', 'cm-fido'),
-            'distribution_mismatch' => __('Distribution does not match', 'cm-fido'),
+            'match' => __('Matches current card', 'anything-goes-bbs'),
+            'disabled' => __('Card disabled', 'anything-goes-bbs'),
+            'blocked_mode_off' => __('FBB blocked mode is off', 'anything-goes-bbs'),
+            'personal_only' => __('Personal Mail only', 'anything-goes-bbs'),
+            'received_off' => __('Forward received bulletins is off', 'anything-goes-bbs'),
+            'area_mismatch' => __('Area does not match', 'anything-goes-bbs'),
+            'routing_loop' => __('Peer is in the routing history or is the ingress peer', 'anything-goes-bbs'),
+            'distribution_required' => __('An explicit distribution is required', 'anything-goes-bbs'),
+            'distribution_mismatch' => __('Distribution does not match', 'anything-goes-bbs'),
         ];
         foreach (CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes() as $card) {
             $decision = self::bulletin_card_decision($area, $distribution, $history, $card, '', $received);
             $rows[] = [(string) ($card['callsign'] ?? ''), $reasons[$decision]];
         }
         echo '<p>' . esc_html($queued
-            ? __('Card matching uses the current configuration. Recorded peer deliveries above are the history for this BID.', 'cm-fido')
-            : __('There is no retained outbox row. The card matches below show the current rules and do not establish whether a delivery was previously queued.', 'cm-fido')) . '</p>';
-        self::render_trace_table(__('Current forwarding card matches', 'cm-fido'), [__('Card', 'cm-fido'), __('Match result', 'cm-fido')], $rows);
+            ? __('Card matching uses the current configuration. Recorded peer deliveries above are the history for this BID.', 'anything-goes-bbs')
+            : __('There is no retained outbox row. The card matches below show the current rules and do not establish whether a delivery was previously queued.', 'anything-goes-bbs')) . '</p>';
+        self::render_trace_table(__('Current forwarding card matches', 'anything-goes-bbs'), [__('Card', 'anything-goes-bbs'), __('Match result', 'anything-goes-bbs')], $rows);
     }
 
     private static function trace_time(?string $value): string
@@ -564,7 +564,7 @@ final class CM_FIDO_Packet_Bulletins
     {
         echo '<h2>' . esc_html($title) . '</h2>';
         if (!$rows) {
-            echo '<p>' . esc_html__('No records.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('No records.', 'anything-goes-bbs') . '</p>';
             return;
         }
         echo '<table class="widefat striped"><thead><tr>';
@@ -586,7 +586,7 @@ final class CM_FIDO_Packet_Bulletins
     public static function render_quarantine_admin_page(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to review packet bulletin quarantine.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('You do not have permission to review packet bulletin quarantine.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
 
         global $wpdb;
@@ -603,11 +603,11 @@ final class CM_FIDO_Packet_Bulletins
             "SELECT * FROM %i WHERE message_type=%s ORDER BY id DESC LIMIT %d OFFSET %d",
             $table, 'B', $per_page, ($page - 1) * $per_page));
 
-        echo '<div class="wrap"><h1>' . esc_html__('Fido Packet Bulletin Quarantine', 'cm-fido') . '</h1><p>' . esc_html__('Review quarantined bulletin messages and their source details. Personal and NTS messages remain in private deferred storage and are not shown here.', 'cm-fido') . '</p>';
+        echo '<div class="wrap"><h1>' . esc_html__('Anything Goes BBS Bulletin Quarantine', 'anything-goes-bbs') . '</h1><p>' . esc_html__('Review quarantined bulletin messages and their source details. Personal and NTS messages remain in private deferred storage and are not shown here.', 'anything-goes-bbs') . '</p>';
         if (!$items) {
-            echo '<p>' . esc_html__('No quarantined bulletins are available.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('No quarantined bulletins are available.', 'anything-goes-bbs') . '</p>';
         } else {
-            echo '<table class="widefat striped"><thead><tr><th>' . esc_html__('ID', 'cm-fido') . '</th><th>' . esc_html__('Area', 'cm-fido') . '</th><th>' . esc_html__('BID', 'cm-fido') . '</th><th>' . esc_html__('Reason', 'cm-fido') . '</th><th>' . esc_html__('Source', 'cm-fido') . '</th><th>' . esc_html__('Received (UTC)', 'cm-fido') . '</th><th>' . esc_html__('Message review', 'cm-fido') . '</th></tr></thead><tbody>';
+            echo '<table class="widefat striped"><thead><tr><th>' . esc_html__('ID', 'anything-goes-bbs') . '</th><th>' . esc_html__('Area', 'anything-goes-bbs') . '</th><th>' . esc_html__('BID', 'anything-goes-bbs') . '</th><th>' . esc_html__('Reason', 'anything-goes-bbs') . '</th><th>' . esc_html__('Source', 'anything-goes-bbs') . '</th><th>' . esc_html__('Received (UTC)', 'anything-goes-bbs') . '</th><th>' . esc_html__('Message review', 'anything-goes-bbs') . '</th></tr></thead><tbody>';
             foreach ($items as $item) {
                 $metadata = json_decode((string) $item->message_metadata, true);
                 $metadata = is_array($metadata) ? $metadata : [];
@@ -615,9 +615,9 @@ final class CM_FIDO_Packet_Bulletins
                 if ((string) $item->source_bbs !== '') {
                     $source .= ($source !== '' ? ' · ' : '') . (string) $item->source_bbs;
                 }
-                echo '<tr><td>' . esc_html((string) $item->id) . '</td><td>' . esc_html((string) $item->area_tag) . '</td><td>' . esc_html((string) $item->bid) . '</td><td><strong>' . esc_html((string) $item->reason) . '</strong><br />' . esc_html((string) $item->detail) . '</td><td>' . esc_html($source !== '' ? $source : '—') . '</td><td>' . esc_html((string) $item->received_at) . '</td><td><details><summary>' . esc_html__('View message', 'cm-fido') . '</summary>';
+                echo '<tr><td>' . esc_html((string) $item->id) . '</td><td>' . esc_html((string) $item->area_tag) . '</td><td>' . esc_html((string) $item->bid) . '</td><td><strong>' . esc_html((string) $item->reason) . '</strong><br />' . esc_html((string) $item->detail) . '</td><td>' . esc_html($source !== '' ? $source : '—') . '</td><td>' . esc_html((string) $item->received_at) . '</td><td><details><summary>' . esc_html__('View message', 'anything-goes-bbs') . '</summary>';
                 echo '<dl>';
-                foreach (['from' => __('From', 'cm-fido'), 'to' => __('To / area', 'cm-fido'), 'subject' => __('Subject', 'cm-fido'), 'at' => __('Route', 'cm-fido')] as $key => $label) {
+                foreach (['from' => __('From', 'anything-goes-bbs'), 'to' => __('To / area', 'anything-goes-bbs'), 'subject' => __('Subject', 'anything-goes-bbs'), 'at' => __('Route', 'anything-goes-bbs')] as $key => $label) {
                     $value = trim((string) ($metadata[$key] ?? ''));
                     if ($value !== '') {
                         echo '<dt>' . esc_html($label) . '</dt><dd>' . nl2br(esc_html($value), false) . '</dd>';
@@ -625,9 +625,9 @@ final class CM_FIDO_Packet_Bulletins
                 }
                 echo '</dl>';
                 if ((string) $item->raw_headers !== '') {
-                    echo '<h4>' . esc_html__('Routing and control headers', 'cm-fido') . '</h4><pre>' . esc_html((string) $item->raw_headers) . '</pre>';
+                    echo '<h4>' . esc_html__('Routing and control headers', 'anything-goes-bbs') . '</h4><pre>' . esc_html((string) $item->raw_headers) . '</pre>';
                 }
-                echo '<details><summary>' . esc_html__('Complete received message', 'cm-fido') . '</summary><pre>' . esc_html((string) $item->raw_message) . '</pre></details>';
+                echo '<details><summary>' . esc_html__('Complete received message', 'anything-goes-bbs') . '</summary><pre>' . esc_html((string) $item->raw_message) . '</pre></details>';
                 echo '</details></td></tr>';
             }
             echo '</tbody></table>';
@@ -636,12 +636,12 @@ final class CM_FIDO_Packet_Bulletins
                 $base_url = add_query_arg('page', 'cm-fido-packet-quarantine', admin_url('admin.php'));
                 echo '<nav class="tablenav"><div class="tablenav-pages">';
                 if ($page > 1) {
-                    echo '<a class="button" href="' . esc_url(add_query_arg('paged', $page - 1, $base_url)) . '">' . esc_html__('Newer quarantined bulletins', 'cm-fido') . '</a> ';
+                    echo '<a class="button" href="' . esc_url(add_query_arg('paged', $page - 1, $base_url)) . '">' . esc_html__('Newer quarantined bulletins', 'anything-goes-bbs') . '</a> ';
                 }
                 /* translators: 1: current page. 2: total pages. */
-                echo '<span class="tablenav-pages-text">' . esc_html(sprintf(__('Page %1$d of %2$d', 'cm-fido'), $page, $pages)) . '</span> ';
+                echo '<span class="tablenav-pages-text">' . esc_html(sprintf(__('Page %1$d of %2$d', 'anything-goes-bbs'), $page, $pages)) . '</span> ';
                 if ($page < $pages) {
-                    echo '<a class="button" href="' . esc_url(add_query_arg('paged', $page + 1, $base_url)) . '">' . esc_html__('Older quarantined bulletins', 'cm-fido') . '</a>';
+                    echo '<a class="button" href="' . esc_url(add_query_arg('paged', $page + 1, $base_url)) . '">' . esc_html__('Older quarantined bulletins', 'anything-goes-bbs') . '</a>';
                 }
                 echo '</div></nav>';
             }
@@ -654,19 +654,19 @@ final class CM_FIDO_Packet_Bulletins
     private static function render_inbound_packet_section(): void
     {
         $directory = '/var/lib/cm-fido-packet/ax25-inbound';
-        echo '<hr /><h2>' . esc_html__('AX/IP inbound spool', 'cm-fido') . '</h2><p>' . esc_html__('This is the AX/IP worker spool for received AX.25 frames. Pending records remain available for receive recovery; debug-retained processed records may also appear. This page only reads records and never processes or removes them.', 'cm-fido') . '</p>';
+        echo '<hr /><h2>' . esc_html__('AX/IP inbound spool', 'anything-goes-bbs') . '</h2><p>' . esc_html__('This is the AX/IP worker spool for received AX.25 frames. Pending records remain available for receive recovery; debug-retained processed records may also appear. This page only reads records and never processes or removes them.', 'anything-goes-bbs') . '</p>';
         if (!is_dir($directory) || is_link($directory) || !is_readable($directory)) {
-            echo '<div class="notice notice-warning inline"><p>' . esc_html__('The default AX/IP inbound spool is unavailable to WordPress. Confirm the worker spool path and directory permissions.', 'cm-fido') . '</p></div>';
+            echo '<div class="notice notice-warning inline"><p>' . esc_html__('The default AX/IP inbound spool is unavailable to WordPress. Confirm the worker spool path and directory permissions.', 'anything-goes-bbs') . '</p></div>';
             return;
         }
         $resolved_directory = realpath($directory);
         if ($resolved_directory === false) {
-            echo '<div class="notice notice-warning inline"><p>' . esc_html__('The AX/IP inbound spool path could not be resolved safely.', 'cm-fido') . '</p></div>';
+            echo '<div class="notice notice-warning inline"><p>' . esc_html__('The AX/IP inbound spool path could not be resolved safely.', 'anything-goes-bbs') . '</p></div>';
             return;
         }
         $entries = @scandir($resolved_directory);
         if (!is_array($entries)) {
-            echo '<div class="notice notice-error inline"><p>' . esc_html__('WordPress cannot read the AX/IP inbound spool. Check directory permissions for the web server account.', 'cm-fido') . '</p></div>';
+            echo '<div class="notice notice-error inline"><p>' . esc_html__('WordPress cannot read the AX/IP inbound spool. Check directory permissions for the web server account.', 'anything-goes-bbs') . '</p></div>';
             return;
         }
 
@@ -683,19 +683,19 @@ final class CM_FIDO_Packet_Bulletins
             $is_link = is_link($path);
             $is_regular = !$is_link && (($stat['mode'] & 0170000) === 0100000);
             $record_id = '';
-            $state = __('Other entry', 'cm-fido');
+            $state = __('Other entry', 'anything-goes-bbs');
             if (preg_match('/^([0-9]{14}-[a-f0-9]{16})\.json$/D', $name, $matches)) {
                 $record_id = $matches[1];
-                $state = __('Pending in spool', 'cm-fido');
+                $state = __('Pending in spool', 'anything-goes-bbs');
             } elseif (preg_match('/^([0-9]{14}-[a-f0-9]{16})\.processed\.json$/D', $name, $matches)) {
                 $record_id = $matches[1];
-                $state = __('Processed debug record', 'cm-fido');
+                $state = __('Processed debug record', 'anything-goes-bbs');
             } elseif (substr($name, -4) === '.tmp') {
-                $state = __('Temporary spool file', 'cm-fido');
+                $state = __('Temporary spool file', 'anything-goes-bbs');
             } elseif ($is_link) {
-                $state = __('Symbolic link (not followed)', 'cm-fido');
+                $state = __('Symbolic link (not followed)', 'anything-goes-bbs');
             } elseif (($stat['mode'] & 0170000) === 0040000) {
-                $state = __('Directory (not opened)', 'cm-fido');
+                $state = __('Directory (not opened)', 'anything-goes-bbs');
             }
             $record = $is_regular && $record_id !== '' ? self::read_axip_spool_record($resolved_directory, $name) : null;
             $rows[] = [
@@ -719,18 +719,18 @@ final class CM_FIDO_Packet_Bulletins
         $page_rows = array_slice($rows, ($page - 1) * $per_page, $per_page);
         $base_url = add_query_arg('page', 'cm-fido-packet-quarantine', admin_url('admin.php'));
         /* translators: Number of bulletin entries. */
-        echo '<p><code>' . esc_html($resolved_directory) . '</code> · ' . esc_html(sprintf(_n('%s entry', '%s entries', $total, 'cm-fido'), number_format_i18n($total))) . '</p>';
+        echo '<p><code>' . esc_html($resolved_directory) . '</code> · ' . esc_html(sprintf(_n('%s entry', '%s entries', $total, 'anything-goes-bbs'), number_format_i18n($total))) . '</p>';
         if (!$page_rows) {
-            echo '<p>' . esc_html__('The AX/IP inbound spool is empty.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('The AX/IP inbound spool is empty.', 'anything-goes-bbs') . '</p>';
         } else {
-            echo '<table class="widefat striped"><thead><tr><th>' . esc_html__('Spool record', 'cm-fido') . '</th><th>' . esc_html__('Packet from', 'cm-fido') . '</th><th>' . esc_html__('Packet to', 'cm-fido') . '</th><th>' . esc_html__('AX.25 frame type', 'cm-fido') . '</th><th>' . esc_html__('Received (UTC)', 'cm-fido') . '</th><th>' . esc_html__('Peer / path', 'cm-fido') . '</th><th>' . esc_html__('UDP endpoint', 'cm-fido') . '</th><th>' . esc_html__('State / size', 'cm-fido') . '</th><th>' . esc_html__('Action', 'cm-fido') . '</th></tr></thead><tbody>';
+            echo '<table class="widefat striped"><thead><tr><th>' . esc_html__('Spool record', 'anything-goes-bbs') . '</th><th>' . esc_html__('Packet from', 'anything-goes-bbs') . '</th><th>' . esc_html__('Packet to', 'anything-goes-bbs') . '</th><th>' . esc_html__('AX.25 frame type', 'anything-goes-bbs') . '</th><th>' . esc_html__('Received (UTC)', 'anything-goes-bbs') . '</th><th>' . esc_html__('Peer / path', 'anything-goes-bbs') . '</th><th>' . esc_html__('UDP endpoint', 'anything-goes-bbs') . '</th><th>' . esc_html__('State / size', 'anything-goes-bbs') . '</th><th>' . esc_html__('Action', 'anything-goes-bbs') . '</th></tr></thead><tbody>';
             foreach ($page_rows as $row) {
                 $record = is_array($row['record']) ? $row['record'] : [];
                 $frame = isset($record['frame_base64']) && is_string($record['frame_base64']) ? base64_decode($record['frame_base64'], true) : false;
                 $decoded = is_string($frame) && strlen($frame) <= 4096 ? self::decode_ax25_frame($frame) : null;
                 $from = (string) ($record['source'] ?? '—');
                 $to = (string) ($record['destination'] ?? '—');
-                $type = is_array($decoded) ? (string) $decoded['type'] : (isset($record['frame_base64']) ? __('Undecodable frame', 'cm-fido') : (empty($row['record_id']) ? (string) $row['state'] : __('Invalid spool record', 'cm-fido')));
+                $type = is_array($decoded) ? (string) $decoded['type'] : (isset($record['frame_base64']) ? __('Undecodable frame', 'anything-goes-bbs') : (empty($row['record_id']) ? (string) $row['state'] : __('Invalid spool record', 'anything-goes-bbs')));
                 $received = is_string($record['received_at'] ?? null) ? (string) $record['received_at'] : '—';
                 $peer_path = trim((string) ($record['peer_callsign'] ?? ''));
                 $digipeaters = is_array($record['digipeaters'] ?? null) ? array_filter($record['digipeaters'], 'is_string') : [];
@@ -741,7 +741,7 @@ final class CM_FIDO_Packet_Bulletins
                 if (isset($record['remote_port']) && is_scalar($record['remote_port'])) {
                     $endpoint .= ':' . (string) $record['remote_port'];
                 }
-                $endpoint .= isset($record['listener_port']) && is_scalar($record['listener_port']) ? ' · ' . __('listener', 'cm-fido') . ' ' . (string) $record['listener_port'] : '';
+                $endpoint .= isset($record['listener_port']) && is_scalar($record['listener_port']) ? ' · ' . __('listener', 'anything-goes-bbs') . ' ' . (string) $record['listener_port'] : '';
                 $row_state = (string) $row['state'];
                 if (isset($record['processing_result']) && is_string($record['processing_result'])) {
                     $row_state .= ' · ' . $record['processing_result'];
@@ -753,7 +753,7 @@ final class CM_FIDO_Packet_Bulletins
                         'cm_fido_axip_page' => $page,
                         'decode_axip' => (string) $row['record_id'],
                     ], admin_url('admin.php'));
-                    echo '<a class="button" href="' . esc_url($decode_url) . '">' . esc_html__('Decode Packet', 'cm-fido') . '</a>';
+                    echo '<a class="button" href="' . esc_url($decode_url) . '">' . esc_html__('Decode Packet', 'anything-goes-bbs') . '</a>';
                 } else {
                     echo '—';
                 }
@@ -763,12 +763,12 @@ final class CM_FIDO_Packet_Bulletins
             if ($pages > 1) {
                 echo '<nav class="tablenav"><div class="tablenav-pages">';
                 if ($page > 1) {
-                    echo '<a class="button" href="' . esc_url(add_query_arg('cm_fido_axip_page', $page - 1, $base_url)) . '">' . esc_html__('Newer records', 'cm-fido') . '</a> ';
+                    echo '<a class="button" href="' . esc_url(add_query_arg('cm_fido_axip_page', $page - 1, $base_url)) . '">' . esc_html__('Newer records', 'anything-goes-bbs') . '</a> ';
                 }
                 /* translators: 1: current page. 2: total pages. */
-                echo '<span class="tablenav-pages-text">' . esc_html(sprintf(__('Page %1$d of %2$d', 'cm-fido'), $page, $pages)) . '</span> ';
+                echo '<span class="tablenav-pages-text">' . esc_html(sprintf(__('Page %1$d of %2$d', 'anything-goes-bbs'), $page, $pages)) . '</span> ';
                 if ($page < $pages) {
-                    echo '<a class="button" href="' . esc_url(add_query_arg('cm_fido_axip_page', $page + 1, $base_url)) . '">' . esc_html__('Older records', 'cm-fido') . '</a>';
+                    echo '<a class="button" href="' . esc_url(add_query_arg('cm_fido_axip_page', $page + 1, $base_url)) . '">' . esc_html__('Older records', 'anything-goes-bbs') . '</a>';
                 }
                 echo '</div></nav>';
             }
@@ -778,22 +778,22 @@ final class CM_FIDO_Packet_Bulletins
         if (isset($_GET['axip_cleanup_removed']) || isset($_GET['axip_cleanup_error'])) {
             // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query parameter only selects a read-only view.
             if (isset($_GET['axip_cleanup_error'])) {
-                echo '<div class="notice notice-error inline"><p>' . esc_html__('The spool cleanup could not run. Check the AX/IP spool directory and permissions.', 'cm-fido') . '</p></div>';
+                echo '<div class="notice notice-error inline"><p>' . esc_html__('The spool cleanup could not run. Check the AX/IP spool directory and permissions.', 'anything-goes-bbs') . '</p></div>';
             } else {
                 // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query parameter only selects a read-only view.
                 $removed = max(0, absint($_GET['axip_cleanup_removed']));
                 echo '<div class="notice notice-success inline"><p>' . esc_html(sprintf(
                     /* translators: Number of old spool files removed. */
-                    _n('Safe cleanup removed %s old spool file.', 'Safe cleanup removed %s old spool files.', $removed, 'cm-fido'),
+                    _n('Safe cleanup removed %s old spool file.', 'Safe cleanup removed %s old spool files.', $removed, 'anything-goes-bbs'),
                     number_format_i18n($removed)
-                )) . ' ' . esc_html__('Active or ambiguous packet transfers were retained.', 'cm-fido') . '</p></div>';
+                )) . ' ' . esc_html__('Active or ambiguous packet transfers were retained.', 'anything-goes-bbs') . '</p></div>';
             }
         }
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="cm-fido-axip-cleanup-form">';
         wp_nonce_field('cm_fido_cleanup_axip_spool');
         echo '<input type="hidden" name="action" value="cm_fido_cleanup_axip_spool" />';
-        echo '<p>' . esc_html__('Clean safe old records: temporary files older than one hour, processed debug records older than seven days, and confirmed L3RTT and XID frames immediately, and other recognized beacons or handled control frames older than 24 hours. Records tied to an active FBB session and uncertain frames are kept.', 'cm-fido') . '</p>';
-        submit_button(__('Clean safe old records', 'cm-fido'), 'secondary', 'submit', false);
+        echo '<p>' . esc_html__('Clean safe old records: temporary files older than one hour, processed debug records older than seven days, and confirmed L3RTT and XID frames immediately, and other recognized beacons or handled control frames older than 24 hours. Records tied to an active FBB session and uncertain frames are kept.', 'anything-goes-bbs') . '</p>';
+        submit_button(__('Clean safe old records', 'anything-goes-bbs'), 'secondary', 'submit', false);
         echo '</form>';
 
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query parameter only selects a read-only view.
@@ -810,7 +810,7 @@ final class CM_FIDO_Packet_Bulletins
     public static function cleanup_axip_spool_admin(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('You do not have permission to clean the AX/IP spool.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('You do not have permission to clean the AX/IP spool.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         check_admin_referer('cm_fido_cleanup_axip_spool');
         $result = self::cleanup_safe_axip_spool_records();
@@ -1064,9 +1064,9 @@ final class CM_FIDO_Packet_Bulletins
 
     private static function render_decoded_axip_record(string $directory, string $record_id): void
     {
-        echo '<h3>' . esc_html__('Decoded AX/IP packet', 'cm-fido') . '</h3>';
+        echo '<h3>' . esc_html__('Decoded AX/IP packet', 'anything-goes-bbs') . '</h3>';
         if (!preg_match('/^[0-9]{14}-[a-f0-9]{16}$/D', $record_id)) {
-            echo '<div class="notice notice-error inline"><p>' . esc_html__('That AX/IP spool record identifier is invalid.', 'cm-fido') . '</p></div>';
+            echo '<div class="notice notice-error inline"><p>' . esc_html__('That AX/IP spool record identifier is invalid.', 'anything-goes-bbs') . '</p></div>';
             return;
         }
         $record = self::read_axip_spool_record($directory, $record_id . '.json');
@@ -1074,7 +1074,7 @@ final class CM_FIDO_Packet_Bulletins
             $record = self::read_axip_spool_record($directory, $record_id . '.processed.json');
         }
         if ($record === null) {
-            echo '<div class="notice notice-warning inline"><p>' . esc_html__('That AX/IP spool record is no longer available or is not a valid record.', 'cm-fido') . '</p></div>';
+            echo '<div class="notice notice-warning inline"><p>' . esc_html__('That AX/IP spool record is no longer available or is not a valid record.', 'anything-goes-bbs') . '</p></div>';
             return;
         }
         $frame = base64_decode((string) $record['frame_base64'], true);
@@ -1084,42 +1084,42 @@ final class CM_FIDO_Packet_Bulletins
             // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query parameter only selects a read-only view.
             'cm_fido_axip_page' => max(1, absint($_GET['cm_fido_axip_page'] ?? 1)),
         ], admin_url('admin.php'));
-        echo '<p><a class="button" href="' . esc_url($back_url) . '">← ' . esc_html__('Back to AX/IP inbound spool', 'cm-fido') . '</a></p>';
+        echo '<p><a class="button" href="' . esc_url($back_url) . '">← ' . esc_html__('Back to AX/IP inbound spool', 'anything-goes-bbs') . '</a></p>';
         echo '<dl class="cm-fido-axip-record-summary">';
         foreach ([
-            __('Received (UTC)', 'cm-fido') => (string) ($record['received_at'] ?? '—'),
-            __('Packet from', 'cm-fido') => (string) ($record['source'] ?? '—'),
-            __('Packet to', 'cm-fido') => (string) ($record['destination'] ?? '—'),
-            __('Digipeaters', 'cm-fido') => implode(' → ', array_filter(is_array($record['digipeaters'] ?? null) ? $record['digipeaters'] : [], 'is_string')),
-            __('MAP peer', 'cm-fido') => (string) ($record['peer_callsign'] ?? '—'),
-            __('UDP endpoint', 'cm-fido') => trim((string) ($record['remote_address'] ?? '')) . (isset($record['remote_port']) ? ':' . (string) $record['remote_port'] : ''),
-            __('Listener port', 'cm-fido') => (string) ($record['listener_port'] ?? '—'),
-            __('Frame type', 'cm-fido') => is_array($decoded) ? (string) $decoded['type'] : __('Unable to decode AX.25 frame', 'cm-fido'),
-            __('Frame length', 'cm-fido') => is_string($frame) ? number_format_i18n(strlen($frame)) . ' ' . __('bytes (without FCS)', 'cm-fido') : '—',
-            __('Processing result', 'cm-fido') => (string) ($record['processing_result'] ?? __('Still pending or not yet handled', 'cm-fido')),
-            __('Processed at', 'cm-fido') => (string) ($record['processed_at'] ?? '—'),
+            __('Received (UTC)', 'anything-goes-bbs') => (string) ($record['received_at'] ?? '—'),
+            __('Packet from', 'anything-goes-bbs') => (string) ($record['source'] ?? '—'),
+            __('Packet to', 'anything-goes-bbs') => (string) ($record['destination'] ?? '—'),
+            __('Digipeaters', 'anything-goes-bbs') => implode(' → ', array_filter(is_array($record['digipeaters'] ?? null) ? $record['digipeaters'] : [], 'is_string')),
+            __('MAP peer', 'anything-goes-bbs') => (string) ($record['peer_callsign'] ?? '—'),
+            __('UDP endpoint', 'anything-goes-bbs') => trim((string) ($record['remote_address'] ?? '')) . (isset($record['remote_port']) ? ':' . (string) $record['remote_port'] : ''),
+            __('Listener port', 'anything-goes-bbs') => (string) ($record['listener_port'] ?? '—'),
+            __('Frame type', 'anything-goes-bbs') => is_array($decoded) ? (string) $decoded['type'] : __('Unable to decode AX.25 frame', 'anything-goes-bbs'),
+            __('Frame length', 'anything-goes-bbs') => is_string($frame) ? number_format_i18n(strlen($frame)) . ' ' . __('bytes (without FCS)', 'anything-goes-bbs') : '—',
+            __('Processing result', 'anything-goes-bbs') => (string) ($record['processing_result'] ?? __('Still pending or not yet handled', 'anything-goes-bbs')),
+            __('Processed at', 'anything-goes-bbs') => (string) ($record['processed_at'] ?? '—'),
         ] as $label => $value) {
             echo '<dt>' . esc_html($label) . '</dt><dd>' . esc_html($value !== '' ? $value : '—') . '</dd>';
         }
         if (!is_array($decoded)) {
-            echo '</dl><div class="notice notice-warning inline"><p>' . esc_html__('The saved frame bytes could not be decoded as a bounded AX.25 frame.', 'cm-fido') . '</p></div>';
+            echo '</dl><div class="notice notice-warning inline"><p>' . esc_html__('The saved frame bytes could not be decoded as a bounded AX.25 frame.', 'anything-goes-bbs') . '</p></div>';
             return;
         }
-        echo '<dt>' . esc_html__('AX.25 address fields', 'cm-fido') . '</dt><dd>' . esc_html(implode(' → ', $decoded['addresses'])) . '</dd>';
-        echo '<dt>' . esc_html__('Control byte', 'cm-fido') . '</dt><dd>' . esc_html(sprintf('0x%02X', (int) $decoded['control'])) . '</dd>';
+        echo '<dt>' . esc_html__('AX.25 address fields', 'anything-goes-bbs') . '</dt><dd>' . esc_html(implode(' → ', $decoded['addresses'])) . '</dd>';
+        echo '<dt>' . esc_html__('Control byte', 'anything-goes-bbs') . '</dt><dd>' . esc_html(sprintf('0x%02X', (int) $decoded['control'])) . '</dd>';
         if ($decoded['pid'] !== null) {
-            echo '<dt>' . esc_html__('PID', 'cm-fido') . '</dt><dd>' . esc_html(sprintf('0x%02X', (int) $decoded['pid'])) . '</dd>';
+            echo '<dt>' . esc_html__('PID', 'anything-goes-bbs') . '</dt><dd>' . esc_html(sprintf('0x%02X', (int) $decoded['pid'])) . '</dd>';
         }
-        echo '</dl><h4>' . esc_html__('Information payload', 'cm-fido') . '</h4>';
+        echo '</dl><h4>' . esc_html__('Information payload', 'anything-goes-bbs') . '</h4>';
         if ($decoded['pid'] === null) {
-            echo '<p>' . esc_html__('This frame does not contain an information payload.', 'cm-fido') . '</p>';
+            echo '<p>' . esc_html__('This frame does not contain an information payload.', 'anything-goes-bbs') . '</p>';
         } else {
             $payload = (string) $decoded['payload'];
             $readable = str_replace(["\x01", "\x00"], ['^A', ''], $payload);
             $readable = preg_replace('/[\x02-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $readable) ?? $readable;
-            echo '<pre>' . esc_html($readable) . '</pre><details><summary>' . esc_html__('Payload hex', 'cm-fido') . '</summary><pre>' . esc_html(chunk_split(bin2hex($payload), 2, ' ')) . '</pre></details>';
+            echo '<pre>' . esc_html($readable) . '</pre><details><summary>' . esc_html__('Payload hex', 'anything-goes-bbs') . '</summary><pre>' . esc_html(chunk_split(bin2hex($payload), 2, ' ')) . '</pre></details>';
         }
-        echo '<p>' . esc_html__('Decode view only: the spool record was not processed, changed, or removed.', 'cm-fido') . '</p>';
+        echo '<p>' . esc_html__('Decode view only: the spool record was not processed, changed, or removed.', 'anything-goes-bbs') . '</p>';
     }
 
     public static function register_routes(): void
@@ -1161,7 +1161,7 @@ final class CM_FIDO_Packet_Bulletins
             status_header(404);
             nocache_headers();
             CM_FIDO_Page_Layout::header();
-            echo '<main class="cm-fido-packet-home"><div class="cm-fido-packet-content"><section class="cm-fido-packet-pages"><h1>' . esc_html__('Packet station unavailable', 'cm-fido') . '</h1><p>' . esc_html__('Amateur Radio Packet Mail is currently disabled.', 'cm-fido') . '</p></section></div></main>';
+            echo '<main class="cm-fido-packet-home"><div class="cm-fido-packet-content"><section class="cm-fido-packet-pages"><h1>' . esc_html__('Packet station unavailable', 'anything-goes-bbs') . '</h1><p>' . esc_html__('Amateur Radio Packet Mail is currently disabled.', 'anything-goes-bbs') . '</p></section></div></main>';
             CM_FIDO_Page_Layout::footer();
             exit;
         }
@@ -1324,12 +1324,12 @@ final class CM_FIDO_Packet_Bulletins
     private static function bulletin_date_label(string $source): string
     {
         if ($source === 'message') {
-            return __('Posted', 'cm-fido');
+            return __('Posted', 'anything-goes-bbs');
         }
         if ($source === 'routing') {
-            return __('Earliest routing date', 'cm-fido');
+            return __('Earliest routing date', 'anything-goes-bbs');
         }
-        return __('Received', 'cm-fido');
+        return __('Received', 'anything-goes-bbs');
     }
 
     private static function format_received(string $received_at): string
@@ -1342,8 +1342,8 @@ final class CM_FIDO_Packet_Bulletins
 
     private static function render_not_found(): void
     {
-        echo '<a class="cm-fido-mail-back" href="' . esc_url(self::areas_url()) . '">← ' . esc_html__('All bulletin areas', 'cm-fido') . '</a>';
-        echo '<div class="cm-fido-mail-empty">' . esc_html__('That bulletin area or message is not available.', 'cm-fido') . '</div>';
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(self::areas_url()) . '">← ' . esc_html__('All bulletin areas', 'anything-goes-bbs') . '</a>';
+        echo '<div class="cm-fido-mail-empty">' . esc_html__('That bulletin area or message is not available.', 'anything-goes-bbs') . '</div>';
     }
 
     private static function render_areas(): void
@@ -1357,12 +1357,12 @@ final class CM_FIDO_Packet_Bulletins
              LEFT JOIN %i r ON r.bulletin_id=b.id AND r.user_id=%d
              WHERE a.enabled=1 GROUP BY a.id,a.area_tag,a.display_name ORDER BY a.area_tag ASC',
             self::areas_table(), self::bulletins_table(), self::bulletin_reads_table(), get_current_user_id()));
-        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Packet station', 'cm-fido') . '</a><h1>' . esc_html__('Bulletin areas', 'cm-fido') . '</h1><p>' . esc_html__('Browse public bulletins received over the packet network.', 'cm-fido') . '</p></header>';
+        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Packet station', 'anything-goes-bbs') . '</a><h1>' . esc_html__('Bulletin areas', 'anything-goes-bbs') . '</h1><p>' . esc_html__('Browse public bulletins received over the packet network.', 'anything-goes-bbs') . '</p></header>';
         if ($areas && self::current_user_can_compose_bulletins()) {
-            echo '<p><a class="cm-fido-mail-button" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/bulletins/compose/')) . '">' . esc_html__('Compose a bulletin', 'cm-fido') . '</a></p>';
+            echo '<p><a class="cm-fido-mail-button" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/bulletins/compose/')) . '">' . esc_html__('Compose a bulletin', 'anything-goes-bbs') . '</a></p>';
         }
         if (!$areas) {
-            echo '<div class="cm-fido-mail-empty">' . esc_html__('No bulletin areas are available yet.', 'cm-fido') . '</div>';
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('No bulletin areas are available yet.', 'anything-goes-bbs') . '</div>';
             return;
         }
         $preferences = CM_FIDO_QWK_Web::open_area_preferences('packet');
@@ -1406,17 +1406,17 @@ final class CM_FIDO_Packet_Bulletins
              ORDER BY COALESCE(b.message_date_utc,b.received_at) DESC,b.message_number DESC LIMIT %d OFFSET %d',
             self::bulletins_table(), self::bulletin_reads_table(), get_current_user_id(), (int) $area->id, (int) $unread_only, self::PAGE_SIZE, ($page - 1) * self::PAGE_SIZE));
         $tag = (string) $area->area_tag;
-        echo '<a class="cm-fido-mail-back" href="' . esc_url(self::areas_url()) . '">← ' . esc_html__('All bulletin areas', 'cm-fido') . '</a>';
-        echo '<header class="cm-fido-mail-heading"><div class="cm-fido-mail-title-row"><div><span class="cm-fido-field-label">' . esc_html($tag) . '</span><h1>' . esc_html($area->display_name !== '' ? (string) $area->display_name : $tag) . '</h1></div></div><p>' . esc_html__('Public packet bulletins, newest message date first.', 'cm-fido') . '</p></header>';
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(self::areas_url()) . '">← ' . esc_html__('All bulletin areas', 'anything-goes-bbs') . '</a>';
+        echo '<header class="cm-fido-mail-heading"><div class="cm-fido-mail-title-row"><div><span class="cm-fido-field-label">' . esc_html($tag) . '</span><h1>' . esc_html($area->display_name !== '' ? (string) $area->display_name : $tag) . '</h1></div></div><p>' . esc_html__('Public packet bulletins, newest message date first.', 'anything-goes-bbs') . '</p></header>';
         if (self::current_user_can_compose_bulletins()) {
             $compose_url = add_query_arg('area', $tag, CM_FIDO_BBS_URL::url('packet/bulletins/compose/'));
-            echo '<p><a class="cm-fido-mail-button" href="' . esc_url($compose_url) . '">' . esc_html__('Compose a bulletin in this area', 'cm-fido') . '</a></p>';
+            echo '<p><a class="cm-fido-mail-button" href="' . esc_url($compose_url) . '">' . esc_html__('Compose a bulletin in this area', 'anything-goes-bbs') . '</a></p>';
         }
         CM_FIDO_Page_Layout::message_filter(self::area_url($tag), $unread_only);
         CM_FIDO_Page_Layout::mark_all_read_form(self::MARK_ALL_READ, (int) $area->id,
-            __('Mark all bulletins in this area as read?', 'cm-fido'));
+            __('Mark all bulletins in this area as read?', 'anything-goes-bbs'));
         if (!$rows) {
-            echo '<div class="cm-fido-mail-empty">' . esc_html($unread_only ? __('No unread bulletins on this page.', 'cm-fido') : __('There are no bulletins on this page.', 'cm-fido')) . '</div>';
+            echo '<div class="cm-fido-mail-empty">' . esc_html($unread_only ? __('No unread bulletins on this page.', 'anything-goes-bbs') : __('There are no bulletins on this page.', 'anything-goes-bbs')) . '</div>';
         }
         if ($rows) {
             echo '<ul class="cm-fido-message-list">';
@@ -1426,17 +1426,17 @@ final class CM_FIDO_Packet_Bulletins
                 $date = self::format_received($dateUtc);
                 $dateLabel = self::bulletin_date_label((string) ($row->message_date_source ?? ''));
                 /* translators: Bulletin message number. */
-                echo '<li class="cm-fido-message-row cm-fido-echo-list-row cm-fido-echo-single-row' . (!empty($row->is_unread) ? ' cm-fido-echo-unread' : '') . '"><span class="cm-fido-echo-message-number">' . esc_html(sprintf(__('Msg #%s', 'cm-fido'), number_format_i18n($number))) . '</span><a class="cm-fido-message-subject" href="' . esc_url(self::message_url($tag, $number)) . '"><span class="cm-fido-echo-subject-text">' . esc_html(self::display_bulletin_subject((string) $row->subject)) . '</span></a><time class="cm-fido-message-date" datetime="' . esc_attr(gmdate('c', strtotime($dateUtc . ' UTC'))) . '" title="' . esc_attr($dateLabel) . '">' . esc_html($date) . '</time><span class="cm-fido-echo-sender" title="' . esc_attr((string) $row->from_field) . '">' . esc_html((string) $row->from_field) . '</span></li>';
+                echo '<li class="cm-fido-message-row cm-fido-echo-list-row cm-fido-echo-single-row' . (!empty($row->is_unread) ? ' cm-fido-echo-unread' : '') . '"><span class="cm-fido-echo-message-number">' . esc_html(sprintf(__('Msg #%s', 'anything-goes-bbs'), number_format_i18n($number))) . '</span><a class="cm-fido-message-subject" href="' . esc_url(self::message_url($tag, $number)) . '"><span class="cm-fido-echo-subject-text">' . esc_html(self::display_bulletin_subject((string) $row->subject)) . '</span></a><time class="cm-fido-message-date" datetime="' . esc_attr(gmdate('c', strtotime($dateUtc . ' UTC'))) . '" title="' . esc_attr($dateLabel) . '">' . esc_html($date) . '</time><span class="cm-fido-echo-sender" title="' . esc_attr((string) $row->from_field) . '">' . esc_html((string) $row->from_field) . '</span></li>';
             }
             echo '</ul>';
         }
         if ($page > 1 || count($rows) === self::PAGE_SIZE) {
-            echo '<nav class="cm-fido-mail-pagination" aria-label="' . esc_attr__('Bulletin pages', 'cm-fido') . '">';
+            echo '<nav class="cm-fido-mail-pagination" aria-label="' . esc_attr__('Bulletin pages', 'anything-goes-bbs') . '">';
             if ($page > 1) {
-                echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('cm_fido_bulletin_page', $page - 1, self::area_url($tag))) . '">' . esc_html__('Newer messages', 'cm-fido') . '</a>';
+                echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('cm_fido_bulletin_page', $page - 1, self::area_url($tag))) . '">' . esc_html__('Newer messages', 'anything-goes-bbs') . '</a>';
             }
             if (count($rows) === self::PAGE_SIZE) {
-                echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('cm_fido_bulletin_page', $page + 1, self::area_url($tag))) . '">' . esc_html__('Older messages', 'cm-fido') . '</a>';
+                echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('cm_fido_bulletin_page', $page + 1, self::area_url($tag))) . '">' . esc_html__('Older messages', 'anything-goes-bbs') . '</a>';
             }
             echo '</nav>';
         }
@@ -1450,7 +1450,7 @@ final class CM_FIDO_Packet_Bulletins
         }
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Check the server request method by exact comparison.
         if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
-            wp_die(esc_html__('Use the Mark All Read button in the bulletin area.', 'cm-fido'), '', ['response' => 405]);
+            wp_die(esc_html__('Use the Mark All Read button in the bulletin area.', 'anything-goes-bbs'), '', ['response' => 405]);
         }
         $area_id = absint($_POST['area_id'] ?? 0);
         check_admin_referer(self::MARK_ALL_READ . '_' . $area_id);
@@ -1462,11 +1462,11 @@ final class CM_FIDO_Packet_Bulletins
             "SELECT area_tag FROM %i WHERE id=%d AND enabled=1",
             $areas, $area_id));
         if ($tag === null) {
-            wp_die(esc_html__('That bulletin area is not available.', 'cm-fido'), '', ['response' => 404]);
+            wp_die(esc_html__('That bulletin area is not available.', 'anything-goes-bbs'), '', ['response' => 404]);
         }
 
         if (!self::mark_area_read_through(get_current_user_id(), $area_id, PHP_INT_MAX)) {
-            wp_die(esc_html__('The read status could not be saved. Please try again.', 'cm-fido'), '', ['response' => 500]);
+            wp_die(esc_html__('The read status could not be saved. Please try again.', 'anything-goes-bbs'), '', ['response' => 500]);
         }
         wp_safe_redirect(self::area_url((string) $tag), 303);
         exit;
@@ -1507,16 +1507,16 @@ final class CM_FIDO_Packet_Bulletins
     private static function display_bulletin_subject(string $subject): string
     {
         return $subject === '' || preg_match('/^R:\d{6}\/\d{4}/i', $subject)
-            ? __('(no subject)', 'cm-fido')
+            ? __('(no subject)', 'anything-goes-bbs')
             : $subject;
     }
 
     private static function render_message($area, $message): void
     {
         $tag = (string) $area->area_tag;
-        echo '<a class="cm-fido-mail-back" href="' . esc_url(self::area_url($tag)) . '">← ' . esc_html__('Back to bulletin area', 'cm-fido') . '</a>';
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(self::area_url($tag)) . '">← ' . esc_html__('Back to bulletin area', 'anything-goes-bbs') . '</a>';
         if (!$message) {
-            echo '<div class="cm-fido-mail-empty">' . esc_html__('That bulletin message is not available.', 'cm-fido') . '</div>';
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('That bulletin message is not available.', 'anything-goes-bbs') . '</div>';
             return;
         }
         $previous = self::adjacent_message_url($tag, (int) $area->id, $message, true);
@@ -1525,22 +1525,22 @@ final class CM_FIDO_Packet_Bulletins
         $subject = self::display_bulletin_subject((string) $message->subject);
         $reply_urls = self::reply_urls($tag, $message);
         /* translators: Bulletin sender callsign. */
-        echo '<article class="cm-fido-message-view"><header><p class="cm-fido-field-label">' . esc_html($tag . ' · #' . (int) $message->message_number) . '</p><h1>' . esc_html($subject) . '</h1><p>' . esc_html(sprintf(__('From %s', 'cm-fido'), (string) $message->from_field)) . '</p></header>';
+        echo '<article class="cm-fido-message-view"><header><p class="cm-fido-field-label">' . esc_html($tag . ' · #' . (int) $message->message_number) . '</p><h1>' . esc_html($subject) . '</h1><p>' . esc_html(sprintf(__('From %s', 'anything-goes-bbs'), (string) $message->from_field)) . '</p></header>';
         self::render_reply_actions($reply_urls);
-        echo '<dl class="cm-fido-message-meta"><div><dt>' . esc_html__('Received', 'cm-fido') . '</dt><dd>' . esc_html(self::format_received((string) $message->received_at)) . '</dd></div><div><dt>' . esc_html__('Area', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->to_area) . '</dd></div><div><dt>' . esc_html__('BID', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->bid_key) . '</dd></div>';
+        echo '<dl class="cm-fido-message-meta"><div><dt>' . esc_html__('Received', 'anything-goes-bbs') . '</dt><dd>' . esc_html(self::format_received((string) $message->received_at)) . '</dd></div><div><dt>' . esc_html__('Area', 'anything-goes-bbs') . '</dt><dd>' . esc_html((string) $message->to_area) . '</dd></div><div><dt>' . esc_html__('BID', 'anything-goes-bbs') . '</dt><dd>' . esc_html((string) $message->bid_key) . '</dd></div>';
         if (!empty($message->message_date_utc) && in_array($message->message_date_source, ['message', 'routing'], true)) {
             echo '<div><dt>' . esc_html(self::bulletin_date_label($message->message_date_source))
                 . '</dt><dd>' . esc_html(self::format_received($message->message_date_utc)) . '</dd></div>';
         }
         if ((string) $message->source_map_peer !== '') {
-            echo '<div><dt>' . esc_html__('Source peer', 'cm-fido') . '</dt><dd>' . esc_html((string) $message->source_map_peer) . '</dd></div>';
+            echo '<div><dt>' . esc_html__('Source peer', 'anything-goes-bbs') . '</dt><dd>' . esc_html((string) $message->source_map_peer) . '</dd></div>';
         }
         if ((string) $message->at_route !== '') {
-            echo '<div><dt>' . esc_html__('Route', 'cm-fido') . '</dt><dd>' . nl2br(esc_html((string) $message->at_route), false) . '</dd></div>';
+            echo '<div><dt>' . esc_html__('Route', 'anything-goes-bbs') . '</dt><dd>' . nl2br(esc_html((string) $message->at_route), false) . '</dd></div>';
         }
         echo '</dl><div class="cm-fido-message-body">' . esc_html((string) $message->body) . '</div>';
         if ((string) $message->raw_headers !== '') {
-            echo '<details class="cm-fido-bulletin-headers"><summary>' . esc_html__('Message routing and control lines', 'cm-fido') . '</summary><pre>' . esc_html((string) $message->raw_headers) . '</pre></details>';
+            echo '<details class="cm-fido-bulletin-headers"><summary>' . esc_html__('Message routing and control lines', 'anything-goes-bbs') . '</summary><pre>' . esc_html((string) $message->raw_headers) . '</pre></details>';
         }
         self::render_reply_actions($reply_urls);
         echo '</article>';
@@ -1552,11 +1552,11 @@ final class CM_FIDO_Packet_Bulletins
         $arguments = ['bulletin_area' => $tag, 'bulletin_number' => (int) $message->message_number];
         $urls = [];
         if (self::current_user_can_compose_bulletins()) {
-            $urls[__('Reply', 'cm-fido')] = add_query_arg($arguments, CM_FIDO_BBS_URL::url('packet/bulletins/compose/'));
+            $urls[__('Reply', 'anything-goes-bbs')] = add_query_arg($arguments, CM_FIDO_BBS_URL::url('packet/bulletins/compose/'));
         }
         $sender = CM_FIDO_Packet_Users::approved_sender_for_user(get_current_user_id());
         if ($sender && !empty($sender['profile']->permit_email) && self::reply_callsign((string) $message->from_field) !== '') {
-            $urls[__('Reply to Sender', 'cm-fido')] = add_query_arg($arguments, CM_FIDO_BBS_URL::url('packet/personal/compose/'));
+            $urls[__('Reply to Sender', 'anything-goes-bbs')] = add_query_arg($arguments, CM_FIDO_BBS_URL::url('packet/personal/compose/'));
         }
         return $urls;
     }
@@ -1594,7 +1594,7 @@ final class CM_FIDO_Packet_Bulletins
     public static function quote_bulletin(string $from, string $body): string
     {
         /* translators: Original bulletin sender. */
-        $attribution = sprintf(__('%s wrote:', 'cm-fido'), $from);
+        $attribution = sprintf(__('%s wrote:', 'anything-goes-bbs'), $from);
         return CM_FIDO_Messages::quote_body($body, "\n\n" . $attribution . "\n");
     }
 
@@ -1682,17 +1682,17 @@ final class CM_FIDO_Packet_Bulletins
         $selected_area = strtoupper(trim(sanitize_text_field(wp_unslash($_GET['area'] ?? ''))));
 
         echo '<main class="cm-fido-netmail cm-fido-echomail cm-fido-packet-bulletins">';
-        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(self::areas_url()) . '">← ' . esc_html__('Back to bulletin areas', 'cm-fido') . '</a><h1>' . esc_html__('Compose a bulletin', 'cm-fido') . '</h1><p>' . esc_html__('Post to an existing public packet area.', 'cm-fido') . '</p></header>';
+        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(self::areas_url()) . '">← ' . esc_html__('Back to bulletin areas', 'anything-goes-bbs') . '</a><h1>' . esc_html__('Compose a bulletin', 'anything-goes-bbs') . '</h1><p>' . esc_html__('Post to an existing public packet area.', 'anything-goes-bbs') . '</p></header>';
         if (is_array($notice) && isset($notice['message'])) {
             echo '<p class="' . esc_attr(($notice['type'] ?? '') === 'success' ? 'cm-fido-compose-success' : 'cm-fido-compose-error') . '" role="status">' . esc_html((string) $notice['message']) . '</p>';
         }
         if (!self::current_user_can_compose_bulletins()) {
-            echo '<div class="cm-fido-compose-context">' . esc_html__('Bulletin posting requires an approved packet profile with Allow Sending Bulls enabled by an administrator. The system is also unavailable for local posting when Refuse Bulls is enabled.', 'cm-fido') . '</div>';
-            echo '<p><a class="cm-fido-mail-button" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/profile/')) . '">' . esc_html__('View packet profile', 'cm-fido') . '</a></p></main>';
+            echo '<div class="cm-fido-compose-context">' . esc_html__('Bulletin posting requires an approved packet profile with Allow Sending Bulls enabled by an administrator. The system is also unavailable for local posting when Refuse Bulls is enabled.', 'anything-goes-bbs') . '</div>';
+            echo '<p><a class="cm-fido-mail-button" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/profile/')) . '">' . esc_html__('View packet profile', 'anything-goes-bbs') . '</a></p></main>';
             return;
         }
         if (!$areas) {
-            echo '<div class="cm-fido-mail-empty">' . esc_html__('No enabled bulletin areas are available. Local posts cannot create areas; choose an area after one is established by an incoming bulletin or an administrator.', 'cm-fido') . '</div></main>';
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('No enabled bulletin areas are available. Local posts cannot create areas; choose an area after one is established by an incoming bulletin or an administrator.', 'anything-goes-bbs') . '</div></main>';
             return;
         }
 
@@ -1708,27 +1708,27 @@ final class CM_FIDO_Packet_Bulletins
             $route = (string) $original->at_route;
             $body = self::quote_bulletin((string) $original->from_field, (string) $original->body);
             echo '<p><a class="cm-fido-mail-back" href="' . esc_url(self::message_url($reply_area, $reply_number)) . '">← '
-                . esc_html__('Back to original bulletin', 'cm-fido') . '</a> '
-                . esc_html__('This reply will be posted as a public bulletin.', 'cm-fido') . '</p>';
+                . esc_html__('Back to original bulletin', 'anything-goes-bbs') . '</a> '
+                . esc_html__('This reply will be posted as a public bulletin.', 'anything-goes-bbs') . '</p>';
         } elseif ($reply_area !== '' || $reply_number !== 0) {
-            echo '<p role="status">' . esc_html__('The original bulletin is unavailable.', 'cm-fido') . '</p>';
+            echo '<p role="status">' . esc_html__('The original bulletin is unavailable.', 'anything-goes-bbs') . '</p>';
         }
 
-        echo '<div class="cm-fido-compose-context">' . esc_html__('Your bulletin will appear locally in the selected area. It will remain queued for packet forwarding until forwarding is configured and enabled.', 'cm-fido') . '</div>';
+        echo '<div class="cm-fido-compose-context">' . esc_html__('Your bulletin will appear locally in the selected area. It will remain queued for packet forwarding until forwarding is configured and enabled.', 'anything-goes-bbs') . '</div>';
         echo '<form class="cm-fido-compose-form" action="' . esc_url(admin_url('admin-post.php')) . '" method="post">';
         echo '<input type="hidden" name="action" value="cm_fido_packet_bulletin_send" />';
         wp_nonce_field('cm_fido_packet_bulletin_send');
-        echo '<label>' . esc_html__('Bulletin area', 'cm-fido') . '<select name="area_tag" required><option value="">' . esc_html__('Select an existing area', 'cm-fido') . '</option>';
+        echo '<label>' . esc_html__('Bulletin area', 'anything-goes-bbs') . '<select name="area_tag" required><option value="">' . esc_html__('Select an existing area', 'anything-goes-bbs') . '</option>';
         foreach ($areas as $area) {
             $tag = (string) $area->area_tag;
             $label = (string) $area->display_name !== '' ? (string) $area->display_name . ' (' . $tag . ')' : $tag;
             echo '<option value="' . esc_attr($tag) . '"' . selected($selected_area, $tag, false) . '>' . esc_html($label) . '</option>';
         }
         echo '</select></label>';
-        echo '<label>' . esc_html__('Subject', 'cm-fido') . '<input type="text" name="subject" value="' . esc_attr($subject) . '" maxlength="255" required /></label>';
-        echo '<label>' . esc_html__('Home BBS / @ route (optional)', 'cm-fido') . '<input type="text" name="at_route" value="' . esc_attr($route) . '" maxlength="128" autocomplete="off" /><small>' . esc_html__('A specific route can be recorded when known. Area forwarding rules will be applied when partner forwarding is configured.', 'cm-fido') . '</small></label>';
-        echo '<label>' . esc_html__('Message', 'cm-fido') . '<textarea name="body" rows="14" required>' . esc_textarea($body) . '</textarea></label>';
-        echo '<div class="cm-fido-compose-actions"><button class="cm-fido-mail-button cm-fido-mail-primary" type="submit">' . esc_html__('Post bulletin', 'cm-fido') . '</button></div>';
+        echo '<label>' . esc_html__('Subject', 'anything-goes-bbs') . '<input type="text" name="subject" value="' . esc_attr($subject) . '" maxlength="255" required /></label>';
+        echo '<label>' . esc_html__('Home BBS / @ route (optional)', 'anything-goes-bbs') . '<input type="text" name="at_route" value="' . esc_attr($route) . '" maxlength="128" autocomplete="off" /><small>' . esc_html__('A specific route can be recorded when known. Area forwarding rules will be applied when partner forwarding is configured.', 'anything-goes-bbs') . '</small></label>';
+        echo '<label>' . esc_html__('Message', 'anything-goes-bbs') . '<textarea name="body" rows="14" required>' . esc_textarea($body) . '</textarea></label>';
+        echo '<div class="cm-fido-compose-actions"><button class="cm-fido-mail-button cm-fido-mail-primary" type="submit">' . esc_html__('Post bulletin', 'anything-goes-bbs') . '</button></div>';
         echo '</form></main>';
     }
 
@@ -1758,11 +1758,11 @@ final class CM_FIDO_Packet_Bulletins
     public static function submit_bulletin(int $user_id, string $area_tag, string $route, string $subject, string $body, int $expected_area_id = 0)
     {
         if (!self::user_can_compose_bulletins($user_id)) {
-            return new WP_Error('packet_bulletin_forbidden', __('An approved packet profile with Allow Sending Bulls is required to post.', 'cm-fido'));
+            return new WP_Error('packet_bulletin_forbidden', __('An approved packet profile with Allow Sending Bulls is required to post.', 'anything-goes-bbs'));
         }
         $settings = get_option(CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Settings::defaults());
         if (!is_array($settings) || empty($settings['enable_packet_mail'])) {
-            return new WP_Error('packet_mail_disabled', __('Packet mail is currently disabled.', 'cm-fido'));
+            return new WP_Error('packet_mail_disabled', __('Packet mail is currently disabled.', 'anything-goes-bbs'));
         }
 
         $area_tag = strtoupper(trim(sanitize_text_field($area_tag)));
@@ -1771,12 +1771,12 @@ final class CM_FIDO_Packet_Bulletins
         $route = ltrim($route, '@');
         $subject = sanitize_text_field($subject);
         if (!$area || ($expected_area_id && (int) $area->id !== $expected_area_id) || strlen($route) > 128 || preg_match('/[\\r\\n\\x00]/', $route) || $subject === '' || strlen($subject) > 255 || $body === '' || trim($body) === '' || strpos($body, "\0") !== false) {
-            return new WP_Error('packet_bulletin_content', __('Select an existing enabled area, enter a subject and message, and check the optional route.', 'cm-fido'));
+            return new WP_Error('packet_bulletin_content', __('Select an existing enabled area, enter a subject and message, and check the optional route.', 'anything-goes-bbs'));
         }
 
         $sender = CM_FIDO_Packet_Users::approved_sender_for_user($user_id);
         if (!$sender) {
-            return new WP_Error('packet_sender_not_approved', __('An approved packet callsign is required to post.', 'cm-fido'));
+            return new WP_Error('packet_sender_not_approved', __('An approved packet callsign is required to post.', 'anything-goes-bbs'));
         }
         $bid = self::generate_bulletin_bid();
         if (is_wp_error($bid)) {
@@ -1817,7 +1817,7 @@ final class CM_FIDO_Packet_Bulletins
             'SELECT message_number FROM %i WHERE bid_key=%s LIMIT 1',
             self::bulletins_table(), $bid));
         /* translators: 1: bulletin area tag. 2: bulletin message number. */
-        return sprintf(__('Bulletin %1$s #%2$s was posted locally and saved in the private forwarding queue.', 'cm-fido'), $area_tag, number_format_i18n($number));
+        return sprintf(__('Bulletin %1$s #%2$s was posted locally and saved in the private forwarding queue.', 'anything-goes-bbs'), $area_tag, number_format_i18n($number));
     }
 
     private static function generate_bulletin_bid()
@@ -1831,7 +1831,7 @@ final class CM_FIDO_Packet_Bulletins
                 return $bid;
             }
         }
-        return new WP_Error('packet_bulletin_bid_generation_failed', __('A unique packet BID could not be generated. Please try again.', 'cm-fido'));
+        return new WP_Error('packet_bulletin_bid_generation_failed', __('A unique packet BID could not be generated. Please try again.', 'anything-goes-bbs'));
     }
 
     private static function set_bulletin_compose_notice(int $user_id, string $type, string $message): void
@@ -2240,18 +2240,18 @@ final class CM_FIDO_Packet_Bulletins
         $publish_local_bulletin = $type === 'B' && !empty($message['publish_local_bulletin']);
 
         if (!in_array($type, ['P', 'B'], true) || $bid === '' || strlen($bid) > 64 || $from_user_id < 1 || $from_call === '' || $raw_message === '') {
-            return new WP_Error('invalid_packet_outgoing_message', __('The packet message is incomplete or invalid.', 'cm-fido'));
+            return new WP_Error('invalid_packet_outgoing_message', __('The packet message is incomplete or invalid.', 'anything-goes-bbs'));
         }
         if (($type === 'P' && $to_call === '') || ($type === 'B' && $area_tag === '')) {
-            return new WP_Error('invalid_packet_outgoing_destination', __('A Personal recipient or bulletin area is required.', 'cm-fido'));
+            return new WP_Error('invalid_packet_outgoing_destination', __('A Personal recipient or bulletin area is required.', 'anything-goes-bbs'));
         }
         if ($publish_local_bulletin && (trim((string) ($message['body'] ?? '')) === '' || strpos((string) ($message['body'] ?? ''), "\0") !== false)) {
-            return new WP_Error('invalid_packet_bulletin_body', __('A bulletin message body is required.', 'cm-fido'));
+            return new WP_Error('invalid_packet_bulletin_body', __('A bulletin message body is required.', 'anything-goes-bbs'));
         }
 
         $sender = CM_FIDO_Packet_Users::resolve_personal_recipient($from_call);
         if ((int) ($sender['user_id'] ?? 0) !== $from_user_id || (string) ($sender['status'] ?? '') !== 'approved') {
-            return new WP_Error('packet_sender_not_approved', __('An approved packet callsign is required to send packet messages.', 'cm-fido'));
+            return new WP_Error('packet_sender_not_approved', __('An approved packet callsign is required to send packet messages.', 'anything-goes-bbs'));
         }
 
         $profile_table = $wpdb->prefix . 'cm_fido_packet_users';
@@ -2263,7 +2263,7 @@ final class CM_FIDO_Packet_Bulletins
             && (string) $profile->approval_status === 'approved'
             && ($type === 'P' ? !empty($profile->permit_email) : !empty($profile->allow_sending_bulls));
         if (!$allowed) {
-            return new WP_Error('packet_sender_not_permitted', __('This packet profile is not approved to send this message type.', 'cm-fido'));
+            return new WP_Error('packet_sender_not_permitted', __('This packet profile is not approved to send this message type.', 'anything-goes-bbs'));
         }
 
         $resolution = self::resolve_outgoing_route($type, $to_call, $route, $route_lines, $configured_routes, $area_tag);
@@ -2278,7 +2278,7 @@ final class CM_FIDO_Packet_Bulletins
         $bids = self::bids_table();
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- This statement controls the current database transaction.
         if ($wpdb->query('START TRANSACTION') === false) {
-            return new WP_Error('packet_outgoing_transaction_failed', __('The packet outbox could not start a storage transaction.', 'cm-fido'));
+            return new WP_Error('packet_outgoing_transaction_failed', __('The packet outbox could not start a storage transaction.', 'anything-goes-bbs'));
         }
         $bulletin_id = 0;
         if ($publish_local_bulletin) {
@@ -2289,7 +2289,7 @@ final class CM_FIDO_Packet_Bulletins
             if (!is_object($area) || (int) $area->next_message_number < 1) {
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
-                return new WP_Error('packet_bulletin_area_unavailable', __('The selected bulletin area is not available for posting.', 'cm-fido'));
+                return new WP_Error('packet_bulletin_area_unavailable', __('The selected bulletin area is not available for posting.', 'anything-goes-bbs'));
             }
             $message_number = (int) $area->next_message_number;
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
@@ -2300,7 +2300,7 @@ final class CM_FIDO_Packet_Bulletins
             if ($area_updated !== 1) {
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
-                return new WP_Error('packet_bulletin_number_failed', __('A bulletin message number could not be assigned.', 'cm-fido'));
+                return new WP_Error('packet_bulletin_number_failed', __('A bulletin message number could not be assigned.', 'anything-goes-bbs'));
             }
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $bulletin_inserted = $wpdb->insert(self::bulletins_table(), [
@@ -2324,7 +2324,7 @@ final class CM_FIDO_Packet_Bulletins
             if ($bulletin_inserted !== 1) {
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
-                return new WP_Error('packet_bulletin_store_failed', __('The bulletin could not be stored in its area.', 'cm-fido'));
+                return new WP_Error('packet_bulletin_store_failed', __('The bulletin could not be stored in its area.', 'anything-goes-bbs'));
             }
             $bulletin_id = (int) $wpdb->insert_id;
         }
@@ -2353,7 +2353,7 @@ final class CM_FIDO_Packet_Bulletins
         if ($inserted !== 1) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
-            return new WP_Error('packet_outgoing_store_failed', __('The packet message could not be stored in the private outbox.', 'cm-fido'));
+            return new WP_Error('packet_outgoing_store_failed', __('The packet message could not be stored in the private outbox.', 'anything-goes-bbs'));
         }
         $outgoing_id = (int) $wpdb->insert_id;
         if ($type === 'B') {
@@ -2368,7 +2368,7 @@ final class CM_FIDO_Packet_Bulletins
             if (!self::sync_bulletin_deliveries($bulletin, $configured_routes)) {
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
-                return new WP_Error('packet_bulletin_delivery_store_failed', __('The bulletin deliveries could not be queued.', 'cm-fido'));
+                return new WP_Error('packet_bulletin_delivery_store_failed', __('The bulletin deliveries could not be queued.', 'anything-goes-bbs'));
             }
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
@@ -2386,13 +2386,13 @@ final class CM_FIDO_Packet_Bulletins
         if ($bid_inserted !== 1) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
-            return new WP_Error('packet_bid_already_used', __('That BID is already in use; the message was not queued.', 'cm-fido'));
+            return new WP_Error('packet_bid_already_used', __('That BID is already in use; the message was not queued.', 'anything-goes-bbs'));
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
         if ($wpdb->query('COMMIT') === false) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
-            return new WP_Error('packet_outgoing_commit_failed', __('The packet message was not committed to the private outbox.', 'cm-fido'));
+            return new WP_Error('packet_outgoing_commit_failed', __('The packet message was not committed to the private outbox.', 'anything-goes-bbs'));
         }
         if ((string) $resolution['state'] === 'ready_local') {
             $routes = class_exists('CM_FIDO_Packet_Mail_Settings')
@@ -2413,7 +2413,7 @@ final class CM_FIDO_Packet_Bulletins
             'SELECT id, message_type, to_callsign, route_target, authored_route, area_tag, route_lines, state FROM %i WHERE id=%d LIMIT 1',
             self::outgoing_table(), $outgoing_id));
         if (!is_object($row)) {
-            return new WP_Error('packet_outgoing_not_found', __('The packet outbox message was not found.', 'cm-fido'));
+            return new WP_Error('packet_outgoing_not_found', __('The packet outbox message was not found.', 'anything-goes-bbs'));
         }
         if (!in_array((string) $row->state, ['pending_mapping', 'ready_local', 'awaiting_route', 'ready_route', 'deferred'], true)) {
             return false;
@@ -2443,7 +2443,7 @@ final class CM_FIDO_Packet_Bulletins
             'updated_at' => current_time('mysql', true),
         ], ['id' => $outgoing_id, 'state' => (string) $row->state]);
         if ($updated === false) {
-            return new WP_Error('packet_outgoing_resolution_failed', __('The packet outbox route could not be refreshed.', 'cm-fido'));
+            return new WP_Error('packet_outgoing_resolution_failed', __('The packet outbox route could not be refreshed.', 'anything-goes-bbs'));
         }
         return $updated === 1;
     }

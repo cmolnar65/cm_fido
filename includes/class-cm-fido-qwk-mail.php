@@ -9,7 +9,7 @@ final class CM_FIDO_QWK_Mail
     {
         $caller = CM_FIDO_QWK_State::caller($userId, $packetId);
         if (!$caller) {
-            return new WP_Error('qwk_caller', __('Sign in to download offline mail.', 'cm-fido'));
+            return new WP_Error('qwk_caller', __('Sign in to download offline mail.', 'anything-goes-bbs'));
         }
         $boardId = self::board_id();
         $retained = CM_FIDO_QWK_State::retained_packet($userId, $packetId);
@@ -21,7 +21,7 @@ final class CM_FIDO_QWK_Mail
         }
         $scan = CM_FIDO_QWK_State::scan($userId, $packetId);
         if ($scan === null) {
-            return new WP_Error('qwk_scan', __('Could not load the offline mail scan.', 'cm-fido'));
+            return new WP_Error('qwk_scan', __('Could not load the offline mail scan.', 'anything-goes-bbs'));
         }
 
         $data = str_pad('CM-Fido QWK Mail Packet', 128);
@@ -34,12 +34,12 @@ final class CM_FIDO_QWK_Mail
             do {
                 $rows = self::message_batch($area, $conference, $caller, $after);
                 if ($rows === null) {
-                    return new WP_Error('qwk_messages', __('Could not read the offline messages.', 'cm-fido'));
+                    return new WP_Error('qwk_messages', __('Could not read the offline messages.', 'anything-goes-bbs'));
                 }
                 foreach ($rows as $row) {
                     $after = (int) $row->message_number;
                     if ($after > 9999999) {
-                        return new WP_Error('qwk_message_number', __('A message number exceeds the classic QWK range.', 'cm-fido'));
+                        return new WP_Error('qwk_message_number', __('A message number exceeds the classic QWK range.', 'anything-goes-bbs'));
                     }
                     $record = CM_FIDO_QWK_Codec::message($conference, $row, $count + 1);
                     // Leave room for ZIP metadata, indexes and the conference directory.
@@ -61,7 +61,7 @@ final class CM_FIDO_QWK_Mail
             }
         }
         if (!$manifest) {
-            return new WP_Error('qwk_empty', __('No new public messages match your offline scan.', 'cm-fido'));
+            return new WP_Error('qwk_empty', __('No new public messages match your offline scan.', 'anything-goes-bbs'));
         }
 
         $files['CONTROL.DAT'] = self::control($boardId, $caller, $scan['conferences'], $count);
@@ -77,14 +77,14 @@ final class CM_FIDO_QWK_Mail
         }
         $retained = CM_FIDO_QWK_State::retained_packet($userId, $packetId);
         return $retained && !$retained['acknowledged'] ? ['filename' => $boardId . '.QWK'] + $retained
-            : new WP_Error('qwk_stage', __('Could not retain the offline packet. Try again.', 'cm-fido'));
+            : new WP_Error('qwk_stage', __('Could not retain the offline packet. Try again.', 'anything-goes-bbs'));
     }
 
     public static function recover(int $userId, int $packetId = 0)
     {
         $packet = CM_FIDO_QWK_State::retained_packet($userId, $packetId);
         return $packet ? ['filename' => self::board_id() . '.QWK'] + $packet
-            : new WP_Error('qwk_unavailable', __('No retained offline packet is available.', 'cm-fido'));
+            : new WP_Error('qwk_unavailable', __('No retained offline packet is available.', 'anything-goes-bbs'));
     }
 
     /** Return one outcome per reply. The archive's From and To fields never establish identity or routing. */
@@ -92,7 +92,7 @@ final class CM_FIDO_QWK_Mail
     {
         $caller = CM_FIDO_QWK_State::caller($userId, $packetId);
         if (!$caller || !$caller['verified']) {
-            return new WP_Error('rep_verification', __('Verify your BBS account before uploading replies.', 'cm-fido'));
+            return new WP_Error('rep_verification', __('Verify your BBS account before uploading replies.', 'anything-goes-bbs'));
         }
         if (!CM_FIDO_QWK_Codec::available()) {
             return self::missing_zip();
@@ -104,14 +104,14 @@ final class CM_FIDO_QWK_Mail
         }
         $scan = CM_FIDO_QWK_State::scan($userId, $packetId);
         if ($scan === null) {
-            return new WP_Error('qwk_scan', __('Could not load the offline conference directory.', 'cm-fido'));
+            return new WP_Error('qwk_scan', __('Could not load the offline conference directory.', 'anything-goes-bbs'));
         }
 
         $results = $occurrences = [];
         foreach ($replies as $reply) {
             $number = $reply['conference'];
             $area = $scan['available'][$number] ?? null;
-            $result = new WP_Error('rep_conference', __('Select a valid public conference for this reply.', 'cm-fido'));
+            $result = new WP_Error('rep_conference', __('Select a valid public conference for this reply.', 'anything-goes-bbs'));
             if ($reply['public'] && $area) {
                 $content = hash('sha256', serialize([$number, $reply['reference'], $reply['subject'], $reply['body']]));
                 $occurrences[$content] = ($occurrences[$content] ?? 0) + 1;
@@ -139,7 +139,7 @@ final class CM_FIDO_QWK_Mail
     private static function unconfirmed(int $conference): array
     {
         return ['conference' => $conference, 'status' => 'unconfirmed',
-            'detail' => __('The outcome could not be confirmed. Check the conference or contact SYSOP before resubmitting.', 'cm-fido')];
+            'detail' => __('The outcome could not be confirmed. Check the conference or contact SYSOP before resubmitting.', 'anything-goes-bbs')];
     }
 
     private static function submit(array $caller, object $area, array $reply)
@@ -160,7 +160,7 @@ final class CM_FIDO_QWK_Mail
                 ));
             }
             if (!$parent) {
-                return new WP_Error('rep_parent', __('The original message is no longer available in this conference.', 'cm-fido'));
+                return new WP_Error('rep_parent', __('The original message is no longer available in this conference.', 'anything-goes-bbs'));
             }
         }
         if ($packet) {
@@ -246,6 +246,6 @@ final class CM_FIDO_QWK_Mail
 
     private static function missing_zip(): WP_Error
     {
-        return new WP_Error('qwk_extensions', __('Offline mail requires the PHP ZIP extension.', 'cm-fido'));
+        return new WP_Error('qwk_extensions', __('Offline mail requires the PHP ZIP extension.', 'anything-goes-bbs'));
     }
 }

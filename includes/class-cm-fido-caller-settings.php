@@ -66,15 +66,15 @@ final class CM_FIDO_Caller_Settings
         $sender = $caller['user_id'] ? CM_FIDO_Packet_Users::approved_sender_for_user($caller['user_id']) : null;
         $profile = $sender['profile'] ?? null;
         return [
-            __('BBS verification', 'cm-fido') => $caller['verified'] ? __('Verified', 'cm-fido') : __('Awaiting verification', 'cm-fido'),
-            __('Account type', 'cm-fido') => $caller['user_id'] && $caller['packet_id'] ? __('Linked WordPress and terminal identity', 'cm-fido')
-                : ($caller['user_id'] ? __('WordPress', 'cm-fido') : __('Terminal only', 'cm-fido')),
-            __('Approved callsign', 'cm-fido') => ($sender['callsign'] ?? (!empty($identity->approved) ? $identity->callsign : '')) ?: __('None', 'cm-fido'),
-            __('Echomail posting', 'cm-fido') => $caller['verified'] ? __('Subscribed groups, subject to area rules', 'cm-fido') : __('Read only', 'cm-fido'),
-            __('Packet Personal Mail (Permit Email)', 'cm-fido') => $profile && !empty($profile->permit_email)
-                ? __('Granted', 'cm-fido') : __('Requires an approved Packet profile and Permit Email', 'cm-fido'),
-            __('Packet bulletin posting', 'cm-fido') => $caller['user_id'] && CM_FIDO_Packet_Bulletins::user_can_compose_bulletins($caller['user_id'])
-                ? __('Allowed in enabled areas', 'cm-fido') : __('Requires an approved callsign, Allow Sending Bulls, and station permission', 'cm-fido'),
+            __('BBS verification', 'anything-goes-bbs') => $caller['verified'] ? __('Verified', 'anything-goes-bbs') : __('Awaiting verification', 'anything-goes-bbs'),
+            __('Account type', 'anything-goes-bbs') => $caller['user_id'] && $caller['packet_id'] ? __('Linked WordPress and terminal identity', 'anything-goes-bbs')
+                : ($caller['user_id'] ? __('WordPress', 'anything-goes-bbs') : __('Terminal only', 'anything-goes-bbs')),
+            __('Approved callsign', 'anything-goes-bbs') => ($sender['callsign'] ?? (!empty($identity->approved) ? $identity->callsign : '')) ?: __('None', 'anything-goes-bbs'),
+            __('Echomail posting', 'anything-goes-bbs') => $caller['verified'] ? __('Subscribed groups, subject to area rules', 'anything-goes-bbs') : __('Read only', 'anything-goes-bbs'),
+            __('Packet Personal Mail (Permit Email)', 'anything-goes-bbs') => $profile && !empty($profile->permit_email)
+                ? __('Granted', 'anything-goes-bbs') : __('Requires an approved Packet profile and Permit Email', 'anything-goes-bbs'),
+            __('Packet bulletin posting', 'anything-goes-bbs') => $caller['user_id'] && CM_FIDO_Packet_Bulletins::user_can_compose_bulletins($caller['user_id'])
+                ? __('Allowed in enabled areas', 'anything-goes-bbs') : __('Requires an approved callsign, Allow Sending Bulls, and station permission', 'anything-goes-bbs'),
         ];
     }
 
@@ -124,7 +124,7 @@ final class CM_FIDO_Caller_Settings
         $user = get_current_user_id();
         $account = self::account($user, 0);
         if ($account === null) {
-            wp_die(esc_html__('Caller settings are unavailable for this account.', 'cm-fido'), '', ['response' => 403]);
+            wp_die(esc_html__('Caller settings are unavailable for this account.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         $notice = '';
         if (isset($_SERVER['REQUEST_METHOD']) && 'POST' === sanitize_text_field(wp_unslash($_SERVER['REQUEST_METHOD']))) {
@@ -135,41 +135,41 @@ final class CM_FIDO_Caller_Settings
                     ? sanitize_text_field(wp_unslash($_POST[$field])) : '';
             }
             $notice = self::save($user, 0, $changes)
-                ? __('Caller settings saved.', 'cm-fido') : __('Could not save caller settings.', 'cm-fido');
+                ? __('Caller settings saved.', 'anything-goes-bbs') : __('Could not save caller settings.', 'anything-goes-bbs');
         }
         $saved = self::preferences($user);
         CM_FIDO_Page_Layout::header();
         echo '<main class="cm-fido-netmail"><header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="'
-            . esc_url(CM_FIDO_BBS_URL::url()) . '">' . esc_html__('Return to BBS', 'cm-fido') . '</a><h1>'
-            . esc_html__('Caller Settings', 'cm-fido') . '</h1></header>';
+            . esc_url(CM_FIDO_BBS_URL::url()) . '">' . esc_html__('Return to BBS', 'anything-goes-bbs') . '</a><h1>'
+            . esc_html__('Caller Settings', 'anything-goes-bbs') . '</h1></header>';
         if ($notice !== '') {
             echo '<p role="status">' . esc_html($notice) . '</p>';
         }
-        echo '<h2>' . esc_html__('Account and access', 'cm-fido') . '</h2><dl>';
+        echo '<h2>' . esc_html__('Account and access', 'anything-goes-bbs') . '</h2><dl>';
         foreach ($account as $label => $value) {
             echo '<dt>' . esc_html($label) . '</dt><dd>' . esc_html($value) . '</dd>';
         }
         echo '</dl><p>';
         $links = [
-            CM_FIDO_BBS_URL::url('packet/profile/') => __('Edit Packet profile or request a callsign', 'cm-fido'),
-            CM_FIDO_BBS_URL::url('echomail/') => __('Echomail subscriptions', 'cm-fido'),
-            CM_FIDO_BBS_URL::url('packet/bulletins/') => __('Packet area preferences', 'cm-fido'),
-            add_query_arg('contact_sysop', '1', CM_FIDO_BBS_URL::url()) => __('Contact Sysop', 'cm-fido'),
-            wp_lostpassword_url(self::url()) => __('Reset WordPress password', 'cm-fido'),
+            CM_FIDO_BBS_URL::url('packet/profile/') => __('Edit Packet profile or request a callsign', 'anything-goes-bbs'),
+            CM_FIDO_BBS_URL::url('echomail/') => __('Echomail subscriptions', 'anything-goes-bbs'),
+            CM_FIDO_BBS_URL::url('packet/bulletins/') => __('Packet area preferences', 'anything-goes-bbs'),
+            add_query_arg('contact_sysop', '1', CM_FIDO_BBS_URL::url()) => __('Contact Sysop', 'anything-goes-bbs'),
+            wp_lostpassword_url(self::url()) => __('Reset WordPress password', 'anything-goes-bbs'),
         ];
         foreach ($links as $url => $label) {
             echo '<a class="cm-fido-mail-button" href="' . esc_url($url) . '">' . esc_html($label) . '</a> ';
         }
-        echo '</p><h2>' . esc_html__('Preferences', 'cm-fido') . '</h2><form method="post" action="' . esc_url(self::url()) . '">';
+        echo '</p><h2>' . esc_html__('Preferences', 'anything-goes-bbs') . '</h2><form method="post" action="' . esc_url(self::url()) . '">';
         wp_nonce_field('cm_fido_save_caller_settings');
         $labels = [
-            'newmail' => [__('Default New Mail view', 'cm-fido'), [__('Subscribed areas', 'cm-fido'), __('All readable areas', 'cm-fido')]],
-            'reader' => [__('Default reader view', 'cm-fido'), [__('All messages', 'cm-fido'), __('Unread only', 'cm-fido')]],
-            'display' => [__('Default terminal display', 'cm-fido'), [__('Automatic / existing terminal preference', 'cm-fido'), 'ASCII', 'CP437', 'UTF-8']],
-            'menus' => [__('Terminal navigation', 'cm-fido'), [__('Menus when available', 'cm-fido'), __('Text commands', 'cm-fido')]],
-            'help' => [__('Terminal help', 'cm-fido'), [__('Normal', 'cm-fido'), __('Expert', 'cm-fido')]],
-            'protocol' => [__('QWK Telnet download protocol', 'cm-fido'), ['ZMODEM', 'YMODEM']],
-            'quote' => [__('Quote bulletin replies in the terminal', 'cm-fido'), [__('On', 'cm-fido'), __('Off', 'cm-fido')]],
+            'newmail' => [__('Default New Mail view', 'anything-goes-bbs'), [__('Subscribed areas', 'anything-goes-bbs'), __('All readable areas', 'anything-goes-bbs')]],
+            'reader' => [__('Default reader view', 'anything-goes-bbs'), [__('All messages', 'anything-goes-bbs'), __('Unread only', 'anything-goes-bbs')]],
+            'display' => [__('Default terminal display', 'anything-goes-bbs'), [__('Automatic / existing terminal preference', 'anything-goes-bbs'), 'ASCII', 'CP437', 'UTF-8']],
+            'menus' => [__('Terminal navigation', 'anything-goes-bbs'), [__('Menus when available', 'anything-goes-bbs'), __('Text commands', 'anything-goes-bbs')]],
+            'help' => [__('Terminal help', 'anything-goes-bbs'), [__('Normal', 'anything-goes-bbs'), __('Expert', 'anything-goes-bbs')]],
+            'protocol' => [__('QWK Telnet download protocol', 'anything-goes-bbs'), ['ZMODEM', 'YMODEM']],
+            'quote' => [__('Quote bulletin replies in the terminal', 'anything-goes-bbs'), [__('On', 'anything-goes-bbs'), __('Off', 'anything-goes-bbs')]],
         ];
         foreach (self::OPTIONS as $field => $choices) {
             [$label, $values] = $labels[$field];
@@ -180,7 +180,7 @@ final class CM_FIDO_Caller_Settings
             }
             echo '</select></label></p>';
         }
-        echo '<button class="cm-fido-mail-button" type="submit">' . esc_html__('Save caller settings', 'cm-fido')
+        echo '<button class="cm-fido-mail-button" type="submit">' . esc_html__('Save caller settings', 'anything-goes-bbs')
             . '</button></form></main>';
         CM_FIDO_Page_Layout::footer();
         exit;

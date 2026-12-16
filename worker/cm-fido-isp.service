@@ -1,5 +1,5 @@
 [Unit]
-Description=Fido For WordPress ISP mail collection and delivery
+Description=Anything Goes BBS ISP mail collection and delivery
 After=network-online.target
 Wants=network-online.target
 
@@ -11,7 +11,7 @@ WorkingDirectory=/
 Environment=WP_ROOT=/var/www/wordpress
 Environment=WP_SERVER_NAME=example.com
 EnvironmentFile=-/etc/cm-fido/isp-mail.env
-ExecStart=/usr/bin/php /var/www/wordpress/wp-content/plugins/cm-fido/worker/cm-fido-isp-worker.php
+ExecStart=/usr/bin/php /var/www/wordpress/wp-content/plugins/anything-goes-bbs/worker/cm-fido-isp-worker.php
 TimeoutStartSec=180
 NoNewPrivileges=true
 PrivateTmp=true

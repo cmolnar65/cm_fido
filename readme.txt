@@ -1,10 +1,10 @@
-=== Fido Packet ===
+=== Anything Goes BBS ===
 Contributors: cmolnar65
 Tags: bbs, fidonet, packet radio, aprs, amateur radio
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 0.2.5
+Stable tag: 0.5.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,7 +12,7 @@ Run a FidoNet and amateur radio packet BBS with mail, file areas, chat, and APRS
 
 == Description ==
 
-Fido Packet provides a web interface for private netmail, echomail, packet
+Anything Goes BBS provides a web interface for private netmail, echomail, packet
 bulletins, and packet personal mail. Where configured, separate host workers
 provide BinkP, AX.25, Telnet, packet chat, and APRS network access.
 
@@ -31,9 +31,16 @@ The plugin source and build script are public in the
 
 == Installation ==
 
-1. Install and activate Fido Packet.
-2. Configure the station identity and the features you use under CM-FidoPacket.
+1. Install and activate Anything Goes BBS.
+2. Configure the station identity and the features you use under Anything Goes BBS.
 3. Follow the installation guide to configure any separate host workers.
+
+== Upgrading from Fido Packet ==
+
+Keep the old plugin installed but deactivate it before activating Anything Goes BBS.
+The new plugin uses the existing database and state directories. Follow the
+[upgrade guide](https://github.com/cmolnar65/cm_fido/blob/develop/docs/Upgrade-from-Fido-Packet.md)
+to update worker service paths before removing the inactive copy.
 
 == External services ==
 
@@ -66,7 +73,10 @@ the BSD 2-Clause License. See assets/leaflet/LICENSE.txt.
 
 == Changelog ==
 
-= Development after 0.2.5 =
+= 0.5.0 =
+
+* Rename the plugin to Anything Goes BBS and install it in the anything-goes-bbs directory.
+* Reuse existing Fido Packet data and public URLs. See the upgrade guide for worker path migration.
 
 * Add a caller file catalog, private storage, area permissions, upload moderation, and web and Telnet downloads.
 * Receive TIC and payload pairs from opted-in BinkP links, with optional area creation and sysop approval.
