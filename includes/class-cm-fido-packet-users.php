@@ -191,10 +191,10 @@ final class CM_FIDO_Packet_Users
 
     public static function register_routes(): void
     {
-        add_rewrite_rule('^cm-fido/packet/profile/?$', 'index.php?cm_fido_packet_profile=1', 'top');
-        add_rewrite_rule('^cm-fido/packet/personal/compose/?$', 'index.php?cm_fido_route=packet-personal-compose', 'top');
-        add_rewrite_rule('^cm-fido/packet/personal/([0-9]+)/?$', 'index.php?cm_fido_route=packet-personal-message&cm_fido_packet_personal_id=$matches[1]', 'top');
-        add_rewrite_rule('^cm-fido/packet/personal/?$', 'index.php?cm_fido_route=packet-personal', 'top');
+        CM_FIDO_BBS_URL::addRule('/packet/profile/?$', 'index.php?cm_fido_packet_profile=1');
+        CM_FIDO_BBS_URL::addRule('/packet/personal/compose/?$', 'index.php?cm_fido_route=packet-personal-compose');
+        CM_FIDO_BBS_URL::addRule('/packet/personal/([0-9]+)/?$', 'index.php?cm_fido_route=packet-personal-message&cm_fido_packet_personal_id=$matches[1]');
+        CM_FIDO_BBS_URL::addRule('/packet/personal/?$', 'index.php?cm_fido_route=packet-personal');
     }
 
     public static function query_vars(array $vars): array
@@ -358,7 +358,7 @@ final class CM_FIDO_Packet_Users
             wp_die(esc_html__('Could not delete the message. Please try again.', 'cm-fido'), '', ['response' => 500]);
         }
 
-        $url = home_url('/cm-fido/packet/personal/');
+        $url = CM_FIDO_BBS_URL::url('packet/personal/');
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Accept only the exact supported form value.
         if (($_POST['from_message'] ?? '') === '1') {
             global $wpdb;
@@ -374,7 +374,7 @@ final class CM_FIDO_Packet_Users
                 $table, 'P', $user_id, 'approved', $message_id
             ));
             if ($next_id > 0) {
-                wp_safe_redirect(home_url('/cm-fido/packet/personal/' . $next_id . '/'), 303);
+                wp_safe_redirect(CM_FIDO_BBS_URL::url('packet/personal/' . $next_id . '/'), 303);
                 exit;
             }
         } elseif (absint($_POST['paged'] ?? 1) > 1) {
@@ -632,11 +632,11 @@ final class CM_FIDO_Packet_Users
             $table, $per_page, ($page - 1) * $per_page
         ));
         echo '<main class="cm-fido-netmail cm-fido-packet-personal">';
-        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">← ' . esc_html__('Packet station', 'cm-fido') . '</a><h1>' . esc_html($show_all ? __('All Personal Messages', 'cm-fido') : __('Personal Mail', 'cm-fido')) . '</h1><p>' . esc_html($show_all
+        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Packet station', 'cm-fido') . '</a><h1>' . esc_html($show_all ? __('All Personal Messages', 'cm-fido') : __('Personal Mail', 'cm-fido')) . '</h1><p>' . esc_html($show_all
             ? __('Administrator review of all received Personal messages, including unmapped or pending messages. NTS messages remain private and are not shown here.', 'cm-fido')
             : __('Private packet messages addressed to your approved callsign.', 'cm-fido')) . '</p></header>';
         if (current_user_can('manage_options')) {
-            $view_url = home_url('/cm-fido/packet/personal/');
+            $view_url = CM_FIDO_BBS_URL::url('packet/personal/');
             if ($show_all) {
                 echo '<p><a class="cm-fido-mail-button" href="' . esc_url($view_url) . '">' . esc_html__('My Personal Mail', 'cm-fido') . '</a></p>';
             } else {
@@ -645,9 +645,9 @@ final class CM_FIDO_Packet_Users
         }
         $sender = self::approved_sender_for_user($user_id);
         if ($sender && !empty($sender['profile']->permit_email)) {
-            echo '<p><a class="cm-fido-mail-button" href="' . esc_url(home_url('/cm-fido/packet/personal/compose/')) . '">' . esc_html__('Compose Personal Mail', 'cm-fido') . '</a></p>';
+            echo '<p><a class="cm-fido-mail-button" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/personal/compose/')) . '">' . esc_html__('Compose Personal Mail', 'cm-fido') . '</a></p>';
         } elseif (!$sender || empty($sender['profile']->permit_email)) {
-            echo '<p class="cm-fido-compose-context">' . esc_html__('To send packet Personal Mail, complete your packet profile and wait for administrator approval.', 'cm-fido') . ' <a href="' . esc_url(home_url('/cm-fido/packet/profile/')) . '">' . esc_html__('Packet profile', 'cm-fido') . '</a></p>';
+            echo '<p class="cm-fido-compose-context">' . esc_html__('To send packet Personal Mail, complete your packet profile and wait for administrator approval.', 'cm-fido') . ' <a href="' . esc_url(CM_FIDO_BBS_URL::url('packet/profile/')) . '">' . esc_html__('Packet profile', 'cm-fido') . '</a></p>';
         }
         if (!$rows) {
             echo '<div class="cm-fido-mail-empty">' . esc_html__('No Personal Mail is available in your inbox.', 'cm-fido') . '</div>';
@@ -656,7 +656,7 @@ final class CM_FIDO_Packet_Users
             foreach ($rows as $row) {
                 $subject = self::display_personal_subject((string) $row->subject);
                 $received = self::personal_received_date((string) $row->received_at);
-                $url = home_url('/cm-fido/packet/personal/' . (int) $row->id . '/');
+                $url = CM_FIDO_BBS_URL::url('packet/personal/' . (int) $row->id . '/');
                 if ($show_all) {
                     $url = add_query_arg('view', 'all', $url);
                 }
@@ -727,7 +727,7 @@ final class CM_FIDO_Packet_Users
         if ($page > 1) {
             $args['outbox_page'] = $page;
         }
-        return add_query_arg($args, home_url('/cm-fido/packet/personal/'));
+        return add_query_arg($args, CM_FIDO_BBS_URL::url('packet/personal/'));
     }
 
     private static function outgoing_personal_status(object $row): string
@@ -845,7 +845,7 @@ final class CM_FIDO_Packet_Users
     {
         $show_admin_all = $show_admin_all && current_user_can('manage_options');
         echo '<main class="cm-fido-netmail cm-fido-packet-personal">';
-        $back_url = home_url('/cm-fido/packet/personal/');
+        $back_url = CM_FIDO_BBS_URL::url('packet/personal/');
         if ($show_admin_all) {
             $back_url = add_query_arg('view', 'all', $back_url);
         }
@@ -894,13 +894,13 @@ final class CM_FIDO_Packet_Users
         }
 
         echo '<main class="cm-fido-netmail cm-fido-packet-personal">';
-        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/packet/personal/')) . '">← ' . esc_html__('Back to Personal Mail', 'cm-fido') . '</a><h1>' . esc_html__('Compose Personal Mail', 'cm-fido') . '</h1><p>' . esc_html__('Send a private, one-to-one packet message.', 'cm-fido') . '</p></header>';
+        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/personal/')) . '">← ' . esc_html__('Back to Personal Mail', 'cm-fido') . '</a><h1>' . esc_html__('Compose Personal Mail', 'cm-fido') . '</h1><p>' . esc_html__('Send a private, one-to-one packet message.', 'cm-fido') . '</p></header>';
         if (is_array($notice) && isset($notice['message'])) {
             echo '<p class="' . esc_attr(($notice['type'] ?? '') === 'success' ? 'cm-fido-compose-success' : 'cm-fido-compose-error') . '" role="status">' . esc_html((string) $notice['message']) . '</p>';
         }
         if (!$sender || empty($sender['profile']->permit_email)) {
             echo '<div class="cm-fido-compose-context">' . esc_html__('Packet sending requires an approved packet profile with Permit Email enabled by an administrator.', 'cm-fido') . '</div>';
-            echo '<p><a class="cm-fido-mail-button" href="' . esc_url(home_url('/cm-fido/packet/profile/')) . '">' . esc_html__('View packet profile', 'cm-fido') . '</a></p></main>';
+            echo '<p><a class="cm-fido-mail-button" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/profile/')) . '">' . esc_html__('View packet profile', 'cm-fido') . '</a></p></main>';
             return;
         }
 
@@ -1092,7 +1092,7 @@ final class CM_FIDO_Packet_Users
 
     private static function redirect_personal_compose(): void
     {
-        wp_safe_redirect(home_url('/cm-fido/packet/personal/compose/'));
+        wp_safe_redirect(CM_FIDO_BBS_URL::url('packet/personal/compose/'));
         exit;
     }
 
@@ -1132,7 +1132,7 @@ final class CM_FIDO_Packet_Users
         }
 
         echo '<main class="cm-fido-netmail cm-fido-packet-profile">';
-        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">← ' . esc_html__('Packet station', 'cm-fido') . '</a><h1>' . esc_html__('Packet user profile', 'cm-fido') . '</h1>';
+        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Packet station', 'cm-fido') . '</a><h1>' . esc_html__('Packet user profile', 'cm-fido') . '</h1>';
         if (is_array($notice) && isset($notice['message'])) {
             echo '<p class="' . esc_attr(($notice['type'] ?? '') === 'success' ? 'cm-fido-compose-success' : 'cm-fido-compose-error') . '" role="status">' . esc_html((string) $notice['message']) . '</p>';
         }
@@ -1165,7 +1165,7 @@ final class CM_FIDO_Packet_Users
         submit_button(__('Save and submit for approval', 'cm-fido'));
         echo '</form>';
         CM_FIDO_Winlink::renderAccount((string) ($profile->callsign ?? ''));
-        echo '<a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">← ' . esc_html__('Return to Packet Station', 'cm-fido') . '</a>';
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Return to Packet Station', 'cm-fido') . '</a>';
         echo '</main>';
     }
 
@@ -1393,7 +1393,7 @@ final class CM_FIDO_Packet_Users
 
     private static function redirect_profile(): void
     {
-        wp_safe_redirect(home_url('/cm-fido/packet/profile/'));
+        wp_safe_redirect(CM_FIDO_BBS_URL::url('packet/profile/'));
         exit;
     }
 

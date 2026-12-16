@@ -9,7 +9,7 @@ final class CM_FIDO_QWK_Web
 
     public static function url(): string
     {
-        return add_query_arg('offline_mail', '1', home_url('/cm-fido/', 'https'));
+        return add_query_arg('offline_mail', '1', CM_FIDO_BBS_URL::url('', 'https'));
     }
 
     public static function dispatch(): void
@@ -125,7 +125,7 @@ final class CM_FIDO_QWK_Web
 
     private static function return_to_bbs(): void
     {
-        echo '<p><a class="cm-fido-mail-button" href="' . esc_url(home_url('/cm-fido/')) . '">'
+        echo '<p><a class="cm-fido-mail-button" href="' . esc_url(CM_FIDO_BBS_URL::url()) . '">'
             . esc_html__('Return to BBS', 'cm-fido') . '</a></p>';
     }
 
@@ -234,7 +234,7 @@ final class CM_FIDO_QWK_Web
         $subscriptions = self::checked_conferences($_POST['subscriptions'] ?? []); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The parser unslashes and strictly validates conference numbers.
         $saved = self::value($_POST, 'complete') === '1' && $downloads !== null && $subscriptions !== null
             && CM_FIDO_QWK_State::save_scan(get_current_user_id(), 0, 'selected', $downloads, $subscriptions, $network);
-        $url = home_url($network === 'echo' ? '/cm-fido/echomail/' : '/cm-fido/packet/bulletins/');
+        $url = CM_FIDO_BBS_URL::url($network === 'echo' ? 'echomail/' : 'packet/bulletins/');
         wp_safe_redirect(add_query_arg('area_preferences', $saved ? 'saved' : 'error', $url), 303);
         exit;
     }

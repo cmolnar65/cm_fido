@@ -51,12 +51,12 @@ final class CM_FIDO_APRS
 
     public static function url(): string
     {
-        return home_url('/cm-fido/aprs/');
+        return CM_FIDO_BBS_URL::url('aprs/');
     }
 
     public static function routes(): void
     {
-        add_rewrite_rule('^cm-fido/aprs/?$', 'index.php?cm_fido_route=aprs', 'top');
+        CM_FIDO_BBS_URL::addRule('/aprs/?$', 'index.php?cm_fido_route=aprs');
         CM_FIDO_APRS_Views::routes();
         CM_FIDO_APRS_Message_Pages::routes();
     }

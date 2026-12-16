@@ -100,7 +100,7 @@ final class CM_FIDO_Files
 
     public static function url(array $query = []): string
     {
-        return add_query_arg(['caller_files' => '1'] + $query, home_url('/cm-fido/'));
+        return add_query_arg(['caller_files' => '1'] + $query, CM_FIDO_BBS_URL::url());
     }
 
     private static function field(array $input, string $key): string
@@ -883,7 +883,7 @@ final class CM_FIDO_Files
         $notice = self::field($_SERVER, 'REQUEST_METHOD') === 'POST' ? self::upload($area, $caller) : '';
         CM_FIDO_Page_Layout::header();
         echo '<main class="cm-fido-bbs-home"><div class="cm-fido-bbs-home-inner"><p><a href="'
-            . esc_url(home_url('/cm-fido/')) . '">' . esc_html__('Return to BBS', 'cm-fido') . '</a></p><h1>'
+            . esc_url(CM_FIDO_BBS_URL::url()) . '">' . esc_html__('Return to BBS', 'cm-fido') . '</a></p><h1>'
             . esc_html__('Files', 'cm-fido') . '</h1>';
         if ($notice !== '' || self::field($_GET, 'submitted') === '1') {
             echo '<p role="status">' . esc_html($notice ?: __('Upload received for sysop review.', 'cm-fido')) . '</p>';
@@ -947,7 +947,7 @@ final class CM_FIDO_Files
         $since = self::valid_date($since) ? $since : '';
         $page = max(1, absint(self::field($_GET, 'file_page')));
         $rows = self::catalog_rows($area, $search, $since, $page, 25);
-        echo '<form method="get" action="' . esc_url(home_url('/cm-fido/')) . '"><input type="hidden" name="caller_files" value="1">'
+        echo '<form method="get" action="' . esc_url(CM_FIDO_BBS_URL::url()) . '"><input type="hidden" name="caller_files" value="1">'
             . '<input type="hidden" name="area" value="' . esc_attr((string) $area) . '"><label>' . esc_html__('Filename or description', 'cm-fido')
             . ' <input name="file_search" value="' . esc_attr($search) . '"></label> <label>' . esc_html__('New since', 'cm-fido')
             . ' <input type="date" name="file_since" value="' . esc_attr($since) . '"></label> <button>'

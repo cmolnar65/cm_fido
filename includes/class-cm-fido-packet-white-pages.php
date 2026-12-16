@@ -159,7 +159,7 @@ final class CM_FIDO_Packet_White_Pages
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This parameter selects a read-only view or administrative redirect.
         $page = isset($_GET['wp_page']) && is_scalar($_GET['wp_page']) ? max(1, absint($_GET['wp_page'])) : 1;
         $page = min($page, intdiv(PHP_INT_MAX, 50));
-        $url = home_url('/cm-fido/packet/white-pages/');
+        $url = CM_FIDO_BBS_URL::url('packet/white-pages/');
         $table = self::table();
         $offset = ($page - 1) * 50;
         $search = '%' . $wpdb->esc_like($query) . '%';
@@ -212,7 +212,7 @@ final class CM_FIDO_Packet_White_Pages
             }
             echo '</nav>';
         }
-        echo '<a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">← ' . esc_html__('Return to packet station', 'cm-fido') . '</a></main>';
+        echo '<a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Return to packet station', 'cm-fido') . '</a></main>';
     }
 
     public static function home_bbs_for_callsign(string $callsign): string

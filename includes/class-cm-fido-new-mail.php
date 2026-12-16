@@ -7,7 +7,7 @@ final class CM_FIDO_New_Mail
 {
     public static function url(?bool $all = null): string
     {
-        return add_query_arg('new_mail', $all === null ? 'default' : ($all ? 'all' : 'subscribed'), home_url('/cm-fido/'));
+        return add_query_arg('new_mail', $all === null ? 'default' : ($all ? 'all' : 'subscribed'), CM_FIDO_BBS_URL::url());
     }
 
     /** Return only areas with unread messages, keyed by stable conference number. */
@@ -117,7 +117,7 @@ final class CM_FIDO_New_Mail
         $areas = self::scan($user, 0, $all);
         CM_FIDO_Page_Layout::header();
         echo '<main class="cm-fido-netmail"><header class="cm-fido-mail-heading">'
-            . '<a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/')) . '">' . esc_html__('Return to BBS', 'cm-fido')
+            . '<a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url()) . '">' . esc_html__('Return to BBS', 'cm-fido')
             . '</a><h1>' . esc_html__('New Mail', 'cm-fido') . '</h1></header>';
         echo '<nav aria-label="' . esc_attr__('New Mail scope', 'cm-fido') . '">';
         foreach ([__('Subscribed areas', 'cm-fido'), __('All readable areas', 'cm-fido')] as $scope => $label) {
@@ -153,8 +153,8 @@ final class CM_FIDO_New_Mail
             }
             echo '<h2>' . esc_html($label) . '</h2><ul>';
             foreach ($group as $area) {
-                $path = $network === 'packet' ? '/cm-fido/packet/bulletins/' : '/cm-fido/echomail/';
-                $url = home_url($path . rawurlencode($area->area_tag) . '/');
+                $path = $network === 'packet' ? 'packet/bulletins/' : 'echomail/';
+                $url = CM_FIDO_BBS_URL::url($path . rawurlencode($area->area_tag) . '/');
                 $url = wp_nonce_url(add_query_arg('cm_fido_messages', 'unread', $url), 'cm_fido_message_filter');
                 /* translators: %s: Number of unread messages in the area. */
                 $count = sprintf(_n('%s unread message', '%s unread messages', $area->unread, 'cm-fido'), number_format_i18n($area->unread));

@@ -21,7 +21,7 @@ final class CM_FIDO_Packet_Chat
 
     public static function routes(): void
     {
-        add_rewrite_rule('^cm-fido/packet/chat/?$', 'index.php?cm_fido_route=packet-chat', 'top');
+        CM_FIDO_BBS_URL::addRule('/packet/chat/?$', 'index.php?cm_fido_route=packet-chat');
     }
 
     public static function enabled(): bool
@@ -341,7 +341,7 @@ final class CM_FIDO_Packet_Chat
         CM_FIDO_Page_Layout::header();
         ?>
         <main class="cm-fido-packet-home">
-            <a href="<?php echo esc_url(home_url('/cm-fido/packet/')); ?>"><?php esc_html_e('Packet Station', 'cm-fido'); ?></a>
+            <a href="<?php echo esc_url(CM_FIDO_BBS_URL::url('packet/')); ?>"><?php esc_html_e('Packet Station', 'cm-fido'); ?></a>
             <h1><?php esc_html_e('Packet Chat', 'cm-fido'); ?></h1>
             <?php if ($enabled): ?>
             <section data-packet-chat data-url="<?php echo esc_url(admin_url('admin-ajax.php')); ?>"

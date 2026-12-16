@@ -361,11 +361,11 @@ final class CM_FIDO_EchoMail
 
     public static function register_routes(): void
     {
-        add_rewrite_rule('^cm-fido/echomail/?$', 'index.php?cm_fido_route=echomail-groups', 'top');
-        add_rewrite_rule('^cm-fido/echomail/([^/]+)/new/?$', 'index.php?cm_fido_route=echomail-compose&cm_fido_echo_area=$matches[1]', 'top');
-        add_rewrite_rule('^cm-fido/echomail/([^/]+)/thread/([0-9]+)/?$', 'index.php?cm_fido_route=echomail-thread&cm_fido_echo_area=$matches[1]&cm_fido_echo_number=$matches[2]', 'top');
-        add_rewrite_rule('^cm-fido/echomail/([^/]+)/([0-9]+)/?$', 'index.php?cm_fido_route=echomail-message&cm_fido_echo_area=$matches[1]&cm_fido_echo_number=$matches[2]', 'top');
-        add_rewrite_rule('^cm-fido/echomail/([^/]+)/?$', 'index.php?cm_fido_route=echomail-area&cm_fido_echo_area=$matches[1]', 'top');
+        CM_FIDO_BBS_URL::addRule('/echomail/?$', 'index.php?cm_fido_route=echomail-groups');
+        CM_FIDO_BBS_URL::addRule('/echomail/([^/]+)/new/?$', 'index.php?cm_fido_route=echomail-compose&cm_fido_echo_area=$matches[1]');
+        CM_FIDO_BBS_URL::addRule('/echomail/([^/]+)/thread/([0-9]+)/?$', 'index.php?cm_fido_route=echomail-thread&cm_fido_echo_area=$matches[1]&cm_fido_echo_number=$matches[2]');
+        CM_FIDO_BBS_URL::addRule('/echomail/([^/]+)/([0-9]+)/?$', 'index.php?cm_fido_route=echomail-message&cm_fido_echo_area=$matches[1]&cm_fido_echo_number=$matches[2]');
+        CM_FIDO_BBS_URL::addRule('/echomail/([^/]+)/?$', 'index.php?cm_fido_route=echomail-area&cm_fido_echo_area=$matches[1]');
     }
 
     public static function query_vars(array $vars): array
@@ -995,7 +995,7 @@ final class CM_FIDO_EchoMail
              FROM %i a LEFT JOIN %i s ON s.area_id=a.id AND s.user_id=%d
              WHERE a.enabled=1 ORDER BY a.area_tag ASC',
             self::messages_table(), self::messages_table(), self::thread_state_table(), $user_id, self::areas_table(), self::user_state_table(), $user_id));
-        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/')) . '">← ' . esc_html__('BBS home', 'cm-fido') . '</a><h1>' . esc_html__('Echomail groups', 'cm-fido') . '</h1><p>' . esc_html__('Browse public discussion areas. Subscribe to post, or select Download to include unread messages in QWK.', 'cm-fido') . '</p></header>';
+        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url()) . '">← ' . esc_html__('BBS home', 'cm-fido') . '</a><h1>' . esc_html__('Echomail groups', 'cm-fido') . '</h1><p>' . esc_html__('Browse public discussion areas. Subscribe to post, or select Download to include unread messages in QWK.', 'cm-fido') . '</p></header>';
         if (!$areas) {
             echo '<div class="cm-fido-mail-empty">' . esc_html__('No echomail groups are available yet.', 'cm-fido') . '</div>';
             return;
@@ -1052,7 +1052,7 @@ final class CM_FIDO_EchoMail
                 . ($unread_only ? ' AND m.message_number>COALESCE(ts.last_read_message_number,0)' : '') . ' ORDER BY m.message_number DESC LIMIT %d OFFSET %d',
                 self::messages_table(), self::thread_state_table(), get_current_user_id(), (int) $area->id, self::PAGE_SIZE, ($page - 1) * self::PAGE_SIZE));
         }
-        echo '<a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/echomail/')) . '">← ' . esc_html__('All echomail groups', 'cm-fido') . '</a>';
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('echomail/')) . '">← ' . esc_html__('All echomail groups', 'cm-fido') . '</a>';
         echo '<header class="cm-fido-mail-heading"><div class="cm-fido-mail-title-row"><div><span class="cm-fido-field-label">' . esc_html((string) $area->area_tag) . '</span><h1>' . esc_html($area->display_name !== '' ? $area->display_name : $area->area_tag) . '</h1></div>';
         if (self::can_post($area)) {
             echo '<a class="cm-fido-mail-button cm-fido-mail-primary" href="' . esc_url(self::compose_url((string) $area->area_tag)) . '">' . esc_html__('New message', 'cm-fido') . '</a>';
@@ -1282,7 +1282,7 @@ final class CM_FIDO_EchoMail
 
     private static function render_not_found(): void
     {
-        echo '<a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/echomail/')) . '">← ' . esc_html__('All echomail groups', 'cm-fido') . '</a><div class="cm-fido-mail-empty">' . esc_html__('That echomail group is not available.', 'cm-fido') . '</div>';
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('echomail/')) . '">← ' . esc_html__('All echomail groups', 'cm-fido') . '</a><div class="cm-fido-mail-empty">' . esc_html__('That echomail group is not available.', 'cm-fido') . '</div>';
     }
 
     private static function can_post($area): bool
@@ -2040,22 +2040,22 @@ final class CM_FIDO_EchoMail
 
     private static function area_url(string $tag): string
     {
-        return home_url('/cm-fido/echomail/' . rawurlencode($tag) . '/');
+        return CM_FIDO_BBS_URL::url('echomail/' . rawurlencode($tag) . '/');
     }
 
     private static function compose_url(string $tag): string
     {
-        return home_url('/cm-fido/echomail/' . rawurlencode($tag) . '/new/');
+        return CM_FIDO_BBS_URL::url('echomail/' . rawurlencode($tag) . '/new/');
     }
 
     private static function message_url(string $tag, int $number): string
     {
-        return home_url('/cm-fido/echomail/' . rawurlencode($tag) . '/' . $number . '/');
+        return CM_FIDO_BBS_URL::url('echomail/' . rawurlencode($tag) . '/' . $number . '/');
     }
 
     private static function thread_url(string $tag, int $root_number): string
     {
-        return home_url('/cm-fido/echomail/' . rawurlencode($tag) . '/thread/' . $root_number . '/');
+        return CM_FIDO_BBS_URL::url('echomail/' . rawurlencode($tag) . '/thread/' . $root_number . '/');
     }
 
     public static function add_admin_menu(): void

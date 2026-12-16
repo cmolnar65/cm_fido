@@ -191,13 +191,13 @@ final class CM_FIDO_Packet_Heard
         ?>
         <main class="cm-fido-packet-home cm-fido-packet-routes">
             <header class="cm-fido-packet-route-heading">
-                <a class="cm-fido-packet-back" href="<?php echo esc_url(home_url('/cm-fido/packet/')); ?>"><span aria-hidden="true">←</span> <?php esc_html_e('Back to Packet Station', 'cm-fido'); ?></a>
+                <a class="cm-fido-packet-back" href="<?php echo esc_url(CM_FIDO_BBS_URL::url('packet/')); ?>"><span aria-hidden="true">←</span> <?php esc_html_e('Back to Packet Station', 'cm-fido'); ?></a>
                 <h1><?php esc_html_e('Display MHeard', 'cm-fido'); ?></h1>
             </header>
             <?php if (!$canRead): ?>
                 <p><?php esc_html_e('An approved linked packet profile is required to view heard stations.', 'cm-fido'); ?></p>
             <?php else: ?>
-                <form method="get" action="<?php echo esc_url(home_url('/cm-fido/packet/mheard/')); ?>">
+                <form method="get" action="<?php echo esc_url(CM_FIDO_BBS_URL::url('packet/mheard/')); ?>">
                     <p>
                         <label for="cm-fido-mh-port"><?php esc_html_e('Port', 'cm-fido'); ?></label>
                         <select id="cm-fido-mh-port" name="mh_port">

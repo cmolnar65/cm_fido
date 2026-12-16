@@ -166,7 +166,7 @@ final class CM_FIDO_Terminal_Callers
             ? self::submitMail((int) $identity->id, self::posted($_POST['subject'] ?? null), self::posted($_POST['body'] ?? null)) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The scalar helper unslashes the fields and submitMail validates and normalizes the plain-text message.
             : __('Local SYSOP mail is unavailable.', 'cm-fido');
         set_transient('cm_fido_sysop_contact_' . $userId, $result, MINUTE_IN_SECONDS);
-        wp_safe_redirect(add_query_arg('contact_sysop', '1', home_url('/cm-fido/')));
+        wp_safe_redirect(add_query_arg('contact_sysop', '1', CM_FIDO_BBS_URL::url()));
         exit;
     }
 

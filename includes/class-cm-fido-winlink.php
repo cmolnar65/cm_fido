@@ -300,7 +300,7 @@ final class CM_FIDO_Winlink
         )) === false) {
             wp_die('Could not save the Winlink account.', '', ['response' => 500, 'back_link' => true]);
         }
-        wp_safe_redirect(wp_get_referer() ?: home_url('/cm-fido/packet/profile/'));
+        wp_safe_redirect(wp_get_referer() ?: CM_FIDO_BBS_URL::url('packet/profile/'));
         exit;
     }
 
@@ -416,7 +416,7 @@ final class CM_FIDO_Winlink
         if (!self::enqueue($call, $addresses, $subject, $body, $attachment)) {
             wp_die('Winlink message could not be queued.', '', ['response' => 500, 'back_link' => true]);
         }
-        wp_safe_redirect(wp_get_referer() ?: home_url('/cm-fido/packet/profile/'));
+        wp_safe_redirect(wp_get_referer() ?: CM_FIDO_BBS_URL::url('packet/profile/'));
         exit;
     }
 

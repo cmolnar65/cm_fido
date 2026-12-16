@@ -233,6 +233,8 @@ From a client with the matching private key, run `ssh -p 8022 cm-fido-terminal@e
    ProxyPass "/cm-fido/terminal/socket/" "ws://127.0.0.1:8024/cm-fido/terminal/socket/"
    ```
 
+   Keep this proxy path when changing the BBS URL Slug. The public terminal page uses the new slug and opens its socket through this fixed endpoint.
+
    For WordPress installed under a URL subdirectory, include that prefix in both paths. If you set `CM_FIDO_WEB_TERMINAL_PORT` in the worker's systemd environment, use the same port in the proxy target and listener check. Preserve the browser's `Origin` and `Cookie` headers and ensure WordPress recognizes the site as HTTPS.
 
 4. Validate and reload Apache, then check the listener after the worker picks up the Web Terminal setting.
@@ -317,7 +319,7 @@ Save the settings in WordPress first. Restart only the installed services that u
 | Configuration change | What to restart |
 | --- | --- |
 | **General Settings** — local FTN AKAs, BinkP port, BinkP files per session, inbound directory, BBS or sysop identity shown in the BinkP greeting, inbound authentication policy, or peer credentials used by the listener | `cm-fido-binkp`. The listener loads these values at startup. A port specified in its unit overrides the WordPress port. |
-| **General Settings** — scheduled poll interval, outbound netmail routes, nodelist updates, recipient mappings, or BBS home page | No listener restart for these settings alone. WordPress uses them during requests or scheduled work. If the same save also changes inbound peer credentials, restart BinkP as above. |
+| **General Settings** — scheduled poll interval, outbound netmail routes, nodelist updates, recipient mappings, BBS home page, or BBS URL Slug | No listener restart for these settings alone. WordPress uses them during requests or scheduled work. If the same save also changes inbound peer credentials, restart BinkP as above. |
 | **General Settings** — BPQ IPv4 gateway | `cm-fido-axip`. The gateway card loads at startup. |
 | **Packet Ports** — Port 1 listener ports, MAPs, NET/ROM or INP3 options, AX.25 timers, or raw-IP settings | `cm-fido-axip`. If you also change a port name or heard setting displayed by the terminals, restart `cm-fido-telnet` as well. |
 | **Packet Mail** — station callsign, alias, welcome or information text. **Packet Ports** — port labels or Port 1 MHEARD. **Terminal Settings** — Port 2 MHEARD | Both `cm-fido-axip` and `cm-fido-telnet` if installed. They each load settings for their terminal entry points. |

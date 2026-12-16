@@ -22,6 +22,7 @@ define('CM_FIDO_URL', plugin_dir_url(__FILE__));
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-report-history.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-housekeeping.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-page-layout.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-bbs-url.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-settings.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-mail-settings.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-mail-rules.php';
@@ -96,6 +97,7 @@ add_action('plugins_loaded', static function (): void {
     CM_FIDO_Report_History::init();
     CM_FIDO_Housekeeping::init();
     CM_FIDO_Settings::init();
+    add_action('init', [CM_FIDO_BBS_URL::class, 'maybeFlushRules'], 99);
     CM_FIDO_Packet_Mail_Settings::init();
     CM_FIDO_NNTP_Settings::init();
     CM_FIDO_Nodelist::init();

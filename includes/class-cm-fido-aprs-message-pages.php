@@ -14,10 +14,10 @@ final class CM_FIDO_APRS_Message_Pages
 
     public static function routes(): void
     {
-        add_rewrite_rule('^cm-fido/aprs/messages/compose/?$', 'index.php?cm_fido_route=aprs&cm_fido_aprs_view=compose', 'top');
-        add_rewrite_rule('^cm-fido/aprs/messages/sent/?$', 'index.php?cm_fido_route=aprs&cm_fido_aprs_view=sent', 'top');
-        add_rewrite_rule('^cm-fido/aprs/messages/([A-Za-z0-9-]+)/?$', 'index.php?cm_fido_route=aprs&cm_fido_aprs_view=conversation&cm_fido_aprs_call=$matches[1]', 'top');
-        add_rewrite_rule('^cm-fido/aprs/messages/?$', 'index.php?cm_fido_route=aprs&cm_fido_aprs_view=messages', 'top');
+        CM_FIDO_BBS_URL::addRule('/aprs/messages/compose/?$', 'index.php?cm_fido_route=aprs&cm_fido_aprs_view=compose');
+        CM_FIDO_BBS_URL::addRule('/aprs/messages/sent/?$', 'index.php?cm_fido_route=aprs&cm_fido_aprs_view=sent');
+        CM_FIDO_BBS_URL::addRule('/aprs/messages/([A-Za-z0-9-]+)/?$', 'index.php?cm_fido_route=aprs&cm_fido_aprs_view=conversation&cm_fido_aprs_call=$matches[1]');
+        CM_FIDO_BBS_URL::addRule('/aprs/messages/?$', 'index.php?cm_fido_route=aprs&cm_fido_aprs_view=messages');
     }
 
     public static function is_message_view(string $view): bool

@@ -199,19 +199,20 @@ final class CM_FIDO_Messages
 
     public static function register_routes(): void
     {
-        add_rewrite_rule('^cm-fido/packet/nodes/([A-Za-z0-9-]+)/?$', 'index.php?cm_fido_route=packet-node&cm_fido_node_call=$matches[1]', 'top');
-        add_rewrite_rule('^cm-fido/packet/nodes/?$', 'index.php?cm_fido_route=packet-nodes', 'top');
-        add_rewrite_rule('^cm-fido/packet/mheard/?$', 'index.php?cm_fido_route=packet-mheard', 'top');
-        add_rewrite_rule('^cm-fido/packet/kiss/?$', 'index.php?cm_fido_route=packet-kiss', 'top');
-        add_rewrite_rule('^cm-fido/packet/routes/?$', 'index.php?cm_fido_route=packet-routes', 'top');
-        add_rewrite_rule('^cm-fido/packet/white-pages/?$', 'index.php?cm_fido_route=packet-white-pages', 'top');
-        add_rewrite_rule('^cm-fido/packet/?$', 'index.php?cm_fido_route=packet-home', 'top');
-        add_rewrite_rule('^cm-fido/?$', 'index.php?cm_fido_route=bbs-home', 'top');
-        add_rewrite_rule('^cm-fido/terminal/?$', 'index.php?cm_fido_route=web-terminal', 'top');
-        add_rewrite_rule('^cm-fido/netmail/?$', 'index.php?cm_fido_route=netmail', 'top');
-        add_rewrite_rule('^cm-fido/netmail/compose/?$', 'index.php?cm_fido_route=netmail-compose', 'top');
-        add_rewrite_rule('^cm-fido/netmail/outgoing/([0-9]+)/?$', 'index.php?cm_fido_route=netmail-outgoing-message&cm_fido_outgoing_id=$matches[1]', 'top');
-        add_rewrite_rule('^cm-fido/netmail/([0-9]+)/?$', 'index.php?cm_fido_route=netmail-message&cm_fido_message_id=$matches[1]', 'top');
+        CM_FIDO_BBS_URL::addRule('/packet/nodes/([A-Za-z0-9-]+)/?$', 'index.php?cm_fido_route=packet-node&cm_fido_node_call=$matches[1]');
+        CM_FIDO_BBS_URL::addRule('/packet/nodes/?$', 'index.php?cm_fido_route=packet-nodes');
+        CM_FIDO_BBS_URL::addRule('/packet/mheard/?$', 'index.php?cm_fido_route=packet-mheard');
+        CM_FIDO_BBS_URL::addRule('/packet/kiss/?$', 'index.php?cm_fido_route=packet-kiss');
+        CM_FIDO_BBS_URL::addRule('/packet/routes/?$', 'index.php?cm_fido_route=packet-routes');
+        CM_FIDO_BBS_URL::addRule('/packet/white-pages/?$', 'index.php?cm_fido_route=packet-white-pages');
+        CM_FIDO_BBS_URL::addRule('/packet/js8map/?$', 'index.php?cm_fido_route=packet-js8-received');
+        CM_FIDO_BBS_URL::addRule('/packet/?$', 'index.php?cm_fido_route=packet-home');
+        CM_FIDO_BBS_URL::addRule('/?$', 'index.php?cm_fido_route=bbs-home');
+        CM_FIDO_BBS_URL::addRule('/terminal/?$', 'index.php?cm_fido_route=web-terminal');
+        CM_FIDO_BBS_URL::addRule('/netmail/?$', 'index.php?cm_fido_route=netmail');
+        CM_FIDO_BBS_URL::addRule('/netmail/compose/?$', 'index.php?cm_fido_route=netmail-compose');
+        CM_FIDO_BBS_URL::addRule('/netmail/outgoing/([0-9]+)/?$', 'index.php?cm_fido_route=netmail-outgoing-message&cm_fido_outgoing_id=$matches[1]');
+        CM_FIDO_BBS_URL::addRule('/netmail/([0-9]+)/?$', 'index.php?cm_fido_route=netmail-message&cm_fido_message_id=$matches[1]');
     }
 
     public static function query_vars(array $vars): array
@@ -857,7 +858,7 @@ final class CM_FIDO_Messages
 
     private static function redirect_to_compose(): void
     {
-        wp_safe_redirect(home_url('/cm-fido/netmail/compose/'));
+        wp_safe_redirect(CM_FIDO_BBS_URL::url('netmail/compose/'));
         exit;
     }
 
@@ -1706,7 +1707,7 @@ final class CM_FIDO_Messages
             if ($bbs_name === '') {
                 $bbs_name = __('Fido For WordPress', 'cm-fido');
             }
-            $return_url = home_url('/cm-fido/');
+            $return_url = CM_FIDO_BBS_URL::url();
             echo '<main class="cm-fido-bbs-home cm-fido-bbs-auth-required">';
             echo '<div class="cm-fido-bbs-home-inner">';
             echo '<p class="cm-fido-bbs-eyebrow">' . esc_html__('FidoNet community BBS', 'cm-fido') . '</p>';
@@ -1730,7 +1731,7 @@ final class CM_FIDO_Messages
             return;
         }
 
-        $contactUrl = add_query_arg('contact_sysop', '1', home_url('/cm-fido/'));
+        $contactUrl = add_query_arg('contact_sysop', '1', CM_FIDO_BBS_URL::url());
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This query parameter selects a view. Sending requires a separate authenticated POST.
         if (isset($_GET['contact_sysop'])) {
             CM_FIDO_Terminal_Callers::renderWebContact();
@@ -1775,10 +1776,10 @@ final class CM_FIDO_Messages
         echo '<h1 class="cm-fido-bbs-name">' . esc_html($bbs_name) . '</h1>';
         echo '<p class="cm-fido-bbs-welcome">' . esc_html__('Welcome. Choose a message area to get started.', 'cm-fido') . '</p>';
         echo '<nav class="cm-fido-bbs-links" aria-label="' . esc_attr__('BBS areas', 'cm-fido') . '">';
-        echo '<a class="cm-fido-bbs-card" href="' . esc_url(home_url('/cm-fido/netmail/')) . '"><span class="cm-fido-bbs-card-icon" aria-hidden="true">✉</span><span class="cm-fido-bbs-card-title">' . esc_html__('Netmail inbox', 'cm-fido') . '</span><span class="cm-fido-bbs-card-description">' . esc_html__('Private messages addressed to you.', 'cm-fido') . '</span></a>';
-        echo '<a class="cm-fido-bbs-card" href="' . esc_url(home_url('/cm-fido/echomail/')) . '"><span class="cm-fido-bbs-card-icon" aria-hidden="true">⌘</span><span class="cm-fido-bbs-card-title">' . esc_html__('Echomail groups', 'cm-fido') . '</span><span class="cm-fido-bbs-card-description">' . esc_html__('Read and join public discussion areas.', 'cm-fido') . '</span></a>';
+        echo '<a class="cm-fido-bbs-card" href="' . esc_url(CM_FIDO_BBS_URL::url('netmail/')) . '"><span class="cm-fido-bbs-card-icon" aria-hidden="true">✉</span><span class="cm-fido-bbs-card-title">' . esc_html__('Netmail inbox', 'cm-fido') . '</span><span class="cm-fido-bbs-card-description">' . esc_html__('Private messages addressed to you.', 'cm-fido') . '</span></a>';
+        echo '<a class="cm-fido-bbs-card" href="' . esc_url(CM_FIDO_BBS_URL::url('echomail/')) . '"><span class="cm-fido-bbs-card-icon" aria-hidden="true">⌘</span><span class="cm-fido-bbs-card-title">' . esc_html__('Echomail groups', 'cm-fido') . '</span><span class="cm-fido-bbs-card-description">' . esc_html__('Read and join public discussion areas.', 'cm-fido') . '</span></a>';
         if (!empty($settings['enable_packet_mail'])) {
-            echo '<a class="cm-fido-bbs-card cm-fido-packet-link-card" href="' . esc_url(home_url('/cm-fido/packet/')) . '"><span class="cm-fido-bbs-card-icon" aria-hidden="true">⌁</span><span class="cm-fido-bbs-card-title">' . esc_html__('Packet Station', 'cm-fido') . '</span><span class="cm-fido-bbs-card-description">' . esc_html__('Amateur radio packet mail station.', 'cm-fido') . '</span></a>';
+            echo '<a class="cm-fido-bbs-card cm-fido-packet-link-card" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '"><span class="cm-fido-bbs-card-icon" aria-hidden="true">⌁</span><span class="cm-fido-bbs-card-title">' . esc_html__('Packet Station', 'cm-fido') . '</span><span class="cm-fido-bbs-card-description">' . esc_html__('Amateur radio packet mail station.', 'cm-fido') . '</span></a>';
         }
         self::render_mail_scan_tiles();
         if (CM_FIDO_APRS::enabled()) {
@@ -1850,7 +1851,7 @@ final class CM_FIDO_Messages
             : (string) max(0, (int) $value * 10) . ' ms';
 
         echo '<main class="cm-fido-packet-home cm-fido-packet-routes">';
-        echo '<header class="cm-fido-packet-route-heading"><a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">← ' . esc_html__('Packet station', 'cm-fido') . '</a><p class="cm-fido-packet-section-label">' . esc_html__('Amateur radio · AX.25 / NET/ROM', 'cm-fido') . '</p><h1>' . esc_html__('Packet routes', 'cm-fido') . '</h1><p>' . esc_html__('Live status for enabled UDP and Raw IP MAP peers, including route quality learned from NET/ROM NODES broadcasts. Node-Node is shown only after a NET/ROM PID 0xCF I-frame is accepted on the connected link.', 'cm-fido') . '</p></header>';
+        echo '<header class="cm-fido-packet-route-heading"><a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Packet station', 'cm-fido') . '</a><p class="cm-fido-packet-section-label">' . esc_html__('Amateur radio · AX.25 / NET/ROM', 'cm-fido') . '</p><h1>' . esc_html__('Packet routes', 'cm-fido') . '</h1><p>' . esc_html__('Live status for enabled UDP and Raw IP MAP peers, including route quality learned from NET/ROM NODES broadcasts. Node-Node is shown only after a NET/ROM PID 0xCF I-frame is accepted on the connected link.', 'cm-fido') . '</p></header>';
 
         if (!$fresh) {
             echo '<p class="cm-fido-packet-route-notice" role="status">' . esc_html__('The AX/IP worker status is unavailable or stale. Confirm that cm-fido-axip is running.', 'cm-fido') . '</p>';
@@ -1904,7 +1905,7 @@ final class CM_FIDO_Messages
         }
         echo '</tbody></table></div>';
         echo '<p class="cm-fido-packet-route-note">' . esc_html__('Node count is the number of distinct destinations with a usable advertised route through this peer among the best three candidates. Frames accepted counts validated frames successfully queued, including UI ID and NODES broadcasts; Link frames RX counts frames observed on a connected-mode link. Uplink means the AX.25 link is connected but no connected-mode NET/ROM PID 0xCF I-frame has been accepted yet. Node-Node is reported only after one is received. Enable NET/ROM crosslink on an individual MAP entry to send one L3RTT activation I-frame after connection; it is separate from periodic ENABLEINP3 probes. On BPQ, the port must allow a neighbour route (normally nonzero QUALITY; INP3ONLY also permits it but changes port behavior). Automatic link initiation uses SABM on eligible MAP peers. FRACK controls the SABM retry interval, RETRIES controls retries per attempt cycle, and Link retry delay controls the wait before another cycle. MAP KEEPALIVE remains a separate UDP transport keepalive. SRTT values are measured in 10 ms protocol ticks and displayed as milliseconds; local SRTT uses LinBPQ’s 80/20 smoothing. Remote SRTT is learned only from a valid INP3 request. N/A means the value has not been learned or is not calculated. NET/ROM entries age out using BPQ reference defaults (OBSINIT 5 × NODESINTERVAL 15 minutes). ALLOWINP3 accepts and echoes peer requests. The worker does not forward RIFs or expose packet contents. Runtime data resets when the worker restarts.', 'cm-fido') . '</p>';
-        echo '<a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">← ' . esc_html__('Return to packet station', 'cm-fido') . '</a>';
+        echo '<a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Return to packet station', 'cm-fido') . '</a>';
         echo '<script>window.setTimeout(function(){window.location.reload();},15000);</script>';
         echo '</main>';
     }
@@ -1944,7 +1945,7 @@ final class CM_FIDO_Messages
             });
         }
 
-        $base_url = home_url('/cm-fido/packet/nodes/');
+        $base_url = CM_FIDO_BBS_URL::url('packet/nodes/');
         $sort_labels = [
             'alias' => __('Nodes sorted by Alias', 'cm-fido'),
             'call' => __('Nodes sorted by Call', 'cm-fido'),
@@ -1978,12 +1979,12 @@ final class CM_FIDO_Messages
                 }
                 $alias = trim((string) ($node['alias'] ?? ''));
                 $label = ($alias !== '' ? $alias . ':' : '') . $callsign;
-                $detail_url = home_url('/cm-fido/packet/nodes/' . rawurlencode($callsign) . '/');
+                $detail_url = CM_FIDO_BBS_URL::url('packet/nodes/' . rawurlencode($callsign) . '/');
                 echo '<a class="cm-fido-packet-node-card" href="' . esc_url($detail_url) . '">' . esc_html($label) . '</a>';
             }
             echo '</div>';
         }
-        echo '<a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">← ' . esc_html__('Return to packet station', 'cm-fido') . '</a>';
+        echo '<a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Return to packet station', 'cm-fido') . '</a>';
         echo '<script>window.setTimeout(function(){window.location.reload();},15000);</script>';
         echo '</main>';
     }
@@ -2042,7 +2043,7 @@ final class CM_FIDO_Messages
             echo '</tbody></table></div>';
             echo '<p class="cm-fido-packet-node-note">' . esc_html__('Frames counts connected-mode NET/ROM I-frames received for this destination while its route remains in the worker cache. Obs counts NODES advertisements received for each neighbour route during that route-cache lifetime. Traffic-only rows age out with the route aging window. RTT, BPQ identification, and hop count are shown only when available from the current protocol data.', 'cm-fido') . '</p>';
         }
-        echo '<a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/packet/nodes/')) . '">← ' . esc_html__('Return to nodes', 'cm-fido') . '</a>';
+        echo '<a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/nodes/')) . '">← ' . esc_html__('Return to nodes', 'cm-fido') . '</a>';
         echo '<script>window.setTimeout(function(){window.location.reload();},15000);</script>';
         echo '</main>';
     }
@@ -2052,7 +2053,7 @@ final class CM_FIDO_Messages
     {
         $ports = CM_FIDO_KISS_Port_Settings::ports();
         $status = CM_FIDO_KISS_Port_Settings::liveStatus();
-        $url = home_url('/cm-fido/packet/kiss/');
+        $url = CM_FIDO_BBS_URL::url('packet/kiss/');
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.NonceVerification.Recommended -- The port must match the numeric pattern below. This URL parameter only selects a read-only view.
         $selected = wp_unslash($_GET['port'] ?? '');
         $number = is_string($selected) && preg_match('/^[1-9][0-9]{0,2}$/D', $selected) ? (int) $selected : 0;
@@ -2060,7 +2061,7 @@ final class CM_FIDO_Messages
         ?>
         <main class="cm-fido-packet-home cm-fido-packet-routes">
             <header class="cm-fido-packet-route-heading">
-                <a class="cm-fido-packet-back" href="<?php echo esc_url(home_url('/cm-fido/packet/')); ?>"><span aria-hidden="true">←</span> <?php esc_html_e('Back to Packet Station', 'cm-fido'); ?></a>
+                <a class="cm-fido-packet-back" href="<?php echo esc_url(CM_FIDO_BBS_URL::url('packet/')); ?>"><span aria-hidden="true">←</span> <?php esc_html_e('Back to Packet Station', 'cm-fido'); ?></a>
                 <h1><?php esc_html_e('Radio Ports', 'cm-fido'); ?></h1>
             </header>
             <?php if ($ports === []): ?>
@@ -2167,12 +2168,12 @@ final class CM_FIDO_Messages
         );
         $callsign = trim((string) ($packet['nodecall'] ?? ''));
         $callsign_display = $callsign !== '' ? $callsign : __('Callsign not configured', 'cm-fido');
-        $return_url = home_url('/cm-fido/packet/');
+        $return_url = CM_FIDO_BBS_URL::url('packet/');
         $settings = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
         $bbs_name = trim((string) ($settings['bbs_name'] ?? ''));
         /* translators: %s is the configured BBS name. */
         $bbs_back_label = $bbs_name !== '' ? sprintf(__('Return to %s', 'cm-fido'), $bbs_name) : __('Return to Fido BBS', 'cm-fido');
-        $bbs_back_link = '<a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/')) . '">← ' . esc_html($bbs_back_label) . '</a>';
+        $bbs_back_link = '<a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_BBS_URL::url()) . '">← ' . esc_html($bbs_back_label) . '</a>';
 
         echo '<main class="cm-fido-packet-home">';
         echo '<p>' . wp_kses_post($bbs_back_link) . '</p>';
@@ -2212,27 +2213,27 @@ final class CM_FIDO_Messages
             echo '</div></section>';
         } else {
             echo '<section class="cm-fido-packet-pages cm-fido-packet-communications"><div><p class="cm-fido-packet-section-label">' . esc_html__('Packet station', 'cm-fido') . '</p><h2>' . esc_html__('Communications', 'cm-fido') . '</h2><p>' . esc_html__('Read bulletins carried over the packet network.', 'cm-fido') . '</p></div><div class="cm-fido-packet-page-cards">';
-            echo '<a class="cm-fido-packet-page-card" href="' . esc_url(home_url('/cm-fido/packet/bulletins/')) . '"><span class="cm-fido-packet-page-icon" aria-hidden="true">✉</span><span class="cm-fido-packet-page-title">' . esc_html__('Bulletins', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('Browse public packet bulletin areas and messages.', 'cm-fido') . '</span></a>';
-            echo '<a class="cm-fido-packet-page-card" href="' . esc_url(home_url('/cm-fido/packet/personal/')) . '"><span class="cm-fido-packet-page-icon" aria-hidden="true">⌑</span><span class="cm-fido-packet-page-title">' . esc_html__('Personal Mail', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('Read private packet messages assigned to your approved callsign.', 'cm-fido') . '</span></a>';
+            echo '<a class="cm-fido-packet-page-card" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/bulletins/')) . '"><span class="cm-fido-packet-page-icon" aria-hidden="true">✉</span><span class="cm-fido-packet-page-title">' . esc_html__('Bulletins', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('Browse public packet bulletin areas and messages.', 'cm-fido') . '</span></a>';
+            echo '<a class="cm-fido-packet-page-card" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/personal/')) . '"><span class="cm-fido-packet-page-icon" aria-hidden="true">⌑</span><span class="cm-fido-packet-page-title">' . esc_html__('Personal Mail', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('Read private packet messages assigned to your approved callsign.', 'cm-fido') . '</span></a>';
             if (CM_FIDO_Packet_Chat::enabled()) {
-                echo '<a class="cm-fido-packet-page-card" href="' . esc_url(home_url('/cm-fido/packet/chat/')) . '"><span class="cm-fido-packet-page-title">' . esc_html__('Chat', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('Chat with connected packet and web users.', 'cm-fido') . '</span></a>';
+                echo '<a class="cm-fido-packet-page-card" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/chat/')) . '"><span class="cm-fido-packet-page-title">' . esc_html__('Chat', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('Chat with connected packet and web users.', 'cm-fido') . '</span></a>';
             }
             echo '<div class="cm-fido-packet-page-card cm-fido-packet-coming-card" aria-disabled="true"><span class="cm-fido-packet-page-icon" aria-hidden="true">⌁</span><span class="cm-fido-packet-page-title">' . esc_html__('NTS', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('National Traffic System messages are not available here yet.', 'cm-fido') . '</span><span class="cm-fido-packet-coming">' . esc_html__('Coming later', 'cm-fido') . '</span></div>';
             echo '</div></section>';
             echo '<section class="cm-fido-packet-pages"><div><p class="cm-fido-packet-section-label">' . esc_html__('Packet station', 'cm-fido') . '</p><h2>' . esc_html__('Station pages', 'cm-fido') . '</h2><p>' . esc_html__('View direct AX.25 links, NET/ROM routes, and learned nodes.', 'cm-fido') . '</p></div><div class="cm-fido-packet-page-cards">';
-            echo '<a class="cm-fido-packet-page-card" href="' . esc_url(home_url('/cm-fido/packet/nodes/')) . '"><span class="cm-fido-packet-page-icon" aria-hidden="true">⌘</span><span class="cm-fido-packet-page-title">' . esc_html__('NET/ROM nodes', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('Browse learned nodes and their neighbour routes.', 'cm-fido') . '</span></a>';
-            echo '<a class="cm-fido-packet-page-card" href="' . esc_url(home_url('/cm-fido/packet/routes/')) . '"><span class="cm-fido-packet-page-icon" aria-hidden="true">⌁</span><span class="cm-fido-packet-page-title">' . esc_html__('Packet routes', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('View live AX.25 links and NET/ROM route metrics.', 'cm-fido') . '</span></a>';
-            echo '<a class="cm-fido-packet-page-card" href="' . esc_url(home_url('/cm-fido/packet/mheard/')) . '"><span class="cm-fido-packet-page-title">' . esc_html__('Display MHeard', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('Look up heard stations by port and date.', 'cm-fido') . '</span></a>';
+            echo '<a class="cm-fido-packet-page-card" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/nodes/')) . '"><span class="cm-fido-packet-page-icon" aria-hidden="true">⌘</span><span class="cm-fido-packet-page-title">' . esc_html__('NET/ROM nodes', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('Browse learned nodes and their neighbour routes.', 'cm-fido') . '</span></a>';
+            echo '<a class="cm-fido-packet-page-card" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/routes/')) . '"><span class="cm-fido-packet-page-icon" aria-hidden="true">⌁</span><span class="cm-fido-packet-page-title">' . esc_html__('Packet routes', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('View live AX.25 links and NET/ROM route metrics.', 'cm-fido') . '</span></a>';
+            echo '<a class="cm-fido-packet-page-card" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/mheard/')) . '"><span class="cm-fido-packet-page-title">' . esc_html__('Display MHeard', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('Look up heard stations by port and date.', 'cm-fido') . '</span></a>';
             if (CM_FIDO_JS8_Received::ports() !== []) {
-                echo '<a class="cm-fido-packet-page-card" href="' . esc_url(add_query_arg('cm_fido_route', 'packet-js8-received', home_url('/'))) . '"><span class="cm-fido-packet-page-title">' . esc_html__('JS8 Received Map', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('Plot grid squares reported by heard JS8 stations.', 'cm-fido') . '</span></a>';
+                echo '<a class="cm-fido-packet-page-card" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/js8map/')) . '"><span class="cm-fido-packet-page-title">' . esc_html__('JS8 Received Map', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('Plot grid squares reported by heard JS8 stations.', 'cm-fido') . '</span></a>';
             }
             if (CM_FIDO_KISS_Port_Settings::ports() !== []) {
-                echo '<a class="cm-fido-packet-page-card" href="' . esc_url(home_url('/cm-fido/packet/kiss/')) . '"><span class="cm-fido-packet-page-title">' . esc_html__('Radio Ports', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('View radio port status, heard stations, and recent frame headers.', 'cm-fido') . '</span></a>';
+                echo '<a class="cm-fido-packet-page-card" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/kiss/')) . '"><span class="cm-fido-packet-page-title">' . esc_html__('Radio Ports', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('View radio port status, heard stations, and recent frame headers.', 'cm-fido') . '</span></a>';
             }
-            echo '<a class="cm-fido-packet-page-card" href="' . esc_url(home_url('/cm-fido/packet/white-pages/')) . '"><span class="cm-fido-packet-page-icon" aria-hidden="true">▤</span><span class="cm-fido-packet-page-title">' . esc_html__('White Pages', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('Look up callsigns, names, and Home BBS addresses.', 'cm-fido') . '</span></a>';
+            echo '<a class="cm-fido-packet-page-card" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/white-pages/')) . '"><span class="cm-fido-packet-page-icon" aria-hidden="true">▤</span><span class="cm-fido-packet-page-title">' . esc_html__('White Pages', 'cm-fido') . '</span><span class="cm-fido-packet-page-description">' . esc_html__('Look up callsigns, names, and Home BBS addresses.', 'cm-fido') . '</span></a>';
             echo '</div></section>';
         }
-        echo '<p class="cm-fido-packet-profile-link"><a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/packet/profile/')) . '">' . esc_html__('Set up or update your packet user profile', 'cm-fido') . '</a></p>';
+        echo '<p class="cm-fido-packet-profile-link"><a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/profile/')) . '">' . esc_html__('Set up or update your packet user profile', 'cm-fido') . '</a></p>';
         echo wp_kses_post($bbs_back_link);
         echo '</div></main>';
     }
@@ -2248,22 +2249,22 @@ final class CM_FIDO_Messages
         $page = max(1, (int) sanitize_text_field(wp_unslash($_GET['cm_fido_page'] ?? '1')));
         $per_page = 50;
         $where = $view_all ? '1=1' : self::owner_where('recipient', get_current_user_id());
-        $inbox_url = home_url('/cm-fido/netmail/');
+        $inbox_url = CM_FIDO_BBS_URL::url('netmail/');
         if ($view_all) {
             $inbox_url = add_query_arg('cm_fido_inbox_view', 'all', $inbox_url);
         }
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL. Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare("SELECT id,to_name,from_name,subject,received_at,is_unverified,recipient_status FROM %i WHERE {$where} ORDER BY received_at DESC,id DESC LIMIT %d OFFSET %d", $table, $per_page, ($page - 1) * $per_page));
-        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/')) . '">← ' . esc_html__('BBS home', 'cm-fido') . '</a><div class="cm-fido-mail-title-row"><h1>' . esc_html__('Netmail inbox', 'cm-fido') . '</h1><a class="cm-fido-mail-button cm-fido-mail-primary" href="' . esc_url(home_url('/cm-fido/netmail/compose/')) . '">' . esc_html__('Compose netmail', 'cm-fido') . '</a></div>';
+        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url()) . '">← ' . esc_html__('BBS home', 'cm-fido') . '</a><div class="cm-fido-mail-title-row"><h1>' . esc_html__('Netmail inbox', 'cm-fido') . '</h1><a class="cm-fido-mail-button cm-fido-mail-primary" href="' . esc_url(CM_FIDO_BBS_URL::url('netmail/compose/')) . '">' . esc_html__('Compose netmail', 'cm-fido') . '</a></div>';
         if ($admin) {
             echo '<p class="cm-fido-mail-admin-note">' . esc_html($view_all
                 ? __('Administrator view: mail addressed to all WordPress users, including unmatched and unverified Sysop netmail.', 'cm-fido')
                 : __('Administrator view: mail addressed to your WordPress account. Use All users’ mail to review other users’ and unmatched mail.', 'cm-fido')) . '</p>';
             echo '<nav class="cm-fido-inbox-view" aria-label="' . esc_attr__('Inbox view', 'cm-fido') . '">';
             if ($view_all) {
-                echo '<a class="cm-fido-mail-button" href="' . esc_url(home_url('/cm-fido/netmail/')) . '">' . esc_html__('My inbox', 'cm-fido') . '</a>';
+                echo '<a class="cm-fido-mail-button" href="' . esc_url(CM_FIDO_BBS_URL::url('netmail/')) . '">' . esc_html__('My inbox', 'cm-fido') . '</a>';
             } else {
-                echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('cm_fido_inbox_view', 'all', home_url('/cm-fido/netmail/'))) . '">' . esc_html__('All users’ mail', 'cm-fido') . '</a>';
+                echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('cm_fido_inbox_view', 'all', CM_FIDO_BBS_URL::url('netmail/'))) . '">' . esc_html__('All users’ mail', 'cm-fido') . '</a>';
             }
             echo '</nav>';
         }
@@ -2279,7 +2280,7 @@ final class CM_FIDO_Messages
         } else {
             echo '<ul class="cm-fido-message-list">';
             foreach ($rows as $row) {
-                $url = home_url('/cm-fido/netmail/' . (int) $row->id . '/');
+                $url = CM_FIDO_BBS_URL::url('netmail/' . (int) $row->id . '/');
                 $received = get_date_from_gmt($row->received_at, get_option('date_format') . ' ' . get_option('time_format'));
                 echo '<li class="cm-fido-message-row">';
                 echo '<div class="cm-fido-message-sender"><span class="cm-fido-field-label">' . esc_html__('From', 'cm-fido') . '</span><span class="cm-fido-message-sender-name">' . esc_html($row->from_name !== '' ? $row->from_name : __('Unknown sender', 'cm-fido')) . '</span></div>';
@@ -2351,7 +2352,7 @@ final class CM_FIDO_Messages
         }
         $user = wp_get_current_user();
         $from = self::sender_name($user);
-        echo '<a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/netmail/')) . '">← ' . esc_html__('Back to inbox', 'cm-fido') . '</a>';
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('netmail/')) . '">← ' . esc_html__('Back to inbox', 'cm-fido') . '</a>';
         echo '<header class="cm-fido-mail-heading"><h1>' . esc_html__('Compose netmail', 'cm-fido') . '</h1><p class="cm-fido-mail-admin-note">' . esc_html__('Enter the final recipient’s FTN address. The system will use a direct peer or an administrator-configured route as the BinkP next hop.', 'cm-fido') . '</p></header>';
         if ($context_notice !== '') {
             echo '<p class="cm-fido-compose-context" role="status">' . esc_html($context_notice) . '</p>';
@@ -2392,7 +2393,7 @@ final class CM_FIDO_Messages
             </label>
             <div class="cm-fido-compose-actions">
                 <button class="cm-fido-mail-button cm-fido-mail-primary" type="submit"><?php echo esc_html__('Queue netmail for delivery', 'cm-fido'); ?></button>
-                <a class="cm-fido-mail-button" href="<?php echo esc_url(home_url('/cm-fido/netmail/')); ?>"><?php echo esc_html__('Cancel', 'cm-fido'); ?></a>
+                <a class="cm-fido-mail-button" href="<?php echo esc_url(CM_FIDO_BBS_URL::url('netmail/')); ?>"><?php echo esc_html__('Cancel', 'cm-fido'); ?></a>
             </div>
         </form>
         <?php
@@ -2408,7 +2409,7 @@ final class CM_FIDO_Messages
         $where = $admin ? '1=1' : self::owner_where('sender', get_current_user_id());
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This URL parameter only selects a read-only view.
         $inbox_view = $admin && sanitize_key(wp_unslash($_GET['cm_fido_inbox_view'] ?? '')) === 'all' ? 'all' : '';
-        $outbox_url = home_url('/cm-fido/netmail/');
+        $outbox_url = CM_FIDO_BBS_URL::url('netmail/');
         if ($inbox_view === 'all') {
             $outbox_url = add_query_arg('cm_fido_inbox_view', 'all', $outbox_url);
         }
@@ -2454,7 +2455,7 @@ final class CM_FIDO_Messages
                     echo '<span class="cm-fido-message-address">' . esc_html($sender->display_name . ' (' . $sender->user_login . ')') . '</span>';
                 }
             }
-            $message_url = home_url('/cm-fido/netmail/outgoing/' . (int) $row->id . '/');
+            $message_url = CM_FIDO_BBS_URL::url('netmail/outgoing/' . (int) $row->id . '/');
             $display_subject = self::display_outgoing_subject((string) $row->subject);
             echo '</div><div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html__('Subject', 'cm-fido') . '</span><a class="cm-fido-message-subject" href="' . esc_url($message_url) . '">' . esc_html($display_subject !== '' ? $display_subject : __('(no subject)', 'cm-fido')) . '</a><span class="cm-fido-mail-badge ' . esc_attr($status_class) . '">' . esc_html(ucfirst(str_replace('_', ' ', $row->status))) . '</span>';
             if ((string) ($row->delivery_mode ?? 'normal') === 'crash_direct') {
@@ -2592,7 +2593,7 @@ final class CM_FIDO_Messages
         if (!$message) { self::not_found(); return; }
         $admin = current_user_can('manage_options');
         $received = get_date_from_gmt($message->received_at, get_option('date_format') . ' ' . get_option('time_format'));
-        echo '<a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/netmail/')) . '"><span aria-hidden="true">←</span> ' . esc_html__('Back to inbox', 'cm-fido') . '</a>';
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('netmail/')) . '"><span aria-hidden="true">←</span> ' . esc_html__('Back to inbox', 'cm-fido') . '</a>';
         echo '<article class="cm-fido-message-card">';
         echo '<header class="cm-fido-message-header"><div><p class="cm-fido-message-eyebrow">' . esc_html__('Private netmail', 'cm-fido') . '</p><h1>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'cm-fido')) . '</h1></div>';
         if ($message->is_unverified) { echo '<span class="cm-fido-mail-badge cm-fido-mail-badge-warning">' . esc_html__('Unverified source', 'cm-fido') . '</span>'; }
@@ -2608,8 +2609,8 @@ final class CM_FIDO_Messages
         if ($message->is_unverified) { echo '<p class="cm-fido-message-warning">' . esc_html__('The BinkP session or the FTN packet password could not be verified. Review this message before acting on it.', 'cm-fido') . '</p>'; }
         echo '<div class="cm-fido-message-body">' . esc_html($message->body) . '</div>';
         echo '</article>';
-        $reply_url = add_query_arg('reply_to', (int) $message->id, home_url('/cm-fido/netmail/compose/'));
-        $forward_url = add_query_arg('forward', (int) $message->id, home_url('/cm-fido/netmail/compose/'));
+        $reply_url = add_query_arg('reply_to', (int) $message->id, CM_FIDO_BBS_URL::url('netmail/compose/'));
+        $forward_url = add_query_arg('forward', (int) $message->id, CM_FIDO_BBS_URL::url('netmail/compose/'));
         echo '<div class="cm-fido-message-actions">';
         if (self::canonical_aka((string) $message->origin_address) !== null) {
             echo '<a class="cm-fido-mail-button cm-fido-mail-primary" href="' . esc_url($reply_url) . '">' . esc_html__('Reply', 'cm-fido') . '</a>';
@@ -2638,7 +2639,7 @@ final class CM_FIDO_Messages
             ? __('Crash / Direct', 'cm-fido')
             : __('Routed', 'cm-fido');
         $date = get_date_from_gmt($timestamp, get_option('date_format') . ' ' . get_option('time_format'));
-        echo '<a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/netmail/')) . '"><span aria-hidden="true">←</span> ' . esc_html__('Back to inbox', 'cm-fido') . '</a>';
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('netmail/')) . '"><span aria-hidden="true">←</span> ' . esc_html__('Back to inbox', 'cm-fido') . '</a>';
         echo '<article class="cm-fido-message-card">';
         $display_subject = self::display_outgoing_subject((string) $message->subject);
         echo '<header class="cm-fido-message-header"><div><p class="cm-fido-message-eyebrow">' . esc_html__('Outgoing netmail', 'cm-fido') . '</p><h1>' . esc_html($display_subject !== '' ? $display_subject : __('(no subject)', 'cm-fido')) . '</h1></div>';
@@ -2756,7 +2757,7 @@ final class CM_FIDO_Messages
 
     private static function redirect_to_inbox(int $outbox_page = 1, string $inbox_view = ''): void
     {
-        $url = home_url('/cm-fido/netmail/');
+        $url = CM_FIDO_BBS_URL::url('netmail/');
         if ($inbox_view === 'all' && current_user_can('manage_options')) {
             $url = add_query_arg('cm_fido_inbox_view', 'all', $url);
         }
@@ -2770,7 +2771,7 @@ final class CM_FIDO_Messages
     private static function not_found(): void
     {
         status_header(404);
-        echo '<div class="cm-fido-mail-empty"><h1>' . esc_html__('Netmail message not found', 'cm-fido') . '</h1><a href="' . esc_url(home_url('/cm-fido/netmail/')) . '">' . esc_html__('Return to inbox', 'cm-fido') . '</a></div>';
+        echo '<div class="cm-fido-mail-empty"><h1>' . esc_html__('Netmail message not found', 'cm-fido') . '</h1><a href="' . esc_url(CM_FIDO_BBS_URL::url('netmail/')) . '">' . esc_html__('Return to inbox', 'cm-fido') . '</a></div>';
     }
 }
 

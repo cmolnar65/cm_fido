@@ -12,8 +12,8 @@ final class CM_FIDO_APRS_Views
 
     public static function routes(): void
     {
-        add_rewrite_rule('^cm-fido/aprs/(map|stations|objects|weather|activity)/?$', 'index.php?cm_fido_route=aprs&cm_fido_aprs_view=$matches[1]', 'top');
-        add_rewrite_rule('^cm-fido/aprs/stations/([A-Za-z0-9-]+)/?$', 'index.php?cm_fido_route=aprs&cm_fido_aprs_view=station&cm_fido_aprs_call=$matches[1]', 'top');
+        CM_FIDO_BBS_URL::addRule('/aprs/(map|stations|objects|weather|activity)/?$', 'index.php?cm_fido_route=aprs&cm_fido_aprs_view=$matches[1]');
+        CM_FIDO_BBS_URL::addRule('/aprs/stations/([A-Za-z0-9-]+)/?$', 'index.php?cm_fido_route=aprs&cm_fido_aprs_view=station&cm_fido_aprs_call=$matches[1]');
     }
 
     public static function query_vars(array $vars): array
@@ -81,7 +81,7 @@ final class CM_FIDO_APRS_Views
         $labels = self::labels();
         $label = $view === 'station' ? ($station->source_call ?? __('Station unavailable', 'cm-fido')) : ($labels[CM_FIDO_APRS_Message_Pages::is_message_view($view) ? 'messages' : $view] ?? 'APRS');
         echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' .
-            esc_url($view === '' ? home_url('/cm-fido/') : CM_FIDO_APRS::url()) . '">← ' .
+            esc_url($view === '' ? CM_FIDO_BBS_URL::url() : CM_FIDO_APRS::url()) . '">← ' .
             esc_html($view === '' ? __('BBS home', 'cm-fido') : __('APRS dashboard', 'cm-fido')) . '</a><h1>' . esc_html($label) . '</h1></header>';
         echo '<nav class="cm-fido-mail-pagination" aria-label="' . esc_attr__('APRS pages', 'cm-fido') . '">';
         foreach ($labels as $key => $name) {

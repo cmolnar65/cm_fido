@@ -1124,10 +1124,10 @@ final class CM_FIDO_Packet_Bulletins
 
     public static function register_routes(): void
     {
-        add_rewrite_rule('^cm-fido/packet/bulletins/([^/]+)/([0-9]+)/?$', 'index.php?cm_fido_route=packet-bulletin-message&cm_fido_bulletin_area=$matches[1]&cm_fido_bulletin_number=$matches[2]', 'top');
-        add_rewrite_rule('^cm-fido/packet/bulletins/compose/?$', 'index.php?cm_fido_route=packet-bulletin-compose', 'top');
-        add_rewrite_rule('^cm-fido/packet/bulletins/([^/]+)/?$', 'index.php?cm_fido_route=packet-bulletin-area&cm_fido_bulletin_area=$matches[1]', 'top');
-        add_rewrite_rule('^cm-fido/packet/bulletins/?$', 'index.php?cm_fido_route=packet-bulletins', 'top');
+        CM_FIDO_BBS_URL::addRule('/packet/bulletins/([^/]+)/([0-9]+)/?$', 'index.php?cm_fido_route=packet-bulletin-message&cm_fido_bulletin_area=$matches[1]&cm_fido_bulletin_number=$matches[2]');
+        CM_FIDO_BBS_URL::addRule('/packet/bulletins/compose/?$', 'index.php?cm_fido_route=packet-bulletin-compose');
+        CM_FIDO_BBS_URL::addRule('/packet/bulletins/([^/]+)/?$', 'index.php?cm_fido_route=packet-bulletin-area&cm_fido_bulletin_area=$matches[1]');
+        CM_FIDO_BBS_URL::addRule('/packet/bulletins/?$', 'index.php?cm_fido_route=packet-bulletins');
     }
 
     public static function query_vars(array $vars): array
@@ -1234,17 +1234,17 @@ final class CM_FIDO_Packet_Bulletins
 
     private static function areas_url(): string
     {
-        return home_url('/cm-fido/packet/bulletins/');
+        return CM_FIDO_BBS_URL::url('packet/bulletins/');
     }
 
     private static function area_url(string $tag): string
     {
-        return home_url('/cm-fido/packet/bulletins/' . rawurlencode($tag) . '/');
+        return CM_FIDO_BBS_URL::url('packet/bulletins/' . rawurlencode($tag) . '/');
     }
 
     private static function message_url(string $tag, int $number): string
     {
-        return home_url('/cm-fido/packet/bulletins/' . rawurlencode($tag) . '/' . $number . '/');
+        return CM_FIDO_BBS_URL::url('packet/bulletins/' . rawurlencode($tag) . '/' . $number . '/');
     }
 
     /** Resolve an effective UTC date while preserving the local receipt date. */
@@ -1357,9 +1357,9 @@ final class CM_FIDO_Packet_Bulletins
              LEFT JOIN %i r ON r.bulletin_id=b.id AND r.user_id=%d
              WHERE a.enabled=1 GROUP BY a.id,a.area_tag,a.display_name ORDER BY a.area_tag ASC',
             self::areas_table(), self::bulletins_table(), self::bulletin_reads_table(), get_current_user_id()));
-        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">← ' . esc_html__('Packet station', 'cm-fido') . '</a><h1>' . esc_html__('Bulletin areas', 'cm-fido') . '</h1><p>' . esc_html__('Browse public bulletins received over the packet network.', 'cm-fido') . '</p></header>';
+        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Packet station', 'cm-fido') . '</a><h1>' . esc_html__('Bulletin areas', 'cm-fido') . '</h1><p>' . esc_html__('Browse public bulletins received over the packet network.', 'cm-fido') . '</p></header>';
         if ($areas && self::current_user_can_compose_bulletins()) {
-            echo '<p><a class="cm-fido-mail-button" href="' . esc_url(home_url('/cm-fido/packet/bulletins/compose/')) . '">' . esc_html__('Compose a bulletin', 'cm-fido') . '</a></p>';
+            echo '<p><a class="cm-fido-mail-button" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/bulletins/compose/')) . '">' . esc_html__('Compose a bulletin', 'cm-fido') . '</a></p>';
         }
         if (!$areas) {
             echo '<div class="cm-fido-mail-empty">' . esc_html__('No bulletin areas are available yet.', 'cm-fido') . '</div>';
@@ -1409,7 +1409,7 @@ final class CM_FIDO_Packet_Bulletins
         echo '<a class="cm-fido-mail-back" href="' . esc_url(self::areas_url()) . '">← ' . esc_html__('All bulletin areas', 'cm-fido') . '</a>';
         echo '<header class="cm-fido-mail-heading"><div class="cm-fido-mail-title-row"><div><span class="cm-fido-field-label">' . esc_html($tag) . '</span><h1>' . esc_html($area->display_name !== '' ? (string) $area->display_name : $tag) . '</h1></div></div><p>' . esc_html__('Public packet bulletins, newest message date first.', 'cm-fido') . '</p></header>';
         if (self::current_user_can_compose_bulletins()) {
-            $compose_url = add_query_arg('area', $tag, home_url('/cm-fido/packet/bulletins/compose/'));
+            $compose_url = add_query_arg('area', $tag, CM_FIDO_BBS_URL::url('packet/bulletins/compose/'));
             echo '<p><a class="cm-fido-mail-button" href="' . esc_url($compose_url) . '">' . esc_html__('Compose a bulletin in this area', 'cm-fido') . '</a></p>';
         }
         CM_FIDO_Page_Layout::message_filter(self::area_url($tag), $unread_only);
@@ -1552,11 +1552,11 @@ final class CM_FIDO_Packet_Bulletins
         $arguments = ['bulletin_area' => $tag, 'bulletin_number' => (int) $message->message_number];
         $urls = [];
         if (self::current_user_can_compose_bulletins()) {
-            $urls[__('Reply', 'cm-fido')] = add_query_arg($arguments, home_url('/cm-fido/packet/bulletins/compose/'));
+            $urls[__('Reply', 'cm-fido')] = add_query_arg($arguments, CM_FIDO_BBS_URL::url('packet/bulletins/compose/'));
         }
         $sender = CM_FIDO_Packet_Users::approved_sender_for_user(get_current_user_id());
         if ($sender && !empty($sender['profile']->permit_email) && self::reply_callsign((string) $message->from_field) !== '') {
-            $urls[__('Reply to Sender', 'cm-fido')] = add_query_arg($arguments, home_url('/cm-fido/packet/personal/compose/'));
+            $urls[__('Reply to Sender', 'cm-fido')] = add_query_arg($arguments, CM_FIDO_BBS_URL::url('packet/personal/compose/'));
         }
         return $urls;
     }
@@ -1688,7 +1688,7 @@ final class CM_FIDO_Packet_Bulletins
         }
         if (!self::current_user_can_compose_bulletins()) {
             echo '<div class="cm-fido-compose-context">' . esc_html__('Bulletin posting requires an approved packet profile with Allow Sending Bulls enabled by an administrator. The system is also unavailable for local posting when Refuse Bulls is enabled.', 'cm-fido') . '</div>';
-            echo '<p><a class="cm-fido-mail-button" href="' . esc_url(home_url('/cm-fido/packet/profile/')) . '">' . esc_html__('View packet profile', 'cm-fido') . '</a></p></main>';
+            echo '<p><a class="cm-fido-mail-button" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/profile/')) . '">' . esc_html__('View packet profile', 'cm-fido') . '</a></p></main>';
             return;
         }
         if (!$areas) {
@@ -1841,7 +1841,7 @@ final class CM_FIDO_Packet_Bulletins
 
     private static function redirect_bulletin_compose(string $area = ''): void
     {
-        $url = home_url('/cm-fido/packet/bulletins/compose/');
+        $url = CM_FIDO_BBS_URL::url('packet/bulletins/compose/');
         if ($area !== '') {
             $url = add_query_arg('area', $area, $url);
         }

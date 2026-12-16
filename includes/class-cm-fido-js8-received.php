@@ -160,7 +160,7 @@ final class CM_FIDO_JS8_Received
         }
         uasort($stations, static fn(array $a, array $b): int => $b['time'] <=> $a['time']);
         echo '<main class="cm-fido-packet-home"><div class="cm-fido-packet-content">';
-        echo '<p><a class="cm-fido-packet-back" href="' . esc_url(home_url('/cm-fido/packet/')) . '">'
+        echo '<p><a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">'
             . esc_html__('Return to Packet Station', 'cm-fido') . '</a></p>';
         echo '<h1>' . esc_html__('JS8 Received Map', 'cm-fido') . '</h1>';
         echo '<p>' . esc_html__('Markers show each station’s latest grid center from the past 24 hours. Select a callsign in the table for recent activity.', 'cm-fido') . '</p>';

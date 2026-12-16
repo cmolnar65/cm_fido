@@ -53,6 +53,7 @@ final class CM_FIDO_Settings
         return [
             'bbs_name' => '',
             'bbs_home_page' => 0,
+            'bbs_url_slug' => CM_FIDO_BBS_URL::DEFAULT_SLUG,
             'sysop_name' => '',
             'primary_aka' => '',
             'additional_akas' => '',
@@ -169,6 +170,7 @@ final class CM_FIDO_Settings
             self::PAGE_SLUG
         );
         self::add_field('bbs_name', __('BBS name', 'cm-fido'), 'text', 'cm_fido_identity', 80);
+        self::add_field('bbs_url_slug', __('BBS URL Slug', 'cm-fido'), 'text', 'cm_fido_identity', 64);
         self::add_field('bbs_home_page', __('BBS Home Page', 'cm-fido'), 'page', 'cm_fido_identity');
         self::add_field('sysop_name', __('Sysop name', 'cm-fido'), 'text', 'cm_fido_identity', 80);
         self::add_field('primary_aka', __('Primary FTN address (AKA)', 'cm-fido'), 'text', 'cm_fido_identity', 64);
@@ -311,6 +313,15 @@ final class CM_FIDO_Settings
     {
         foreach (['bbs_name', 'sysop_name', 'location_city', 'location_state', 'location_country'] as $key) {
             $clean[$key] = sanitize_text_field((string) ($input[$key] ?? ''));
+        }
+
+        if (array_key_exists('bbs_url_slug', $input)) {
+            $slug = CM_FIDO_BBS_URL::validateSlug($input['bbs_url_slug']);
+            if ($slug === null) {
+                add_settings_error(self::OPTION_NAME, 'invalid_bbs_url_slug', __('Choose an unused BBS URL slug using only letters, digits and hyphens. The previous slug was kept.', 'cm-fido'));
+            } else {
+                $clean['bbs_url_slug'] = $slug;
+            }
         }
 
         $home_page_id = isset($input['bbs_home_page']) && is_scalar($input['bbs_home_page'])
@@ -609,7 +620,7 @@ final class CM_FIDO_Settings
                 echo '<option value="' . (int) $page->ID . '"' . selected((int) $value, (int) $page->ID, false) . '>' . esc_html($page->post_title) . '</option>';
             }
             echo '</select>';
-            echo '<p class="description">' . esc_html__('Optional. The selected published page’s content replaces the built-in landing page at /cm-fido/.', 'cm-fido') . '</p>';
+            echo '<p class="description">' . esc_html__('Optional. The selected published page’s content replaces the built-in landing page at the BBS URL.', 'cm-fido') . '</p>';
             return;
         }
 
@@ -621,7 +632,10 @@ final class CM_FIDO_Settings
             (int) $maxlength
         );
 
-        if ($key === 'primary_aka') {
+        if ($key === 'bbs_url_slug') {
+            echo '<p class="description">' . esc_html__('One URL segment for all public BBS pages. Leave blank to restore the default.', 'cm-fido') . ' <code>'
+                . esc_html(CM_FIDO_BBS_URL::DEFAULT_SLUG) . '</code></p>';
+        } elseif ($key === 'primary_aka') {
             echo '<p class="description">' . esc_html__('Use Zone:Net/Node, for example 1:999/999. A point and FTN domain are optional. This field is blank until you set your actual address.', 'cm-fido') . '</p>';
         } elseif ($key === 'binkp_hostname') {
             echo '<p class="description">' . esc_html__('Optional public DNS name or IP address; do not include a scheme or port.', 'cm-fido') . '</p>';

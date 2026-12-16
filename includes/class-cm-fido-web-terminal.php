@@ -32,12 +32,13 @@ final class CM_FIDO_Web_Terminal
 
     public static function url(): string
     {
-        return home_url('/cm-fido/terminal/', 'https');
+        return CM_FIDO_BBS_URL::url('terminal/', 'https');
     }
 
     public static function socketUrl(): string
     {
-        return home_url('/cm-fido/terminal/socket/', 'https');
+        // The reverse proxy serves this WebSocket endpoint independently of WordPress routes.
+        return home_url('/' . CM_FIDO_BBS_URL::DEFAULT_SLUG . '/terminal/socket/', 'https');
     }
 
     public static function origin(): string

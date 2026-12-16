@@ -17,7 +17,7 @@ final class CM_FIDO_Caller_Settings
 
     public static function url(): string
     {
-        return add_query_arg('caller_settings', '1', home_url('/cm-fido/'));
+        return add_query_arg('caller_settings', '1', CM_FIDO_BBS_URL::url());
     }
 
     private static function option_key(array $caller): string
@@ -140,7 +140,7 @@ final class CM_FIDO_Caller_Settings
         $saved = self::preferences($user);
         CM_FIDO_Page_Layout::header();
         echo '<main class="cm-fido-netmail"><header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="'
-            . esc_url(home_url('/cm-fido/')) . '">' . esc_html__('Return to BBS', 'cm-fido') . '</a><h1>'
+            . esc_url(CM_FIDO_BBS_URL::url()) . '">' . esc_html__('Return to BBS', 'cm-fido') . '</a><h1>'
             . esc_html__('Caller Settings', 'cm-fido') . '</h1></header>';
         if ($notice !== '') {
             echo '<p role="status">' . esc_html($notice) . '</p>';
@@ -151,10 +151,10 @@ final class CM_FIDO_Caller_Settings
         }
         echo '</dl><p>';
         $links = [
-            home_url('/cm-fido/packet/profile/') => __('Edit Packet profile or request a callsign', 'cm-fido'),
-            home_url('/cm-fido/echomail/') => __('Echomail subscriptions', 'cm-fido'),
-            home_url('/cm-fido/packet/bulletins/') => __('Packet area preferences', 'cm-fido'),
-            add_query_arg('contact_sysop', '1', home_url('/cm-fido/')) => __('Contact Sysop', 'cm-fido'),
+            CM_FIDO_BBS_URL::url('packet/profile/') => __('Edit Packet profile or request a callsign', 'cm-fido'),
+            CM_FIDO_BBS_URL::url('echomail/') => __('Echomail subscriptions', 'cm-fido'),
+            CM_FIDO_BBS_URL::url('packet/bulletins/') => __('Packet area preferences', 'cm-fido'),
+            add_query_arg('contact_sysop', '1', CM_FIDO_BBS_URL::url()) => __('Contact Sysop', 'cm-fido'),
             wp_lostpassword_url(self::url()) => __('Reset WordPress password', 'cm-fido'),
         ];
         foreach ($links as $url => $label) {

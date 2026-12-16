@@ -38,6 +38,8 @@ The screen uses the WordPress site time zone for displayed start and trigger tim
 
 ### General Settings and FidoNet peers
 
+Under **System identity**, **BBS URL Slug** sets the first path segment for public BBS pages. The default is `cm-fido`. For example, `anything-goes` puts the BBS at `/anything-goes/` and its JS8 Received Map at `/anything-goes/packet/js8map/`. Existing `/cm-fido/` links and the original JS8 query link still work. Save a single unused slug with letters, digits, and hyphens, or clear it to restore the default.
+
 - Set the BBS name, sysop identity, optional BBS home page, and primary and alternate FTN addresses. For a packet-only station, follow the [packet-only setup](INSTALL.md#packet-only-installation).
 - Under the FidoNet settings, configure the BinkP listener, receive directory, files per session, and remote peers. Remote BinkP, packet, and AreaFix credentials serve separate functions. Use the generated protocol values to check the advertised identity.
 - Save **Outbound routes** for netmail next hops. Add **Recipient mappings** when a name in an inbound FTN To field must resolve to a specific WordPress user. Explicit mappings take precedence over automatic name matching.
