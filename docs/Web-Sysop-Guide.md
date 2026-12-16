@@ -140,6 +140,7 @@ When a BinkP poll shows activity but no new mail, check the handshake log for co
 
 | Screen or card | Sysop workflow |
 | --- | --- |
+| **Packet Ports → JS8 (JS8Call TCP)** | Configure the modem endpoint, Listen only, activity retention, heartbeat and station-query controls. See [JS8 port settings and verification](#js8-port-settings-and-verification). |
 | **APRS** | Configure selected ports, weather and station beacons, APRS messaging, and APRS-IS options. Check the APRS page for received data and the relevant worker status for transport. See [APRS setup](INSTALL.md#aprs). |
 | **Packet Mail → NNTP reader** | Choose which Packet and FidoNet areas the reader exposes and set NNTP read-only independently of web posting. See [NNTP setup](INSTALL.md#nntp-reader-for-packet-and-fidonet). |
 | **POP3S / SMTP submission** | Configure this optional mail-client listener on the host. Check cm-fido-mail.service in Worker Status. See [Packet Personal Mail over POP3S and SMTP](INSTALL.md#packet-personal-mail-over-pop3s-and-smtp-submission). |
@@ -236,14 +237,30 @@ Add a **Native text banner** to display text above the entries in text mode. For
 Clear an individual input to use its built-in value. To clear the artwork, select **Clear uploaded artwork** and save. Use **Reset to defaults** to undo all customizations for the selected screen. An unmodified Files card keeps the original file-area and command listing. Reconnect to check changed menus.
 
 
-### JS8 station query replies
+## JS8 port settings and verification
 
-On a JS8 port card, **Auto Reply to Queries** is off by default. Disable JS8Call’s **AUTO** setting and set its Auto Reply whitelist to the local callsign before enabling Fido replies. In the supported JS8Call build, some direct queries can still trigger native replies with **AUTO** off. The whitelist prevents JS8Call from answering those remote callers itself. The modem callsign must match the Packet Mail NODECALL without its AX.25 SSID. Keep Listen only checked until the port is ready to transmit. The running worker reads the checkbox on its next settings poll.
+Add a **JS8 (JS8Call TCP)** card under **Packet Ports**. The [installation guide](INSTALL.md#optional-js8call-radio-port) covers the modem API, systemd unit, first decode and transmit test. JS8Call manages the rig. Fido displays API connection state and the last decode independently.
 
-Fido answers direct `SNR?`, `INFO?`, `GRID?`, `STATUS?`, `HEARING?`, and `QUERY CALL <call>?` requests. **Station Info** and **Station Status** override the corresponding JS8Call values when set. Leave them blank to use JS8Call’s values. GRID comes from JS8Call. Heard-station answers use the port’s last 30 minutes of receptions. `AGN?` can repeat the last query reply Fido queued to the same caller within five minutes. Watch the port in **MON** for transmit requests and modem events.
+| Port setting | Default and behavior |
+| --- | --- |
+| **Listen only** | On. Blocks all Fido transmissions on the port. |
+| **Received activity retention (hours)** | 24. Set 1–168 hours, with up to 2,048 saved entries per port. |
+| **Send Heartbeat** | Manual send from the port card when the connected port and modem permit it. |
+| **Send Heartbeat Every** | 0 (off). Sets the interval in minutes. |
+| **Auto Respond to Heartbeats** | Off. Replies to a decoded `@HB` announcement with a directed `HEARTBEAT SNR` report, subject to radio readiness and cooldown. |
+| **Auto Reply to Queries** | Off. Enables supported direct query responses. Turn off JS8Call **AUTO** and restrict its Auto Reply whitelist to the local callsign before enabling this, so JS8Call does not send duplicate native replies. |
+| **Station Info** / **Station Status** | Blank. Use the corresponding JS8Call text when blank. Port overrides are sent in response to `INFO?` and `STATUS?`. Treat the values as public on-air text. |
 
-### Caller-initiated JS8 station queries
+Fido responds to direct `SNR?`, `INFO?`, `GRID?`, `STATUS?`, `HEARING?` and `QUERY CALL <call>?` requests. The grid comes from JS8Call. Heard-station responses use the port’s last 30 minutes of receptions. `AGN?` can repeat the last query reply Fido queued to that same caller within five minutes.
 
-On the **JS8 Received Map**, open **Send Query** beside a station. Choose a port and query, then select **Transmit Query**. **QUERY CALL** also needs the callsign the remote station should look up. The same queries are available through **JS8 HELP** at the terminal Node prompt.
+### JS8 Received Map and caller queries
 
-Fido requires a verified BBS account and an approved callsign matching both the configured station callsign and the modem’s callsign. The modem includes that callsign in the directed RF frame. The worker checks the live port and caller again before sending. Other operator callsigns remain disabled pending interoperability tests. This caller action is independent of **Auto Reply to Queries**. Restart the JS8 worker and the relevant terminal worker after upgrading.
+Open **BBS → Packet Station → JS8 Received Map**. Its default path is `/cm-fido/packet/js8map/`; the first segment follows **BBS URL Slug**. The map shows the local Packet Mail locator and remote stations with grids decoded during the last 24 hours. A pin shows **Last Heard**, **Frequency** and **Local SNR** from reception. **Remote SNR** appears with its own UTC timestamp when the remote station reports how it heard the Fido station in a directed heartbeat or `SNR?` reply.
+
+Expand a callsign below the map to see raw and directed decodes, assembled fragments when available, and remote SNR reports. The page checks for fresh data about every 30 seconds and pauses updates while a query form is open. Collapse the station to close its query form as well.
+
+Select **Send Query** beside the recipient, choose the port and query, and select **Transmit Query**. **Callsign to look up** only appears for `QUERY CALL`. It tells the recipient which station to search for in its heard list. **Verified operator** displays the logged-in caller’s approved callsign. Fido requires that callsign to match the configured station and modem on-air callsign, and rechecks it before the send. [Terminal syntax](Terminal-User-Guide.md#sending-js8-station-queries)
+
+**Queued** means Fido accepted the request. Watch `MON <port>` for the transmit request, local modem TX/PTT events and remote decode. The JS8 worker journal also records caller queries submitted to the modem. The query feature is independent of **Auto Reply to Queries**. Operators with a different verified callsign remain blocked pending on-air interoperability tests.
+
+Restart the JS8 worker after deploying JS8 PHP worker code or changing a modem endpoint. For PHP changes to Telnet or the browser terminal, restart the Telnet worker and reconnect. A map-only change needs a page reload.

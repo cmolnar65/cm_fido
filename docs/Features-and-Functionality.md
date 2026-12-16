@@ -4,7 +4,7 @@ Fido Packet adds a bulletin board system (BBS), amateur radio packet networking,
 
 ## WordPress BBS and user accounts
 
-- BBS home page with links to mail, bulletin areas, Files, chat, APRS, and the browser terminal as enabled.
+- BBS home page with links to mail, bulletin areas, Files, chat, APRS, and the browser terminal as enabled. **BBS URL Slug** sets the public path prefix and defaults to `cm-fido`. Existing default-prefix links still work.
 - WordPress-linked packet profiles with callsign requests and sysop approval.
 - Terminal-native accounts and first-time terminal applications. Linked callers retain both logins and share verification, permissions, and caller preferences.
 - The **Caller Settings** tile at the bottom of the BBS home’s right column shows account access and saves defaults for New Mail, the reader, terminal display, menus, help, file transfer, and terminal bulletin reply quoting.
@@ -16,7 +16,7 @@ Fido Packet adds a bulletin board system (BBS), amateur radio packet networking,
 - Telnet with ANSI or plain-text display, optional SSH access, and a browser terminal for approved linked users.
 - Custom Node and Files screens with uploaded CP437 ANSI artwork, a native text banner, editable labels and order, optional letter shortcuts, and per-entry visibility. Both modes use the same authorized actions. Blanking a setting or resetting a screen restores built-in defaults.
 - Interactive AX.25 terminal sessions on configured packet ports, with BBS, chat, and FidoNet menus where enabled.
-- BPQTermTCP monitoring and terminal commands for node status, routes, heard stations, mail, and sysop operations.
+- BPQTermTCP monitoring and terminal commands for node status, routes, heard stations, mail, and sysop operations. ANSI `MON` keeps a separate live pane across menus and readers. `CLR` redraws both panes. Doors and binary downloads restore the pane on return.
 - Configurable door catalog for supported terminal sessions, with ANSI or text modes, encoding, time limits, private per-door state, and standard-I/O launchers with DOOR32.SYS support.
 - Bundled Tic-Tac-Toe with solo play and caller-to-caller matches. Its existing door card can opt in to browser terminal access. The browser accepts single-key input in ANSI message readers, and terminal displays clear before returning to Doors. Sysops can install compatible external doors separately.
 
@@ -29,6 +29,15 @@ Fido Packet adds a bulletin board system (BBS), amateur radio packet networking,
 - Packet station pages for nodes, routes, KISS status, recent frame headers, and MHEARD history by port and date.
 - Web and terminal Packet Chat with topics, online users, and direct messages. Optional links to multiple BPQ Chat peers.
 - Optional station reporting to Packet Nodes and the BPQ Chat Map service.
+
+## JS8 radio port
+
+- Optional **JS8 (JS8Call TCP)** radio cards use a separate PHP worker. **Listen only** defaults on. Packet Ports shows the modem connection and last decode separately.
+- Live UTC monitoring includes raw decodes, directed events with sender and recipient, assembled continuation fragments when the sender and frame sequence can be identified, and outbound requests and modem events.
+- **Packet Station → JS8 Received Map** plots the configured local locator and received stations that report a Maidenhead grid. It refreshes in place and shows Last Heard, Frequency, Local SNR and, when received, a timestamped Remote SNR. Expand a station for recent activity. Per-port activity retention defaults to 24 hours.
+- Manual and scheduled heartbeats, opt-in heartbeat replies, and opt-in station-query auto replies. Each automatic control defaults off. Per-port **Station Info** and **Station Status** can override JS8Call text.
+- Verified callers with a matching approved on-air callsign can send station queries from the map or the terminal Node prompt. Fido rechecks the caller and radio before transmitting. Open `JS8 HELP` for syntax.
+- JS8 message handling, routed calls, weather requests and microblogging are roadmap items. [Installation](INSTALL.md#optional-js8call-radio-port) · [Sysop controls](Web-Sysop-Guide.md#js8-port-settings-and-verification) · [Caller commands](Terminal-User-Guide.md#sending-js8-station-queries)
 
 ## Packet mail, bulletins, and NTS
 

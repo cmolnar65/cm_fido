@@ -131,7 +131,7 @@ For Winlink over AX.25, use the station’s configured RMS application callsign 
 
 An approved linked WordPress packet profile is required for `NODES`, `LINKS`, `ROUTES`, `STATS`, `MHEARD`, `MHU`, `MON`, and `CONNECT`. The link and route displays depend on the current Port 1 status. The monitor shows AX.25 frame headers and lengths or VARA modem events. VARA monitoring works in Listen only mode. Mail and terminal payloads are excluded.
 
-## Radio ports (KISS and BPQtoAGW)
+## Radio ports and monitoring
 
 KISS and BPQtoAGW (AGWPE TCP) use the same terminal commands and logical port numbers. The sysop selects the driver on the port card under **CM-FidoPacket → Packet Ports → Radio Ports**.
 
@@ -392,6 +392,19 @@ If the sysop configures custom screens, `MENU` displays the current Node or File
 
 ## Sending JS8 station queries
 
-From the Node prompt, enter `JS8 KOXXX STATUS?` or select the port explicitly with `JS8 7 KOXXX STATUS?`. Replace `KOXXX` with the remote callsign. `JS8 HELP` lists the queries. Use `MON 7` to see transmit requests and decoded replies on that port.
+At the **Node** prompt, enter `JS8 HELP` or `JS8` to list the supported commands. Choose a transmit-enabled JS8 port, or omit the port if only one is available.
 
-You must have a verified BBS account and an approved callsign matching the local JS8 callsign on air. The radio port must be enabled, connected, and out of Listen only. **Queued** means the request is waiting for the worker’s authorization and radio checks.
+```text
+JS8 7 K1ABC SNR?
+JS8 7 K1ABC INFO?
+JS8 7 K1ABC GRID?
+JS8 7 K1ABC STATUS?
+JS8 7 K1ABC HEARING?
+JS8 7 K1ABC QUERY CALL W1XYZ?
+```
+
+Replace `K1ABC` with the station you want to contact. In the last command, `K1ABC` checks whether it has heard `W1XYZ`.
+
+You need a verified BBS account and an approved callsign that matches the local JS8 station callsign on air. The worker checks the account again before sending. A disconnected or Listen only port cannot transmit. **Queued** means the request is waiting for authorization and modem checks.
+
+Use `MON 7` to watch the transmit request, modem TX/PTT events and any decoded reply. In ANSI mode the lower monitor pane stays open while you navigate local menus and readers. `CLR` redraws both panes. Full-screen doors and binary transfers temporarily hide the pane and restore its recent activity when you return. Use `MON OFF` to close it.

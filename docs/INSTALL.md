@@ -324,6 +324,8 @@ Save the settings in WordPress first. Restart only the installed services that u
 | **Packet Ports** — Port 1 listener ports, MAPs, NET/ROM or INP3 options, AX.25 timers, or raw-IP settings | `cm-fido-axip`. If you also change a port name or heard setting displayed by the terminals, restart `cm-fido-telnet` as well. |
 | **Packet Mail** — station callsign, alias, welcome or information text. **Packet Ports** — port labels or Port 1 MHEARD. **Terminal Settings** — Port 2 MHEARD | Both `cm-fido-axip` and `cm-fido-telnet` if installed. They each load settings for their terminal entry points. |
 | **Packet Ports** — radio port cards, including Listen only and modem parameter settings | Restart `cm-fido-kiss` for KISS or BPQtoAGW, or `cm-fido-vara` for VARA HF. |
+| **Packet Ports** — JS8 card added, enabled, renumbered, or moved to a different API endpoint, or **Packet Mail** NODECALL changed | Restart `cm-fido-js8`. The worker opens its ports and loads its local callsign at startup. |
+| **Packet Ports** — JS8 Listen only, heartbeat timer, auto replies, station info/status, or activity retention | No restart. The JS8 worker rereads these fields for ports it already opened. |
 | **Packet Ports** — Port 2 **TCPPORT** and **FBBPORT** | The running Telnet worker checks for changes every 10 seconds. It keeps existing listeners if a new bind fails. |
 | **Terminal Settings** or **Terminal Screens** | The Telnet worker reloads settings on the same schedule. Reconnect for per-session settings or redraw the menu after a custom screen change. Restart the worker when deploying updated PHP code. |
 | **File Settings** — BinkP file-feed mappings, auto-create, ZIP prefix, or TIC password | Restart `cm-fido-binkp` when idle so the listener uses the saved feed settings. Scheduled polls read settings when they run. Queuing a hatch or approving a caller file does not require a restart. |
@@ -1392,7 +1394,7 @@ Open **Packet Station → Station Pages → Display MHeard** with an approved li
 
 ## Visitor and operator pages
 
-The paths below are relative to the WordPress site's public URL. If the routes return 404 after activation, check that WordPress pretty permalinks work and save **Settings → Permalinks** to refresh the rewrite rules. Packet routes require the packet feature to be enabled. Mail and posting views enforce the appropriate login and account permissions.
+These examples use the default **BBS URL Slug**, `cm-fido`. Change it under **CM-FidoPacket → General Settings → System identity**. WordPress refreshes the rules automatically and retains the original default-prefix URLs. The paths below are relative to the WordPress site's public URL. If the routes return 404 after activation, check that WordPress pretty permalinks work and save **Settings → Permalinks** to refresh the rewrite rules. Packet routes require the packet feature to be enabled. Mail and posting views enforce the appropriate login and account permissions.
 
 | Path | Purpose |
 | --- | --- |
@@ -1402,6 +1404,7 @@ The paths below are relative to the WordPress site's public URL. If the routes r
 | `/cm-fido/echomail/` | Echomail group directory and subscriptions. An area opens at `<tag>/`, a post at `<tag>/<number>/`, a thread at `<tag>/thread/<number>/`, and the composer at `<tag>/new/`. |
 | `/cm-fido/packet/` | Packet Station home and navigation. |
 | `/cm-fido/terminal/` | Optional Web Terminal for an approved linked WordPress account. |
+| `/cm-fido/packet/js8map/` | Signed-in JS8 Received Map with heard stations and, when authorized, station query controls. The original `?cm_fido_route=packet-js8-received` link still opens it. |
 | `/cm-fido/packet/mheard/` | Heard stations by port and date, in UTC or the site time zone. |
 | `/cm-fido/packet/kiss/` | Configured KISS ports, modem status, recent MHEARD, and frame headers. |
 | `/cm-fido/packet/routes/` | Live Port 1 link and neighbor route status. |
@@ -1412,18 +1415,34 @@ The paths below are relative to the WordPress site's public URL. If the routes r
 | `/cm-fido/packet/chat/` | Signed-in web chat with shared topics, online users, and direct messages. Requires Packet Chat to be enabled. |
 | `/cm-fido/packet/profile/` | Request or manage your packet callsign profile and see its approval status. |
 
-## Optional JS8Call receive port
+## Optional JS8Call radio port
 
-In **CM-FidoPacket → Packet Ports**, add a radio port and select **JS8 (JS8Call TCP)**. Choose an unused logical port number, enter the JS8Call hostname and TCP API port, then enable and save the card. For the initial station test use `cmolnar.duckdns.org` and TCP `2442`. JS8 defaults to **Listen only**. Fido reads the TCP event stream without sending requests while Listen only is enabled.
+JS8Call runs on the radio host and handles audio, rig control, timing and PTT. Fido uses the JS8Call TCP API through a separate PHP worker. Use a private connection or restrict the radio host’s API to the Fido host. The API accepts rig and transmit commands.
 
-Install `worker/cm-fido-js8.service` as a systemd unit. Set its `WP_ROOT`, `WP_SERVER_NAME`, `ExecStart`, and service account to match your deployment and the terminal worker's access to shared state. Reload systemd and start the JS8 worker. Restart the Telnet worker after deploying the new terminal code. If converting a previously active radio card, restart its previous worker to release that configuration.
+1. In JS8Call **Settings → Reporting**, enable the **TCP Server API** and choose the listen address and port. Enable **Accept TCP Requests** when Fido will send API commands. The Fido card defaults to TCP **2242**. Enter the actual number shown under **TCP Server Port** in JS8Call. The Anything Goes test setup used **2442**; the UDP API setting is separate.
+2. In **CM-FidoPacket → General Settings**, enable **Amateur Radio Packet Mail**. Set **NODECALL** and the local Maidenhead **LOCATOR** under **Packet Mail**. In **Packet Ports**, add an unused logical port, choose **JS8 (JS8Call TCP)**, enter the radio host and TCP API port, and save the enabled card with **Listen only** checked. Keep JS8Call’s own automatic transmissions off during receive-only testing.
+3. Install the systemd unit from the deployed plugin. Adjust the example plugin path for your site, then set the effective `WP_ROOT`, `WP_SERVER_NAME` and `ExecStart` in the unit. The example runs as `www-data`; the WordPress web process and terminal workers need read access to the JS8 state snapshots. Keep those files private when adjusting ownership or permissions. Systemd creates `/var/lib/cm-fido-js8` through `StateDirectory`.
 
-Sign in to the terminal with an approved linked Packet profile. At the node prompt, enter `MON <port>` before the next decode. A fresh JS8Call `RX.ACTIVITY` event appears as `HH:MM:SS JS8 <port> RX.ACTIVITY ...` in UTC. The port card reports TCP connection and last decode separately. The worker publishes snapshots in `/var/lib/cm-fido-js8`. Use a private network path to the JS8Call API.
+   ```sh
+   plugin_dir=/var/www/wordpress/wp-content/plugins/cm-fido
+   sudo install -m 0644 "$plugin_dir/worker/cm-fido-js8.service" /etc/systemd/system/cm-fido-js8.service
+   sudoedit /etc/systemd/system/cm-fido-js8.service
+   sudo systemctl daemon-reload
+   systemctl show cm-fido-js8.service -p ExecStart -p User -p Group
+   sudo systemctl enable --now cm-fido-js8.service
+   sudo journalctl -u cm-fido-js8.service -n 30 --no-pager
+   sudo cat /var/lib/cm-fido-js8/status.json
+   ```
 
-### JS8 heartbeats
+4. Verify that the JS8 card or status file shows `connected`, then wait for a fresh decode to confirm reception. Sign in to Telnet, SSH or the browser terminal with an approved linked Packet profile and run `MON <port>` from the Node prompt. Watch for `RX.ACTIVITY`, `RX.DIRECTED` or `RX.ASSEMBLED` in UTC. Under **Packet Station → JS8 Received Map**, check the local pin and a remote station with a decoded grid. TCP connectivity alone establishes only API access.
+5. Restart `cm-fido-js8.service` after deploying JS8 worker code or after adding or changing a JS8 port endpoint. When converting an active card from another driver, also restart its previous worker. After deploying terminal PHP changes, restart `cm-fido-telnet.service` for Telnet and browser terminal sessions and reconnect. Map-only PHP, CSS and JavaScript changes just require reloading the web page.
 
-Leave **Listen only** checked for receive-only operation. Before enabling Fido transmission, turn off the JS8Call heartbeat timer and heartbeat acknowledgments. Enable JS8Call transmit and configure its callsign and Maidenhead grid. Limit API access to the Fido host and coordinate transmitter use.
+### JS8 transmit setup and verification
 
-On the JS8 port card, uncheck **Listen only** and save to enable **Send Heartbeat**. **Send Heartbeat Every** defaults to 0, with no scheduled sends. **Auto Respond to Heartbeats** defaults off. When enabled, Fido replies to decoded `@HB` announcements with a directed `HEARTBEAT SNR` report. Fido checks the modem's transmit readiness first, skips busy scheduled slots, and limits automatic replies to one per minute. JS8Call chooses the native announcement offset. Directed replies use the app's current transmit offset through its text API.
+Leave **Listen only** checked until the modem and station identity are ready. Before letting Fido transmit, configure JS8Call’s station callsign and Maidenhead grid, enable JS8Call transmit, and turn off its native heartbeat timer and heartbeat acknowledgments. For Fido’s automatic **station-query replies**, also disable JS8Call **AUTO** and restrict JS8Call’s Auto Reply whitelist to your own station callsign. Some direct requests still get native replies with **AUTO** off in the reviewed build, so the whitelist prevents duplicate replies.
 
-`MON <port>` shows the outbound request and separate JS8Call transmit events. A request shows what Fido submitted. Use a second station to verify the on-air heartbeat and response. Keep both automatic controls off for the first manual test.
+On the JS8 port card, uncheck **Listen only** and save. **Send Heartbeat** runs a manual test. **Send Heartbeat Every** defaults to 0 (off). **Auto Respond to Heartbeats** and **Auto Reply to Queries** default unchecked. Test one action at a time with a second station. The automatic checkboxes control Fido’s responses; callers can send a permitted query with **Auto Reply to Queries** unchecked.
+
+For caller query tests, use an approved account whose callsign matches the JS8Call station callsign and Packet Mail NODECALL without its AX.25 SSID. Use **Send Query** on the map or `JS8 <port> <remote-call> STATUS?` at the Node prompt. Watch `MON <port>` for the queued transmit request, modem TX/PTT events and any decoded reply. A request records what Fido submitted. A transmit cycle and a remote decode establish separate results.
+
+The worker rereads **Listen only**, heartbeat and query settings, station text and history retention for an existing endpoint. **Received activity retention** defaults to 24 hours, accepts 1–168 hours, and is capped at 2,048 entries per port. Map pins use grids received in the last 24 hours. See the [Web Sysop Guide](Web-Sysop-Guide.md#js8-port-settings-and-verification) and [Terminal User Guide](Terminal-User-Guide.md#sending-js8-station-queries).

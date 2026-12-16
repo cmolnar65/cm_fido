@@ -22,7 +22,8 @@ YMODEM and ZMODEM downloads. Opt-in BinkP file echoes support inbound TIC
 pairing, optional area creation, and manual hatching of approved local files.
 
 The plugin includes an APRS station map with weather reports and APRS-IS
-support. Review the [installation guide](https://github.com/cmolnar65/cm_fido/blob/develop/docs/INSTALL.md)
+support. An optional JS8Call TCP port provides live monitoring, a received
+station map, heartbeats, and permission-checked station queries. Review the [installation guide](https://github.com/cmolnar65/cm_fido/blob/develop/docs/INSTALL.md)
 for host requirements, service setup, and configuration.
 
 The plugin source and build script are public in the
@@ -36,7 +37,7 @@ The plugin source and build script are public in the
 
 == External services ==
 
-* The APRS map uses [OpenStreetMap tiles](https://tile.openstreetmap.org/).
+* The APRS and JS8 Received maps use [OpenStreetMap tiles](https://tile.openstreetmap.org/).
   Opening the map sends tile coordinates and the viewer's IP address to
   OpenStreetMap. See the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/)
   and [privacy policy](https://osmfoundation.org/wiki/Privacy_Policy).
@@ -50,6 +51,10 @@ The plugin source and build script are public in the
 * Public map reporting can send station identifiers, location and software
   information to the [UK Packet Network](https://nodes.ukpacketradio.network/)
   and BPQ Chat Map. These controls are under Packet Mail settings.
+* An enabled JS8 port connects to the sysop-configured JS8Call TCP API.
+  With transmit enabled, Fido can submit station callsigns, configured station
+  information or status, signal reports, heartbeats, and caller station
+  queries for transmission. Listen only is the default.
 * Configured peers and providers receive protocol traffic for the services
   the operator enables, including BinkP, packet links, Winlink, and ISP mail.
   The installation guide describes the relevant connections and settings.
@@ -67,6 +72,9 @@ the BSD 2-Clause License. See assets/leaflet/LICENSE.txt.
 * Receive TIC and payload pairs from opted-in BinkP links, with optional area creation and sysop approval.
 * Queue manual file hatches to a mapped upstream and track separate TIC and payload acknowledgments.
 * Customize Node and Files ANSI and native text menus with per-screen defaults and reset.
+* Add a configurable BBS URL slug while preserving existing public links.
+* Add JS8Call TCP ports, live monitoring, received-station mapping, heartbeats, and station queries.
+* Keep the ANSI monitor pane across menus and restore it after doors and transfers.
 
 = 0.2.5 =
 

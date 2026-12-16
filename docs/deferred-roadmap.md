@@ -50,7 +50,7 @@ Verify bidirectional terminal traffic and recovery with a controlled VARA HF pee
 
 Dire Wolf packet and VARA HF can share the HF SignaLink audio interface. ALSA sharing allows both programs to open the device, so a future transmit interlock needs to give one modem exclusive use of the transmitter for each transmission. It should release ownership after transmission, handle timeouts and worker disconnects, and preserve Listen only behavior.
 
-Overlapping transmissions are infrequent at this station. Hold this work until the higher-priority transmission/protocol work is addressed. When resumed, verify with a controlled test that overlapping requests produce one transmission at a time and that either modem can recover when the other stops unexpectedly.
+Overlapping transmissions are infrequent at this station. Shared coordination remains on hold while the JS8 message and routing workflows are developed. When resumed, verify with a controlled test that overlapping requests produce one transmission at a time and that either modem can recover when the other stops unexpectedly.
 
 ## QWK/REP caller offline mail
 
@@ -76,6 +76,14 @@ The web catalog and direct YMODEM and ZMODEM downloads have been verified on the
 
 Node and Files support shared menu entries, custom ANSI artwork, native text banners, and independent reset. Broader custom branches, alternate menu trees by caller profile, and an in-browser character-cell editor remain open. Live verification of custom screens after deployment is pending.
 
-## JS8 radio port — proposed
+## JS8 radio port — next work
 
-Start with a receive-only PHP worker using the JS8Call TCP API. Consider a headless JS8Net backend after the first interoperability test. See the [JS8 references and integration design](reference/js8.md).
+The JS8Call TCP worker, receive monitoring, Received Map, heartbeats and station queries are implemented. The station has observed live decodes and plotted a remote heartbeat grid. Manual and scheduled heartbeat requests produced local modem TX and PTT events. Continue testing independent remote replies, timestamped Remote SNR, and caller query interoperability. The terminal commands were tested by the station; a queued request or local transmit cycle does not establish remote reception.
+
+- **Message handling:** Define the caller workflow for addressed messages, inbox storage, replies, duplicate handling, retrieval and acknowledgments. Keep RF callsigns separate from authenticated BBS identities.
+- **Routed calls and relays:** Define eligible routes and relay permissions, return paths, duplicate and loop prevention, and on-air operator identification when the caller’s verified callsign differs from the modem’s. Cross-callsign caller queries stay disabled pending interoperability tests.
+- **Weather requests:** Review interoperable JS8 request and response formats and how the station’s configured weather source could supply a reply. Keep this separate from APRS weather reporting.
+- **Microblogging:** Review the protocol and caller workflow before deciding what to send, receive and retain.
+- **Headless backend:** JS8Net and native JS8Core remain options for a later decision. Existing deployments use JS8Call TCP.
+
+See the [pinned source and weather and microblogging references](reference/js8.md).

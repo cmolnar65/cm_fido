@@ -2,7 +2,7 @@
 
 WordPress plugin and host-side workers for FidoNet netmail and echomail, amateur radio packet mail, terminal access, and chat.
 
-The `develop` branch includes caller file areas, inbound FidoNet file echoes, manual file hatching, and customizable terminal screens. See the [feature list](docs/Features-and-Functionality.md) for current coverage and the [deferred roadmap](docs/deferred-roadmap.md) for pending verification.
+The `develop` branch includes caller file areas, inbound FidoNet file echoes, manual file hatching, customizable terminal screens, and a JS8Call radio port. See the [feature list](docs/Features-and-Functionality.md) for current coverage and the [deferred roadmap](docs/deferred-roadmap.md) for pending verification.
 
 ## Start here
 
@@ -19,6 +19,7 @@ This README covers [FidoNet mail](#fidonet-mail), [packet networking and termina
 - Caller file catalog with moderated web uploads, web downloads, and direct YMODEM or ZMODEM downloads over binary Telnet.
 - Custom Node and Files screens for ANSI and native text callers.
 - AX.25 packet networking, NET/ROM, Packet Personal Mail, bulletins, FBB forwarding, White Pages, and NTS traffic.
+- JS8 live monitoring, a Received Map, heartbeats, and permission-checked station queries through an external JS8Call modem. See [JS8 setup](docs/INSTALL.md#optional-js8call-radio-port).
 - Terminal access, door games, Packet Chat, APRS, NNTP, Internet mail gateways, and Winlink, depending on the services enabled.
 
 See the [deferred roadmap](docs/deferred-roadmap.md) for open interoperability checks.

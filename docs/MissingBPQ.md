@@ -47,6 +47,10 @@ Reviewed source baselines are [LinBPQ 6.0.26.1 master](https://github.com/g8bpq/
 - **Covered by offline checks.** Regression coverage includes live-control command handling, scripted forwarding, MBL, multi-peer chat, APRS encode/decode and gateway policy, POP3/SMTP protocol sessions, and upstream POP3 UIDL and authorization behavior.
 - **Live checks still open.** APRS-IS and RF gateway operation, APRS and BPQ Mail For on mixed traffic ports, POP3S/SMTP with live TLS, ISP provider access and delivery, multi-peer chat, two-feed FBB, and deployed mailbox filter/count behavior.
 
+## Separate JS8 work
+
+Fido has an optional [JS8Call TCP adapter](INSTALL.md#optional-js8call-radio-port) for monitor activity, a received-station map, heartbeats and station queries. The JS8 path uses its own modem API and has a separate [interoperability roadmap](deferred-roadmap.md#js8-radio-port--next-work).
+
 ## Separate FidoNet work
 
 Fido's FTN/BinkP stack has authentication, scheduled per-node polling and Zone Mail Hour, Type-2+ netmail and echomail, inbound ZIP bundles, subscriptions, and mailbox ownership. The following are FidoNet development items.
