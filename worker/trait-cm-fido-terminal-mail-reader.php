@@ -246,7 +246,9 @@ trait CM_FIDO_Terminal_Mail_Reader
 
     private function readerHeight(bool $detail): int
     {
-        return max(1, $this->rows - ($detail ? 6 : 4));
+        $rows = $this->callerRows();
+        $reserved = !$detail ? 4 : ($this->splitMonitor() && $rows > 8 ? 7 : 6);
+        return max(1, $rows - $reserved);
     }
 
     private function readerCanFilter(): bool
@@ -263,7 +265,8 @@ trait CM_FIDO_Terminal_Mail_Reader
             'bulletin' => 'Bulletins > ' . $state['area'],
             'personal' => 'Packet BBS > Personal Mail',
         };
-        $this->output .= "\x1b[2J\x1b[H" . $this->terminalColor('information');
+        $this->clearCallerDisplay();
+        $this->output .= $this->terminalColor('information');
         if ($state['message'] === null) {
             $mode = $state['unread'] ? 'Unread only' : 'All messages';
             $title = $location . ' | ' . $mode;
@@ -274,7 +277,7 @@ trait CM_FIDO_Terminal_Mail_Reader
                 $this->printLine($title);
             }
             $this->output .= "\x1b[0m";
-            $height = $this->readerHeight(false) - (strlen($title) > $this->columns - 2 ? 1 : 0);
+            $height = max(1, $this->readerHeight(false) - (strlen($title) > $this->columns - 2 ? 1 : 0));
             $start = intdiv($state['index'], $height) * $height;
             foreach (array_slice($state['rows'], $start, $height, true) as $index => $row) {
                 $this->output .= $index === $state['index'] ? $this->terminalSelection() : $this->terminalColor('menu');
@@ -311,7 +314,7 @@ trait CM_FIDO_Terminal_Mail_Reader
                 $actions = 'N/P H' . ($msg['reply'] ? ' R' : '') . ' Esc';
             }
             $this->terminalColoredLine('navigation', $this->displayLabel($actions));
-            if ($this->rows > 8) {
+            if ($this->callerRows() > 8) {
                 $this->terminalColoredLine('navigation', ($this->columns >= 56 ? '< > Prev/Next  Up/Dn Scroll  Space/Pg Page  ' : 'Space/Pg ')
                     . ($state['offset'] + 1) . '/' . count($lines));
             }

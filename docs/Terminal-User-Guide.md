@@ -113,7 +113,7 @@ Use `?` or `HELP` for help in the current menu. In BBS, `AREA -` returns to pack
 | `MHEARD port [pattern]`, `MH port [pattern]`, `M port [pattern]` | Show time elapsed since a station was last heard, as days, hours, minutes, and seconds. |
 | `MHU port [pattern]` | Show the last-heard time in UTC. Both heard commands require a port with MHEARD enabled and accept `*` and `?`. Port 1 tracks heard packet stations. Port 2 tracks authenticated terminal callsigns and transports. Radio ports show recent stations from their persistent per-port logs. |
 | `MON port [port ...]` | Over Telnet, SSH, or the web terminal, monitor multiple ports with a command such as `MON 3 4 5 6`. AX/IP, KISS, and BPQtoAGW show AX.25 frame headers. VARA shows modem events such as busy, signal reports, PTT state, buffer counts, connections, disconnects, and faults. Every record shows UTC and the port number. ANSI mode colors records by port. The feed pauses in BBS, FIDO, or a remote connection. |
-| `MON OFF`, `MON 0` | Stop monitoring. |
+| `MON OFF`, `MON 0` | Stop monitoring and restore the full terminal. |
 | `CLR` | Clear the screen from a local command prompt and redraw the current prompt or a fresh menu. On legacy packet terminals, screen clearing depends on form-feed support. |
 | `CONNECT [port] callsign-or-alias` | With no port, use Port 1 and its callsign or alias lookup. Specify an enabled transmit-capable radio port and an exact callsign for a direct AX.25 connection. `C`, `CON`, and `NC` use the same handler. Use `/DISCONNECT` to cancel or return. |
 | `UNPROTO port [destination[,digipeaters]]` | Send unconnected UI frames on a radio port where UNPROTO transmission is enabled. |
@@ -134,6 +134,8 @@ An approved linked WordPress packet profile is required for `NODES`, `LINKS`, `R
 ## Radio ports (KISS and BPQtoAGW)
 
 KISS and BPQtoAGW (AGWPE TCP) use the same terminal commands and logical port numbers. The sysop selects the driver on the port card under **CM-FidoPacket → Packet Ports → Radio Ports**.
+
+In ANSI mode, `MON` keeps its own pane below local menus and message readers. `CLR` redraws both panes. Doors, binary downloads, and remote terminal connections temporarily use the full screen. The monitor keeps its selected ports and recent activity when you return.
 
 For a configured Port 4, use `PORTS 4` for modem status, `MHEARD 4` for elapsed heard times, or `MHU 4 KO4*` to filter the recent log and show UTC timestamps. On Telnet or SSH, use `MON 4` to watch that port, `MON 3 4 5` to watch three ports in one session, or `MON OFF` to stop.
 

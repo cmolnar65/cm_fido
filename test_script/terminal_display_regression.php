@@ -475,3 +475,74 @@ foreach ([[true, false], [false, true]] as [$packet, $monitor]) {
         && !str_contains($session->output, 'DISPLAY ASCII')
         && str_contains($session->output, 'Joined General.'), $packet ? 'AX/IP remains on the packet path' : 'BPQTermTCP remains on the monitor path');
 }
+
+final class CM_FIDO_KISS_Port_Settings
+{
+    public static function ports(): array
+    {
+        return [7 => ['enabled' => true, 'driver' => 'js8']];
+    }
+}
+
+$monitor = new CM_FIDO_Packet_Terminal_Session($station, true, '', false, false, '', 1, 'telnet');
+$monitor->receive("\xff\xfb\x1f\xff\xfa\x1f" . pack('nn', 80, 24) . "\xff\xf0");
+$monitor->receive("DISPLAY UTF8\rMON 7\r");
+check($monitor->monitorPorts() === [7] && str_contains($monitor->output, "\x1b[1;12r")
+    && str_contains($monitor->output, 'MON 7 (UTC)'), 'MON sets the upper scroll region and a separate monitor pane');
+
+$snapshot = ['generation' => 'test-monitor', 'latest' => 0, 'events' => []];
+$monitor->monitor($snapshot, 7);
+$snapshot['latest'] = 1;
+$snapshot['events'][] = ['seq' => 1, 'time' => 1, 'js8' => 'RX.ACTIVITY N0PEER'];
+$monitor->output = '';
+$monitor->monitor($snapshot, 7);
+check(str_contains($monitor->output, "\x1b7") && str_contains($monitor->output, "\x1b8")
+    && str_contains($monitor->output, 'RX.ACTIVITY N0PEER'), 'New monitor activity preserves the upper pane cursor');
+
+foreach (['BBS', 'AREAS', 'CLR', 'NODE', 'FIDO', 'CLR', 'NODE'] as $command) {
+    $monitor->output = '';
+    $monitor->receive($command . "\r");
+    check($monitor->monitorPorts() === [7] && str_contains($monitor->output, 'MON 7 (UTC)')
+        && str_contains($monitor->output, 'RX.ACTIVITY N0PEER'), 'Monitor and history persist after ' . $command);
+}
+
+$door = (new ReflectionClass(CM_FIDO_Terminal_Door::class))->newInstanceWithoutConstructor();
+(new ReflectionProperty($monitor, 'doorsMenu'))->setValue($monitor, true);
+(new ReflectionProperty($monitor, 'door'))->setValue($monitor, $door);
+(new ReflectionMethod($monitor, 'suspendMonitorPane'))->invoke($monitor);
+$monitor->output = '';
+$snapshot['latest'] = 2;
+$snapshot['events'][] = ['seq' => 2, 'time' => 2, 'js8' => 'RX.ACTIVITY DURING DOOR'];
+$monitor->monitor($snapshot, 7);
+check($monitor->output === '', 'The monitor does not write into the running door');
+(new ReflectionProperty($door, 'finished'))->setValue($door, true);
+(new ReflectionMethod($monitor, 'tickDoor'))->invoke($monitor);
+check(str_contains($monitor->output, 'RX.ACTIVITY DURING DOOR') && str_ends_with($monitor->output, 'DOORS> '),
+    'Returning from a door restores the pane and activity received while it ran');
+
+$monitor->receive("NODE\r");
+(new ReflectionProperty($monitor, 'binaryInput'))->setValue($monitor, true);
+(new ReflectionProperty($monitor, 'binaryOutput'))->setValue($monitor, true);
+$stream = fopen('php://temp', 'w+b');
+$monitor->output = '';
+(new ReflectionMethod($monitor, 'beginDownload'))->invoke($monitor, 'ymodem', 'test.txt', $stream, 0);
+check(str_contains($monitor->output, "\x1b[r") && !str_contains($monitor->output, 'MON 7 (UTC)'),
+    'A binary download suspends the monitor pane');
+$monitor->output = '';
+$snapshot['latest'] = 3;
+$snapshot['events'][] = ['seq' => 3, 'time' => 3, 'js8' => 'RX.ACTIVITY DURING DOWNLOAD'];
+$monitor->monitor($snapshot, 7);
+check($monitor->output === '', 'Binary download output contains no monitor bytes');
+$monitor->receive("\x18\x18");
+check(str_contains($monitor->output, 'RX.ACTIVITY DURING DOWNLOAD') && str_contains($monitor->output, 'File transfer did not complete.'),
+    'Canceling a transfer restores the pane and its recent activity');
+
+$monitor->output = '';
+$monitor->receive("\xff\xfb\x1f\xff\xfa\x1f" . pack('nn', 40, 8) . "\xff\xf0");
+check(str_contains($monitor->output, "\x1b[1;6r") && str_contains($monitor->output, "\x1b[8;1H"),
+    'Resize keeps both panes within an eight-row viewport');
+$monitor->output = '';
+$monitor->receive("MON OFF\r");
+check($monitor->monitorPorts() === [] && str_contains($monitor->output, "\x1b[r")
+    && str_contains($monitor->output, 'Monitor off.') && !str_contains($monitor->output, 'MON 7 (UTC)'),
+    'MON OFF unsubscribes and restores the full terminal scroll region');
