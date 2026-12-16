@@ -92,7 +92,7 @@ final class CM_FIDO_Terminal_Screens
 
     public static function save(): void
     {
-        if (!current_user_can('manage_options') || ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+        if (!current_user_can('manage_options') || sanitize_text_field(wp_unslash($_SERVER['REQUEST_METHOD'] ?? '')) !== 'POST') {
             return;
         }
         check_admin_referer('cm_fido_terminal_screens');
@@ -105,7 +105,9 @@ final class CM_FIDO_Terminal_Screens
         if (self::field($post, 'reset') === '1') {
             unset($saved[$screen]);
         } else {
-            $new = self::parse($screen, $post, (array) ($_FILES['artwork'] ?? []), self::settings($screen));
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The parser validates upload provenance, error, size and ANSI bytes.
+            $artwork = isset($_FILES['artwork']) && is_array($_FILES['artwork']) ? $_FILES['artwork'] : [];
+            $new = self::parse($screen, $post, $artwork, self::settings($screen));
             if ($new) {
                 $saved[$screen] = $new + ['custom' => true];
             } else {
@@ -206,7 +208,8 @@ final class CM_FIDO_Terminal_Screens
             return;
         }
         echo '<div class="wrap"><h1>' . esc_html__('Terminal Screens', 'anything-goes-bbs') . '</h1>';
-        if (($_GET['saved'] ?? '') === '1') {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This flag only displays a saved notice.
+        if (isset($_GET['saved']) && is_string($_GET['saved']) && sanitize_text_field(wp_unslash($_GET['saved'])) === '1') {
             echo '<p role="status">' . esc_html__('Screen settings saved.', 'anything-goes-bbs') . '</p>';
         }
         foreach (['node' => 'Node', 'files' => 'Files'] as $screen => $name) {

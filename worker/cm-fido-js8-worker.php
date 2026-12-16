@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 if (PHP_SAPI !== 'cli') {
-    exit;
+    defined('ABSPATH') || exit;
+    exit(1);
 }
 
 function cm_fido_js8_publish(string $path, array $data): void

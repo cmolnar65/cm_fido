@@ -731,6 +731,7 @@ function cm_fido_binkp_stage_file_echo($stream, array $offer, string $path, arra
         cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_SKIP, $reply);
         return $record + ['status' => 'skipped', 'reason' => 'Private file echo staging unavailable or full.'];
     } finally {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Discard the private BinkP staging file after it is persisted or rejected.
         @unlink($path);
     }
 }

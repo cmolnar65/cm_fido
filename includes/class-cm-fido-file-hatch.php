@@ -45,6 +45,7 @@ final class CM_FIDO_File_Hatch
             UNIQUE KEY tic_name (tic_name),
             KEY peer_queue (peer,cancelled,tic_sent,id)
         ) $collation;");
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check schema installation.
         return $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) === $table;
     }
 
@@ -114,6 +115,7 @@ final class CM_FIDO_File_Hatch
         global $wpdb;
         // A second click or another admin queues no second copy of this published file.
 
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Queue each hatch identity only once.
         return 1 === $wpdb->query($wpdb->prepare(
             'INSERT INTO %i (identity_key,file_id,area_id,peer,area_tag,payload_name,payload_bytes,payload_sha,tic_name,tic_body,wire_time)
             VALUES (%s,%d,%d,%s,%s,%s,%d,%s,%s,%s,%d) ON DUPLICATE KEY UPDATE id = id',
@@ -129,24 +131,25 @@ final class CM_FIDO_File_Hatch
         }
         global $wpdb;
         $now = time();
-        $routes = [];
-        $args = [self::table(), $peer, $now, $now, self::table(), $now];
+        $job = null;
         foreach ($areas as $tag => $area) {
-            $routes[] = '(area_tag = %s AND area_id = %d)';
-            $args[] = $tag;
-            $args[] = $area;
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Select the oldest eligible delivery for this mapping from the live queue.
+            $candidate = $wpdb->get_row($wpdb->prepare(
+                "SELECT queue.* FROM %i queue WHERE peer = %s AND cancelled = 0 AND (payload_sent = 0 OR tic_sent = 0)
+                AND retry_after <= %d AND claim_until <= %d
+                AND NOT EXISTS (SELECT 1 FROM %i active WHERE active.peer = queue.peer AND active.claim_until > %d)
+                AND area_tag = %s AND area_id = %d ORDER BY id LIMIT 1",
+                self::table(), $peer, $now, $now, self::table(), $now, $tag, $area
+            ), ARRAY_A);
+            if ($candidate && (!$job || (int) $candidate['id'] < (int) $job['id'])) {
+                $job = $candidate;
+            }
         }
-        $route_sql = implode(' OR ', $routes);
-        $job = $wpdb->get_row($wpdb->prepare(
-            "SELECT queue.* FROM %i queue WHERE peer = %s AND cancelled = 0 AND (payload_sent = 0 OR tic_sent = 0)
-            AND retry_after <= %d AND claim_until <= %d
-            AND NOT EXISTS (SELECT 1 FROM %i active WHERE active.peer = queue.peer AND active.claim_until > %d)
-            AND ($route_sql) ORDER BY id LIMIT 1", ...$args
-        ), ARRAY_A);
         if (!$job) {
             return [];
         }
         $claim = bin2hex(random_bytes(16));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Atomically claim this delivery across workers.
         if (1 !== $wpdb->query($wpdb->prepare(
             'UPDATE %i SET claim_token = %s, claim_until = %d WHERE id = %d AND claim_until <= %d AND cancelled = 0 AND (payload_sent = 0 OR tic_sent = 0)',
             self::table(), $claim, $now + self::CLAIM_SECONDS, $job['id'], $now
@@ -179,6 +182,7 @@ final class CM_FIDO_File_Hatch
     {
         global $wpdb;
         $field = $offer['kind'] === 'file_echo_tic' ? 'tic_sent' : 'payload_sent';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Update the live claim after the peer acknowledges it.
         if (1 !== $wpdb->update(self::table(), [$field => 1], ['id' => $offer['hatch_id'], 'claim_token' => $offer['claim']])) {
             throw new RuntimeException('Could not record the file echo acknowledgment.');
         }
@@ -187,6 +191,7 @@ final class CM_FIDO_File_Hatch
     public static function release(int $id, string $claim, string $error): void
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Release or defer the live claim.
         $wpdb->update(self::table(), [
             'claim_token' => '', 'claim_until' => 0, 'retry_after' => $error === '' ? 0 : time() + self::RETRY_SECONDS,
             'last_error' => $error,
@@ -196,6 +201,7 @@ final class CM_FIDO_File_Hatch
     public static function cancel(int $id): bool
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Cancel only an inactive delivery.
         return 1 === $wpdb->query($wpdb->prepare(
             'UPDATE %i SET cancelled = 1 WHERE id = %d AND claim_until <= %d AND cancelled = 0
             AND (payload_sent = 0 OR tic_sent = 0)', self::table(), $id, time()
@@ -205,6 +211,7 @@ final class CM_FIDO_File_Hatch
     public static function recent(): array
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read live delivery state across workers.
         return $wpdb->get_results($wpdb->prepare(
             'SELECT id, file_id, peer, area_tag, payload_name, payload_sent, tic_sent, last_error, cancelled, claim_until
             FROM %i ORDER BY id DESC LIMIT 50', self::table()

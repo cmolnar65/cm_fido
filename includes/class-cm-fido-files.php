@@ -72,6 +72,7 @@ final class CM_FIDO_Files
             KEY file_caller (file_id,caller_key)
         ) $collation;");
         if (CM_FIDO_File_Hatch::install($collation)
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verify schema installation.
             && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($areas))) === $areas
             && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($files))) === $files
             && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($receipts))) === $receipts
@@ -139,12 +140,14 @@ final class CM_FIDO_Files
     public static function areas(): array
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current area settings shared with the CLI worker.
         return $wpdb->get_results($wpdb->prepare('SELECT * FROM %i ORDER BY name, id', self::table('areas')), ARRAY_A) ?: [];
     }
 
     private static function area(int $id): ?array
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current area permissions.
         return $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE id = %d', self::table('areas'), $id), ARRAY_A);
     }
 
@@ -162,6 +165,7 @@ final class CM_FIDO_Files
             $enabled = self::field($_POST, 'enabled') === '1';
             $input = trim(self::field($_POST, 'directory'));
             $directory = $input === '' ? '' : self::private_directory($input);
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Verify write access as the current PHP process.
             if ($directory === null || ($enabled && (!$directory || !is_writable($directory)))) {
                 return __('Choose an existing writable directory outside the web root.', 'anything-goes-bbs');
             }
@@ -172,9 +176,11 @@ final class CM_FIDO_Files
             ], false);
             $saved = true;
         } elseif ($operation === 'tic_feed') {
-            return self::save_tic_feed();
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- The nonce-checked handler unslashes and validates the individual feed fields.
+            return self::save_tic_feed($_POST);
         } elseif ($operation === 'hatch') {
-            return self::save_hatch($id);
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- The nonce-checked handler unslashes and validates the selected route and filename.
+            return self::save_hatch($id, $_POST);
         } elseif ($operation === 'cancel_hatch' && CM_FIDO_File_Hatch::ready()) {
             $saved = CM_FIDO_File_Hatch::cancel($id);
         } elseif ($operation === 'area') {
@@ -186,9 +192,12 @@ final class CM_FIDO_Files
             foreach (['can_list', 'can_download', 'can_upload'] as $right) {
                 $values[$right] = self::field($_POST, $right) === '1' ? 1 : 0;
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Save the authorized area settings.
             $saved = $id ? false !== $wpdb->update(self::table('areas'), $values, ['id' => $id])
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Insert the authorized area settings.
                 : false !== $wpdb->insert(self::table('areas'), $values);
         } elseif (in_array($operation, ['approve', 'reject'], true)) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Commit the sysop’s moderation decision.
             $saved = 1 === $wpdb->update(self::table('entries'), [
                 'status' => $operation === 'approve' ? 'published' : 'rejected',
                 'description' => sanitize_textarea_field(self::field($_POST, 'description')),
@@ -234,6 +243,7 @@ final class CM_FIDO_Files
         $notice = self::$admin_notice;
         $settings = self::settings();
         echo '<div class="wrap"><h1>' . esc_html__('File Settings', 'anything-goes-bbs') . '</h1>';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read a display-only success flag.
         if ($notice !== '' || self::field($_GET, 'saved') === '1') {
             echo '<div class="notice notice-info"><p>' . esc_html($notice ?: __('Saved.', 'anything-goes-bbs')) . '</p></div>';
         }
@@ -274,6 +284,7 @@ final class CM_FIDO_Files
     private static function published_file(int $id): ?array
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check current publication state.
         return $wpdb->get_row($wpdb->prepare(
             "SELECT * FROM %i WHERE id = %d AND status = 'published'",
             self::table('entries'), $id
@@ -294,6 +305,7 @@ final class CM_FIDO_Files
             $bytes = stream_get_contents($stream, CM_FIDO_File_Hatch::MAX_BYTES + 1);
             return is_string($bytes) && strlen($bytes) === (int) $file['byte_count'] ? $bytes : null;
         } finally {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Release the local stream or lock handle.
             fclose($stream);
         }
     }
@@ -324,12 +336,12 @@ final class CM_FIDO_Files
         return $routes;
     }
 
-    private static function save_hatch(int $id): string
+    private static function save_hatch(int $id, array $input): string
     {
         if (!self::enabled() || !CM_FIDO_File_Hatch::ready()) {
             return __('Enable file areas and complete the file settings upgrade first.', 'anything-goes-bbs');
         }
-        $route = self::hatch_routes()[self::field($_POST, 'hatch_route')] ?? null;
+        $route = self::hatch_routes()[self::field($input, 'hatch_route')] ?? null;
         $file = self::published_file($id);
         if (!$route || !$file || $route['area'] !== (int) $file['area_id']) {
             return __('Choose an approved file and an enabled upstream mapping for its area.', 'anything-goes-bbs');
@@ -342,7 +354,7 @@ final class CM_FIDO_Files
             return __('The approved file is unavailable or exceeds 10 MiB.', 'anything-goes-bbs');
         }
         try {
-            $job = CM_FIDO_File_Hatch::prepare($file, $route, $bytes, self::field($_POST, 'wire_name'), time());
+            $job = CM_FIDO_File_Hatch::prepare($file, $route, $bytes, self::field($input, 'wire_name'), time());
         } catch (InvalidArgumentException $error) {
             return $error->getMessage();
         }
@@ -406,6 +418,7 @@ final class CM_FIDO_Files
             throw new RuntimeException('Open File Settings as a sysop to complete the file-area upgrade.');
         }
         $key = hash('sha256', $payload['link'] . ':' . $tic['tag']);
+        /* translators: 1: file echo area tag, 2: upstream peer address. */
         $description = sprintf(__('Automatically created for file echo %1$s from %2$s.', 'anything-goes-bbs'),
             $tic['tag'], ($payload['peer'] ?? '') ?: $payload['link']);
         if (!empty($tic['area_description'])) {
@@ -414,11 +427,13 @@ final class CM_FIDO_Files
         // A different link with the same tag gets its own area unless explicitly mapped.
         // The unique key preserves existing permissions and title on repeated imports.
         $table = self::table('areas');
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Create the area once across intake workers.
         $result = $wpdb->query($wpdb->prepare(
             'INSERT INTO %i (name, description, tic_area_key, tic_peer, tic_tag) VALUES (%s, %s, %s, %s, %s)
             ON DUPLICATE KEY UPDATE id = id',
             $table, $tic['tag'], $description, $key, self::feed_key((string) ($payload['peer'] ?? '')), $tic['tag']
         ));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the ID from the concurrent-safe area creation.
         $id = $result === false ? 0 : (int) $wpdb->get_var($wpdb->prepare(
             'SELECT id FROM %i WHERE tic_area_key = %s', $table, $key
         ));
@@ -442,6 +457,7 @@ final class CM_FIDO_Files
         }
         $key = hash('sha256', 'tic:' . $tic['area'] . ':' . strtolower($tic['name']) . ':' . $payload['sha']);
         $entries = self::table('entries');
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check live import state before publishing the file.
         $existing = $wpdb->get_row($wpdb->prepare(
             "SELECT id, object_key FROM %i WHERE area_id = %d
             AND (object_key = %s OR (LOWER(filename) = %s AND status IN ('pending', 'published')))
@@ -459,7 +475,9 @@ final class CM_FIDO_Files
         $mode = ((fileperms($directory) ?: 0) & 02000) !== 0 ? 0640 : 0600;
         // The stable name lets a retry recover if catalog insertion failed after the rename.
         if (!is_file($path) || is_link($path) || hash_file('sha256', $path) !== $payload['sha']) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Enforce local private or shared-group permissions.
             if (!copy($source, $temporary) || !chmod($temporary, $mode)
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Atomically publish the verified local staging file.
                 || hash_file('sha256', $temporary) !== $payload['sha'] || !rename($temporary, $path)) {
                 if (is_file($temporary)) {
                     wp_delete_file($temporary);
@@ -468,6 +486,7 @@ final class CM_FIDO_Files
             }
         }
         $description = sanitize_textarea_field($tic['description']) ?: $tic['name'];
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Record the staged file in the catalog.
         if (!$wpdb->insert($entries, [
             'area_id' => $tic['area'], 'caller_key' => 'tic:' . substr($payload['link'], 0, 36),
             'filename' => $tic['name'], 'description' => $description, 'directory' => $directory,
@@ -505,6 +524,7 @@ final class CM_FIDO_Files
             return [];
         }
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the current peer mappings.
         $rows = $wpdb->get_results($wpdb->prepare('SELECT tic_tag, id FROM %i WHERE tic_peer = %s ORDER BY id',
             self::table('areas'), $key), ARRAY_A) ?: [];
         $mappings = [];
@@ -525,16 +545,16 @@ final class CM_FIDO_Files
         return $nodes;
     }
 
-    private static function save_tic_feed(): string
+    private static function save_tic_feed(array $input): string
     {
-        $key = self::feed_key(self::field($_POST, 'peer'));
+        $key = self::feed_key(self::field($input, 'peer'));
         $node = self::feed_nodes()[$key] ?? null;
-        $enabled = self::field($_POST, 'enabled') === '1';
+        $enabled = self::field($input, 'enabled') === '1';
         if (!$node || ($enabled && (empty($node['enabled']) || empty($node['binkp_password'])))) {
             return __('Choose an enabled remote node with a BinkP session password.', 'anything-goes-bbs');
         }
         $areas = [];
-        $lines = preg_split('/\r\n|\r|\n/', trim(self::field($_POST, 'mappings')), -1, PREG_SPLIT_NO_EMPTY);
+        $lines = preg_split('/\r\n|\r|\n/', trim(self::field($input, 'mappings')), -1, PREG_SPLIT_NO_EMPTY);
         foreach ($lines as $line) {
             if (!preg_match('/^([a-z0-9][a-z0-9._-]{0,79})[ \t]+([1-9][0-9]*)$/iD', trim($line), $m)
                 || !self::area((int) $m[2]) || isset($areas[strtoupper($m[1])])) {
@@ -542,22 +562,22 @@ final class CM_FIDO_Files
             }
             $areas[strtoupper($m[1])] = (int) $m[2];
         }
-        $auto_create = self::field($_POST, 'auto_create') === '1';
+        $auto_create = self::field($input, 'auto_create') === '1';
         if ($enabled && !$areas && !$auto_create && !self::automatic_tic_mappings($key)) {
             return __('Add a file echo mapping or enable automatic area creation before enabling intake.', 'anything-goes-bbs');
         }
-        $prefixes = preg_split('/[\s,]+/', strtolower(trim(self::field($_POST, 'zip_prefixes'))), -1, PREG_SPLIT_NO_EMPTY);
+        $prefixes = preg_split('/[\s,]+/', strtolower(trim(self::field($input, 'zip_prefixes'))), -1, PREG_SPLIT_NO_EMPTY);
         foreach ($prefixes as $prefix) {
             if (!preg_match('/^[a-z0-9][a-z0-9_-]{1,31}[-_]$/D', $prefix)) {
                 return __('ZIP payload prefixes must end in a hyphen or underscore, for example FILES-.', 'anything-goes-bbs');
             }
         }
         $feeds = (array) get_option(self::FEEDS_OPTION, []);
-        $password = self::field($_POST, 'tic_password');
+        $password = self::field($input, 'tic_password');
         if (strlen($password) > 255 || preg_match('/[^\x21-\x7e]/D', $password)) {
             return __('The TIC password must contain only printable characters without spaces.', 'anything-goes-bbs');
         }
-        if ($password === '' && self::field($_POST, 'clear_password') !== '1') {
+        if ($password === '' && self::field($input, 'clear_password') !== '1') {
             $password = (string) ($feeds[$key]['password'] ?? '');
         }
         $feeds[$key] = ['enabled' => $enabled, 'areas' => $areas, 'auto_create' => $auto_create,
@@ -579,6 +599,7 @@ final class CM_FIDO_Files
                 }
             }
         }
+        /* translators: %d: Local file area ID. */
         echo '<p>' . esc_html(sprintf(__('Area %d', 'anything-goes-bbs'), (int) $area['id'])) . ' · ';
         if (!$links) {
             echo esc_html__('Local area', 'anything-goes-bbs') . ' · <a href="#cm-fido-file-feeds">'
@@ -676,7 +697,9 @@ final class CM_FIDO_Files
     private static function review_queue(): void
     {
         global $wpdb;
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read moderation pagination.
         $page = max(1, absint(self::field($_GET, 'review_page')));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the current moderation queue.
         $pending = $wpdb->get_results($wpdb->prepare(
             "SELECT f.*, a.name AS area_name FROM %i f JOIN %i a ON a.id = f.area_id
             WHERE f.status = 'pending' ORDER BY f.id LIMIT 26 OFFSET %d",
@@ -721,7 +744,8 @@ final class CM_FIDO_Files
         }
         $settings = self::settings();
         $directory = self::private_directory($settings['directory']);
-        $upload = $_FILES['caller_file'] ?? [];
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validate PHP upload provenance, error, size, and filename before moving it.
+        $upload = isset($_FILES['caller_file']) && is_array($_FILES['caller_file']) ? $_FILES['caller_file'] : [];
         $name = self::field($upload, 'name');
         $temporary = self::field($upload, 'tmp_name');
         $description = sanitize_textarea_field(self::field($_POST, 'description'));
@@ -737,16 +761,20 @@ final class CM_FIDO_Files
         if (!$bytes || $bytes > $settings['max_mib'] * 1048576 || $description === '' || strlen($description) > 4000) {
             return __('Provide a description and a nonempty file within the upload limit.', 'anything-goes-bbs');
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Verify write access as the current PHP process.
         if (!$directory || !is_writable($directory)) {
             return __('Private file storage is unavailable.', 'anything-goes-bbs');
         }
         $key = bin2hex(random_bytes(32));
         $path = $directory . DIRECTORY_SEPARATOR . $key;
+        // phpcs:ignore Generic.PHP.ForbiddenFunctions.Found -- Move the verified PHP upload directly to private storage outside the web root.
         if (!move_uploaded_file($temporary, $path)) {
             return __('Could not save the uploaded file.', 'anything-goes-bbs');
         }
         $mode = ((fileperms($directory) ?: 0) & 02000) !== 0 ? 0640 : 0600;
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chgrp -- Preserve shared-group access for the uploaded file.
         if (($mode === 0640 && filegroup($path) !== filegroup($directory) && !chgrp($path, filegroup($directory)))
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Record private upload metadata. Enforce local private or shared-group permissions.
             || !chmod($path, $mode) || !$wpdb->insert(self::table('entries'), [
             'area_id' => (int) $area['id'], 'caller_key' => self::caller_key($caller),
             'filename' => $name, 'description' => $description, 'directory' => $directory,
@@ -765,10 +793,12 @@ final class CM_FIDO_Files
         if (!current_user_can('manage_options')) {
             wp_die(esc_html__('You cannot review file uploads.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read the numeric ID needed to verify the action-specific nonce on the next line.
         $id = absint(self::field($_GET, 'id'));
         check_admin_referer('cm_fido_review_file_' . $id);
         nocache_headers();
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check current moderation status before preview.
         $file = $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE id = %d AND status = 'pending'",
             self::table('entries'), $id), ARRAY_A);
         self::send_file($file);
@@ -782,6 +812,7 @@ final class CM_FIDO_Files
     public static function file_details(int $id): ?array
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current publication and download permissions.
         return $wpdb->get_row($wpdb->prepare(
             "SELECT f.id, f.filename, f.description, f.byte_count, f.reviewed_at, a.name AS area_name, a.can_download
             FROM %i f JOIN %i a ON a.id = f.area_id
@@ -793,6 +824,7 @@ final class CM_FIDO_Files
     private static function downloadable(int $id): ?array
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recheck permissions before opening the file.
         return $wpdb->get_row($wpdb->prepare(
             "SELECT f.* FROM %i f JOIN %i a ON a.id = f.area_id
             WHERE f.id = %d AND f.status = 'published' AND a.can_download = 1",
@@ -821,6 +853,7 @@ final class CM_FIDO_Files
     public static function record_terminal_download(int $id, string $caller_key, string $protocol): bool
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Record the confirmed caller transfer.
         return 1 === $wpdb->insert(self::table('receipts'), [
             'file_id' => $id,
             'caller_key' => $caller_key,
@@ -837,8 +870,10 @@ final class CM_FIDO_Files
             return false;
         }
         $path = $directory . DIRECTORY_SEPARATOR . $file['object_key'];
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Open a local stream for locking or bounded transfer in private storage.
         $stream = is_file($path) && !is_link($path) ? fopen($path, 'rb') : false;
         if ($stream && (fstat($stream)['size'] ?? -1) !== (int) $file['byte_count']) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Release the local stream or lock handle.
             fclose($stream);
             return false;
         }
@@ -856,6 +891,7 @@ final class CM_FIDO_Files
         header('Content-Length: ' . (int) $file['byte_count']);
         header('X-Content-Type-Options: nosniff');
         fpassthru($stream);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Release the local stream or lock handle.
         fclose($stream);
         exit;
     }
@@ -874,8 +910,10 @@ final class CM_FIDO_Files
         if (!$caller) {
             wp_die(esc_html__('A caller account is required.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read the requested area; catalog access is checked separately.
         $area_id = absint(self::field($_GET, 'area'));
         $area = $area_id ? self::area($area_id) : null;
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read the requested file ID; the download handler checks its nonce and permissions.
         $get = absint(self::field($_GET, 'get_file'));
         if ($get) {
             self::send_file(self::downloadable($get));
@@ -885,6 +923,7 @@ final class CM_FIDO_Files
         echo '<main class="cm-fido-bbs-home"><div class="cm-fido-bbs-home-inner"><p><a href="'
             . esc_url(CM_FIDO_BBS_URL::url()) . '">' . esc_html__('Return to BBS', 'anything-goes-bbs') . '</a></p><h1>'
             . esc_html__('Files', 'anything-goes-bbs') . '</h1>';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read a display-only success flag.
         if ($notice !== '' || self::field($_GET, 'submitted') === '1') {
             echo '<p role="status">' . esc_html($notice ?: __('Upload received for sysop review.', 'anything-goes-bbs')) . '</p>';
         }
@@ -929,6 +968,7 @@ final class CM_FIDO_Files
         global $wpdb;
         $since_utc = $since !== '' ? get_gmt_from_date($since . ' 00:00:00') : '';
         $like = '%' . $wpdb->esc_like($search) . '%';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the current catalog with its access filters.
         return $wpdb->get_results($wpdb->prepare(
             "SELECT f.id, f.filename, f.description, f.byte_count, f.reviewed_at, f.caller_key,
             a.name AS area_name, a.can_download FROM %i f JOIN %i a ON a.id = f.area_id
@@ -942,9 +982,12 @@ final class CM_FIDO_Files
 
     private static function catalog(int $area): void
     {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read the catalog search filter.
         $search = sanitize_text_field(self::field($_GET, 'file_search'));
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read the catalog date filter, validated before the query.
         $since = self::field($_GET, 'file_since');
         $since = self::valid_date($since) ? $since : '';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read catalog pagination.
         $page = max(1, absint(self::field($_GET, 'file_page')));
         $rows = self::catalog_rows($area, $search, $since, $page, 25);
         echo '<form method="get" action="' . esc_url(CM_FIDO_BBS_URL::url()) . '"><input type="hidden" name="caller_files" value="1">'
@@ -988,6 +1031,7 @@ final class CM_FIDO_Files
     private static function submissions(array $caller): void
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the caller’s current moderation results.
         $rows = $wpdb->get_results($wpdb->prepare('SELECT filename, status FROM %i WHERE caller_key = %s ORDER BY id DESC LIMIT 25',
             self::table('entries'), self::caller_key($caller)), ARRAY_A);
         if (!$rows) {

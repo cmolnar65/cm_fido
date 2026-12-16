@@ -99,6 +99,7 @@ final class CM_FIDO_TIC
         }
         foreach (['area', 'origin', 'from', 'file', 'crc', 'path', 'seenby'] as $required) {
             if (empty($fields[$required])) {
+                // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The field is a fixed literal key from the list above, not TIC input.
                 throw new InvalidArgumentException('Missing TIC field ' . strtoupper($required) . '.');
             }
         }
@@ -168,12 +169,15 @@ final class CM_FIDO_TIC
             throw new RuntimeException('Private file storage is unavailable.');
         }
         $lock_path = $root . '/inbox.lock';
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Open a local stream for locking or bounded transfer in private storage.
         $lock = @fopen($lock_path, 'c');
         if ($lock && self::shared($root)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Enforce local private or shared-group permissions.
             @chmod($lock_path, 0660);
         }
         if (!$lock || !flock($lock, LOCK_EX)) {
             if ($lock) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Release the local stream or lock handle.
                 fclose($lock);
             }
             throw new RuntimeException('Could not lock the TIC inbox.');
@@ -240,6 +244,7 @@ final class CM_FIDO_TIC
             }
             return ['id' => $id, 'duplicate_offer' => $duplicate] + $records[$id];
         } finally {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Release the local stream or lock handle.
             fclose($lock);
         }
     }
@@ -247,22 +252,29 @@ final class CM_FIDO_TIC
     private static function write_payload(string $source, string $blob, string $sha, int $bytes): void
     {
         $temporary = $blob . '.part';
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Open a local stream for locking or bounded transfer in private storage.
         $input = fopen($source, 'rb');
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Open a local stream for locking or bounded transfer in private storage.
         $output = fopen($temporary, 'wb');
         try {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Enforce local private or shared-group permissions.
             if (!$input || !$output || !chmod($temporary, self::shared(dirname($blob)) ? 0640 : 0600)
                 || stream_copy_to_stream($input, $output, $bytes + 1) !== $bytes || !fflush($output)
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Atomically publish the verified local staging file.
                 || hash_file('sha256', $temporary) !== $sha || !rename($temporary, $blob)) {
                 throw new RuntimeException('Could not persist a complete payload.');
             }
         } finally {
             if ($input) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Release the local stream or lock handle.
                 fclose($input);
             }
             if ($output) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Release the local stream or lock handle.
                 fclose($output);
             }
             if (is_file($temporary)) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Clean up local staging and preserve the deletion result.
                 unlink($temporary);
             }
         }
@@ -336,9 +348,11 @@ final class CM_FIDO_TIC
         }
         if (!is_dir($root)) {
             $mode = self::shared($storage) ? 02770 : 0700;
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Create the local private spool with explicit permissions.
             if (!$create || (!@mkdir($root, $mode) && !is_dir($root))) {
                 return null;
             }
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Enforce local private or shared-group permissions.
             @chmod($root, $mode);
         }
         return $root;
@@ -362,6 +376,7 @@ final class CM_FIDO_TIC
         $path = $root . '/' . $id . '.json';
         $temp = $path . '.part';
         $json = json_encode($record, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod, WordPress.WP.AlternativeFunctions.rename_rename -- Enforce local private or shared-group permissions. Atomically publish the verified local staging file.
         if (file_put_contents($temp, $json) !== strlen($json) || !chmod($temp, self::shared($root) ? 0640 : 0600) || !rename($temp, $path)) {
             throw new RuntimeException('Could not persist the TIC receipt.');
         }
@@ -377,12 +392,14 @@ final class CM_FIDO_TIC
             }
             if ($entry['type'] === 'payload') {
                 $blob = $root . '/' . $id . '.blob';
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Clean up local staging and preserve the deletion result.
                 if (is_file($blob) && !unlink($blob)) {
                     continue;
                 }
                 unset($entry['bytes']);
             }
             if ($age >= self::RETENTION * 2) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Clean up local staging and preserve the deletion result.
                 if (unlink($root . '/' . $id . '.json')) {
                     unset($records[$id]);
                 }
