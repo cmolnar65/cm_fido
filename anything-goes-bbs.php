@@ -15,12 +15,13 @@
 defined('ABSPATH') || exit;
 
 // A legacy copy shares these classes and the same storage. Refuse to load alongside it.
-$anything_goes_bbs_active_plugins = array_merge(
-    (array) get_option('active_plugins', []),
-    is_multisite() ? array_keys((array) get_site_option('active_sitewide_plugins', [])) : []
-);
-if (defined('CM_FIDO_FILE') || array_intersect($anything_goes_bbs_active_plugins, ['cm-fido/cm_fido.php', 'cm_fido/cm_fido.php'])) {
-    unset($anything_goes_bbs_active_plugins);
+if (defined('CM_FIDO_FILE') || array_intersect(
+    ['cm-fido/cm_fido.php', 'cm_fido/cm_fido.php'],
+    array_merge(
+        (array) get_option('active_plugins', []),
+        is_multisite() ? array_keys((array) get_site_option('active_sitewide_plugins', [])) : []
+    )
+)) {
     register_activation_hook(__FILE__, static function (): void {
         wp_die(esc_html__('Deactivate the old Fido Packet plugin before activating Anything Goes BBS. Your existing data will be reused.', 'anything-goes-bbs'));
     });
@@ -33,7 +34,6 @@ if (defined('CM_FIDO_FILE') || array_intersect($anything_goes_bbs_active_plugins
     });
     return;
 }
-unset($anything_goes_bbs_active_plugins);
 
 define('CM_FIDO_VERSION', '0.5.0');
 define('CM_FIDO_FILE', __FILE__);
