@@ -1,7 +1,29 @@
 (() => {
     const container = document.getElementById('cm-fido-js8-map');
     const results = document.getElementById('cm-fido-js8-results');
-    if (!container || !results || !window.L) return;
+    if (!container || !results) return;
+
+    function updateLookupField(select) {
+        const field = select.form.querySelector('.cm-fido-js8-heard-call');
+        if (!field) return;
+        const input = field.querySelector('input');
+        const lookup = select.value === 'QUERY CALL';
+        field.hidden = !lookup;
+        input.disabled = !lookup;
+        input.required = lookup;
+    }
+
+    function updateQueryForms() {
+        results.querySelectorAll('.cm-fido-js8-query select[name="command"]').forEach(updateLookupField);
+    }
+
+    results.addEventListener('change', event => {
+        if (event.target.matches('.cm-fido-js8-query select[name="command"]')) {
+            updateLookupField(event.target);
+        }
+    });
+    updateQueryForms();
+    if (!window.L) return;
 
     const map = L.map(container);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -136,6 +158,7 @@
                     closeActivity();
                     savedResults = next.innerHTML;
                     results.replaceChildren(...next.childNodes);
+                    updateQueryForms();
                     updateStations();
                     const row = Array.from(results.querySelectorAll('tbody tr[data-lat]'))
                         .find(candidate => candidate.cells[0].textContent === previousCall);

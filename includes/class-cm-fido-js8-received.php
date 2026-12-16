@@ -201,7 +201,7 @@ final class CM_FIDO_JS8_Received
             echo '<th scope="col">' . esc_html($label) . '</th>';
         }
         if ($queryPorts !== []) {
-            echo '<th scope="col">' . esc_html__('Station query', 'cm-fido') . '</th>';
+            echo '<th scope="col" class="cm-fido-js8-query-column">' . esc_html__('Station query', 'cm-fido') . '</th>';
         }
         echo '</tr></thead><tbody>';
         foreach ($stations as $spot) {
@@ -250,17 +250,17 @@ final class CM_FIDO_JS8_Received
     private static function renderQueryForm(string $call, int $heardPort, string $operator, array $ports): void
     {
         if ($call === $operator) {
-            echo '<td></td>';
+            echo '<td class="cm-fido-js8-query-column"></td>';
             return;
         }
         $preferredPort = isset($ports[$heardPort]) ? $heardPort : (int) array_key_first($ports);
-        echo '<td><details class="cm-fido-js8-query"><summary>' . esc_html__('Send Query', 'cm-fido') . '</summary>';
+        echo '<td class="cm-fido-js8-query-column"><details class="cm-fido-js8-query"><summary>' . esc_html__('Send Query', 'cm-fido') . '</summary>';
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . '<input type="hidden" name="action" value="cm_fido_js8_query">'
             . '<input type="hidden" name="destination" value="' . esc_attr($call) . '">';
         wp_nonce_field('cm_fido_js8_query', '_wpnonce', false);
         /* translators: %s is the operator callsign sent on air. */
-        echo '<p>' . esc_html(sprintf(__('Transmit as %s', 'cm-fido'), $operator)) . '</p>';
+        echo '<p>' . esc_html(sprintf(__('Verified operator: %s', 'cm-fido'), $operator)) . '</p>';
         echo '<p><label>' . esc_html__('Port', 'cm-fido') . ' <select name="port">';
         foreach (array_keys($ports) as $port) {
             echo '<option value="' . esc_attr((string) $port) . '"' . selected($port, $preferredPort, false) . '>'
@@ -270,7 +270,7 @@ final class CM_FIDO_JS8_Received
         foreach (CM_FIDO_JS8_Queries::COMMANDS as $command) {
             echo '<option>' . esc_html($command) . '</option>';
         }
-        echo '</select></label></p><p><label>' . esc_html__('Callsign for QUERY CALL', 'cm-fido')
+        echo '</select></label></p><p class="cm-fido-js8-heard-call"><label>' . esc_html__('Callsign to look up', 'cm-fido')
             . ' <input name="heard_call" type="text" maxlength="26" autocomplete="off"></label></p>';
         echo '<button type="submit">' . esc_html__('Transmit Query', 'cm-fido') . '</button></form></details></td>';
     }

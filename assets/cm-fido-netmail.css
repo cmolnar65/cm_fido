@@ -1586,3 +1586,23 @@
         display: none;
     }
 }
+
+#cm-fido-js8-stations .cm-fido-js8-query-column {
+    border-inline-start: 1px solid #9ca3af;
+    padding-inline-start: 1rem;
+    vertical-align: top;
+}
+
+.cm-fido-js8-query[open] form {
+    border-block-start: 1px solid #9ca3af;
+    margin-block-start: .5rem;
+    padding-block-start: .75rem;
+}
+
+.cm-fido-js8-heard-call[hidden] {
+    display: none;
+}
+
+.cm-fido-js8-heard-call input {
+    max-inline-size: 100%;
+}
