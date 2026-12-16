@@ -23,6 +23,7 @@ final class CM_FIDO_JS8_Port
     private array $events = [];
     private ?string $lastDecode = null;
     private array $checks = [];
+    private array $preflightIds = [];
     private ?array $job = null;
     private ?array $reply = null;
     private int $requestId = 0;
@@ -143,7 +144,8 @@ final class CM_FIDO_JS8_Port
         } elseif ($type === 'TX.START' || $type === 'TX.END') {
             $this->record($type, $now);
         } elseif ($this->job !== null && in_array($type, self::PREFLIGHT, true)
-            && (string) ($params['_ID'] ?? -1) === (string) $this->requestId) {
+            && isset($this->preflightIds[$type])
+            && (string) ($params['_ID'] ?? -1) === (string) $this->preflightIds[$type]) {
             $this->checks[$type] = $message;
         }
         if ($this->listenOnly || $type !== 'RX.DIRECTED' || $now < $this->nextReply || $this->reply !== null
@@ -183,11 +185,12 @@ final class CM_FIDO_JS8_Port
             if ($manual) {
                 $this->record('TX skipped: another heartbeat request is being checked', $now);
             }
-            if ($now >= $this->deadline) {
-                $this->record('TX skipped: JS8Call readiness check timed out', $now);
-                $this->job = null;
-            } elseif (count($this->checks) === count(self::PREFLIGHT)) {
+            if (count($this->checks) === count(self::PREFLIGHT)) {
                 $this->completeHeartbeat($now, !empty($saved['js8_auto_reply']));
+            } elseif ($now >= $this->deadline) {
+                $missing = array_diff(array_values(self::PREFLIGHT), array_keys($this->checks));
+                $this->record('TX skipped: JS8Call readiness check timed out waiting for ' . implode(', ', $missing), $now);
+                $this->job = null;
             }
             return;
         }
@@ -212,11 +215,14 @@ final class CM_FIDO_JS8_Port
             $this->reply = null;
         }
         $this->checks = [];
-        $this->requestId = (int) (microtime(true) * 1000);
+        $this->preflightIds = [];
+        $this->requestId = max($this->requestId, (int) (microtime(true) * 1000));
         $this->deadline = $now + 5;
         $commands = '';
-        foreach (array_keys(self::PREFLIGHT) as $type) {
-            $commands .= self::command($type, '', $this->requestId);
+        foreach (self::PREFLIGHT as $command => $response) {
+            // JS8Call removes the pending TCP request when its first response is sent.
+            $this->preflightIds[$response] = ++$this->requestId;
+            $commands .= self::command($command, '', $this->requestId);
         }
         $this->write($commands, $now);
     }
@@ -256,7 +262,7 @@ final class CM_FIDO_JS8_Port
             $value = '';
             $label = $call . ': @HB HEARTBEAT ' . strtoupper(substr($grid, 0, 4));
         }
-        if ($this->write(self::command($type, $value, $this->requestId + 1), $now)) {
+        if ($this->write(self::command($type, $value, ++$this->requestId), $now)) {
             $this->record('TX requested (' . $job['kind'] . ') ' . $label, $now);
             $this->nextSend = $now + 30;
         }
