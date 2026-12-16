@@ -36,7 +36,7 @@ final class CM_FIDO_JS8_Port
     private bool $busy = false;
     private bool $listenOnly = true;
 
-    public function __construct(private array $port, private array $receivedStations = [], private array $activityHistory = [])
+    public function __construct(private array $port, private array $receivedStations = [], private array $activityHistory = [], private string $localCall = '')
     {
         $this->generation = bin2hex(random_bytes(12));
         $this->listenOnly = (bool) ($port['listen_only'] ?? true);
@@ -140,7 +140,7 @@ final class CM_FIDO_JS8_Port
         $this->lastDecode = gmdate('c', $now);
         $this->record($description, $now);
         if ($type === 'RX.DIRECTED' && $from !== '') {
-            $this->rememberActivity($from, $description, $now);
+            $this->rememberActivity($from, $description, $now, $this->remoteSnr($params, $value));
         }
         if ($type === 'RX.ACTIVITY') {
             if (((is_int($params['BITS'] ?? null) && ($params['BITS'] & 3) === 3) || ($spot !== null && $spot['to'] === '@HB'))
@@ -388,13 +388,40 @@ final class CM_FIDO_JS8_Port
         ];
     }
 
-    private function rememberActivity(string $call, string $text, int $now): void
+    private function remoteSnr(array $params, string $value): ?int
+    {
+        $to = strtoupper(trim(is_string($params['TO'] ?? null) ? $params['TO'] : ''));
+        $from = strtoupper(trim(is_string($params['FROM'] ?? null) ? $params['FROM'] : ''));
+        $command = strtoupper(trim(is_string($params['CMD'] ?? null) ? $params['CMD'] : ''));
+        if ($this->localCall === '' || $to !== $this->localCall || $from === $to
+            || !in_array($command, ['HEARTBEAT SNR', 'SNR'], true)) {
+            return null;
+        }
+        $extra = $params['EXTRA'] ?? '';
+        $report = is_string($extra) || is_int($extra) ? trim((string) $extra) : '';
+        if (!preg_match('/\A[+-]?\d{1,2}\z/D', $report)) {
+            // The monitor text has already separated the trusted FROM and TO fields from the body.
+            $prefix = preg_quote($from . ' > ' . $to . ': ' . $command, '~');
+            if (!preg_match('~\A' . $prefix . '\s+([+-]?\d{1,2})(?:\s|\z)~iD', $value, $match)) {
+                return null;
+            }
+            $report = $match[1];
+        }
+        $snr = (int) $report;
+        return $snr >= -60 && $snr <= 60 ? $snr : null;
+    }
+
+    private function rememberActivity(string $call, string $text, int $now, ?int $remoteSnr = null): void
     {
         $call = strtoupper($call);
         if (!preg_match('~\A[A-Z0-9]{1,8}(?:/[A-Z0-9]{1,8}){0,2}\z~D', $call)) {
             return;
         }
-        $this->activityHistory[] = ['call' => $call, 'time' => $now, 'text' => substr($text, 0, 600)];
+        $entry = ['call' => $call, 'time' => $now, 'text' => substr($text, 0, 600)];
+        if ($remoteSnr !== null) {
+            $entry['remote_snr'] = $remoteSnr;
+        }
+        $this->activityHistory[] = $entry;
         if (count($this->activityHistory) > CM_FIDO_JS8_Received::MAX_ACTIVITY) {
             array_shift($this->activityHistory);
         }

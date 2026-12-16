@@ -126,6 +126,12 @@ final class CM_FIDO_JS8_Received
             ['cm-fido-js8-leaflet'], (string) filemtime(CM_FIDO_DIR . 'assets/cm-fido-js8-received.js'), true);
     }
 
+    private static function remoteSnrLabel(int $snr): string
+    {
+        /* translators: %s is the signal-to-noise ratio reported by the remote station, in dB. */
+        return sprintf(__('Remote SNR: %s dB', 'cm-fido'), number_format_i18n($snr));
+    }
+
     public static function render(): void
     {
         $stations = [];
@@ -183,7 +189,7 @@ final class CM_FIDO_JS8_Received
         }
         echo '<table id="cm-fido-js8-stations"><thead><tr>';
         foreach ([__('Callsign', 'cm-fido'), __('Grid', 'cm-fido'), __('Addressed to', 'cm-fido'),
-            __('Port', 'cm-fido'), __('SNR (dB)', 'cm-fido'), __('Received (UTC)', 'cm-fido')] as $label) {
+            __('Port', 'cm-fido'), __('Local SNR (dB)', 'cm-fido'), __('Received (UTC)', 'cm-fido')] as $label) {
             echo '<th scope="col">' . esc_html($label) . '</th>';
         }
         echo '</tr></thead><tbody>';
@@ -199,14 +205,24 @@ final class CM_FIDO_JS8_Received
             $snr = $spot['snr'] ?? null;
             $snrDisplay = is_int($snr) ? number_format_i18n($snr) . ' dB' : __('Unavailable', 'cm-fido');
             /* translators: %s is the signal-to-noise ratio in dB or an unavailable label. */
-            $snrLabel = sprintf(__('SNR: %s', 'cm-fido'), $snrDisplay);
+            $snrLabel = sprintf(__('Local SNR: %s', 'cm-fido'), $snrDisplay);
             $recent = $activity[$spot['call']] ?? [];
             usort($recent, static fn(array $a, array $b): int => $b['time'] <=> $a['time']);
+            $remoteLabel = '';
+            foreach ($recent as $entry) {
+                if (is_int($entry['remote_snr'] ?? null)) {
+                    $remoteLabel = self::remoteSnrLabel($entry['remote_snr']) . ' · ' . gmdate('Y-m-d H:i:s', $entry['time']) . ' UTC';
+                    break;
+                }
+            }
             $history = array_map(static fn(array $row): array =>
-                [gmdate('Y-m-d H:i:s', $row['time']) . ' UTC', $row['text']], array_slice($recent, 0, 100));
+                [gmdate('Y-m-d H:i:s', $row['time']) . ' UTC', $row['text']
+                    . (is_int($row['remote_snr'] ?? null) ? ' · ' . self::remoteSnrLabel($row['remote_snr']) : '')],
+                array_slice($recent, 0, 100));
             echo '<tr data-lat="' . esc_attr((string) $spot['center'][0]) . '" data-lon="' . esc_attr((string) $spot['center'][1])
                 . '" data-last-heard="' . esc_attr($lastHeard) . '" data-frequency="' . esc_attr($frequencyLabel)
-                . '" data-snr="' . esc_attr($snrLabel) . '" data-activity="' . esc_attr((string) wp_json_encode($history)) . '">';
+                . '" data-snr="' . esc_attr($snrLabel) . '" data-remote-snr="' . esc_attr($remoteLabel)
+                . '" data-activity="' . esc_attr((string) wp_json_encode($history)) . '">';
             echo '<td><button type="button" class="cm-fido-js8-activity-toggle" aria-expanded="false">'
                 . esc_html($spot['call']) . '</button></td>';
             foreach ([$spot['grid'], $spot['to'] ?: '—', $spot['port'], $spot['snr'] ?? '—',

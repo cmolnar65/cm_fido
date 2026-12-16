@@ -45,11 +45,14 @@ function cm_fido_js8_run(): void
     $ports = [];
     $published = [];
     $publishedActivity = [];
+    $packetSettings = (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
+    $nodeCall = strtoupper(trim((string) ($packetSettings['nodecall'] ?? '')));
+    $localCall = explode('-', $nodeCall, 2)[0];
     $system = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
     foreach (CM_FIDO_KISS_Port_Settings::ports() as $number => $port) {
         if (!empty($system['enable_packet_mail']) && !empty($port['enabled']) && ($port['driver'] ?? '') === 'js8') {
             $ports[$number] = new CM_FIDO_JS8_Port($port, CM_FIDO_JS8_Received::read((int) $number),
-                CM_FIDO_JS8_Received::readActivity((int) $number));
+                CM_FIDO_JS8_Received::readActivity((int) $number), $localCall);
         }
     }
     $stop = false;
