@@ -59,7 +59,7 @@ to update worker service paths before removing the inactive copy.
   information to the [UK Packet Network](https://nodes.ukpacketradio.network/)
   and BPQ Chat Map. These controls are under Packet Mail settings.
 * An enabled JS8 port connects to the sysop-configured JS8Call TCP API.
-  With transmit enabled, Fido can submit station callsigns, configured station
+  With transmit enabled, Anything Goes BBS can submit station callsigns, configured station
   information or status, signal reports, heartbeats, and caller station
   queries for transmission. Listen only is the default.
 * Configured peers and providers receive protocol traffic for the services
@@ -77,6 +77,7 @@ the BSD 2-Clause License. See assets/leaflet/LICENSE.txt.
 
 * Rename the plugin to Anything Goes BBS and install it in the anything-goes-bbs directory.
 * Reuse existing Fido Packet data and public URLs. See the upgrade guide for worker path migration.
+* Advertise ANYGO in local mailbox SIDs while retaining the existing protocol capability flags.
 
 * Add a caller file catalog, private storage, area permissions, upload moderation, and web and Telnet downloads.
 * Receive TIC and payload pairs from opted-in BinkP links, with optional area creation and sysop approval.

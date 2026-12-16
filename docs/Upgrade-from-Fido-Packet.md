@@ -9,7 +9,7 @@ The **BBS URL Slug** is independent of the installed directory. Existing public 
 1. Keep the currently deployed plugin and its release ZIP available for rollback. Take a verified WordPress database backup and retain a backup of worker, spool, file and door state, plus service configuration and credential files. Store these backups outside the web root with restricted permissions.
 2. Schedule a maintenance window. Let active BinkP transfers, packet sessions and caller downloads finish before stopping any workers. Save the list of workers and timers that are running and review what should return to service.
 3. Install the new ZIP with activation off. In WordPress, use **Plugins → Add New Plugin → Upload Plugin**, then skip activation. In WP-CLI, use `wp plugin install /path/to/anything-goes-bbs.zip` without `--activate`.
-4. Preview the worker path changes from the source checkout. This checks installed Fido unit fragments, their effective drop-ins, and the dedicated Fido SSH configuration. Check external crontabs, environment files and custom launchers separately if they invoke PHP files by absolute path.
+4. Preview the worker path changes from the source checkout. This checks installed Anything Goes BBS unit fragments, their effective drop-ins, and the dedicated Anything Goes BBS SSH configuration. Check external crontabs, environment files and custom launchers separately if they invoke PHP files by absolute path.
 
    ```sh
    bash scripts/fido-worker-migrate-plugin-path.sh /var/www/cmolnar.com

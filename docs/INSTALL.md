@@ -158,7 +158,7 @@ sudo journalctl -u cm-fido-axip -n 50 --no-pager
 
 The **BPQ IPv4 gateway** card in **Anything Goes BBS → General Settings** is off by default and saves independently. Port 1 AX/IP, NET/ROM, and packet applications work independently of the gateway.
 
-This Linux gateway carries IPv4 in direct AX.25 UI frames with PID `0xCC` over enabled Port 1 **Raw IP** MAPs. Configure one local IPv4 host address and one remote IPv4 host address plus MAP callsign per line. Use ordinary IPv4 addresses without CIDR suffixes on the card. Each peer must have a reciprocal static neighbor for the local address using Fido's node callsign. In LinBPQ this is `ARP <FIDO-IP> <FIDO-NODECALL> <BPQ-AXIP-PORT> D` in its `IPGATEWAY` block. The BPQ port number is local to that node. Use one local host address and individual host routes for this setup. The initial gateway accepts unfragmented IPv4 datagrams with a 20-byte header up to 256 bytes.
+This Linux gateway carries IPv4 in direct AX.25 UI frames with PID `0xCC` over enabled Port 1 **Raw IP** MAPs. Configure one local IPv4 host address and one remote IPv4 host address plus MAP callsign per line. Use ordinary IPv4 addresses without CIDR suffixes on the card. Each peer must have a reciprocal static neighbor for the local address using Anything Goes BBS's node callsign. In LinBPQ this is `ARP <FIDO-IP> <FIDO-NODECALL> <BPQ-AXIP-PORT> D` in its `IPGATEWAY` block. The BPQ port number is local to that node. Use one local host address and individual host routes for this setup. The initial gateway accepts unfragmented IPv4 datagrams with a 20-byte header up to 256 bytes.
 
 The gateway requires Linux CLI PHP with the FFI extension, permission to use `FFI::cdef()`, and access to `/dev/net/tun`. PHP's `ffi.enable=preload` setting permits this in CLI PHP. Check the INI loaded by the PHP executable in the AX/IP unit. FFI is needed only by this optional gateway and can remain disabled for the WordPress web runtime. Create a persistent TUN owned by the effective AX/IP service user. Substitute the agreed addresses and effective user in these Linux setup commands.
 
@@ -309,7 +309,7 @@ existing status.
 
 ### Check worker and host status
 
-Open **Anything Goes BBS → Worker Status** to see local Fido service states,
+Open **Anything Goes BBS → Worker Status** to see local Anything Goes BBS service states,
 automatic restarts, process start times, timer triggers, system uptime, and
 filesystem capacity. Times use the WordPress site time zone. The screen
 uses read-only systemd queries without sudo. It can show host information
@@ -339,6 +339,10 @@ Save the settings in WordPress first. Restart only the installed services that u
 | **Packet BBS Forwarding** — partner routing, NET/ROM mailbox mode, or schedules | Port 1 re-reads forwarding routes about once a minute. If the worker continues to use old settings, restart `cm-fido-axip` when Port 1 is idle so it reloads the saved values. |
 | **Echomail Areas** or **Packet Users** — area or moderation settings, callsign approvals, and user permissions | No listener restart for routine edits. Reconnect a terminal session after changing its account link or sign-in identity. |
 
+### Verify mailbox negotiation after upgrading
+
+On the new AX/IP worker invocation, look for `packet_fbb_outbound_mailbox_ready` with a local SID beginning `[ANYGO-0.5.0-`. Typical `proposal_format` values are `FA` for B1 and `FC` for B2. An AX.25 link-up shows that the transport is connected. A subsequent `packet_fbb_reverse_fq_received` shows that the peer ended its reverse-poll turn. Look for `packet_fbb_inbound_message_committed` to verify that a received message was stored.
+
 ### AX/IP efficiency rollback switches
 
 The [AX/IP rollback guide](AXIP-Rollback.md) lists the systemd switches for
@@ -355,7 +359,7 @@ sudo systemctl status cm-fido-axip cm-fido-telnet --no-pager
 
 A Port 2 restart closes active menu sessions. A Port 1 restart drops its live links. After changing a systemd unit or drop-in, run `sudo systemctl daemon-reload` before restarting that service. After installing updated plugin code, restart the installed PHP workers that use it so they load the new files.
 
-To restart all installed Fido workers after deploying a build, run the helper
+To restart all installed Anything Goes BBS workers after deploying a build, run the helper
 from the repository checkout:
 
 ```sh
@@ -411,7 +415,7 @@ The default application slots are **1 for BBS** and **2 for Chat**. Set **BBS de
 ### Optional BPQ Chat peer link
 
 1. Configure **Chat destination** and **Chat alias** and select **Link to BPQ Chat**.
-2. Add an enabled Port 1 MAP for the remote **Chat application callsign** and its transport endpoint. Under **Chat link peers**, enter that callsign followed by **OUT** if this station initiates the link, **IN** if the remote station initiates, or **BOTH** to accept inbound and retry outbound on one peer entry. A direct `BOTH` peer uses its MAP and needs no Fido connect script. `BOTH` also supports explicit `DIGI` paths. `VIA` scripts and native `NETROM` paths use `OUT`.
+2. Add an enabled Port 1 MAP for the remote **Chat application callsign** and its transport endpoint. Under **Chat link peers**, enter that callsign followed by **OUT** if this station initiates the link, **IN** if the remote station initiates, or **BOTH** to accept inbound and retry outbound on one peer entry. A direct `BOTH` peer uses its MAP and needs no Anything Goes BBS connect script. `BOTH` also supports explicit `DIGI` paths. `VIA` scripts and native `NETROM` paths use `OUT`.
 3. On the LinBPQ side, list this station's chat alias and Chat destination as `ALIAS:CALLSIGN` under **Other Chat Nodes**. Configure its AX/IP path back to the local Chat destination. The initiating side opens a direct AX.25 connection to the other side's Chat application. If a LinBPQ connect script contains spaces and is edited directly in `chatconfig.cfg`, end the quoted entry with literal `\r\n`. This preserves the full command at startup, for example `YAWCHT:KO4YAW-4|C 1 KO4YAW-4\r\n`. Up to eight configured peers can link simultaneously. Each **OUT** entry is an independent connection. Arrange the BPQ Chat links as a tree, with a single path between chat nodes.
 4. Save and restart `cm-fido-axip`. Use `/P` in Chat or **Chat links** on the web Chat page to inspect peer state. In the Port 1 log, look for `bpq_chat_stage` and `bpq_chat_link_ready`. Use `bpq_chat_link_closed` and `bpq_chat_peer_missing_map` when diagnosing a link that fails to open or stay up.
 
@@ -442,7 +446,7 @@ For additional games, install a native program or a launcher for a standard-I/O
 game in its own subdirectory under `/opt/cm-fido/doors`. The executable and
 its parent directories must be root-owned and must not be writable by the
 group or other users. The launcher's working directory is the executable's
-directory. Fido passes the configured arguments directly to the program
+directory. Anything Goes BBS passes the configured arguments directly to the program
 without shell expansion. Choose a program that accepts piped terminal input
 and output and handles its own prompts and input echo.
 
@@ -452,7 +456,7 @@ Set the game's encoding and JSON argument array. For example,
 `["--dropfile", "{dropfile}", "--data", "{state}", "--display", "{mode}"]`
 passes the private DOOR32.SYS path, the door's private state directory, and
 `ansi` or `text`. Use the options accepted by the installed program.
-Fido creates new per-door directories under `/var/lib/cm-fido-doors`.
+Anything Goes BBS creates new per-door directories under `/var/lib/cm-fido-doors`.
 Make that parent writable by the Telnet worker.
 
 ```bash
@@ -764,7 +768,7 @@ Blank lines and lines starting
 with `;` or `#` are ignored. The forwarding card's allowed times also apply.
 
 Add `TEXTFORWARDING` to select legacy MBL for a partner. Keep **FBB blocked
-mode** enabled to admit the card to the current forwarding worker. Fido uses
+mode** enabled to admit the card to the current forwarding worker. Anything Goes BBS uses
 a text SID and sends `SP`, `SB`, or `ST` offers, preserving each message's
 BID. The **Send Ctrl/Z** setting selects Ctrl-Z instead of `/ex`.
 **Request reverse** enables pickup on an outbound poll; the
@@ -793,7 +797,7 @@ checking **White Pages preview**. The preview uses saved fields and shows
 the wire records awaiting publication for that card. Enable sending after
 reviewing the batch.
 
-Fido sends Personal `WP Update` batches using the selected partner's normal
+Anything Goes BBS sends Personal `WP Update` batches using the selected partner's normal
 forwarding schedule. It publishes the callsign and Home BBS. Name, postal
 code and QTH are sent as unknown. Tracking is per partner and destination.
 An unchanged record is skipped, and a second change on the same UTC day is
@@ -905,7 +909,7 @@ visible in WordPress and the existing worker log destination.
 Enter the verified filing time in UTC to calculate the end-to-end and HXB
 deadlines. The local relay timer starts at receipt. An attempted delivery
 satisfies that timer and leaves the end-to-end deadline active. The published
-ARRL Priority timing table and its relay footnote differ. Fido uses the earlier
+ARRL Priority timing table and its relay footnote differ. Anything Goes BBS uses the earlier
 two-hour alert. Alerts leave the disposition to the traffic handler.
 
 ## APRS
@@ -1171,7 +1175,7 @@ names, numbers, and article IDs.
 ### Packet Personal Mail over POP3S and SMTP submission
 
 The optional mail worker lets an email client retrieve Packet Personal Mail
-and submit messages through Fido's existing personal-mail routing. It uses
+and submit messages through Anything Goes BBS's existing personal-mail routing. It uses
 implicit TLS for both protocols. This service handles the Packet Personal Mail
 inbox and outbox. The optional ISP integration below adds outbound delivery to external addresses and collects incoming mail into Packet Personal Mail. FidoNet Netmail uses its existing transports.
 
@@ -1329,15 +1333,15 @@ messages, incoming FBB, bulletins, FidoNet, and direct Internet mail via
 
 ### Replace the KO4YAW NNTP bulletin shortcodes
 
-Fido can render the existing three public pages from its Packet Bulletin
+Anything Goes BBS can render the existing three public pages from its Packet Bulletin
 tables. Keep WordPress page IDs `16644`, `16757`, and `16946` and the existing
 shortcodes `[ko4yaw_get_bull_groups]`, `[ko4yaw_get_bull_list]`, and
 `[ko4yaw_get_message]`. Keep their permalinks and the `groupname` and
-`message_id` query parameters. Fido reuses the original table and reader
+`message_id` query parameters. Anything Goes BBS reuses the original table and reader
 styles. It makes no NNTP requests or schedules NNTP cache refreshes.
 
 1. Take a consistent, read-only copy of LinBPQ's `DIRMES.SYS`. Convert a
-   supported format-2 snapshot with the script from the Fido Git checkout.
+   supported format-2 snapshot with the script from the Anything Goes BBS Git checkout.
 
    ```sh
    python3 scripts/export-linbpq-bulletin-index.py /path/to/DIRMES.SYS ko4yaw-article-index.csv
@@ -1347,7 +1351,7 @@ styles. It makes no NNTP requests or schedules NNTP cache refreshes.
    For a different format, prepare a CSV with the columns
    `groupname,message_id,bid,date`. The optional date preserves the old
    list display. The BID must identify the original message. Never derive
-   the legacy number from Fido's per-area numbering.
+   the legacy number from Anything Goes BBS's per-area numbering.
 2. Open **Anything Goes BBS → Legacy Bulletin Pages**. Upload the CSV and enter
    only the old NNTP group names you want accessible without a login.
    Saving with the compatibility checkbox off lets you review mapping
@@ -1357,12 +1361,12 @@ styles. It makes no NNTP requests or schedules NNTP cache refreshes.
    import its BPQ text archive using the original BID. A mapping CSV
    contains identities and dates, so it cannot restore missing bodies.
 4. Enable the compatibility shortcodes and deactivate the old plugin.
-   Fido leaves existing shortcode handlers in place while both are active.
+   Anything Goes BBS leaves existing shortcode handlers in place while both are active.
    Check representative indexed message URLs against their expected BIDs
    and test the links as a signed-out visitor before removing the old plugin.
    Clear any page cache after cutover.
 
-Fido keeps imported article numbers fixed. Locally received bulletins
+Anything Goes BBS keeps imported article numbers fixed. Locally received bulletins
 without an imported mapping use IDs above the LinBPQ range. An unmapped
 legacy number displays an unavailable-message notice. New local articles
 appear under the LinBPQ-style group formed by bulletin area and
@@ -1421,9 +1425,9 @@ These examples use the default **BBS URL Slug**, `cm-fido`. Change it under **An
 
 ## Optional JS8Call radio port
 
-JS8Call runs on the radio host and handles audio, rig control, timing and PTT. Fido uses the JS8Call TCP API through a separate PHP worker. Use a private connection or restrict the radio host’s API to the Fido host. The API accepts rig and transmit commands.
+JS8Call runs on the radio host and handles audio, rig control, timing and PTT. Anything Goes BBS uses the JS8Call TCP API through a separate PHP worker. Use a private connection or restrict the radio host’s API to the Anything Goes BBS host. The API accepts rig and transmit commands.
 
-1. In JS8Call **Settings → Reporting**, enable the **TCP Server API** and choose the listen address and port. Enable **Accept TCP Requests** when Fido will send API commands. The Fido card defaults to TCP **2242**. Enter the actual number shown under **TCP Server Port** in JS8Call. The Anything Goes test setup used **2442**; the UDP API setting is separate.
+1. In JS8Call **Settings → Reporting**, enable the **TCP Server API** and choose the listen address and port. Enable **Accept TCP Requests** when Anything Goes BBS will send API commands. The Anything Goes BBS card defaults to TCP **2242**. Enter the actual number shown under **TCP Server Port** in JS8Call. The Anything Goes test setup used **2442**; the UDP API setting is separate.
 2. In **Anything Goes BBS → General Settings**, enable **Amateur Radio Packet Mail**. Set **NODECALL** and the local Maidenhead **LOCATOR** under **Packet Mail**. In **Packet Ports**, add an unused logical port, choose **JS8 (JS8Call TCP)**, enter the radio host and TCP API port, and save the enabled card with **Listen only** checked. Keep JS8Call’s own automatic transmissions off during receive-only testing.
 3. Install the systemd unit from the deployed plugin. Adjust the example plugin path for your site, then set the effective `WP_ROOT`, `WP_SERVER_NAME` and `ExecStart` in the unit. The example runs as `www-data`; the WordPress web process and terminal workers need read access to the JS8 state snapshots. Keep those files private when adjusting ownership or permissions. Systemd creates `/var/lib/cm-fido-js8` through `StateDirectory`.
 
@@ -1443,10 +1447,10 @@ JS8Call runs on the radio host and handles audio, rig control, timing and PTT. F
 
 ### JS8 transmit setup and verification
 
-Leave **Listen only** checked until the modem and station identity are ready. Before letting Fido transmit, configure JS8Call’s station callsign and Maidenhead grid, enable JS8Call transmit, and turn off its native heartbeat timer and heartbeat acknowledgments. For Fido’s automatic **station-query replies**, also disable JS8Call **AUTO** and restrict JS8Call’s Auto Reply whitelist to your own station callsign. Some direct requests still get native replies with **AUTO** off in the reviewed build, so the whitelist prevents duplicate replies.
+Leave **Listen only** checked until the modem and station identity are ready. Before letting Anything Goes BBS transmit, configure JS8Call’s station callsign and Maidenhead grid, enable JS8Call transmit, and turn off its native heartbeat timer and heartbeat acknowledgments. For Anything Goes BBS’s automatic **station-query replies**, also disable JS8Call **AUTO** and restrict JS8Call’s Auto Reply whitelist to your own station callsign. Some direct requests still get native replies with **AUTO** off in the reviewed build, so the whitelist prevents duplicate replies.
 
-On the JS8 port card, uncheck **Listen only** and save. **Send Heartbeat** runs a manual test. **Send Heartbeat Every** defaults to 0 (off). **Auto Respond to Heartbeats** and **Auto Reply to Queries** default unchecked. Test one action at a time with a second station. The automatic checkboxes control Fido’s responses; callers can send a permitted query with **Auto Reply to Queries** unchecked.
+On the JS8 port card, uncheck **Listen only** and save. **Send Heartbeat** runs a manual test. **Send Heartbeat Every** defaults to 0 (off). **Auto Respond to Heartbeats** and **Auto Reply to Queries** default unchecked. Test one action at a time with a second station. The automatic checkboxes control Anything Goes BBS’s responses; callers can send a permitted query with **Auto Reply to Queries** unchecked.
 
-For caller query tests, use an approved account whose callsign matches the JS8Call station callsign and Packet Mail NODECALL without its AX.25 SSID. Use **Send Query** on the map or `JS8 <port> <remote-call> STATUS?` at the Node prompt. Watch `MON <port>` for the queued transmit request, modem TX/PTT events and any decoded reply. A request records what Fido submitted. A transmit cycle and a remote decode establish separate results.
+For caller query tests, use an approved account whose callsign matches the JS8Call station callsign and Packet Mail NODECALL without its AX.25 SSID. Use **Send Query** on the map or `JS8 <port> <remote-call> STATUS?` at the Node prompt. Watch `MON <port>` for the queued transmit request, modem TX/PTT events and any decoded reply. A request records what Anything Goes BBS submitted. A transmit cycle and a remote decode establish separate results.
 
 The worker rereads **Listen only**, heartbeat and query settings, station text and history retention for an existing endpoint. **Received activity retention** defaults to 24 hours, accepts 1–168 hours, and is capped at 2,048 entries per port. Map pins use grids received in the last 24 hours. See the [Web Sysop Guide](Web-Sysop-Guide.md#js8-port-settings-and-verification) and [Terminal User Guide](Terminal-User-Guide.md#sending-js8-station-queries).

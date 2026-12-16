@@ -36,7 +36,7 @@ Anything Goes BBS adds a bulletin board system (BBS), amateur radio packet netwo
 - Live UTC monitoring includes raw decodes, directed events with sender and recipient, assembled continuation fragments when the sender and frame sequence can be identified, and outbound requests and modem events.
 - **Packet Station → JS8 Received Map** plots the configured local locator and received stations that report a Maidenhead grid. It refreshes in place and shows Last Heard, Frequency, Local SNR and, when received, a timestamped Remote SNR. Expand a station for recent activity. Per-port activity retention defaults to 24 hours.
 - Manual and scheduled heartbeats, opt-in heartbeat replies, and opt-in station-query auto replies. Each automatic control defaults off. Per-port **Station Info** and **Station Status** can override JS8Call text.
-- Verified callers with a matching approved on-air callsign can send station queries from the map or the terminal Node prompt. Fido rechecks the caller and radio before transmitting. Open `JS8 HELP` for syntax.
+- Verified callers with a matching approved on-air callsign can send station queries from the map or the terminal Node prompt. Anything Goes BBS rechecks the caller and radio before transmitting. Open `JS8 HELP` for syntax.
 - JS8 message handling, routed calls, weather requests and microblogging are roadmap items. [Installation](INSTALL.md#optional-js8call-radio-port) · [Sysop controls](Web-Sysop-Guide.md#js8-port-settings-and-verification) · [Caller commands](Terminal-User-Guide.md#sending-js8-station-queries)
 
 ## Packet mail, bulletins, and NTS
@@ -69,7 +69,7 @@ Anything Goes BBS adds a bulletin board system (BBS), amateur radio packet netwo
 - Private file storage outside the web root. Published files download through the web or directly over binary Telnet with YMODEM or ZMODEM. Terminal transfer receipts record protocol completion independently of QWK read state. SSH and browser terminal callers can browse the catalog.
 - Opt-in inbound BinkP file echoes per authenticated link. TIC and payload receipts persist across sessions, either object can arrive first, and pairing checks peer, area, size when present, and CRC-32 before sysop review. File-echo outcomes appear separately from mail toss results.
 - Optional per-link creation of unmapped areas from the TIC's tag. The new area records its upstream and starts with caller access disabled. Sysops can map an existing local area to a network tag.
-- Manual hatching of an approved local file to a selected upstream. CM-Fido generates the TIC, queues both objects for a normal authenticated BinkP session, and tracks the payload and TIC acknowledgments separately. Deferred objects can retry and queued deliveries can be cancelled.
+- Manual hatching of an approved local file to a selected upstream. Anything Goes BBS generates the TIC, queues both objects for a normal authenticated BinkP session, and tracks the payload and TIC acknowledgments separately. Deferred objects can retry and queued deliveries can be cancelled.
 
 ## New Mail scan
 

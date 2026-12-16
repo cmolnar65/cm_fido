@@ -32,7 +32,7 @@ Database housekeeping and file retention are implemented. Production verificatio
 
 ## Native JNOS Convers federation — deferred
 
-Revisit as an opt-in server-to-server TCP connector with its own worker. Start with one controlled JNOS 2.0k peer and one explicitly mapped Fido topic. Implement the Convers host handshake, user presence and channel changes, public and directed messages, reconnect cleanup, and link status in the terminal and web. Verify that existing BPQ Chat handshakes and links continue to work while the Convers peer connects, disconnects, and retries.
+Revisit as an opt-in server-to-server TCP connector with its own worker. Start with one controlled JNOS 2.0k peer and one explicitly mapped Anything Goes BBS topic. Implement the Convers host handshake, user presence and channel changes, public and directed messages, reconnect cleanup, and link status in the terminal and web. Verify that existing BPQ Chat handshakes and links continue to work while the Convers peer connects, disconnects, and retries.
 
 Enable relaying to BPQ Chat in a later phase after defining how Convers host and user identities map to BPQ callsigns and testing directed-message routing and loop prevention. Verify newer JNOS releases separately, including N2NOV's 2.0r-rc2 when its source or a live test is available.
 

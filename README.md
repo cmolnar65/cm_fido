@@ -2,7 +2,7 @@
 
 WordPress plugin and host-side workers for FidoNet netmail and echomail, amateur radio packet mail, terminal access, and chat.
 
-The `develop` branch includes caller file areas, inbound FidoNet file echoes, manual file hatching, customizable terminal screens, and a JS8Call radio port. See the [feature list](docs/Features-and-Functionality.md) for current coverage and the [deferred roadmap](docs/deferred-roadmap.md) for pending verification.
+Version 0.5.0 includes caller file areas, inbound FidoNet file echoes, manual file hatching, customizable terminal screens, and a JS8Call radio port. See the [feature list](docs/Features-and-Functionality.md) for current coverage and the [deferred roadmap](docs/deferred-roadmap.md) for pending verification.
 
 ## Start here
 
@@ -471,7 +471,7 @@ Use `/EX` or Ctrl-Z to submit the draft, or `/ABORT` to discard it. The terminal
 
 ### Packet Station home page
 
-When **Enable Amateur Radio Packet Mail** is active, the default Fido BBS home page includes a **Packet Station** card, and the separate station landing page is available at `/cm-fido/packet/`. It uses the configured Port 1 `NODECALL` as the station callsign. Visitors see the station identity and a login prompt; signed-in users can open the live packet route table or NET/ROM node directory at `/cm-fido/packet/nodes/`. The station's **Communications** section links to the logged-in bulletin browser at `/cm-fido/packet/bulletins/`, with area and numbered message pages. Packet Personal Mail has its own private mailbox. NTS traffic stays in private deferred storage. The node directory sorts learned nodes by alias or callsign, and its **Nodes with traffic** view lists destinations seen in connected-mode NET/ROM I-frames. Selecting a node opens its detail page with learned neighbour routes. Frame totals and observed NODES counts are runtime values for the current learned-route cache; per-node RTT, BPQ software identity, and hop count are shown as unavailable because the current NODES route advertisements do not supply those values. Disabling Amateur Radio Packet Mail hides the BBS card and returns a 404 for packet station pages.
+When **Enable Amateur Radio Packet Mail** is active, the default BBS home page includes a **Packet Station** card, and the separate station landing page is available at `/cm-fido/packet/`. It uses the configured Port 1 `NODECALL` as the station callsign. Visitors see the station identity and a login prompt; signed-in users can open the live packet route table or NET/ROM node directory at `/cm-fido/packet/nodes/`. The station's **Communications** section links to the logged-in bulletin browser at `/cm-fido/packet/bulletins/`, with area and numbered message pages. Packet Personal Mail has its own private mailbox. NTS traffic stays in private deferred storage. The node directory sorts learned nodes by alias or callsign, and its **Nodes with traffic** view lists destinations seen in connected-mode NET/ROM I-frames. Selecting a node opens its detail page with learned neighbour routes. Frame totals and observed NODES counts are runtime values for the current learned-route cache; per-node RTT, BPQ software identity, and hop count are shown as unavailable because the current NODES route advertisements do not supply those values. Disabling Amateur Radio Packet Mail hides the BBS card and returns a 404 for packet station pages.
 
 #### Port 1 mailbox forwarding
 

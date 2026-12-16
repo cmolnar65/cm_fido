@@ -57,7 +57,7 @@ DOORS> PLAY 1
 
 The catalog shows games enabled by the station for your current ANSI or plain-text display mode. Door access requires an approved account. In the browser terminal, choose **Doors** or enter `DOORS` from the Node prompt. The bundled Tic-Tac-Toe door appears when the sysop enables **Browser Door Access** on its existing card. Once the game opens, press each game key directly. Quit from inside a game to clear the terminal before returning to Doors. **Disconnect** ends the browser terminal and releases the door slot.
 
-Fido echoes input at recognized Usurper prompts, including the English character-name and menu-choice prompts. Passwords and unrecognized prompts keep input hidden.
+Anything Goes BBS echoes input at recognized Usurper prompts, including the English character-name and menu-choice prompts. Passwords and unrecognized prompts keep input hidden.
 
 In **Tic-Tac-Toe**, press **1** to play the computer or **2** to wait for
 another caller. During a game, press **1–9** to choose a square, **M** to return
@@ -205,7 +205,7 @@ Enter `BBS` from the node prompt. A new session starts in personal mail. Packet 
 | `NODE` | Return to the node prompt. |
 | `B`, `BYE`, `QUIT` | Log off. |
 
-For a public follow-up, select the area with `AREA tag`, then enter `SR n`. The terminal displays the original bulletin as a quote. Type your response and use `/EX` or Ctrl-Z to post it, with the quote below your reply. Include an explicit route such as `SR n @WW` to set the follow-up’s distribution. For a private reply from a bulletin, use `REPLY n` or ANSI **R**. When the sender’s stored address lacks a route, Fido can use the originating `R:` line for the private reply. The terminal adds the original bulletin below your response at send time when reply quoting is enabled. Enter `/NOQUOTE` on its own line to remove the quote from either draft while keeping your response. Enter `/ABORT` to discard the draft.
+For a public follow-up, select the area with `AREA tag`, then enter `SR n`. The terminal displays the original bulletin as a quote. Type your response and use `/EX` or Ctrl-Z to post it, with the quote below your reply. Include an explicit route such as `SR n @WW` to set the follow-up’s distribution. For a private reply from a bulletin, use `REPLY n` or ANSI **R**. When the sender’s stored address lacks a route, Anything Goes BBS can use the originating `R:` line for the private reply. The terminal adds the original bulletin below your response at send time when reply quoting is enabled. Enter `/NOQUOTE` on its own line to remove the quote from either draft while keeping your response. Enter `/ABORT` to discard the draft.
 
 Sending personal mail requires **Permit Email**. Posting bulletins requires **Allow Sending Bulls**, an enabled area, and bulletin posting enabled in Packet Mail settings. Terminal-native BBS accounts use `SP SYSOP` for local correspondence and `LP` and `RP n` to read replies.
 

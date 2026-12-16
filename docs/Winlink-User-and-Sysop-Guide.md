@@ -56,7 +56,7 @@ compressed B2F envelope with its MID. It does not start a session.
 Run the same poll command with `--send` to attempt one queued message and then
 check for inbound mail. The outbox separates acknowledged transfer, peer
 duplicate, deferral, and rejection. A dropped transfer stays queued under the
-same MID. If the peer requests an offset, Fido retransmits from its stored
+same MID. If the peer requests an offset, Anything Goes BBS retransmits from its stored
 compressed envelope.
 
 To allow Packet Personal Mail to enter the Winlink outbox, also enable
@@ -78,7 +78,7 @@ not read messages from an individual WordPress inbox.
 
 You can configure an external RMS Relay host for connection-failure fallback
 from a plain TCP gateway. Verify client authentication and binary transfers
-with the intended CMS and Relay before advertising the gateway. Fido does not
+with the intended CMS and Relay before advertising the gateway. Anything Goes BBS does not
 fall back from TLS to plain TCP.
 
 ## External RMS Relay SYNC
@@ -99,7 +99,7 @@ per-account mailbox poll for receive.
 
 Native participation in Winlink's radio-only Hybrid network is pending an
 approved third-party interoperability path. For outage operation, use an
-authorized external RMS Relay and its supported radio stack. Fido's gateway
+authorized external RMS Relay and its supported radio stack. Anything Goes BBS's gateway
 fallback and SYNC submission do not independently select HF paths or act as a
 Winlink Message Pickup Station.
 

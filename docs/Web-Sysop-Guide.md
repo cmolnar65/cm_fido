@@ -22,7 +22,7 @@ For service installation, storage paths, and configuration changes that require 
 
 ### Worker Status
 
-Open **Anything Goes BBS → Worker Status** (page slug cm-fido-worker-status). This read-only page shows system uptime, disk capacity and available space for the host and existing Fido data paths, systemd service state, and timer schedules.
+Open **Anything Goes BBS → Worker Status** (page slug cm-fido-worker-status). This read-only page shows system uptime, disk capacity and available space for the host and existing Anything Goes BBS data paths, systemd service state, and timer schedules.
 
 | What you see | How to read it |
 | --- | --- |
@@ -192,7 +192,7 @@ The WordPress and BinkP accounts both need access to the configured private stor
 
 #### Automatically create file areas
 
-Under the upstream link in **Inbound BinkP file echoes**, enable **Automatically create local areas for unmapped file echoes** if that link may introduce new file echoes. After the TIC and its payload match and pass validation, CM-Fido creates an area named for the TIC's `Area` tag and records that tag and the upstream link on the area card. Caller listing, download, and upload access start disabled. The file goes to **Pending uploads** for approval. Later files on the same link and tag use the same area. Turning off auto-create still allows that link to feed areas that it previously created. Disabling inbound intake for the link stops those imports.
+Under the upstream link in **Inbound BinkP file echoes**, enable **Automatically create local areas for unmapped file echoes** if that link may introduce new file echoes. After the TIC and its payload match and pass validation, Anything Goes BBS creates an area named for the TIC's `Area` tag and records that tag and the upstream link on the area card. Caller listing, download, and upload access start disabled. The file goes to **Pending uploads** for approval. Later files on the same link and tag use the same area. Turning off auto-create still allows that link to feed areas that it previously created. Disabling inbound intake for the link stops those imports.
 
 To connect an existing local area to a file echo, use its area ID in the upstream's **File echo mappings**, such as `TESTFILES 1`. Its area card then displays the file echo tag and upstream. Explicit mappings override automatically assigned destinations. The same tag on a different upstream can be mapped to the same local area explicitly. The association controls inbound delivery and makes that upstream and tag selectable for a manual hatch. Open **File Settings** after upgrading to install the area-association columns before enabling auto-create.
 
@@ -239,11 +239,11 @@ Clear an individual input to use its built-in value. To clear the artwork, selec
 
 ## JS8 port settings and verification
 
-Add a **JS8 (JS8Call TCP)** card under **Packet Ports**. The [installation guide](INSTALL.md#optional-js8call-radio-port) covers the modem API, systemd unit, first decode and transmit test. JS8Call manages the rig. Fido displays API connection state and the last decode independently.
+Add a **JS8 (JS8Call TCP)** card under **Packet Ports**. The [installation guide](INSTALL.md#optional-js8call-radio-port) covers the modem API, systemd unit, first decode and transmit test. JS8Call manages the rig. Anything Goes BBS displays API connection state and the last decode independently.
 
 | Port setting | Default and behavior |
 | --- | --- |
-| **Listen only** | On. Blocks all Fido transmissions on the port. |
+| **Listen only** | On. Blocks all Anything Goes BBS transmissions on the port. |
 | **Received activity retention (hours)** | 24. Set 1–168 hours, with up to 2,048 saved entries per port. |
 | **Send Heartbeat** | Manual send from the port card when the connected port and modem permit it. |
 | **Send Heartbeat Every** | 0 (off). Sets the interval in minutes. |
@@ -251,16 +251,16 @@ Add a **JS8 (JS8Call TCP)** card under **Packet Ports**. The [installation guide
 | **Auto Reply to Queries** | Off. Enables supported direct query responses. Turn off JS8Call **AUTO** and restrict its Auto Reply whitelist to the local callsign before enabling this, so JS8Call does not send duplicate native replies. |
 | **Station Info** / **Station Status** | Blank. Use the corresponding JS8Call text when blank. Port overrides are sent in response to `INFO?` and `STATUS?`. Treat the values as public on-air text. |
 
-Fido responds to direct `SNR?`, `INFO?`, `GRID?`, `STATUS?`, `HEARING?` and `QUERY CALL <call>?` requests. The grid comes from JS8Call. Heard-station responses use the port’s last 30 minutes of receptions. `AGN?` can repeat the last query reply Fido queued to that same caller within five minutes.
+Anything Goes BBS responds to direct `SNR?`, `INFO?`, `GRID?`, `STATUS?`, `HEARING?` and `QUERY CALL <call>?` requests. The grid comes from JS8Call. Heard-station responses use the port’s last 30 minutes of receptions. `AGN?` can repeat the last query reply Anything Goes BBS queued to that same caller within five minutes.
 
 ### JS8 Received Map and caller queries
 
-Open **BBS → Packet Station → JS8 Received Map**. Its default path is `/cm-fido/packet/js8map/`; the first segment follows **BBS URL Slug**. The map shows the local Packet Mail locator and remote stations with grids decoded during the last 24 hours. A pin shows **Last Heard**, **Frequency** and **Local SNR** from reception. **Remote SNR** appears with its own UTC timestamp when the remote station reports how it heard the Fido station in a directed heartbeat or `SNR?` reply.
+Open **BBS → Packet Station → JS8 Received Map**. Its default path is `/cm-fido/packet/js8map/`; the first segment follows **BBS URL Slug**. The map shows the local Packet Mail locator and remote stations with grids decoded during the last 24 hours. A pin shows **Last Heard**, **Frequency** and **Local SNR** from reception. **Remote SNR** appears with its own UTC timestamp when the remote station reports how it heard the Anything Goes BBS station in a directed heartbeat or `SNR?` reply.
 
 Expand a callsign below the map to see raw and directed decodes, assembled fragments when available, and remote SNR reports. The page checks for fresh data about every 30 seconds and pauses updates while a query form is open. Collapse the station to close its query form as well.
 
-Select **Send Query** beside the recipient, choose the port and query, and select **Transmit Query**. **Callsign to look up** only appears for `QUERY CALL`. It tells the recipient which station to search for in its heard list. **Verified operator** displays the logged-in caller’s approved callsign. Fido requires that callsign to match the configured station and modem on-air callsign, and rechecks it before the send. [Terminal syntax](Terminal-User-Guide.md#sending-js8-station-queries)
+Select **Send Query** beside the recipient, choose the port and query, and select **Transmit Query**. **Callsign to look up** only appears for `QUERY CALL`. It tells the recipient which station to search for in its heard list. **Verified operator** displays the logged-in caller’s approved callsign. Anything Goes BBS requires that callsign to match the configured station and modem on-air callsign, and rechecks it before the send. [Terminal syntax](Terminal-User-Guide.md#sending-js8-station-queries)
 
-**Queued** means Fido accepted the request. Watch `MON <port>` for the transmit request, local modem TX/PTT events and remote decode. The JS8 worker journal also records caller queries submitted to the modem. The query feature is independent of **Auto Reply to Queries**. Operators with a different verified callsign remain blocked pending on-air interoperability tests.
+**Queued** means Anything Goes BBS accepted the request. Watch `MON <port>` for the transmit request, local modem TX/PTT events and remote decode. The JS8 worker journal also records caller queries submitted to the modem. The query feature is independent of **Auto Reply to Queries**. Operators with a different verified callsign remain blocked pending on-air interoperability tests.
 
 Restart the JS8 worker after deploying JS8 PHP worker code or changing a modem endpoint. For PHP changes to Telnet or the browser terminal, restart the Telnet worker and reconnect. A map-only change needs a page reload.
