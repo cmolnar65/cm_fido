@@ -41,3 +41,19 @@ A claimed ACK with an uncertain socket outcome is not resent automatically.
 message. A retrieval reply leaves read state to the normal Personal Mail
 reader. On-air interoperability and ACK behavior need two-station validation.
 See [the sysop guide](../Web-Sysop-Guide.md#js8-personal-mail).
+
+### Explicit transmit with native AUTO off
+
+The pinned stock AppImage stages normal-priority API text and can wait for a
+local Enter when AUTO is off. The [companion patch](js8call-api-immediate.patch)
+targets JS8Call-improved source revision
+`a4233d362ff511c02c3d27441e95f315cfe3e977`. Apply it to a separate source copy
+and build JS8Call using its normal build instructions. The patch advertises
+`API_TX_IMMEDIATE` in `STATION.CONFIG` and accepts `IMMEDIATE: true` on
+`TX.SEND_MESSAGE`. The BBS uses it after preflight. JS8Call still checks TX
+enablement, idle state, frequency, and pending text before starting.
+
+The stock build still supports supervised sends. With AUTO off, check MON for
+the prompt to send at the modem. Leave native AUTO off and retain the self-only
+allowlist for BBS-owned mailbox replies. Verify an explicit send on a
+controlled second station before relying on unattended operation.

@@ -282,6 +282,8 @@ final class CM_FIDO_JS8_Port
         if ($type === 'RIG.PTT') {
             $this->busy = ($params['PTT'] ?? true) !== false;
             $this->record($this->busy ? 'TX PTT on' : 'TX PTT off', $now);
+        } elseif ($type === 'TX.REJECTED') {
+            $this->record('TX rejected by JS8Call: transmit disabled or busy', $now);
         } elseif ($type === 'TX.START' || $type === 'TX.END') {
             $this->record($type, $now);
         } elseif ($this->job !== null && isset($this->preflightIds[$type])
@@ -503,7 +505,12 @@ final class CM_FIDO_JS8_Port
             $value = '';
             $label = $call . ': @HB HEARTBEAT ' . strtoupper(substr($grid, 0, 4));
         }
-        if ($this->write(self::command($type, $value, ++$this->requestId), $now)) {
+        $immediate = $type === 'TX.SEND_MESSAGE' && ($config['API_TX_IMMEDIATE'] ?? false) === true;
+        if ($this->write(self::command($type, $value, ++$this->requestId, $immediate), $now)) {
+            if ($type === 'TX.SEND_MESSAGE' && !$immediate && ($config['AUTO_REPLY'] ?? true) === false
+                && ($mail || $callerQuery || $isQuery)) {
+                $this->record('JS8Call API has no explicit transmit support; press Enter at the modem to send', $now);
+            }
             $this->record('TX requested (' . $job['kind'] . ') ' . $label, $now);
             $this->nextSend = $now + 30;
             if ($callerQuery) {
@@ -585,9 +592,13 @@ final class CM_FIDO_JS8_Port
         return $value === '' ? '' : $call . ' ' . $label . ' ' . $value;
     }
 
-    private static function command(string $type, string $value, int $id): string
+    private static function command(string $type, string $value, int $id, bool $immediate = false): string
     {
-        return json_encode(['type' => $type, 'value' => $value, 'params' => ['_ID' => $id]], JSON_THROW_ON_ERROR) . "\n";
+        $params = ['_ID' => $id];
+        if ($immediate) {
+            $params['IMMEDIATE'] = true;
+        }
+        return json_encode(['type' => $type, 'value' => $value, 'params' => $params], JSON_THROW_ON_ERROR) . "\n";
     }
 
     private function write(string $bytes, int $now): bool
