@@ -33,6 +33,73 @@ final class CM_FIDO_JS8_Received
         return CM_FIDO_KISS_Port_Settings::js8StateDirectory() . '/activity-port-' . $port . '.json';
     }
 
+    public static function hearingPath(int $port): string
+    {
+        return CM_FIDO_KISS_Port_Settings::js8StateDirectory() . '/hearing-port-' . $port . '.json';
+    }
+
+    public static function readHearing(int $port): array
+    {
+        $raw = @file_get_contents(self::hearingPath($port), false, null, 0, 1048576);
+        $rows = is_string($raw) ? json_decode($raw, true) : null;
+        if (!is_array($rows)) {
+            return [];
+        }
+        return array_filter(array_slice($rows, -self::MAX_STATIONS, null, true), static fn($row): bool =>
+            is_array($row) && is_int($row['time'] ?? null) && is_string($row['to'] ?? null)
+            && array_key_exists('dial', $row) && ($row['dial'] === null || is_int($row['dial']))
+            && is_array($row['heard'] ?? null)
+            && count(array_filter($row['heard'], 'is_string')) === count($row['heard']));
+    }
+
+    public static function hearingReport(array $message, int $now): ?array
+    {
+        $params = $message['params'] ?? null;
+        if (($message['type'] ?? '') !== 'RX.DIRECTED' || !is_array($params)
+            || self::field($params, 'CMD') !== 'HEARING') {
+            return null;
+        }
+        $call = self::field($params, 'FROM');
+        $to = self::field($params, 'TO');
+        $text = $params['TEXT'] ?? $message['value'] ?? null;
+        if (!self::hearingCall($call) || !self::hearingCall($to) || !is_string($text) || strlen($text) > 2048) {
+            return null;
+        }
+
+        // The pinned API appends the modem EOT to a finished directed event.
+        $prefix = '(?:' . preg_quote($call, '~') . ':\s+)?' . preg_quote($to, '~') . '\s+HEARING\s+';
+        if (!preg_match('~\A' . $prefix . '(.+?)\s+♢\s*\z~uD', trim($text), $matches)) {
+            return null;
+        }
+        $heard = preg_split('/\s+/', trim($matches[1]));
+        if (count($heard) > 64 || count(array_filter($heard, [self::class, 'hearingCall'])) !== count($heard)) {
+            return null;
+        }
+        $dial = $params['DIAL'] ?? null;
+        return ['call' => $call, 'to' => $to, 'time' => $now, 'heard' => array_values(array_unique($heard)),
+            'dial' => is_int($dial) && $dial > 0 ? $dial : null];
+    }
+
+    public static function hearingCall(string $call): bool
+    {
+        return preg_match('~\A' . self::CALL . '\z~D', $call) === 1;
+    }
+
+    /** Latest unexpired report per callsign, even if it was heard on a different port from the grid. */
+    public static function hearingReports(int $now): array
+    {
+        $reports = [];
+        foreach (self::ports() as $number => $port) {
+            $cutoff = self::activityCutoff($port, $now);
+            foreach (self::readHearing((int) $number) as $call => $row) {
+                if ($row['time'] >= $cutoff && $row['time'] > ($reports[$call]['time'] ?? 0)) {
+                    $reports[$call] = $row + ['port' => (int) $number];
+                }
+            }
+        }
+        return $reports;
+    }
+
     public static function activityCutoff(array $port, int $now): int
     {
         return $now - max(1, min(168, (int) ($port['js8_history_hours'] ?? 24))) * 3600;
@@ -137,6 +204,7 @@ final class CM_FIDO_JS8_Received
         $stations = [];
         $activity = [];
         $now = time();
+        $hearing = self::hearingReports($now);
         foreach (self::ports() as $number => $port) {
             $cutoff = self::activityCutoff($port, $now);
             foreach (self::readActivity((int) $number) as $row) {
@@ -241,7 +309,13 @@ final class CM_FIDO_JS8_Received
                 [gmdate('Y-m-d H:i:s', $row['time']) . ' UTC', $row['text']
                     . (is_int($row['remote_snr'] ?? null) ? ' · ' . self::remoteSnrLabel($row['remote_snr']) : '')],
                 array_slice($recent, 0, 100));
-            echo '<tr data-lat="' . esc_attr((string) $spot['center'][0]) . '" data-lon="' . esc_attr((string) $spot['center'][1])
+            $report = $hearing[$spot['call']] ?? null;
+            $hearingLabel = $report ? __('Reported hearing:', 'anything-goes-bbs') . ' ' . implode(', ', $report['heard']) : '';
+            $hearingTime = $report ? gmdate('Y-m-d H:i:s', $report['time']) . ' UTC'
+                . ' · ' . sprintf(__('Addressed to %s', 'anything-goes-bbs'), $report['to'])
+                . ($report['dial'] === null ? '' : ' · ' . number_format_i18n($report['dial'] / 1000000, 3) . ' MHz') : '';
+            echo '<tr data-hearing="' . esc_attr($hearingLabel) . '" data-hearing-time="' . esc_attr($hearingTime)
+                . '" data-lat="' . esc_attr((string) $spot['center'][0]) . '" data-lon="' . esc_attr((string) $spot['center'][1])
                 . '" data-last-heard="' . esc_attr($lastHeard) . '" data-frequency="' . esc_attr($frequencyLabel)
                 . '" data-snr="' . esc_attr($snrLabel) . '" data-remote-snr="' . esc_attr($remoteLabel)
                 . '" data-activity="' . esc_attr((string) wp_json_encode($history)) . '">';

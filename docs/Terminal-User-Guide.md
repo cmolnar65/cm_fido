@@ -447,3 +447,8 @@ view and plain-text clients get a line-oriented prompt. Type `WD4KAV HEARING?`
 or another station query directly. `HELP` lists the queries and `EXIT` returns
 to the Node prompt and restores any previous monitor. The usual approved caller
 and radio transmit checks still apply. Listen-only ports can display activity.
+
+`JS8 HEARD WD4KAV` at the Node prompt, or `HEARD WD4KAV` in the JS8 Console,
+shows the latest completed HEARING report decoded from that station. Reports
+addressed to other stations also count. This command reads the saved report
+without transmitting. Reports expire with the JS8 activity retention setting.

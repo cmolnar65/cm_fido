@@ -49,7 +49,8 @@ final class CM_FIDO_JS8_Port
     private int $mailPollId = 0;
     private ?array $mailQuery = null;
 
-    public function __construct(private array $port, private array $receivedStations = [], private array $activityHistory = [], private string $localCall = '', private int $number = 0)
+    public function __construct(private array $port, private array $receivedStations = [], private array $activityHistory = [], private string $localCall = '', private int $number = 0,
+        private array $hearing = [])
     {
         $this->generation = bin2hex(random_bytes(12));
         $this->listenOnly = (bool) ($port['listen_only'] ?? true);
@@ -117,6 +118,15 @@ final class CM_FIDO_JS8_Port
             return;
         }
         $this->handleRadioEvent($message, $now);
+        $report = CM_FIDO_JS8_Received::hearingReport($message, $now);
+        if ($report !== null) {
+            $call = $report['call'];
+            unset($this->hearing[$call]);
+            $this->hearing[$call] = $report;
+            if (count($this->hearing) > CM_FIDO_JS8_Received::MAX_STATIONS) {
+                array_shift($this->hearing);
+            }
+        }
         $spot = CM_FIDO_JS8_Received::spot($message, $now);
         if ($spot !== null) {
             unset($this->receivedStations[$spot['call']]);
@@ -656,6 +666,11 @@ final class CM_FIDO_JS8_Port
         $this->activityHistory = array_values(array_filter($this->activityHistory,
             static fn(array $row): bool => $row['time'] >= $cutoff));
         return $this->activityHistory;
+    }
+
+    public function hearing(int $cutoff): array
+    {
+        return array_filter($this->hearing, static fn(array $row): bool => $row['time'] >= $cutoff);
     }
 
     public function stations(): array

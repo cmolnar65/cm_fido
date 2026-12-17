@@ -46,6 +46,7 @@ function cm_fido_js8_run(): void
     $ports = [];
     $published = [];
     $publishedActivity = [];
+    $publishedHearing = [];
     $packetSettings = (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
     $nodeCall = strtoupper(trim((string) ($packetSettings['nodecall'] ?? '')));
     $localCall = explode('-', $nodeCall, 2)[0];
@@ -53,7 +54,7 @@ function cm_fido_js8_run(): void
     foreach (CM_FIDO_KISS_Port_Settings::ports() as $number => $port) {
         if (!empty($system['enable_packet_mail']) && !empty($port['enabled']) && ($port['driver'] ?? '') === 'js8') {
             $ports[$number] = new CM_FIDO_JS8_Port($port, CM_FIDO_JS8_Received::read((int) $number),
-                CM_FIDO_JS8_Received::readActivity((int) $number), $localCall, (int) $number);
+                CM_FIDO_JS8_Received::readActivity((int) $number), $localCall, (int) $number, CM_FIDO_JS8_Received::readHearing((int) $number));
         }
     }
     $stop = false;
@@ -101,7 +102,13 @@ function cm_fido_js8_run(): void
                 $requested = ($manual['port'] ?? null) === (int) $number && $card !== []
                     && $manual['endpoint'] === CM_FIDO_RF_Beacon::endpoint($card);
                 $port->heartbeatTick((int) $now, $card, $requested);
-                $activity = $port->activity(CM_FIDO_JS8_Received::activityCutoff($card, (int) $now));
+                $cutoff = CM_FIDO_JS8_Received::activityCutoff($card, (int) $now);
+                $hearing = $port->hearing($cutoff);
+                if ($hearing !== ($publishedHearing[$number] ?? null)) {
+                    cm_fido_js8_publish(CM_FIDO_JS8_Received::hearingPath((int) $number), $hearing);
+                    $publishedHearing[$number] = $hearing;
+                }
+                $activity = $port->activity($cutoff);
                 if (!array_key_exists($number, $publishedActivity) || $activity !== $publishedActivity[$number]) {
                     cm_fido_js8_publish(CM_FIDO_JS8_Received::activityPath((int) $number), $activity);
                     $publishedActivity[$number] = $activity;
