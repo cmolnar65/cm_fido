@@ -116,3 +116,6 @@ See the [Installation Guide](INSTALL.md) for service requirements and configurat
 - Guest RF mailbox with configurable retention and capacity, and stable pickup IDs that follow a message into Personal Mail after verification.
 - `QUERY MSGS` and `QUERY MSG <id>` pickup with JS8-origin-only defaults, an all-eligible opt-in, and a per-user off setting.
 - Durable duplicate suppression and optional post-storage ACK. Long or incompatible messages from other sources direct the caller to the site's Personal Mail.
+
+The browser user manual is available under `help/` on the configured BBS URL.
+It covers browser workflows and terminal commands and is available before sign-in.

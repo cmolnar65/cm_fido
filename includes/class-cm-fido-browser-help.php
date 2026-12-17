@@ -1,0 +1,252 @@
+<?php
+declare(strict_types=1);
+
+defined('ABSPATH') || exit;
+
+final class CM_FIDO_Browser_Help
+{
+    public static function init(): void
+    {
+        add_action('init', [self::class, 'routes'], 1);
+        add_filter('query_vars', [self::class, 'queryVars']);
+        add_action('template_redirect', [self::class, 'dispatch'], 5);
+    }
+
+    public static function routes(): void
+    {
+        CM_FIDO_BBS_URL::addRule('/help/?$', 'index.php?cm_fido_route=bbs-help');
+        CM_FIDO_BBS_URL::addRule('/help/([a-z0-9-]+)/?$', 'index.php?cm_fido_route=bbs-help&cm_fido_help_topic=$matches[1]');
+    }
+
+    public static function queryVars(array $vars): array
+    {
+        $vars[] = 'cm_fido_help_topic';
+        return $vars;
+    }
+
+    public static function dispatch(): void
+    {
+        if (get_query_var('cm_fido_route') !== 'bbs-help') {
+            return;
+        }
+        $topic = get_query_var('cm_fido_help_topic', '');
+        $topics = self::topics();
+        status_header(is_string($topic) && ($topic === '' || isset($topics[$topic])) ? 200 : 404);
+        CM_FIDO_Page_Layout::header();
+        self::render(is_string($topic) ? $topic : '-');
+        CM_FIDO_Page_Layout::footer();
+        exit;
+    }
+
+    public static function render(string $topic): void
+    {
+        $topics = self::topics();
+        $entry = $topics[$topic] ?? null;
+        echo '<main class="cm-fido-packet-home"><div class="cm-fido-packet-content">';
+        echo '<nav aria-label="' . esc_attr__('Help navigation', 'anything-goes-bbs') . '"><p>';
+        self::link('', __('BBS home', 'anything-goes-bbs'));
+        if ($topic !== '') {
+            echo ' / ';
+            self::link('help/', __('Help index', 'anything-goes-bbs'));
+        }
+        echo '</p></nav>';
+
+        if ($topic === '') {
+            echo '<h1>' . esc_html__('BBS User Manual', 'anything-goes-bbs') . '</h1><dl>';
+            foreach ($topics as $slug => $item) {
+                echo '<dt>';
+                self::link('help/' . $slug . '/', $item['title']);
+                echo '</dt><dd>' . esc_html($item['summary']) . '</dd>';
+            }
+            echo '</dl>';
+        } elseif ($entry === null) {
+            echo '<h1>' . esc_html__('Help topic not found', 'anything-goes-bbs') . '</h1>';
+        } else {
+            echo '<article><h1>' . esc_html($entry['title']) . '</h1><p>' . esc_html($entry['summary']) . '</p>';
+            echo '<h2>' . esc_html__('Browser', 'anything-goes-bbs') . '</h2>';
+            foreach ($entry['browser'] as $step) {
+                echo '<p>' . esc_html($step) . '</p>';
+            }
+            if (!empty($entry['links'])) {
+                echo '<ul>';
+                foreach ($entry['links'] as $path => $label) {
+                    echo '<li>';
+                    self::link($path, $label);
+                    echo '</li>';
+                }
+                echo '</ul>';
+            }
+            if (!empty($entry['commands'])) {
+                echo '<h2>' . esc_html__('Terminal commands', 'anything-goes-bbs') . '</h2><dl>';
+                foreach ($entry['commands'] as $command => $description) {
+                    echo '<dt><code>' . esc_html($command) . '</code></dt><dd>' . esc_html($description) . '</dd>';
+                }
+                echo '</dl>';
+            }
+            if (!empty($entry['radio'])) {
+                echo '<h2>' . esc_html__('Commands sent from JS8Call over RF', 'anything-goes-bbs') . '</h2><dl>';
+                foreach ($entry['radio'] as $command => $description) {
+                    echo '<dt><code>' . esc_html($command) . '</code></dt><dd>' . esc_html($description) . '</dd>';
+                }
+                echo '</dl>';
+            }
+            echo '<h2>' . esc_html__('See also', 'anything-goes-bbs') . '</h2><ul>';
+            foreach ($entry['related'] as $related) {
+                echo '<li>';
+                self::link('help/' . $related . '/', $topics[$related]['title']);
+                echo '</li>';
+            }
+            echo '</ul></article>';
+        }
+        echo '</div></main>';
+    }
+
+    private static function link(string $path, string $label): void
+    {
+        echo '<a href="' . esc_url(CM_FIDO_BBS_URL::url($path)) . '">' . esc_html($label) . '</a>';
+    }
+
+    private static function topics(): array
+    {
+        return [
+            'getting-started' => [
+                'title' => __('Getting started', 'anything-goes-bbs'),
+                'summary' => __('Sign in, request approval, and open the terminal.', 'anything-goes-bbs'),
+                'browser' => [
+                    __('Use Log in from the BBS home page. If Create an account is available, register there first.', 'anything-goes-bbs'),
+                    __('Open Packet Profile, enter your own callsign, and save the request. Wait for approval before sending Packet mail or using transmit functions. While pending, you can read enabled areas and use Contact Sysop. Access also depends on the feature being enabled.', 'anything-goes-bbs'),
+                    __('Open Terminal from the BBS home when it is available. The Node prompt is the entry point for Packet commands. Use Contact Sysop from the BBS home if you need help with access.', 'anything-goes-bbs'),
+                    __('XX9XXX is a placeholder for a remote callsign. Replace it with the station you intend to contact. KO4YAW identifies the reference station in radio examples.', 'anything-goes-bbs'),
+                ],
+                'links' => ['packet/profile/' => __('Packet Profile', 'anything-goes-bbs'),
+                    'terminal/' => __('Browser terminal', 'anything-goes-bbs')],
+                'commands' => ['HELP' => __('List commands at your current prompt.', 'anything-goes-bbs'),
+                    'BBS' => __('Open the Packet BBS from the Node prompt.', 'anything-goes-bbs'),
+                    'FIDO' => __('Open the FidoNet menu from the Node prompt.', 'anything-goes-bbs'),
+                    'BYE' => __('End the session.', 'anything-goes-bbs')],
+                'related' => ['packet-personal', 'packet-stations'],
+            ],
+            'packet-personal' => [
+                'title' => __('Packet Personal Mail', 'anything-goes-bbs'),
+                'summary' => __('Read, compose, and reply to messages addressed to a callsign.', 'anything-goes-bbs'),
+                'browser' => [
+                    __('Open Packet Station, then Personal Mail. Select a message to read it and use Reply to answer. Check Sent or queued messages to see the status of outgoing mail.', 'anything-goes-bbs'),
+                    __('Use Compose Personal Mail to enter the destination callsign, subject, and body. Sending requires an approved Packet profile with Permit Email. Enter a route only if you know the destination BBS or the sysop gives you one.', 'anything-goes-bbs'),
+                    __('JS8 mail delivered to your callsign appears here too. The JS8 RF pickup setting controls which messages can be transmitted in response to an RF query.', 'anything-goes-bbs'),
+                ],
+                'links' => ['packet/personal/' => __('Open Personal Mail', 'anything-goes-bbs')],
+                'commands' => ['BBS' => __('Open the Packet BBS.', 'anything-goes-bbs'),
+                    'LP' => __('List Personal Mail.', 'anything-goes-bbs'),
+                    'RP 123' => __('Read personal message 123 from the Packet BBS prompt.', 'anything-goes-bbs'),
+                    'SP XX9XXX' => __('Compose a Personal Message for the specified callsign.', 'anything-goes-bbs')],
+                'related' => ['packet-bulletins', 'js8'],
+            ],
+            'packet-bulletins' => [
+                'title' => __('Packet Bulletins', 'anything-goes-bbs'),
+                'summary' => __('Browse public Packet discussions, post, and follow up.', 'anything-goes-bbs'),
+                'browser' => [
+                    __('Open Packet Station, then Bulletins. Select an area and a message. Use Show Unread to narrow a list or Mark All Read to clear its unread count.', 'anything-goes-bbs'),
+                    __('Use the area compose action to start a bulletin. Use Reply on an existing bulletin for a public follow-up, or Reply to Sender for a private reply. Area permissions and moderation apply.', 'anything-goes-bbs'),
+                ],
+                'links' => ['packet/bulletins/' => __('Open Packet Bulletins', 'anything-goes-bbs')],
+                'commands' => ['BBS' => __('Open the Packet BBS.', 'anything-goes-bbs'),
+                    'AREAS' => __('List bulletin areas.', 'anything-goes-bbs'),
+                    'AREA <tag>' => __('Select a bulletin area by its tag.', 'anything-goes-bbs'),
+                    'LB' => __('List bulletins.', 'anything-goes-bbs'),
+                    'SR 123' => __('Compose a follow-up to bulletin 123 in the selected area.', 'anything-goes-bbs')],
+                'related' => ['packet-personal', 'offline-mail'],
+            ],
+            'fidonet' => [
+                'title' => __('FidoNet NetMail and EchoMail', 'anything-goes-bbs'),
+                'summary' => __('Use private FidoNet mail and public discussion areas.', 'anything-goes-bbs'),
+                'browser' => [
+                    __('Open NetMail to read private messages. If Compose is available, enter the recipient name and FidoNet address, then the subject and body.', 'anything-goes-bbs'),
+                    __('Open EchoMail groups to browse areas and read messages. Use the area compose action to start a discussion, or Reply from within a message to continue it. Posting depends on verification and the area rules.', 'anything-goes-bbs'),
+                ],
+                'links' => ['netmail/' => __('Open NetMail', 'anything-goes-bbs'), 'echomail/' => __('Browse EchoMail groups', 'anything-goes-bbs')],
+                'commands' => ['FIDO' => __('Open the FidoNet prompt.', 'anything-goes-bbs'),
+                    'NETMAIL' => __('Select private NetMail from the FidoNet prompt.', 'anything-goes-bbs'),
+                    'AREAS' => __('List EchoMail areas.', 'anything-goes-bbs'),
+                    'AREA <tag>' => __('Select the EchoMail area.', 'anything-goes-bbs'),
+                    'L' => __('List messages in the current mailbox or area.', 'anything-goes-bbs')],
+                'related' => ['getting-started', 'offline-mail'],
+            ],
+            'js8' => [
+                'title' => __('JS8', 'anything-goes-bbs'),
+                'summary' => __('Explore the Received Map, query a station, and pick up JS8 mail.', 'anything-goes-bbs'),
+                'browser' => [
+                    __('Open the JS8 Received Map and select a pin or station row. The popup shows the latest HEARING list from that station when available, including replies addressed to another station that the BBS overheard.', 'anything-goes-bbs'),
+                    __('Use Send Query to select a port and command. The approved callsign must match the modem station callsign, and the modem must be connected on a transmit-enabled port. A queued request can still be waiting for transmission.', 'anything-goes-bbs'),
+                    __('Read delivered JS8 messages in Packet Personal Mail. By default, only JS8-origin messages are eligible for RF pickup. You can opt into all eligible Personal Mail or turn RF pickup off. RF callers can hear the content sent over the air.', 'anything-goes-bbs'),
+                    __('Replace XX9XXX with the intended remote callsign and port 7 with the configured port number when needed.', 'anything-goes-bbs'),
+                ],
+                'links' => ['packet/js8map/' => __('Open the JS8 Received Map', 'anything-goes-bbs'),
+                    'packet/personal/' => __('Open Personal Mail', 'anything-goes-bbs')],
+                'commands' => ['JS8 HELP' => __('Show available JS8 commands.', 'anything-goes-bbs'),
+                    'MON 7' => __('Watch activity on port 7. Use MON OFF to stop.', 'anything-goes-bbs'),
+                    'JS8 7 XX9XXX HEARING?' => __('Ask which stations the destination hears. Other queries include SNR?, INFO?, GRID?, STATUS?, and QUERY CALL followed by a callsign and question mark.', 'anything-goes-bbs'),
+                    'JS8 CONSOLE 7' => __('Open the full-screen JS8 console. There, type XX9XXX HEARING? directly or type EXIT to return.', 'anything-goes-bbs'),
+                    'JS8 HEARD XX9XXX' => __('Read the saved HEARING report without transmitting. Inside the console, use HEARD XX9XXX.', 'anything-goes-bbs'),
+                    'JS8 PICKUP [JS8|ALL|OFF]' => __('Show or change which Personal Mail can be picked up over RF.', 'anything-goes-bbs')],
+                'radio' => ['KO4YAW MSG TO:XX9XXX TEST MESSAGE' => __('Deposit a message for the specified callsign. Unverified or new recipients can use guest pickup while their message is held.', 'anything-goes-bbs'),
+                    'KO4YAW QUERY MSGS' => __('Request the first eligible unread message ID and the remaining count.', 'anything-goes-bbs'),
+                    'KO4YAW QUERY MSG 123' => __('Request message 123. A long-message notice points to the website. RF pickup leaves the inbox read status unchanged.', 'anything-goes-bbs')],
+                'related' => ['packet-stations', 'packet-personal'],
+            ],
+            'packet-stations' => [
+                'title' => __('Packet Stations and Chat', 'anything-goes-bbs'),
+                'summary' => __('Find a Packet node or route, connect, and join chat.', 'anything-goes-bbs'),
+                'browser' => [
+                    __('Open Packet Station for Nodes, Routes, and heard-station information. Use these views to identify a destination before connecting from the Node prompt.', 'anything-goes-bbs'),
+                    __('Open Packet Chat from Packet Station when enabled. Select or enter a topic, then type your message.', 'anything-goes-bbs'),
+                    __('Replace XX9XXX with the actual destination callsign.', 'anything-goes-bbs'),
+                ],
+                'links' => ['packet/nodes/' => __('Browse Packet Nodes', 'anything-goes-bbs'),
+                    'packet/routes/' => __('Browse Packet Routes', 'anything-goes-bbs'), 'packet/chat/' => __('Open Packet Chat', 'anything-goes-bbs')],
+                'commands' => ['NODES' => __('List nodes.', 'anything-goes-bbs'),
+                    'ROUTES' => __('List routes available to the node.', 'anything-goes-bbs'),
+                    'MHEARD <port>' => __('List recently heard stations on the selected port.', 'anything-goes-bbs'),
+                    'CONNECT XX9XXX' => __('Connect to the selected station using an available route.', 'anything-goes-bbs'),
+                    '/DISCONNECT' => __('Leave a connected session and return to the Node.', 'anything-goes-bbs'),
+                    'CHAT [topic]' => __('Join packet chat when enabled.', 'anything-goes-bbs')],
+                'related' => ['getting-started', 'js8'],
+            ],
+            'files' => [
+                'title' => __('Files', 'anything-goes-bbs'),
+                'summary' => __('Browse areas, download files, and submit uploads.', 'anything-goes-bbs'),
+                'browser' => [
+                    __('Open Files from the BBS home when available. Choose an area, then open the file entry to read its description and download it.', 'anything-goes-bbs'),
+                    __('If your account and the area allow uploads, use the Upload action and supply a description. Files awaiting approval may not appear in the public listing immediately.', 'anything-goes-bbs'),
+                ],
+                'links' => ['?caller_files=1' => __('Open Files', 'anything-goes-bbs')],
+                'commands' => ['FILES' => __('Open the Files menu from the Node prompt.', 'anything-goes-bbs'),
+                    'HELP' => __('Show the commands available in the Files menu. Use a compatible terminal client for binary transfers.', 'anything-goes-bbs')],
+                'related' => ['doors', 'offline-mail'],
+            ],
+            'doors' => [
+                'title' => __('Doors', 'anything-goes-bbs'),
+                'summary' => __('Launch a game or utility configured by the sysop.', 'anything-goes-bbs'),
+                'browser' => [
+                    __('Check the Terminal link on the BBS home. Door availability depends on the terminal transport and the sysop configuration. Use Telnet or SSH for doors that require those transports.', 'anything-goes-bbs'),
+                    __('Open Doors, select a listed program, and use its help or quit command. A door returns you to the BBS after it exits.', 'anything-goes-bbs'),
+                ],
+                'links' => ['terminal/' => __('Open the browser terminal', 'anything-goes-bbs')],
+                'commands' => ['DOORS' => __('List available doors from the Node prompt.', 'anything-goes-bbs')],
+                'related' => ['getting-started', 'files'],
+            ],
+            'offline-mail' => [
+                'title' => __('Offline Mail (QWK/REP)', 'anything-goes-bbs'),
+                'summary' => __('Read selected areas offline and upload public replies.', 'anything-goes-bbs'),
+                'browser' => [
+                    __('Choose areas on the Packet Bulletin or EchoMail listing using Subscribe and Download. Then open Offline Mail from the BBS home to create a QWK packet.', 'anything-goes-bbs'),
+                    __('Download the packet, confirm the saved download when prompted, and open it in a QWK reader. Save public replies as a REP packet and upload it from Offline Mail. Normal area permissions and moderation still apply.', 'anything-goes-bbs'),
+                ],
+                'links' => ['?offline_mail=1' => __('Open Offline Mail', 'anything-goes-bbs')],
+                'commands' => ['QWK HELP' => __('Show available offline mail commands.', 'anything-goes-bbs'),
+                    'QWK DOWNLOAD' => __('Request a QWK download using your terminal client’s transfer support.', 'anything-goes-bbs'),
+                    'QWK WEB' => __('Get a browser transfer code when supported.', 'anything-goes-bbs')],
+                'related' => ['packet-bulletins', 'fidonet'],
+            ],
+        ];
+    }
+}

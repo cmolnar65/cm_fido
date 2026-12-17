@@ -230,7 +230,7 @@ final class CM_FIDO_Messages
     /** Load netmail styles only on the plugin's front-end routes. */
     public static function enqueue_assets(): void
     {
-        if (!in_array((string) get_query_var('cm_fido_route'), ['bbs-home', 'packet-home', 'packet-js8-received', 'packet-routes', 'packet-nodes', 'packet-node', 'packet-mheard', 'packet-kiss', 'packet-white-pages', 'packet-chat', 'aprs', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true)) {
+        if (!in_array((string) get_query_var('cm_fido_route'), ['bbs-help', 'bbs-home', 'packet-home', 'packet-js8-received', 'packet-routes', 'packet-nodes', 'packet-node', 'packet-mheard', 'packet-kiss', 'packet-white-pages', 'packet-chat', 'aprs', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true)) {
             return;
         }
         $style_path = CM_FIDO_DIR . 'assets/cm-fido-netmail.css';
@@ -1714,6 +1714,7 @@ final class CM_FIDO_Messages
             echo '<h1 class="cm-fido-bbs-name">' . esc_html($bbs_name) . '</h1>';
             echo '<p class="cm-fido-bbs-welcome">' . esc_html__('Login is required to enter this BBS.', 'anything-goes-bbs') . '</p>';
             echo '<div class="cm-fido-bbs-auth-actions">';
+            echo '<a class="cm-fido-bbs-auth-button" href="' . esc_url(CM_FIDO_BBS_URL::url('help/')) . '">' . esc_html__('Help', 'anything-goes-bbs') . '</a>';
             echo '<a class="cm-fido-bbs-auth-button" href="' . esc_url(wp_login_url($return_url)) . '">' . esc_html__('Log in', 'anything-goes-bbs') . '</a>';
             if (get_option('users_can_register')) {
                 $register_url = add_query_arg('redirect_to', $return_url, wp_registration_url());
@@ -1757,6 +1758,7 @@ final class CM_FIDO_Messages
             echo '<nav class="cm-fido-bbs-links" aria-label="' . esc_attr__('BBS areas', 'anything-goes-bbs') . '">';
             self::render_mail_scan_tiles();
             self::render_caller_settings_tile();
+            self::render_help_tile();
             echo '</nav></main>';
             wp_reset_postdata();
             if ($previous_post instanceof WP_Post) {
@@ -1789,9 +1791,17 @@ final class CM_FIDO_Messages
             echo '<a class="cm-fido-bbs-card" target="_blank" rel="noopener" href="' . esc_url(CM_FIDO_Web_Terminal::url()) . '"><span class="cm-fido-bbs-card-title">' . esc_html__('Terminal', 'anything-goes-bbs') . '</span><span class="cm-fido-bbs-card-description">' . esc_html__('Open a local packet session in a new tab.', 'anything-goes-bbs') . '</span></a>';
         }
         self::render_caller_settings_tile();
+        self::render_help_tile();
         echo '</nav>';
         echo '</div>';
         echo '</main>';
+    }
+
+    private static function render_help_tile(): void
+    {
+        echo '<a class="cm-fido-bbs-card" href="' . esc_url(CM_FIDO_BBS_URL::url('help/')) . '"><span class="cm-fido-bbs-card-title">'
+            . esc_html__('Help', 'anything-goes-bbs') . '</span><span class="cm-fido-bbs-card-description">'
+            . esc_html__('Browser and terminal user manual.', 'anything-goes-bbs') . '</span></a>';
     }
 
     private static function render_caller_settings_tile(): void

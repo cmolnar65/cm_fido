@@ -47,6 +47,7 @@ add_filter('upgrader_install_package_result', [CM_FIDO_Worker_Update::class, 'ca
 add_action('wp_loaded', [CM_FIDO_Worker_Update::class, 'notify'], PHP_INT_MAX);
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-page-layout.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-bbs-url.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-browser-help.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-settings.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-mail-settings.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-mail-rules.php';
@@ -130,6 +131,7 @@ add_action('plugins_loaded', static function (): void {
     CM_FIDO_NNTP_Settings::init();
     CM_FIDO_Nodelist::init();
     CM_FIDO_Messages::init();
+    CM_FIDO_Browser_Help::init();
     CM_FIDO_EchoMail::init();
     CM_FIDO_Packet_Bulletins::init();
     CM_FIDO_Legacy_Bulletins::init();
