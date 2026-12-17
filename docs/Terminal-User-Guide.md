@@ -437,3 +437,13 @@ site address so you can sign in and open Personal Mail. A query or local RF
 transmit cycle leaves the message unread. Use the next ID in the reply to
 continue RF pickup, and use the browser or terminal to mark Personal Mail read.
 Guest users can request a message again until it expires or they verify.
+
+### JS8 Console
+
+From the Node prompt, enter `JS8 CONSOLE 7` to open Port 7 without the Node menu.
+If there is one enabled JS8 port, `JS8 CONSOLE` selects it automatically.
+The console shows the JS8 monitor feed in UTC. ANSI clients get a full-screen
+view and plain-text clients get a line-oriented prompt. Type `WD4KAV HEARING?`
+or another station query directly. `HELP` lists the queries and `EXIT` returns
+to the Node prompt and restores any previous monitor. The usual approved caller
+and radio transmit checks still apply. Listen-only ports can display activity.

@@ -72,6 +72,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private array $traceOptions = [];
     private array $textMonitorPorts = [];
     private array $monitorLines = [];
+    private ?array $js8Console = null;
     private int $monitorPaneTop = 0;
     private array $traceCursors = [];
     private string $endpoint;
@@ -852,6 +853,10 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($this->terminalCaller && !$this->refreshCallerAccess()) {
             return;
         }
+        if ($this->js8Console !== null) {
+            $this->dispatchJs8Console(trim($line));
+            return;
+        }
         if ($this->chatSession !== '') {
             $this->dispatchChat($line);
             if (!$this->closing) {
@@ -1017,7 +1022,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->dispatchNode($command, $argument);
         }
         if ($this->winlinkGateway === null && !is_resource($this->remote) && $this->draft === null && $this->loginStage === '') {
-            if ($previousMenu !== '' && $this->chatSession === '' && $this->menuEnabled()
+            if ($this->js8Console === null && $previousMenu !== '' && $this->chatSession === '' && $this->menuEnabled()
                 && $this->menu === [] && $this->displayLines === [] && $previousMenu !== $this->menuLocation()) {
                 $this->openMenu(true);
             }
@@ -1587,8 +1592,13 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'JS8':
                 if ($argument === '' || strcasecmp($argument, 'HELP') === 0) {
                     $this->printLine('JS8 [port] callsign SNR?|INFO?|GRID?|STATUS?|HEARING?|QUERY CALL callsign?');
+                    $this->printLine('JS8 CONSOLE [port] - Open the JS8 activity and query console.');
                     $this->printLine('JS8 PICKUP [JS8|ALL|OFF] - Show or set your Personal Mail RF pickup.');
                     $this->printLine('Read JS8 mail in Personal Mail. On RF, use MSG TO:, QUERY MSGS, and QUERY MSG <id>.');
+                    return;
+                }
+                if (preg_match('/\ACONSOLE(?: +(.*))?\z/iD', $argument, $console)) {
+                    $this->openJs8Console($console[1] ?? '');
                     return;
                 }
                 if (preg_match('/\APICKUP(?: +(.+))?\z/iD', $argument, $pickup)) {
@@ -2842,6 +2852,79 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->composePrompt();
     }
 
+    private function openJs8Console(string $argument): void
+    {
+        if ($this->packet || $this->bpqTerm || !CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
+            $this->printLine('Use JS8 CONSOLE from Telnet, SSH, or the web terminal as an approved linked packet user.');
+            return;
+        }
+        $ports = CM_FIDO_JS8_Received::ports();
+        $port = $argument === '' && count($ports) === 1 ? (int) array_key_first($ports)
+            : (preg_match('/\A[1-9][0-9]{0,2}\z/D', $argument) ? (int) $argument : 0);
+        if (!isset($ports[$port])) {
+            $this->printLine($ports === [] ? 'No enabled JS8 ports.'
+                : 'Use JS8 CONSOLE port. Available JS8 ports: ' . implode(', ', array_keys($ports)) . '.');
+            return;
+        }
+        $this->suspendMonitorPane();
+        $this->js8Console = ['port' => $port, 'previous' => [$this->textMonitorPorts, $this->traceCursors, $this->monitorLines]];
+        $this->textMonitorPorts = [$port];
+        // Show the most recent events from the current worker snapshot on entry.
+        $this->traceCursors = [$port => ['generation' => '', 'sequence' => 0]];
+        $this->monitorLines = [];
+        $this->printMonitorLine('JS8 Console ' . $port . ' (UTC). HELP for queries, EXIT to return.', $port);
+    }
+
+    private function closeJs8Console(): void
+    {
+        [$this->textMonitorPorts, $this->traceCursors, $this->monitorLines] = $this->js8Console['previous'];
+        $this->js8Console = null;
+        $this->menu = [];
+        if ($this->ansiDisplay()) {
+            $this->clearCallerDisplay();
+        }
+    }
+
+    private function dispatchJs8Console(string $line): void
+    {
+        $port = $this->js8Console['port'];
+        switch (strtoupper($line)) {
+            case 'EXIT':
+                $this->closeJs8Console();
+                break;
+            case 'HELP':
+            case '?':
+                $this->printMonitorLine('CALLSIGN SNR? | INFO? | GRID? | STATUS? | HEARING?', $port);
+                $this->printMonitorLine('CALLSIGN QUERY CALL OTHERCALL? | EXIT returns to the Node prompt.', $port);
+                break;
+            case '':
+                break;
+            default:
+                if (preg_match('/\A(\S+) +(.+)\z/D', $line, $query)) {
+                    $error = CM_FIDO_JS8_Queries::request($this->userId, $this->packetId, $port, $query[1], $query[2]);
+                    $this->printMonitorLine($error ?? 'JS8 query queued: ' . strtoupper($line), $port);
+                } else {
+                    $this->printMonitorLine('Enter a callsign and query, or HELP.', $port);
+                }
+        }
+        $this->prompt();
+    }
+
+    private function drawJs8Console(): void
+    {
+        $port = $this->js8Console['port'];
+        $screen = "\x1b[r\x1b[2J\x1b[H" . $this->encodeDisplay(
+            $this->displayLabel('JS8 ' . $port . ' (UTC) | HELP | EXIT'));
+        foreach (array_values(array_slice($this->monitorLines, -($this->rows - 2))) as $index => [$text]) {
+            $screen .= sprintf("\x1b[%d;1H", $index + 2)
+                . $this->encodeDisplay($this->displayLabel(self::cleanOutput($text)));
+        }
+        $prompt = 'JS8 ' . $port . '> ';
+        $screen .= sprintf("\x1b[%d;1H", $this->rows) . $prompt;
+        $screen .= $this->encodeDisplay(substr($this->line, -max(1, $this->columns - strlen($prompt) - 1)));
+        $this->output .= $screen;
+    }
+
     private function configureTextMonitor(string $argument): void
     {
         if (in_array(strtoupper($argument), ['OFF', '0'], true)) {
@@ -2955,6 +3038,13 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         if (!CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
             $this->traceOptions = [];
+            if ($this->js8Console !== null) {
+                $this->closeJs8Console();
+                $this->stopTextMonitor();
+                $this->printLine('JS8 Console closed. Packet access is required.');
+                $this->prompt();
+                return;
+            }
             $this->stopTextMonitor();
             return;
         }
@@ -2971,12 +3061,16 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         $this->traceCursors[$port] = ['generation' => $generation, 'sequence' => $latest];
         $monitorLinesBefore = $this->monitorLines;
+        $outputBefore = strlen($this->output);
         foreach ($snapshot['events'] as $event) {
             if ((int) $event['seq'] <= $after || strlen($this->output) >= 16384) {
                 continue;
             }
             if (isset($event['js8'])) {
                 if ($textMonitor && is_string($event['js8'])) {
+                    if ($this->js8Console !== null && !$this->ansiDisplay() && strlen($this->output) === $outputBefore) {
+                        $this->printLine('');
+                    }
                     $this->printMonitorLine(sprintf('%s JS8 %d %s', gmdate('H:i:s', (int) $event['time']),
                         $port, $event['js8']), $port);
                 }
@@ -3014,7 +3108,16 @@ final class CM_FIDO_Packet_Terminal_Session
             $selector = $event['tx'] ? "\x5B" : "\x11";
             $this->output .= "\xFF\x1B" . $selector . self::cleanOutput($text) . "\r\xFE";
         }
-        if ($this->monitorPaneTop !== 0 && $monitorLinesBefore !== $this->monitorLines) {
+        if ($this->js8Console !== null) {
+            if ($this->ansiDisplay() && $monitorLinesBefore !== $this->monitorLines) {
+                $this->drawJs8Console();
+            } elseif (!$this->ansiDisplay() && strlen($this->output) !== $outputBefore) {
+                $this->prompt();
+                if ($this->telnetEcho) {
+                    $this->output .= $this->line;
+                }
+            }
+        } elseif ($this->monitorPaneTop !== 0 && $monitorLinesBefore !== $this->monitorLines) {
             $this->drawMonitorLines();
         }
     }
@@ -3484,6 +3587,10 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($rows > 0) {
             $this->rows = max(8, min(100, $rows));
         }
+        if ($this->js8Console !== null && $this->ansiDisplay()) {
+            $this->drawJs8Console();
+            return;
+        }
         if ($this->splitMonitor()) {
             $this->redrawMonitorView();
             if ($this->reader === null) {
@@ -3506,9 +3613,9 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($this->displayTransport === '') {
             return false;
         }
-        $shortcuts = $this->loginStage === '' && $this->draft === null
+        $shortcuts = $this->js8Console === null && $this->loginStage === '' && $this->draft === null
             && $this->chatSession === '' && !is_resource($this->remote);
-        if (!$shortcuts && !$this->ansiChat() && $this->displayTransport !== 'ssh') {
+        if (!$shortcuts && $this->js8Console === null && !$this->ansiChat() && $this->displayTransport !== 'ssh') {
             return false;
         }
         if ($this->displayShortcutUntil > 0.0) {
@@ -4167,7 +4274,7 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function splitMonitor(): bool
     {
-        return $this->textMonitorPorts !== [] && $this->ansiDisplay() && !$this->closing && !$this->monitorSuspended();
+        return $this->js8Console === null && $this->textMonitorPorts !== [] && $this->ansiDisplay() && !$this->closing && !$this->monitorSuspended();
     }
 
     private function suspendMonitorPane(): void
@@ -4435,6 +4542,14 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function prompt(): void
     {
+        if ($this->js8Console !== null) {
+            if ($this->ansiDisplay()) {
+                $this->drawJs8Console();
+            } else {
+                $this->output .= 'JS8 ' . $this->js8Console['port'] . '> ';
+            }
+            return;
+        }
         $this->resumeMonitorPane();
         if ($this->screenArtworkActive && ($screen = $this->screenContext()) !== null) {
             $layout = CM_FIDO_Terminal_Screens::settings($screen)['layout'];
