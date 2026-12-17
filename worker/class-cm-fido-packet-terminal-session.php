@@ -1592,10 +1592,14 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'JS8':
                 if ($argument === '' || strcasecmp($argument, 'HELP') === 0) {
                     $this->printLine('JS8 [port] callsign SNR?|INFO?|GRID?|STATUS?|HEARING?|QUERY CALL callsign?');
+                    $this->printLine('JS8 WHOHEARD | JS8 ROUTE callsign - Read-only reception and path observations.');
                     $this->printLine('JS8 HEARD callsign - Show its latest received HEARING report.');
                     $this->printLine('JS8 CONSOLE [port] - Open the JS8 activity and query console.');
                     $this->printLine('JS8 PICKUP [JS8|ALL|OFF] - Show or set your Personal Mail RF pickup.');
                     $this->printLine('Read JS8 mail in Personal Mail. On RF, use MSG TO:, QUERY MSGS, and QUERY MSG <id>.');
+                    return;
+                }
+                if ($this->js8ReachabilityCommand($argument, 0)) {
                     return;
                 }
                 if (preg_match('/\AHEARD(?: +(.*))?\z/iD', $argument, $heard)) {
@@ -2892,6 +2896,27 @@ final class CM_FIDO_Packet_Terminal_Session
         }
     }
 
+    private function js8ReachabilityCommand(string $input, int $consolePort): bool
+    {
+        if (strcasecmp($input, 'WHOHEARD') === 0) {
+            $lines = CM_FIDO_JS8_Reachability::whoLines(time());
+        } elseif (preg_match('/\AROUTE(?: +(.*))?\z/iD', $input, $route)) {
+            $lines = CM_FIDO_JS8_Reachability::routeLines($route[1] ?? '', time());
+        } else {
+            return false;
+        }
+        foreach ($lines as $line) {
+            if ($consolePort > 0) {
+                foreach (explode("\n", wordwrap($line, max(16, $this->columns - 2))) as $part) {
+                    $this->printMonitorLine($part, $consolePort);
+                }
+            } else {
+                $this->printLine($line);
+            }
+        }
+        return true;
+    }
+
     private function js8HeardLines(string $argument): array
     {
         $call = strtoupper(trim($argument));
@@ -2919,10 +2944,14 @@ final class CM_FIDO_Packet_Terminal_Session
             case '?':
                 $this->printMonitorLine('CALLSIGN SNR? | INFO? | GRID? | STATUS? | HEARING?', $port);
                 $this->printMonitorLine('CALLSIGN QUERY CALL OTHERCALL? | HEARD CALLSIGN | EXIT', $port);
+                $this->printMonitorLine('WHOHEARD | ROUTE CALLSIGN - Read-only observations.', $port);
                 break;
             case '':
                 break;
             default:
+                if ($this->js8ReachabilityCommand($line, $port)) {
+                    break;
+                }
                 if (preg_match('/\AHEARD(?: +(.*))?\z/iD', $line, $heard)) {
                     foreach ($this->js8HeardLines($heard[1] ?? '') as $entry) {
                         $this->printMonitorLine($entry, $port);

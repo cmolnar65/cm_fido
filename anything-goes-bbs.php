@@ -67,6 +67,8 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-aprs-views.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-aprs-gateway.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-aprs.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-js8-received.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-js8-psk-reporter.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-js8-reachability.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-js8-queries.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-js8-mail.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-web-terminal.php';
@@ -113,6 +115,7 @@ register_deactivation_hook(CM_FIDO_FILE, static function (): void {
     CM_FIDO_APRS::deactivate();
     CM_FIDO_Report_History::deactivate();
     CM_FIDO_Housekeeping::deactivate();
+    wp_clear_scheduled_hook(CM_FIDO_JS8_PSK_Reporter::HOOK);
     CM_FIDO_Nodelist::deactivate();
     CM_FIDO_Messages::deactivate();
     CM_FIDO_EchoMail::deactivate();
@@ -132,6 +135,7 @@ add_action('plugins_loaded', static function (): void {
     CM_FIDO_Nodelist::init();
     CM_FIDO_Messages::init();
     CM_FIDO_Browser_Help::init();
+    CM_FIDO_JS8_PSK_Reporter::init();
     CM_FIDO_EchoMail::init();
     CM_FIDO_Packet_Bulletins::init();
     CM_FIDO_Legacy_Bulletins::init();

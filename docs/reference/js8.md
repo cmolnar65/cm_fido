@@ -41,3 +41,32 @@ A claimed ACK with an uncertain socket outcome is not resent automatically.
 message. A retrieval reply leaves read state to the normal Personal Mail
 reader. On-air interoperability and ACK behavior need two-station validation.
 See [the sysop guide](../Web-Sysop-Guide.md#js8-personal-mail).
+
+## JS8 reachability and acceptance tests
+
+The optional shared PSK Reporter cache uses the documented
+[retrieval API](https://pskreporter.info/pskdev#retrieval) for the local sender
+callsign and JS8 mode. Queries for individual callers and map refreshes use
+cached data. The site serializes attempts, persists attempt time, and backs off
+after failures. Reports from other modes do not count when explicitly marked.
+A missing mode in the response is interpreted using the JS8 query filter.
+
+**14. Shared cache.** Confirm it is off on upgrade and while disabled produces
+no internet request. Enable it, save a value under six minutes, and confirm it
+is clamped to six. Set a longer interval and verify it is respected. Check that
+map refreshes, terminal lookups, failed fetches, and overlapping Cron checks
+cannot cause a request inside the effective interval. Simulate a failed fetch
+and confirm the last good data and fetch time remain visible with backoff.
+Verify on the production feed that the JS8-filtered lookup returns suitable spots.
+
+**15. Who Heard Us.** Supply one local HEARING report listing KO4YAW and one
+JS8 spot for KO4YAW from the external cache. Verify the map, `JS8 WHOHEARD`, and
+console `WHOHEARD` show the reporting stations, sources, times, and frequencies.
+Disable the cache and confirm local observations remain. Expired evidence
+should disappear. No lookup should transmit.
+
+**16. Read-only route lookup.** In the map, the Node prompt (`JS8 ROUTE XX9XXX`),
+and console (`ROUTE XX9XXX`), compare direct evidence with a candidate whose
+two forward legs were observed on the same channel. Ensure stale or mismatched
+channel evidence cannot form a candidate and a missing return leg is labeled.
+Check the RF monitor and outbound queues to verify the lookup sends nothing.

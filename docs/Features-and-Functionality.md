@@ -119,3 +119,7 @@ See the [Installation Guide](INSTALL.md) for service requirements and configurat
 
 The browser user manual is available under `help/` on the configured BBS URL.
 It covers browser workflows and terminal commands and is available before sign-in.
+
+The JS8 Received Map and terminal show who heard this station and read-only
+direct or one-relay reachability evidence. An opt-in site-wide PSK Reporter
+cache supplements passive HEARING replies and uses a six-minute minimum.

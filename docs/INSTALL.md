@@ -1520,3 +1520,10 @@ date -u +%s%N | sudo tee /var/lib/cm-fido-worker-update/request >/dev/null
 The root-installed service uses a fixed unit list and does not execute the
 marker contents. Leave the marker directory owned by root with only the
 marker itself writable by the WordPress group.
+
+### Optional JS8 PSK Reporter cache
+
+Enable the cache in General Settings on the Amateur radio packet mail card.
+Keep WordPress Cron running. The optional feed requires PHP SimpleXML and HTTPS
+access to `retrieve.pskreporter.info`. Cache retrieval runs in WordPress Cron.
+Restart the terminal worker after installing to load the new terminal commands.

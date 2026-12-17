@@ -293,3 +293,18 @@ in the supported uppercase character set can go out over RF. Longer or
 incompatible Personal Mail gets a `LONG MESSAGE` notice with the site's
 login-protected mailbox available from its home page. The notice sends the site
 address over RF without embedding a private message link or login token.
+
+### PSK Reporter and JS8 reachability
+
+On the **Amateur radio packet mail** card in General Settings, enable **PSK
+Reporter for JS8** to retrieve public JS8 spots for the configured station
+callsign. It defaults off. Set the refresh interval in minutes (minimum and
+default 6, maximum 1440). WordPress Cron checks whether the shared cache is due.
+Use a regular WordPress Cron runner on low-traffic sites. The fetch is separate
+from the radio worker. The optional feed requires PHP SimpleXML and outbound
+HTTPS to `retrieve.pskreporter.info`.
+
+The map shows the last successful fetch and if the latest attempt failed.
+Retries back off and preserve the last results. The reachability views use
+observations from the past hour, even when the cache refresh interval is longer.
+Direct observations and one-relay candidates do not authorize forwarding.

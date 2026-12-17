@@ -260,7 +260,14 @@ final class CM_FIDO_JS8_Received
             echo ' data-local-lat="' . esc_attr((string) $local[0]) . '" data-local-lon="'
                 . esc_attr((string) $local[1]) . '" data-local-label="' . esc_attr($label) . '"';
         }
-        echo '></div><div id="cm-fido-js8-results">';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only lookup.
+        $routeTarget = isset($_GET['js8_route']) && is_string($_GET['js8_route'])
+            ? sanitize_text_field(wp_unslash($_GET['js8_route'])) : '';
+        $routeTarget = strtoupper(substr(trim($routeTarget), 0, 26));
+        echo '></div>';
+        CM_FIDO_JS8_Reachability::renderForm($routeTarget);
+        echo '<div id="cm-fido-js8-results">';
+        CM_FIDO_JS8_Reachability::renderReports($routeTarget, $now);
         if ($user > 0 && $queryPorts === []) {
             if ($operator === '') {
                 $reason = __('Station queries require a verified account with an approved callsign.', 'anything-goes-bbs');

@@ -181,12 +181,15 @@
                 const page = new DOMParser().parseFromString(await response.text(), 'text/html');
                 const next = page.getElementById(results.id);
                 if (next && next.innerHTML !== savedResults && !results.querySelector('.cm-fido-js8-query[open]')) {
+                    const whoOpen = results.querySelector('.cm-fido-js8-who-heard')?.open;
                     const previousCall = activeCall;
                     const previousScroll = activityScroll?.scrollTop || 0;
                     const focused = activityScroll === document.activeElement;
                     closeActivity();
                     savedResults = next.innerHTML;
                     results.replaceChildren(...next.childNodes);
+                    const who = results.querySelector('.cm-fido-js8-who-heard');
+                    if (who && whoOpen) who.open = true;
                     updateQueryForms();
                     updateStations();
                     const row = Array.from(results.querySelectorAll('tbody tr[data-lat]'))

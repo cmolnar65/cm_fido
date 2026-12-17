@@ -452,3 +452,11 @@ and radio transmit checks still apply. Listen-only ports can display activity.
 shows the latest completed HEARING report decoded from that station. Reports
 addressed to other stations also count. This command reads the saved report
 without transmitting. Reports expire with the JS8 activity retention setting.
+
+### JS8 reachability
+
+Use `JS8 WHOHEARD` and `JS8 ROUTE XX9XXX` at the Node prompt. In the JS8
+Console, use `WHOHEARD` and `ROUTE XX9XXX`. These commands read recent local
+HEARING reports and the optional shared PSK Reporter cache. The JS8 Received
+Map has equivalent views. Route observations show the direction, time, and
+frequency. A candidate is evidence for further testing and never sends a message.

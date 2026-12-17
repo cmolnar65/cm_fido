@@ -66,6 +66,8 @@ final class CM_FIDO_Settings
             'receive_directory' => '/var/lib/cm-fido/inbound',
             'accept_unauthenticated_netmail' => 0,
             'enable_packet_mail' => 0,
+            'js8_psk_reporter' => 0,
+            'js8_psk_interval' => 6,
             'ip_gateway_enabled' => 0,
             'ip_gateway_address' => '',
             'ip_gateway_neighbors' => '',
@@ -214,6 +216,8 @@ final class CM_FIDO_Settings
             self::PAGE_SLUG
         );
         self::add_field('enable_packet_mail', __('Enable Amateur Radio Packet Mail', 'anything-goes-bbs'), 'checkbox', 'cm_fido_packet_mail');
+        self::add_field('js8_psk_reporter', __('PSK Reporter for JS8', 'anything-goes-bbs'), 'checkbox', 'cm_fido_packet_mail');
+        self::add_field('js8_psk_interval', __('PSK Reporter refresh interval (minutes)', 'anything-goes-bbs'), 'psk-interval', 'cm_fido_packet_mail');
     }
 
     /**
@@ -275,6 +279,10 @@ final class CM_FIDO_Settings
         if ($card === '' || $card === 'packet-mail') {
             $enable = $input['enable_packet_mail'] ?? null;
             $clean['enable_packet_mail'] = is_scalar($enable) && (string) $enable === '1' ? 1 : 0;
+            if ($card === 'packet-mail' || isset($input['js8_psk_interval'])) {
+                $clean['js8_psk_reporter'] = (int) in_array($input['js8_psk_reporter'] ?? null, [1, '1'], true);
+                $clean['js8_psk_interval'] = CM_FIDO_JS8_PSK_Reporter::interval($input['js8_psk_interval'] ?? null);
+            }
         }
         if ($card === 'ip-gateway') {
             $enabled = in_array($input['ip_gateway_enabled'] ?? null, ['1', 1], true);
@@ -592,7 +600,21 @@ final class CM_FIDO_Settings
             return;
         }
 
+        if ($args['type'] === 'psk-interval') {
+            echo '<input id="' . esc_attr($id) . '" name="' . esc_attr($name)
+                . '" type="number" min="6" max="1440" step="1" value="'
+                . esc_attr((string) CM_FIDO_JS8_PSK_Reporter::interval($value)) . '" />';
+            echo '<p class="description">' . esc_html__('Minimum 6 minutes. Applies to the shared cache for this BBS.', 'anything-goes-bbs') . '</p>';
+            return;
+        }
+
         if ($args['type'] === 'checkbox') {
+            if ($key === 'js8_psk_reporter') {
+                echo '<input id="' . esc_attr($id) . '" name="' . esc_attr($name) . '" type="checkbox" value="1"'
+                    . checked(!empty($value), true, false) . '> '
+                    . esc_html__('Retrieve public JS8 reception spots for this station. Off by default.', 'anything-goes-bbs');
+                return;
+            }
             if ($key === 'housekeeping_enabled') {
                 echo '<input type="checkbox" name="' . esc_attr($name) . '" value="1"' . checked(!empty($value), true, false) . '> ' . esc_html__('Enable database retention after reviewing the preview in Packet Report. File retention uses its own day limits.', 'anything-goes-bbs');
                 return;
