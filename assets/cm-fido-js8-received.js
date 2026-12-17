@@ -132,6 +132,23 @@
             }
             const call = row.cells[0].textContent;
             heard.add(call);
+            const query = row.querySelector('.cm-fido-js8-query');
+            if (query) {
+                const button = document.createElement('button');
+                const summary = query.querySelector('summary');
+                button.type = 'button';
+                button.textContent = summary.textContent;
+                button.addEventListener('click', event => {
+                    event.stopPropagation();
+                    map.closePopup();
+                    if (activeCall !== call) openActivity(row);
+                    query.open = true;
+                    summary.focus();
+                    summary.scrollIntoView({ block: 'nearest' });
+                });
+                popup.append(button);
+            }
+
             const marker = received.get(call);
             if (marker) {
                 marker.setLatLng(position).setPopupContent(popup);

@@ -171,7 +171,8 @@ final class CM_FIDO_JS8_Received
             echo '<p role="status">' . esc_html($notice) . '</p>';
         }
         $operator = CM_FIDO_JS8_Queries::operator($user, 0);
-        $queryPorts = $operator !== '' && $operator === CM_FIDO_JS8_Queries::station() ? CM_FIDO_JS8_Queries::ports() : [];
+        $station = CM_FIDO_JS8_Queries::station();
+        $queryPorts = $operator !== '' && $operator === $station ? CM_FIDO_JS8_Queries::ports() : [];
         $settings = (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
         $locator = strtoupper(trim((string) ($settings['locator'] ?? '')));
         $local = self::center($locator);
@@ -191,6 +192,16 @@ final class CM_FIDO_JS8_Received
                 . esc_attr((string) $local[1]) . '" data-local-label="' . esc_attr($label) . '"';
         }
         echo '></div><div id="cm-fido-js8-results">';
+        if ($user > 0 && $queryPorts === []) {
+            if ($operator === '') {
+                $reason = __('Station queries require a verified account with an approved callsign.', 'anything-goes-bbs');
+            } elseif ($operator !== $station) {
+                $reason = __('Station queries require your approved callsign to match the on-air station callsign.', 'anything-goes-bbs');
+            } else {
+                $reason = __('Station queries require a connected JS8 port with Listen only turned off.', 'anything-goes-bbs');
+            }
+            echo '<p>' . esc_html($reason) . '</p>';
+        }
         if ($stations === []) {
             echo '<p>' . esc_html__('No JS8 stations with a reported grid have been received yet.', 'anything-goes-bbs') . '</p></div></div></main>';
             return;
