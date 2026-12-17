@@ -1468,8 +1468,9 @@ sudo systemctl restart cm-fido-js8.service cm-fido-telnet.service
 Also restart `cm-fido-axip.service` if you offer the terminal through AX/IP or NET/ROM,
 `cm-fido-kiss.service` if you offer it through KISS or BPQtoAGW, and
 `cm-fido-vara.service` if you offer it through VARA. Restarting those terminal
-workers disconnects active sessions. SSH starts a fresh PHP terminal on each
-connection, so reconnect existing SSH sessions. Web and web-terminal requests
+workers disconnects active sessions. SSH connects to the Port 2 terminal worker,
+so restarting `cm-fido-telnet.service` also updates SSH terminal sessions. A
+restart of `cm-fido-ssh.service` is unnecessary. Web and web-terminal requests
 load the updated plugin on their next request under the normal PHP deployment setup.
 
 On the radio host, turn off native JS8Call **AUTO**, automatic **HB**, and
