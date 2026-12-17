@@ -1454,3 +1454,29 @@ On the JS8 port card, uncheck **Listen only** and save. **Send Heartbeat** runs 
 For caller query tests, use an approved account whose callsign matches the JS8Call station callsign and Packet Mail NODECALL without its AX.25 SSID. Use **Send Query** on the map or `JS8 <port> <remote-call> STATUS?` at the Node prompt. Watch `MON <port>` for the queued transmit request, modem TX/PTT events and any decoded reply. A request records what Anything Goes BBS submitted. A transmit cycle and a remote decode establish separate results.
 
 The worker rereads **Listen only**, heartbeat and query settings, station text and history retention for an existing endpoint. **Received activity retention** defaults to 24 hours, accepts 1–168 hours, and is capped at 2,048 entries per port. Map pins use grids received in the last 24 hours. See the [Web Sysop Guide](Web-Sysop-Guide.md#js8-port-settings-and-verification) and [Terminal User Guide](Terminal-User-Guide.md#sending-js8-station-queries).
+
+### Upgrade to 0.5.1 for JS8 Personal Mail
+
+Install the 0.5.1 plugin ZIP over Anything Goes BBS and open WordPress Admin
+once to apply the additive packet mail table upgrade. Restart the JS8 worker
+and the enabled workers that serve the Node terminal. On a typical installation:
+
+```sh
+sudo systemctl restart cm-fido-js8.service cm-fido-telnet.service
+```
+
+Also restart `cm-fido-axip.service` if you offer the terminal through AX/IP or NET/ROM,
+`cm-fido-kiss.service` if you offer it through KISS or BPQtoAGW, and
+`cm-fido-vara.service` if you offer it through VARA. Restarting those terminal
+workers disconnects active sessions. SSH starts a fresh PHP terminal on each
+connection, so reconnect existing SSH sessions. Web and web-terminal requests
+load the updated plugin on their next request under the normal PHP deployment setup.
+
+On the radio host, turn off native JS8Call **AUTO**, automatic **HB**, and
+**HB ACK**. In the auto-reply allowlist, enter only the station callsign
+(`KO4YAW` at the reference station). An empty allowlist allows remote callers
+through the native command handler. Enable **Disable message relay (>) when
+autoreply is enabled**. Keep the TCP API available on Port 7's configured
+endpoint, `cmolnar.duckdns.org:2442` at the reference station. Keep the default
+JS8Call end-of-transmission marker `♢`. Use [the sysop guide](Web-Sysop-Guide.md#js8-personal-mail)
+to enable reception and RF pickup on the Packet Ports card.

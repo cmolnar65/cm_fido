@@ -53,7 +53,7 @@ function cm_fido_js8_run(): void
     foreach (CM_FIDO_KISS_Port_Settings::ports() as $number => $port) {
         if (!empty($system['enable_packet_mail']) && !empty($port['enabled']) && ($port['driver'] ?? '') === 'js8') {
             $ports[$number] = new CM_FIDO_JS8_Port($port, CM_FIDO_JS8_Received::read((int) $number),
-                CM_FIDO_JS8_Received::readActivity((int) $number), $localCall);
+                CM_FIDO_JS8_Received::readActivity((int) $number), $localCall, (int) $number);
         }
     }
     $stop = false;
@@ -64,6 +64,7 @@ function cm_fido_js8_run(): void
         pcntl_signal(SIGINT, $handler);
     }
     $nextStatus = 0;
+    $nextMailMaintenance = 0;
     do {
         foreach ($ports as $port) {
             $port->tick(microtime(true));
@@ -79,6 +80,11 @@ function cm_fido_js8_run(): void
             $settings = (array) maybe_unserialize($options[CM_FIDO_Settings::OPTION_NAME] ?? '');
             $saved = !empty($settings['enable_packet_mail'])
                 ? (array) maybe_unserialize($options[CM_FIDO_KISS_Port_Settings::OPTION_NAME] ?? '') : [];
+            if ($now >= $nextMailMaintenance && array_filter($saved, static fn(array $card): bool =>
+                !empty($card['enabled']) && ($card['driver'] ?? '') === 'js8' && !empty($card['js8_mail']))) {
+                CM_FIDO_JS8_Mail::maintain((int) $now);
+                $nextMailMaintenance = $now + 30;
+            }
             $manual = CM_FIDO_RF_Beacon::take((int) $now, true);
             $packet = (array) maybe_unserialize($options[CM_FIDO_Packet_Mail_Settings::OPTION_NAME] ?? '');
             $stationCall = CM_FIDO_JS8_Queries::stationCall($packet);

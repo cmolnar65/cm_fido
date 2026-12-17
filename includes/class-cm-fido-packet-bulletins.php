@@ -16,7 +16,7 @@ require_once __DIR__ . '/class-cm-fido-packet-report.php';
 
 final class CM_FIDO_Packet_Bulletins
 {
-    private const DB_VERSION = '11';
+    private const DB_VERSION = '12';
     private const DB_VERSION_OPTION = 'cm_fido_packet_mail_db_version';
     private const ROUTE_VERSION = '3';
     private const ROUTE_VERSION_OPTION = 'cm_fido_packet_bulletin_route_version';
@@ -2873,8 +2873,7 @@ final class CM_FIDO_Packet_Bulletins
             KEY source_received (source_map_peer,received_at)
         ) {$collate};");
 
-        // No portal or account delivery reads this table; handlers can claim
-        // these records later without requiring the remote BBS to resend them.
+        // Personal messages use P. JS8 guest storage uses G until the recipient verifies.
         dbDelta("CREATE TABLE {$deferred} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             bid_key varchar(64) NOT NULL,
@@ -2894,10 +2893,16 @@ final class CM_FIDO_Packet_Bulletins
             state varchar(24) NOT NULL DEFAULT 'pending',
             received_at datetime NOT NULL,
             processed_at datetime NULL,
+            js8_port smallint unsigned NOT NULL DEFAULT 0,
+            js8_ack tinyint unsigned NOT NULL DEFAULT 0,
+            js8_guest_until datetime NULL,
             PRIMARY KEY  (id),
             UNIQUE KEY deferred_bid (bid_key),
             KEY state_received (state,received_at),
             KEY recipient_state (to_field(64),state),
+            KEY js8_guest (message_type,recipient_callsign,js8_guest_until),
+            KEY js8_guest_expiry (message_type,js8_guest_until),
+            KEY js8_ack_queue (js8_port,js8_ack,received_at),
             KEY recipient_user_status (recipient_user_id,recipient_status)
         ) {$collate};");
 
@@ -2990,7 +2995,8 @@ final class CM_FIDO_Packet_Bulletins
             KEY state_updated (state,updated_at)
         ) {$collate};");
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-        if (self::bulletin_reads_support_terminal()
+        if ($wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $deferred, $wpdb->esc_like('js8_ack'))) === 'js8_ack'
+            && self::bulletin_reads_support_terminal()
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $outgoing, $wpdb->esc_like('non_delivery_notified_at'))) === 'non_delivery_notified_at'
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.

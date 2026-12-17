@@ -109,3 +109,10 @@ Anything Goes BBS adds a bulletin board system (BBS), amateur radio packet netwo
 - Linux systemd service definitions and helper scripts, with optional authorized AX/IP restart from the terminal.
 
 See the [Installation Guide](INSTALL.md) for service requirements and configuration, the [Web Sysop Guide](Web-Sysop-Guide.md) for administration and reports, the [Terminal User Guide](Terminal-User-Guide.md) for commands, and the [Deferred Roadmap](deferred-roadmap.md) for pending live interoperability checks.
+
+## JS8 Personal Mail
+
+- Direct `MSG` and `MSG TO:` delivery into the existing Personal Messages inbox for verified callsigns.
+- Guest RF mailbox with configurable retention and capacity, and stable pickup IDs that follow a message into Personal Mail after verification.
+- `QUERY MSGS` and `QUERY MSG <id>` pickup with JS8-origin-only defaults, an all-eligible opt-in, and a per-user off setting.
+- Durable duplicate suppression and optional post-storage ACK. Long or incompatible messages from other sources direct the caller to the site's Personal Mail.

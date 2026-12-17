@@ -78,6 +78,8 @@ Node and Files support shared menu entries, custom ANSI artwork, native text ban
 
 ## JS8 radio port — next work
 
+Version 0.5.1 adds direct storage, verified Personal Mail delivery, guest RF pickup, and guest transfer after verification. Validate the live RF exchange and native responder settings before relying on pickup in production.
+
 The JS8Call TCP worker, receive monitoring, Received Map, heartbeats and station queries are implemented. The station has observed live decodes and plotted a remote heartbeat grid. Manual and scheduled heartbeat requests produced local modem TX and PTT events. Continue testing independent remote replies, timestamped Remote SNR, and caller query interoperability. The terminal commands were tested by the station; a queued request or local transmit cycle does not establish remote reception.
 
 - **Message handling:** Define the caller workflow for addressed messages, inbox storage, replies, duplicate handling, retrieval and acknowledgments. Keep RF callsigns separate from authenticated BBS identities.

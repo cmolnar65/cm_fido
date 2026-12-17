@@ -1,0 +1,273 @@
+<?php
+declare(strict_types=1);
+
+defined('ABSPATH') || exit;
+
+/** Store guest and verified JS8 mail under the same stable message IDs. */
+final class CM_FIDO_JS8_Mail
+{
+    private const PREFERENCE = '_cm_fido_js8_pickup';
+    private const BODY_LIMIT = 160;
+    private const ACK_TTL = 120;
+    private const CALL = '~\A(?=[A-Z0-9/]*[0-9])[A-Z0-9]{3,8}(?:/[A-Z0-9]{1,8}){0,2}\z~D';
+
+    public static function event(array $event, string $station): ?array
+    {
+        $params = $event['params'] ?? null;
+        if (($event['type'] ?? '') !== 'RX.DIRECTED' || !is_array($params)
+            || ($params['TO'] ?? null) !== $station || !preg_match(self::CALL, $station)) {
+            return null;
+        }
+        $from = $params['FROM'] ?? null;
+        $command = $params['CMD'] ?? null;
+        $text = $params['TEXT'] ?? null;
+        $utc = $params['UTC'] ?? null;
+        if (!is_string($from) || $from === $station || !preg_match(self::CALL, $from)
+            || !is_string($command) || !is_string($text) || !is_int($utc) || $utc <= 0) {
+            return null;
+        }
+        $command = trim($command);
+        if (!in_array($command, ['MSG', 'MSG TO:', 'QUERY', 'QUERY MSGS', 'QUERY MSGS?'], true)) {
+            return null;
+        }
+        // The pinned TCP API prefixes TEXT with TO/CMD and appends the configured EOT.
+        $prefix = $station . ' ' . $command;
+        if (!str_starts_with($text, $prefix)
+            || ($command !== 'MSG TO:' && !preg_match('/\A(?:\s|$)/', substr($text, strlen($prefix))))
+            || !preg_match('/\s+♢\s*\z/u', $text, $end, PREG_OFFSET_CAPTURE)) {
+            return null;
+        }
+        $body = trim(substr($text, strlen($prefix), $end[0][1] - strlen($prefix)));
+        if (in_array($command, ['QUERY MSGS', 'QUERY MSGS?'], true) && $body === '') {
+            return ['from' => $from, 'kind' => 'list'];
+        }
+        if ($command === 'QUERY' && preg_match('/\AMSG ([1-9][0-9]{0,18})\z/D', $body, $id)
+            && (string) (int) $id[1] === $id[1]) {
+            return ['from' => $from, 'kind' => 'get', 'id' => (int) $id[1]];
+        }
+        $recipient = $station;
+        if ($command === 'MSG TO:') {
+            $parts = preg_split('/\s+/', $body, 2);
+            [$recipient, $body] = [$parts[0] ?? '', $parts[1] ?? ''];
+        } elseif ($command !== 'MSG') {
+            return null;
+        }
+        if (!preg_match(self::CALL, $recipient) || !self::fitsRadio($body)) {
+            return null;
+        }
+        return ['from' => $from, 'kind' => 'store', 'to' => $recipient, 'body' => $body,
+            'utc' => $utc, 'station' => $station, 'command' => $command];
+    }
+
+    private static function fitsRadio(string $body): bool
+    {
+        return strlen($body) <= self::BODY_LIMIT
+            && preg_match('~\A[A-Z0-9 .,/?!@#$%&*()+:=<>\'"_-]+\z~D', $body) === 1
+            && !preg_match('/(?:^| )\*DE\*(?: |$)/', $body);
+    }
+
+    private static function owner(string $call): int
+    {
+        $mapped = CM_FIDO_Packet_Users::resolve_personal_recipient($call);
+        $user = (int) $mapped['user_id'];
+        return $mapped['status'] === 'approved'
+            && (CM_FIDO_Packet_Users::approved_sender_for_user($user)['callsign'] ?? '') === $call ? $user : 0;
+    }
+
+    public static function store(array $event, int $port, bool $ack, int $guestDays, int $guestLimit, int $now): void
+    {
+        global $wpdb;
+        $table = CM_FIDO_Packet_Bulletins::deferred_table();
+        $recipient = $event['to'];
+        $user = self::owner($recipient);
+        // The JS8 worker holds a process-wide lock and serializes guest admission.
+        if ($user === 0 && (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM %i WHERE message_type='G' AND recipient_callsign=%s AND js8_guest_until >= %s",
+            $table, $recipient, gmdate('Y-m-d H:i:s', $now)
+        )) >= $guestLimit) {
+            return;
+        }
+        $bid = 'JS8-' . hash('sha224', serialize([$event['station'], $event['from'], $recipient,
+            $event['command'], $event['body'], $event['utc']]));
+        $date = gmdate('Y-m-d H:i:s', $now);
+        $wpdb->query($wpdb->prepare(
+            "INSERT INTO %i (bid_key,message_type,from_field,to_field,subject,message_date,raw_headers,raw_message,
+             at_route,source_bbs,recipient_user_id,recipient_callsign,recipient_status,state,received_at,processed_at,js8_port,js8_ack,js8_guest_until)
+             VALUES (%s,%s,%s,%s,%s,%s,'',%s,%s,%s,NULLIF(%d,0),%s,%s,%s,%s,%s,%d,%d,NULLIF(%s,''))
+             ON DUPLICATE KEY UPDATE id=id",
+            $table, $bid, $user ? 'P' : 'G', $event['from'], $recipient, 'JS8 message',
+            gmdate('Y-m-d H:i:s', intdiv($event['utc'], 1000)), "\r\n\r\n" . $event['body'],
+            $event['station'], $event['from'], $user, $recipient, $user ? 'approved' : 'js8_guest',
+            $user ? 'delivered_local' : 'js8_guest', $date, $date, $port, (int) $ack,
+            $user ? '' : gmdate('Y-m-d H:i:s', $now + $guestDays * 86400)
+        ));
+    }
+
+    private static function promote(string $call, int $user, int $now): void
+    {
+        global $wpdb;
+        $wpdb->query($wpdb->prepare(
+            "UPDATE %i SET message_type='P',recipient_user_id=%d,recipient_status='approved',state='delivered_local',js8_guest_until=NULL
+             WHERE message_type='G' AND recipient_callsign=%s AND js8_guest_until >= %s",
+            CM_FIDO_Packet_Bulletins::deferred_table(), $user, $call, gmdate('Y-m-d H:i:s', $now)
+        ));
+    }
+
+    public static function maintain(int $now): void
+    {
+        global $wpdb;
+        $table = CM_FIDO_Packet_Bulletins::deferred_table();
+        $wpdb->query($wpdb->prepare("DELETE FROM %i WHERE message_type='G' AND js8_guest_until < %s LIMIT 200",
+            $table, gmdate('Y-m-d H:i:s', $now)));
+        // Scan only guest recipients with an active packet callsign claim.
+        $calls = $wpdb->get_col($wpdb->prepare(
+            "SELECT DISTINCT guest.recipient_callsign FROM %i guest JOIN %i claim
+             ON claim.callsign_key=guest.recipient_callsign AND claim.claim_status='active'
+             WHERE guest.message_type='G'",
+            $table, $wpdb->prefix . 'cm_fido_packet_callsigns'
+        ));
+        foreach ((array) $calls as $call) {
+            $user = self::owner($call);
+            if ($user > 0) {
+                self::promote($call, $user, $now);
+            }
+        }
+    }
+
+    public static function pendingAck(int $port, string $station, int $now): int
+    {
+        global $wpdb;
+        return (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT id FROM %i WHERE js8_port=%d AND at_route=%s AND js8_ack=1 AND received_at >= %s ORDER BY id LIMIT 1",
+            CM_FIDO_Packet_Bulletins::deferred_table(), $port, gmdate('Y-m-d H:i:s', $now - self::ACK_TTL)
+        ));
+    }
+
+    /** Claim before the socket write, which may fail after JS8Call receives it. */
+    public static function claimAck(int $id, int $port, string $station, int $now): string
+    {
+        global $wpdb;
+        $table = CM_FIDO_Packet_Bulletins::deferred_table();
+        $from = $wpdb->get_var($wpdb->prepare('SELECT from_field FROM %i WHERE id=%d AND js8_port=%d',
+            $table, $id, $port));
+        if (!is_string($from) || !preg_match(self::CALL, $from)) {
+            return '';
+        }
+        $claimed = $wpdb->query($wpdb->prepare(
+            'UPDATE %i SET js8_ack=2 WHERE id=%d AND js8_port=%d AND at_route=%s AND js8_ack=1 AND received_at >= %s',
+            $table, $id, $port, $station, gmdate('Y-m-d H:i:s', $now - self::ACK_TTL)
+        ));
+        return $claimed === 1 ? $from . ' ACK' : '';
+    }
+
+    public static function query(array $job, int $now): string
+    {
+        global $wpdb;
+        $call = $job['from'];
+        $user = self::owner($call);
+        $table = CM_FIDO_Packet_Bulletins::deferred_table();
+        $unread = '1=1';
+        if ($user > 0) {
+            self::promote($call, $user, $now);
+            $mode = self::preference($user);
+            if ($mode === 'off') {
+                return $call . ' NO';
+            }
+            $scope = $wpdb->prepare("message_type='P' AND recipient_user_id=%d AND recipient_status='approved'", $user);
+            if ($mode === 'js8') {
+                $scope .= ' AND js8_port>0';
+            }
+            $scope .= ' AND ' . CM_FIDO_Packet_Users::without_personal_flag($user, 'deleted');
+            $unread = CM_FIDO_Packet_Users::without_personal_flag($user, 'read');
+        } else {
+            $scope = $wpdb->prepare("message_type='G' AND recipient_callsign=%s AND js8_guest_until >= %s",
+                $call, gmdate('Y-m-d H:i:s', $now));
+        }
+
+        if ($job['kind'] === 'list') {
+            $summary = $wpdb->get_row($wpdb->prepare("SELECT MIN(id) AS first_id, COUNT(*) AS total
+                FROM %i WHERE {$scope} AND {$unread}", $table));
+            return self::offer($call, (int) ($summary->first_id ?? 0), (int) ($summary->total ?? 0));
+        }
+
+        $row = $wpdb->get_row($wpdb->prepare("SELECT raw_message,from_field FROM %i WHERE {$scope} AND id=%d",
+            $table, $job['id']));
+        if (!$row) {
+            return $call . ' NO';
+        }
+        $body = strtoupper(trim((string) preg_replace('/[\t\r\n]+/', ' ',
+            CM_FIDO_Packet_Users::personal_message_body((string) $row->raw_message))));
+        if (!self::fitsRadio($body)) {
+            // A hostname survives JS8 uppercase conversion. The inbox requires login.
+            $host = (string) wp_parse_url(home_url('/'), PHP_URL_HOST);
+            return $call . ' MSG LONG MESSAGE HTTPS://' . strtoupper($host) . '/ OPEN PERSONAL MAIL';
+        }
+        $from = preg_match(self::CALL, (string) $row->from_field) ? ' FROM ' . $row->from_field : '';
+        $next = $wpdb->get_row($wpdb->prepare("SELECT MIN(id) AS first_id, COUNT(*) AS total
+            FROM %i WHERE {$scope} AND {$unread} AND id>%d", $table, $job['id']));
+        $ahead = self::offer('', (int) ($next->first_id ?? 0), (int) ($next->total ?? 0));
+        return $call . ' MSG ' . $body . $from . ($ahead === ' NO' ? '' : ' NEXT' . substr($ahead, 4));
+    }
+
+    private static function offer(string $call, int $id, int $total): string
+    {
+        return $id > 0 ? $call . ' YES MSG ID ' . $id . ($total > 1 ? ' +' . ($total - 1) : '') : $call . ' NO';
+    }
+
+    private static function preference(int $user): string
+    {
+        global $wpdb;
+        // Read across processes so disabled pickup takes effect in the running worker.
+        $value = $wpdb->get_var($wpdb->prepare('SELECT meta_value FROM %i WHERE user_id=%d AND meta_key=%s ORDER BY umeta_id LIMIT 1',
+            $wpdb->usermeta, $user, self::PREFERENCE));
+        return in_array($value, ['all', 'off'], true) ? $value : 'js8';
+    }
+
+    private static function modes(): array
+    {
+        return ['js8' => __('JS8-origin messages only', 'anything-goes-bbs'),
+            'all' => __('All eligible Personal Messages', 'anything-goes-bbs'),
+            'off' => __('Off', 'anything-goes-bbs')];
+    }
+
+    public static function terminalPreference(int $user, string $value): string
+    {
+        if (!CM_FIDO_Packet_Users::approved_sender_for_user($user)) {
+            return 'Sign in as a verified linked packet user.';
+        }
+        $mode = strtolower(trim($value));
+        if ($mode !== '') {
+            if (!isset(self::modes()[$mode])) {
+                return 'Use JS8 PICKUP JS8, ALL, or OFF.';
+            }
+            update_user_meta($user, self::PREFERENCE, $mode);
+        }
+        return 'JS8 RF pickup: ' . self::modes()[self::preference($user)];
+    }
+
+    public static function renderPreference(int $user): void
+    {
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+        echo '<input type="hidden" name="action" value="cm_fido_js8_pickup">';
+        wp_nonce_field('cm_fido_js8_pickup');
+        echo '<label>' . esc_html__('JS8 RF pickup', 'anything-goes-bbs') . ' <select name="pickup">';
+        $mode = self::preference($user);
+        foreach (self::modes() as $key => $label) {
+            echo '<option value="' . esc_attr($key) . '"' . selected($mode, $key, false) . '>' . esc_html($label) . '</option>';
+        }
+        echo '</select></label> <button type="submit">' . esc_html__('Save', 'anything-goes-bbs') . '</button>';
+        echo '<p>' . esc_html__('RF callsigns can be impersonated. All eligible Personal Messages can include short messages received outside JS8.', 'anything-goes-bbs') . '</p></form>';
+    }
+
+    public static function webPreference(): void
+    {
+        check_admin_referer('cm_fido_js8_pickup');
+        $mode = isset($_POST['pickup']) && is_string($_POST['pickup']) ? sanitize_key(wp_unslash($_POST['pickup'])) : '';
+        $user = get_current_user_id();
+        if (isset(self::modes()[$mode]) && CM_FIDO_Packet_Users::approved_sender_for_user($user)) {
+            update_user_meta($user, self::PREFERENCE, $mode);
+        }
+        wp_safe_redirect(CM_FIDO_BBS_URL::url('packet/personal/'));
+        exit;
+    }
+}

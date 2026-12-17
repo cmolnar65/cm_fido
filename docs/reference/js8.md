@@ -25,3 +25,19 @@ The [directed-frame encoder](https://github.com/JS8Call-improved/JS8Call-improve
 ### Remaining interoperability work
 
 Verify messages and mailbox workflows separately from the monitor history. Test routed calls and return paths, operator identification for differing callsigns, and independent acknowledgments with a controlled second station. Evaluate the weather and microblogging references above before choosing wire formats and caller workflows. JS8Net or native JS8Core may be revisited if a headless backend becomes necessary. [Deferred roadmap](../deferred-roadmap.md#js8-radio-port--next-work)
+
+## Personal Mail and guest pickup
+
+The PHP worker accepts checksummed directed `MSG`, `MSG TO:`, and mailbox
+queries addressed to its confirmed station callsign. It uses the pinned build's
+`RX.DIRECTED` envelope and default `♢` end marker. Guest deposits and verified
+Personal Mail share the same stable row IDs. A guest record is promoted to
+Personal Mail in place after verification. JS8 source is recorded in the
+`js8_port` column. A committed row may schedule a short-lived ACK.
+A claimed ACK with an uncertain socket outcome is not resent automatically.
+
+`QUERY MSGS` sends `YES MSG ID <id> +<remaining>` or `NO`. A successful
+`QUERY MSG <id>` can include `NEXT MSG ID` for the following unread
+message. A retrieval reply leaves read state to the normal Personal Mail
+reader. On-air interoperability and ACK behavior need two-station validation.
+See [the sysop guide](../Web-Sysop-Guide.md#js8-personal-mail).

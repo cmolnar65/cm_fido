@@ -408,3 +408,32 @@ Replace `K1ABC` with the station you want to contact. In the last command, `K1AB
 You need a verified BBS account and an approved callsign that matches the local JS8 station callsign on air. The worker checks the account again before sending. A disconnected or Listen only port cannot transmit. **Queued** means the request is waiting for authorization and modem checks.
 
 Use `MON 7` to watch the transmit request, modem TX/PTT events and any decoded reply. In ANSI mode the lower monitor pane stays open while you navigate local menus and readers. `CLR` redraws both panes. Full-screen doors and binary transfers temporarily hide the pane and restore its recent activity when you return. Use `MON OFF` to close it.
+
+## JS8 Personal Mail and RF pickup
+
+Read messages delivered through JS8 from the same **Personal Mail** reader you
+use for Packet mail. From the Node prompt, verified linked users can enter:
+
+| Terminal command | What it does |
+| --- | --- |
+| `JS8 HELP` | Shows JS8 commands and mailbox guidance. |
+| `JS8 PICKUP` | Shows your current RF pickup setting. |
+| `JS8 PICKUP JS8` | Allows RF pickup of JS8-origin messages. This is the default. |
+| `JS8 PICKUP ALL` | Allows RF pickup of eligible Personal Mail from all sources. |
+| `JS8 PICKUP OFF` | Turns off your RF pickup. |
+
+Send the following commands over RF from JS8Call, using your BBS's station
+callsign in place of `KO4YAW` where appropriate:
+
+| JS8Call RF text | What it does |
+| --- | --- |
+| `KO4YAW MSG HELLO` | Delivers to the station callsign. |
+| `KO4YAW MSG TO:K1ABC HELLO` | Delivers to the verified recipient or holds it for guest pickup. |
+| `KO4YAW QUERY MSGS` | Requests the first eligible unread message ID and a count of additional messages. |
+| `KO4YAW QUERY MSG 123` | Requests that message. The response can show the next ID. |
+
+An `ACK` means the BBS stored the message. A `LONG MESSAGE` reply gives the
+site address so you can sign in and open Personal Mail. A query or local RF
+transmit cycle leaves the message unread. Use the next ID in the reply to
+continue RF pickup, and use the browser or terminal to mark Personal Mail read.
+Guest users can request a message again until it expires or they verify.

@@ -264,3 +264,32 @@ Select **Send Query** beside the recipient, choose the port and query, and selec
 **Queued** means Anything Goes BBS accepted the request. Watch `MON <port>` for the transmit request, local modem TX/PTT events and remote decode. The JS8 worker journal also records caller queries submitted to the modem. The query feature is independent of **Auto Reply to Queries**. Operators with a different verified callsign remain blocked pending on-air interoperability tests.
 
 Restart the JS8 worker after deploying JS8 PHP worker code or changing a modem endpoint. For PHP changes to Telnet or the browser terminal, restart the Telnet worker and reconnect. A map-only change needs a page reload.
+
+## JS8 Personal Mail
+
+On the JS8 Packet Ports card, enable **JS8 Mail and RF Pickup** to let the BBS
+handle `MSG`, `MSG TO:`, `QUERY MSGS`, and `QUERY MSG <id>`. **ACK Stored JS8
+Mail** enables a separate acknowledgment after durable storage. Both controls
+default off. **Listen only** permits storage and suppresses BBS ACKs and RF
+retrieval replies. The worker checks the modem callsign against the configured
+station identity before accepting mail. Follow the [radio setup](INSTALL.md#upgrade-to-051-for-js8-personal-mail)
+so the BBS owns storage and replies on that endpoint.
+
+Verified recipients receive messages in Packet Personal Messages. Pending and
+unregistered callers can retrieve their JS8 deposits by exact RF callsign.
+Guest retention defaults to seven days and the per-callsign limit defaults to
+20. The card accepts 1–30 days and 1–100 messages. A changed retention setting
+applies to new deposits. A full guest queue stops accepting new deposits.
+The worker checks for newly verified recipients approximately every 30 seconds
+while JS8 Mail is enabled. It transfers unexpired guest messages to the
+verified inbox with the same IDs. An RF query after verification also performs
+that transfer. Callsign-only pickup is available to anyone able to transmit as
+that callsign. Treat RF content as public.
+
+Users manage pickup from the Personal Mail page or **JS8 PICKUP** in the
+Node terminal. Existing and new verified users default to JS8-origin messages
+only. **All eligible Personal Messages** is opt-in. Mail bodies up to 160 bytes
+in the supported uppercase character set can go out over RF. Longer or
+incompatible Personal Mail gets a `LONG MESSAGE` notice with the site's
+login-protected mailbox available from its home page. The notice sends the site
+address over RF without embedding a private message link or login token.

@@ -3,7 +3,7 @@
  * Plugin Name: Anything Goes BBS
  * Plugin URI:  https://github.com/cmolnar65/cm_fido
  * Description: A WordPress BBS for FidoNet, amateur radio, message and file areas, chat, and doors.
- * Version:     0.5.0
+ * Version:     0.5.1
  * Requires at least: 6.2
  * Requires PHP: 8.0
  * Author:      Christopher Molnar
@@ -35,7 +35,7 @@ if (defined('CM_FIDO_FILE') || array_intersect(
     return;
 }
 
-define('CM_FIDO_VERSION', '0.5.0');
+define('CM_FIDO_VERSION', '0.5.1');
 define('CM_FIDO_FILE', __FILE__);
 define('CM_FIDO_DIR', plugin_dir_path(__FILE__));
 define('CM_FIDO_URL', plugin_dir_url(__FILE__));
@@ -64,6 +64,7 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-aprs-gateway.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-aprs.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-js8-received.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-js8-queries.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-js8-mail.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-web-terminal.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-telnet-login-screen.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-terminal-screens.php';
@@ -119,6 +120,7 @@ add_action('plugins_loaded', static function (): void {
     CM_FIDO_Report_History::init();
     CM_FIDO_Housekeeping::init();
     CM_FIDO_Settings::init();
+    add_action('admin_post_cm_fido_js8_pickup', [CM_FIDO_JS8_Mail::class, 'webPreference']);
     add_action('admin_post_cm_fido_js8_query', [CM_FIDO_JS8_Queries::class, 'webSubmit']);
     add_action('init', [CM_FIDO_BBS_URL::class, 'maybeFlushRules'], 99);
     CM_FIDO_Packet_Mail_Settings::init();

@@ -327,7 +327,7 @@ final class CM_FIDO_Packet_Users
     }
 
     /** Mailbox state belongs to the recipient. Keep the stored packet and its BID. */
-    private static function without_personal_flag(int $user_id, string $flag): string
+    public static function without_personal_flag(int $user_id, string $flag): string
     {
         global $wpdb;
         $table = CM_FIDO_Packet_Bulletins::deferred_table();
@@ -410,7 +410,7 @@ final class CM_FIDO_Packet_Users
             : $subject;
     }
 
-    private static function personal_message_body(string $raw_message): string
+    public static function personal_message_body(string $raw_message): string
     {
         $separator = strpos($raw_message, "\r\n\r\n");
         $separator_length = 4;
@@ -644,6 +644,9 @@ final class CM_FIDO_Packet_Users
             }
         }
         $sender = self::approved_sender_for_user($user_id);
+        if ($sender && !$show_all) {
+            CM_FIDO_JS8_Mail::renderPreference($user_id);
+        }
         if ($sender && !empty($sender['profile']->permit_email)) {
             echo '<p><a class="cm-fido-mail-button" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/personal/compose/')) . '">' . esc_html__('Compose Personal Mail', 'anything-goes-bbs') . '</a></p>';
         } elseif (!$sender || empty($sender['profile']->permit_email)) {

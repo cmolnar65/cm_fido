@@ -1587,6 +1587,12 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'JS8':
                 if ($argument === '' || strcasecmp($argument, 'HELP') === 0) {
                     $this->printLine('JS8 [port] callsign SNR?|INFO?|GRID?|STATUS?|HEARING?|QUERY CALL callsign?');
+                    $this->printLine('JS8 PICKUP [JS8|ALL|OFF] - Show or set your Personal Mail RF pickup.');
+                    $this->printLine('Read JS8 mail in Personal Mail. On RF, use MSG TO:, QUERY MSGS, and QUERY MSG <id>.');
+                    return;
+                }
+                if (preg_match('/\APICKUP(?: +(.+))?\z/iD', $argument, $pickup)) {
+                    $this->printLine(CM_FIDO_JS8_Mail::terminalPreference($this->userId, $pickup[1] ?? ''));
                     return;
                 }
                 if (!preg_match('/\A(?:(\d{1,3}) +)?(\S+) +(.+)\z/D', $argument, $query)) {

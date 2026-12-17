@@ -40,8 +40,16 @@ final class CM_FIDO_JS8_Port
     private int $nextSend = 0;
     private bool $busy = false;
     private bool $listenOnly = true;
+    private bool $mailEnabled = false;
+    private bool $mailAck = false;
+    private int $guestDays = 7;
+    private int $guestLimit = 20;
+    private string $mailCall = '';
+    private int $mailPoll = 0;
+    private int $mailPollId = 0;
+    private ?array $mailQuery = null;
 
-    public function __construct(private array $port, private array $receivedStations = [], private array $activityHistory = [], private string $localCall = '')
+    public function __construct(private array $port, private array $receivedStations = [], private array $activityHistory = [], private string $localCall = '', private int $number = 0)
     {
         $this->generation = bin2hex(random_bytes(12));
         $this->listenOnly = (bool) ($port['listen_only'] ?? true);
@@ -96,6 +104,10 @@ final class CM_FIDO_JS8_Port
         $this->query = $this->lastQueryReply = $this->outboundQuery = null;
         $this->checks = [];
         $this->busy = false;
+        $this->mailCall = '';
+        $this->mailPoll = 0;
+        $this->mailPollId = 0;
+        $this->mailQuery = null;
     }
 
     private function receive(string $line, int $now): void
@@ -118,8 +130,17 @@ final class CM_FIDO_JS8_Port
             return;
         }
 
-        $value = self::monitorText($message['value'], 300);
         $params = is_array($message['params'] ?? null) ? $message['params'] : [];
+        if ($this->mailEnabled && $type === 'RX.DIRECTED') {
+            $this->receiveMail($message, $now);
+        }
+        if ($this->mailEnabled && ($type === 'RX.ACTIVITY' || in_array(is_string($params['CMD'] ?? null) ? trim($params['CMD']) : '',
+            ['MSG', 'MSG TO:', 'QUERY', 'QUERY MSGS', 'QUERY MSGS?'], true))) {
+            $this->lastDecode = gmdate('c', $now);
+            $this->record($type . ' [text withheld]', $now);
+            return;
+        }
+        $value = self::monitorText($message['value'], 300);
         $from = self::monitorText($params['FROM'] ?? '', 30);
         $to = self::monitorText($params['TO'] ?? '', 30);
         if ($from !== '') {
@@ -154,6 +175,22 @@ final class CM_FIDO_JS8_Port
                 $this->rememberActivity($match[1], $description, $now);
             }
             $this->assembleActivity($message['value'], $params, $now);
+        }
+    }
+
+    private function receiveMail(array $message, int $now): void
+    {
+        if ($this->mailCall !== $this->localCall) {
+            return;
+        }
+        $event = CM_FIDO_JS8_Mail::event($message, $this->mailCall);
+        if ($event === null) {
+            return;
+        }
+        if ($event['kind'] === 'store') {
+            CM_FIDO_JS8_Mail::store($event, $this->number, $this->mailAck, $this->guestDays, $this->guestLimit, $now);
+        } elseif (!$this->listenOnly && $this->mailQuery === null) {
+            $this->mailQuery = $event + ['expires' => $now + 90];
         }
     }
 
@@ -237,6 +274,11 @@ final class CM_FIDO_JS8_Port
     {
         $type = $message['type'] ?? '';
         $params = is_array($message['params'] ?? null) ? $message['params'] : [];
+        if ($type === 'STATION.CALLSIGN' && $this->mailPollId > 0
+            && (string) ($params['_ID'] ?? -1) === (string) $this->mailPollId) {
+            $this->mailCall = is_string($message['value'] ?? null) ? $message['value'] : '';
+            $this->mailPollId = 0;
+        }
         if ($type === 'RIG.PTT') {
             $this->busy = ($params['PTT'] ?? true) !== false;
             $this->record($this->busy ? 'TX PTT on' : 'TX PTT off', $now);
@@ -276,6 +318,24 @@ final class CM_FIDO_JS8_Port
         $endpointMatches = ($saved['driver'] ?? '') === 'js8' && !empty($saved['enabled'])
             && $saved['host'] === $this->port['host'] && $saved['tcpport'] === $this->port['tcpport'];
         $this->listenOnly = !$endpointMatches || (bool) ($saved['listen_only'] ?? true);
+        $mailEnabled = $endpointMatches && !empty($saved['js8_mail'])
+            && ($saved['station_query_callsign'] ?? '') === $this->localCall;
+        if ($mailEnabled && !$this->mailEnabled) {
+            $this->events = $this->activityBuffers = $this->activityHistory = [];
+        }
+        $this->mailEnabled = $mailEnabled;
+        $this->guestDays = max(1, min(30, (int) ($saved['js8_guest_days'] ?? 7)));
+        $this->guestLimit = max(1, min(100, (int) ($saved['js8_guest_limit'] ?? 20)));
+        $this->mailAck = $mailEnabled && !empty($saved['js8_mail_ack']) && !$this->listenOnly;
+        if (!$mailEnabled || $this->listenOnly || ($this->mailQuery['expires'] ?? 0) < $now) {
+            $this->mailQuery = null;
+        }
+        if ($mailEnabled && is_resource($this->socket) && $now >= $this->mailPoll) {
+            $this->mailPoll = $now + 15;
+            $this->requestId = max($this->requestId, (int) (microtime(true) * 1000));
+            $this->mailPollId = ++$this->requestId;
+            $this->write(self::command('STATION.GET_CALLSIGN', '', $this->mailPollId), $now);
+        }
         $this->autoQueries = !$this->listenOnly && !empty($saved['js8_auto_query_reply']);
         if (!$this->autoQueries || ($this->query['expires'] ?? 0) < $now) {
             $this->query = null;
@@ -320,7 +380,10 @@ final class CM_FIDO_JS8_Port
         if ($scheduled) {
             $this->nextHeartbeat = $now + $interval * 60;
         }
-        if (!$manual && !$scheduled && $this->reply === null && $this->query === null && $this->outboundQuery === null) {
+        $ack = $this->mailAck && $this->mailCall === $this->localCall && !$this->busy && $now >= $this->nextSend
+            ? CM_FIDO_JS8_Mail::pendingAck($this->number, $this->localCall, $now) : 0;
+        if (!$manual && !$scheduled && $this->reply === null && $this->query === null && $this->outboundQuery === null
+            && $this->mailQuery === null && $ack === 0) {
             return;
         }
         if ($this->busy || $now < $this->nextSend) {
@@ -331,8 +394,12 @@ final class CM_FIDO_JS8_Port
         }
         $this->job = $manual || $scheduled
             ? ['kind' => $manual ? 'manual' : 'scheduled']
-            : ($this->reply !== null ? ['kind' => 'reply'] + $this->reply : ($this->outboundQuery ?? $this->query));
-        if ($this->job['kind'] === 'reply') {
+            : ($this->mailQuery !== null ? ['kind' => 'mail-query', 'mail' => $this->mailQuery]
+                : ($ack > 0 ? ['kind' => 'mail-ack', 'id' => $ack]
+                    : ($this->reply !== null ? ['kind' => 'reply'] + $this->reply : ($this->outboundQuery ?? $this->query))));
+        if ($this->job['kind'] === 'mail-query') {
+            $this->mailQuery = null;
+        } elseif ($this->job['kind'] === 'reply') {
             $this->reply = null;
         } elseif ($this->job['kind'] === 'station-query') {
             $this->outboundQuery = null;
@@ -369,6 +436,11 @@ final class CM_FIDO_JS8_Port
         $grid = $this->checks['STATION.GRID']['value'] ?? '';
         $isQuery = $job['kind'] === 'query';
         $callerQuery = $job['kind'] === 'station-query';
+        $mail = in_array($job['kind'], ['mail-query', 'mail-ack'], true);
+        if ($mail && (!$this->mailEnabled || $call !== $this->localCall || ($config['AUTO_REPLY'] ?? true) !== false)) {
+            $this->record('TX skipped: JS8 mail disabled or modem identity or AUTO setting differs', $now);
+            return;
+        }
         if ($callerQuery && (!is_string($call) || $call !== $this->localCall
             || $call !== ($saved['station_query_callsign'] ?? '')
             || $job['endpoint'] !== CM_FIDO_RF_Beacon::endpoint($saved)
@@ -384,13 +456,24 @@ final class CM_FIDO_JS8_Port
         if ($this->busy || ($this->checks['RIG.PTT_STATUS']['params']['PTT'] ?? true) !== false
             || ($this->checks['TX.QUEUE_DEPTH']['params']['DEPTH'] ?? -1) !== 0
             || ($this->checks['TX.TEXT']['value'] ?? null) !== ''
-            || ($config['TX_ENABLED'] ?? false) !== true || (!$isQuery && !$callerQuery && ($config['CAN_HB'] ?? false) !== true)
+            || ($config['TX_ENABLED'] ?? false) !== true || (!$isQuery && !$callerQuery && !$mail && ($config['CAN_HB'] ?? false) !== true)
             || ($config['HB_TIMER_ACTIVE'] ?? true) !== false || ($config['HBACK'] ?? true) !== false
             || !is_string($call) || !preg_match('~\A[A-Z0-9]+(?:/[A-Z0-9]+){0,2}\z~D', $call)) {
             $this->record('TX skipped: JS8Call busy, TX unavailable, or its heartbeat controls are enabled', $now);
             return;
         }
-        if ($job['kind'] === 'reply') {
+        if ($mail) {
+            if ($job['kind'] === 'mail-ack') {
+                $value = $this->mailAck ? CM_FIDO_JS8_Mail::claimAck($job['id'], $this->number, $call, $now) : '';
+            } else {
+                $value = $job['mail']['expires'] >= $now ? CM_FIDO_JS8_Mail::query($job['mail'], $now) : '';
+            }
+            if ($value === '') {
+                return;
+            }
+            $type = 'TX.SEND_MESSAGE';
+            $label = '[mail text withheld]';
+        } elseif ($job['kind'] === 'reply') {
             if (empty($saved['js8_auto_reply']) || $job['expires'] < $now || $job['call'] === $call) {
                 return;
             }
