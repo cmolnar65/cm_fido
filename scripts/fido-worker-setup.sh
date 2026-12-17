@@ -4,9 +4,11 @@ set -euo pipefail
 usage() {
     cat <<'EOF'
 Usage: sudo bash scripts/fido-worker-setup.sh [--wp-root PATH] [--plugin-dir PATH]
-                                             [--server-name HOST] [--aprs-is] [--isp] [--install-only]
+                                             [--server-name HOST] [--web-group GROUP] [--aprs-is] [--isp] [--install-only]
 
 Defaults: /var/www/cmolnar.com, its wp-content/plugins/anything-goes-bbs directory, and cmolnar.com.
+The update watcher uses www-data by default. Set --web-group to the WordPress PHP writer's group.
+--install-only installs the watcher without starting it.
 Save APRS settings in WordPress before passing --aprs-is.
 Mail listeners use /etc/cm-fido/mail.env. Pass --isp to start the ISP timer for the WordPress ISP Mail card.
 EOF
@@ -15,12 +17,13 @@ EOF
 wp_root=/var/www/cmolnar.com
 plugin_dir=
 server_name=cmolnar.com
+web_group=www-data
 aprs_is=0
 isp=0
 install_only=0
 while (($#)); do
     case "$1" in
-        --wp-root|--plugin-dir|--server-name)
+        --wp-root|--plugin-dir|--server-name|--web-group)
             if (($# < 2)) || [[ -z "$2" || "$2" == --* ]]; then
                 usage >&2
                 exit 2
@@ -29,6 +32,7 @@ while (($#)); do
                 --wp-root) wp_root=$2 ;;
                 --plugin-dir) plugin_dir=$2 ;;
                 --server-name) server_name=$2 ;;
+                --web-group) web_group=$2 ;;
             esac
             shift 2
             ;;
@@ -88,11 +92,31 @@ ExecStart=/usr/bin/php $plugin_dir/worker/$name-worker.php
 EOF
     chmod 0644 "$drop_in/10-fido-worker-paths.conf"
 done
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+watch_dir=/var/lib/cm-fido-worker-update
+request="$watch_dir/request"
+if ! getent group "$web_group" >/dev/null || [[ -L "$watch_dir" || -L "$request" || ( -e "$request" && ! -f "$request" ) ]]; then
+    echo 'Provide a valid WordPress group and a regular, non-symlink worker update marker path.' >&2
+    exit 1
+fi
+install -d -o root -g root -m 0755 "$watch_dir" /usr/local/libexec
+if [[ ! -e "$request" ]]; then
+    install -o root -g "$web_group" -m 0660 /dev/null "$request"
+else
+    chown root:"$web_group" "$request"
+    chmod 0660 "$request"
+fi
+install -o root -g root -m 0755 "$script_dir/fido-worker-update-restart.sh" /usr/local/libexec/cm-fido-worker-update-restart
+for unit in cm-fido-worker-update.path cm-fido-worker-update.service; do
+    install -o root -g root -m 0644 "$script_dir/../worker/$unit" "$unit_dir/$unit"
+done
 systemctl daemon-reload
 if ((install_only)); then
     echo 'Units installed. Start them after configuring WordPress and the environment files.'
     exit
 fi
+
+systemctl enable --now cm-fido-worker-update.path
 
 # Read only setting names and values needed to decide which units to start.
 # systemd reads the files itself, including any credentials.

@@ -42,6 +42,9 @@ define('CM_FIDO_URL', plugin_dir_url(__FILE__));
 
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-report-history.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-housekeeping.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-worker-update.php';
+add_filter('upgrader_install_package_result', [CM_FIDO_Worker_Update::class, 'capture'], PHP_INT_MAX, 2);
+add_action('wp_loaded', [CM_FIDO_Worker_Update::class, 'notify'], PHP_INT_MAX);
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-page-layout.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-bbs-url.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-settings.php';

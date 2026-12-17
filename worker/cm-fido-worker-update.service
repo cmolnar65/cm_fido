@@ -1,0 +1,8 @@
+[Unit]
+Description=Reload running Anything Goes BBS PHP workers after plugin replacement
+StartLimitIntervalSec=30s
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/cm-fido-worker-update-restart

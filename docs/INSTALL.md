@@ -1481,3 +1481,42 @@ autoreply is enabled**. Keep the TCP API available on Port 7's configured
 endpoint, `cmolnar.duckdns.org:2442` at the reference station. Keep the default
 JS8Call end-of-transmission marker `♢`. Use [the sysop guide](Web-Sysop-Guide.md#js8-personal-mail)
 to enable reception and RF pickup on the Packet Ports card.
+
+## Automatic worker restart after plugin replacement
+
+Run the updated `scripts/fido-worker-setup.sh` from the project checkout
+once on the BBS host. If your WordPress PHP process uses a group other than
+`www-data`, pass `--web-group GROUP`. To install the watcher without starting
+workers through setup, use `--install-only`, then enable the watcher:
+
+```sh
+sudo bash scripts/fido-worker-setup.sh --install-only
+sudo systemctl enable --now cm-fido-worker-update.path
+```
+
+The watcher supports WordPress plugin upgrades, including bulk upgrades, and
+**Replace current with uploaded** ZIP reinstalls, including the same version.
+Both the old and new active copies should include the update hook. For the
+first installation of this feature, restart workers once manually. Following
+a successful replacement, let WordPress complete a fresh request so plugin
+initialization and database migrations run before the notification. Failed
+package installs do not request a restart.
+
+systemd restarts running PHP workers. Stopped workers stay stopped, the ISP
+timer keeps its schedule, and the SSH daemon continues to use the Port 2
+worker. Running terminal sessions can disconnect. Review results with:
+
+```sh
+sudo journalctl -u cm-fido-worker-update.service -n 30 --no-pager
+```
+
+For updates made by copying files from a shell, finish the copy and load
+WordPress once to apply migrations. Then explicitly notify the watcher:
+
+```sh
+date -u +%s%N | sudo tee /var/lib/cm-fido-worker-update/request >/dev/null
+```
+
+The root-installed service uses a fixed unit list and does not execute the
+marker contents. Leave the marker directory owned by root with only the
+marker itself writable by the WordPress group.
