@@ -125,3 +125,7 @@ direct or one-relay reachability evidence. An opt-in site-wide PSK Reporter
 cache supplements passive HEARING replies and uses a six-minute minimum.
 
 The JS8 map offers a toggleable orange layer for PSK Reporter receivers with valid grids alongside blue local-RF pins and the purple local station.
+
+### JS8Net receive monitoring
+
+Select **JS8Net (WebSocket)** on the Radio Ports card. Enter the hostname or IP address and the port configured on the RF host. The JS8 worker connects to `/ws`. Use a private network or SSH tunnel because the upstream listener accepts radio commands without application authentication. Restart `cm-fido-js8.service` after changing the endpoint. Listen only is checked for JS8Net. `PORTS` and `MON <port>` show the logical JS8 port and its live frame activity. Mail, directed queries, and map reporting require complete message assembly and are currently available through the JS8Call backend. Configure audio and Hamlib CAT/PTT in JS8Net. If using `rigctld`, select the Hamlib network rig in JS8Net and enter its address there.

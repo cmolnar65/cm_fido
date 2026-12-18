@@ -119,7 +119,7 @@ final class CM_FIDO_KISS_Port_Settings
     private static function sanitize(array $input)
     {
         $driver = $input['driver'] ?? 'kiss';
-        if (!in_array($driver, ['kiss', 'agw', 'vara', 'js8'], true)) {
+        if (!in_array($driver, ['kiss', 'agw', 'vara', 'js8', 'js8net'], true)) {
             return new WP_Error('bad_driver', __('Select a supported radio port driver.', 'anything-goes-bbs'));
         }
         $port = ['mheard' => (int) in_array($driver, ['kiss', 'agw'], true), 'driver' => $driver];
@@ -152,6 +152,14 @@ final class CM_FIDO_KISS_Port_Settings
             $input = array_intersect_key($input, array_flip(['enabled', 'host', 'id', 'portnum', 'js8_tcpport']));
             $input['tcpport'] = $input['js8_tcpport'] ?? '2242';
             $input['listen_only'] = $listenOnly ? '1' : '0';
+            $input['digiflag'] = '0';
+            $input += array_map(static fn(array $field): string => (string) $field[3],
+                array_diff_key(self::numberFields(), array_flip(['portnum', 'tcpport'])));
+        }
+        if ($driver === 'js8net') {
+            $input = array_intersect_key($input, array_flip(['enabled', 'host', 'id', 'portnum', 'js8net_tcpport']));
+            $input['tcpport'] = $input['js8net_tcpport'] ?? '';
+            $input['listen_only'] = '1';
             $input['digiflag'] = '0';
             $input += array_map(static fn(array $field): string => (string) $field[3],
                 array_diff_key(self::numberFields(), array_flip(['portnum', 'tcpport'])));
@@ -328,6 +336,8 @@ final class CM_FIDO_KISS_Port_Settings
         $ports = self::ports();
         ?>
         <style>
+            #cm-fido-kiss-ports form:not(:has(.cm-fido-radio-driver option[value="js8net"]:checked)) .cm-fido-js8net-settings,
+            #cm-fido-kiss-ports form:has(.cm-fido-radio-driver option[value="js8net"]:checked) :is(.cm-fido-ax25-settings, .cm-fido-agw-help, .cm-fido-listen-setting),
             #cm-fido-kiss-ports form:not(:has(.cm-fido-radio-driver option[value="js8"]:checked)) .cm-fido-js8-settings,
             #cm-fido-kiss-ports form:has(.cm-fido-radio-driver option[value="js8"]:checked) :is(.cm-fido-ax25-settings, .cm-fido-agw-help, .cm-fido-listen-setting),
             #cm-fido-kiss-ports form:not(:has(.cm-fido-radio-driver option[value="vara"]:checked)) .cm-fido-vara-settings,
@@ -375,6 +385,7 @@ final class CM_FIDO_KISS_Port_Settings
         $driverName = match ($driver) {
             'vara' => __('VARA HF', 'anything-goes-bbs'),
             'js8' => __('JS8 (JS8Call TCP)', 'anything-goes-bbs'),
+            'js8net' => __('JS8Net (WebSocket)', 'anything-goes-bbs'),
             'agw' => __('BPQtoAGW', 'anything-goes-bbs'),
             default => __('TCP KISS', 'anything-goes-bbs'),
         };
@@ -401,6 +412,7 @@ final class CM_FIDO_KISS_Port_Settings
                         <option value="kiss" <?php selected($driver, 'kiss'); ?>><?php esc_html_e('KISS', 'anything-goes-bbs'); ?></option>
                         <option value="agw" <?php selected($driver, 'agw'); ?>><?php esc_html_e('BPQtoAGW (AGWPE TCP)', 'anything-goes-bbs'); ?></option>
                         <option value="js8" <?php selected($driver, 'js8'); ?>><?php esc_html_e('JS8 (JS8Call TCP)', 'anything-goes-bbs'); ?></option>
+                        <option value="js8net" <?php selected($driver, 'js8net'); ?>><?php esc_html_e('JS8Net (WebSocket)', 'anything-goes-bbs'); ?></option>
                         <option value="vara" <?php selected($driver, 'vara'); ?>><?php esc_html_e('VARA HF', 'anything-goes-bbs'); ?></option>
                     </select></p>
                 <p class="description cm-fido-agw-help"><?php esc_html_e('Enter the AGWPE TCP listener and configure modem timing on the AGWPE server.', 'anything-goes-bbs'); ?></p>
@@ -409,7 +421,13 @@ final class CM_FIDO_KISS_Port_Settings
                     <input type="text" class="regular-text" id="<?php echo esc_attr($prefix . 'id'); ?>" name="kiss_port[id]" value="<?php echo esc_attr($port['id'] ?? ''); ?>" maxlength="80"></p>
                 <p><label for="<?php echo esc_attr($prefix . 'host'); ?>"><?php esc_html_e('Modem hostname or IP address', 'anything-goes-bbs'); ?></label>
                     <input type="text" class="regular-text" id="<?php echo esc_attr($prefix . 'host'); ?>" name="kiss_port[host]" value="<?php echo esc_attr($port['host'] ?? ''); ?>" maxlength="253" required></p>
-                <div class="cm-fido-ax25-settings"><?php self::renderNumber($prefix, 'tcpport', in_array($driver, ['vara', 'js8'], true) ? [] : $port); ?></div>
+                <div class="cm-fido-ax25-settings"><?php self::renderNumber($prefix, 'tcpport', in_array($driver, ['vara', 'js8', 'js8net'], true) ? [] : $port); ?></div>
+                <div class="cm-fido-js8net-settings">
+                    <p><label><?php esc_html_e('JS8Net WebSocket port', 'anything-goes-bbs'); ?>
+                        <input type="number" min="1" max="65535" name="kiss_port[js8net_tcpport]" value="<?php echo esc_attr((string) ($driver === 'js8net' ? $port['tcpport'] : '')); ?>"></label></p>
+                    <p><label><input type="checkbox" checked disabled> <?php esc_html_e('Listen only', 'anything-goes-bbs'); ?></label></p>
+                    <p class="description"><?php esc_html_e('Listen only is required for this JS8Net integration. Use the configured JS8Net listener port. The JS8 worker connects to /ws for receive monitoring. Configure CAT and PTT in JS8Net on the RF host, including any rigctld connection. Use a private network or SSH tunnel.', 'anything-goes-bbs'); ?></p>
+                </div>
                 <div class="cm-fido-js8-settings">
                     <p><label><?php esc_html_e('JS8Call TCP API port', 'anything-goes-bbs'); ?> <input type="number" min="1" max="65535" name="kiss_port[js8_tcpport]" value="<?php echo esc_attr((string) ($driver === 'js8' ? $port['tcpport'] : 2242)); ?>"></label></p>
                     <input type="hidden" name="kiss_port[js8_listen_only]" value="0">
@@ -544,8 +562,15 @@ final class CM_FIDO_KISS_Port_Settings
             : ($states[$status['connection_state'] ?? ''] ?? __('No recent worker status', 'anything-goes-bbs'));
         ?>
         <p><strong><?php esc_html_e('Connection status', 'anything-goes-bbs'); ?></strong> <?php echo esc_html($state); ?></p>
-        <?php if (($port['driver'] ?? '') === 'js8' && !empty($status['last_decode'])): ?>
+        <?php if (in_array($port['driver'] ?? '', ['js8', 'js8net'], true) && !empty($status['last_decode'])): ?>
             <p><strong><?php esc_html_e('Last decode (UTC)', 'anything-goes-bbs'); ?></strong> <?php echo esc_html($status['last_decode']); ?></p>
+        <?php endif; ?>
+        <?php if (($port['driver'] ?? '') === 'js8net' && isset($status['rig_online'])): ?>
+            <p><?php echo esc_html(sprintf(
+                /* translators: 1: JS8Net station callsign. 2: rig status. */
+                __('JS8Net station: %1$s. Rig: %2$s.', 'anything-goes-bbs'),
+                $status['station_call'] ?: '—', $status['rig_online'] ? __('Online', 'anything-goes-bbs') : __('Offline', 'anything-goes-bbs')
+            )); ?></p>
         <?php endif; ?>
         <?php if (($port['driver'] ?? '') === 'vara' && isset($status['session_state'])): ?>
             <p><?php echo esc_html(sprintf(

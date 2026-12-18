@@ -1527,3 +1527,7 @@ Enable the cache in General Settings on the Amateur radio packet mail card.
 Keep WordPress Cron running. The optional feed requires PHP SimpleXML and HTTPS
 access to `retrieve.pskreporter.info`. Cache retrieval runs in WordPress Cron.
 Restart the terminal worker after installing to load the new terminal commands.
+
+### JS8Net receive monitoring
+
+Select **JS8Net (WebSocket)** on the Radio Ports card. Enter the hostname or IP address and the port configured on the RF host. The JS8 worker connects to `/ws`. Use a private network or SSH tunnel because the upstream listener accepts radio commands without application authentication. Restart `cm-fido-js8.service` after changing the endpoint. Listen only is checked for JS8Net. `PORTS` and `MON <port>` show the logical JS8 port and its live frame activity. Mail, directed queries, and map reporting require complete message assembly and are currently available through the JS8Call backend. Configure audio and Hamlib CAT/PTT in JS8Net. If using `rigctld`, select the Hamlib network rig in JS8Net and enter its address there.

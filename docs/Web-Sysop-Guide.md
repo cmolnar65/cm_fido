@@ -312,3 +312,7 @@ observations from the past hour, even when the cache refresh interval is longer.
 Direct observations and one-relay candidates do not authorize forwarding.
 
 The JS8 Received Map can overlay orange PSK Reporter receiver pins from the shared cache. Missing or invalid receiver grids leave a report available in the list. Map visits and checkbox changes use cached data.
+
+### JS8Net receive monitoring
+
+Select **JS8Net (WebSocket)** on the Radio Ports card. Enter the hostname or IP address and the port configured on the RF host. The JS8 worker connects to `/ws`. Use a private network or SSH tunnel because the upstream listener accepts radio commands without application authentication. Restart `cm-fido-js8.service` after changing the endpoint. Listen only is checked for JS8Net. `PORTS` and `MON <port>` show the logical JS8 port and its live frame activity. Mail, directed queries, and map reporting require complete message assembly and are currently available through the JS8Call backend. Configure audio and Hamlib CAT/PTT in JS8Net. If using `rigctld`, select the Hamlib network rig in JS8Net and enter its address there.

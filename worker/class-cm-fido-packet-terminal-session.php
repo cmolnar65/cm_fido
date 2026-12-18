@@ -1676,7 +1676,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     ? CM_FIDO_Packet_Terminal_Data::heard($command, $argument, [
                         1 => ['enabled' => !empty($this->station['mheard']), 'path' => (string) ($this->station['status_path'] ?? '')],
                         2 => ['enabled' => !empty($this->station['port2_mheard']), 'rows' => [CM_FIDO_Packet_Terminal_Activity::class, 'heardRows']],
-                    ] + array_map(static fn(array $port): ?array => in_array($port['driver'] ?? 'kiss', ['vara', 'js8'], true) ? null
+                    ] + array_map(static fn(array $port): ?array => in_array($port['driver'] ?? 'kiss', ['vara', 'js8', 'js8net'], true) ? null
                         : ['enabled' => true, 'kiss_log' => true], CM_FIDO_KISS_Port_Settings::ports()))
                     : 'Sign in as an approved linked packet user.');
                 return;
@@ -1740,7 +1740,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 foreach (CM_FIDO_KISS_Port_Settings::ports() as $number => $port) {
                     $running = CM_FIDO_KISS_Port_Status::current($port, $status);
                     $vara = ($port['driver'] ?? '') === 'vara';
-                    $rows[$number] = sprintf('%d %s [%s%s]', $number, $port['id'] ?: ($vara ? 'VARA HF' : (($port['driver'] ?? '') === 'js8' ? 'JS8' : 'TCP KISS')),
+                    $rows[$number] = sprintf('%d %s [%s%s]', $number, $port['id'] ?: ($vara ? 'VARA HF' : (in_array($port['driver'] ?? '', ['js8', 'js8net'], true) ? 'JS8' : 'TCP KISS')),
                         CM_FIDO_KISS_Port_Status::stateLabel($port, $running), !empty($port['listen_only']) ? ', Listen only' : '');
                     if ($vara && isset($running['session_state'])) {
                         $rows[$number] .= sprintf(' %d Hz %s%s%s', $running['vara_bandwidth'], $running['session_state'],
@@ -3009,7 +3009,7 @@ final class CM_FIDO_Packet_Terminal_Session
         $configured = CM_FIDO_KISS_Port_Settings::ports();
         foreach ($ports as $number) {
             $port = $configured[$number] ?? [];
-            if ($number !== 1 && (empty($port['enabled']) || !in_array($port['driver'] ?? 'kiss', ['kiss', 'agw', 'vara', 'js8'], true))) {
+            if ($number !== 1 && (empty($port['enabled']) || !in_array($port['driver'] ?? 'kiss', ['kiss', 'agw', 'vara', 'js8', 'js8net'], true))) {
                 $this->printLine('Port ' . $number . ' does not support frame monitoring or is disabled.');
                 return;
             }
@@ -3233,7 +3233,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printLine('That port is unavailable for a connection. Use PORTS to list packet ports.');
                 return;
             }
-            if (($port['driver'] ?? '') === 'js8') {
+            if (in_array($port['driver'] ?? '', ['js8', 'js8net'], true)) {
                 $this->printLine('JS8 does not support connected AX.25 sessions. Use MON ' . $portNumber . '.');
                 return;
             }

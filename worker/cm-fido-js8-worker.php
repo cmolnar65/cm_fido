@@ -37,6 +37,7 @@ function cm_fido_js8_run(): void
         throw new RuntimeException('Activate Anything Goes BBS before starting the JS8 worker.');
     }
     require_once __DIR__ . '/class-cm-fido-js8-port.php';
+    require_once __DIR__ . '/class-cm-fido-js8net-port.php';
     $state = CM_FIDO_KISS_Port_Settings::js8StateDirectory();
     $lock = fopen($state . '/worker.lock', 'c'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Hold a local worker lock.
     if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
@@ -52,7 +53,12 @@ function cm_fido_js8_run(): void
     $localCall = explode('-', $nodeCall, 2)[0];
     $system = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
     foreach (CM_FIDO_KISS_Port_Settings::ports() as $number => $port) {
-        if (!empty($system['enable_packet_mail']) && !empty($port['enabled']) && ($port['driver'] ?? '') === 'js8') {
+        if (empty($system['enable_packet_mail']) || empty($port['enabled'])) {
+            continue;
+        }
+        if (($port['driver'] ?? '') === 'js8net') {
+            $ports[$number] = new CM_FIDO_JS8Net_Port($port);
+        } elseif (($port['driver'] ?? '') === 'js8') {
             $ports[$number] = new CM_FIDO_JS8_Port($port, CM_FIDO_JS8_Received::read((int) $number),
                 CM_FIDO_JS8_Received::readActivity((int) $number), $localCall, (int) $number, CM_FIDO_JS8_Received::readHearing((int) $number));
         }
@@ -90,12 +96,17 @@ function cm_fido_js8_run(): void
             $packet = (array) maybe_unserialize($options[CM_FIDO_Packet_Mail_Settings::OPTION_NAME] ?? '');
             $stationCall = CM_FIDO_JS8_Queries::stationCall($packet);
             $query = CM_FIDO_JS8_Queries::take((int) $now, static fn(int $number): bool =>
-                isset($ports[$number]) && $ports[$number]->canQueueStationQuery());
+                ($ports[$number] ?? null) instanceof CM_FIDO_JS8_Port && $ports[$number]->canQueueStationQuery());
             if ($query !== null) {
                 $ports[$query['port']]->queueStationQuery($query);
             }
             foreach ($ports as $number => $port) {
                 $card = $saved[$number] ?? [];
+                if ($port instanceof CM_FIDO_JS8Net_Port) {
+                    $port->checkSettings($card, $now);
+                    cm_fido_js8_publish(CM_FIDO_KISS_Port_Status::monitorPath((int) $number, $state), $port->monitor());
+                    continue;
+                }
                 if ($card !== []) {
                     $card['station_query_callsign'] = $stationCall;
                 }
@@ -121,7 +132,7 @@ function cm_fido_js8_run(): void
                 cm_fido_js8_publish(CM_FIDO_KISS_Port_Status::monitorPath((int) $number, $state), $port->monitor());
             }
             cm_fido_js8_publish($state . '/status.json', ['updated_at' => gmdate('c'), 'running' => true,
-                'ports' => array_values(array_map(static fn(CM_FIDO_JS8_Port $port): array => $port->status(), $ports))]);
+                'ports' => array_values(array_map(static fn(CM_FIDO_JS8_Port|CM_FIDO_JS8Net_Port $port): array => $port->status(), $ports))]);
             $nextStatus = $now + 1;
         }
         usleep(20000);
