@@ -144,12 +144,6 @@ final class CM_FIDO_JS8_Port
         if ($this->mailEnabled && $type === 'RX.DIRECTED') {
             $this->receiveMail($message, $now);
         }
-        if ($this->mailEnabled && ($type === 'RX.ACTIVITY' || in_array(is_string($params['CMD'] ?? null) ? trim($params['CMD']) : '',
-            ['MSG', 'MSG TO:', 'QUERY', 'QUERY MSGS', 'QUERY MSGS?'], true))) {
-            $this->lastDecode = gmdate('c', $now);
-            $this->record($type . ' [text withheld]', $now);
-            return;
-        }
         $value = self::monitorText($message['value'], 300);
         $from = self::monitorText($params['FROM'] ?? '', 30);
         $to = self::monitorText($params['TO'] ?? '', 30);
@@ -176,6 +170,11 @@ final class CM_FIDO_JS8_Port
         }
         $this->lastDecode = gmdate('c', $now);
         $this->record($description, $now);
+        // Apply the mailbox filter only to the separate browser activity archive.
+        if ($this->mailEnabled && ($type === 'RX.ACTIVITY' || in_array(is_string($params['CMD'] ?? null) ? trim($params['CMD']) : '',
+            ['MSG', 'MSG TO:', 'QUERY', 'QUERY MSGS', 'QUERY MSGS?'], true))) {
+            return;
+        }
         if ($type === 'RX.DIRECTED' && $from !== '') {
             $this->rememberActivity($from, $description, $now, $this->remoteSnr($params, $value));
         }
@@ -331,7 +330,7 @@ final class CM_FIDO_JS8_Port
         $mailEnabled = $endpointMatches && !empty($saved['js8_mail'])
             && ($saved['station_query_callsign'] ?? '') === $this->localCall;
         if ($mailEnabled && !$this->mailEnabled) {
-            $this->events = $this->activityBuffers = $this->activityHistory = [];
+            $this->activityBuffers = $this->activityHistory = [];
         }
         $this->mailEnabled = $mailEnabled;
         $this->guestDays = max(1, min(30, (int) ($saved['js8_guest_days'] ?? 7)));
@@ -482,7 +481,7 @@ final class CM_FIDO_JS8_Port
                 return;
             }
             $type = 'TX.SEND_MESSAGE';
-            $label = '[mail text withheld]';
+            $label = '';
         } elseif ($job['kind'] === 'reply') {
             if (empty($saved['js8_auto_reply']) || $job['expires'] < $now || $job['call'] === $call) {
                 return;
@@ -514,7 +513,7 @@ final class CM_FIDO_JS8_Port
             $label = $call . ': @HB HEARTBEAT ' . strtoupper(substr($grid, 0, 4));
         }
         if ($this->write(self::command($type, $value, ++$this->requestId), $now)) {
-            $this->record('TX requested (' . $job['kind'] . ') ' . $label, $now);
+            $this->record('TX requested (' . $job['kind'] . ')' . ($label === '' ? '' : ' ' . $label), $now);
             $this->nextSend = $now + 30;
             if ($callerQuery) {
                 // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Record the authenticated operator in the worker journal.

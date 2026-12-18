@@ -32,6 +32,8 @@ Anything Goes BBS adds a bulletin board system (BBS), amateur radio packet netwo
 
 ## JS8 radio port
 
+With JS8Call, `MON <port>` and the JS8 Console show received RF text, including mail and pickup requests while JS8 Mail is enabled. Mailbox TX request notices identify the request type. The browser Received Map has a separate activity history.
+
 - Optional **JS8 (JS8Call TCP)** radio cards use a separate PHP worker. **Listen only** defaults on. Packet Ports shows the modem connection and last decode separately.
 - Live UTC monitoring includes raw decodes, directed events with sender and recipient, assembled continuation fragments when the sender and frame sequence can be identified, and outbound requests and modem events.
 - **Packet Station → JS8 Received Map** plots the configured local locator and received stations that report a Maidenhead grid. It refreshes in place and shows Last Heard, Frequency, Local SNR and, when received, a timestamped Remote SNR. Expand a station for recent activity. Per-port activity retention defaults to 24 hours.

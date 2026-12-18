@@ -12,6 +12,8 @@ These upstream repositories are read-only references. Source links for the core 
 
 ## Implemented JS8Call TCP adapter
 
+With JS8Call, `MON <port>` and the JS8 Console show received RF text, including mail and pickup requests while JS8 Mail is enabled. Mailbox TX request notices identify the request type. The browser Received Map has a separate activity history.
+
 Anything Goes BBS uses an optional **JS8 (JS8Call TCP)** port and dedicated PHP worker. JS8Call on the radio host owns audio, tuning and PTT. The worker reads newline-delimited JSON, tracks socket state separately from the last decode, and publishes per-port monitor, station and activity snapshots.
 
 Anything Goes BBS displays raw `RX.ACTIVITY` and `RX.DIRECTED` events. For fragmented activity, it uses first and last flags, dial frequency, speed and offset to assemble a bounded sequence with a known sender. Small offset drift is accepted only when there is one matching buffer. An assembled monitor line is evidence of reception, not a committed mail message.
