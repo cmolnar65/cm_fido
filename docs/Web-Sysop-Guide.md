@@ -286,8 +286,10 @@ verified inbox with the same IDs. An RF query after verification also performs
 that transfer. Callsign-only pickup is available to anyone able to transmit as
 that callsign. Treat RF content as public.
 
-Users manage pickup from the Personal Mail page or **JS8 PICKUP** in the
-Node terminal. Existing and new verified users default to JS8-origin messages
+Verified users manage pickup for their own mailbox from the Personal Mail page
+or with **JS8 PICKUP** at the Node prompt. Callers in the JS8 Console must enter
+**EXIT** first. The sysop controls port-wide availability through **JS8 Mail and
+RF Pickup** and **Listen only** on the Packet Ports card. Existing and new verified users default to JS8-origin messages
 only. **All eligible Personal Messages** is opt-in. Mail bodies up to 160 bytes
 in the supported uppercase character set can go out over RF. Longer or
 incompatible Personal Mail gets a `LONG MESSAGE` notice with the site's

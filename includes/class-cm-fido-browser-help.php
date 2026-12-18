@@ -132,7 +132,7 @@ final class CM_FIDO_Browser_Help
                 'browser' => [
                     __('Open Packet Station, then Personal Mail. Select a message to read it and use Reply to answer. Check Sent or queued messages to see the status of outgoing mail.', 'anything-goes-bbs'),
                     __('Use Compose Personal Mail to enter the destination callsign, subject, and body. Sending requires an approved Packet profile with Permit Email. Enter a route only if you know the destination BBS or the sysop gives you one.', 'anything-goes-bbs'),
-                    __('JS8 mail delivered to your callsign appears here too. The JS8 RF pickup setting controls which messages can be transmitted in response to an RF query.', 'anything-goes-bbs'),
+                    __('JS8 mail delivered to your callsign appears here too. The JS8 RF pickup setting controls which of your own messages can be transmitted in response to an RF query. The sysop controls whether the port offers pickup.', 'anything-goes-bbs'),
                 ],
                 'links' => ['packet/personal/' => __('Open Personal Mail', 'anything-goes-bbs')],
                 'commands' => ['BBS' => __('Open the Packet BBS.', 'anything-goes-bbs'),
@@ -192,7 +192,7 @@ final class CM_FIDO_Browser_Help
                     'JS8 HEARD XX9XXX' => __('Read the saved HEARING report without transmitting. Inside the console, use HEARD XX9XXX.', 'anything-goes-bbs'),
                     'JS8 WHOHEARD' => __('List recent reports of stations hearing the BBS. Inside the console, use WHOHEARD.', 'anything-goes-bbs'),
                     'JS8 ROUTE XX9XXX' => __('Show recent direct and possible relay paths. Inside the console, use ROUTE XX9XXX.', 'anything-goes-bbs'),
-                    'JS8 PICKUP [JS8|ALL|OFF]' => __('Show or change which Personal Mail can be picked up over RF.', 'anything-goes-bbs')],
+                    'JS8 PICKUP [JS8|ALL|OFF]' => __('From the Node prompt, show or change your own RF pickup preference. Exit the JS8 Console before using this command.', 'anything-goes-bbs')],
                 'radio' => ['KO4YAW MSG TO:XX9XXX TEST MESSAGE' => __('Deposit a message for the specified callsign. Unverified or new recipients can use guest pickup while their message is held.', 'anything-goes-bbs'),
                     'KO4YAW QUERY MSGS' => __('Request the first eligible unread message ID and the remaining count.', 'anything-goes-bbs'),
                     'KO4YAW QUERY MSG 123' => __('Request message 123. A long-message notice points to the website. RF pickup leaves the inbox read status unchanged.', 'anything-goes-bbs')],

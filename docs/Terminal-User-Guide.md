@@ -422,6 +422,10 @@ use for Packet mail. From the Node prompt, verified linked users can enter:
 | `JS8 PICKUP ALL` | Allows RF pickup of eligible Personal Mail from all sources. |
 | `JS8 PICKUP OFF` | Turns off your RF pickup. |
 
+`JS8 PICKUP` is a Node prompt command for your own mailbox. If you are in the
+JS8 Console, enter `EXIT` first. The sysop controls whether the port offers RF
+pickup. Your preference controls which of your messages are eligible.
+
 Send the following commands over RF from JS8Call, using your BBS's station
 callsign in place of `KO4YAW` where appropriate:
 
