@@ -170,11 +170,6 @@ final class CM_FIDO_JS8_Port
         }
         $this->lastDecode = gmdate('c', $now);
         $this->record($description, $now);
-        // Apply the mailbox filter only to the separate browser activity archive.
-        if ($this->mailEnabled && ($type === 'RX.ACTIVITY' || in_array(is_string($params['CMD'] ?? null) ? trim($params['CMD']) : '',
-            ['MSG', 'MSG TO:', 'QUERY', 'QUERY MSGS', 'QUERY MSGS?'], true))) {
-            return;
-        }
         if ($type === 'RX.DIRECTED' && $from !== '') {
             $this->rememberActivity($from, $description, $now, $this->remoteSnr($params, $value));
         }
@@ -329,9 +324,6 @@ final class CM_FIDO_JS8_Port
         $this->listenOnly = !$endpointMatches || (bool) ($saved['listen_only'] ?? true);
         $mailEnabled = $endpointMatches && !empty($saved['js8_mail'])
             && ($saved['station_query_callsign'] ?? '') === $this->localCall;
-        if ($mailEnabled && !$this->mailEnabled) {
-            $this->activityBuffers = $this->activityHistory = [];
-        }
         $this->mailEnabled = $mailEnabled;
         $this->guestDays = max(1, min(30, (int) ($saved['js8_guest_days'] ?? 7)));
         $this->guestLimit = max(1, min(100, (int) ($saved['js8_guest_limit'] ?? 20)));

@@ -239,7 +239,7 @@ Clear an individual input to use its built-in value. To clear the artwork, selec
 
 ## JS8 port settings and verification
 
-With JS8Call, `MON <port>` and the JS8 Console show received RF text, including mail and pickup requests while JS8 Mail is enabled. Mailbox TX request notices identify the request type. The browser Received Map has a separate activity history.
+With JS8Call, `MON <port>`, the JS8 Console, and station activity on the web Received Map show decoded over-the-air text, including mail and pickup requests. Mailbox TX request notices identify the request type.
 
 Add a **JS8 (JS8Call TCP)** card under **Packet Ports**. The [installation guide](INSTALL.md#optional-js8call-radio-port) covers the modem API, systemd unit, first decode and transmit test. JS8Call manages the rig. Anything Goes BBS displays API connection state and the last decode independently.
 

@@ -392,7 +392,7 @@ If the sysop configures custom screens, `MENU` displays the current Node or File
 
 ## Sending JS8 station queries
 
-With JS8Call, `MON <port>` and the JS8 Console show received RF text, including mail and pickup requests while JS8 Mail is enabled. Mailbox TX request notices identify the request type. The browser Received Map has a separate activity history.
+With JS8Call, `MON <port>`, the JS8 Console, and station activity on the web Received Map show decoded over-the-air text, including mail and pickup requests. Mailbox TX request notices identify the request type.
 
 At the **Node** prompt, enter `JS8 HELP` or `JS8` to list the supported commands. Choose a transmit-enabled JS8 port, or omit the port if only one is available.
 
