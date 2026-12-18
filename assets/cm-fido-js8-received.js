@@ -3,7 +3,28 @@
     const results = document.getElementById('cm-fido-js8-results');
     if (!container || !results) return;
 
-    const localTime = document.getElementById('cm-fido-js8-local-time');
+    function rememberCheckbox(id) {
+        const checkbox = document.getElementById(id);
+        if (!checkbox) return null;
+
+        const key = 'anything-goes-bbs:' + window.location.pathname + ':' + id;
+        try {
+            const saved = window.localStorage.getItem(key);
+            if (saved === '1' || saved === '0') checkbox.checked = saved === '1';
+        } catch {
+            // The control still works when browser storage is unavailable.
+        }
+        checkbox.addEventListener('change', () => {
+            try {
+                window.localStorage.setItem(key, checkbox.checked ? '1' : '0');
+            } catch {
+                // Keep the current selection for this page.
+            }
+        });
+        return checkbox;
+    }
+
+    const localTime = rememberCheckbox('cm-fido-js8-local-time');
     const formatter = new Intl.DateTimeFormat(document.documentElement.lang || undefined, {
         year: 'numeric', month: 'short', day: 'numeric',
         hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
@@ -63,7 +84,7 @@
     }).addTo(map);
 
     const markers = [];
-    const pskToggle = document.getElementById('cm-fido-js8-psk-pins');
+    const pskToggle = rememberCheckbox('cm-fido-js8-psk-pins');
     const pskLayer = L.layerGroup();
     if (container.dataset.localLat !== undefined && container.dataset.localLon !== undefined) {
         const position = [Number(container.dataset.localLat), Number(container.dataset.localLon)];
