@@ -318,3 +318,7 @@ The JS8 Received Map can overlay orange PSK Reporter receiver pins from the shar
 ### JS8Net receive monitoring
 
 Select **JS8Net (WebSocket)** on the Radio Ports card. Enter the hostname or IP address and the port configured on the RF host. The JS8 worker connects to `/ws`. Use a private network or SSH tunnel because the upstream listener accepts radio commands without application authentication. Restart `cm-fido-js8.service` after changing the endpoint. Listen only is checked for JS8Net. `PORTS` and `MON <port>` show the logical JS8 port and its live frame activity. Mail, directed queries, and map reporting require complete message assembly and are currently available through the JS8Call backend. Configure audio and Hamlib CAT/PTT in JS8Net. If using `rigctld`, select the Hamlib network rig in JS8Net and enter its address there.
+
+### Sending storage messages from the JS8 Console
+
+In the JS8 Console, enter `CALLSIGN MSG MESSAGE` to send a storage message to that station, or `CALLSIGN MSG TO:RECIPIENT MESSAGE` to store it there for another recipient. Use a verified account whose approved callsign matches the RF station and a transmit-enabled JS8Call port. The console reports queueing. The remote station controls storage and acknowledgments.

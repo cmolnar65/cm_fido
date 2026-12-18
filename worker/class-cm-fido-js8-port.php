@@ -446,7 +446,7 @@ final class CM_FIDO_JS8_Port
             || $call !== ($saved['station_query_callsign'] ?? '')
             || $job['endpoint'] !== CM_FIDO_RF_Beacon::endpoint($saved)
             || !CM_FIDO_JS8_Queries::authorized($job, $call, $now))) {
-            $this->record('TX skipped: caller station query expired or authorization changed', $now);
+            $this->record('TX skipped: caller transmission expired or authorization changed', $now);
             return;
         }
         if ($isQuery && (!$this->autoQueries || $job['expires'] < $now || $call !== $this->localCall
@@ -505,13 +505,14 @@ final class CM_FIDO_JS8_Port
             $label = $call . ': @HB HEARTBEAT ' . strtoupper(substr($grid, 0, 4));
         }
         if ($this->write(self::command($type, $value, ++$this->requestId), $now)) {
-            $this->record('TX requested (' . $job['kind'] . ')' . ($label === '' ? '' : ' ' . $label), $now);
+            $kind = $callerQuery && !empty($job['storage_message']) ? 'station-message' : $job['kind'];
+            $this->record('TX requested (' . $kind . ')' . ($label === '' ? '' : ' ' . $label), $now);
             $this->nextSend = $now + 30;
             if ($callerQuery) {
                 // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Record the authenticated operator in the worker journal.
-                fwrite(STDOUT, 'JS8 station query queued at modem ' . wp_json_encode([
+                fwrite(STDOUT, 'JS8 caller transmission queued at modem ' . wp_json_encode([
                     'port' => $job['port'], 'operator' => $job['operator'], 'user' => $job['user'], 'packet' => $job['packet'],
-                    'destination' => $job['destination'], 'command' => $job['command'],
+                    'destination' => $job['destination'], 'command' => !empty($job['storage_message']) ? 'MSG' : $job['command'],
                 ]) . "\n");
             }
             if ($isQuery && $job['command'] !== 'AGN?') {

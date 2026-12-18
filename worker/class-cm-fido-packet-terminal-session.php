@@ -2944,6 +2944,7 @@ final class CM_FIDO_Packet_Terminal_Session
             case '?':
                 $this->printMonitorLine('CALLSIGN SNR? | INFO? | GRID? | STATUS? | HEARING?', $port);
                 $this->printMonitorLine('CALLSIGN QUERY CALL OTHERCALL? | HEARD CALLSIGN | EXIT', $port);
+                $this->printMonitorLine('CALLSIGN MSG MESSAGE | CALLSIGN MSG TO:RECIPIENT MESSAGE', $port);
                 $this->printMonitorLine('WHOHEARD | ROUTE CALLSIGN - Read-only observations.', $port);
                 $this->printMonitorLine('For your RF pickup preference, EXIT and use JS8 PICKUP at the Node.', $port);
                 break;
@@ -2958,10 +2959,11 @@ final class CM_FIDO_Packet_Terminal_Session
                         $this->printMonitorLine($entry, $port);
                     }
                 } elseif (preg_match('/\A(\S+) +(.+)\z/D', $line, $query)) {
-                    $error = CM_FIDO_JS8_Queries::request($this->userId, $this->packetId, $port, $query[1], $query[2]);
-                    $this->printMonitorLine($error ?? 'JS8 query queued: ' . strtoupper($line), $port);
+                    $storageMessage = preg_match('/\AMSG(?: |\z)/iD', $query[2]) === 1;
+                    $error = CM_FIDO_JS8_Queries::request($this->userId, $this->packetId, $port, $query[1], $query[2], $storageMessage);
+                    $this->printMonitorLine($error ?? ($storageMessage ? 'JS8 message queued for ' . strtoupper($query[1]) . '.' : 'JS8 query queued: ' . strtoupper($line)), $port);
                 } else {
-                    $this->printMonitorLine('Enter a callsign and query, or HELP.', $port);
+                    $this->printMonitorLine('Enter a callsign and query or message, or HELP.', $port);
                 }
         }
         $this->prompt();

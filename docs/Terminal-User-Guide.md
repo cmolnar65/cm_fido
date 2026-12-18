@@ -470,3 +470,7 @@ frequency. A candidate is evidence for further testing and never sends a message
 On the Received Map, **Show orange PSK Reporter pins** overlays recent reports with a valid receiver grid. Blue pins show stations heard on local RF. The purple pin marks the local station.
 
 A receive-only JS8Net port appears as JS8 in `PORTS`. Use `MON <port>` to see live frame activity. JS8 mailbox and console commands use the JS8Call backend.
+
+### Sending storage messages from the JS8 Console
+
+In the JS8 Console, enter `CALLSIGN MSG MESSAGE` to send a storage message to that station, or `CALLSIGN MSG TO:RECIPIENT MESSAGE` to store it there for another recipient. Use a verified account whose approved callsign matches the RF station and a transmit-enabled JS8Call port. The console reports queueing. The remote station controls storage and acknowledgments.

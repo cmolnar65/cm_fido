@@ -55,6 +55,26 @@ final class CM_FIDO_JS8_Queries
         return null;
     }
 
+    private static function messageCommand(string $input): ?string
+    {
+        $input = trim($input);
+        if (preg_match('/[\x00-\x1f\x7f]/', $input)) {
+            return null;
+        }
+        if (preg_match('/\AMSG +TO:/i', $input)) {
+            if (!preg_match('/\AMSG +TO: *(\S+) +(.+)\z/iD', $input, $match)) {
+                return null;
+            }
+            $recipient = strtoupper($match[1]);
+            $body = ltrim($match[2]);
+            return preg_match(self::CALL, $recipient) && $body !== '' ? 'MSG TO:' . $recipient . ' ' . $body : null;
+        }
+        if (preg_match('/\AMSG +(.+)\z/iD', $input, $match)) {
+            return 'MSG ' . ltrim($match[1]);
+        }
+        return null;
+    }
+
     public static function ports(): array
     {
         $general = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
@@ -66,19 +86,21 @@ final class CM_FIDO_JS8_Queries
             isset(CM_FIDO_RF_Beacon::choices($card, $status[$number] ?? [])['heartbeat']), ARRAY_FILTER_USE_BOTH);
     }
 
-    public static function request(int $user, int $packet, int $port, string $destination, string $query): ?string
+    public static function request(int $user, int $packet, int $port, string $destination, string $query, bool $storageMessage = false): ?string
     {
         $operator = self::operator($user, $packet);
         if ($operator === '') {
-            return __('An approved callsign and a verified account are required to transmit JS8 queries.', 'anything-goes-bbs');
+            return __('An approved callsign and a verified account are required to transmit through JS8.', 'anything-goes-bbs');
         }
         if ($operator !== self::station()) {
-            return __('JS8 queries require your approved callsign to match the station callsign on air.', 'anything-goes-bbs');
+            return __('JS8 transmissions require your approved callsign to match the station callsign on air.', 'anything-goes-bbs');
         }
         $destination = strtoupper(trim($destination));
-        $command = self::command($query);
+        $command = $storageMessage ? self::messageCommand($query) : self::command($query);
         if (!preg_match(self::CALL, $destination) || $destination === $operator || $command === null) {
-            return __('Choose a remote callsign and a supported JS8 station query.', 'anything-goes-bbs');
+            return $storageMessage
+                ? __('Use a remote station callsign followed by MSG and a message, or MSG TO: followed by a recipient callsign and a message.', 'anything-goes-bbs')
+                : __('Choose a remote callsign and a supported JS8 station query.', 'anything-goes-bbs');
         }
         $ports = self::ports();
         if ($port === 0 && count($ports) === 1) {
@@ -97,6 +119,7 @@ final class CM_FIDO_JS8_Queries
             'operator' => $operator,
             'destination' => $destination,
             'command' => $command,
+            'storage_message' => $storageMessage,
         ]);
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Discard expired commands across processes.
@@ -108,7 +131,7 @@ final class CM_FIDO_JS8_Queries
         if ($saved === 1) {
             return null;
         }
-        return $saved === false ? __('Could not queue the JS8 query.', 'anything-goes-bbs') : __('A JS8 query is already queued. Try again shortly.', 'anything-goes-bbs');
+        return $saved === false ? __('Could not queue the JS8 transmission.', 'anything-goes-bbs') : __('A JS8 transmission is already queued. Try again shortly.', 'anything-goes-bbs');
     }
 
     public static function take(int $now, callable $canAccept): ?array
@@ -136,7 +159,7 @@ final class CM_FIDO_JS8_Queries
         $command = $job['command'] ?? '';
         return ($job['expires'] ?? 0) >= $now && $operator !== '' && $operator === $station
             && preg_match(self::CALL, $destination) && $destination !== $operator
-            && $command !== '' && self::command($command) === $command
+            && $command !== '' && (!empty($job['storage_message']) ? self::messageCommand($command) : self::command($command)) === $command
             && self::operator((int) $job['user'], (int) $job['packet']) === $operator;
     }
 
