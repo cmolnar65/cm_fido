@@ -3,6 +3,33 @@
     const results = document.getElementById('cm-fido-js8-results');
     if (!container || !results) return;
 
+    const localTime = document.getElementById('cm-fido-js8-local-time');
+    const formatter = new Intl.DateTimeFormat(document.documentElement.lang || undefined, {
+        year: 'numeric', month: 'short', day: 'numeric',
+        hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
+    });
+
+    function formatTime(text) {
+        if (!localTime?.checked) return text;
+        return text.replace(/\b(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) UTC\b/g, (original, day, clock) => {
+            const date = new Date(day + 'T' + clock + 'Z');
+            return Number.isNaN(date.getTime()) ? original : formatter.format(date);
+        });
+    }
+
+    function updateTimes(root) {
+        root.querySelectorAll('.cm-fido-js8-time').forEach(element => {
+            element.dataset.utcText ??= element.textContent;
+            element.textContent = formatTime(element.dataset.utcText);
+        });
+    }
+
+    localTime?.addEventListener('change', () => {
+        updateTimes(results);
+        updateTimes(container);
+    });
+    updateTimes(results);
+
     function updateLookupField(select) {
         const field = select.form.querySelector('.cm-fido-js8-heard-call');
         if (!field) return;
@@ -26,6 +53,10 @@
     if (!window.L) return;
 
     const map = L.map(container);
+    map.on('popupopen', event => {
+        const element = event.popup.getElement();
+        if (element) updateTimes(element);
+    });
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
@@ -78,7 +109,11 @@
             const list = document.createElement('ol');
             for (const [time, text] of reports) {
                 const item = document.createElement('li');
-                item.textContent = time + ' — ' + text;
+                const timestamp = document.createElement('time');
+                timestamp.className = 'cm-fido-js8-time';
+                timestamp.dataset.utcText = time;
+                timestamp.textContent = formatTime(time);
+                item.append(timestamp, ' — ' + text);
                 list.append(item);
             }
             activityScroll.append(list);
@@ -130,7 +165,9 @@
             for (const text of [row.dataset.lastHeard, row.dataset.frequency, row.dataset.snr, row.dataset.remoteSnr,
                 row.dataset.hearing, row.dataset.hearingTime].filter(Boolean)) {
                 const detail = document.createElement('div');
-                detail.textContent = text;
+                detail.className = 'cm-fido-js8-time';
+                detail.dataset.utcText = text;
+                detail.textContent = formatTime(text);
                 popup.append(detail);
             }
             const call = row.cells[0].textContent;
@@ -179,7 +216,9 @@
             const title = document.createElement('strong');
             title.textContent = pin.title;
             const detail = document.createElement('div');
-            detail.textContent = pin.detail;
+            detail.className = 'cm-fido-js8-time';
+            detail.dataset.utcText = pin.detail;
+            detail.textContent = formatTime(pin.detail);
             popup.append(title, detail);
             L.circleMarker(pin.position, { radius: 13, weight: 2, color: '#a9470a', fillColor: '#f7902b', fillOpacity: 0.55 })
                 .bindPopup(popup).addTo(pskLayer);
@@ -218,6 +257,7 @@
                     closeActivity();
                     savedResults = next.innerHTML;
                     results.replaceChildren(...next.childNodes);
+                    updateTimes(results);
                     const who = results.querySelector('.cm-fido-js8-who-heard');
                     if (who && whoOpen) who.open = true;
                     updateQueryForms();

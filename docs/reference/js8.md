@@ -74,3 +74,5 @@ channel evidence cannot form a candidate and a missing return leg is labeled.
 Check the RF monitor and outbound queues to verify the lookup sends nothing.
 
 **17. PSK Reporter map pins.** With the cache enabled and a recent report with a valid receiver grid, turn on **Show orange PSK Reporter pins**. Verify that the orange pin uses the receiver grid, with the callsign, report time, and frequency in its popup. Turn it off and verify the blue RF pins and purple local pin remain. With the option on, confirm that the map refresh preserves the checkbox and updates the overlay, and that reports without grids remain in Who Heard Us without creating a marker. A station with both sources may show both markers. Toggling never fetches PSK Reporter directly.
+
+**18. JS8 map time zone.** Verify UTC is shown by default. Turn on **Show local times** and compare the station table, RF and PSK popups, activity times, Who Heard Us, and route observations with your browser time zone. Confirm the toggle survives the map refresh and that turning it off restores UTC. Terminal and stored times stay in UTC.

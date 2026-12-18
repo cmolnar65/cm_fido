@@ -268,6 +268,8 @@ final class CM_FIDO_JS8_Received
         echo '<p><label><input id="cm-fido-js8-psk-pins" type="checkbox" aria-controls="cm-fido-js8-map"> '
             . esc_html__('Show orange PSK Reporter pins', 'anything-goes-bbs') . '</label> · '
             . esc_html__('Blue: locally heard RF stations. Purple: local station.', 'anything-goes-bbs') . '</p>';
+        echo '<p><label><input id="cm-fido-js8-local-time" type="checkbox"> '
+            . esc_html__('Show local times (browser time zone)', 'anything-goes-bbs') . '</label></p>';
         CM_FIDO_JS8_Reachability::renderForm($routeTarget);
         echo '<div id="cm-fido-js8-results">';
         $pskPins = CM_FIDO_JS8_PSK_Reporter::mapMarkers(CM_FIDO_JS8_PSK_Reporter::cache(), $now);
@@ -289,7 +291,7 @@ final class CM_FIDO_JS8_Received
         }
         echo '<table id="cm-fido-js8-stations"><thead><tr>';
         foreach ([__('Callsign', 'anything-goes-bbs'), __('Grid', 'anything-goes-bbs'), __('Addressed to', 'anything-goes-bbs'),
-            __('Port', 'anything-goes-bbs'), __('Local SNR (dB)', 'anything-goes-bbs'), __('Received (UTC)', 'anything-goes-bbs')] as $label) {
+            __('Port', 'anything-goes-bbs'), __('Local SNR (dB)', 'anything-goes-bbs'), __('Received', 'anything-goes-bbs')] as $label) {
             echo '<th scope="col">' . esc_html($label) . '</th>';
         }
         if ($queryPorts !== []) {
@@ -334,10 +336,10 @@ final class CM_FIDO_JS8_Received
                 . '" data-activity="' . esc_attr((string) wp_json_encode($history)) . '">';
             echo '<td><button type="button" class="cm-fido-js8-activity-toggle" aria-expanded="false">'
                 . esc_html($spot['call']) . '</button></td>';
-            foreach ([$spot['grid'], $spot['to'] ?: '—', $spot['port'], $spot['snr'] ?? '—',
-                $heard] as $value) {
+            foreach ([$spot['grid'], $spot['to'] ?: '—', $spot['port'], $spot['snr'] ?? '—'] as $value) {
                 echo '<td>' . esc_html((string) $value) . '</td>';
             }
+            echo '<td class="cm-fido-js8-time">' . esc_html($heard . ' UTC') . '</td>';
             if ($queryPorts !== []) {
                 self::renderQueryForm($spot['call'], $spot['port'], $operator, $queryPorts);
             }

@@ -159,13 +159,13 @@ final class CM_FIDO_JS8_Reachability
     {
         echo '<details class="cm-fido-js8-who-heard"><summary>' . esc_html__('Who heard us?', 'anything-goes-bbs') . '</summary><ul>';
         foreach (self::whoLines($now) as $line) {
-            echo '<li>' . esc_html($line) . '</li>';
+            echo '<li class="cm-fido-js8-time">' . esc_html($line) . '</li>';
         }
         echo '</ul></details>';
         if ($target !== '') {
             echo '<h2>' . esc_html__('Route observations', 'anything-goes-bbs') . '</h2><ul>';
             foreach (self::routeLines($target, $now) as $line) {
-                echo '<li>' . esc_html($line) . '</li>';
+                echo '<li class="cm-fido-js8-time">' . esc_html($line) . '</li>';
             }
             echo '</ul>';
         }
