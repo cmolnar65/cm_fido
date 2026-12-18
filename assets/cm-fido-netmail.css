@@ -71,10 +71,6 @@
     text-align: left;
 }
 
-.cm-fido-bbs-caller-settings {
-    grid-column: 2;
-}
-
 .cm-fido-bbs-card {
     display: grid;
     align-content: start;
@@ -215,10 +211,6 @@
 @media (max-width: 38rem) {
     .cm-fido-bbs-links {
         grid-template-columns: 1fr;
-    }
-
-    .cm-fido-bbs-caller-settings {
-        grid-column: auto;
     }
 
     .cm-fido-bbs-card {
