@@ -186,7 +186,7 @@ final class CM_FIDO_Browser_Help
                 'links' => ['packet/js8map/' => __('Open the JS8 Received Map', 'anything-goes-bbs'),
                     'packet/personal/' => __('Open Personal Mail', 'anything-goes-bbs')],
                 'commands' => ['JS8 HELP' => __('Show available JS8 commands.', 'anything-goes-bbs'),
-                    'MON 7' => __('Watch activity on port 7. Use MON OFF to stop.', 'anything-goes-bbs'),
+                    'MON 7' => __('Watch activity on the selected port. JS8Net ports show live frame activity. Use MON OFF to stop.', 'anything-goes-bbs'),
                     'JS8 7 XX9XXX HEARING?' => __('Ask which stations the destination hears. Other queries include SNR?, INFO?, GRID?, STATUS?, and QUERY CALL followed by a callsign and question mark.', 'anything-goes-bbs'),
                     'JS8 CONSOLE 7' => __('Open the full-screen JS8 console. There, type XX9XXX HEARING? directly or type EXIT to return.', 'anything-goes-bbs'),
                     'JS8 HEARD XX9XXX' => __('Read the saved HEARING report without transmitting. Inside the console, use HEARD XX9XXX.', 'anything-goes-bbs'),

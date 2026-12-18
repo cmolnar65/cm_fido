@@ -60,3 +60,5 @@ After verification, remove the **inactive** Fido Packet plugin files. The old pa
 ## Roll back before removing the old copy
 
 Stop the cutover workers and timers. Deactivate Anything Goes BBS and reactivate Fido Packet. If the path helper ran, restore just the saved configuration files from its backup directory with `sudo cp -a /var/backups/anything-goes-bbs-paths.<id>/etc/. /etc/`, substituting the actual backup path. Restore any manually changed launchers separately. Reload systemd, verify effective paths, then start the previously running services. The shared database can ordinarily remain in place for this rename. Restore a database backup only if needed, because restoring it replaces newer activity.
+
+For an optional JS8Net receive port, add a Radio Ports card with the JS8Net (WebSocket) driver and the RF host's configured listener port. The JS8 worker loads the new card at startup. JS8Net owns CAT and PTT on the RF host.
