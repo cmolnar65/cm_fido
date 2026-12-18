@@ -62,6 +62,8 @@ Verify on the production feed that the JS8-filtered lookup returns suitable spot
 **15. Who Heard Us.** Supply one local HEARING report listing KO4YAW and one
 JS8 spot for KO4YAW from the external cache. Verify the map, `JS8 WHOHEARD`, and
 console `WHOHEARD` show the reporting stations, sources, times, and frequencies.
+Confirm that 14078812 Hz displays as 14.078812 MHz in both Who Heard Us and
+route observations.
 Disable the cache and confirm local observations remain. Expired evidence
 should disappear. No lookup should transmit.
 

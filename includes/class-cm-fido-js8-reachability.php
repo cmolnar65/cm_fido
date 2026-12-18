@@ -70,7 +70,7 @@ final class CM_FIDO_JS8_Reachability
     private static function evidence(array $report): string
     {
         return gmdate('Y-m-d H:i:s', $report['time']) . ' UTC'
-            . ($report['frequency'] === null ? '' : sprintf(' / %.6f MHz', $report['frequency']));
+            . ($report['frequency'] === null ? '' : sprintf(' / %.6f MHz', $report['frequency'] / 1000000));
     }
 
     private static function cacheStatus(array $cache): string
