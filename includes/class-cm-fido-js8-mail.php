@@ -139,7 +139,7 @@ final class CM_FIDO_JS8_Mail
         global $wpdb;
         return (int) $wpdb->get_var($wpdb->prepare(
             "SELECT id FROM %i WHERE js8_port=%d AND at_route=%s AND js8_ack=1 AND received_at >= %s ORDER BY id LIMIT 1",
-            CM_FIDO_Packet_Bulletins::deferred_table(), $port, gmdate('Y-m-d H:i:s', $now - self::ACK_TTL)
+            CM_FIDO_Packet_Bulletins::deferred_table(), $port, $station, gmdate('Y-m-d H:i:s', $now - self::ACK_TTL)
         ));
     }
 
