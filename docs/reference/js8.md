@@ -64,7 +64,7 @@ JS8 spot for KO4YAW from the external cache. Verify the map, `JS8 WHOHEARD`, and
 console `WHOHEARD` show the reporting stations, sources, times, and frequencies.
 Confirm that 14078812 Hz displays as 14.078812 MHz in both Who Heard Us and
 route observations.
-Disable the cache and confirm local observations remain. Expired evidence
+Keep the terminal session open across a cache refresh and disable or re-enable the option in WordPress. Confirm subsequent lookups see the new cache or setting without a worker restart. With the cache disabled, local observations remain. Expired evidence
 should disappear. No lookup should transmit.
 
 **16. Read-only route lookup.** In the map, the Node prompt (`JS8 ROUTE XX9XXX`),

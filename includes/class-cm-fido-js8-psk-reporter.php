@@ -52,12 +52,22 @@ final class CM_FIDO_JS8_PSK_Reporter
 
     public static function cache(): array
     {
-        $settings = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
+        global $wpdb;
+        // Persistent terminal workers can retain stale WordPress option caches across commands.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read shared settings and reports together across processes.
+        $rows = $wpdb->get_results($wpdb->prepare(
+            'SELECT option_name,option_value FROM %i WHERE option_name IN (%s,%s,%s)',
+            $wpdb->options, CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Packet_Mail_Settings::OPTION_NAME, self::OPTION
+        ), ARRAY_A);
+        $options = array_column((array) $rows, 'option_value', 'option_name');
+        $settings = (array) maybe_unserialize($options[CM_FIDO_Settings::OPTION_NAME] ?? '');
         if (!self::enabled($settings)) {
             return ['enabled' => false];
         }
-        $row = (array) get_option(self::OPTION, []);
-        return ($row['station'] ?? '') === self::station() ? ['enabled' => true] + $row : ['enabled' => true];
+        $packet = (array) maybe_unserialize($options[CM_FIDO_Packet_Mail_Settings::OPTION_NAME] ?? '');
+        $row = (array) maybe_unserialize($options[self::OPTION] ?? '');
+        return ($row['station'] ?? '') === CM_FIDO_JS8_Queries::stationCall($packet)
+            ? ['enabled' => true] + $row : ['enabled' => true];
     }
 
     public static function due(array $row, int $now, int $minutes): bool
