@@ -77,7 +77,7 @@ Check the RF monitor and outbound queues to verify the lookup sends nothing.
 
 **17. PSK Reporter map pins.** With the cache enabled and a recent report with a valid receiver grid, turn on **Show orange PSK Reporter pins**. Verify that the orange pin uses the receiver grid, with the callsign, report time, and frequency in its popup. Turn it off and verify the blue RF pins and purple local pin remain. With the option on, confirm that automatic refresh and a full page reload preserve the checkbox and updates the overlay, and that reports without grids remain in Who Heard Us without creating a marker. A station with both sources may show both markers. Toggling never fetches PSK Reporter directly.
 
-**18. JS8 map time zone.** Verify UTC is shown by default in a browser with no saved preference. Turn on **Show local times** and compare the station table, RF and PSK popups, activity times, Who Heard Us, and route observations with your browser time zone. Confirm the toggle survives automatic refresh and a full page reload. Turn it off and reload again to verify UTC is restored. Terminal and stored times stay in UTC.
+**18. JS8 map time zone.** Verify UTC is shown by default in a browser with no saved preference. Turn on **Show local times** and compare the station cards, RF and PSK popups, activity times, Who Heard Us, and route observations with your browser time zone. Confirm the toggle survives automatic refresh and a full page reload. Turn it off and reload again to verify UTC is restored. Terminal and stored times stay in UTC.
 
 ### JS8Net receive monitoring
 
@@ -88,3 +88,5 @@ Select **JS8Net (WebSocket)** on the Radio Ports card. Enter the hostname or IP 
 In the JS8 Console, enter `CALLSIGN MSG MESSAGE` to send a storage message to that station, or `CALLSIGN MSG TO:RECIPIENT MESSAGE` to store it there for another recipient. Use a verified account whose approved callsign matches the RF station and a transmit-enabled JS8Call port. The console reports queueing. The remote station controls storage and acknowledgments.
 
 Use `CALLSIGN QUERY MSGS` to list messages held by a remote station and `CALLSIGN QUERY MSG ID` to retrieve one. Enter `CALLSIGN MESSAGE` for directed text or `RELAYCALL>MESSAGE` for stock JS8Call relay syntax. The console also accepts `CALLSIGN SNR REPORT`, `CALLSIGN INFO TEXT`, `CALLSIGN GRID LOCATOR`, and the directed commands `AGN?`, `QSL?`, `QSL`, `YES`, `NO`, `HW CPY?`, `RR`, `FB`, `73`, `SK`, and `DIT DIT`. Each command goes through the existing caller identity and transmit checks. The remote station determines how it replies or relays.
+
+**Received Map station cards.** Open a station and verify that Send Query appears first when authorized, with scrollable Recent Activity below. Open another station and verify that the previous card closes. From a blue RF pin, use View station or Send Query to open the matching card. Check that automatic refresh restores the open card and activity scroll position.

@@ -1,0 +1,154 @@
+.cm-fido-js8-stations {
+    display: grid;
+    gap: .55rem;
+    margin-block: 1rem;
+}
+
+.cm-fido-js8-station {
+    --js8-line: color-mix(in srgb, currentColor 20%, transparent);
+    --js8-tint: color-mix(in srgb, currentColor 5%, transparent);
+    min-inline-size: 0;
+    border: 1px solid var(--js8-line);
+    border-radius: .65rem;
+    font-size: .9rem;
+    line-height: 1.4;
+}
+
+.cm-fido-js8-station-summary {
+    display: grid;
+    grid-template-columns: minmax(7.5rem, 1.25fr) repeat(4, minmax(0, 1fr)) minmax(13rem, 1.8fr);
+    align-items: center;
+    gap: .5rem 1rem;
+    padding: .7rem 1rem;
+    cursor: pointer;
+    list-style: none;
+}
+
+.cm-fido-js8-station-summary::-webkit-details-marker {
+    display: none;
+}
+
+.cm-fido-js8-station-summary:hover,
+.cm-fido-js8-station[open] > .cm-fido-js8-station-summary {
+    background: var(--js8-tint);
+}
+
+.cm-fido-js8-station-summary:focus-visible,
+.cm-fido-js8-activity:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+    border-radius: .5rem;
+}
+
+.cm-fido-js8-station-call {
+    font-size: 1.05rem;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.cm-fido-js8-station-call::before {
+    content: "";
+    display: inline-block;
+    inline-size: .4em;
+    block-size: .4em;
+    margin-inline-end: .7em;
+    border: solid currentColor;
+    border-width: 0 .12em .12em 0;
+    transform: translateY(-.12em) rotate(-45deg);
+}
+
+.cm-fido-js8-station[open] > summary .cm-fido-js8-station-call::before {
+    transform: translateY(-.2em) rotate(45deg);
+}
+
+.cm-fido-js8-station-fact {
+    display: grid;
+    gap: .1rem;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+}
+
+.cm-fido-js8-station-fact > span {
+    font-size: .75rem;
+    font-weight: 500;
+}
+
+.cm-fido-js8-station-body {
+    border-block-start: 1px solid var(--js8-line);
+    padding: .75rem 1rem 1rem;
+}
+
+.cm-fido-js8-station-body h2 {
+    font-size: .95rem;
+    line-height: 1.35;
+    margin: .8rem 0 .45rem;
+}
+
+.cm-fido-js8-station-body .cm-fido-js8-query summary {
+    cursor: pointer;
+    font-weight: 650;
+}
+
+.cm-fido-js8-activity {
+    max-block-size: 16rem;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--js8-line);
+    border-radius: .4rem;
+}
+
+.cm-fido-js8-activity p {
+    margin: .6rem .75rem;
+}
+
+.cm-fido-js8-activity ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.cm-fido-js8-activity li {
+    display: grid;
+    grid-template-columns: minmax(11rem, max-content) minmax(0, 1fr);
+    gap: .2rem 1rem;
+    padding: .45rem .75rem;
+    overflow-wrap: anywhere;
+}
+
+.cm-fido-js8-activity li + li {
+    border-block-start: 1px solid var(--js8-line);
+}
+
+.cm-fido-js8-activity time {
+    font-size: .8rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.cm-fido-js8-popup-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .4rem;
+    margin-block-start: .5rem;
+}
+
+@media (max-width: 52rem) {
+    .cm-fido-js8-station-summary {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .cm-fido-js8-station-call,
+    .cm-fido-js8-station-fact:last-child {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 32rem) {
+    .cm-fido-js8-station-summary {
+        gap: .5rem;
+    }
+
+    .cm-fido-js8-activity li {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

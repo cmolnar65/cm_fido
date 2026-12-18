@@ -95,93 +95,24 @@
             .addTo(map);
         markers.push(station);
     }
-    let activeCall = '';
-    let activityRow = null;
-    let activityToggle = null;
-    let activityScroll = null;
     let savedResults = results.innerHTML;
 
-    function closeActivity() {
-        activityRow?.remove();
-        activityToggle?.setAttribute('aria-expanded', 'false');
-        const query = activityToggle?.closest('tr')?.querySelector('.cm-fido-js8-query[open]');
-        if (query) query.open = false;
-        activeCall = '';
-        activityRow = activityToggle = activityScroll = null;
-    }
-
-    function openActivity(row) {
-        closeActivity();
-        activityToggle = row.querySelector('.cm-fido-js8-activity-toggle');
-        activeCall = activityToggle.textContent;
-        activityToggle.setAttribute('aria-expanded', 'true');
-
-        activityRow = document.createElement('tr');
-        const cell = document.createElement('td');
-        cell.colSpan = row.cells.length;
-        activityScroll = document.createElement('div');
-        activityScroll.tabIndex = 0;
-        activityScroll.setAttribute('aria-label', activeCall);
-        activityScroll.style.maxHeight = '16rem';
-        activityScroll.style.overflow = 'auto';
-        activityScroll.style.overscrollBehavior = 'contain';
-        const reports = JSON.parse(row.dataset.activity || '[]');
-        if (reports.length) {
-            const list = document.createElement('ol');
-            for (const [time, text] of reports) {
-                const item = document.createElement('li');
-                const timestamp = document.createElement('time');
-                timestamp.className = 'cm-fido-js8-time';
-                timestamp.dataset.utcText = time;
-                timestamp.textContent = formatTime(time);
-                item.append(timestamp, ' — ' + text);
-                list.append(item);
-            }
-            activityScroll.append(list);
-        } else {
-            activityScroll.textContent = container.dataset.activityEmpty;
-        }
-        cell.append(activityScroll);
-        activityRow.append(cell);
-        row.after(activityRow);
-    }
-
-    document.addEventListener('click', event => {
-        const row = event.target.closest('#cm-fido-js8-stations tr[data-lat]');
-        if (row && results.contains(row)) {
-            const query = event.target.closest('.cm-fido-js8-query');
-            const sameStation = row.querySelector('.cm-fido-js8-activity-toggle').textContent === activeCall;
-            if (query) {
-                // Keep form interactions within the selected station.
-                if (event.target.closest('summary') && !query.open && !sameStation) {
-                    openActivity(row);
-                }
-                return;
-            }
-            if (sameStation) {
-                closeActivity();
-            } else {
-                openActivity(row);
-            }
-        } else if (activityRow && !activityRow.contains(event.target)) {
-            closeActivity();
-        }
-    });
     results.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && activityRow) {
-            const toggle = activityToggle;
-            closeActivity();
-            toggle.focus();
+        if (event.key !== 'Escape') return;
+        const card = event.target.closest('.cm-fido-js8-station[open]');
+        if (card) {
+            card.open = false;
+            card.querySelector('.cm-fido-js8-station-summary').focus();
         }
     });
 
     function updateStations() {
         const heard = new Set();
-        for (const row of results.querySelectorAll('tbody tr[data-lat]')) {
+        for (const row of results.querySelectorAll('.cm-fido-js8-station')) {
             const position = [Number(row.dataset.lat), Number(row.dataset.lon)];
             const popup = document.createElement('div');
             const title = document.createElement('strong');
-            title.textContent = row.cells[0].textContent + ' — ' + row.cells[1].textContent;
+            title.textContent = row.dataset.call + ' — ' + row.dataset.grid;
             popup.append(title);
             for (const text of [row.dataset.lastHeard, row.dataset.frequency, row.dataset.snr, row.dataset.remoteSnr,
                 row.dataset.hearing, row.dataset.hearingTime].filter(Boolean)) {
@@ -191,24 +122,30 @@
                 detail.textContent = formatTime(text);
                 popup.append(detail);
             }
-            const call = row.cells[0].textContent;
+            const call = row.dataset.call;
             heard.add(call);
+            const actions = document.createElement('div');
+            actions.className = 'cm-fido-js8-popup-actions';
             const query = row.querySelector('.cm-fido-js8-query');
-            if (query) {
+            function addAction(label, target, openQuery) {
                 const button = document.createElement('button');
-                const summary = query.querySelector('summary');
                 button.type = 'button';
-                button.textContent = summary.textContent;
-                button.addEventListener('click', event => {
-                    event.stopPropagation();
+                button.textContent = label;
+                button.addEventListener('click', () => {
                     map.closePopup();
-                    if (activeCall !== call) openActivity(row);
-                    query.open = true;
-                    summary.focus();
-                    summary.scrollIntoView({ block: 'nearest' });
+                    row.open = true;
+                    if (openQuery) query.open = true;
+                    target.focus({ preventScroll: true });
+                    target.scrollIntoView({ block: 'nearest' });
                 });
-                popup.append(button);
+                actions.append(button);
             }
+            addAction(container.dataset.viewStation, row.querySelector('.cm-fido-js8-station-summary'), false);
+            if (query) {
+                const summary = query.querySelector('summary');
+                addAction(summary.textContent, summary, true);
+            }
+            popup.append(actions);
 
             const marker = received.get(call);
             if (marker) {
@@ -270,12 +207,12 @@
             if (response.ok && !response.redirected) {
                 const page = new DOMParser().parseFromString(await response.text(), 'text/html');
                 const next = page.getElementById(results.id);
-                if (next && next.innerHTML !== savedResults && !results.querySelector('.cm-fido-js8-query[open]')) {
+                if (next && next.innerHTML !== savedResults && !results.querySelector('.cm-fido-js8-station[open] .cm-fido-js8-query[open]')) {
                     const whoOpen = results.querySelector('.cm-fido-js8-who-heard')?.open;
-                    const previousCall = activeCall;
-                    const previousScroll = activityScroll?.scrollTop || 0;
-                    const focused = activityScroll === document.activeElement;
-                    closeActivity();
+                    const previous = results.querySelector('.cm-fido-js8-station[open]');
+                    const previousScroll = previous?.querySelector('.cm-fido-js8-activity');
+                    const scrollTop = previousScroll?.scrollTop ?? 0;
+                    const focused = previous?.contains(document.activeElement) ? document.activeElement : null;
                     savedResults = next.innerHTML;
                     results.replaceChildren(...next.childNodes);
                     updateTimes(results);
@@ -284,12 +221,16 @@
                     updateQueryForms();
                     updateStations();
                     updatePskPins();
-                    const row = Array.from(results.querySelectorAll('tbody tr[data-lat]'))
-                        .find(candidate => candidate.cells[0].textContent === previousCall);
-                    if (row) {
-                        openActivity(row);
-                        if (focused) activityScroll.focus({ preventScroll: true });
-                        activityScroll.scrollTop = previousScroll;
+                    const card = Array.from(results.querySelectorAll('.cm-fido-js8-station'))
+                        .find(candidate => candidate.dataset.call === previous?.dataset.call);
+                    if (card) {
+                        card.open = true;
+                        const activity = card.querySelector('.cm-fido-js8-activity');
+                        activity.scrollTop = scrollTop;
+                        if (focused) {
+                            (focused === previousScroll ? activity : card.querySelector('.cm-fido-js8-station-summary'))
+                                .focus({ preventScroll: true });
+                        }
                     }
                 }
             }
