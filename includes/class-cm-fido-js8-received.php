@@ -265,8 +265,13 @@ final class CM_FIDO_JS8_Received
             ? sanitize_text_field(wp_unslash($_GET['js8_route'])) : '';
         $routeTarget = strtoupper(substr(trim($routeTarget), 0, 26));
         echo '></div>';
+        echo '<p><label><input id="cm-fido-js8-psk-pins" type="checkbox" aria-controls="cm-fido-js8-map"> '
+            . esc_html__('Show orange PSK Reporter pins', 'anything-goes-bbs') . '</label> · '
+            . esc_html__('Blue: locally heard RF stations. Purple: local station.', 'anything-goes-bbs') . '</p>';
         CM_FIDO_JS8_Reachability::renderForm($routeTarget);
         echo '<div id="cm-fido-js8-results">';
+        $pskPins = CM_FIDO_JS8_PSK_Reporter::mapMarkers(CM_FIDO_JS8_PSK_Reporter::cache(), $now);
+        echo '<div class="cm-fido-js8-psk-data" hidden data-pins="' . esc_attr((string) wp_json_encode($pskPins)) . '"></div>';
         CM_FIDO_JS8_Reachability::renderReports($routeTarget, $now);
         if ($user > 0 && $queryPorts === []) {
             if ($operator === '') {

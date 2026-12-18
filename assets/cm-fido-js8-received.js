@@ -32,11 +32,13 @@
     }).addTo(map);
 
     const markers = [];
+    const pskToggle = document.getElementById('cm-fido-js8-psk-pins');
+    const pskLayer = L.layerGroup();
     if (container.dataset.localLat !== undefined && container.dataset.localLon !== undefined) {
         const position = [Number(container.dataset.localLat), Number(container.dataset.localLon)];
         const label = document.createElement('span');
         label.textContent = container.dataset.localLabel;
-        const station = L.circleMarker(position, { radius: 8, color: '#763b04', fillColor: '#f4a340', fillOpacity: 1 })
+        const station = L.circleMarker(position, { radius: 8, color: '#4b2675', fillColor: '#a674dc', fillOpacity: 1 })
             .bindPopup(label)
             .addTo(map);
         markers.push(station);
@@ -165,13 +167,41 @@
         }
     }
 
+    function updatePskPins() {
+        pskLayer.clearLayers();
+        if (!pskToggle?.checked) {
+            pskLayer.remove();
+            return;
+        }
+        const pins = JSON.parse(results.querySelector('.cm-fido-js8-psk-data')?.dataset.pins || '[]');
+        for (const pin of pins) {
+            const popup = document.createElement('div');
+            const title = document.createElement('strong');
+            title.textContent = pin.title;
+            const detail = document.createElement('div');
+            detail.textContent = pin.detail;
+            popup.append(title, detail);
+            L.circleMarker(pin.position, { radius: 13, weight: 2, color: '#a9470a', fillColor: '#f7902b', fillOpacity: 0.55 })
+                .bindPopup(popup).addTo(pskLayer);
+        }
+        pskLayer.addTo(map);
+    }
+
+    pskToggle?.addEventListener('change', () => {
+        updatePskPins();
+        if (pskToggle.checked && pskLayer.getLayers().length) {
+            map.fitBounds(L.featureGroup([...markers, ...received.values(), ...pskLayer.getLayers()]).getBounds(), { maxZoom: 9, padding: [24, 24] });
+        }
+    });
+
     const received = new Map();
     updateStations();
-    markers.push(...received.values());
-    if (markers.length === 0) {
+    updatePskPins();
+    const initialLayers = [...markers, ...received.values(), ...pskLayer.getLayers()];
+    if (initialLayers.length === 0) {
         map.setView([0, 0], 2);
     } else {
-        map.fitBounds(L.featureGroup(markers).getBounds(), { padding: [24, 24], maxZoom: 9 });
+        map.fitBounds(L.featureGroup(initialLayers).getBounds(), { padding: [24, 24], maxZoom: 9 });
     }
 
     async function refresh() {
@@ -192,6 +222,7 @@
                     if (who && whoOpen) who.open = true;
                     updateQueryForms();
                     updateStations();
+                    updatePskPins();
                     const row = Array.from(results.querySelectorAll('tbody tr[data-lat]'))
                         .find(candidate => candidate.cells[0].textContent === previousCall);
                     if (row) {

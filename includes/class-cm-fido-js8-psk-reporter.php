@@ -119,6 +119,27 @@ final class CM_FIDO_JS8_PSK_Reporter
         }
     }
 
+    public static function mapMarkers(array $cache, int $now): array
+    {
+        $markers = [];
+        foreach ($cache['spots'] ?? [] as $spot) {
+            $call = $spot['call'];
+            $grid = $spot['grid'] ?? '';
+            $center = CM_FIDO_JS8_Received::center($grid);
+            if ($center === null || $spot['time'] < $now - 3600 || $spot['time'] <= ($markers[$call]['time'] ?? 0)) {
+                continue;
+            }
+            $markers[$call] = [
+                'position' => $center,
+                'time' => $spot['time'],
+                'title' => $call . ' — ' . $grid,
+                'detail' => sprintf(__('PSK Reporter: heard this BBS at %1$s UTC on %2$s MHz.', 'anything-goes-bbs'),
+                    gmdate('Y-m-d H:i:s', $spot['time']), number_format_i18n($spot['frequency'] / 1000000, 6)),
+            ];
+        }
+        return array_values($markers);
+    }
+
     public static function parse(string $xml, string $station, int $now): ?array
     {
         if ($xml === '' || stripos($xml, '<!DOCTYPE') !== false || !function_exists('simplexml_load_string')) {
@@ -132,6 +153,7 @@ final class CM_FIDO_JS8_PSK_Reporter
         foreach ($root->receptionReport as $report) {
             $call = strtoupper((string) $report['receiverCallsign']);
             $mode = strtoupper((string) $report['mode']);
+            $grid = strtoupper(trim((string) $report['receiverLocator']));
             $when = (int) $report['flowStartSeconds'];
             $frequency = (int) $report['frequency'];
             if (strtoupper((string) $report['senderCallsign']) !== $station || $call === $station
@@ -141,7 +163,8 @@ final class CM_FIDO_JS8_PSK_Reporter
             }
             $key = $call . ':' . $frequency;
             if ($when > ($spots[$key]['time'] ?? 0)) {
-                $spots[$key] = ['call' => $call, 'time' => $when, 'frequency' => $frequency];
+                $spots[$key] = ['call' => $call, 'time' => $when, 'frequency' => $frequency,
+                    'grid' => CM_FIDO_JS8_Received::center($grid) === null ? '' : $grid];
             }
         }
         return array_values($spots);

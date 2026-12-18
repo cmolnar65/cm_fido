@@ -70,3 +70,5 @@ and console (`ROUTE XX9XXX`), compare direct evidence with a candidate whose
 two forward legs were observed on the same channel. Ensure stale or mismatched
 channel evidence cannot form a candidate and a missing return leg is labeled.
 Check the RF monitor and outbound queues to verify the lookup sends nothing.
+
+**17. PSK Reporter map pins.** With the cache enabled and a recent report with a valid receiver grid, turn on **Show orange PSK Reporter pins**. Verify that the orange pin uses the receiver grid, with the callsign, report time, and frequency in its popup. Turn it off and verify the blue RF pins and purple local pin remain. With the option on, confirm that the map refresh preserves the checkbox and updates the overlay, and that reports without grids remain in Who Heard Us without creating a marker. A station with both sources may show both markers. Toggling never fetches PSK Reporter directly.

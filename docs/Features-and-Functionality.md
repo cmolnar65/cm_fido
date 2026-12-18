@@ -123,3 +123,5 @@ It covers browser workflows and terminal commands and is available before sign-i
 The JS8 Received Map and terminal show who heard this station and read-only
 direct or one-relay reachability evidence. An opt-in site-wide PSK Reporter
 cache supplements passive HEARING replies and uses a six-minute minimum.
+
+The JS8 map offers a toggleable orange layer for PSK Reporter receivers with valid grids alongside blue local-RF pins and the purple local station.

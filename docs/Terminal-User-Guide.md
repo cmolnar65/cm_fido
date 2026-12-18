@@ -460,3 +460,5 @@ Console, use `WHOHEARD` and `ROUTE XX9XXX`. These commands read recent local
 HEARING reports and the optional shared PSK Reporter cache. The JS8 Received
 Map has equivalent views. Route observations show the direction, time, and
 frequency. A candidate is evidence for further testing and never sends a message.
+
+On the Received Map, **Show orange PSK Reporter pins** overlays recent reports with a valid receiver grid. Blue pins show stations heard on local RF. The purple pin marks the local station.

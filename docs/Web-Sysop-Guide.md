@@ -308,3 +308,5 @@ The map shows the last successful fetch and if the latest attempt failed.
 Retries back off and preserve the last results. The reachability views use
 observations from the past hour, even when the cache refresh interval is longer.
 Direct observations and one-relay candidates do not authorize forwarding.
+
+The JS8 Received Map can overlay orange PSK Reporter receiver pins from the shared cache. Missing or invalid receiver grids leave a report available in the list. Map visits and checkbox changes use cached data.
