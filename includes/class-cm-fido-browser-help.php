@@ -190,6 +190,8 @@ final class CM_FIDO_Browser_Help
                     'JS8 7 XX9XXX HEARING?' => __('Ask which stations the destination hears. Other queries include SNR?, INFO?, GRID?, STATUS?, and QUERY CALL followed by a callsign and question mark.', 'anything-goes-bbs'),
                     'JS8 CONSOLE 7' => __('Open the full-screen JS8 console. There, type XX9XXX HEARING? directly or type EXIT to return.', 'anything-goes-bbs'),
                     'XX9XXX MSG MESSAGE' => __('In the JS8 Console, send a message for storage at the destination. Use XX9XXX MSG TO:XX9XXX MESSAGE to specify a recipient. Replace each placeholder with the intended callsign.', 'anything-goes-bbs'),
+                    'XX9XXX QUERY MSGS / XX9XXX QUERY MSG ID' => __('In the JS8 Console, list messages held by a remote station or request a specific message ID.', 'anything-goes-bbs'),
+                    'XX9XXX MESSAGE / XX9XXX>MESSAGE' => __('Send directed text or ask the selected station to relay it. Console HELP lists station reports, acknowledgments, and contact replies.', 'anything-goes-bbs'),
                     'JS8 HEARD XX9XXX' => __('Read the saved HEARING report without transmitting. Inside the console, use HEARD XX9XXX.', 'anything-goes-bbs'),
                     'JS8 WHOHEARD' => __('List recent reports of stations hearing the BBS. Inside the console, use WHOHEARD.', 'anything-goes-bbs'),
                     'JS8 ROUTE XX9XXX' => __('Show recent direct and possible relay paths. Inside the console, use ROUTE XX9XXX.', 'anything-goes-bbs'),

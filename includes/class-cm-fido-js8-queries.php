@@ -75,6 +75,21 @@ final class CM_FIDO_JS8_Queries
         return null;
     }
 
+    private static function consoleCommand(string $input): ?string
+    {
+        $input = trim($input);
+        if ($input === '' || preg_match('/[\x00-\x1f\x7f]/', $input)) {
+            return null;
+        }
+        if (str_starts_with($input, '>') && trim(substr($input, 1)) === '') {
+            return null;
+        }
+        if (preg_match('/\AMSG(?: |\z)/iD', $input)) {
+            return self::messageCommand($input);
+        }
+        return self::command($input) ?? $input;
+    }
+
     public static function ports(): array
     {
         $general = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
@@ -86,7 +101,7 @@ final class CM_FIDO_JS8_Queries
             isset(CM_FIDO_RF_Beacon::choices($card, $status[$number] ?? [])['heartbeat']), ARRAY_FILTER_USE_BOTH);
     }
 
-    public static function request(int $user, int $packet, int $port, string $destination, string $query, bool $storageMessage = false): ?string
+    public static function request(int $user, int $packet, int $port, string $destination, string $query, bool $fromConsole = false): ?string
     {
         $operator = self::operator($user, $packet);
         if ($operator === '') {
@@ -96,10 +111,10 @@ final class CM_FIDO_JS8_Queries
             return __('JS8 transmissions require your approved callsign to match the station callsign on air.', 'anything-goes-bbs');
         }
         $destination = strtoupper(trim($destination));
-        $command = $storageMessage ? self::messageCommand($query) : self::command($query);
+        $command = $fromConsole ? self::consoleCommand($query) : self::command($query);
         if (!preg_match(self::CALL, $destination) || $destination === $operator || $command === null) {
-            return $storageMessage
-                ? __('Use a remote station callsign followed by MSG and a message, or MSG TO: followed by a recipient callsign and a message.', 'anything-goes-bbs')
+            return $fromConsole
+                ? __('Enter a remote callsign and JS8 text. Use MSG followed by a body, or MSG TO: followed by a recipient callsign and body.', 'anything-goes-bbs')
                 : __('Choose a remote callsign and a supported JS8 station query.', 'anything-goes-bbs');
         }
         $ports = self::ports();
@@ -119,7 +134,7 @@ final class CM_FIDO_JS8_Queries
             'operator' => $operator,
             'destination' => $destination,
             'command' => $command,
-            'storage_message' => $storageMessage,
+            'from_console' => $fromConsole,
         ]);
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Discard expired commands across processes.
@@ -157,9 +172,11 @@ final class CM_FIDO_JS8_Queries
         $operator = $job['operator'] ?? '';
         $destination = $job['destination'] ?? '';
         $command = $job['command'] ?? '';
+        $normalized = !empty($job['from_console']) ? self::consoleCommand($command)
+            : (!empty($job['storage_message']) ? self::messageCommand($command) : self::command($command));
         return ($job['expires'] ?? 0) >= $now && $operator !== '' && $operator === $station
             && preg_match(self::CALL, $destination) && $destination !== $operator
-            && $command !== '' && (!empty($job['storage_message']) ? self::messageCommand($command) : self::command($command)) === $command
+            && $command !== '' && $normalized === $command
             && self::operator((int) $job['user'], (int) $job['packet']) === $operator;
     }
 

@@ -2945,6 +2945,11 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printMonitorLine('CALLSIGN SNR? | INFO? | GRID? | STATUS? | HEARING?', $port);
                 $this->printMonitorLine('CALLSIGN QUERY CALL OTHERCALL? | HEARD CALLSIGN | EXIT', $port);
                 $this->printMonitorLine('CALLSIGN MSG MESSAGE | CALLSIGN MSG TO:RECIPIENT MESSAGE', $port);
+                $this->printMonitorLine('CALLSIGN QUERY MSGS | CALLSIGN QUERY MSG ID', $port);
+                $this->printMonitorLine('CALLSIGN MESSAGE | RELAYCALL>MESSAGE', $port);
+                $this->printMonitorLine('CALLSIGN SNR REPORT | INFO TEXT | GRID LOCATOR', $port);
+                $this->printMonitorLine('CALLSIGN AGN? | QSL? | QSL | YES | NO | HW CPY?', $port);
+                $this->printMonitorLine('CALLSIGN RR | FB | 73 | SK | DIT DIT', $port);
                 $this->printMonitorLine('WHOHEARD | ROUTE CALLSIGN - Read-only observations.', $port);
                 $this->printMonitorLine('For your RF pickup preference, EXIT and use JS8 PICKUP at the Node.', $port);
                 break;
@@ -2958,10 +2963,9 @@ final class CM_FIDO_Packet_Terminal_Session
                     foreach ($this->js8HeardLines($heard[1] ?? '') as $entry) {
                         $this->printMonitorLine($entry, $port);
                     }
-                } elseif (preg_match('/\A(\S+) +(.+)\z/D', $line, $query)) {
-                    $storageMessage = preg_match('/\AMSG(?: |\z)/iD', $query[2]) === 1;
-                    $error = CM_FIDO_JS8_Queries::request($this->userId, $this->packetId, $port, $query[1], $query[2], $storageMessage);
-                    $this->printMonitorLine($error ?? ($storageMessage ? 'JS8 message queued for ' . strtoupper($query[1]) . '.' : 'JS8 query queued: ' . strtoupper($line)), $port);
+                } elseif (preg_match('/\A([^\s>]+)(?: +|(?=>))(.+)\z/D', $line, $directed)) {
+                    $error = CM_FIDO_JS8_Queries::request($this->userId, $this->packetId, $port, $directed[1], $directed[2], true);
+                    $this->printMonitorLine($error ?? 'JS8 transmission queued for ' . strtoupper($directed[1]) . '.', $port);
                 } else {
                     $this->printMonitorLine('Enter a callsign and query or message, or HELP.', $port);
                 }

@@ -485,7 +485,7 @@ final class CM_FIDO_JS8_Port
             $this->reply = null;
         } elseif ($callerQuery) {
             $type = 'TX.SEND_MESSAGE';
-            $value = $job['destination'] . ' ' . $job['command'];
+            $value = $job['destination'] . (str_starts_with($job['command'], '>') ? '' : ' ') . $job['command'];
             $label = $job['operator'] . ': ' . $value;
         } elseif ($isQuery) {
             $type = 'TX.SEND_MESSAGE';
@@ -505,14 +505,14 @@ final class CM_FIDO_JS8_Port
             $label = $call . ': @HB HEARTBEAT ' . strtoupper(substr($grid, 0, 4));
         }
         if ($this->write(self::command($type, $value, ++$this->requestId), $now)) {
-            $kind = $callerQuery && !empty($job['storage_message']) ? 'station-message' : $job['kind'];
+            $kind = $callerQuery && (!empty($job['from_console']) || !empty($job['storage_message'])) ? 'station-message' : $job['kind'];
             $this->record('TX requested (' . $kind . ')' . ($label === '' ? '' : ' ' . $label), $now);
             $this->nextSend = $now + 30;
             if ($callerQuery) {
                 // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Record the authenticated operator in the worker journal.
                 fwrite(STDOUT, 'JS8 caller transmission queued at modem ' . wp_json_encode([
                     'port' => $job['port'], 'operator' => $job['operator'], 'user' => $job['user'], 'packet' => $job['packet'],
-                    'destination' => $job['destination'], 'command' => !empty($job['storage_message']) ? 'MSG' : $job['command'],
+                    'destination' => $job['destination'], 'command' => $kind === 'station-message' ? 'console' : $job['command'],
                 ]) . "\n");
             }
             if ($isQuery && $job['command'] !== 'AGN?') {
