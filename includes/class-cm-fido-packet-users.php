@@ -321,9 +321,10 @@ final class CM_FIDO_Packet_Users
             && $message->recipient_status === 'approved';
     }
 
-    private static function mark_personal_read(int $user_id, int $message_id): void
+    public static function mark_personal_read(int $user_id, int $message_id): bool
     {
-        update_user_meta($user_id, '_cm_fido_personal_read_' . $message_id, 1);
+        $key = '_cm_fido_personal_read_' . $message_id;
+        return (bool) (update_user_meta($user_id, $key, 1) || get_user_meta($user_id, $key, true));
     }
 
     /** Mailbox state belongs to the recipient. Keep the stored packet and its BID. */

@@ -346,3 +346,7 @@ sudo bash scripts/fido-worker-setup.sh --watcher-only
 ```
 
 Use `--web-group GROUP` if the WordPress PHP writer uses a group other than `www-data`. This setup updates and starts the two watcher path units without restarting the radio workers. On Worker Status, select the running workers and choose **Restart Selected Workers**. Refresh the report to confirm the new start times and build match. The host watcher accepts only its fixed list of units, restarts only workers that are running, and uses no sudo privilege for the WordPress process. Check `journalctl -u cm-fido-worker-manual.service` if a restart batch fails.
+
+### Retrieve stored JS8 messages
+
+In the JS8 Console, enter `MAILBOX CALLSIGN` to send `CALLSIGN QUERY MSGS`. When the remote station offers an ID, enter `GET ID` to send `CALLSIGN QUERY MSG ID`. Enter `MAILBOX` by itself to redisplay the current offer. If the station returns a next ID, use `GET` again with that ID. The stock commands `CALLSIGN QUERY MSGS` and `CALLSIGN QUERY MSG ID` also work directly. A directed response matching the request is displayed in the console and saved under the verified operator’s Personal Mail as read. Stock JS8 provides no request ID on the air, so the worker matches the reply by station, local callsign, and the transmit window.

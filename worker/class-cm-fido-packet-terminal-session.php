@@ -2883,7 +2883,7 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         $this->suspendMonitorPane();
-        $this->js8Console = ['port' => $port, 'previous' => [$this->textMonitorPorts, $this->traceCursors, $this->monitorLines]];
+        $this->js8Console = ['port' => $port, 'mailbox_request' => null, 'mailbox_offer' => null, 'previous' => [$this->textMonitorPorts, $this->traceCursors, $this->monitorLines]];
         $this->textMonitorPorts = [$port];
         // Show the most recent events from the current worker snapshot on entry.
         $this->traceCursors = [$port => ['generation' => '', 'sequence' => 0]];
@@ -2953,12 +2953,74 @@ final class CM_FIDO_Packet_Terminal_Session
         return CM_FIDO_RF_Beacon::request($port, 'heartbeat') ?? 'JS8 heartbeat request queued. Watch MON for transmit activity.';
     }
 
+    private function queueJs8ConsoleTransmission(int $port, string $destination, string $command): void
+    {
+        $id = null;
+        $error = CM_FIDO_JS8_Queries::request($this->userId, $this->packetId, $port, $destination, $command, true, $id);
+        $destination = strtoupper($destination);
+        $this->printMonitorLine($error ?? 'JS8 transmission queued for ' . $destination . '.', $port);
+        if ($error !== null) {
+            return;
+        }
+        $command = strtoupper(trim($command));
+        if (in_array($command, ['QUERY MSGS', 'QUERY MSGS?'], true)) {
+            $this->js8Console['mailbox_offer'] = null;
+            $this->js8Console['mailbox_request'] = ['id' => $id, 'station' => $destination, 'message' => ''];
+        } elseif (preg_match('/\AQUERY MSG +([1-9][0-9]{0,18})\z/D', $command, $match)) {
+            $this->js8Console['mailbox_request'] = ['id' => $id, 'station' => $destination, 'message' => $match[1]];
+        }
+    }
+
+    private function showJs8MailboxOffer(int $port): void
+    {
+        $offer = $this->js8Console['mailbox_offer'];
+        if ($offer === null) {
+            $this->printMonitorLine('No offered message ID. Enter MAILBOX CALLSIGN to query a station.', $port);
+            return;
+        }
+        $this->printMonitorLine($offer['station'] . ' offers MSG ID ' . $offer['id']
+            . ($offer['more'] === '0' ? '' : ' (+' . $offer['more'] . ' more)') . '. Enter GET ' . $offer['id'] . '.', $port);
+    }
+
+    private function receiveJs8MailboxReply(array $reply, int $port): void
+    {
+        $request = $this->js8Console['mailbox_request'];
+        if ($request === null || $request['id'] === null || ($reply['request'] ?? '') !== $request['id']
+            || ($reply['station'] ?? '') !== $request['station']) {
+            return;
+        }
+        $this->js8Console['mailbox_request'] = null;
+        $this->js8Console['mailbox_offer'] = isset($reply['id']) ? $reply : null;
+        if ($reply['kind'] === 'no') {
+            $this->printMonitorLine($reply['station'] . ($request['message'] === '' ? ' reports no stored messages.'
+                : ' did not offer message ID ' . $request['message'] . '.'), $port);
+            return;
+        }
+        if ($reply['kind'] === 'message') {
+            $this->printMonitorLine('Mailbox reply from ' . $reply['station'] . ' after requesting ID ' . $request['message'] . ':', $port);
+            foreach (explode("\n", wordwrap($reply['text'], max(16, $this->columns - 2), "\n", true)) as $line) {
+                $this->printMonitorLine($line, $port);
+            }
+            $this->printMonitorLine(match ($reply['saved'] ?? '') {
+                'read' => 'Saved in Personal Mail and marked read.',
+                'unread' => 'Saved in Personal Mail. Could not mark it read.',
+                default => 'Personal Mail save was not confirmed.',
+            }, $port);
+        }
+        if ($this->js8Console['mailbox_offer'] !== null) {
+            $this->showJs8MailboxOffer($port);
+        }
+    }
+
     private function dispatchJs8Console(string $line): void
     {
         $port = $this->js8Console['port'];
         switch (strtoupper($line)) {
             case 'EXIT':
                 $this->closeJs8Console();
+                break;
+            case 'MAILBOX':
+                $this->showJs8MailboxOffer($port);
                 break;
             case 'HB':
                 $this->printMonitorLine($this->requestJs8Heartbeat($port), $port);
@@ -2969,6 +3031,8 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printMonitorLine('CALLSIGN SNR? | INFO? | GRID? | STATUS? | HEARING? | WX?', $port);
                 $this->printMonitorLine('CALLSIGN QUERY CALL OTHERCALL? | HEARD CALLSIGN | EXIT', $port);
                 $this->printMonitorLine('CALLSIGN MSG MESSAGE | CALLSIGN MSG TO:RECIPIENT MESSAGE', $port);
+                $this->printMonitorLine('MAILBOX CALLSIGN - Query stored messages. MAILBOX shows the current offer.', $port);
+                $this->printMonitorLine('GET ID - Retrieve the offered message and save it in Personal Mail.', $port);
                 $this->printMonitorLine('CALLSIGN QUERY MSGS | CALLSIGN QUERY MSG ID', $port);
                 $this->printMonitorLine('CALLSIGN MESSAGE | RELAYCALL>MESSAGE', $port);
                 $this->printMonitorLine('CALLSIGN SNR REPORT | INFO TEXT | GRID LOCATOR', $port);
@@ -2983,13 +3047,21 @@ final class CM_FIDO_Packet_Terminal_Session
                 if ($this->js8ReachabilityCommand($line, $port)) {
                     break;
                 }
-                if (preg_match('/\AHEARD(?: +(.*))?\z/iD', $line, $heard)) {
+                if (preg_match('/\AMAILBOX +(\S+)\z/iD', $line, $mailbox)) {
+                    $this->queueJs8ConsoleTransmission($port, $mailbox[1], 'QUERY MSGS');
+                } elseif (preg_match('/\AGET +([1-9][0-9]{0,18})\z/iD', $line, $get)) {
+                    $offer = $this->js8Console['mailbox_offer'];
+                    if (($offer['id'] ?? '') === $get[1]) {
+                        $this->queueJs8ConsoleTransmission($port, $offer['station'], 'QUERY MSG ' . $get[1]);
+                    } else {
+                        $this->showJs8MailboxOffer($port);
+                    }
+                } elseif (preg_match('/\AHEARD(?: +(.*))?\z/iD', $line, $heard)) {
                     foreach ($this->js8HeardLines($heard[1] ?? '') as $entry) {
                         $this->printMonitorLine($entry, $port);
                     }
                 } elseif (preg_match('/\A([^\s>]+)(?: +|(?=>))(.+)\z/D', $line, $directed)) {
-                    $error = CM_FIDO_JS8_Queries::request($this->userId, $this->packetId, $port, $directed[1], $directed[2], true);
-                    $this->printMonitorLine($error ?? 'JS8 transmission queued for ' . strtoupper($directed[1]) . '.', $port);
+                    $this->queueJs8ConsoleTransmission($port, $directed[1], $directed[2]);
                 } else {
                     $this->printMonitorLine('Enter a callsign and query or message, or HELP.', $port);
                 }
@@ -3160,6 +3232,9 @@ final class CM_FIDO_Packet_Terminal_Session
                     }
                     $this->printMonitorLine(sprintf('%s JS8 %d %s', gmdate('H:i:s', (int) $event['time']),
                         $port, $event['js8']), $port);
+                    if (($this->js8Console['port'] ?? 0) === $port && is_array($event['js8_mailbox'] ?? null)) {
+                        $this->receiveJs8MailboxReply($event['js8_mailbox'], $port);
+                    }
                 }
                 continue;
             }

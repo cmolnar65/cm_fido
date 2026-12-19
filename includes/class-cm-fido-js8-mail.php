@@ -11,7 +11,7 @@ final class CM_FIDO_JS8_Mail
     private const ACK_TTL = 120;
     private const CALL = '~\A(?=[A-Z0-9/]*[0-9])[A-Z0-9]{3,8}(?:/[A-Z0-9]{1,8}){0,2}\z~D';
 
-    public static function event(array $event, string $station): ?array
+    public static function event(array $event, string $station, bool $retrieved = false): ?array
     {
         $params = $event['params'] ?? null;
         if (($event['type'] ?? '') !== 'RX.DIRECTED' || !is_array($params)
@@ -52,7 +52,8 @@ final class CM_FIDO_JS8_Mail
         } elseif ($command !== 'MSG') {
             return null;
         }
-        if (!preg_match(self::CALL, $recipient) || !self::fitsRadio($body)) {
+        if (!preg_match(self::CALL, $recipient)
+            || ($retrieved ? ($command !== 'MSG' || $body === '') : !self::fitsRadio($body))) {
             return null;
         }
         return ['from' => $from, 'kind' => 'store', 'to' => $recipient, 'body' => $body,
@@ -74,23 +75,26 @@ final class CM_FIDO_JS8_Mail
             && (CM_FIDO_Packet_Users::approved_sender_for_user($user)['callsign'] ?? '') === $call ? $user : 0;
     }
 
-    public static function store(array $event, int $port, bool $ack, int $guestDays, int $guestLimit, int $now): void
+    public static function store(array $event, int $port, bool $ack, int $guestDays, int $guestLimit, int $now, int $retrievalOwner = 0): int
     {
         global $wpdb;
         $table = CM_FIDO_Packet_Bulletins::deferred_table();
         $recipient = $event['to'];
         $user = self::owner($recipient);
+        if ($retrievalOwner > 0 && $user !== $retrievalOwner) {
+            return 0;
+        }
         // The JS8 worker holds a process-wide lock and serializes guest admission.
         if ($user === 0 && (int) $wpdb->get_var($wpdb->prepare(
             "SELECT COUNT(*) FROM %i WHERE message_type='G' AND recipient_callsign=%s AND js8_guest_until >= %s",
             $table, $recipient, gmdate('Y-m-d H:i:s', $now)
         )) >= $guestLimit) {
-            return;
+            return 0;
         }
         $bid = 'JS8-' . hash('sha224', serialize([$event['station'], $event['from'], $recipient,
             $event['command'], $event['body'], $event['utc']]));
         $date = gmdate('Y-m-d H:i:s', $now);
-        $wpdb->query($wpdb->prepare(
+        $written = $wpdb->query($wpdb->prepare(
             "INSERT INTO %i (bid_key,message_type,from_field,to_field,subject,message_date,raw_headers,raw_message,
              at_route,source_bbs,recipient_user_id,recipient_callsign,recipient_status,state,received_at,processed_at,js8_port,js8_ack,js8_guest_until)
              VALUES (%s,%s,%s,%s,%s,%s,'',%s,%s,%s,NULLIF(%d,0),%s,%s,%s,%s,%s,%d,%d,NULLIF(%s,''))
@@ -100,6 +104,16 @@ final class CM_FIDO_JS8_Mail
             $event['station'], $event['from'], $user, $recipient, $user ? 'approved' : 'js8_guest',
             $user ? 'delivered_local' : 'js8_guest', $date, $date, $port, (int) $ack,
             $user ? '' : gmdate('Y-m-d H:i:s', $now + $guestDays * 86400)
+        ));
+        if ($written === false) {
+            return 0;
+        }
+        if ($written === 1 || $retrievalOwner === 0) {
+            return (int) $wpdb->insert_id;
+        }
+        return (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT id FROM %i WHERE bid_key=%s AND recipient_user_id=%d AND recipient_status='approved' AND message_type='P'",
+            $table, $bid, $retrievalOwner
         ));
     }
 

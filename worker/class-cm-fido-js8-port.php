@@ -148,7 +148,8 @@ final class CM_FIDO_JS8_Port
         }
 
         $params = is_array($message['params'] ?? null) ? $message['params'] : [];
-        if ($this->mailEnabled && $type === 'RX.DIRECTED') {
+        $mailbox = $type === 'RX.DIRECTED' ? $this->mailboxReply($message, $params, $now) : null;
+        if ($this->mailEnabled && $type === 'RX.DIRECTED' && ($mailbox['kind'] ?? '') !== 'message') {
             $this->receiveMail($message, $now);
         }
         $value = self::monitorText($message['value'], 300);
@@ -176,7 +177,7 @@ final class CM_FIDO_JS8_Port
             $description .= ' [' . implode(' ', $details) . ']';
         }
         $this->lastDecode = gmdate('c', $now);
-        $this->record($description, $now);
+        $this->record($description, $now, $mailbox);
         if ($type === 'RX.DIRECTED' && $from !== '') {
             $this->rememberActivity($from, $description, $now, $this->remoteSnr($params, $value));
         }
@@ -273,9 +274,59 @@ final class CM_FIDO_JS8_Port
         $this->activityBuffers[$key] = $buffer;
     }
 
-    private function record(string $description, int $now): void
+    private function mailboxReply(array $message, array $params, int $now): ?array
     {
-        $this->events[] = ['seq' => ++$this->sequence, 'time' => $now, 'js8' => $description];
+        $request = $this->observedTx;
+        if (($request['stage'] ?? '') !== 'ended' || empty($request['id'])
+            || ($params['FROM'] ?? null) !== $request['destination'] || ($params['TO'] ?? null) !== $request['operator']
+            || !is_string($params['CMD'] ?? null) || !is_string($params['TEXT'] ?? null)) {
+            return null;
+        }
+        $command = trim($params['CMD']);
+        $target = preg_quote($request['operator'], '~');
+        $code = preg_quote($command, '~');
+        if (!preg_match('~\A' . $target . ' +' . $code . '(?: +(.*?))? +♢ *\z~uD', $params['TEXT'], $match)) {
+            return null;
+        }
+        $body = self::monitorText($match[1] ?? '', 2048);
+        $lookup = strtoupper(trim($request['command']));
+        $listing = in_array($lookup, ['QUERY MSGS', 'QUERY MSGS?'], true);
+        $retrieval = preg_match('/\AQUERY MSG +([1-9][0-9]{0,18})\z/D', $lookup) === 1;
+        $reply = ['request' => $request['id'], 'station' => $request['destination']];
+        if (($listing || $retrieval) && $command === 'NO' && $body === '') {
+            $reply['kind'] = 'no';
+        } elseif ($listing && $command === 'YES' && preg_match('/\AMSG ID ([1-9][0-9]{0,18})(?: \+([0-9]+))?\z/D', $body, $offer)) {
+            $reply += ['kind' => 'offer', 'id' => $offer[1], 'more' => $offer[2] ?? '0'];
+        } elseif ($retrieval && $command === 'MSG'
+            && (preg_match('~ FROM [A-Z0-9]+(?:/[A-Z0-9]+){0,2}(?: NEXT MSG ID [1-9][0-9]{0,18}(?: \+[0-9]+)?)?\z~D', $body)
+                || str_starts_with($body, 'LONG MESSAGE HTTPS://'))) {
+            $reply += ['kind' => 'message', 'text' => $body, 'saved' => 'no'];
+            $user = (int) ($request['user'] ?? 0);
+            $event = CM_FIDO_JS8_Mail::event($message, $request['operator'], true);
+            if ($user > 0 && $event !== null
+                && CM_FIDO_JS8_Queries::operator($user, (int) ($request['packet'] ?? 0)) === $request['operator']) {
+                $id = CM_FIDO_JS8_Mail::store($event, $this->number, $this->mailAck, $this->guestDays, $this->guestLimit, $now, $user);
+                if ($id > 0) {
+                    $reply['saved'] = CM_FIDO_Packet_Users::mark_personal_read($user, $id) ? 'read' : 'unread';
+                }
+            }
+            if (preg_match('/ NEXT MSG ID ([1-9][0-9]{0,18})(?: \+([0-9]+))?\z/D', $body, $offer)) {
+                $reply += ['id' => $offer[1], 'more' => $offer[2] ?? '0'];
+            }
+        } else {
+            return null;
+        }
+        $this->observedTx = null;
+        return $reply;
+    }
+
+    private function record(string $description, int $now, ?array $mailbox = null): void
+    {
+        $event = ['seq' => ++$this->sequence, 'time' => $now, 'js8' => $description];
+        if ($mailbox !== null) {
+            $event['js8_mailbox'] = $mailbox;
+        }
+        $this->events[] = $event;
         if (count($this->events) > 64) {
             array_shift($this->events);
         }

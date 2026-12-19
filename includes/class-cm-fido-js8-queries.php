@@ -102,7 +102,7 @@ final class CM_FIDO_JS8_Queries
             isset(CM_FIDO_RF_Beacon::choices($card, $status[$number] ?? [])['heartbeat']), ARRAY_FILTER_USE_BOTH);
     }
 
-    public static function request(int $user, int $packet, int $port, string $destination, string $query, bool $fromConsole = false): ?string
+    public static function request(int $user, int $packet, int $port, string $destination, string $query, bool $fromConsole = false, ?string &$queuedId = null): ?string
     {
         $operator = self::operator($user, $packet);
         if ($operator === '') {
@@ -147,6 +147,7 @@ final class CM_FIDO_JS8_Queries
         $saved = $wpdb->query($wpdb->prepare("INSERT IGNORE INTO %i (option_name,option_value,autoload) VALUES (%s,%s,'no')",
             $wpdb->options, self::OPTION, $value));
         if ($saved === 1) {
+            $queuedId = $id;
             if ($user > 0) {
                 set_transient('cm_fido_js8_last_tx_' . $user, [
                     'id' => $id, 'port' => $port, 'destination' => $destination, 'queued' => $now,
