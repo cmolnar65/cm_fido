@@ -1728,9 +1728,10 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'JS8':
                 if ($argument === '' || strcasecmp($argument, 'HELP') === 0) {
                     $this->printLine('JS8 [port] callsign SNR?|INFO?|GRID?|STATUS?|HEARING?|WX?|QUERY CALL callsign?');
-                    $this->printLine('JS8 WHOHEARD | JS8 ROUTE callsign - Read-only reception and path observations.');
+                    $this->printLine('JS8 WHOHEARD [band] | JS8 ROUTE callsign [band] - Read-only reception and path observations.');
+                    $this->printLine('JS8 WHOHEARD 20M filters both HEARING and PSK Reporter; no band shows all.');
                     $this->printLine('JS8 HB [port] - Request a manual heartbeat (sysop).');
-                    $this->printLine('JS8 HEARD callsign - Show its latest received HEARING report.');
+                    $this->printLine('JS8 HEARD callsign [band] - Show its latest received HEARING report.');
                     $this->printLine('JS8 CONSOLE [port] - Open the JS8 activity and transmit console.');
                     $this->printLine('Inside the console, use HELP for directed messages, MAILBOX and GET, WX?, and BULL commands.');
                     $this->printLine('JS8 PICKUP [JS8|ALL|OFF] - Set or view your own RF pickup at the Node.');
@@ -3056,8 +3057,8 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function js8ReachabilityCommand(string $input, int $consolePort): bool
     {
-        if (strcasecmp($input, 'WHOHEARD') === 0) {
-            $lines = CM_FIDO_JS8_Reachability::whoLines(time());
+        if (preg_match('/\AWHOHEARD(?: +(.*))?\z/iD', $input, $who)) {
+            $lines = CM_FIDO_JS8_Reachability::whoLines(time(), $who[1] ?? '');
         } elseif (preg_match('/\AROUTE(?: +(.*))?\z/iD', $input, $route)) {
             $lines = CM_FIDO_JS8_Reachability::routeLines($route[1] ?? '', time());
         } else {
@@ -3077,11 +3078,13 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function js8HeardLines(string $argument): array
     {
-        $call = strtoupper(trim($argument));
-        if (!CM_FIDO_JS8_Received::hearingCall($call)) {
-            return ['Use JS8 HEARD callsign, for example JS8 HEARD WD4KAV.'];
+        $parts = preg_split('/\s+/', strtoupper(trim($argument)));
+        $call = $parts[0] ?? '';
+        $band = count($parts) <= 2 ? CM_FIDO_JS8_Received::bandArgument($parts[1] ?? '') : null;
+        if ($band === null || !CM_FIDO_JS8_Received::hearingCall($call)) {
+            return ['Use JS8 HEARD callsign [band], for example JS8 HEARD XX9XXX 20M.'];
         }
-        $report = CM_FIDO_JS8_Received::hearingReports(time())[$call] ?? null;
+        $report = CM_FIDO_JS8_Received::hearingReports(time(), $band)[$call] ?? null;
         if ($report === null) {
             return ['No recent HEARING report from ' . $call . '.'];
         }
@@ -3182,7 +3185,7 @@ final class CM_FIDO_Packet_Terminal_Session
             case '?':
                 $this->printMonitorLine('HB - Request a manual heartbeat on this port (sysop).', $port);
                 $this->printMonitorLine('CALLSIGN SNR? | INFO? | GRID? | STATUS? | HEARING? | WX?', $port);
-                $this->printMonitorLine('CALLSIGN QUERY CALL OTHERCALL? | HEARD CALLSIGN | EXIT', $port);
+                $this->printMonitorLine('CALLSIGN QUERY CALL OTHERCALL? | HEARD CALLSIGN [BAND] | EXIT', $port);
                 $this->printMonitorLine('CALLSIGN MSG MESSAGE | CALLSIGN MSG TO:RECIPIENT MESSAGE', $port);
                 $this->printMonitorLine('MAILBOX CALLSIGN - Query stored messages. MAILBOX shows the current offer.', $port);
                 $this->printMonitorLine('GET ID - Retrieve the offered message and save it in Personal Mail.', $port);
@@ -3193,7 +3196,8 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printMonitorLine('CALLSIGN SNR REPORT | INFO TEXT | GRID LOCATOR', $port);
                 $this->printMonitorLine('CALLSIGN AGN? | QSL? | QSL | YES | NO | HW CPY?', $port);
                 $this->printMonitorLine('CALLSIGN RR | FB | 73 | SK | DIT DIT', $port);
-                $this->printMonitorLine('WHOHEARD | ROUTE CALLSIGN - Read-only observations.', $port);
+                $this->printMonitorLine('WHOHEARD [BAND] | ROUTE CALLSIGN [BAND] - Read-only observations.', $port);
+                $this->printMonitorLine('WHOHEARD 20M filters local HEARING and PSK reports; no band shows all.', $port);
                 $this->printMonitorLine('For your RF pickup preference, EXIT and use JS8 PICKUP at the Node.', $port);
                 break;
             case '':

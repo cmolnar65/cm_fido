@@ -75,6 +75,71 @@
         }
     });
     updateQueryForms();
+    const bandChecks = Array.from(document.querySelectorAll('.cm-fido-js8-band'));
+    const currentOnly = rememberCheckbox('cm-fido-js8-current-only');
+    const bandColors = new Map(bandChecks.map(box => [box.value, box.dataset.color]));
+    const bandKey = 'anything-goes-bbs:' + window.location.pathname + ':js8-bands';
+    try {
+        const saved = JSON.parse(window.localStorage.getItem(bandKey));
+        if (Array.isArray(saved)) bandChecks.forEach(box => { box.checked = saved.includes(box.value); });
+    } catch { /* Storage is optional. */ }
+    let currentBands = {};
+    function updateCurrent(root = results) {
+        const data = root.querySelector('.cm-fido-js8-current-data');
+        currentBands = JSON.parse(data?.dataset.bands || '{}');
+        const label = document.getElementById('cm-fido-js8-current-label');
+        if (label) label.textContent = Object.entries(currentBands).map(([port, band]) => port + ': ' + band).join(' · ')
+            || data?.dataset.unavailable || '';
+    }
+    function bandVisible(band) {
+        return currentOnly?.checked ? Object.values(currentBands).includes(band)
+            : bandChecks.length === 0 || bandChecks.some(box => box.value === band && box.checked);
+    }
+    function updateWarnings() {
+        results.querySelectorAll('.cm-fido-js8-station').forEach(row => {
+            const warning = row.querySelector('.cm-fido-js8-band-warning');
+            if (warning) warning.hidden = !Array.from(row.querySelectorAll('select[name="port"]'))
+                .some(select => row.dataset.band === 'unknown' || currentBands[select.value] !== row.dataset.band);
+        });
+    }
+    function updateVisibility() {
+        bandChecks.forEach(box => { box.disabled = !!currentOnly?.checked; });
+        results.querySelectorAll('.cm-fido-js8-station, .cm-fido-js8-who-heard li[data-band], .cm-fido-js8-activity li[data-band]').forEach(row => {
+            row.hidden = !bandVisible(row.dataset.band);
+        });
+        updateWarnings();
+    }
+    function saveBands() {
+        try { window.localStorage.setItem(bandKey, JSON.stringify(bandChecks.filter(box => box.checked).map(box => box.value))); }
+        catch { /* Storage is optional. */ }
+    }
+    let refreshPins = () => {};
+    function filterChanged() { saveBands(); updateVisibility(); refreshPins(); }
+    bandChecks.forEach(box => box.addEventListener('change', filterChanged));
+    currentOnly?.addEventListener('change', filterChanged);
+    for (const [id, checked] of [['cm-fido-js8-all-bands', true], ['cm-fido-js8-no-bands', false]]) {
+        document.getElementById(id)?.addEventListener('click', () => {
+            if (currentOnly) {
+                currentOnly.checked = false;
+                currentOnly.dispatchEvent(new Event('change'));
+            }
+            bandChecks.forEach(box => { box.checked = checked; });
+            filterChanged();
+        });
+    }
+    results.addEventListener('change', event => {
+        if (event.target.matches('select[name="port"]')) updateWarnings();
+    });
+    results.addEventListener('submit', event => {
+        const row = event.target.closest('.cm-fido-js8-station');
+        const port = event.target.querySelector('select[name="port"]');
+        if (row && port && (row.dataset.band === 'unknown' || currentBands[port.value] !== row.dataset.band)) {
+            const warning = row.querySelector('.cm-fido-js8-band-warning');
+            if (warning && !window.confirm(warning.textContent)) event.preventDefault();
+        }
+    });
+    updateCurrent();
+    updateVisibility();
     if (!window.L) return;
 
     const map = L.map(container);
@@ -111,12 +176,13 @@
     });
 
     function updateStations() {
-        const heard = new Set();
+        const groups = new Map();
         for (const row of results.querySelectorAll('.cm-fido-js8-station')) {
+            if (row.hidden) continue;
             const position = [Number(row.dataset.lat), Number(row.dataset.lon)];
             const popup = document.createElement('div');
             const title = document.createElement('strong');
-            title.textContent = row.dataset.call + ' — ' + row.dataset.grid;
+            title.textContent = row.dataset.call + ' — ' + row.dataset.grid + ' — ' + row.dataset.band;
             popup.append(title);
             for (const text of [row.dataset.lastHeard, row.dataset.frequency, row.dataset.snr, row.dataset.remoteSnr,
                 row.dataset.hearing, row.dataset.hearingTime].filter(Boolean)) {
@@ -127,7 +193,7 @@
                 popup.append(detail);
             }
             const call = row.dataset.call;
-            heard.add(call);
+            const key = call + ':' + row.dataset.grid;
             const actions = document.createElement('div');
             actions.className = 'cm-fido-js8-popup-actions';
             const query = row.querySelector('.cm-fido-js8-query');
@@ -151,17 +217,19 @@
             }
             popup.append(actions);
 
-            const marker = received.get(call);
-            if (marker) {
-                marker.setLatLng(position).setPopupContent(popup);
-            } else {
-                received.set(call, L.marker(position).bindPopup(popup).addTo(map));
-            }
+            if (!groups.has(key)) groups.set(key, { position, color: bandColors.get(row.dataset.band) || '#777777', content: document.createElement('div') });
+            groups.get(key).content.append(popup);
         }
-        for (const [call, marker] of received) {
-            if (!heard.has(call)) {
+        for (const [key, group] of groups) {
+            const marker = received.get(key);
+            const style = { radius: 8, color: group.color, fillColor: group.color, fillOpacity: 0.85 };
+            if (marker) marker.setLatLng(group.position).setStyle(style).setPopupContent(group.content);
+            else received.set(key, L.circleMarker(group.position, style).bindPopup(group.content).addTo(map));
+        }
+        for (const [key, marker] of received) {
+            if (!groups.has(key)) {
                 marker.remove();
-                received.delete(call);
+                received.delete(key);
             }
         }
     }
@@ -173,7 +241,9 @@
             return;
         }
         const pins = JSON.parse(results.querySelector('.cm-fido-js8-psk-data')?.dataset.pins || '[]');
+        const groups = new Map();
         for (const pin of pins) {
+            if (!bandVisible(pin.band || 'unknown')) continue;
             const popup = document.createElement('div');
             const title = document.createElement('strong');
             title.textContent = pin.title;
@@ -182,8 +252,13 @@
             detail.dataset.utcText = pin.detail;
             detail.textContent = formatTime(pin.detail);
             popup.append(title, detail);
-            L.circleMarker(pin.position, { radius: 13, weight: 2, color: '#a9470a', fillColor: '#f7902b', fillOpacity: 0.55 })
-                .bindPopup(popup).addTo(pskLayer);
+            const key = (pin.call || pin.title) + ':' + pin.position.join(',');
+            if (!groups.has(key)) groups.set(key, { position: pin.position, content: document.createElement('div') });
+            groups.get(key).content.append(popup);
+        }
+        for (const group of groups.values()) {
+            L.circleMarker(group.position, { radius: 13, weight: 2, color: '#a9470a', fillColor: '#f7902b', fillOpacity: 0.55 })
+                .bindPopup(group.content).addTo(pskLayer);
         }
         pskLayer.addTo(map);
     }
@@ -196,6 +271,7 @@
     });
 
     const received = new Map();
+    refreshPins = () => { updateStations(); updatePskPins(); };
     updateStations();
     updatePskPins();
     const initialLayers = [...markers, ...received.values(), ...pskLayer.getLayers()];
@@ -217,6 +293,7 @@
                     updateTimes(txStatus);
                 }
                 const next = page.getElementById(results.id);
+                if (next) { updateCurrent(next); updateVisibility(); refreshPins(); }
                 if (next && next.innerHTML !== savedResults && !results.querySelector('.cm-fido-js8-station[open] .cm-fido-js8-query[open]')) {
                     const whoOpen = results.querySelector('.cm-fido-js8-who-heard')?.open;
                     const previous = results.querySelector('.cm-fido-js8-station[open]');
@@ -229,10 +306,11 @@
                     const who = results.querySelector('.cm-fido-js8-who-heard');
                     if (who && whoOpen) who.open = true;
                     updateQueryForms();
+                    updateVisibility();
                     updateStations();
                     updatePskPins();
                     const card = Array.from(results.querySelectorAll('.cm-fido-js8-station'))
-                        .find(candidate => candidate.dataset.call === previous?.dataset.call);
+                        .find(candidate => candidate.dataset.key === previous?.dataset.key && !candidate.hidden);
                     if (card) {
                         card.open = true;
                         const activity = card.querySelector('.cm-fido-js8-activity');

@@ -10,6 +10,81 @@ final class CM_FIDO_JS8_Received
     private const GRID = '[A-R]{2}[0-9]{2}(?:[A-X]{2}(?:[0-9]{2})?)?';
     private const CALL = '(?=[A-Z0-9\/]*[0-9])[A-Z0-9]{3,8}(?:\/[A-Z0-9]{1,8}){0,2}';
 
+    // Inclusive lower and upper amateur-band edges, in Hz. This is a display
+    // classification, not an authorization to transmit at any frequency.
+    public const BANDS = [
+        '2200m' => [135700, 137800, '#795548'], '630m' => [472000, 479000, '#827717'],
+        '160m' => [1800000, 2000000, '#a16207'], '80m' => [3500000, 4000000, '#dc2626'],
+        '60m' => [5250000, 5450000, '#92400e'], '40m' => [7000000, 7300000, '#16a34a'],
+        '30m' => [10100000, 10150000, '#0891b2'], '20m' => [14000000, 14350000, '#2563eb'],
+        '17m' => [18068000, 18168000, '#db2777'], '15m' => [21000000, 21450000, '#0d9488'],
+        '12m' => [24890000, 24990000, '#6366f1'], '10m' => [28000000, 29700000, '#64748b'],
+        '6m' => [50000000, 54000000, '#854d0e'], '2m' => [144000000, 148000000, '#475569'],
+    ];
+
+    public static function band(?int $frequency): string
+    {
+        foreach (self::BANDS as $band => [$low, $high]) {
+            if ($frequency !== null && $frequency >= $low && $frequency <= $high) {
+                return $band;
+            }
+        }
+        return 'unknown';
+    }
+
+    public static function bandArgument(string $value): ?string
+    {
+        $value = strtolower(trim($value));
+        return $value === '' || $value === 'all' ? 'all'
+            : (isset(self::BANDS[$value]) || $value === 'unknown' ? $value : null);
+    }
+
+    public static function observationKey(array $row): string
+    {
+        return $row['call'] . ':' . self::band($row['dial'] ?? $row['frequency'] ?? null);
+    }
+
+    /** Re-key old callsign-only snapshots without discarding valid observations. */
+    public static function normalizeObservations(array $rows): array
+    {
+        $result = [];
+        foreach ($rows as $row) {
+            if (!is_array($row) || !is_string($row['call'] ?? null) || !self::hearingCall($row['call'])
+                || !is_int($row['time'] ?? null)) {
+                continue;
+            }
+            foreach (['dial', 'frequency'] as $field) {
+                if (isset($row[$field]) && !is_int($row[$field])) {
+                    $row[$field] = null;
+                }
+            }
+            $key = self::observationKey($row);
+            if ($row['time'] >= ($result[$key]['time'] ?? 0)) {
+                $result[$key] = $row;
+            }
+        }
+        uasort($result, static fn(array $a, array $b): int => $a['time'] <=> $b['time']);
+        return array_slice($result, -self::MAX_STATIONS, null, true);
+    }
+
+    public static function currentBands(): array
+    {
+        $status = CM_FIDO_KISS_Port_Settings::liveStatus();
+        $bands = [];
+        foreach (self::ports() as $number => $card) {
+            $row = $status[$number] ?? [];
+            $dial = $row['dial'] ?? null;
+            if (($row['connection_state'] ?? '') === 'connected' && is_int($dial)
+                && (int) ($row['dial_time'] ?? 0) >= time() - 45) {
+                $band = self::band($dial);
+                if ($band !== 'unknown') {
+                    $bands[$number] = $band;
+                }
+            }
+        }
+        return $bands;
+    }
+
     public static function ports(): array
     {
         return array_filter(CM_FIDO_KISS_Port_Settings::ports(), static fn(array $port): bool =>
@@ -25,7 +100,7 @@ final class CM_FIDO_JS8_Received
     {
         $raw = @file_get_contents(self::path($port), false, null, 0, 262144);
         $rows = is_string($raw) ? json_decode($raw, true) : null;
-        return is_array($rows) ? array_slice($rows, -self::MAX_STATIONS, null, true) : [];
+        return is_array($rows) ? self::normalizeObservations($rows) : [];
     }
 
     public static function activityPath(int $port): string
@@ -45,11 +120,11 @@ final class CM_FIDO_JS8_Received
         if (!is_array($rows)) {
             return [];
         }
-        return array_filter(array_slice($rows, -self::MAX_STATIONS, null, true), static fn($row): bool =>
+        return self::normalizeObservations(array_filter($rows, static fn($row): bool =>
             is_array($row) && is_int($row['time'] ?? null) && is_string($row['to'] ?? null)
             && array_key_exists('dial', $row) && ($row['dial'] === null || is_int($row['dial']))
             && is_array($row['heard'] ?? null)
-            && count(array_filter($row['heard'], 'is_string')) === count($row['heard']));
+            && count(array_filter($row['heard'], 'is_string')) === count($row['heard'])));
     }
 
     public static function hearingReport(array $message, int $now): ?array
@@ -86,14 +161,18 @@ final class CM_FIDO_JS8_Received
     }
 
     /** Latest unexpired report per callsign, even if it was heard on a different port from the grid. */
-    public static function hearingReports(int $now): array
+    public static function hearingReports(int $now, string $band = 'all', bool $perBand = false): array
     {
         $reports = [];
         foreach (self::ports() as $number => $port) {
             $cutoff = self::activityCutoff($port, $now);
-            foreach (self::readHearing((int) $number) as $call => $row) {
-                if ($row['time'] >= $cutoff && $row['time'] > ($reports[$call]['time'] ?? 0)) {
-                    $reports[$call] = $row + ['port' => (int) $number];
+            foreach (self::readHearing((int) $number) as $key => $row) {
+                if ($band !== 'all' && self::band($row['dial']) !== $band) {
+                    continue;
+                }
+                $key = $perBand ? $key : $row['call'];
+                if ($row['time'] >= $cutoff && $row['time'] > ($reports[$key]['time'] ?? 0)) {
+                    $reports[$key] = $row + ['port' => (int) $number];
                 }
             }
         }
@@ -112,9 +191,19 @@ final class CM_FIDO_JS8_Received
         if (!is_array($rows)) {
             return [];
         }
-        return array_values(array_filter(array_slice($rows, -self::MAX_ACTIVITY), static fn($row): bool =>
+        $rows = array_values(array_filter(array_slice($rows, -self::MAX_ACTIVITY), static fn($row): bool =>
             is_array($row) && is_string($row['call'] ?? null) && is_int($row['time'] ?? null)
             && is_string($row['text'] ?? null)));
+        foreach ($rows as &$row) {
+            if (!is_int($row['dial'] ?? null)) {
+                $row['dial'] = null;
+            }
+            if (!is_int($row['frequency'] ?? null)) {
+                $row['frequency'] = null;
+            }
+        }
+        unset($row);
+        return $rows;
     }
 
     public static function spot(array $message, int $now): ?array
@@ -153,7 +242,8 @@ final class CM_FIDO_JS8_Received
         }
         return ['call' => $call, 'to' => $to, 'grid' => $grid, 'time' => $now,
             'snr' => is_int($params['SNR'] ?? null) ? $params['SNR'] : null,
-            'frequency' => is_int($frequency) && $frequency > 0 ? $frequency : null];
+            'frequency' => is_int($frequency) && $frequency > 0 ? $frequency : null,
+            'dial' => is_int($params['DIAL'] ?? null) && $params['DIAL'] > 0 ? $params['DIAL'] : null];
     }
 
     private static function field(array $params, string $key): string
@@ -206,12 +296,12 @@ final class CM_FIDO_JS8_Received
         $stations = [];
         $activity = [];
         $now = time();
-        $hearing = self::hearingReports($now);
+        $hearing = self::hearingReports($now, 'all', true);
         foreach (self::ports() as $number => $port) {
             $cutoff = self::activityCutoff($port, $now);
             foreach (self::readActivity((int) $number) as $row) {
                 if ($row['time'] >= $cutoff) {
-                    $activity[$row['call']][] = $row;
+                    $activity[$number . ':' . self::observationKey($row)][] = $row;
                 }
             }
             foreach (self::read((int) $number) as $spot) {
@@ -221,11 +311,12 @@ final class CM_FIDO_JS8_Received
                 }
                 $center = self::center($spot['grid']);
                 $call = $spot['call'];
-                if ($center === null || ($stations[$call]['time'] ?? 0) >= $spot['time']) {
+                $key = $number . ':' . self::observationKey($spot);
+                if ($center === null || ($stations[$key]['time'] ?? 0) >= $spot['time']) {
                     continue;
                 }
-                $stations[$call] = $spot + ['center' => $center];
-                $stations[$call]['port'] = (int) $number;
+                $stations[$key] = $spot + ['center' => $center];
+                $stations[$key]['port'] = (int) $number;
             }
         }
         uasort($stations, static fn(array $a, array $b): int => $b['time'] <=> $a['time']);
@@ -234,7 +325,7 @@ final class CM_FIDO_JS8_Received
             . esc_html__('Return to Packet Station', 'anything-goes-bbs') . '</a></p>';
         echo '<h1>' . esc_html__('JS8 Received Map', 'anything-goes-bbs') . '</h1>';
         echo '<p><a href="' . esc_url(CM_FIDO_BBS_URL::url('help/js8/')) . '">' . esc_html__('JS8 help', 'anything-goes-bbs') . '</a></p>';
-        echo '<p>' . esc_html__('Markers show each station’s latest grid center from the past 24 hours. Open a station card for recent activity.', 'anything-goes-bbs') . '</p>';
+        echo '<p>' . esc_html__('Markers show each station’s latest grid center per band and port from the past 24 hours. Select bands to filter both local and PSK Reporter observations.', 'anything-goes-bbs') . '</p>';
         $user = get_current_user_id();
         $notice = $user > 0 ? get_transient('cm_fido_js8_query_notice_' . $user) : false;
         if (is_string($notice)) {
@@ -255,6 +346,18 @@ final class CM_FIDO_JS8_Received
                 $local = [$latitude, $longitude];
             }
         }
+        echo '<fieldset id="cm-fido-js8-band-filter"><legend>' . esc_html__('Show bands', 'anything-goes-bbs') . '</legend>';
+        foreach (self::BANDS + ['unknown' => [0, 0, '#777777']] as $band => $definition) {
+            $label = $band === 'unknown' ? __('Unknown / other', 'anything-goes-bbs') : $band;
+            echo '<label><input type="checkbox" class="cm-fido-js8-band" value="' . esc_attr($band)
+                . '" data-color="' . esc_attr($definition[2]) . '" checked> <span class="cm-fido-js8-band-dot" style="background:'
+                . esc_attr($definition[2]) . '"></span> ' . esc_html($label) . '</label> ';
+        }
+        echo '<button type="button" id="cm-fido-js8-all-bands">' . esc_html__('Select all', 'anything-goes-bbs')
+            . '</button> <button type="button" id="cm-fido-js8-no-bands">' . esc_html__('Clear all', 'anything-goes-bbs')
+            . '</button> <label><input type="checkbox" id="cm-fido-js8-current-only"> '
+            . esc_html__('Current radio bands only', 'anything-goes-bbs') . '</label></fieldset>';
+        echo '<p id="cm-fido-js8-current-label" aria-live="polite"></p>';
         echo '<div id="cm-fido-js8-map" style="height: min(60vh, 32rem); min-height: 18rem" aria-label="'
             . esc_attr__('Map of received JS8 stations', 'anything-goes-bbs') . '" data-view-station="'
             . esc_attr__('View station', 'anything-goes-bbs') . '"';
@@ -267,16 +370,18 @@ final class CM_FIDO_JS8_Received
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only lookup.
         $routeTarget = isset($_GET['js8_route']) && is_string($_GET['js8_route'])
             ? sanitize_text_field(wp_unslash($_GET['js8_route'])) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only lookup.
-        $routeTarget = strtoupper(substr(trim($routeTarget), 0, 26));
+        $routeTarget = strtoupper(substr(trim($routeTarget), 0, 34));
         echo '></div>';
         echo '<p><label><input id="cm-fido-js8-psk-pins" type="checkbox" aria-controls="cm-fido-js8-map"> '
             . esc_html__('Show orange PSK Reporter pins', 'anything-goes-bbs') . '</label> · '
-            . esc_html__('Blue: locally heard RF stations. Purple: local station.', 'anything-goes-bbs') . '</p>';
+            . esc_html__('Band colors: locally heard RF stations. Purple: local station. Orange: PSK Reporter.', 'anything-goes-bbs') . '</p>';
         echo '<p><label><input id="cm-fido-js8-local-time" type="checkbox"> '
             . esc_html__('Show local times (browser time zone)', 'anything-goes-bbs') . '</label></p>';
         self::renderHeartbeatForm();
         CM_FIDO_JS8_Reachability::renderForm($routeTarget);
         echo '<div id="cm-fido-js8-results">';
+        $currentBands = self::currentBands();
+        echo '<div class="cm-fido-js8-current-data" hidden data-bands="' . esc_attr((string) wp_json_encode((object) $currentBands)) . '" data-unavailable="' . esc_attr__('Current radio band unavailable', 'anything-goes-bbs') . '"></div>';
         $pskPins = CM_FIDO_JS8_PSK_Reporter::mapMarkers(CM_FIDO_JS8_PSK_Reporter::cache(), $now);
         echo '<div class="cm-fido-js8-psk-data" hidden data-pins="' . esc_attr((string) wp_json_encode($pskPins)) . '"></div>';
         CM_FIDO_JS8_Reachability::renderReports($routeTarget, $now);
@@ -295,7 +400,8 @@ final class CM_FIDO_JS8_Received
             return;
         }
         echo '<section class="cm-fido-js8-stations" aria-label="' . esc_attr__('Received stations', 'anything-goes-bbs') . '">';
-        foreach ($stations as $spot) {
+        foreach ($stations as $key => $spot) {
+            $band = self::band($spot['dial'] ?? $spot['frequency'] ?? null);
             $heard = gmdate('Y-m-d H:i:s', $spot['time']);
             $frequency = $spot['frequency'] ?? null;
             $frequencyDisplay = is_int($frequency) && $frequency > 0
@@ -308,7 +414,14 @@ final class CM_FIDO_JS8_Received
             $snrDisplay = is_int($snr) ? number_format_i18n($snr) . ' dB' : __('Unavailable', 'anything-goes-bbs');
             /* translators: %s is the signal-to-noise ratio in dB or an unavailable label. */
             $snrLabel = sprintf(__('Local SNR: %s', 'anything-goes-bbs'), $snrDisplay);
-            $recent = $activity[$spot['call']] ?? [];
+            $recent = $activity[$key] ?? [];
+            if ($band !== 'unknown') {
+                foreach ($activity[$spot['port'] . ':' . $spot['call'] . ':unknown'] ?? [] as $legacy) {
+                    $legacy['text'] = __('Unknown band:', 'anything-goes-bbs') . ' ' . $legacy['text'];
+                    unset($legacy['remote_snr']);
+                    $recent[] = $legacy;
+                }
+            }
             usort($recent, static fn(array $a, array $b): int => $b['time'] <=> $a['time']);
             $remoteLabel = '';
             foreach ($recent as $entry) {
@@ -319,9 +432,9 @@ final class CM_FIDO_JS8_Received
             }
             $history = array_map(static fn(array $row): array =>
                 [gmdate('Y-m-d H:i:s', $row['time']) . ' UTC', $row['text']
-                    . (is_int($row['remote_snr'] ?? null) ? ' · ' . self::remoteSnrLabel($row['remote_snr']) : '')],
+                    . (is_int($row['remote_snr'] ?? null) ? ' · ' . self::remoteSnrLabel($row['remote_snr']) : ''), self::band($row['dial'] ?? $row['frequency'] ?? null)],
                 array_slice($recent, 0, 100));
-            $report = $hearing[$spot['call']] ?? null;
+            $report = $hearing[self::observationKey($spot)] ?? null;
             $hearingLabel = $report ? __('Reported hearing:', 'anything-goes-bbs') . ' ' . implode(', ', $report['heard']) : '';
             /* translators: %s: callsign to which the HEARING report was addressed. */
             $addressedTo = $report ? sprintf(__('Addressed to %s', 'anything-goes-bbs'), $report['to']) : '';
@@ -329,7 +442,7 @@ final class CM_FIDO_JS8_Received
                 . ' · ' . $addressedTo
                 . ($report['dial'] === null ? '' : ' · ' . number_format_i18n($report['dial'] / 1000000, 3) . ' MHz') : '';
             echo '<details name="cm-fido-js8-station" class="cm-fido-js8-station" data-call="' . esc_attr($spot['call'])
-                . '" data-grid="' . esc_attr($spot['grid']) . '" data-hearing="' . esc_attr($hearingLabel) . '" data-hearing-time="' . esc_attr($hearingTime)
+                . '" data-key="' . esc_attr($key) . '" data-band="' . esc_attr($band) . '" data-grid="' . esc_attr($spot['grid']) . '" data-hearing="' . esc_attr($hearingLabel) . '" data-hearing-time="' . esc_attr($hearingTime)
                 . '" data-lat="' . esc_attr((string) $spot['center'][0]) . '" data-lon="' . esc_attr((string) $spot['center'][1])
                 . '" data-last-heard="' . esc_attr($lastHeard) . '" data-frequency="' . esc_attr($frequencyLabel)
                 . '" data-snr="' . esc_attr($snrLabel) . '" data-remote-snr="' . esc_attr($remoteLabel)
@@ -337,6 +450,8 @@ final class CM_FIDO_JS8_Received
             echo '<summary class="cm-fido-js8-station-summary"><span class="cm-fido-js8-station-call">'
                 . esc_html($spot['call']) . '</span>';
             $facts = [
+                __('Band', 'anything-goes-bbs') => $band === 'unknown' ? __('Unknown / other', 'anything-goes-bbs') : $band,
+                __('Frequency', 'anything-goes-bbs') => $frequencyDisplay,
                 __('Grid', 'anything-goes-bbs') => $spot['grid'],
                 __('Addressed to', 'anything-goes-bbs') => $spot['to'] ?: '—',
                 __('Port', 'anything-goes-bbs') => (string) $spot['port'],
@@ -354,6 +469,7 @@ final class CM_FIDO_JS8_Received
             }
             echo '</summary><div class="cm-fido-js8-station-body">';
             if ($queryPorts !== [] && $spot['call'] !== $operator) {
+                echo '<p class="cm-fido-js8-band-warning" role="status">' . esc_html__('Check the radio before transmitting: the selected port may be on a different or unknown band. The BBS will not retune it.', 'anything-goes-bbs') . '</p>';
                 self::renderQueryForm($spot['call'], $spot['port'], $operator, $queryPorts);
                 self::renderQueryForm($spot['call'], $spot['port'], $operator, $queryPorts, true);
             }
@@ -365,8 +481,8 @@ final class CM_FIDO_JS8_Received
                 echo '<p>' . esc_html__('No recent activity recorded for this station.', 'anything-goes-bbs') . '</p>';
             } else {
                 echo '<ul>';
-                foreach ($history as [$time, $entry]) {
-                    echo '<li><time class="cm-fido-js8-time">' . esc_html($time) . '</time><span>' . esc_html($entry) . '</span></li>';
+                foreach ($history as [$time, $entry, $activityBand]) {
+                    echo '<li data-band="' . esc_attr($activityBand) . '"><time class="cm-fido-js8-time">' . esc_html($time) . '</time><span>' . esc_html($entry) . '</span></li>';
                 }
                 echo '</ul>';
             }

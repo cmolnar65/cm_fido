@@ -508,3 +508,7 @@ On **Packet Personal Mail → Compose**, use **Find Home BBS** to search by call
 ## Standards basis
 
 The implementation follows BinkP `SYS`, `ZYZ`, `LOC`, `NDL`, `TIME`, `VER`, optional `PHN`, `ADR`, CRAM-MD5, and file-batch commands; FTN Type-2/Type-2+ packet addressing; and echomail `AREA`, `MSGID`, `REPLY`, `SEEN-BY`, `PATH`, and origin conventions. The echomail export format follows the FTS-0004 EchoMail specification and FTS-0009 message identification conventions. File-echo transport uses the FTS-1026 BinkP file exchange and the FTS-5006 TIC format and CRC-32. The plugin imports validated private netmail, imports authenticated echomail into configured areas, and transmits queued private netmail and published local echomail.
+
+### JS8 frequency-aware map and terminal observations
+
+The 0.5.2 development build retains observations per callsign, port and band, colors local pins by band, and filters local and cached PSK Reporter reports together. Existing snapshots migrate on read. Current-band display uses the stock read-only frequency API; restart the JS8 worker using the normal authorized update process and verify current port status. No new runtime dependency or schema change. See [JS8 reference](docs/reference/js8.md#js8-multiband-observations-and-filters) for terminal commands and live acceptance.

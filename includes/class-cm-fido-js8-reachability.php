@@ -9,16 +9,17 @@ final class CM_FIDO_JS8_Reachability
     private const AGE = 3600;
     private const CHANNEL_MARGIN = 3000;
 
-    public static function whoHeard(int $now, array $reports, array $cache, string $local): array
+    public static function whoHeard(int $now, array $reports, array $cache, string $local, string $band = 'all'): array
     {
         $heard = [];
-        foreach ($reports as $call => $report) {
-            if ($call !== $local && $report['time'] >= $now - self::AGE && in_array($local, $report['heard'], true)) {
+        foreach ($reports as $key => $report) {
+            $call = $report['call'] ?? $key;
+            if (($band === 'all' || CM_FIDO_JS8_Received::band($report['dial']) === $band) && $call !== $local && $report['time'] >= $now - self::AGE && in_array($local, $report['heard'], true)) {
                 $heard[$call][] = ['time' => $report['time'], 'frequency' => $report['dial'], 'source' => 'HEARING'];
             }
         }
         foreach ($cache['spots'] ?? [] as $spot) {
-            if ($spot['time'] >= $now - self::AGE) {
+            if ($spot['time'] >= $now - self::AGE && ($band === 'all' || CM_FIDO_JS8_Received::band($spot['frequency']) === $band)) {
                 $heard[$spot['call']][] = ['time' => $spot['time'], 'frequency' => $spot['frequency'], 'source' => 'PSK Reporter'];
             }
         }
@@ -59,18 +60,18 @@ final class CM_FIDO_JS8_Reachability
         return $candidates;
     }
 
-    private static function context(int $now): array
+    private static function context(int $now, string $band = 'all'): array
     {
         $local = CM_FIDO_JS8_PSK_Reporter::station();
         $cache = CM_FIDO_JS8_PSK_Reporter::cache();
-        $reports = CM_FIDO_JS8_Received::hearingReports($now);
-        return [$local, $cache, $reports, self::whoHeard($now, $reports, $cache, $local)];
+        $reports = CM_FIDO_JS8_Received::hearingReports($now, $band, true);
+        return [$local, $cache, $reports, self::whoHeard($now, $reports, $cache, $local, $band)];
     }
 
     private static function evidence(array $report): string
     {
         return gmdate('Y-m-d H:i:s', $report['time']) . ' UTC'
-            . ($report['frequency'] === null ? '' : sprintf(' / %.6f MHz', $report['frequency'] / 1000000));
+            . ($report['frequency'] === null ? '' : sprintf(' / %.6f MHz (%s)', $report['frequency'] / 1000000, CM_FIDO_JS8_Received::band($report['frequency'])));
     }
 
     private static function cacheStatus(array $cache): string
@@ -89,46 +90,60 @@ final class CM_FIDO_JS8_Reachability
         return $status;
     }
 
-    public static function whoLines(int $now): array
+    public static function whoLines(int $now, string $argument = ''): array
     {
-        [$local, $cache, , $heard] = self::context($now);
+        $band = CM_FIDO_JS8_Received::bandArgument($argument);
+        if ($band === null) {
+            return [__('Use WHOHEARD [band] (for example WHOHEARD 20M), or WHOHEARD for all bands.', 'anything-goes-bbs')];
+        }
+        return array_column(self::whoRows($now, $band), 'text');
+    }
+
+    private static function whoRows(int $now, string $band = 'all'): array
+    {
+        [$local, $cache, , $heard] = self::context($now, $band);
         /* translators: %s: local BBS callsign. */
-        $lines = [sprintf(__('Who heard %s in the past hour', 'anything-goes-bbs'), $local), self::cacheStatus($cache)];
-        foreach (array_slice($heard, 0, 20, true) as $call => $observations) {
+        $rows = [['text' => sprintf(__('Who heard %s in the past hour', 'anything-goes-bbs'), $local) . ($band === 'all' ? '' : ' / ' . $band)], ['text' => self::cacheStatus($cache)]];
+        foreach ($heard as $call => $observations) {
             $sources = [];
             foreach ($observations as $observation) {
                 $source = $observation['source'];
-                if (!isset($sources[$source])) {
-                    $sources[$source] = true;
-                    $lines[] = "$call / $source / " . self::evidence($observation);
+                $observedBand = CM_FIDO_JS8_Received::band($observation['frequency']);
+                $key = $source . ':' . $observedBand;
+                if (!isset($sources[$key])) {
+                    $sources[$key] = true;
+                    $rows[] = ['band' => $observedBand, 'text' => "$call / $source / $observedBand / " . self::evidence($observation)];
                 }
             }
         }
         if ($heard === []) {
-            $lines[] = __('No recent reception reports.', 'anything-goes-bbs');
+            $rows[] = ['text' => __('No recent reception reports.', 'anything-goes-bbs')];
         }
-        return $lines;
+        return $rows;
     }
 
     public static function routeLines(string $target, int $now): array
     {
-        $target = strtoupper(trim($target));
-        if (!CM_FIDO_JS8_Received::hearingCall($target)) {
-            return [__('Enter a destination callsign. Example: JS8 ROUTE XX9XXX.', 'anything-goes-bbs')];
+        $parts = preg_split('/\s+/', strtoupper(trim($target)));
+        $target = $parts[0] ?? '';
+        $band = count($parts) <= 2 ? CM_FIDO_JS8_Received::bandArgument($parts[1] ?? '') : null;
+        if ($band === null || !CM_FIDO_JS8_Received::hearingCall($target)) {
+            return [__('Enter a destination callsign. Example: JS8 ROUTE XX9XXX 20M.', 'anything-goes-bbs')];
         }
-        [$local, , $reports, $heard] = self::context($now);
+        [$local, , $reports, $heard] = self::context($now, $band);
         if ($target === $local) {
             return [__('Choose a remote destination callsign.', 'anything-goes-bbs')];
         }
         /* translators: %s: destination station callsign. */
-        $lines = [sprintf(__('Observed JS8 paths to %s in the past hour', 'anything-goes-bbs'), $target)];
+        $lines = [sprintf(__('Observed JS8 paths to %s in the past hour', 'anything-goes-bbs'), $target) . ($band === 'all' ? '' : ' / ' . $band)];
         $outbound = $heard[$target][0] ?? null;
         $inbound = null;
         foreach (CM_FIDO_JS8_Received::ports() as $number => $port) {
-            $spot = CM_FIDO_JS8_Received::read((int) $number)[$target] ?? null;
-            if (is_array($spot) && ($spot['time'] ?? 0) >= $now - self::AGE
-                && ($spot['time'] ?? 0) > ($inbound['time'] ?? 0)) {
-                $inbound = $spot;
+            foreach (CM_FIDO_JS8_Received::read((int) $number) as $spot) {
+                if ($spot['call'] === $target && ($band === 'all' || CM_FIDO_JS8_Received::band($spot['dial'] ?? $spot['frequency'] ?? null) === $band)
+                    && $spot['time'] >= $now - self::AGE && $spot['time'] > ($inbound['time'] ?? 0)) {
+                    $inbound = $spot;
+                }
             }
         }
         $lines[] = $outbound ? $local . ' -> ' . $target . ' / ' . $outbound['source'] . ' / ' . self::evidence($outbound)
@@ -136,8 +151,24 @@ final class CM_FIDO_JS8_Reachability
         $lines[] = $inbound ? $target . ' -> ' . $local . ' / Local decode / ' . self::evidence($inbound)
             : __('No recent direct inbound evidence.', 'anything-goes-bbs');
 
-        $candidates = self::candidates($target, $reports, $heard, $now, $local);
-        foreach (array_slice($candidates, 0, 10, true) as $relay => $candidate) {
+        $candidates = [];
+        foreach (CM_FIDO_JS8_Received::BANDS as $observedBand => $definition) {
+            if ($band !== 'all' && $band !== $observedBand) {
+                continue;
+            }
+            $onBand = [];
+            foreach ($reports as $report) {
+                if (CM_FIDO_JS8_Received::band($report['dial']) === $observedBand) {
+                    $onBand[$report['call']] = $report;
+                }
+            }
+            foreach (self::candidates($target, $onBand, $heard, $now, $local) as $relay => $candidate) {
+                $candidates[$relay . ':' . $observedBand] = $candidate + ['relay' => $relay];
+            }
+        }
+        uasort($candidates, static fn(array $a, array $b): int => $b['time'] <=> $a['time']);
+        foreach (array_slice($candidates, 0, 10, true) as $candidate) {
+            $relay = $candidate['relay'];
             $lines[] = $local . ' -> ' . $relay . ' -> ' . $target . ' / ' . self::evidence($candidate)
                 . ' / ' . $candidate['source'] . ' + HEARING';
             $lines[] = $candidate['return_leg'] ? __('Destination-to-candidate evidence also heard.', 'anything-goes-bbs')
@@ -153,7 +184,7 @@ final class CM_FIDO_JS8_Reachability
     public static function renderForm(string $target): void
     {
         echo '<form method="get" action="' . esc_url(CM_FIDO_BBS_URL::url('packet/js8map/')) . '"><p>';
-        echo '<label>' . esc_html__('JS8 route destination', 'anything-goes-bbs') . ' <input name="js8_route" maxlength="26" value="'
+        echo '<label>' . esc_html__('JS8 route destination (optional band, e.g. XX9XXX 20M)', 'anything-goes-bbs') . ' <input name="js8_route" maxlength="34" value="'
             . esc_attr($target) . '" required></label> <button type="submit">'
             . esc_html__('Look up route', 'anything-goes-bbs') . '</button></p></form>';
     }
@@ -161,8 +192,8 @@ final class CM_FIDO_JS8_Reachability
     public static function renderReports(string $target, int $now): void
     {
         echo '<details class="cm-fido-js8-who-heard"><summary>' . esc_html__('Who heard us?', 'anything-goes-bbs') . '</summary><ul>';
-        foreach (self::whoLines($now) as $line) {
-            echo '<li class="cm-fido-js8-time">' . esc_html($line) . '</li>';
+        foreach (self::whoRows($now) as $row) {
+            echo '<li class="cm-fido-js8-time"' . (isset($row['band']) ? ' data-band="' . esc_attr($row['band']) . '"' : '') . '>' . esc_html($row['text']) . '</li>';
         }
         echo '</ul></details>';
         if ($target !== '') {

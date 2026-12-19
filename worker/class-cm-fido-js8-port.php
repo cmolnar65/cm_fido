@@ -51,6 +51,10 @@ final class CM_FIDO_JS8_Port
     private int $guestLimit = 20;
     private string $mailCall = '';
     private int $mailPoll = 0;
+    private int $dialPoll = 0;
+    private int $dialPollId = 0;
+    private ?int $dial = null;
+    private int $dialTime = 0;
     private int $mailPollId = 0;
     private ?array $mailQuery = null;
 
@@ -59,6 +63,8 @@ final class CM_FIDO_JS8_Port
     {
         $this->generation = bin2hex(random_bytes(12));
         $this->listenOnly = (bool) ($port['listen_only'] ?? true);
+        $this->receivedStations = CM_FIDO_JS8_Received::normalizeObservations($this->receivedStations);
+        $this->hearing = CM_FIDO_JS8_Received::normalizeObservations($this->hearing);
     }
 
     public function tick(float $now): void
@@ -118,6 +124,8 @@ final class CM_FIDO_JS8_Port
         $this->mailCall = '';
         $this->mailPoll = 0;
         $this->mailPollId = 0;
+        $this->dialPoll = $this->dialPollId = $this->dialTime = 0;
+        $this->dial = null;
         $this->mailQuery = null;
     }
 
@@ -130,17 +138,18 @@ final class CM_FIDO_JS8_Port
         $this->handleRadioEvent($message, $now);
         $report = CM_FIDO_JS8_Received::hearingReport($message, $now);
         if ($report !== null) {
-            $call = $report['call'];
-            unset($this->hearing[$call]);
-            $this->hearing[$call] = $report;
+            $key = CM_FIDO_JS8_Received::observationKey($report);
+            unset($this->hearing[$key]);
+            $this->hearing[$key] = $report;
             if (count($this->hearing) > CM_FIDO_JS8_Received::MAX_STATIONS) {
                 array_shift($this->hearing);
             }
         }
         $spot = CM_FIDO_JS8_Received::spot($message, $now);
         if ($spot !== null) {
-            unset($this->receivedStations[$spot['call']]);
-            $this->receivedStations[$spot['call']] = $spot;
+            $key = CM_FIDO_JS8_Received::observationKey($spot);
+            unset($this->receivedStations[$key]);
+            $this->receivedStations[$key] = $spot;
             if (count($this->receivedStations) > CM_FIDO_JS8_Received::MAX_STATIONS) {
                 array_shift($this->receivedStations);
             }
@@ -185,12 +194,12 @@ final class CM_FIDO_JS8_Port
         $this->lastDecode = gmdate('c', $now);
         $this->record($description, $now, $mailbox);
         if ($type === 'RX.DIRECTED' && $from !== '') {
-            $this->rememberActivity($from, $description, $now, $this->remoteSnr($params, $value));
+            $this->rememberActivity($from, $description, $now, $this->remoteSnr($params, $value), $params);
         }
         if ($type === 'RX.ACTIVITY') {
             if (((is_int($params['BITS'] ?? null) && ($params['BITS'] & 3) === 3) || ($spot !== null && $spot['to'] === '@HB'))
                 && preg_match('~\A([A-Z0-9]+(?:/[A-Z0-9]+){0,2}):~i', $value, $match)) {
-                $this->rememberActivity($match[1], $description, $now);
+                $this->rememberActivity($match[1], $description, $now, null, $params);
             }
             $this->assembleActivity($message['value'], $params, $now);
         }
@@ -273,7 +282,7 @@ final class CM_FIDO_JS8_Port
             unset($this->activityBuffers[$key]);
             $description = 'RX.ASSEMBLED ' . self::monitorText($buffer['text'], 2048);
             $this->record($description, $now);
-            $this->rememberActivity($buffer['call'], $description, $now);
+            $this->rememberActivity($buffer['call'], $description, $now, null, $params);
             return;
         }
         $buffer['last'] = $now;
@@ -400,6 +409,13 @@ final class CM_FIDO_JS8_Port
     {
         $type = $message['type'] ?? '';
         $params = is_array($message['params'] ?? null) ? $message['params'] : [];
+        if ($type === 'RIG.FREQ' && $this->dialPollId > 0
+            && (string) ($params['_ID'] ?? -1) === (string) $this->dialPollId
+            && is_int($params['DIAL'] ?? null) && $params['DIAL'] > 0) {
+            $this->dial = $params['DIAL'];
+            $this->dialTime = $now;
+            $this->dialPollId = 0;
+        }
         if ($type === 'STATION.CALLSIGN' && $this->mailPollId > 0
             && (string) ($params['_ID'] ?? -1) === (string) $this->mailPollId) {
             $this->mailCall = is_string($message['value'] ?? null) ? $message['value'] : '';
@@ -477,6 +493,12 @@ final class CM_FIDO_JS8_Port
     {
         $endpointMatches = ($saved['driver'] ?? '') === 'js8' && !empty($saved['enabled'])
             && $saved['host'] === $this->port['host'] && $saved['tcpport'] === $this->port['tcpport'];
+        if ($endpointMatches && is_resource($this->socket) && $now >= $this->dialPoll) {
+            $this->dialPoll = $now + 15;
+            $this->requestId = max($this->requestId, (int) (microtime(true) * 1000));
+            $this->dialPollId = ++$this->requestId;
+            $this->write(self::command('RIG.GET_FREQ', '', $this->dialPollId), $now);
+        }
         $this->listenOnly = !$endpointMatches || (bool) ($saved['listen_only'] ?? true);
         $mailEnabled = $endpointMatches && !empty($saved['js8_mail'])
             && ($saved['station_query_callsign'] ?? '') === $this->localCall;
@@ -732,8 +754,10 @@ final class CM_FIDO_JS8_Port
             || !is_int($snr) || $snr < -60 || $snr > 60) {
             return;
         }
-        unset($this->heard[$call]);
-        $this->heard[$call] = ['time' => $now, 'snr' => $snr];
+        $band = CM_FIDO_JS8_Received::band(is_int($params['DIAL'] ?? null) ? $params['DIAL'] : null);
+        $key = $call . ':' . $band;
+        unset($this->heard[$key]);
+        $this->heard[$key] = ['call' => $call, 'band' => $band, 'time' => $now, 'snr' => $snr];
         if (count($this->heard) > 256) {
             array_shift($this->heard);
         }
@@ -768,7 +792,7 @@ final class CM_FIDO_JS8_Port
         }
         if ($this->query === null && $this->autoQueries && in_array($command, ['SNR?', 'INFO?', 'GRID?', 'STATUS?', 'HEARING?', 'QUERY CALL', 'AGN?'], true)) {
             $this->query = ['kind' => 'query', 'command' => $command, 'call' => $call, 'snr' => $snr,
-                'text' => strtoupper(self::monitorText($params['TEXT'] ?? '', 30)), 'expires' => $now + 45];
+                'text' => strtoupper(self::monitorText($params['TEXT'] ?? '', 30)), 'band' => $band, 'expires' => $now + 45];
         }
     }
 
@@ -792,7 +816,12 @@ final class CM_FIDO_JS8_Port
             return sprintf('%s SNR %+03d', $call, $job['snr']);
         }
         if ($command === 'HEARING?' || $command === 'QUERY CALL') {
-            $heard = array_filter(array_reverse($this->heard, true), static fn(array $entry): bool => $entry['time'] >= $now - 1800);
+            $heard = [];
+            foreach (array_reverse($this->heard, true) as $entry) {
+                if ($entry['time'] >= $now - 1800 && $entry['band'] === ($job['band'] ?? 'unknown')) {
+                    $heard[$entry['call']] = $entry;
+                }
+            }
             if ($command === 'HEARING?') {
                 unset($heard[$call]);
                 $calls = array_slice(array_keys($heard), 0, 4);
@@ -840,7 +869,7 @@ final class CM_FIDO_JS8_Port
             'tcpport' => $this->port['tcpport'], 'channel' => $this->port['channel'], 'listen_only' => $this->listenOnly,
             'beacon_types' => $this->listenOnly ? [] : ['heartbeat'],
             'connection_state' => is_resource($this->socket) ? 'connected' : 'waiting',
-            'last_decode' => $this->lastDecode,
+            'last_decode' => $this->lastDecode, 'dial' => $this->dial, 'dial_time' => $this->dialTime,
         ];
     }
 
@@ -867,13 +896,15 @@ final class CM_FIDO_JS8_Port
         return $snr >= -60 && $snr <= 60 ? $snr : null;
     }
 
-    private function rememberActivity(string $call, string $text, int $now, ?int $remoteSnr = null): void
+    private function rememberActivity(string $call, string $text, int $now, ?int $remoteSnr = null, array $params = []): void
     {
         $call = strtoupper($call);
         if (!preg_match('~\A[A-Z0-9]{1,8}(?:/[A-Z0-9]{1,8}){0,2}\z~D', $call)) {
             return;
         }
-        $entry = ['call' => $call, 'time' => $now, 'text' => substr($text, 0, 600)];
+        $entry = ['call' => $call, 'time' => $now, 'text' => substr($text, 0, 600),
+            'dial' => is_int($params['DIAL'] ?? null) ? $params['DIAL'] : null,
+            'frequency' => is_int($params['FREQ'] ?? null) ? $params['FREQ'] : null];
         if ($remoteSnr !== null) {
             $entry['remote_snr'] = $remoteSnr;
         }

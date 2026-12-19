@@ -455,7 +455,7 @@ or another station query directly. `HELP` lists the queries and `EXIT` returns
 to the Node prompt and restores any previous monitor. The usual approved caller
 and radio transmit checks still apply. Listen-only ports can display activity.
 
-`JS8 HEARD WD4KAV` at the Node prompt, or `HEARD WD4KAV` in the JS8 Console,
+`JS8 HEARD XX9XXX` at the Node prompt, or `HEARD XX9XXX` in the JS8 Console,
 shows the latest completed HEARING report decoded from that station. Reports
 addressed to other stations also count. This command reads the saved report
 without transmitting. Reports expire with the JS8 activity retention setting.
@@ -468,7 +468,7 @@ HEARING reports and the optional shared PSK Reporter cache. The JS8 Received
 Map has equivalent views. Route observations show the direction, time, and
 frequency. A candidate is evidence for further testing and never sends a message.
 
-On the Received Map, **Show orange PSK Reporter pins** overlays recent reports with a valid receiver grid. Blue pins show stations heard on local RF. The purple pin marks the local station.
+On the Received Map, **Show orange PSK Reporter pins** overlays recent reports with a valid receiver grid. Local RF pins are colored by band. The purple pin marks the local station.
 
 A receive-only JS8Net port appears as JS8 in `PORTS`. Use `MON <port>` to see live frame activity. JS8 mailbox and console commands use the JS8Call backend.
 
@@ -499,3 +499,11 @@ On a JS8Call port, enable **Automatically pick up advertised JS8 mail** to retri
 ### JS8 Packet Bulletin queries
 
 Under **Anything Goes BBS → JS8 Bulletin Areas**, select the existing Packet Bulletin areas to expose over RF. All areas default off. The worker answers only directed, complete requests on a transmit-enabled JS8Call port. From a remote station or the JS8 Console, use `CALLSIGN BULL AREAS?` to discover the area tags available over JS8, `CALLSIGN BULL?` for the latest across enabled areas, `CALLSIGN BULL AREA?` for one area, `CALLSIGN BULL ID?` to read an article, or `CALLSIGN BULL [AREA] BEFORE ID?` to list older entries. Replace CALLSIGN with the BBS callsign and omit the brackets. Lists return up to three entries newest first. Use the last listed ID as the cursor when MORE appears on a bulletin list. The area-tag list uses MORE to indicate truncation. Every reply, including the receiving callsign, fits within 160 characters. Long articles return a preview from the first two nonblank body lines and a short `/b/ID` link. IDs are global bulletin IDs, separate from Personal Mail IDs and Packet area message numbers. The short link works for existing bulletins in enabled Packet Bulletin areas and preserves the normal WordPress sign-in requirement. RF access and web access are checked separately.
+
+### JS8 multiband observations and filters
+
+The Received Map retains the latest grid-bearing observation per callsign, port and band for 24 hours (subject to the existing bounded snapshot). Historical records with frequency are classified automatically; records without frequency are unknown, never assigned the current radio band. Local RF marker colors identify the latest visible band's observation at a shared grid; the popup contains all selected band/port observations at that grid. Orange Who Heard Us pins remain source-distinct, and purple identifies the local BBS. Band checkboxes, Select all, Clear all, and Current radio bands only filter local pins, cards, activity, the Who Heard Us report list and the optional orange PSK Reporter layer together. Current radio bands only uses the union of connected ports with fresh dial-frequency responses; if no known band is available, it shows no remote markers. Preferences persist in the browser. The local BBS pin remains visible.
+
+At the Node use `JS8 WHOHEARD` for all bands or `JS8 WHOHEARD 20M` for both local HEARING and cached PSK Reporter observations on 20m. In the console use `WHOHEARD` or `WHOHEARD 40M`. Also use `JS8 HEARD XX9XXX 20M` and `JS8 ROUTE XX9XXX 40M` (omit JS8 in the console). Bare HEARD retains the latest-report behavior. Bare ROUTE considers all bands, keeping relay evidence on the same channel. A web route lookup accepts the same callsign and optional band. These lookups are read-only, do not retune or transmit, and do not trigger PSK Reporter retrieval. The cache remains opt-in with the six-minute minimum and one-hour observation window.
+
+The JS8 worker polls the stock JS8Call read-only RIG.GET_FREQ API every 15 seconds, even on Listen only ports, and accepts the matching RIG.FREQ response. A stale or disconnected port is unavailable. Map refreshes update the filter about every 30 seconds. A map query or message on a different or unknown selected radio band displays a warning and asks for confirmation in the browser. It does not retune the radio or guarantee the destination is still reachable. Verify the selected port and dial frequency before sending.

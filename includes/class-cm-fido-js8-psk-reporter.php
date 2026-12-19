@@ -137,18 +137,21 @@ final class CM_FIDO_JS8_PSK_Reporter
         $markers = [];
         foreach ($cache['spots'] ?? [] as $spot) {
             $call = $spot['call'];
+            $band = CM_FIDO_JS8_Received::band($spot['frequency']);
+            $key = $call . ':' . $band;
             $grid = $spot['grid'] ?? '';
             $center = CM_FIDO_JS8_Received::center($grid);
-            if ($center === null || $spot['time'] < $now - 3600 || $spot['time'] <= ($markers[$call]['time'] ?? 0)) {
+            if ($center === null || $spot['time'] < $now - 3600 || $spot['time'] <= ($markers[$key]['time'] ?? 0)) {
                 continue;
             }
-            $markers[$call] = [
-                'position' => $center,
+            $markers[$key] = [
+                'position' => $center, 'band' => $band, 'call' => $call,
                 'time' => $spot['time'],
                 'title' => $call . ' — ' . $grid,
                 /* translators: 1: UTC reception timestamp, 2: frequency in MHz. */
                 'detail' => sprintf(__('PSK Reporter: heard this BBS at %1$s UTC on %2$s MHz.', 'anything-goes-bbs'),
-                    gmdate('Y-m-d H:i:s', $spot['time']), number_format_i18n($spot['frequency'] / 1000000, 6)),
+                    gmdate('Y-m-d H:i:s', $spot['time']), number_format_i18n($spot['frequency'] / 1000000, 6)) . ' · ' . $band
+                    . (is_int($spot['snr'] ?? null) ? ' · SNR ' . $spot['snr'] . ' dB' : ''),
             ];
         }
         return array_values($markers);
@@ -177,7 +180,8 @@ final class CM_FIDO_JS8_PSK_Reporter
             }
             $key = $call . ':' . $frequency;
             if ($when > ($spots[$key]['time'] ?? 0)) {
-                $spots[$key] = ['call' => $call, 'time' => $when, 'frequency' => $frequency,
+                $snr = (string) ($report['sNR'] ?? $report['snr'] ?? '');
+                $spots[$key] = ['snr' => preg_match('/\A[+-]?[0-9]{1,2}\z/D', $snr) ? (int) $snr : null, 'call' => $call, 'time' => $when, 'frequency' => $frequency,
                     'grid' => CM_FIDO_JS8_Received::center($grid) === null ? '' : $grid];
             }
         }

@@ -152,3 +152,9 @@
         grid-template-columns: minmax(0, 1fr);
     }
 }
+
+#cm-fido-js8-band-filter { margin: 0 0 0.75rem; display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; }
+#cm-fido-js8-band-filter label { white-space: nowrap; }
+.cm-fido-js8-band-dot { width: .85em; height: .85em; display: inline-block; border-radius: 50%; border: 1px solid currentColor; }
+.cm-fido-js8-station[hidden], .cm-fido-js8-who-heard li[hidden], .cm-fido-js8-activity li[hidden], .cm-fido-js8-band-warning[hidden] { display: none !important; }
+.cm-fido-js8-band-warning { border-left: 3px solid #a16207; padding-left: .6rem; }

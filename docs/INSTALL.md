@@ -1552,3 +1552,7 @@ sudo bash scripts/fido-worker-setup.sh --watcher-only
 Use `--web-group GROUP` if the WordPress PHP writer uses a group other than `www-data`. This setup updates and starts the two watcher path units without restarting the radio workers. On Worker Status, select the running workers and choose **Restart Selected Workers**. Refresh the report to confirm the new start times and build match. The host watcher accepts only its fixed list of units, restarts only workers that are running, and uses no sudo privilege for the WordPress process. Check `journalctl -u cm-fido-worker-manual.service` if a restart batch fails.
 
 The **Path Watchers** table on Worker Status shows `cm-fido-worker-update.path` and `cm-fido-worker-manual.path`. **Active / waiting** means that path unit is armed. Its companion oneshot service can remain inactive after a successful batch.
+
+### JS8 frequency-aware map and terminal observations
+
+The 0.5.2 development build retains observations per callsign, port and band, colors local pins by band, and filters local and cached PSK Reporter reports together. Existing snapshots migrate on read. Current-band display uses the stock read-only frequency API; restart the JS8 worker using the normal authorized update process and verify current port status. No new runtime dependency or schema change. See [JS8 reference](reference/js8.md#js8-multiband-observations-and-filters) for terminal commands and live acceptance.
