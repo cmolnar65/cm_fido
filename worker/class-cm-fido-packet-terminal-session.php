@@ -1733,6 +1733,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('JS8 HB [port] - Request a manual heartbeat (sysop).');
                     $this->printLine('JS8 HEARD callsign [band] - Show its latest received HEARING report.');
                     $this->printLine('JS8 CONSOLE [port] - Open the JS8 activity and transmit console.');
+                    $this->printLine('MON and CONSOLE show recent activity. Optional private RF archives are in WordPress Radio Activity Log.');
                     $this->printLine('Inside the console, use HELP for directed messages, MAILBOX and GET, WX?, and BULL commands.');
                     $this->printLine('JS8 PICKUP [JS8|ALL|OFF] - Set or view your own RF pickup at the Node.');
                     $this->printLine('Read JS8 mail in Personal Mail. On RF, use MSG TO:, QUERY MSGS, and QUERY MSG <id>.');
@@ -3198,6 +3199,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printMonitorLine('CALLSIGN RR | FB | 73 | SK | DIT DIT', $port);
                 $this->printMonitorLine('WHOHEARD [BAND] | ROUTE CALLSIGN [BAND] - Read-only observations.', $port);
                 $this->printMonitorLine('WHOHEARD 20M filters local HEARING and PSK reports; no band shows all.', $port);
+                $this->printMonitorLine('Optional RF archives are private in WordPress Radio Activity Log; this console is live activity.', $port);
                 $this->printMonitorLine('For your RF pickup preference, EXIT and use JS8 PICKUP at the Node.', $port);
                 break;
             case '':

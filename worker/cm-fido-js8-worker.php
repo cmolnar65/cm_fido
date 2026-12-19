@@ -73,6 +73,7 @@ function cm_fido_js8_run(): void
     }
     $nextStatus = 0;
     $nextMailMaintenance = 0;
+    $nextArchiveMaintenance = 0;
     do {
         foreach ($ports as $port) {
             $port->tick(microtime(true));
@@ -92,6 +93,10 @@ function cm_fido_js8_run(): void
                 !empty($card['enabled']) && ($card['driver'] ?? '') === 'js8' && !empty($card['js8_mail']))) {
                 CM_FIDO_JS8_Mail::maintain((int) $now);
                 $nextMailMaintenance = $now + 30;
+            }
+            if ($now >= $nextArchiveMaintenance) {
+                CM_FIDO_Radio_Archive::maintain(CM_FIDO_Radio_Archive::directory(), $saved, (int) $now);
+                $nextArchiveMaintenance = $now + 3600;
             }
             $manual = CM_FIDO_RF_Beacon::take((int) $now, true);
             $packet = (array) maybe_unserialize($options[CM_FIDO_Packet_Mail_Settings::OPTION_NAME] ?? '');
@@ -140,6 +145,9 @@ function cm_fido_js8_run(): void
         }
         usleep(20000);
     } while (!$stop && $ports !== []);
+    foreach ($ports as $port) {
+        $port->archiveStop(time());
+    }
     cm_fido_js8_publish($state . '/status.json', ['updated_at' => gmdate('c'), 'running' => false, 'ports' => []]);
 }
 

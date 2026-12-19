@@ -42,6 +42,10 @@ The new plugin uses the existing database and state directories. Follow the
 [upgrade guide](https://github.com/cmolnar65/cm_fido/blob/develop/docs/Upgrade-from-Fido-Packet.md)
 to update worker service paths before removing the inactive copy.
 
+== Radio activity archive and privacy ==
+
+Optional JS8 radio activity logging is off by default, per port. When enabled, local private archive files record selected modem API observations; overheard traffic and decoded text are separate opt-ins. Authorized administrators can filter, print or export the archive. Retention is configurable. No new external service receives the archive. Verify applicable recording and retention rules before enabling it. A request is not confirmed RF transmission; this is not a guaranteed complete RF log.
+
 == External services ==
 
 * The APRS and JS8 Received maps use [OpenStreetMap tiles](https://tile.openstreetmap.org/).
@@ -74,6 +78,7 @@ the BSD 2-Clause License. See assets/leaflet/LICENSE.txt.
 == Changelog ==
 
 = 0.5.2 =
+* Optional private per-port Radio Activity Log for JS8Call and limited receive-only JS8Net observations; independent privacy and retention controls, checksummed daily files, administrator filters, CSV/print and storage/write health. AX.25/IP and Telnet are excluded.
 * Development checkpoint: bundled original ANSI menu and login artwork, configurable station and caller placeholders, native text fallbacks, and per-screen preview/import/export. Display changes redraw artwork, modern terminals use compatible UTF-8 encoding, multi-digit shortcuts work, and Expert help suppresses automatic menus. No published release.
 * Approximate Maidenhead grid-center distances (mi/km) on JS8 station cards and both RF and PSK Reporter marker popups; omit distance if either grid is unavailable.
 * JS8 Received Map band-colored local pins, shared band filters for Who Heard Us, current radio band, multiband history, and optional terminal WHOHEARD/HEARD/ROUTE band arguments.

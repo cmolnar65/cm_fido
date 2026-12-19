@@ -124,6 +124,17 @@ final class CM_FIDO_KISS_Port_Settings
             return new WP_Error('bad_driver', __('Select a supported radio port driver.', 'anything-goes-bbs'));
         }
         $port = ['mheard' => (int) in_array($driver, ['kiss', 'agw'], true), 'driver' => $driver];
+        if (in_array($driver, CM_FIDO_Radio_Archive::DRIVERS, true)) {
+            $days = self::integer($input['radio_log_days'] ?? '365', 0, 3650);
+            if ($days === null) {
+                return new WP_Error('bad_radio_log_days', __('Enter 0 to 3650 archive retention days (0 for indefinite retention).', 'anything-goes-bbs'));
+            }
+            $logging = ['driver' => $driver, 'radio_log_days' => $days];
+            foreach (['radio_log_enabled', 'radio_log_rx', 'radio_log_tx', 'radio_log_overheard', 'radio_log_content', 'radio_log_events'] as $field) {
+                $logging[$field] = self::text($input, $field) === '1';
+            }
+            $port += CM_FIDO_Radio_Archive::policy($logging);
+        }
         if ($driver === 'js8') {
             $interval = self::integer($input['js8_heartbeat_interval'] ?? '0', 0, 1440);
             if ($interval === null) {
@@ -377,6 +388,7 @@ final class CM_FIDO_KISS_Port_Settings
         <style>
             #cm-fido-kiss-ports form:not(:has(.cm-fido-radio-driver option[value="js8net"]:checked)) .cm-fido-js8net-settings,
             #cm-fido-kiss-ports form:has(.cm-fido-radio-driver option[value="js8net"]:checked) :is(.cm-fido-ax25-settings, .cm-fido-agw-help, .cm-fido-listen-setting),
+            #cm-fido-kiss-ports form:not(:has(.cm-fido-radio-driver option:is([value="js8"],[value="js8net"]):checked)) .cm-fido-radio-archive-settings,
             #cm-fido-kiss-ports form:not(:has(.cm-fido-radio-driver option[value="js8"]:checked)) .cm-fido-js8-settings,
             #cm-fido-kiss-ports form:has(.cm-fido-radio-driver option[value="js8"]:checked) :is(.cm-fido-ax25-settings, .cm-fido-agw-help, .cm-fido-listen-setting),
             #cm-fido-kiss-ports form:not(:has(.cm-fido-radio-driver option[value="vara"]:checked)) .cm-fido-vara-settings,
@@ -496,6 +508,9 @@ final class CM_FIDO_KISS_Port_Settings
                     <p class="description"><?php esc_html_e('Optional text for public INFO? and STATUS? replies. Blank fields use the corresponding JS8Call setting.', 'anything-goes-bbs'); ?></p>
                     <p class="description"><?php esc_html_e('Reply only to station queries addressed to this station. Disable JS8Call AUTO and restrict its Auto Reply whitelist to your own callsign to prevent native replies. Listen only blocks all Fido transmissions.', 'anything-goes-bbs'); ?></p>
                     <p class="description"><?php esc_html_e('Listen only blocks heartbeat sends and replies. Disable the JS8Call heartbeat timer and heartbeat acknowledgments before letting Fido transmit. Use MON with this logical port number to see received activity and outbound events.', 'anything-goes-bbs'); ?></p>
+                </div>
+                <div class="cm-fido-radio-archive-settings">
+                    <?php CM_FIDO_Radio_Archive_Admin::portFields($port); ?>
                 </div>
                 <div class="cm-fido-vara-settings">
                     <p><label><?php esc_html_e('Command TCP port', 'anything-goes-bbs'); ?> <input type="number" min="1" max="65534" name="kiss_port[vara_tcpport]" value="<?php echo esc_attr((string) ($driver === 'vara' ? $port['tcpport'] : 8300)); ?>"></label></p>
@@ -619,6 +634,14 @@ final class CM_FIDO_KISS_Port_Settings
         <p><strong><?php esc_html_e('Connection status', 'anything-goes-bbs'); ?></strong> <?php echo esc_html($state); ?></p>
         <?php if (in_array($port['driver'] ?? '', ['js8', 'js8net'], true) && !empty($status['last_decode'])): ?>
             <p><strong><?php esc_html_e('Last decode (UTC)', 'anything-goes-bbs'); ?></strong> <?php echo esc_html($status['last_decode']); ?></p>
+        <?php endif; ?>
+        <?php if (is_array($status['radio_archive'] ?? null)): ?>
+            <p><strong><?php esc_html_e('Radio activity archive', 'anything-goes-bbs'); ?></strong>
+                <?php echo esc_html(!empty($status['radio_archive']['enabled']) ? __('Enabled', 'anything-goes-bbs') : __('Disabled', 'anything-goes-bbs')); ?>
+                <?php if (!empty($status['radio_archive']['failures'])): ?>
+                    — <?php echo esc_html(sprintf(/* translators: number of archive write failures. */ __('%d write failures since worker startup', 'anything-goes-bbs'), (int) $status['radio_archive']['failures'])); ?>
+                <?php endif; ?>
+            </p>
         <?php endif; ?>
         <?php if (($port['driver'] ?? '') === 'js8net' && isset($status['rig_online'])): ?>
             <p><?php echo esc_html(sprintf(

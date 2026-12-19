@@ -1,0 +1,136 @@
+# Private radio activity archive (0.5.2 development)
+
+The Radio Activity Log is a general, opt-in journal for physical radio modem
+integrations. The initial adapters are JS8Call TCP and the existing receive-only
+JS8Net WebSocket. AX.25/AX-IP, Telnet, SSH, packet networking, APRS-IS and
+other non-RF transports are not recorded by this feature. Other RF modem
+adapters may be added later. There is no new service, database migration,
+external reporting, radio control command or transmission.
+
+## Configure a port
+
+In WordPress > Anything Goes BBS > Packet Mail settings > Radio Ports, expand
+the JS8Call or JS8Net port. The Radio Activity Logging section is part of that
+card and saves with **Save port**. Existing and new ports have logging disabled.
+
+- **Enable persistent radio activity logging:** master switch for this port.
+- **Log inbound communications:** log receive observations. With overheard
+  logging off, only events explicitly addressed to the configured local
+  callsign are retained; group calls, broadcasts and unknown fragments are
+  excluded. With overheard logging on, include group, third-party, unidentified
+  frames, spot observations and locally assembled receive text. The same
+  transmission may generate several distinct API observations; this is not a
+  unique QSO or frame-count report.
+- **Log outbound requests and observed transmit events:** records application
+  TX.SEND_MESSAGE / STATION.SEND_HB socket submission, skips and failures
+  separately from modem TX.START, TX.END, TX.FRAME and RIG.PTT notifications
+  when supplied. A successful socket write is requested_unconfirmed, not proof
+  of RF transmission. An observed start/end/PTT is modem evidence only; never
+  assume it corresponds to the preceding BBS request or was decoded remotely.
+  Native JS8Call activity lacking event text or frequency remains blank.
+- **Include overheard traffic and unidentified receive frames:** explicit,
+  independent opt-in; comply with applicable reception and privacy rules.
+- **Retain decoded message content:** explicit, independent opt-in; when off,
+  the archive does not store message text. Callsigns, metadata and event
+  categories may still be recorded.
+- **Log radio connection, frequency and station events:** records worker
+  start/normal stop, archive start/stop on policy changes, API connections
+  and disconnects, and correlated read-only rig frequency observations
+  (initial observation and changes, not every poll). These are worker/API
+  operating periods, not certification of physical station opening/closure.
+- **Archive retention:** 0 means indefinitely; 1–3650 days are supported.
+  Default 365. Only completed UTC days strictly older than the retention
+  window are removed during the running worker's hourly maintenance. Disabled
+  logging, disabled/removed ports and old drivers are not pruned. Reusing a
+  logical port with the same driver also reuses its archive history and
+  retention policy; back up first if necessary.
+
+The running worker applies archive option changes at its next approximately
+one-second settings refresh for an existing matching endpoint. New ports and
+endpoint changes still require the normal worker restart. Listen only affects
+transmission, not passive archive capture. Logging failures do not stop radio
+processing; the port status and log page show failures since worker startup
+and the log page shows last successful write when available.
+
+JS8Net currently supports only receive frame observations and connection/rig
+state; it cannot identify the addressee from the integrated observation, so
+frame logging requires the overheard option. It does not expose message text,
+band or outbound transmissions to this adapter. No information is invented.
+
+## View, export and print
+
+Go to **Anything Goes BBS > Radio Activity Log** in WordPress, or use the link
+in a JS8 card. Only users with WordPress manage_options may view or export the
+archive. The page is not public and there are no new caller/RF/terminal archive
+commands. MON, JS8 CONSOLE, the Received Map and Who Heard Us retain their
+existing recent-activity behavior; PSK Reporter data is not RF archive input.
+
+Choose up to 31 UTC days, a logical port (0 for all), exact callsign, direction
+(RX/TX/EVENT), band or unknown, and optional case-insensitive message search.
+Dates select UTC archive partitions even when the display time zone is changed.
+Choose UTC, WordPress local time, or Indian Standard Time; UTC is always kept.
+Records are grouped by newest UTC day, then port and recording order (not a
+cross-port global chronology). There are 100 rows per page. Use the browser
+Print command for each filtered log page (landscape layout) or Export filtered
+CSV for every matching row over the selected date range. CSV contains the
+individual fields and neutralizes spreadsheet formulas in RF text.
+The logbook includes local, source, destination, modem/event type, frequency,
+band, SNR, speed, origin, request ID and message when available. The configured
+local callsign is not proof of actual modem identity. A TX request may have a
+recent correlated dial observation, not a measurement of its emitted frequency.
+Unknown fields (including power) remain blank rather than being inferred.
+An integrity error is shown even if other filters exclude the damaged row.
+Storage usage per port and current worker write status appear above the log.
+
+## Storage and limitations
+
+Private daily JSONL files are stored below
+`/var/lib/cm-fido-js8/radio-archive/` (under the configured JS8 state directory
+if customized). The optional constant `CM_FIDO_RADIO_ARCHIVE_DIR` can point to
+a private, non-web-accessible directory writable by the radio worker and readable
+by the authorized WordPress process. Never point it into a public document root.
+The worker uses its existing systemd StateDirectory and UMask, creates a 0750
+directory and 0640 journal files, and appends under an exclusive file lock.
+Each record contains UTC epoch, structured values and a SHA-256 checksum of
+the encoded record; the reader detects malformed, partial or checksum-invalid
+records. This is corruption detection, not a signed or tamper-proof audit log.
+A crash or disk failure can lose observations, and files can be deleted outside
+the application. Record integrity errors and worker failures, back up the
+archive independently, monitor free disk space, and protect copies and exports.
+Disable logging or use indefinite retention when preservation is required.
+
+The archive records only events exposed by the configured modem API while the
+worker is connected and logging is enabled; it cannot reconstruct earlier RF
+traffic or guarantee every transmission, frame, message or power setting was
+reported. JS8Call ALL.TXT on the RF host is independent and may provide additional
+evidence. The archive is not a certification of regulatory compliance and does
+not replace a required signed or bound paper log. Check your jurisdiction's
+licence terms, retention, recording and disclosure obligations before enabling
+overheard traffic or content. No automatic data transfer to regulators exists.
+
+## Acceptance (tests 39–46)
+
+39. Save a JS8 card with logging off; verify no new archive day. Enable only
+    one port, confirm settings persist independently, and verify an AX/IP or
+    Telnet session creates no archive records.
+40. On Listen only, observe a directed frame; verify RX metadata and text
+    suppression. Opt into content, then overheard traffic separately, and
+    verify explicit messages, unidentified frames and assembled records.
+41. With an authorized controlled RF test, verify TX request, skip/failure,
+    observed TX start/end/PTT and native modem activity are distinguished.
+    Compare API observations and ALL.TXT. Never infer successful RF delivery.
+42. Observe a 20m to 40m frequency change, connect/disconnect, normal worker
+    restart and stop. Verify UTC dates, unknown data, and JS8Net limitations.
+43. As WordPress admin filter by port, date, callsign, band, direction and
+    text; check paging and UTC/local/IST reporting. As an ordinary caller,
+    confirm the archive page and CSV export are denied.
+44. Export filtered CSV; validate content, formula neutralization and UTC / IST
+    timestamps. Print a logbook page in landscape, including long text.
+45. Test retention with old fixture files (not live records), zero/disabled
+    retention, restart persistence, permissions, storage usage, malformed
+    records and simulated write failure. Verify private storage is not exposed.
+46. Run `php test_script/radio_archive_regression.php`,
+    `php test_script/js8_band_regression.php`,
+    `php test_script/js8_mail_bulletins_regression.php` and
+    `node test_script/js8_band_map_logic.cjs`. Run live browser, real worker/RF
+    and Plugin Check separately only when authorized. Preserve prior test results.

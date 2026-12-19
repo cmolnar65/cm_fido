@@ -70,6 +70,8 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-aprs-views.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-aprs-gateway.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-aprs.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-js8-received.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-radio-archive.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-radio-archive-admin.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-js8-psk-reporter.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-js8-reachability.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-js8-queries.php';
@@ -131,6 +133,7 @@ add_action('plugins_loaded', static function (): void {
     CM_FIDO_Report_History::init();
     CM_FIDO_Housekeeping::init();
     CM_FIDO_Settings::init();
+    CM_FIDO_Radio_Archive_Admin::init();
     add_action('admin_post_cm_fido_js8_pickup', [CM_FIDO_JS8_Mail::class, 'webPreference']);
     add_action('admin_post_cm_fido_js8_query', [CM_FIDO_JS8_Queries::class, 'webSubmit']);
     add_action('init', [CM_FIDO_BBS_URL::class, 'maybeFlushRules'], 99);

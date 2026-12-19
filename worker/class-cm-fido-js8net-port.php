@@ -3,10 +3,13 @@ declare(strict_types=1);
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/../includes/class-cm-fido-radio-archive.php';
+
 /** Receive-only JS8Net WebSocket connection for the radio-port worker. */
 final class CM_FIDO_JS8Net_Port
 {
     private const MAX_MESSAGE = 262144;
+    private CM_FIDO_Radio_Archive $archive;
     private $socket = null;
     private string $buffer = '';
     private ?string $upgradeKey = null;
@@ -24,6 +27,8 @@ final class CM_FIDO_JS8Net_Port
 
     public function __construct(private array $port)
     {
+        $this->archive = new CM_FIDO_Radio_Archive((int) ($port['portnum'] ?? 0), 'js8net', $port);
+        $this->archive->event('EVENT', 'worker.start', time());
         $this->generation = bin2hex(random_bytes(12));
     }
 
@@ -31,6 +36,7 @@ final class CM_FIDO_JS8Net_Port
     {
         $this->enabled = ($saved['driver'] ?? '') === 'js8net' && !empty($saved['enabled'])
             && ($saved['host'] ?? null) === $this->port['host'] && ($saved['tcpport'] ?? null) === $this->port['tcpport'];
+        $this->archive->configure($this->enabled ? $saved : [], (int) $now, $this->stationCall ?? '');
         if (!$this->enabled && is_resource($this->socket)) {
             $this->disconnect($now);
         }
@@ -180,9 +186,17 @@ final class CM_FIDO_JS8Net_Port
         if ($type === 'hello' && $this->stationCall === null && is_string($event['callsign'] ?? null)) {
             $this->stationCall = preg_match('/^[A-Z0-9\/-]{1,24}$/iD', $event['callsign']) ? strtoupper($event['callsign']) : '';
             $this->rigOnline = ($event['rig']['online'] ?? false) === true;
+            $this->archive->event('EVENT', 'api.connected', (int) $now, ['local' => $this->stationCall]);
         } elseif ($this->stationCall !== null && $type === 'rig_state') {
-            $this->rigOnline = ($event['online'] ?? false) === true;
+            $online = ($event['online'] ?? false) === true;
+            if ($online !== $this->rigOnline) {
+                $this->archive->event('EVENT', 'rig.state', (int) $now, ['local' => $this->stationCall, 'status' => $online ? 'online' : 'offline']);
+            }
+            $this->rigOnline = $online;
         } elseif ($this->stationCall !== null && $type === 'decoded') {
+            // The currently supported JS8Net API exposes only a frame observation to this integration.
+            $this->archive->event('RX', 'decoded', (int) $now, ['local' => $this->stationCall, 'mode' => 'JS8',
+                'status' => 'api_frame_observed'], true);
             $this->lastDecode = gmdate('c', (int) $now);
             $this->events[] = ['seq' => ++$this->sequence, 'time' => (int) $now, 'js8' => 'Frame received'];
             if (count($this->events) > 100) {
@@ -200,6 +214,7 @@ final class CM_FIDO_JS8Net_Port
 
     private function disconnect(float $now): void
     {
+        $this->archive->event('EVENT', 'api.disconnected', (int) $now, ['local' => $this->stationCall ?? '']);
         fclose($this->socket); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the WebSocket.
         $this->socket = null;
         $this->buffer = '';
@@ -208,13 +223,18 @@ final class CM_FIDO_JS8Net_Port
         $this->retryAt = $now + 5;
     }
 
+    public function archiveStop(int $now): void
+    {
+        $this->archive->event('EVENT', 'worker.stop', $now, ['local' => $this->stationCall ?? '']);
+    }
+
     public function status(): array
     {
         return [
             'port' => $this->port['portnum'], 'driver' => 'js8net', 'host' => $this->port['host'],
             'tcpport' => $this->port['tcpport'], 'channel' => $this->port['channel'], 'listen_only' => true,
             'connection_state' => $this->stationCall !== null ? 'connected' : (is_resource($this->socket) ? 'connecting' : 'waiting'),
-            'station_call' => $this->stationCall, 'rig_online' => $this->rigOnline, 'last_decode' => $this->lastDecode,
+            'station_call' => $this->stationCall, 'rig_online' => $this->rigOnline, 'last_decode' => $this->lastDecode, 'radio_archive' => $this->archive->status(),
         ];
     }
 

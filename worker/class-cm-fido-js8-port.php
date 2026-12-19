@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/../includes/class-cm-fido-radio-archive.php';
+
 /** Passive reader for JS8Call's newline-delimited TCP event stream. */
 final class CM_FIDO_JS8_Port
 {
@@ -15,6 +17,7 @@ final class CM_FIDO_JS8_Port
         'TX.GET_QUEUE_DEPTH' => 'TX.QUEUE_DEPTH',
         'TX.GET_TEXT' => 'TX.TEXT',
     ];
+    private CM_FIDO_Radio_Archive $archive;
     private $socket = null;
     private string $buffer = '';
     private float $retryAt = 0;
@@ -61,6 +64,8 @@ final class CM_FIDO_JS8_Port
     public function __construct(private array $port, private array $receivedStations = [], private array $activityHistory = [], private string $localCall = '', private int $number = 0,
         private array $hearing = [])
     {
+        $this->archive = new CM_FIDO_Radio_Archive($number ?: (int) ($port['portnum'] ?? 0), 'js8', $port);
+        $this->archive->event('EVENT', 'worker.start', time(), ['local' => $localCall]);
         $this->generation = bin2hex(random_bytes(12));
         $this->listenOnly = (bool) ($port['listen_only'] ?? true);
         $this->receivedStations = CM_FIDO_JS8_Received::normalizeObservations($this->receivedStations);
@@ -83,6 +88,7 @@ final class CM_FIDO_JS8_Port
                 return;
             }
             stream_set_blocking($this->socket, false);
+            $this->archive->event('EVENT', 'api.connected', (int) $now, ['local' => $this->localCall]);
         }
 
         $bytes = @fread($this->socket, 8192); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- Read the live TCP stream.
@@ -107,6 +113,7 @@ final class CM_FIDO_JS8_Port
 
     private function disconnect(float $now): void
     {
+        $this->archive->event('EVENT', 'api.disconnected', (int) $now, ['local' => $this->localCall]);
         fclose($this->socket); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the TCP stream.
         $this->socket = null;
         $this->buffer = '';
@@ -135,6 +142,7 @@ final class CM_FIDO_JS8_Port
         if (!is_array($message)) {
             return;
         }
+        $this->archiveRadioEvent($message, $now);
         $this->handleRadioEvent($message, $now);
         $report = CM_FIDO_JS8_Received::hearingReport($message, $now);
         if ($report !== null) {
@@ -203,6 +211,54 @@ final class CM_FIDO_JS8_Port
             }
             $this->assembleActivity($message['value'], $params, $now);
         }
+    }
+
+    /** API records are observations, not a guarantee of complete RF capture. */
+    private function archiveRadioEvent(array $message, int $now): void
+    {
+        $type = $message['type'] ?? '';
+        $params = is_array($message['params'] ?? null) ? $message['params'] : [];
+        $data = ['local' => $this->localCall, 'mode' => 'JS8'];
+        foreach (['FROM' => 'from', 'TO' => 'to', 'GRID' => 'grid', 'DIAL' => 'dial', 'FREQ' => 'frequency',
+            'OFFSET' => 'offset', 'SNR' => 'snr', 'SPEED' => 'speed'] as $key => $field) {
+            if (isset($params[$key])) {
+                $data[$field] = $params[$key];
+            }
+        }
+        if (isset($data['dial'])) { $data['dial_source'] = 'api_event'; }
+        if (!isset($data['from']) && is_string($params['CALL'] ?? null)) {
+            $data['from'] = $params['CALL'];
+        }
+        if (is_int($params['DIAL'] ?? null) && is_int($params['OFFSET'] ?? null) && !isset($data['frequency'])) {
+            $data['frequency'] = $params['DIAL'] + $params['OFFSET'];
+        }
+        // A current poll is distinct from the frequency reported on the actual event.
+        // Never silently attribute an old dial to an RX frame containing no frequency.
+        if (in_array($type, ['RX.ACTIVITY', 'RX.DIRECTED', 'RX.SPOT'], true)) {
+            if ($type !== 'RX.SPOT' && is_string($message['value'] ?? null)) {
+                $data['text'] = is_string($params['TEXT'] ?? null) && $params['TEXT'] !== '' ? $params['TEXT'] : $message['value'];
+            }
+            $to = is_string($data['to'] ?? null) ? strtoupper(trim($data['to'])) : '';
+            $addressed = $this->localCall !== '' && $to === strtoupper($this->localCall);
+            $data['status'] = 'api_received';
+            $this->archive->event('RX', $type, $now, $data, !$addressed);
+        } elseif (in_array($type, ['TX.START', 'TX.END', 'TX.FRAME', 'RIG.PTT'], true)) {
+            $data['status'] = match ($type) {
+                'TX.START' => 'api_tx_started', 'TX.END' => 'api_tx_ended',
+                'TX.FRAME' => 'api_tx_frame', default => ($params['PTT'] ?? true) === false ? 'api_ptt_off' : 'api_ptt_on',
+            };
+            if (is_string($params['TEXT'] ?? null)) {
+                $data['text'] = $params['TEXT'];
+            } elseif ($type === 'TX.FRAME' && is_string($message['value'] ?? null)) {
+                $data['text'] = $message['value'];
+            }
+            $this->archive->event('TX', $type, $now, $data);
+        }
+    }
+
+    public function archiveStop(int $now): void
+    {
+        $this->archive->event('EVENT', 'worker.stop', $now, ['local' => $this->localCall]);
     }
 
     private function receiveMail(array $message, int $now): void
@@ -281,6 +337,9 @@ final class CM_FIDO_JS8_Port
         if ($last) {
             unset($this->activityBuffers[$key]);
             $description = 'RX.ASSEMBLED ' . self::monitorText($buffer['text'], 2048);
+            $this->archive->event('RX', 'RX.ASSEMBLED', $now, ['local' => $this->localCall,
+                'from' => $buffer['call'], 'dial' => $dial, 'dial_source' => 'api_event', 'frequency' => $dial + $offset, 'offset' => $offset,
+                'speed' => $speed, 'mode' => 'JS8', 'status' => 'locally_assembled', 'text' => $buffer['text']], true);
             $this->record($description, $now);
             $this->rememberActivity($buffer['call'], $description, $now, null, $params);
             return;
@@ -395,6 +454,10 @@ final class CM_FIDO_JS8_Port
 
     private function record(string $description, int $now, ?array $mailbox = null): void
     {
+        if (str_starts_with($description, 'TX skipped:')) {
+            $this->archive->event('TX', 'request.skipped', $now, ['local' => $this->localCall,
+                'status' => 'skipped', 'origin' => substr($description, 0, 120)]);
+        }
         $event = ['seq' => ++$this->sequence, 'time' => $now, 'js8' => $description];
         if ($mailbox !== null) {
             $event['js8_mailbox'] = $mailbox;
@@ -412,6 +475,10 @@ final class CM_FIDO_JS8_Port
         if ($type === 'RIG.FREQ' && $this->dialPollId > 0
             && (string) ($params['_ID'] ?? -1) === (string) $this->dialPollId
             && is_int($params['DIAL'] ?? null) && $params['DIAL'] > 0) {
+            if ($this->dial !== $params['DIAL']) {
+                $this->archive->event('EVENT', 'rig.frequency', $now, ['local' => $this->localCall,
+                    'dial' => $params['DIAL'], 'dial_source' => 'correlated_poll', 'status' => 'api_observed']);
+            }
             $this->dial = $params['DIAL'];
             $this->dialTime = $now;
             $this->dialPollId = 0;
@@ -493,6 +560,7 @@ final class CM_FIDO_JS8_Port
     {
         $endpointMatches = ($saved['driver'] ?? '') === 'js8' && !empty($saved['enabled'])
             && $saved['host'] === $this->port['host'] && $saved['tcpport'] === $this->port['tcpport'];
+        $this->archive->configure($endpointMatches ? $saved : [], $now, $this->localCall);
         if ($endpointMatches && is_resource($this->socket) && $now >= $this->dialPoll) {
             $this->dialPoll = $now + 15;
             $this->requestId = max($this->requestId, (int) (microtime(true) * 1000));
@@ -717,7 +785,19 @@ final class CM_FIDO_JS8_Port
             $value = '';
             $label = $call . ': @HB HEARTBEAT ' . strtoupper(substr($grid, 0, 4));
         }
-        if ($this->write(self::command($type, $value, ++$this->requestId), $now)) {
+        $id = ++$this->requestId;
+        $archive = ['local' => $call, 'from' => $call, 'to' => $job['destination'] ?? $job['call'] ?? ($type === 'STATION.SEND_HB' ? '@HB' : ''),
+            'mode' => 'JS8', 'text' => $type === 'STATION.SEND_HB' ? $label : $value,
+            'origin' => $job['kind'], 'operator' => $job['operator'] ?? '', 'request_id' => $id,
+            'status' => 'requested_unconfirmed'];
+        if ($this->dial !== null && $now - $this->dialTime <= 45) {
+            $archive['dial'] = $this->dial;
+            $archive['dial_source'] = 'recent_correlated_poll';
+        }
+        $sent = $this->write(self::command($type, $value, $id), $now);
+        if (!$sent) { $archive['status'] = 'api_write_failed'; }
+        $this->archive->event('TX', $type, $now, $archive);
+        if ($sent) {
             $this->observedTx = ($callerQuery || $isPickup) ? $job + ['stage' => 'submitted', 'observed_at' => $now] : null;
             if ($callerQuery) {
                 CM_FIDO_JS8_Queries::observe($job, 'submitted', $now);
@@ -870,6 +950,7 @@ final class CM_FIDO_JS8_Port
             'beacon_types' => $this->listenOnly ? [] : ['heartbeat'],
             'connection_state' => is_resource($this->socket) ? 'connected' : 'waiting',
             'last_decode' => $this->lastDecode, 'dial' => $this->dial, 'dial_time' => $this->dialTime,
+            'radio_archive' => $this->archive->status(),
         ];
     }
 
