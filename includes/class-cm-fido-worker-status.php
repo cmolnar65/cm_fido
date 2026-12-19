@@ -5,6 +5,11 @@ defined('ABSPATH') || exit;
 /** Read-only status for the local Fido systemd units and host. */
 final class CM_FIDO_Worker_Status
 {
+    private const WATCHERS = [
+        'cm-fido-worker-update.path' => 'cm-fido-worker-update.service',
+        'cm-fido-worker-manual.path' => 'cm-fido-worker-manual.service',
+    ];
+
     private const PROPERTIES = [
         'Id', 'UnitFileState', 'ActiveState', 'SubState', 'Result', 'MainPID',
         'ExecMainStartTimestamp', 'NRestarts', 'Unit', 'InvocationID',
@@ -61,6 +66,18 @@ final class CM_FIDO_Worker_Status
         echo '<p><button type="submit" class="button button-secondary"' . disabled(!$canSelect, true, false) . '>'
             . esc_html__('Restart Selected Workers', 'anything-goes-bbs') . '</button> '
             . esc_html__('Restarting a worker may disconnect its active sessions.', 'anything-goes-bbs') . '</p></form>';
+        $watchers = [];
+        foreach (self::WATCHERS as $name => $service) {
+            $unit = $units[$name] ?? [];
+            $watchers[] = [
+                $name, $unit['UnitFileState'] ?? __('Not installed', 'anything-goes-bbs'),
+                $unit['ActiveState'] ?? '', $unit['SubState'] ?? '', $unit['Unit'] ?? $service,
+            ];
+        }
+        echo '<h2>' . esc_html__('Path Watchers', 'anything-goes-bbs') . '</h2>';
+        self::table(array_merge([__('Path unit', 'anything-goes-bbs')], $state_headers, [
+            __('Activates', 'anything-goes-bbs'),
+        ]), $watchers);
         echo '<h2>' . esc_html__('Timers', 'anything-goes-bbs') . '</h2>';
         if ($timers && $timer_details === null) {
             echo '<p>' . esc_html__('Timer trigger times are unavailable.', 'anything-goes-bbs') . '</p>';
@@ -203,7 +220,7 @@ final class CM_FIDO_Worker_Status
         if ($listing === null) {
             return null;
         }
-        preg_match_all('/^\s*(cm-fido-[a-z0-9-]+\.(?:service|timer)|cm-fido-worker-manual\.path)(?=\s|$)/m', $listing, $matches);
+        preg_match_all('/^\s*(cm-fido-[a-z0-9-]+\.(?:service|timer)|cm-fido-worker-(?:update|manual)\.path)(?=\s|$)/m', $listing, $matches);
         $names = array_values(array_unique($matches[1]));
         if (!$names) {
             return [];
