@@ -4,6 +4,8 @@ WordPress plugin and host-side workers for FidoNet netmail and echomail, amateur
 
 Version 0.5.0 includes caller file areas, inbound FidoNet file echoes, manual file hatching, customizable terminal screens, and a JS8Call radio port. See the [feature list](docs/Features-and-Functionality.md) for current coverage and the [deferred roadmap](docs/deferred-roadmap.md) for pending verification.
 
+Development checkpoint: 0.5.2 preserves the current 0.5.1 functionality without creating a release or tag.
+
 ## Start here
 
 Upgrading an existing Fido Packet installation? Follow the [migration guide](docs/Upgrade-from-Fido-Packet.md) before activating this build.

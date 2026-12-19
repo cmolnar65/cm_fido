@@ -4,7 +4,7 @@ Tags: bbs, fidonet, packet radio, aprs, amateur radio
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 0.5.1
+Stable tag: 0.5.2
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -72,6 +72,9 @@ to update worker service paths before removing the inactive copy.
 the BSD 2-Clause License. See assets/leaflet/LICENSE.txt.
 
 == Changelog ==
+
+= 0.5.2 =
+* Development checkpoint for the existing 0.5.1 changes; no new functionality or published release.
 
 = 0.5.1 =
 * Add JS8 Personal Mail delivery, guest storage, and directed RF pickup.
