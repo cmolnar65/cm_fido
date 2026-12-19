@@ -546,3 +546,81 @@ $monitor->receive("MON OFF\r");
 check($monitor->monitorPorts() === [] && str_contains($monitor->output, "\x1b[r")
     && str_contains($monitor->output, 'Monitor off.') && !str_contains($monitor->output, 'MON 7 (UTC)'),
     'MON OFF unsubscribes and restores the full terminal scroll region');
+
+// Custom screen regression, using the same live command dispatch fixtures.
+function get_userdata(int $id): object
+{
+    return (object) ['first_name' => $id === 1 ? "Chris" : '', 'user_login' => 'operator' . $id];
+}
+$custom = [];
+foreach (CM_FIDO_Terminal_Screens::registry() as $id => $title) {
+    $custom[$id] = ['custom' => true, 'enabled' => true, 'native' => false,
+        'artwork' => base64_encode('ART-' . strtoupper($id) . ' {BBS_NAME:24} {CALLER_NAME:12}')];
+}
+$general = ['bbs_name' => 'Anything Goes BBS', 'sysop_name' => 'Chris Molnar'];
+CM_FIDO_Terminal_Screens::reload($custom, $general);
+$customCaller = new CM_FIDO_Packet_Terminal_Session($station, false, '', false, false, '', 1, 'web');
+check(str_contains($customCaller->output, 'ART-NODE Anything Goes BBS') && str_contains($customCaller->output, 'Chris'),
+    'ANSI Node artwork uses configured BBS name and authenticated first name');
+$customCaller->output = '';
+$customCaller->receive("BBS\r");
+check(str_contains($customCaller->output, 'ART-PERSONAL'), 'Personal Mail selects its own artwork');
+$customCaller->output = '';
+$customCaller->receive("AREAS\r");
+check(str_contains($customCaller->output, 'ART-BULLETIN_AREAS') && str_contains($customCaller->output, 'Unread 3 / Total 12'),
+    'Bulletin area artwork retains dynamic counts');
+$customCaller->receive("AREA BUL01\r");
+check(str_contains($customCaller->output, 'ART-BULLETINS'), 'Bulletin context uses its own artwork');
+$customCaller->output = '';
+$customCaller->receive("NODE\rFIDO\r");
+check(str_contains($customCaller->output, 'ART-NETMAIL'), 'NetMail selects its own artwork');
+$customCaller->output = '';
+$customCaller->receive("AREAS\r");
+check(str_contains($customCaller->output, 'ART-ECHO_AREAS') && str_contains($customCaller->output, 'Unread 2 / Total 8'),
+    'Echomail area artwork retains dynamic counts');
+$customCaller->receive("AREA ECHO1\r");
+check(str_contains($customCaller->output, 'ART-ECHOMAIL'), 'EchoMail selects its own artwork');
+$customCaller->output = '';
+$customCaller->receive("NODE\rCHAT\r");
+check(str_contains($customCaller->output, 'ART-CHAT') && str_contains($customCaller->output, 'CHAT> '),
+    'Chat displays optional artwork without replacing the chat prompt');
+$customCaller->receive("/B\r");
+$customCaller->output = '';
+$customCaller->receive("DISPLAY ASCII\r");
+$customCaller->output = '';
+$customCaller->receive("MENU\r");
+check(!str_contains($customCaller->output, 'ART-') && !str_contains($customCaller->output, "\x1b[2J"), 'ASCII selection bypasses artwork');
+$customCaller->receive("DISPLAY UTF8\rMENU\r");
+$customCaller->output = '';
+$customCaller->receive("\x1b[8;15;40t");
+check(!str_contains($customCaller->output, 'ART-') && str_contains($customCaller->output, 'Packet BBS'), 'Resize drops artwork and retains built-in ANSI menu');
+$customCaller->receive("\x1b[8;25;80t");
+$customCaller->output = '';
+$customCaller->receive("MENU OFF\r");
+check(!str_contains($customCaller->output, 'ART-'), 'MENU OFF bypasses artwork');
+$rf = new CM_FIDO_Packet_Terminal_Session($station, false, '', true, false, '', 0, 'telnet');
+$rf->receive("test\rpassword\r");
+$rf->output = '';
+$rf->receive("?\rBBS\r?\r");
+check(!str_contains($rf->output, 'ART-') && !str_contains($rf->output, "\x1b[") && str_contains($rf->output, 'Anything Goes BBS'),
+    'RF retains text commands and uses configured BBS name');
+$customSysop = new CM_FIDO_Packet_Terminal_Session($station, false, '', false, false, '', 9, 'web');
+$customSysop->receive("SYSOP MENU\r");
+check(str_contains($customSysop->output, 'ART-NODE_SYSOP') && str_contains($customSysop->output, 'N0CALL'), 'Sysop artwork uses callsign fallback');
+$customSysop->output = '';
+$customSysop->receive("BBS\rSYSOP MENU\r");
+check(str_contains($customSysop->output, 'ART-PACKET_SYSOP'), 'Packet Sysop independent artwork');
+$customSysop->output = '';
+$customSysop->receive("NODE\rFIDO\rSYSOP MENU\r");
+check(str_contains($customSysop->output, 'ART-FIDO_SYSOP'), 'Fido Sysop independent artwork');
+$customCaller = new CM_FIDO_Packet_Terminal_Session($station, false, '', false, false, '', 1, 'web');
+$customCaller->output = '';
+$customCaller->receive("SYSOP MENU\r");
+check(!str_contains($customCaller->output, 'ART-NODE_SYSOP') && str_contains($customCaller->output, 'Sysop access required'),
+    'Custom screen cannot bypass sysop authorization');
+CM_FIDO_Terminal_Screens::reload(['_global' => ['enabled' => false]] + $custom, $general);
+$disabled = new CM_FIDO_Packet_Terminal_Session($station, false, '', false, false, '', 1, 'web');
+check(!str_contains($disabled->output, 'ART-'), 'Global ANSI opt-out falls back to default menu');
+check(CM_FIDO_Terminal_Screens::substitute('{CALLER_NAME:5}', ['CALLER_NAME' => "Jo\x1b\n"]) === 'Jo   ',
+    'Placeholder values cannot inject control characters and respect field width');
+CM_FIDO_Terminal_Screens::reload([], []);

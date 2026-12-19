@@ -14,7 +14,7 @@ Anything Goes BBS adds a bulletin board system (BBS), amateur radio packet netwo
 ## Terminal access and doors
 
 - Telnet with ANSI or plain-text display, optional SSH access, and a browser terminal for approved linked users.
-- Custom Node and Files screens with uploaded CP437 ANSI artwork, a native text banner, editable labels and order, optional letter shortcuts, and per-entry visibility. Both modes use the same authorized actions. Blanking a setting or resetting a screen restores built-in defaults.
+- Shared customizable terminal screen registry, optional non-RF CP437 ANSI artwork, context-specific layouts, permitted menu labels/order/shortcuts, dynamic area/door/New Mail entries, saved preview, per-screen import/export and reset. Legacy Node/Files native text options remain separate; RF and text callers use native commands. Configured BBS name and authenticated caller placeholders personalize screens.
 - Interactive AX.25 terminal sessions on configured packet ports, with BBS, chat, and FidoNet menus where enabled.
 - BPQTermTCP monitoring and terminal commands for node status, routes, heard stations, mail, and sysop operations. ANSI `MON` keeps a separate live pane across menus and readers. `CLR` redraws both panes. Doors and binary downloads restore the pane on return.
 - Configurable door catalog for supported terminal sessions, with ANSI or text modes, encoding, time limits, private per-door state, and standard-I/O launchers with DOOR32.SYS support.

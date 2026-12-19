@@ -22,7 +22,7 @@ After signing in over Telnet, SSH, or the web terminal, use `DISPLAY` to see the
 
 | Command | Use |
 | --- | --- |
-| `DISPLAY ASCII` | Plain text for basic terminals. |
+| `DISPLAY ASCII` (alias `DISPLAY TEXT`) | Plain text for basic terminals. |
 | `DISPLAY CP437` | ANSI-BBS graphics for clients like SyncTERM. Set the client to ANSI-BBS and CP437. Telnet needs BINARY in both directions. |
 | `DISPLAY UTF8` | ANSI menus with UTF-8 text for a modern SSH terminal or the web terminal. The browser renders its display in Unicode. |
 
@@ -388,7 +388,8 @@ Use the number shown after `#` in the catalog. Start the corresponding receive c
 
 ### Custom Node and Files menus
 
-If the sysop configures custom screens, `MENU` displays the current Node or Files menu. In ANSI mode, use arrows and Enter or the displayed numeric shortcuts. In ANSI and native text, enter a configured shortcut letter followed by Enter, or type the original full command. For Files entries that take an argument, selecting an entry shows the command syntax. Use `MENU OFF` in Files to switch to its native text display. When an uploaded ANSI screen needs more space than your terminal reports, the built-in ANSI layout displays the configured entries. See [Terminal Screens settings](Web-Sysop-Guide.md#custom-node-and-files-screens).
+The sysop may enable ANSI artwork for the Node, Packet BBS, FidoNet, Files, Doors, Chat, New Mail, Caller Settings, Offline Mail, and Sysop menus, including personal/netmail and bulletin/echo/file area selectors. On compatible non-RF Telnet, SSH and browser terminals, use `MENU`, arrows, Enter, and the displayed numeric or configured letter shortcuts. The original commands remain available. Dynamic lists show current permitted entries. `MENU OFF` or `DISPLAY ASCII` (alias `DISPLAY TEXT`) restores text; RF always receives text. A smaller terminal or split monitor uses the built-in layout. The configured BBS name and your recorded first name, approved callsign or username may appear in the greeting. Chat, games, readers and transfers keep their normal behavior. For the Files commands requiring arguments, selecting a menu action shows the syntax. See [Terminal Screens settings](Web-Sysop-Guide.md#custom-node-and-files-screens).
+
 
 ## Sending JS8 station queries
 

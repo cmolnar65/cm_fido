@@ -4,7 +4,7 @@ WordPress plugin and host-side workers for FidoNet netmail and echomail, amateur
 
 Version 0.5.0 includes caller file areas, inbound FidoNet file echoes, manual file hatching, customizable terminal screens, and a JS8Call radio port. See the [feature list](docs/Features-and-Functionality.md) for current coverage and the [deferred roadmap](docs/deferred-roadmap.md) for pending verification.
 
-Development checkpoint: 0.5.2 preserves the current 0.5.1 functionality without creating a release or tag.
+Development version 0.5.2 extends the terminal screen registry with optional ANSI menus, configured BBS and caller placeholders, and per-screen preview/import/export. No release or tag has been created.
 
 ## Start here
 
@@ -355,7 +355,7 @@ sudo tail -F /var/lib/cm-fido-packet/axip.jsonl | grep --line-buffered 'axip_tem
 
 ### Port 2 terminal services
 
-See the [Terminal User Guide](docs/Terminal-User-Guide.md) for BBS, FIDO, Files, and sysop commands. Configure custom Node and Files screens under [Terminal Screens](docs/Web-Sysop-Guide.md#custom-node-and-files-screens).
+See the [Terminal User Guide](docs/Terminal-User-Guide.md) for BBS, FIDO, Files, and sysop commands. Configure custom terminal menu screens under [Terminal Screens](docs/Web-Sysop-Guide.md#custom-node-and-files-screens).
 
 #### Install the Telnet service
 

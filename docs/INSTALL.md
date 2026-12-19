@@ -203,9 +203,9 @@ In **Anything Goes BBS → Terminal Settings → ANSI login screen**, upload a C
 
 The worker allows standard ANSI graphics and cursor positioning and strips SAUCE trailers. It gives Telnet negotiation about one second to finish. A non-ANSI client, a session that cannot negotiate the required mode, or a window smaller than 80×25 gets the plain login prompt. A caller entering `NEW` proceeds to the normal in-terminal signup. Reconnect after the worker picks up the new screen.
 
-### Optional custom Node and Files screens
+### Optional custom terminal screens
 
-Open **Anything Goes BBS → Terminal Screens** to configure Node and Files separately. Start with the prefilled defaults. For ANSI, upload an 80×25 CP437 artwork file and reserve space for live menu rows, one navigation row, and the prompt. For native text, enter an optional banner. Both modes use the same authorized menu entries. Clear an entry setting to restore its default, or reset the whole screen independently. See [custom screen settings](Web-Sysop-Guide.md#custom-node-and-files-screens).
+Open **Anything Goes BBS → Terminal Screens** to configure the built-in terminal menu registry and dynamic area/door screens independently. Use the global enable and each screen checkbox; preserve existing login artwork under Terminal Settings. Artwork is optional for non-RF ANSI graphical sessions only. Text-mode customization is separate for the legacy Node and Files cards. Upload CP437 artwork (80×25, 32 KiB), reserve the live entry rectangle, navigation row and prompt, and use the saved-layout preview. Use `{BBS_NAME:30}` and `{CALLER_NAME:20}` for configured station and authenticated caller values. Per-screen import/export validates the same fields as a regular save. See [custom screen settings](Web-Sysop-Guide.md#custom-node-and-files-screens) for the complete menu list, tokens, and fallbacks.
 
 ### Optional SSH terminal access
 
@@ -1385,7 +1385,7 @@ Open the **Anything Goes BBS** menu in the WordPress dashboard as an administrat
 | **Packet Mail** | Configure packet identity, BBS defaults, Packet Chat, and BPQ Chat peer links. |
 | **Packet Ports** | Configure Port 1 AX/IP listeners and MAPs, Port 2 terminal listeners, and KISS, BPQtoAGW, and VARA HF radio ports. Save each port from its own card. |
 | **File Settings** | Set private storage and caller permissions, review uploads and inbound TIC receipts, configure file feeds and auto-create, and manage manual outbound hatches. |
-| **Terminal Screens** | Customize Node and Files ANSI artwork, text banners, entries, and shortcuts, or reset either screen. |
+| **Terminal Screens** | Customize built-in terminal menus, ANSI artwork, dynamic templates, entries, and shortcuts; preview, import/export or reset each screen. |
 | **Packet Users** | Approve callsign profiles, set packet permissions and flags, and import or link BPQ users. |
 | **Packet BBS Forwarding** | Review and configure packet BBS forwarding partners, timing, and routes. |
 | **Packet Bulletin Quarantine** | Review quarantined bulletins and inspect or clean supported records in the inbound AX/IP spool. |

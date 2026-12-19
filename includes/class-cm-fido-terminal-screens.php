@@ -6,20 +6,93 @@ final class CM_FIDO_Terminal_Screens
 {
     public const OPTION = 'cm_fido_terminal_screens';
     private static ?array $workerSettings = null;
+    private static ?array $workerGeneral = null;
     private const PAGE = 'cm-fido-terminal-screens';
     private const LAYOUT = ['row' => 4, 'column' => 1, 'width' => 78, 'lines' => 18, 'prompt_row' => 24, 'prompt_column' => 1];
 
+    /** The registry is a presentation allowlist, never an authorization source. */
+    public static function registry(): array
+    {
+        return [
+            'node' => 'Node', 'files' => 'Files', 'packet' => 'Packet BBS',
+            'personal' => 'Personal Mail', 'bulletins' => 'Packet Bulletins',
+            'bulletin_areas' => 'Bulletin Areas', 'fido' => 'FidoNet',
+            'netmail' => 'NetMail', 'echomail' => 'EchoMail', 'echo_areas' => 'Echomail Areas',
+            'file_areas' => 'File Areas', 'doors' => 'Doors', 'chat' => 'Chat',
+            'newmail' => 'New Mail', 'settings' => 'Caller Settings', 'offline' => 'Offline Mail',
+            'node_sysop' => 'Node Sysop', 'packet_sysop' => 'Packet BBS Sysop', 'fido_sysop' => 'FidoNet Sysop',
+        ];
+    }
+
     public static function entries(string $screen): array
     {
-        return $screen === 'node' ? [
-            'BBS' => 'Packet BBS', 'FIDO' => 'FidoNet mail', 'CHAT' => 'Chat', '?' => 'Node help',
-            'NEWMAIL' => 'New Mail', 'SETTINGS' => 'Caller Settings', 'FILES' => 'Files', 'SYSOP MENU' => 'Sysop',
-            'MENU OFF' => 'Text commands', 'DOORS' => 'Doors', 'BYE' => 'Logout',
-        ] : [
-            'AREAS' => 'File areas', 'AREA' => 'Select area', 'LIST' => 'List files', 'SEARCH' => 'Search files',
-            'NEW' => 'New files', 'MORE' => 'Next page', 'PREV' => 'Previous page', 'INFO' => 'File details',
-            'GET' => 'Download a file', 'BACK' => 'Back',
-        ];
+        $mail = ['L' => 'List messages', 'AREAS' => 'Bulletin areas', 'AREA -' => 'Select personal mail',
+            'NODE' => 'Return to node', '?' => 'Help'];
+        $fido = ['L' => 'List messages', 'AREAS' => 'Echomail areas', 'NODE' => 'Return to node', 'NETMAIL' => 'Select NetMail'];
+        $common = ['NEWMAIL' => 'New Mail', 'SETTINGS' => 'Caller Settings', 'FILES' => 'Files',
+            'QWK' => 'Offline mail (QWK/REP)', 'SYSOP MENU' => 'Sysop', 'MENU OFF' => 'Text commands'];
+        return match ($screen) {
+            'node' => [
+                'BBS' => 'Packet BBS', 'FIDO' => 'FidoNet mail', 'CHAT' => 'Chat', '?' => 'Node help',
+                'NEWMAIL' => 'New Mail', 'SETTINGS' => 'Caller Settings', 'FILES' => 'Files', 'SYSOP MENU' => 'Sysop',
+                'MENU OFF' => 'Text commands', 'DOORS' => 'Doors', 'BYE' => 'Logout',
+            ],
+            'files' => [
+                'AREAS' => 'File areas', 'AREA' => 'Select area', 'LIST' => 'List files', 'SEARCH' => 'Search files',
+                'NEW' => 'New files', 'MORE' => 'Next page', 'PREV' => 'Previous page', 'INFO' => 'File details',
+                'GET' => 'Download a file', 'BACK' => 'Back',
+            ],
+            'packet' => $mail + $common,
+            'personal' => ['L' => 'List personal mail'] + $mail + $common,
+            'bulletins' => ['L' => 'List bulletins'] + $mail + $common,
+            'fido' => $fido + $common,
+            'netmail' => ['L' => 'List NetMail'] + $fido + $common,
+            'echomail' => ['L' => 'List Echomail'] + $fido + $common,
+            'node_sysop' => ['SYSOP STATUS' => 'Port 1 action status', 'SYSOP HELP' => 'Node maintenance commands', 'SYSOP WORKERS' => 'Worker status'],
+            'packet_sysop' => ['FWD QUEUE' => 'Forwarding queue', 'SHOWRMSPOLL' => 'RMS poll flags', 'SYSOP HELP' => 'Packet BBS commands', 'SYSOP WORKERS' => 'Worker status'],
+            'fido_sysop' => ['QUEUE' => 'Queue status', 'ALL' => 'Read-only local netmail', 'SYSOP HELP' => 'Mailbox commands', 'SYSOP WORKERS' => 'Worker status'],
+            'offline' => ['QWK DOWNLOAD' => 'Download QWK', 'QWK WEB' => 'Web transfer', 'QWK AREAS' => 'Conference list', 'QWK ALL' => 'Scan all', 'QWK HELP' => 'Offline mail commands'],
+            'settings' => [
+                'SETTINGS DISPLAY AUTO' => 'Automatic display', 'SETTINGS DISPLAY ASCII' => 'ASCII display',
+                'SETTINGS DISPLAY UTF8' => 'UTF-8 display', 'SETTINGS DISPLAY CP437' => 'CP437 display',
+                'SETTINGS MENUS TEXT' => 'Text menus', 'SETTINGS MENUS MENU' => 'Graphical menus',
+                'SETTINGS NEWMAIL SUBSCRIBED' => 'New mail: subscribed', 'SETTINGS NEWMAIL ALL' => 'New mail: all',
+                'SETTINGS READER ALL' => 'Reader: all', 'SETTINGS READER UNREAD' => 'Reader: unread',
+                'SETTINGS HELP NORMAL' => 'Normal help', 'SETTINGS HELP EXPERT' => 'Expert help',
+                'SETTINGS PROTOCOL ZMODEM' => 'Zmodem', 'SETTINGS PROTOCOL YMODEM' => 'Ymodem',
+                'SETTINGS QUOTE ON' => 'Quote on', 'SETTINGS QUOTE OFF' => 'Quote off', 'SETTINGS HELP' => 'Account details and command help',
+            ],
+            default => [],
+        };
+    }
+
+    public static function saved(): array
+    {
+        return self::$workerSettings ?? (function_exists('get_option') ? (array) get_option(self::OPTION, []) : []);
+    }
+
+    public static function enabled(): bool
+    {
+        return !isset(self::saved()['_global']['enabled']) || !empty(self::saved()['_global']['enabled']);
+    }
+
+    /** Replace only known placeholders with printable, bounded CP437-compatible text.
+     * An explicit width reserves a fixed number of screen cells.
+     */
+    public static function substitute(string $text, array $values): string
+    {
+        return preg_replace_callback('/\{([A-Z_]+)(?::([1-9][0-9]?))?\}/', static function (array $m) use ($values): string {
+            if (!array_key_exists($m[1], $values)) {
+                return $m[0];
+            }
+            $value = preg_replace('/[\x00-\x1f\x7f]/', '', (string) $values[$m[1]]) ?? '';
+            // Transliterate substitutions only, not the CP437 artwork.
+            $value = function_exists('iconv') ? (iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $value) ?: '') : preg_replace('/[^ -~]/', '', $value);
+            $value = preg_replace('/[^ -~]/', '', (string) $value) ?? '';
+            $width = isset($m[2]) ? min(80, (int) $m[2]) : 80;
+            $value = substr($value, 0, $width);
+            return isset($m[2]) ? str_pad($value, $width) : $value;
+        }, $text) ?? $text;
     }
 
     public static function usage(string $command): string
@@ -33,17 +106,23 @@ final class CM_FIDO_Terminal_Screens
         };
     }
 
-    public static function reload(array $settings): void
+    public static function reload(array $settings, ?array $general = null): void
     {
         self::$workerSettings = $settings;
+        self::$workerGeneral = $general;
+    }
+
+    public static function general(): array
+    {
+        return self::$workerGeneral ?? (function_exists('get_option') ? (array) get_option('cm_fido_settings', []) : []);
     }
 
     public static function settings(string $screen): array
     {
-        $saved = self::$workerSettings ?? (function_exists('get_option') ? (array) get_option(self::OPTION, []) : []);
+        $saved = self::saved();
         return (array) ($saved[$screen] ?? []) + [
-            'title' => $screen === 'node' ? 'Node' : 'Files',
-            'text' => '', 'artwork' => '', 'entries' => [], 'layout' => self::LAYOUT, 'custom' => false,
+            'title' => self::registry()[$screen] ?? $screen,
+            'text' => '', 'artwork' => '', 'entries' => [], 'layout' => self::LAYOUT, 'custom' => false, 'enabled' => !empty($saved[$screen]['custom']), 'native' => in_array($screen, ['node', 'files'], true) && !empty($saved[$screen]['custom']),
         ];
     }
 
@@ -54,12 +133,12 @@ final class CM_FIDO_Terminal_Screens
         $positions = array_flip(array_keys(self::entries($screen)));
         foreach ($available as $index => [$label, $command]) {
             $entry = $settings['entries'][$command] ?? [];
-            if (!empty($entry['hide'])) {
+            if (!empty($entry['hide']) && !in_array($command, ['NODE', 'BACK', 'MENU OFF'], true)) {
                 continue;
             }
             $ordered[] = [
                 $entry['label'] ?? $label, $command, $entry['key'] ?? '',
-                $entry['order'] ?? ($positions[$command] + 1), isset($entry['order']) ? 0 : 1, $index,
+                $entry['order'] ?? (($positions[$command] ?? $index) + 1), isset($entry['order']) ? 0 : 1, $index,
             ];
         }
         usort($ordered, static fn(array $a, array $b): int => [$a[3], $a[4], $a[5]] <=> [$b[3], $b[4], $b[5]]);
@@ -98,7 +177,14 @@ final class CM_FIDO_Terminal_Screens
         check_admin_referer('cm_fido_terminal_screens');
         $post = wp_unslash($_POST);
         $screen = self::field($post, 'screen');
-        if (!in_array($screen, ['node', 'files'], true)) {
+        if ($screen === '_global') {
+            $saved = self::saved();
+            $saved['_global'] = ['enabled' => self::field($post, 'enabled') === '1'];
+            update_option(self::OPTION, $saved, false);
+            wp_safe_redirect(add_query_arg(['page' => self::PAGE, 'saved' => '1'], admin_url('admin.php')), 303);
+            exit;
+        }
+        if (!isset(self::registry()[$screen])) {
             self::reject(__('Unknown terminal screen.', 'anything-goes-bbs'));
         }
         $saved = (array) get_option(self::OPTION, []);
@@ -107,7 +193,12 @@ final class CM_FIDO_Terminal_Screens
         } else {
             // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The parser validates upload provenance, error, size and ANSI bytes.
             $artwork = isset($_FILES['artwork']) && is_array($_FILES['artwork']) ? $_FILES['artwork'] : [];
-            $new = self::parse($screen, $post, $artwork, self::settings($screen));
+            $import = self::field($post, 'import');
+            if ($import !== '') {
+                $new = self::import($screen, $import);
+            } else {
+                $new = self::parse($screen, $post, $artwork, self::settings($screen));
+            }
             if ($new) {
                 $saved[$screen] = $new + ['custom' => true];
             } else {
@@ -122,8 +213,11 @@ final class CM_FIDO_Terminal_Screens
     private static function parse(string $screen, array $post, array $upload, array $previous): array
     {
         $output = [];
+        if (self::field($post, 'enabled') !== '1') { $output['enabled'] = false; }
+        $native = in_array($screen, ['node', 'files'], true) && self::field($post, 'native') === '1';
+        if ($native) { $output['native'] = true; }
         $title = sanitize_text_field(self::field($post, 'title'));
-        if ($title !== '' && $title !== ($screen === 'node' ? 'Node' : 'Files')) {
+        if ($title !== '' && $title !== self::registry()[$screen]) {
             $output['title'] = $title;
         }
         $text = sanitize_textarea_field(self::field($post, 'text'));
@@ -178,7 +272,7 @@ final class CM_FIDO_Terminal_Screens
             $key = strtoupper(trim(self::field($input, 'key')));
             if ($key !== '') {
                 if (!preg_match('/^[A-Z]$/D', $key) || isset($used[$key])
-                    || ($screen === 'node' && str_contains('BCHILMNPQRSUV', $key))) {
+                    || str_contains($screen === 'node' ? 'BCHILMNPQRSUV' : ($screen === 'files' ? 'ABGILMNPSQ' : 'ABCEFGHIKLMNOPQRSTUVWXY'), $key)) {
                     self::reject(__('Use a unique letter outside the built-in Node shortcuts.', 'anything-goes-bbs'));
                 }
                 $used[$key] = true;
@@ -192,14 +286,147 @@ final class CM_FIDO_Terminal_Screens
                 }
                 $entry['order'] = (int) $order;
             }
-            if (self::field($input, 'hide') === '1') {
+            if (self::field($input, 'hide') === '1' && !in_array($command, ['NODE', 'BACK', 'MENU OFF'], true)) {
                 $entry['hide'] = true;
             }
             if ($entry) {
                 $output['entries'][$command] = $entry;
             }
         }
+        if ($output && in_array($screen, ['node', 'files'], true)) { $output['native'] = $native; }
         return $output;
+    }
+
+    /** Import only a single registered screen and validate the same editable fields as a form save. */
+    public static function import(string $screen, string $json): array
+    {
+        if (strlen($json) > 100000) {
+            self::reject(__('Screen export is too large.', 'anything-goes-bbs'));
+        }
+        $decoded = json_decode($json, true);
+        if (!is_array($decoded) || ($decoded['screen'] ?? '') !== $screen || !isset(self::registry()[$screen])
+            || !is_array($decoded['settings'] ?? null)) {
+            self::reject(__('Import a configuration exported for this screen.', 'anything-goes-bbs'));
+        }
+        $settings = $decoded['settings'];
+        $art = $settings['artwork'] ?? '';
+        if (!is_string($art) || strlen($art) > 44000
+            || ($art !== '' && CM_FIDO_Telnet_Login_Screen::artwork(base64_decode($art, true) ?: '') === null)) {
+            self::reject(__('Invalid imported artwork.', 'anything-goes-bbs'));
+        }
+        $post = ['enabled' => !empty($settings['enabled']) ? '1' : '0', 'native' => !empty($settings['native']) ? '1' : '0',
+            'title' => self::field($settings, 'title'), 'text' => self::field($settings, 'text'), 'layout' => [], 'entries' => []];
+        foreach (self::LAYOUT as $key => $default) {
+            $value = $settings['layout'][$key] ?? $default;
+            $post['layout'][$key] = is_scalar($value) ? (string) $value : '';
+        }
+        foreach (self::entries($screen) as $command => $label) {
+            $entry = (array) ($settings['entries'][$command] ?? []);
+            $post['entries'][$command] = ['label' => self::field($entry, 'label'), 'key' => self::field($entry, 'key'),
+                'order' => is_scalar($entry['order'] ?? '') ? (string) ($entry['order'] ?? '') : '', 'hide' => !empty($entry['hide']) ? '1' : '0'];
+        }
+        return self::parse($screen, $post, [], ['artwork' => $art]);
+    }
+
+    /** Saved-screen cell preview. Colors use the classic ANSI 16-color palette;
+     * the terminal itself remains authoritative for terminal-specific colors.
+     */
+    public static function preview(string $screen, array $settings, array $values): string
+    {
+        $blank = array_fill(0, 80, [' ', 7, 0]);
+        $cells = array_fill(0, 25, $blank);
+        $row = $col = $bg = 0;
+        $fg = 7;
+        $saved = [0, 0];
+        $art = CM_FIDO_Telnet_Login_Screen::artwork(base64_decode($settings['artwork'], true) ?: '') ?? '';
+        $art = self::substitute($art, $values);
+        preg_match_all('/\x1b\[([0-9;]*)([mHfABCDEFGdJKsu])|[\s\S]/', $art, $tokens, PREG_SET_ORDER);
+        foreach ($tokens as $token) {
+            if (isset($token[2])) {
+                $params = array_map('intval', explode(';', $token[1]));
+                $n = $params[0] ?: 1;
+                switch ($token[2]) {
+                    case 'm':
+                        foreach ($params as $code) {
+                            if ($code === 0) { $fg = 7; $bg = 0; }
+                            elseif ($code === 1) { $fg |= 8; }
+                            elseif ($code === 22) { $fg &= 7; }
+                            elseif ($code >= 30 && $code <= 37) { $fg = ($fg & 8) | ($code - 30); }
+                            elseif ($code >= 40 && $code <= 47) { $bg = $code - 40; }
+                            elseif ($code >= 90 && $code <= 97) { $fg = $code - 90 + 8; }
+                            elseif ($code === 39) { $fg = 7; }
+                            elseif ($code === 49) { $bg = 0; }
+                            elseif ($code === 7) { [$fg, $bg] = [$bg, $fg]; }
+                        }
+                        break;
+                    case 'H': case 'f': $row = $n - 1; $col = max(0, ($params[1] ?? 1) - 1); break;
+                    case 'A': $row -= $n; break;
+                    case 'B': $row += $n; break;
+                    case 'C': $col += $n; break;
+                    case 'D': $col -= $n; break;
+                    case 'E': $row += $n; $col = 0; break;
+                    case 'F': $row -= $n; $col = 0; break;
+                    case 'G': $col = $n - 1; break;
+                    case 'd': $row = $n - 1; break;
+                    case 's': $saved = [$row, $col]; break;
+                    case 'u': [$row, $col] = $saved; break;
+                    case 'J':
+                        for ($r = 0; $r < 25; $r++) {
+                            for ($c = 0; $c < 80; $c++) {
+                                if ($params[0] === 2 || ($params[0] === 0 && $r * 80 + $c >= $row * 80 + $col)
+                                    || ($params[0] === 1 && $r * 80 + $c <= $row * 80 + $col)) { $cells[$r][$c] = [' ', $fg, $bg]; }
+                            }
+                        }
+                        break;
+                    case 'K':
+                        for ($c = 0; $c < 80; $c++) {
+                            if ($params[0] === 2 || ($params[0] === 0 && $c >= $col) || ($params[0] === 1 && $c <= $col)) {
+                                $cells[$row][$c] = [' ', $fg, $bg];
+                            }
+                        }
+                        break;
+                }
+                $row = min(24, max(0, $row)); $col = min(79, max(0, $col));
+            } elseif ($token[0] === "\n") {
+                $row = min(24, $row + 1); $col = 0;
+            } else {
+                $char = $token[0];
+                if (ord($char) >= 128) { $char = function_exists('iconv') ? (iconv('CP437', 'UTF-8', $char) ?: '?') : '?'; }
+                $cells[$row][$col] = [$char, $fg, $bg];
+                if (++$col >= 80) { $col = 0; $row = min(24, $row + 1); }
+            }
+        }
+        $entries = [];
+        foreach (self::entries($screen) as $command => $label) { $entries[] = [$label, $command]; }
+        $entries = self::menu($screen, $entries, $settings);
+        if (!$entries) { $entries = [['Live entries appear here', '', '']]; }
+        $layout = $settings['layout'];
+        $write = static function (int $r, int $c, string $text, int $width) use (&$cells): void {
+            $text = str_pad(substr(preg_replace('/[^ -~]/', '?', $text) ?? '', 0, $width), $width);
+            for ($i = 0; $i < strlen($text) && $c + $i < 80; $i++) {
+                if (isset($cells[$r][$c + $i])) { $cells[$r][$c + $i] = [$text[$i], 7, 0]; }
+            }
+        };
+        for ($i = 0; $i < $layout['lines']; $i++) {
+            $write($layout['row'] - 1 + $i, $layout['column'] - 1, isset($entries[$i]) ? ($i + 1) . ' ' . $entries[$i][0] : '', $layout['width']);
+        }
+        $write($layout['row'] - 1 + $layout['lines'], $layout['column'] - 1, self::substitute($settings['title'], $values) . ' | Arrows + Enter', $layout['width']);
+        $write($layout['prompt_row'] - 1, $layout['prompt_column'] - 1, 'Command> ', 9);
+        $colors = ['#000000','#aa0000','#00aa00','#aa5500','#0000aa','#aa00aa','#00aaaa','#aaaaaa','#555555','#ff5555','#55ff55','#ffff55','#5555ff','#ff55ff','#55ffff','#ffffff'];
+        $html = '<pre style="background:#000;line-height:1.1;overflow:auto;width:max-content;max-width:100%;padding:8px">';
+        foreach ($cells as $line) {
+            $last = null;
+            foreach ($line as [$ch, $f, $b]) {
+                $style = 'color:' . $colors[$f] . ';background:' . $colors[$b];
+                if ($style !== $last) {
+                    $html .= ($last === null ? '' : '</span>') . '<span style="' . esc_attr($style) . '">';
+                    $last = $style;
+                }
+                $html .= esc_html($ch);
+            }
+            $html .= "</span>\n";
+        }
+        return $html . '</pre>';
     }
 
     public static function admin(): void
@@ -212,12 +439,31 @@ final class CM_FIDO_Terminal_Screens
         if (isset($_GET['saved']) && is_string($_GET['saved']) && sanitize_text_field(wp_unslash($_GET['saved'])) === '1') {
             echo '<p role="status">' . esc_html__('Screen settings saved.', 'anything-goes-bbs') . '</p>';
         }
-        foreach (['node' => 'Node', 'files' => 'Files'] as $screen => $name) {
+        echo '<p><a href="' . esc_url(admin_url('admin.php?page=cm-fido-terminal-settings')) . '">' . esc_html__('Login artwork: Terminal Settings', 'anything-goes-bbs') . '</a></p>';
+        echo '<form method="post"><input type="hidden" name="screen" value="_global">';
+        wp_nonce_field('cm_fido_terminal_screens');
+        echo '<label><input type="checkbox" name="enabled" value="1"' . checked(self::enabled(), true, false) . '> '
+            . esc_html__('Allow custom ANSI screens for compatible non-RF sessions', 'anything-goes-bbs') . '</label> '
+            . '<button class="button">' . esc_html__('Save global settings', 'anything-goes-bbs') . '</button></form>';
+        echo '<p>' . esc_html__('Artwork tokens: {BBS_NAME:30}, {CALLER_NAME:20}, {FIRST_NAME}, {CALLSIGN}, {USERNAME}, {NODE_CALL}, {NODE_ALIAS}, {BBS_CALL}, {SYSOP_NAME}, {QTH}, {FIDONET_ADDRESS}, {VERSION}. Add :width to reserve cells.', 'anything-goes-bbs') . '</p>';
+        $general = self::general();
+        $packet = (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
+        $values = ['BBS_NAME' => (string) ($general['bbs_name'] ?? ''), 'CALLER_NAME' => 'Guest', 'FIRST_NAME' => '',
+            'USERNAME' => '', 'CALLSIGN' => '', 'SYSOP_NAME' => (string) ($general['sysop_name'] ?? ''),
+            'QTH' => (string) ($general['location_city'] ?? ''), 'FIDONET_ADDRESS' => (string) ($general['primary_aka'] ?? ''),
+            'VERSION' => defined('CM_FIDO_VERSION') ? CM_FIDO_VERSION : '', 'NODE_CALL' => (string) ($packet['nodecall'] ?? ''), 'NODE_ALIAS' => (string) ($packet['nodealias'] ?? ''), 'BBS_CALL' => explode('-', (string) ($packet['nodecall'] ?? ''), 2)[0]];
+        foreach (self::registry() as $screen => $name) {
             $settings = self::settings($screen);
-            echo '<h2 id="' . esc_attr($screen) . '">' . esc_html($name) . '</h2><form method="post" enctype="multipart/form-data">'
+            echo '<details><summary id="' . esc_attr($screen) . '">' . esc_html($name) . '</summary><form method="post" enctype="multipart/form-data">'
                 . '<input type="hidden" name="screen" value="' . esc_attr($screen) . '">';
             wp_nonce_field('cm_fido_terminal_screens');
-            echo '<p><label>' . esc_html__('Title', 'anything-goes-bbs') . ' <input name="title" value="' . esc_attr($settings['title']) . '"></label></p>'
+            echo '<p><label><input type="checkbox" name="enabled" value="1"' . checked(!empty($settings['enabled']), true, false) . '> '
+                . esc_html__('Enable customization for this screen', 'anything-goes-bbs') . '</label></p>';
+            if (in_array($screen, ['node', 'files'], true)) {
+                echo '<p><label><input type="checkbox" name="native" value="1"' . checked(!empty($settings['native']), true, false) . '> '
+                    . esc_html__('Apply configured text menu and shortcuts to native text sessions', 'anything-goes-bbs') . '</label></p>';
+            }
+            echo '<p><label>'  . esc_html__('Title', 'anything-goes-bbs') . ' <input name="title" value="' . esc_attr($settings['title']) . '"></label></p>'
                 . '<p><label>' . esc_html__('Native text banner', 'anything-goes-bbs') . ' <textarea name="text" rows="4">'
                 . esc_textarea($settings['text']) . '</textarea></label></p>'
                 . '<p><label>' . esc_html__('ANSI artwork (80×25 CP437 .ANS, up to 32 KiB)', 'anything-goes-bbs')
@@ -252,9 +498,14 @@ final class CM_FIDO_Terminal_Screens
                 echo '<td><input type="checkbox" aria-label="' . esc_attr('Hide ' . $command) . '" name="' . esc_attr($name . '[hide]')
                     . '" value="1"' . checked(!empty($entry['hide']), true, false) . '></td></tr>';
             }
-            echo '</tbody></table><p><button type="submit" class="button button-primary">' . esc_html__('Save screen', 'anything-goes-bbs')
+            echo '</tbody></table><details><summary>' . esc_html__('Preview saved layout (sample entries; save to refresh)', 'anything-goes-bbs') . '</summary>';
+            // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The preview escapes each character and uses a fixed palette.
+            echo self::preview($screen, $settings, $values);
+            echo '</details><details><summary>' . esc_html__('Import / export this screen', 'anything-goes-bbs') . '</summary>'
+                . '<p><textarea readonly rows="4" cols="80">' . esc_textarea(wp_json_encode(['screen' => $screen, 'settings' => $settings])) . '</textarea></p>'
+                . '<label>' . esc_html__('Paste a saved export to replace this screen on save', 'anything-goes-bbs') . '<br><textarea name="import" rows="4" cols="80"></textarea></label></details><p><button type="submit" class="button button-primary">' . esc_html__('Save screen', 'anything-goes-bbs')
                 . '</button> <button type="submit" class="button" name="reset" value="1">' . esc_html__('Reset to defaults', 'anything-goes-bbs')
-                . '</button></p></form>';
+                . '</button></p></form></details>';
         }
         echo '</div>';
     }

@@ -74,7 +74,7 @@ The web catalog and direct YMODEM and ZMODEM downloads have been verified on the
 
 ## Terminal screen customization
 
-Node and Files support shared menu entries, custom ANSI artwork, native text banners, and independent reset. Broader custom branches, alternate menu trees by caller profile, and an in-browser character-cell editor remain open. Live verification of custom screens after deployment is pending.
+The terminal registry supports built-in menu contexts, dynamic lists, optional non-RF ANSI artwork, personalized placeholders, independent reset, saved preview and per-screen import/export. Arbitrary custom command trees by caller profile and an interactive ANSI drawing editor remain deferred. Verify each context and existing artwork on actual clients after deployment.
 
 ## JS8 radio port — next work
 

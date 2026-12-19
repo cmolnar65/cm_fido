@@ -64,3 +64,5 @@ Stop the cutover workers and timers. Deactivate Anything Goes BBS and reactivate
 For an optional JS8Net receive port, add a Radio Ports card with the JS8Net (WebSocket) driver and the RF host's configured listener port. The JS8 worker loads the new card at startup. JS8Net owns CAT and PTT on the RF host.
 
 For later 0.5.1 builds, install the current ZIP and open WordPress to apply the bulletin-area and JS8 request-counter schema changes and register the short bulletin links. Check **Worker Status → Services** for matching worker builds and **Path Watchers** for the automatic and selected-worker restart watchers. See the [installation guide](INSTALL.md#worker-status-and-selected-restarts) for the one-time host setup.
+
+For the 0.5.2 terminal screen milestone, existing Node, Files and login artwork and settings are retained. Open Terminal Screens to enable artwork per menu and preview it. The native text flag is separate on legacy cards; RF never receives custom ANSI. Restart the PHP terminal workers using the normal deployment procedure and reconnect. No database schema change is required.
