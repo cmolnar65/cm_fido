@@ -273,6 +273,7 @@ final class CM_FIDO_JS8_Received
             . esc_html__('Blue: locally heard RF stations. Purple: local station.', 'anything-goes-bbs') . '</p>';
         echo '<p><label><input id="cm-fido-js8-local-time" type="checkbox"> '
             . esc_html__('Show local times (browser time zone)', 'anything-goes-bbs') . '</label></p>';
+        self::renderHeartbeatForm();
         CM_FIDO_JS8_Reachability::renderForm($routeTarget);
         echo '<div id="cm-fido-js8-results">';
         $pskPins = CM_FIDO_JS8_PSK_Reporter::mapMarkers(CM_FIDO_JS8_PSK_Reporter::cache(), $now);
@@ -368,6 +369,32 @@ final class CM_FIDO_JS8_Received
             echo '</div></div></details>';
         }
         echo '</section></div></div></main>';
+    }
+
+    private static function renderHeartbeatForm(): void
+    {
+        if (!current_user_can('manage_options')) {
+            return;
+        }
+        $ports = CM_FIDO_JS8_Queries::ports();
+        if ($ports === []) {
+            return;
+        }
+        echo '<form class="cm-fido-js8-heartbeat" method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
+            . '<input type="hidden" name="action" value="cm_fido_rf_beacon">'
+            . '<input type="hidden" name="beacon_type" value="heartbeat">'
+            . '<input type="hidden" name="return_to_js8_map" value="1">';
+        wp_nonce_field('cm_fido_rf_beacon', '_wpnonce', false);
+        if (count($ports) === 1) {
+            echo '<input type="hidden" name="beacon_port" value="' . esc_attr((string) array_key_first($ports)) . '">';
+        } else {
+            echo '<label>' . esc_html__('Heartbeat port', 'anything-goes-bbs') . ' <select name="beacon_port">';
+            foreach (array_keys($ports) as $port) {
+                echo '<option value="' . esc_attr((string) $port) . '">' . esc_html((string) $port) . '</option>';
+            }
+            echo '</select></label> ';
+        }
+        echo '<button type="submit">' . esc_html__('Send Heartbeat', 'anything-goes-bbs') . '</button></form>';
     }
 
     private static function renderQueryForm(string $call, int $heardPort, string $operator, array $ports): void

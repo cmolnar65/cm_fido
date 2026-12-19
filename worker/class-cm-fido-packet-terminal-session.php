@@ -1593,10 +1593,15 @@ final class CM_FIDO_Packet_Terminal_Session
                 if ($argument === '' || strcasecmp($argument, 'HELP') === 0) {
                     $this->printLine('JS8 [port] callsign SNR?|INFO?|GRID?|STATUS?|HEARING?|QUERY CALL callsign?');
                     $this->printLine('JS8 WHOHEARD | JS8 ROUTE callsign - Read-only reception and path observations.');
+                    $this->printLine('JS8 HB [port] - Request a manual heartbeat (sysop).');
                     $this->printLine('JS8 HEARD callsign - Show its latest received HEARING report.');
                     $this->printLine('JS8 CONSOLE [port] - Open the JS8 activity and query console.');
                     $this->printLine('JS8 PICKUP [JS8|ALL|OFF] - Set or view your own RF pickup at the Node.');
                     $this->printLine('Read JS8 mail in Personal Mail. On RF, use MSG TO:, QUERY MSGS, and QUERY MSG <id>.');
+                    return;
+                }
+                if (preg_match('/\AHB(?: +([0-9]{1,3}))?\z/iD', $argument, $heartbeat)) {
+                    $this->printLine($this->requestJs8Heartbeat((int) ($heartbeat[1] ?? 0)));
                     return;
                 }
                 if ($this->js8ReachabilityCommand($argument, 0)) {
@@ -2933,6 +2938,21 @@ final class CM_FIDO_Packet_Terminal_Session
         return explode("\n", wordwrap($heading . "\n" . implode(' ', $report['heard']), max(16, $this->columns - 2)));
     }
 
+    private function requestJs8Heartbeat(int $port): string
+    {
+        if (!CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
+            return 'Sysop access required to send a JS8 heartbeat.';
+        }
+        $ports = CM_FIDO_JS8_Queries::ports();
+        if ($port === 0 && count($ports) === 1) {
+            $port = (int) array_key_first($ports);
+        }
+        if (!isset($ports[$port])) {
+            return 'Select a connected, transmit-enabled JS8Call port with JS8 HB <port>.';
+        }
+        return CM_FIDO_RF_Beacon::request($port, 'heartbeat') ?? 'JS8 heartbeat request queued. Watch MON for transmit activity.';
+    }
+
     private function dispatchJs8Console(string $line): void
     {
         $port = $this->js8Console['port'];
@@ -2940,8 +2960,12 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'EXIT':
                 $this->closeJs8Console();
                 break;
+            case 'HB':
+                $this->printMonitorLine($this->requestJs8Heartbeat($port), $port);
+                break;
             case 'HELP':
             case '?':
+                $this->printMonitorLine('HB - Request a manual heartbeat on this port (sysop).', $port);
                 $this->printMonitorLine('CALLSIGN SNR? | INFO? | GRID? | STATUS? | HEARING?', $port);
                 $this->printMonitorLine('CALLSIGN QUERY CALL OTHERCALL? | HEARD CALLSIGN | EXIT', $port);
                 $this->printMonitorLine('CALLSIGN MSG MESSAGE | CALLSIGN MSG TO:RECIPIENT MESSAGE', $port);
