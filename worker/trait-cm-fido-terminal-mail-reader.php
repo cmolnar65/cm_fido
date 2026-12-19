@@ -186,7 +186,11 @@ trait CM_FIDO_Terminal_Mail_Reader
         } elseif ($key === 'ESC') {
             if ($state['message'] === null) {
                 $this->reader = null;
-                $this->openMenu(true);
+                if ($this->automaticMenuEnabled()) {
+                    $this->openMenu(true);
+                } else {
+                    $this->clearCallerDisplay();
+                }
                 $this->prompt();
                 return;
             }

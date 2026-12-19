@@ -25,7 +25,7 @@ final class CM_FIDO_Packet_Users
 {
     public static function terminal_profile(int $user): object
     {
-        return (object) ['callsign' => 'N0CALL', 'permit_email' => true];
+        return (object) ['callsign' => 'N0CALL', 'permit_email' => true, 'expert' => !empty($GLOBALS['expertProfiles'][$user])];
     }
     public static function terminal_reader_rows(int $user, int $before, bool $unread): array
     {
@@ -41,9 +41,11 @@ final class CM_FIDO_Packet_Terminal_Auth
 {
     public static function authenticate(string $user, string $password, string $endpoint): array
     {
-        return ['user_id' => 1, 'packet_id' => 0, 'callsign' => 'N0CALL', 'expert' => false];
+        return ['user_id' => 1, 'packet_id' => 0, 'callsign' => 'N0CALL', 'expert' => !empty($GLOBALS['expertProfiles'][1])];
     }
 }
+function user_can(int $user, string $capability): bool { return $user === 9; }
+
 function wp_check_invalid_utf8(string $text, bool $strip): string { return $text; }
 
 final class CM_FIDO_Web_Terminal
@@ -92,6 +94,7 @@ final class CM_FIDO_Packet_Bulletins
 final class CM_FIDO_Packet_Terminal_Data
 {
     public static function isSysop(int $user): bool { return $user === 9; }
+    public static function sysopHelp(): string { return 'Sysop commands'; }
     public static function bulletinAreaChoices(int $user, int $caller, string $after): array
     {
         return array_map(static fn(int $n): object => (object) [

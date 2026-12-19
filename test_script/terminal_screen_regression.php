@@ -30,7 +30,8 @@ if (!class_exists('CM_FIDO_QWK_State')) {
     }
     final class CM_FIDO_Caller_Settings {
         public static function account(int $user, int $packet): array { return ['Account' => 'Verified']; }
-        public static function preferences(int $user, int $packet): array { return ['display' => 'auto', 'menus' => 'menu']; }
+        public static function save(int $user, int $packet, array $changes): bool { $GLOBALS['callerPrefs'][$user] = $changes + ($GLOBALS['callerPrefs'][$user] ?? []); return true; }
+        public static function preferences(int $user, int $packet): array { return ($GLOBALS['callerPrefs'][$user] ?? []) + ['display' => 'auto', 'menus' => 'menu']; }
     }
 }
 CM_FIDO_Terminal_Screens::reload($custom, $general);
@@ -198,4 +199,135 @@ foreach (["SYSOP MENU\r"=>"Node > Sysop","BBS\rSYSOP MENU\r"=>"Packet BBS > Pers
     $stockSysop->receive($command);
     check(str_contains($stockSysop->output, '╔') && str_contains($stockSysop->output, $title)
         && str_contains($stockSysop->output, 'Welcome, N0CALL'), 'Bundled sysop screen: ' . $title);
+}
+
+// Live screenshot regressions: native transport encoding, complete numeric
+// shortcuts, menu redraw in place, and expert-mode automatic display policy.
+$GLOBALS['preferences'] = $GLOBALS['callerPrefs'] = $GLOBALS['expertProfiles'] = [];
+CM_FIDO_Terminal_Screens::reload([], $general);
+function negotiatedTerminal(array $station, string $type): CM_FIDO_Packet_Terminal_Session
+{
+    $session = new CM_FIDO_Packet_Terminal_Session($station, true, '', false, false, '', 0, 'telnet');
+    $session->receive("\xff\xfb\x18\xff\xfa\x18\x00" . $type . "\xff\xf0\xff\xfb\x00\xff\xfd\x00"
+        . "\xff\xfb\x1f\xff\xfa\x1f" . pack('nn', 80, 25) . "\xff\xf0");
+    $session->receive("test\rpassword\r");
+    return $session;
+}
+foreach (['ANSI-BBS'=>"\xc9", 'XTERM-256COLOR'=>'╔', 'VT220'=>'╔'] as $type=>$border) {
+    $terminal = negotiatedTerminal($loginStation, $type);
+    foreach (['ANSI', 'UTF8', 'TEXT', 'ANSI', 'TEXT', 'UTF8'] as $mode) {
+        $terminal->output = '';
+        $terminal->receive("DISPLAY $mode\r");
+        $out = $terminal->output;
+        if ($mode === 'TEXT') {
+            check(!str_contains($out, '╔') && !str_contains($out, "\xc9") && str_contains($out, 'Packet BBS'),
+                "$type TEXT shows native command menu");
+        } else {
+            $expected = $mode === 'UTF8' ? '╔' : $border;
+            check(str_contains($out, $expected) && str_contains($out, 'Welcome, Chris') && str_contains($out, 'Packet BBS'),
+                "$type $mode redraws full personalized menu using compatible encoding");
+            if ($expected === '╔') {
+                check(preg_match('//u', $out) === 1, "$type $mode output is valid UTF-8");
+            }
+        }
+    }
+}
+$stockSsh = new CM_FIDO_Packet_Terminal_Session($station, false, '', false, false, '', 0, 'ssh');
+$stockSsh->receive("1 80 25\nDISPLAY ANSI\r");
+check(str_contains($stockSsh->output,'╔') && preg_match('//u', $stockSsh->output) === 1
+    && str_contains($stockSsh->output,'Active: UTF8'), 'SSH ANSI preference renders in UTF-8');
+$stockWeb = new CM_FIDO_Packet_Terminal_Session($station, false, '', false, false, '', 9, 'web');
+$stockWeb->receive("BBS\rAREA BUL01\r");
+check(str_contains($stockWeb->output, '10 Sysop') && str_contains($stockWeb->output, '11 Text commands'),
+    'Artwork shows numbers 10 and 11');
+$stockWeb->output = '';
+$stockWeb->receive("10\r");
+check(str_contains($stockWeb->output,'Sysop') && str_contains($stockWeb->output, 'Forwarding queue'),
+    'Number 10 plus Enter selects the authorized Sysop screen');
+$stockWeb->receive("MENU\r");
+$stockWeb->output = '';
+$stockWeb->receive("11\r");
+check(str_contains($stockWeb->output,'Menu mode off'), 'Number 11 plus Enter selects Text commands');
+$stockWeb->output = '';
+$stockWeb->receive("DISPLAY ANSI\r");
+check(!str_contains($stockWeb->output, '╔'), 'Mode change respects explicit MENU OFF');
+$stockWeb->receive("MENU\rDISPLAY TEXT\r");
+check(str_contains($stockWeb->output, 'AREAS - List enabled bulletin areas') && str_contains($stockWeb->output,'Active: ASCII'), 'Packet BBS TEXT shows native help');
+$stockWeb->output = '';
+$stockWeb->receive("DISPLAY UTF8\r");
+check(str_contains($stockWeb->output, '╔') && str_contains($stockWeb->output,'Packet BBS > BUL01'), 'TEXT to UTF8 restores same bulletin context');
+$stockWeb->receive("AREAS\r");
+$stockWeb->output = '';
+$stockWeb->receive("DISPLAY ANSI\r");
+check(str_contains($stockWeb->output, '╔') && str_contains($stockWeb->output,'Bulletin Areas') && str_contains($stockWeb->output,'BUL01'),
+    'Switching graphical encodings preserves an open dynamic area menu');
+
+$GLOBALS['expertProfiles'][1] = true;
+$expert = new CM_FIDO_Packet_Terminal_Session($station, false, '', false, false, '', 1, 'web');
+check(!str_contains($expert->output, '╔') && !str_contains($expert->output, '1 Packet BBS'), 'Expert user starts at command prompt');
+foreach (['BBS', 'DISPLAY TEXT', 'DISPLAY ANSI', 'DISPLAY UTF8', '?', 'NODE', 'FIDO', 'NODE'] as $command) {
+    $expert->output = '';
+    $expert->receive($command . "\r");
+    check(!str_contains($expert->output, '╔') && !str_contains($expert->output,'1 Packet BBS'),
+        'Expert suppresses automatic artwork after ' . $command);
+    if ($command === '?') {
+        check(str_contains($expert->output, 'AREAS - List enabled bulletin areas'), 'Expert can request full native help');
+    }
+}
+$expert->output = '';
+$expert->receive("MENU\r");
+check(str_contains($expert->output, '╔') && str_contains($expert->output, '1 Packet BBS'), 'Expert can explicitly open artwork');
+$expert->output = '';
+$expert->receive("1\r");
+check(!str_contains($expert->output, '╔') && str_contains($expert->output, 'Connected to BBS'), 'Expert can select a menu entry without auto-opening the next menu');
+$expert->output = '';
+$expert->receive("L\r");
+check($expert->browserReaderMode() === 'list', 'Expert retains the explicitly requested ANSI message reader');
+$expert->output = '';
+$expert->receive("\x1b[27~");
+check(!str_contains($expert->output,'╔') && $expert->browserReaderMode() === '', 'Expert returns from reader to command prompt');
+$expert->receive("X\r");
+check(str_contains($expert->output, 'Expert mode off.'), 'X returns expert session to normal mode');
+$expert->output = '';
+$expert->receive("NODE\r");
+check(str_contains($expert->output,'╔'), 'Normal mode again shows automatic artwork');
+$GLOBALS['expertProfiles'][1] = false;
+$GLOBALS['callerPrefs'][1] = ['help'=>'expert'];
+$preferred = new CM_FIDO_Packet_Terminal_Session($station, false, '', false, false, '', 1, 'web');
+check(!str_contains($preferred->output,'╔'), 'Saved Caller Settings expert preference suppresses automatic artwork');
+$preferred->receive("SETTINGS HELP normal\rNODE\r");
+$preferred->output = '';
+$preferred->receive("BBS\r");
+check(str_contains($preferred->output,'╔'), 'Saving normal help re-enables automatic menus');
+$GLOBALS['callerPrefs'] = $GLOBALS['preferences'] = [];
+$GLOBALS['expertProfiles'][1] = true;
+$expertTelnet = negotiatedTerminal($loginStation, 'ANSI-BBS');
+check(!str_contains($expertTelnet->output,'1 Packet BBS'), 'Telnet login honors legacy Expert account flag');
+$expertTelnet->output = '';
+$expertTelnet->receive("BBS\rDISPLAY TEXT\r");
+check(!str_contains($expertTelnet->output, 'AREAS - List enabled bulletin areas') && str_contains($expertTelnet->output,'Active: ASCII'),
+    'Expert text mode retains prompt without automatic help');
+$expertTelnet->output = '';
+$expertTelnet->receive("MENU\r");
+check(str_contains($expertTelnet->output,'AREAS - List enabled bulletin areas'), 'Explicit MENU works in Expert text mode');
+$expertTelnet->output = '';
+$expertTelnet->receive("DISPLAY ANSI\rMENU\r");
+check(str_contains($expertTelnet->output,"\xc9") && str_contains($expertTelnet->output,'Welcome, Chris'),
+    'Expert can request CP437 art after switching modes');
+$expertSsh = new CM_FIDO_Packet_Terminal_Session($station, false, '', false, false, '', 0, 'ssh');
+$expertSsh->receive("1 80 25\n");
+check(!str_contains($expertSsh->output,'╔'), 'SSH honors Expert on sign-in');
+$expertSsh->receive("MENU\r");
+check(str_contains($expertSsh->output,'╔'), 'SSH Expert can request Unicode menu');
+$GLOBALS['expertProfiles'] = $GLOBALS['callerPrefs'] = $GLOBALS['preferences'] = [];
+$screenModes = new CM_FIDO_Packet_Terminal_Session($station, false, '', false, false, '', 1, 'web');
+foreach (['FIDO'=>'FidoNet > NetMail','FILES'=>'Files','DOORS'=>'Doors'] as $command=>$title) {
+    $screenModes->receive($command . "\r");
+    $screenModes->output = '';
+    $screenModes->receive("DISPLAY TEXT\r");
+    check(str_contains($screenModes->output,'Active: ASCII') && !str_contains($screenModes->output,'╔'), $command . ' switches to text');
+    $screenModes->output = '';
+    $screenModes->receive("DISPLAY ANSI\r");
+    check(str_contains($screenModes->output,'╔') && str_contains($screenModes->output,$title), $command . ' redraws in ANSI after text');
+    $screenModes->receive("NODE\rNODE\r");
 }

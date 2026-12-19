@@ -45,7 +45,7 @@ final class CM_FIDO_Packet_Terminal_Session
         'SR n [@route] - Reply in the current area or inbox; SRP n replies to personal mail',
         'REPLY n [@route] - Reply privately to the sender of a bulletin in the current area',
         'End a draft with /EX or Ctrl-Z. /ABORT cancels it.',
-        'X - Toggle expert mode for this session',
+        'X - Toggle expert mode for this session (no automatic menus)',
         'YAPP - Download a file using YAPP (pending)',
     ];
 
@@ -423,7 +423,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->printLine('DISPLAY ANSI / UTF8 / TEXT. MENU displays the ANSI screen; MENU OFF restores text.');
         }
         $this->printLine($this->userId > 0 || $this->telnet || $this->packet || $this->bpqTerm ? 'Enter ? for node commands.' : 'Guest terminal. Enter ? for node commands.');
-        if (!$this->fido && !$this->mail && ($this->hasCustomScreen('node') || $this->bundledScreenFits('node'))) {
+        if (!$this->expert && !$this->fido && !$this->mail && ($this->hasCustomScreen('node') || $this->bundledScreenFits('node'))) {
             $this->showNodeScreen();
         }
         $this->prompt();
@@ -831,6 +831,10 @@ final class CM_FIDO_Packet_Terminal_Session
         if (!$this->telnet) {
             $this->printLine('');
         }
+        if ($this->initialApplication !== '' || $this->fidoLogin) {
+            // Direct application logins skip greet(), so load saved caller preferences here.
+            $this->loadDisplayPreference();
+        }
         if ($this->initialApplication !== '') {
             $application = $this->initialApplication;
             $this->initialApplication = '';
@@ -930,7 +934,7 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($this->chatSession !== '') {
             $this->dispatchChat($line);
             if (!$this->closing) {
-                if ($this->chatSession === '' && $this->menuEnabled()) {
+                if ($this->chatSession === '' && $this->automaticMenuEnabled()) {
                     $this->openMenu(true);
                 }
                 $this->prompt();
@@ -969,6 +973,11 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->clearTerminalScreen();
             return;
         }
+        if ($argument === '' && $this->menuEnabled() && $this->areaMenuTitle === ''
+            && ctype_digit($command) && isset($this->menu[(int) $command - 1])) {
+            $this->activateScreenEntry($this->menu[(int) $command - 1][1]);
+            return;
+        }
         if ($argument === '' && $this->menuEnabled() && strlen($command) === 1) {
             foreach ($this->menu as $entry) {
                 if (!$this->areaCounts && isset($entry[2]) && $entry[2] === $command) {
@@ -977,6 +986,10 @@ final class CM_FIDO_Packet_Terminal_Session
                     return;
                 }
             }
+        }
+        if ($command === 'DISPLAY' && $this->displayTransport !== '') {
+            $this->changeDisplay($argument);
+            return;
         }
         $this->leaveScreenArtwork();
         if ($this->filesMenu) {
@@ -994,8 +1007,9 @@ final class CM_FIDO_Packet_Terminal_Session
             && ($shortcut = $this->screenShortcut('node', $command)) !== null) {
             [$command, $argument] = array_pad(explode(' ', $shortcut, 2), 2, '');
         }
-        if (!$this->mail && !$this->fido && !$this->doorsMenu && $command === 'MENU' && $argument === '' && !$this->ansiDisplay()) {
-            $this->showNodeScreen();
+        if (!$this->doorsMenu && $command === 'MENU' && $argument === '' && !$this->ansiDisplay()
+            && ($this->displayTransport !== '' || (!$this->mail && !$this->fido))) {
+            $this->showNativeMenu();
             $this->prompt();
             return;
         }
@@ -1023,7 +1037,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->showDoors(true);
             return;
         }
-        $previousMenu = $this->menuEnabled() ? $this->menuLocation() : '';
+        $previousMenu = $this->automaticMenuEnabled() ? $this->menuLocation() : '';
         if ($this->displayTransport !== '') {
             if ($this->reader !== null && $this->menuEnabled() && $command === 'L' && $argument === '') {
                 $this->readerKey('REFRESH');
@@ -1035,11 +1049,6 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->areaCounts = false;
             if ($command === 'SYSOP' && in_array(strtoupper($argument), ['MENU', 'HELP'], true)) {
                 $this->sysopMenu(strcasecmp($argument, 'MENU') === 0);
-                $this->prompt();
-                return;
-            }
-            if ($command === 'DISPLAY') {
-                $this->selectDisplay($argument);
                 $this->prompt();
                 return;
             }
@@ -1103,7 +1112,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->dispatchNode($command, $argument);
         }
         if ($this->winlinkGateway === null && !is_resource($this->remote) && $this->draft === null && $this->loginStage === '') {
-            if ($this->js8Console === null && $previousMenu !== '' && $this->chatSession === '' && $this->menuEnabled()
+            if ($this->js8Console === null && $previousMenu !== '' && $this->chatSession === '' && $this->automaticMenuEnabled()
                 && $this->menu === [] && $this->displayLines === [] && $previousMenu !== $this->menuLocation()) {
                 $this->openMenu(true);
             }
@@ -1141,6 +1150,13 @@ final class CM_FIDO_Packet_Terminal_Session
             }
             $this->loadDisplayPreference();
             $this->printLine('Caller settings saved.');
+            if (!$this->expert && in_array($field, ['display', 'menus', 'help'], true)) {
+                if ($this->menuEnabled()) {
+                    $this->openMenu(true);
+                } elseif ($field === 'display' && !$this->ansiDisplay() && $this->menuMode) {
+                    $this->showNativeMenu();
+                }
+            }
             return;
         }
         if (!$forceText && $this->menuEnabled() && ($this->hasCustomScreen('settings') || $this->graphicalScreen('settings'))) {
@@ -1166,6 +1182,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->printLine('SETTINGS ' . strtoupper($key) . ' ' . implode('|', $choices)
                 . ' [' . ($saved[$key] ?? $choices[0]) . ']');
         }
+        $this->printLine('Expert help suppresses automatic menus; use MENU to display a menu or ? for command help.');
         $this->printLine('SETTINGS PROFILE NAME|QTH|ZIP|HOMEBBS [value]');
         $this->printLine('Use SP SYSOP from the BBS to contact the sysop.');
     }
@@ -1384,7 +1401,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private function printScreenHelp(): void
     {
         if ($this->displayTransport !== '') {
-            $this->printLine('DISPLAY ANSI (CP437) / UTF8 - graphics; MENU - bundled or uploaded graphical screen; MENU OFF / DISPLAY TEXT (ASCII) - native text.');
+            $this->printLine('DISPLAY ANSI (CP437) / UTF8 - graphics; MENU - current menu; MENU OFF / DISPLAY TEXT (ASCII) - native text. Expert help suppresses automatic menus; MENU and ? remain available. On numbered menus, type the full number and press Enter.');
         }
     }
 
@@ -1416,7 +1433,7 @@ final class CM_FIDO_Packet_Terminal_Session
     {
         $this->filesMenu = false;
         $this->menu = [];
-        if ($this->menuEnabled()) {
+        if ($this->automaticMenuEnabled()) {
             $this->openMenu(true);
         }
         $this->prompt();
@@ -1445,12 +1462,6 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->menuMode = false;
                 } elseif ($this->ansiDisplay()) {
                     $this->menuMode = true;
-                }
-                $this->showFilesScreen();
-                break;
-            case 'DISPLAY':
-                if ($this->displayTransport !== '') {
-                    $this->selectDisplay($argument);
                 }
                 $this->showFilesScreen();
                 break;
@@ -1656,7 +1667,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->showDoors(true);
             return;
         }
-        if ($this->menuEnabled()) {
+        if ($this->automaticMenuEnabled()) {
             $this->openMenu(true);
         }
         $this->prompt();
@@ -2704,6 +2715,9 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'X':
                 $this->expert = !$this->expert;
                 $this->printLine($this->expert ? 'Expert mode on.' : 'Expert mode off.');
+                if ($this->automaticMenuEnabled()) {
+                    $this->openMenu(true);
+                }
                 return;
             case 'K':
             case 'KM':
@@ -3838,7 +3852,10 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($this->displayTransport === 'telnet' && strtoupper((string) $this->terminalType) === 'DUMB') {
             return 'ASCII';
         }
-        if ($this->display === 'CP437' && $this->displayTransport === 'web') {
+        // Browser and SSH terminals, and Telnet clients advertising a modern
+        // UTF-8 terminal type, must receive Unicode rather than raw DOS bytes.
+        if ($this->display === 'CP437' && (in_array($this->displayTransport, ['web', 'ssh'], true)
+            || ($this->displayTransport === 'telnet' && $this->detectedTelnetDisplay() === 'UTF8'))) {
             return 'UTF8';
         }
         if ($this->display === 'CP437' && $this->displayTransport === 'telnet' && (!$this->binaryOutput || !$this->binaryInput)) {
@@ -3857,7 +3874,69 @@ final class CM_FIDO_Packet_Terminal_Session
         return $this->menuMode && $this->ansiDisplay();
     }
 
-    private function selectDisplay(string $argument): void
+    private function automaticMenuEnabled(): bool
+    {
+        return !$this->expert && $this->menuEnabled();
+    }
+
+    private function showNativeMenu(): void
+    {
+        if ($this->fido) {
+            $this->dispatchFido('?', '');
+        } elseif ($this->mail) {
+            $this->dispatchMail('?', '');
+        } else {
+            $this->showNodeScreen();
+        }
+    }
+
+    /** Redraw the active menu in the selected encoding without losing its location. */
+    private function changeDisplay(string $argument): void
+    {
+        $this->leaveScreenArtwork();
+        $selected = $this->selectDisplay($argument);
+        if (!$selected) {
+            $this->reader = null;
+            $this->displayLines = [];
+            // Do not erase the requested status with a full-screen repaint.
+            if ($this->menuEnabled() && $this->menu !== []) {
+                $this->drawMenu(false);
+            }
+            $this->prompt();
+            return;
+        }
+        $this->reader = null;
+        $this->displayLines = [];
+        if ($this->automaticMenuEnabled()) {
+            if ($this->doorsMenu) {
+                $this->showDoors(true);
+                return;
+            } elseif ($this->menu !== []) {
+                $this->drawMenu(true);
+            } elseif ($this->filesMenu) {
+                $this->showFilesScreen();
+            } else {
+                $this->openMenu(true);
+            }
+        } else {
+            $this->menu = [];
+            $this->areaMenuTitle = '';
+            $this->areaCounts = false;
+            if (!$this->expert && $this->menuMode && !$this->ansiDisplay()) {
+                if ($this->doorsMenu) {
+                    $this->showDoors(false);
+                    return;
+                } elseif ($this->filesMenu) {
+                    $this->showFilesScreen();
+                } else {
+                    $this->showNativeMenu();
+                }
+            }
+        }
+        $this->prompt();
+    }
+
+    private function selectDisplay(string $argument): bool
     {
         $mode = strtoupper($argument);
         if ($mode === 'UTF-8') {
@@ -3867,7 +3946,8 @@ final class CM_FIDO_Packet_Terminal_Session
         } elseif ($mode === 'ANSI') {
             $mode = 'CP437';
         }
-        if (in_array($mode, ['ASCII', 'CP437', 'UTF8'], true)) {
+        $selected = in_array($mode, ['ASCII', 'CP437', 'UTF8'], true);
+        if ($selected) {
             $this->display = $mode;
             $key = $this->displayPreferenceKey();
             if ($this->userId > 0 && function_exists('update_user_meta')) {
@@ -3889,6 +3969,7 @@ final class CM_FIDO_Packet_Terminal_Session
         } elseif ($this->ansiDisplay()) {
             $this->printLine('Use MENU for arrow keys and enabled custom screens; MENU OFF or DISPLAY TEXT (ASCII) restores text commands.');
         }
+        return $selected;
     }
 
     private function resizeDisplay(int $columns, int $rows): void
@@ -3973,7 +4054,7 @@ final class CM_FIDO_Packet_Terminal_Session
             } elseif ($shortcuts && $this->line === '' && preg_match('/^\x1b(?:\[|O)([AB]|[56]~)$/D', $sequence, $key)) {
                 $direction = in_array($key[1], ['A', '5~'], true) ? -1 : 1;
                 if ($this->menu !== []) {
-                    if ($this->areaMenuTitle !== '' && strlen($key[1]) > 1) {
+                    if (strlen($key[1]) > 1) {
                         $this->menuIndex = max(0, min(count($this->menu) - 1, $this->menuIndex + $direction * $this->menuPageSize()));
                     } else {
                         $this->menuIndex = ($this->menuIndex + $direction + count($this->menu)) % count($this->menu);
@@ -4012,7 +4093,7 @@ final class CM_FIDO_Packet_Terminal_Session
             }
         }
         if ($shortcuts && $this->menu !== [] && $this->areaMenuTitle === '' && $this->line === ''
-            && (!$this->doorsMenu || count($this->menu) <= 9)) {
+            && count($this->menu) <= 9) {
             $number = strpos('123456789', $byte);
             if ($number !== false && isset($this->menu[$number])) {
                 $this->displayShortcutUntil = microtime(true) + 0.25;
@@ -4109,14 +4190,11 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'BACK':
                 $this->doorsMenu = false;
                 $this->menu = [];
-                if ($this->menuEnabled()) {
+                if ($this->automaticMenuEnabled()) {
                     $this->openMenu(true);
                 }
                 $this->prompt();
                 return;
-            case 'DISPLAY':
-                $this->selectDisplay($argument);
-                break;
             case 'MENU':
                 $this->menuMode = strcasecmp($argument, 'OFF') !== 0;
                 $this->showDoors($this->menuEnabled());
@@ -4337,7 +4415,15 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         $this->output .= $this->ansiDisplay() ? "\x1b[0m\x1b[?25h\x1b[2J\x1b[H" : "\x0c";
         $this->resumeMonitorPane();
-        $this->showDoors(false, $notice);
+        if ($this->expert) {
+            $this->menu = [];
+            if ($notice !== '') {
+                $this->printLine($notice);
+            }
+            $this->prompt();
+        } else {
+            $this->showDoors(false, $notice);
+        }
     }
 
     private function screenContext(): ?string
@@ -4475,10 +4561,10 @@ final class CM_FIDO_Packet_Terminal_Session
             $label = '';
             $color = $this->terminalColor('menu');
             if ($offset === $lines) {
-                $label = !empty($settings['bundled']) ? 'Arrows + Enter | PgUp/PgDn | Command' : $this->screenText($settings['title']) . ' | Arrows + Enter or type a command.';
+                $label = !empty($settings['bundled']) ? ($this->areaMenuTitle === '' ? 'Arrows + Enter | Number + Enter | Command' : 'Arrows / PgUp / PgDn + Enter') : $this->screenText($settings['title']) . ' | Arrows + Enter or type a command.';
                 $color = $this->terminalColor('navigation');
             } elseif ($entry) {
-                $label = ($this->areaMenuTitle === '' && $index < 9 ? ($index + 1) . ' ' : '  ') . $entry[0];
+                $label = ($this->areaMenuTitle === '' ? ($index + 1) . ' ' : '  ') . $entry[0];
                 if ($this->areaCounts && array_key_exists(3, $entry)) {
                     $suffix = '  Unread ' . ($entry[2] ?? '-') . ' / Total ' . $entry[3];
                     $label = $this->displayLabel($label, max(0, $layout['width'] - strlen($suffix))) . $suffix;
@@ -4929,7 +5015,7 @@ final class CM_FIDO_Packet_Terminal_Session
             }
             return;
         }
-        if ($this->menuEnabled() && $this->menu === [] && $this->displayLines === []
+        if ($this->automaticMenuEnabled() && $this->menu === [] && $this->displayLines === []
             && $this->loginStage === '' && $this->draft === null
             && !$this->closing && !is_resource($this->remote)) {
             $this->openMenu(false);

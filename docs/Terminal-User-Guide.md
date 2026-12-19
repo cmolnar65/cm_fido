@@ -23,14 +23,14 @@ After signing in over Telnet, SSH, or the web terminal, use `DISPLAY` to see the
 | Command | Use |
 | --- | --- |
 | `DISPLAY ASCII` (alias `DISPLAY TEXT`) | Plain text for basic terminals. |
-| `DISPLAY ANSI` (alias `DISPLAY CP437`) | ANSI-BBS graphics for clients like SyncTERM. Set the client to ANSI-BBS and CP437. Telnet needs BINARY in both directions. |
+| `DISPLAY ANSI` (alias `DISPLAY CP437`) | ANSI graphics, with CP437 bytes for classic ANSI-BBS Telnet clients such as SyncTERM (BINARY in both directions). SSH, browser terminals and Telnet clients advertising XTERM or VT220 use UTF-8 to avoid corrupt borders. |
 | `DISPLAY UTF8` | ANSI menus with UTF-8 text for a modern SSH terminal or the web terminal. The browser renders its display in Unicode. |
 
 The BBS saves the choice per signed-in account and connection type. The graphical menus use an 80×25 fallback and adapt to the reported terminal size. On SSH, request an interactive PTY if your client does not allocate one by default.
 
-Detected ANSI terminals open the Node, Packet BBS, and FidoNet menus automatically. Each menu shows its location at the top. The menus stay active as you move between screens. Choose **Text commands** (or enter `MENU OFF`) to switch to command-only mode for the rest of that connection. Enter `MENU` to switch back. Use `/B` in Chat to return to the Node menu. Choose **Logout** at the bottom of the Node menu to end the session.
+In Normal help mode, detected ANSI terminals open the Node, Packet BBS, and FidoNet menus automatically. Selecting another graphical display mode redraws the current menu in the compatible encoding. DISPLAY TEXT shows native commands for the current context. An explicit MENU OFF remains in effect when the display mode changes. Each menu shows its location at the top. The menus stay active as you move between screens. Choose **Text commands** (or enter `MENU OFF`) to switch to command-only mode for the rest of that connection. Enter `MENU` to switch back. Use `/B` in Chat to return to the Node menu. Choose **Logout** at the bottom of the Node menu to end the session.
 
-FidoNet opens in **NetMail**. Use a menu number or move the highlight with Up and Down and press Enter. In **Bulletin areas** and **Echomail areas**, use Up, Down, Page Up, and Page Down, then press Enter to select an area. Area lists show one name with Unread and Total counts when space permits. Narrow screens show an unread marker. Longer area lists provide a **Next page of areas** choice. Use `L` to list messages in the selected area. Typed commands such as `AREA tag` and `R n` still work. In the web terminal, leave the command field empty to use the navigation keys and press Enter after typing a menu number.
+FidoNet opens in **NetMail**. Type the complete menu number (including 10, 11 and higher) and press Enter, or move the highlight with Up and Down and press Enter. Menus with only nine or fewer entries also accept an immediate single-digit shortcut. In **Bulletin areas** and **Echomail areas**, use Up, Down, Page Up, and Page Down, then press Enter to select an area. Area lists show one name with Unread and Total counts when space permits. Narrow screens show an unread marker. Longer area lists provide a **Next page of areas** choice. Use `L` to list messages in the selected area. Typed commands such as `AREA tag` and `R n` still work. In the web terminal, leave the command field empty to use the navigation keys and press Enter after typing a menu number.
 
 In menu mode, **List messages** opens the ANSI reader for NetMail, Packet Bulletins, Personal Mail, or the selected Echomail area. Use arrows or Page Up/Page Down to select a row, Enter to read it, and Esc to return to the same row. An asterisk marks unread mail. Lists open in the default reader view saved in **Caller Settings**. Use `U` to switch between All messages and Unread only and enter `L` to refresh the current filter. The list keeps its order and membership while you read. Older rows load as you move down.
 
@@ -201,7 +201,7 @@ Enter `BBS` from the node prompt. A new session starts in personal mail. Packet 
 | `POLLRMS` | Show whether Winlink polling is enabled for your callsign and the last result, if available. This command displays status. |
 | `INFO` | Show station information. |
 | `A` | Clear pending BBS output. |
-| `X` | Toggle expert mode for this session. |
+| `X` | Toggle Expert help for this session. Expert suppresses automatic menus but MENU and HELP remain available. |
 | `NODE` | Return to the node prompt. |
 | `B`, `BYE`, `QUIT` | Log off. |
 
@@ -341,7 +341,7 @@ Saving creates a review item. Release it separately from the NTS workspace.
 
 ## Caller Settings
 
-Open **Caller Settings** from the authenticated terminal menu or enter `SETTINGS` to see account access and the current preferences. Use commands such as `SETTINGS NEWMAIL all`, `SETTINGS READER unread`, `SETTINGS DISPLAY cp437`, `SETTINGS MENUS text`, `SETTINGS HELP expert`, `SETTINGS PROTOCOL ymodem`, or `SETTINGS QUOTE off`. The quote preference applies to terminal bulletin replies. For an immediate session override, use the existing display and menu commands.
+Open **Caller Settings** from the authenticated terminal menu or enter `SETTINGS` to see account access and the current preferences. Use commands such as `SETTINGS NEWMAIL all`, `SETTINGS READER unread`, `SETTINGS DISPLAY cp437`, `SETTINGS MENUS text`, `SETTINGS HELP expert`, `SETTINGS PROTOCOL ymodem`, or `SETTINGS QUOTE off`. The quote preference applies to terminal bulletin replies. Expert help suppresses menus that would otherwise appear automatically at login, after commands, or when changing Node/BBS/FidoNet contexts. Explicit MENU, HELP or ?, area lists, readers, and other requested screens remain available; the display encoding is unchanged. Use SETTINGS HELP normal to restore automatic menus, or X to toggle for this session at the Packet BBS prompt. A saved Caller Settings help preference overrides the legacy Packet user Expert flag. For an immediate session display or navigation override, use the existing display and menu commands.
 
 Use `SETTINGS PROFILE NAME`, `QTH`, `ZIP`, or `HOMEBBS` followed by a value to edit the supported profile fields. Use the Packet profile on the web to request a callsign. The **Caller Settings** tile at the bottom of the web BBS home’s right column shows the same account preferences for linked callers. Account approval and Packet posting grants are managed by the sysop.
 
@@ -388,7 +388,7 @@ Use the number shown after `#` in the catalog. Start the corresponding receive c
 
 ### ANSI menu artwork
 
-The BBS includes original framed 80×25 ANSI artwork by default, with no upload required. The sysop may disable or replace artwork for the Node, Packet BBS, FidoNet, Files, Doors, Chat, New Mail, Caller Settings, Offline Mail, and Sysop menus, including personal/netmail and bulletin/echo/file area selectors. On compatible non-RF Telnet, SSH and browser terminals, use `MENU`, arrows, Enter, and the displayed numeric or configured letter shortcuts. The original commands remain available. Dynamic lists show current permitted entries. `MENU OFF` or `DISPLAY ASCII` (alias `DISPLAY TEXT`) restores text; RF always receives text. A smaller terminal or split monitor uses the built-in layout. The configured BBS name and your recorded first name, approved callsign or username appear in the bundled greeting. The optional ANSI Telnet login shows Guest before authentication. Chat, games, readers and transfers keep their normal behavior. For the Files commands requiring arguments, selecting a menu action shows the syntax. See [Terminal Screens settings](Web-Sysop-Guide.md#custom-node-and-files-screens).
+The BBS includes original framed 80×25 ANSI artwork by default, with no upload required. The sysop may disable or replace artwork for the Node, Packet BBS, FidoNet, Files, Doors, Chat, New Mail, Caller Settings, Offline Mail, and Sysop menus, including personal/netmail and bulletin/echo/file area selectors. On compatible non-RF Telnet, SSH and browser terminals, use `MENU`, arrows, Enter, and the displayed numeric or configured letter shortcuts. Type the full menu number and Enter for numbered menus with ten or more choices. The original commands remain available. Dynamic lists show current permitted entries. `MENU OFF` or `DISPLAY ASCII` (alias `DISPLAY TEXT`) restores text; RF always receives text. A smaller terminal or split monitor uses the built-in layout. The configured BBS name and your recorded first name, approved callsign or username appear in the bundled greeting. The optional ANSI Telnet login shows Guest before authentication. Chat, games, readers and transfers keep their normal behavior. For the Files commands requiring arguments, selecting a menu action shows the syntax. See [Terminal Screens settings](Web-Sysop-Guide.md#custom-node-and-files-screens).
 
 
 ## Sending JS8 station queries

@@ -1160,7 +1160,7 @@ final class CM_FIDO_Packet_Users
         self::render_profile_field('home_bbs', __('Home BBS', 'anything-goes-bbs'), (string) ($profile->home_bbs ?? ''), 128, __('Letters will be changed to uppercase.', 'anything-goes-bbs'), true);
         self::render_profile_field('qra', __('QRA / Grid Locator', 'anything-goes-bbs'), (string) ($profile->qra ?? ''), 16, __('Optional Maidenhead locator.', 'anything-goes-bbs'), false);
         echo '<fieldset><legend>' . esc_html__('User preferences', 'anything-goes-bbs') . '</legend>';
-        self::render_user_checkbox('expert', __('Expert', 'anything-goes-bbs'), !empty($profile->expert));
+        self::render_user_checkbox('expert', __('Expert (menus on request)', 'anything-goes-bbs'), !empty($profile->expert));
         self::render_user_checkbox('hold_messages', __('Hold Messages', 'anything-goes-bbs'), !empty($profile->hold_messages));
         echo '</fieldset>';
         echo '<p><strong>' . esc_html__('Imported BPQ callsign', 'anything-goes-bbs') . '</strong> ' . esc_html__('To link an imported callsign, enter its BPQ packet password. Your WordPress password remains unchanged. If you cannot remember the BPQ password, select administrator review; the callsign stays pending until reviewed.', 'anything-goes-bbs') . '</p>';

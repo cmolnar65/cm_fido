@@ -429,7 +429,7 @@ final class CM_FIDO_Terminal_Screens
             $write(7, 0, 'CHAT> ', 6);
         } else {
             $write($layout['row'] - 1 + $layout['lines'], $layout['column'] - 1,
-                $settings['bundled'] ? 'Arrows + Enter | PgUp/PgDn | Command' : self::substitute($settings['title'], $values) . ' | Arrows + Enter', $layout['width']);
+                $settings['bundled'] ? (in_array($screen, ['node', 'files', 'packet', 'personal', 'bulletins', 'fido', 'netmail', 'echomail', 'doors'], true) ? 'Arrows + Enter | Number + Enter | Command' : 'Arrows / PgUp / PgDn + Enter') : self::substitute($settings['title'], $values) . ' | Arrows + Enter', $layout['width']);
             $write($layout['prompt_row'] - 1, $layout['prompt_column'] - 1, 'Command> ', 9);
         }
         $colors = ['#000000','#aa0000','#00aa00','#aa5500','#0000aa','#aa00aa','#00aaaa','#aaaaaa','#555555','#ff5555','#55ff55','#ffff55','#5555ff','#ff55ff','#55ffff','#ffffff'];

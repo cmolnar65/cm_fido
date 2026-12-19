@@ -167,7 +167,7 @@ final class CM_FIDO_Caller_Settings
             'reader' => [__('Default reader view', 'anything-goes-bbs'), [__('All messages', 'anything-goes-bbs'), __('Unread only', 'anything-goes-bbs')]],
             'display' => [__('Default terminal display', 'anything-goes-bbs'), [__('Automatic / existing terminal preference', 'anything-goes-bbs'), 'ASCII', 'CP437', 'UTF-8']],
             'menus' => [__('Terminal navigation', 'anything-goes-bbs'), [__('Menus when available', 'anything-goes-bbs'), __('Text commands', 'anything-goes-bbs')]],
-            'help' => [__('Terminal help', 'anything-goes-bbs'), [__('Normal', 'anything-goes-bbs'), __('Expert', 'anything-goes-bbs')]],
+            'help' => [__('Terminal help', 'anything-goes-bbs'), [__('Normal (automatic menus)', 'anything-goes-bbs'), __('Expert (menus on request)', 'anything-goes-bbs')]],
             'protocol' => [__('QWK Telnet download protocol', 'anything-goes-bbs'), ['ZMODEM', 'YMODEM']],
             'quote' => [__('Quote bulletin replies in the terminal', 'anything-goes-bbs'), [__('On', 'anything-goes-bbs'), __('Off', 'anything-goes-bbs')]],
         ];
