@@ -121,7 +121,7 @@ final class CM_FIDO_Browser_Help
                 'links' => ['packet/profile/' => __('Packet Profile', 'anything-goes-bbs'),
                     'terminal/' => __('Browser terminal', 'anything-goes-bbs')],
                 'commands' => ['HELP' => __('List commands at your current prompt.', 'anything-goes-bbs'),
-                    'MENU / MENU OFF' => __('Use enabled ANSI screens and arrow-key navigation on compatible Telnet, SSH and browser terminals, or return to native text. DISPLAY TEXT (alias for DISPLAY ASCII) also restores text. RF always uses text.', 'anything-goes-bbs'),
+                    'MENU / MENU OFF' => __('Use enabled ANSI screens and arrow-key navigation on compatible Telnet, SSH and browser terminals, or return to native text. DISPLAY ANSI (alias for DISPLAY CP437) selects traditional ANSI graphics; DISPLAY TEXT (alias for DISPLAY ASCII) restores text. RF always uses text.', 'anything-goes-bbs'),
                     'BBS' => __('Open the Packet BBS from the Node prompt.', 'anything-goes-bbs'),
                     'FIDO' => __('Open the FidoNet menu from the Node prompt.', 'anything-goes-bbs'),
                     'BYE' => __('End the session.', 'anything-goes-bbs')],

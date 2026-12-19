@@ -23,7 +23,7 @@ After signing in over Telnet, SSH, or the web terminal, use `DISPLAY` to see the
 | Command | Use |
 | --- | --- |
 | `DISPLAY ASCII` (alias `DISPLAY TEXT`) | Plain text for basic terminals. |
-| `DISPLAY CP437` | ANSI-BBS graphics for clients like SyncTERM. Set the client to ANSI-BBS and CP437. Telnet needs BINARY in both directions. |
+| `DISPLAY ANSI` (alias `DISPLAY CP437`) | ANSI-BBS graphics for clients like SyncTERM. Set the client to ANSI-BBS and CP437. Telnet needs BINARY in both directions. |
 | `DISPLAY UTF8` | ANSI menus with UTF-8 text for a modern SSH terminal or the web terminal. The browser renders its display in Unicode. |
 
 The BBS saves the choice per signed-in account and connection type. The graphical menus use an 80×25 fallback and adapt to the reported terminal size. On SSH, request an interactive PTY if your client does not allocate one by default.
@@ -120,7 +120,7 @@ Use `?` or `HELP` for help in the current menu. In BBS, `AREA -` returns to pack
 | `CONNECT CMS` | Open the configured Winlink CMS gateway from an authenticated Telnet session with a callsign. |
 | `STATUS` | Show whether your terminal account application is pending or approved. |
 | `DOORS` | Open the door catalog and show active games. At `DOORS>`, use `LIST` or `L` to refresh. See [Doors and active games](#doors-and-active-games). |
-| `DISPLAY [ASCII\|CP437\|UTF8]` | Show or set your terminal display mode. |
+| `DISPLAY [TEXT\|ANSI\|UTF8]` | Show or set your terminal display mode. ASCII and CP437 remain accepted aliases. |
 | `MENU`, `MENU OFF` | Open the ANSI menu or switch to typed commands. |
 | `BBS` | Enter packet personal mail and bulletins. |
 | `CHAT [topic]` | Join Packet Chat after signing in. With no topic, start in General. |

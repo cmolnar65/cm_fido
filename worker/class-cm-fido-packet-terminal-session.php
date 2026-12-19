@@ -1371,7 +1371,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private function printScreenHelp(): void
     {
         if ($this->displayTransport !== '') {
-            $this->printLine('MENU - graphical menu (custom ANSI if enabled); MENU OFF / DISPLAY TEXT (ASCII) - native text.');
+            $this->printLine('DISPLAY ANSI (CP437) / UTF8 - graphics; MENU - graphical menu; MENU OFF / DISPLAY TEXT (ASCII) - native text.');
         }
     }
 
@@ -3848,6 +3848,8 @@ final class CM_FIDO_Packet_Terminal_Session
             $mode = 'UTF8';
         } elseif ($mode === 'TEXT') {
             $mode = 'ASCII';
+        } elseif ($mode === 'ANSI') {
+            $mode = 'CP437';
         }
         if (in_array($mode, ['ASCII', 'CP437', 'UTF8'], true)) {
             $this->display = $mode;
@@ -3864,10 +3866,10 @@ final class CM_FIDO_Packet_Terminal_Session
         } else {
             $this->resumeMonitorPane();
         }
-        $this->printLine('DISPLAY TEXT (ASCII) / CP437 / UTF8. Active: ' . $active
+        $this->printLine('DISPLAY TEXT (ASCII) / ANSI (CP437) / UTF8. Active: ' . $active
             . ($active === $this->display ? '.' : ' (selected ' . $this->display . ').'));
         if ($this->display === 'CP437' && $active === 'ASCII') {
-            $this->printLine('CP437 requires Telnet BINARY in both directions.');
+            $this->printLine('ANSI (CP437) requires Telnet BINARY in both directions.');
         } elseif ($this->ansiDisplay()) {
             $this->printLine('Use MENU for arrow keys and enabled custom screens; MENU OFF or DISPLAY TEXT (ASCII) restores text commands.');
         }

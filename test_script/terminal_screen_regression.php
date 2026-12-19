@@ -112,3 +112,21 @@ $alias->output = '';
 $alias->receive("DISPLAY TEXT\r");
 check(get_user_meta(1, 'cm_fido_terminal_display_web', true) === 'ASCII' && str_contains($alias->output, 'Active: ASCII'),
     'DISPLAY TEXT is an exact persisted alias for DISPLAY ASCII');
+
+$cp->receive("DISPLAY TEXT\r");
+$cp->output = '';
+$cp->receive("DISPLAY ANSI\r");
+check(get_user_meta(1, 'cm_fido_terminal_display_telnet', true) === 'CP437' && str_contains($cp->output, 'Active: CP437'),
+    'DISPLAY ANSI selects and persists CP437 on compatible Telnet');
+$cp->output = '';
+$cp->receive("DISPLAY CP437\r");
+check(get_user_meta(1, 'cm_fido_terminal_display_telnet', true) === 'CP437' && str_contains($cp->output, 'Active: CP437'),
+    'DISPLAY CP437 remains accepted');
+$plain->output = '';
+$plain->receive("DISPLAY ANSI\r");
+check(str_contains($plain->output, 'Active: ASCII') && !str_contains($plain->output, "\x1b["),
+    'DISPLAY ANSI preserves ASCII fallback for incompatible Telnet clients');
+$alias->output = '';
+$alias->receive("DISPLAY ANSI\r");
+check(get_user_meta(1, 'cm_fido_terminal_display_web', true) === 'CP437' && str_contains($alias->output, 'Active: UTF8'),
+    'DISPLAY ANSI retains the browser terminal Unicode mapping');

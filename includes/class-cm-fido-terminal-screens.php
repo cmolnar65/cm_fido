@@ -54,7 +54,7 @@ final class CM_FIDO_Terminal_Screens
             'offline' => ['QWK DOWNLOAD' => 'Download QWK', 'QWK WEB' => 'Web transfer', 'QWK AREAS' => 'Conference list', 'QWK ALL' => 'Scan all', 'QWK HELP' => 'Offline mail commands'],
             'settings' => [
                 'SETTINGS DISPLAY AUTO' => 'Automatic display', 'SETTINGS DISPLAY ASCII' => 'ASCII display',
-                'SETTINGS DISPLAY UTF8' => 'UTF-8 display', 'SETTINGS DISPLAY CP437' => 'CP437 display',
+                'SETTINGS DISPLAY UTF8' => 'UTF-8 display', 'SETTINGS DISPLAY CP437' => 'ANSI display (CP437)',
                 'SETTINGS MENUS TEXT' => 'Text menus', 'SETTINGS MENUS MENU' => 'Graphical menus',
                 'SETTINGS NEWMAIL SUBSCRIBED' => 'New mail: subscribed', 'SETTINGS NEWMAIL ALL' => 'New mail: all',
                 'SETTINGS READER ALL' => 'Reader: all', 'SETTINGS READER UNREAD' => 'Reader: unread',
