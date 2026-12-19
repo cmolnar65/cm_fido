@@ -108,6 +108,9 @@ final class CM_FIDO_JS8_Bulletins
     public static function query(string $input): ?array
     {
         $input = strtoupper(trim($input));
+        if ($input === 'BULL AREAS?') {
+            return ['areas' => true];
+        }
         if (preg_match('/\ABULL ([1-9][0-9]{0,18})\?\z/D', $input, $id) && (string) (int) $id[1] === $id[1]) {
             return ['id' => (int) $id[1]];
         }
@@ -124,6 +127,27 @@ final class CM_FIDO_JS8_Bulletins
         $areas = CM_FIDO_Packet_Bulletins::areas_table();
         if (!$wpdb->get_var($wpdb->prepare('SELECT 1 FROM %i WHERE enabled=1 AND js8_enabled=1 LIMIT 1', $areas))) {
             return '';
+        }
+        if (!empty($query['areas'])) {
+            // Even one-character tags and their spaces cannot fit more than this many in a reply.
+            $tags = (array) $wpdb->get_col($wpdb->prepare(
+                'SELECT area_tag FROM %i WHERE enabled=1 AND js8_enabled=1 ORDER BY area_tag LIMIT %d',
+                $areas, intdiv(self::LIMIT, 2) + 1
+            ));
+            if ($tags === []) {
+                return '';
+            }
+            $prefix = $call . ' BULL AREAS';
+            if (strlen($prefix) + 1 + strlen(implode(' ', $tags)) <= self::LIMIT) {
+                return $prefix . ' ' . implode(' ', $tags);
+            }
+            foreach ($tags as $tag) {
+                if (strlen($prefix . ' ' . $tag . ' MORE') > self::LIMIT) {
+                    break;
+                }
+                $prefix .= ' ' . $tag;
+            }
+            return $prefix . ' MORE';
         }
         if (isset($query['id'])) {
             $article = self::article($query['id'], true);
