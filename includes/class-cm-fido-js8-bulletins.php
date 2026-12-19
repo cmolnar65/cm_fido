@@ -8,7 +8,6 @@ final class CM_FIDO_JS8_Bulletins
     private const PAGE = 'cm-fido-js8-bulletin-areas';
     private const ACTION = 'cm_fido_js8_bulletin_areas';
     private const LIMIT = 160;
-    private const DATE = 'COALESCE(b.message_date_utc,b.received_at)';
 
     public static function init(): void
     {
@@ -28,6 +27,7 @@ final class CM_FIDO_JS8_Bulletins
             wp_die(esc_html__('Sysop access required.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live plugin bulletin tables; radio authorization and listings must reflect the latest settings and data.
         $areas = $wpdb->get_results($wpdb->prepare('SELECT id,area_tag,display_name,js8_enabled FROM %i WHERE enabled=1 ORDER BY area_tag',
             CM_FIDO_Packet_Bulletins::areas_table()));
         $key = self::ACTION . '_' . get_current_user_id();
@@ -59,7 +59,8 @@ final class CM_FIDO_JS8_Bulletins
         check_admin_referer(self::ACTION);
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- IDs are validated as positive integers before preparing SQL.
         $input = isset($_POST['areas']) && is_array($_POST['areas']) ? wp_unslash($_POST['areas']) : [];
-        if (($_POST['complete'] ?? '') !== '1' || (isset($_POST['areas']) && !is_array($_POST['areas']))) {
+        $complete = isset($_POST['complete']) && is_string($_POST['complete']) ? sanitize_key(wp_unslash($_POST['complete'])) : '';
+        if ($complete !== '1' || (isset($_POST['areas']) && !is_array($_POST['areas']))) {
             wp_die(esc_html__('Reload the area list and try saving again.', 'anything-goes-bbs'), '', ['response' => 400]);
         }
         $ids = [];
@@ -72,11 +73,14 @@ final class CM_FIDO_JS8_Bulletins
         global $wpdb;
         $table = CM_FIDO_Packet_Bulletins::areas_table();
         if ($ids === []) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live plugin bulletin tables; radio authorization and listings must reflect the latest settings and data.
             $saved = $wpdb->query($wpdb->prepare('UPDATE %i SET js8_enabled=0 WHERE enabled=1 AND js8_enabled<>0', $table));
         } else {
-            $slots = implode(',', array_fill(0, count($ids), '%d'));
-            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Only generated placeholders are interpolated.
-            $saved = $wpdb->query($wpdb->prepare("UPDATE %i SET js8_enabled=(id IN ($slots)) WHERE enabled=1", $table, ...array_values($ids)));
+            // The comma-delimited list contains only validated positive integers and is bound as one string.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live plugin bulletin tables; radio authorization and listings must reflect the latest settings and data.
+            $saved = $wpdb->query($wpdb->prepare(
+                'UPDATE %i SET js8_enabled=(FIND_IN_SET(id,%s)>0) WHERE enabled=1', $table, implode(',', $ids)
+            ));
         }
         set_transient(self::ACTION . '_' . get_current_user_id(),
             $saved === false ? __('Could not save JS8 bulletin access.', 'anything-goes-bbs') : __('JS8 bulletin access saved.', 'anything-goes-bbs'),
@@ -97,17 +101,19 @@ final class CM_FIDO_JS8_Bulletins
             return null;
         }
         global $wpdb;
-        $permission = $radio ? ' AND a.js8_enabled=1' : '';
-        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The permission clause is a fixed string.
-        return $wpdb->get_row($wpdb->prepare("SELECT b.id,b.message_number,b.subject,b.body,a.area_tag,
-            " . self::DATE . " AS sort_date FROM %i b INNER JOIN %i a ON a.id=b.area_id
-            WHERE b.id=%d AND b.message_type='B' AND a.enabled=1{$permission} LIMIT 1",
-            CM_FIDO_Packet_Bulletins::bulletins_table(), CM_FIDO_Packet_Bulletins::areas_table(), $id));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live plugin bulletin tables; radio authorization and listings must reflect the latest settings and data.
+        return $wpdb->get_row($wpdb->prepare(
+            "SELECT b.id,b.message_number,b.subject,b.body,a.area_tag,
+             COALESCE(b.message_date_utc,b.received_at) AS sort_date FROM %i b INNER JOIN %i a ON a.id=b.area_id
+             WHERE b.id=%d AND b.message_type='B' AND a.enabled=1 AND (%d=0 OR a.js8_enabled=1) LIMIT 1",
+            CM_FIDO_Packet_Bulletins::bulletins_table(), CM_FIDO_Packet_Bulletins::areas_table(), $id, (int) $radio
+        ));
     }
 
     public static function requestArea(int $id): int
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live plugin bulletin tables; radio authorization and listings must reflect the latest settings and data.
         return (int) $wpdb->get_var($wpdb->prepare(
             "SELECT a.id FROM %i b INNER JOIN %i a ON a.id=b.area_id
              WHERE b.id=%d AND b.message_type='B' AND a.enabled=1 AND a.js8_enabled=1",
@@ -135,11 +141,13 @@ final class CM_FIDO_JS8_Bulletins
     {
         global $wpdb;
         $areas = CM_FIDO_Packet_Bulletins::areas_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live plugin bulletin tables; radio authorization and listings must reflect the latest settings and data.
         if (!$wpdb->get_var($wpdb->prepare('SELECT 1 FROM %i WHERE enabled=1 AND js8_enabled=1 LIMIT 1', $areas))) {
             return '';
         }
         if (!empty($query['areas'])) {
             // Even one-character tags and their spaces cannot fit more than this many in a reply.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live plugin bulletin tables; radio authorization and listings must reflect the latest settings and data.
             $tags = (array) $wpdb->get_col($wpdb->prepare(
                 'SELECT area_tag FROM %i WHERE enabled=1 AND js8_enabled=1 ORDER BY area_tag LIMIT %d',
                 $areas, intdiv(self::LIMIT, 2) + 1
@@ -163,25 +171,27 @@ final class CM_FIDO_JS8_Bulletins
             $article = self::article($query['id'], true);
             return $article === null ? $call . ' BULL NOT AVAILABLE' : self::formatArticle($call, $article);
         }
-        $date = self::DATE;
-        $sql = "SELECT b.id,b.subject FROM %i b INNER JOIN %i a ON a.id=b.area_id
-            WHERE b.message_type='B' AND a.enabled=1 AND a.js8_enabled=1";
-        $args = [CM_FIDO_Packet_Bulletins::bulletins_table(), $areas];
-        if ($query['area'] !== '') {
-            $sql .= ' AND a.area_tag=%s';
-            $args[] = $query['area'];
-        }
-        if ($query['before'] > 0) {
-            $anchor = self::article($query['before'], true);
-            if ($anchor === null || ($query['area'] !== '' && $anchor->area_tag !== $query['area'])) {
+        $area = $query['area'];
+        $anchorDate = '1970-01-01 00:00:00';
+        $before = (int) $query['before'];
+        if ($before > 0) {
+            $anchor = self::article($before, true);
+            if ($anchor === null || ($area !== '' && $anchor->area_tag !== $area)) {
                 return $call . ' BULL NOT AVAILABLE';
             }
-            $sql .= " AND ($date < %s OR ($date = %s AND b.id < %d))";
-            array_push($args, $anchor->sort_date, $anchor->sort_date, (int) $anchor->id);
+            $anchorDate = $anchor->sort_date;
         }
-        $sql .= " ORDER BY $date DESC,b.id DESC LIMIT 4";
-        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- All dynamic values are bound via prepare().
-        $rows = (array) $wpdb->get_results($wpdb->prepare($sql, ...$args));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live plugin bulletin tables; radio authorization and listings must reflect the latest settings and data.
+        $rows = (array) $wpdb->get_results($wpdb->prepare(
+            "SELECT b.id,b.subject FROM %i b INNER JOIN %i a ON a.id=b.area_id
+             WHERE b.message_type='B' AND a.enabled=1 AND a.js8_enabled=1
+             AND (%s='' OR a.area_tag=%s)
+             AND (%d=0 OR COALESCE(b.message_date_utc,b.received_at)<%s
+                  OR (COALESCE(b.message_date_utc,b.received_at)=%s AND b.id<%d))
+             ORDER BY COALESCE(b.message_date_utc,b.received_at) DESC,b.id DESC LIMIT 4",
+            CM_FIDO_Packet_Bulletins::bulletins_table(), $areas, $area, $area,
+            $before, $anchorDate, $anchorDate, $before
+        ));
         if ($rows === []) {
             return $call . ' BULL NONE';
         }

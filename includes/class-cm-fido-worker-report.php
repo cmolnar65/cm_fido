@@ -32,6 +32,7 @@ final class CM_FIDO_Worker_Report
             return;
         }
         $invocation = getenv('INVOCATION_ID');
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- CLI argv is not slashed HTTP input; the resolved worker path and unit are validated below.
         $argument = $_SERVER['argv'][0] ?? '';
         if (!is_string($invocation) || !preg_match('/^[0-9a-f]{32}$/D', $invocation) || !is_string($argument)
             || !str_ends_with($argument, '-worker.php')) {
@@ -72,6 +73,7 @@ final class CM_FIDO_Worker_Report
     public static function manualAvailable(array $units): bool
     {
         $path = self::DIRECTORY . '/manual-request';
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Check local PHP process access to the fixed systemd marker.
         return ($units[self::MANUAL]['ActiveState'] ?? '') === 'active' && is_file($path) && is_writable($path);
     }
 
@@ -193,12 +195,14 @@ final class CM_FIDO_Worker_Report
                     $notice = __('A worker restart request is already pending.', 'anything-goes-bbs');
                 } else {
                     $request = bin2hex(random_bytes(16)) . ' ' . implode(' ', $selected) . "\n";
+                    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Write through the locked local descriptor; preserve the root-installed marker inode and serialize requests.
                     if (rewind($stream) && ftruncate($stream, 0) && fwrite($stream, $request) === strlen($request) && fflush($stream)) {
                         $notice = __('Restart requested. Refresh the report to verify the new worker start times.', 'anything-goes-bbs');
                     }
                 }
             }
         } finally {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Release the locked local descriptor opened above.
             fclose($stream);
         }
         self::redirect($notice);

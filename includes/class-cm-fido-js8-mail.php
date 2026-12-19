@@ -85,6 +85,7 @@ final class CM_FIDO_JS8_Mail
             return 0;
         }
         // The JS8 worker holds a process-wide lock and serializes guest admission.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live cross-process mail and pickup state; caching could expose stale permission, read/deleted, guest or ACK state.
         if ($user === 0 && (int) $wpdb->get_var($wpdb->prepare(
             "SELECT COUNT(*) FROM %i WHERE message_type='G' AND recipient_callsign=%s AND js8_guest_until >= %s",
             $table, $recipient, gmdate('Y-m-d H:i:s', $now)
@@ -94,6 +95,7 @@ final class CM_FIDO_JS8_Mail
         $bid = 'JS8-' . hash('sha224', serialize([$event['station'], $event['from'], $recipient,
             $event['command'], $event['body'], $event['utc']]));
         $date = gmdate('Y-m-d H:i:s', $now);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live cross-process mail and pickup state; caching could expose stale permission, read/deleted, guest or ACK state.
         $written = $wpdb->query($wpdb->prepare(
             "INSERT INTO %i (bid_key,message_type,from_field,to_field,subject,message_date,raw_headers,raw_message,
              at_route,source_bbs,recipient_user_id,recipient_callsign,recipient_status,state,received_at,processed_at,js8_port,js8_ack,js8_guest_until)
@@ -111,6 +113,7 @@ final class CM_FIDO_JS8_Mail
         if ($written === 1 || $retrievalOwner === 0) {
             return (int) $wpdb->insert_id;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live cross-process mail and pickup state; caching could expose stale permission, read/deleted, guest or ACK state.
         return (int) $wpdb->get_var($wpdb->prepare(
             "SELECT id FROM %i WHERE bid_key=%s AND recipient_user_id=%d AND recipient_status='approved' AND message_type='P'",
             $table, $bid, $retrievalOwner
@@ -120,6 +123,7 @@ final class CM_FIDO_JS8_Mail
     private static function promote(string $call, int $user, int $now): void
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live cross-process mail and pickup state; caching could expose stale permission, read/deleted, guest or ACK state.
         $wpdb->query($wpdb->prepare(
             "UPDATE %i SET message_type='P',recipient_user_id=%d,recipient_status='approved',state='delivered_local',js8_guest_until=NULL
              WHERE message_type='G' AND recipient_callsign=%s AND js8_guest_until >= %s",
@@ -131,9 +135,11 @@ final class CM_FIDO_JS8_Mail
     {
         global $wpdb;
         $table = CM_FIDO_Packet_Bulletins::deferred_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live cross-process mail and pickup state; caching could expose stale permission, read/deleted, guest or ACK state.
         $wpdb->query($wpdb->prepare("DELETE FROM %i WHERE message_type='G' AND js8_guest_until < %s LIMIT 200",
             $table, gmdate('Y-m-d H:i:s', $now)));
         // Scan only guest recipients with an active packet callsign claim.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live cross-process mail and pickup state; caching could expose stale permission, read/deleted, guest or ACK state.
         $calls = $wpdb->get_col($wpdb->prepare(
             "SELECT DISTINCT guest.recipient_callsign FROM %i guest JOIN %i claim
              ON claim.callsign_key=guest.recipient_callsign AND claim.claim_status='active'
@@ -151,6 +157,7 @@ final class CM_FIDO_JS8_Mail
     public static function pendingAck(int $port, string $station, int $now): int
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live cross-process mail and pickup state; caching could expose stale permission, read/deleted, guest or ACK state.
         return (int) $wpdb->get_var($wpdb->prepare(
             "SELECT id FROM %i WHERE js8_port=%d AND at_route=%s AND js8_ack=1 AND received_at >= %s ORDER BY id LIMIT 1",
             CM_FIDO_Packet_Bulletins::deferred_table(), $port, $station, gmdate('Y-m-d H:i:s', $now - self::ACK_TTL)
@@ -162,11 +169,13 @@ final class CM_FIDO_JS8_Mail
     {
         global $wpdb;
         $table = CM_FIDO_Packet_Bulletins::deferred_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live cross-process mail and pickup state; caching could expose stale permission, read/deleted, guest or ACK state.
         $from = $wpdb->get_var($wpdb->prepare('SELECT from_field FROM %i WHERE id=%d AND js8_port=%d',
             $table, $id, $port));
         if (!is_string($from) || !preg_match(self::CALL, $from)) {
             return '';
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live cross-process mail and pickup state; caching could expose stale permission, read/deleted, guest or ACK state.
         $claimed = $wpdb->query($wpdb->prepare(
             'UPDATE %i SET js8_ack=2 WHERE id=%d AND js8_port=%d AND at_route=%s AND js8_ack=1 AND received_at >= %s',
             $table, $id, $port, $station, gmdate('Y-m-d H:i:s', $now - self::ACK_TTL)
@@ -176,36 +185,22 @@ final class CM_FIDO_JS8_Mail
 
     public static function query(array $job, int $now): string
     {
-        global $wpdb;
         $call = $job['from'];
         $user = self::owner($call);
-        $table = CM_FIDO_Packet_Bulletins::deferred_table();
-        $unread = '1=1';
+        $mode = 'js8';
         if ($user > 0) {
             self::promote($call, $user, $now);
             $mode = self::preference($user);
             if ($mode === 'off') {
                 return $call . ' NO';
             }
-            $scope = $wpdb->prepare("message_type='P' AND recipient_user_id=%d AND recipient_status='approved'", $user);
-            if ($mode === 'js8') {
-                $scope .= ' AND js8_port>0';
-            }
-            $scope .= ' AND ' . CM_FIDO_Packet_Users::without_personal_flag($user, 'deleted');
-            $unread = CM_FIDO_Packet_Users::without_personal_flag($user, 'read');
-        } else {
-            $scope = $wpdb->prepare("message_type='G' AND recipient_callsign=%s AND js8_guest_until >= %s",
-                $call, gmdate('Y-m-d H:i:s', $now));
         }
-
         if ($job['kind'] === 'list') {
-            $summary = $wpdb->get_row($wpdb->prepare("SELECT MIN(id) AS first_id, COUNT(*) AS total
-                FROM %i WHERE {$scope} AND {$unread}", $table));
+            $summary = self::summary($user, $call, $mode, $now, 0);
             return self::offer($call, (int) ($summary->first_id ?? 0), (int) ($summary->total ?? 0));
         }
 
-        $row = $wpdb->get_row($wpdb->prepare("SELECT raw_message,from_field FROM %i WHERE {$scope} AND id=%d",
-            $table, $job['id']));
+        $row = self::message($user, $call, $mode, $now, (int) $job['id']);
         if (!$row) {
             return $call . ' NO';
         }
@@ -217,10 +212,57 @@ final class CM_FIDO_JS8_Mail
             return $call . ' MSG LONG MESSAGE HTTPS://' . strtoupper($host) . '/ OPEN PERSONAL MAIL';
         }
         $from = preg_match(self::CALL, (string) $row->from_field) ? ' FROM ' . $row->from_field : '';
-        $next = $wpdb->get_row($wpdb->prepare("SELECT MIN(id) AS first_id, COUNT(*) AS total
-            FROM %i WHERE {$scope} AND {$unread} AND id>%d", $table, $job['id']));
+        $next = self::summary($user, $call, $mode, $now, (int) $job['id']);
         $ahead = self::offer('', (int) ($next->first_id ?? 0), (int) ($next->total ?? 0));
         return $call . ' MSG ' . $body . $from . ($ahead === ' NO' ? '' : ' NEXT' . substr($ahead, 4));
+    }
+
+    /** Keep recipient, pickup mode, and personal read/deleted flags inside prepared SQL. */
+    private static function summary(int $user, string $call, string $mode, int $now, int $after): ?object
+    {
+        global $wpdb;
+        $table = CM_FIDO_Packet_Bulletins::deferred_table();
+        if ($user === 0) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live cross-process mail and pickup state; caching could expose stale permission, read/deleted, guest or ACK state.
+            return $wpdb->get_row($wpdb->prepare(
+                "SELECT MIN(id) AS first_id, COUNT(*) AS total FROM %i
+                 WHERE message_type='G' AND recipient_callsign=%s AND js8_guest_until >= %s AND id>%d",
+                $table, $call, gmdate('Y-m-d H:i:s', $now), $after
+            ));
+        }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live cross-process mail and pickup state; caching could expose stale permission, read/deleted, guest or ACK state.
+        return $wpdb->get_row($wpdb->prepare(
+            "SELECT MIN(mail.id) AS first_id, COUNT(*) AS total FROM %i AS mail
+             WHERE mail.message_type='P' AND mail.recipient_user_id=%d AND mail.recipient_status='approved'
+             AND (%d=0 OR mail.js8_port>0) AND mail.id>%d
+             AND NOT EXISTS (SELECT 1 FROM %i AS mailbox_state WHERE mailbox_state.user_id=%d
+                AND mailbox_state.meta_key IN (CONCAT(%s, mail.id), CONCAT(%s, mail.id)))",
+            $table, $user, (int) ($mode === 'js8'), $after, $wpdb->usermeta, $user,
+            '_cm_fido_personal_deleted_', '_cm_fido_personal_read_'
+        ));
+    }
+
+    private static function message(int $user, string $call, string $mode, int $now, int $id): ?object
+    {
+        global $wpdb;
+        $table = CM_FIDO_Packet_Bulletins::deferred_table();
+        if ($user === 0) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live cross-process mail and pickup state; caching could expose stale permission, read/deleted, guest or ACK state.
+            return $wpdb->get_row($wpdb->prepare(
+                "SELECT raw_message,from_field FROM %i
+                 WHERE message_type='G' AND recipient_callsign=%s AND js8_guest_until >= %s AND id=%d",
+                $table, $call, gmdate('Y-m-d H:i:s', $now), $id
+            ));
+        }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live cross-process mail and pickup state; caching could expose stale permission, read/deleted, guest or ACK state.
+        return $wpdb->get_row($wpdb->prepare(
+            "SELECT mail.raw_message,mail.from_field FROM %i AS mail
+             WHERE mail.message_type='P' AND mail.recipient_user_id=%d AND mail.recipient_status='approved'
+             AND (%d=0 OR mail.js8_port>0) AND mail.id=%d
+             AND NOT EXISTS (SELECT 1 FROM %i AS mailbox_state WHERE mailbox_state.user_id=%d
+                AND mailbox_state.meta_key=CONCAT(%s, mail.id))",
+            $table, $user, (int) ($mode === 'js8'), $id, $wpdb->usermeta, $user, '_cm_fido_personal_deleted_'
+        ));
     }
 
     private static function offer(string $call, int $id, int $total): string
@@ -232,6 +274,7 @@ final class CM_FIDO_JS8_Mail
     {
         global $wpdb;
         // Read across processes so disabled pickup takes effect in the running worker.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live cross-process mail and pickup state; caching could expose stale permission, read/deleted, guest or ACK state.
         $value = $wpdb->get_var($wpdb->prepare('SELECT meta_value FROM %i WHERE user_id=%d AND meta_key=%s ORDER BY umeta_id LIMIT 1',
             $wpdb->usermeta, $user, self::PREFERENCE));
         return in_array($value, ['all', 'off'], true) ? $value : 'js8';

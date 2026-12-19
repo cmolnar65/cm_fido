@@ -196,6 +196,7 @@ final class CM_FIDO_Packet_Report
                 $start, $end, $areas, $bulletins, $requests, $day), ARRAY_N), [1, 2, 3]);
 
         echo '<h2>' . esc_html__('JS8 weather requests', 'anything-goes-bbs') . '</h2>';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Current counters in the plugin report table must reflect writes by the radio worker.
         $weather = $wpdb->get_row($wpdb->prepare(
             'SELECT COALESCE(SUM(CASE WHEN report_day=%s THEN quantity ELSE 0 END),0),
                     COALESCE(SUM(quantity),0) FROM %i WHERE area_id=0',

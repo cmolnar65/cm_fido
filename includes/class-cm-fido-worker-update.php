@@ -52,6 +52,7 @@ final class CM_FIDO_Worker_Update
 
     public static function notify(): void
     {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Check local PHP process access to the root-installed systemd marker; FTP credentials are not valid here.
         if (wp_installing() || wp_is_maintenance_mode() || !is_file(self::REQUEST) || !is_writable(self::REQUEST)) {
             return;
         }

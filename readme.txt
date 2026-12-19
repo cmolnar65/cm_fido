@@ -75,6 +75,7 @@ the BSD 2-Clause License. See assets/leaflet/LICENSE.txt.
 
 = 0.5.2 =
 * Development checkpoint: bundled original ANSI menu and login artwork, configurable station and caller placeholders, native text fallbacks, and per-screen preview/import/export. Display changes redraw artwork, modern terminals use compatible UTF-8 encoding, multi-digit shortcuts work, and Expert help suppresses automatic menus. No published release.
+* WordPress Plugin Check cleanup: use fully prepared JS8 message and bulletin queries, validate request fields, describe translation placeholders, and document local worker-marker locking and live cross-process database accesses.
 
 = 0.5.1 =
 * Add JS8 Personal Mail delivery, guest storage, and directed RF pickup.

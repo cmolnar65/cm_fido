@@ -345,7 +345,9 @@ final class CM_FIDO_KISS_Port_Settings
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The selected value is validated as an available beacon type.
         $type = is_string($_POST['beacon_type'] ?? null) ? sanitize_key(wp_unslash($_POST['beacon_type'])) : '';
         $error = CM_FIDO_RF_Beacon::request($port, $type);
-        if ($type === 'heartbeat' && ($_POST['return_to_js8_map'] ?? '') === '1') {
+        $return = isset($_POST['return_to_js8_map']) && is_string($_POST['return_to_js8_map'])
+            ? sanitize_key(wp_unslash($_POST['return_to_js8_map'])) : '';
+        if ($type === 'heartbeat' && $return === '1') {
             set_transient('cm_fido_js8_query_notice_' . get_current_user_id(),
                 $error ?? __('JS8 heartbeat request queued for the radio worker.', 'anything-goes-bbs'), MINUTE_IN_SECONDS);
             wp_safe_redirect(CM_FIDO_BBS_URL::url('packet/js8map/'), 303);

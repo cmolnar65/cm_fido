@@ -56,8 +56,9 @@ final class CM_FIDO_Worker_Status
             echo '<td>';
             if ($eligible) {
                 /* translators: %s is a worker's systemd unit. */
+                $restartLabel = sprintf(__('Restart %s', 'anything-goes-bbs'), $unit);
                 echo '<input type="checkbox" name="workers[]" value="' . esc_attr($unit) . '" aria-label="'
-                    . esc_attr(sprintf(__('Restart %s', 'anything-goes-bbs'), $unit)) . '"' . disabled(!$manual, true, false) . '>';
+                    . esc_attr($restartLabel) . '"' . disabled(!$manual, true, false) . '>';
             } else {
                 echo '—';
             }

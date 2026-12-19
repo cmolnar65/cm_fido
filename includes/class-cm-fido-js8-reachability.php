@@ -78,6 +78,7 @@ final class CM_FIDO_JS8_Reachability
         if (empty($cache['enabled'])) {
             return __('PSK Reporter cache is off. Local HEARING reports still appear.', 'anything-goes-bbs');
         }
+        /* translators: %s: timestamp of the last successful PSK Reporter refresh, in UTC. */
         $status = isset($cache['fetched']) ? sprintf(__('PSK Reporter last updated %s UTC.', 'anything-goes-bbs'),
             gmdate('Y-m-d H:i:s', $cache['fetched'])) : __('PSK Reporter has no successful refresh yet.', 'anything-goes-bbs');
         if (($cache['error'] ?? '') === 'xml') {
@@ -91,6 +92,7 @@ final class CM_FIDO_JS8_Reachability
     public static function whoLines(int $now): array
     {
         [$local, $cache, , $heard] = self::context($now);
+        /* translators: %s: local BBS callsign. */
         $lines = [sprintf(__('Who heard %s in the past hour', 'anything-goes-bbs'), $local), self::cacheStatus($cache)];
         foreach (array_slice($heard, 0, 20, true) as $call => $observations) {
             $sources = [];
@@ -118,6 +120,7 @@ final class CM_FIDO_JS8_Reachability
         if ($target === $local) {
             return [__('Choose a remote destination callsign.', 'anything-goes-bbs')];
         }
+        /* translators: %s: destination station callsign. */
         $lines = [sprintf(__('Observed JS8 paths to %s in the past hour', 'anything-goes-bbs'), $target)];
         $outbound = $heard[$target][0] ?? null;
         $inbound = null;

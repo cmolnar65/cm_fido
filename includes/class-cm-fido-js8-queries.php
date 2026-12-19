@@ -231,8 +231,10 @@ final class CM_FIDO_JS8_Queries
             $error = self::request($user, 0, absint($fields['port']), $fields['destination'], $query);
         } else {
             $body = isset($_POST['message_body']) && is_string($_POST['message_body'])
+                // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Preserve literal radio message text; invalid UTF-8, control characters, length and protocol syntax are checked before submission.
                 ? wp_check_invalid_utf8(wp_unslash($_POST['message_body'])) : '';
             $recipient = isset($_POST['recipient']) && is_string($_POST['recipient'])
+                // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Callsign is checked against the strict radio callsign allowlist before submission.
                 ? strtoupper(trim(wp_unslash($_POST['recipient']))) : '';
             $command = match ($mode) {
                 'directed' => $body,

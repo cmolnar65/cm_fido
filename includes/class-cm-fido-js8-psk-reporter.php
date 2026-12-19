@@ -88,10 +88,12 @@ final class CM_FIDO_JS8_PSK_Reporter
         global $wpdb;
         $lock = 'cm_fido_psk_' . md5(DB_NAME . ':' . $wpdb->options);
         // Serialize the shared request across overlapping cron invocations.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Connection-scoped MySQL advisory lock must not be cached.
         if ((int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)', $lock)) !== 1) {
             return;
         }
         try {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the latest shared cache after acquiring the cross-process lock.
             $raw = $wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name=%s', $wpdb->options, self::OPTION));
             $old = is_string($raw) ? (array) maybe_unserialize($raw) : [];
             $now = time();
@@ -125,6 +127,7 @@ final class CM_FIDO_JS8_PSK_Reporter
             }
             update_option(self::OPTION, $row, false);
         } finally {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Release the advisory lock on this database connection.
             $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
         }
     }
@@ -143,6 +146,7 @@ final class CM_FIDO_JS8_PSK_Reporter
                 'position' => $center,
                 'time' => $spot['time'],
                 'title' => $call . ' — ' . $grid,
+                /* translators: 1: UTC reception timestamp, 2: frequency in MHz. */
                 'detail' => sprintf(__('PSK Reporter: heard this BBS at %1$s UTC on %2$s MHz.', 'anything-goes-bbs'),
                     gmdate('Y-m-d H:i:s', $spot['time']), number_format_i18n($spot['frequency'] / 1000000, 6)),
             ];

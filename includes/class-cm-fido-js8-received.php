@@ -266,7 +266,7 @@ final class CM_FIDO_JS8_Received
         }
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only lookup.
         $routeTarget = isset($_GET['js8_route']) && is_string($_GET['js8_route'])
-            ? sanitize_text_field(wp_unslash($_GET['js8_route'])) : '';
+            ? sanitize_text_field(wp_unslash($_GET['js8_route'])) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only lookup.
         $routeTarget = strtoupper(substr(trim($routeTarget), 0, 26));
         echo '></div>';
         echo '<p><label><input id="cm-fido-js8-psk-pins" type="checkbox" aria-controls="cm-fido-js8-map"> '
@@ -323,8 +323,10 @@ final class CM_FIDO_JS8_Received
                 array_slice($recent, 0, 100));
             $report = $hearing[$spot['call']] ?? null;
             $hearingLabel = $report ? __('Reported hearing:', 'anything-goes-bbs') . ' ' . implode(', ', $report['heard']) : '';
+            /* translators: %s: callsign to which the HEARING report was addressed. */
+            $addressedTo = $report ? sprintf(__('Addressed to %s', 'anything-goes-bbs'), $report['to']) : '';
             $hearingTime = $report ? gmdate('Y-m-d H:i:s', $report['time']) . ' UTC'
-                . ' · ' . sprintf(__('Addressed to %s', 'anything-goes-bbs'), $report['to'])
+                . ' · ' . $addressedTo
                 . ($report['dial'] === null ? '' : ' · ' . number_format_i18n($report['dial'] / 1000000, 3) . ' MHz') : '';
             echo '<details name="cm-fido-js8-station" class="cm-fido-js8-station" data-call="' . esc_attr($spot['call'])
                 . '" data-grid="' . esc_attr($spot['grid']) . '" data-hearing="' . esc_attr($hearingLabel) . '" data-hearing-time="' . esc_attr($hearingTime)

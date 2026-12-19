@@ -1,0 +1,180 @@
+<?php
+declare(strict_types=1);
+
+// Exercise the actual prepared queries against an isolated database. SQLite
+// supplies the equivalent CONCAT/FIND_IN_SET functions used by these queries.
+define('ABSPATH', __DIR__);
+define('MINUTE_IN_SECONDS', 60);
+require __DIR__ . '/../includes/class-cm-fido-js8-mail.php';
+require __DIR__ . '/../includes/class-cm-fido-js8-bulletins.php';
+
+function check(bool $result, string $label): void
+{
+    if (!$result) {
+        throw new RuntimeException('FAIL: ' . $label);
+    }
+    echo 'PASS: ' . $label . "\n";
+}
+
+final class TestDatabase
+{
+    public SQLite3 $db;
+    public string $usermeta = 'usermeta';
+
+    public function __construct()
+    {
+        $this->db = new SQLite3(':memory:');
+        $this->db->enableExceptions(true);
+        $this->db->createFunction('CONCAT', static fn(...$parts) => implode('', $parts));
+        $this->db->createFunction('FIND_IN_SET', static function ($id, $list): int {
+            $index = array_search((string) $id, explode(',', $list), true);
+            return $index === false ? 0 : $index + 1;
+        }, 2);
+    }
+
+    public function prepare(string $sql, ...$args): string
+    {
+        $i = 0;
+        $prepared = preg_replace_callback('/%[isd]/', function ($match) use (&$i, $args): string {
+            if (!array_key_exists($i, $args)) {
+                throw new RuntimeException('Missing prepared argument');
+            }
+            $value = $args[$i++];
+            return match ($match[0]) {
+                '%i' => '"' . str_replace('"', '""', (string) $value) . '"',
+                '%d' => (string) (int) $value,
+                '%s' => "'" . SQLite3::escapeString((string) $value) . "'",
+            };
+        }, $sql);
+        if ($i !== count($args)) {
+            throw new RuntimeException('Extra prepared argument');
+        }
+        return $prepared;
+    }
+    public function query(string $sql): int
+    {
+        $this->db->exec($sql);
+        return $this->db->changes();
+    }
+    public function get_row(string $sql): ?object
+    {
+        $row = $this->db->query($sql)->fetchArray(SQLITE3_ASSOC);
+        return $row === false ? null : (object) $row;
+    }
+    public function get_var(string $sql): mixed { return $this->db->querySingle($sql); }
+    public function get_results(string $sql): array
+    {
+        $result = $this->db->query($sql);
+        $rows = [];
+        while ($row = $result->fetchArray(SQLITE3_ASSOC)) {
+            $rows[] = (object) $row;
+        }
+        return $rows;
+    }
+    public function get_col(string $sql): array
+    {
+        return array_map(static fn($row) => array_values((array) $row)[0], $this->get_results($sql));
+    }
+}
+
+final class CM_FIDO_Packet_Bulletins
+{
+    public static function deferred_table(): string { return 'mail'; }
+    public static function areas_table(): string { return 'areas'; }
+    public static function bulletins_table(): string { return 'bulletins'; }
+}
+final class CM_FIDO_Packet_Users
+{
+    public static function resolve_personal_recipient(string $call): array
+    {
+        $user = ['KO4YAW' => 1, 'XX9XXX' => 2][$call] ?? 0;
+        return ['user_id' => $user, 'status' => $user ? 'approved' : 'unknown'];
+    }
+    public static function approved_sender_for_user(int $user): array
+    {
+        return ['callsign' => [1 => 'KO4YAW', 2 => 'XX9XXX'][$user] ?? ''];
+    }
+    public static function personal_message_body(string $body): string { return $body; }
+}
+function remove_accents(string $s): string { return $s; }
+function home_url(string $path): string { return 'https://example.test' . $path; }
+function wp_parse_url(string $url, int $part): mixed { return parse_url($url, $part); }
+function current_user_can(string $capability): bool { return $capability === 'manage_options'; }
+function check_admin_referer(string $action): void {}
+function wp_unslash(mixed $value): mixed { return $value; }
+function sanitize_key(string $value): string { return preg_replace('/[^a-z0-9_-]/', '', strtolower($value)); }
+function get_current_user_id(): int { return 1; }
+function __(string $s, string $domain): string { return $s; }
+function set_transient(string $key, mixed $value, int $duration): void {}
+function admin_url(string $url): string { return $url; }
+function wp_safe_redirect(string $url, int $code = 302): void { throw new RuntimeException('redirect'); }
+
+$wpdb = new TestDatabase();
+$wpdb->db->exec("CREATE TABLE mail (id INTEGER PRIMARY KEY, message_type TEXT, recipient_user_id INT, recipient_status TEXT,
+recipient_callsign TEXT, js8_port INT, js8_guest_until TEXT, state TEXT, raw_message TEXT, from_field TEXT);
+CREATE TABLE usermeta (umeta_id INTEGER PRIMARY KEY, user_id INT, meta_key TEXT, meta_value TEXT);
+CREATE TABLE areas (id INTEGER PRIMARY KEY, area_tag TEXT, enabled INT, js8_enabled INT);
+CREATE TABLE bulletins (id INTEGER PRIMARY KEY, area_id INT, message_number INT, subject TEXT, body TEXT, message_type TEXT,
+message_date_utc TEXT, received_at TEXT);");
+$now = strtotime('2026-12-19 15:30:00 UTC');
+$wpdb->db->exec("INSERT INTO mail VALUES
+(1,'P',1,'approved','KO4YAW',7,NULL,'delivered_local','ONE','XX9XXX'),
+(2,'P',1,'approved','KO4YAW',0,NULL,'delivered_local','NON JS8','XX9XXX'),
+(3,'P',1,'approved','KO4YAW',7,NULL,'delivered_local','DELETED','XX9XXX'),
+(4,'P',1,'approved','KO4YAW',7,NULL,'delivered_local','READ','XX9XXX'),
+(5,'P',2,'approved','XX9XXX',7,NULL,'delivered_local','OTHER OWNER','KO4YAW'),
+(6,'G',0,'js8_guest','ZZ9ZZ',7,'2026-12-20 00:00:00','js8_guest','GUEST','XX9XXX'),
+(7,'G',0,'js8_guest','ZZ9ZZ',7,'2026-12-18 00:00:00','js8_guest','EXPIRED','XX9XXX'),
+(8,'G',0,'js8_guest','KO4YAW',7,'2026-12-20 00:00:00','js8_guest','PROMOTED','XX9XXX'),
+(9,'P',1,'pending','KO4YAW',7,NULL,'delivered_local','UNAPPROVED','XX9XXX');
+INSERT INTO usermeta(user_id,meta_key,meta_value) VALUES
+(1,'_cm_fido_personal_deleted_3','1'),(1,'_cm_fido_personal_read_4','1'),
+(2,'_cm_fido_personal_deleted_1','1');");
+$list = static fn(string $call): string => CM_FIDO_JS8_Mail::query(['kind'=>'list','from'=>$call], $now);
+$get = static fn(string $call, int $id): string => CM_FIDO_JS8_Mail::query(['kind'=>'get','from'=>$call,'id'=>$id], $now);
+check($list('KO4YAW') === 'KO4YAW YES MSG ID 1 +1', 'JS8-only unread list promotes eligible guest and excludes deleted, read, and other owners');
+check($get('KO4YAW', 1) === 'KO4YAW MSG ONE FROM XX9XXX NEXT MSG ID 8', 'Next message skips deleted/read and non-JS8 mail');
+check($get('KO4YAW', 2) === 'KO4YAW NO', 'JS8-only mode excludes non-JS8 retrieval');
+check($get('KO4YAW', 3) === 'KO4YAW NO', 'Deleted messages cannot be retrieved');
+check(str_starts_with($get('KO4YAW', 4), 'KO4YAW MSG READ'), 'Explicit retrieval of read mail remains allowed');
+check($get('KO4YAW', 5) === 'KO4YAW NO' && $get('KO4YAW', 9) === 'KO4YAW NO', 'Other recipient and unapproved mail inaccessible');
+check($list('ZZ9ZZ') === 'ZZ9ZZ YES MSG ID 6' && $get('ZZ9ZZ', 7) === 'ZZ9ZZ NO', 'Guest list excludes expired mail');
+check($get('ZZ9ZZ', 1) === 'ZZ9ZZ NO' && $get('ZZ9ZZ', 5) === 'ZZ9ZZ NO', 'Guest cannot retrieve verified private mail');
+$wpdb->query("INSERT INTO usermeta(user_id,meta_key,meta_value) VALUES(1,'_cm_fido_js8_pickup','all')");
+check($list('KO4YAW') === 'KO4YAW YES MSG ID 1 +2' && str_starts_with($get('KO4YAW', 2), 'KO4YAW MSG NON JS8'), 'All mode includes eligible non-JS8 mail');
+$wpdb->query("UPDATE usermeta SET meta_value='off' WHERE meta_key='_cm_fido_js8_pickup'");
+check($list('KO4YAW') === 'KO4YAW NO' && $get('KO4YAW', 1) === 'KO4YAW NO', 'Off preference immediately blocks pickup');
+
+$wpdb->db->exec("INSERT INTO areas VALUES (1,'TEST',1,1),(2,'PRIVATE',1,0),(3,'DISABLED',0,1),(4,'OTHER',1,1);
+INSERT INTO bulletins VALUES
+(11,1,1,'LOW ID','BODY','B','2026-12-18 00:00:00','2026-12-19 00:00:00'),
+(12,1,2,'NEW','BODY','B','2026-12-19 00:00:00','2026-12-19 00:00:00'),
+(13,1,3,'SAME DATE','BODY','B','2026-12-19 00:00:00','2026-12-19 00:00:00'),
+(14,2,1,'PRIVATE','BODY','B','2026-12-19 00:00:00','2026-12-19 00:00:00'),
+(15,3,1,'DISABLED','BODY','B','2026-12-19 00:00:00','2026-12-19 00:00:00'),
+(16,4,1,'OTHER','BODY','B',NULL,'2026-12-19 00:00:00'),
+(17,1,4,'NOT BULLETIN','BODY','P','2026-12-19 00:00:00','2026-12-19 00:00:00');");
+check(CM_FIDO_JS8_Bulletins::article(14, true) === null && CM_FIDO_JS8_Bulletins::article(14, false)->id === 14,
+    'RF access restriction does not remove ordinary web article access');
+check(CM_FIDO_JS8_Bulletins::article(15, false) === null && CM_FIDO_JS8_Bulletins::article(17, true) === null,
+    'Disabled areas and non-bulletins excluded');
+$reply = static fn(string $input): string => CM_FIDO_JS8_Bulletins::reply('XX9XXX', CM_FIDO_JS8_Bulletins::query($input));
+check($reply('BULL TEST?') === 'XX9XXX BULL 13 SAME DATE / 12 NEW / 11 LOW ID', 'Area listing sorts date and ID, excludes other areas');
+check($reply('BULL TEST BEFORE 13?') === 'XX9XXX BULL 12 NEW / 11 LOW ID', 'Pagination includes same-date lower IDs and older dates');
+check($reply('BULL TEST BEFORE 16?') === 'XX9XXX BULL NOT AVAILABLE', 'An anchor from another area is rejected');
+check($reply('BULL?') === 'XX9XXX BULL 16 OTHER / 13 SAME DATE / 12 NEW / MORE', 'Cross-area listing uses receive-date fallback and reports more');
+check($reply('BULL 14?') === 'XX9XXX BULL NOT AVAILABLE', 'Unapproved radio area article is not available');
+
+$_POST = ['complete'=>'1','areas'=>['2','4','4']];
+try { CM_FIDO_JS8_Bulletins::save(); } catch (RuntimeException $e) {
+    if ($e->getMessage() !== 'redirect') { throw $e; }
+}
+check((int) $wpdb->get_var('SELECT js8_enabled FROM areas WHERE id=1') === 0
+    && (int) $wpdb->get_var('SELECT js8_enabled FROM areas WHERE id=2') === 1
+    && (int) $wpdb->get_var('SELECT js8_enabled FROM areas WHERE id=3') === 1
+    && (int) $wpdb->get_var('SELECT js8_enabled FROM areas WHERE id=4') === 1, 'Bound selection updates only enabled areas and deduplicates IDs');
+$_POST = ['complete'=>'1'];
+try { CM_FIDO_JS8_Bulletins::save(); } catch (RuntimeException $e) {
+    if ($e->getMessage() !== 'redirect') { throw $e; }
+}
+check((int) $wpdb->get_var('SELECT COUNT(*) FROM areas WHERE enabled=1 AND js8_enabled=1') === 0, 'Empty selection disables all enabled areas');
