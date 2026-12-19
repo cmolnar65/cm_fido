@@ -1535,3 +1535,15 @@ Select **JS8Net (WebSocket)** on the Radio Ports card. Enter the hostname or IP 
 ### Directed JS8 weather replies
 
 On a saved JS8Call port card, use **Save Weather File** to enter the shared APRS **Weather text file (WXFileName)** path. APRS can remain disabled and coordinates are optional for JS8. Enable **Reply to directed WX? requests** and optionally set the report location, for example `AURORA CO`. From a remote JS8Call station, send `CALLSIGN WX?`, replacing CALLSIGN with the BBS station callsign. The worker replies directly to the sender. Listen only and radio readiness checks apply. The worker skips missing, malformed, and stale observations. It uses the file’s UTC observation header when present and the file modification time when the header is absent. Zero hourly rain, rain since midnight, and solar values display as zeros. Absent fields display as `N/A`.
+
+### Worker status and selected restarts
+
+**Packet Report → Last Worker Restart and Version** shows the start time and current systemd state of the workers managed by the update watcher, the installed build, the build recorded by the current worker invocation, and the last watcher run. A process started before startup reporting was installed or from an unpackaged checkout may show Unknown. Release and development ZIPs carry a package identifier to distinguish builds even when they share a version number.
+
+After installing the updated plugin, install the host-side controls once from the current source checkout:
+
+```bash
+sudo bash scripts/fido-worker-setup.sh --watcher-only
+```
+
+Use `--web-group GROUP` if the WordPress PHP writer uses a group other than `www-data`. This setup updates and starts the two watcher path units without restarting the radio workers. In Packet Report, select the running workers and choose **Restart Selected Workers**. Refresh the report to confirm the new start times and build match. The host watcher accepts only its fixed list of units, restarts only workers that are running, and uses no sudo privilege for the WordPress process. Check `journalctl -u cm-fido-worker-manual.service` if a restart batch fails.

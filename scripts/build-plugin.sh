@@ -104,7 +104,7 @@ copy_runtime_tree "${PROJECT_ROOT}/includes" "${PACKAGE_DIR}/includes" 'php'
 copy_runtime_tree "${PROJECT_ROOT}/assets" "${PACKAGE_DIR}/assets" 'php|css|js|png|jpg|jpeg|gif|webp|svg|ico|woff|woff2|ttf|eot'
 cp -- "${PROJECT_ROOT}/assets/leaflet/LICENSE.txt" "${PACKAGE_DIR}/assets/leaflet/LICENSE.txt"
 copy_runtime_tree "${PROJECT_ROOT}/languages" "${PACKAGE_DIR}/languages" 'mo|po|json'
-copy_runtime_tree "${PROJECT_ROOT}/worker" "${PACKAGE_DIR}/worker" 'php|service|timer'
+copy_runtime_tree "${PROJECT_ROOT}/worker" "${PACKAGE_DIR}/worker" 'php|service|timer|path'
 copy_runtime_tree "${PROJECT_ROOT}/doors" "${PACKAGE_DIR}/doors" 'php'
 
 for file in README.md readme.txt LICENSE license.txt COPYING; do
@@ -112,6 +112,17 @@ for file in README.md readme.txt LICENSE license.txt COPYING; do
         cp -- "${PROJECT_ROOT}/${file}" "${PACKAGE_DIR}/${file}"
     fi
 done
+
+# Identify the exact package even when two installations use the same version label.
+build_revision=unknown
+if command -v git >/dev/null 2>&1; then
+    build_revision=$(git -C "${PROJECT_ROOT}" rev-parse --short=12 --verify HEAD 2>/dev/null || printf unknown)
+    if [[ "$build_revision" != unknown ]] && [[ -n "$(git -C "${PROJECT_ROOT}" status --porcelain --untracked-files=normal -- . ':(exclude)dist')" ]]; then
+        build_revision+="-dirty"
+    fi
+fi
+build_hash=$(cd -- "$PACKAGE_DIR" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum)
+printf '{"revision":"%s","id":"%s"}\n' "$build_revision" "${build_hash%% *}" > "$PACKAGE_DIR/build-info.json"
 
 mkdir -p -- "${DIST_DIR}"
 TEMP_ZIP="${STAGING_DIR}/${PLUGIN_SLUG}.zip"

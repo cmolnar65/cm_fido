@@ -1,0 +1,9 @@
+[Unit]
+Description=Restart selected running Anything Goes BBS workers
+StartLimitIntervalSec=30s
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+TimeoutStartSec=120s
+ExecStart=/usr/local/libexec/cm-fido-worker-update-restart manual

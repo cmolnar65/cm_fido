@@ -1,0 +1,8 @@
+[Unit]
+Description=Watch for selected Anything Goes BBS worker restart requests
+
+[Path]
+PathChanged=/var/lib/cm-fido-worker-update/manual-request
+
+[Install]
+WantedBy=multi-user.target

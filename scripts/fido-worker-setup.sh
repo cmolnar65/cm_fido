@@ -4,11 +4,12 @@ set -euo pipefail
 usage() {
     cat <<'EOF'
 Usage: sudo bash scripts/fido-worker-setup.sh [--wp-root PATH] [--plugin-dir PATH]
-                                             [--server-name HOST] [--web-group GROUP] [--aprs-is] [--isp] [--install-only]
+                                             [--server-name HOST] [--web-group GROUP] [--aprs-is] [--isp] [--install-only] [--watcher-only]
 
 Defaults: /var/www/cmolnar.com, its wp-content/plugins/anything-goes-bbs directory, and cmolnar.com.
 The update watcher uses www-data by default. Set --web-group to the WordPress PHP writer's group.
---install-only installs the watcher without starting it.
+--install-only installs units without starting them.
+--watcher-only updates the restart watchers without changing or starting any radio workers.
 Save APRS settings in WordPress before passing --aprs-is.
 Mail listeners use /etc/cm-fido/mail.env. Pass --isp to start the ISP timer for the WordPress ISP Mail card.
 EOF
@@ -21,6 +22,7 @@ web_group=www-data
 aprs_is=0
 isp=0
 install_only=0
+watcher_only=0
 while (($#)); do
     case "$1" in
         --wp-root|--plugin-dir|--server-name|--web-group)
@@ -39,6 +41,7 @@ while (($#)); do
         --aprs-is) aprs_is=1; shift ;;
         --isp) isp=1; shift ;;
         --install-only) install_only=1; shift ;;
+        --watcher-only) watcher_only=1; shift ;;
         -h|--help) usage; exit ;;
         *) usage >&2; exit 2 ;;
     esac
@@ -56,58 +59,67 @@ if [[ ! "$wp_root" =~ ^/[A-Za-z0-9_./-]+$ || ! "$plugin_dir" =~ ^/[A-Za-z0-9_./-
     echo 'Provide an absolute WordPress path containing wp-load.php, a plugin path, and a valid server name.' >&2
     exit 1
 fi
-services=(cm-fido-aprs-is cm-fido-mail cm-fido-isp)
-for name in "${services[@]}"; do
-    if [[ ! -r "$plugin_dir/worker/$name.service" || ! -r "$plugin_dir/worker/$name-worker.php" ]]; then
-        echo "Deploy a current plugin build to $plugin_dir before running setup. Missing files for $name." >&2
+unit_dir=/etc/systemd/system
+if ((!watcher_only)); then
+    services=(cm-fido-aprs-is cm-fido-mail cm-fido-isp)
+    for name in "${services[@]}"; do
+        if [[ ! -r "$plugin_dir/worker/$name.service" || ! -r "$plugin_dir/worker/$name-worker.php" ]]; then
+            echo "Deploy a current plugin build to $plugin_dir before running setup. Missing files for $name." >&2
+            exit 1
+        fi
+    done
+    if [[ ! -r "$plugin_dir/worker/cm-fido-isp.timer" || ! -x /usr/bin/php ]]; then
+        echo 'The deployed ISP timer template and /usr/bin/php are required.' >&2
         exit 1
     fi
-done
-if [[ ! -r "$plugin_dir/worker/cm-fido-isp.timer" || ! -x /usr/bin/php ]]; then
-    echo 'The deployed ISP timer template and /usr/bin/php are required.' >&2
-    exit 1
-fi
 
-unit_dir=/etc/systemd/system
-for unit in cm-fido-aprs-is.service cm-fido-mail.service cm-fido-isp.service cm-fido-isp.timer; do
-    if [[ ! -e "$unit_dir/$unit" && ! -L "$unit_dir/$unit" ]]; then
-        install -m 0644 "$plugin_dir/worker/$unit" "$unit_dir/$unit"
-    elif [[ "$unit" == cm-fido-isp.service && ! -L "$unit_dir/$unit" ]] &&
-        cmp -s "$unit_dir/$unit" <(sed 's|^EnvironmentFile=-/etc/cm-fido/isp-mail.env$|EnvironmentFile=/etc/cm-fido/isp-mail.env|' "$plugin_dir/worker/$unit"); then
-        # Upgrade only the unchanged old template. Keep customized units and drop-ins.
-        install -m 0644 "$plugin_dir/worker/$unit" "$unit_dir/$unit"
-    else
-        echo "Keeping $unit_dir/$unit"
-    fi
-done
-for name in "${services[@]}"; do
-    drop_in="$unit_dir/$name.service.d"
-    install -d -m 0755 "$drop_in"
-    cat > "$drop_in/10-fido-worker-paths.conf" <<EOF
+    for unit in cm-fido-aprs-is.service cm-fido-mail.service cm-fido-isp.service cm-fido-isp.timer; do
+        if [[ ! -e "$unit_dir/$unit" && ! -L "$unit_dir/$unit" ]]; then
+            install -m 0644 "$plugin_dir/worker/$unit" "$unit_dir/$unit"
+        elif [[ "$unit" == cm-fido-isp.service && ! -L "$unit_dir/$unit" ]] &&
+            cmp -s "$unit_dir/$unit" <(sed 's|^EnvironmentFile=-/etc/cm-fido/isp-mail.env$|EnvironmentFile=/etc/cm-fido/isp-mail.env|' "$plugin_dir/worker/$unit"); then
+            # Upgrade only the unchanged old template. Keep customized units and drop-ins.
+            install -m 0644 "$plugin_dir/worker/$unit" "$unit_dir/$unit"
+        else
+            echo "Keeping $unit_dir/$unit"
+        fi
+    done
+    for name in "${services[@]}"; do
+        drop_in="$unit_dir/$name.service.d"
+        install -d -m 0755 "$drop_in"
+        cat > "$drop_in/10-fido-worker-paths.conf" <<EOF
 [Service]
 Environment=WP_ROOT=$wp_root
 Environment=WP_SERVER_NAME=$server_name
 ExecStart=
 ExecStart=/usr/bin/php $plugin_dir/worker/$name-worker.php
 EOF
-    chmod 0644 "$drop_in/10-fido-worker-paths.conf"
-done
+        chmod 0644 "$drop_in/10-fido-worker-paths.conf"
+    done
+fi
+
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 watch_dir=/var/lib/cm-fido-worker-update
-request="$watch_dir/request"
-if ! getent group "$web_group" >/dev/null || [[ -L "$watch_dir" || -L "$request" || ( -e "$request" && ! -f "$request" ) ]]; then
-    echo 'Provide a valid WordPress group and a regular, non-symlink worker update marker path.' >&2
+if ! getent group "$web_group" >/dev/null || [[ -L "$watch_dir" ]]; then
+    echo 'Provide a valid WordPress group and a non-symlink watcher directory.' >&2
     exit 1
 fi
 install -d -o root -g root -m 0755 "$watch_dir" /usr/local/libexec
-if [[ ! -e "$request" ]]; then
-    install -o root -g "$web_group" -m 0660 /dev/null "$request"
-else
-    chown root:"$web_group" "$request"
-    chmod 0660 "$request"
-fi
+for marker in request manual-request; do
+    request="$watch_dir/$marker"
+    if [[ -L "$request" || ( -e "$request" && ! -f "$request" ) ]]; then
+        echo "Invalid worker watcher marker: $request" >&2
+        exit 1
+    fi
+    if [[ ! -e "$request" ]]; then
+        install -o root -g "$web_group" -m 0660 /dev/null "$request"
+    else
+        chown root:"$web_group" "$request"
+        chmod 0660 "$request"
+    fi
+done
 install -o root -g root -m 0755 "$script_dir/fido-worker-update-restart.sh" /usr/local/libexec/cm-fido-worker-update-restart
-for unit in cm-fido-worker-update.path cm-fido-worker-update.service; do
+for unit in cm-fido-worker-update.path cm-fido-worker-update.service cm-fido-worker-manual.path cm-fido-worker-manual.service; do
     install -o root -g root -m 0644 "$script_dir/../worker/$unit" "$unit_dir/$unit"
 done
 systemctl daemon-reload
@@ -116,7 +128,10 @@ if ((install_only)); then
     exit
 fi
 
-systemctl enable --now cm-fido-worker-update.path
+systemctl enable --now cm-fido-worker-update.path cm-fido-worker-manual.path
+if ((watcher_only)); then
+    exit
+fi
 
 # Read only setting names and values needed to decide which units to start.
 # systemd reads the files itself, including any credentials.
