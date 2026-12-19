@@ -105,6 +105,16 @@ final class CM_FIDO_JS8_Bulletins
             CM_FIDO_Packet_Bulletins::bulletins_table(), CM_FIDO_Packet_Bulletins::areas_table(), $id));
     }
 
+    public static function requestArea(int $id): int
+    {
+        global $wpdb;
+        return (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT a.id FROM %i b INNER JOIN %i a ON a.id=b.area_id
+             WHERE b.id=%d AND b.message_type='B' AND a.enabled=1 AND a.js8_enabled=1",
+            CM_FIDO_Packet_Bulletins::bulletins_table(), CM_FIDO_Packet_Bulletins::areas_table(), $id
+        ));
+    }
+
     public static function query(string $input): ?array
     {
         $input = strtoupper(trim($input));

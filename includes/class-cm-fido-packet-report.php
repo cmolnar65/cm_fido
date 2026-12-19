@@ -163,22 +163,46 @@ final class CM_FIDO_Packet_Report
         ], $rows, range(2, 9), [10 => $activity['available'] ? $failureTotal : null]);
     }
 
+    public static function recordJs8Request(int $area, int $now): void
+    {
+        global $wpdb;
+        // Area 0 is reserved for WX?; bulletin IDs are counted under their actual area.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Atomically increment the report counter.
+        $wpdb->query($wpdb->prepare(
+            'INSERT INTO %i (report_day,area_id,quantity) VALUES (%s,%d,1) ON DUPLICATE KEY UPDATE quantity=quantity+1',
+            CM_FIDO_Packet_Bulletins::js8_requests_table(), wp_date('Y-m-d', $now), $area
+        ));
+    }
+
     private static function render_mail_counts(string $start, string $end): void
     {
         global $wpdb;
         $areas = CM_FIDO_Packet_Bulletins::areas_table();
         $bulletins = CM_FIDO_Packet_Bulletins::bulletins_table();
         $private = CM_FIDO_Packet_Bulletins::deferred_table();
+        $requests = CM_FIDO_Packet_Bulletins::js8_requests_table();
+        $day = wp_date('Y-m-d', strtotime($start . ' UTC'));
 
         echo '<h2>' . esc_html__('Bulletins by area', 'anything-goes-bbs') . '</h2>';
-        self::table([__('Area', 'anything-goes-bbs'), __('Stored', 'anything-goes-bbs'), __('Incoming today', 'anything-goes-bbs')],
+        self::table([__('Area', 'anything-goes-bbs'), __('Stored', 'anything-goes-bbs'), __('Incoming today', 'anything-goes-bbs'), __('JS8 requests', 'anything-goes-bbs')],
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $wpdb->get_results($wpdb->prepare(
                 "SELECT a.area_tag, COUNT(b.id),
-                        COUNT(CASE WHEN b.source_map_peer<>'' AND b.received_at >= %s AND b.received_at < %s THEN 1 END)
+                        COUNT(CASE WHEN b.source_map_peer<>'' AND b.received_at >= %s AND b.received_at < %s THEN 1 END),
+                        COALESCE(MAX(j.quantity),0)
                  FROM %i a LEFT JOIN %i b ON b.area_id=a.id
+                 LEFT JOIN %i j ON j.area_id=a.id AND j.report_day=%s
                  GROUP BY a.id,a.area_tag ORDER BY a.area_tag",
-                $start, $end, $areas, $bulletins), ARRAY_N), [1, 2]);
+                $start, $end, $areas, $bulletins, $requests, $day), ARRAY_N), [1, 2, 3]);
+
+        echo '<h2>' . esc_html__('JS8 weather requests', 'anything-goes-bbs') . '</h2>';
+        $weather = $wpdb->get_row($wpdb->prepare(
+            'SELECT COALESCE(SUM(CASE WHEN report_day=%s THEN quantity ELSE 0 END),0),
+                    COALESCE(SUM(quantity),0) FROM %i WHERE area_id=0',
+            $day, $requests
+        ), ARRAY_N);
+        self::table([__('Report date', 'anything-goes-bbs'), __('Requests on date', 'anything-goes-bbs'),
+            __('Total requests', 'anything-goes-bbs')], [[$day, $weather[0] ?? '—', $weather[1] ?? '—']], []);
 
         echo '<h2>' . esc_html__('Stored private mail by recipient', 'anything-goes-bbs') . '</h2>';
         self::table([__('WordPress user ID', 'anything-goes-bbs'), __('Account', 'anything-goes-bbs'), __('Stored', 'anything-goes-bbs'), __('New today', 'anything-goes-bbs')],

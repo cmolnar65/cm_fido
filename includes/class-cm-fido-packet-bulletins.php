@@ -16,7 +16,7 @@ require_once __DIR__ . '/class-cm-fido-packet-report.php';
 
 final class CM_FIDO_Packet_Bulletins
 {
-    private const DB_VERSION = '13';
+    private const DB_VERSION = '14';
     private const DB_VERSION_OPTION = 'cm_fido_packet_mail_db_version';
     private const ROUTE_VERSION = '4';
     private const ROUTE_VERSION_OPTION = 'cm_fido_packet_bulletin_route_version';
@@ -1981,6 +1981,12 @@ final class CM_FIDO_Packet_Bulletins
         return $wpdb->prefix . 'cm_fido_packet_bulletin_reads';
     }
 
+    public static function js8_requests_table(): string
+    {
+        global $wpdb;
+        return $wpdb->prefix . 'cm_fido_js8_requests';
+    }
+
     public static function bulletins_table(): string
     {
         global $wpdb;
@@ -2803,6 +2809,14 @@ final class CM_FIDO_Packet_Bulletins
         $quarantine = self::quarantine_table();
         $events = self::events_table();
         $outgoing = self::outgoing_table();
+        $js8_requests = self::js8_requests_table();
+
+        dbDelta("CREATE TABLE {$js8_requests} (
+            report_day date NOT NULL,
+            area_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            quantity bigint(20) unsigned NOT NULL DEFAULT 0,
+            PRIMARY KEY  (area_id,report_day)
+        ) {$collate};");
 
         dbDelta("CREATE TABLE {$areas} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -3014,7 +3028,8 @@ final class CM_FIDO_Packet_Bulletins
             KEY state_updated (state,updated_at)
         ) {$collate};");
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-        if ($wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $deferred, $wpdb->esc_like('js8_ack'))) === 'js8_ack'
+        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($js8_requests))) === $js8_requests
+            && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $deferred, $wpdb->esc_like('js8_ack'))) === 'js8_ack'
             && self::bulletin_reads_support_terminal()
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $outgoing, $wpdb->esc_like('non_delivery_notified_at'))) === 'non_delivery_notified_at'

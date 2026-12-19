@@ -664,7 +664,7 @@ final class CM_FIDO_JS8_Port
                 return;
             }
             $type = 'TX.SEND_MESSAGE';
-            $label = '';
+            $label = $value;
         } elseif ($job['kind'] === 'reply') {
             if (empty($saved['js8_auto_reply']) || $job['expires'] < $now || $job['call'] === $call) {
                 return;
@@ -737,7 +737,7 @@ final class CM_FIDO_JS8_Port
         if (count($this->heard) > 256) {
             array_shift($this->heard);
         }
-        if ($this->listenOnly || $this->query !== null || ($message['type'] ?? '') !== 'RX.DIRECTED'
+        if ($this->listenOnly || ($message['type'] ?? '') !== 'RX.DIRECTED'
             || ($params['TO'] ?? '') !== $this->localCall) {
             return;
         }
@@ -747,17 +747,26 @@ final class CM_FIDO_JS8_Port
         if ($command === '' && is_string($text)
             && preg_match('~\A' . $target . ' +(BULL[^♢]*) +♢ *\z~uD', $text, $bulletin)) {
             $query = CM_FIDO_JS8_Bulletins::query($bulletin[1]);
-            if ($query !== null) {
+            if (isset($query['id'])) {
+                $area = CM_FIDO_JS8_Bulletins::requestArea($query['id']);
+                if ($area > 0) {
+                    CM_FIDO_Packet_Report::recordJs8Request($area, $now);
+                }
+            }
+            if ($query !== null && $this->query === null) {
                 $this->query = ['kind' => 'query', 'command' => 'BULL', 'call' => $call, 'bulletin' => $query, 'expires' => $now + 45];
             }
             return;
         }
         if ($this->autoWeather && in_array($command, ['', 'WX?'], true) && is_string($text)
             && preg_match('~\A' . $target . ' +WX\? +♢ *\z~uD', $text)) {
-            $this->query = ['kind' => 'query', 'command' => 'WX?', 'call' => $call, 'expires' => $now + 45];
+            CM_FIDO_Packet_Report::recordJs8Request(0, $now);
+            if ($this->query === null) {
+                $this->query = ['kind' => 'query', 'command' => 'WX?', 'call' => $call, 'expires' => $now + 45];
+            }
             return;
         }
-        if ($this->autoQueries && in_array($command, ['SNR?', 'INFO?', 'GRID?', 'STATUS?', 'HEARING?', 'QUERY CALL', 'AGN?'], true)) {
+        if ($this->query === null && $this->autoQueries && in_array($command, ['SNR?', 'INFO?', 'GRID?', 'STATUS?', 'HEARING?', 'QUERY CALL', 'AGN?'], true)) {
             $this->query = ['kind' => 'query', 'command' => $command, 'call' => $call, 'snr' => $snr,
                 'text' => strtoupper(self::monitorText($params['TEXT'] ?? '', 30)), 'expires' => $now + 45];
         }
