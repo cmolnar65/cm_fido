@@ -132,7 +132,7 @@ final class CM_FIDO_JS8_PSK_Reporter
         }
     }
 
-    public static function mapMarkers(array $cache, int $now): array
+    public static function mapMarkers(array $cache, int $now, ?array $localGrid = null): array
     {
         $markers = [];
         foreach ($cache['spots'] ?? [] as $spot) {
@@ -144,9 +144,11 @@ final class CM_FIDO_JS8_PSK_Reporter
             if ($center === null || $spot['time'] < $now - 3600 || $spot['time'] <= ($markers[$key]['time'] ?? 0)) {
                 continue;
             }
+            $distance = CM_FIDO_JS8_Received::distanceDisplay($localGrid, $center);
             $markers[$key] = [
                 'position' => $center, 'band' => $band, 'call' => $call,
                 'time' => $spot['time'],
+                'distance' => CM_FIDO_JS8_Received::distanceLabel($distance),
                 'title' => $call . ' — ' . $grid,
                 /* translators: 1: UTC reception timestamp, 2: frequency in MHz. */
                 'detail' => sprintf(__('PSK Reporter: heard this BBS at %1$s UTC on %2$s MHz.', 'anything-goes-bbs'),

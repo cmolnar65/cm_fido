@@ -253,6 +253,7 @@ final class CM_FIDO_JS8_Received
 
     public static function center(string $grid): ?array
     {
+        $grid = strtoupper(trim($grid));
         if (!preg_match('/\A' . self::GRID . '\z/D', $grid)) {
             return null;
         }
@@ -273,6 +274,38 @@ final class CM_FIDO_JS8_Received
             $lat += (int) $grid[7] * $height;
         }
         return [$lat + $height / 2, $lon + $width / 2];
+    }
+
+    /** Great-circle distance between validated grid centers (latitude, longitude). */
+    public static function distanceKm(?array $from, ?array $to): ?float
+    {
+        if ($from === null || $to === null) {
+            return null;
+        }
+        $lat1 = deg2rad($from[0]);
+        $lat2 = deg2rad($to[0]);
+        $deltaLon = deg2rad($to[1] - $from[1]);
+        $a = sin(($lat2 - $lat1) / 2) ** 2
+            + cos($lat1) * cos($lat2) * sin($deltaLon / 2) ** 2;
+        // Roundoff can otherwise take asin outside its valid range at antipodes.
+        return 6371.0088 * 2 * asin(sqrt(max(0.0, min(1.0, $a))));
+    }
+
+    public static function distanceDisplay(?array $from, ?array $to): string
+    {
+        $km = self::distanceKm($from, $to);
+        if ($km === null) {
+            return '';
+        }
+        /* translators: 1: approximate distance in miles, 2: approximate distance in kilometers. */
+        return sprintf(__('%1$s mi / %2$s km', 'anything-goes-bbs'),
+            number_format_i18n($km / 1.609344, 0), number_format_i18n($km, 0));
+    }
+
+    public static function distanceLabel(string $display): string
+    {
+        /* translators: %s: approximate distance in miles and kilometers. */
+        return $display === '' ? '' : sprintf(__('Approx. distance: %s', 'anything-goes-bbs'), $display);
     }
 
     public static function enqueue(): void
@@ -325,7 +358,7 @@ final class CM_FIDO_JS8_Received
             . esc_html__('Return to Packet Station', 'anything-goes-bbs') . '</a></p>';
         echo '<h1>' . esc_html__('JS8 Received Map', 'anything-goes-bbs') . '</h1>';
         echo '<p><a href="' . esc_url(CM_FIDO_BBS_URL::url('help/js8/')) . '">' . esc_html__('JS8 help', 'anything-goes-bbs') . '</a></p>';
-        echo '<p>' . esc_html__('Markers show each station’s latest grid center per band and port from the past 24 hours. Select bands to filter both local and PSK Reporter observations.', 'anything-goes-bbs') . '</p>';
+        echo '<p>' . esc_html__('Markers show each station’s latest grid center per band and port from the past 24 hours. Select bands to filter both local and PSK Reporter observations. Distances are approximate great-circle distances between reported Maidenhead grid centers.', 'anything-goes-bbs') . '</p>';
         $user = get_current_user_id();
         $notice = $user > 0 ? get_transient('cm_fido_js8_query_notice_' . $user) : false;
         if (is_string($notice)) {
@@ -338,7 +371,8 @@ final class CM_FIDO_JS8_Received
         $queryPorts = $operator !== '' && $operator === $station ? CM_FIDO_JS8_Queries::ports() : [];
         $settings = (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
         $locator = strtoupper(trim((string) ($settings['locator'] ?? '')));
-        $local = self::center($locator);
+        $localGrid = self::center($locator);
+        $local = $localGrid;
         if ($local === null && preg_match('/\A([+-]?\d+(?:\.\d+)?)\s*:\s*([+-]?\d+(?:\.\d+)?)\z/D', $locator, $match)) {
             $latitude = (float) $match[1];
             $longitude = (float) $match[2];
@@ -382,7 +416,7 @@ final class CM_FIDO_JS8_Received
         echo '<div id="cm-fido-js8-results">';
         $currentBands = self::currentBands();
         echo '<div class="cm-fido-js8-current-data" hidden data-bands="' . esc_attr((string) wp_json_encode((object) $currentBands)) . '" data-unavailable="' . esc_attr__('Current radio band unavailable', 'anything-goes-bbs') . '"></div>';
-        $pskPins = CM_FIDO_JS8_PSK_Reporter::mapMarkers(CM_FIDO_JS8_PSK_Reporter::cache(), $now);
+        $pskPins = CM_FIDO_JS8_PSK_Reporter::mapMarkers(CM_FIDO_JS8_PSK_Reporter::cache(), $now, $localGrid);
         echo '<div class="cm-fido-js8-psk-data" hidden data-pins="' . esc_attr((string) wp_json_encode($pskPins)) . '"></div>';
         CM_FIDO_JS8_Reachability::renderReports($routeTarget, $now);
         if ($user > 0 && $queryPorts === []) {
@@ -410,6 +444,7 @@ final class CM_FIDO_JS8_Received
             $lastHeard = sprintf(__('Last Heard: %s UTC', 'anything-goes-bbs'), $heard);
             /* translators: %s is the received frequency in MHz or an unavailable label. */
             $frequencyLabel = sprintf(__('Frequency: %s', 'anything-goes-bbs'), $frequencyDisplay);
+            $distance = self::distanceDisplay($localGrid, $spot['center']);
             $snr = $spot['snr'] ?? null;
             $snrDisplay = is_int($snr) ? number_format_i18n($snr) . ' dB' : __('Unavailable', 'anything-goes-bbs');
             /* translators: %s is the signal-to-noise ratio in dB or an unavailable label. */
@@ -445,9 +480,10 @@ final class CM_FIDO_JS8_Received
                 . '" data-key="' . esc_attr($key) . '" data-band="' . esc_attr($band) . '" data-grid="' . esc_attr($spot['grid']) . '" data-hearing="' . esc_attr($hearingLabel) . '" data-hearing-time="' . esc_attr($hearingTime)
                 . '" data-lat="' . esc_attr((string) $spot['center'][0]) . '" data-lon="' . esc_attr((string) $spot['center'][1])
                 . '" data-last-heard="' . esc_attr($lastHeard) . '" data-frequency="' . esc_attr($frequencyLabel)
+                . '" data-distance="' . esc_attr(self::distanceLabel($distance))
                 . '" data-snr="' . esc_attr($snrLabel) . '" data-remote-snr="' . esc_attr($remoteLabel)
                 . '">';
-            echo '<summary class="cm-fido-js8-station-summary"><span class="cm-fido-js8-station-call">'
+            echo '<summary class="cm-fido-js8-station-summary' . ($distance !== '' ? ' cm-fido-js8-has-distance' : '') . '"><span class="cm-fido-js8-station-call">'
                 . esc_html($spot['call']) . '</span>';
             $facts = [
                 __('Band', 'anything-goes-bbs') => $band === 'unknown' ? __('Unknown / other', 'anything-goes-bbs') : $band,
@@ -455,6 +491,11 @@ final class CM_FIDO_JS8_Received
                 __('Grid', 'anything-goes-bbs') => $spot['grid'],
                 __('Addressed to', 'anything-goes-bbs') => $spot['to'] ?: '—',
                 __('Port', 'anything-goes-bbs') => (string) $spot['port'],
+            ];
+            if ($distance !== '') {
+                $facts[__('Distance', 'anything-goes-bbs')] = $distance;
+            }
+            $facts += [
                 __('Local SNR', 'anything-goes-bbs') => is_int($snr) ? $snrDisplay : '—',
                 __('Received', 'anything-goes-bbs') => $heard . ' UTC',
             ];

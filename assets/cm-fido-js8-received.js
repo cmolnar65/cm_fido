@@ -184,7 +184,7 @@
             const title = document.createElement('strong');
             title.textContent = row.dataset.call + ' — ' + row.dataset.grid + ' — ' + row.dataset.band;
             popup.append(title);
-            for (const text of [row.dataset.lastHeard, row.dataset.frequency, row.dataset.snr, row.dataset.remoteSnr,
+            for (const text of [row.dataset.lastHeard, row.dataset.frequency, row.dataset.distance, row.dataset.snr, row.dataset.remoteSnr,
                 row.dataset.hearing, row.dataset.hearingTime].filter(Boolean)) {
                 const detail = document.createElement('div');
                 detail.className = 'cm-fido-js8-time';
@@ -252,6 +252,11 @@
             detail.dataset.utcText = pin.detail;
             detail.textContent = formatTime(pin.detail);
             popup.append(title, detail);
+            if (pin.distance) {
+                const distance = document.createElement('div');
+                distance.textContent = pin.distance;
+                popup.append(distance);
+            }
             const key = (pin.call || pin.title) + ':' + pin.position.join(',');
             if (!groups.has(key)) groups.set(key, { position: pin.position, content: document.createElement('div') });
             groups.get(key).content.append(popup);

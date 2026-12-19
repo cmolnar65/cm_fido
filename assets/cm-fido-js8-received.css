@@ -2,6 +2,7 @@
     display: grid;
     gap: .55rem;
     margin-block: 1rem;
+    container-type: inline-size;
 }
 
 .cm-fido-js8-station {
@@ -16,7 +17,7 @@
 
 .cm-fido-js8-station-summary {
     display: grid;
-    grid-template-columns: minmax(7.5rem, 1.25fr) repeat(4, minmax(0, 1fr)) minmax(13rem, 1.8fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     align-items: center;
     gap: .5rem 1rem;
     padding: .7rem 1rem;
@@ -132,19 +133,42 @@
     margin-block-start: .5rem;
 }
 
-@media (max-width: 52rem) {
+.cm-fido-js8-station-call,
+.cm-fido-js8-station-fact:last-child {
+    grid-column: 1 / -1;
+}
+
+/* Use the actual card width, not the window width (WordPress themes may have sidebars). */
+@container (min-width: 60rem) {
     .cm-fido-js8-station-summary {
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: minmax(6.5rem, 1.1fr) minmax(3rem, .55fr) minmax(6rem, 1.1fr)
+            minmax(4rem, .7fr) minmax(5rem, 1fr) minmax(2.5rem, .5fr)
+            minmax(4rem, .75fr) minmax(9rem, 1.4fr);
+        column-gap: .7rem;
+    }
+
+    .cm-fido-js8-station-summary.cm-fido-js8-has-distance {
+        grid-template-columns: minmax(6.5rem, 1.1fr) minmax(3rem, .55fr) minmax(6rem, 1.1fr)
+            minmax(4rem, .7fr) minmax(5rem, 1fr) minmax(2.5rem, .5fr)
+            minmax(6rem, 1fr) minmax(4rem, .75fr) minmax(9rem, 1.4fr);
     }
 
     .cm-fido-js8-station-call,
     .cm-fido-js8-station-fact:last-child {
-        grid-column: 1 / -1;
+        grid-column: auto;
+    }
+}
+
+@container (max-width: 32rem) {
+    .cm-fido-js8-station-summary {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: .5rem;
     }
 }
 
 @media (max-width: 32rem) {
     .cm-fido-js8-station-summary {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: .5rem;
     }
 

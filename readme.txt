@@ -75,6 +75,7 @@ the BSD 2-Clause License. See assets/leaflet/LICENSE.txt.
 
 = 0.5.2 =
 * Development checkpoint: bundled original ANSI menu and login artwork, configurable station and caller placeholders, native text fallbacks, and per-screen preview/import/export. Display changes redraw artwork, modern terminals use compatible UTF-8 encoding, multi-digit shortcuts work, and Expert help suppresses automatic menus. No published release.
+* Approximate Maidenhead grid-center distances (mi/km) on JS8 station cards and both RF and PSK Reporter marker popups; omit distance if either grid is unavailable.
 * JS8 Received Map band-colored local pins, shared band filters for Who Heard Us, current radio band, multiband history, and optional terminal WHOHEARD/HEARD/ROUTE band arguments.
 * WordPress Plugin Check cleanup: use fully prepared JS8 message and bulletin queries, validate request fields, describe translation placeholders, and document local worker-marker locking and live cross-process database accesses.
 

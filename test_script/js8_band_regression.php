@@ -14,7 +14,7 @@ function esc_html__($v,$domain='') { return esc_html($v); }
 function esc_attr__($v,$domain='') { return esc_attr($v); }
 function get_current_user_id() { return 0; }
 function current_user_can($cap) { return false; }
-function get_option($name,$default=[]) { return ['locator'=>'DM79','nodecall'=>'KO4YAW-7']; }
+function get_option($name,$default=[]) { return ['locator'=>$GLOBALS['fixtureLocator'] ?? 'DM79','nodecall'=>'KO4YAW-7']; }
 function wp_json_encode($v) { return json_encode($v); }
 class CM_FIDO_BBS_URL { public static function url($path) { return '/anythinggoes/'.$path; } }
 function number_format_i18n($value, $decimals = 0) { return number_format($value, $decimals, '.', ''); }
@@ -136,7 +136,35 @@ try {
     $displayed = implode(' ', array_column($monitor,0));
     check(str_contains($displayed,'40m') && !str_contains($displayed,'20m'), 'ANSI console displays filtered rows');
     check(!CM_FIDO_JS8_PSK_Reporter::due(['attempted'=>$now-359],$now,1), 'six-minute cache minimum unchanged');
-    echo "PASS $checks JS8 band checks\n";
+    $local = CM_FIDO_JS8_Received::center('dm79oq75');
+    $em52 = CM_FIDO_JS8_Received::center('EM52');
+    $en91 = CM_FIDO_JS8_Received::center('EN91');
+    check($local !== null && CM_FIDO_JS8_Received::center('DM79oq') !== null && CM_FIDO_JS8_Received::center('DM79') !== null, '4, 6, 8-character locators including lower case');
+    $distance = CM_FIDO_JS8_Received::distanceKm($local,$em52);
+    check(abs($distance-1624)<2 && abs(CM_FIDO_JS8_Received::distanceKm($local,$en91)-2011)<2, 'known grid distances');
+    check(CM_FIDO_JS8_Received::distanceDisplay($local,$em52) === '1009 mi / 1624 km', 'rounded distances in mi and km');
+    check(abs($distance-CM_FIDO_JS8_Received::distanceKm($em52,$local))<0.000001, 'symmetric distance');
+    check(CM_FIDO_JS8_Received::distanceDisplay($local,$local)==='0 mi / 0 km', 'same center');
+    check(abs(CM_FIDO_JS8_Received::distanceKm([0,0],[0,180])-20015.114)<0.01, 'antipodes');
+    check(abs(CM_FIDO_JS8_Received::distanceKm([0,179],[0,-179])-222.39)<0.01, 'antimeridian');
+    check(CM_FIDO_JS8_Received::center('invalid')===null && CM_FIDO_JS8_Received::distanceDisplay(null,$em52)==='' && CM_FIDO_JS8_Received::distanceDisplay($local,null)==='', 'missing or invalid locator omitted');
+    $GLOBALS['fixtureLocator']='DM79oq75';
+    file_put_contents(CM_FIDO_JS8_Received::path(7), json_encode(['XX9XXX:40m'=>array_replace($new,['grid'=>'EM52','to'=>'@HB'])]));
+    $wpdb->spots[1]['grid']='EM52';
+    ob_start(); CM_FIDO_JS8_Received::render(); $html=ob_get_clean();
+    preg_match('/<summary class="cm-fido-js8-station-summary cm-fido-js8-has-distance">.*?<\/summary>/s',$html,$summary);
+    $labels=['Band','Frequency','Grid','Addressed to','Port','Distance','Local SNR','Received'];
+    $pos=-1; $ordered=true;
+    foreach($labels as $label) { $next=strpos($summary[0]??'', '<span>'.$label.'</span>'); if($next===false || $next<=$pos) {$ordered=false;break;} $pos=$next; }
+    check($ordered && str_contains($summary[0],'@HB') && str_contains($html,'data-distance="Approx. distance: 1009 mi / 1624 km"'), 'card preserves fields in order and popup data');
+    $markers=CM_FIDO_JS8_PSK_Reporter::mapMarkers(['spots'=>$wpdb->spots],$now,$local);
+    check(count($markers)===2 && $markers[1]['distance']==='Approx. distance: 1009 mi / 1624 km', 'PSK receiver distance and gridless exclusion');
+    $GLOBALS['fixtureLocator']='invalid';
+    ob_start(); CM_FIDO_JS8_Received::render(); $html=ob_get_clean();
+    check(!str_contains($html,'cm-fido-js8-has-distance') && str_contains($html,'data-distance=""'), 'invalid local grid omits distance without hiding stations');
+    $markers=CM_FIDO_JS8_PSK_Reporter::mapMarkers(['spots'=>$wpdb->spots],$now);
+    check(count($markers)===2 && $markers[1]['distance']==='', 'PSK distance omitted without local grid');
+    echo "PASS $checks JS8 band and distance checks\n";
 } finally {
     foreach (glob($dir.'/*') ?: [] as $path) unlink($path);
     rmdir($dir);
