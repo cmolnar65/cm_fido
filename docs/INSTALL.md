@@ -1447,13 +1447,13 @@ JS8Call runs on the radio host and handles audio, rig control, timing and PTT. A
 
 ### JS8 transmit setup and verification
 
-Leave **Listen only** checked until the modem and station identity are ready. Before letting Anything Goes BBS transmit, configure JS8Call’s station callsign and Maidenhead grid, enable JS8Call transmit, and turn off its native heartbeat timer and heartbeat acknowledgments. For Anything Goes BBS’s automatic **station-query replies**, also disable JS8Call **AUTO** and restrict JS8Call’s Auto Reply whitelist to your own station callsign. Some direct requests still get native replies with **AUTO** off in the reviewed build, so the whitelist prevents duplicate replies.
+Leave **Listen only** checked until the modem and station identity are ready. Before letting Anything Goes BBS transmit, configure JS8Call’s station callsign and Maidenhead grid, enable JS8Call transmit, and turn off its native heartbeat timer and heartbeat acknowledgments. For Anything Goes BBS’s automatic **station-query replies**, also disable JS8Call **AUTO** and restrict JS8Call’s Auto Reply whitelist to your own station callsign. Some direct requests still get native replies with **AUTO** off in the reviewed build, so the whitelist prevents duplicate replies. The BBS extensions `WX?` and `BULL` have their own opt-ins and can submit replies with native AUTO on.
 
 On the JS8 port card, uncheck **Listen only** and save. **Send Heartbeat** runs a manual test. **Send Heartbeat Every** defaults to 0 (off). **Auto Respond to Heartbeats** and **Auto Reply to Queries** default unchecked. Test one action at a time with a second station. The automatic checkboxes control Anything Goes BBS’s responses; callers can send a permitted query with **Auto Reply to Queries** unchecked.
 
 For caller query tests, use an approved account whose callsign matches the JS8Call station callsign and Packet Mail NODECALL without its AX.25 SSID. Use **Send Query** on the map or `JS8 <port> <remote-call> STATUS?` at the Node prompt. Watch `MON <port>` for the queued transmit request, modem TX/PTT events and any decoded reply. A request records what Anything Goes BBS submitted. A transmit cycle and a remote decode establish separate results.
 
-The worker rereads **Listen only**, heartbeat and query settings, station text and history retention for an existing endpoint. **Received activity retention** defaults to 24 hours, accepts 1–168 hours, and is capped at 2,048 entries per port. Map pins use grids received in the last 24 hours. See the [Web Sysop Guide](Web-Sysop-Guide.md#js8-port-settings-and-verification) and [Terminal User Guide](Terminal-User-Guide.md#sending-js8-station-queries).
+The worker rereads **Listen only**, heartbeat and query settings, automatic pickup, the shared weather file path, station text, and history retention for an existing endpoint. **Received activity retention** defaults to 24 hours, accepts 1–168 hours, and is capped at 2,048 entries per port. Map pins use grids received in the last 24 hours. See the [Web Sysop Guide](Web-Sysop-Guide.md#js8-port-settings-and-verification) and [Terminal User Guide](Terminal-User-Guide.md#sending-js8-station-queries).
 
 ### Upgrade to 0.5.1 for JS8 Personal Mail
 
@@ -1521,6 +1521,9 @@ The root-installed service uses a fixed unit list and does not execute the
 marker contents. Leave the marker directory owned by root with only the
 marker itself writable by the WordPress group.
 
+
+Use **JS8 Bulletin Areas** to opt in existing Packet Bulletin areas after opening WordPress to apply the schema and rewrite updates. `BULL AREAS?` lists enabled RF areas. See the [JS8 reference](reference/js8.md#js8-packet-bulletin-queries) for listing, paging, and short-link verification. Use the [terminal guide](Terminal-User-Guide.md#retrieve-stored-js8-messages) for `MAILBOX`, `GET`, and manual or automatic pickup tests.
+
 ### Optional JS8 PSK Reporter cache
 
 Enable the cache in General Settings on the Amateur radio packet mail card.
@@ -1547,3 +1550,5 @@ sudo bash scripts/fido-worker-setup.sh --watcher-only
 ```
 
 Use `--web-group GROUP` if the WordPress PHP writer uses a group other than `www-data`. This setup updates and starts the two watcher path units without restarting the radio workers. On Worker Status, select the running workers and choose **Restart Selected Workers**. Refresh the report to confirm the new start times and build match. The host watcher accepts only its fixed list of units, restarts only workers that are running, and uses no sudo privilege for the WordPress process. Check `journalctl -u cm-fido-worker-manual.service` if a restart batch fails.
+
+The **Path Watchers** table on Worker Status shows `cm-fido-worker-update.path` and `cm-fido-worker-manual.path`. **Active / waiting** means that path unit is armed. Its companion oneshot service can remain inactive after a successful batch.

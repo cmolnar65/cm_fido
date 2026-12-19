@@ -1595,7 +1595,8 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('JS8 WHOHEARD | JS8 ROUTE callsign - Read-only reception and path observations.');
                     $this->printLine('JS8 HB [port] - Request a manual heartbeat (sysop).');
                     $this->printLine('JS8 HEARD callsign - Show its latest received HEARING report.');
-                    $this->printLine('JS8 CONSOLE [port] - Open the JS8 activity and query console.');
+                    $this->printLine('JS8 CONSOLE [port] - Open the JS8 activity and transmit console.');
+                    $this->printLine('Inside the console, use HELP for directed messages, MAILBOX and GET, WX?, and BULL commands.');
                     $this->printLine('JS8 PICKUP [JS8|ALL|OFF] - Set or view your own RF pickup at the Node.');
                     $this->printLine('Read JS8 mail in Personal Mail. On RF, use MSG TO:, QUERY MSGS, and QUERY MSG <id>.');
                     return;
@@ -2888,7 +2889,7 @@ final class CM_FIDO_Packet_Terminal_Session
         // Show the most recent events from the current worker snapshot on entry.
         $this->traceCursors = [$port => ['generation' => '', 'sequence' => 0]];
         $this->monitorLines = [];
-        $this->printMonitorLine('JS8 Console ' . $port . ' (UTC). HELP for queries, EXIT to return.', $port);
+        $this->printMonitorLine('JS8 Console ' . $port . ' (UTC). HELP for commands, EXIT to return.', $port);
     }
 
     private function closeJs8Console(): void

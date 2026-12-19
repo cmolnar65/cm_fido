@@ -82,10 +82,10 @@ Version 0.5.1 adds direct storage, verified Personal Mail delivery, guest RF pic
 
 The JS8Call TCP worker, receive monitoring, Received Map, heartbeats and station queries are implemented. The station has observed live decodes and plotted a remote heartbeat grid. Manual and scheduled heartbeat requests produced local modem TX and PTT events. Continue testing independent remote replies, timestamped Remote SNR, and caller query interoperability. The terminal commands were tested by the station; a queued request or local transmit cycle does not establish remote reception.
 
-- **Message handling:** Define the caller workflow for addressed messages, inbox storage, replies, duplicate handling, retrieval and acknowledgments. Keep RF callsigns separate from authenticated BBS identities.
+- **Mailbox verification:** Test guided `MAILBOX` and `GET`, automatic pickup from directed advertisements, and BBS-owned storage ACK and RF pickup replies with stock JS8Call. The console `MSG` has an on-air ACK. Verify the remaining mail and web transmit cases using the checklist.
 - **Routed calls and relays:** Define eligible routes and relay permissions, return paths, duplicate and loop prevention, and on-air operator identification when the caller’s verified callsign differs from the modem’s. Cross-callsign caller queries stay disabled pending interoperability tests.
-- **Weather requests:** Review interoperable JS8 request and response formats and how the station’s configured weather source could supply a reply. Keep this separate from APRS weather reporting.
+- **Weather and bulletin verification:** Test directed `WX?`, `BULL AREAS?`, bulletin listing and paging, single-article retrieval, the two-line preview and short link, and Packet Report request counts.
 - **Microblogging:** Review the protocol and caller workflow before deciding what to send, receive and retain.
-- **Headless backend:** JS8Net and native JS8Core remain options for a later decision. Existing deployments use JS8Call TCP.
+- **Headless backend:** The JS8Net receive-only connection and station identity passed. Audio capture is blocked on the RF host and `MON 8` remains pending. Defer the production SSH tunnel service until capture and monitoring pass.
 
 See the [pinned source and weather and microblogging references](reference/js8.md).
