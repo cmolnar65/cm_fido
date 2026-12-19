@@ -3034,6 +3034,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printMonitorLine('MAILBOX CALLSIGN - Query stored messages. MAILBOX shows the current offer.', $port);
                 $this->printMonitorLine('GET ID - Retrieve the offered message and save it in Personal Mail.', $port);
                 $this->printMonitorLine('CALLSIGN QUERY MSGS | CALLSIGN QUERY MSG ID', $port);
+                $this->printMonitorLine('CALLSIGN BULL? | BULL AREA? | BULL ID? | BULL [AREA] BEFORE ID?', $port);
                 $this->printMonitorLine('CALLSIGN MESSAGE | RELAYCALL>MESSAGE', $port);
                 $this->printMonitorLine('CALLSIGN SNR REPORT | INFO TEXT | GRID LOCATOR', $port);
                 $this->printMonitorLine('CALLSIGN AGN? | QSL? | QSL | YES | NO | HW CPY?', $port);

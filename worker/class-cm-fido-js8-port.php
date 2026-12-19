@@ -503,7 +503,11 @@ final class CM_FIDO_JS8_Port
         if ($this->pickupAwaiting !== null && $now - $this->pickupAwaiting['observed_at'] > 180) {
             $this->pickupAwaiting = null;
         }
-        $queryAllowed = ($this->query['command'] ?? '') === 'WX?' ? $this->autoWeather : $this->autoQueries;
+        $queryAllowed = match ($this->query['command'] ?? '') {
+            'WX?' => $this->autoWeather,
+            'BULL' => !$this->listenOnly,
+            default => $this->autoQueries,
+        };
         if (!$queryAllowed || ($this->query['expires'] ?? 0) < $now) {
             $this->query = null;
         }
@@ -631,8 +635,11 @@ final class CM_FIDO_JS8_Port
             }
             $job['user'] = $owner;
         }
-        $isWeather = $isQuery && $job['command'] === 'WX?';
-        $canReply = $isWeather ? $this->autoWeather : ($this->autoQueries && ($config['AUTO_REPLY'] ?? true) === false);
+        $canReply = match ($job['command'] ?? '') {
+            'WX?' => $this->autoWeather,
+            'BULL' => !$this->listenOnly,
+            default => $this->autoQueries && ($config['AUTO_REPLY'] ?? true) === false,
+        };
         if ($isQuery && (!$canReply || $job['expires'] < $now || $call !== $this->localCall)) {
             $this->record('TX skipped: JS8 query replies disabled, expired, or JS8Call station or auto-reply settings differ', $now);
             return;
@@ -705,7 +712,7 @@ final class CM_FIDO_JS8_Port
                     'destination' => $job['destination'], 'command' => $kind === 'station-message' ? 'console' : $job['command'],
                 ]) . "\n");
             }
-            if ($isQuery && !$isWeather && $job['command'] !== 'AGN?') {
+            if ($isQuery && !in_array($job['command'], ['WX?', 'BULL', 'AGN?'], true)) {
                 $this->lastQueryReply = ['call' => $job['call'], 'value' => $value, 'expires' => $now + 300];
             }
         } elseif ($callerQuery) {
@@ -730,13 +737,21 @@ final class CM_FIDO_JS8_Port
         if (count($this->heard) > 256) {
             array_shift($this->heard);
         }
-        if ((!$this->autoQueries && !$this->autoWeather) || $this->query !== null || ($message['type'] ?? '') !== 'RX.DIRECTED'
+        if ($this->listenOnly || $this->query !== null || ($message['type'] ?? '') !== 'RX.DIRECTED'
             || ($params['TO'] ?? '') !== $this->localCall) {
             return;
         }
         $command = trim(self::monitorText($params['CMD'] ?? '', 30));
         $text = $params['TEXT'] ?? null;
         $target = preg_quote($this->localCall, '~');
+        if ($command === '' && is_string($text)
+            && preg_match('~\A' . $target . ' +(BULL[^♢]*) +♢ *\z~uD', $text, $bulletin)) {
+            $query = CM_FIDO_JS8_Bulletins::query($bulletin[1]);
+            if ($query !== null) {
+                $this->query = ['kind' => 'query', 'command' => 'BULL', 'call' => $call, 'bulletin' => $query, 'expires' => $now + 45];
+            }
+            return;
+        }
         if ($this->autoWeather && in_array($command, ['', 'WX?'], true) && is_string($text)
             && preg_match('~\A' . $target . ' +WX\? +♢ *\z~uD', $text)) {
             $this->query = ['kind' => 'query', 'command' => 'WX?', 'call' => $call, 'expires' => $now + 45];
@@ -752,6 +767,9 @@ final class CM_FIDO_JS8_Port
     {
         $call = $job['call'];
         $command = $job['command'];
+        if ($command === 'BULL') {
+            return CM_FIDO_JS8_Bulletins::reply($call, $job['bulletin']);
+        }
         if ($command === 'WX?') {
             $weather = new CM_FIDO_APRS_Weather($this->localCall, $saved['weather_settings'] ?? [], []);
             $report = $weather->js8Report($now, (string) ($saved['js8_weather_location'] ?? ''));

@@ -193,6 +193,8 @@ final class CM_FIDO_Browser_Help
                     'XX9XXX QUERY MSGS / XX9XXX QUERY MSG ID' => __('Use these commands or MAILBOX XX9XXX followed by GET ID. The console shows the reply and saves matched messages in Personal Mail as read. Sysops can enable automatic pickup of directed mailbox offers on a JS8Call port. Automatically retrieved mail is saved unread.', 'anything-goes-bbs'),
                     'XX9XXX MESSAGE / XX9XXX>MESSAGE' => __('Send directed text or ask the selected station to relay it. Console HELP lists station reports, acknowledgments, and contact replies.', 'anything-goes-bbs'),
                     'HB / JS8 HB 7' => __('Sysops can request a manual heartbeat in the console or from the Node. The Received Map also offers Send Heartbeat when a transmit-enabled port is connected.', 'anything-goes-bbs'),
+                    'XX9XXX BULL? / XX9XXX BULL WX?' => __('List up to three recent Packet Bulletins from a BBS that offers JS8 access. The second form selects one area.', 'anything-goes-bbs'),
+                    'XX9XXX BULL 124? / XX9XXX BULL BEFORE 124?' => __('Read the bulletin or list older entries. You can also put an area before BEFORE. Long replies include a two-line preview and a short link to the regular signed-in web view.', 'anything-goes-bbs'),
                     'JS8 HEARD XX9XXX' => __('Read the saved HEARING report without transmitting. Inside the console, use HEARD XX9XXX.', 'anything-goes-bbs'),
                     'JS8 WHOHEARD' => __('List recent reports of stations hearing the BBS. Inside the console, use WHOHEARD.', 'anything-goes-bbs'),
                     'JS8 ROUTE XX9XXX' => __('Show recent direct and possible relay paths. Inside the console, use ROUTE XX9XXX.', 'anything-goes-bbs'),

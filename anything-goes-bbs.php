@@ -74,6 +74,7 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-js8-psk-reporter.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-js8-reachability.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-js8-queries.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-js8-mail.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-js8-bulletins.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-web-terminal.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-telnet-login-screen.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-terminal-screens.php';
@@ -141,6 +142,7 @@ add_action('plugins_loaded', static function (): void {
     CM_FIDO_JS8_PSK_Reporter::init();
     CM_FIDO_EchoMail::init();
     CM_FIDO_Packet_Bulletins::init();
+    CM_FIDO_JS8_Bulletins::init();
     CM_FIDO_Legacy_Bulletins::init();
     CM_FIDO_Packet_NTS::init();
     CM_FIDO_Packet_Users::init();

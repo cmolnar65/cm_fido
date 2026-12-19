@@ -16,9 +16,9 @@ require_once __DIR__ . '/class-cm-fido-packet-report.php';
 
 final class CM_FIDO_Packet_Bulletins
 {
-    private const DB_VERSION = '12';
+    private const DB_VERSION = '13';
     private const DB_VERSION_OPTION = 'cm_fido_packet_mail_db_version';
-    private const ROUTE_VERSION = '3';
+    private const ROUTE_VERSION = '4';
     private const ROUTE_VERSION_OPTION = 'cm_fido_packet_bulletin_route_version';
     private const PAGE_SIZE = 50;
     private const LIST_DATE = 'COALESCE(b.message_date_utc,b.received_at)';
@@ -1124,6 +1124,7 @@ final class CM_FIDO_Packet_Bulletins
 
     public static function register_routes(): void
     {
+        add_rewrite_rule('^[bB]/([0-9]+)/?$', 'index.php?cm_fido_route=packet-bulletin-short&cm_fido_bulletin_number=$matches[1]', 'top');
         CM_FIDO_BBS_URL::addRule('/packet/bulletins/([^/]+)/([0-9]+)/?$', 'index.php?cm_fido_route=packet-bulletin-message&cm_fido_bulletin_area=$matches[1]&cm_fido_bulletin_number=$matches[2]');
         CM_FIDO_BBS_URL::addRule('/packet/bulletins/compose/?$', 'index.php?cm_fido_route=packet-bulletin-compose');
         CM_FIDO_BBS_URL::addRule('/packet/bulletins/([^/]+)/?$', 'index.php?cm_fido_route=packet-bulletin-area&cm_fido_bulletin_area=$matches[1]');
@@ -1150,7 +1151,7 @@ final class CM_FIDO_Packet_Bulletins
     public static function dispatch_route(): void
     {
         $route = (string) get_query_var('cm_fido_route');
-        if (!in_array($route, ['packet-bulletins', 'packet-bulletin-area', 'packet-bulletin-message', 'packet-bulletin-compose'], true)) {
+        if (!in_array($route, ['packet-bulletins', 'packet-bulletin-area', 'packet-bulletin-message', 'packet-bulletin-compose', 'packet-bulletin-short'], true)) {
             return;
         }
         if (!is_user_logged_in()) {
@@ -1162,6 +1163,21 @@ final class CM_FIDO_Packet_Bulletins
             nocache_headers();
             CM_FIDO_Page_Layout::header();
             echo '<main class="cm-fido-packet-home"><div class="cm-fido-packet-content"><section class="cm-fido-packet-pages"><h1>' . esc_html__('Packet station unavailable', 'anything-goes-bbs') . '</h1><p>' . esc_html__('Amateur Radio Packet Mail is currently disabled.', 'anything-goes-bbs') . '</p></section></div></main>';
+            CM_FIDO_Page_Layout::footer();
+            exit;
+        }
+
+        if ($route === 'packet-bulletin-short') {
+            $entry = CM_FIDO_JS8_Bulletins::article(absint(get_query_var('cm_fido_bulletin_number')), false);
+            if ($entry !== null) {
+                nocache_headers();
+                wp_safe_redirect(self::message_url($entry->area_tag, (int) $entry->message_number), 302);
+                exit;
+            }
+            status_header(404);
+            nocache_headers();
+            CM_FIDO_Page_Layout::header();
+            self::render_not_found();
             CM_FIDO_Page_Layout::footer();
             exit;
         }
@@ -1526,6 +1542,8 @@ final class CM_FIDO_Packet_Bulletins
         $reply_urls = self::reply_urls($tag, $message);
         /* translators: Bulletin sender callsign. */
         echo '<article class="cm-fido-message-view"><header><p class="cm-fido-field-label">' . esc_html($tag . ' · #' . (int) $message->message_number) . '</p><h1>' . esc_html($subject) . '</h1><p>' . esc_html(sprintf(__('From %s', 'anything-goes-bbs'), (string) $message->from_field)) . '</p></header>';
+        echo '<p><a href="' . esc_url(CM_FIDO_JS8_Bulletins::shortUrl((int) $message->id)) . '">'
+            . esc_html__('Short link', 'anything-goes-bbs') . '</a></p>';
         self::render_reply_actions($reply_urls);
         echo '<dl class="cm-fido-message-meta"><div><dt>' . esc_html__('Received', 'anything-goes-bbs') . '</dt><dd>' . esc_html(self::format_received((string) $message->received_at)) . '</dd></div><div><dt>' . esc_html__('Area', 'anything-goes-bbs') . '</dt><dd>' . esc_html((string) $message->to_area) . '</dd></div><div><dt>' . esc_html__('BID', 'anything-goes-bbs') . '</dt><dd>' . esc_html((string) $message->bid_key) . '</dd></div>';
         if (!empty($message->message_date_utc) && in_array($message->message_date_source, ['message', 'routing'], true)) {
@@ -2791,6 +2809,7 @@ final class CM_FIDO_Packet_Bulletins
             area_tag varchar(64) NOT NULL,
             display_name varchar(160) NOT NULL DEFAULT '',
             enabled tinyint(1) unsigned NOT NULL DEFAULT 1,
+            js8_enabled tinyint(1) unsigned NOT NULL DEFAULT 0,
             next_message_number bigint(20) unsigned NOT NULL DEFAULT 1,
             created_at datetime NOT NULL,
             updated_at datetime NOT NULL,
