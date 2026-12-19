@@ -8,6 +8,7 @@ final class CM_FIDO_JS8_Queries
 {
     private const OPTION = 'cm_fido_js8_station_query';
     private const TTL = 45;
+    private const STATUS_TTL = 3600;
     private const CALL = '~\A(?=[A-Z0-9/]*[0-9])[A-Z0-9]{3,8}(?:/[A-Z0-9]{1,8}){0,2}\z~D';
     public const COMMANDS = ['SNR?', 'INFO?', 'GRID?', 'STATUS?', 'HEARING?', 'QUERY CALL'];
 
@@ -125,7 +126,9 @@ final class CM_FIDO_JS8_Queries
             return __('Select an available transmit-enabled JS8 port.', 'anything-goes-bbs');
         }
         $now = time();
+        $id = wp_generate_uuid4();
         $value = $now . ' ' . wp_json_encode([
+            'id' => $id,
             'expires' => $now + self::TTL,
             'port' => $port,
             'endpoint' => CM_FIDO_RF_Beacon::endpoint($ports[$port]),
@@ -144,6 +147,11 @@ final class CM_FIDO_JS8_Queries
         $saved = $wpdb->query($wpdb->prepare("INSERT IGNORE INTO %i (option_name,option_value,autoload) VALUES (%s,%s,'no')",
             $wpdb->options, self::OPTION, $value));
         if ($saved === 1) {
+            if ($user > 0) {
+                set_transient('cm_fido_js8_last_tx_' . $user, [
+                    'id' => $id, 'port' => $port, 'destination' => $destination, 'queued' => $now,
+                ], self::STATUS_TTL);
+            }
             return null;
         }
         return $saved === false ? __('Could not queue the JS8 transmission.', 'anything-goes-bbs') : __('A JS8 transmission is already queued. Try again shortly.', 'anything-goes-bbs');
@@ -180,6 +188,32 @@ final class CM_FIDO_JS8_Queries
             && self::operator((int) $job['user'], (int) $job['packet']) === $operator;
     }
 
+    public static function observe(array $job, string $stage, int $now): void
+    {
+        $id = $job['id'] ?? '';
+        if ((int) ($job['user'] ?? 0) <= 0 || !is_string($id) || !wp_is_uuid($id, 4)) {
+            return;
+        }
+        $key = 'cm_fido_js8_tx_' . $id;
+        $events = get_transient($key) ?: [];
+        $events[$stage] = $now;
+        set_transient($key, $events, self::STATUS_TTL);
+    }
+
+    public static function latest(int $user): array
+    {
+        $request = $user > 0 ? get_transient('cm_fido_js8_last_tx_' . $user) : false;
+        if (!is_array($request)) {
+            return [];
+        }
+        $events = get_transient('cm_fido_js8_tx_' . $request['id']) ?: [];
+        if ($events === [] && time() >= $request['queued'] + self::TTL + 5) {
+            $events['expired'] = $request['queued'] + self::TTL;
+        }
+        $request['events'] = ['queued' => $request['queued']] + $events;
+        return $request;
+    }
+
     public static function webSubmit(): void
     {
         check_admin_referer('cm_fido_js8_query');
@@ -190,12 +224,33 @@ final class CM_FIDO_JS8_Queries
         }
         $query = $fields['command'] === 'QUERY CALL' ? 'QUERY CALL ' . $fields['heard_call'] : $fields['command'];
         $user = get_current_user_id();
-        $error = self::request($user, 0, absint($fields['port']), $fields['destination'], $query);
+        $mode = isset($_POST['message_mode']) && is_string($_POST['message_mode'])
+            ? sanitize_key(wp_unslash($_POST['message_mode'])) : '';
+        if ($mode === '') {
+            $error = self::request($user, 0, absint($fields['port']), $fields['destination'], $query);
+        } else {
+            $body = isset($_POST['message_body']) && is_string($_POST['message_body'])
+                ? wp_check_invalid_utf8(wp_unslash($_POST['message_body'])) : '';
+            $recipient = isset($_POST['recipient']) && is_string($_POST['recipient'])
+                ? strtoupper(trim(wp_unslash($_POST['recipient']))) : '';
+            $command = match ($mode) {
+                'directed' => $body,
+                'msg' => 'MSG ' . $body,
+                'msg_to' => 'MSG TO:' . $recipient . ' ' . $body,
+                default => '',
+            };
+            $error = trim($body) === '' || preg_match('/[\x00-\x1f\x7f]/', $body) || $command === ''
+                || ($mode === 'msg_to' && !preg_match(self::CALL, $recipient))
+                || strlen($fields['destination'] . ' ' . $command) > 512
+                ? __('Enter a valid single-line JS8 message and, for MSG TO:, a recipient callsign.', 'anything-goes-bbs')
+                : self::request($user, 0, absint($fields['port']), $fields['destination'], $command, true);
+        }
         if ($user > 0) {
             set_transient('cm_fido_js8_query_notice_' . $user,
-                $error ?? __('JS8 query queued. Watch MON or the station activity for the reply.', 'anything-goes-bbs'), MINUTE_IN_SECONDS);
+                $error ?? ($mode === '' ? __('JS8 query queued. Watch MON or the station activity for the reply.', 'anything-goes-bbs')
+                    : __('JS8 message queued. See Latest Transmission for activity.', 'anything-goes-bbs')), MINUTE_IN_SECONDS);
         }
-        wp_safe_redirect(CM_FIDO_BBS_URL::url('packet/js8map/'), 303);
+        wp_safe_redirect(CM_FIDO_BBS_URL::url('packet/js8map/') . ($mode === '' ? '' : '#cm-fido-js8-tx-status'), 303);
         exit;
     }
 }

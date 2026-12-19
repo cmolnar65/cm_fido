@@ -241,6 +241,7 @@ final class CM_FIDO_JS8_Received
             delete_transient('cm_fido_js8_query_notice_' . $user);
             echo '<p role="status">' . esc_html($notice) . '</p>';
         }
+        self::renderTransmitStatus($user);
         $operator = CM_FIDO_JS8_Queries::operator($user, 0);
         $station = CM_FIDO_JS8_Queries::station();
         $queryPorts = $operator !== '' && $operator === $station ? CM_FIDO_JS8_Queries::ports() : [];
@@ -352,6 +353,7 @@ final class CM_FIDO_JS8_Received
             echo '</summary><div class="cm-fido-js8-station-body">';
             if ($queryPorts !== [] && $spot['call'] !== $operator) {
                 self::renderQueryForm($spot['call'], $spot['port'], $operator, $queryPorts);
+                self::renderQueryForm($spot['call'], $spot['port'], $operator, $queryPorts, true);
             }
             echo '<h2>' . esc_html__('Recent Activity', 'anything-goes-bbs') . '</h2>';
             /* translators: %s is a station callsign. */
@@ -397,10 +399,40 @@ final class CM_FIDO_JS8_Received
         echo '<button type="submit">' . esc_html__('Send Heartbeat', 'anything-goes-bbs') . '</button></form>';
     }
 
-    private static function renderQueryForm(string $call, int $heardPort, string $operator, array $ports): void
+    private static function renderTransmitStatus(int $user): void
+    {
+        echo '<div id="cm-fido-js8-tx-status" aria-live="polite">';
+        $latest = CM_FIDO_JS8_Queries::latest($user);
+        if ($latest !== []) {
+            $labels = [
+                'queued' => __('Queued by the BBS', 'anything-goes-bbs'),
+                'submitted' => __('Submitted to JS8Call', 'anything-goes-bbs'),
+                'started' => __('TX start observed', 'anything-goes-bbs'),
+                'ended' => __('TX end observed', 'anything-goes-bbs'),
+                'ack' => __('Directed ACK observed from destination', 'anything-goes-bbs'),
+                'skipped' => __('Skipped by the JS8 worker', 'anything-goes-bbs'),
+                'interrupted' => __('Connection interrupted', 'anything-goes-bbs'),
+                'expired' => __('Queue window ended without a recorded submission', 'anything-goes-bbs'),
+            ];
+            /* translators: 1: destination callsign, 2: radio port. */
+            $heading = sprintf(__('Latest Transmission to %1$s · Port %2$d', 'anything-goes-bbs'), $latest['destination'], $latest['port']);
+            echo '<h2>' . esc_html($heading) . '</h2><ul>';
+            foreach ($latest['events'] as $stage => $time) {
+                if (isset($labels[$stage]) && is_int($time)) {
+                    echo '<li>' . esc_html($labels[$stage]) . ' · <time class="cm-fido-js8-time">'
+                        . esc_html(gmdate('Y-m-d H:i:s', $time) . ' UTC') . '</time></li>';
+                }
+            }
+            echo '</ul><p>' . esc_html__('JS8Call TX events and RF ACKs have no message ID. These observations are correlated by port, time, and callsign where available.', 'anything-goes-bbs') . '</p>';
+        }
+        echo '</div>';
+    }
+
+    private static function renderQueryForm(string $call, int $heardPort, string $operator, array $ports, bool $message = false): void
     {
         $preferredPort = isset($ports[$heardPort]) ? $heardPort : (int) array_key_first($ports);
-        echo '<details class="cm-fido-js8-query"><summary>' . esc_html__('Send Query', 'anything-goes-bbs') . '</summary>';
+        echo '<details class="cm-fido-js8-query"><summary>' . esc_html($message
+            ? __('Send Message', 'anything-goes-bbs') : __('Send Query', 'anything-goes-bbs')) . '</summary>';
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . '<input type="hidden" name="action" value="cm_fido_js8_query">'
             . '<input type="hidden" name="destination" value="' . esc_attr($call) . '">';
@@ -412,7 +444,17 @@ final class CM_FIDO_JS8_Received
             echo '<option value="' . esc_attr((string) $port) . '"' . selected($port, $preferredPort, false) . '>'
                 . esc_html((string) $port) . '</option>';
         }
-        echo '</select></label></p><p><label>' . esc_html__('Query', 'anything-goes-bbs') . ' <select name="command">';
+        echo '</select></label></p>';
+        if ($message) {
+            echo '<p><label>' . esc_html__('Message type', 'anything-goes-bbs') . ' <select name="message_mode">'
+                . '<option value="directed">' . esc_html__('Directed text', 'anything-goes-bbs') . '</option>'
+                . '<option value="msg">MSG</option><option value="msg_to">MSG TO:</option></select></label></p>'
+                . '<p><label>' . esc_html__('Recipient for MSG TO:', 'anything-goes-bbs') . ' <input name="recipient" maxlength="26" autocomplete="off"></label></p>'
+                . '<p><label>' . esc_html__('Message', 'anything-goes-bbs') . ' <input name="message_body" maxlength="512" required></label></p>'
+                . '<button type="submit">' . esc_html__('Transmit Message', 'anything-goes-bbs') . '</button></form></details>';
+            return;
+        }
+        echo '<p><label>' . esc_html__('Query', 'anything-goes-bbs') . ' <select name="command">';
         foreach (CM_FIDO_JS8_Queries::COMMANDS as $command) {
             echo '<option>' . esc_html($command) . '</option>';
         }

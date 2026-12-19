@@ -2,6 +2,8 @@
     const container = document.getElementById('cm-fido-js8-map');
     const results = document.getElementById('cm-fido-js8-results');
     if (!container || !results) return;
+    const txStatus = document.getElementById('cm-fido-js8-tx-status');
+    let savedTxStatus = txStatus?.innerHTML;
 
     function rememberCheckbox(id) {
         const checkbox = document.getElementById(id);
@@ -48,8 +50,10 @@
     localTime?.addEventListener('change', () => {
         updateTimes(results);
         updateTimes(container);
+        if (txStatus) updateTimes(txStatus);
     });
     updateTimes(results);
+    if (txStatus) updateTimes(txStatus);
 
     function updateLookupField(select) {
         const field = select.form.querySelector('.cm-fido-js8-heard-call');
@@ -206,6 +210,12 @@
             const response = await fetch(window.location.href, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
             if (response.ok && !response.redirected) {
                 const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+                const nextStatus = txStatus && page.getElementById(txStatus.id);
+                if (nextStatus && nextStatus.innerHTML !== savedTxStatus) {
+                    savedTxStatus = nextStatus.innerHTML;
+                    txStatus.replaceChildren(...nextStatus.childNodes);
+                    updateTimes(txStatus);
+                }
                 const next = page.getElementById(results.id);
                 if (next && next.innerHTML !== savedResults && !results.querySelector('.cm-fido-js8-station[open] .cm-fido-js8-query[open]')) {
                     const whoOpen = results.querySelector('.cm-fido-js8-who-heard')?.open;

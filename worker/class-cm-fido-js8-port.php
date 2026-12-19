@@ -29,6 +29,7 @@ final class CM_FIDO_JS8_Port
     private ?array $reply = null;
     private ?array $query = null;
     private ?array $outboundQuery = null;
+    private ?array $observedTx = null;
     private bool $autoQueries = false;
     private array $heard = [];
     private ?array $lastQueryReply = null;
@@ -101,6 +102,11 @@ final class CM_FIDO_JS8_Port
         $this->buffer = '';
         $this->activityBuffers = [];
         $this->retryAt = $now + 5;
+        CM_FIDO_JS8_Queries::observe($this->job ?? $this->outboundQuery ?? [], 'interrupted', (int) $now);
+        if ($this->observedTx !== null && $this->observedTx['stage'] !== 'ended') {
+            CM_FIDO_JS8_Queries::observe($this->observedTx, 'interrupted', (int) $now);
+        }
+        $this->observedTx = null;
         $this->job = $this->reply = null;
         $this->query = $this->lastQueryReply = $this->outboundQuery = null;
         $this->checks = [];
@@ -292,6 +298,7 @@ final class CM_FIDO_JS8_Port
             && (string) ($params['_ID'] ?? -1) === (string) $this->preflightIds[$type]) {
             $this->checks[$type] = $message;
         }
+        $this->observeCallerTx(is_string($type) ? $type : '', $params, $now);
         if ($type === 'RX.DIRECTED' || $type === 'RX.ACTIVITY') {
             $this->receiveQuery($message, $params, $now);
         }
@@ -304,6 +311,34 @@ final class CM_FIDO_JS8_Port
         if (is_string($call) && preg_match('~\A(?=[A-Z0-9/]*[0-9])[A-Z0-9]{3,8}(?:/[A-Z0-9]{1,8}){0,2}\z~D', $call)
             && is_int($snr) && $snr >= -60 && $snr <= 60) {
             $this->reply = ['call' => $call, 'snr' => max(-30, min(31, $snr)), 'expires' => $now + 20];
+        }
+    }
+
+    private function observeCallerTx(string $type, array $params, int $now): void
+    {
+        if ($this->observedTx === null) {
+            return;
+        }
+        $job = $this->observedTx;
+        // JS8Call sends unsolicited TX events and RF ACKs without a request ID.
+        if ($now - $job['observed_at'] > 180 || ($type === 'TX.START' && $job['stage'] === 'ended')) {
+            $this->observedTx = null;
+            return;
+        }
+        $stage = null;
+        if ($type === 'TX.START' && $job['stage'] === 'submitted') {
+            $stage = 'started';
+        } elseif ($type === 'TX.END' && $job['stage'] === 'started') {
+            $stage = 'ended';
+        } elseif ($type === 'RX.DIRECTED' && $job['stage'] === 'ended'
+            && preg_match('/\AMSG(?: |\z)/iD', $job['command'])
+            && ($params['FROM'] ?? null) === $job['destination'] && ($params['TO'] ?? null) === $job['operator']
+            && is_string($params['CMD'] ?? null) && trim($params['CMD']) === 'ACK') {
+            $stage = 'ack';
+        }
+        if ($stage !== null) {
+            CM_FIDO_JS8_Queries::observe($job, $stage, $now);
+            $this->observedTx = $stage === 'ack' ? null : array_replace($job, ['stage' => $stage, 'observed_at' => $now]);
         }
     }
 
@@ -344,6 +379,7 @@ final class CM_FIDO_JS8_Port
         if ($this->outboundQuery !== null && ($this->listenOnly || !is_resource($this->socket)
             || $this->outboundQuery['endpoint'] !== CM_FIDO_RF_Beacon::endpoint($saved)
             || $this->outboundQuery['expires'] < $now)) {
+            CM_FIDO_JS8_Queries::observe($this->outboundQuery, 'skipped', $now);
             $this->outboundQuery = null;
             $this->record('TX skipped: caller station query expired or port unavailable', $now);
         }
@@ -356,6 +392,7 @@ final class CM_FIDO_JS8_Port
             $this->reply = null;
         }
         if ($this->listenOnly || !is_resource($this->socket)) {
+            CM_FIDO_JS8_Queries::observe($this->job ?? [], 'skipped', $now);
             $this->job = $this->reply = null;
             if ($manual) {
                 $this->record('TX skipped: JS8 port is listen only or disconnected', $now);
@@ -371,6 +408,7 @@ final class CM_FIDO_JS8_Port
                 $this->completeHeartbeat($now, $saved);
             } elseif ($now >= $this->deadline) {
                 $missing = array_diff(array_keys($this->preflightIds), array_keys($this->checks));
+                CM_FIDO_JS8_Queries::observe($this->job, 'skipped', $now);
                 $this->record('TX skipped: JS8Call readiness check timed out waiting for ' . implode(', ', $missing), $now);
                 $this->job = null;
             }
@@ -446,6 +484,7 @@ final class CM_FIDO_JS8_Port
             || $call !== ($saved['station_query_callsign'] ?? '')
             || $job['endpoint'] !== CM_FIDO_RF_Beacon::endpoint($saved)
             || !CM_FIDO_JS8_Queries::authorized($job, $call, $now))) {
+            CM_FIDO_JS8_Queries::observe($job, 'skipped', $now);
             $this->record('TX skipped: caller transmission expired or authorization changed', $now);
             return;
         }
@@ -460,6 +499,7 @@ final class CM_FIDO_JS8_Port
             || ($config['TX_ENABLED'] ?? false) !== true || (!$isQuery && !$callerQuery && !$mail && ($config['CAN_HB'] ?? false) !== true)
             || ($config['HB_TIMER_ACTIVE'] ?? true) !== false || ($config['HBACK'] ?? true) !== false
             || !is_string($call) || !preg_match('~\A[A-Z0-9]+(?:/[A-Z0-9]+){0,2}\z~D', $call)) {
+            CM_FIDO_JS8_Queries::observe($job, 'skipped', $now);
             $this->record('TX skipped: JS8Call busy, TX unavailable, or its heartbeat controls are enabled', $now);
             return;
         }
@@ -505,6 +545,10 @@ final class CM_FIDO_JS8_Port
             $label = $call . ': @HB HEARTBEAT ' . strtoupper(substr($grid, 0, 4));
         }
         if ($this->write(self::command($type, $value, ++$this->requestId), $now)) {
+            $this->observedTx = $callerQuery ? $job + ['stage' => 'submitted', 'observed_at' => $now] : null;
+            if ($callerQuery) {
+                CM_FIDO_JS8_Queries::observe($job, 'submitted', $now);
+            }
             $kind = $callerQuery && (!empty($job['from_console']) || !empty($job['storage_message'])) ? 'station-message' : $job['kind'];
             $this->record('TX requested (' . $kind . ')' . ($label === '' ? '' : ' ' . $label), $now);
             $this->nextSend = $now + 30;
@@ -518,7 +562,8 @@ final class CM_FIDO_JS8_Port
             if ($isQuery && $job['command'] !== 'AGN?') {
                 $this->lastQueryReply = ['call' => $job['call'], 'value' => $value, 'expires' => $now + 300];
             }
-
+        } elseif ($callerQuery) {
+            CM_FIDO_JS8_Queries::observe($job, 'interrupted', $now);
         }
     }
 
