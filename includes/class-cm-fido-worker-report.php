@@ -6,7 +6,7 @@ defined('ABSPATH') || exit;
 /** Report systemd state and submit bounded requests to the root-installed watcher. */
 final class CM_FIDO_Worker_Report
 {
-    private const ACTION = 'cm_fido_restart_workers';
+    public const ACTION = 'cm_fido_restart_workers';
     private const DIRECTORY = '/var/lib/cm-fido-worker-update';
     private const UPDATE = 'cm-fido-worker-update.service';
     private const MANUAL = 'cm-fido-worker-manual.path';
@@ -55,38 +55,6 @@ final class CM_FIDO_Worker_Report
         ], false);
     }
 
-    private static function units(): array
-    {
-        if (!function_exists('proc_open') || !is_executable('/usr/bin/systemctl') || !is_executable('/usr/bin/timeout')) {
-            return [];
-        }
-        // Read fixed properties from fixed units. No shell or caller-supplied command arguments.
-        $process = @proc_open(array_merge(['/usr/bin/timeout', '3s', '/usr/bin/systemctl', 'show', '--no-pager',
-            '--property=Id,LoadState,ActiveState,SubState,MainPID,InvocationID,ExecMainStartTimestamp,ExecMainExitTimestamp,Result'],
-            self::UNITS, [self::UPDATE, self::MANUAL]), [0 => ['file', '/dev/null', 'r'],
-            1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
-        if (!is_resource($process)) {
-            return [];
-        }
-        $output = stream_get_contents($pipes[1], 32768);
-        fclose($pipes[1]);
-        proc_close($process);
-        $units = [];
-        foreach (preg_split('/\r?\n\r?\n/', trim((string) $output)) ?: [] as $block) {
-            $properties = [];
-            foreach (explode("\n", $block) as $line) {
-                $parts = explode('=', $line, 2);
-                if (count($parts) === 2) {
-                    $properties[$parts[0]] = $parts[1];
-                }
-            }
-            if (!empty($properties['Id'])) {
-                $units[$properties['Id']] = $properties;
-            }
-        }
-        return $units;
-    }
-
     private static function timestamp(string $value): string
     {
         $time = strtotime($value);
@@ -101,16 +69,57 @@ final class CM_FIDO_Worker_Report
             ? ['id' => $match[1], 'time' => (int) $match[2], 'result' => $match[3]] : [];
     }
 
-    public static function render(): void
+    public static function manualAvailable(array $units): bool
     {
-        if (!current_user_can('manage_options')) {
-            return;
-        }
-        $units = self::units();
-        $unknown = __('Unknown', 'anything-goes-bbs');
-        $installed = self::build(CM_FIDO_DIR);
         $path = self::DIRECTORY . '/manual-request';
-        $manual = ($units[self::MANUAL]['ActiveState'] ?? '') === 'active' && is_file($path) && is_writable($path);
+        return ($units[self::MANUAL]['ActiveState'] ?? '') === 'active' && is_file($path) && is_writable($path);
+    }
+
+    public static function restartable(string $unit, array $status): bool
+    {
+        return in_array($unit, self::UNITS, true) && ($status['ActiveState'] ?? '') === 'active';
+    }
+
+    private static function installedBuild(): array
+    {
+        static $installed = null;
+        return $installed ??= self::build(CM_FIDO_DIR);
+    }
+
+    private static function formatBuild(string $version, array $build): string
+    {
+        $unknown = __('Unknown', 'anything-goes-bbs');
+        if ($build === []) {
+            return $version === '' ? $unknown : $version . ' · ' . $unknown;
+        }
+        /* translators: 1: plugin version, 2: build revision, 3: package identifier. */
+        return sprintf(__('%1$s · %2$s · %3$s', 'anything-goes-bbs'),
+            $version === '' ? $unknown : $version, $build['revision'], substr($build['id'], 0, 12));
+    }
+
+    public static function buildColumns(string $unit, array $status): array
+    {
+        if (!in_array($unit, self::UNITS, true) || ($status['ActiveState'] ?? '') !== 'active') {
+            return ['', ''];
+        }
+        $recorded = (array) get_option('cm_fido_worker_build_' . $unit, []);
+        if (empty($status['InvocationID']) || ($recorded['invocation'] ?? '') !== $status['InvocationID']
+            || (string) ($recorded['pid'] ?? '') !== ($status['MainPID'] ?? '')) {
+            $recorded = [];
+        }
+        $build = $recorded['build'] ?? [];
+        $installed = self::installedBuild();
+        $match = $installed === [] || $build === [] ? __('Unknown', 'anything-goes-bbs')
+            : ($installed['id'] === $build['id'] ? __('Yes', 'anything-goes-bbs') : __('No', 'anything-goes-bbs'));
+        return [self::formatBuild($recorded['version'] ?? '', $build), $match];
+    }
+
+    public static function renderSummary(array $units): void
+    {
+        $unknown = __('Unknown', 'anything-goes-bbs');
+        $installed = self::installedBuild();
+        $path = self::DIRECTORY . '/manual-request';
+        $manual = self::manualAvailable($units);
         $watcher = $units[self::UPDATE] ?? [];
         $result = self::result();
         $noticeKey = self::ACTION . '_' . get_current_user_id();
@@ -120,14 +129,8 @@ final class CM_FIDO_Worker_Report
             echo '<p role="status">' . esc_html($notice) . '</p>';
         }
 
-        echo '<h2 id="cm-fido-worker-status">' . esc_html__('Last Worker Restart and Version', 'anything-goes-bbs') . '</h2>';
-        /* translators: 1: plugin version, 2: build revision, 3: package identifier. */
-        $label = __('%1$s · %2$s · %3$s', 'anything-goes-bbs');
-        $formatBuild = static fn(string $version, array $build): string => $build === []
-            ? ($version === '' ? $unknown : $version . ' · ' . $unknown)
-            : sprintf($label, $version === '' ? $unknown : $version, $build['revision'], substr($build['id'], 0, 12));
         echo '<p>' . esc_html__('Installed build', 'anything-goes-bbs') . ' · '
-            . esc_html($formatBuild(CM_FIDO_VERSION, $installed)) . '</p>';
+            . esc_html(self::formatBuild(CM_FIDO_VERSION, $installed)) . '</p>';
         echo '<p>' . esc_html__('Last update watcher run', 'anything-goes-bbs') . ' · '
             . esc_html(self::timestamp($watcher['ExecMainStartTimestamp'] ?? '')) . ' · '
             . esc_html(($watcher['ActiveState'] ?? '') === 'activating' ? __('In progress', 'anything-goes-bbs')
@@ -149,41 +152,6 @@ final class CM_FIDO_Worker_Report
         if (!$manual) {
             echo '<p>' . esc_html__('Selected-worker restarts require the active manual watcher and a writable request marker.', 'anything-goes-bbs') . '</p>';
         }
-
-        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
-            . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">';
-        wp_nonce_field(self::ACTION);
-        echo '<table class="widefat striped"><thead><tr>';
-        foreach ([__('Restart', 'anything-goes-bbs'), __('Worker', 'anything-goes-bbs'), __('State', 'anything-goes-bbs'),
-            __('Last started', 'anything-goes-bbs'), __('Running build', 'anything-goes-bbs'), __('Matches installed build', 'anything-goes-bbs')] as $heading) {
-            echo '<th scope="col">' . esc_html($heading) . '</th>';
-        }
-        echo '</tr></thead><tbody>';
-        $canSelect = false;
-        foreach (self::UNITS as $unit) {
-            $status = $units[$unit] ?? [];
-            $active = ($status['ActiveState'] ?? '') === 'active';
-            $enabled = $manual && $active;
-            $canSelect = $canSelect || $enabled;
-            $recorded = (array) get_option('cm_fido_worker_build_' . $unit, []);
-            if (!$active || empty($status['InvocationID']) || ($recorded['invocation'] ?? '') !== $status['InvocationID']
-                || (string) ($recorded['pid'] ?? '') !== ($status['MainPID'] ?? '')) {
-                $recorded = [];
-            }
-            $build = $recorded['build'] ?? [];
-            $match = $installed === [] || $build === [] ? $unknown
-                : ($installed['id'] === $build['id'] ? __('Yes', 'anything-goes-bbs') : __('No', 'anything-goes-bbs'));
-            /* translators: %s is the systemd worker unit. */
-            $check = sprintf(__('Restart %s', 'anything-goes-bbs'), $unit);
-            echo '<tr><td><input type="checkbox" name="workers[]" value="' . esc_attr($unit) . '" aria-label="'
-                . esc_attr($check) . '"' . disabled(!$enabled, true, false) . '></td><th scope="row">' . esc_html($unit) . '</th><td>'
-                . esc_html(isset($status['ActiveState']) ? $status['ActiveState'] . ' / ' . ($status['SubState'] ?? '') : $unknown)
-                . '</td><td>' . esc_html(self::timestamp($status['ExecMainStartTimestamp'] ?? '')) . '</td><td>'
-                . esc_html($formatBuild($recorded['version'] ?? '', $build)) . '</td><td>' . esc_html($match) . '</td></tr>';
-        }
-        echo '</tbody></table><p><button type="submit" class="button button-secondary"' . disabled(!$canSelect, true, false) . '>'
-            . esc_html__('Restart Selected Workers', 'anything-goes-bbs') . '</button> '
-            . esc_html__('Restarting a worker may disconnect its active sessions.', 'anything-goes-bbs') . '</p></form>';
     }
 
     public static function restart(): void
@@ -194,10 +162,11 @@ final class CM_FIDO_Worker_Report
         check_admin_referer(self::ACTION);
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Each value must exactly match a fixed unit.
         $requested = isset($_POST['workers']) && is_array($_POST['workers']) ? wp_unslash($_POST['workers']) : [];
-        $units = self::units();
+        require_once __DIR__ . '/class-cm-fido-worker-status.php';
+        $units = CM_FIDO_Worker_Status::units() ?? [];
         $selected = [];
         foreach ($requested as $unit) {
-            if (!is_string($unit) || !in_array($unit, self::UNITS, true) || ($units[$unit]['ActiveState'] ?? '') !== 'active') {
+            if (!is_string($unit) || !self::restartable($unit, $units[$unit] ?? [])) {
                 self::redirect(__('Select only running workers from the table.', 'anything-goes-bbs'));
             }
             $selected[$unit] = $unit;
@@ -206,7 +175,7 @@ final class CM_FIDO_Worker_Report
             self::redirect(__('Select at least one worker to restart.', 'anything-goes-bbs'));
         }
         $path = self::DIRECTORY . '/manual-request';
-        if (($units[self::MANUAL]['ActiveState'] ?? '') !== 'active' || !is_file($path) || !is_writable($path)) {
+        if (!self::manualAvailable($units)) {
             self::redirect(__('The manual restart watcher is unavailable.', 'anything-goes-bbs'));
         }
         // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- The root-installed marker must be opened without truncation.
@@ -238,7 +207,7 @@ final class CM_FIDO_Worker_Report
     private static function redirect(string $notice): never
     {
         set_transient(self::ACTION . '_' . get_current_user_id(), $notice, MINUTE_IN_SECONDS);
-        wp_safe_redirect(admin_url('admin.php?page=cm-fido-packet-report#cm-fido-worker-status'), 303);
+        wp_safe_redirect(admin_url('admin.php?page=cm-fido-worker-status#cm-fido-worker-services'), 303);
         exit;
     }
 }

@@ -7,7 +7,7 @@ final class CM_FIDO_Worker_Status
 {
     private const PROPERTIES = [
         'Id', 'UnitFileState', 'ActiveState', 'SubState', 'Result', 'MainPID',
-        'ExecMainStartTimestamp', 'NRestarts', 'Unit',
+        'ExecMainStartTimestamp', 'NRestarts', 'Unit', 'InvocationID',
     ];
 
     public static function render(): void
@@ -23,15 +23,44 @@ final class CM_FIDO_Worker_Status
             echo '<p>' . esc_html__('Local systemd status is unavailable to WordPress.', 'anything-goes-bbs') . '</p></div>';
             return;
         }
-        [$services, $timers, $timer_details] = $status;
+        [$services, $timers, $timer_details, $units] = $status;
 
         $state_headers = [__('Unit file state', 'anything-goes-bbs'), __('State', 'anything-goes-bbs'), __('Substate', 'anything-goes-bbs')];
-        echo '<h2>' . esc_html__('Services', 'anything-goes-bbs') . '</h2><p>'
+        echo '<h2 id="cm-fido-worker-services">' . esc_html__('Services', 'anything-goes-bbs') . '</h2><p>'
             . esc_html__('The restart count covers automatic restarts managed by systemd. A oneshot service can be inactive between timer runs.', 'anything-goes-bbs')
             . '</p>';
+        CM_FIDO_Worker_Report::renderSummary($units);
+        $manual = CM_FIDO_Worker_Report::manualAvailable($units);
+        $canSelect = false;
+        foreach ($services as &$row) {
+            $unit = $row[0];
+            $properties = $units[$unit];
+            $row = array_merge($row, CM_FIDO_Worker_Report::buildColumns($unit, $properties));
+            $canSelect = $canSelect || ($manual && CM_FIDO_Worker_Report::restartable($unit, $properties));
+        }
+        unset($row);
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
+            . '<input type="hidden" name="action" value="' . esc_attr(CM_FIDO_Worker_Report::ACTION) . '">';
+        wp_nonce_field(CM_FIDO_Worker_Report::ACTION);
         self::table(array_merge([__('Service', 'anything-goes-bbs')], $state_headers, [
-            __('Result', 'anything-goes-bbs'), __('PID', 'anything-goes-bbs'), __('Last process start', 'anything-goes-bbs'), __('Automatic restarts', 'anything-goes-bbs'),
-        ]), $services);
+            __('Result', 'anything-goes-bbs'), __('PID', 'anything-goes-bbs'), __('Last process start', 'anything-goes-bbs'),
+            __('Automatic restarts', 'anything-goes-bbs'), __('Running build', 'anything-goes-bbs'),
+            __('Matches installed build', 'anything-goes-bbs'), __('Restart', 'anything-goes-bbs'),
+        ]), $services, static function (string $unit) use ($manual, $units): void {
+            $eligible = CM_FIDO_Worker_Report::restartable($unit, $units[$unit]);
+            echo '<td>';
+            if ($eligible) {
+                /* translators: %s is a worker's systemd unit. */
+                echo '<input type="checkbox" name="workers[]" value="' . esc_attr($unit) . '" aria-label="'
+                    . esc_attr(sprintf(__('Restart %s', 'anything-goes-bbs'), $unit)) . '"' . disabled(!$manual, true, false) . '>';
+            } else {
+                echo '—';
+            }
+            echo '</td>';
+        });
+        echo '<p><button type="submit" class="button button-secondary"' . disabled(!$canSelect, true, false) . '>'
+            . esc_html__('Restart Selected Workers', 'anything-goes-bbs') . '</button> '
+            . esc_html__('Restarting a worker may disconnect its active sessions.', 'anything-goes-bbs') . '</p></form>';
         echo '<h2>' . esc_html__('Timers', 'anything-goes-bbs') . '</h2>';
         if ($timers && $timer_details === null) {
             echo '<p>' . esc_html__('Timer trigger times are unavailable.', 'anything-goes-bbs') . '</p>';
@@ -88,6 +117,9 @@ final class CM_FIDO_Worker_Status
         $services = $timers = [];
         $timer_details = self::timer_details();
         foreach ($units as $unit) {
+            if (str_ends_with($unit['Id'], '.path')) {
+                continue;
+            }
             $state = [$unit['UnitFileState'] ?? '', $unit['ActiveState'] ?? '', $unit['SubState'] ?? ''];
             if (str_ends_with($unit['Id'], '.timer')) {
                 $schedule = $timer_details[$unit['Id']] ?? [];
@@ -104,7 +136,7 @@ final class CM_FIDO_Worker_Status
             }
         }
 
-        return [$services, $timers, $timer_details];
+        return [$services, $timers, $timer_details, $units];
     }
 
     private static function render_host(): void
@@ -165,13 +197,13 @@ final class CM_FIDO_Worker_Status
         return $states;
     }
 
-    private static function units(): ?array
+    public static function units(): ?array
     {
-        $listing = self::systemctl(['list-unit-files', 'cm-fido-*.service', 'cm-fido-*.timer', '--no-legend']);
+        $listing = self::systemctl(['list-unit-files', 'cm-fido-*.service', 'cm-fido-*.timer', 'cm-fido-worker-*.path', '--no-legend']);
         if ($listing === null) {
             return null;
         }
-        preg_match_all('/^\s*(cm-fido-[a-z0-9-]+\.(?:service|timer))(?=\s|$)/m', $listing, $matches);
+        preg_match_all('/^\s*(cm-fido-[a-z0-9-]+\.(?:service|timer)|cm-fido-worker-manual\.path)(?=\s|$)/m', $listing, $matches);
         $names = array_values(array_unique($matches[1]));
         if (!$names) {
             return [];
@@ -240,7 +272,7 @@ final class CM_FIDO_Worker_Status
             : '';
     }
 
-    private static function table(array $headers, array $rows): void
+    private static function table(array $headers, array $rows, ?callable $action = null): void
     {
         if (!$rows) {
             echo '<p>' . esc_html__('No entries found.', 'anything-goes-bbs') . '</p>';
@@ -260,6 +292,9 @@ final class CM_FIDO_Worker_Status
                 } else {
                     echo '<td>' . $value . '</td>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped above.
                 }
+            }
+            if ($action !== null) {
+                $action($row[0]);
             }
             echo '</tr>';
         }

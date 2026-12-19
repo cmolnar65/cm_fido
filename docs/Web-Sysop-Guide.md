@@ -337,7 +337,7 @@ On a saved JS8Call port card, use **Save Weather File** to enter the shared APRS
 
 ### Worker status and selected restarts
 
-**Packet Report → Last Worker Restart and Version** shows the start time and current systemd state of the workers managed by the update watcher, the installed build, the build recorded by the current worker invocation, and the last watcher run. A process started before startup reporting was installed or from an unpackaged checkout may show Unknown. Release and development ZIPs carry a package identifier to distinguish builds even when they share a version number.
+**Worker Status → Services** shows the start time and current systemd state of the workers managed by the update watcher, the installed build, the build recorded by the current worker invocation, and the last watcher run. A process started before startup reporting was installed or from an unpackaged checkout may show Unknown. Release and development ZIPs carry a package identifier to distinguish builds even when they share a version number.
 
 After installing the updated plugin, install the host-side controls once from the current source checkout:
 
@@ -345,4 +345,4 @@ After installing the updated plugin, install the host-side controls once from th
 sudo bash scripts/fido-worker-setup.sh --watcher-only
 ```
 
-Use `--web-group GROUP` if the WordPress PHP writer uses a group other than `www-data`. This setup updates and starts the two watcher path units without restarting the radio workers. In Packet Report, select the running workers and choose **Restart Selected Workers**. Refresh the report to confirm the new start times and build match. The host watcher accepts only its fixed list of units, restarts only workers that are running, and uses no sudo privilege for the WordPress process. Check `journalctl -u cm-fido-worker-manual.service` if a restart batch fails.
+Use `--web-group GROUP` if the WordPress PHP writer uses a group other than `www-data`. This setup updates and starts the two watcher path units without restarting the radio workers. On Worker Status, select the running workers and choose **Restart Selected Workers**. Refresh the report to confirm the new start times and build match. The host watcher accepts only its fixed list of units, restarts only workers that are running, and uses no sudo privilege for the WordPress process. Check `journalctl -u cm-fido-worker-manual.service` if a restart batch fails.
