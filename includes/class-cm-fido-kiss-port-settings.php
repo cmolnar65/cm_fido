@@ -15,6 +15,7 @@ final class CM_FIDO_KISS_Port_Settings
     public static function init(): void
     {
         add_action('admin_post_' . self::ACTION, [self::class, 'save']);
+        add_action('admin_post_cm_fido_js8_weather_file', [self::class, 'saveWeatherFile']);
         add_action('admin_post_cm_fido_rf_beacon', [self::class, 'send_beacon']);
     }
 
@@ -136,6 +137,9 @@ final class CM_FIDO_KISS_Port_Settings
             $port['js8_heartbeat_interval'] = $interval;
             $port['js8_auto_reply'] = self::text($input, 'js8_auto_reply') === '1';
             $port['js8_auto_query_reply'] = !empty($input['js8_auto_query_reply']);
+            $port['js8_weather_reply'] = !empty($input['js8_weather_reply']);
+            $port['js8_weather_location'] = trim(substr((string) preg_replace('/[^A-Z0-9 ,.-]/', '',
+                strtoupper(self::text($input, 'js8_weather_location'))), 0, 24));
             $guestDays = self::integer($input['js8_guest_days'] ?? '7', 1, 30);
             $guestLimit = self::integer($input['js8_guest_limit'] ?? '20', 1, 100);
             if ($guestDays === null || $guestLimit === null) {
@@ -303,6 +307,32 @@ final class CM_FIDO_KISS_Port_Settings
         exit;
     }
 
+    public static function saveWeatherFile(): void
+    {
+        $system = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
+        if (!current_user_can('manage_options') || empty($system['enable_packet_mail'])) {
+            wp_die(esc_html__('Sysop access required.', 'anything-goes-bbs'), '', ['response' => 403]);
+        }
+        check_admin_referer('cm_fido_js8_weather_file');
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validate the exact local path without rewriting it.
+        $path = isset($_POST['weather_file']) && is_string($_POST['weather_file']) ? trim(wp_unslash($_POST['weather_file'])) : null;
+        if ($path === null || !CM_FIDO_APRS::validWeatherPath($path)) {
+            self::redirect(__('Enter an absolute local weather file path of up to 512 bytes.', 'anything-goes-bbs'));
+        }
+        $settings = CM_FIDO_APRS::settings();
+        if ($path === '' && (!empty($settings['weather_enabled']) || !empty($settings['is_weather_enabled']))) {
+            self::redirect(__('The enabled APRS weather beacon requires a weather file.', 'anything-goes-bbs'));
+        }
+        if ($path !== $settings['weather_file']) {
+            $settings['weather_file'] = $path;
+            if (!update_option(CM_FIDO_APRS::OPTION_NAME, $settings, false)
+                && CM_FIDO_APRS::settings()['weather_file'] !== $path) {
+                self::redirect(__('The weather file path could not be saved. Check the APRS weather settings.', 'anything-goes-bbs'));
+            }
+        }
+        self::redirect();
+    }
+
     public static function send_beacon(): void
     {
         if (!current_user_can('manage_options')) {
@@ -450,6 +480,9 @@ final class CM_FIDO_KISS_Port_Settings
                         <input type="number" min="1" max="30" name="kiss_port[js8_guest_days]" value="<?php echo esc_attr((string) ($port['js8_guest_days'] ?? 7)); ?>"></label>
                         <label><?php esc_html_e('Guest messages per callsign', 'anything-goes-bbs'); ?>
                         <input type="number" min="1" max="100" name="kiss_port[js8_guest_limit]" value="<?php echo esc_attr((string) ($port['js8_guest_limit'] ?? 20)); ?>"></label></p>
+                    <p><label><input type="checkbox" name="kiss_port[js8_weather_reply]" value="1" <?php checked(!empty($port['js8_weather_reply'])); ?>> <?php esc_html_e('Reply to directed WX? requests', 'anything-goes-bbs'); ?></label></p>
+                    <p><label><?php esc_html_e('Weather report location (optional)', 'anything-goes-bbs'); ?>
+                        <input name="kiss_port[js8_weather_location]" maxlength="24" value="<?php echo esc_attr($port['js8_weather_location'] ?? ''); ?>"></label></p>
                     <p><label><input type="checkbox" name="kiss_port[js8_auto_query_reply]" value="1" <?php checked(!empty($port['js8_auto_query_reply'])); ?>> <?php esc_html_e('Auto Reply to Queries', 'anything-goes-bbs'); ?></label></p>
                     <p><label><?php esc_html_e('Station Info', 'anything-goes-bbs'); ?>
                         <input type="text" class="regular-text" maxlength="120" name="kiss_port[js8_station_info]" value="<?php echo esc_attr($port['js8_station_info'] ?? ''); ?>"></label></p>
@@ -520,6 +553,17 @@ final class CM_FIDO_KISS_Port_Settings
                     <?php endif; ?>
                 </p>
             </form>
+            <?php if (!$new && $driver === 'js8'): ?>
+                <form class="inside" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                    <input type="hidden" name="action" value="cm_fido_js8_weather_file">
+                    <?php wp_nonce_field('cm_fido_js8_weather_file'); ?>
+                    <p><label><?php esc_html_e('Weather text file (WXFileName)', 'anything-goes-bbs'); ?>
+                        <input type="text" class="regular-text" maxlength="512" name="weather_file"
+                            value="<?php echo esc_attr(CM_FIDO_APRS::settings()['weather_file']); ?>"></label></p>
+                    <p class="description"><?php esc_html_e('Shared with APRS Weather transmission. APRS can remain disabled.', 'anything-goes-bbs'); ?></p>
+                    <button type="submit" class="button"><?php esc_html_e('Save Weather File', 'anything-goes-bbs'); ?></button>
+                </form>
+            <?php endif; ?>
             <?php if (!$new && in_array($driver, ['kiss', 'agw', 'js8'], true)):
                 $choices = CM_FIDO_RF_Beacon::choices($port, $status); ?>
                 <form class="inside" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">

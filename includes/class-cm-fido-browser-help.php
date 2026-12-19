@@ -187,7 +187,7 @@ final class CM_FIDO_Browser_Help
                     'packet/personal/' => __('Open Personal Mail', 'anything-goes-bbs')],
                 'commands' => ['JS8 HELP' => __('Show available JS8 commands.', 'anything-goes-bbs'),
                     'MON 7' => __('Watch activity on the selected port. JS8Call ports show received RF text, including over-the-air mail. JS8Net ports show live frame activity. Use MON OFF to stop.', 'anything-goes-bbs'),
-                    'JS8 7 XX9XXX HEARING?' => __('Ask which stations the destination hears. Other queries include SNR?, INFO?, GRID?, STATUS?, and QUERY CALL followed by a callsign and question mark.', 'anything-goes-bbs'),
+                    'JS8 7 XX9XXX HEARING?' => __('Ask which stations the destination hears. Other queries include SNR?, INFO?, GRID?, STATUS?, WX?, and QUERY CALL followed by a callsign and question mark.', 'anything-goes-bbs'),
                     'JS8 CONSOLE 7' => __('Open the full-screen JS8 console. There, type XX9XXX HEARING? directly or type EXIT to return.', 'anything-goes-bbs'),
                     'XX9XXX MSG MESSAGE' => __('In the JS8 Console, send a message for storage at the destination. Use XX9XXX MSG TO:XX9XXX MESSAGE to specify a recipient. Replace each placeholder with the intended callsign.', 'anything-goes-bbs'),
                     'XX9XXX QUERY MSGS / XX9XXX QUERY MSG ID' => __('In the JS8 Console, list messages held by a remote station or request a specific message ID.', 'anything-goes-bbs'),

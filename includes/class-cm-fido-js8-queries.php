@@ -10,7 +10,7 @@ final class CM_FIDO_JS8_Queries
     private const TTL = 45;
     private const STATUS_TTL = 3600;
     private const CALL = '~\A(?=[A-Z0-9/]*[0-9])[A-Z0-9]{3,8}(?:/[A-Z0-9]{1,8}){0,2}\z~D';
-    public const COMMANDS = ['SNR?', 'INFO?', 'GRID?', 'STATUS?', 'HEARING?', 'QUERY CALL'];
+    public const COMMANDS = ['SNR?', 'INFO?', 'GRID?', 'STATUS?', 'HEARING?', 'WX?', 'QUERY CALL'];
 
     public static function operator(int $user, int $packet): string
     {

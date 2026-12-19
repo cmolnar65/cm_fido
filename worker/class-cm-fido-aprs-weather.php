@@ -58,7 +58,60 @@ final class CM_FIDO_APRS_Weather
 
     public function observation(int $now, int $interval): ?array
     {
-        $path = (string) $this->settings['weather_file'];
+        $file = $this->readWeatherFile($now, $interval);
+        if ($file === null) {
+            return null;
+        }
+        $lat = CM_FIDO_APRS_Transmit::coordinate((string) $this->settings['weather_latitude'], 90, 'N', 'S');
+        $lon = CM_FIDO_APRS_Transmit::coordinate((string) $this->settings['weather_longitude'], 180, 'E', 'W');
+        if ($lat === null || $lon === null) {
+            return null;
+        }
+        $payload = '@' . gmdate('dHi', $file['mtime']) . 'z' . $lat . '/' . $lon . '_' . $file['body'];
+        $decoded = CM_FIDO_APRS_Decoder::payload('APRS', $payload);
+        return ($decoded['type'] ?? '') === 'weather'
+            ? ['payload' => $payload, 'time' => $file['mtime'], 'weather' => $decoded['fields']['weather']]
+            : null;
+    }
+
+    public function js8Report(int $now, string $location): ?string
+    {
+        $interval = min(1440, max(5, (int) ($this->settings['weather_interval'] ?? 30))) * 60;
+        $file = $this->readWeatherFile($now, $interval);
+        if ($file === null) {
+            return null;
+        }
+        $timestamp = $file['mtime'];
+        if (preg_match('/\A\s*([A-Za-z]{3} +[0-9]{1,2} +[0-9]{4} +[0-9]{2}:[0-9]{2})[ \t]*(?:\r\n|\r|\n)/', $file['contents'], $date)) {
+            $observation = DateTimeImmutable::createFromFormat('!M j Y H:i', $date[1], new DateTimeZone('UTC'));
+            if ($observation === false || DateTimeImmutable::getLastErrors() !== false) {
+                return null;
+            }
+            $timestamp = $observation->getTimestamp();
+            if ($timestamp < $now - 3 * $interval || $timestamp > $now + 300) {
+                return null;
+            }
+        }
+        $fields = CM_FIDO_APRS_Decoder::weather($file['body']);
+        if ($fields === []) {
+            return null;
+        }
+        $format = static fn(string $key, int $decimals = 0): string => isset($fields[$key])
+            ? number_format((float) $fields[$key], $decimals, '.', '') : 'N/A';
+        $direction = isset($fields['wind_direction_deg'])
+            ? ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW']
+                [(int) round($fields['wind_direction_deg'] / 22.5) % 16] : 'N/A';
+        $wind = $format('wind_speed_mph') . (isset($fields['wind_gust_mph']) ? 'G' . $format('wind_gust_mph') : '');
+        return 'WX' . ($location === '' ? '' : ' ' . $location) . ' OBS ' . gmdate('d/Hi', $timestamp) . 'Z '
+            . (isset($fields['temperature_f']) ? $format('temperature_f') . 'F' : 'TEMP N/A')
+            . ' WIND ' . $direction . ' ' . $wind . ' MPH RH ' . $format('humidity_pct') . '% '
+            . $format('pressure_hpa', 1) . ' HPA RAIN 1H ' . $format('rain_hour_in', 2) . (isset($fields['rain_hour_in']) ? ' IN' : '')
+            . ' TODAY ' . $format('rain_since_midnight_in', 2) . ' IN SOLAR ' . $format('solar_w_m2') . ' W/M2';
+    }
+
+    private function readWeatherFile(int $now, int $interval): ?array
+    {
+        $path = (string) ($this->settings['weather_file'] ?? '');
         clearstatcache(true, $path);
         if (!str_starts_with($path, '/') || !is_file($path)) {
             return null;
@@ -83,16 +136,7 @@ final class CM_FIDO_APRS_Weather
             return null;
         }
         $body = self::weather_body($contents);
-        $lat = CM_FIDO_APRS_Transmit::coordinate((string) $this->settings['weather_latitude'], 90, 'N', 'S');
-        $lon = CM_FIDO_APRS_Transmit::coordinate((string) $this->settings['weather_longitude'], 180, 'E', 'W');
-        if ($body === null || $lat === null || $lon === null) {
-            return null;
-        }
-        $payload = '@' . gmdate('dHi', $stat['mtime']) . 'z' . $lat . '/' . $lon . '_' . $body;
-        $decoded = CM_FIDO_APRS_Decoder::payload('APRS', $payload);
-        return ($decoded['type'] ?? '') === 'weather'
-            ? ['payload' => $payload, 'time' => $stat['mtime'], 'weather' => $decoded['fields']['weather']]
-            : null;
+        return $body === null ? null : ['body' => $body, 'mtime' => $stat['mtime'], 'contents' => $contents];
     }
 
     private static function weather_body(string $file): ?string
@@ -101,7 +145,7 @@ final class CM_FIDO_APRS_Weather
         $n2 = '(?:[0-9]{2}|\.{2})';
         $n3 = '(?:[0-9]{3}|\.{3})';
         $n5 = '(?:[0-9]{5}|\.{5})';
-        $pattern = '~^(?:' . $n3 . '/' . $n3 . ')?(?:[csgrpP]' . $n3
+        $pattern = '~^(?:' . $n3 . '/' . $n3 . ')?(?:[csgrpPLl]' . $n3
             . '|t(?:-\d\d|' . $n3 . ')|h' . $n2 . '|b' . $n5 . ')+(?:[A-Za-z][A-Za-z0-9]{0,7})?$~D';
         foreach (preg_split('/\r\n|\r|\n/', $file) ?: [] as $line) {
             $line = trim($line);

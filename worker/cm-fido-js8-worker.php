@@ -37,6 +37,7 @@ function cm_fido_js8_run(): void
         throw new RuntimeException('Activate Anything Goes BBS before starting the JS8 worker.');
     }
     require_once __DIR__ . '/class-cm-fido-js8-port.php';
+    require_once __DIR__ . '/class-cm-fido-aprs-weather.php';
     require_once __DIR__ . '/class-cm-fido-js8net-port.php';
     $state = CM_FIDO_KISS_Port_Settings::js8StateDirectory();
     $lock = fopen($state . '/worker.lock', 'c'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Hold a local worker lock.
@@ -80,9 +81,9 @@ function cm_fido_js8_run(): void
         if ($now >= $nextStatus) {
             global $wpdb;
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current transmit settings across processes before sending.
-            $rows = $wpdb->get_results($wpdb->prepare('SELECT option_name,option_value FROM %i WHERE option_name IN (%s,%s,%s)',
+            $rows = $wpdb->get_results($wpdb->prepare('SELECT option_name,option_value FROM %i WHERE option_name IN (%s,%s,%s,%s)',
                 $wpdb->options, CM_FIDO_Settings::OPTION_NAME, CM_FIDO_KISS_Port_Settings::OPTION_NAME,
-                CM_FIDO_Packet_Mail_Settings::OPTION_NAME), ARRAY_A);
+                CM_FIDO_Packet_Mail_Settings::OPTION_NAME, CM_FIDO_APRS::OPTION_NAME), ARRAY_A);
             $options = array_column((array) $rows, 'option_value', 'option_name');
             $settings = (array) maybe_unserialize($options[CM_FIDO_Settings::OPTION_NAME] ?? '');
             $saved = !empty($settings['enable_packet_mail'])
@@ -94,6 +95,7 @@ function cm_fido_js8_run(): void
             }
             $manual = CM_FIDO_RF_Beacon::take((int) $now, true);
             $packet = (array) maybe_unserialize($options[CM_FIDO_Packet_Mail_Settings::OPTION_NAME] ?? '');
+            $weather = (array) maybe_unserialize($options[CM_FIDO_APRS::OPTION_NAME] ?? '');
             $stationCall = CM_FIDO_JS8_Queries::stationCall($packet);
             $query = CM_FIDO_JS8_Queries::take((int) $now, static fn(int $number): bool =>
                 ($ports[$number] ?? null) instanceof CM_FIDO_JS8_Port && $ports[$number]->canQueueStationQuery());
@@ -109,6 +111,7 @@ function cm_fido_js8_run(): void
                 }
                 if ($card !== []) {
                     $card['station_query_callsign'] = $stationCall;
+                    $card['weather_settings'] = $weather;
                 }
                 $requested = ($manual['port'] ?? null) === (int) $number && $card !== []
                     && $manual['endpoint'] === CM_FIDO_RF_Beacon::endpoint($card);

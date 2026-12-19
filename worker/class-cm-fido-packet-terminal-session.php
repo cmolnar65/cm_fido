@@ -1591,7 +1591,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             case 'JS8':
                 if ($argument === '' || strcasecmp($argument, 'HELP') === 0) {
-                    $this->printLine('JS8 [port] callsign SNR?|INFO?|GRID?|STATUS?|HEARING?|QUERY CALL callsign?');
+                    $this->printLine('JS8 [port] callsign SNR?|INFO?|GRID?|STATUS?|HEARING?|WX?|QUERY CALL callsign?');
                     $this->printLine('JS8 WHOHEARD | JS8 ROUTE callsign - Read-only reception and path observations.');
                     $this->printLine('JS8 HB [port] - Request a manual heartbeat (sysop).');
                     $this->printLine('JS8 HEARD callsign - Show its latest received HEARING report.');
@@ -2966,7 +2966,7 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'HELP':
             case '?':
                 $this->printMonitorLine('HB - Request a manual heartbeat on this port (sysop).', $port);
-                $this->printMonitorLine('CALLSIGN SNR? | INFO? | GRID? | STATUS? | HEARING?', $port);
+                $this->printMonitorLine('CALLSIGN SNR? | INFO? | GRID? | STATUS? | HEARING? | WX?', $port);
                 $this->printMonitorLine('CALLSIGN QUERY CALL OTHERCALL? | HEARD CALLSIGN | EXIT', $port);
                 $this->printMonitorLine('CALLSIGN MSG MESSAGE | CALLSIGN MSG TO:RECIPIENT MESSAGE', $port);
                 $this->printMonitorLine('CALLSIGN QUERY MSGS | CALLSIGN QUERY MSG ID', $port);

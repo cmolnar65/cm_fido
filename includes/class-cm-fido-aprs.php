@@ -256,6 +256,11 @@ final class CM_FIDO_APRS
         ]);
     }
 
+    public static function validWeatherPath(string $path): bool
+    {
+        return $path === '' || (str_starts_with($path, '/') && strlen($path) <= 512 && !preg_match('/[\x00-\x1f\x7f]/', $path));
+    }
+
     public static function sanitize($input): array
     {
         $saved = self::settings();
@@ -281,7 +286,7 @@ final class CM_FIDO_APRS
         $interval = filter_var($input['weather_interval'] ?? 30, FILTER_VALIDATE_INT,
             ['options' => ['min_range' => 5, 'max_range' => 1440]]);
         $ports = self::selected_ports($input['weather_ports'] ?? []);
-        if ($interval === false || ($file !== '' && (!str_starts_with($file, '/') || strlen($file) > 512 || preg_match('/[\x00-\x1f\x7f]/', $file)))
+        if ($interval === false || !self::validWeatherPath($file)
             || ($lat !== '' && (!is_numeric($lat) || abs((float) $lat) > 90))
             || ($lon !== '' && (!is_numeric($lon) || abs((float) $lon) > 180))
             || (($weatherEnabled || !empty($input['is_weather_enabled'])) && ($file === '' || $lat === '' || $lon === ''))

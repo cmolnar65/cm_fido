@@ -31,6 +31,7 @@ final class CM_FIDO_JS8_Port
     private ?array $outboundQuery = null;
     private ?array $observedTx = null;
     private bool $autoQueries = false;
+    private bool $autoWeather = false;
     private array $heard = [];
     private ?array $lastQueryReply = null;
     private int $requestId = 0;
@@ -373,7 +374,9 @@ final class CM_FIDO_JS8_Port
             $this->write(self::command('STATION.GET_CALLSIGN', '', $this->mailPollId), $now);
         }
         $this->autoQueries = !$this->listenOnly && !empty($saved['js8_auto_query_reply']);
-        if (!$this->autoQueries || ($this->query['expires'] ?? 0) < $now) {
+        $this->autoWeather = !$this->listenOnly && !empty($saved['js8_weather_reply']);
+        $queryAllowed = ($this->query['command'] ?? '') === 'WX?' ? $this->autoWeather : $this->autoQueries;
+        if (!$queryAllowed || ($this->query['expires'] ?? 0) < $now) {
             $this->query = null;
         }
         if ($this->outboundQuery !== null && ($this->listenOnly || !is_resource($this->socket)
@@ -488,8 +491,9 @@ final class CM_FIDO_JS8_Port
             $this->record('TX skipped: caller transmission expired or authorization changed', $now);
             return;
         }
-        if ($isQuery && (!$this->autoQueries || $job['expires'] < $now || $call !== $this->localCall
-            || ($config['AUTO_REPLY'] ?? true) !== false)) {
+        $isWeather = $isQuery && $job['command'] === 'WX?';
+        $canReply = $isWeather ? $this->autoWeather : ($this->autoQueries && ($config['AUTO_REPLY'] ?? true) === false);
+        if ($isQuery && (!$canReply || $job['expires'] < $now || $call !== $this->localCall)) {
             $this->record('TX skipped: JS8 query replies disabled, expired, or JS8Call station or auto-reply settings differ', $now);
             return;
         }
@@ -559,7 +563,7 @@ final class CM_FIDO_JS8_Port
                     'destination' => $job['destination'], 'command' => $kind === 'station-message' ? 'console' : $job['command'],
                 ]) . "\n");
             }
-            if ($isQuery && $job['command'] !== 'AGN?') {
+            if ($isQuery && !$isWeather && $job['command'] !== 'AGN?') {
                 $this->lastQueryReply = ['call' => $job['call'], 'value' => $value, 'expires' => $now + 300];
             }
         } elseif ($callerQuery) {
@@ -584,12 +588,19 @@ final class CM_FIDO_JS8_Port
         if (count($this->heard) > 256) {
             array_shift($this->heard);
         }
-        if (!$this->autoQueries || $this->query !== null || ($message['type'] ?? '') !== 'RX.DIRECTED'
+        if ((!$this->autoQueries && !$this->autoWeather) || $this->query !== null || ($message['type'] ?? '') !== 'RX.DIRECTED'
             || ($params['TO'] ?? '') !== $this->localCall) {
             return;
         }
         $command = trim(self::monitorText($params['CMD'] ?? '', 30));
-        if (in_array($command, ['SNR?', 'INFO?', 'GRID?', 'STATUS?', 'HEARING?', 'QUERY CALL', 'AGN?'], true)) {
+        $text = $params['TEXT'] ?? null;
+        $target = preg_quote($this->localCall, '~');
+        if ($this->autoWeather && in_array($command, ['', 'WX?'], true) && is_string($text)
+            && preg_match('~\A' . $target . ' +WX\? +♢ *\z~uD', $text)) {
+            $this->query = ['kind' => 'query', 'command' => 'WX?', 'call' => $call, 'expires' => $now + 45];
+            return;
+        }
+        if ($this->autoQueries && in_array($command, ['SNR?', 'INFO?', 'GRID?', 'STATUS?', 'HEARING?', 'QUERY CALL', 'AGN?'], true)) {
             $this->query = ['kind' => 'query', 'command' => $command, 'call' => $call, 'snr' => $snr,
                 'text' => strtoupper(self::monitorText($params['TEXT'] ?? '', 30)), 'expires' => $now + 45];
         }
@@ -599,6 +610,11 @@ final class CM_FIDO_JS8_Port
     {
         $call = $job['call'];
         $command = $job['command'];
+        if ($command === 'WX?') {
+            $weather = new CM_FIDO_APRS_Weather($this->localCall, $saved['weather_settings'] ?? [], []);
+            $report = $weather->js8Report($now, (string) ($saved['js8_weather_location'] ?? ''));
+            return $report === null ? '' : $call . ' ' . $report;
+        }
         if ($command === 'AGN?') {
             $last = $this->lastQueryReply;
             return $last !== null && $last['call'] === $call && $last['expires'] >= $now ? $last['value'] : '';

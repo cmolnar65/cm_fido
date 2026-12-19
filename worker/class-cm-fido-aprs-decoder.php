@@ -144,7 +144,7 @@ final class CM_FIDO_APRS_Decoder
         return $decoded;
     }
 
-    private static function weather(string $data): array
+    public static function weather(string $data): array
     {
         $fields = [];
         if (preg_match('/^([0-9]{3}|\.{3})\/([0-9]{3}|\.{3})/', $data, $wind)) {
@@ -162,6 +162,7 @@ final class CM_FIDO_APRS_Decoder
             'r' => ['rain_hour_in', 3, 100], 'p' => ['rain_24h_in', 3, 100],
             'P' => ['rain_since_midnight_in', 3, 100], 'h' => ['humidity_pct', 2, 1],
             'b' => ['pressure_hpa', 5, 10],
+            'L' => ['solar_w_m2', 3, 1], 'l' => ['solar_w_m2', 3, 1],
         ];
         while ($data !== '' && isset($keys[$data[0]])) {
             $code = $data[0];
@@ -173,7 +174,7 @@ final class CM_FIDO_APRS_Decoder
                 break;
             }
             if ($value[0] !== '.' && ($code !== 'c' || (int) $value <= 360)) {
-                $fields[$key] = $code === 'h' && $value === '00' ? 100 : (int) $value / $divisor;
+                $fields[$key] = $code === 'h' && $value === '00' ? 100 : (int) $value / $divisor + ($code === 'l' ? 1000 : 0);
             }
             $data = substr($data, $length + 1);
         }
