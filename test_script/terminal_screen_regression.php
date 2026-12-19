@@ -130,3 +130,72 @@ $alias->output = '';
 $alias->receive("DISPLAY ANSI\r");
 check(get_user_meta(1, 'cm_fido_terminal_display_web', true) === 'CP437' && str_contains($alias->output, 'Active: UTF8'),
     'DISPLAY ANSI retains the browser terminal Unicode mapping');
+
+// Bundled screens are resolved at render time; the saved settings remain empty.
+$GLOBALS['preferences'] = [];
+CM_FIDO_Terminal_Screens::reload([], $general);
+foreach (CM_FIDO_Terminal_Screens::registry() as $id => $title) {
+    $saved = CM_FIDO_Terminal_Screens::settings($id);
+    $resolved = CM_FIDO_Terminal_Screens::graphical($id, $saved);
+    $art = base64_decode($resolved['artwork'], true);
+    check($saved['artwork'] === '' && $resolved['bundled'] && CM_FIDO_Telnet_Login_Screen::artwork($art) !== null,
+        'Bundled 80x25 artwork validates for ' . $title);
+}
+$stock = new CM_FIDO_Packet_Terminal_Session($station, false, '', false, false, '', 1, 'web');
+check(str_contains($stock->output, '╔') && str_contains($stock->output, 'Anything Goes BBS')
+    && str_contains($stock->output, 'Welcome, Chris') && str_contains($stock->output, 'Packet BBS'),
+    'Default browser artwork uses configured station and caller name');
+foreach ([['BBS','Personal Mail'],['AREAS','Bulletin'],['NODE','Node'],['FIDO','NetMail'],
+    ['AREAS','Echomail'],['NODE','Node'],['FILES','Files'],['AREAS','File areas'],
+    ['BACK','Node'],['DOORS','Doors'],['NODE','Node'],['NEWMAIL','New Mail'],
+    ['SETTINGS','Caller Settings'],['BBS','Personal Mail'],['QWK','Offline']] as [$command,$label]) {
+    $stock->output = '';
+    $stock->receive($command . "\r");
+    check(str_contains($stock->output, '╔') && str_contains($stock->output, 'Welcome, Chris')
+        && stripos($stock->output, $label) !== false, 'Bundled navigation: ' . $command . ' / ' . $label);
+}
+$stock->receive("NODE\r");
+$stock->output = '';
+$stock->receive("\x1b[8;15;40t");
+check(!str_contains($stock->output, '╔') && str_contains($stock->output, 'Packet BBS'), 'Small ANSI window retains original layout');
+$stock->receive("\x1b[8;25;80t");
+$stock->output = '';
+$stock->receive("DISPLAY TEXT\rMENU\r");
+check(!str_contains($stock->output, '╔'), 'Native display does not render bundled art');
+$login = CM_FIDO_Telnet_Login_Screen::configured(['enabled'=>1, 'artwork'=>'']);
+check($login !== null && $login['positions']['login']['row'] === 21 && str_contains($login['artwork'], '{BBS_NAME:75}'),
+    'Enabled blank login uses bundled design and default prompt positions');
+check(CM_FIDO_Telnet_Login_Screen::configured(['enabled'=>0,'artwork'=>'']) === null, 'Explicitly disabled login remains plain');
+CM_FIDO_Terminal_Screens::reload(['node'=>['enabled'=>false]], $general);
+$off = new CM_FIDO_Packet_Terminal_Session($station, false, '', false, false, '', 9, 'web');
+check(!str_contains($off->output, '╔') && str_contains($off->output, 'Packet BBS'), 'Per-screen disable retains original menu');
+CM_FIDO_Terminal_Screens::reload([], $general);
+$loginStation = $station + ['ansi_login'=>$login];
+$stockTelnet = new CM_FIDO_Packet_Terminal_Session($loginStation, true, '', false, false, '', 0, 'telnet');
+$stockTelnet->receive("\xff\xfb\x18\xff\xfa\x18\x00ANSI-BBS\xff\xf0\xff\xfb\x00\xff\xfd\x00"
+    . "\xff\xfb\x1f\xff\xfa\x1f" . pack('nn', 80, 25) . "\xff\xf0");
+check(str_contains($stockTelnet->output, "\xc9") && str_contains($stockTelnet->output, 'Anything Goes BBS')
+    && str_contains($stockTelnet->output, 'Welcome, Guest') && str_contains($stockTelnet->output, 'Login: '),
+    'Bundled CP437 login uses station name, guest greeting and original login prompt');
+$stockTelnet->output = '';
+$stockTelnet->receive("test\rpassword\r");
+check(str_contains($stockTelnet->output, "\xc9") && str_contains($stockTelnet->output, 'Welcome, Chris'),
+    'Bundled CP437 authenticated menu uses first name');
+$stockTelnet->output = '';
+$stockTelnet->receive("CHAT\r");
+check(str_contains($stockTelnet->output, "\xc9") && str_contains($stockTelnet->output, 'Welcome, Chris')
+    && str_contains($stockTelnet->output, 'CHAT> '), 'Bundled Chat preserves its interactive input');
+$stockRf = new CM_FIDO_Packet_Terminal_Session($station, false, '', true, false, '', 0, 'telnet');
+$stockRf->receive("test\rpassword\r");
+$stockRf->output = '';
+$stockRf->receive("?\rBBS\r?\r");
+check(!str_contains($stockRf->output, "\x1b[") && str_contains($stockRf->output, 'Anything Goes BBS'),
+    'Bundled artwork never reaches RF users');
+$stockSysop = new CM_FIDO_Packet_Terminal_Session($station, false, '', false, false, '', 9, 'web');
+foreach (["SYSOP MENU\r"=>"Node > Sysop","BBS\rSYSOP MENU\r"=>"Packet BBS > Personal Mail > Sysop",
+    "NODE\rFIDO\rSYSOP MENU\r"=>"FidoNet > NetMail > Sysop"] as $command=>$title) {
+    $stockSysop->output = '';
+    $stockSysop->receive($command);
+    check(str_contains($stockSysop->output, '╔') && str_contains($stockSysop->output, $title)
+        && str_contains($stockSysop->output, 'Welcome, N0CALL'), 'Bundled sysop screen: ' . $title);
+}

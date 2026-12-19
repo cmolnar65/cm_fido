@@ -74,7 +74,7 @@ the BSD 2-Clause License. See assets/leaflet/LICENSE.txt.
 == Changelog ==
 
 = 0.5.2 =
-* Development checkpoint, followed by expanded terminal menu customization, station and caller placeholders, and per-screen preview/import/export. No published release.
+* Development checkpoint: bundled original ANSI menu and login artwork, configurable station and caller placeholders, native text fallbacks, and per-screen preview/import/export. No published release.
 
 = 0.5.1 =
 * Add JS8 Personal Mail delivery, guest storage, and directed RF pickup.

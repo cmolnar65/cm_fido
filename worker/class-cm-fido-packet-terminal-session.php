@@ -383,6 +383,8 @@ final class CM_FIDO_Packet_Terminal_Session
             $settings['artwork'] = $settings['text'] = '';
             $settings['title'] = CM_FIDO_Terminal_Screens::registry()[$screen] ?? $screen;
             $settings['custom'] = false;
+        } elseif ($this->menuEnabled()) {
+            $settings = CM_FIDO_Terminal_Screens::graphical($screen, $settings);
         }
         return $settings;
     }
@@ -390,6 +392,17 @@ final class CM_FIDO_Packet_Terminal_Session
     private function hasCustomScreen(string $screen): bool
     {
         return !empty($this->screenSettings($screen)['custom']);
+    }
+
+    private function graphicalScreen(string $screen): bool
+    {
+        return $this->menuEnabled() && CM_FIDO_Terminal_Screens::enabled()
+            && !empty(CM_FIDO_Terminal_Screens::settings($screen)['enabled']);
+    }
+
+    private function bundledScreenFits(string $screen): bool
+    {
+        return $this->graphicalScreen($screen) && $this->columns >= 80 && $this->rows >= 25 && !$this->splitMonitor();
     }
 
     private function greet(): void
@@ -407,10 +420,10 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->printLine($this->station['welcome']);
         }
         if ($this->displayTransport !== '') {
-            $this->printLine('DISPLAY selects terminal mode. MENU opens the graphical menu in ANSI mode.');
+            $this->printLine('DISPLAY ANSI / UTF8 / TEXT. MENU displays the ANSI screen; MENU OFF restores text.');
         }
         $this->printLine($this->userId > 0 || $this->telnet || $this->packet || $this->bpqTerm ? 'Enter ? for node commands.' : 'Guest terminal. Enter ? for node commands.');
-        if (!$this->fido && !$this->mail && $this->hasCustomScreen('node')) {
+        if (!$this->fido && !$this->mail && ($this->hasCustomScreen('node') || $this->bundledScreenFits('node'))) {
             $this->showNodeScreen();
         }
         $this->prompt();
@@ -1130,7 +1143,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->printLine('Caller settings saved.');
             return;
         }
-        if (!$forceText && $this->menuEnabled() && $this->hasCustomScreen('settings')) {
+        if (!$forceText && $this->menuEnabled() && ($this->hasCustomScreen('settings') || $this->graphicalScreen('settings'))) {
             $choices = [];
             $saved = $this->callerPreferences();
             foreach (CM_FIDO_Terminal_Screens::entries('settings') as $cmd => $label) {
@@ -1272,7 +1285,7 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         [$command, $value] = array_pad(preg_split('/\s+/', $argument, 2), 2, '');
-        if ($command === '' && $this->menuEnabled() && $this->hasCustomScreen('offline')) {
+        if ($command === '' && $this->menuEnabled() && ($this->hasCustomScreen('offline') || $this->graphicalScreen('offline'))) {
             $choices = [];
             foreach (CM_FIDO_Terminal_Screens::entries('offline') as $cmd => $label) {
                 $choices[] = [$label, $cmd];
@@ -1349,7 +1362,7 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function showFileAreas(): void
     {
-        if ($this->menuEnabled() && $this->hasCustomScreen('file_areas')) {
+        if ($this->menuEnabled() && ($this->hasCustomScreen('file_areas') || $this->graphicalScreen('file_areas'))) {
             $choices = [['All readable areas', 'AREA 0']];
             foreach (CM_FIDO_Files::areas() as $area) {
                 if ($area['can_list']) {
@@ -1371,7 +1384,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private function printScreenHelp(): void
     {
         if ($this->displayTransport !== '') {
-            $this->printLine('DISPLAY ANSI (CP437) / UTF8 - graphics; MENU - graphical menu; MENU OFF / DISPLAY TEXT (ASCII) - native text.');
+            $this->printLine('DISPLAY ANSI (CP437) / UTF8 - graphics; MENU - bundled or uploaded graphical screen; MENU OFF / DISPLAY TEXT (ASCII) - native text.');
         }
     }
 
@@ -1403,6 +1416,9 @@ final class CM_FIDO_Packet_Terminal_Session
     {
         $this->filesMenu = false;
         $this->menu = [];
+        if ($this->menuEnabled()) {
+            $this->openMenu(true);
+        }
         $this->prompt();
     }
 
@@ -1901,10 +1917,10 @@ final class CM_FIDO_Packet_Terminal_Session
         $topicLabel = $topic === 'general' ? 'General' : $topic;
         if ($this->ansiChat()) {
             $settings = $this->screenSettings('chat');
-            if ($settings['custom'] && $settings['artwork'] !== '' && $this->menuEnabled()
+            if ($settings['artwork'] !== '' && $this->menuEnabled()
                 && !$this->splitMonitor() && $this->columns >= 80 && $this->rows >= 25
                 && ($art = CM_FIDO_Telnet_Login_Screen::artwork(base64_decode($settings['artwork'], true) ?: '')) !== null) {
-                $art = $this->screenText($art);
+                $art = CM_FIDO_Terminal_Screens::substitute($art, ['SCREEN_TITLE' => 'Chat > ' . $topicLabel] + $this->screenValues());
                 $art = $this->effectiveDisplay() === 'CP437' ? $art : self::convertDisplayText($art, 'CP437', 'UTF-8');
                 if ($this->telnet) { $art = str_replace("\xff", "\xff\xff", $art); }
                 $this->output .= "\x1b[2J\x1b[H" . str_replace("\n", "\r\n", $art) . "\x1b[0m"
@@ -4333,11 +4349,11 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($this->filesMenu) { return 'files'; }
         if ($this->fido) {
             $child = $this->fidoArea === '' ? 'netmail' : 'echomail';
-            return CM_FIDO_Terminal_Screens::settings($child)['custom'] ? $child : 'fido';
+            return CM_FIDO_Terminal_Screens::settings($child)['custom'] || !CM_FIDO_Terminal_Screens::settings('fido')['custom'] ? $child : 'fido';
         }
         if ($this->mail) {
             $child = $this->bulletinArea === '' ? 'personal' : 'bulletins';
-            return CM_FIDO_Terminal_Screens::settings($child)['custom'] ? $child : 'packet';
+            return CM_FIDO_Terminal_Screens::settings($child)['custom'] || !CM_FIDO_Terminal_Screens::settings('packet')['custom'] ? $child : 'packet';
         }
         return 'node';
     }
@@ -4409,7 +4425,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private function showFilesScreen(): void
     {
         $settings = $this->screenSettings('files');
-        if (!$settings['custom']) {
+        if (!$settings['custom'] && !$this->graphicalScreen('files')) {
             $this->showFileAreas();
             $this->printFileHelp();
         } elseif ($this->menuEnabled()) {
@@ -4442,7 +4458,9 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($art === null) {
             return false;
         }
-        $art = $this->screenText($art);
+        $screen = $this->screenContext();
+        $title = $settings['custom'] ? $this->screenText($settings['title']) : ($screen === 'files' ? 'Files' : $this->menuLocation());
+        $art = CM_FIDO_Terminal_Screens::substitute($art, ['SCREEN_TITLE' => $title] + $this->screenValues());
         $art = $this->effectiveDisplay() === 'CP437' ? $art : self::convertDisplayText($art, 'CP437', 'UTF-8');
         if ($this->telnet) {
             $art = str_replace("\xff", "\xff\xff", $art);
@@ -4457,7 +4475,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $label = '';
             $color = $this->terminalColor('menu');
             if ($offset === $lines) {
-                $label = $this->screenText($settings['title']) . ' | Arrows + Enter or type a command.';
+                $label = !empty($settings['bundled']) ? 'Arrows + Enter | PgUp/PgDn | Command' : $this->screenText($settings['title']) . ' | Arrows + Enter or type a command.';
                 $color = $this->terminalColor('navigation');
             } elseif ($entry) {
                 $label = ($this->areaMenuTitle === '' && $index < 9 ? ($index + 1) . ' ' : '  ') . $entry[0];
@@ -4915,6 +4933,10 @@ final class CM_FIDO_Packet_Terminal_Session
             && $this->loginStage === '' && $this->draft === null
             && !$this->closing && !is_resource($this->remote)) {
             $this->openMenu(false);
+            if ($this->screenArtworkActive && ($screen = $this->screenContext()) !== null) {
+                $layout = $this->screenSettings($screen)['layout'];
+                $this->output .= sprintf("\x1b[%d;%dH", $layout['prompt_row'], $layout['prompt_column']);
+            }
         }
         $text = $this->fido ? 'FIDO> ' : ($this->mail ? 'de ' . $this->station['bbs'] . '> ' : $this->station['node'] . '} ');
         $this->output .= $this->encodeDisplay($text);

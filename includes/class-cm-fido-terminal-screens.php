@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-/** Shared defaults and sysop overrides for the terminal's Node and Files screens. */
+/** Shared defaults and sysop overrides for terminal menu screens. */
 final class CM_FIDO_Terminal_Screens
 {
     public const OPTION = 'cm_fido_terminal_screens';
@@ -122,8 +122,20 @@ final class CM_FIDO_Terminal_Screens
         $saved = self::saved();
         return (array) ($saved[$screen] ?? []) + [
             'title' => self::registry()[$screen] ?? $screen,
-            'text' => '', 'artwork' => '', 'entries' => [], 'layout' => self::LAYOUT, 'custom' => false, 'enabled' => !empty($saved[$screen]['custom']), 'native' => in_array($screen, ['node', 'files'], true) && !empty($saved[$screen]['custom']),
+            'text' => '', 'artwork' => '', 'entries' => [], 'layout' => self::LAYOUT, 'custom' => false, 'enabled' => true, 'native' => in_array($screen, ['node', 'files'], true) && !empty($saved[$screen]['custom']),
         ];
+    }
+
+    /** Resolve bundled art only for graphical rendering, not persistence or native text. */
+    public static function graphical(string $screen, array $settings): array
+    {
+        $settings['bundled'] = false;
+        if (self::enabled() && $settings['enabled'] && $settings['artwork'] === '' && isset(self::registry()[$screen])) {
+            $settings['artwork'] = base64_encode(CM_FIDO_ANSI_Theme::menu($screen));
+            $settings['layout'] = CM_FIDO_ANSI_Theme::layout($screen);
+            $settings['bundled'] = true;
+        }
+        return $settings;
     }
 
     /** Decorate only actions the current session already offers. */
@@ -333,6 +345,8 @@ final class CM_FIDO_Terminal_Screens
      */
     public static function preview(string $screen, array $settings, array $values): string
     {
+        $settings = self::graphical($screen, $settings);
+        $values['SCREEN_TITLE'] = self::substitute($settings['title'], $values);
         $blank = array_fill(0, 80, [' ', 7, 0]);
         $cells = array_fill(0, 25, $blank);
         $row = $col = $bg = 0;
@@ -407,11 +421,17 @@ final class CM_FIDO_Terminal_Screens
                 if (isset($cells[$r][$c + $i])) { $cells[$r][$c + $i] = [$text[$i], 7, 0]; }
             }
         };
-        for ($i = 0; $i < $layout['lines']; $i++) {
+        for ($i = 0; $i < $layout['lines'] && !($screen === 'chat' && $settings['bundled']); $i++) {
             $write($layout['row'] - 1 + $i, $layout['column'] - 1, isset($entries[$i]) ? ($i + 1) . ' ' . $entries[$i][0] : '', $layout['width']);
         }
-        $write($layout['row'] - 1 + $layout['lines'], $layout['column'] - 1, self::substitute($settings['title'], $values) . ' | Arrows + Enter', $layout['width']);
-        $write($layout['prompt_row'] - 1, $layout['prompt_column'] - 1, 'Command> ', 9);
+        if ($screen === 'chat' && $settings['bundled']) {
+            $write(5, 0, '/U Users   /T Topics   /B Return   /H Help', 75);
+            $write(7, 0, 'CHAT> ', 6);
+        } else {
+            $write($layout['row'] - 1 + $layout['lines'], $layout['column'] - 1,
+                $settings['bundled'] ? 'Arrows + Enter | PgUp/PgDn | Command' : self::substitute($settings['title'], $values) . ' | Arrows + Enter', $layout['width']);
+            $write($layout['prompt_row'] - 1, $layout['prompt_column'] - 1, 'Command> ', 9);
+        }
         $colors = ['#000000','#aa0000','#00aa00','#aa5500','#0000aa','#aa00aa','#00aaaa','#aaaaaa','#555555','#ff5555','#55ff55','#ffff55','#5555ff','#ff55ff','#55ffff','#ffffff'];
         $html = '<pre style="background:#000;line-height:1.1;overflow:auto;width:max-content;max-width:100%;padding:8px">';
         foreach ($cells as $line) {
@@ -443,9 +463,9 @@ final class CM_FIDO_Terminal_Screens
         echo '<form method="post"><input type="hidden" name="screen" value="_global">';
         wp_nonce_field('cm_fido_terminal_screens');
         echo '<label><input type="checkbox" name="enabled" value="1"' . checked(self::enabled(), true, false) . '> '
-            . esc_html__('Allow custom ANSI screens for compatible non-RF sessions', 'anything-goes-bbs') . '</label> '
+            . esc_html__('Allow bundled and uploaded ANSI artwork for compatible non-RF sessions', 'anything-goes-bbs') . '</label> '
             . '<button class="button">' . esc_html__('Save global settings', 'anything-goes-bbs') . '</button></form>';
-        echo '<p>' . esc_html__('Artwork tokens: {BBS_NAME:30}, {CALLER_NAME:20}, {FIRST_NAME}, {CALLSIGN}, {USERNAME}, {NODE_CALL}, {NODE_ALIAS}, {BBS_CALL}, {SYSOP_NAME}, {QTH}, {FIDONET_ADDRESS}, {VERSION}. Add :width to reserve cells.', 'anything-goes-bbs') . '</p>';
+        echo '<p>' . esc_html__('Artwork tokens: {SCREEN_TITLE:40}, {BBS_NAME:30}, {CALLER_NAME:20}, {FIRST_NAME}, {CALLSIGN}, {USERNAME}, {NODE_CALL}, {NODE_ALIAS}, {BBS_CALL}, {SYSOP_NAME}, {QTH}, {FIDONET_ADDRESS}, {VERSION}. Add :width to reserve cells.', 'anything-goes-bbs') . '</p>';
         $general = self::general();
         $packet = (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
         $values = ['BBS_NAME' => (string) ($general['bbs_name'] ?? ''), 'CALLER_NAME' => 'Guest', 'FIRST_NAME' => '',
@@ -458,7 +478,7 @@ final class CM_FIDO_Terminal_Screens
                 . '<input type="hidden" name="screen" value="' . esc_attr($screen) . '">';
             wp_nonce_field('cm_fido_terminal_screens');
             echo '<p><label><input type="checkbox" name="enabled" value="1"' . checked(!empty($settings['enabled']), true, false) . '> '
-                . esc_html__('Enable customization for this screen', 'anything-goes-bbs') . '</label></p>';
+                . esc_html__('Enable ANSI artwork and customization for this screen', 'anything-goes-bbs') . '</label></p>';
             if (in_array($screen, ['node', 'files'], true)) {
                 echo '<p><label><input type="checkbox" name="native" value="1"' . checked(!empty($settings['native']), true, false) . '> '
                     . esc_html__('Apply configured text menu and shortcuts to native text sessions', 'anything-goes-bbs') . '</label></p>';
@@ -469,11 +489,11 @@ final class CM_FIDO_Terminal_Screens
                 . '<p><label>' . esc_html__('ANSI artwork (80×25 CP437 .ANS, up to 32 KiB)', 'anything-goes-bbs')
                 . ' <input name="artwork" type="file" accept=".ans"></label> ';
             if ($settings['artwork'] !== '') {
-                echo '<label><input name="clear_artwork" type="checkbox" value="1"> ' . esc_html__('Clear uploaded artwork', 'anything-goes-bbs') . '</label>';
+                echo '<label><input name="clear_artwork" type="checkbox" value="1"> ' . esc_html__('Restore bundled artwork', 'anything-goes-bbs') . '</label>';
             } else {
-                echo esc_html__('Built-in ANSI screen', 'anything-goes-bbs');
+                echo esc_html__('Bundled ANSI artwork', 'anything-goes-bbs');
             }
-            echo '</p><p>' . esc_html__('ANSI coordinates apply when artwork is uploaded. Clear an input to restore its default.', 'anything-goes-bbs') . '</p>';
+            echo '</p><p>' . esc_html__('Bundled artwork uses fixed coordinates. These coordinates apply only to uploaded artwork. Clear an input to restore its default.', 'anything-goes-bbs') . '</p>';
             foreach (['row' => 'Menu row', 'column' => 'Menu column', 'width' => 'Menu width', 'lines' => 'Menu rows',
                 'prompt_row' => 'Prompt row', 'prompt_column' => 'Prompt column'] as $key => $label) {
                 echo '<label>' . esc_html($label) . ' <input type="number" min="1" max="80" name="layout[' . esc_attr($key)

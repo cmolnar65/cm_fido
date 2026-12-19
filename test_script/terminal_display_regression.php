@@ -191,6 +191,8 @@ final class CM_FIDO_Packet_Terminal_Activity
     public static function leave(string $id): void {}
 }
 
+// Exercise the original ANSI layout independently of the bundled theme.
+CM_FIDO_Terminal_Screens::reload(['_global' => ['enabled' => false]], []);
 $station = ['bbs' => "Café", 'node' => 'NODE:N0CALL', 'welcome' => '', 'info' => "Café "];
 $telnet = new CM_FIDO_Packet_Terminal_Session($station, true, '', false, false, '', 0, 'telnet');
 check(str_contains($telnet->output, "\xff\xfd\x1f\xff\xfb\x00\xff\xfd\x00"), 'Telnet offers NAWS and bidirectional BINARY');

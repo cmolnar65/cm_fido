@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/class-cm-fido-ansi-theme.php';
+
 /** Bounds and validates a CP437 ANSI login screen before it reaches a caller. */
 final class CM_FIDO_Telnet_Login_Screen
 {
@@ -81,9 +83,9 @@ final class CM_FIDO_Telnet_Login_Screen
         if (empty($saved['enabled']) || !is_string($encoded) || strlen($encoded) > 4 * (int) ceil(self::MAX_BYTES / 3)) {
             return null;
         }
-        $file = base64_decode($encoded, true);
+        $file = $encoded === '' ? CM_FIDO_ANSI_Theme::login() : base64_decode($encoded, true);
         $art = is_string($file) ? self::artwork($file) : null;
-        $positions = self::positions((array) ($saved['positions'] ?? []));
+        $positions = self::positions($encoded === '' ? [] : (array) ($saved['positions'] ?? []));
         return $art === null || $positions === null ? null : ['artwork' => $art, 'positions' => $positions];
     }
 }

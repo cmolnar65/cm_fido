@@ -141,7 +141,7 @@ final class CM_FIDO_Packet_Mail_Settings
                 'close_on_disconnect' => 1,
                 'web_terminal' => 0,
                 'terminal_colors' => CM_FIDO_Terminal_Colors::DEFAULTS,
-                'ansi_login' => ['enabled' => 0, 'artwork' => '', 'positions' => []],
+                'ansi_login' => ['enabled' => 1, 'artwork' => '', 'positions' => []],
             ],
         ];
     }
@@ -1030,10 +1030,6 @@ final class CM_FIDO_Packet_Mail_Settings
             }
         }
         $saved['enabled'] = self::checkbox_value($input['enabled'] ?? null);
-        if ($saved['enabled'] && empty($saved['artwork'])) {
-            add_settings_error(self::OPTION_NAME, 'missing_ansi_login_art', __('Upload ANSI artwork before enabling the login screen.', 'anything-goes-bbs'));
-            $saved['enabled'] = 0;
-        }
         return $saved;
     }
 
@@ -1399,15 +1395,15 @@ final class CM_FIDO_Packet_Mail_Settings
         ?>
         <h3><?php esc_html_e('ANSI login screen', 'anything-goes-bbs'); ?></h3>
         <p><label><input type="checkbox" name="<?php echo esc_attr($name . '[enabled]'); ?>" value="1" <?php checked(!empty($saved['enabled'])); ?> />
-            <?php esc_html_e('Show a custom login screen to compatible Telnet callers', 'anything-goes-bbs'); ?></label></p>
+            <?php esc_html_e('Show the built-in or uploaded ANSI login screen to compatible Telnet callers', 'anything-goes-bbs'); ?></label></p>
         <p><label><?php esc_html_e('CP437 ANSI artwork', 'anything-goes-bbs'); ?>
             <input type="file" name="cm_fido_ansi_login_art" accept=".ans,.ansi" /></label>
             <?php if (!empty($saved['artwork'])) : ?>
                 <label><input type="checkbox" name="<?php echo esc_attr($name . '[remove]'); ?>" value="1" />
-                    <?php esc_html_e('Remove saved artwork', 'anything-goes-bbs'); ?></label>
+                    <?php esc_html_e('Remove saved artwork and restore bundled login', 'anything-goes-bbs'); ?></label>
             <?php endif; ?>
         </p>
-        <p class="description"><?php esc_html_e('Use an 80×25 screen and leave space to the right of the prompts. The NEW hint needs its own row. Login and Password may share a row.', 'anything-goes-bbs'); ?></p>
+        <p class="description"><?php esc_html_e('With no upload, the bundled 80×25 theme and default prompt positions are used. For uploaded artwork leave space to the right of the prompts. The NEW hint needs its own row. Login and Password may share a row.', 'anything-goes-bbs'); ?></p>
         <table class="form-table" role="presentation"><tbody>
             <?php foreach (CM_FIDO_Telnet_Login_Screen::POSITIONS as $key => $bounds) : ?>
                 <tr><th scope="row"><?php echo esc_html(['login' => __('Login', 'anything-goes-bbs'), 'password' => __('Password', 'anything-goes-bbs'), 'new' => __('NEW hint', 'anything-goes-bbs')][$key]); ?></th><td>

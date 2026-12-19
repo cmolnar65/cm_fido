@@ -74,7 +74,7 @@ The web catalog and direct YMODEM and ZMODEM downloads have been verified on the
 
 ## Terminal screen customization
 
-The terminal registry supports built-in menu contexts, dynamic lists, optional non-RF ANSI artwork, personalized placeholders, independent reset, saved preview and per-screen import/export. Arbitrary custom command trees by caller profile and an interactive ANSI drawing editor remain deferred. Verify each context and existing artwork on actual clients after deployment.
+The terminal registry supports built-in menu contexts, dynamic lists, bundled original ANSI theme and optional non-RF ANSI artwork overrides, personalized placeholders, independent reset, saved preview and per-screen import/export. Arbitrary custom command trees by caller profile and an interactive ANSI drawing editor remain deferred. Verify each context and existing artwork on actual clients after deployment.
 
 ## JS8 radio port — next work
 
