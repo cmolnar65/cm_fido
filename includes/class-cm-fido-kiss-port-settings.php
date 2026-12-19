@@ -148,6 +148,7 @@ final class CM_FIDO_KISS_Port_Settings
             $port['js8_guest_days'] = $guestDays;
             $port['js8_guest_limit'] = $guestLimit;
             $port['js8_mail'] = !empty($input['js8_mail']);
+            $port['js8_auto_pickup'] = !empty($input['js8_auto_pickup']);
             $port['js8_mail_ack'] = !empty($input['js8_mail_ack']);
             foreach (['js8_station_info', 'js8_station_status'] as $field) {
                 $port[$field] = is_string($input[$field] ?? null) ? substr(sanitize_text_field($input[$field]), 0, 120) : '';
@@ -475,6 +476,8 @@ final class CM_FIDO_KISS_Port_Settings
                         <input type="number" min="0" max="1440" name="kiss_port[js8_heartbeat_interval]" value="<?php echo esc_attr((string) ($port['js8_heartbeat_interval'] ?? 0)); ?>"></label></p>
                     <p><label><input type="checkbox" name="kiss_port[js8_auto_reply]" value="1" <?php checked(!empty($port['js8_auto_reply'])); ?>> <?php esc_html_e('Auto Respond to Heartbeats', 'anything-goes-bbs'); ?></label></p>
                     <p><label><input type="checkbox" name="kiss_port[js8_mail]" value="1" <?php checked(!empty($port['js8_mail'])); ?>> <?php esc_html_e('JS8 Mail and RF Pickup', 'anything-goes-bbs'); ?></label></p>
+                    <p><label><input type="checkbox" name="kiss_port[js8_auto_pickup]" value="1" <?php checked(!empty($port['js8_auto_pickup'])); ?>> <?php esc_html_e('Automatically pick up advertised JS8 mail', 'anything-goes-bbs'); ?></label>
+                        <span class="description"><?php esc_html_e('Retrieve mail advertised to this station and save it unread for its verified Personal Mail account.', 'anything-goes-bbs'); ?></span></p>
                     <p><label><input type="checkbox" name="kiss_port[js8_mail_ack]" value="1" <?php checked(!empty($port['js8_mail_ack'])); ?>> <?php esc_html_e('ACK Stored JS8 Mail', 'anything-goes-bbs'); ?></label></p>
                     <p><label><?php esc_html_e('Guest retention (days)', 'anything-goes-bbs'); ?>
                         <input type="number" min="1" max="30" name="kiss_port[js8_guest_days]" value="<?php echo esc_attr((string) ($port['js8_guest_days'] ?? 7)); ?>"></label>

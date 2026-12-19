@@ -32,6 +32,9 @@ final class CM_FIDO_JS8_Port
     private ?array $observedTx = null;
     private bool $autoQueries = false;
     private bool $autoWeather = false;
+    private bool $autoPickup = false;
+    private ?array $pickup = null;
+    private ?array $pickupAwaiting = null;
     private array $heard = [];
     private ?array $lastQueryReply = null;
     private int $requestId = 0;
@@ -107,7 +110,7 @@ final class CM_FIDO_JS8_Port
         if ($this->observedTx !== null && $this->observedTx['stage'] !== 'ended') {
             CM_FIDO_JS8_Queries::observe($this->observedTx, 'interrupted', (int) $now);
         }
-        $this->observedTx = null;
+        $this->observedTx = $this->pickup = $this->pickupAwaiting = null;
         $this->job = $this->reply = null;
         $this->query = $this->lastQueryReply = $this->outboundQuery = null;
         $this->checks = [];
@@ -149,6 +152,9 @@ final class CM_FIDO_JS8_Port
 
         $params = is_array($message['params'] ?? null) ? $message['params'] : [];
         $mailbox = $type === 'RX.DIRECTED' ? $this->mailboxReply($message, $params, $now) : null;
+        if ($type === 'RX.DIRECTED' && $mailbox === null && $this->autoPickup) {
+            $this->receivePickupOffer($params, $now);
+        }
         if ($this->mailEnabled && $type === 'RX.DIRECTED' && ($mailbox['kind'] ?? '') !== 'message') {
             $this->receiveMail($message, $now);
         }
@@ -274,12 +280,54 @@ final class CM_FIDO_JS8_Port
         $this->activityBuffers[$key] = $buffer;
     }
 
+    private function receivePickupOffer(array $params, int $now): void
+    {
+        $from = $params['FROM'] ?? '';
+        $command = is_string($params['CMD'] ?? null) ? trim($params['CMD']) : '';
+        $text = $params['TEXT'] ?? null;
+        if (($params['TO'] ?? '') !== $this->localCall || !is_string($from) || $from === $this->localCall
+            || !preg_match('~\A(?=[A-Z0-9/]*[0-9])[A-Z0-9]{3,8}(?:/[A-Z0-9]{1,8}){0,2}\z~D', $from)
+            || !in_array($command, ['YES', 'ACK', 'SNR', 'HEARTBEAT SNR'], true) || !is_string($text)) {
+            return;
+        }
+        $prefix = preg_quote($this->localCall . ' ' . $command, '~');
+        $report = in_array($command, ['SNR', 'HEARTBEAT SNR'], true) ? ' +[+-]?[0-9]{1,2}' : '';
+        if (preg_match('~\A' . $prefix . $report . ' +MSG(?: +ID +([1-9][0-9]{0,18})(?: +\+[0-9]+\)?)?)? +♢ *\z~uD', $text, $offer)) {
+            $this->queuePickup($from, $offer[1] ?? '', $now);
+        }
+    }
+
+    private function queuePickup(string $station, string $message, int $now): void
+    {
+        $key = 'cm_fido_js8_pickup_' . md5($this->localCall . ':' . $station . ':' . $message);
+        if (!$this->autoPickup || $this->pickup !== null || $this->pickupAwaiting !== null
+            || ($this->observedTx['kind'] ?? '') === 'auto-pickup' || get_transient($key) !== false) {
+            return;
+        }
+        $this->pickup = [
+            'kind' => 'auto-pickup', 'destination' => $station, 'operator' => $this->localCall,
+            'command' => $message === '' ? 'QUERY MSGS' : 'QUERY MSG ' . $message,
+            'expires' => $now + 180, 'pickup_key' => $key, 'id' => wp_generate_uuid4(),
+        ];
+        $this->record('Automatic pickup queued: ' . $station . ' ' . $this->pickup['command'], $now);
+    }
+
     private function mailboxReply(array $message, array $params, int $now): ?array
     {
-        $request = $this->observedTx;
+        $manual = $this->observedTx;
+        $automatic = $this->pickupAwaiting;
+        $request = $manual;
+        if (($automatic['destination'] ?? null) === ($params['FROM'] ?? '')
+            && (($manual['destination'] ?? null) !== $automatic['destination'] || ($manual['stage'] ?? '') !== 'ended')) {
+            $request = $automatic;
+        }
         if (($request['stage'] ?? '') !== 'ended' || empty($request['id'])
             || ($params['FROM'] ?? null) !== $request['destination'] || ($params['TO'] ?? null) !== $request['operator']
             || !is_string($params['CMD'] ?? null) || !is_string($params['TEXT'] ?? null)) {
+            return null;
+        }
+        $auto = ($request['kind'] ?? '') === 'auto-pickup';
+        if ($auto && $now - $request['observed_at'] > 180) {
             return null;
         }
         $command = trim($params['CMD']);
@@ -304,10 +352,10 @@ final class CM_FIDO_JS8_Port
             $user = (int) ($request['user'] ?? 0);
             $event = CM_FIDO_JS8_Mail::event($message, $request['operator'], true);
             if ($user > 0 && $event !== null
-                && CM_FIDO_JS8_Queries::operator($user, (int) ($request['packet'] ?? 0)) === $request['operator']) {
+                && ($auto || CM_FIDO_JS8_Queries::operator($user, (int) ($request['packet'] ?? 0)) === $request['operator'])) {
                 $id = CM_FIDO_JS8_Mail::store($event, $this->number, $this->mailAck, $this->guestDays, $this->guestLimit, $now, $user);
                 if ($id > 0) {
-                    $reply['saved'] = CM_FIDO_Packet_Users::mark_personal_read($user, $id) ? 'read' : 'unread';
+                    $reply['saved'] = !$auto && CM_FIDO_Packet_Users::mark_personal_read($user, $id) ? 'read' : 'unread';
                 }
             }
             if (preg_match('/ NEXT MSG ID ([1-9][0-9]{0,18})(?: \+([0-9]+))?\z/D', $body, $offer)) {
@@ -316,7 +364,23 @@ final class CM_FIDO_JS8_Port
         } else {
             return null;
         }
-        $this->observedTx = null;
+        if ($auto) {
+            $this->pickupAwaiting = null;
+            $saved = ($reply['saved'] ?? '') === 'unread';
+            $this->record('Automatic pickup from ' . $request['destination'] . ': ' . match ($reply['kind']) {
+                'offer' => 'message ID ' . $reply['id'],
+                'no' => 'no message available',
+                default => $saved ? 'saved unread in Personal Mail' : 'Personal Mail save was not confirmed',
+            }, $now);
+            if ($saved) {
+                set_transient($request['pickup_key'], 1, DAY_IN_SECONDS);
+            }
+            if (isset($reply['id']) && ($reply['kind'] === 'offer' || $saved)) {
+                $this->queuePickup($request['destination'], $reply['id'], $now);
+            }
+        } else {
+            $this->observedTx = null;
+        }
         return $reply;
     }
 
@@ -390,6 +454,11 @@ final class CM_FIDO_JS8_Port
         }
         if ($stage !== null) {
             CM_FIDO_JS8_Queries::observe($job, $stage, $now);
+            if ($stage === 'ended' && ($job['kind'] ?? '') === 'auto-pickup') {
+                $this->pickupAwaiting = array_replace($job, ['stage' => 'ended', 'observed_at' => $now]);
+                $this->observedTx = null;
+                return;
+            }
             $this->observedTx = $stage === 'ack' ? null : array_replace($job, ['stage' => $stage, 'observed_at' => $now]);
         }
     }
@@ -426,6 +495,14 @@ final class CM_FIDO_JS8_Port
         }
         $this->autoQueries = !$this->listenOnly && !empty($saved['js8_auto_query_reply']);
         $this->autoWeather = !$this->listenOnly && !empty($saved['js8_weather_reply']);
+        $this->autoPickup = !$this->listenOnly && !empty($saved['js8_auto_pickup'])
+            && ($saved['station_query_callsign'] ?? '') === $this->localCall;
+        if (!$this->autoPickup || ($this->pickup['expires'] ?? 0) < $now) {
+            $this->pickup = null;
+        }
+        if ($this->pickupAwaiting !== null && $now - $this->pickupAwaiting['observed_at'] > 180) {
+            $this->pickupAwaiting = null;
+        }
         $queryAllowed = ($this->query['command'] ?? '') === 'WX?' ? $this->autoWeather : $this->autoQueries;
         if (!$queryAllowed || ($this->query['expires'] ?? 0) < $now) {
             $this->query = null;
@@ -476,7 +553,7 @@ final class CM_FIDO_JS8_Port
         $ack = $this->mailAck && $this->mailCall === $this->localCall && !$this->busy && $now >= $this->nextSend
             ? CM_FIDO_JS8_Mail::pendingAck($this->number, $this->localCall, $now) : 0;
         if (!$manual && !$scheduled && $this->reply === null && $this->query === null && $this->outboundQuery === null
-            && $this->mailQuery === null && $ack === 0) {
+            && $this->mailQuery === null && $this->pickup === null && $ack === 0) {
             return;
         }
         if ($this->busy || $now < $this->nextSend) {
@@ -489,13 +566,15 @@ final class CM_FIDO_JS8_Port
             ? ['kind' => $manual ? 'manual' : 'scheduled']
             : ($this->mailQuery !== null ? ['kind' => 'mail-query', 'mail' => $this->mailQuery]
                 : ($ack > 0 ? ['kind' => 'mail-ack', 'id' => $ack]
-                    : ($this->reply !== null ? ['kind' => 'reply'] + $this->reply : ($this->outboundQuery ?? $this->query))));
+                    : ($this->reply !== null ? ['kind' => 'reply'] + $this->reply : ($this->outboundQuery ?? $this->query ?? $this->pickup))));
         if ($this->job['kind'] === 'mail-query') {
             $this->mailQuery = null;
         } elseif ($this->job['kind'] === 'reply') {
             $this->reply = null;
         } elseif ($this->job['kind'] === 'station-query') {
             $this->outboundQuery = null;
+        } elseif ($this->job['kind'] === 'auto-pickup') {
+            $this->pickup = null;
         } elseif ($this->job['kind'] === 'query') {
             $this->query = null;
         }
@@ -529,6 +608,7 @@ final class CM_FIDO_JS8_Port
         $grid = $this->checks['STATION.GRID']['value'] ?? '';
         $isQuery = $job['kind'] === 'query';
         $callerQuery = $job['kind'] === 'station-query';
+        $isPickup = $job['kind'] === 'auto-pickup';
         $mail = in_array($job['kind'], ['mail-query', 'mail-ack'], true);
         if ($mail && (!$this->mailEnabled || $call !== $this->localCall || ($config['AUTO_REPLY'] ?? true) !== false)) {
             $this->record('TX skipped: JS8 mail disabled or modem identity or AUTO setting differs', $now);
@@ -542,6 +622,15 @@ final class CM_FIDO_JS8_Port
             $this->record('TX skipped: caller transmission expired or authorization changed', $now);
             return;
         }
+        if ($isPickup) {
+            $owner = CM_FIDO_JS8_Mail::owner($this->localCall);
+            if (!$this->autoPickup || $owner === 0 || $call !== $this->localCall || $job['expires'] < $now
+                || get_transient($job['pickup_key']) !== false) {
+                $this->record('TX skipped: automatic pickup unavailable or already requested', $now);
+                return;
+            }
+            $job['user'] = $owner;
+        }
         $isWeather = $isQuery && $job['command'] === 'WX?';
         $canReply = $isWeather ? $this->autoWeather : ($this->autoQueries && ($config['AUTO_REPLY'] ?? true) === false);
         if ($isQuery && (!$canReply || $job['expires'] < $now || $call !== $this->localCall)) {
@@ -551,7 +640,7 @@ final class CM_FIDO_JS8_Port
         if ($this->busy || ($this->checks['RIG.PTT_STATUS']['params']['PTT'] ?? true) !== false
             || ($this->checks['TX.QUEUE_DEPTH']['params']['DEPTH'] ?? -1) !== 0
             || ($this->checks['TX.TEXT']['value'] ?? null) !== ''
-            || ($config['TX_ENABLED'] ?? false) !== true || (!$isQuery && !$callerQuery && !$mail && ($config['CAN_HB'] ?? false) !== true)
+            || ($config['TX_ENABLED'] ?? false) !== true || (!$isQuery && !$callerQuery && !$isPickup && !$mail && ($config['CAN_HB'] ?? false) !== true)
             || ($config['HB_TIMER_ACTIVE'] ?? true) !== false || ($config['HBACK'] ?? true) !== false
             || !is_string($call) || !preg_match('~\A[A-Z0-9]+(?:/[A-Z0-9]+){0,2}\z~D', $call)) {
             CM_FIDO_JS8_Queries::observe($job, 'skipped', $now);
@@ -578,7 +667,7 @@ final class CM_FIDO_JS8_Port
             $label = $value;
             $this->nextReply = $now + 60;
             $this->reply = null;
-        } elseif ($callerQuery) {
+        } elseif ($callerQuery || $isPickup) {
             $type = 'TX.SEND_MESSAGE';
             $value = $job['destination'] . (str_starts_with($job['command'], '>') ? '' : ' ') . $job['command'];
             $label = $job['operator'] . ': ' . $value;
@@ -600,9 +689,11 @@ final class CM_FIDO_JS8_Port
             $label = $call . ': @HB HEARTBEAT ' . strtoupper(substr($grid, 0, 4));
         }
         if ($this->write(self::command($type, $value, ++$this->requestId), $now)) {
-            $this->observedTx = $callerQuery ? $job + ['stage' => 'submitted', 'observed_at' => $now] : null;
+            $this->observedTx = ($callerQuery || $isPickup) ? $job + ['stage' => 'submitted', 'observed_at' => $now] : null;
             if ($callerQuery) {
                 CM_FIDO_JS8_Queries::observe($job, 'submitted', $now);
+            } elseif ($isPickup) {
+                set_transient($job['pickup_key'], 1, 10 * MINUTE_IN_SECONDS);
             }
             $kind = $callerQuery && (!empty($job['from_console']) || !empty($job['storage_message'])) ? 'station-message' : $job['kind'];
             $this->record('TX requested (' . $kind . ')' . ($label === '' ? '' : ' ' . $label), $now);

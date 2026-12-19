@@ -67,7 +67,7 @@ final class CM_FIDO_JS8_Mail
             && !preg_match('/(?:^| )\*DE\*(?: |$)/', $body);
     }
 
-    private static function owner(string $call): int
+    public static function owner(string $call): int
     {
         $mapped = CM_FIDO_Packet_Users::resolve_personal_recipient($call);
         $user = (int) $mapped['user_id'];
