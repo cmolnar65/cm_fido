@@ -40,6 +40,7 @@ With JS8Call, `MON <port>`, the JS8 Console, and station activity on the web Rec
 - Manual and scheduled heartbeats, opt-in heartbeat replies, and opt-in station-query auto replies. Each automatic control defaults off. Per-port **Station Info** and **Station Status** can override JS8Call text.
 - Verified callers with a matching approved on-air callsign can send station queries from the map or the terminal Node prompt. Anything Goes BBS rechecks the caller and radio before transmitting. Open `JS8 HELP` for syntax.
 - The JS8 Console also accepts group-directed text, queries and MSG, such as `@MYGROUP SNR?`, with the same verified transmit permissions; subscribed stations may save a group MSG and return separate ACKs. No changes to subscription or BBS-owned heartbeat controls.
+- Passive JS8 Heard Groups: per-port/band group observations, sender counts, console read-only HEARDGROUPS/HEARDGROUP, band-filtered map, sysop-only additive Subscribe. No RF or subscription is triggered by discovery.
 - JS8 message handling, routed calls, weather requests and microblogging are roadmap items. [Installation](INSTALL.md#optional-js8call-radio-port) · [Sysop controls](Web-Sysop-Guide.md#js8-port-settings-and-verification) · [Caller commands](Terminal-User-Guide.md#sending-js8-station-queries)
 
 ## Packet mail, bulletins, and NTS

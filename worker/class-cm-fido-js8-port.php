@@ -70,11 +70,15 @@ final class CM_FIDO_JS8_Port
     private int $tuneStopRetry = 0;
     private bool $tuneStopPending = false;
     private int $dialTime = 0;
+    private int $groupsPoll = 0;
+    private int $groupsPollId = 0;
+    private int $groupsTime = 0;
+    private ?array $subscriptions = null;
     private int $mailPollId = 0;
     private ?array $mailQuery = null;
 
     public function __construct(private array $port, private array $receivedStations = [], private array $activityHistory = [], private string $localCall = '', private int $number = 0,
-        private array $hearing = [])
+        private array $hearing = [], private array $groups = [])
     {
         $this->archive = new CM_FIDO_Radio_Archive($number ?: (int) ($port['portnum'] ?? 0), 'js8', $port);
         $this->archive->event('EVENT', 'worker.start', time(), ['local' => $localCall]);
@@ -149,6 +153,8 @@ final class CM_FIDO_JS8_Port
         $this->mailPollId = 0;
         $this->dialPoll = $this->dialPollId = $this->dialTime = 0;
         $this->dial = $this->offset = null;
+        $this->groupsPoll = $this->groupsPollId = $this->groupsTime = 0;
+        $this->subscriptions = null;
         if ($this->controlJob !== null) {
             $this->finishControl('API disconnected; operation unconfirmed', (int) $now, true);
         }
@@ -167,6 +173,27 @@ final class CM_FIDO_JS8_Port
         }
         $this->archiveRadioEvent($message, $now);
         $this->handleRadioEvent($message, $now);
+        $group = CM_FIDO_JS8_Groups::observation($message, $now, $this->localCall);
+        if ($group !== null) {
+            $known = false;
+            $cutoff = CM_FIDO_JS8_Received::activityCutoff($this->port, $now);
+            foreach ($this->groups as $existing) {
+                if ($existing['group'] === $group['group'] && $existing['time'] >= $cutoff) {
+                    $known = true;
+                    break;
+                }
+            }
+            $key = CM_FIDO_JS8_Groups::key($group);
+            if (($this->groups[$key]['time'] ?? 0) >= $cutoff) {
+                $group['first'] = $this->groups[$key]['first'];
+            }
+            unset($this->groups[$key]);
+            $this->groups[$key] = $group;
+            if (count($this->groups) > CM_FIDO_JS8_Groups::MAX_ROWS) { array_shift($this->groups); }
+            if (!$known) {
+                $this->record('New group discovered: ' . $group['group'] . ' from ' . $group['call'], $now);
+            }
+        }
         $report = CM_FIDO_JS8_Received::hearingReport($message, $now);
         if ($report !== null) {
             $key = CM_FIDO_JS8_Received::observationKey($report);
@@ -510,6 +537,12 @@ final class CM_FIDO_JS8_Port
             $this->offset = is_int($params['OFFSET'] ?? null) ? $params['OFFSET'] : null;
             $this->dialTime = $now;
             $this->dialPollId = 0;
+        }
+        if ($type === 'STATION.CONFIG' && $this->groupsPollId > 0
+            && (string) ($params['_ID'] ?? -1) === (string) $this->groupsPollId) {
+            $this->subscriptions = CM_FIDO_JS8_Groups::subscriptions($params['MY_GROUPS'] ?? null);
+            $this->groupsTime = $now;
+            $this->groupsPollId = 0;
         }
         if ($type === 'STATION.CALLSIGN' && $this->mailPollId > 0
             && (string) ($params['_ID'] ?? -1) === (string) $this->mailPollId) {
@@ -874,7 +907,30 @@ final class CM_FIDO_JS8_Port
                 $this->controlMutation('RX.SET_FILTER', '', $args, 'RX.FILTER', $now);
             } elseif ($action === 'filter_enabled') {
                 $this->controlMutation('RX.SET_FILTER_ENABLED', $args['ENABLED'] ? 'true' : 'false', [], 'RX.SET_FILTER_ENABLED', $now);
-            } elseif ($action === 'set_groups') {
+            } elseif ($action === 'set_groups' || $action === 'add_group') {
+                if ($action === 'add_group') {
+                    $existing = CM_FIDO_JS8_Groups::subscriptions($responses['STATION.CONFIG']['params']['MY_GROUPS'] ?? null);
+                    if ($existing === null) {
+                        $this->finishControl('Cannot read current group subscriptions; no changes made', $now);
+                        return false;
+                    }
+                    if (in_array($args['GROUP'], $existing, true)) {
+                        $this->subscriptions = $existing;
+                        $this->groupsTime = $now;
+                        $this->finishControl('Already subscribed to ' . $args['GROUP'], $now);
+                        return false;
+                    }
+                    if (count($existing) >= 16) {
+                        $this->finishControl('Group limit reached; no changes made', $now);
+                        return false;
+                    }
+                    $args = ['GROUPS'=>array_merge($existing, [$args['GROUP']])];
+                    $this->controlJob['expectedGroups'] = $args['GROUPS'];
+                }
+                $this->subscriptions = null;
+                $this->groupsTime = 0;
+                $this->groupsPollId = 0;
+                $this->groupsPoll = $now + 5;
                 $this->controlMutation('STATION.SET_GROUPS', '', $args, 'STATION.SET_GROUPS', $now);
             }
             return true;
@@ -907,6 +963,20 @@ final class CM_FIDO_JS8_Port
         }
         $details = [];
         $mismatch = false;
+        if (in_array($action, ['set_groups','add_group'], true)) {
+            $expected = $job['expectedGroups'] ?? $args['GROUPS'] ?? [];
+            $actual = CM_FIDO_JS8_Groups::subscriptions($responses['STATION.SET_GROUPS']['params']['GROUPS'] ?? null);
+            $match = $actual !== null && count($actual) === count($expected) && !array_diff($expected,$actual);
+            $this->subscriptions = $actual;
+            $this->groupsTime = $now;
+            $this->finishControl($match ? 'STATION.SET_GROUPS subscriptions confirmed: ' . implode(' ', $actual)
+                : 'STATION.SET_GROUPS subscriptions unconfirmed or differ; refresh GROUPS', $now, !$match);
+            return false;
+        }
+        if (isset($responses['STATION.CONFIG'])) {
+            $this->subscriptions = CM_FIDO_JS8_Groups::subscriptions($responses['STATION.CONFIG']['params']['MY_GROUPS'] ?? null);
+            $this->groupsTime = $now;
+        }
         foreach ($responses as $type=>$response) {
             $params = $response['params'] ?? [];
             unset($params['_ID'], $params['MESSAGE']);
@@ -966,11 +1036,18 @@ final class CM_FIDO_JS8_Port
             && $saved['host'] === $this->port['host'] && $saved['tcpport'] === $this->port['tcpport']
             && ($saved['channel'] ?? 0) === ($this->port['channel'] ?? 0);
         $this->archive->configure($endpointMatches ? $saved : [], $now, $this->localCall);
+        if ($endpointMatches) { $this->port['js8_history_hours'] = $saved['js8_history_hours'] ?? 24; }
         if ($endpointMatches && is_resource($this->socket) && $now >= $this->dialPoll) {
             $this->dialPoll = $now + 15;
             $this->requestId = max($this->requestId, (int) (microtime(true) * 1000));
             $this->dialPollId = ++$this->requestId;
             $this->write(self::command('RIG.GET_FREQ', '', $this->dialPollId), $now);
+        }
+        if ($endpointMatches && is_resource($this->socket) && $this->controlJob === null && $now >= $this->groupsPoll) {
+            $this->groupsPoll = $now + 30;
+            $this->requestId = max($this->requestId, (int) (microtime(true) * 1000));
+            $this->groupsPollId = ++$this->requestId;
+            $this->write(self::command('STATION.GET_CONFIG', '', $this->groupsPollId), $now);
         }
         $this->listenOnly = !$endpointMatches || (bool) ($saved['listen_only'] ?? true);
         $mailEnabled = $endpointMatches && !empty($saved['js8_mail'])
@@ -1434,6 +1511,7 @@ final class CM_FIDO_JS8_Port
             'connection_state' => is_resource($this->socket) ? 'connected' : 'waiting',
             'last_decode' => $this->lastDecode, 'dial' => $this->dial, 'dial_time' => $this->dialTime,
             'radio_archive' => $this->archive->status(), 'offset' => $this->offset,
+            'groups' => $this->subscriptions, 'groups_time' => $this->groupsTime,
             'radio_control' => $this->controlResult, 'radio_hold' => $this->radioHold, 'tune_until' => $this->tuneUntil,
         ];
     }
@@ -1489,6 +1567,12 @@ final class CM_FIDO_JS8_Port
     public function hearing(int $cutoff): array
     {
         return array_filter($this->hearing, static fn(array $row): bool => $row['time'] >= $cutoff);
+    }
+
+    public function groups(int $cutoff, int $now): array
+    {
+        $this->groups = CM_FIDO_JS8_Groups::normalize($this->groups, $cutoff, $now);
+        return ['endpoint'=>CM_FIDO_JS8_Groups::endpoint($this->port), 'rows'=>$this->groups];
     }
 
     public function stations(): array

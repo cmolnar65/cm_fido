@@ -483,6 +483,8 @@ foreach ([[true, false], [false, true]] as [$packet, $monitor]) {
 
 final class CM_FIDO_KISS_Port_Settings
 {
+    public static function liveStatus(): array { return []; }
+    public static function js8StateDirectory(): string { return '/nonexistent-js8-fixture'; }
     public static function ports(): array
     {
         return [7 => ['enabled' => true, 'driver' => 'js8', 'js8_console_local_time' => !empty($GLOBALS['fixture_js8_local_time'])]];
@@ -592,6 +594,11 @@ foreach (['UTF8','ASCII'] as $display) {
     $console->output = '';
     $console->receive("HELP\r");
     check(str_contains($console->output, '@MYGROUP SNR?'), 'Standard console HELP includes group syntax');
+    $console->output = '';
+    $console->receive("HEARDGROUPS 40M\r");
+    check(str_contains($console->output,'No matching heard groups'), 'Standard caller can run read-only group discovery command');
+    $console->receive("HEARDGROUP @MYGROUP\r");
+    check(str_contains($console->output,'No matching heard groups'), 'Standard caller can run group detail command');
     $console->output = '';
     $console->receive("@MYGROUP SNR?\r");
     check(CM_FIDO_JS8_Queries::$last === [1,7,'@MYGROUP','SNR?',true,true]

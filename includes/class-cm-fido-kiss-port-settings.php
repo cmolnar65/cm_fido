@@ -651,7 +651,7 @@ final class CM_FIDO_KISS_Port_Settings
             'BAND'=>__('Band (e.g. 40m)', 'anything-goes-bbs'), 'OFFSET'=>__('Offset (view or Hz)', 'anything-goes-bbs'),
             'SPEED'=>__('Speed (view or Normal/Fast/JS8 40/Slow/JS8 60)', 'anything-goes-bbs'),
             'FREE'=>__('Free offsets', 'anything-goes-bbs'), 'FILTER'=>__('Filter (view, ON/OFF or center width)', 'anything-goes-bbs'),
-            'GROUPS'=>__('Groups (view, @GROUP list or CLEAR)', 'anything-goes-bbs'),
+            'GROUPS'=>__('Groups (view, ADD @GROUP, @GROUP list or CLEAR)', 'anything-goes-bbs'),
             'VERSION'=>__('Modem version', 'anything-goes-bbs'), 'HB STATUS'=>__('BBS heartbeat status', 'anything-goes-bbs'),
         ];
         ?>
@@ -692,6 +692,41 @@ final class CM_FIDO_KISS_Port_Settings
                     <button class="button" name="radio_command" value="TUNE OFF" <?php disabled(!$connected); ?>><?php esc_html_e('TUNE OFF', 'anything-goes-bbs'); ?></button>
                     <button class="button" name="radio_command" value="RIG RESUME" <?php disabled(!$connected); ?>><?php esc_html_e('Resume BBS TX', 'anything-goes-bbs'); ?></button></p>
             </form>
+            <h4><?php esc_html_e('Heard groups on this port', 'anything-goes-bbs'); ?></h4>
+            <p class="description"><?php esc_html_e('Subscribe adds the selected group to a fresh modem list without removing existing groups. Discovery alone never subscribes or transmits. Native modem group reply settings still apply after subscription.', 'anything-goes-bbs'); ?></p>
+            <?php
+            $heard = [];
+            foreach (CM_FIDO_JS8_Groups::summaries(time(), 'all', $number) as $row) {
+                if (!isset($heard[$row['group']])) {
+                    $heard[$row['group']] = $row;
+                }
+            }
+            if (!$heard): ?>
+                <p><?php esc_html_e('No heard groups on this port in retained history.', 'anything-goes-bbs'); ?></p>
+            <?php else: ?>
+                <table class="widefat striped"><thead><tr><th><?php esc_html_e('Group','anything-goes-bbs'); ?></th>
+                    <th><?php esc_html_e('Last heard (UTC)','anything-goes-bbs'); ?></th><th><?php esc_html_e('Subscription','anything-goes-bbs'); ?></th></tr></thead><tbody>
+                <?php foreach ($heard as $row): ?>
+                    <tr><th scope="row"><?php echo esc_html($row['group']); ?></th><td><?php echo esc_html(gmdate('Y-m-d H:i:s',$row['time'])); ?></td><td>
+                        <?php if ($row['subscribed'] === true): ?>
+                            <?php esc_html_e('Subscribed','anything-goes-bbs'); ?>
+                        <?php elseif (!CM_FIDO_JS8_Groups::subscribable($row['group'])): ?>
+                            <?php esc_html_e('Not available for subscription','anything-goes-bbs'); ?>
+                        <?php else: ?>
+                            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                                <?php wp_nonce_field('cm_fido_js8_radio_control'); ?>
+                                <input type="hidden" name="action" value="cm_fido_js8_radio_control">
+                                <input type="hidden" name="radio_port" value="<?php echo esc_attr((string) $number); ?>">
+                                <input type="hidden" name="radio_command" value="GROUPS ADD">
+                                <input type="hidden" name="radio_args" value="<?php echo esc_attr($row['group']); ?>">
+                                <button class="button" type="submit" <?php disabled(!$connected); ?>><?php esc_html_e('Subscribe','anything-goes-bbs'); ?></button>
+                                <?php if ($row['subscribed'] === null): esc_html_e('Current subscription unknown','anything-goes-bbs'); endif; ?>
+                            </form>
+                        <?php endif; ?>
+                    </td></tr>
+                <?php endforeach; ?>
+                </tbody></table>
+            <?php endif; ?>
             <p class="description"><?php esc_html_e('Read-only commands use a blank argument. Frequency and offset use Hz. Changes require an idle modem. HALT and TUNE hold BBS transmissions until resumed. Refresh the page for the correlated modem response; no control changes the native heartbeat scheduler.', 'anything-goes-bbs'); ?></p>
         </div>
         <?php

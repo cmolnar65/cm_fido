@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 defined('ABSPATH') || exit;
+require_once __DIR__ . '/class-cm-fido-js8-groups.php';
 
 /** Share caller-initiated station queries between WordPress, terminals, and the JS8 worker. */
 final class CM_FIDO_JS8_Queries
@@ -94,14 +95,7 @@ final class CM_FIDO_JS8_Queries
     /** JS8 compound group names have at most nine non-slash characters including @. */
     private static function groupDestination(string $destination, string $command): bool
     {
-        // The over-the-air compound encoding has slash slots after the third
-        // and sixth non-slash character. Other positions are supported only
-        // by predefined modem group codes, e.g. @GROUP/1 and @REGION/1.
-        $address = preg_match('~\A@[A-Z0-9]{1,8}\z~D', $destination)
-            || preg_match('~\A@[A-Z0-9]{2}/(?:[A-Z0-9]{1,6}|[A-Z0-9]{3}/[A-Z0-9]{1,3})\z~D', $destination)
-            || preg_match('~\A@[A-Z0-9]{5}/[A-Z0-9]{1,3}\z~D', $destination)
-            || preg_match('~\A@(?:DX/(?:NA|SA|EU|AS|AF|OC|AN)|REGION/[123]|GROUP/[0-9]|RESERVE/[0-4])\z~D', $destination);
-        return $address
+        return CM_FIDO_JS8_Groups::validAddress($destination)
             && $destination !== '@HB'
             // Keep the native heartbeat request under BBS/sysop control.
             && !preg_match('/\A(?:HB|HEARTBEAT)(?: |\z)/iD', $command)

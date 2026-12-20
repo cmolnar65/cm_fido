@@ -3180,6 +3180,15 @@ final class CM_FIDO_Packet_Terminal_Session
     {
         $port = $this->js8Console['port'];
         require_once dirname(__DIR__) . '/includes/class-cm-fido-js8-radio-control.php';
+        if (preg_match('/\AHEARDGROUPS?(?: +|\z)/iD', $line)) {
+            foreach (CM_FIDO_JS8_Groups::consoleLines($line, time(), !empty($this->js8Console['local_time'])) as $entry) {
+                foreach (explode("\n", wordwrap($entry, max(16, $this->columns - 2))) as $part) {
+                    $this->printMonitorLine($part, $port);
+                }
+            }
+            $this->prompt();
+            return;
+        }
         if (CM_FIDO_JS8_Radio_Control::recognizes($line)) {
             $message = CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)
                 ? (CM_FIDO_JS8_Radio_Control::request($this->userId, $port, $line) ?? 'Radio control queued; watch for the modem result.')
@@ -3203,7 +3212,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
                     $this->printMonitorLine('HB | HB STATUS | RIG STATUS | VERSION | FREE (sysop)', $port);
                     $this->printMonitorLine('FREQ [Hz] | BAND [40m] | OFFSET [500-2500 Hz] | SPEED [NORMAL/FAST/JS8 40/SLOW/JS8 60]', $port);
-                    $this->printMonitorLine('FILTER [ON/OFF or center width] | GROUPS [@GROUP ... or CLEAR]', $port);
+                    $this->printMonitorLine('FILTER [ON/OFF or center width] | GROUPS [ADD @GROUP or @GROUP ... or CLEAR]', $port);
                     $this->printMonitorLine('HALT | TUNE ON/OFF | RIG RESUME (HALT/TUNE hold BBS TX until resumed).', $port);
                     $this->printMonitorLine('TUNE automatically stops after the configured 5-30 seconds.', $port);
                 }
@@ -3226,6 +3235,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printMonitorLine('CALLSIGN AGN? | QSL? | QSL | YES | NO | HW CPY?', $port);
                 $this->printMonitorLine('CALLSIGN RR | FB | 73 | SK | DIT DIT', $port);
                 $this->printMonitorLine('WHOHEARD [BAND] | ROUTE CALLSIGN [BAND] - Read-only observations.', $port);
+                $this->printMonitorLine('HEARDGROUPS [BAND] | HEARDGROUP @GROUP [BAND] - Passive group discovery.', $port);
                 $this->printMonitorLine('WHOHEARD 20M filters local HEARING and PSK reports; no band shows all.', $port);
                 $this->printMonitorLine('Optional RF archives are private in WordPress Radio Activity Log; this console is live activity.', $port);
                 $this->printMonitorLine('For your RF pickup preference, EXIT and use JS8 PICKUP at the Node.', $port);

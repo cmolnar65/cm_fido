@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 defined('ABSPATH') || exit;
+require_once __DIR__ . '/class-cm-fido-js8-groups.php';
 
 /** Typed, short-lived control mailbox in the existing private JS8 worker directory. */
 final class CM_FIDO_JS8_Radio_Control
@@ -87,13 +88,16 @@ final class CM_FIDO_JS8_Radio_Control
             && (int) $m[1] >= 500 && (int) $m[1] <= 2500 && (int) $m[2] >= 50 && (int) $m[2] <= 4000) {
             return ['action'=>'set_filter','args'=>['CENTER'=>(int) $m[1], 'WIDTH'=>(int) $m[2]]];
         }
+        if (preg_match('/\AGROUPS ADD (\S+)\z/D', $line, $m)) {
+            return CM_FIDO_JS8_Groups::subscribable($m[1]) ? ['action'=>'add_group','args'=>['GROUP'=>$m[1]]] : null;
+        }
         if ($line === 'GROUPS CLEAR') {
             return ['action'=>'set_groups','args'=>['GROUPS'=>[]]];
         }
         if (str_starts_with($line, 'GROUPS ')) {
             $groups = preg_split('/[ ,]+/', substr($line, 7), -1, PREG_SPLIT_NO_EMPTY);
             if (count($groups) <= 16 && $groups !== [] && count(array_filter($groups,
-                static fn(string $g): bool => (bool) preg_match('/\A@[A-Z0-9]{1,8}\z/D', $g))) === count($groups)) {
+                static fn(string $g): bool => CM_FIDO_JS8_Groups::validAddress($g))) === count($groups)) {
                 return ['action'=>'set_groups','args'=>['GROUPS'=>array_values(array_unique($groups))]];
             }
         }

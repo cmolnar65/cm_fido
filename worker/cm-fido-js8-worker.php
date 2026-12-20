@@ -51,6 +51,7 @@ function cm_fido_js8_run(): void
     $published = [];
     $publishedActivity = [];
     $publishedHearing = [];
+    $publishedGroups = [];
     $packetSettings = (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
     $nodeCall = strtoupper(trim((string) ($packetSettings['nodecall'] ?? '')));
     $localCall = explode('-', $nodeCall, 2)[0];
@@ -63,7 +64,7 @@ function cm_fido_js8_run(): void
             $ports[$number] = new CM_FIDO_JS8Net_Port($port);
         } elseif (($port['driver'] ?? '') === 'js8') {
             $ports[$number] = new CM_FIDO_JS8_Port($port, CM_FIDO_JS8_Received::read((int) $number),
-                CM_FIDO_JS8_Received::readActivity((int) $number), $localCall, (int) $number, CM_FIDO_JS8_Received::readHearing((int) $number));
+                CM_FIDO_JS8_Received::readActivity((int) $number), $localCall, (int) $number, CM_FIDO_JS8_Received::readHearing((int) $number), CM_FIDO_JS8_Groups::read((int) $number, $port, time()));
             $ports[$number]->restoreRadioHold();
         }
     }
@@ -125,6 +126,11 @@ function cm_fido_js8_run(): void
                     && $manual['endpoint'] === CM_FIDO_RF_Beacon::endpoint($card);
                 $port->heartbeatTick((int) $now, $card, $requested, CM_FIDO_JS8_Radio_Control::take((int) $number));
                 $cutoff = CM_FIDO_JS8_Received::activityCutoff($card, (int) $now);
+                $groups = $port->groups($cutoff, (int) $now);
+                if ($groups !== ($publishedGroups[$number] ?? null)) {
+                    cm_fido_js8_publish(CM_FIDO_JS8_Groups::path((int) $number), $groups);
+                    $publishedGroups[$number] = $groups;
+                }
                 $hearing = $port->hearing($cutoff);
                 if ($hearing !== ($publishedHearing[$number] ?? null)) {
                     cm_fido_js8_publish(CM_FIDO_JS8_Received::hearingPath((int) $number), $hearing);

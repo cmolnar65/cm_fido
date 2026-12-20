@@ -4,6 +4,10 @@ declare(strict_types=1);
 if (PHP_SAPI !== 'cli') { exit(1); }
 define('ABSPATH', __DIR__);
 function __($s, $domain = '') { return $s; }
+function esc_html($s) { return htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8'); }
+function esc_attr($s) { return esc_html($s); }
+function esc_html__($s,$domain='') { return esc_html($s); }
+function esc_attr__($s,$domain="") { return esc_attr($s); }
 function wp_json_encode($v) { return json_encode($v); }
 function user_can($id, $cap): bool { return $id === 9 && $cap === 'manage_options' && empty($GLOBALS['revoked']); }
 function clean_user_cache($id): void {}
@@ -162,6 +166,51 @@ $respond($now+1,$ready); $tick($now+1);
 check($find($wire(),'RIG.SET_FREQ')['params']['DIAL'] === 7078000,'band uses preset dial');
 $tick($now+2); $respond($now+3,['RIG.FREQ'=>['params'=>['DIAL'=>14078000,'OFFSET'=>1500]]]); $tick($now+3);
 check($worker->status()['radio_hold'] && str_contains($worker->status()['radio_control']['message'],'differs'), 'mismatched readback holds TX');
+(new ReflectionProperty($worker,'nextHeartbeat'))->setValue($worker,$now+10000);
+// Discovery uses the structured RF sender and destination; subscriptions are additive.
+$now += 10;
+$tick($now,$job('GROUPS ADD @MYGROUP',$now)); $wire();
+$respond($now+1,array_replace($ready,['STATION.CONFIG'=>['params'=>['MY_GROUPS'=>['@TEST','@GROUP/1']]]]));
+$tick($now+1);
+check($find($wire(),'STATION.SET_GROUPS')['params']['GROUPS'] === ['@TEST','@GROUP/1','@MYGROUP'], 'add group preserves previous list');
+$respond($now+2,['STATION.SET_GROUPS'=>['params'=>['GROUPS'=>['@MYGROUP','@TEST','@GROUP/1']]]]); $tick($now+2);
+check(str_contains($worker->status()['radio_control']['message'],'confirmed') && in_array('@MYGROUP',$worker->status()['groups'],true),'group response confirms set regardless of ordering');
+$now += 10;
+$tick($now,$job('GROUPS ADD @OTHER',$now)); $wire();
+$respond($now+1,$ready); $tick($now+1);
+check($find($wire(),'STATION.SET_GROUPS')===[] && str_contains($worker->status()['radio_control']['message'],'no changes made'),'missing group list fails closed');
+check($parse('GROUPS ADD @HB')===null && $parse('GROUPS ADD @APRSIS')===null && $parse('GROUPS ADD @GROUP/1')!==null, 'reserved and predefined groups');
+$receive = new ReflectionMethod($worker,'receive');
+$now += 10;
+$wire();
+$emit = static function(string $to, string $from, int $dial, int $time, string $type='RX.DIRECTED') use ($worker,$receive): void {
+    $receive->invoke($worker,json_encode(['type'=>$type,'value'=>'TEST','params'=>['FROM'=>$from,'TO'=>$to,'DIAL'=>$dial]]),$time);
+};
+$emit('@MYGROUP','XX9XXX',7078000,$now);
+$emit('@MYGROUP','XX9XXX',7078000,$now+1);
+$emit('@MYGROUP','N0ABC',14078000,$now+2);
+$emit('@HB','XX9XXX',7078000,$now+3);
+$emit('@ALLCALL','XX9XXX',7078000,$now+4);
+$emit('@MYGROUP','KO4YAW',7078000,$now+5);
+$emit('@OTHER','XX9XXX',7078000,$now+6,'RX.ACTIVITY');
+$groups = $worker->groups($now-3600,$now+7);
+check(count($groups['rows'])===2,'deduplicate sender/band; ignore routine, self and ambiguous activity');
+check(count(array_filter($worker->monitor()['events'],static fn($e)=>str_contains($e['js8']??'','New group discovered: @MYGROUP')))===1,'notify once per retained group');
+check($wire()===[],'passive observation emits no API command');
+file_put_contents(CM_FIDO_JS8_Groups::path(7),json_encode($groups));
+$rows=CM_FIDO_JS8_Groups::read(7,$card,$now+7);
+check(count($rows)===2 && CM_FIDO_JS8_Groups::read(7,array_replace($card,['host'=>'changed']),$now+7)===[],'snapshot persists and rejects mismatched endpoint');
+check(count(CM_FIDO_JS8_Groups::summaries($now+7,'40m'))===1 && count(CM_FIDO_JS8_Groups::summaries($now+7,'20m'))===1,'band summaries independent');
+check(CM_FIDO_JS8_Groups::subscriptionStatus($card,$card+['connection_state'=>'connected','groups'=>['@TEST'],'groups_time'=>$now-91],$now)===null,'stale subscription is unknown');
+check(CM_FIDO_JS8_Groups::subscriptionStatus($card,$card+['connection_state'=>'connected','groups'=>['@TEST'],'groups_time'=>$now],$now)===['@TEST'],'fresh subscription list');
+ob_start();
+(new ReflectionMethod(CM_FIDO_JS8_Received::class,'renderGroups'))->invoke(null,$now+7);
+$html=ob_get_clean();
+check(str_contains($html,'Heard Groups') && str_contains($html,'data-band="40m"') && str_contains($html,'data-band="20m"') && str_contains($html,'XX9XXX'),'map renders group observations independently of map pins');
+
+check(str_contains(implode("\n",CM_FIDO_JS8_Groups::consoleLines('HEARDGROUP @MYGROUP 40M',$now+7)),'XX9XXX'),'detail exposes sender');
+check($worker->groups($now+3,$now+8)['rows']===[],'expired observations removed');
+unlink(CM_FIDO_JS8_Groups::path(7));
 fclose($socket);
 foreach (glob($dir.'/*') as $file) { unlink($file); }
 rmdir($dir);

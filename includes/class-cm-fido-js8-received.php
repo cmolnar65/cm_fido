@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 defined('ABSPATH') || exit;
+require_once __DIR__ . '/class-cm-fido-js8-groups.php';
 
 final class CM_FIDO_JS8_Received
 {
@@ -428,6 +429,7 @@ final class CM_FIDO_JS8_Received
         $pskPins = CM_FIDO_JS8_PSK_Reporter::mapMarkers(CM_FIDO_JS8_PSK_Reporter::cache(), $now, $localGrid);
         echo '<div class="cm-fido-js8-psk-data" hidden data-pins="' . esc_attr((string) wp_json_encode($pskPins)) . '"></div>';
         CM_FIDO_JS8_Reachability::renderReports($routeTarget, $now);
+        self::renderGroups($now);
         if ($user > 0 && $queryPorts === []) {
             if ($operator === '') {
                 $reason = __('Station queries require a verified account with an approved callsign.', 'anything-goes-bbs');
@@ -539,6 +541,41 @@ final class CM_FIDO_JS8_Received
             echo '</div></div></details>';
         }
         echo '</section></div></div></main>';
+    }
+
+    private static function renderGroups(int $now): void
+    {
+        $rows = CM_FIDO_JS8_Groups::summaries($now);
+        echo '<section class="cm-fido-js8-groups"><h2>' . esc_html__('Heard Groups', 'anything-goes-bbs') . '</h2>';
+        echo '<p>' . esc_html__('Passive observations by band and port, even without a grid. Stations listed sent traffic to the group; this does not establish membership. Subscription is local to the receiving port.', 'anything-goes-bbs') . '</p>';
+        if (!$rows) {
+            echo '<p>' . esc_html__('No groups heard in the retained history.', 'anything-goes-bbs') . '</p></section>';
+            return;
+        }
+        echo '<div class="cm-fido-js8-group-table-scroll" tabindex="0" role="region" aria-label="' . esc_attr__('Heard groups table','anything-goes-bbs') . '"><table class="cm-fido-js8-groups-table"><thead><tr>';
+        foreach ([__('Group','anything-goes-bbs'),__('Band / frequency','anything-goes-bbs'),__('Port','anything-goes-bbs'),
+            __('Stations heard','anything-goes-bbs'),__('First heard','anything-goes-bbs'),__('Last heard','anything-goes-bbs'),
+            __('Subscribed','anything-goes-bbs')] as $heading) {
+            echo '<th scope="col">' . esc_html($heading) . '</th>';
+        }
+        echo '</tr></thead><tbody>';
+        foreach ($rows as $row) {
+            $hz = $row['dial'] ?? $row['frequency'] ?? null;
+            $sub = $row['subscribed'] === null ? __('Unknown','anything-goes-bbs') : ($row['subscribed'] ? __('Yes','anything-goes-bbs') : __('No','anything-goes-bbs'));
+            $senders = $row['senders'];
+            arsort($senders);
+            echo '<tr class="cm-fido-js8-group-row" data-band="' . esc_attr($row['band']) . '"><th scope="row">' . esc_html($row['group'])
+                . '</th><td>' . esc_html($row['band'] . ($hz === null ? '' : ' / ' . sprintf('%.6f MHz',$hz/1000000)))
+                . '</td><td>' . esc_html((string) $row['port']) . '</td><td><details class="cm-fido-js8-group-senders" data-key="'
+                . esc_attr($row['port'] . ':' . $row['group'] . ':' . $row['band']) . '"><summary>' . esc_html((string) count($senders)) . '</summary><ul>';
+            foreach ($senders as $call=>$time) {
+                echo '<li>' . esc_html($call) . ' <time class="cm-fido-js8-time">' . esc_html(gmdate('Y-m-d H:i:s',$time) . ' UTC') . '</time></li>';
+            }
+            echo '</ul></details></td><td><time class="cm-fido-js8-time">' . esc_html(gmdate('Y-m-d H:i:s',$row['first']) . ' UTC')
+                . '</time></td><td><time class="cm-fido-js8-time">' . esc_html(gmdate('Y-m-d H:i:s',$row['time']) . ' UTC')
+                . '</time></td><td>' . esc_html($sub) . '</td></tr>';
+        }
+        echo '</tbody></table></div><p class="cm-fido-js8-groups-filter-empty" hidden>' . esc_html__('No heard groups match the selected bands.', 'anything-goes-bbs') . '</p></section>';
     }
 
     private static function renderHeartbeatForm(): void

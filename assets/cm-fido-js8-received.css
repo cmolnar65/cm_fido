@@ -182,3 +182,12 @@
 .cm-fido-js8-band-dot { width: .85em; height: .85em; display: inline-block; border-radius: 50%; border: 1px solid currentColor; }
 .cm-fido-js8-station[hidden], .cm-fido-js8-who-heard li[hidden], .cm-fido-js8-activity li[hidden], .cm-fido-js8-band-warning[hidden] { display: none !important; }
 .cm-fido-js8-band-warning { border-left: 3px solid #a16207; padding-left: .6rem; }
+
+.cm-fido-js8-group-table-scroll { overflow-x: auto; max-width: 100%; }
+.cm-fido-js8-groups-table { width: 100%; border-collapse: collapse; }
+.cm-fido-js8-groups-table th,
+.cm-fido-js8-groups-table td { vertical-align: top; padding: .45rem .6rem; text-align: start; border-block-end: 1px solid currentColor; }
+.cm-fido-js8-group-senders summary { cursor: pointer; }
+.cm-fido-js8-group-senders ul { max-block-size: 12rem; overflow: auto; margin: .4rem 0; padding-inline-start: 1.2rem; }
+.cm-fido-js8-group-row[hidden], .cm-fido-js8-groups-filter-empty[hidden] { display: none !important; }
+
