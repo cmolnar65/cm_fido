@@ -1,7 +1,10 @@
 <?php
 
-if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
-    exit;
+// Outside WordPress, only the standalone CLI worker/test may load this library.
+if (!defined('ABSPATH')) {
+    if (PHP_SAPI !== 'cli') {
+        exit;
+    }
 }
 
 /** FTS-0001 Type 2 packed message fields, shared by writers and importers. */

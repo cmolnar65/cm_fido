@@ -1,7 +1,10 @@
 <?php
 
-if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
-    exit;
+// Outside WordPress, only the standalone CLI worker/test may load this library.
+if (!defined('ABSPATH')) {
+    if (PHP_SAPI !== 'cli') {
+        exit;
+    }
 }
 
 /** Recognize AX.25 control traffic that cannot contain FBB message bytes. */

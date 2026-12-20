@@ -8,11 +8,40 @@ final class CM_FIDO_External_Service_Defaults
 {
     public const OPTION = 'cm_fido_external_service_defaults_v1';
 
+    // Request-local fallback only for a policy successfully published/read during
+    // initialization. Scope it to the current blog (including switch_to_blog()).
+    private static array $confirmed = [];
+
+    private static function valid($value): bool
+    {
+        return in_array($value, ['new', 'legacy'], true);
+    }
+
+    private static function refreshPolicy()
+    {
+        // This option is non-autoloaded. Clear its individual cache entry and
+        // WordPress's negative-option cache, not the site's entire object cache.
+        wp_cache_delete(self::OPTION, 'options');
+        wp_cache_delete('notoptions', 'options');
+        return get_option(self::OPTION, false);
+    }
+
     public static function initialize(): bool
     {
+        $blog = get_current_blog_id();
         $existing = get_option(self::OPTION, false);
+        if ($existing === false && isset(self::$confirmed[$blog])) {
+            return true;
+        }
+        if ($existing === false) {
+            $existing = self::refreshPolicy();
+        }
         if ($existing !== false) {
-            return in_array($existing, ['new', 'legacy'], true);
+            if (!self::valid($existing)) {
+                return false;
+            }
+            self::$confirmed[$blog] = $existing;
+            return true;
         }
 
         // Run before activation/init creates schema markers or schedules jobs.
@@ -41,14 +70,44 @@ final class CM_FIDO_External_Service_Defaults
                 || wp_next_scheduled('cm_fido_refresh_backbone_na'));
         }
 
-        // Publish once. Do not replace a decision made by a concurrent bootstrap.
-        add_option(self::OPTION, $legacy ? 'legacy' : 'new', '', false);
-        return in_array(get_option(self::OPTION, false), ['new', 'legacy'], true);
+        // Recheck after inspecting legacy evidence: another request may have
+        // published its marker and begun schema initialization in the meantime.
+        $existing = self::refreshPolicy();
+        if ($existing !== false) {
+            if (!self::valid($existing)) {
+                return false;
+            }
+            self::$confirmed[$blog] = $existing;
+            return true;
+        }
+        $policy = $legacy ? 'legacy' : 'new';
+        $saved = add_option(self::OPTION, $policy, '', false);
+        $existing = get_option(self::OPTION, false);
+        if ($existing === false) {
+            $existing = self::refreshPolicy();
+        }
+        if (self::valid($existing)) {
+            self::$confirmed[$blog] = $existing;
+            return true;
+        }
+        // WordPress returns true only after a successful option write. A stale
+        // negative cache/read-back must not abort initialization or change the
+        // selected policy in this request. A failed write without a valid marker
+        // (or a malformed marker) still fails closed and retries on the next load.
+        if ($saved && $existing === false) {
+            self::$confirmed[$blog] = $policy;
+            return true;
+        }
+        return false;
     }
 
     /** Missing or unknown policy fails closed; explicit service settings take precedence. */
     public static function enabledByDefault(): int
     {
-        return get_option(self::OPTION, '') === 'legacy' ? 1 : 0;
+        $policy = get_option(self::OPTION, false);
+        if ($policy === false && self::$confirmed !== []) {
+            $policy = self::$confirmed[get_current_blog_id()] ?? false;
+        }
+        return $policy === 'legacy' ? 1 : 0;
     }
 }

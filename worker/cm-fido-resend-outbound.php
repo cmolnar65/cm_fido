@@ -229,18 +229,17 @@ if (($options['save_packet'] === null) === ($options['packet_file'] === null)) {
     cm_fido_retry_fail('specify exactly one of --save-packet or --packet-file.');
 }
 
-// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 require_once __DIR__ . '/wordpress-bootstrap-guard.php';
-$root = cm_fido_worker_wp_root((string) (getenv('WP_ROOT') ?: ''));
-$wp_load = $options['wp_load'] !== null ? (string) $options['wp_load'] : ($root === null ? '' : $root . '/wp-load.php');
-if ($wp_load === '' || !is_file($wp_load) || !is_readable($wp_load)) {
-    cm_fido_retry_fail('WordPress bootstrap not found at ' . $wp_load . '; pass --wp-load=/path/to/wp-load.php.');
+$cm_fido_root = cm_fido_worker_wp_root((string) (getenv('WP_ROOT') ?: ''));
+$cm_fido_wp_load = $options['wp_load'] !== null ? (string) $options['wp_load'] : ($cm_fido_root === null ? '' : $cm_fido_root . '/wp-load.php');
+if ($cm_fido_wp_load === '' || !is_file($cm_fido_wp_load) || !is_readable($cm_fido_wp_load)) {
+    cm_fido_retry_fail('WordPress bootstrap not found at ' . $cm_fido_wp_load . '; pass --wp-load=/path/to/wp-load.php.');
 }
-$finishBootstrap = cm_fido_guard_wordpress_bootstrap();
+$cm_fido_finish_bootstrap = cm_fido_guard_wordpress_bootstrap();
 try {
-    require_once $wp_load;
+    require_once $cm_fido_wp_load;
 } finally {
-    $finishBootstrap();
+    $cm_fido_finish_bootstrap();
 }
 
 if (!class_exists('CM_FIDO_BinkP_Client') || !class_exists('CM_FIDO_Nodelist') || !class_exists('CM_FIDO_Settings')) {

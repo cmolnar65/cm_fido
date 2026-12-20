@@ -118,8 +118,13 @@ final class CM_FIDO_Radio_Archive
         if ($resolved === '' || $resolved === DIRECTORY_SEPARATOR) { return null; }
         $roots = [ABSPATH];
         if (defined('WP_CONTENT_DIR')) { $roots[] = WP_CONTENT_DIR; }
-        if (is_string($_SERVER['DOCUMENT_ROOT'] ?? null) && $_SERVER['DOCUMENT_ROOT'] !== '') {
-            $roots[] = $_SERVER['DOCUMENT_ROOT'];
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Preserve the filesystem path exactly; validate it and resolve with realpath below.
+        $documentRoot = is_string($_SERVER['DOCUMENT_ROOT'] ?? null) ? wp_unslash($_SERVER['DOCUMENT_ROOT']) : '';
+        if ($documentRoot !== '') {
+            if (strpos($documentRoot, "\0") !== false || !str_starts_with($documentRoot, DIRECTORY_SEPARATOR)) {
+                return null;
+            }
+            $roots[] = $documentRoot;
         }
         foreach ($roots as $root) {
             $public = realpath($root);

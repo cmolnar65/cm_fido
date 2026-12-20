@@ -1,8 +1,11 @@
 <?php
 declare(strict_types=1);
 
-if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
-    exit;
+// Outside WordPress, only the standalone CLI worker/test may load this library.
+if (!defined('ABSPATH')) {
+    if (PHP_SAPI !== 'cli') {
+        exit;
+    }
 }
 
 final class CM_FIDO_Tic_Tac_Toe_Matches

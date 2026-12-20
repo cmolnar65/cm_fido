@@ -148,6 +148,7 @@ final class CM_FIDO_Packet_Chat
         $actors = [];
         foreach (['profiles' => ['actor'], 'sessions' => ['actor'], 'messages' => ['sender', 'recipient']] as $suffix => $columns) {
             $table = self::table($suffix);
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check actual chat table existence before the one-time identity migration; cached schema could miss data.
             $exists = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)));
             if ($wpdb->last_error !== '') {
                 return false;
@@ -156,6 +157,7 @@ final class CM_FIDO_Packet_Chat
                 continue;
             }
             foreach ($columns as $column) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read all live opaque chat actors from the plugin table; a stale cache could orphan identities.
                 $values = $wpdb->get_col($wpdb->prepare('SELECT DISTINCT %i FROM %i', $column, $table));
                 if ($wpdb->last_error !== '') {
                     return false;
@@ -174,6 +176,7 @@ final class CM_FIDO_Packet_Chat
             // Enumerate known local identities, not remote chat actors. Use bounded
             // batches and the global WP users table so multisite profiles survive.
             foreach (['wp:' => [$wpdb->users, 'ID'], 'bpq:' => [CM_FIDO_BPQ_Import::users_table(), 'id']] as $prefix => [$table, $column]) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check the global WP/BPQ identity table on this site before the one-time scan.
                 $exists = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)));
                 if ($wpdb->last_error !== '') {
                     return false;
@@ -183,6 +186,7 @@ final class CM_FIDO_Packet_Chat
                 }
                 $last = 0;
                 do {
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bounded live scan across the WP/BPQ identity tables, including users outside the current multisite blog.
                     $ids = $wpdb->get_col($wpdb->prepare('SELECT %i FROM %i WHERE %i > %d ORDER BY %i LIMIT 1000', $column, $table, $column, $last, $column));
                     if ($wpdb->last_error !== '') {
                         return false;
@@ -357,7 +361,9 @@ final class CM_FIDO_Packet_Chat
 
     public static function ajax(): void
     {
-        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !is_user_logged_in() || !self::enabled()) {
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The unslashed method is accepted only by exact comparison with POST; do not normalize malformed methods.
+        $method = is_string($_SERVER['REQUEST_METHOD'] ?? null) ? wp_unslash($_SERVER['REQUEST_METHOD']) : '';
+        if ($method !== 'POST' || !is_user_logged_in() || !self::enabled()) {
             wp_send_json_error(__('Chat is unavailable.', 'anything-goes-bbs'), 403);
         }
         check_ajax_referer('cm_fido_packet_chat');

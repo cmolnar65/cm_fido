@@ -10,6 +10,7 @@ function add_option(string $name, $value, $unused = '', $autoload = false): bool
     $GLOBALS['options'][$name] = $value;
     return true;
 }
+function wp_unslash($value): string { return stripslashes($value); }
 function wp_salt($scheme): string { return $GLOBALS['salt']; }
 function __($text, $domain = '') { return $text; }
 class CM_FIDO_BPQ_Import { public static function users_table(): string { return 'wp_cm_fido_bpq_users'; } }
@@ -83,3 +84,18 @@ $validate->setAccessible(true);
 check($validate->invoke(null, ABSPATH . '/not-created-yet', true) === null, 'Archive cannot create a path inside WordPress');
 check($validate->invoke(null, sys_get_temp_dir() . '/private-new-archive', true) !== null, 'Private archive directory can be created');
 check($validate->invoke(null, sys_get_temp_dir() . '/../private-new-archive', true) === null, 'Archive rejects path traversal');
+
+// WordPress slashes server variables. A document root containing a literal
+// apostrophe must not be mistaken for a different, non-public directory.
+$documentRoot = sys_get_temp_dir() . "/cm-fido-web-'root-" . bin2hex(random_bytes(8));
+mkdir($documentRoot, 0700);
+$previousRoot = $_SERVER['DOCUMENT_ROOT'] ?? null;
+try {
+    $_SERVER['DOCUMENT_ROOT'] = addslashes($documentRoot);
+    check($validate->invoke(null, $documentRoot . '/archive', true) === null, 'Slashed document root is correctly resolved and rejected');
+    $_SERVER['DOCUMENT_ROOT'] = "invalid\0root";
+    check($validate->invoke(null, sys_get_temp_dir() . '/private-new-archive', true) === null, 'Invalid document root fails closed');
+} finally {
+    if ($previousRoot === null) { unset($_SERVER['DOCUMENT_ROOT']); } else { $_SERVER['DOCUMENT_ROOT'] = $previousRoot; }
+    rmdir($documentRoot);
+}

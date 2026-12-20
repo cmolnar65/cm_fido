@@ -1766,6 +1766,7 @@ final class CM_FIDO_Packet_Bulletins
         check_admin_referer('cm_fido_packet_bulletin_send');
         $user_id = get_current_user_id();
         $area_tag = is_string($_POST['area_tag'] ?? null) ? sanitize_text_field(wp_unslash($_POST['area_tag'])) : '';
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validate literal bulletin text immediately below; HTML stripping would alter legitimate wire message text.
         $body = is_string($_POST['body'] ?? null) ? wp_unslash($_POST['body']) : '';
         if (!CM_FIDO_Plain_Text::valid($body)) {
             self::set_bulletin_compose_notice($user_id, 'error', __('Message contains invalid text or control characters.', 'anything-goes-bbs'));

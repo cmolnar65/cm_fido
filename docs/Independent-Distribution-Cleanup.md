@@ -37,3 +37,34 @@ Run `php test_script/independent_cleanup_regression.php` to test migration,
 salt rotation, text validation and CLI/archival path boundaries without network.
 
 The [draft release notes and acceptance checklist](Release-Notes-0.5.3.md) document the remaining sysop testing and Plugin Check steps.
+
+## Development checks for future changes
+
+- Use the WordPress Options API for settings and policy markers. On a first
+  external-service policy publication, honor a successful option write even if
+  a stale negative object-cache entry hides its immediate read-back. Refresh the
+  option/negative-options cache, retain the confirmed policy for that site in
+  the current request, and fail closed on an actual unsuccessful write without
+  a valid existing marker. Do not flush the entire site cache or alter an
+  existing installation's saved reporting/schedule settings.
+- Prefer WordPress APIs wherever they implement the required operation.
+  Custom BBS tables, live worker queues, one-time chat identity migration and
+  schema verification may require direct prepared queries. Use identifier and
+  value placeholders, check query outcomes, and document each necessary
+  uncached direct query beside the statement with the specific
+  `WordPress.DB.DirectDatabaseQuery.DirectQuery` and
+  `WordPress.DB.DirectDatabaseQuery.NoCaching` exceptions. Do not globally
+  disable these checks or cache state where it can become stale across workers.
+- Runtime PHP libraries that support standalone CLI use must retain an
+  explicit WordPress access guard with a CLI exception (nested condition).
+  Keep the guard recognizable to the direct-file-access checker; never add a
+  blanket `ABSPATH` requirement that breaks native workers or doors.
+- For modified PHP, check the applicable prepared SQL, direct database query,
+  validated input, global prefix and direct-access findings before a release
+  checkpoint. Preserve literal wire/message text with explicit validation,
+  not HTML-stripping sanitization. The release-package Plugin Check remains a
+  sysop acceptance step.
+
+The focused `external_service_defaults_regression.php` fixture covers a
+successful write with stale read-back, actual write failure and retry,
+competing publication, unexpected marker values and separate sites.

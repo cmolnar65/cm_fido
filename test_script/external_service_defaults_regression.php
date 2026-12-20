@@ -9,14 +9,46 @@ define('MINUTE_IN_SECONDS', 60);
 $fixtureOptions = [];
 $fixtureCron = [];
 $fixtureRemote = 0;
+$fixtureBlog = 1;
+$fixtureAdds = 0;
+$fixtureMode = 'normal';
+$fixtureMiss = false;
+$fixtureDeleted = [];
 
-function get_option($key, $default = false) { return $GLOBALS['fixtureOptions'][$key] ?? $default; }
+function get_current_blog_id(): int { return $GLOBALS['fixtureBlog']; }
+function get_option($key, $default = false)
+{
+    if ($key === CM_FIDO_External_Service_Defaults::OPTION && $GLOBALS['fixtureMiss']) {
+        return $default;
+    }
+    return $GLOBALS['fixtureOptions'][$key] ?? $default;
+}
+function wp_cache_delete($key, $group): bool
+{
+    $GLOBALS['fixtureDeleted'][] = [$key, $group];
+    if ($key === 'notoptions' && $GLOBALS['fixtureMode'] !== 'sticky_missing') {
+        $GLOBALS['fixtureMiss'] = false;
+    }
+    return true;
+}
 function add_option($key, $value, $unused = '', $autoload = false): bool
 {
+    $GLOBALS['fixtureAdds']++;
+    if ($GLOBALS['fixtureMode'] === 'write_failed') {
+        return false;
+    }
+    if ($GLOBALS['fixtureMode'] === 'concurrent') {
+        $GLOBALS['fixtureOptions'][$key] = 'new';
+        $GLOBALS['fixtureMiss'] = true;
+        return false;
+    }
     if (array_key_exists($key, $GLOBALS['fixtureOptions'])) {
         return false;
     }
     $GLOBALS['fixtureOptions'][$key] = $value;
+    if ($GLOBALS['fixtureMode'] === 'sticky_missing') {
+        $GLOBALS['fixtureMiss'] = true;
+    }
     return true;
 }
 function wp_next_scheduled($hook) { return $GLOBALS['fixtureCron'][$hook]['time'] ?? false; }
@@ -86,6 +118,7 @@ try {
 }
 verify($fixtureRemote === 1, 'Only the deliberate manual fixture request reached the HTTP stub');
 
+$fixtureBlog++; // Simulate a separate site/request.
 $fixtureOptions = [
     'cm_fido_echomail_db_version' => '4',
     'cm_fido_packet_mail_config' => ['report_bpq_chat_map' => 0, 'report_packet_nodes_map' => 1, 'nodecall' => 'N0CALL-7'],
@@ -109,3 +142,69 @@ $packet = CM_FIDO_Packet_Mail_Settings::defaults();
 verify($packet['report_bpq_chat_map'] === 1 && $packet['report_packet_nodes_map'] === 1
     && CM_FIDO_Nodelist::config()['enabled'] === 1 && CM_FIDO_Nodelist::config()['frequency'] === 'daily',
     'Missing settings on legacy installation retain previous defaults');
+
+// Reproduce the production symptom: durable write succeeds but a stale negative
+// cache hides the policy throughout the request. Existing-site defaults must
+// not be temporarily disabled and successful activation must not be reported failed.
+$fixtureBlog++;
+$fixtureMode = 'sticky_missing';
+$fixtureMiss = false;
+$fixtureOptions = ['cm_fido_settings' => []];
+$fixtureCron = [];
+$adds = $fixtureAdds;
+verify(CM_FIDO_External_Service_Defaults::initialize()
+    && $fixtureOptions[$policy] === 'legacy'
+    && CM_FIDO_External_Service_Defaults::enabledByDefault() === 1,
+    'Successful durable legacy write survives stale read-back in the same request');
+verify(CM_FIDO_External_Service_Defaults::initialize() && $fixtureAdds === $adds + 1,
+    'Sticky negative cache does not replay successful initialization');
+$fixtureBlog++;
+$fixtureOptions = [];
+verify(CM_FIDO_External_Service_Defaults::enabledByDefault() === 0,
+    'Confirmed legacy policy does not leak to another site');
+$fixtureMiss = false;
+verify(CM_FIDO_External_Service_Defaults::initialize()
+    && $fixtureOptions[$policy] === 'new'
+    && CM_FIDO_External_Service_Defaults::enabledByDefault() === 0,
+    'Fresh successful write stays opt-in even with sticky negative cache');
+
+$fixtureBlog++;
+$fixtureMode = 'normal';
+$fixtureMiss = true;
+$fixtureOptions = [$policy => 'new', 'cm_fido_settings' => []];
+$adds = $fixtureAdds;
+verify(CM_FIDO_External_Service_Defaults::initialize()
+    && $fixtureAdds === $adds && CM_FIDO_External_Service_Defaults::enabledByDefault() === 0,
+    'Stale initial miss is refreshed; existing new marker does not become legacy');
+
+$fixtureBlog++;
+$fixtureMode = 'concurrent';
+$fixtureMiss = false;
+$fixtureOptions = ['cm_fido_settings' => []];
+verify(CM_FIDO_External_Service_Defaults::initialize()
+    && $fixtureOptions[$policy] === 'new'
+    && CM_FIDO_External_Service_Defaults::enabledByDefault() === 0,
+    'Failed add with concurrent valid persisted marker adopts that marker');
+
+$fixtureBlog++;
+$fixtureMode = 'write_failed';
+$fixtureMiss = false;
+$fixtureOptions = ['cm_fido_settings' => []];
+verify(!CM_FIDO_External_Service_Defaults::initialize()
+    && !isset($fixtureOptions[$policy])
+    && CM_FIDO_External_Service_Defaults::enabledByDefault() === 0,
+    'Real write failure remains fail-closed instead of assuming legacy');
+$fixtureMode = 'normal';
+verify(CM_FIDO_External_Service_Defaults::initialize() && $fixtureOptions[$policy] === 'legacy',
+    'Failed write can retry after database recovers');
+
+$fixtureBlog++;
+$fixtureOptions = [$policy => 'malformed', 'cm_fido_settings' => []];
+$adds = $fixtureAdds;
+verify(!CM_FIDO_External_Service_Defaults::initialize() && $fixtureAdds === $adds
+    && $fixtureOptions[$policy] === 'malformed'
+    && CM_FIDO_External_Service_Defaults::enabledByDefault() === 0,
+    'Malformed policy fails closed without overwriting it');
+verify(count(array_filter($fixtureDeleted, static fn($entry) =>
+    $entry[1] !== 'options' || !in_array($entry[0], [$policy, 'notoptions'], true))) === 0,
+    'Cache refresh touches only the policy and WordPress negative options key');

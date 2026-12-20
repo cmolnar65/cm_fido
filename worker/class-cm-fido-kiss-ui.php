@@ -1,8 +1,11 @@
 <?php
 declare(strict_types=1);
 
-if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
-    exit;
+// Outside WordPress, only the standalone CLI worker/test may load this library.
+if (!defined('ABSPATH')) {
+    if (PHP_SAPI !== 'cli') {
+        exit;
+    }
 }
 
 /** Raw AX.25 UI transmission and explicit-path digipeating for KISS ports. */
