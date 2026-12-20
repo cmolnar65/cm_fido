@@ -187,3 +187,4 @@ is validated as plain text without stripping literal protocol characters.
 Radio/terminal wire payload handling, independent CLI workers, private file areas
 and existing-installation reporting defaults are retained. Fresh installations require opt-in for both public station map reports and both automatic FidoNet catalog downloads. The administrator can independently enable weekly BACKBONE.NA refresh; manual catalog refresh remains available. See [installation and upgrade precautions](INSTALL.md#upgrading-chat-identities-053).
 
+- JS8Call directed receive protection is enabled by default: six configurable slots (1–12); early directed frames and outbound queries protect the receive window, defer unrelated BBS TX, and allow a ready response to the sole completed peer. RIG STATUS and console/monitor show the guard. See the JS8 reference and sysop guide.

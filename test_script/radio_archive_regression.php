@@ -59,6 +59,11 @@ try {
     $form=['driver'=>'js8','host'=>'localhost','id'=>'RF','portnum'=>'7','js8_tcpport'=>'2442','enabled'=>'1'];
     $saved=$sanitize->invoke(null,$form);
     check(is_array($saved) && !$saved['radio_log_enabled'] && $saved['radio_log_days']===365,'existing/new port archive off default');
+    check($saved['js8_rx_protection'] && $saved['js8_rx_protection_slots']===6,'receive protection defaults enabled, six slots');
+    $rx=$sanitize->invoke(null,$form+['js8_rx_protection'=>'0','js8_rx_protection_slots'=>'12']);
+    check(!$rx['js8_rx_protection'] && $rx['js8_rx_protection_slots']===12,'explicit disabled protection and custom slots saved');
+    check($sanitize->invoke(null,$form+['js8_rx_protection_slots'=>'13']) instanceof WP_Error,'out of range receive slots rejected');
+    check($sanitize->invoke(null,$form+['js8_rx_protection_slots'=>'0']) instanceof WP_Error,'zero receive slots rejected');
     $saved=$sanitize->invoke(null,$form+['radio_log_enabled'=>'1','radio_log_rx'=>'1','radio_log_content'=>'1','radio_log_days'=>'0']);
     check($saved['radio_log_enabled'] && $saved['radio_log_rx'] && $saved['radio_log_content'] && !$saved['radio_log_tx'] && $saved['radio_log_days']===0,'actual port settings saved independently');
     check($sanitize->invoke(null,$form+['radio_log_days'=>'3651']) instanceof WP_Error,'invalid retention rejected');
@@ -150,6 +155,8 @@ try {
     check(count(array_filter($w,static fn($r)=>$r['kind']==='rig.frequency' && $r['dial']===14078000))===1,'correlated band change logged');
     check(count(array_filter($w,static fn($r)=>$r['kind']==='RX.DIRECTED' && $r['frequency']===7078700))===1,'actual RX frequency metadata');
     // Simulate a preflight-approved heartbeat with a memory-only API stream.
+    // Archive-specific test: disable the independent RX guard after observing directed traffic.
+    (new ReflectionProperty($worker, 'rxProtection'))->getValue($worker)->configure(['js8_rx_protection'=>false]);
     $socket=fopen('php://temp','w+');setField($worker,'socket',$socket);setField($worker,'listenOnly',false);
     setField($worker,'job',['kind'=>'manual']);
     setField($worker,'checks',['STATION.CONFIG'=>['params'=>['TX_ENABLED'=>true,'CAN_HB'=>true,'HB_TIMER_ACTIVE'=>false,'HBACK'=>false]],

@@ -122,3 +122,5 @@ bash scripts/build-plugin.sh -release 0.5.3
   and user guides.
 
 No release status or test outcome is asserted by this checklist.
+
+- JS8Call directed receive protection is enabled by default: six configurable slots (1–12); early directed frames and outbound queries protect the receive window, defer unrelated BBS TX, and allow a ready response to the sole completed peer. RIG STATUS and console/monitor show the guard. See the JS8 reference and sysop guide.

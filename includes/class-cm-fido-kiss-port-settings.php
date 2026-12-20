@@ -149,6 +149,12 @@ final class CM_FIDO_KISS_Port_Settings
             }
             $port['js8_history_hours'] = $hours;
             $port['js8_heartbeat_interval'] = $interval;
+            $slots = self::integer($input['js8_rx_protection_slots'] ?? '6', 1, 12);
+            if ($slots === null) {
+                return new WP_Error('bad_js8_rx_slots', __('Enter 1 to 12 directed receive protection slots.', 'anything-goes-bbs'));
+            }
+            $port['js8_rx_protection'] = self::text($input, 'js8_rx_protection') !== '0';
+            $port['js8_rx_protection_slots'] = $slots;
             $tune = self::integer($input['js8_tune_seconds'] ?? '20', 5, 30);
             $presets = array_key_exists('js8_band_presets', $input)
                 ? (is_string($input['js8_band_presets']) ? CM_FIDO_JS8_Radio_Control::parsePresets($input['js8_band_presets']) : null) : CM_FIDO_JS8_Radio_Control::PRESETS;
@@ -505,6 +511,11 @@ final class CM_FIDO_KISS_Port_Settings
                         <span class="description"><?php esc_html_e('Default 24 hours. Up to 2,048 messages are kept per port.', 'anything-goes-bbs'); ?></span></p>
                     <p><label><input type="checkbox" name="kiss_port[js8_console_local_time]" value="1" <?php checked(!empty($port['js8_console_local_time'])); ?>> <?php esc_html_e('Show local time in JS8 Console', 'anything-goes-bbs'); ?></label>
                         <span class="description"><?php esc_html_e('Use the WordPress site timezone instead of UTC.', 'anything-goes-bbs'); ?></span></p>
+                    <input type="hidden" name="kiss_port[js8_rx_protection]" value="0">
+                    <p><label><input type="checkbox" name="kiss_port[js8_rx_protection]" value="1" <?php checked($port['js8_rx_protection'] ?? true); ?>> <?php esc_html_e('Enable directed receive protection', 'anything-goes-bbs'); ?></label></p>
+                    <p><label><?php esc_html_e('Directed receive protection (slots)', 'anything-goes-bbs'); ?>
+                        <input type="number" min="1" max="12" name="kiss_port[js8_rx_protection_slots]" value="<?php echo esc_attr((string) ($port['js8_rx_protection_slots'] ?? 6)); ?>"></label>
+                        <span class="description"><?php esc_html_e('Default 6 (90 seconds at Normal speed). Defers unrelated BBS transmissions after queries and directed receive activity; allows required replies after a complete request.', 'anything-goes-bbs'); ?></span></p>
                     <p><label><?php esc_html_e('TUNE timeout (seconds)', 'anything-goes-bbs'); ?>
                         <input type="number" min="5" max="30" name="kiss_port[js8_tune_seconds]" value="<?php echo esc_attr((string) ($port['js8_tune_seconds'] ?? 20)); ?>"></label>
                         <span class="description"><?php esc_html_e('Default 20; allowed 5–30. TUNE stops automatically and the BBS remains on transmit hold until RIG RESUME.', 'anything-goes-bbs'); ?></span></p>

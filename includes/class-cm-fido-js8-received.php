@@ -611,6 +611,7 @@ final class CM_FIDO_JS8_Received
         if ($latest !== []) {
             $labels = [
                 'queued' => __('Queued by the BBS', 'anything-goes-bbs'),
+                'deferred' => __('Deferred by directed receive protection', 'anything-goes-bbs'),
                 'submitted' => __('Submitted to JS8Call', 'anything-goes-bbs'),
                 'started' => __('TX start observed', 'anything-goes-bbs'),
                 'ended' => __('TX end observed', 'anything-goes-bbs'),
