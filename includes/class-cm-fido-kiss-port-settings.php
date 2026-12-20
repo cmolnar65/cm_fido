@@ -146,6 +146,7 @@ final class CM_FIDO_KISS_Port_Settings
             }
             $port['js8_history_hours'] = $hours;
             $port['js8_heartbeat_interval'] = $interval;
+            $port['js8_console_local_time'] = self::text($input, 'js8_console_local_time') === '1';
             $port['js8_auto_reply'] = self::text($input, 'js8_auto_reply') === '1';
             $port['js8_auto_query_reply'] = !empty($input['js8_auto_query_reply']);
             $port['js8_weather_reply'] = !empty($input['js8_weather_reply']);
@@ -472,6 +473,8 @@ final class CM_FIDO_KISS_Port_Settings
                     <p><label><?php esc_html_e('Received activity retention (hours)', 'anything-goes-bbs'); ?>
                         <input type="number" min="1" max="168" name="kiss_port[js8_history_hours]" value="<?php echo esc_attr((string) ($port['js8_history_hours'] ?? 24)); ?>"></label>
                         <span class="description"><?php esc_html_e('Default 24 hours. Up to 2,048 messages are kept per port.', 'anything-goes-bbs'); ?></span></p>
+                    <p><label><input type="checkbox" name="kiss_port[js8_console_local_time]" value="1" <?php checked(!empty($port['js8_console_local_time'])); ?>> <?php esc_html_e('Show local time in JS8 Console', 'anything-goes-bbs'); ?></label>
+                        <span class="description"><?php esc_html_e('Use the WordPress site timezone instead of UTC.', 'anything-goes-bbs'); ?></span></p>
                     <p><label><?php esc_html_e('Send Heartbeat Every (minutes, 0 for off)', 'anything-goes-bbs'); ?>
                         <input type="number" min="0" max="1440" name="kiss_port[js8_heartbeat_interval]" value="<?php echo esc_attr((string) ($port['js8_heartbeat_interval'] ?? 0)); ?>"></label></p>
                     <p><label><input type="checkbox" name="kiss_port[js8_auto_reply]" value="1" <?php checked(!empty($port['js8_auto_reply'])); ?>> <?php esc_html_e('Auto Respond to Heartbeats', 'anything-goes-bbs'); ?></label></p>

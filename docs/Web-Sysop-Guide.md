@@ -253,7 +253,8 @@ Add a **JS8 (JS8Call TCP)** card under **Packet Ports**. The [installation guide
 | **Listen only** | On. Blocks all Anything Goes BBS transmissions on the port. |
 | **Received activity retention (hours)** | 24. Set 1–168 hours, with up to 2,048 saved entries per port. |
 | **Send Heartbeat** | Manual send from the port card when the connected port and modem permit it. |
-| **Send Heartbeat Every** | 0 (off). Sets the interval in minutes. |
+| **Send Heartbeat Every** | 0 (off). Sets the interval in minutes. Busy or cooldown heartbeats retry for up to five minutes. |
+| **Show local time in JS8 Console** | Off (UTC). Uses the WordPress site timezone when enabled; reopen the console to apply. |
 | **Auto Respond to Heartbeats** | Off. Replies to a decoded `@HB` announcement with a directed `HEARTBEAT SNR` report, subject to radio readiness and cooldown. |
 | **Auto Reply to Queries** | Off. Enables supported direct query responses. Turn off JS8Call **AUTO** and restrict its Auto Reply whitelist to the local callsign before enabling this, so JS8Call does not send duplicate native replies. |
 | **Station Info** / **Station Status** | Blank. Use the corresponding JS8Call text when blank. Port overrides are sent in response to `INFO?` and `STATUS?`. Treat the values as public on-air text. |
@@ -385,3 +386,7 @@ Optional private [Radio Activity Log](reference/radio-activity-log.md) records J
 ### Schema recovery and JS8 heartbeat monitoring
 
 Schema installers verify required tables, columns and indexes before certifying the installation version. Existing installations receive a one-time verification; incomplete groups are retried during their normal installer scope (some require a sysop administration request). No table is dropped. JS8 CONSOLE and MON now show the heartbeat request, correlated API response and possible subsequent modem TX events separately; these observations are not proof of RF content or delivery.
+
+The worker retains one pending manual or scheduled heartbeat when JS8Call is busy, in the 30-second transmit cooldown, disconnected, or a readiness check times out. It retries at five-second intervals (or after the cooldown), with a five-minute limit. A manual and scheduled request can coalesce. The next scheduled interval begins at the scheduled API submission attempt rather than the original due time; expired or cancelled scheduled requests start a new interval. An off-cycle manual send preserves the existing schedule unless it satisfies an already-due request. No catch-up burst or automatic repeat of an attempted API write occurs. Listen only, disabled/changed ports, invalid identity/grid and JS8Call native HB/HBACK or TX-disabled settings still prevent submission.
+
+The JS8 Console defaults to UTC. Enable **Show local time in JS8 Console** on the JS8 port card to use the WordPress site timezone, including daylight saving time. Reopen the console to apply the preference. MON and stored activity timestamps remain unchanged.

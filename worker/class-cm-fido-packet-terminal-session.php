@@ -3045,12 +3045,12 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         $this->suspendMonitorPane();
-        $this->js8Console = ['port' => $port, 'mailbox_request' => null, 'mailbox_offer' => null, 'previous' => [$this->textMonitorPorts, $this->traceCursors, $this->monitorLines]];
+        $this->js8Console = ['port' => $port, 'local_time' => !empty($ports[$port]['js8_console_local_time']), 'mailbox_request' => null, 'mailbox_offer' => null, 'previous' => [$this->textMonitorPorts, $this->traceCursors, $this->monitorLines]];
         $this->textMonitorPorts = [$port];
         // Show the most recent events from the current worker snapshot on entry.
         $this->traceCursors = [$port => ['generation' => '', 'sequence' => 0]];
         $this->monitorLines = [];
-        $this->printMonitorLine('JS8 Console ' . $port . ' (UTC). HELP for commands, EXIT to return.', $port);
+        $this->printMonitorLine('JS8 Console ' . $port . ' (' . ($this->js8Console['local_time'] ? 'local time: ' . wp_timezone_string() : 'UTC') . '). HELP for commands, EXIT to return.', $port);
     }
 
     private function closeJs8Console(): void
@@ -3192,6 +3192,7 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'HELP':
             case '?':
                 $this->printMonitorLine('HB - Request a manual heartbeat on this port (sysop).', $port);
+                $this->printMonitorLine('Busy or cooldown heartbeat requests retry for up to five minutes; no duplicate catch-up sends.', $port);
                 $this->printMonitorLine('Heartbeat API responses and possible TX stages are not RF confirmation.', $port);
                 $this->printMonitorLine('CALLSIGN SNR? | INFO? | GRID? | STATUS? | HEARING? | WX?', $port);
                 $this->printMonitorLine('CALLSIGN QUERY CALL OTHERCALL? | HEARD CALLSIGN [BAND] | EXIT', $port);
@@ -3399,7 +3400,8 @@ final class CM_FIDO_Packet_Terminal_Session
                     if ($this->js8Console !== null && !$this->ansiDisplay() && strlen($this->output) === $outputBefore) {
                         $this->printLine('');
                     }
-                    $this->printMonitorLine(sprintf('%s JS8 %d %s', gmdate('H:i:s', (int) $event['time']),
+                    $this->printMonitorLine(sprintf('%s JS8 %d %s', !empty($this->js8Console['local_time']) && $this->js8Console['port'] === $port
+                        ? wp_date('H:i:s', (int) $event['time']) : gmdate('H:i:s', (int) $event['time']),
                         $port, $event['js8']), $port);
                     if (($this->js8Console['port'] ?? 0) === $port && is_array($event['js8_mailbox'] ?? null)) {
                         $this->receiveJs8MailboxReply($event['js8_mailbox'], $port);

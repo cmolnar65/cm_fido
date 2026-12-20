@@ -9,6 +9,8 @@ require_once __DIR__ . '/../includes/class-cm-fido-radio-archive.php';
 final class CM_FIDO_JS8_Port
 {
     private const LINE_LIMIT = 16384;
+    private const HB_RETRY_SECONDS = 5;
+    private const HB_RETRY_WINDOW = 300;
     private const PREFLIGHT = [
         'STATION.GET_CONFIG' => 'STATION.CONFIG',
         'STATION.GET_CALLSIGN' => 'STATION.CALLSIGN',
@@ -45,6 +47,7 @@ final class CM_FIDO_JS8_Port
     private int $deadline = 0;
     private int $interval = 0;
     private int $nextHeartbeat = 0;
+    private ?array $pendingHeartbeat = null;
     private int $nextReply = 0;
     private int $nextSend = 0;
     private bool $busy = false;
@@ -592,6 +595,34 @@ final class CM_FIDO_JS8_Port
         $this->outboundQuery = ['kind' => 'station-query'] + $job;
     }
 
+    /** Keep one heartbeat due until it is submitted, cancelled or expires. Never catch up in bursts. */
+    private function finishHeartbeat(int $now): void
+    {
+        if ($this->interval > 0 && (($this->pendingHeartbeat['kind'] ?? '') === 'scheduled'
+            || $now >= $this->nextHeartbeat)) {
+            $this->nextHeartbeat = $now + $this->interval * 60;
+        }
+        $this->pendingHeartbeat = null;
+    }
+
+    private function deferHeartbeat(string $reason, int $now, int $retryAt = 0): void
+    {
+        if ($this->pendingHeartbeat === null) {
+            return;
+        }
+        if ($this->pendingHeartbeat['reason'] !== $reason) {
+            $this->record('TX skipped: heartbeat ' . $reason . '; will retry', $now);
+            $this->pendingHeartbeat['reason'] = $reason;
+        }
+        $this->pendingHeartbeat['retry_at'] = max($now + self::HB_RETRY_SECONDS, $retryAt);
+    }
+
+    private function cancelHeartbeat(string $reason, int $now): void
+    {
+        $this->record('TX skipped: heartbeat ' . $reason . '; not retrying', $now);
+        $this->finishHeartbeat($now);
+    }
+
     public function heartbeatTick(int $now, array $saved, bool $manual): void
     {
         $this->observeHeartbeatTx('', [], $now);
@@ -647,54 +678,82 @@ final class CM_FIDO_JS8_Port
         }
         $interval = $this->listenOnly ? 0 : max(0, min(1440, (int) ($saved['js8_heartbeat_interval'] ?? 0)));
         if ($interval !== $this->interval) {
+            // Changing or disabling the schedule invalidates an old scheduled request.
+            if (($this->pendingHeartbeat['kind'] ?? '') === 'scheduled') {
+                $this->cancelHeartbeat('schedule changed', $now);
+                if (($this->job['kind'] ?? '') === 'scheduled') {
+                    $this->job = null;
+                }
+            }
             $this->interval = $interval;
             $this->nextHeartbeat = $now + $interval * 60;
         }
         if ($this->listenOnly || empty($saved['js8_auto_reply']) || ($this->reply['expires'] ?? 0) < $now) {
             $this->reply = null;
         }
-        if ($this->listenOnly || !is_resource($this->socket)) {
+        if ($this->listenOnly) {
             CM_FIDO_JS8_Queries::observe($this->job ?? [], 'skipped', $now);
             $this->job = $this->reply = null;
-            if ($manual) {
-                $this->record('TX skipped: JS8 port is listen only or disconnected', $now);
+            if ($manual || $this->pendingHeartbeat !== null) {
+                $this->cancelHeartbeat('port disabled, changed or listen only', $now);
             }
             return;
         }
 
-        if ($this->job !== null) {
-            if ($manual) {
-                $this->record('TX skipped: another JS8 transmit request is being checked', $now);
+        if ($this->pendingHeartbeat !== null && $now >= $this->pendingHeartbeat['expires']) {
+            $this->cancelHeartbeat('retry window expired', $now);
+            if (in_array($this->job['kind'] ?? '', ['manual', 'scheduled'], true)) {
+                $this->job = null;
             }
+        }
+        $scheduled = $interval > 0 && $now >= $this->nextHeartbeat;
+        if (($manual || $scheduled) && $this->pendingHeartbeat === null) {
+            $this->pendingHeartbeat = ['kind' => $manual ? 'manual' : 'scheduled',
+                'expires' => $now + self::HB_RETRY_WINDOW, 'retry_at' => $now, 'reason' => ''];
+        }
+        if (!is_resource($this->socket)) {
+            CM_FIDO_JS8_Queries::observe($this->job ?? [], 'skipped', $now);
+            $this->job = $this->reply = null;
+            $this->deferHeartbeat('JS8Call disconnected', $now);
+            return;
+        }
+
+        if ($this->job !== null) {
             if (count($this->checks) === count($this->preflightIds)) {
                 $this->completeHeartbeat($now, $saved);
             } elseif ($now >= $this->deadline) {
                 $missing = array_diff(array_keys($this->preflightIds), array_keys($this->checks));
                 CM_FIDO_JS8_Queries::observe($this->job, 'skipped', $now);
-                $this->record('TX skipped: JS8Call readiness check timed out waiting for ' . implode(', ', $missing), $now);
+                $reason = 'JS8Call readiness check timed out waiting for ' . implode(', ', $missing);
+                if (in_array($this->job['kind'], ['manual', 'scheduled'], true)) {
+                    $this->deferHeartbeat($reason, $now);
+                } else {
+                    $this->record('TX skipped: ' . $reason, $now);
+                }
                 $this->job = null;
             }
             return;
         }
 
-        $scheduled = $interval > 0 && $now >= $this->nextHeartbeat;
-        if ($scheduled) {
-            $this->nextHeartbeat = $now + $interval * 60;
-        }
+        $heartbeat = $this->pendingHeartbeat !== null && $now >= $this->pendingHeartbeat['retry_at'];
         $ack = $this->mailAck && $this->mailCall === $this->localCall && !$this->busy && $now >= $this->nextSend
             ? CM_FIDO_JS8_Mail::pendingAck($this->number, $this->localCall, $now) : 0;
-        if (!$manual && !$scheduled && $this->reply === null && $this->query === null && $this->outboundQuery === null
-            && $this->mailQuery === null && $this->pickup === null && $ack === 0) {
-            return;
-        }
         if ($this->busy || $now < $this->nextSend) {
-            if ($manual || $scheduled) {
-                $this->record('TX skipped: JS8Call busy or heartbeat sent recently', $now);
+            if ($heartbeat) {
+                if ($this->busy) {
+                    $this->deferHeartbeat('JS8Call busy (PTT active)', $now);
+                } else {
+                    $this->deferHeartbeat('recent TX request (cooldown)', $now, $this->nextSend);
+                }
             }
             return;
         }
-        $this->job = $manual || $scheduled
-            ? ['kind' => $manual ? 'manual' : 'scheduled']
+        if (!$heartbeat && $this->reply === null && $this->query === null && $this->outboundQuery === null
+            && $this->mailQuery === null && $this->pickup === null && $ack === 0) {
+            return;
+        }
+        $this->job = $heartbeat
+            ? ['kind' => $this->pendingHeartbeat['kind']]
             : ($this->mailQuery !== null ? ['kind' => 'mail-query', 'mail' => $this->mailQuery]
                 : ($ack > 0 ? ['kind' => 'mail-ack', 'id' => $ack]
                     : ($this->reply !== null ? ['kind' => 'reply'] + $this->reply : ($this->outboundQuery ?? $this->query ?? $this->pickup))));
@@ -737,6 +796,7 @@ final class CM_FIDO_JS8_Port
         $config = $this->checks['STATION.CONFIG']['params'] ?? [];
         $call = $this->checks['STATION.CALLSIGN']['value'] ?? '';
         $grid = $this->checks['STATION.GRID']['value'] ?? '';
+        $heartbeat = in_array($job['kind'], ['manual', 'scheduled'], true);
         $isQuery = $job['kind'] === 'query';
         $callerQuery = $job['kind'] === 'station-query';
         $isPickup = $job['kind'] === 'auto-pickup';
@@ -770,6 +830,31 @@ final class CM_FIDO_JS8_Port
         if ($isQuery && (!$canReply || $job['expires'] < $now || $call !== $this->localCall)) {
             $this->record('TX skipped: JS8 query replies disabled, expired, or JS8Call station or auto-reply settings differ', $now);
             return;
+        }
+        if ($heartbeat) {
+            if (($config['HB_TIMER_ACTIVE'] ?? true) !== false || ($config['HBACK'] ?? true) !== false) {
+                $this->cancelHeartbeat('JS8Call native HB or HBACK controls enabled or unknown', $now);
+                return;
+            }
+            if (($config['TX_ENABLED'] ?? false) !== true || ($config['CAN_HB'] ?? false) !== true) {
+                $this->cancelHeartbeat('JS8Call TX or heartbeat unavailable', $now);
+                return;
+            }
+            if (!is_string($call) || !preg_match('~\A[A-Z0-9]+(?:/[A-Z0-9]+){0,2}\z~D', $call)
+                || !is_string($grid) || !preg_match('/\A[A-R]{2}[0-9]{2}/iD', $grid)) {
+                $this->cancelHeartbeat('JS8Call callsign or grid invalid', $now);
+                return;
+            }
+            if ($this->busy || ($this->checks['RIG.PTT_STATUS']['params']['PTT'] ?? true) !== false
+                || ($this->checks['TX.QUEUE_DEPTH']['params']['DEPTH'] ?? -1) !== 0
+                || ($this->checks['TX.TEXT']['value'] ?? null) !== '') {
+                $this->deferHeartbeat('JS8Call busy (PTT, queued TX or TX text)', $now);
+                return;
+            }
+            if ($now < $this->nextSend) {
+                $this->deferHeartbeat('recent TX request (cooldown)', $now, $this->nextSend);
+                return;
+            }
         }
         if ($this->busy || ($this->checks['RIG.PTT_STATUS']['params']['PTT'] ?? true) !== false
             || ($this->checks['TX.QUEUE_DEPTH']['params']['DEPTH'] ?? -1) !== 0
@@ -815,7 +900,7 @@ final class CM_FIDO_JS8_Port
         } else {
             if (($job['kind'] === 'scheduled' && $this->interval === 0) || !is_string($grid)
                 || !preg_match('/\A[A-R]{2}[0-9]{2}/iD', $grid)) {
-                $this->record('TX skipped: heartbeat requires a JS8Call grid and an enabled schedule', $now);
+                $this->cancelHeartbeat('requires a JS8Call grid and an enabled schedule', $now);
                 return;
             }
             $type = 'STATION.SEND_HB';
@@ -835,6 +920,10 @@ final class CM_FIDO_JS8_Port
         if ($this->observedHeartbeat !== null) {
             $this->record('HB observation superseded (RF unconfirmed): ' . $this->observedHeartbeat['label'], $now);
             $this->observedHeartbeat = null;
+        }
+        // A write failure can be partial: never automatically repeat an attempted RF submission.
+        if ($heartbeat) {
+            $this->finishHeartbeat($now);
         }
         $sent = $this->write(self::command($type, $value, $id), $now);
         if (!$sent) { $archive['status'] = 'api_write_failed'; }

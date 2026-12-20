@@ -10,6 +10,9 @@ Plugin Check are pending. Do not publish or merge before acceptance.
   incomplete table repair as successful.
 - Show outbound JS8 heartbeat API submission and modem TX observations in the
   JS8 console without representing an API request as confirmed RF transmission.
+- Retain skipped JS8 heartbeats for bounded retry, distinguish busy and recent
+  TX cooldown, and rearm the automatic interval after submission. Add the
+  per-port console timezone setting (UTC by default).
 - Keep existing chat identities, names, QTH and recent message references
   accessible across future WordPress authentication salt rotations.
 - Harden direct PHP entry protection, request authorization, typed browser input,
@@ -39,8 +42,8 @@ Plugin Check are pending. Do not publish or merge before acceptance.
   private directories and user permissions. Apply worker updates using the
   documented restart process.
 - No change to RF transmission requirements, peer protocols, or optional service
-  settings beyond the four new-installation defaults. The heartbeat busy/recent
-  distinction and skipped-heartbeat retry remain separately deferred.
+  settings beyond the four new-installation defaults. Heartbeat retries preserve
+  all transmit-readiness checks.
 
 ## Sysop acceptance checklist (pending)
 

@@ -485,7 +485,7 @@ final class CM_FIDO_KISS_Port_Settings
 {
     public static function ports(): array
     {
-        return [7 => ['enabled' => true, 'driver' => 'js8']];
+        return [7 => ['enabled' => true, 'driver' => 'js8', 'js8_console_local_time' => !empty($GLOBALS['fixture_js8_local_time'])]];
     }
 }
 
@@ -555,11 +555,17 @@ check($monitor->monitorPorts() === [] && str_contains($monitor->output, "\x1b[r"
 // Real Console entry and snapshot rendering, in ANSI and plain-text modes.
 if (!defined('ABSPATH')) { define('ABSPATH', __DIR__); }
 require_once __DIR__ . '/../includes/class-cm-fido-js8-received.php';
+function wp_timezone_string(): string { return 'America/Denver'; }
+function wp_date(string $format, int $timestamp): string {
+    return (new DateTimeImmutable('@' . $timestamp))->setTimezone(new DateTimeZone(wp_timezone_string()))->format($format);
+}
+foreach ([false, true] as $localTime) {
+$GLOBALS['fixture_js8_local_time'] = $localTime;
 foreach (['UTF8','ASCII'] as $display) {
     $console = new CM_FIDO_Packet_Terminal_Session($station, true, '', false, false, '', 1, 'telnet');
     $console->receive("\xff\xfb\x1f\xff\xfa\x1f" . pack('nn', 80, 24) . "\xff\xf0");
     $console->receive("DISPLAY " . $display . "\rJS8 CONSOLE 7\r");
-    check($console->monitorPorts() === [7] && str_contains($console->output, 'JS8 Console 7'), 'JS8 Console opens in ' . $display);
+    check($console->monitorPorts() === [7] && str_contains($console->output, 'JS8 Console 7 (' . ($localTime ? 'local time: America/Denver' : 'UTC') . ')'), 'JS8 Console opens in ' . $display);
     $console->output = '';
     $console->monitor(['generation'=>'hb-test','latest'=>2,'events'=>[
         ['seq'=>1,'time'=>1,'js8'=>'TX requested (scheduled) KO4YAW: @HB HEARTBEAT DM79'],
@@ -567,8 +573,11 @@ foreach (['UTF8','ASCII'] as $display) {
     ]], 7);
     check(str_contains($console->output, 'TX requested (scheduled)') && str_contains($console->output, 'HB possible TX.START'),
         'Outbound heartbeat request and observation rendered by ' . $display . ' JS8 Console');
+    check(str_contains($console->output, ($localTime ? '17:00:01' : '00:00:01') . ' JS8 7'), 'Console uses selected timezone');
     $console->receive("EXIT\r");
 }
+}
+unset($GLOBALS['fixture_js8_local_time']);
  
 // Custom screen regression, using the same live command dispatch fixtures.
 function get_userdata(int $id): object
