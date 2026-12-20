@@ -4,7 +4,7 @@ Tags: bbs, fidonet, packet radio, aprs, amateur radio
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 0.5.2
+Stable tag: 0.5.3
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -76,6 +76,9 @@ Optional JS8 radio activity logging is off by default, per port. When enabled, l
 the BSD 2-Clause License. See assets/leaflet/LICENSE.txt.
 
 == Changelog ==
+
+= 0.5.3 =
+* Development checkpoint: version bump only; no published release.
 
 = 0.5.2 =
 * Optional private per-port Radio Activity Log for JS8Call and limited receive-only JS8Net observations; independent privacy and retention controls, checksummed daily files, administrator filters, CSV/print and storage/write health. AX.25/IP and Telnet are excluded.
