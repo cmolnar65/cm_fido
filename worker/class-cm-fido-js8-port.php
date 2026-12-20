@@ -4,6 +4,7 @@ declare(strict_types=1);
 defined('ABSPATH') || exit;
 
 require_once __DIR__ . '/../includes/class-cm-fido-radio-archive.php';
+require_once __DIR__ . '/../includes/class-cm-fido-js8-radio-control.php';
 
 /** Passive reader for JS8Call's newline-delimited TCP event stream. */
 final class CM_FIDO_JS8_Port
@@ -61,6 +62,13 @@ final class CM_FIDO_JS8_Port
     private int $dialPoll = 0;
     private int $dialPollId = 0;
     private ?int $dial = null;
+    private ?int $offset = null;
+    private ?array $controlJob = null;
+    private array $controlResult = [];
+    private bool $radioHold = false;
+    private int $tuneUntil = 0;
+    private int $tuneStopRetry = 0;
+    private bool $tuneStopPending = false;
     private int $dialTime = 0;
     private int $mailPollId = 0;
     private ?array $mailQuery = null;
@@ -140,7 +148,14 @@ final class CM_FIDO_JS8_Port
         $this->mailPoll = 0;
         $this->mailPollId = 0;
         $this->dialPoll = $this->dialPollId = $this->dialTime = 0;
-        $this->dial = null;
+        $this->dial = $this->offset = null;
+        if ($this->controlJob !== null) {
+            $this->finishControl('API disconnected; operation unconfirmed', (int) $now, true);
+        }
+        if ($this->tuneUntil > 0) {
+            $this->tuneUntil = 0;
+            $this->tuneStopPending = true;
+        }
         $this->mailQuery = null;
     }
 
@@ -266,6 +281,10 @@ final class CM_FIDO_JS8_Port
 
     public function archiveStop(int $now): void
     {
+        if (($this->tuneUntil > 0 || $this->tuneStopPending) && is_resource($this->socket)) {
+            // Best effort on graceful shutdown; persisted stop intent is replayed on startup.
+            $this->write(self::command('RIG.SET_TUNE', 'false', ++$this->requestId), $now);
+        }
         $this->archive->event('EVENT', 'worker.stop', $now, ['local' => $this->localCall]);
     }
 
@@ -488,6 +507,7 @@ final class CM_FIDO_JS8_Port
                     'dial' => $params['DIAL'], 'dial_source' => 'correlated_poll', 'status' => 'api_observed']);
             }
             $this->dial = $params['DIAL'];
+            $this->offset = is_int($params['OFFSET'] ?? null) ? $params['OFFSET'] : null;
             $this->dialTime = $now;
             $this->dialPollId = 0;
         }
@@ -495,6 +515,10 @@ final class CM_FIDO_JS8_Port
             && (string) ($params['_ID'] ?? -1) === (string) $this->mailPollId) {
             $this->mailCall = is_string($message['value'] ?? null) ? $message['value'] : '';
             $this->mailPollId = 0;
+        }
+        if ($this->controlJob !== null && is_string($type) && isset($this->controlJob['ids'][$type])
+            && (string) ($params['_ID'] ?? '') === (string) $this->controlJob['ids'][$type]) {
+            $this->controlJob['responses'][$type] = $message;
         }
         if ($type === 'RIG.PTT') {
             $this->busy = ($params['PTT'] ?? true) !== false;
@@ -595,6 +619,318 @@ final class CM_FIDO_JS8_Port
         $this->outboundQuery = ['kind' => 'station-query'] + $job;
     }
 
+    public function restoreRadioHold(): void
+    {
+        $path = $this->holdPath();
+        if (!is_file($path) || is_link($path)) {
+            return;
+        }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Read bounded local private worker state, not a URL.
+        $raw = @file_get_contents($path, false, null, 0, 2048);
+        $state = is_string($raw) ? json_decode($raw, true) : null;
+        if (!is_array($state)) {
+            // Unknown stop intent: fail closed until the modem is idle and a sysop resumes.
+            $this->radioHold = $this->tuneStopPending = true;
+        } elseif (($state['endpoint'] ?? '') === CM_FIDO_RF_Beacon::endpoint($this->port)) {
+            $this->radioHold = !empty($state['hold']);
+            $this->tuneStopPending = !empty($state['tuning']);
+        }
+    }
+
+    private function holdPath(): string
+    {
+        return CM_FIDO_KISS_Port_Settings::js8StateDirectory() . '/radio-hold-' . (int) $this->port['portnum'] . '.json';
+    }
+
+    private function saveRadioHold(bool $hold, bool $tuning): bool
+    {
+        $path = $this->holdPath();
+        if (is_link($path) || (file_exists($path) && !is_file($path))) {
+            return false;
+        }
+        $raw = wp_json_encode(['endpoint'=>CM_FIDO_RF_Beacon::endpoint($this->port), 'hold'=>$hold, 'tuning'=>$tuning]);
+        if (!is_string($raw)) {
+            return false;
+        }
+        // Atomic replacement of worker-owned, private state. Never send TUNE ON without preserving stop intent.
+        $temp = $path . '.tmp';
+        if (is_link($temp) || (file_exists($temp) && !is_file($temp))) {
+            return false;
+        }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Worker-owned state must be written locally with locking.
+        return file_put_contents($temp, $raw, LOCK_EX) === strlen($raw)
+            && rename($temp, $path); // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Private worker state replacement.
+    }
+
+    private function controlEvent(array $request, string $message, int $now): void
+    {
+        $message = self::monitorText($message, 1400);
+        $this->controlResult = ['user'=>(int) ($request['user'] ?? 0), 'time'=>$now,
+            'line'=>self::monitorText($request['line'] ?? '', 256), 'message'=>$message];
+        $controlEvents = array_keys(array_filter($this->events, static fn(array $e): bool => isset($e['js8_control'])));
+        if (count($controlEvents) >= 8) {
+            unset($this->events[$controlEvents[0]]);
+            $this->events = array_values($this->events);
+        }
+        $this->events[] = ['seq'=>++$this->sequence, 'time'=>$now, 'js8_control'=>$this->controlResult];
+        if (count($this->events) > 64) {
+            array_shift($this->events);
+        }
+    }
+
+    private function finishControl(string $message, int $now, bool $uncertain = false): void
+    {
+        if ($this->controlJob !== null) {
+            if ($uncertain && in_array($this->controlJob['command']['action'], ['set_freq','set_speed'], true)
+                && in_array($this->controlJob['stage'] ?? '', ['settle','settle_speed','verify'], true)) {
+                $this->radioHold = true;
+                $this->saveRadioHold(true, false);
+                $message .= '; BBS TX held until sysop verifies radio and resumes';
+            }
+            $this->controlEvent($this->controlJob['request'], $message, $now);
+        }
+        $this->controlJob = null;
+    }
+
+    /** All commands use the same socket and individually correlated response IDs. */
+    private function controlRequests(array $commands, string $stage, int $now): void
+    {
+        $this->controlJob['stage'] = $stage;
+        $this->controlJob['deadline'] = $now + 5;
+        $this->controlJob['ids'] = $this->controlJob['responses'] = [];
+        $this->requestId = max($this->requestId, (int) (microtime(true) * 1000));
+        $wire = '';
+        foreach ($commands as $type => $response) {
+            $id = ++$this->requestId;
+            $this->controlJob['ids'][$response] = $id;
+            $wire .= self::command($type, '', $id);
+        }
+        $this->write($wire, $now);
+    }
+
+    private function controlMutation(string $type, string $value, array $params, string $response, int $now): void
+    {
+        $id = ++$this->requestId;
+        $this->controlJob['stage'] = 'mutation';
+        $this->controlJob['deadline'] = $now + 5;
+        $this->controlJob['responses'] = [];
+        $this->controlJob['ids'] = [$response=>$id];
+        $this->write(self::command($type, $value, $id, $params), $now);
+    }
+
+    private function cancelForHold(int $now): void
+    {
+        CM_FIDO_JS8_Queries::observe($this->job ?? [], 'skipped', $now);
+        CM_FIDO_JS8_Queries::observe($this->outboundQuery ?? [], 'skipped', $now);
+        $this->job = $this->reply = $this->query = $this->outboundQuery = $this->pickup = $this->mailQuery = null;
+        if ($this->pendingHeartbeat !== null) {
+            $this->cancelHeartbeat('sysop transmit hold', $now);
+        }
+    }
+
+    private function radioControlTick(int $now, array $saved, bool $endpointMatches, ?array $request): bool
+    {
+        // A tuning timeout is independent of the BBS heartbeat interval. Retry only the
+        // safety stop (never the tune start) after an interrupted API connection.
+        if ($this->tuneUntil > 0 && ($now >= $this->tuneUntil || !$endpointMatches || $this->listenOnly)) {
+            $this->tuneUntil = 0;
+            $this->tuneStopPending = true;
+            $this->record('TUNE timeout or port disabled; requesting TUNE OFF', $now);
+        }
+        if ($this->tuneStopPending && is_resource($this->socket) && $now >= $this->tuneStopRetry
+            && ($this->controlJob['command']['action'] ?? '') !== 'tune_off') {
+            if ($this->controlJob !== null) {
+                $this->finishControl('Interrupted by automatic TUNE OFF', $now);
+            }
+            $this->tuneStopRetry = $now + 5;
+            $this->controlJob = ['request'=>['line'=>'TUNE OFF (automatic)', 'user'=>0],
+                'command'=>['action'=>'tune_off','args'=>[]], 'automatic'=>true];
+            $this->controlMutation('RIG.SET_TUNE', 'false', [], 'RIG.SET_TUNE', $now);
+        }
+        if ($request !== null) {
+            $command = $endpointMatches ? CM_FIDO_JS8_Radio_Control::authorize($request, $this->number ?: (int) $this->port['portnum'], $saved, $now) : null;
+            if ($command === null) {
+                $this->controlEvent($request, 'Rejected: expired, endpoint changed or sysop authorization revoked', $now);
+            } elseif ($command['action'] === 'heartbeat') {
+                $this->controlEvent($request, sprintf('BBS HB interval %d min; next due %s UTC; pending %s; retry %s; expires %s; transmit hold %s',
+                    $this->interval, $this->interval > 0 ? gmdate('Y-m-d H:i:s', $this->nextHeartbeat) : 'off',
+                    $this->pendingHeartbeat['kind'] ?? 'none',
+                    $this->pendingHeartbeat !== null ? gmdate('H:i:s', $this->pendingHeartbeat['retry_at']) : '-',
+                    $this->pendingHeartbeat !== null ? gmdate('H:i:s', $this->pendingHeartbeat['expires']) : '-',
+                    $this->radioHold ? 'ON' : 'OFF'), $now);
+            } elseif (!is_resource($this->socket)) {
+                $this->controlEvent($request, 'JS8Call disconnected', $now);
+            } elseif (CM_FIDO_JS8_Radio_Control::urgent($command)) {
+                if ($this->controlJob !== null) {
+                    $this->finishControl('Interrupted by sysop stop', $now);
+                }
+                $this->radioHold = true;
+                $savedHold = $this->saveRadioHold(true, $this->tuneStopPending || $this->tuneUntil > 0 || $command['action'] === 'tune_off');
+                if (!$savedHold) {
+                    $this->record('Radio transmit hold could not be persisted; check private worker storage', $now);
+                }
+                $this->cancelForHold($now);
+                $this->controlJob = ['request'=>$request, 'command'=>$command];
+                if ($command['action'] === 'halt') {
+                    $this->tuneStopPending = $this->tuneStopPending || $this->tuneUntil > 0;
+                    $this->tuneUntil = 0;
+                    $this->controlMutation('RIG.TX_HALT', '', [], 'RIG.TX_HALT', $now);
+                } else {
+                    $this->tuneUntil = 0;
+                    $this->tuneStopPending = true;
+                    $this->tuneStopRetry = $now + 5;
+                    $this->controlMutation('RIG.SET_TUNE', 'false', [], 'RIG.SET_TUNE', $now);
+                }
+            } elseif ($this->controlJob !== null || $this->job !== null) {
+                $this->controlEvent($request, 'Radio control busy; try again after the current request', $now);
+            } else {
+                $this->controlJob = ['request'=>$request, 'command'=>$command];
+                $reads = match ($command['action']) {
+                    'status'=>['RIG.GET_FREQ'=>'RIG.FREQ','RIG.GET_PTT'=>'RIG.PTT_STATUS','TX.GET_QUEUE_DEPTH'=>'TX.QUEUE_DEPTH','STATION.GET_CONFIG'=>'STATION.CONFIG','MODE.GET_SPEED'=>'MODE.SPEED'],
+                    'freq'=>['RIG.GET_FREQ'=>'RIG.FREQ'],
+                    'speed'=>['MODE.GET_SPEED'=>'MODE.SPEED'],
+                    'free'=>['RX.GET_FREE_OFFSETS'=>'RX.FREE_OFFSETS'],
+                    'filter'=>['RX.GET_FILTER'=>'RX.FILTER'],
+                    'groups'=>['STATION.GET_CONFIG'=>'STATION.CONFIG'],
+                    'version'=>['STATION.VERSION'=>'STATION.VERSION'],
+                    default=>[],
+                };
+                if ($reads !== []) {
+                    $this->controlRequests($reads, 'read', $now);
+                } else {
+                    $this->controlRequests(['RIG.GET_PTT'=>'RIG.PTT_STATUS','TX.GET_QUEUE_DEPTH'=>'TX.QUEUE_DEPTH',
+                        'TX.GET_TEXT'=>'TX.TEXT','STATION.GET_CONFIG'=>'STATION.CONFIG'], 'preflight', $now);
+                }
+            }
+        }
+        if ($this->controlJob === null) {
+            return false;
+        }
+        if (!$endpointMatches && empty($this->controlJob['automatic'])) {
+            $this->finishControl('Port changed; radio control cancelled', $now);
+            return false;
+        }
+        $job = $this->controlJob;
+        if (in_array($job['stage'], ['settle','settle_speed'], true)) {
+            if ($now >= $job['deadline']) {
+                $this->controlRequests($job['stage'] === 'settle' ? ['RIG.GET_FREQ'=>'RIG.FREQ'] : ['MODE.GET_SPEED'=>'MODE.SPEED'], 'verify', $now);
+            }
+            return true;
+        }
+        if (count($job['responses']) !== count($job['ids'])) {
+            if ($now >= $job['deadline']) {
+                $this->finishControl('Modem response timed out; operation not confirmed or unsupported', $now, true);
+            }
+            return $this->controlJob !== null;
+        }
+        $action = $job['command']['action'];
+        $args = $job['command']['args'];
+        $responses = $job['responses'];
+        if ($job['stage'] === 'preflight') {
+            // Revalidate permissions, endpoint, and settings immediately before a write.
+            if (CM_FIDO_JS8_Radio_Control::authorize($job['request'], $this->number ?: (int) $this->port['portnum'], $saved, $now) !== $job['command']) {
+                $this->finishControl('Authorization or settings changed; not sent', $now);
+            } elseif ($this->busy || $this->tuneUntil > 0 || $this->tuneStopPending
+                || ($responses['RIG.PTT_STATUS']['params']['PTT'] ?? true) !== false
+                || ($responses['TX.QUEUE_DEPTH']['params']['DEPTH'] ?? -1) !== 0
+                || ($responses['TX.TEXT']['value'] ?? null) !== '') {
+                $this->finishControl('Modem busy or TX text/queue not empty; not sent', $now);
+            } elseif ($action === 'resume') {
+                if (!$this->saveRadioHold(false, false)) {
+                    $this->finishControl('Could not persist release of transmit hold', $now);
+                    return false;
+                }
+                $this->radioHold = false;
+                $this->nextSend = max($this->nextSend, $now + 5);
+                $this->finishControl('BBS transmit hold released; normal readiness checks still apply', $now);
+            } elseif ($action === 'tune_on') {
+                $config = $responses['STATION.CONFIG']['params'] ?? [];
+                if ($this->listenOnly || $this->radioHold || $now < $this->nextSend
+                    || ($config['TX_ENABLED'] ?? false) !== true || ($config['HB_TIMER_ACTIVE'] ?? true) !== false
+                    || ($config['HBACK'] ?? true) !== false || ($config['AUTO_REPLY'] ?? true) !== false) {
+                    $this->finishControl('TUNE blocked by transmit hold, cooldown, Listen only or native automatic controls', $now);
+                } else {
+                    if (!$this->saveRadioHold(true, true)) {
+                        $this->finishControl('Cannot persist TUNE stop intent; not sent', $now);
+                        return false;
+                    }
+                    $this->radioHold = true;
+                    $this->cancelForHold($now);
+                    $this->tuneUntil = $now + max(5, min(30, (int) ($saved['js8_tune_seconds'] ?? 20)));
+                    $this->controlMutation('RIG.SET_TUNE', 'true', [], 'RIG.SET_TUNE', $now);
+                }
+            } elseif ($action === 'set_freq') {
+                // SET_FREQ does not reliably return a correlated ACK. Verify with GET_FREQ after a short CAT settle.
+                $this->controlJob['stage'] = 'settle';
+                $this->controlJob['deadline'] = $now + 1;
+                $this->write(self::command('RIG.SET_FREQ', '', ++$this->requestId, $args), $now);
+                $this->dialPoll = $now + 2;
+            } elseif ($action === 'set_speed') {
+                // Some API versions return STATION.STATUS instead of MODE.SET_SPEED; verify separately.
+                $this->controlJob['stage'] = 'settle_speed';
+                $this->controlJob['deadline'] = $now + 1;
+                $this->write(self::command('MODE.SET_SPEED', '', ++$this->requestId, $args), $now);
+            } elseif ($action === 'set_filter') {
+                $this->controlMutation('RX.SET_FILTER', '', $args, 'RX.FILTER', $now);
+            } elseif ($action === 'filter_enabled') {
+                $this->controlMutation('RX.SET_FILTER_ENABLED', $args['ENABLED'] ? 'true' : 'false', [], 'RX.SET_FILTER_ENABLED', $now);
+            } elseif ($action === 'set_groups') {
+                $this->controlMutation('STATION.SET_GROUPS', '', $args, 'STATION.SET_GROUPS', $now);
+            }
+            return true;
+        }
+        foreach ($responses as $response) {
+            if (isset($response['params']['ERROR'])) {
+                $this->finishControl('Modem refused: ' . self::monitorText($response['params']['ERROR'], 200), $now, true);
+                return false;
+            }
+        }
+        if ($action === 'tune_off') {
+            $off = ($responses['RIG.SET_TUNE']['params']['value'] ?? null) === false;
+            $this->tuneStopPending = !$off;
+            if ($off) {
+                $this->saveRadioHold(true, false);
+                $this->nextSend = max($this->nextSend, $now + 30);
+            }
+            $this->finishControl($off ? 'TUNE OFF confirmed; BBS transmit hold remains until RIG RESUME' : 'TUNE OFF unconfirmed; stop will retry', $now);
+            return false;
+        }
+        if ($action === 'tune_on') {
+            $on = ($responses['RIG.SET_TUNE']['params']['value'] ?? null) === true;
+            $this->finishControl($on ? 'TUNE ON confirmed; automatic stop in ' . max(0, $this->tuneUntil - $now)
+                . ' seconds; BBS transmit hold active' : 'TUNE ON unconfirmed; timed stop remains armed', $now);
+            return false;
+        }
+        if ($action === 'halt') {
+            $this->finishControl('HALT API responded; BBS transmit hold active until RIG RESUME', $now);
+            return false;
+        }
+        $details = [];
+        $mismatch = false;
+        foreach ($responses as $type=>$response) {
+            $params = $response['params'] ?? [];
+            unset($params['_ID'], $params['MESSAGE']);
+            if ($type === 'RIG.FREQ' && is_int($params['DIAL'] ?? null) && $params['DIAL'] > 0) {
+                $this->dial = $params['DIAL'];
+                $this->offset = is_int($params['OFFSET'] ?? null) ? $params['OFFSET'] : null;
+                $this->dialTime = $now;
+                $details[] = CM_FIDO_JS8_Received::band($this->dial) . ' ' . sprintf('%.6f MHz', $this->dial / 1000000)
+                    . ' offset ' . ($this->offset ?? '?') . ' Hz';
+            }
+            if ($action === 'set_freq' || $action === 'set_speed' || $action === 'set_filter' || $action === 'filter_enabled' || $action === 'set_groups') {
+                foreach ($args as $key=>$value) {
+                    if (($params[$key] ?? null) !== $value) {
+                        $details[] = $key . ' differs from requested value';
+                        $mismatch = true;
+                    }
+                }
+            }
+            $details[] = $type . ' ' . wp_json_encode($params, JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+        $this->finishControl(implode(' | ', $details) . ($action === 'status' ? ' | BBS hold ' . ($this->radioHold ? 'ON' : 'OFF') : ''), $now, $mismatch);
+        return false;
+    }
+
     /** Keep one heartbeat due until it is submitted, cancelled or expires. Never catch up in bursts. */
     private function finishHeartbeat(int $now): void
     {
@@ -623,11 +959,12 @@ final class CM_FIDO_JS8_Port
         $this->finishHeartbeat($now);
     }
 
-    public function heartbeatTick(int $now, array $saved, bool $manual): void
+    public function heartbeatTick(int $now, array $saved, bool $manual, ?array $radioCommand = null): void
     {
         $this->observeHeartbeatTx('', [], $now);
         $endpointMatches = ($saved['driver'] ?? '') === 'js8' && !empty($saved['enabled'])
-            && $saved['host'] === $this->port['host'] && $saved['tcpport'] === $this->port['tcpport'];
+            && $saved['host'] === $this->port['host'] && $saved['tcpport'] === $this->port['tcpport']
+            && ($saved['channel'] ?? 0) === ($this->port['channel'] ?? 0);
         $this->archive->configure($endpointMatches ? $saved : [], $now, $this->localCall);
         if ($endpointMatches && is_resource($this->socket) && $now >= $this->dialPoll) {
             $this->dialPoll = $now + 15;
@@ -688,6 +1025,7 @@ final class CM_FIDO_JS8_Port
             $this->interval = $interval;
             $this->nextHeartbeat = $now + $interval * 60;
         }
+        $controlBusy = $this->radioControlTick($now, $saved, $endpointMatches, $radioCommand);
         if ($this->listenOnly || empty($saved['js8_auto_reply']) || ($this->reply['expires'] ?? 0) < $now) {
             $this->reply = null;
         }
@@ -715,6 +1053,13 @@ final class CM_FIDO_JS8_Port
             CM_FIDO_JS8_Queries::observe($this->job ?? [], 'skipped', $now);
             $this->job = $this->reply = null;
             $this->deferHeartbeat('JS8Call disconnected', $now);
+            return;
+        }
+
+        if ($controlBusy || $this->radioHold || $this->tuneUntil > 0 || $this->tuneStopPending) {
+            if ($this->pendingHeartbeat !== null && $now >= $this->pendingHeartbeat['retry_at']) {
+                $this->deferHeartbeat($this->radioHold ? 'sysop transmit hold' : 'radio control in progress', $now);
+            }
             return;
         }
 
@@ -1063,9 +1408,10 @@ final class CM_FIDO_JS8_Port
         return $value === '' ? '' : $call . ' ' . $label . ' ' . $value;
     }
 
-    private static function command(string $type, string $value, int $id): string
+    private static function command(string $type, string $value, int $id, array $params = []): string
     {
-        return json_encode(['type' => $type, 'value' => $value, 'params' => ['_ID' => $id]], JSON_THROW_ON_ERROR) . "\n";
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- Preserve strict JSON_THROW_ON_ERROR for the live modem protocol.
+        return json_encode(['type' => $type, 'value' => $value, 'params' => ['_ID' => $id] + $params], JSON_THROW_ON_ERROR) . "\n";
     }
 
     private function write(string $bytes, int $now): bool
@@ -1087,7 +1433,8 @@ final class CM_FIDO_JS8_Port
             'beacon_types' => $this->listenOnly ? [] : ['heartbeat'],
             'connection_state' => is_resource($this->socket) ? 'connected' : 'waiting',
             'last_decode' => $this->lastDecode, 'dial' => $this->dial, 'dial_time' => $this->dialTime,
-            'radio_archive' => $this->archive->status(),
+            'radio_archive' => $this->archive->status(), 'offset' => $this->offset,
+            'radio_control' => $this->controlResult, 'radio_hold' => $this->radioHold, 'tune_until' => $this->tuneUntil,
         ];
     }
 

@@ -13,6 +13,9 @@ Plugin Check are pending. Do not publish or merge before acceptance.
 - Retain skipped JS8 heartbeats for bounded retry, distinguish busy and recent
   TX cooldown, and rearm the automatic interval after submission. Add the
   per-port console timezone setting (UTC by default).
+- Add sysop-only JS8Call radio controls in the Console and port card, with
+  correlated readback, persistent transmit hold and configurable TUNE timeout
+  (20 seconds by default, 5–30 allowed). Show the live dial frequency on the map.
 - Keep existing chat identities, names, QTH and recent message references
   accessible across future WordPress authentication salt rotations.
 - Harden direct PHP entry protection, request authorization, typed browser input,

@@ -3179,6 +3179,15 @@ final class CM_FIDO_Packet_Terminal_Session
     private function dispatchJs8Console(string $line): void
     {
         $port = $this->js8Console['port'];
+        require_once dirname(__DIR__) . '/includes/class-cm-fido-js8-radio-control.php';
+        if (CM_FIDO_JS8_Radio_Control::recognizes($line)) {
+            $message = CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)
+                ? (CM_FIDO_JS8_Radio_Control::request($this->userId, $port, $line) ?? 'Radio control queued; watch for the modem result.')
+                : 'Sysop access required.';
+            $this->printMonitorLine($message, $port);
+            $this->prompt();
+            return;
+        }
         switch (strtoupper($line)) {
             case 'EXIT':
                 $this->closeJs8Console();
@@ -3191,7 +3200,13 @@ final class CM_FIDO_Packet_Terminal_Session
                 break;
             case 'HELP':
             case '?':
-                $this->printMonitorLine('HB - Request a manual heartbeat on this port (sysop).', $port);
+                if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
+                    $this->printMonitorLine('HB | HB STATUS | RIG STATUS | VERSION | FREE (sysop)', $port);
+                    $this->printMonitorLine('FREQ [Hz] | BAND [40m] | OFFSET [500-2500 Hz] | SPEED [NORMAL/FAST/JS8 40/SLOW/JS8 60]', $port);
+                    $this->printMonitorLine('FILTER [ON/OFF or center width] | GROUPS [@GROUP ... or CLEAR]', $port);
+                    $this->printMonitorLine('HALT | TUNE ON/OFF | RIG RESUME (HALT/TUNE hold BBS TX until resumed).', $port);
+                    $this->printMonitorLine('TUNE automatically stops after the configured 5-30 seconds.', $port);
+                }
                 $this->printMonitorLine('Busy or cooldown heartbeat requests retry for up to five minutes; no duplicate catch-up sends.', $port);
                 $this->printMonitorLine('Heartbeat API responses and possible TX stages are not RF confirmation.', $port);
                 $this->printMonitorLine('CALLSIGN SNR? | INFO? | GRID? | STATUS? | HEARING? | WX?', $port);
@@ -3243,7 +3258,7 @@ final class CM_FIDO_Packet_Terminal_Session
     {
         $port = $this->js8Console['port'];
         $screen = "\x1b[r\x1b[2J\x1b[H" . $this->encodeDisplay(
-            $this->displayLabel('JS8 ' . $port . ' (UTC) | HELP | EXIT'));
+            $this->displayLabel('JS8 ' . $port . ' (' . (!empty($this->js8Console['local_time']) ? 'local time' : 'UTC') . ') | HELP | EXIT'));
         foreach (array_values(array_slice($this->monitorLines, -($this->rows - 2))) as $index => [$text]) {
             $screen .= sprintf("\x1b[%d;1H", $index + 2)
                 . $this->encodeDisplay($this->displayLabel(self::cleanOutput($text)));
@@ -3393,6 +3408,21 @@ final class CM_FIDO_Packet_Terminal_Session
         $outputBefore = strlen($this->output);
         foreach ($snapshot['events'] as $event) {
             if ((int) $event['seq'] <= $after || strlen($this->output) >= 16384) {
+                continue;
+            }
+            if (isset($event['js8_control'])) {
+                $controlResult = $event['js8_control'];
+                if (($this->js8Console['port'] ?? 0) === $port && CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)
+                    && is_array($controlResult) && in_array($controlResult['user'] ?? -1, [0, $this->userId], true)
+                    && is_string($controlResult['message'] ?? null)) {
+                    if (!$this->ansiDisplay() && strlen($this->output) === $outputBefore) {
+                        $this->printLine('');
+                    }
+                    $text = 'RADIO ' . ($controlResult['line'] ?? '') . ': ' . $controlResult['message'];
+                    foreach (explode("\n", wordwrap($text, max(16, $this->columns - 2), "\n", true)) as $part) {
+                        $this->printMonitorLine($part, $port);
+                    }
+                }
                 continue;
             }
             if (isset($event['js8'])) {

@@ -5,6 +5,7 @@ defined('ABSPATH') || exit;
 
 require_once __DIR__ . '/class-cm-fido-kiss-port-status.php';
 require_once __DIR__ . '/class-cm-fido-rf-beacon.php';
+require_once __DIR__ . '/class-cm-fido-js8-radio-control.php';
 
 /** Persistent configuration for TCP radio ports. */
 final class CM_FIDO_KISS_Port_Settings
@@ -17,6 +18,7 @@ final class CM_FIDO_KISS_Port_Settings
         add_action('admin_post_' . self::ACTION, [self::class, 'save']);
         add_action('admin_post_cm_fido_js8_weather_file', [self::class, 'saveWeatherFile']);
         add_action('admin_post_cm_fido_rf_beacon', [self::class, 'send_beacon']);
+        add_action('admin_post_cm_fido_js8_radio_control', [self::class, 'radioControl']);
     }
 
     public static function ports(): array
@@ -57,6 +59,7 @@ final class CM_FIDO_KISS_Port_Settings
     private static function readStatus(string $directory): array
     {
         $path = $directory . '/status.json';
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Read a bounded private local worker snapshot.
         $contents = @file_get_contents($path, false, null, 0, 524288);
         $snapshot = is_string($contents) ? json_decode($contents, true) : null;
         $updated = is_array($snapshot) && is_string($snapshot['updated_at'] ?? null) ? strtotime($snapshot['updated_at']) : false;
@@ -146,6 +149,14 @@ final class CM_FIDO_KISS_Port_Settings
             }
             $port['js8_history_hours'] = $hours;
             $port['js8_heartbeat_interval'] = $interval;
+            $tune = self::integer($input['js8_tune_seconds'] ?? '20', 5, 30);
+            $presets = array_key_exists('js8_band_presets', $input)
+                ? (is_string($input['js8_band_presets']) ? CM_FIDO_JS8_Radio_Control::parsePresets($input['js8_band_presets']) : null) : CM_FIDO_JS8_Radio_Control::PRESETS;
+            if ($tune === null || $presets === null) {
+                return new WP_Error('bad_js8_radio_control', __('Set TUNE timeout to 5–30 seconds and use valid band=Hz presets, one per line.', 'anything-goes-bbs'));
+            }
+            $port['js8_tune_seconds'] = $tune;
+            $port['js8_band_presets'] = $presets;
             $port['js8_console_local_time'] = self::text($input, 'js8_console_local_time') === '1';
             $port['js8_auto_reply'] = self::text($input, 'js8_auto_reply') === '1';
             $port['js8_auto_query_reply'] = !empty($input['js8_auto_query_reply']);
@@ -372,6 +383,24 @@ final class CM_FIDO_KISS_Port_Settings
         exit;
     }
 
+    public static function radioControl(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('Sysop access required.', 'anything-goes-bbs'), '', ['response'=>403]);
+        }
+        check_admin_referer('cm_fido_js8_radio_control');
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized,WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Strict bounded integer parser.
+        $port = self::integer($_POST['radio_port'] ?? null, 3, 255) ?? 0;
+        $verb = isset($_POST['radio_command']) && is_string($_POST['radio_command']) ? sanitize_text_field(wp_unslash($_POST['radio_command'])) : '';
+        $arg = isset($_POST['radio_args']) && is_string($_POST['radio_args']) ? sanitize_text_field(wp_unslash($_POST['radio_args'])) : '';
+        $line = isset($_POST['radio_args']) && !is_string($_POST['radio_args']) ? '' : trim($verb . ' ' . $arg);
+        $error = CM_FIDO_JS8_Radio_Control::request(get_current_user_id(), $port, $line);
+        set_transient('cm_fido_js8_radio_notice_' . get_current_user_id(), ['port'=>$port,
+            'error'=>$error !== null, 'message'=>$error ?? __('Radio control queued. Refresh this port after a few seconds to see the modem result.', 'anything-goes-bbs')], MINUTE_IN_SECONDS);
+        wp_safe_redirect(admin_url('admin.php?page=' . CM_FIDO_Packet_Mail_Settings::PORTS_PAGE_SLUG . '#cm-fido-js8-radio-' . $port), 303);
+        exit;
+    }
+
     public static function render(): void
     {
         $noticeKey = 'cm_fido_kiss_notice_' . get_current_user_id();
@@ -432,8 +461,9 @@ final class CM_FIDO_KISS_Port_Settings
         if (!$new && $port['id'] !== '') {
             $heading .= ' — ' . $port['id'];
         }
+        $radio_notice = get_transient('cm_fido_js8_radio_notice_' . get_current_user_id());
         ?>
-        <details class="postbox" <?php if ($draft !== []) { echo 'open'; } ?>>
+        <details class="postbox" <?php if ($draft !== [] || (!$new && is_array($radio_notice) && ($radio_notice['port'] ?? 0) === $original)) { echo 'open'; } ?>>
             <summary class="inside"><?php echo esc_html($heading); ?></summary>
             <form class="inside" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                 <input type="hidden" name="action" value="<?php echo esc_attr(self::ACTION); ?>">
@@ -475,6 +505,12 @@ final class CM_FIDO_KISS_Port_Settings
                         <span class="description"><?php esc_html_e('Default 24 hours. Up to 2,048 messages are kept per port.', 'anything-goes-bbs'); ?></span></p>
                     <p><label><input type="checkbox" name="kiss_port[js8_console_local_time]" value="1" <?php checked(!empty($port['js8_console_local_time'])); ?>> <?php esc_html_e('Show local time in JS8 Console', 'anything-goes-bbs'); ?></label>
                         <span class="description"><?php esc_html_e('Use the WordPress site timezone instead of UTC.', 'anything-goes-bbs'); ?></span></p>
+                    <p><label><?php esc_html_e('TUNE timeout (seconds)', 'anything-goes-bbs'); ?>
+                        <input type="number" min="5" max="30" name="kiss_port[js8_tune_seconds]" value="<?php echo esc_attr((string) ($port['js8_tune_seconds'] ?? 20)); ?>"></label>
+                        <span class="description"><?php esc_html_e('Default 20; allowed 5–30. TUNE stops automatically and the BBS remains on transmit hold until RIG RESUME.', 'anything-goes-bbs'); ?></span></p>
+                    <p><label><?php esc_html_e('JS8 dial frequency presets (band=Hz, one per line)', 'anything-goes-bbs'); ?><br>
+                        <textarea name="kiss_port[js8_band_presets]" rows="5" maxlength="512"><?php echo esc_textarea(CM_FIDO_JS8_Radio_Control::presetText($port)); ?></textarea></label>
+                        <span class="description"><?php esc_html_e('BAND uses these saved frequencies. Verify that each is appropriate for your station and operating privileges.', 'anything-goes-bbs'); ?></span></p>
                     <p><label><?php esc_html_e('Send Heartbeat Every (minutes, 0 for off)', 'anything-goes-bbs'); ?>
                         <input type="number" min="0" max="1440" name="kiss_port[js8_heartbeat_interval]" value="<?php echo esc_attr((string) ($port['js8_heartbeat_interval'] ?? 0)); ?>"></label></p>
                     <p><label><input type="checkbox" name="kiss_port[js8_auto_reply]" value="1" <?php checked(!empty($port['js8_auto_reply'])); ?>> <?php esc_html_e('Auto Respond to Heartbeats', 'anything-goes-bbs'); ?></label></p>
@@ -562,6 +598,9 @@ final class CM_FIDO_KISS_Port_Settings
                     <?php endif; ?>
                 </p>
             </form>
+            <?php if (!$new && $driver === 'js8' && current_user_can('manage_options')) {
+                self::renderRadioControl($original, $port, $status);
+            } ?>
             <?php if (!$new && $driver === 'js8'): ?>
                 <form class="inside" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                     <input type="hidden" name="action" value="cm_fido_js8_weather_file">
@@ -599,6 +638,62 @@ final class CM_FIDO_KISS_Port_Settings
                 </form>
             <?php endif; ?>
         </details>
+        <?php
+    }
+
+    private static function renderRadioControl(int $number, array $port, array $status): void
+    {
+        $connected = CM_FIDO_JS8_Radio_Control::matches($port, $status) && ($status['connection_state'] ?? '') === 'connected';
+        $notice = get_transient('cm_fido_js8_radio_notice_' . get_current_user_id());
+        $result = $status['radio_control'] ?? [];
+        $commands = [
+            'RIG STATUS'=>__('Rig status', 'anything-goes-bbs'), 'FREQ'=>__('Frequency (view or Hz)', 'anything-goes-bbs'),
+            'BAND'=>__('Band (e.g. 40m)', 'anything-goes-bbs'), 'OFFSET'=>__('Offset (view or Hz)', 'anything-goes-bbs'),
+            'SPEED'=>__('Speed (view or Normal/Fast/JS8 40/Slow/JS8 60)', 'anything-goes-bbs'),
+            'FREE'=>__('Free offsets', 'anything-goes-bbs'), 'FILTER'=>__('Filter (view, ON/OFF or center width)', 'anything-goes-bbs'),
+            'GROUPS'=>__('Groups (view, @GROUP list or CLEAR)', 'anything-goes-bbs'),
+            'VERSION'=>__('Modem version', 'anything-goes-bbs'), 'HB STATUS'=>__('BBS heartbeat status', 'anything-goes-bbs'),
+        ];
+        ?>
+        <div class="inside" id="cm-fido-js8-radio-<?php echo esc_attr((string) $number); ?>">
+            <h3><?php esc_html_e('Sysop radio controls', 'anything-goes-bbs'); ?></h3>
+            <?php if (is_array($notice) && ($notice['port'] ?? 0) === $number): ?>
+                <p><?php echo esc_html($notice['message']); ?></p>
+            <?php endif; ?>
+            <?php if ($connected): ?>
+                <p><?php echo esc_html(!empty($status['radio_hold']) ? __('BBS transmit HOLD active', 'anything-goes-bbs') : __('BBS transmit hold off', 'anything-goes-bbs')); ?>
+                    <?php if (is_int($status['dial'] ?? null) && ($status['dial_time'] ?? 0) >= time() - 45): ?>
+                        — <?php echo esc_html(CM_FIDO_JS8_Received::band($status['dial']) . ' ' . sprintf('%.6f MHz', $status['dial'] / 1000000)); ?>
+                    <?php endif; ?></p>
+            <?php else: ?><p><?php esc_html_e('JS8Call connection unavailable.', 'anything-goes-bbs'); ?></p><?php endif; ?>
+            <?php if (is_array($result) && !empty($result['message'])): ?>
+                <p><strong><?php echo esc_html($result['line'] . ' — ' . gmdate('H:i:s', (int) $result['time']) . ' UTC'); ?></strong></p>
+                <p><?php echo esc_html($result['message']); ?></p>
+            <?php endif; ?>
+            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                <?php wp_nonce_field('cm_fido_js8_radio_control'); ?>
+                <input type="hidden" name="action" value="cm_fido_js8_radio_control">
+                <input type="hidden" name="radio_port" value="<?php echo esc_attr((string) $number); ?>">
+                <label><?php esc_html_e('Command', 'anything-goes-bbs'); ?>
+                    <select name="radio_command"><?php foreach ($commands as $verb=>$label): ?>
+                        <option value="<?php echo esc_attr($verb); ?>"><?php echo esc_html($label); ?></option>
+                    <?php endforeach; ?></select>
+                </label>
+                <label><?php esc_html_e('Argument (optional)', 'anything-goes-bbs'); ?>
+                    <input type="text" name="radio_args" maxlength="220" placeholder="7078000"></label>
+                <button class="button" type="submit"><?php esc_html_e('Run command', 'anything-goes-bbs'); ?></button>
+            </form>
+            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                <?php wp_nonce_field('cm_fido_js8_radio_control'); ?>
+                <input type="hidden" name="action" value="cm_fido_js8_radio_control">
+                <input type="hidden" name="radio_port" value="<?php echo esc_attr((string) $number); ?>">
+                <p><button class="button" name="radio_command" value="HALT" <?php disabled(!$connected); ?>><?php esc_html_e('HALT TX', 'anything-goes-bbs'); ?></button>
+                    <button class="button" name="radio_command" value="TUNE ON" <?php disabled(!$connected || !empty($port['listen_only']) || !empty($status['radio_hold'])); ?>><?php esc_html_e('TUNE ON', 'anything-goes-bbs'); ?></button>
+                    <button class="button" name="radio_command" value="TUNE OFF" <?php disabled(!$connected); ?>><?php esc_html_e('TUNE OFF', 'anything-goes-bbs'); ?></button>
+                    <button class="button" name="radio_command" value="RIG RESUME" <?php disabled(!$connected); ?>><?php esc_html_e('Resume BBS TX', 'anything-goes-bbs'); ?></button></p>
+            </form>
+            <p class="description"><?php esc_html_e('Read-only commands use a blank argument. Frequency and offset use Hz. Changes require an idle modem. HALT and TUNE hold BBS transmissions until resumed. Refresh the page for the correlated modem response; no control changes the native heartbeat scheduler.', 'anything-goes-bbs'); ?></p>
+        </div>
         <?php
     }
 

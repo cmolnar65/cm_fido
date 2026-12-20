@@ -88,7 +88,8 @@
         const data = root.querySelector('.cm-fido-js8-current-data');
         currentBands = JSON.parse(data?.dataset.bands || '{}');
         const label = document.getElementById('cm-fido-js8-current-label');
-        if (label) label.textContent = Object.entries(currentBands).map(([port, band]) => port + ': ' + band).join(' · ')
+        const radios = JSON.parse(data?.dataset.radios || '{}');
+        if (label) label.textContent = Object.entries(radios).map(([port, radio]) => port + ': ' + radio.band + ' — ' + (radio.dial / 1000000).toFixed(6) + ' MHz').join(' · ')
             || data?.dataset.unavailable || '';
     }
     function bandVisible(band) {

@@ -8,7 +8,9 @@ if (PHP_SAPI !== 'cli') {
 
 function cm_fido_js8_publish(string $path, array $data): void
 {
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- Strict CLI snapshot serialization must expose failures.
     $json = json_encode($data, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR) . "\n";
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Worker-owned snapshot is published locally and atomically.
     if (file_put_contents($path . '.tmp', $json) !== strlen($json)
         || !rename($path . '.tmp', $path)) { // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Publish the snapshot atomically.
         throw new RuntimeException('Could not publish JS8 worker state.');
@@ -62,6 +64,7 @@ function cm_fido_js8_run(): void
         } elseif (($port['driver'] ?? '') === 'js8') {
             $ports[$number] = new CM_FIDO_JS8_Port($port, CM_FIDO_JS8_Received::read((int) $number),
                 CM_FIDO_JS8_Received::readActivity((int) $number), $localCall, (int) $number, CM_FIDO_JS8_Received::readHearing((int) $number));
+            $ports[$number]->restoreRadioHold();
         }
     }
     $stop = false;
@@ -120,7 +123,7 @@ function cm_fido_js8_run(): void
                 }
                 $requested = ($manual['port'] ?? null) === (int) $number && $card !== []
                     && $manual['endpoint'] === CM_FIDO_RF_Beacon::endpoint($card);
-                $port->heartbeatTick((int) $now, $card, $requested);
+                $port->heartbeatTick((int) $now, $card, $requested, CM_FIDO_JS8_Radio_Control::take((int) $number));
                 $cutoff = CM_FIDO_JS8_Received::activityCutoff($card, (int) $now);
                 $hearing = $port->hearing($cutoff);
                 if ($hearing !== ($publishedHearing[$number] ?? null)) {

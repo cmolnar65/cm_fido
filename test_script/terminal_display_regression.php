@@ -574,6 +574,14 @@ foreach (['UTF8','ASCII'] as $display) {
     check(str_contains($console->output, 'TX requested (scheduled)') && str_contains($console->output, 'HB possible TX.START'),
         'Outbound heartbeat request and observation rendered by ' . $display . ' JS8 Console');
     check(str_contains($console->output, ($localTime ? '17:00:01' : '00:00:01') . ' JS8 7'), 'Console uses selected timezone');
+    $console->output = '';
+    $console->receive("FREQ 14078000\r");
+    check(str_contains($console->output, 'Sysop access required.'), 'Non-sysop radio command denied rather than sent as RF text');
+    $console->output = '';
+    $console->monitor(['generation'=>'hb-test','latest'=>3,'events'=>[
+        ['seq'=>3,'time'=>3,'js8_control'=>['user'=>9,'line'=>'RIG STATUS','message'=>'PRIVATE RIG RESULT']]
+    ]],7);
+    check(!str_contains($console->output, 'PRIVATE RIG RESULT'), 'Non-sysop cannot read control result');
     $console->receive("EXIT\r");
 }
 }

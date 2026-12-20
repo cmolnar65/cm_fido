@@ -390,3 +390,20 @@ Schema installers verify required tables, columns and indexes before certifying 
 The worker retains one pending manual or scheduled heartbeat when JS8Call is busy, in the 30-second transmit cooldown, disconnected, or a readiness check times out. It retries at five-second intervals (or after the cooldown), with a five-minute limit. A manual and scheduled request can coalesce. The next scheduled interval begins at the scheduled API submission attempt rather than the original due time; expired or cancelled scheduled requests start a new interval. An off-cycle manual send preserves the existing schedule unless it satisfies an already-due request. No catch-up burst or automatic repeat of an attempted API write occurs. Listen only, disabled/changed ports, invalid identity/grid and JS8Call native HB/HBACK or TX-disabled settings still prevent submission.
 
 The JS8 Console defaults to UTC. Enable **Show local time in JS8 Console** on the JS8 port card to use the WordPress site timezone, including daylight saving time. Reopen the console to apply the preference. MON and stored activity timestamps remain unchanged.
+
+
+### Sysop radio controls
+
+The JS8 Console and each existing JS8Call port card expose the same sysop-only live radio controls. In the console enter:
+
+- `RIG STATUS` (frequency, PTT, TX queue, modem configuration and speed), `VERSION`, and `HB STATUS` (BBS scheduler due time, pending retry and transmission hold).
+- `FREQ [Hz]`, `BAND [40m]`, `OFFSET [Hz]` (500–2500), and `SPEED [NORMAL|FAST|JS8 40|SLOW|JS8 60]`. Without arguments these show current values. BAND uses the editable per-port band=Hz presets; verify the selected frequencies for your station. Frequency and speed writes are checked by a fresh correlated modem readback.
+- `FREE` (recently unoccupied audio segments), `FILTER [ON|OFF|center width]` (software filter), and `GROUPS [@GROUP ...|CLEAR]` (replace subscribed groups or inspect with no argument).
+- `HALT` stops TX and holds BBS-originated transmissions; `TUNE ON` starts tuning only with idle, transmit-enabled modem and native automatic controls off; `TUNE OFF` stops tuning. The per-port TUNE timeout defaults to 20 seconds and accepts 5–30 seconds. The worker attempts the stop at timeout, on graceful shutdown, and after reconnection/restart if unconfirmed. A network or modem failure can prevent immediate RF stop; the modem's own tune safety limit and physical radio controls remain essential.
+- `RIG RESUME` releases the persistent BBS transmit hold once the modem is idle; it does not turn on native TX if it was disabled. HALT and TUNE leave BBS TX held until explicitly resumed. Frequency/speed changes with an uncertain readback also hold TX. Listen only still prevents TUNE ON and automatic BBS TX.
+
+Use the separate live control form on the port card (first save any configuration or preset changes). Refresh after the command to see the correlated result; a queued command does not mean the modem executed it. Console results are restricted to the requesting sysop, and automatic stop results to sysops. The BBS remains responsible for native heartbeat requests and automatic replies; no control changes JS8Call's native HB timer or HBACK.
+
+The Received Map shows the fresh current dial frequency in MHz next to each port's current band above the map. A stale or disconnected port is not shown as live.
+
+The control mailbox uses the existing private JS8 state directory (default /var/lib/cm-fido-js8), not a direct database query. For distinct trusted WordPress and worker service accounts, configure a shared private setgid directory (mode 2770) and group-writable radio-control mailbox files (0660). Do not expose this directory over HTTP. The standard same-account installation needs no permission change.

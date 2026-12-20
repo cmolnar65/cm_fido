@@ -67,22 +67,27 @@ final class CM_FIDO_JS8_Received
         return array_slice($result, -self::MAX_STATIONS, null, true);
     }
 
-    public static function currentBands(): array
+    public static function currentRadios(): array
     {
         $status = CM_FIDO_KISS_Port_Settings::liveStatus();
-        $bands = [];
+        $radios = [];
         foreach (self::ports() as $number => $card) {
             $row = $status[$number] ?? [];
             $dial = $row['dial'] ?? null;
-            if (($row['connection_state'] ?? '') === 'connected' && is_int($dial)
-                && (int) ($row['dial_time'] ?? 0) >= time() - 45) {
-                $band = self::band($dial);
-                if ($band !== 'unknown') {
-                    $bands[$number] = $band;
-                }
+            if (($row['connection_state'] ?? '') === 'connected' && is_int($dial) && $dial > 0
+                && (int) ($row['dial_time'] ?? 0) >= time() - 45
+                && ($row['host'] ?? null) === ($card['host'] ?? null) && ($row['tcpport'] ?? null) === ($card['tcpport'] ?? null)
+                && ($row['driver'] ?? 'js8') === 'js8') {
+                $radios[$number] = ['band'=>self::band($dial), 'dial'=>$dial];
             }
         }
-        return $bands;
+        return $radios;
+    }
+
+    public static function currentBands(): array
+    {
+        return array_filter(array_map(static fn(array $radio): string => $radio['band'], self::currentRadios()),
+            static fn(string $band): bool => $band !== 'unknown');
     }
 
     public static function ports(): array
@@ -98,6 +103,7 @@ final class CM_FIDO_JS8_Received
 
     public static function read(int $port): array
     {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Read a bounded local worker snapshot.
         $raw = @file_get_contents(self::path($port), false, null, 0, 262144);
         $rows = is_string($raw) ? json_decode($raw, true) : null;
         return is_array($rows) ? self::normalizeObservations($rows) : [];
@@ -115,6 +121,7 @@ final class CM_FIDO_JS8_Received
 
     public static function readHearing(int $port): array
     {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Read a bounded local worker snapshot.
         $raw = @file_get_contents(self::hearingPath($port), false, null, 0, 1048576);
         $rows = is_string($raw) ? json_decode($raw, true) : null;
         if (!is_array($rows)) {
@@ -186,6 +193,7 @@ final class CM_FIDO_JS8_Received
 
     public static function readActivity(int $port): array
     {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Read a bounded local worker snapshot.
         $raw = @file_get_contents(self::activityPath($port), false, null, 0, 3145728);
         $rows = is_string($raw) ? json_decode($raw, true) : null;
         if (!is_array($rows)) {
@@ -414,8 +422,9 @@ final class CM_FIDO_JS8_Received
         self::renderHeartbeatForm();
         CM_FIDO_JS8_Reachability::renderForm($routeTarget);
         echo '<div id="cm-fido-js8-results">';
-        $currentBands = self::currentBands();
-        echo '<div class="cm-fido-js8-current-data" hidden data-bands="' . esc_attr((string) wp_json_encode((object) $currentBands)) . '" data-unavailable="' . esc_attr__('Current radio band unavailable', 'anything-goes-bbs') . '"></div>';
+        $currentRadios = self::currentRadios();
+        $currentBands = array_filter(array_map(static fn(array $radio): string => $radio['band'], $currentRadios), static fn(string $band): bool => $band !== 'unknown');
+        echo '<div class="cm-fido-js8-current-data" hidden data-radios="' . esc_attr((string) wp_json_encode((object) $currentRadios)) . '" data-bands="' . esc_attr((string) wp_json_encode((object) $currentBands)) . '" data-unavailable="' . esc_attr__('Current radio band and frequency unavailable', 'anything-goes-bbs') . '"></div>';
         $pskPins = CM_FIDO_JS8_PSK_Reporter::mapMarkers(CM_FIDO_JS8_PSK_Reporter::cache(), $now, $localGrid);
         echo '<div class="cm-fido-js8-psk-data" hidden data-pins="' . esc_attr((string) wp_json_encode($pskPins)) . '"></div>';
         CM_FIDO_JS8_Reachability::renderReports($routeTarget, $now);

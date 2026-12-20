@@ -107,6 +107,7 @@ try {
     CM_FIDO_KISS_Port_Settings::$status=[7=>['connection_state'=>'connected','dial'=>7078000,'dial_time'=>$now],
         8=>['connection_state'=>'connected','dial'=>14078000,'dial_time'=>$now-90]];
     check(CM_FIDO_JS8_Received::currentBands()===[7=>'40m'], 'fresh current port only');
+    check(CM_FIDO_JS8_Received::currentRadios()===[7=>['band'=>'40m','dial'=>7078000]], 'fresh dial frequency only');
     $poll = new ReflectionProperty($worker,'dialPollId');
     $poll->setValue($worker,123);
     $receive->invoke($worker,json_encode(['type'=>'RIG.FREQ','params'=>['_ID'=>122,'DIAL'=>7078000]]),$now);
@@ -122,7 +123,7 @@ try {
     CM_FIDO_JS8_Received::render();
     $html = ob_get_clean();
     check(str_contains($html,'data-key="7:XX9XXX:20m"') && str_contains($html,'data-key="7:XX9XXX:40m"') && str_contains($html,'data-key="8:XX9XXX:20m"'), 'map renders separate callsign, band, port');
-    check(str_contains($html,'class="cm-fido-js8-current-data"') && str_contains($html,'data-band="40m"') && str_contains($html,'data-band="20m"'), 'current band and report data');
+    check(str_contains($html,'class="cm-fido-js8-current-data"') && str_contains($html,'data-radios=') && str_contains($html,'data-band="40m"') && str_contains($html,'data-band="20m"'), 'current band and report data');
     $session = new CM_FIDO_Packet_Terminal_Session([],false);
     $command = new ReflectionMethod($session,'js8ReachabilityCommand');
     check($command->invoke($session,'WHOHEARD 20M',0) && str_contains($session->output,'20m') && !str_contains($session->output,'40m'), 'Node terminal command filter');
