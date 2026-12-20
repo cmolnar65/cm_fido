@@ -8,6 +8,7 @@ Plugin Check are pending. Do not publish or merge before acceptance.
 
 - Recover incomplete plugin database schema initialization instead of marking an
   incomplete table repair as successful.
+- Permit group-directed text, queries and MSG from the JS8 Console with existing caller transmit permissions; retain individual mailbox retrieval and BBS-owned heartbeat control.
 - Show outbound JS8 heartbeat API submission and modem TX observations in the
   JS8 console without representing an API request as confirmed RF transmission.
 - Retain skipped JS8 heartbeats for bounded retry, distinguish busy and recent

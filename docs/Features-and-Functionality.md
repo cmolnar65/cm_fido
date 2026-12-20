@@ -39,6 +39,7 @@ With JS8Call, `MON <port>`, the JS8 Console, and station activity on the web Rec
 - **Packet Station → JS8 Received Map** plots the configured local locator and received stations that report a Maidenhead grid. It refreshes in place and shows Last Heard, Frequency, Local SNR and, when received, a timestamped Remote SNR. Expand a station for recent activity. Per-port activity retention defaults to 24 hours.
 - Manual and scheduled heartbeats, opt-in heartbeat replies, and opt-in station-query auto replies. Each automatic control defaults off. Per-port **Station Info** and **Station Status** can override JS8Call text.
 - Verified callers with a matching approved on-air callsign can send station queries from the map or the terminal Node prompt. Anything Goes BBS rechecks the caller and radio before transmitting. Open `JS8 HELP` for syntax.
+- The JS8 Console also accepts group-directed text, queries and MSG, such as `@MYGROUP SNR?`, with the same verified transmit permissions; subscribed stations may save a group MSG and return separate ACKs. No changes to subscription or BBS-owned heartbeat controls.
 - JS8 message handling, routed calls, weather requests and microblogging are roadmap items. [Installation](INSTALL.md#optional-js8call-radio-port) · [Sysop controls](Web-Sysop-Guide.md#js8-port-settings-and-verification) · [Caller commands](Terminal-User-Guide.md#sending-js8-station-queries)
 
 ## Packet mail, bulletins, and NTS
@@ -184,3 +185,4 @@ migration before future WordPress salt rotation. Browser-authored message text
 is validated as plain text without stripping literal protocol characters.
 Radio/terminal wire payload handling, independent CLI workers, private file areas
 and existing-installation reporting defaults are retained. Fresh installations require opt-in for both public station map reports and both automatic FidoNet catalog downloads. The administrator can independently enable weekly BACKBONE.NA refresh; manual catalog refresh remains available. See [installation and upgrade precautions](INSTALL.md#upgrading-chat-identities-053).
+

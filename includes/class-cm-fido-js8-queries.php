@@ -91,6 +91,23 @@ final class CM_FIDO_JS8_Queries
         return self::command($input) ?? $input;
     }
 
+    /** JS8 compound group names have at most nine non-slash characters including @. */
+    private static function groupDestination(string $destination, string $command): bool
+    {
+        // The over-the-air compound encoding has slash slots after the third
+        // and sixth non-slash character. Other positions are supported only
+        // by predefined modem group codes, e.g. @GROUP/1 and @REGION/1.
+        $address = preg_match('~\A@[A-Z0-9]{1,8}\z~D', $destination)
+            || preg_match('~\A@[A-Z0-9]{2}/(?:[A-Z0-9]{1,6}|[A-Z0-9]{3}/[A-Z0-9]{1,3})\z~D', $destination)
+            || preg_match('~\A@[A-Z0-9]{5}/[A-Z0-9]{1,3}\z~D', $destination)
+            || preg_match('~\A@(?:DX/(?:NA|SA|EU|AS|AF|OC|AN)|REGION/[123]|GROUP/[0-9]|RESERVE/[0-4])\z~D', $destination);
+        return $address
+            && $destination !== '@HB'
+            // Keep the native heartbeat request under BBS/sysop control.
+            && !preg_match('/\A(?:HB|HEARTBEAT)(?: |\z)/iD', $command)
+            && !str_starts_with($command, '>');
+    }
+
     public static function ports(): array
     {
         $general = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
@@ -102,7 +119,7 @@ final class CM_FIDO_JS8_Queries
             isset(CM_FIDO_RF_Beacon::choices($card, $status[$number] ?? [])['heartbeat']), ARRAY_FILTER_USE_BOTH);
     }
 
-    public static function request(int $user, int $packet, int $port, string $destination, string $query, bool $fromConsole = false, ?string &$queuedId = null): ?string
+    public static function request(int $user, int $packet, int $port, string $destination, string $query, bool $fromConsole = false, ?string &$queuedId = null, bool $allowGroup = false): ?string
     {
         $operator = self::operator($user, $packet);
         if ($operator === '') {
@@ -113,7 +130,11 @@ final class CM_FIDO_JS8_Queries
         }
         $destination = strtoupper(trim($destination));
         $command = $fromConsole ? self::consoleCommand($query) : self::command($query);
-        if (!preg_match(self::CALL, $destination) || $destination === $operator || $command === null) {
+        $group = $allowGroup && $fromConsole && $command !== null && self::groupDestination($destination, $command);
+        if (str_starts_with($destination, '@') && !$group) {
+            return __('Use a valid group address and single-line message in JS8 Console (up to eight letters/digits after @, with valid JS8 slash positions). Group heartbeat and relay commands are not available.', 'anything-goes-bbs');
+        }
+        if ((!$group && !preg_match(self::CALL, $destination)) || $destination === $operator || $command === null) {
             return $fromConsole
                 ? __('Enter a remote callsign and JS8 text. Use MSG followed by a body, or MSG TO: followed by a recipient callsign and body.', 'anything-goes-bbs')
                 : __('Choose a remote callsign and a supported JS8 station query.', 'anything-goes-bbs');
@@ -138,6 +159,7 @@ final class CM_FIDO_JS8_Queries
             'destination' => $destination,
             'command' => $command,
             'from_console' => $fromConsole,
+            'group_destination' => $group,
         ]);
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Discard expired commands across processes.
@@ -181,10 +203,15 @@ final class CM_FIDO_JS8_Queries
         $operator = $job['operator'] ?? '';
         $destination = $job['destination'] ?? '';
         $command = $job['command'] ?? '';
+        if (!is_string($operator) || !is_string($destination) || !is_string($command)) {
+            return false;
+        }
+        $group = !empty($job['from_console']) && ($job['group_destination'] ?? false) === true
+            && self::groupDestination($destination, $command);
         $normalized = !empty($job['from_console']) ? self::consoleCommand($command)
             : (!empty($job['storage_message']) ? self::messageCommand($command) : self::command($command));
         return ($job['expires'] ?? 0) >= $now && $operator !== '' && $operator === $station
-            && preg_match(self::CALL, $destination) && $destination !== $operator
+            && ($group || preg_match(self::CALL, $destination)) && $destination !== $operator
             && $command !== '' && $normalized === $command
             && self::operator((int) $job['user'], (int) $job['packet']) === $operator;
     }

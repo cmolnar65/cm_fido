@@ -3117,14 +3117,14 @@ final class CM_FIDO_Packet_Terminal_Session
         return CM_FIDO_RF_Beacon::request($port, 'heartbeat') ?? 'JS8 heartbeat request queued. Watch MON for transmit activity.';
     }
 
-    private function queueJs8ConsoleTransmission(int $port, string $destination, string $command): void
+    private function queueJs8ConsoleTransmission(int $port, string $destination, string $command, bool $allowGroup = true): void
     {
         $id = null;
-        $error = CM_FIDO_JS8_Queries::request($this->userId, $this->packetId, $port, $destination, $command, true, $id);
+        $error = CM_FIDO_JS8_Queries::request($this->userId, $this->packetId, $port, $destination, $command, true, $id, $allowGroup);
         $destination = strtoupper($destination);
         $this->printMonitorLine($error ?? 'JS8 transmission queued for ' . $destination . '.', $port);
-        if ($error !== null) {
-            return;
+        if ($error !== null || str_starts_with($destination, '@')) {
+            return; // Group replies are live activity, not a single-station mailbox offer.
         }
         $command = strtoupper(trim($command));
         if (in_array($command, ['QUERY MSGS', 'QUERY MSGS?'], true)) {
@@ -3218,6 +3218,10 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printMonitorLine('CALLSIGN BULL? | BULL AREAS? | BULL AREA? | BULL ID?', $port);
                 $this->printMonitorLine('CALLSIGN BULL [AREA] BEFORE ID?', $port);
                 $this->printMonitorLine('CALLSIGN MESSAGE | RELAYCALL>MESSAGE', $port);
+                $this->printMonitorLine('@MYGROUP MESSAGE | @MYGROUP SNR? | @MYGROUP MSG MESSAGE', $port);
+                $this->printMonitorLine('Group names: up to 8 letters/digits after @; e.g. @GROUP/1, @ALLCALL.', $port);
+                $this->printMonitorLine('Group MSG may store a copy at multiple stations; replies are not mailbox offers.', $port);
+                $this->printMonitorLine('Use individual callsigns for MAILBOX/GET. Heartbeats remain sysop-only.', $port);
                 $this->printMonitorLine('CALLSIGN SNR REPORT | INFO TEXT | GRID LOCATOR', $port);
                 $this->printMonitorLine('CALLSIGN AGN? | QSL? | QSL | YES | NO | HW CPY?', $port);
                 $this->printMonitorLine('CALLSIGN RR | FB | 73 | SK | DIT DIT', $port);
@@ -3233,11 +3237,15 @@ final class CM_FIDO_Packet_Terminal_Session
                     break;
                 }
                 if (preg_match('/\AMAILBOX +(\S+)\z/iD', $line, $mailbox)) {
-                    $this->queueJs8ConsoleTransmission($port, $mailbox[1], 'QUERY MSGS');
+                    if (str_starts_with($mailbox[1], '@')) {
+                        $this->printMonitorLine('MAILBOX requires an individual station callsign.', $port);
+                    } else {
+                        $this->queueJs8ConsoleTransmission($port, $mailbox[1], 'QUERY MSGS', false);
+                    }
                 } elseif (preg_match('/\AGET +([1-9][0-9]{0,18})\z/iD', $line, $get)) {
                     $offer = $this->js8Console['mailbox_offer'];
                     if (($offer['id'] ?? '') === $get[1]) {
-                        $this->queueJs8ConsoleTransmission($port, $offer['station'], 'QUERY MSG ' . $get[1]);
+                        $this->queueJs8ConsoleTransmission($port, $offer['station'], 'QUERY MSG ' . $get[1], false);
                     } else {
                         $this->showJs8MailboxOffer($port);
                     }
@@ -3248,7 +3256,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 } elseif (preg_match('/\A([^\s>]+)(?: +|(?=>))(.+)\z/D', $line, $directed)) {
                     $this->queueJs8ConsoleTransmission($port, $directed[1], $directed[2]);
                 } else {
-                    $this->printMonitorLine('Enter a callsign and query or message, or HELP.', $port);
+                    $this->printMonitorLine('Enter a callsign or @group and query or message, or HELP.', $port);
                 }
         }
         $this->prompt();

@@ -555,6 +555,21 @@ check($monitor->monitorPorts() === [] && str_contains($monitor->output, "\x1b[r"
 // Real Console entry and snapshot rendering, in ANSI and plain-text modes.
 if (!defined('ABSPATH')) { define('ABSPATH', __DIR__); }
 require_once __DIR__ . '/../includes/class-cm-fido-js8-received.php';
+// The separate group regression drives the real queue and worker; this stub
+// verifies the actual terminal dispatcher passes the explicit group permission.
+final class CM_FIDO_JS8_Queries
+{
+    public static array $last = [];
+    public static function request(int $user, int $packet, int $port, string $destination, string $query, bool $fromConsole = false, ?string &$id = null, bool $allowGroup = false): ?string
+    {
+        self::$last = [$user, $port, $destination, $query, $fromConsole, $allowGroup];
+        if (str_starts_with($destination, '@') && !$allowGroup) {
+            return 'Group mailbox helper unavailable.';
+        }
+        $id = 'fixture';
+        return null;
+    }
+}
 function wp_timezone_string(): string { return 'America/Denver'; }
 function wp_date(string $format, int $timestamp): string {
     return (new DateTimeImmutable('@' . $timestamp))->setTimezone(new DateTimeZone(wp_timezone_string()))->format($format);
@@ -574,6 +589,18 @@ foreach (['UTF8','ASCII'] as $display) {
     check(str_contains($console->output, 'TX requested (scheduled)') && str_contains($console->output, 'HB possible TX.START'),
         'Outbound heartbeat request and observation rendered by ' . $display . ' JS8 Console');
     check(str_contains($console->output, ($localTime ? '17:00:01' : '00:00:01') . ' JS8 7'), 'Console uses selected timezone');
+    $console->output = '';
+    $console->receive("HELP\r");
+    check(str_contains($console->output, '@MYGROUP SNR?'), 'Standard console HELP includes group syntax');
+    $console->output = '';
+    $console->receive("@MYGROUP SNR?\r");
+    check(CM_FIDO_JS8_Queries::$last === [1,7,'@MYGROUP','SNR?',true,true]
+        && str_contains($console->output,'JS8 transmission queued for @MYGROUP'), 'Standard console dispatch allows group queries');
+    $console->receive("@MYGROUP MSG HELLO THERE\r");
+    check(CM_FIDO_JS8_Queries::$last === [1,7,'@MYGROUP','MSG HELLO THERE',true,true], 'Standard console group MSG dispatch');
+    $console->receive("MAILBOX @MYGROUP\r");
+    check(CM_FIDO_JS8_Queries::$last === [1,7,'@MYGROUP','MSG HELLO THERE',true,true]
+        && str_contains($console->output,'MAILBOX requires an individual station callsign.'), 'Group mailbox helper remains individual-only');
     $console->output = '';
     $console->receive("FREQ 14078000\r");
     check(str_contains($console->output, 'Sysop access required.'), 'Non-sysop radio command denied rather than sent as RF text');
