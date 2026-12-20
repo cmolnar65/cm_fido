@@ -43,6 +43,8 @@ Under **System identity**, **BBS URL Slug** sets the first path segment for publ
 - Set the BBS name, sysop identity, optional BBS home page, and primary and alternate FTN addresses. For a packet-only station, follow the [packet-only setup](INSTALL.md#packet-only-installation).
 - Under the FidoNet settings, configure the BinkP listener, receive directory, files per session, and remote peers. Remote BinkP, packet, and AreaFix credentials serve separate functions. Use the generated protocol values to check the advertised identity.
 - Save **Outbound routes** for netmail next hops. Add **Recipient mappings** when a name in an inbound FTN To field must resolve to a specific WordPress user. Explicit mappings take precedence over automatic name matching.
+- Automatic external catalog downloads are optional on new 0.5.3 installations. In **General Settings → FidoNet nodelist**, enable the desired daily or weekly schedule or manually update the list. In **Echomail Areas → AreaFix requests**, use **Automatically refresh BACKBONE.NA weekly** and **Save BACKBONE.NA schedule** to change the independent catalog schedule; **Refresh BACKBONE.NA now** works whether or not automatic refresh is enabled. Disabling either schedule retains its local cache.
+- **Packet Mail → Report to Packet Nodes** and **Report to BPQ Chat Map** are opt-in for new installations. Existing settings and implicit upgrade defaults remain unchanged. Restart the AX/IP worker using the normal authorized procedure to apply reporting changes.
 - Use the **FidoNet nodelist** panel for list status. **Poll a nodelist node → Poll node now** starts an actual BinkP attempt. Check the FidoNet Report and the BinkP session log for the outcome.
 
 ### Packet Mail

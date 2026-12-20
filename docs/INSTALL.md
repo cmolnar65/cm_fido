@@ -62,6 +62,31 @@ This does not change BPQ imported password, ISP Mail or Winlink secret encryptio
 which still uses WordPress-derived keys. Retain secure backups of those keys or
 plan to re-enter/import those secrets when rotating them.
 
+### Optional background external services
+
+Fresh 0.5.3 installations do not automatically publish station reports or download
+the two external FidoNet catalogs. Enable the controls you need:
+
+| Control | Location | Effect when enabled |
+| --- | --- | --- |
+| Report to Packet Nodes | Anything Goes BBS → Packet Mail | Public UK Packet Network node reports from the AX/IP worker |
+| Report to BPQ Chat Map | Anything Goes BBS → Packet Mail | Public chat destination/position/peer status reports when Chat is configured |
+| Automatic nodelist updates | Anything Goes BBS → General Settings → FidoNet nodelist | Daily by default (or selected weekly cadence) |
+| Automatically refresh BACKBONE.NA weekly | Anything Goes BBS → Echomail Areas → AreaFix requests | Weekly catalog refresh |
+
+Existing installations keep explicitly saved reporting and nodelist schedule
+settings, including disabled values; missing values retain their previous enabled
+defaults. Existing installations retain automatic BACKBONE.NA updates until the
+new schedule switch is disabled. Manual downloads and cached catalog entries
+are unaffected by schedule changes. The map switches take effect when the AX/IP
+worker reloads its configuration through the normal worker restart procedure.
+No radio transmission settings or other optional service defaults change.
+
+The per-site option `cm_fido_external_service_defaults_v1` records whether a
+site is a fresh installation or an upgrade. Preserve it in backups; activation
+or deactivation does not reset it. The
+`cm_fido_backbone_schedule_enabled` option, once saved, takes precedence.
+
 ## 2. Create the private state directories
 
 For the defaults shown below, create the directories for the features you plan to use. Use the same unprivileged account for WordPress and the workers in these examples. Port 1 and Port 2 must share the service account when using the terminal bridge and monitor. For a customized deployment, ensure both the relevant worker and WordPress can access the state they share. Keep state outside the document root, WordPress root and WordPress content directory, including resolved symlink targets. Allow writes only to the designated service account or trusted shared group; do not make worker state world-writable.

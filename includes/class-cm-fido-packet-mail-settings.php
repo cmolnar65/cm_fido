@@ -7,6 +7,8 @@
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-external-service-defaults.php';
+
 require_once __DIR__ . '/class-cm-fido-kiss-port-settings.php';
 
 /**
@@ -43,8 +45,8 @@ final class CM_FIDO_Packet_Mail_Settings
             'locator' => '',
             'nodealias' => '',
             'mapcomment' => '',
-            'report_bpq_chat_map' => 1,
-            'report_packet_nodes_map' => 1,
+            'report_bpq_chat_map' => CM_FIDO_External_Service_Defaults::enabledByDefault(),
+            'report_packet_nodes_map' => CM_FIDO_External_Service_Defaults::enabledByDefault(),
             'autosave' => 1,
             'idinterval' => 10,
             'savemh' => 1,

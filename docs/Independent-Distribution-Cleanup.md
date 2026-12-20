@@ -1,8 +1,7 @@
 # 0.5.3 independent-distribution cleanup
 
 This is a codebase security/compatibility cleanup, not certification for the
-WordPress directory. No service defaults, RF transmission policy, storage
-architecture, existing protocol payloads or worker service topology are changed.
+WordPress directory. After separate approval, four external-service defaults are opt-in for new installations. Existing installations retain their saved settings and previous implicit defaults. RF transmission policy, storage architecture, existing protocol payloads and worker service topology are unchanged.
 
 | Review area | Implemented or verified |
 | --- | --- |
@@ -11,7 +10,7 @@ architecture, existing protocol payloads or worker service topology are changed.
 | Text and rendering | Rule comments and browser bulletin bodies, radiogram text and Winlink compose fields check text/control characters without HTML-stripping protocol data. Existing escaped display, prepared SQL and per-field door JSON argument validation remain. BID validation occurs before redisplay; malformed scalar input is rejected. |
 | Assets | Packet route/node refresh, MAP row editing, port-card CSS, radio archive print CSS and mark-all-read dialog behavior are served as scoped WordPress-enqueued assets. |
 | Paths and dependencies | JS8, KISS, VARA, Telnet and outbound resend no longer assume a fixed plugin directory depth. Explicit WP root remains authoritative; the CLI setup checks PHP 8+, ISP checks the core mailer dependency before loading it. Optional feature requirements are documented. |
-| External services | Readme documents actual endpoints, transmitted fields, circumstances and current configuration controls, including BACKBONE.NA and PSK Reporter. No external policy research or consent/default change is included. |
+| External services | Readme documents actual endpoints, transmitted fields, circumstances and current configuration controls, including BACKBONE.NA and PSK Reporter. No external policy research is included. The approved default changes apply only to fresh installations. |
 | Local data | Verified file-area storage boundary, PHP upload provenance, size and filename validation, random object keys, moderation and download authorization. Uploads keep their PHP-provided temporary path intact and reject collisions. Radio archive validation now also covers document/content roots, rejects unsafe paths before creation, and limits reads/retention to private directories and regular daily files. |
 
 ## Operational limits
@@ -29,12 +28,12 @@ architecture, existing protocol payloads or worker service topology are changed.
   server aliases; sysops must verify their web server configuration. This
   preserves native streaming and locking, rather than using public uploads or
   moving raw packets and journals into WordPress.
-* Public map reporting and catalog schedules retain their existing defaults.
-  Formal third-party policy verification / WordPress-directory consent work is
-  outside this independent-distribution change.
+* New installations require opt-in for both public maps and both automatic catalog downloads. Upgrade detection runs before schema setup and retains legacy defaults without rewriting saved choices. The BACKBONE.NA schedule has its own administrator control; both manual catalog refreshes remain available. Formal third-party policy verification and WordPress-directory certification are outside this independent-distribution change.
 * Offline tests cannot exercise real RF, live WordPress/MySQL migration, admin
   hooks in a real browser, native systemd or actual file uploads. Verify on a
   staging installation with existing chat profiles before production use.
 
 Run `php test_script/independent_cleanup_regression.php` to test migration,
 salt rotation, text validation and CLI/archival path boundaries without network.
+
+The [draft release notes and acceptance checklist](Release-Notes-0.5.3.md) document the remaining sysop testing and Plugin Check steps.

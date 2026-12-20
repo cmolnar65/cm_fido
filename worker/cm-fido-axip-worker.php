@@ -1151,7 +1151,10 @@ function cm_fido_axip_run(array $options): int
         return $status;
     };
     $map_reporter = new CM_FIDO_Packet_Map_Reporter(
-        $packet_config,
+        $packet_config + [
+            'report_bpq_chat_map' => CM_FIDO_External_Service_Defaults::enabledByDefault(),
+            'report_packet_nodes_map' => CM_FIDO_External_Service_Defaults::enabledByDefault(),
+        ],
         (string) $config['nodecall'],
         CM_FIDO_Packet_Chat::enabled() ? $chat_call : '',
         static function (array $event) use ($log_path, $options): void {

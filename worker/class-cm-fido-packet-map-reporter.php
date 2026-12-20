@@ -39,13 +39,13 @@ final class CM_FIDO_Packet_Map_Reporter
 
     public function tick(int $now, ?CM_FIDO_BPQ_Chat_Link $chat): void
     {
-        if (!empty($this->settings['report_packet_nodes_map'] ?? 1)
+        if (!empty($this->settings['report_packet_nodes_map'] ?? 0)
             && $this->location !== [] && $now >= $this->nextNode) {
             $this->nextNode = $now + 900;
             $this->reportNode();
         }
 
-        if (empty($this->settings['report_bpq_chat_map'] ?? 1) || $this->chatCall === '') {
+        if (empty($this->settings['report_bpq_chat_map'] ?? 0) || $this->chatCall === '') {
             return;
         }
 

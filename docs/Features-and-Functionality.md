@@ -183,4 +183,4 @@ Existing Chat profiles and active identity references are preserved by a one-tim
 migration before future WordPress salt rotation. Browser-authored message text
 is validated as plain text without stripping literal protocol characters.
 Radio/terminal wire payload handling, independent CLI workers, private file areas
-and existing reporting defaults are retained. See [installation and upgrade precautions](INSTALL.md#upgrading-chat-identities-053).
+and existing-installation reporting defaults are retained. Fresh installations require opt-in for both public station map reports and both automatic FidoNet catalog downloads. The administrator can independently enable weekly BACKBONE.NA refresh; manual catalog refresh remains available. See [installation and upgrade precautions](INSTALL.md#upgrading-chat-identities-053).

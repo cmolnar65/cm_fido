@@ -40,6 +40,7 @@ define('CM_FIDO_FILE', __FILE__);
 define('CM_FIDO_DIR', plugin_dir_path(__FILE__));
 define('CM_FIDO_URL', plugin_dir_url(__FILE__));
 
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-external-service-defaults.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-report-history.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-housekeeping.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-worker-update.php';
@@ -107,6 +108,9 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-new-mail.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-caller-settings.php';
 
 register_activation_hook(CM_FIDO_FILE, static function (): void {
+    if (!CM_FIDO_External_Service_Defaults::initialize()) {
+        wp_die(esc_html__('Could not save the external-service default policy. Check the WordPress database and retry activation.', 'anything-goes-bbs'));
+    }
     CM_FIDO_Packet_NTS_Operations::install();
     CM_FIDO_APRS::install();
     CM_FIDO_APRS::routes();
@@ -130,6 +134,17 @@ register_deactivation_hook(CM_FIDO_FILE, static function (): void {
 });
 
 add_action('plugins_loaded', static function (): void {
+    // Do not create schema markers on a fresh site until its policy is durable.
+    if (!CM_FIDO_External_Service_Defaults::initialize()) {
+        add_action('admin_notices', static function (): void {
+            if (current_user_can('manage_options')) {
+                echo '<div class="notice notice-error"><p>'
+                    . esc_html__('Anything Goes BBS could not save its external-service default policy. Check the WordPress database and retry.', 'anything-goes-bbs')
+                    . '</p></div>';
+            }
+        });
+        return;
+    }
     CM_FIDO_Report_History::init();
     CM_FIDO_Housekeeping::init();
     CM_FIDO_Settings::init();

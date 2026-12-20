@@ -9,6 +9,8 @@
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-external-service-defaults.php';
+
 require_once __DIR__ . '/class-cm-fido-schema.php';
 
 require_once __DIR__ . '/class-cm-fido-packed-message.php';
@@ -23,6 +25,7 @@ final class CM_FIDO_EchoMail
     private const MAX_PACKET_MESSAGES = 2000;
     private const PAGE_SIZE = 25;
     private const BACKBONE_SOURCE_URL = 'https://ftp.csc.fi/pub/msdos/Mirrors/zeus/backbone/backbone.na';
+    private const BACKBONE_SCHEDULE_OPTION = 'cm_fido_backbone_schedule_enabled';
     private const BACKBONE_CACHE_OPTION = 'cm_fido_backbone_na_cache';
     private const BACKBONE_CRON_HOOK = 'cm_fido_refresh_backbone_na';
     private const OUTBOUND_CRON_HOOK = 'cm_fido_process_echo_outbound_queue';
@@ -36,11 +39,12 @@ final class CM_FIDO_EchoMail
         add_action('init', [self::class, 'maybe_install'], 0);
         add_action('init', [self::class, 'schedule_backbone_refresh'], 20);
         add_filter('cron_schedules', [self::class, 'add_backbone_cron_interval']);
-        add_action(self::BACKBONE_CRON_HOOK, [self::class, 'refresh_backbone_list']);
+        add_action(self::BACKBONE_CRON_HOOK, [self::class, 'scheduled_backbone_refresh']);
         add_action(self::OUTBOUND_CRON_HOOK, [self::class, 'process_outbound_queue']);
         add_action('admin_menu', [self::class, 'add_admin_menu']);
         add_action('admin_post_cm_fido_echo_save_area', [self::class, 'save_area']);
         add_action('admin_post_cm_fido_echo_refresh_backbone', [self::class, 'refresh_backbone_action']);
+        add_action('admin_post_cm_fido_echo_save_backbone_schedule', [self::class, 'save_backbone_schedule']);
         add_action('admin_post_cm_fido_echo_areafix_request', [self::class, 'areafix_request']);
         add_action('admin_post_cm_fido_echo_area_action', [self::class, 'area_action']);
         add_action('admin_post_cm_fido_echo_message_action', [self::class, 'message_action']);
@@ -76,12 +80,60 @@ final class CM_FIDO_EchoMail
         return $schedules;
     }
 
-    /** Schedule a regular refresh without replacing an existing schedule. */
+    public static function backbone_schedule_enabled(): bool
+    {
+        return in_array(get_option(self::BACKBONE_SCHEDULE_OPTION, CM_FIDO_External_Service_Defaults::enabledByDefault()), [1, '1'], true);
+    }
+
+    /** Retain the existing schedule when enabled; remove it when disabled. */
     public static function schedule_backbone_refresh(): void
     {
-        if (!wp_next_scheduled(self::BACKBONE_CRON_HOOK)) {
+        $scheduled = wp_next_scheduled(self::BACKBONE_CRON_HOOK);
+        if (!self::backbone_schedule_enabled()) {
+            if ($scheduled) {
+                wp_clear_scheduled_hook(self::BACKBONE_CRON_HOOK);
+            }
+            return;
+        }
+        if (!$scheduled) {
             wp_schedule_event(time() + MINUTE_IN_SECONDS, 'cm_fido_weekly', self::BACKBONE_CRON_HOOK);
         }
+    }
+
+    /** Guard against stale cron events after the sysop disables the schedule. */
+    public static function scheduled_backbone_refresh(): void
+    {
+        if (self::backbone_schedule_enabled()) {
+            self::refresh_backbone_list();
+        }
+    }
+
+    public static function save_backbone_schedule(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to manage the backbone area list schedule.', 'anything-goes-bbs'), '', ['response' => 403]);
+        }
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Compare an exact HTTP method.
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+            wp_die(esc_html__('This action requires POST.', 'anything-goes-bbs'), '', ['response' => 405]);
+        }
+        check_admin_referer('cm_fido_echo_save_backbone_schedule');
+        $enabled = is_string($_POST['enabled'] ?? null) && sanitize_key(wp_unslash($_POST['enabled'])) === '1' ? 1 : 0;
+        update_option(self::BACKBONE_SCHEDULE_OPTION, $enabled, false);
+        $success = self::backbone_schedule_enabled() === (bool) $enabled;
+        if ($success) {
+            self::schedule_backbone_refresh();
+            $scheduled = (bool) wp_next_scheduled(self::BACKBONE_CRON_HOOK);
+            $success = $scheduled === (bool) $enabled;
+        }
+        set_transient('cm_fido_echomail_backbone_notice_' . (int) get_current_user_id(), [
+            'type' => $success ? 'success' : 'error',
+            'message' => $success
+                ? __('BACKBONE.NA update schedule saved.', 'anything-goes-bbs')
+                : __('Could not save or apply the BACKBONE.NA update schedule. Check scheduled tasks and try again.', 'anything-goes-bbs'),
+        ], MINUTE_IN_SECONDS);
+        wp_safe_redirect(admin_url('admin.php?page=cm-fido-echomail'));
+        exit;
     }
 
     /** Fetch and validate BACKBONE.NA, preserving the previous cache on failure. */
@@ -2469,6 +2521,13 @@ final class CM_FIDO_EchoMail
             : esc_html__('No cached copy yet.', 'anything-goes-bbs');
         echo ' ' . esc_html__('This is an advisory backbone area list; the selected peer’s AreaFix response determines what it offers.', 'anything-goes-bbs') . '</p>';
         ?>
+        <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="margin:8px 0 14px">
+            <input type="hidden" name="action" value="cm_fido_echo_save_backbone_schedule" />
+            <?php wp_nonce_field('cm_fido_echo_save_backbone_schedule'); ?>
+            <label><input type="checkbox" name="enabled" value="1" <?php checked(self::backbone_schedule_enabled()); ?> /> <?php esc_html_e('Automatically refresh BACKBONE.NA weekly', 'anything-goes-bbs'); ?></label>
+            <p class="description"><?php esc_html_e('Downloads the public area catalog from the CSC archive. Disabling the schedule keeps the cached list and manual refresh available.', 'anything-goes-bbs'); ?></p>
+            <button class="button" type="submit"><?php esc_html_e('Save BACKBONE.NA schedule', 'anything-goes-bbs'); ?></button>
+        </form>
         <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="margin:8px 0 14px">
             <input type="hidden" name="action" value="cm_fido_echo_refresh_backbone" />
             <?php wp_nonce_field('cm_fido_echo_refresh_backbone'); ?>

@@ -7,6 +7,8 @@
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-external-service-defaults.php';
+
 require_once __DIR__ . '/class-cm-fido-schema.php';
 
 /**
@@ -380,7 +382,7 @@ final class CM_FIDO_Nodelist
             $config = [];
         }
         return array_merge([
-            'enabled' => 1,
+            'enabled' => CM_FIDO_External_Service_Defaults::enabledByDefault(),
             'frequency' => 'daily',
             'weekly_day' => 5,
         ], $config);
@@ -389,10 +391,16 @@ final class CM_FIDO_Nodelist
     /** Ensure exactly one update event is scheduled according to settings. */
     public static function ensure_schedule(): void
     {
-        if (wp_next_scheduled(self::CRON_HOOK)) {
+        $scheduled = wp_next_scheduled(self::CRON_HOOK);
+        if (empty(self::config()['enabled'])) {
+            if ($scheduled) {
+                wp_clear_scheduled_hook(self::CRON_HOOK);
+            }
             return;
         }
-        self::schedule_next();
+        if (!$scheduled) {
+            self::schedule_next();
+        }
     }
 
     /** Recreate the recurring event after an administrator changes its cadence. */

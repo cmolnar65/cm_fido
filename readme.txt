@@ -54,8 +54,8 @@ Optional JS8 radio activity logging is off by default, per port. When enabled, l
   and [privacy policy](https://osmfoundation.org/wiki/Privacy_Policy).
 * FidoNet nodelist downloads fetch the distribution from
   [nodelist.5001.ru](https://nodelist.5001.ru/). The request includes the
-  server's IP address and the requested FidoNet domain. Weekly updates are enabled by default; the sysop can disable them in Nodelist settings.
-* The echomail area catalog downloads [BACKBONE.NA](https://ftp.csc.fi/pub/msdos/Mirrors/zeus/backbone/backbone.na) on its weekly schedule and on administrator request. It sends the server IP and requested file, not local messages.
+  server's IP address and the requested FidoNet domain. On new installations, automatic updates are off until the sysop enables them in the Nodelist schedule settings. The default cadence when enabled is daily; weekly is also available. Manual updates remain available.
+* The echomail area catalog downloads [BACKBONE.NA](https://ftp.csc.fi/pub/msdos/Mirrors/zeus/backbone/backbone.na) on administrator request or when its weekly schedule is enabled. It sends the server IP and requested file, not local messages. New installations have automatic refresh disabled; the sysop can enable it in Echomail Areas → AreaFix requests.
 * The APRS-IS worker connects to the configured APRS-IS server when enabled.
   It sends the station callsign, login information, optional filter, and any
   reports or packets selected for transmission. See the
@@ -65,7 +65,7 @@ Optional JS8 radio activity logging is off by default, per port. When enabled, l
   and BPQ Chat Map (UDP to chatupdate.g8bpq.net:81). The node report sends
   node callsign, alias, grid-derived position and software version. Chat reports
   send the Chat callsign, position, configured comment and peer link status.
-  Both reporting switches currently default to enabled and can be disabled under
+  Both reporting switches default to disabled for new installations and can be enabled under
   Packet Mail settings. Reports are public station information.
 * Optional JS8 PSK Reporter lookup queries [PSK Reporter](https://retrieve.pskreporter.info/query)
   for the configured station callsign, JS8 mode and recent reception window.
@@ -86,6 +86,7 @@ Optional JS8 radio activity logging is off by default, per port. When enabled, l
   provide a universal privacy policy for independently operated networks.
   External services may retain their own records; local deletion does not
   remove data from remote peers. No third-party policy review is implied.
+* Upgrades preserve existing saved reporting and Nodelist settings and the previous implicit defaults. The formerly automatic BACKBONE.NA refresh remains enabled for existing installations until the sysop disables it. New installations must opt in to these four automatic external services.
 
 == Third-party code ==
 
@@ -95,7 +96,7 @@ the BSD 2-Clause License. See assets/leaflet/LICENSE.txt.
 == Changelog ==
 
 = 0.5.3 =
-* Development checkpoint: verify database schema installation and retry incomplete installations; display outbound JS8 heartbeat API and possible modem TX observations in the console. Independent-distribution hardening: stable chat identity migration, request validation, scoped enqueued assets, worker bootstrap and private archive checks, and external-service disclosure. No published release.
+* Development checkpoint: verify database schema installation and retry incomplete installations; display outbound JS8 heartbeat API and possible modem TX observations in the console. Independent-distribution hardening: stable chat identity migration, request validation, scoped enqueued assets, worker bootstrap and private archive checks, and external-service disclosure. New installations require opt-in for public node and Chat map reporting and both scheduled catalog downloads; upgrades preserve existing behavior. Added an independent BACKBONE.NA schedule control. No published release.
 
 = 0.5.2 =
 * Optional private per-port Radio Activity Log for JS8Call and limited receive-only JS8Net observations; independent privacy and retention controls, checksummed daily files, administrator filters, CSV/print and storage/write health. AX.25/IP and Telnet are excluded.
