@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** Read-only view of enrolled Packet bulletin areas. */
 class CM_FIDO_NNTP_Packet
 {

@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** Nonblocking WebSocket transport for the Port 2 terminal multiplexer. */
 final class CM_FIDO_Web_Terminal_Connection
 {

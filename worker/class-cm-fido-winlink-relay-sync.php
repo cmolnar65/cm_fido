@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 require_once __DIR__ . '/class-cm-fido-winlink-b2.php';
 require_once __DIR__ . '/class-cm-fido-fbb-encoder.php';
 

@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 require_once __DIR__ . '/class-cm-fido-radio-tcp.php';
 
 /** KISS framing and modem commands for a TCP radio listener. */

@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** A single mailbox calling-station claim, bound to a verified packet peer. */
 final class CM_FIDO_FBB_Calling_Station
 {

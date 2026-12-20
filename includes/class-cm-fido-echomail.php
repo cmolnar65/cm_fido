@@ -412,6 +412,9 @@ final class CM_FIDO_EchoMail
         if (!in_array($route, ['echomail-groups', 'echomail-area', 'echomail-message', 'echomail-thread', 'echomail-compose'], true)) {
             return;
         }
+        if ((string) get_query_var('cm_fido_route') === 'echomail-area') {
+            wp_enqueue_script('cm-fido-mark-read', CM_FIDO_URL . 'assets/cm-fido-mark-read.js', [], CM_FIDO_VERSION, true);
+        }
         $path = CM_FIDO_DIR . 'assets/cm-fido-netmail.css';
         wp_enqueue_style('cm-fido-netmail', CM_FIDO_URL . 'assets/cm-fido-netmail.css', [], is_file($path) ? (string) filemtime($path) : CM_FIDO_VERSION);
     }

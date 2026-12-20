@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 require_once __DIR__ . '/class-cm-fido-fbb-calling-station.php';
 
 /** Mailbox session for an endpoint-verified AX.25 forwarding partner. */

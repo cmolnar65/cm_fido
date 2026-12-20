@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** LinBPQ AX/TCP carries one FCS-bearing AX.25 frame in each escaped record. */
 final class CM_FIDO_AXIP_TCP
 {

@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 require_once __DIR__ . '/class-cm-fido-netrom-terminal-circuit.php';
 
 /** Port 1 end of the private, local terminal link interface. */

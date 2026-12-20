@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** Opt-in NET/ROM Layer 3 switching and INP3 route exchange on configured links. */
 final class CM_FIDO_NETROM_Transit
 {

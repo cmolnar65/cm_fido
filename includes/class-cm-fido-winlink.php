@@ -1,6 +1,8 @@
 <?php
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-plain-text.php';
+
 require_once __DIR__ . '/class-cm-fido-schema.php';
 
 /** Winlink account configuration and private mailbox storage. */
@@ -407,7 +409,7 @@ final class CM_FIDO_Winlink
         $subject = trim(self::field('subject'));
         $body = preg_replace('/\r\n|\r|\n/', "\r\n", self::field('body'));
         if (count($addresses) > 20 || $subject === '' || strlen($subject) > 128
-            || preg_match('/[\x00-\x1f\x7f]/', $subject) || trim($body) === '' || strlen($body) > 65536) {
+            || preg_match('/[\x00-\x1f\x7f]/', $subject) || !CM_FIDO_Plain_Text::valid($subject, false) || !CM_FIDO_Plain_Text::valid($body) || trim($body) === '' || strlen($body) > 65536) {
             wp_die('Invalid Winlink subject or body.', '', ['response' => 400, 'back_link' => true]);
         }
         $attachment = null;

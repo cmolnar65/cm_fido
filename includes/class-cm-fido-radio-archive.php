@@ -96,24 +96,60 @@ final class CM_FIDO_Radio_Archive
         }
     }
 
+    /** Resolve the storage boundary, including symlinked content and document roots. */
+    private static function privateDirectory(string $directory, bool $allowMissing = false): ?string
+    {
+        if (!str_starts_with($directory, DIRECTORY_SEPARATOR) || strpos($directory, "\0") !== false
+            || preg_match('~(?:^|/)\.\.?(?:/|$)~', $directory)) {
+            return null;
+        }
+        $path = rtrim($directory, DIRECTORY_SEPARATOR);
+        $candidate = $path;
+        $suffix = '';
+        while ($allowMissing && !file_exists($candidate) && !is_link($candidate)) {
+            $parent = dirname($candidate);
+            if ($parent === $candidate) { return null; }
+            $suffix = DIRECTORY_SEPARATOR . basename($candidate) . $suffix;
+            $candidate = $parent;
+        }
+        $resolved = realpath($candidate);
+        if ($resolved === false || !is_dir($resolved)) { return null; }
+        $resolved = rtrim($resolved, DIRECTORY_SEPARATOR) . $suffix;
+        if ($resolved === '' || $resolved === DIRECTORY_SEPARATOR) { return null; }
+        $roots = [ABSPATH];
+        if (defined('WP_CONTENT_DIR')) { $roots[] = WP_CONTENT_DIR; }
+        if (is_string($_SERVER['DOCUMENT_ROOT'] ?? null) && $_SERVER['DOCUMENT_ROOT'] !== '') {
+            $roots[] = $_SERVER['DOCUMENT_ROOT'];
+        }
+        foreach ($roots as $root) {
+            $public = realpath($root);
+            if ($public !== false && ($resolved === $public
+                || str_starts_with($resolved, rtrim($public, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR))) {
+                return null;
+            }
+        }
+        return $resolved;
+    }
+
     private function append(array $row): void
     {
         // phpcs:disable WordPress.WP.AlternativeFunctions -- Local private worker state requires locked, bounded append operations; WP_Filesystem is not a locking API.
         if ($this->directory === '') {
             $this->directory = self::directory();
         }
+        if (self::privateDirectory($this->directory, true) === null) {
+            throw new RuntimeException('Archive must be outside public web directories');
+        }
         if (!is_dir($this->directory) && !@mkdir($this->directory, 0750, true) && !is_dir($this->directory)) {
             throw new RuntimeException('Archive directory unavailable');
         }
-        $resolved = realpath($this->directory);
-        $webRoot = realpath(ABSPATH);
-        if ($resolved === false || ($webRoot !== false && ($resolved === $webRoot
-            || str_starts_with($resolved . DIRECTORY_SEPARATOR, rtrim($webRoot, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR)))) {
-            throw new RuntimeException('Archive must be outside the WordPress tree');
+        $resolved = self::privateDirectory($this->directory);
+        if ($resolved === null) {
+            throw new RuntimeException('Archive must be outside public web directories');
         }
-        $path = $this->directory . '/port-' . $this->port . '-' . $this->driver . '-' . gmdate('Y-m-d', $row['time']) . '.jsonl';
-        if (is_link($path)) {
-            throw new RuntimeException('Archive path is a symlink');
+        $path = $resolved . '/port-' . $this->port . '-' . $this->driver . '-' . gmdate('Y-m-d', $row['time']) . '.jsonl';
+        if (is_link($path) || (file_exists($path) && !is_file($path))) {
+            throw new RuntimeException('Archive path is not a regular file');
         }
         $payload = json_encode($row, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
         $line = json_encode(['sha256' => hash('sha256', $payload), 'record' => $payload], JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR) . "\n";
@@ -157,6 +193,8 @@ final class CM_FIDO_Radio_Archive
     public static function files(string $directory, int $port = 0, string $from = '', string $to = ''): array
     {
         $files = [];
+        $directory = self::privateDirectory($directory);
+        if ($directory === null) { return []; }
         foreach (glob($directory . '/port-*-*.jsonl') ?: [] as $path) {
             if (is_link($path) || !is_file($path) || !preg_match('/^port-([0-9]{1,3})-(js8|js8net)-(\d{4}-\d{2}-\d{2})\.jsonl$/D', basename($path), $m)
                 || (int) $m[1] < 3 || (int) $m[1] > 255 || ($port && $port !== (int) $m[1])

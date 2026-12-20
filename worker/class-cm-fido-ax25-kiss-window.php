@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** Modulo-8 connected-mode data and timers for one KISS circuit. */
 final class CM_FIDO_AX25_KISS_Window
 {

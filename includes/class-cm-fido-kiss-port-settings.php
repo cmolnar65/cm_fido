@@ -385,20 +385,6 @@ final class CM_FIDO_KISS_Port_Settings
         }
         $ports = self::ports();
         ?>
-        <style>
-            #cm-fido-kiss-ports form:not(:has(.cm-fido-radio-driver option[value="js8net"]:checked)) .cm-fido-js8net-settings,
-            #cm-fido-kiss-ports form:has(.cm-fido-radio-driver option[value="js8net"]:checked) :is(.cm-fido-ax25-settings, .cm-fido-agw-help, .cm-fido-listen-setting),
-            #cm-fido-kiss-ports form:not(:has(.cm-fido-radio-driver option:is([value="js8"],[value="js8net"]):checked)) .cm-fido-radio-archive-settings,
-            #cm-fido-kiss-ports form:not(:has(.cm-fido-radio-driver option[value="js8"]:checked)) .cm-fido-js8-settings,
-            #cm-fido-kiss-ports form:has(.cm-fido-radio-driver option[value="js8"]:checked) :is(.cm-fido-ax25-settings, .cm-fido-agw-help, .cm-fido-listen-setting),
-            #cm-fido-kiss-ports form:not(:has(.cm-fido-radio-driver option[value="vara"]:checked)) .cm-fido-vara-settings,
-            #cm-fido-kiss-ports form:has(.cm-fido-radio-driver option[value="vara"]:checked) .cm-fido-ax25-settings,
-            #cm-fido-kiss-ports form:has(.cm-fido-radio-driver option[value="vara"]:checked) .cm-fido-agw-help,
-            #cm-fido-kiss-ports form:has(.cm-fido-radio-driver option[value="agw"]:checked) .cm-fido-kiss-modem-settings,
-            #cm-fido-kiss-ports form:has(.cm-fido-radio-driver option[value="kiss"]:checked) .cm-fido-agw-help {
-                display: none;
-            }
-        </style>
         <section id="cm-fido-kiss-ports">
             <h2><?php esc_html_e('Radio Ports', 'anything-goes-bbs'); ?></h2>
             <?php if (is_array($notice)): ?>

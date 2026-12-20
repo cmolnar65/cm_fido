@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** Nonblocking, single-file sender. The caller owns transport, authorization and the completion action. */
 final class CM_FIDO_Terminal_Download
 {

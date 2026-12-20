@@ -1,4 +1,9 @@
 <?php
+
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** Static IPv4 neighbors for the Port 1 gateway. */
 final class CM_FIDO_IP_Gateway_Settings
 {

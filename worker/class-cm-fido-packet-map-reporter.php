@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** Public node and Chat telemetry. Runs independently of Port 1 MAP peers. */
 final class CM_FIDO_Packet_Map_Reporter
 {

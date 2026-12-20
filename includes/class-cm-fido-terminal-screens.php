@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** Shared defaults and sysop overrides for terminal menu screens. */
 final class CM_FIDO_Terminal_Screens
 {

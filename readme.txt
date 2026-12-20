@@ -54,21 +54,38 @@ Optional JS8 radio activity logging is off by default, per port. When enabled, l
   and [privacy policy](https://osmfoundation.org/wiki/Privacy_Policy).
 * FidoNet nodelist downloads fetch the distribution from
   [nodelist.5001.ru](https://nodelist.5001.ru/). The request includes the
-  server's IP address and the requested FidoNet domain.
+  server's IP address and the requested FidoNet domain. Weekly updates are enabled by default; the sysop can disable them in Nodelist settings.
+* The echomail area catalog downloads [BACKBONE.NA](https://ftp.csc.fi/pub/msdos/Mirrors/zeus/backbone/backbone.na) on its weekly schedule and on administrator request. It sends the server IP and requested file, not local messages.
 * The APRS-IS worker connects to the configured APRS-IS server when enabled.
   It sends the station callsign, login information, optional filter, and any
   reports or packets selected for transmission. See the
   [APRS-IS network documentation](https://www.aprs-is.net/).
 * Public map reporting can send station identifiers, location and software
   information to the [UK Packet Network](https://nodes.ukpacketradio.network/)
-  and BPQ Chat Map. These controls are under Packet Mail settings.
+  and BPQ Chat Map (UDP to chatupdate.g8bpq.net:81). The node report sends
+  node callsign, alias, grid-derived position and software version. Chat reports
+  send the Chat callsign, position, configured comment and peer link status.
+  Both reporting switches currently default to enabled and can be disabled under
+  Packet Mail settings. Reports are public station information.
+* Optional JS8 PSK Reporter lookup queries [PSK Reporter](https://retrieve.pskreporter.info/query)
+  for the configured station callsign, JS8 mode and recent reception window.
+  It sends the server IP and the query; it retrieves reception spot callsigns,
+  grids, frequencies and times for the map. It is disabled by default and
+  controlled by the JS8 PSK Reporter setting; it does not upload local messages.
 * An enabled JS8 port connects to the sysop-configured JS8Call TCP API.
   With transmit enabled, Anything Goes BBS can submit station callsigns, configured station
   information or status, signal reports, heartbeats, and caller station
   queries for transmission. Listen only is the default.
 * Configured peers and providers receive protocol traffic for the services
   the operator enables, including BinkP, packet links, Winlink, and ISP mail.
+  Depending on the configured protocol, that can include addressing, login
+  exchanges, messages, attachments, route information, station IDs and beacons.
+  JS8Net, AGW, KISS and VARA use the configured modem or radio endpoint.
   The installation guide describes the relevant connections and settings.
+  The site operator controls configured peer endpoints; this plugin does not
+  provide a universal privacy policy for independently operated networks.
+  External services may retain their own records; local deletion does not
+  remove data from remote peers. No third-party policy review is implied.
 
 == Third-party code ==
 
@@ -78,7 +95,7 @@ the BSD 2-Clause License. See assets/leaflet/LICENSE.txt.
 == Changelog ==
 
 = 0.5.3 =
-* Development checkpoint: verify database schema installation and retry incomplete installations; display outbound JS8 heartbeat API and possible modem TX observations in the console. No published release.
+* Development checkpoint: verify database schema installation and retry incomplete installations; display outbound JS8 heartbeat API and possible modem TX observations in the console. Independent-distribution hardening: stable chat identity migration, request validation, scoped enqueued assets, worker bootstrap and private archive checks, and external-service disclosure. No published release.
 
 = 0.5.2 =
 * Optional private per-port Radio Activity Log for JS8Call and limited receive-only JS8Net observations; independent privacy and retention controls, checksummed daily files, administrator filters, CSV/print and storage/write health. AX.25/IP and Telnet are excluded.

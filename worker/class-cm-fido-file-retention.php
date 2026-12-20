@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** Apply the shared policy to the actual paths opened by the running workers. */
 final class CM_FIDO_File_Retention
 {

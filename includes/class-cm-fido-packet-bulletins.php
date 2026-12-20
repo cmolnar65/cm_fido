@@ -11,6 +11,8 @@
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-plain-text.php';
+
 require_once __DIR__ . '/class-cm-fido-schema.php';
 
 require_once __DIR__ . '/class-cm-fido-axip-spool-control.php';
@@ -414,14 +416,15 @@ final class CM_FIDO_Packet_Bulletins
         }
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Read-only lookup; the unslashed value is validated as a BID before querying and escaped for display.
         $bid = isset($_GET['bid']) && is_string($_GET['bid']) ? strtoupper(trim(wp_unslash($_GET['bid']))) : '';
+        $invalid_bid = $bid !== '' && !preg_match('/^[\x21-\x7e]{1,64}$/D', $bid);
         echo '<div class="wrap"><h1>' . esc_html__('Trace Bulletin by BID', 'anything-goes-bbs') . '</h1>';
         echo '<form method="get" action="' . esc_url(admin_url('admin.php')) . '">'
             . '<input type="hidden" name="page" value="cm-fido-bulletin-trace">'
             . '<label for="cm-fido-trace-bid">' . esc_html__('Bulletin ID (BID)', 'anything-goes-bbs') . '</label> '
-            . '<input id="cm-fido-trace-bid" name="bid" type="text" maxlength="64" required value="' . esc_attr($bid) . '"> '
+            . '<input id="cm-fido-trace-bid" name="bid" type="text" maxlength="64" required value="' . esc_attr($invalid_bid ? '' : $bid) . '"> '
             . '<button class="button button-primary" type="submit">' . esc_html__('Trace', 'anything-goes-bbs') . '</button></form>';
         if ($bid !== '') {
-            if (!preg_match('/^[\x21-\x7e]{1,64}$/D', $bid)) {
+            if ($invalid_bid) {
                 echo '<p role="alert">' . esc_html__('Enter a BID of up to 64 printable characters without spaces.', 'anything-goes-bbs') . '</p>';
             } else {
                 self::render_bulletin_trace_results($bid);
@@ -1146,6 +1149,9 @@ final class CM_FIDO_Packet_Bulletins
         if (!in_array((string) get_query_var('cm_fido_route'), ['packet-bulletins', 'packet-bulletin-area', 'packet-bulletin-message', 'packet-bulletin-compose'], true)) {
             return;
         }
+        if ((string) get_query_var('cm_fido_route') === 'packet-bulletin-area') {
+            wp_enqueue_script('cm-fido-mark-read', CM_FIDO_URL . 'assets/cm-fido-mark-read.js', [], CM_FIDO_VERSION, true);
+        }
         $path = CM_FIDO_DIR . 'assets/cm-fido-netmail.css';
         wp_enqueue_style('cm-fido-netmail', CM_FIDO_URL . 'assets/cm-fido-netmail.css', [], is_file($path) ? (string) filemtime($path) : CM_FIDO_VERSION);
     }
@@ -1759,7 +1765,13 @@ final class CM_FIDO_Packet_Bulletins
         }
         check_admin_referer('cm_fido_packet_bulletin_send');
         $user_id = get_current_user_id();
-        $area_tag = sanitize_text_field(wp_unslash($_POST['area_tag'] ?? ''));
+        $area_tag = is_string($_POST['area_tag'] ?? null) ? sanitize_text_field(wp_unslash($_POST['area_tag'])) : '';
+        $body = is_string($_POST['body'] ?? null) ? wp_unslash($_POST['body']) : '';
+        if (!CM_FIDO_Plain_Text::valid($body)) {
+            self::set_bulletin_compose_notice($user_id, 'error', __('Message contains invalid text or control characters.', 'anything-goes-bbs'));
+            self::redirect_bulletin_compose('');
+            return;
+        }
         $result = self::submit_bulletin(
             $user_id,
             $area_tag,
@@ -1768,7 +1780,7 @@ final class CM_FIDO_Packet_Bulletins
             // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The submission handler validates and normalizes fields for the wire format.
             is_string($_POST['subject'] ?? null) ? wp_unslash($_POST['subject']) : '',
             // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The submission handler validates and normalizes fields for the wire format.
-            is_string($_POST['body'] ?? null) ? wp_unslash($_POST['body']) : ''
+            $body
         );
         self::set_bulletin_compose_notice($user_id, is_wp_error($result) ? 'error' : 'success', is_wp_error($result) ? $result->get_error_message() : $result);
         self::redirect_bulletin_compose(is_wp_error($result) ? '' : strtoupper(trim(sanitize_text_field($area_tag))));

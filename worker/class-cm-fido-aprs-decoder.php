@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** Decode receive-side APRS fields from validated AX.25 UI frames. */
 final class CM_FIDO_APRS_Decoder
 {

@@ -28,7 +28,7 @@ Packet bulletins, packet personal mail, White Pages, and the terminal `BBS` menu
 ## 1. Check the host and save the station identity
 
 1. Find the directory containing `wp-load.php` and confirm the installed plugin directory. If you use a custom WordPress content directory, use the actual plugin path in every unit and command.
-2. Check the PHP executable and extensions used by the services. Use PHP 8.x for this installation with the terminal workers. PHP must be able to load WordPress and connect to its database. Enable the PHP ZIP extension on both CLI and the web PHP runtime if the site receives ZIP echomail bundles through the listener or polls. For QWK/REP, enable PHP ZIP in the web runtime and in the Telnet worker’s CLI runtime. Use HTTPS for Offline mail and allow REP uploads up to 4 MiB, with additional room in the POST limit for multipart overhead. See [Offline mail in the Web Sysop Guide](Web-Sysop-Guide.md#offline-mail). Raw IPv4 AX/IP also requires the CLI sockets extension.
+2. Check the PHP executable and extensions used by the services. Use PHP 8.0 or newer for this installation with the terminal workers. PHP must be able to load WordPress and connect to its database. Enable the PHP ZIP extension on both CLI and the web PHP runtime if the site receives ZIP echomail bundles through the listener or polls. For QWK/REP, enable PHP ZIP in the web runtime and in the Telnet worker’s CLI runtime. Use HTTPS for Offline mail and allow REP uploads up to 4 MiB, with additional room in the POST limit for multipart overhead. See [Offline mail in the Web Sysop Guide](Web-Sysop-Guide.md#offline-mail). Raw IPv4 AX/IP also requires the CLI sockets extension.
 3. In **Anything Goes BBS → General Settings**, save the BBS name, sysop, and location. For amateur radio packet, enable **Amateur Radio Packet Mail**, then save the station’s **NODECALL** under **Packet Mail** and the port settings under **Packet Ports**.
 4. For FidoNet, save your assigned FTN AKA, BinkP port, and inbound packet directory in **General Settings**. Configure peer credentials, outbound routes, and any nodelist lookup there. Under **FTN recipient to WordPress user mappings**, map the exact FTN name `Sysop` to the administrator who should receive private sysop mail and quarantine notices. Configure areas and uplinks in **Echomail Areas**. Keep WordPress scheduled tasks running for scheduled polls and outbound processing.
 
@@ -40,9 +40,31 @@ test -f /var/www/wordpress/wp-load.php
 test -f /var/www/wordpress/wp-content/plugins/anything-goes-bbs/anything-goes-bbs.php
 ```
 
+For nonstandard plugin locations, set `WP_ROOT` to the actual WordPress root
+(or use the worker's existing `--wp-path` option). JS8, VARA, KISS and Telnet
+can find a WordPress root in their installed-path ancestors if no root is supplied.
+An explicitly invalid root fails rather than silently selecting another site.
+PSK Reporter needs SimpleXML only when enabled; SMTP/POP TLS needs OpenSSL;
+stored BPQ, ISP and Winlink secrets require Sodium. Do not enable optional
+features until their required extensions are present.
+
+### Upgrading chat identities (0.5.3)
+
+Back up the database and complete one normal WordPress load with the **existing**
+authentication salts still in place before rotating them. The upgrade preserves
+existing local chat actor IDs in a non-autoloaded plugin option
+(`cm_fido_chat_identities_v1`); new IDs use a plugin-specific random key.
+Keep that option in database backups, including during deactivation or migration.
+Chat names, QTH, active presence and recent direct messages keep their original
+IDs. Profiles already orphaned by an earlier salt rotation cannot be matched
+without restoring the original salts before migration.
+This does not change BPQ imported password, ISP Mail or Winlink secret encryption,
+which still uses WordPress-derived keys. Retain secure backups of those keys or
+plan to re-enter/import those secrets when rotating them.
+
 ## 2. Create the private state directories
 
-For the defaults shown below, create the directories for the features you plan to use. Use the same unprivileged account for WordPress and the workers in these examples. Port 1 and Port 2 must share the service account when using the terminal bridge and monitor. For a customized deployment, ensure both the relevant worker and WordPress can access the state they share. Keep state outside the web root.
+For the defaults shown below, create the directories for the features you plan to use. Use the same unprivileged account for WordPress and the workers in these examples. Port 1 and Port 2 must share the service account when using the terminal bridge and monitor. For a customized deployment, ensure both the relevant worker and WordPress can access the state they share. Keep state outside the document root, WordPress root and WordPress content directory, including resolved symlink targets. Allow writes only to the designated service account or trusted shared group; do not make worker state world-writable.
 
 ```sh
 # FidoNet / BinkP

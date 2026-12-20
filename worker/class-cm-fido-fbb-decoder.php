@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /**
  * Decoder for the FBB blocked-message payload used by B1 and B2 forwarding.
  * The implementation follows the LZHUF wire format and bounds output before

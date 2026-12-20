@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** Original bundled 80x25 CP437 artwork. No caller data is stored in the template. */
 final class CM_FIDO_ANSI_Theme
 {

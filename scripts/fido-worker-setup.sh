@@ -73,6 +73,11 @@ if ((!watcher_only)); then
         exit 1
     fi
 
+    if ! /usr/bin/php -r 'exit(PHP_VERSION_ID >= 80000 ? 0 : 1);'; then
+        echo 'Anything Goes BBS workers require PHP CLI 8.0 or newer.' >&2
+        exit 1
+    fi
+
     for unit in cm-fido-aprs-is.service cm-fido-mail.service cm-fido-isp.service cm-fido-isp.timer; do
         if [[ ! -e "$unit_dir/$unit" && ! -L "$unit_dir/$unit" ]]; then
             install -m 0644 "$plugin_dir/worker/$unit" "$unit_dir/$unit"

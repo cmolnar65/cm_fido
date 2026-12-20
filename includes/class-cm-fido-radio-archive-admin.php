@@ -15,8 +15,13 @@ final class CM_FIDO_Radio_Archive_Admin
 
     public static function menu(): void
     {
-        add_submenu_page(CM_FIDO_Settings::PAGE_SLUG, __('Radio Activity Log', 'anything-goes-bbs'),
+        $archive_hook = add_submenu_page(CM_FIDO_Settings::PAGE_SLUG, __('Radio Activity Log', 'anything-goes-bbs'),
             __('Radio Activity Log', 'anything-goes-bbs'), 'manage_options', self::PAGE, [self::class, 'render']);
+        add_action('admin_enqueue_scripts', static function ($hook) use ($archive_hook): void {
+            if ($hook === $archive_hook) {
+                wp_enqueue_style('cm-fido-radio-archive-print', CM_FIDO_URL . 'assets/cm-fido-radio-archive-print.css', [], CM_FIDO_VERSION);
+            }
+        });
     }
 
     public static function portFields(array $card): void
@@ -216,7 +221,6 @@ final class CM_FIDO_Radio_Archive_Admin
                 <?php if ($more): ?><a href="<?php echo esc_url(add_query_arg($args + ['log_page' => $filter['page'] + 1], admin_url('admin.php'))); ?>"><?php esc_html_e('Next', 'anything-goes-bbs'); ?></a><?php endif; ?>
             </p>
         </div>
-        <style>@media print {#adminmenumain,#wpadminbar,#wpfooter,.radio-log-controls {display:none!important} #wpcontent{margin:0!important} #cm-fido-radio-log table{font-size:8pt;table-layout:fixed} #cm-fido-radio-log td,#cm-fido-radio-log th{overflow-wrap:anywhere;padding:2px} #cm-fido-radio-log tr{break-inside:avoid} @page{size:landscape}}</style>
         <?php
     }
 

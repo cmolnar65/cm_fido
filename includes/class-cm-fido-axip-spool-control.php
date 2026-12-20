@@ -1,5 +1,9 @@
 <?php
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** Recognize AX.25 control traffic that cannot contain FBB message bytes. */
 final class CM_FIDO_AXIP_Spool_Control
 {

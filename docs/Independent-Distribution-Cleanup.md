@@ -1,0 +1,40 @@
+# 0.5.3 independent-distribution cleanup
+
+This is a codebase security/compatibility cleanup, not certification for the
+WordPress directory. No service defaults, RF transmission policy, storage
+architecture, existing protocol payloads or worker service topology are changed.
+
+| Review area | Implemented or verified |
+| --- | --- |
+| Authentication | Local chat actor IDs are independent of authentication-salt rotation after migration. Existing local profile, session and recent message IDs are retained. A non-autoloaded option contains a plugin-specific random key and opaque legacy ID mappings, never the WP salt. Web terminal tickets remain single-use, bound to a validated WordPress session. |
+| Request authorization | Reviewed registered admin-post and AJAX handlers for nonce and role/owner checks. The mail rule renderer now explicitly requires manage_options, chat requires POST, and runtime/library PHP files without a direct-access guard now reject web execution outside WordPress. Worker scripts remain executable through CLI and include-able where required. |
+| Text and rendering | Rule comments and browser bulletin bodies, radiogram text and Winlink compose fields check text/control characters without HTML-stripping protocol data. Existing escaped display, prepared SQL and per-field door JSON argument validation remain. BID validation occurs before redisplay; malformed scalar input is rejected. |
+| Assets | Packet route/node refresh, MAP row editing, port-card CSS, radio archive print CSS and mark-all-read dialog behavior are served as scoped WordPress-enqueued assets. |
+| Paths and dependencies | JS8, KISS, VARA, Telnet and outbound resend no longer assume a fixed plugin directory depth. Explicit WP root remains authoritative; the CLI setup checks PHP 8+, ISP checks the core mailer dependency before loading it. Optional feature requirements are documented. |
+| External services | Readme documents actual endpoints, transmitted fields, circumstances and current configuration controls, including BACKBONE.NA and PSK Reporter. No external policy research or consent/default change is included. |
+| Local data | Verified file-area storage boundary, PHP upload provenance, size and filename validation, random object keys, moderation and download authorization. Uploads keep their PHP-provided temporary path intact and reject collisions. Radio archive validation now also covers document/content roots, rejects unsafe paths before creation, and limits reads/retention to private directories and regular daily files. |
+
+## Operational limits
+
+* Complete the chat migration with the existing WordPress salts before rotating
+  them. Unmatched legacy actors are not reassigned or deleted. A previously
+  orphaned profile cannot be reconstructed without the original salt.
+* BPQ password, ISP Mail and Winlink encryption still deliberately derives keys
+  from the site's WordPress configuration. Moving those credentials to an
+  independently managed encryption key requires an operator-controlled secret
+  provisioning/backup and migration design; storing a decryption key beside
+  ciphertext in the database would weaken existing at-rest protection.
+* Keep private directories writable only by the worker or its trusted shared
+  group, outside all web-served paths. WordPress cannot discover arbitrary web
+  server aliases; sysops must verify their web server configuration. This
+  preserves native streaming and locking, rather than using public uploads or
+  moving raw packets and journals into WordPress.
+* Public map reporting and catalog schedules retain their existing defaults.
+  Formal third-party policy verification / WordPress-directory consent work is
+  outside this independent-distribution change.
+* Offline tests cannot exercise real RF, live WordPress/MySQL migration, admin
+  hooks in a real browser, native systemd or actual file uploads. Verify on a
+  staging installation with existing chat profiles before production use.
+
+Run `php test_script/independent_cleanup_regression.php` to test migration,
+salt rotation, text validation and CLI/archival path boundaries without network.

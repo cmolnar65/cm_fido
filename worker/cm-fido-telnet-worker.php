@@ -15,8 +15,9 @@ const CM_FIDO_TELNET_IDLE_SECONDS = 900;
 
 function cm_fido_telnet_load_wordpress(string $path, string $serverName): void
 {
-    $root = realpath($path !== '' ? $path : __DIR__ . '/../../../..');
-    if ($root === false || !is_file($root . '/wp-load.php')) {
+    require_once __DIR__ . '/wordpress-bootstrap-guard.php';
+    $root = cm_fido_worker_wp_root($path);
+    if ($root === null) {
         throw new RuntimeException('Set WP_ROOT or pass --wp-path to the WordPress installation.');
     }
     $_SERVER['SERVER_NAME'] = $serverName;
@@ -25,7 +26,6 @@ function cm_fido_telnet_load_wordpress(string $path, string $serverName): void
     $_SERVER['REQUEST_URI'] = '/';
     $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
     $_SERVER['HTTPS'] = 'on';
-    require_once __DIR__ . '/wordpress-bootstrap-guard.php';
     $finishBootstrap = cm_fido_guard_wordpress_bootstrap();
     try {
         require_once $root . '/wp-load.php';
@@ -377,7 +377,7 @@ function cm_fido_telnet_listeners(array $addresses, array $listeners = [], array
 }
 
 // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The PHP CLI supplies the entry-point path before WordPress loads. realpath() compares it to this worker file.
-if (PHP_SAPI !== 'cli' || realpath($_SERVER['SCRIPT_FILENAME'] ?? '') !== __FILE__) {
+if (PHP_SAPI !== 'cli' || !is_string($_SERVER['SCRIPT_FILENAME'] ?? null) || realpath($_SERVER['SCRIPT_FILENAME']) !== __FILE__) {
     return;
 }
 

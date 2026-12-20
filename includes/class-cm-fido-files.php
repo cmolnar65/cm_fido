@@ -757,8 +757,9 @@ final class CM_FIDO_Files
         $directory = self::private_directory($settings['directory']);
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validate PHP upload provenance, error, size, and filename before moving it.
         $upload = isset($_FILES['caller_file']) && is_array($_FILES['caller_file']) ? $_FILES['caller_file'] : [];
-        $name = self::field($upload, 'name');
-        $temporary = self::field($upload, 'tmp_name');
+        $name = is_string($upload['name'] ?? null) ? $upload['name'] : '';
+        // PHP supplies this path directly; it is not WordPress-slashed form data.
+        $temporary = is_string($upload['tmp_name'] ?? null) ? $upload['tmp_name'] : '';
         $description = sanitize_textarea_field(self::field($_POST, 'description'));
         if (($upload['error'] ?? null) !== UPLOAD_ERR_OK || !is_uploaded_file($temporary)) {
             return __('Upload failed. Check the file and the server upload limit.', 'anything-goes-bbs');
@@ -779,7 +780,7 @@ final class CM_FIDO_Files
         $key = bin2hex(random_bytes(32));
         $path = $directory . DIRECTORY_SEPARATOR . $key;
         // phpcs:ignore Generic.PHP.ForbiddenFunctions.Found -- Move the verified PHP upload directly to private storage outside the web root.
-        if (!move_uploaded_file($temporary, $path)) {
+        if (file_exists($path) || is_link($path) || !move_uploaded_file($temporary, $path)) {
             return __('Could not save the uploaded file.', 'anything-goes-bbs');
         }
         $mode = ((fileperms($directory) ?: 0) & 02000) !== 0 ? 0640 : 0600;

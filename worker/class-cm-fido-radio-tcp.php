@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** Nonblocking TCP connection shared by the radio channels on one modem listener. */
 abstract class CM_FIDO_Radio_TCP
 {

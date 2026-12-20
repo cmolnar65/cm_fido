@@ -1,0 +1,1 @@
+@media print {#adminmenumain,#wpadminbar,#wpfooter,.radio-log-controls {display:none!important} #wpcontent{margin:0!important} #cm-fido-radio-log table{font-size:8pt;table-layout:fixed} #cm-fido-radio-log td,#cm-fido-radio-log th{overflow-wrap:anywhere;padding:2px} #cm-fido-radio-log tr{break-inside:avoid} @page{size:landscape}}

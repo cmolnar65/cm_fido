@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** Raw AX.25 UI transmission and explicit-path digipeating for KISS ports. */
 final class CM_FIDO_KISS_UI
 {

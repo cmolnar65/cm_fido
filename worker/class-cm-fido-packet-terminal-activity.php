@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** Terminal presence and Port 2 heard history shared by both workers. */
 final class CM_FIDO_Packet_Terminal_Activity
 {

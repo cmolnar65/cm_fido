@@ -244,6 +244,9 @@ final class CM_FIDO_Messages
         if (!in_array((string) get_query_var('cm_fido_route'), ['bbs-help', 'bbs-home', 'packet-home', 'packet-js8-received', 'packet-routes', 'packet-nodes', 'packet-node', 'packet-mheard', 'packet-kiss', 'packet-white-pages', 'packet-chat', 'aprs', 'netmail', 'netmail-message', 'netmail-outgoing-message', 'netmail-compose'], true)) {
             return;
         }
+        if (in_array((string) get_query_var('cm_fido_route'), ['packet-routes', 'packet-nodes', 'packet-node'], true)) {
+            wp_enqueue_script('cm-fido-packet-refresh', CM_FIDO_URL . 'assets/cm-fido-packet-refresh.js', [], CM_FIDO_VERSION, true);
+        }
         $style_path = CM_FIDO_DIR . 'assets/cm-fido-netmail.css';
         $style_version = is_file($style_path) ? (string) filemtime($style_path) : CM_FIDO_VERSION;
         wp_enqueue_style(
@@ -1927,7 +1930,6 @@ final class CM_FIDO_Messages
         echo '</tbody></table></div>';
         echo '<p class="cm-fido-packet-route-note">' . esc_html__('Node count is the number of distinct destinations with a usable advertised route through this peer among the best three candidates. Frames accepted counts validated frames successfully queued, including UI ID and NODES broadcasts; Link frames RX counts frames observed on a connected-mode link. Uplink means the AX.25 link is connected but no connected-mode NET/ROM PID 0xCF I-frame has been accepted yet. Node-Node is reported only after one is received. Enable NET/ROM crosslink on an individual MAP entry to send one L3RTT activation I-frame after connection; it is separate from periodic ENABLEINP3 probes. On BPQ, the port must allow a neighbour route (normally nonzero QUALITY; INP3ONLY also permits it but changes port behavior). Automatic link initiation uses SABM on eligible MAP peers. FRACK controls the SABM retry interval, RETRIES controls retries per attempt cycle, and Link retry delay controls the wait before another cycle. MAP KEEPALIVE remains a separate UDP transport keepalive. SRTT values are measured in 10 ms protocol ticks and displayed as milliseconds; local SRTT uses LinBPQ’s 80/20 smoothing. Remote SRTT is learned only from a valid INP3 request. N/A means the value has not been learned or is not calculated. NET/ROM entries age out using BPQ reference defaults (OBSINIT 5 × NODESINTERVAL 15 minutes). ALLOWINP3 accepts and echoes peer requests. The worker does not forward RIFs or expose packet contents. Runtime data resets when the worker restarts.', 'anything-goes-bbs') . '</p>';
         echo '<a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Return to packet station', 'anything-goes-bbs') . '</a>';
-        echo '<script>window.setTimeout(function(){window.location.reload();},15000);</script>';
         echo '</main>';
     }
 
@@ -2006,7 +2008,6 @@ final class CM_FIDO_Messages
             echo '</div>';
         }
         echo '<a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Return to packet station', 'anything-goes-bbs') . '</a>';
-        echo '<script>window.setTimeout(function(){window.location.reload();},15000);</script>';
         echo '</main>';
     }
 
@@ -2065,7 +2066,6 @@ final class CM_FIDO_Messages
             echo '<p class="cm-fido-packet-node-note">' . esc_html__('Frames counts connected-mode NET/ROM I-frames received for this destination while its route remains in the worker cache. Obs counts NODES advertisements received for each neighbour route during that route-cache lifetime. Traffic-only rows age out with the route aging window. RTT, BPQ identification, and hop count are shown only when available from the current protocol data.', 'anything-goes-bbs') . '</p>';
         }
         echo '<a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/nodes/')) . '">← ' . esc_html__('Return to nodes', 'anything-goes-bbs') . '</a>';
-        echo '<script>window.setTimeout(function(){window.location.reload();},15000);</script>';
         echo '</main>';
     }
 

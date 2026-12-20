@@ -38,9 +38,9 @@ function cm_fido_vara_station(array $config): array
 
 function cm_fido_vara_run(): void
 {
-    $wp = (getenv('WP_ROOT') ?: dirname(__DIR__, 4));
-    $root = realpath($wp);
-    if ($root === false || !is_file($root . '/wp-load.php')) {
+    require_once __DIR__ . '/wordpress-bootstrap-guard.php';
+    $root = cm_fido_worker_wp_root((string) (getenv('WP_ROOT') ?: ''));
+    if ($root === null) {
         throw new RuntimeException('Set WP_ROOT to the directory containing wp-load.php.');
     }
     $server = (getenv('WP_SERVER_NAME') ?: 'localhost');
@@ -49,7 +49,6 @@ function cm_fido_vara_run(): void
     $_SERVER['REQUEST_URI'] = '/';
     $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
     $_SERVER['HTTPS'] = 'on';
-    require_once __DIR__ . '/wordpress-bootstrap-guard.php';
     $finishBootstrap = cm_fido_guard_wordpress_bootstrap();
     try {
         require_once $root . '/wp-load.php';

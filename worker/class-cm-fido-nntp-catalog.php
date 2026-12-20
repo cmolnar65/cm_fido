@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** Dispatch numbered and globally addressed articles to their own message store. */
 final class CM_FIDO_NNTP_Catalog
 {

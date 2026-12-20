@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 require_once __DIR__ . '/class-cm-fido-ansi-theme.php';
 
 /** Bounds and validates a CP437 ANSI login screen before it reaches a caller. */

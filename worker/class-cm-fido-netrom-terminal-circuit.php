@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** One NET/ROM level-4 circuit carried by an existing AX.25 link. */
 final class CM_FIDO_NETROM_Terminal_Circuit
 {

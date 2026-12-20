@@ -1,6 +1,8 @@
 <?php
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-plain-text.php';
+
 /** Packet traffic retains its original BID and has one forwarding destination. */
 final class CM_FIDO_Packet_NTS
 {
@@ -97,7 +99,7 @@ final class CM_FIDO_Packet_NTS
             || trim($subject) === '' || strlen($subject) > 30 || preg_match('/[\x00-\x1f\x7f]/', $subject)
             || !preg_match('/\A(?:SVC +)?[1-9][0-9]* +(?:R|C|W|P|EMERGENCY) +[^\r\n]+/i', $body)
             || preg_match_all('/^BT[ \t]*$/m', str_replace("\r", '', $body)) !== 2
-            || strlen($body) > 65535 || strpos($body, "\0") !== false) {
+            || strlen($body) > 65535 || !CM_FIDO_Plain_Text::valid($body) || !CM_FIDO_Plain_Text::valid($subject, false)) {
             return new WP_Error('invalid_nts', 'Provide a postal routing address, digital subject, and complete radiogram with both BT separators.');
         }
         $bid = 'CM' . strtoupper(wp_generate_password(10, false, false));

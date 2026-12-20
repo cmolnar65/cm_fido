@@ -2,6 +2,8 @@
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-plain-text.php';
+
 /** Ordered rules for locally submitted Packet Personal Mail. */
 final class CM_FIDO_Packet_Mail_Rules
 {
@@ -23,6 +25,9 @@ final class CM_FIDO_Packet_Mail_Rules
         $rules = $errors = [];
         if (strlen($text) > 16000) {
             return [[], [__('Rules may contain up to 16,000 bytes.', 'anything-goes-bbs')]];
+        }
+        if (!CM_FIDO_Plain_Text::valid($text)) {
+            return [[], [__('Rules contain invalid text or control characters.', 'anything-goes-bbs')]];
         }
         foreach (preg_split('/\r\n|\r|\n/', strtoupper($text)) as $index => $line) {
             $line = trim($line);
@@ -86,6 +91,9 @@ final class CM_FIDO_Packet_Mail_Rules
 
     public static function render(): void
     {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You cannot manage mail rules.', 'anything-goes-bbs'), '', ['response' => 403]);
+        }
         $saved = (array) get_option(self::OPTION, []);
         $text = (string) ($saved['text'] ?? '');
         $enabled = !empty($saved['enabled']);
@@ -100,9 +108,9 @@ final class CM_FIDO_Packet_Mail_Rules
             $text = is_string($_POST['cm_fido_mail_rule_text'] ?? null) ? wp_unslash($_POST['cm_fido_mail_rule_text']) : '';
             $enabled = !empty($_POST['cm_fido_mail_rules_enabled']);
             [$rules, $errors] = self::parse($text);
-            $from = strtoupper(trim(sanitize_text_field(wp_unslash((string) ($_POST['rule_from'] ?? '')))));
-            $to = strtoupper(trim(sanitize_text_field(wp_unslash((string) ($_POST['rule_to'] ?? '')))));
-            $route = strtoupper(trim(ltrim(sanitize_text_field(wp_unslash((string) ($_POST['rule_via'] ?? ''))), '@')));
+            $from = strtoupper(trim(sanitize_text_field(wp_unslash((is_string($_POST['rule_from'] ?? null) ? $_POST['rule_from'] : '')))));
+            $to = strtoupper(trim(sanitize_text_field(wp_unslash((is_string($_POST['rule_to'] ?? null) ? $_POST['rule_to'] : '')))));
+            $route = strtoupper(trim(ltrim(sanitize_text_field(wp_unslash((is_string($_POST['rule_via'] ?? null) ? $_POST['rule_via'] : ''))), '@')));
             if (!$errors && $operation === 'save') {
                 $settings = ['enabled' => $enabled, 'text' => $text];
                 if (update_option(self::OPTION, $settings, false) || get_option(self::OPTION) === $settings) {

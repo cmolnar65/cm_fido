@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** Stateful RFC 3977 reader. The transport owns authentication rate limits. */
 final class CM_FIDO_NNTP_Session
 {

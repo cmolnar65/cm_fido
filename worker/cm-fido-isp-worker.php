@@ -110,7 +110,11 @@ function cm_fido_isp_send(array $config): string
     $port = CM_FIDO_ISP_Settings::port('smtp', $config);
     $hadDeliveryErrors = false;
     foreach (['Exception', 'PHPMailer', 'SMTP'] as $name) {
-        require_once ABSPATH . WPINC . '/PHPMailer/' . $name . '.php';
+        $library = ABSPATH . WPINC . '/PHPMailer/' . $name . '.php';
+        if (!is_readable($library)) {
+            throw new RuntimeException('WordPress PHPMailer dependency is unavailable.');
+        }
+        require_once $library;
     }
     $table = CM_FIDO_ISP_Mail::table();
     $now = time();

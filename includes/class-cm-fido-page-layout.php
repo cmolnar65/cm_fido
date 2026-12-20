@@ -61,7 +61,7 @@ final class CM_FIDO_Page_Layout
     public static function mark_all_read_form(string $action, int $area_id, string $prompt): void
     {
         ?>
-        <button type="button" class="cm-fido-mail-button" onclick="this.nextElementSibling.showModal()"><?php esc_html_e('Mark All Read', 'anything-goes-bbs'); ?></button>
+        <button type="button" class="cm-fido-mail-button" data-cm-fido-mark-read-open><?php esc_html_e('Mark All Read', 'anything-goes-bbs'); ?></button>
         <dialog aria-labelledby="cm-fido-mark-all-read-title">
             <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                 <input type="hidden" name="action" value="<?php echo esc_attr($action); ?>" />
@@ -69,7 +69,7 @@ final class CM_FIDO_Page_Layout
                 <?php wp_nonce_field($action . '_' . $area_id); ?>
                 <h2 id="cm-fido-mark-all-read-title"><?php esc_html_e('Are you sure?', 'anything-goes-bbs'); ?></h2>
                 <p><?php echo esc_html($prompt); ?></p>
-                <button type="button" class="cm-fido-mail-button" autofocus onclick="this.closest('dialog').close()"><?php esc_html_e('Cancel', 'anything-goes-bbs'); ?></button>
+                <button type="button" class="cm-fido-mail-button" autofocus data-cm-fido-mark-read-close><?php esc_html_e('Cancel', 'anything-goes-bbs'); ?></button>
                 <button type="submit" class="cm-fido-mail-button cm-fido-mail-primary"><?php esc_html_e('Continue', 'anything-goes-bbs'); ?></button>
             </form>
         </dialog>

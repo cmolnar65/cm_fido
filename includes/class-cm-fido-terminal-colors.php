@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** Standard ANSI foreground colors shared by the Port 2 settings and terminal. */
 final class CM_FIDO_Terminal_Colors
 {

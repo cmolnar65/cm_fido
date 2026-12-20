@@ -10,12 +10,14 @@ final class CM_FIDO_Packet_Chat
     private const WEB_IDLE_SECONDS = 900;
     private const PRESENCE_SECONDS = 60;
     private const SCHEMA = 'cm_fido_packet_chat_schema';
+    private const IDENTITIES = 'cm_fido_chat_identities_v1';
     private const CLEANUP = 'cm_fido_packet_chat_cleanup';
 
     public static function init(): void
     {
         add_action('init', [self::class, 'routes']);
         add_action('wp_loaded', [self::class, 'install']);
+        add_action('wp_loaded', [self::class, 'migrateIdentities'], 20);
         add_action('template_redirect', [self::class, 'page'], 8);
         add_action('wp_ajax_cm_fido_packet_chat', [self::class, 'ajax']);
         add_action(self::CLEANUP, [self::class, 'cleanup']);
@@ -133,9 +135,93 @@ final class CM_FIDO_Packet_Chat
         return wp_html_excerpt(trim(preg_replace('/\p{Cc}/u', '', wp_strip_all_tags(wp_check_invalid_utf8($value)))), 90);
     }
 
+    /**
+     * Preserve the opaque identifiers already in use; never persist the WP salt.
+     * One atomic option publication also makes concurrent worker startup safe.
+     */
+    public static function migrateIdentities(): bool
+    {
+        if (self::identityConfig() !== null) {
+            return true;
+        }
+        global $wpdb;
+        $actors = [];
+        foreach (['profiles' => ['actor'], 'sessions' => ['actor'], 'messages' => ['sender', 'recipient']] as $suffix => $columns) {
+            $table = self::table($suffix);
+            $exists = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)));
+            if ($wpdb->last_error !== '') {
+                return false;
+            }
+            if ($exists !== $table) {
+                continue;
+            }
+            foreach ($columns as $column) {
+                $values = $wpdb->get_col($wpdb->prepare('SELECT DISTINCT %i FROM %i', $column, $table));
+                if ($wpdb->last_error !== '') {
+                    return false;
+                }
+                foreach ($values as $value) {
+                    if (is_string($value) && preg_match('/^[a-f0-9]{64}$/D', $value)) {
+                        $actors[$value] = true;
+                    }
+                }
+            }
+        }
+        $key = bin2hex(random_bytes(32));
+        $legacy = [];
+        if ($actors) {
+            $salt = wp_salt('auth');
+            // Enumerate known local identities, not remote chat actors. Use bounded
+            // batches and the global WP users table so multisite profiles survive.
+            foreach (['wp:' => [$wpdb->users, 'ID'], 'bpq:' => [CM_FIDO_BPQ_Import::users_table(), 'id']] as $prefix => [$table, $column]) {
+                $exists = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)));
+                if ($wpdb->last_error !== '') {
+                    return false;
+                }
+                if ($exists !== $table) {
+                    continue;
+                }
+                $last = 0;
+                do {
+                    $ids = $wpdb->get_col($wpdb->prepare('SELECT %i FROM %i WHERE %i > %d ORDER BY %i LIMIT 1000', $column, $table, $column, $last, $column));
+                    if ($wpdb->last_error !== '') {
+                        return false;
+                    }
+                    foreach ($ids as $id) {
+                        $last = (int) $id;
+                        $identity = $prefix . $last;
+                        $old = hash_hmac('sha256', $identity, $salt);
+                        if (isset($actors[$old])) {
+                            $legacy[hash_hmac('sha256', $identity, $key)] = $old;
+                        }
+                    }
+                } while (count($ids) === 1000);
+            }
+        }
+        // Do not replace a concurrent migration or overwrite a malformed option.
+        add_option(self::IDENTITIES, ['key' => $key, 'legacy' => $legacy], '', false);
+        return self::identityConfig() !== null;
+    }
+
+    private static function identityConfig(): ?array
+    {
+        $config = get_option(self::IDENTITIES, null);
+        return is_array($config) && is_string($config['key'] ?? null)
+            && preg_match('/^[a-f0-9]{64}$/D', $config['key']) && is_array($config['legacy'] ?? null)
+            ? $config : null;
+    }
+
     public static function actor(int $userId, int $packetId = 0): string
     {
-        return hash_hmac('sha256', $userId > 0 ? 'wp:' . $userId : 'bpq:' . $packetId, wp_salt('auth'));
+        $config = self::identityConfig();
+        if ($config === null && self::migrateIdentities()) {
+            $config = self::identityConfig();
+        }
+        if ($config === null) {
+            throw new RuntimeException('Chat identity migration could not be completed.');
+        }
+        $actor = hash_hmac('sha256', $userId > 0 ? 'wp:' . $userId : 'bpq:' . $packetId, $config['key']);
+        return $config['legacy'][$actor] ?? $actor;
     }
 
     public static function linkStatus(string $path = ''): ?array
@@ -271,7 +357,7 @@ final class CM_FIDO_Packet_Chat
 
     public static function ajax(): void
     {
-        if (!is_user_logged_in() || !self::enabled()) {
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !is_user_logged_in() || !self::enabled()) {
             wp_send_json_error(__('Chat is unavailable.', 'anything-goes-bbs'), 403);
         }
         check_ajax_referer('cm_fido_packet_chat');

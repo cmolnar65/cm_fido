@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** Temporary AX.25 links for interactive callers outside the configured MAP table. */
 final class CM_FIDO_AXIP_Login
 {

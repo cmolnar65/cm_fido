@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** Build the LZHUF block format used by LinBPQ's FBB B1/B2 sender. */
 final class CM_FIDO_FBB_Encoder
 {

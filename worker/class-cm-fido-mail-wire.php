@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 final class CM_FIDO_Mail_Wire
 {
     public const MAX_DATA = 65536;

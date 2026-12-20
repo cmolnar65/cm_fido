@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** Import and export BPQ text bulletins through a dedicated local exchange directory. */
 final class CM_FIDO_Packet_Sysop_Archive
 {

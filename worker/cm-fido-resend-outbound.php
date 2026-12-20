@@ -230,11 +230,18 @@ if (($options['save_packet'] === null) === ($options['packet_file'] === null)) {
 }
 
 // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
-$wp_load = $options['wp_load'] !== null ? (string) $options['wp_load'] : dirname(__DIR__, 4) . '/wp-load.php';
-if (!is_file($wp_load)) {
+require_once __DIR__ . '/wordpress-bootstrap-guard.php';
+$root = cm_fido_worker_wp_root((string) (getenv('WP_ROOT') ?: ''));
+$wp_load = $options['wp_load'] !== null ? (string) $options['wp_load'] : ($root === null ? '' : $root . '/wp-load.php');
+if ($wp_load === '' || !is_file($wp_load) || !is_readable($wp_load)) {
     cm_fido_retry_fail('WordPress bootstrap not found at ' . $wp_load . '; pass --wp-load=/path/to/wp-load.php.');
 }
-require_once $wp_load;
+$finishBootstrap = cm_fido_guard_wordpress_bootstrap();
+try {
+    require_once $wp_load;
+} finally {
+    $finishBootstrap();
+}
 
 if (!class_exists('CM_FIDO_BinkP_Client') || !class_exists('CM_FIDO_Nodelist') || !class_exists('CM_FIDO_Settings')) {
     cm_fido_retry_fail('Anything Goes BBS is not loaded by this WordPress installation.');

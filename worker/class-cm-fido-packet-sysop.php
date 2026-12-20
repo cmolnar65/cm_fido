@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** Packet terminal maintenance shared by the terminal and Port 1 worker. */
 final class CM_FIDO_Packet_Sysop
 {

@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** POP3S client for one dedicated inbound provider mailbox. */
 final class CM_FIDO_ISP_POP
 {

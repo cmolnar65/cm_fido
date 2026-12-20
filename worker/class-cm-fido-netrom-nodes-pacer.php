@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** Pace whole per-neighbour NODES snapshots under one Port 1 send budget. */
 final class CM_FIDO_NETROM_Nodes_Pacer
 {

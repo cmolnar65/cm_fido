@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** Publish a bounded stream of AX/IP frame metadata for the Port 2 monitor. */
 final class CM_FIDO_AXIP_Monitor
 {

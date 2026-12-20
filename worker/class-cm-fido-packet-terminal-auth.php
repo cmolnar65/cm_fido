@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 final class CM_FIDO_Packet_Terminal_Auth
 {
     private static array $attempts = [];

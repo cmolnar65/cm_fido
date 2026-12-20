@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /**
  * Learn and advertise NET/ROM NODES broadcasts for configured AX/IP peers.
  *

@@ -177,7 +177,7 @@ final class CM_FIDO_Packet_Mail_Settings
             [self::class, 'render_page'],
             2
         );
-        add_submenu_page(
+        $ports_hook = add_submenu_page(
             CM_FIDO_Settings::PAGE_SLUG,
             __('Packet Ports', 'anything-goes-bbs'),
             __('Packet Ports', 'anything-goes-bbs'),
@@ -186,6 +186,12 @@ final class CM_FIDO_Packet_Mail_Settings
             [self::class, 'render_ports_page'],
             3
         );
+        add_action('admin_enqueue_scripts', static function ($hook) use ($ports_hook): void {
+            if ($hook === $ports_hook) {
+                wp_enqueue_script('cm-fido-packet-map-rows', CM_FIDO_URL . 'assets/cm-fido-packet-map-rows.js', [], CM_FIDO_VERSION, true);
+                wp_enqueue_style('cm-fido-radio-port-settings', CM_FIDO_URL . 'assets/cm-fido-radio-port-settings.css', [], CM_FIDO_VERSION);
+            }
+        });
         add_submenu_page(
             CM_FIDO_Settings::PAGE_SLUG,
             __('Packet BBS Forwarding', 'anything-goes-bbs'),
@@ -1533,29 +1539,7 @@ final class CM_FIDO_Packet_Mail_Settings
         echo '<template id="' . esc_attr($template) . '">';
         self::render_map_row('__INDEX__', ['enabled' => 1, 'callsign' => '', 'address' => '', 'port' => '', 'protocol' => '', 'keepalive' => '', 'broadcast' => 1, 'netrom_crosslink' => 0]);
         echo '</template>';
-        ?>
-        <script>
-        document.addEventListener('click', function (event) {
-            const add = event.target.closest('[data-add-row]');
-            if (add) {
-                const body = document.getElementById(add.dataset.addRow);
-                const template = document.getElementById(add.dataset.template);
-                if (body && template) {
-                    let index = parseInt(body.dataset.nextIndex || '0', 10);
-                    while (body.querySelector('[name*="[' + index + ']"]')) index++;
-                    body.dataset.nextIndex = String(index + 1);
-                    body.insertAdjacentHTML('beforeend', template.innerHTML.split('__INDEX__').join(String(index)));
-                }
-                return;
-            }
-            const remove = event.target.closest('[data-remove-row]');
-            if (remove) {
-                const row = remove.closest('tr');
-                if (row) row.remove();
-            }
-        });
-        </script>
-        <?php
+
     }
 
     private static function render_map_row(string $index, array $map): void

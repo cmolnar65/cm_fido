@@ -175,3 +175,12 @@ The JS8 worker polls the stock JS8Call read-only RIG.GET_FREQ API every 15 secon
 Optional private [Radio Activity Log](reference/radio-activity-log.md) records JS8 modem API observations independently of the bounded map and monitor. Enable per JS8/JS8Net radio port (off by default); RX, TX, radio events, overheard traffic and decoded content have independent controls. Administrators can filter, export CSV and print the logbook, select UTC/local/IST reporting, inspect storage and write health, and configure retention (365 days by default, 0 indefinite). TX requests are not confirmed RF transmissions; actual modem events are separately labeled and missing data is not guessed. AX.25/IP and Telnet traffic are excluded. The archive is not a guaranteed complete RF capture or a certification of regulatory compliance.
 
 - Database schema installation verifies declared columns and indexes before recording the version; incomplete installations retry without dropping tables. JS8 Console/MON displays outbound heartbeat request context and possible subsequent TX stages without claiming confirmed RF transmission.
+
+
+### Independent-distribution hardening (0.5.3 development)
+
+Existing Chat profiles and active identity references are preserved by a one-time
+migration before future WordPress salt rotation. Browser-authored message text
+is validated as plain text without stripping literal protocol characters.
+Radio/terminal wire payload handling, independent CLI workers, private file areas
+and existing reporting defaults are retained. See [installation and upgrade precautions](INSTALL.md#upgrading-chat-identities-053).

@@ -288,7 +288,7 @@ final class CM_FIDO_Nodelist
         }
 
         self::maybe_install();
-        $query = isset($_POST['query']) ? trim(sanitize_text_field(wp_unslash($_POST['query']))) : '';
+        $query = is_string($_POST['query'] ?? null) ? trim(sanitize_text_field(wp_unslash($_POST['query']))) : '';
         if (strlen($query) < 2) {
             wp_send_json_success(['results' => []]);
         }

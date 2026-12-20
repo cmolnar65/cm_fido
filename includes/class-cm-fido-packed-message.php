@@ -1,4 +1,9 @@
 <?php
+
+if (PHP_SAPI !== 'cli' && !defined('ABSPATH')) {
+    exit;
+}
+
 /** FTS-0001 Type 2 packed message fields, shared by writers and importers. */
 final class CM_FIDO_Packed_Message
 {
