@@ -69,7 +69,8 @@ mkdir -p -- "${PACKAGE_DIR}"
 # Copy only known runtime directories and release documentation. This keeps
 # developer scripts, test scripts, generated images, Git metadata, and dist
 # artifacts out of the release archive by construction. The development-only
-# BPQ configuration reference under docs/reference is intentionally excluded.
+# BPQ configuration reference under docs/reference and the handoff/checklist
+# under docs/development are intentionally excluded.
 cp -- "${PROJECT_ROOT}/anything-goes-bbs.php" "${PACKAGE_DIR}/anything-goes-bbs.php"
 
 copy_runtime_tree() {
@@ -132,6 +133,11 @@ TEMP_ZIP="${STAGING_DIR}/${PLUGIN_SLUG}.zip"
 )
 if unzip -Z1 "${TEMP_ZIP}" | grep -Eq '(^|/)docs/reference/|(^|/)bpq32\.cfg(\.example)?$'; then
     printf 'Error: the development-only BPQ reference must not be included in the plugin package.\n' >&2
+    exit 1
+fi
+# Fail the build if any future copy step accidentally includes development handoff material.
+if unzip -Z1 "${TEMP_ZIP}" | grep -Eq '(^|/)docs/development(/|$)|(^|/)Anything_Goes_BBS_(Development_Handoff|.*Test_Checklist)[^/]*[.]docx$'; then
+    printf 'Error: development handoff and testing documents must not be included in the plugin package.\n' >&2
     exit 1
 fi
 mv -f -- "${TEMP_ZIP}" "${OUTPUT_ZIP}"
