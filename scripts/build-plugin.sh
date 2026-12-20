@@ -114,6 +114,10 @@ for file in README.md readme.txt LICENSE license.txt COPYING; do
     fi
 done
 
+# Include the printable JS8 console reference, not the development documents.
+mkdir -p -- "${PACKAGE_DIR}/docs"
+cp -- "${PROJECT_ROOT}/docs/Anything_Goes_BBS_JS8_Console_Command_Reference.docx" "${PACKAGE_DIR}/docs/Anything_Goes_BBS_JS8_Console_Command_Reference.docx"
+
 # Identify the exact package even when two installations use the same version label.
 build_revision=unknown
 if command -v git >/dev/null 2>&1; then
