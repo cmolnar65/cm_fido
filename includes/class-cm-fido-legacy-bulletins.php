@@ -2,6 +2,8 @@
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-schema.php';
+
 /** Public compatibility pages for the retired KO4YAW Bulletin Shortcodes plugin. */
 final class CM_FIDO_Legacy_Bulletins
 {
@@ -29,14 +31,14 @@ final class CM_FIDO_Legacy_Bulletins
 
     private static function install(): bool
     {
-        if (get_option(self::SCHEMA) === '1') {
+        if (CM_FIDO_Schema::current(self::SCHEMA, '1')) {
             return true;
         }
         global $wpdb;
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         $table = self::table();
         $collation = $wpdb->get_charset_collate();
-        dbDelta("CREATE TABLE {$table} (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$table} (
             group_name varchar(100) NOT NULL,
             article_number int unsigned NOT NULL,
             bid_key varchar(64) NOT NULL,
@@ -45,12 +47,14 @@ final class CM_FIDO_Legacy_Bulletins
             PRIMARY KEY  (group_name,article_number),
             UNIQUE KEY group_bid (group_name,bid_key),
             KEY bid_key (bid_key)
-        ) ENGINE=InnoDB {$collation};");
+        ) ENGINE=InnoDB {$collation};", self::SCHEMA, '1')) {
+            return false;
+        }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) !== $table) {
             return false;
         }
-        update_option(self::SCHEMA, '1', false);
+        CM_FIDO_Schema::mark(self::SCHEMA, '1');
         return true;
     }
 

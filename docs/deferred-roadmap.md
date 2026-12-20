@@ -89,3 +89,7 @@ The JS8Call TCP worker, receive monitoring, Received Map, heartbeats and station
 - **Headless backend:** The JS8Net receive-only connection and station identity passed. Audio capture is blocked on the RF host and `MON 8` remains pending. Defer the production SSH tunnel service until capture and monitoring pass.
 
 See the [pinned source and weather and microblogging references](reference/js8.md).
+
+### 0.5.3 review remediation and heartbeat visibility
+
+Database schema installers now verify required columns and indexes before recording application schema versions, with a one-time legacy verification and retry on incomplete installation. JS8 heartbeat visibility now distinguishes requests, matching API responses, possible TX stages and unconfirmed RF outcome in MON/Console. Live database activation/upgrade and on-air checks remain outstanding. Separating busy and cooldown skip reasons and deferring skipped heartbeats safely remain separate outstanding development items.

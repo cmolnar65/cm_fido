@@ -6,6 +6,8 @@
  */
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-schema.php';
+
 final class CM_FIDO_Packet_Users
 {
     private const DB_VERSION = '3';
@@ -40,7 +42,7 @@ final class CM_FIDO_Packet_Users
 
     public static function maybe_install(): void
     {
-        if (get_option(self::DB_VERSION_OPTION) !== self::DB_VERSION) {
+        if (!CM_FIDO_Schema::current(self::DB_VERSION_OPTION, self::DB_VERSION)) {
             self::install_tables();
         }
         if (get_option(self::ROUTE_VERSION_OPTION) !== self::ROUTE_VERSION) {
@@ -120,7 +122,7 @@ final class CM_FIDO_Packet_Users
         $profiles = self::profiles_table();
         $callsigns = self::callsigns_table();
 
-        dbDelta("CREATE TABLE {$profiles} (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$profiles} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             user_id bigint(20) unsigned NOT NULL,
             callsign varchar(128) NOT NULL DEFAULT '',
@@ -170,9 +172,11 @@ final class CM_FIDO_Packet_Users
             KEY approval_status (approval_status),
             KEY callsign (callsign),
             KEY requested_callsign (requested_callsign)
-        ) {$collate};");
+        ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
+            return;
+        }
 
-        dbDelta("CREATE TABLE {$callsigns} (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$callsigns} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             user_id bigint(20) unsigned NOT NULL,
             callsign varchar(128) NOT NULL,
@@ -184,9 +188,11 @@ final class CM_FIDO_Packet_Users
             UNIQUE KEY callsign_key (callsign_key),
             UNIQUE KEY user_status (user_id,claim_status),
             KEY claim_status (claim_status)
-        ) {$collate};");
+        ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
+            return;
+        }
 
-        update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);
+        CM_FIDO_Schema::mark(self::DB_VERSION_OPTION, self::DB_VERSION);
     }
 
     public static function register_routes(): void

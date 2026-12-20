@@ -1,6 +1,8 @@
 <?php
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-schema.php';
+
 /** Private operator history and deadline monitoring for NTS traffic. */
 final class CM_FIDO_Packet_NTS_Operations
 {
@@ -16,13 +18,13 @@ final class CM_FIDO_Packet_NTS_Operations
         if (!current_user_can('manage_options') && !defined('WP_CLI')) {
             return;
         }
-        if (get_option('cm_fido_packet_nts_ops_schema') === '1') {
+        if (CM_FIDO_Schema::current('cm_fido_packet_nts_ops_schema', '1')) {
             return;
         }
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         $table = self::table();
         $collate = $wpdb->get_charset_collate();
-        dbDelta("CREATE TABLE {$table} (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$table} (
             id bigint unsigned NOT NULL AUTO_INCREMENT,
             traffic_id bigint unsigned NOT NULL,
             actor_id bigint unsigned NOT NULL DEFAULT 0,
@@ -33,10 +35,12 @@ final class CM_FIDO_Packet_NTS_Operations
             PRIMARY KEY  (id),
             KEY traffic_kind (traffic_id,kind,id),
             UNIQUE KEY alert_key (alert_key)
-        ) {$collate};");
+        ) {$collate};", 'cm_fido_packet_nts_ops_schema', '1')) {
+            return;
+        }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) === $table) {
-            update_option('cm_fido_packet_nts_ops_schema', '1', false);
+            CM_FIDO_Schema::mark('cm_fido_packet_nts_ops_schema', '1');
         }
     }
 

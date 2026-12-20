@@ -78,7 +78,7 @@ the BSD 2-Clause License. See assets/leaflet/LICENSE.txt.
 == Changelog ==
 
 = 0.5.3 =
-* Development checkpoint: version bump only; no published release.
+* Development checkpoint: verify database schema installation and retry incomplete installations; display outbound JS8 heartbeat API and possible modem TX observations in the console. No published release.
 
 = 0.5.2 =
 * Optional private per-port Radio Activity Log for JS8Call and limited receive-only JS8Net observations; independent privacy and retention controls, checksummed daily files, administrator filters, CSV/print and storage/write health. AX.25/IP and Telnet are excluded.

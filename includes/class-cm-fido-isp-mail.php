@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-schema.php';
+
 require_once __DIR__ . '/class-cm-fido-isp-settings.php';
 
 final class CM_FIDO_ISP_Mail
@@ -51,7 +53,7 @@ final class CM_FIDO_ISP_Mail
 
     public static function install(): void
     {
-        if (get_option('cm_fido_isp_version') === '1') {
+        if (CM_FIDO_Schema::current('cm_fido_isp_version', '1')) {
             return;
         }
         global $wpdb;
@@ -59,7 +61,7 @@ final class CM_FIDO_ISP_Mail
         $outbox = self::table();
         $receipts = self::receipts_table();
         $collate = $wpdb->get_charset_collate();
-        dbDelta("CREATE TABLE {$outbox} (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$outbox} (
             id bigint unsigned NOT NULL AUTO_INCREMENT,
             user_id bigint unsigned NOT NULL,
             callsign varchar(16) NOT NULL,
@@ -73,19 +75,23 @@ final class CM_FIDO_ISP_Mail
             PRIMARY KEY  (id),
             KEY due (state,next_attempt,id),
             KEY by_user (user_id,created_at)
-        ) {$collate};");
-        dbDelta("CREATE TABLE {$receipts} (
+        ) {$collate};", 'cm_fido_isp_version', '1')) {
+            return;
+        }
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$receipts} (
             bid_key varchar(64) NOT NULL,
             recipient_id bigint unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (bid_key)
-        ) {$collate};");
+        ) {$collate};", 'cm_fido_isp_version', '1')) {
+            return;
+        }
         foreach ([$outbox, $receipts] as $table) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) !== $table) {
                 return;
             }
         }
-        update_option('cm_fido_isp_version', '1', false);
+        CM_FIDO_Schema::mark('cm_fido_isp_version', '1');
     }
 
     public static function recent(int $user): array

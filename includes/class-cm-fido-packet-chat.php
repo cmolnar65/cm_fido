@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-schema.php';
+
 final class CM_FIDO_Packet_Chat
 {
     private const WEB_IDLE_SECONDS = 900;
@@ -39,7 +41,7 @@ final class CM_FIDO_Packet_Chat
 
     public static function install(): void
     {
-        if (!self::enabled() || get_option(self::SCHEMA) === '3') {
+        if (!self::enabled() || CM_FIDO_Schema::current(self::SCHEMA, '3')) {
             return;
         }
         global $wpdb;
@@ -48,13 +50,15 @@ final class CM_FIDO_Packet_Chat
         $sessions = self::table('sessions');
         $messages = self::table('messages');
         $profiles = self::table('profiles');
-        dbDelta("CREATE TABLE $profiles (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE $profiles (
             actor char(64) NOT NULL,
             name varchar(48) NOT NULL DEFAULT '',
             qth varchar(96) NOT NULL DEFAULT '',
             PRIMARY KEY  (actor)
-        ) $charset;");
-        dbDelta("CREATE TABLE $sessions (
+        ) $charset;", self::SCHEMA, '3')) {
+            return;
+        }
+        if (!CM_FIDO_Schema::apply("CREATE TABLE $sessions (
             session_id char(64) NOT NULL,
             actor char(64) NOT NULL,
             remote_node varchar(9) NOT NULL DEFAULT '',
@@ -64,8 +68,10 @@ final class CM_FIDO_Packet_Chat
             seen bigint unsigned NOT NULL,
             PRIMARY KEY  (session_id),
             KEY seen (seen)
-        ) $charset;");
-        dbDelta("CREATE TABLE $messages (
+        ) $charset;", self::SCHEMA, '3')) {
+            return;
+        }
+        if (!CM_FIDO_Schema::apply("CREATE TABLE $messages (
             id bigint unsigned NOT NULL AUTO_INCREMENT,
             sender char(64) NOT NULL,
             recipient char(64) NOT NULL DEFAULT '',
@@ -78,7 +84,9 @@ final class CM_FIDO_Packet_Chat
             KEY sender_sent (sender,sent),
             KEY recipient_id (recipient,id),
             KEY sent (sent)
-        ) $charset;");
+        ) $charset;", self::SCHEMA, '3')) {
+            return;
+        }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($sessions))) !== $sessions
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
@@ -93,7 +101,7 @@ final class CM_FIDO_Packet_Chat
             wp_schedule_event(time() + HOUR_IN_SECONDS, 'hourly', self::CLEANUP);
         }
         flush_rewrite_rules(false);
-        update_option(self::SCHEMA, '3', false);
+        CM_FIDO_Schema::mark(self::SCHEMA, '3');
     }
 
     public static function deactivate(): void

@@ -11,6 +11,8 @@
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-schema.php';
+
 require_once __DIR__ . '/class-cm-fido-axip-spool-control.php';
 require_once __DIR__ . '/class-cm-fido-packet-report.php';
 
@@ -375,7 +377,7 @@ final class CM_FIDO_Packet_Bulletins
     /** Install newly added packet-mail tables without changing existing mail data. */
     public static function maybe_install(): void
     {
-        if (get_option(self::DB_VERSION_OPTION) !== self::DB_VERSION) {
+        if (!CM_FIDO_Schema::current(self::DB_VERSION_OPTION, self::DB_VERSION)) {
             self::install_tables();
         }
         if (get_option(self::ROUTE_VERSION_OPTION) !== self::ROUTE_VERSION) {
@@ -2811,14 +2813,16 @@ final class CM_FIDO_Packet_Bulletins
         $outgoing = self::outgoing_table();
         $js8_requests = self::js8_requests_table();
 
-        dbDelta("CREATE TABLE {$js8_requests} (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$js8_requests} (
             report_day date NOT NULL,
             area_id bigint(20) unsigned NOT NULL DEFAULT 0,
             quantity bigint(20) unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (area_id,report_day)
-        ) {$collate};");
+        ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
+            return;
+        }
 
-        dbDelta("CREATE TABLE {$areas} (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$areas} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             area_tag varchar(64) NOT NULL,
             display_name varchar(160) NOT NULL DEFAULT '',
@@ -2830,9 +2834,11 @@ final class CM_FIDO_Packet_Bulletins
             PRIMARY KEY  (id),
             UNIQUE KEY area_tag (area_tag),
             KEY enabled_tag (enabled,area_tag)
-        ) {$collate};");
+        ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
+            return;
+        }
 
-        dbDelta("CREATE TABLE {$bulletins} (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$bulletins} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             area_id bigint(20) unsigned NOT NULL,
             message_number bigint(20) unsigned NOT NULL,
@@ -2858,18 +2864,22 @@ final class CM_FIDO_Packet_Bulletins
             KEY area_received (area_id,received_at),
             KEY message_date_backfill (message_date_utc,id),
             KEY area_subject (area_id,subject(100))
-        ) {$collate};");
+        ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
+            return;
+        }
 
         // FBB receive stores a complete raw message here before bulletin
         // validation/area creation. The toss phase owns this queue.
         $reads = self::bulletin_reads_table();
-        dbDelta("CREATE TABLE {$reads} (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$reads} (
             user_id bigint(20) NOT NULL,
             bulletin_id bigint(20) unsigned NOT NULL,
             PRIMARY KEY  (user_id,bulletin_id),
             KEY bulletin_id (bulletin_id)
-        ) {$collate};");
-        dbDelta("CREATE TABLE {$incoming} (
+        ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
+            return;
+        }
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$incoming} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             bid_key varchar(64) NOT NULL,
             message_type char(1) NOT NULL,
@@ -2888,10 +2898,12 @@ final class CM_FIDO_Packet_Bulletins
             UNIQUE KEY incoming_bid (bid_key),
             KEY state_received (state,received_at),
             KEY source_received (source_map_peer,received_at)
-        ) {$collate};");
+        ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
+            return;
+        }
 
         // This table arbitrates BID uniqueness across all packet message types.
-        dbDelta("CREATE TABLE {$bids} (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$bids} (
             bid_key varchar(64) NOT NULL,
             message_type char(1) NOT NULL,
             storage_type varchar(16) NOT NULL,
@@ -2904,10 +2916,12 @@ final class CM_FIDO_Packet_Bulletins
             PRIMARY KEY  (bid_key),
             KEY state_received (state,received_at),
             KEY source_received (source_map_peer,received_at)
-        ) {$collate};");
+        ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
+            return;
+        }
 
         // Personal messages use P. JS8 guest storage uses G until the recipient verifies.
-        dbDelta("CREATE TABLE {$deferred} (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$deferred} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             bid_key varchar(64) NOT NULL,
             message_type char(1) NOT NULL,
@@ -2937,9 +2951,11 @@ final class CM_FIDO_Packet_Bulletins
             KEY js8_guest_expiry (message_type,js8_guest_until),
             KEY js8_ack_queue (js8_port,js8_ack,received_at),
             KEY recipient_user_status (recipient_user_id,recipient_status)
-        ) {$collate};");
+        ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
+            return;
+        }
 
-        dbDelta("CREATE TABLE {$quarantine} (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$quarantine} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             message_type char(1) NOT NULL DEFAULT '',
             bid varchar(64) NOT NULL DEFAULT '',
@@ -2957,11 +2973,13 @@ final class CM_FIDO_Packet_Bulletins
             KEY bid_received (bid,received_at),
             KEY source_received (source_map_peer,received_at),
             KEY reason_received (reason,received_at)
-        ) {$collate};");
+        ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
+            return;
+        }
 
         // Store no message content here. This records where duplicate BIDs and
         // other receive outcomes came from for audit and troubleshooting.
-        dbDelta("CREATE TABLE {$events} (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$events} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             bid_key varchar(64) NOT NULL DEFAULT '',
             message_type char(1) NOT NULL DEFAULT '',
@@ -2974,11 +2992,13 @@ final class CM_FIDO_Packet_Bulletins
             KEY bid_occurred (bid_key,occurred_at),
             KEY source_occurred (source_map_peer,occurred_at),
             KEY event_occurred (event_type,occurred_at)
-        ) {$collate};");
+        ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
+            return;
+        }
 
         // Outbound packet messages have their own private queue and state
         // machine. The FTN netmail outbox is intentionally not reused here.
-        dbDelta("CREATE TABLE {$outgoing} (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$outgoing} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             bid_key varchar(64) NOT NULL,
             message_type char(1) NOT NULL,
@@ -3009,10 +3029,12 @@ final class CM_FIDO_Packet_Bulletins
             KEY recipient_state (to_callsign(64),state),
             KEY route_state (route_peer,state),
             KEY sender_created (from_user_id,created_at)
-        ) {$collate};");
+        ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
+            return;
+        }
 
         $deliveries = self::bulletin_deliveries_table();
-        dbDelta("CREATE TABLE {$deliveries} (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$deliveries} (
             outgoing_id bigint(20) unsigned NOT NULL,
             route_peer varchar(16) NOT NULL,
             state varchar(24) NOT NULL DEFAULT 'ready_route',
@@ -3026,7 +3048,9 @@ final class CM_FIDO_Packet_Bulletins
             KEY peer_state (route_peer,state),
             KEY peer_queue_age (route_peer,state,queued_at),
             KEY state_updated (state,updated_at)
-        ) {$collate};");
+        ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
+            return;
+        }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($js8_requests))) === $js8_requests
             && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $deferred, $wpdb->esc_like('js8_ack'))) === 'js8_ack'
@@ -3039,7 +3063,7 @@ final class CM_FIDO_Packet_Bulletins
             && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $deliveries, $wpdb->esc_like('queued_at'))) === 'queued_at'
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             && $wpdb->query($wpdb->prepare("UPDATE %i SET queued_at=%s WHERE queued_at IS NULL", $deliveries, current_time('mysql', true))) !== false) {
-            update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);
+            CM_FIDO_Schema::mark(self::DB_VERSION_OPTION, self::DB_VERSION);
         }
     }
 }

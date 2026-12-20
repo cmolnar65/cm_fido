@@ -2,6 +2,8 @@
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-schema.php';
+
 final class CM_FIDO_Packet_White_Pages
 {
     private const DB_VERSION = '1';
@@ -15,14 +17,14 @@ final class CM_FIDO_Packet_White_Pages
 
     public static function install(): void
     {
-        if (get_option(self::DB_OPTION) === self::DB_VERSION) {
+        if (CM_FIDO_Schema::current(self::DB_OPTION, self::DB_VERSION)) {
             return;
         }
         global $wpdb;
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         $table = self::table();
         $collation = $wpdb->get_charset_collate();
-        dbDelta("CREATE TABLE {$table} (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$table} (
             callsign varchar(6) NOT NULL,
             home_bbs varchar(40) NOT NULL,
             update_date date NOT NULL,
@@ -38,10 +40,12 @@ final class CM_FIDO_Packet_White_Pages
             candidate_peer varchar(16) NOT NULL DEFAULT '',
             candidate_bid varchar(64) NOT NULL DEFAULT '',
             PRIMARY KEY  (callsign)
-        ) ENGINE=InnoDB {$collation};");
+        ) ENGINE=InnoDB {$collation};", self::DB_OPTION, self::DB_VERSION)) {
+            return;
+        }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) === $table) {
-            update_option(self::DB_OPTION, self::DB_VERSION, false);
+            CM_FIDO_Schema::mark(self::DB_OPTION, self::DB_VERSION);
         }
     }
 

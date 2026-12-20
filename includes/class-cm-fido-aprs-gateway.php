@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-schema.php';
+
 final class CM_FIDO_APRS_Gateway
 {
     public static function defaults(): array
@@ -54,11 +56,11 @@ final class CM_FIDO_APRS_Gateway
         return $wpdb->prefix . 'cm_fido_aprs_' . $suffix;
     }
 
-    public static function install(string $collate): void
+    public static function install(string $collate): bool
     {
         $queue = self::table('gateway_queue');
         $heard = self::table('rf_heard');
-        dbDelta("CREATE TABLE {$queue} (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$queue} (
             packet_key char(64) NOT NULL,
             port smallint unsigned NOT NULL,
             packet text NOT NULL,
@@ -67,15 +69,20 @@ final class CM_FIDO_APRS_Gateway
             PRIMARY KEY  (packet_key),
             KEY port_due (port,claimed,expires),
             KEY expiration (expires)
-        ) {$collate};");
-        dbDelta("CREATE TABLE {$heard} (
+        ) {$collate};")) {
+            return false;
+        }
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$heard} (
             callsign varchar(9) NOT NULL,
             port smallint unsigned NOT NULL,
             heard_at int unsigned NOT NULL,
             direct_at int unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (callsign,port),
             KEY heard_at (heard_at)
-        ) {$collate};");
+        ) {$collate};")) {
+            return false;
+        }
+        return true;
     }
 
     public static function render(array $s, array $ports): void

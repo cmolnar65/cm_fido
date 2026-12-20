@@ -5,6 +5,8 @@
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-schema.php';
+
 final class CM_FIDO_Files
 {
     private const PAGE = 'cm-fido-files';
@@ -21,7 +23,7 @@ final class CM_FIDO_Files
 
     public static function install(): void
     {
-        if (get_option('cm_fido_files_schema') === '4' || !current_user_can('manage_options')) {
+        if (CM_FIDO_Schema::current('cm_fido_files_schema', '4') || !current_user_can('manage_options')) {
             return;
         }
         global $wpdb;
@@ -30,7 +32,7 @@ final class CM_FIDO_Files
         $files = self::table('entries');
         $receipts = self::table('receipts');
         $collation = $wpdb->get_charset_collate();
-        dbDelta("CREATE TABLE $areas (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE $areas (
             id bigint unsigned NOT NULL AUTO_INCREMENT,
             name varchar(100) NOT NULL,
             description text NOT NULL,
@@ -42,8 +44,10 @@ final class CM_FIDO_Files
             tic_tag varchar(80) DEFAULT NULL,
             PRIMARY KEY  (id),
             UNIQUE KEY tic_area_key (tic_area_key)
-        ) $collation;");
-        dbDelta("CREATE TABLE $files (
+        ) $collation;", 'cm_fido_files_schema', '4')) {
+            return;
+        }
+        if (!CM_FIDO_Schema::apply("CREATE TABLE $files (
             id bigint unsigned NOT NULL AUTO_INCREMENT,
             area_id bigint unsigned NOT NULL,
             caller_key varchar(40) NOT NULL,
@@ -61,8 +65,10 @@ final class CM_FIDO_Files
             KEY area_status (area_id,status,id),
             KEY caller_status (caller_key,status,id),
             KEY review_status (status,id)
-        ) $collation;");
-        dbDelta("CREATE TABLE $receipts (
+        ) $collation;", 'cm_fido_files_schema', '4')) {
+            return;
+        }
+        if (!CM_FIDO_Schema::apply("CREATE TABLE $receipts (
             id bigint unsigned NOT NULL AUTO_INCREMENT,
             file_id bigint unsigned NOT NULL,
             caller_key varchar(40) NOT NULL,
@@ -70,16 +76,21 @@ final class CM_FIDO_Files
             received_at datetime NOT NULL,
             PRIMARY KEY  (id),
             KEY file_caller (file_id,caller_key)
-        ) $collation;");
-        if (CM_FIDO_File_Hatch::install($collation)
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verify schema installation.
-            && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($areas))) === $areas
+        ) $collation;", 'cm_fido_files_schema', '4')) {
+            return;
+        }
+        if (!CM_FIDO_File_Hatch::install($collation)) {
+            CM_FIDO_Schema::invalidate('cm_fido_files_schema', '4');
+            return;
+        }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verify schema installation.
+        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($areas))) === $areas
             && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($files))) === $files
             && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($receipts))) === $receipts
             && $wpdb->get_var($wpdb->prepare('SHOW INDEX FROM %i WHERE Key_name = %s AND Non_unique = 0', $areas, 'tic_area_key'), 2) === 'tic_area_key'
             && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $areas, $wpdb->esc_like('tic_peer'))) === 'tic_peer'
             && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $areas, $wpdb->esc_like('tic_tag'))) === 'tic_tag') {
-            update_option('cm_fido_files_schema', '4', false);
+            CM_FIDO_Schema::mark('cm_fido_files_schema', '4');
         }
     }
 

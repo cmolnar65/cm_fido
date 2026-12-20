@@ -7,6 +7,8 @@
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-schema.php';
+
 require_once __DIR__ . '/class-cm-fido-packed-message.php';
 require_once __DIR__ . '/class-cm-fido-packet-heard.php';
 
@@ -51,7 +53,7 @@ final class CM_FIDO_Messages
 
     public static function maybe_install(): void
     {
-        if (get_option(self::DB_VERSION_OPTION) !== self::DB_VERSION) {
+        if (!CM_FIDO_Schema::current(self::DB_VERSION_OPTION, self::DB_VERSION)) {
             self::install_table();
             self::routes_updated();
         }
@@ -155,7 +157,9 @@ final class CM_FIDO_Messages
             KEY received_at (received_at),
             KEY packet_sha256 (packet_sha256)
         ) {$collate};";
-        dbDelta($sql);
+        if (!CM_FIDO_Schema::apply($sql, self::DB_VERSION_OPTION, self::DB_VERSION)) {
+            return;
+        }
         $outbox = self::outbox_table_name();
         $outbox_sql = "CREATE TABLE {$outbox} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -190,11 +194,18 @@ final class CM_FIDO_Messages
             KEY next_hop_address (next_hop_address),
             KEY remote_address (remote_address)
         ) {$collate};";
-        dbDelta($outbox_sql);
-        // Preserve queued and historical rows created before next-hop separation.
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-        $wpdb->query($wpdb->prepare("UPDATE %i SET next_hop_address=remote_address WHERE next_hop_address='' AND remote_address<>''", $outbox));
-        update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);
+        if (!CM_FIDO_Schema::apply($outbox_sql, self::DB_VERSION_OPTION, self::DB_VERSION)) {
+            return;
+        }
+        if (CM_FIDO_Schema::needsMigration(self::DB_VERSION_OPTION, self::DB_VERSION)) {
+            // Preserve queued and historical rows created before next-hop separation.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
+            if ($wpdb->query($wpdb->prepare("UPDATE %i SET next_hop_address=remote_address WHERE next_hop_address='' AND remote_address<>''", $outbox)) === false) {
+                CM_FIDO_Schema::invalidate(self::DB_VERSION_OPTION, self::DB_VERSION);
+                return;
+            }
+        }
+        CM_FIDO_Schema::mark(self::DB_VERSION_OPTION, self::DB_VERSION);
     }
 
     public static function register_routes(): void

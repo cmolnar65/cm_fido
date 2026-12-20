@@ -132,3 +132,7 @@ The JS8 worker polls the stock JS8Call read-only RIG.GET_FREQ API every 15 secon
 ### Optional radio activity archive
 
 Optional private [Radio Activity Log](radio-activity-log.md) records JS8 modem API observations independently of the bounded map and monitor. Enable per JS8/JS8Net radio port (off by default); RX, TX, radio events, overheard traffic and decoded content have independent controls. Administrators can filter, export CSV and print the logbook, select UTC/local/IST reporting, inspect storage and write health, and configure retention (365 days by default, 0 indefinite). TX requests are not confirmed RF transmissions; actual modem events are separately labeled and missing data is not guessed. AX.25/IP and Telnet traffic are excluded. The archive is not a guaranteed complete RF capture or a certification of regulatory compliance.
+
+### Outbound heartbeat monitor activity
+
+The JS8 Console and MON show both manual and scheduled BBS heartbeat requests, including the station callsign and grid. A matching `STATION.SEND_HB` API response is shown separately. Stock JS8Call TX.START, TX.FRAME and TX.END notifications have no request ID or decoded heartbeat text; when observed after a pending heartbeat they are labeled **possible** heartbeat events, not proof of transmitted content or remote reception. The observation expires or is cleared on interruption or another BBS submission. No heartbeat interval, retry policy, or transmit authorization changes.

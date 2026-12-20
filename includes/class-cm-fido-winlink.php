@@ -1,6 +1,8 @@
 <?php
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-schema.php';
+
 /** Winlink account configuration and private mailbox storage. */
 final class CM_FIDO_Winlink
 {
@@ -25,14 +27,14 @@ final class CM_FIDO_Winlink
     public static function install(): void
     {
         global $wpdb;
-        if (get_option(self::SCHEMA) === '3' || !current_user_can('manage_options')) {
+        if (CM_FIDO_Schema::current(self::SCHEMA, '3') || !current_user_can('manage_options')) {
             return;
         }
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         $accounts = self::table('accounts');
         $mail = self::table('messages');
         $collate = $wpdb->get_charset_collate();
-        dbDelta("CREATE TABLE {$accounts} (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$accounts} (
             owner_key varchar(48) NOT NULL,
             enabled tinyint unsigned NOT NULL DEFAULT 0,
             ssids varchar(48) NOT NULL,
@@ -40,8 +42,10 @@ final class CM_FIDO_Winlink
             last_poll_at datetime DEFAULT NULL,
             last_status varchar(64) NOT NULL DEFAULT '',
             PRIMARY KEY  (owner_key)
-        ) ENGINE=InnoDB {$collate};");
-        dbDelta("CREATE TABLE {$mail} (
+        ) ENGINE=InnoDB {$collate};", self::SCHEMA, '3')) {
+            return;
+        }
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$mail} (
             id bigint unsigned NOT NULL AUTO_INCREMENT,
             owner_key varchar(48) NOT NULL,
             mid varchar(12) NOT NULL,
@@ -51,18 +55,22 @@ final class CM_FIDO_Winlink
             received_at datetime NOT NULL,
             PRIMARY KEY  (id),
             UNIQUE KEY mailbox_mid (owner_key,mid)
-        ) ENGINE=InnoDB {$collate};");
+        ) ENGINE=InnoDB {$collate};", self::SCHEMA, '3')) {
+            return;
+        }
         $partials = self::table('partials');
-        dbDelta("CREATE TABLE {$partials} (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$partials} (
             owner_key varchar(48) NOT NULL,
             endpoint varchar(64) NOT NULL,
             proposal varchar(40) NOT NULL,
             payload longblob NOT NULL,
             updated_at datetime NOT NULL,
             PRIMARY KEY  (owner_key)
-        ) ENGINE=InnoDB {$collate};");
+        ) ENGINE=InnoDB {$collate};", self::SCHEMA, '3')) {
+            return;
+        }
         $outbox = self::table('outbox');
-        dbDelta("CREATE TABLE {$outbox} (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$outbox} (
             id bigint unsigned NOT NULL AUTO_INCREMENT,
             owner_key varchar(48) NOT NULL,
             mid varchar(12) NOT NULL,
@@ -74,14 +82,16 @@ final class CM_FIDO_Winlink
             PRIMARY KEY  (id),
             UNIQUE KEY mailbox_mid (owner_key,mid),
             KEY owner_state (owner_key,state,id)
-        ) ENGINE=InnoDB {$collate};");
+        ) ENGINE=InnoDB {$collate};", self::SCHEMA, '3')) {
+            return;
+        }
         foreach ([$accounts, $mail, $partials, $outbox] as $table) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) !== $table) {
                 return;
             }
         }
-        update_option(self::SCHEMA, '3', false);
+        CM_FIDO_Schema::mark(self::SCHEMA, '3');
     }
 
     public static function settings(): array

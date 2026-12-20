@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-schema.php';
+
 /** WordPress settings, routes, and storage for APRS. */
 final class CM_FIDO_APRS
 {
@@ -113,7 +115,7 @@ final class CM_FIDO_APRS
 
     public static function install(): void
     {
-        if (get_option(self::SCHEMA_OPTION) === self::SCHEMA_VERSION) {
+        if (CM_FIDO_Schema::current(self::SCHEMA_OPTION, self::SCHEMA_VERSION)) {
             return;
         }
         global $wpdb;
@@ -121,7 +123,7 @@ final class CM_FIDO_APRS
         $collate = $wpdb->get_charset_collate();
         $stations = self::station_table();
         $packets = self::packet_table();
-        dbDelta("CREATE TABLE {$stations} (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$stations} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             entity_type varchar(12) NOT NULL,
             source_call varchar(9) NOT NULL,
@@ -142,8 +144,10 @@ final class CM_FIDO_APRS
             PRIMARY KEY  (id),
             UNIQUE KEY entity (entity_type,source_call,object_name),
             KEY heard (last_heard_at,id)
-        ) {$collate};");
-        dbDelta("CREATE TABLE {$packets} (
+        ) {$collate};", self::SCHEMA_OPTION, self::SCHEMA_VERSION)) {
+            return;
+        }
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$packets} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             entity_id bigint(20) unsigned NULL,
             source_call varchar(9) NOT NULL,
@@ -163,9 +167,13 @@ final class CM_FIDO_APRS
             KEY packet_receptions (packet_hash,received_at),
             KEY port_history (port,received_at,id),
             KEY received (received_at,id)
-        ) {$collate};");
-        CM_FIDO_APRS_Messages::install($collate);
-        CM_FIDO_APRS_Gateway::install($collate);
+        ) {$collate};", self::SCHEMA_OPTION, self::SCHEMA_VERSION)) {
+            return;
+        }
+        if (!CM_FIDO_APRS_Messages::install($collate) || !CM_FIDO_APRS_Gateway::install($collate)) {
+            CM_FIDO_Schema::invalidate(self::SCHEMA_OPTION, self::SCHEMA_VERSION);
+            return;
+        }
         $messages = CM_FIDO_APRS_Messages::table();
         foreach (['gateway_queue', 'rf_heard'] as $suffix) {
             $table = CM_FIDO_APRS_Gateway::table($suffix);
@@ -182,7 +190,7 @@ final class CM_FIDO_APRS
             && $wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM %i LIKE %s", $packets, $wpdb->esc_like('decoded_fields'))) === 'decoded_fields'
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($messages))) === $messages) {
-            update_option(self::SCHEMA_OPTION, self::SCHEMA_VERSION, false);
+            CM_FIDO_Schema::mark(self::SCHEMA_OPTION, self::SCHEMA_VERSION);
         }
     }
 

@@ -1719,7 +1719,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('SYSOP - Show node maintenance commands');
                 }
                 $this->printLine('MHEARD port [callsign pattern] shows elapsed time. MHU port [callsign pattern] shows UTC.');
-                $this->printLine('MON port [port ...] shows AX.25 headers, VARA events, and received JS8 text. MON OFF stops monitoring.');
+                $this->printLine('MON port [port ...] shows AX.25 headers, VARA events, and JS8 RX/TX activity. MON OFF stops monitoring.');
                 $this->printLine('UNPROTO port [destination[,digipeaters]] sends UI frames on an enabled KISS port.');
                 if (CM_FIDO_Packet_Chat::enabled()) {
                     $this->printLine('CHAT [topic] - Join packet chat');
@@ -3185,6 +3185,7 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'HELP':
             case '?':
                 $this->printMonitorLine('HB - Request a manual heartbeat on this port (sysop).', $port);
+                $this->printMonitorLine('Heartbeat API responses and possible TX stages are not RF confirmation.', $port);
                 $this->printMonitorLine('CALLSIGN SNR? | INFO? | GRID? | STATUS? | HEARING? | WX?', $port);
                 $this->printMonitorLine('CALLSIGN QUERY CALL OTHERCALL? | HEARD CALLSIGN [BAND] | EXIT', $port);
                 $this->printMonitorLine('CALLSIGN MSG MESSAGE | CALLSIGN MSG TO:RECIPIENT MESSAGE', $port);

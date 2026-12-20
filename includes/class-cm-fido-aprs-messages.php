@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-schema.php';
+
 require_once dirname(__DIR__) . '/worker/class-cm-fido-aprs-transmit.php';
 
 final class CM_FIDO_APRS_Messages
@@ -13,10 +15,10 @@ final class CM_FIDO_APRS_Messages
         return $wpdb->prefix . 'cm_fido_aprs_messages';
     }
 
-    public static function install(string $collate): void
+    public static function install(string $collate): bool
     {
         $table = self::table();
-        dbDelta("CREATE TABLE {$table} (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$table} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             message_key char(64) NOT NULL,
             kind varchar(12) NOT NULL,
@@ -38,7 +40,10 @@ final class CM_FIDO_APRS_Messages
             KEY receipts (source_call,target_call,wire_id,state),
             KEY owner_mail (owner_id,kind,id),
             KEY created (created_at,id)
-        ) {$collate};");
+        ) {$collate};")) {
+            return false;
+        }
+        return true;
     }
 
     public static function decode(array $frame): ?array

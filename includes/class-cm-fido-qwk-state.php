@@ -3,6 +3,8 @@
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-schema.php';
+
 final class CM_FIDO_QWK_State
 {
     private const VERSION_OPTION = 'cm_fido_qwk_state_version';
@@ -24,7 +26,7 @@ final class CM_FIDO_QWK_State
     public static function maybe_install(): void
     {
         $installed = (int) get_option(self::VERSION_OPTION, 0);
-        if ($installed === 4) {
+        if (CM_FIDO_Schema::current(self::VERSION_OPTION, '4')) {
             return;
         }
         global $wpdb;
@@ -34,44 +36,54 @@ final class CM_FIDO_QWK_State
         $scans = self::table('scans');
         $delivered = self::table('delivered');
         $packets = self::table('packets');
-        dbDelta("CREATE TABLE {$conferences} (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$conferences} (
             conference_no bigint unsigned NOT NULL AUTO_INCREMENT,
             network varchar(8) NOT NULL,
             area_id bigint unsigned NOT NULL,
             PRIMARY KEY  (conference_no),
             UNIQUE KEY source_area (network,area_id)
-        ) {$collate};");
-        dbDelta("CREATE TABLE {$scans} (
+        ) {$collate};", self::VERSION_OPTION, '4')) {
+            return;
+        }
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$scans} (
             caller_key varchar(32) NOT NULL,
             scan_mode varchar(8) NOT NULL,
             selected longtext NOT NULL,
             packet_subscriptions longtext NULL,
             PRIMARY KEY  (caller_key)
-        ) {$collate};");
-        dbDelta("CREATE TABLE {$delivered} (
+        ) {$collate};", self::VERSION_OPTION, '4')) {
+            return;
+        }
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$delivered} (
             caller_key varchar(32) NOT NULL,
             conference_no bigint unsigned NOT NULL,
             message_id bigint unsigned NOT NULL,
             PRIMARY KEY  (caller_key,conference_no,message_id)
-        ) {$collate};");
-        dbDelta("CREATE TABLE {$packets} (
+        ) {$collate};", self::VERSION_OPTION, '4')) {
+            return;
+        }
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$packets} (
             caller_key varchar(32) NOT NULL,
             token char(64) NOT NULL,
             manifest longtext NOT NULL,
             archive longblob NOT NULL,
             acknowledged tinyint unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (caller_key)
-        ) {$collate};");
+        ) {$collate};", self::VERSION_OPTION, '4')) {
+            return;
+        }
 
         $receipts = self::table('receipts');
         $tickets = self::table('tickets');
-        dbDelta("CREATE TABLE {$receipts} (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$receipts} (
             caller_key varchar(32) NOT NULL,
             fingerprint char(64) NOT NULL,
             result varchar(12) NOT NULL DEFAULT '',
             PRIMARY KEY  (caller_key,fingerprint)
-        ) ENGINE=InnoDB {$collate};");
-        dbDelta("CREATE TABLE {$tickets} (
+        ) ENGINE=InnoDB {$collate};", self::VERSION_OPTION, '4')) {
+            return;
+        }
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$tickets} (
             token_hash char(64) NOT NULL,
             user_id bigint unsigned NOT NULL,
             packet_id bigint unsigned NOT NULL,
@@ -79,7 +91,9 @@ final class CM_FIDO_QWK_State
             redeemed tinyint unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (token_hash),
             KEY expires_at (expires_at)
-        ) ENGINE=InnoDB {$collate};");
+        ) ENGINE=InnoDB {$collate};", self::VERSION_OPTION, '4')) {
+            return;
+        }
 
         foreach ([$conferences, $scans, $delivered, $packets, $receipts, $tickets] as $table) {
             if ($wpdb->query($wpdb->prepare('SELECT 1 FROM %i LIMIT 1', $table)) === false) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Inspect the current plugin table schema.
@@ -102,7 +116,7 @@ final class CM_FIDO_QWK_State
             return;
         }
         if (self::register_area('packet') && self::register_area('echo')) {
-            update_option(self::VERSION_OPTION, '4', false);
+            CM_FIDO_Schema::mark(self::VERSION_OPTION, '4');
         }
     }
 

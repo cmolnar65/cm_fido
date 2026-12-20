@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-schema.php';
+
 /** Durable per-link delivery state for sysop-originated file echoes. */
 final class CM_FIDO_File_Hatch
 {
@@ -20,7 +22,7 @@ final class CM_FIDO_File_Hatch
     {
         global $wpdb;
         $table = self::table();
-        dbDelta("CREATE TABLE $table (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE $table (
             id bigint unsigned NOT NULL AUTO_INCREMENT,
             identity_key char(64) NOT NULL,
             file_id bigint unsigned NOT NULL,
@@ -44,7 +46,9 @@ final class CM_FIDO_File_Hatch
             UNIQUE KEY identity_key (identity_key),
             UNIQUE KEY tic_name (tic_name),
             KEY peer_queue (peer,cancelled,tic_sent,id)
-        ) $collation;");
+        ) $collation;")) {
+            return false;
+        }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check schema installation.
         return $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) === $table;
     }

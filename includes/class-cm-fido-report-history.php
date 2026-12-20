@@ -2,6 +2,8 @@
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-schema.php';
+
 /** Durable operational events and point-in-time mailbox report snapshots. */
 final class CM_FIDO_Report_History
 {
@@ -33,13 +35,13 @@ final class CM_FIDO_Report_History
 
     public static function install(): void
     {
-        if (get_option(self::SCHEMA) !== '1') {
+        if (!CM_FIDO_Schema::current(self::SCHEMA, '1')) {
             global $wpdb;
             require_once ABSPATH . 'wp-admin/includes/upgrade.php';
             $events = self::events();
             $snapshots = self::snapshots();
             $collation = $wpdb->get_charset_collate();
-            dbDelta("CREATE TABLE {$events} (
+            if (!CM_FIDO_Schema::apply("CREATE TABLE {$events} (
                 event_key char(64) NOT NULL,
                 protocol varchar(12) NOT NULL,
                 occurred_at datetime NOT NULL,
@@ -50,8 +52,10 @@ final class CM_FIDO_Report_History
                 PRIMARY KEY  (event_key),
                 KEY protocol_time (protocol,occurred_at),
                 KEY occurred_at (occurred_at)
-            ) {$collation};");
-            dbDelta("CREATE TABLE {$snapshots} (
+            ) {$collation};", self::SCHEMA, '1')) {
+                return;
+            }
+            if (!CM_FIDO_Schema::apply("CREATE TABLE {$snapshots} (
                 protocol varchar(12) NOT NULL,
                 report_day date NOT NULL,
                 timezone varchar(64) NOT NULL,
@@ -63,14 +67,16 @@ final class CM_FIDO_Report_History
                 activity longtext NOT NULL,
                 PRIMARY KEY  (protocol,report_day),
                 KEY rollup_due (rolled_up_at,end_utc)
-            ) {$collation};");
+            ) {$collation};", self::SCHEMA, '1')) {
+                return;
+            }
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($events))) !== $events
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                 || $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($snapshots))) !== $snapshots) {
                 return;
             }
-            update_option(self::SCHEMA, '1', false);
+            CM_FIDO_Schema::mark(self::SCHEMA, '1');
             add_option('cm_fido_report_history_started_at', gmdate('Y-m-d H:i:s'), '', false);
         }
         if (!wp_next_scheduled(self::HOOK)) {

@@ -33,6 +33,7 @@ final class CM_FIDO_JS8_Port
     private ?array $query = null;
     private ?array $outboundQuery = null;
     private ?array $observedTx = null;
+    private ?array $observedHeartbeat = null;
     private bool $autoQueries = false;
     private bool $autoWeather = false;
     private bool $autoPickup = false;
@@ -123,6 +124,10 @@ final class CM_FIDO_JS8_Port
         if ($this->observedTx !== null && $this->observedTx['stage'] !== 'ended') {
             CM_FIDO_JS8_Queries::observe($this->observedTx, 'interrupted', (int) $now);
         }
+        if ($this->observedHeartbeat !== null) {
+            $this->record('HB observation interrupted: API disconnected', (int) $now);
+        }
+        $this->observedHeartbeat = null;
         $this->observedTx = $this->pickup = $this->pickupAwaiting = null;
         $this->job = $this->reply = null;
         $this->query = $this->lastQueryReply = $this->outboundQuery = null;
@@ -493,10 +498,14 @@ final class CM_FIDO_JS8_Port
             $this->record($this->busy ? 'TX PTT on' : 'TX PTT off', $now);
         } elseif ($type === 'TX.START' || $type === 'TX.END') {
             $this->record($type, $now);
+        } elseif ($type === 'TX.FRAME' && $this->observedHeartbeat === null) {
+            $text = self::monitorText($params['TEXT'] ?? $message['value'] ?? '', 300);
+            $this->record('TX.FRAME' . ($text === '' ? '' : ' ' . $text), $now);
         } elseif ($this->job !== null && isset($this->preflightIds[$type])
             && (string) ($params['_ID'] ?? -1) === (string) $this->preflightIds[$type]) {
             $this->checks[$type] = $message;
         }
+        $this->observeHeartbeatTx(is_string($type) ? $type : '', $params, $now);
         $this->observeCallerTx(is_string($type) ? $type : '', $params, $now);
         if ($type === 'RX.DIRECTED' || $type === 'RX.ACTIVITY') {
             $this->receiveQuery($message, $params, $now);
@@ -510,6 +519,33 @@ final class CM_FIDO_JS8_Port
         if (is_string($call) && preg_match('~\A(?=[A-Z0-9/]*[0-9])[A-Z0-9]{3,8}(?:/[A-Z0-9]{1,8}){0,2}\z~D', $call)
             && is_int($snr) && $snr >= -60 && $snr <= 60) {
             $this->reply = ['call' => $call, 'snr' => max(-30, min(31, $snr)), 'expires' => $now + 20];
+        }
+    }
+
+    /** Stock JS8Call replies with the HB request ID, but TX events carry no ID or decoded text. */
+    private function observeHeartbeatTx(string $type, array $params, int $now): void
+    {
+        if ($this->observedHeartbeat === null) {
+            return;
+        }
+        $hb = $this->observedHeartbeat;
+        if ($now - $hb['time'] > 180) {
+            $this->record('HB observation expired (RF transmission unconfirmed): ' . $hb['label'], $now);
+            $this->observedHeartbeat = null;
+            return;
+        }
+        if ($type === 'STATION.SEND_HB' && (string) ($params['_ID'] ?? '') === (string) $hb['id'] && !$hb['ack']) {
+            $this->observedHeartbeat['ack'] = true;
+            $this->record('HB API response (not RF confirmation): ' . $hb['label'], $now);
+        } elseif ($type === 'TX.START' && !$hb['started']) {
+            $this->observedHeartbeat['started'] = true;
+            $this->record('HB possible TX.START (' . $hb['kind'] . '): ' . $hb['label'], $now);
+        } elseif ($type === 'TX.FRAME' && $hb['started']) {
+            ++$this->observedHeartbeat['frames'];
+            $this->record('HB possible TX.FRAME ' . $this->observedHeartbeat['frames'] . ': ' . $hb['label'], $now);
+        } elseif ($type === 'TX.END' && $hb['started']) {
+            $this->record('HB possible TX.END (' . $hb['frames'] . ' observed frames; RF unconfirmed): ' . $hb['label'], $now);
+            $this->observedHeartbeat = null;
         }
     }
 
@@ -558,6 +594,7 @@ final class CM_FIDO_JS8_Port
 
     public function heartbeatTick(int $now, array $saved, bool $manual): void
     {
+        $this->observeHeartbeatTx('', [], $now);
         $endpointMatches = ($saved['driver'] ?? '') === 'js8' && !empty($saved['enabled'])
             && $saved['host'] === $this->port['host'] && $saved['tcpport'] === $this->port['tcpport'];
         $this->archive->configure($endpointMatches ? $saved : [], $now, $this->localCall);
@@ -794,10 +831,19 @@ final class CM_FIDO_JS8_Port
             $archive['dial'] = $this->dial;
             $archive['dial_source'] = 'recent_correlated_poll';
         }
+        // Another BBS submission invalidates any unresolved HB attribution.
+        if ($this->observedHeartbeat !== null) {
+            $this->record('HB observation superseded (RF unconfirmed): ' . $this->observedHeartbeat['label'], $now);
+            $this->observedHeartbeat = null;
+        }
         $sent = $this->write(self::command($type, $value, $id), $now);
         if (!$sent) { $archive['status'] = 'api_write_failed'; }
         $this->archive->event('TX', $type, $now, $archive);
         if ($sent) {
+            if ($type === 'STATION.SEND_HB') {
+                $this->observedHeartbeat = ['id' => $id, 'label' => $label, 'kind' => $job['kind'],
+                    'time' => $now, 'ack' => false, 'started' => false, 'frames' => 0];
+            }
             $this->observedTx = ($callerQuery || $isPickup) ? $job + ['stage' => 'submitted', 'observed_at' => $now] : null;
             if ($callerQuery) {
                 CM_FIDO_JS8_Queries::observe($job, 'submitted', $now);
@@ -819,6 +865,8 @@ final class CM_FIDO_JS8_Port
             }
         } elseif ($callerQuery) {
             CM_FIDO_JS8_Queries::observe($job, 'interrupted', $now);
+        } elseif ($type === 'STATION.SEND_HB') {
+            $this->record('HB API write failed (RF unconfirmed): ' . $label, $now);
         }
     }
 

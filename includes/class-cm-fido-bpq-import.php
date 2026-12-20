@@ -6,6 +6,8 @@
  */
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-schema.php';
+
 final class CM_FIDO_BPQ_Import
 {
     private const DB_VERSION = '4';
@@ -25,12 +27,12 @@ final class CM_FIDO_BPQ_Import
 
     public static function maybe_install(): void
     {
-        if (get_option(self::DB_VERSION_OPTION) !== self::DB_VERSION) {
+        if (!CM_FIDO_Schema::current(self::DB_VERSION_OPTION, self::DB_VERSION)) {
             global $wpdb;
             require_once ABSPATH . 'wp-admin/includes/upgrade.php';
             $collate = $wpdb->get_charset_collate();
             $users = self::users_table();
-            dbDelta("CREATE TABLE {$users} (
+            if (!CM_FIDO_Schema::apply("CREATE TABLE {$users} (
                 id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
                 caller_login varchar(32) NULL,
                 caller_state varchar(12) NOT NULL DEFAULT '',
@@ -57,9 +59,11 @@ final class CM_FIDO_BPQ_Import
                 UNIQUE KEY callsign_key (callsign_key),
                 UNIQUE KEY caller_login (caller_login),
                 UNIQUE KEY wordpress_user_id (wordpress_user_id)
-            ) {$collate};");
+            ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
+                return;
+            }
             $callerMail = CM_FIDO_Terminal_Callers::mailTable();
-            dbDelta("CREATE TABLE $callerMail (
+            if (!CM_FIDO_Schema::apply("CREATE TABLE $callerMail (
                 id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
                 caller_id bigint(20) unsigned NOT NULL,
                 from_sysop tinyint(1) unsigned NOT NULL DEFAULT 0,
@@ -69,14 +73,16 @@ final class CM_FIDO_BPQ_Import
                 created_at datetime NOT NULL,
                 PRIMARY KEY  (id),
                 KEY caller_mail (caller_id,from_sysop,id)
-            ) $collate;");
+            ) $collate;", self::DB_VERSION_OPTION, self::DB_VERSION)) {
+                return;
+            }
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($callerMail))) !== $callerMail
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
                 || $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $users, $wpdb->esc_like('caller_login'))) !== 'caller_login') {
                 return;
             }
-            update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);
+            CM_FIDO_Schema::mark(self::DB_VERSION_OPTION, self::DB_VERSION);
         }
         self::migrate_legacy_forwarding_table();
     }

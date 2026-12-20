@@ -7,6 +7,8 @@
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-schema.php';
+
 /**
  * Maintains the local searchable copy of the FidoNet distribution nodelist.
  */
@@ -49,7 +51,7 @@ final class CM_FIDO_Nodelist
     /** Install the table once on an existing installation after an update. */
     public static function maybe_install(): void
     {
-        if ((string) get_option(self::SCHEMA_OPTION_NAME, '') !== self::SCHEMA_VERSION) {
+        if (!CM_FIDO_Schema::current(self::SCHEMA_OPTION_NAME, self::SCHEMA_VERSION)) {
             self::install_table();
         }
     }
@@ -83,8 +85,10 @@ final class CM_FIDO_Nodelist
             KEY system_name (system_name(80)),
             KEY location (location(80))
         ) {$collate};";
-        dbDelta($sql);
-        update_option(self::SCHEMA_OPTION_NAME, self::SCHEMA_VERSION, false);
+        if (!CM_FIDO_Schema::apply($sql, self::SCHEMA_OPTION_NAME, self::SCHEMA_VERSION)) {
+            return;
+        }
+        CM_FIDO_Schema::mark(self::SCHEMA_OPTION_NAME, self::SCHEMA_VERSION);
     }
 
     /** Return the prefixed table name. */

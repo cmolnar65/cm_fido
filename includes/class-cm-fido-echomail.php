@@ -9,6 +9,8 @@
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-schema.php';
+
 require_once __DIR__ . '/class-cm-fido-packed-message.php';
 
 final class CM_FIDO_EchoMail
@@ -154,7 +156,7 @@ final class CM_FIDO_EchoMail
 
     public static function maybe_install(): void
     {
-        if (get_option(self::DB_VERSION_OPTION) !== self::DB_VERSION) {
+        if (!CM_FIDO_Schema::current(self::DB_VERSION_OPTION, self::DB_VERSION)) {
             self::install_tables();
         }
         if (get_option(self::ROUTE_VERSION_OPTION) !== '2') {
@@ -219,7 +221,7 @@ final class CM_FIDO_EchoMail
         $quarantine = self::quarantine_table();
         $deliveries = self::deliveries_table();
         $links = self::links_table();
-        dbDelta("CREATE TABLE {$areas} (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$areas} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             area_tag varchar(64) NOT NULL,
             display_name varchar(160) NOT NULL DEFAULT '',
@@ -234,8 +236,10 @@ final class CM_FIDO_EchoMail
             PRIMARY KEY  (id),
             UNIQUE KEY area_tag (area_tag),
             KEY enabled_tag (enabled,area_tag)
-        ) {$collate};");
-        dbDelta("CREATE TABLE {$messages} (
+        ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
+            return;
+        }
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$messages} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             area_id bigint(20) unsigned NOT NULL,
             message_number bigint(20) unsigned NULL,
@@ -268,8 +272,10 @@ final class CM_FIDO_EchoMail
             KEY parent_id (parent_id),
             KEY area_thread (area_id,thread_root_number,status,message_number),
             KEY msgid (msgid(191))
-        ) {$collate};");
-        dbDelta("CREATE TABLE {$state} (
+        ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
+            return;
+        }
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$state} (
             user_id bigint(20) NOT NULL,
             area_id bigint(20) unsigned NOT NULL,
             subscribed tinyint(1) unsigned NOT NULL DEFAULT 0,
@@ -278,8 +284,10 @@ final class CM_FIDO_EchoMail
             updated_at datetime NOT NULL,
             PRIMARY KEY  (user_id,area_id),
             KEY area_subscription (area_id,subscribed)
-        ) {$collate};");
-        dbDelta("CREATE TABLE {$thread_state} (
+        ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
+            return;
+        }
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$thread_state} (
             user_id bigint(20) NOT NULL,
             area_id bigint(20) unsigned NOT NULL,
             thread_root_number bigint(20) unsigned NOT NULL,
@@ -287,8 +295,10 @@ final class CM_FIDO_EchoMail
             updated_at datetime NOT NULL,
             PRIMARY KEY  (user_id,area_id,thread_root_number),
             KEY area_thread_read (area_id,thread_root_number,last_read_message_number)
-        ) {$collate};");
-        dbDelta("CREATE TABLE {$quarantine} (
+        ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
+            return;
+        }
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$quarantine} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             area_tag varchar(64) NOT NULL DEFAULT '',
             reason varchar(64) NOT NULL,
@@ -303,8 +313,10 @@ final class CM_FIDO_EchoMail
             KEY area_received (area_tag,received_at),
             KEY packet_sha256 (packet_sha256),
             UNIQUE KEY message_key (message_key)
-        ) {$collate};");
-        dbDelta("CREATE TABLE {$deliveries} (
+        ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
+            return;
+        }
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$deliveries} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             message_id bigint(20) unsigned NOT NULL,
             area_id bigint(20) unsigned NOT NULL,
@@ -323,8 +335,10 @@ final class CM_FIDO_EchoMail
             UNIQUE KEY message_peer (message_id,peer_address),
             KEY peer_status_due (peer_address,status,next_attempt_at),
             KEY area_status (area_id,status)
-        ) {$collate};");
-        dbDelta("CREATE TABLE {$links} (
+        ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
+            return;
+        }
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$links} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             area_id bigint(20) unsigned NOT NULL,
             peer_address varchar(128) NOT NULL,
@@ -342,21 +356,37 @@ final class CM_FIDO_EchoMail
             UNIQUE KEY request_key (request_key),
             KEY peer_status (peer_address,status),
             KEY area_status (area_id,status)
-        ) {$collate};");
-        // Backfill stable thread roots for messages stored before thread views existed.
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-        $wpdb->query($wpdb->prepare('UPDATE %i SET thread_root_number=message_number WHERE parent_id IS NULL AND thread_root_number=0 AND message_number IS NOT NULL', $messages));
-        do {
+        ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
+            return;
+        }
+        if (CM_FIDO_Schema::needsMigration(self::DB_VERSION_OPTION, self::DB_VERSION)) {
+            // Backfill stable thread roots for messages stored before thread views existed.
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-            $wpdb->query($wpdb->prepare('UPDATE %i child INNER JOIN %i parent ON parent.id=child.parent_id SET child.thread_root_number=parent.thread_root_number WHERE child.message_number IS NOT NULL AND parent.thread_root_number>0 AND child.thread_root_number<>parent.thread_root_number', $messages, $messages));
-            $updated = (int) $wpdb->rows_affected;
-        } while ($updated > 0);
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-        $wpdb->query($wpdb->prepare('UPDATE %i SET thread_root_number=message_number WHERE thread_root_number=0 AND message_number IS NOT NULL', $messages));
-        // Preserve existing area-wide read state when migrating to per-thread cursors.
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-        $wpdb->query($wpdb->prepare('INSERT IGNORE INTO %i (user_id,area_id,thread_root_number,last_read_message_number,updated_at) SELECT s.user_id,m.area_id,m.thread_root_number,LEAST(MAX(m.message_number),s.last_read_message_number),UTC_TIMESTAMP() FROM %i s INNER JOIN %i m ON m.area_id=s.area_id AND m.status=\'published\' AND m.message_number IS NOT NULL GROUP BY s.user_id,m.area_id,m.thread_root_number,s.last_read_message_number', $thread_state, $state, $messages));
-        update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);
+            if ($wpdb->query($wpdb->prepare('UPDATE %i SET thread_root_number=message_number WHERE parent_id IS NULL AND thread_root_number=0 AND message_number IS NOT NULL', $messages)) === false) {
+                CM_FIDO_Schema::invalidate(self::DB_VERSION_OPTION, self::DB_VERSION);
+                return;
+            }
+            do {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
+                if ($wpdb->query($wpdb->prepare('UPDATE %i child INNER JOIN %i parent ON parent.id=child.parent_id SET child.thread_root_number=parent.thread_root_number WHERE child.message_number IS NOT NULL AND parent.thread_root_number>0 AND child.thread_root_number<>parent.thread_root_number', $messages, $messages)) === false) {
+                    CM_FIDO_Schema::invalidate(self::DB_VERSION_OPTION, self::DB_VERSION);
+                    return;
+                }
+                $updated = (int) $wpdb->rows_affected;
+            } while ($updated > 0);
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
+            if ($wpdb->query($wpdb->prepare('UPDATE %i SET thread_root_number=message_number WHERE thread_root_number=0 AND message_number IS NOT NULL', $messages)) === false) {
+                CM_FIDO_Schema::invalidate(self::DB_VERSION_OPTION, self::DB_VERSION);
+                return;
+            }
+            // Preserve existing area-wide read state when migrating to per-thread cursors.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
+            if ($wpdb->query($wpdb->prepare('INSERT IGNORE INTO %i (user_id,area_id,thread_root_number,last_read_message_number,updated_at) SELECT s.user_id,m.area_id,m.thread_root_number,LEAST(MAX(m.message_number),s.last_read_message_number),UTC_TIMESTAMP() FROM %i s INNER JOIN %i m ON m.area_id=s.area_id AND m.status=\'published\' AND m.message_number IS NOT NULL GROUP BY s.user_id,m.area_id,m.thread_root_number,s.last_read_message_number', $thread_state, $state, $messages)) === false) {
+                CM_FIDO_Schema::invalidate(self::DB_VERSION_OPTION, self::DB_VERSION);
+                return;
+            }
+        }
+        CM_FIDO_Schema::mark(self::DB_VERSION_OPTION, self::DB_VERSION);
     }
 
     public static function register_routes(): void

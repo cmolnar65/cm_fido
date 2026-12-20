@@ -2,6 +2,8 @@
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-schema.php';
+
 /** Batch authoritative local White Pages records and relay received Personal updates. */
 final class CM_FIDO_Packet_WP_Outbound
 {
@@ -17,24 +19,26 @@ final class CM_FIDO_Packet_WP_Outbound
     private static function install(): void
     {
         $option = 'cm_fido_wp_published_schema';
-        if (get_option($option) === '1') {
+        if (CM_FIDO_Schema::current($option, '1')) {
             return;
         }
         global $wpdb;
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         $table = self::table();
         $collate = $wpdb->get_charset_collate();
-        dbDelta("CREATE TABLE {$table} (
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$table} (
             peer varchar(16) NOT NULL,
             destination varchar(40) NOT NULL,
             callsign varchar(6) NOT NULL,
             home_bbs varchar(40) NOT NULL,
             published_on date NOT NULL,
             PRIMARY KEY  (peer,destination,callsign)
-        ) ENGINE=InnoDB {$collate};");
+        ) ENGINE=InnoDB {$collate};", $option, '1')) {
+            return;
+        }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) === $table) {
-            update_option($option, '1', false);
+            CM_FIDO_Schema::mark($option, '1');
         }
     }
 
