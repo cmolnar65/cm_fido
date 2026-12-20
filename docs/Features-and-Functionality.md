@@ -188,3 +188,5 @@ Radio/terminal wire payload handling, independent CLI workers, private file area
 and existing-installation reporting defaults are retained. Fresh installations require opt-in for both public station map reports and both automatic FidoNet catalog downloads. The administrator can independently enable weekly BACKBONE.NA refresh; manual catalog refresh remains available. See [installation and upgrade precautions](INSTALL.md#upgrading-chat-identities-053).
 
 - JS8Call directed receive protection is enabled by default: six configurable slots (1–12); early directed frames and outbound queries protect the receive window, defer unrelated BBS TX, and allow a ready response to the sole completed peer. RIG STATUS and console/monitor show the guard. See the JS8 reference and sysop guide.
+
+- Receive-only JS8 ham-microblog compatibility: opt-in dedicated MICROBLOG bulletin area and per-port group (default @BLOG), original timestamp/author deduplication, RF provenance and normal bulletin readers; no automatic RF replies, publication or forwarding.

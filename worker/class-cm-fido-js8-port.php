@@ -6,6 +6,7 @@ defined('ABSPATH') || exit;
 require_once __DIR__ . '/../includes/class-cm-fido-radio-archive.php';
 require_once __DIR__ . '/../includes/class-cm-fido-js8-radio-control.php';
 require_once __DIR__ . '/class-cm-fido-js8-rx-protection.php';
+require_once __DIR__ . '/../includes/class-cm-fido-js8-microblog.php';
 
 /** Passive reader for JS8Call's newline-delimited TCP event stream. */
 final class CM_FIDO_JS8_Port
@@ -46,6 +47,7 @@ final class CM_FIDO_JS8_Port
     private ?array $observedHeartbeat = null;
     private bool $autoQueries = false;
     private bool $autoWeather = false;
+    private ?string $microblogGroup = null;
     private bool $autoPickup = false;
     private ?array $pickup = null;
     private ?array $pickupAwaiting = null;
@@ -230,6 +232,15 @@ final class CM_FIDO_JS8_Port
         }
 
         $params = is_array($message['params'] ?? null) ? $message['params'] : [];
+        if ($this->microblogGroup !== null && $type === 'RX.DIRECTED') {
+            $post = CM_FIDO_JS8_Microblog::event($message, $this->microblogGroup, $this->localCall, $now);
+            if ($post !== null) {
+                $result = CM_FIDO_JS8_Microblog::store($post, $this->number, $now);
+                if ($result !== 'duplicate') {
+                    $this->record('Microblog ' . $result . ': ' . $post['author'] . ' via ' . $post['sender'] . ' [' . $post['group'] . ']', $now);
+                }
+            }
+        }
         $mailbox = $type === 'RX.DIRECTED' ? $this->mailboxReply($message, $params, $now) : null;
         if ($type === 'RX.DIRECTED' && $mailbox === null && $this->autoPickup) {
             $this->receivePickupOffer($params, $now);
@@ -1081,6 +1092,9 @@ final class CM_FIDO_JS8_Port
             $this->write(self::command('STATION.GET_CONFIG', '', $this->groupsPollId), $now);
         }
         $this->listenOnly = !$endpointMatches || (bool) ($saved['listen_only'] ?? true);
+        $this->microblogGroup = $endpointMatches && !empty($saved['microblog_area_enabled']) && !empty($saved['js8_microblog_receive'])
+            && is_string($saved['js8_microblog_group'] ?? CM_FIDO_JS8_Microblog::GROUP)
+            ? CM_FIDO_JS8_Microblog::group($saved['js8_microblog_group'] ?? CM_FIDO_JS8_Microblog::GROUP) : null;
         $mailEnabled = $endpointMatches && !empty($saved['js8_mail'])
             && ($saved['station_query_callsign'] ?? '') === $this->localCall;
         $this->mailEnabled = $mailEnabled;

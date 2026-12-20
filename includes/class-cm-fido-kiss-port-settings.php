@@ -6,6 +6,7 @@ defined('ABSPATH') || exit;
 require_once __DIR__ . '/class-cm-fido-kiss-port-status.php';
 require_once __DIR__ . '/class-cm-fido-rf-beacon.php';
 require_once __DIR__ . '/class-cm-fido-js8-radio-control.php';
+require_once __DIR__ . '/class-cm-fido-js8-microblog.php';
 
 /** Persistent configuration for TCP radio ports. */
 final class CM_FIDO_KISS_Port_Settings
@@ -155,6 +156,12 @@ final class CM_FIDO_KISS_Port_Settings
             }
             $port['js8_rx_protection'] = self::text($input, 'js8_rx_protection') !== '0';
             $port['js8_rx_protection_slots'] = $slots;
+            $group = CM_FIDO_JS8_Microblog::group(self::text($input, 'js8_microblog_group') ?: CM_FIDO_JS8_Microblog::GROUP);
+            if ($group === null || (isset($input['js8_microblog_group']) && !is_string($input['js8_microblog_group']))) {
+                return new WP_Error('bad_js8_microblog_group', __('Enter a valid JS8 microblog group, such as @BLOG.', 'anything-goes-bbs'));
+            }
+            $port['js8_microblog_group'] = $group;
+            $port['js8_microblog_receive'] = self::text($input, 'js8_microblog_receive') === '1';
             $tune = self::integer($input['js8_tune_seconds'] ?? '20', 5, 30);
             $presets = array_key_exists('js8_band_presets', $input)
                 ? (is_string($input['js8_band_presets']) ? CM_FIDO_JS8_Radio_Control::parsePresets($input['js8_band_presets']) : null) : CM_FIDO_JS8_Radio_Control::PRESETS;
@@ -516,6 +523,10 @@ final class CM_FIDO_KISS_Port_Settings
                     <p><label><?php esc_html_e('Directed receive protection (slots)', 'anything-goes-bbs'); ?>
                         <input type="number" min="1" max="12" name="kiss_port[js8_rx_protection_slots]" value="<?php echo esc_attr((string) ($port['js8_rx_protection_slots'] ?? 6)); ?>"></label>
                         <span class="description"><?php esc_html_e('Default 6 (90 seconds at Normal speed). Defers unrelated BBS transmissions after queries and directed receive activity; allows required replies after a complete request.', 'anything-goes-bbs'); ?></span></p>
+                    <p><label><input type="checkbox" name="kiss_port[js8_microblog_receive]" value="1" <?php checked(!empty($port['js8_microblog_receive'])); ?>> <?php esc_html_e('Receive microblog posts into MICROBLOG', 'anything-goes-bbs'); ?></label></p>
+                    <p><label><?php esc_html_e('Microblog group', 'anything-goes-bbs'); ?>
+                        <input type="text" name="kiss_port[js8_microblog_group]" maxlength="12" value="<?php echo esc_attr($port['js8_microblog_group'] ?? CM_FIDO_JS8_Microblog::GROUP); ?>"></label>
+                        <span class="description"><?php esc_html_e('Default @BLOG. Also enable Microblog storage on JS8 Bulletin Areas. Receives complete POST messages only, including directed replies; works in Listen only and never transmits or subscribes.', 'anything-goes-bbs'); ?></span></p>
                     <p><label><?php esc_html_e('TUNE timeout (seconds)', 'anything-goes-bbs'); ?>
                         <input type="number" min="5" max="30" name="kiss_port[js8_tune_seconds]" value="<?php echo esc_attr((string) ($port['js8_tune_seconds'] ?? 20)); ?>"></label>
                         <span class="description"><?php esc_html_e('Default 20; allowed 5–30. TUNE stops automatically and the BBS remains on transmit hold until RIG RESUME.', 'anything-goes-bbs'); ?></span></p>

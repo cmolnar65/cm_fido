@@ -1,0 +1,135 @@
+<?php
+/** Isolated SQLite-backed parser/storage/worker fixture. No RF or live WordPress. */
+declare(strict_types=1);
+if (PHP_SAPI !== 'cli') { exit(1); }
+define('ABSPATH', __DIR__);
+function __($s,$d='') { return $s; }
+function sanitize_text_field($s) { return trim(strip_tags($s)); }
+function wp_html_excerpt($s,$n) { return substr($s,0,$n); }
+function wp_json_encode($v) { return json_encode($v); }
+class WP_Error { public function __construct(public $code, public $message) {} }
+class CM_FIDO_Packet_Bulletins {
+    public static function areas_table(): string { return 'areas'; }
+    public static function bulletins_table(): string { return 'bulletins'; }
+}
+class CM_FIDO_JS8_Queries { public static function observe(...$args): void {} }
+require __DIR__ . '/../includes/class-cm-fido-kiss-port-settings.php';
+require __DIR__ . '/../includes/class-cm-fido-js8-received.php';
+require __DIR__ . '/../worker/class-cm-fido-js8-port.php';
+
+final class MicroblogDB
+{
+    public SQLite3 $db;
+    public bool $failInsert = false;
+    public int $insert_id = 0;
+    public function __construct() {
+        $this->db = new SQLite3(':memory:');
+        $this->db->enableExceptions(true);
+        $this->db->exec('CREATE TABLE areas (id INTEGER PRIMARY KEY,area_tag TEXT UNIQUE,display_name TEXT,enabled INTEGER,js8_enabled INTEGER,next_message_number INTEGER,created_at TEXT,updated_at TEXT)');
+        $this->db->exec('CREATE TABLE bulletins (id INTEGER PRIMARY KEY,area_id INTEGER,message_number INTEGER,bid_key TEXT UNIQUE,message_type TEXT,from_field TEXT,to_area TEXT,at_route TEXT,subject TEXT,message_date TEXT,message_date_utc TEXT,message_date_source TEXT,body TEXT,raw_headers TEXT,raw_message BLOB,source_map_peer TEXT,source_bbs TEXT,received_at TEXT,created_at TEXT,UNIQUE(area_id,message_number))');
+    }
+    public function prepare(string $sql,...$args): string {
+        $i=0;
+        $result=preg_replace_callback('/%[isd]/',static function($m) use (&$i,$args) {
+            $v=$args[$i++];
+            return match($m[0]) { '%i'=>'"'.str_replace('"','""',(string)$v).'"','%d'=>(string)(int)$v, '%s'=>"'".SQLite3::escapeString((string)$v)."'" };
+        },$sql);
+        if ($i!==count($args)) throw new RuntimeException('placeholder mismatch');
+        return $result;
+    }
+    private function translate(string $sql): string {
+        return str_replace(['START TRANSACTION','INSERT IGNORE',' FOR UPDATE'],['BEGIN IMMEDIATE','INSERT OR IGNORE',''],$sql);
+    }
+    public function query(string $sql): int {
+        $this->db->exec($this->translate($sql)); return $this->db->changes();
+    }
+    public function get_row(string $sql): ?object {
+        $r=$this->db->query($this->translate($sql))->fetchArray(SQLITE3_ASSOC);
+        return $r===false?null:(object)$r;
+    }
+    public function get_var(string $sql): mixed { return $this->db->querySingle($this->translate($sql)); }
+    public function update(string $table,array $data,array $where): int {
+        $set=implode(',',array_map(static fn($k)=>'"'.$k.'"=%s',array_keys($data)));
+        $cond=implode(' AND ',array_map(static fn($k)=>'"'.$k.'"=%s',array_keys($where)));
+        return $this->query($this->prepare('UPDATE %i SET '.$set.' WHERE '.$cond,$table,...array_merge(array_values($data),array_values($where))));
+    }
+    public function insert(string $table,array $data): int|false {
+        if ($this->failInsert) return false;
+        $cols=implode(',',array_keys($data));
+        $written=$this->query($this->prepare('INSERT INTO %i ('.$cols.') VALUES ('.implode(',',array_fill(0,count($data),'%s')).')',$table,...array_values($data)));
+        $this->insert_id=$this->db->lastInsertRowID(); return $written;
+    }
+}
+$wpdb = new MicroblogDB();
+$count=0;
+function check(bool $ok,string $label): void {
+    if (!$ok) throw new RuntimeException($label);
+    ++$GLOBALS['count'];
+}
+$now=1797800000;
+$time=$now-60;
+$code=CM_FIDO_JS8_Microblog::encodeTime($time);
+check(is_string($code) && strtr((string)$time,'1234567890','ABCDEFGHIJ')===$code,'reference timestamp vector');
+check(CM_FIDO_JS8_Microblog::decodeTime($code,$now)===$time,'reference timestamp round trip');
+check(CM_FIDO_JS8_Microblog::decodeTime('JABCDEFGHI',$now)===null && CM_FIDO_JS8_Microblog::decodeTime(CM_FIDO_JS8_Microblog::encodeTime($now+301),$now)===null,'reject malformed and excessive future timestamp');
+$frame=static fn(string $payload,string $from='W8NAL',string $to='@BLOG',string $type='RX.DIRECTED',string $command=' '): array =>
+    ['type'=>$type,'value'=>$payload,'params'=>['FROM'=>$from,'TO'=>$to,'CMD'=>$command,'TEXT'=>$to.'  '.$payload.' ♢','DIAL'=>7078000,'OFFSET'=>906,'FREQ'=>7078906,'SPEED'=>0]];
+$parse=static fn(array $f)=>CM_FIDO_JS8_Microblog::event($f,'@BLOG','KO4YAW',$now);
+$post=$parse($frame("POST $code GOOD EVENING"));
+check($post!==null && $post['author']==='W8NAL' && $post['sender']==='W8NAL','original broadcast');
+check(CM_FIDO_JS8_Microblog::encodePost('W8NAL','W8NAL',$time,'GOOD EVENING')==="POST $code GOOD EVENING",'original post encoder');
+check(CM_FIDO_JS8_Microblog::encodePost('W8NAL','K9ROB',$time,'GOOD EVENING')==="POST W8NAL $code GOOD EVENING",'relay encoder');
+check(CM_FIDO_JS8_Microblog::encodePost('W8NAL','K9ROB',$time,'BAD..TEXT')===null,'encoder rejects incomplete marker');
+$relay=$parse($frame("POST W8NAL  $code GOOD EVENING",'K9ROB','KO4YAW'));
+check($relay!==null && $relay['author']==='W8NAL' && $relay['sender']==='K9ROB','reference directed third-party reply with extra whitespace');
+check($parse($frame("POST $code GOOD EVENING",'W8NAL','KO4YAW'))!==null,'directed original reply');
+foreach ([$frame('POST?'),$frame("POST $code HELLO",'W8NAL','@OTHER'),$frame("POST $code HELLO",'KO4YAW'),
+    $frame("POST $code HELLO",'W8NAL','@BLOG','RX.ACTIVITY'),$frame("POST $code HELLO",'W8NAL','@BLOG','RX.DIRECTED','MSG'),
+    $frame("POST $code SOME..TEXT"),$frame("POST $code"),$frame("POST $code ".str_repeat('A',1025)),
+    $frame("POST INVALIDABC HI"),$frame("POST $code HELLO",'INVALID'),
+    array_replace_recursive($frame("POST $code HELLO"),['params'=>['TEXT'=>"@BLOG POST $code NO EOT"]])] as $bad) {
+    check($parse($bad)===null,'reject invalid/partial/unrelated input');
+}
+check(CM_FIDO_JS8_Microblog::bid($post)===CM_FIDO_JS8_Microblog::bid($relay),'same identity across sender/group/direct destination');
+check(CM_FIDO_JS8_Microblog::store($post,7,$now)==='unavailable','no RF-created area');
+check(CM_FIDO_JS8_Microblog::ensureArea() && CM_FIDO_JS8_Microblog::ensureArea(),'idempotent admin area setup');
+check((int)$wpdb->get_var('SELECT js8_enabled FROM areas')===0,'ordinary JS8 read remains opt-in');
+check(CM_FIDO_JS8_Microblog::store($post,7,$now)==='stored','first bulletin stored');
+$row=$wpdb->get_row('SELECT * FROM bulletins');
+check($row->to_area==='MICROBLOG' && $row->body==='GOOD EVENING' && $row->from_field==='W8NAL','normal bulletin record');
+check($row->message_date_utc===gmdate('Y-m-d H:i:s',$time) && $row->received_at===gmdate('Y-m-d H:i:s',$now),'separate source and receive dates');
+check(str_contains($row->raw_headers,'X-JS8-Port: 7') && str_contains($row->raw_headers,'X-JS8-Band: 40m') && str_contains($row->raw_headers,'unverified RF claim'),'provenance');
+check(CM_FIDO_JS8_Microblog::store($relay,8,$now)==='duplicate','cross-port repeated/relayed post ignored');
+check(CM_FIDO_JS8_Microblog::store(array_replace($relay,['body'=>'CHANGED']),8,$now)==='conflict','same identity conflicting text ignored');
+check((int)$wpdb->get_var('SELECT next_message_number FROM areas')===2,'duplicates do not consume area number');
+$new=$parse($frame('POST '.CM_FIDO_JS8_Microblog::encodeTime($time+1).' NEW POST'));
+$wpdb->failInsert=true;
+check(CM_FIDO_JS8_Microblog::store($new,7,$now)==='error' && (int)$wpdb->get_var('SELECT next_message_number FROM areas')===2,'failed insert rolls back numbering');
+$wpdb->failInsert=false;
+check(CM_FIDO_JS8_Microblog::store($new,7,$now)==='stored','new timestamp receives new bulletin');
+$wpdb->query('UPDATE areas SET enabled=0');
+check(!CM_FIDO_JS8_Microblog::ensureArea() && CM_FIDO_JS8_Microblog::store($post,7,$now)==='unavailable','disabled existing area preserved');
+$wpdb->query('UPDATE areas SET enabled=1');
+$sanitize=new ReflectionMethod(CM_FIDO_KISS_Port_Settings::class,'sanitize');
+$form=['driver'=>'js8','host'=>'localhost','id'=>'RF','portnum'=>'7','js8_tcpport'=>'2442','enabled'=>'1','js8_listen_only'=>'1'];
+$card=$sanitize->invoke(null,$form);
+check(is_array($card) && !$card['js8_microblog_receive'] && $card['js8_microblog_group']==='@BLOG','port defaults off @BLOG');
+check($sanitize->invoke(null,$form+['js8_microblog_group'=>'@ALLCALL']) instanceof WP_Error,'reserved group rejected');
+$card=$sanitize->invoke(null,$form+['js8_microblog_receive'=>'1','js8_microblog_group'=>'@blog']);
+check($card['js8_microblog_receive'] && $card['js8_microblog_group']==='@BLOG' && $card['listen_only'],'save port opt-in, normalized group and listen-only');
+$worker=new CM_FIDO_JS8_Port($card,[],[],'KO4YAW',7);
+$read=new ReflectionMethod($worker,'receive');
+$third=$frame('POST '.CM_FIDO_JS8_Microblog::encodeTime($time+2).' THIRD POST');
+$read->invoke($worker,json_encode($third),$now);
+check((int)$wpdb->get_var('SELECT COUNT(*) FROM bulletins')===2,'worker starts fail closed');
+$worker->heartbeatTick($now,$card+['microblog_area_enabled'=>false],false);
+$read->invoke($worker,json_encode($third),$now);
+check((int)$wpdb->get_var('SELECT COUNT(*) FROM bulletins')===2,'master opt-out blocks receive');
+$worker->heartbeatTick($now,$card+['microblog_area_enabled'=>true],false);
+$read->invoke($worker,json_encode($third),$now);
+check((int)$wpdb->get_var('SELECT COUNT(*) FROM bulletins')===3,'worker stores in Listen only');
+check(str_contains(implode("\n",array_column($worker->monitor()['events'],'js8')),'Microblog stored: W8NAL'),'console storage result');
+$worker->heartbeatTick($now,array_replace($card,['js8_microblog_receive'=>false,'microblog_area_enabled'=>true]),false);
+$read->invoke($worker,json_encode($frame('POST '.CM_FIDO_JS8_Microblog::encodeTime($time+3).' FOURTH POST')),$now);
+check((int)$wpdb->get_var('SELECT COUNT(*) FROM bulletins')===3,'live per-port opt-out');
+echo "PASS $count microblog receive checks\n";

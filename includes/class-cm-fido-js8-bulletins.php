@@ -3,16 +3,20 @@ declare(strict_types=1);
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-js8-microblog.php';
+
 final class CM_FIDO_JS8_Bulletins
 {
     private const PAGE = 'cm-fido-js8-bulletin-areas';
     private const ACTION = 'cm_fido_js8_bulletin_areas';
     private const LIMIT = 160;
+    private const BLOG_ACTION = 'cm_fido_js8_microblog_area';
 
     public static function init(): void
     {
         add_action('admin_menu', [self::class, 'menu']);
         add_action('admin_post_' . self::ACTION, [self::class, 'save']);
+        add_action('admin_post_' . self::BLOG_ACTION, [self::class, 'saveMicroblog']);
     }
 
     public static function menu(): void
@@ -48,7 +52,42 @@ final class CM_FIDO_JS8_Bulletins
         }
         echo '<input type="hidden" name="complete" value="1">';
         submit_button();
+        echo '</form>';
+        echo '<h2>' . esc_html__('Microblog Posts', 'anything-goes-bbs') . '</h2>';
+        echo '<p>' . esc_html__('Enable the dedicated MICROBLOG area for passive ham-microblog POST reception. Then enable reception on each desired JS8Call port. This does not enable radio replies, announcements or forwarding.', 'anything-goes-bbs') . '</p>';
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
+            . '<input type="hidden" name="action" value="' . esc_attr(self::BLOG_ACTION) . '">';
+        wp_nonce_field(self::BLOG_ACTION);
+        echo '<input type="hidden" name="microblog_enabled" value="0">'
+            . '<p><label><input type="checkbox" name="microblog_enabled" value="1"'
+            . checked(get_option(CM_FIDO_JS8_Microblog::OPTION, '0') === '1', true, false) . '> '
+            . esc_html__('Enable receive-only microblog storage', 'anything-goes-bbs') . '</label></p>';
+        submit_button(__('Save Microblog Settings', 'anything-goes-bbs'));
         echo '</form></div>';
+    }
+
+    public static function saveMicroblog(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('Sysop access required.', 'anything-goes-bbs'), '', ['response' => 403]);
+        }
+        check_admin_referer(self::BLOG_ACTION);
+        $value = isset($_POST['microblog_enabled']) && is_string($_POST['microblog_enabled'])
+            ? sanitize_key(wp_unslash($_POST['microblog_enabled'])) : '';
+        if (!in_array($value, ['0', '1'], true)) {
+            wp_die(esc_html__('Invalid microblog setting.', 'anything-goes-bbs'), '', ['response' => 400]);
+        }
+        $success = $value === '0' || CM_FIDO_JS8_Microblog::ensureArea();
+        if ($success) {
+            $success = update_option(CM_FIDO_JS8_Microblog::OPTION, $value, false)
+                || get_option(CM_FIDO_JS8_Microblog::OPTION, '0') === $value;
+        }
+        set_transient(self::ACTION . '_' . get_current_user_id(),
+            $success ? __('Microblog storage settings saved.', 'anything-goes-bbs')
+                : __('Microblog settings could not be saved. Check the bulletin database and MICROBLOG area.', 'anything-goes-bbs'),
+            MINUTE_IN_SECONDS);
+        wp_safe_redirect(admin_url('admin.php?page=' . self::PAGE), 303);
+        exit;
     }
 
     public static function save(): void
