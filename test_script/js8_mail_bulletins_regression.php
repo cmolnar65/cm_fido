@@ -82,6 +82,7 @@ final class TestDatabase
 
 final class CM_FIDO_Packet_Bulletins
 {
+    public static function reader_id(int $user, int $packet): int { return $user; }
     public static function deferred_table(): string { return 'mail'; }
     public static function areas_table(): string { return 'areas'; }
     public static function bulletins_table(): string { return 'bulletins'; }
@@ -213,6 +214,96 @@ check($reply('BULL TEST BEFORE 13?') === 'XX9XXX BULL 12 NEW / 11 LOW ID', 'Pagi
 check($reply('BULL TEST BEFORE 16?') === 'XX9XXX BULL NOT AVAILABLE', 'An anchor from another area is rejected');
 check($reply('BULL?') === 'XX9XXX BULL 16 OTHER / 13 SAME DATE / 12 NEW / MORE', 'Cross-area listing uses receive-date fallback and reports more');
 check($reply('BULL 14?') === 'XX9XXX BULL NOT AVAILABLE', 'Unapproved radio area article is not available');
+
+require_once __DIR__ . '/../includes/class-cm-fido-js8-queries.php';
+require_once __DIR__ . '/../worker/class-cm-fido-packet-terminal-session.php';
+final class CM_FIDO_APRS { public const OPTION_NAME = 'aprs'; }
+final class CM_FIDO_Packet_Mail_Settings { public const OPTION_NAME = 'packet'; }
+function get_option(string $key, mixed $default = false): mixed
+{
+    if ($key === 'aprs') { return ['weather_file' => $GLOBALS['sampleFile']]; }
+    return $key === 'packet' ? ['nodecall' => 'KO4YAW-7'] : $default;
+}
+final class CM_FIDO_Packet_Terminal_Data
+{
+    public static function isSysop(int $user): bool { return $user === 1; }
+}
+final class CM_FIDO_Terminal_Callers
+{
+    public static function forWordPress(int $user): ?object { return null; }
+    public static function verified(int $user, int $packet): bool { return true; }
+}
+final class CM_FIDO_KISS_Port_Settings
+{
+    public static array $status = [];
+    public static function ports(): array
+    {
+        return [7 => ['enabled'=>true, 'driver'=>'js8', 'host'=>'localhost', 'tcpport'=>2442, 'channel'=>0,
+            'listen_only'=>true, 'js8_mail'=>true, 'js8_station_info'=>'Test site', 'js8_weather_reply'=>true]];
+    }
+    public static function liveStatus(): array { return self::$status; }
+}
+$session = new CM_FIDO_Packet_Terminal_Session([], false);
+$user = new ReflectionProperty($session, 'userId');
+$user->setValue($session, 1);
+(new ReflectionProperty($session, 'js8Console'))->setValue($session, ['port'=>7]);
+$dispatch = new ReflectionMethod($session, 'dispatchJs8Console');
+$console = static function(string $input) use ($session, $dispatch): string {
+    $session->output = '';
+    $dispatch->invoke($session, $input);
+    return trim(str_replace('JS8 7> ', '', $session->output));
+};
+$prefix = '[LOCAL KO4YAW] ';
+$expected = $prefix . (new ReflectionMethod($worker, 'queryResponse'))->invoke($worker,
+    ['call'=>'KO4YAW', 'command'=>'BULL', 'bulletin'=>CM_FIDO_JS8_Bulletins::query('BULL?')], time(), []);
+check($console('ko4yaw bulls?') === $expected && $console('KO4YAW BULL?') === $expected, 'Local listing matches RF on a listen-only port');
+check($console('KO4YAW BULL 14?') === $prefix . 'KO4YAW BULL NOT AVAILABLE', 'Local reads enforce JS8 area access');
+check($console('KO4YAW INFO?') === $prefix . 'KO4YAW INFO TEST SITE' &&
+    $console('KO4YAW AGN?') === $prefix . 'KO4YAW INFO TEST SITE', 'Local repeat uses the console reply');
+check(str_contains($console('KO4YAW HEARING?'), 'unavailable'), 'Missing worker snapshot is explicit');
+$card = CM_FIDO_KISS_Port_Settings::ports()[7] + ['portnum'=>7];
+$radio = new CM_FIDO_JS8_Port($card, [], [], 'KO4YAW', 7);
+$stream = fopen('php://temp', 'w+');
+(new ReflectionProperty($radio, 'socket'))->setValue($radio, $stream);
+$radio->heartbeatTick(time(), $card, false);
+$event = new ReflectionMethod($radio, 'handleRadioEvent');
+rewind($stream);
+while (($line = fgets($stream)) !== false) {
+    $request = json_decode($line, true);
+    if (!str_contains($request['type'], '.GET_')) {
+        throw new RuntimeException('Unexpected modem write ' . $request['type']);
+    }
+    $type = str_replace('.GET_', '.', $request['type']);
+    $value = ['STATION.CALLSIGN'=>'KO4YAW', 'STATION.GRID'=>'DM79', 'STATION.STATUS'=>'Ready'][$type] ?? '';
+    if ($value !== '' || $type === 'RIG.FREQ') {
+        $event->invoke($radio, ['type'=>$type, 'params'=>['_ID'=>$request['params']['_ID'], 'DIAL'=>14078000],
+            'value'=>$value], time());
+    }
+}
+$event->invoke($radio, ['type'=>'RX.ACTIVITY', 'params'=>['FROM'=>'XX9XXX','DIAL'=>14078000,'SNR'=>-12]], time()-122);
+CM_FIDO_KISS_Port_Settings::$status = [7 => $radio->status()];
+fclose($stream);
+check($console('KO4YAW STATUS?') === $prefix . 'KO4YAW STATUS READY', 'Read-only poll supplies station status without TX');
+check($console('KO4YAW GRID?') === $prefix . 'KO4YAW GRID DM79' &&
+    $console('KO4YAW HEARING?') === $prefix . 'KO4YAW HEARING XX9XXX' &&
+    $console('KO4YAW QUERY CALL XX9XXX?') === $prefix . 'KO4YAW YES -12 (2M)', 'Modem fields and current-band observations');
+CM_FIDO_KISS_Port_Settings::$status[7]['dial_time'] = time() - 60;
+check(str_contains($console('KO4YAW HEARING?'), 'unavailable'), 'Stale dial cannot supply a hearing reply');
+check($console('MAILBOX KO4YAW') === $prefix . $list('KO4YAW') &&
+    $console('KO4YAW QUERY MSG 5') === $prefix . 'KO4YAW NO', 'Mailbox shortcut and recipient isolation');
+check(str_contains($console('KO4YAW SNR?'), 'No received RF') && str_contains($console('KO4YAW UNKNOWN'), 'No automatic reply')
+    && str_contains($console('KO4YAW MSG TO:XX9XXX TEST'), 'No message stored'), 'No synthetic RF readings, fallback TX or deposit');
+check($console('BLOG QUERY KO4YAW') === $prefix . 'No permitted microblog reply.', 'Local blog shortcut respects disabled sharing');
+$sampleFile = tempnam(sys_get_temp_dir(), 'js8wx');
+try {
+    file_put_contents($sampleFile, '298/002g004t046P000h40b10160L000');
+    check(str_starts_with($console('KO4YAW WX?'), $prefix . 'KO4YAW WX OBS '), 'Local weather uses the shared weather formatter');
+} finally {
+    unlink($sampleFile);
+}
+$user->setValue($session, 2);
+check(str_contains($console('KO4YAW BULLS?'), 'Sysop access required'), 'Ordinary user denied local preview');
+check(str_contains($console('XX9XXX BULL?'), 'match the station'), 'Remote destination retains transmit identity checks');
 
 $_POST = ['complete'=>'1','areas'=>['2','4','4']];
 try { CM_FIDO_JS8_Bulletins::save(); } catch (RuntimeException $e) {

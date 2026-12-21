@@ -84,6 +84,8 @@ final class CM_FIDO_JS8_Port
     private int $tuneStopRetry = 0;
     private bool $tuneStopPending = false;
     private int $dialTime = 0;
+    private array $stationPollIds = [];
+    private array $stationFields = [];
     private int $groupsPoll = 0;
     private int $groupsPollId = 0;
     private int $groupsTime = 0;
@@ -173,6 +175,7 @@ final class CM_FIDO_JS8_Port
         $this->mailPollId = 0;
         $this->dialPoll = $this->dialPollId = $this->dialTime = 0;
         $this->dial = $this->offset = null;
+        $this->stationPollIds = $this->stationFields = [];
         $this->groupsPoll = $this->groupsPollId = $this->groupsTime = 0;
         $this->subscriptions = null;
         if ($this->controlJob !== null) {
@@ -609,6 +612,11 @@ final class CM_FIDO_JS8_Port
             $this->offset = is_int($params['OFFSET'] ?? null) ? $params['OFFSET'] : null;
             $this->dialTime = $now;
             $this->dialPollId = 0;
+        }
+        if (is_string($type) && isset($this->stationPollIds[$type])
+            && (string) ($params['_ID'] ?? '') === (string) $this->stationPollIds[$type]) {
+            $this->stationFields[$type] = ['value' => self::monitorText($message['value'] ?? '', 120)];
+            unset($this->stationPollIds[$type]);
         }
         if ($type === 'STATION.CONFIG' && $this->groupsPollId > 0
             && (string) ($params['_ID'] ?? -1) === (string) $this->groupsPollId) {
@@ -1162,7 +1170,14 @@ final class CM_FIDO_JS8_Port
             $this->groupsPoll = $now + 30;
             $this->requestId = max($this->requestId, (int) (microtime(true) * 1000));
             $this->groupsPollId = ++$this->requestId;
-            $this->write(self::command('STATION.GET_CONFIG', '', $this->groupsPollId), $now);
+            $poll = self::command('STATION.GET_CONFIG', '', $this->groupsPollId);
+            // Keep station data available even on listen-only ports, independently of TX preflight.
+            $this->stationPollIds = $this->stationFields = [];
+            foreach (['CALLSIGN', 'GRID', 'INFO', 'STATUS'] as $field) {
+                $this->stationPollIds['STATION.' . $field] = ++$this->requestId;
+                $poll .= self::command('STATION.GET_' . $field, '', $this->requestId);
+            }
+            $this->write($poll, $now);
         }
         $this->listenOnly = !$endpointMatches || (bool) ($saved['listen_only'] ?? true);
         $this->microblogGroup = $endpointMatches && !empty($saved['microblog_area_enabled']) && !empty($saved['js8_microblog_receive'])
@@ -1725,21 +1740,28 @@ final class CM_FIDO_JS8_Port
 
     private function queryResponse(array $job, int $now, array $saved): string
     {
+        return self::formatQuery($job, $now, $saved, $this->localCall, $this->heard, $this->checks, $this->lastQueryReply);
+    }
+
+    /** Format the same payload for the worker and the private sysop console. Never queue TX here. */
+    public static function formatQuery(array $job, int $now, array $saved, string $localCall,
+        array $observations, array $checks, ?array $lastQueryReply): string
+    {
         $call = $job['call'];
         $command = $job['command'];
         if ($command === 'BLOG') {
-            return CM_FIDO_JS8_Microblog::reply($job, $this->localCall);
+            return CM_FIDO_JS8_Microblog::reply($job, $localCall);
         }
         if ($command === 'BULL') {
             return CM_FIDO_JS8_Bulletins::reply($call, $job['bulletin']);
         }
         if ($command === 'WX?') {
-            $weather = new CM_FIDO_APRS_Weather($this->localCall, $saved['weather_settings'] ?? [], []);
+            $weather = new CM_FIDO_APRS_Weather($localCall, $saved['weather_settings'] ?? [], []);
             $report = $weather->js8Report($now, (string) ($saved['js8_weather_location'] ?? ''));
             return $report === null ? '' : $call . ' ' . $report;
         }
         if ($command === 'AGN?') {
-            $last = $this->lastQueryReply;
+            $last = $lastQueryReply;
             return $last !== null && $last['call'] === $call && $last['expires'] >= $now ? $last['value'] : '';
         }
         if ($command === 'SNR?') {
@@ -1747,7 +1769,7 @@ final class CM_FIDO_JS8_Port
         }
         if ($command === 'HEARING?' || $command === 'QUERY CALL') {
             $heard = [];
-            foreach (array_reverse($this->heard, true) as $entry) {
+            foreach (array_reverse($observations, true) as $entry) {
                 if ($entry['time'] >= $now - 1800 && $entry['band'] === ($job['band'] ?? 'unknown')) {
                     $heard[$entry['call']] = $entry;
                 }
@@ -1769,7 +1791,7 @@ final class CM_FIDO_JS8_Port
         $configured = $label === 'INFO' || $label === 'STATUS'
             ? self::monitorText($saved['js8_station_' . strtolower($label)] ?? '', 120) : '';
         $value = strtoupper($configured !== '' ? $configured
-            : self::monitorText($this->checks['STATION.' . $label]['value'] ?? '', 120));
+            : self::monitorText($checks['STATION.' . $label]['value'] ?? '', 120));
         if ($label === 'GRID' && !preg_match('/\A[A-R]{2}[0-9]{2}(?:[A-X]{2}(?:[0-9]{2})?)?\z/D', $value)) {
             return '';
         }
@@ -1795,7 +1817,10 @@ final class CM_FIDO_JS8_Port
 
     public function status(): array
     {
+        $fields = ($this->stationFields['STATION.CALLSIGN']['value'] ?? '') === $this->localCall
+            ? $this->stationFields : [];
         return [
+            'local_query' => ['station' => $this->localCall, 'checks' => $fields, 'heard' => array_values($this->heard)],
             'port' => $this->port['portnum'], 'driver' => 'js8', 'host' => $this->port['host'],
             'tcpport' => $this->port['tcpport'], 'channel' => $this->port['channel'], 'listen_only' => $this->listenOnly,
             'beacon_types' => $this->listenOnly ? [] : ['heartbeat'],

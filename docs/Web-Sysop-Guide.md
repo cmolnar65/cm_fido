@@ -329,7 +329,7 @@ Select **JS8Net (WebSocket)** on the Radio Ports card. Enter the hostname or IP 
 
 **Store a message for JS8 pickup**
 
-In the JS8 Console, use `MSG TO:XX9XXX MEET AT NOON` or `MSG TO: XX9XXX MEET AT NOON`. Use the selected JS8 Mail port and a verified operator matching the station. A leading station callsign still requests **remote** storage over RF.
+In the JS8 Console, use `MSG TO:XX9XXX MEET AT NOON` or `MSG TO: XX9XXX MEET AT NOON`. Use the selected JS8 Mail port and a verified operator matching the station. Prefix the command with a remote callsign to request storage over RF.
 
 In **Personal Mail → Compose**, type `XX9XXX@JS8` or check **Store for JS8 Pickup**. The suffix selects the checkbox automatically. Clear the checkbox to remove the suffix and return to Packet delivery. Leave Home BBS blank. An approved profile with Permit Email is required. The subject stays in the inbox. Only the body is used for RF pickup. Replace XX9XXX with the recipient’s callsign.
 
@@ -376,6 +376,10 @@ In the JS8 Console, enter `MAILBOX CALLSIGN` to send `CALLSIGN QUERY MSGS`. When
 ### Automatic pickup of advertised JS8 mail
 
 On a JS8Call port, enable **Automatically pick up advertised JS8 mail** to retrieve messages advertised to the BBS station callsign for its verified Personal Mail account. It defaults off and the worker rereads the checkbox as it runs. A directed heartbeat ACK/SNR or mailbox offer with an ID can trigger `QUERY MSG <id>`. An offer without an ID triggers `QUERY MSGS` first. If a successful retrieval advertises a next ID, the worker can request it in turn. It uses the existing radio readiness checks, honors Listen only, and saves automatic pickups unread. Manual `GET` still marks the saved message read. Requests are suppressed for ten minutes after submission and for a day after successful storage of that ID. An in-flight reply can still be saved after pickup is turned off.
+
+### Local JS8 replies for sysops
+
+Open `JS8 CONSOLE 7` for port 7 and enter `KO4YAW BULLS?`, substituting your configured base callsign. The private preview works on listen-only ports and uses the same shared areas and reply text as `BULL?`. It does not exercise RF permissions, modem transmission or automatic reply timing. Station queries can be previewed with automatic transmission disabled. Weather, mail and microblog access still depend on their settings. The worker polls JS8Call for station fields every 30 seconds. After upgrading, restart the JS8 and terminal workers to use the new snapshot.
 
 ### JS8 Packet Bulletin queries
 

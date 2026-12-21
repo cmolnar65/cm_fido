@@ -3126,8 +3126,92 @@ final class CM_FIDO_Packet_Terminal_Session
         return CM_FIDO_RF_Beacon::request($port, 'heartbeat') ?? 'JS8 heartbeat request queued. Watch MON for transmit activity.';
     }
 
+    /** Only a remote destination may fall through to the RF request queue. */
+    private function localJs8Reply(int $port, string $destination, string $command): ?string
+    {
+        $station = CM_FIDO_JS8_Queries::station();
+        if ($station === '' || strtoupper(trim($destination)) !== $station) {
+            return null;
+        }
+        if (!CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
+            return 'Sysop access required for local JS8 replies.';
+        }
+        $call = CM_FIDO_JS8_Queries::operator($this->userId, $this->packetId);
+        $card = CM_FIDO_JS8_Received::ports()[$port] ?? null;
+        if ($call === '' || !$card) {
+            return 'Local replies require a verified callsign and an enabled JS8 port.';
+        }
+        require_once __DIR__ . '/class-cm-fido-js8-port.php';
+        require_once dirname(__DIR__) . '/includes/class-cm-fido-js8-bulletins.php';
+        $input = strtoupper(trim($command));
+        $now = time();
+        $prefix = '[LOCAL ' . $station . '] ';
+        $job = ['call' => $call, 'command' => $input];
+        $state = [];
+        $bulletin = CM_FIDO_JS8_Bulletins::query($input === 'BULLS?' ? 'BULL?' : $input);
+        if ($bulletin !== null) {
+            $job['command'] = 'BULL';
+            $job['bulletin'] = $bulletin;
+        } elseif (preg_match('/\AQUERY MSG(?:S\??| ([1-9][0-9]{0,18}))\z/D', $input, $mail)) {
+            if (empty($card['js8_mail']) || (isset($mail[1]) && (string) (int) $mail[1] !== $mail[1])) {
+                return $prefix . 'Mail pickup disabled or message ID invalid.';
+            }
+            return $prefix . CM_FIDO_JS8_Mail::query(['from' => $call, 'kind' => isset($mail[1]) ? 'get' : 'list',
+                'id' => (int) ($mail[1] ?? 0)], $now);
+        } elseif ($input === 'WX?') {
+            if (empty($card['js8_weather_reply'])) {
+                return $prefix . 'Weather replies disabled.';
+            }
+            require_once __DIR__ . '/class-cm-fido-aprs-weather.php';
+            $card['weather_settings'] = (array) get_option(CM_FIDO_APRS::OPTION_NAME, []);
+        } elseif (preg_match('/\APOST\?(?: +(\S+))?\z/D', $input, $post)) {
+            $job['command'] = 'BLOG';
+            $job['author'] = $post[1] ?? $station;
+            if (!CM_FIDO_JS8_Received::hearingCall($job['author']) || !CM_FIDO_JS8_Microblog::enabled()
+                || empty($card['js8_microblog_receive']) || empty($card['js8_microblog_direct_reply'])
+                || ($job['author'] !== $station && empty($card['js8_microblog_share_other']))) {
+                return $prefix . 'No permitted microblog reply.';
+            }
+        } elseif (in_array($input, ['SNR?', 'HB', 'HEARTBEAT'], true)) {
+            return $prefix . 'No received RF signal to measure SNR.';
+        } elseif (preg_match('/\AMSG(?: |$)/D', $input)) {
+            return $prefix . 'No message stored. Use MSG TO:CALLSIGN MESSAGE without a station prefix for pickup.';
+        } elseif ($input !== 'AGN?') {
+            $query = CM_FIDO_JS8_Queries::command($input);
+            if ($query === null) {
+                return $prefix . 'No automatic reply for this command.';
+            }
+            $status = CM_FIDO_KISS_Port_Settings::liveStatus()[$port] ?? [];
+            if (CM_FIDO_JS8_Radio_Control::matches($card, $status) && ($status['connection_state'] ?? '') === 'connected'
+                && ($status['local_query']['station'] ?? '') === $station) {
+                $state = $status['local_query'];
+            }
+            if ($query === 'HEARING?' || str_starts_with($query, 'QUERY CALL ')) {
+                if (!$state || empty($status['dial']) || ($status['dial_time'] ?? 0) < $now - 45) {
+                    return $prefix . 'Current band or worker observations unavailable.';
+                }
+                $job['band'] = CM_FIDO_JS8_Received::band((int) $status['dial']);
+                $job['command'] = $query === 'HEARING?' ? $query : 'QUERY CALL';
+                $job['text'] = substr($query, 11);
+            }
+        }
+        $value = CM_FIDO_JS8_Port::formatQuery($job, $now, $card, $station, $state['heard'] ?? [],
+            $state['checks'] ?? [], $this->js8Console['local_repeat'] ?? null);
+        if ($value !== '' && !in_array($job['command'], ['WX?', 'BULL', 'AGN?', 'BLOG'], true)) {
+            $this->js8Console['local_repeat'] = ['call' => $call, 'value' => $value, 'expires' => $now + 300];
+        }
+        return $prefix . ($value === '' ? 'No reply available.' : $value);
+    }
+
     private function queueJs8ConsoleTransmission(int $port, string $destination, string $command, bool $allowGroup = true): void
     {
+        $local = $this->localJs8Reply($port, $destination, $command);
+        if ($local !== null) {
+            foreach (explode("\n", wordwrap($local, max(16, $this->columns - 2), "\n", true)) as $part) {
+                $this->printMonitorLine($part, $port);
+            }
+            return;
+        }
         $id = null;
         $error = CM_FIDO_JS8_Queries::request($this->userId, $this->packetId, $port, $destination, $command, true, $id, $allowGroup);
         $destination = strtoupper($destination);
@@ -3247,6 +3331,10 @@ final class CM_FIDO_Packet_Terminal_Session
             if (str_starts_with($destination, '@') && $destination !== $group) {
                 return ['Use the configured microblog group or a station callsign.'];
             }
+            $local = $this->localJs8Reply($port, $destination, 'POST?' . ($author !== '' ? ' ' . $author : ''));
+            if ($local !== null) {
+                return [$local];
+            }
             $id = null;
             return [CM_FIDO_JS8_Queries::request($this->userId, $this->packetId, $port, $destination,
                 'POST?' . ($author !== '' ? ' ' . $author : ''), true, $id, true) ?? 'Microblog query queued for ' . $destination . '.'];
@@ -3322,6 +3410,7 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'HELP':
             case '?':
                 if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
+                    $this->printMonitorLine('Local station queries (no RF): ' . CM_FIDO_JS8_Queries::station() . ' BULLS? | INFO? | QUERY MSGS', $port);
                     $this->printMonitorLine('HB | HB STATUS | RIG STATUS | VERSION | FREE (sysop)', $port);
                     $this->printMonitorLine('FREQ [Hz] | BAND [40m] | OFFSET [500-2500 Hz] | SPEED [NORMAL/FAST/JS8 40/SLOW/JS8 60]', $port);
                     $this->printMonitorLine('FILTER [ON/OFF or center width] | GROUPS [ADD @GROUP or @GROUP ... or CLEAR]', $port);

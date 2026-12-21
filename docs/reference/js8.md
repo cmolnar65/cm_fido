@@ -87,7 +87,7 @@ Select **JS8Net (WebSocket)** on the Radio Ports card. Enter the hostname or IP 
 
 **Store a message for JS8 pickup**
 
-In the JS8 Console, use `MSG TO:XX9XXX MEET AT NOON` or `MSG TO: XX9XXX MEET AT NOON`. Use the selected JS8 Mail port and a verified operator matching the station. A leading station callsign still requests **remote** storage over RF.
+In the JS8 Console, use `MSG TO:XX9XXX MEET AT NOON` or `MSG TO: XX9XXX MEET AT NOON`. Use the selected JS8 Mail port and a verified operator matching the station. Prefix the command with a remote callsign to request storage over RF.
 
 In **Personal Mail → Compose**, type `XX9XXX@JS8` or check **Store for JS8 Pickup**. The suffix selects the checkbox automatically. Clear the checkbox to remove the suffix and return to Packet delivery. Leave Home BBS blank. An approved profile with Permit Email is required. The subject stays in the inbox. Only the body is used for RF pickup. Replace XX9XXX with the recipient’s callsign.
 
@@ -124,6 +124,15 @@ In the JS8 Console, enter `MAILBOX CALLSIGN` to send `CALLSIGN QUERY MSGS`. When
 ### Automatic pickup of advertised JS8 mail
 
 On a JS8Call port, enable **Automatically pick up advertised JS8 mail** to retrieve messages advertised to the BBS station callsign for its verified Personal Mail account. It defaults off and the worker rereads the checkbox as it runs. A directed heartbeat ACK/SNR or mailbox offer with an ID can trigger `QUERY MSG <id>`. An offer without an ID triggers `QUERY MSGS` first. If a successful retrieval advertises a next ID, the worker can request it in turn. It uses the existing radio readiness checks, honors Listen only, and saves automatic pickups unread. Manual `GET` still marks the saved message read. Requests are suppressed for ten minutes after submission and for a day after successful storage of that ID. An in-flight reply can still be saved after pickup is turned off.
+
+### Local JS8 replies for sysops
+
+Address the configured base call in the JS8 Console, for example `KO4YAW BULLS?`. The local alias `BULLS?` means `BULL?`. The console adds a private `[LOCAL KO4YAW]` label to the reply. The preview bypasses RF scheduling and transmit settings, including on listen-only ports. It never queues unsupported commands for transmission.
+
+- Use `BULL?`, `BULL AREAS?`, area and BEFORE filters, or `BULL 124?` with the usual JS8 area restrictions.
+- `INFO?` and `STATUS?` prefer configured text. Otherwise they and `GRID?` use matching JS8Call station data. `HEARING?` and `QUERY CALL XX9XXX?` use the selected port’s current band and last 30 minutes of observations. XX9XXX is a placeholder. `AGN?` repeats the last eligible station reply in this session for five minutes.
+- `WX?` and `POST?` use the enabled weather and directed microblog services. `QUERY MSGS` and `QUERY MSG 124` use your verified callsign and pickup preferences. `MAILBOX KO4YAW` and `BLOG QUERY KO4YAW` also stay local.
+- A local query has no received signal for an SNR or heartbeat report. Directed `MSG` and `MSG TO:` previews store nothing. Use standalone `MSG TO:` for a real local deposit.
 
 ### JS8 Packet Bulletin queries
 

@@ -476,7 +476,7 @@ A receive-only JS8Net port appears as JS8 in `PORTS`. Use `MON <port>` to see li
 
 **Store a message for JS8 pickup**
 
-In the JS8 Console, use `MSG TO:XX9XXX MEET AT NOON` or `MSG TO: XX9XXX MEET AT NOON`. Use the selected JS8 Mail port and a verified operator matching the station. A leading station callsign still requests **remote** storage over RF.
+In the JS8 Console, use `MSG TO:XX9XXX MEET AT NOON` or `MSG TO: XX9XXX MEET AT NOON`. Use the selected JS8 Mail port and a verified operator matching the station. Prefix the command with a remote callsign to request storage over RF.
 
 In **Personal Mail → Compose**, type `XX9XXX@JS8` or check **Store for JS8 Pickup**. The suffix selects the checkbox automatically. Clear the checkbox to remove the suffix and return to Packet delivery. Leave Home BBS blank. An approved profile with Permit Email is required. The subject stays in the inbox. Only the body is used for RF pickup. Replace XX9XXX with the recipient’s callsign.
 
@@ -511,6 +511,10 @@ In the JS8 Console, enter `MAILBOX CALLSIGN` to send `CALLSIGN QUERY MSGS`. When
 ### Automatic pickup of advertised JS8 mail
 
 On a JS8Call port, enable **Automatically pick up advertised JS8 mail** to retrieve messages advertised to the BBS station callsign for its verified Personal Mail account. It defaults off and the worker rereads the checkbox as it runs. A directed heartbeat ACK/SNR or mailbox offer with an ID can trigger `QUERY MSG <id>`. An offer without an ID triggers `QUERY MSGS` first. If a successful retrieval advertises a next ID, the worker can request it in turn. It uses the existing radio readiness checks, honors Listen only, and saves automatic pickups unread. Manual `GET` still marks the saved message read. Requests are suppressed for ten minutes after submission and for a day after successful storage of that ID. An in-flight reply can still be saved after pickup is turned off.
+
+### Local JS8 replies for sysops
+
+In the JS8 Console, enter your BBS base callsign followed by a query. For example, `KO4YAW BULLS?` lists recent bulletins, `KO4YAW BULL AREAS?` lists shared areas and `KO4YAW BULL 124?` reads an article. Only your session sees the `[LOCAL KO4YAW]` response. No transmission is queued. Use `KO4YAW QUERY MSGS` and then `KO4YAW QUERY MSG 124` with the ID offered to your verified callsign. For actual local storage, omit the station prefix and use `MSG TO:`.
 
 ### JS8 Packet Bulletin queries
 
