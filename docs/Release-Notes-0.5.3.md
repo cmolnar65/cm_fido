@@ -126,3 +126,4 @@ No release status or test outcome is asserted by this checklist.
 - JS8Call directed receive protection is enabled by default: six configurable slots (1–12); early directed frames and outbound queries protect the receive window, defer unrelated BBS TX, and allow a ready response to the sole completed peer. RIG STATUS and console/monitor show the guard. See the JS8 reference and sysop guide.
 
 - JS8 ham-microblog compatibility: dedicated MICROBLOG bulletin area, verified local publishing, opt-in station announcements and directed/group POST? replies, separately opt-in named-author sharing, console reading/query commands and sysop RF hold. Original author/time deduplication, provenance and normal bulletin readers; no Packet forwarding or automatic rebroadcast.
+- Independent persistent private JS8 message-processing log for local MSG assembly, mailbox outcomes, outgoing queue and possible RF activity; 30-day retention by default. See docs/reference/js8.md.

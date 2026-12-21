@@ -100,6 +100,7 @@ function cm_fido_js8_run(): void
             }
             if ($now >= $nextArchiveMaintenance) {
                 CM_FIDO_Radio_Archive::maintain(CM_FIDO_Radio_Archive::directory(), $saved, (int) $now);
+                CM_FIDO_JS8_Message_Log::maintain((int)$now);
                 $nextArchiveMaintenance = $now + 3600;
             }
             $manual = CM_FIDO_RF_Beacon::take((int) $now, true);

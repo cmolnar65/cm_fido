@@ -75,13 +75,16 @@ final class CM_FIDO_JS8_Mail
             && (CM_FIDO_Packet_Users::approved_sender_for_user($user)['callsign'] ?? '') === $call ? $user : 0;
     }
 
-    public static function store(array $event, int $port, bool $ack, int $guestDays, int $guestLimit, int $now, int $retrievalOwner = 0): int
+    public static function store(array $event, int $port, bool $ack, int $guestDays, int $guestLimit, int $now, int $retrievalOwner = 0, ?array &$diagnostic = null): int
     {
         global $wpdb;
         $table = CM_FIDO_Packet_Bulletins::deferred_table();
         $recipient = $event['to'];
         $user = self::owner($recipient);
+        $wantDiagnostic = func_num_args() >= 8;
+        $diagnostic = ['recipient'=>$recipient, 'recipient_user_id'=>$user, 'status'=>$user ? 'approved' : 'guest'];
         if ($retrievalOwner > 0 && $user !== $retrievalOwner) {
+            $diagnostic['reason'] = 'retrieval_owner_mismatch';
             return 0;
         }
         // The JS8 worker holds a process-wide lock and serializes guest admission.
@@ -90,10 +93,12 @@ final class CM_FIDO_JS8_Mail
             "SELECT COUNT(*) FROM %i WHERE message_type='G' AND recipient_callsign=%s AND js8_guest_until >= %s",
             $table, $recipient, gmdate('Y-m-d H:i:s', $now)
         )) >= $guestLimit) {
+            $diagnostic['reason'] = 'guest_limit';
             return 0;
         }
         $bid = 'JS8-' . hash('sha224', serialize([$event['station'], $event['from'], $recipient,
             $event['command'], $event['body'], $event['utc']]));
+        $diagnostic['bid'] = $bid;
         $date = gmdate('Y-m-d H:i:s', $now);
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live cross-process mail and pickup state; caching could expose stale permission, read/deleted, guest or ACK state.
         $written = $wpdb->query($wpdb->prepare(
@@ -108,16 +113,31 @@ final class CM_FIDO_JS8_Mail
             $user ? '' : gmdate('Y-m-d H:i:s', $now + $guestDays * 86400)
         ));
         if ($written === false) {
+            $diagnostic['reason'] = 'database_write_failed';
             return 0;
         }
+        $diagnostic['reason'] = $written === 1 ? 'stored' : 'duplicate';
+        $diagnostic['ack_pending'] = $written === 1 && $ack ? 'yes' : 'not_newly_queued';
+        $diagnostic['mail_id'] = (int) $wpdb->insert_id;
         if ($written === 1 || $retrievalOwner === 0) {
-            return (int) $wpdb->insert_id;
+            $originalId = (int) $wpdb->insert_id;
+            if ($wantDiagnostic && $written !== 1 && $originalId === 0) {
+                try {
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Correlate an existing duplicate with its live mailbox row; never change the delivery/ACK result.
+                    $diagnostic['mail_id'] = (int) $wpdb->get_var($wpdb->prepare('SELECT id FROM %i WHERE bid_key=%s', $table, $bid));
+                } catch (Throwable $error) {
+                    // A failed diagnostic lookup must not change the existing storage result.
+                }
+            }
+            return $originalId;
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live cross-process mail and pickup state; caching could expose stale permission, read/deleted, guest or ACK state.
-        return (int) $wpdb->get_var($wpdb->prepare(
+        $existing = (int) $wpdb->get_var($wpdb->prepare(
             "SELECT id FROM %i WHERE bid_key=%s AND recipient_user_id=%d AND recipient_status='approved' AND message_type='P'",
             $table, $bid, $retrievalOwner
         ));
+        $diagnostic['mail_id'] = $existing;
+        return $existing;
     }
 
     private static function promote(string $call, int $user, int $now): void

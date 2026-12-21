@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 defined('ABSPATH') || exit;
 require_once __DIR__ . '/class-cm-fido-js8-groups.php';
+require_once __DIR__ . '/class-cm-fido-js8-message-log.php';
 
 /** Share caller-initiated station queries between WordPress, terminals, and the JS8 worker. */
 final class CM_FIDO_JS8_Queries
@@ -200,6 +201,9 @@ final class CM_FIDO_JS8_Queries
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Claim the exact queued command once.
         $claimed = $wpdb->query($wpdb->prepare('DELETE FROM %i WHERE option_name=%s AND option_value=%s', $wpdb->options, self::OPTION, $value));
+        if ($claimed === 1 && !$current && is_array($job)) {
+            CM_FIDO_JS8_Message_Log::job((int)($job['port'] ?? 0), $job, 'tx.expired', $now, 'shared_queue_expired');
+        }
         return $claimed === 1 && $current ? $job : null;
     }
 
@@ -221,8 +225,11 @@ final class CM_FIDO_JS8_Queries
             && self::operator((int) $job['user'], (int) $job['packet']) === $operator;
     }
 
-    public static function observe(array $job, string $stage, int $now): void
+    public static function observe(array $job, string $stage, int $now, string $reason = ''): void
     {
+        if (in_array($stage, ['skipped','deferred','interrupted'], true)) {
+            CM_FIDO_JS8_Message_Log::job((int)($job['port'] ?? 0), $job, 'tx.' . $stage, $now, $reason);
+        }
         $id = $job['id'] ?? '';
         if ((int) ($job['user'] ?? 0) <= 0 || !is_string($id) || !wp_is_uuid($id, 4)) {
             return;

@@ -4,6 +4,7 @@ declare(strict_types=1);
 defined('ABSPATH') || exit;
 
 require_once __DIR__ . '/../includes/class-cm-fido-radio-archive.php';
+require_once __DIR__ . '/../includes/class-cm-fido-js8-message-log.php';
 require_once __DIR__ . '/../includes/class-cm-fido-js8-radio-control.php';
 require_once __DIR__ . '/class-cm-fido-js8-rx-protection.php';
 require_once __DIR__ . '/../includes/class-cm-fido-js8-microblog.php';
@@ -44,6 +45,7 @@ final class CM_FIDO_JS8_Port
     private ?array $query = null;
     private ?array $outboundQuery = null;
     private ?array $observedTx = null;
+    private ?array $messageLogTx = null;
     private ?array $observedHeartbeat = null;
     private bool $autoQueries = false;
     private bool $autoWeather = false;
@@ -160,6 +162,7 @@ final class CM_FIDO_JS8_Port
             $this->record('HB observation interrupted: API disconnected', (int) $now);
         }
         $this->observedHeartbeat = null;
+        $this->finishMessageLogTx('tx.interrupted', (int)$now);
         $this->observedTx = $this->pickup = $this->pickupAwaiting = null;
         $this->job = $this->reply = null;
         $this->query = $this->blogQuery = $this->lastQueryReply = $this->outboundQuery = null;
@@ -244,12 +247,16 @@ final class CM_FIDO_JS8_Port
                 }
             }
         }
+        $mailTrace = $type === 'RX.DIRECTED' ? CM_FIDO_JS8_Message_Log::inbound($this->number, $this->localCall, $params, $now) : null;
         $mailbox = $type === 'RX.DIRECTED' ? $this->mailboxReply($message, $params, $now) : null;
         if ($type === 'RX.DIRECTED' && $mailbox === null && $this->autoPickup) {
             $this->receivePickupOffer($params, $now);
         }
         if ($this->mailEnabled && $type === 'RX.DIRECTED' && ($mailbox['kind'] ?? '') !== 'message') {
-            $this->receiveMail($message, $now);
+            $this->receiveMail($message, $now, $mailTrace);
+        } elseif ($mailTrace !== null && !$this->mailEnabled && ($mailbox['kind'] ?? '') !== 'message'
+            && in_array($mailTrace['command'], ['MSG','MSG TO:'], true)) {
+            CM_FIDO_JS8_Message_Log::write($this->number, 'RX', 'mail.rejected', $now, $mailTrace + ['reason'=>'mail_disabled']);
         }
         $value = self::monitorText($message['value'], 300);
         $from = self::monitorText($params['FROM'] ?? '', 30);
@@ -341,19 +348,29 @@ final class CM_FIDO_JS8_Port
         $this->archive->event('EVENT', 'worker.stop', $now, ['local' => $this->localCall]);
     }
 
-    private function receiveMail(array $message, int $now): void
+    private function receiveMail(array $message, int $now, ?array $trace = null): void
     {
         if ($this->mailCall !== $this->localCall) {
+            if ($trace !== null) { CM_FIDO_JS8_Message_Log::write($this->number, 'RX', 'mail.rejected', $now, $trace + ['reason'=>'modem_identity_mismatch']); }
             return;
         }
         $event = CM_FIDO_JS8_Mail::event($message, $this->mailCall);
         if ($event === null) {
+            if ($trace !== null && in_array($trace['command'], ['MSG','MSG TO:','QUERY','QUERY MSGS','QUERY MSGS?'], true)) {
+                CM_FIDO_JS8_Message_Log::write($this->number, 'RX', 'mail.rejected', $now, $trace + ['reason'=>'parser_rejected']);
+            }
             return;
         }
         if ($event['kind'] === 'store') {
-            CM_FIDO_JS8_Mail::store($event, $this->number, $this->mailAck, $this->guestDays, $this->guestLimit, $now);
+            $diagnostic = null;
+            $id = CM_FIDO_JS8_Mail::store($event, $this->number, $this->mailAck, $this->guestDays, $this->guestLimit, $now, 0, $diagnostic);
+            CM_FIDO_JS8_Message_Log::write($this->number, 'RX', 'mail.storage', $now,
+                ($trace ?? []) + ($diagnostic ?? []) + ['mail_id'=>$id, 'reason'=>'storage_unconfirmed', 'text'=>$event['body']]);
         } elseif (!$this->listenOnly && $this->mailQuery === null) {
-            $this->mailQuery = $event + ['expires' => $now + 90];
+            $this->mailQuery = $event + ['expires' => $now + 90, 'trace_id'=>$trace['trace_id'] ?? ''];
+            if ($trace !== null) { CM_FIDO_JS8_Message_Log::write($this->number, 'RX', 'query.queued', $now, $trace); }
+        } elseif ($trace !== null) {
+            CM_FIDO_JS8_Message_Log::write($this->number, 'RX', 'query.skipped', $now, $trace + ['reason'=>'listen_only_or_query_pending']);
         }
     }
 
@@ -420,6 +437,10 @@ final class CM_FIDO_JS8_Port
             $this->archive->event('RX', 'RX.ASSEMBLED', $now, ['local' => $this->localCall,
                 'from' => $buffer['call'], 'dial' => $dial, 'dial_source' => 'api_event', 'frequency' => $dial + $offset, 'offset' => $offset,
                 'speed' => $speed, 'mode' => 'JS8', 'status' => 'locally_assembled', 'text' => $buffer['text']], true);
+            if ($this->localCall !== '' && preg_match('~\A\s*[^:]+:\s*' . preg_quote($this->localCall, '~') . ' +MSG(?: |$)~i', $buffer['text'])) {
+                CM_FIDO_JS8_Message_Log::write($this->number, 'RX', 'rx.locally_assembled', $now,
+                    ['from'=>$buffer['call'], 'to'=>$this->localCall, 'local'=>$this->localCall, 'text'=>$buffer['text'], 'status'=>'monitor_only_not_mail_delivery']);
+            }
             $this->record($description, $now);
             $this->rememberActivity($buffer['call'], $description, $now, null, $params);
             return;
@@ -501,16 +522,26 @@ final class CM_FIDO_JS8_Port
             $event = CM_FIDO_JS8_Mail::event($message, $request['operator'], true);
             if ($user > 0 && $event !== null
                 && ($auto || CM_FIDO_JS8_Queries::operator($user, (int) ($request['packet'] ?? 0)) === $request['operator'])) {
-                $id = CM_FIDO_JS8_Mail::store($event, $this->number, $this->mailAck, $this->guestDays, $this->guestLimit, $now, $user);
+                $diagnostic = null;
+                $id = CM_FIDO_JS8_Mail::store($event, $this->number, $this->mailAck, $this->guestDays, $this->guestLimit, $now, $user, $diagnostic);
                 if ($id > 0) {
                     $reply['saved'] = !$auto && CM_FIDO_Packet_Users::mark_personal_read($user, $id) ? 'read' : 'unread';
                 }
             }
+            CM_FIDO_JS8_Message_Log::write($this->number, 'RX', 'pickup.storage', $now,
+                ['trace_id'=>CM_FIDO_JS8_Message_Log::rxTrace($request['operator'], $request['destination'], (int)($params['UTC'] ?? 0), 'MSG'),
+                 'request_id'=>$request['id'], 'from'=>$request['destination'], 'to'=>$request['operator'],
+                 'text'=>$body, 'status'=>$reply['saved']] + ($diagnostic ?? []) + ['reason'=>'retrieval_not_saved']);
             if (preg_match('/ NEXT MSG ID ([1-9][0-9]{0,18})(?: \+([0-9]+))?\z/D', $body, $offer)) {
                 $reply += ['id' => $offer[1], 'more' => $offer[2] ?? '0'];
             }
         } else {
             return null;
+        }
+        if (in_array($reply['kind'], ['offer','no'], true)) {
+            CM_FIDO_JS8_Message_Log::write($this->number, 'RX', 'pickup.' . $reply['kind'], $now,
+                ['trace_id'=>$request['id'], 'from'=>$request['destination'], 'to'=>$request['operator'],
+                 'text'=>$params['TEXT'], 'mail_id'=>$reply['id'] ?? '', 'status'=>'remote_reported']);
         }
         if ($auto) {
             $this->pickupAwaiting = null;
@@ -607,6 +638,7 @@ final class CM_FIDO_JS8_Port
             $this->checks[$type] = $message;
         }
         $this->observeHeartbeatTx(is_string($type) ? $type : '', $params, $now);
+        $this->observeMessageLogTx(is_string($type) ? $type : '', $params, $now);
         $this->observeCallerTx(is_string($type) ? $type : '', $params, $now);
         if ($type === 'RX.DIRECTED' || $type === 'RX.ACTIVITY') {
             $this->receiveQuery($message, $params, $now);
@@ -647,6 +679,43 @@ final class CM_FIDO_JS8_Port
         } elseif ($type === 'TX.END' && $hb['started']) {
             $this->record('HB possible TX.END (' . $hb['frames'] . ' observed frames; RF unconfirmed): ' . $hb['label'], $now);
             $this->observedHeartbeat = null;
+        }
+    }
+
+    private function finishMessageLogTx(string $stage, int $now): void
+    {
+        if ($this->messageLogTx !== null && $this->messageLogTx['stage'] !== 'ended') {
+            CM_FIDO_JS8_Message_Log::write($this->number, 'TX', $stage, $now, $this->messageLogTx['data']);
+        }
+        $this->messageLogTx = null;
+    }
+
+    private function observeMessageLogTx(string $type, array $params, int $now): void
+    {
+        if ($this->messageLogTx === null) { return; }
+        $job = $this->messageLogTx;
+        if ($now - $job['time'] > 180) {
+            $this->finishMessageLogTx('tx.observation_expired', $now);
+            return;
+        }
+        $stage = null;
+        if ($type === 'TX.START' && $job['stage'] === 'submitted') {
+            $stage = 'possible_start';
+            $this->messageLogTx['stage'] = 'started';
+        } elseif ($type === 'TX.END' && $job['stage'] === 'started') {
+            $stage = 'possible_end';
+            $this->messageLogTx['stage'] = 'ended';
+        } elseif ($type === 'TX.START' && $job['stage'] === 'ended') {
+            $this->messageLogTx = null;
+        } elseif ($type === 'RX.DIRECTED' && $job['stage'] === 'ended'
+            && preg_match('/^[^ ]+ MSG(?: |$)/i', $job['data']['text'])
+            && ($params['FROM'] ?? '') === $job['data']['to'] && ($params['TO'] ?? '') === $job['data']['from']
+            && is_string($params['CMD'] ?? null) && trim($params['CMD']) === 'ACK') {
+            $stage = 'possible_remote_ack';
+            $this->messageLogTx = null;
+        }
+        if ($stage !== null) {
+            CM_FIDO_JS8_Message_Log::write($this->number, 'TX', 'tx.' . $stage, $now, $job['data']);
         }
     }
 
@@ -691,6 +760,7 @@ final class CM_FIDO_JS8_Port
     public function queueStationQuery(array $job): void
     {
         $this->outboundQuery = ['kind' => 'station-query'] + $job;
+        CM_FIDO_JS8_Message_Log::job($this->number, $this->outboundQuery, 'tx.worker_queued', time());
     }
 
     public function restoreRadioHold(): void
@@ -1142,7 +1212,7 @@ final class CM_FIDO_JS8_Port
         if ($this->outboundQuery !== null && ($this->listenOnly || !is_resource($this->socket)
             || $this->outboundQuery['endpoint'] !== CM_FIDO_RF_Beacon::endpoint($saved)
             || $this->outboundQuery['expires'] < $now)) {
-            CM_FIDO_JS8_Queries::observe($this->outboundQuery, 'skipped', $now);
+            CM_FIDO_JS8_Queries::observe($this->outboundQuery, 'skipped', $now, 'expired_or_port_unavailable');
             $this->outboundQuery = null;
             $this->record('TX skipped: caller station query expired or port unavailable', $now);
         }
@@ -1207,7 +1277,7 @@ final class CM_FIDO_JS8_Port
                 $this->completeHeartbeat($now, $saved);
             } elseif ($now >= $this->deadline) {
                 $missing = array_diff(array_keys($this->preflightIds), array_keys($this->checks));
-                CM_FIDO_JS8_Queries::observe($this->job, 'skipped', $now);
+                CM_FIDO_JS8_Queries::observe($this->job, 'skipped', $now, 'preflight_timeout');
                 $reason = 'JS8Call readiness check timed out waiting for ' . implode(', ', $missing);
                 if (in_array($this->job['kind'], ['manual', 'scheduled'], true)) {
                     $this->deferHeartbeat($reason, $now);
@@ -1320,7 +1390,7 @@ final class CM_FIDO_JS8_Port
         if (!isset($job['rx_deadline'])) {
             $job['rx_deadline'] = $job['expires'] + 600;
             $this->record('TX deferred: caller transmission, directed receive protection active', $now);
-            CM_FIDO_JS8_Queries::observe($job, 'deferred', $now);
+            CM_FIDO_JS8_Queries::observe($job, 'deferred', $now, 'directed_receive_protection');
         }
         $job['expires'] = min($job['rx_deadline'], max($job['expires'], $now + 45));
     }
@@ -1386,6 +1456,9 @@ final class CM_FIDO_JS8_Port
         $isPickup = $job['kind'] === 'auto-pickup';
         $mail = in_array($job['kind'], ['mail-query', 'mail-ack'], true);
         if ($mail && (!$this->mailEnabled || $call !== $this->localCall || ($config['AUTO_REPLY'] ?? true) !== false)) {
+            CM_FIDO_JS8_Message_Log::write($this->number, 'TX', 'mail.skipped', $now,
+                ['trace_id'=>$job['mail']['trace_id'] ?? '', 'mail_id'=>$job['id'] ?? '', 'origin'=>$job['kind'],
+                 'reason'=>'mail_disabled_identity_or_native_auto']);
             $this->record('TX skipped: JS8 mail disabled or modem identity or AUTO setting differs', $now);
             return;
         }
@@ -1395,7 +1468,7 @@ final class CM_FIDO_JS8_Port
             || !CM_FIDO_JS8_Queries::authorized($job, $call, $now)
             || (!empty($job['blog_number']) && !CM_FIDO_JS8_Microblog::announcementAllowed($saved, $this->number,
                 (int)$job['blog_number'], $call, $job['destination'], $job['command'])))) {
-            CM_FIDO_JS8_Queries::observe($job, 'skipped', $now);
+            CM_FIDO_JS8_Queries::observe($job, 'skipped', $now, 'authorization_or_endpoint_changed');
             $this->record('TX skipped: caller transmission expired or authorization changed', $now);
             return;
         }
@@ -1449,7 +1522,7 @@ final class CM_FIDO_JS8_Port
             || ($config['TX_ENABLED'] ?? false) !== true || (!$isQuery && !$callerQuery && !$isPickup && !$mail && ($config['CAN_HB'] ?? false) !== true)
             || ($config['HB_TIMER_ACTIVE'] ?? true) !== false || ($config['HBACK'] ?? true) !== false
             || !is_string($call) || !preg_match('~\A[A-Z0-9]+(?:/[A-Z0-9]+){0,2}\z~D', $call)) {
-            CM_FIDO_JS8_Queries::observe($job, 'skipped', $now);
+            CM_FIDO_JS8_Queries::observe($job, 'skipped', $now, 'modem_busy_or_tx_unavailable');
             $this->record('TX skipped: JS8Call busy, TX unavailable, or its heartbeat controls are enabled', $now);
             return;
         }
@@ -1460,6 +1533,9 @@ final class CM_FIDO_JS8_Port
                 $value = $job['mail']['expires'] >= $now ? CM_FIDO_JS8_Mail::query($job['mail'], $now) : '';
             }
             if ($value === '') {
+                CM_FIDO_JS8_Message_Log::write($this->number, 'TX', 'mail.skipped', $now,
+                    ['trace_id'=>$job['mail']['trace_id'] ?? '', 'mail_id'=>$job['id'] ?? '',
+                     'origin'=>$job['kind'], 'reason'=>'ack_unavailable_or_query_expired']);
                 return;
             }
             $type = 'TX.SEND_MESSAGE';
@@ -1512,7 +1588,18 @@ final class CM_FIDO_JS8_Port
         if ($heartbeat) {
             $this->finishHeartbeat($now);
         }
+        $this->finishMessageLogTx('tx.superseded', $now);
         $sent = $this->write(self::command($type, $value, $id), $now);
+        if ($type === 'TX.SEND_MESSAGE' && (in_array($job['kind'], ['mail-query','mail-ack','auto-pickup'], true)
+            || CM_FIDO_JS8_Message_Log::isMailCommand((string)($job['command'] ?? '')))) {
+            $destination = explode(' ', $value, 2)[0];
+            $trace = (string)($job['id'] ?? $job['mail']['trace_id'] ?? 'api-' . $id);
+            $meta = ['trace_id'=>$trace, 'request_id'=>$id, 'from'=>$call, 'to'=>$destination, 'local'=>$call,
+                'origin'=>$job['kind'], 'text'=>$value, 'status'=>$sent ? 'api_submitted_rf_unconfirmed' : 'api_write_failed_rf_unknown'];
+            if ($job['kind'] === 'mail-ack') { $meta['mail_id'] = $job['id']; }
+            CM_FIDO_JS8_Message_Log::write($this->number, 'TX', $sent ? 'tx.submitted' : 'tx.write_failed', $now, $meta);
+            if ($sent) { $this->messageLogTx = ['data'=>$meta, 'stage'=>'submitted', 'time'=>$now]; }
+        }
         if (!$sent) { $archive['status'] = 'api_write_failed'; }
         $this->archive->event('TX', $type, $now, $archive);
         if ($sent) {
@@ -1545,7 +1632,7 @@ final class CM_FIDO_JS8_Port
                 $this->lastQueryReply = ['call' => $job['call'], 'value' => $value, 'expires' => $now + 300];
             }
         } elseif ($callerQuery) {
-            CM_FIDO_JS8_Queries::observe($job, 'interrupted', $now);
+            CM_FIDO_JS8_Queries::observe($job, 'interrupted', $now, 'api_write_failed');
         } elseif ($type === 'STATION.SEND_HB') {
             $this->record('HB API write failed (RF unconfirmed): ' . $label, $now);
         }

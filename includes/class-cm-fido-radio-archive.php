@@ -68,7 +68,7 @@ final class CM_FIDO_Radio_Archive
         }
         $row = ['version' => 1, 'time' => $now, 'port' => $this->port, 'driver' => $this->driver,
             'direction' => $direction, 'kind' => $kind, 'overheard' => $overheard];
-        foreach (['local', 'from', 'to', 'grid', 'status', 'origin', 'mode', 'request_id', 'operator', 'dial_source'] as $key) {
+        foreach (['local', 'from', 'to', 'grid', 'status', 'origin', 'mode', 'request_id', 'operator', 'dial_source', 'trace_id', 'command', 'reason', 'bid', 'mail_id', 'recipient_user_id', 'recipient', 'ack_pending', 'rf_utc_ms'] as $key) {
             if (is_string($data[$key] ?? null) || is_int($data[$key] ?? null)) {
                 $row[$key] = substr((string) $data[$key], 0, 120);
             }
