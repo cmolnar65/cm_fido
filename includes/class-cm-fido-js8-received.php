@@ -367,7 +367,7 @@ final class CM_FIDO_JS8_Received
             . esc_html__('Return to Packet Station', 'anything-goes-bbs') . '</a></p>';
         echo '<h1>' . esc_html__('JS8 Received Map', 'anything-goes-bbs') . '</h1>';
         echo '<p><a href="' . esc_url(CM_FIDO_BBS_URL::url('help/js8/')) . '">' . esc_html__('JS8 help', 'anything-goes-bbs') . '</a></p>';
-        echo '<p>' . esc_html__('Markers show each station’s latest grid center per band and port from the past 24 hours. Select bands to filter both local and PSK Reporter observations. Distances are approximate great-circle distances between reported Maidenhead grid centers.', 'anything-goes-bbs') . '</p>';
+        echo '<p>' . esc_html__('Markers show each station’s latest grid center per band and port within the selected time. Time and band filters apply to both local and PSK Reporter observations. Distances are approximate great-circle distances between reported Maidenhead grid centers.', 'anything-goes-bbs') . '</p>';
         $user = get_current_user_id();
         $notice = $user > 0 ? get_transient('cm_fido_js8_query_notice_' . $user) : false;
         if (is_string($notice)) {
@@ -389,6 +389,13 @@ final class CM_FIDO_JS8_Received
                 $local = [$latitude, $longitude];
             }
         }
+        echo '<p><label>' . esc_html__('Heard within', 'anything-goes-bbs') . ' <select id="cm-fido-js8-window" data-now="' . esc_attr((string) $now) . '">';
+        foreach ([1800 => __('30 minutes', 'anything-goes-bbs'), 3600 => __('1 hour', 'anything-goes-bbs'),
+            7200 => __('2 hours', 'anything-goes-bbs'), 21600 => __('6 hours', 'anything-goes-bbs'),
+            43200 => __('12 hours', 'anything-goes-bbs'), 86400 => __('24 hours', 'anything-goes-bbs')] as $seconds => $label) {
+            echo '<option value="' . esc_attr((string) $seconds) . '"' . ($seconds === 86400 ? ' selected' : '') . '>' . esc_html($label) . '</option>';
+        }
+        echo '</select></label></p>';
         echo '<fieldset id="cm-fido-js8-band-filter"><legend>' . esc_html__('Show bands', 'anything-goes-bbs') . '</legend>';
         foreach (self::BANDS + ['unknown' => [0, 0, '#777777']] as $band => $definition) {
             $label = $band === 'unknown' ? __('Unknown / other', 'anything-goes-bbs') : $band;
@@ -478,7 +485,7 @@ final class CM_FIDO_JS8_Received
             }
             $history = array_map(static fn(array $row): array =>
                 [gmdate('Y-m-d H:i:s', $row['time']) . ' UTC', $row['text']
-                    . (is_int($row['remote_snr'] ?? null) ? ' · ' . self::remoteSnrLabel($row['remote_snr']) : ''), self::band($row['dial'] ?? $row['frequency'] ?? null)],
+                    . (is_int($row['remote_snr'] ?? null) ? ' · ' . self::remoteSnrLabel($row['remote_snr']) : ''), self::band($row['dial'] ?? $row['frequency'] ?? null), $row['time']],
                 array_slice($recent, 0, 100));
             $report = $hearing[self::observationKey($spot)] ?? null;
             $hearingLabel = $report ? __('Reported hearing:', 'anything-goes-bbs') . ' ' . implode(', ', $report['heard']) : '';
@@ -487,7 +494,7 @@ final class CM_FIDO_JS8_Received
             $hearingTime = $report ? gmdate('Y-m-d H:i:s', $report['time']) . ' UTC'
                 . ' · ' . $addressedTo
                 . ($report['dial'] === null ? '' : ' · ' . number_format_i18n($report['dial'] / 1000000, 3) . ' MHz') : '';
-            echo '<details name="cm-fido-js8-station" class="cm-fido-js8-station" data-call="' . esc_attr($spot['call'])
+            echo '<details name="cm-fido-js8-station" class="cm-fido-js8-station" data-heard="' . esc_attr((string) $spot['time']) . '" data-call="' . esc_attr($spot['call'])
                 . '" data-key="' . esc_attr($key) . '" data-band="' . esc_attr($band) . '" data-grid="' . esc_attr($spot['grid']) . '" data-hearing="' . esc_attr($hearingLabel) . '" data-hearing-time="' . esc_attr($hearingTime)
                 . '" data-lat="' . esc_attr((string) $spot['center'][0]) . '" data-lon="' . esc_attr((string) $spot['center'][1])
                 . '" data-last-heard="' . esc_attr($lastHeard) . '" data-frequency="' . esc_attr($frequencyLabel)
@@ -533,8 +540,8 @@ final class CM_FIDO_JS8_Received
                 echo '<p>' . esc_html__('No recent activity recorded for this station.', 'anything-goes-bbs') . '</p>';
             } else {
                 echo '<ul>';
-                foreach ($history as [$time, $entry, $activityBand]) {
-                    echo '<li data-band="' . esc_attr($activityBand) . '"><time class="cm-fido-js8-time">' . esc_html($time) . '</time><span>' . esc_html($entry) . '</span></li>';
+                foreach ($history as [$time, $entry, $activityBand, $timestamp]) {
+                    echo '<li data-heard="' . esc_attr((string) $timestamp) . '" data-band="' . esc_attr($activityBand) . '"><time class="cm-fido-js8-time">' . esc_html($time) . '</time><span>' . esc_html($entry) . '</span></li>';
                 }
                 echo '</ul>';
             }
@@ -546,10 +553,10 @@ final class CM_FIDO_JS8_Received
     private static function renderGroups(int $now): void
     {
         $rows = CM_FIDO_JS8_Groups::summaries($now);
-        echo '<section class="cm-fido-js8-groups"><h2>' . esc_html__('Heard Groups', 'anything-goes-bbs') . '</h2>';
+        echo '<details class="cm-fido-js8-groups" open><summary>' . esc_html__('Heard Groups', 'anything-goes-bbs') . '</summary>';
         echo '<p>' . esc_html__('Passive observations by band and port, even without a grid. Stations listed sent traffic to the group; this does not establish membership. Subscription is local to the receiving port.', 'anything-goes-bbs') . '</p>';
         if (!$rows) {
-            echo '<p>' . esc_html__('No groups heard in the retained history.', 'anything-goes-bbs') . '</p></section>';
+            echo '<p>' . esc_html__('No groups heard in the retained history.', 'anything-goes-bbs') . '</p></details>';
             return;
         }
         echo '<div class="cm-fido-js8-group-table-scroll" tabindex="0" role="region" aria-label="' . esc_attr__('Heard groups table','anything-goes-bbs') . '"><table class="cm-fido-js8-groups-table"><thead><tr>';
@@ -575,7 +582,7 @@ final class CM_FIDO_JS8_Received
                 . '</time></td><td><time class="cm-fido-js8-time">' . esc_html(gmdate('Y-m-d H:i:s',$row['time']) . ' UTC')
                 . '</time></td><td>' . esc_html($sub) . '</td></tr>';
         }
-        echo '</tbody></table></div><p class="cm-fido-js8-groups-filter-empty" hidden>' . esc_html__('No heard groups match the selected bands.', 'anything-goes-bbs') . '</p></section>';
+        echo '</tbody></table></div><p class="cm-fido-js8-groups-filter-empty" hidden>' . esc_html__('No heard groups match the selected bands.', 'anything-goes-bbs') . '</p></details>';
     }
 
     private static function renderHeartbeatForm(): void

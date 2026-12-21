@@ -191,3 +191,6 @@
 .cm-fido-js8-group-senders ul { max-block-size: 12rem; overflow: auto; margin: .4rem 0; padding-inline-start: 1.2rem; }
 .cm-fido-js8-group-row[hidden], .cm-fido-js8-groups-filter-empty[hidden] { display: none !important; }
 
+
+.cm-fido-js8-groups > summary { cursor: pointer; font-size: 1.2em; font-weight: 600; }
+.cm-fido-js8-groups { margin-block: 1rem; }

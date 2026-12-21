@@ -1606,6 +1606,10 @@ The **Path Watchers** table on Worker Status shows `cm-fido-worker-update.path` 
 
 ### JS8 frequency-aware map and terminal observations
 
+On the JS8 Received Map, **Heard within** selects 30 minutes or 1, 2, 6, 12 or 24 hours (default 24). It works with the band filters on local pins, station cards, activity, **Who heard us?** and orange PSK Reporter pins. Select **Heard Groups** to collapse or expand the table. The browser remembers both choices across refreshes and visits.
+
+The map accumulates up to 24 hours of available PSK observations from scheduled fetches, capped at 4,096 records. Longer windows fill as reports arrive. Changing the filter makes no external request. Terminal WHOHEARD and route evidence still use one hour.
+
 The 0.5.2 development build retains observations per callsign, port and band, colors local pins by band, and filters local and cached PSK Reporter reports together. Existing snapshots migrate on read. Current-band display uses the stock read-only frequency API; restart the JS8 worker using the normal authorized update process and verify current port status. No new runtime dependency or schema change. See [JS8 reference](reference/js8.md#js8-multiband-observations-and-filters) for terminal commands and live acceptance.
 
 Station cards retain Band, Frequency, Grid, Addressed to, Port, Local SNR and Received. When the BBS and remote station have valid Maidenhead locators, Distance appears between Port and Local SNR in rounded miles and kilometers. Local RF and orange PSK Reporter popups show the same approximate great-circle distance from the configured BBS grid to the reported remote grid center. Four-, six- and eight-character locators are accepted. If either grid is missing or invalid, distance is omitted; no callsign or address lookup is performed. Distance is not a measured RF path length and does not change terminal commands or band filters.

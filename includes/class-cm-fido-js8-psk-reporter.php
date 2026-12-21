@@ -121,6 +121,7 @@ final class CM_FIDO_JS8_PSK_Reporter
                 $row['error'] = 'request';
             } else {
                 $row['fetched'] = time();
+                $row['map_history'] = self::mapHistory($row, $spots, $now);
                 $row['spots'] = $spots;
                 $row['failures'] = 0;
                 unset($row['error']);
@@ -132,16 +133,35 @@ final class CM_FIDO_JS8_PSK_Reporter
         }
     }
 
+    /** Accumulate scheduled responses for the map without extending route evidence. */
+    public static function mapHistory(array $cache, array $fresh, int $now): array
+    {
+        $latest = [];
+        foreach (array_merge($cache['map_history'] ?? $cache['spots'] ?? [], $fresh) as $spot) {
+            if ($spot['time'] < $now - 86400) {
+                continue;
+            }
+            // Keep a usable grid fix even when the newest report has no locator.
+            $key = $spot['call'] . ':' . CM_FIDO_JS8_Received::band($spot['frequency'])
+                . (empty($spot['grid']) ? ':no-grid' : '');
+            if ($spot['time'] >= ($latest[$key]['time'] ?? 0)) {
+                $latest[$key] = $spot;
+            }
+        }
+        uasort($latest, static fn(array $a, array $b): int => $b['time'] <=> $a['time']);
+        return array_slice(array_values($latest), 0, 4096);
+    }
+
     public static function mapMarkers(array $cache, int $now, ?array $localGrid = null): array
     {
         $markers = [];
-        foreach ($cache['spots'] ?? [] as $spot) {
+        foreach ($cache['map_history'] ?? $cache['spots'] ?? [] as $spot) {
             $call = $spot['call'];
             $band = CM_FIDO_JS8_Received::band($spot['frequency']);
             $key = $call . ':' . $band;
             $grid = $spot['grid'] ?? '';
             $center = CM_FIDO_JS8_Received::center($grid);
-            if ($center === null || $spot['time'] < $now - 3600 || $spot['time'] <= ($markers[$key]['time'] ?? 0)) {
+            if ($center === null || $spot['time'] < $now - 86400 || $spot['time'] <= ($markers[$key]['time'] ?? 0)) {
                 continue;
             }
             $distance = CM_FIDO_JS8_Received::distanceDisplay($localGrid, $center);

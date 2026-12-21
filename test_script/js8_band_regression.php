@@ -92,9 +92,18 @@ try {
         ['call'=>'XX9XXX','frequency'=>7078700,'grid'=>'DM79','time'=>$now-10],
         ['call'=>'XX9XXX','frequency'=>7078800,'grid'=>'DM79','time'=>$now-20],
         ['call'=>'XX9XXY','frequency'=>7078700,'grid'=>'','time'=>$now-1],
-        ['call'=>'XX9XXZ','frequency'=>14078700,'grid'=>'DM78','time'=>$now-3700]];
+        ['call'=>'XX9XXZ','frequency'=>14078700,'grid'=>'DM78','time'=>$now-86401]];
     $markers = CM_FIDO_JS8_PSK_Reporter::mapMarkers(['spots'=>$wpdb->spots],$now);
     check(count($markers)===2 && array_column($markers,'band')===['20m','40m'], 'PSK same-band collapse, per-band retention, expired and gridless excluded');
+    $history = CM_FIDO_JS8_PSK_Reporter::mapHistory(['spots'=>$wpdb->spots], [
+        ['call'=>'XX9OLD','frequency'=>7078700,'grid'=>'DM78','time'=>$now-86400],
+        ['call'=>'XX9XXX','frequency'=>7078900,'grid'=>'DM79','time'=>$now-2]], $now);
+    $cache = ['map_history'=>$history, 'spots'=>[]];
+    check(count($history)===4 && $history[1]['time']===$now-2, 'retain latest per band across fetches including gridless, expire past 24 hours');
+    check(count(CM_FIDO_JS8_PSK_Reporter::mapMarkers($cache,$now))===3
+        && count(CM_FIDO_JS8_PSK_Reporter::mapMarkers($cache,$now+1))===2, '24-hour PSK pin boundary');
+    check(isset(CM_FIDO_JS8_Reachability::whoHeard($now, [], $cache, 'KO4YAW', 'all', true)['XX9OLD'])
+        && !CM_FIDO_JS8_Reachability::whoHeard($now, [], $cache, 'KO4YAW'), 'map history isolated from terminal and routes');
     $all=implode("\n", CM_FIDO_JS8_Reachability::whoLines($now));
     $hf=implode("\n", CM_FIDO_JS8_Reachability::whoLines($now,'20m'));
     $lf=implode("\n", CM_FIDO_JS8_Reachability::whoLines($now,'40M'));
@@ -122,6 +131,8 @@ try {
     ob_start();
     CM_FIDO_JS8_Received::render();
     $html = ob_get_clean();
+    check(str_contains($html, 'id="cm-fido-js8-window"') && str_contains($html, 'data-heard="')
+        && str_contains($html, '<details class="cm-fido-js8-groups" open><summary>'), 'time selector, report timestamps and collapsible groups');
     check(str_contains($html,'data-key="7:XX9XXX:20m"') && str_contains($html,'data-key="7:XX9XXX:40m"') && str_contains($html,'data-key="8:XX9XXX:20m"'), 'map renders separate callsign, band, port');
     check(str_contains($html,'class="cm-fido-js8-current-data"') && str_contains($html,'data-radios=') && str_contains($html,'data-band="40m"') && str_contains($html,'data-band="20m"'), 'current band and report data');
     $session = new CM_FIDO_Packet_Terminal_Session([],false);

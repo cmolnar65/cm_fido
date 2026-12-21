@@ -83,6 +83,28 @@
         const saved = JSON.parse(window.localStorage.getItem(bandKey));
         if (Array.isArray(saved)) bandChecks.forEach(box => { box.checked = saved.includes(box.value); });
     } catch { /* Storage is optional. */ }
+    const timeWindow = document.getElementById('cm-fido-js8-window');
+    const windowKey = bandKey + ':window';
+    const groupsKey = bandKey + ':groups';
+    const groupsPanel = results.querySelector('.cm-fido-js8-groups');
+    const clockOffset = Number(timeWindow?.dataset.now || 0) * 1000 - Date.now();
+    let cutoff = 0;
+    try {
+        const saved = window.localStorage.getItem(windowKey);
+        if (timeWindow && Array.from(timeWindow.options).some(option => option.value === saved)) timeWindow.value = saved;
+        if (groupsPanel && window.localStorage.getItem(groupsKey) === 'closed') groupsPanel.open = false;
+    } catch { /* Storage is optional. */ }
+    results.addEventListener('toggle', event => {
+        if (!event.target.matches('.cm-fido-js8-groups')) return;
+        try { window.localStorage.setItem(groupsKey, event.target.open ? 'open' : 'closed'); }
+        catch { /* Storage is optional. */ }
+    }, true);
+    timeWindow?.addEventListener('change', () => {
+        try { window.localStorage.setItem(windowKey, timeWindow.value); }
+        catch { /* Storage is optional. */ }
+        updateVisibility();
+        refreshPins();
+    });
     let currentBands = {};
     function updateCurrent(root = results) {
         const data = root.querySelector('.cm-fido-js8-current-data');
@@ -104,9 +126,10 @@
         });
     }
     function updateVisibility() {
+        cutoff = timeWindow ? Math.floor((Date.now() + clockOffset) / 1000) - Number(timeWindow.value) : 0;
         bandChecks.forEach(box => { box.disabled = !!currentOnly?.checked; });
         results.querySelectorAll('.cm-fido-js8-station, .cm-fido-js8-who-heard li[data-band], .cm-fido-js8-activity li[data-band], .cm-fido-js8-group-row').forEach(row => {
-            row.hidden = !bandVisible(row.dataset.band);
+            row.hidden = !bandVisible(row.dataset.band) || Number(row.dataset.heard) < cutoff;
         });
         const groupEmpty = results.querySelector('.cm-fido-js8-groups-filter-empty');
         if (groupEmpty) groupEmpty.hidden = Array.from(results.querySelectorAll('.cm-fido-js8-group-row')).some(row => !row.hidden);
@@ -246,7 +269,7 @@
         const pins = JSON.parse(results.querySelector('.cm-fido-js8-psk-data')?.dataset.pins || '[]');
         const groups = new Map();
         for (const pin of pins) {
-            if (!bandVisible(pin.band || 'unknown')) continue;
+            if (pin.time < cutoff || !bandVisible(pin.band || 'unknown')) continue;
             const popup = document.createElement('div');
             const title = document.createElement('strong');
             title.textContent = pin.title;
@@ -303,6 +326,7 @@
                 const next = page.getElementById(results.id);
                 if (next) { updateCurrent(next); updateVisibility(); refreshPins(); }
                 if (next && next.innerHTML !== savedResults && !results.querySelector('.cm-fido-js8-station[open] .cm-fido-js8-query[open]')) {
+                    const groupsOpen = results.querySelector('.cm-fido-js8-groups')?.open;
                     const whoOpen = results.querySelector('.cm-fido-js8-who-heard')?.open;
                     const openGroups = new Set(Array.from(results.querySelectorAll('.cm-fido-js8-group-senders[open]')).map(row => row.dataset.key));
                     const previous = results.querySelector('.cm-fido-js8-station[open]');
@@ -313,6 +337,8 @@
                     results.replaceChildren(...next.childNodes);
                     updateTimes(results);
                     const who = results.querySelector('.cm-fido-js8-who-heard');
+                    const groups = results.querySelector('.cm-fido-js8-groups');
+                    if (groups && groupsOpen !== undefined) groups.open = groupsOpen;
                     if (who && whoOpen) who.open = true;
                     results.querySelectorAll('.cm-fido-js8-group-senders').forEach(row => { row.open = openGroups.has(row.dataset.key); });
                     updateQueryForms();
