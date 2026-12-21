@@ -4,7 +4,7 @@ Tags: bbs, fidonet, packet radio, aprs, amateur radio
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 0.5.3
+Stable tag: 0.5.5
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -94,6 +94,9 @@ Optional JS8 radio activity logging is off by default, per port. When enabled, l
 the BSD 2-Clause License. See assets/leaflet/LICENSE.txt.
 
 == Changelog ==
+
+= 0.5.5 =
+* Added local JS8 message storage, shared time filters for stations and PSK Reporter, collapsible heard groups and private sysop previews of local station replies.
 
 = 0.5.3 =
 * Development checkpoint: verify database schema installation and retry incomplete installations; display outbound JS8 heartbeat API and possible modem TX observations in the console, retain a pending heartbeat for bounded retries, distinguish busy and TX cooldown, and offer per-port console local time (UTC by default). Sysop-only live radio controls include an emergency TX hold and configurable 5–30-second TUNE timeout (default 20); show fresh dial frequency on the JS8 map. The JS8 Console accepts group-directed messages and queries with existing caller transmit permissions. Passive Heard Groups discovery includes read-only console commands, map filtering and sysop-only additive subscriptions. Independent-distribution hardening: stable chat identity migration, request validation, scoped enqueued assets, worker bootstrap and private archive checks, and external-service disclosure. New installations require opt-in for public node and Chat map reporting and both scheduled catalog downloads; upgrades preserve existing behavior. Added an independent BACKBONE.NA schedule control. No published release.
