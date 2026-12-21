@@ -5,7 +5,7 @@ defined('ABSPATH') || exit;
 
 require_once __DIR__ . '/class-cm-fido-js8-groups.php';
 
-/** Receive-only ham-microblog adapter; the existing bulletin table is authoritative. */
+/** Ham-microblog adapter; the existing bulletin table is authoritative. */
 final class CM_FIDO_JS8_Microblog
 {
     public const OPTION = 'cm_fido_js8_microblog_receive';
@@ -44,7 +44,7 @@ final class CM_FIDO_JS8_Microblog
             && preg_match('/\A[\x20-\x7e]+\z/D', $body) === 1;
     }
 
-    /** Compatible payload formatter for future publishing. No transmit path uses it in milestone A. */
+    /** Compatible payload formatter for publishing and replies. */
     public static function encodePost(string $author, string $sender, int $time, string $body): ?string
     {
         $code = self::encodeTime($time);
@@ -128,8 +128,166 @@ final class CM_FIDO_JS8_Microblog
         return (int) $wpdb->get_var($wpdb->prepare('SELECT id FROM %i WHERE area_tag=%s AND enabled=1', $areas, self::AREA)) > 0;
     }
 
+    public const MAX_LOCAL_BODY = 120;
+    private const LOCAL_MARK = '@LOCALBLOG';
+
+    public static function enabled(): bool
+    {
+        return get_option(self::OPTION, '0') === '1';
+    }
+
+    /** The bulletin area number is the caller-facing post ID. */
+    public static function rows(int $reader, string $author = '', bool $unread = false, int $number = 0, bool $local = false): array
+    {
+        global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Current bulletin rows and per-caller read markers; all selectors are prepared.
+        $rows = (array) $wpdb->get_results($wpdb->prepare(
+            'SELECT b.*, r.bulletin_id IS NULL AS unread FROM %i b JOIN %i a ON a.id=b.area_id
+             LEFT JOIN %i r ON r.bulletin_id=b.id AND r.user_id=%d
+             WHERE a.area_tag=%s AND a.enabled=1 AND b.bid_key LIKE %s AND b.raw_headers LIKE %s
+             AND (%s=\'\' OR b.from_field=%s) AND (%d=0 OR r.bulletin_id IS NULL)
+             AND (%d=0 OR b.message_number=%d) AND (%d=0 OR b.source_map_peer=%s)
+             ORDER BY b.message_date_utc DESC,b.message_number DESC LIMIT 30',
+            CM_FIDO_Packet_Bulletins::bulletins_table(), CM_FIDO_Packet_Bulletins::areas_table(),
+            CM_FIDO_Packet_Bulletins::bulletin_reads_table(), $reader, self::AREA, 'JS8BLOG-%', '%X-JS8-Microblog: POST%',
+            $author, $author, (int)$unread, $number, $number, (int)$local, self::LOCAL_MARK
+        ));
+        return array_values(array_filter($rows, static function ($row): bool {
+            $time = strtotime($row->message_date_utc . ' UTC');
+            return $time !== false && preg_match(self::CALL, $row->from_field)
+                && preg_match(self::CALL, $row->source_bbs) && self::validBody($row->body)
+                && $row->bid_key === self::bid(['author'=>$row->from_field,'time'=>$time])
+                && in_array($row->source_map_peer, ['', self::LOCAL_MARK], true);
+        }));
+    }
+
+    public static function held(int $port): bool
+    {
+        global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the sysop hold across persistent worker processes without stale option-cache values.
+        return $wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name=%s',
+            $wpdb->options, 'cm_fido_js8_blog_hold_' . $port)) === '1';
+    }
+
+    public static function hold(int $user, int $port, bool $hold): bool
+    {
+        if (!user_can($user, 'manage_options') || !isset(CM_FIDO_JS8_Received::ports()[$port])) {
+            return false;
+        }
+        $key = 'cm_fido_js8_blog_hold_' . $port;
+        wp_cache_delete($key, 'options');
+        wp_cache_delete('notoptions', 'options');
+        update_option($key, $hold ? '1' : '0', false);
+        return self::held($port) === $hold;
+    }
+
+    public static function rfAllowed(array $card, int $port, string $flag): bool
+    {
+        return !empty($card['microblog_area_enabled']) && !empty($card['js8_microblog_receive'])
+            && !empty($card[$flag]) && ($card['listen_only'] ?? true) === false && !self::held($port);
+    }
+
+    public static function publish(int $user, int $packet, int $port, string $body): string
+    {
+        $author = CM_FIDO_JS8_Queries::operator($user, $packet);
+        if (!self::enabled() || $user <= 0 || !CM_FIDO_Packet_Bulletins::user_can_compose_bulletins($user)
+            || empty(get_option(CM_FIDO_Settings::OPTION_NAME, [])['enable_packet_mail']) || $author === '') {
+            return 'Microblog publishing requires an enabled area and an approved, verified bulletin sender.';
+        }
+        $body = strtoupper(trim($body, ' '));
+        if (!self::validBody($body) || strlen($body) > self::MAX_LOCAL_BODY) {
+            return 'Use 1–120 printable ASCII characters, one line, without "..".';
+        }
+        $now = time();
+        $post = ['author'=>$author, 'sender'=>$author, 'destination'=>self::AREA, 'group'=>self::GROUP,
+            'time'=>$now, 'code'=>self::encodeTime($now), 'body'=>$body, 'dial'=>null, 'frequency'=>null, 'offset'=>null];
+        if (self::store($post, 0, $now, $user) !== 'stored') {
+            return 'Microblog not saved (area unavailable, duplicate timestamp or storage error).';
+        }
+        $rows = self::rows($user, $author, false, 0, true);
+        $row = $rows[0] ?? null;
+        if (!$row || $row->bid_key !== self::bid($post)) {
+            return 'Microblog saved locally; announcement not queued.';
+        }
+        if ($port === 0) {
+            $eligible = array_filter(CM_FIDO_JS8_Queries::ports(), static fn($card) =>
+                !empty($card['js8_microblog_announce']) && !empty($card['js8_microblog_receive']));
+            $port = count($eligible) === 1 ? (int)array_key_first($eligible) : 0;
+        }
+        return 'Microblog #' . $row->message_number . ' saved locally. ' . self::announce($user, $packet, $port, (int)$row->message_number);
+    }
+
+    public static function payload(object $row, string $station): ?string
+    {
+        $time = strtotime($row->message_date_utc . ' UTC');
+        if ($time === false || $row->bid_key !== self::bid(['author'=>$row->from_field,'time'=>$time])
+            || strlen($row->body) > self::MAX_LOCAL_BODY) {
+            return null;
+        }
+        return self::encodePost($row->from_field, $station, $time, $row->body);
+    }
+
+    public static function announcementAllowed(array $card, int $port, int $number, string $station, string $destination, string $command): bool
+    {
+        if ($number <= 0 || !self::rfAllowed($card, $port, 'js8_microblog_announce')
+            || self::group($card['js8_microblog_group'] ?? self::GROUP) !== $destination) {
+            return false;
+        }
+        $row = self::rows(0, $station, false, $number, true)[0] ?? null;
+        return $row !== null && self::payload($row, $station) === $command;
+    }
+
+    public static function announce(int $user, int $packet, int $port, int $number): string
+    {
+        $station = CM_FIDO_JS8_Queries::station();
+        $card = CM_FIDO_JS8_Queries::ports()[$port] ?? [];
+        $card['microblog_area_enabled'] = self::enabled();
+        $row = self::rows(0, $station, false, $number, true)[0] ?? null;
+        $destination = self::group($card['js8_microblog_group'] ?? self::GROUP);
+        $payload = $row ? self::payload($row, $station) : null;
+        if (!$row || $payload === null || $destination === null || $port <= 0
+            || !self::announcementAllowed($card, $port, $number, $station, $destination, $payload)) {
+            return 'Announcement not queued: requires a locally authored station post and an enabled, unheld transmit port.';
+        }
+        $id = null;
+        return CM_FIDO_JS8_Queries::request($user, $packet, $port, $destination, $payload, true, $id, true, $number)
+            ?? 'RF announcement queued (not RF confirmation).';
+    }
+
+    public static function queryEvent(array $event, string $group, string $station): ?array
+    {
+        $p = $event['params'] ?? [];
+        if (!is_array($p)) {
+            return null;
+        }
+        $from = $p['FROM'] ?? '';
+        $to = $p['TO'] ?? '';
+        if (($event['type'] ?? '') !== 'RX.DIRECTED' || !is_string($from) || !preg_match(self::CALL, $from)
+            || $from === $station || !in_array($to, [$group, $station], true)
+            || !is_string($p['CMD'] ?? null) || !in_array(trim($p['CMD']), ['', 'POST?'], true) || !is_string($p['TEXT'] ?? null)
+            || !preg_match('~\A' . preg_quote($to, '~') . ' +POST\?(?: +([^ ]+))? +♢ *\z~uD', $p['TEXT'], $m)) {
+            return null;
+        }
+        $author = $m[1] ?? $station;
+        return preg_match(self::CALL, $author) ? ['call'=>$from, 'author'=>$author, 'group_query'=>$to === $group, 'group'=>$group] : null;
+    }
+
+    public static function replyAllowed(array $card, int $port, array $job, string $station): bool
+    {
+        return self::rfAllowed($card, $port, !empty($job['group_query']) ? 'js8_microblog_group_reply' : 'js8_microblog_direct_reply')
+            && self::group($card['js8_microblog_group'] ?? self::GROUP) === ($job['group'] ?? '')
+            && (($job['author'] ?? '') === $station || !empty($card['js8_microblog_share_other']));
+    }
+
+    public static function reply(array $job, string $station): string
+    {
+        $row = self::rows(0, $job['author'], false, 0, $job['author'] === $station)[0] ?? null;
+        $payload = $row ? self::payload($row, $station) : null;
+        return $payload === null ? '' : $job['call'] . ' ' . $payload;
+    }
+
     /** Return stored/duplicate/conflict/unavailable/error; no outbox, BID routing or ACK is created. */
-    public static function store(array $post, int $port, int $now): string
+    public static function store(array $post, int $port, int $now, int $localUser = 0): string
     {
         global $wpdb;
         $areas = CM_FIDO_Packet_Bulletins::areas_table();
@@ -161,7 +319,7 @@ final class CM_FIDO_JS8_Microblog
                 'MID: ' . $bid, 'TO: ' . self::AREA, 'FROM: ' . $post['author'],
                 'SUBJECT: ' . $subject, 'DATE: ' . $date, 'TYPE: BULLETIN',
                 'BODY: ' . strlen($post['body']), 'X-JS8-Microblog: POST',
-                'X-JS8-Author: ' . $post['author'] . ' (unverified RF claim)',
+                'X-JS8-Author: ' . $post['author'] . ($localUser > 0 ? ' (verified local account)' : ' (unverified RF claim)'),
                 'X-JS8-Sender: ' . $post['sender'], 'X-JS8-Destination: ' . $post['destination'],
                 'X-JS8-Group: ' . $post['group'], 'X-JS8-Port: ' . $port,
                 'X-JS8-Timecode: ' . $post['code'],
@@ -180,7 +338,7 @@ final class CM_FIDO_JS8_Microblog
                 'from_field'=>$post['author'], 'to_area'=>self::AREA, 'at_route'=>'',
                 'subject'=>$subject, 'message_date'=>$date, 'message_date_utc'=>gmdate('Y-m-d H:i:s', $post['time']),
                 'message_date_source'=>'message', 'body'=>$post['body'], 'raw_headers'=>$headers,
-                'raw_message'=>$headers . "\r\n\r\n" . $post['body'], 'source_map_peer'=>'',
+                'raw_message'=>$headers . "\r\n\r\n" . $post['body'], 'source_map_peer'=>$localUser > 0 ? self::LOCAL_MARK : '',
                 'source_bbs'=>$post['sender'], 'received_at'=>$received, 'created_at'=>$received,
             ]);
             if ($written !== 1) {

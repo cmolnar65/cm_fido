@@ -48,6 +48,9 @@ final class CM_FIDO_JS8_Port
     private bool $autoQueries = false;
     private bool $autoWeather = false;
     private ?string $microblogGroup = null;
+    private array $microblogCard = [];
+    private int $nextBlogReply = 0;
+    private ?array $blogQuery = null;
     private bool $autoPickup = false;
     private ?array $pickup = null;
     private ?array $pickupAwaiting = null;
@@ -159,7 +162,7 @@ final class CM_FIDO_JS8_Port
         $this->observedHeartbeat = null;
         $this->observedTx = $this->pickup = $this->pickupAwaiting = null;
         $this->job = $this->reply = null;
-        $this->query = $this->lastQueryReply = $this->outboundQuery = null;
+        $this->query = $this->blogQuery = $this->lastQueryReply = $this->outboundQuery = null;
         $this->checks = [];
         $this->busy = false;
         $this->mailCall = '';
@@ -793,7 +796,7 @@ final class CM_FIDO_JS8_Port
     {
         CM_FIDO_JS8_Queries::observe($this->job ?? [], 'skipped', $now);
         CM_FIDO_JS8_Queries::observe($this->outboundQuery ?? [], 'skipped', $now);
-        $this->job = $this->reply = $this->query = $this->outboundQuery = $this->pickup = $this->mailQuery = null;
+        $this->job = $this->reply = $this->query = $this->blogQuery = $this->outboundQuery = $this->pickup = $this->mailQuery = null;
         if ($this->pendingHeartbeat !== null) {
             $this->cancelHeartbeat('sysop transmit hold', $now);
         }
@@ -1095,6 +1098,7 @@ final class CM_FIDO_JS8_Port
         $this->microblogGroup = $endpointMatches && !empty($saved['microblog_area_enabled']) && !empty($saved['js8_microblog_receive'])
             && is_string($saved['js8_microblog_group'] ?? CM_FIDO_JS8_Microblog::GROUP)
             ? CM_FIDO_JS8_Microblog::group($saved['js8_microblog_group'] ?? CM_FIDO_JS8_Microblog::GROUP) : null;
+        $this->microblogCard = $endpointMatches ? $saved : [];
         $mailEnabled = $endpointMatches && !empty($saved['js8_mail'])
             && ($saved['station_query_callsign'] ?? '') === $this->localCall;
         $this->mailEnabled = $mailEnabled;
@@ -1127,6 +1131,10 @@ final class CM_FIDO_JS8_Port
         };
         if (!$queryAllowed || ($this->query['expires'] ?? 0) < $now) {
             $this->query = null;
+        }
+        if ($this->blogQuery !== null && ($this->listenOnly || ($this->blogQuery['expires'] ?? 0) < $now
+            || !CM_FIDO_JS8_Microblog::replyAllowed($saved, $this->number, $this->blogQuery, $this->localCall))) {
+            $this->blogQuery = null;
         }
         if ($this->outboundQuery !== null && !$this->listenOnly && $this->rxProtection->active($now)) {
             $this->deferCaller($this->outboundQuery, $now);
@@ -1230,19 +1238,22 @@ final class CM_FIDO_JS8_Port
             }
             return;
         }
+        $readyBlogQuery = ($this->blogQuery['not_before'] ?? 0) <= $now ? $this->blogQuery : null;
+        $readyQuery = $this->query ?? $readyBlogQuery;
         if ($protected) {
             // During protection only a response to the sole, fully decoded peer is eligible.
             $candidate = $peer !== '' && ($this->mailQuery['from'] ?? '') === $peer
                 ? ['kind' => 'mail-query', 'mail' => $this->mailQuery]
                 : ($ack > 0 ? ['kind' => 'mail-ack', 'id' => $ack, 'call' => $peer]
-                    : ($peer !== '' && ($this->query['call'] ?? '') === $peer ? $this->query : null));
+                    : ($peer !== '' && ($this->query['call'] ?? '') === $peer ? $this->query
+                        : ($peer !== '' && ($readyBlogQuery['call'] ?? '') === $peer ? $readyBlogQuery : null)));
             if ($candidate === null) {
                 return;
             }
         } else {
             $candidate = null;
         }
-        if (!$heartbeat && $this->reply === null && $this->query === null && $this->outboundQuery === null
+        if (!$heartbeat && $this->reply === null && $readyQuery === null && $this->outboundQuery === null
             && $this->mailQuery === null && $this->pickup === null && $ack === 0) {
             return;
         }
@@ -1250,7 +1261,7 @@ final class CM_FIDO_JS8_Port
             ? ['kind' => $this->pendingHeartbeat['kind']]
             : ($this->mailQuery !== null ? ['kind' => 'mail-query', 'mail' => $this->mailQuery]
                 : ($ack > 0 ? ['kind' => 'mail-ack', 'id' => $ack]
-                    : ($this->reply !== null ? ['kind' => 'reply'] + $this->reply : ($this->outboundQuery ?? $this->query ?? $this->pickup)))));
+                    : ($this->reply !== null ? ['kind' => 'reply'] + $this->reply : ($this->outboundQuery ?? $readyQuery ?? $this->pickup)))));
         if ($this->job['kind'] === 'mail-query') {
             $this->mailQuery = null;
         } elseif ($this->job['kind'] === 'reply') {
@@ -1260,7 +1271,11 @@ final class CM_FIDO_JS8_Port
         } elseif ($this->job['kind'] === 'auto-pickup') {
             $this->pickup = null;
         } elseif ($this->job['kind'] === 'query') {
-            $this->query = null;
+            if ($this->job['command'] === 'BLOG') {
+                $this->blogQuery = null;
+            } else {
+                $this->query = null;
+            }
         }
         $this->checks = [];
         $this->preflightIds = [];
@@ -1335,7 +1350,11 @@ final class CM_FIDO_JS8_Port
                 $this->outboundQuery = $job;
                 break;
             case 'query':
-                $this->query ??= $job;
+                if ($job['command'] === 'BLOG') {
+                    $this->blogQuery ??= $job;
+                } else {
+                    $this->query ??= $job;
+                }
                 break;
             case 'reply':
                 $this->reply ??= $job;
@@ -1373,7 +1392,9 @@ final class CM_FIDO_JS8_Port
         if ($callerQuery && (!is_string($call) || $call !== $this->localCall
             || $call !== ($saved['station_query_callsign'] ?? '')
             || $job['endpoint'] !== CM_FIDO_RF_Beacon::endpoint($saved)
-            || !CM_FIDO_JS8_Queries::authorized($job, $call, $now))) {
+            || !CM_FIDO_JS8_Queries::authorized($job, $call, $now)
+            || (!empty($job['blog_number']) && !CM_FIDO_JS8_Microblog::announcementAllowed($saved, $this->number,
+                (int)$job['blog_number'], $call, $job['destination'], $job['command'])))) {
             CM_FIDO_JS8_Queries::observe($job, 'skipped', $now);
             $this->record('TX skipped: caller transmission expired or authorization changed', $now);
             return;
@@ -1390,6 +1411,7 @@ final class CM_FIDO_JS8_Port
         $canReply = match ($job['command'] ?? '') {
             'WX?' => $this->autoWeather,
             'BULL' => !$this->listenOnly,
+            'BLOG' => ($config['AUTO_REPLY'] ?? true) === false && CM_FIDO_JS8_Microblog::replyAllowed($saved, $this->number, $job, $this->localCall),
             default => $this->autoQueries && ($config['AUTO_REPLY'] ?? true) === false,
         };
         if ($isQuery && (!$canReply || $job['expires'] < $now || $call !== $this->localCall)) {
@@ -1519,7 +1541,7 @@ final class CM_FIDO_JS8_Port
                     'destination' => $job['destination'], 'command' => $kind === 'station-message' ? 'console' : $job['command'],
                 ]) . "\n");
             }
-            if ($isQuery && !in_array($job['command'], ['WX?', 'BULL', 'AGN?'], true)) {
+            if ($isQuery && !in_array($job['command'], ['WX?', 'BULL', 'AGN?', 'BLOG'], true)) {
                 $this->lastQueryReply = ['call' => $job['call'], 'value' => $value, 'expires' => $now + 300];
             }
         } elseif ($callerQuery) {
@@ -1547,6 +1569,19 @@ final class CM_FIDO_JS8_Port
         $this->heard[$key] = ['call' => $call, 'band' => $band, 'time' => $now, 'snr' => $snr];
         if (count($this->heard) > 256) {
             array_shift($this->heard);
+        }
+        if (!$this->listenOnly && $this->microblogGroup !== null) {
+            $blog = CM_FIDO_JS8_Microblog::queryEvent($message, $this->microblogGroup, $this->localCall);
+            if ($blog !== null) {
+                if ($this->blogQuery === null && $now >= $this->nextBlogReply
+                    && CM_FIDO_JS8_Microblog::replyAllowed($this->microblogCard, $this->number, $blog, $this->localCall)) {
+                    $delay = $blog['group_query'] ? random_int(1, 3) * CM_FIDO_JS8_RX_Protection::seconds($params['SPEED'] ?? null) : 0;
+                    $this->blogQuery = $blog + ['kind'=>'query', 'command'=>'BLOG', 'not_before'=>$now + $delay, 'expires'=>$now + 240];
+                    $this->nextBlogReply = $now + 120;
+                    $this->record('Microblog POST? reply pending for ' . $blog['call'], $now);
+                }
+                return;
+            }
         }
         if ($this->listenOnly || ($message['type'] ?? '') !== 'RX.DIRECTED'
             || ($params['TO'] ?? '') !== $this->localCall) {
@@ -1587,6 +1622,9 @@ final class CM_FIDO_JS8_Port
     {
         $call = $job['call'];
         $command = $job['command'];
+        if ($command === 'BLOG') {
+            return CM_FIDO_JS8_Microblog::reply($job, $this->localCall);
+        }
         if ($command === 'BULL') {
             return CM_FIDO_JS8_Bulletins::reply($call, $job['bulletin']);
         }

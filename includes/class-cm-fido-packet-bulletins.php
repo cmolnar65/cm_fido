@@ -10,6 +10,7 @@
  */
 
 defined('ABSPATH') || exit;
+require_once __DIR__ . '/class-cm-fido-js8-microblog.php';
 
 require_once __DIR__ . '/class-cm-fido-plain-text.php';
 
@@ -1755,7 +1756,18 @@ final class CM_FIDO_Packet_Bulletins
         echo '<label>' . esc_html__('Home BBS / @ route (optional)', 'anything-goes-bbs') . '<input type="text" name="at_route" value="' . esc_attr($route) . '" maxlength="128" autocomplete="off" /><small>' . esc_html__('A specific route can be recorded when known. Area forwarding rules will be applied when partner forwarding is configured.', 'anything-goes-bbs') . '</small></label>';
         echo '<label>' . esc_html__('Message', 'anything-goes-bbs') . '<textarea name="body" rows="14" required>' . esc_textarea($body) . '</textarea></label>';
         echo '<div class="cm-fido-compose-actions"><button class="cm-fido-mail-button cm-fido-mail-primary" type="submit">' . esc_html__('Post bulletin', 'anything-goes-bbs') . '</button></div>';
-        echo '</form></main>';
+        echo '</form>';
+        if (CM_FIDO_JS8_Microblog::enabled()) {
+            echo '<h2>' . esc_html__('Publish a microblog post', 'anything-goes-bbs') . '</h2><p>'
+                . esc_html__('Save a short public MICROBLOG post, not a packet forwarding entry. An RF announcement is attempted only on one eligible port with your matching verified station callsign.', 'anything-goes-bbs') . '</p>';
+            echo '<form class="cm-fido-compose-form" method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
+                . '<input type="hidden" name="action" value="cm_fido_packet_bulletin_send" /><input type="hidden" name="microblog" value="1" />';
+            wp_nonce_field('cm_fido_packet_bulletin_send');
+            echo '<label>' . esc_html__('Microblog post (120 ASCII characters; converted to uppercase)', 'anything-goes-bbs')
+                . '<input type="text" name="body" maxlength="120" required /></label><button class="cm-fido-mail-button" type="submit">'
+                . esc_html__('Publish microblog', 'anything-goes-bbs') . '</button></form>';
+        }
+        echo '</main>';
     }
 
     public static function send_bulletin(): void
@@ -1771,6 +1783,12 @@ final class CM_FIDO_Packet_Bulletins
         if (!CM_FIDO_Plain_Text::valid($body)) {
             self::set_bulletin_compose_notice($user_id, 'error', __('Message contains invalid text or control characters.', 'anything-goes-bbs'));
             self::redirect_bulletin_compose('');
+            return;
+        }
+        if (isset($_POST['microblog']) && is_string($_POST['microblog']) && sanitize_text_field(wp_unslash($_POST['microblog'])) === '1') {
+            $message = CM_FIDO_JS8_Microblog::publish($user_id, 0, 0, $body);
+            self::set_bulletin_compose_notice($user_id, str_starts_with($message, 'Microblog #') || str_starts_with($message, 'Microblog saved') ? 'success' : 'error', $message);
+            self::redirect_bulletin_compose(CM_FIDO_JS8_Microblog::AREA);
             return;
         }
         $result = self::submit_bulletin(

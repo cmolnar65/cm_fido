@@ -113,7 +113,7 @@ final class CM_FIDO_JS8_Queries
             isset(CM_FIDO_RF_Beacon::choices($card, $status[$number] ?? [])['heartbeat']), ARRAY_FILTER_USE_BOTH);
     }
 
-    public static function request(int $user, int $packet, int $port, string $destination, string $query, bool $fromConsole = false, ?string &$queuedId = null, bool $allowGroup = false): ?string
+    public static function request(int $user, int $packet, int $port, string $destination, string $query, bool $fromConsole = false, ?string &$queuedId = null, bool $allowGroup = false, int $blogNumber = 0): ?string
     {
         $operator = self::operator($user, $packet);
         if ($operator === '') {
@@ -154,6 +154,7 @@ final class CM_FIDO_JS8_Queries
             'command' => $command,
             'from_console' => $fromConsole,
             'group_destination' => $group,
+            'blog_number' => $blogNumber,
         ]);
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Discard expired commands across processes.
@@ -172,6 +173,16 @@ final class CM_FIDO_JS8_Queries
             return null;
         }
         return $saved === false ? __('Could not queue the JS8 transmission.', 'anything-goes-bbs') : __('A JS8 transmission is already queued. Try again shortly.', 'anything-goes-bbs');
+    }
+
+    public static function blogQueue(int $port): string
+    {
+        global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Inspect the live shared command slot without claiming it.
+        $value = $wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name=%s', $wpdb->options, self::OPTION));
+        $job = is_string($value) ? json_decode(explode(' ', $value, 2)[1] ?? '', true) : null;
+        return is_array($job) && ($job['port'] ?? 0) === $port && ($job['expires'] ?? 0) >= time() && !empty($job['blog_number'])
+            ? 'Pending announcement #' . (int)$job['blog_number'] : 'No microblog announcement in shared queue (worker may have claimed it).';
     }
 
     public static function take(int $now, callable $canAccept): ?array

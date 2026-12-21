@@ -2624,6 +2624,12 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function dispatchMail(string $command, string $argument): void
     {
+        if ($command === 'BLOG') {
+            foreach ($this->blogCommand($argument, 0) as $entry) {
+                $this->printLine($entry);
+            }
+            return;
+        }
         if ($command === 'AREAS' && $this->menuEnabled()
             && ($argument === '' || strcasecmp($argument, 'MORE') === 0)) {
             $more = $argument !== '';
@@ -2648,6 +2654,9 @@ final class CM_FIDO_Packet_Terminal_Session
             $command = $argument === '' ? 'LP' : 'RP';
             $this->printMailResult($command, CM_FIDO_Packet_Terminal_Data::mail(0, $command, $argument, '', $this->packetId) ?? 'Use SYSOPMAIL or SYSOPMAIL number.');
             return;
+        }
+        if (in_array($command, ['?', 'HELP'], true)) {
+            $this->printLine('BLOG HELP - Read or publish MICROBLOG posts.');
         }
         if ($this->usesLocalCallerMailbox()) {
             if (in_array($command, ['?', 'HELP'], true)) {
@@ -3176,10 +3185,106 @@ final class CM_FIDO_Packet_Terminal_Session
         }
     }
 
+    private function blogCommand(string $argument, int $port): array
+    {
+        require_once dirname(__DIR__) . '/includes/class-cm-fido-js8-microblog.php';
+        $argument = trim($argument);
+        [$verb, $value] = array_pad(preg_split('/ +/', $argument, 2), 2, '');
+        $verb = strtoupper($verb);
+        $reader = CM_FIDO_Packet_Bulletins::reader_id($this->userId, $this->packetId);
+        if ($verb === 'HELP') {
+            $help = ['BLOG | BLOG NEW | BLOG BY CALLSIGN | BLOG READ ID - Local MICROBLOG bulletins.',
+                'BLOG POST MESSAGE - Publish (120 ASCII characters; uppercase).',
+                'BLOG QUERY [CALLSIGN] - Send POST? to the configured group or station.',
+                'BLOG QUERY TARGET AUTHOR - Request the named author from TARGET (group or station).'];
+            if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
+                $help[] = 'BLOG STATUS | QUEUE | ANNOUNCE ID | HOLD | RESUME (sysop; selected port)';
+            }
+            return $help;
+        }
+        if ($verb === 'POST') {
+            return [CM_FIDO_JS8_Microblog::publish($this->userId, $this->packetId, $port, $value)];
+        }
+        if (in_array($verb, ['STATUS','QUEUE','ANNOUNCE','REPOST','HOLD','RESUME'], true)) {
+            if (!CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
+                return ['Sysop access required.'];
+            }
+            if ($port <= 0) {
+                return ['Open JS8 Console on the desired port.'];
+            }
+            $card = CM_FIDO_JS8_Received::ports()[$port] ?? [];
+            return match ($verb) {
+                'STATUS' => ['Microblog port ' . $port . ': group ' . ($card['js8_microblog_group'] ?? '@BLOG')
+                    . '; storage ' . (CM_FIDO_JS8_Microblog::enabled() ? 'on' : 'off')
+                    . '; receive ' . (!empty($card['js8_microblog_receive']) ? 'on' : 'off')
+                    . '; announce ' . (!empty($card['js8_microblog_announce']) ? 'on' : 'off')
+                    . '; directed replies ' . (!empty($card['js8_microblog_direct_reply']) ? 'on' : 'off')
+                    . '; group replies ' . (!empty($card['js8_microblog_group_reply']) ? 'on' : 'off')
+                    . '; named-author sharing ' . (!empty($card['js8_microblog_share_other']) ? 'on' : 'off')
+                    . '; hold ' . (CM_FIDO_JS8_Microblog::held($port) ? 'on' : 'off')],
+                'QUEUE' => [CM_FIDO_JS8_Queries::blogQueue($port)],
+                'HOLD', 'RESUME' => [CM_FIDO_JS8_Microblog::hold($this->userId, $port, $verb === 'HOLD')
+                    ? 'Microblog RF hold ' . ($verb === 'HOLD' ? 'enabled' : 'cleared') . '. Does not recall transmissions already submitted to modem.'
+                    : 'Microblog hold could not be saved.'],
+                'ANNOUNCE' => [ctype_digit($value) && (int)$value > 0
+                    ? CM_FIDO_JS8_Microblog::announce($this->userId, $this->packetId, $port, (int)$value)
+                    : 'Use BLOG ANNOUNCE ID.'],
+                default => ['Third-party rebroadcast is deferred. BLOG ANNOUNCE ID retries a local station post.'],
+            };
+        }
+        if ($verb === 'QUERY') {
+            if ($port <= 0) {
+                return ['Open JS8 Console on the desired port.'];
+            }
+            $card = CM_FIDO_JS8_Received::ports()[$port] ?? [];
+            $parts = $value === '' ? [] : preg_split('/ +/', strtoupper($value));
+            $group = $card['js8_microblog_group'] ?? '@BLOG';
+            $destination = $parts[0] ?? $group;
+            $author = $parts[1] ?? '';
+            if (count($parts) > 2 || ($author !== '' && !preg_match('~\A(?=[A-Z0-9/]*[0-9])[A-Z0-9]{3,8}(?:/[A-Z0-9]{1,8}){0,2}\z~D', $author))) {
+                return ['Use BLOG QUERY [TARGET [AUTHOR]].'];
+            }
+            if (str_starts_with($destination, '@') && $destination !== $group) {
+                return ['Use the configured microblog group or a station callsign.'];
+            }
+            $id = null;
+            return [CM_FIDO_JS8_Queries::request($this->userId, $this->packetId, $port, $destination,
+                'POST?' . ($author !== '' ? ' ' . $author : ''), true, $id, true) ?? 'Microblog query queued for ' . $destination . '.'];
+        }
+        if (!in_array($verb, ['', 'NEW', 'BY', 'READ'], true) || ($verb === 'READ' && (!ctype_digit($value) || (int)$value <= 0))
+            || ($verb === 'BY' && !preg_match('~\A(?=[A-Z0-9/]*[0-9])[A-Z0-9]{3,8}(?:/[A-Z0-9]{1,8}){0,2}\z~D', strtoupper($value)))) {
+            return ['Use BLOG HELP.'];
+        }
+        $rows = CM_FIDO_JS8_Microblog::rows($reader, $verb === 'BY' ? strtoupper($value) : '', $verb === 'NEW', $verb === 'READ' ? (int)$value : 0);
+        if (!$rows) {
+            return ['No matching microblog posts.'];
+        }
+        $lines = [];
+        foreach ($rows as $row) {
+            $lines[] = '#' . $row->message_number . ' ' . $row->from_field . ' ' . $row->message_date_utc . ' UTC'
+                . ($row->source_map_peer === '@LOCALBLOG' ? ' [local]' : ' [RF claim via ' . $row->source_bbs . ']')
+                . ($verb !== 'READ' && $row->unread ? ' [new]' : '');
+            $lines[] = $verb === 'READ' ? $row->body : substr($row->body, 0, 60);
+            if ($verb === 'READ') {
+                CM_FIDO_Packet_Bulletins::mark_offline_read($reader, (int)$row->area_id, [(int)$row->id]);
+            }
+        }
+        return $lines;
+    }
+
     private function dispatchJs8Console(string $line): void
     {
         $port = $this->js8Console['port'];
         require_once dirname(__DIR__) . '/includes/class-cm-fido-js8-radio-control.php';
+        if (preg_match('/\ABLOG(?: +|\z)/iD', $line)) {
+            foreach ($this->blogCommand(trim(substr($line, 4)), $port) as $entry) {
+                foreach (explode("\n", wordwrap($entry, max(16, $this->columns - 2), "\n", true)) as $part) {
+                    $this->printMonitorLine($part, $port);
+                }
+            }
+            $this->prompt();
+            return;
+        }
         if (preg_match('/\AHEARDGROUPS?(?: +|\z)/iD', $line)) {
             foreach (CM_FIDO_JS8_Groups::consoleLines($line, time(), !empty($this->js8Console['local_time'])) as $entry) {
                 foreach (explode("\n", wordwrap($entry, max(16, $this->columns - 2))) as $part) {
@@ -3219,7 +3324,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printMonitorLine('Busy or cooldown heartbeat requests retry for up to five minutes; no duplicate catch-up sends.', $port);
                 $this->printMonitorLine('Heartbeat API responses and possible TX stages are not RF confirmation.', $port);
                 $this->printMonitorLine('Directed receive protection defers unrelated TX (default six slots); RIG STATUS shows the timer.', $port);
-                $this->printMonitorLine('Microblog POST reception (if enabled) stores bulletins in MICROBLOG. Read them at BBS AREAS; no automatic POST? replies.', $port);
+                $this->printMonitorLine('BLOG HELP - Read, publish and query MICROBLOG posts; RF announcements/replies are opt-in.', $port);
                 $this->printMonitorLine('CALLSIGN SNR? | INFO? | GRID? | STATUS? | HEARING? | WX?', $port);
                 $this->printMonitorLine('CALLSIGN QUERY CALL OTHERCALL? | HEARD CALLSIGN [BAND] | EXIT', $port);
                 $this->printMonitorLine('CALLSIGN MSG MESSAGE | CALLSIGN MSG TO:RECIPIENT MESSAGE', $port);

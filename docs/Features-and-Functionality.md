@@ -41,7 +41,7 @@ With JS8Call, `MON <port>`, the JS8 Console, and station activity on the web Rec
 - Verified callers with a matching approved on-air callsign can send station queries from the map or the terminal Node prompt. Anything Goes BBS rechecks the caller and radio before transmitting. Open `JS8 HELP` for syntax.
 - The JS8 Console also accepts group-directed text, queries and MSG, such as `@MYGROUP SNR?`, with the same verified transmit permissions; subscribed stations may save a group MSG and return separate ACKs. No changes to subscription or BBS-owned heartbeat controls.
 - Passive JS8 Heard Groups: per-port/band group observations, sender counts, console read-only HEARDGROUPS/HEARDGROUP, band-filtered map, sysop-only additive Subscribe. No RF or subscription is triggered by discovery.
-- JS8 message handling, routed calls, weather requests and microblogging are roadmap items. [Installation](INSTALL.md#optional-js8call-radio-port) · [Sysop controls](Web-Sysop-Guide.md#js8-port-settings-and-verification) · [Caller commands](Terminal-User-Guide.md#sending-js8-station-queries)
+- JS8 message handling, routed calls, weather requests and microblogging are described in the JS8 guides; additional interoperability work remains on the roadmap. [Installation](INSTALL.md#optional-js8call-radio-port) · [Sysop controls](Web-Sysop-Guide.md#js8-port-settings-and-verification) · [Caller commands](Terminal-User-Guide.md#sending-js8-station-queries)
 
 ## Packet mail, bulletins, and NTS
 
@@ -189,4 +189,4 @@ and existing-installation reporting defaults are retained. Fresh installations r
 
 - JS8Call directed receive protection is enabled by default: six configurable slots (1–12); early directed frames and outbound queries protect the receive window, defer unrelated BBS TX, and allow a ready response to the sole completed peer. RIG STATUS and console/monitor show the guard. See the JS8 reference and sysop guide.
 
-- Receive-only JS8 ham-microblog compatibility: opt-in dedicated MICROBLOG bulletin area and per-port group (default @BLOG), original timestamp/author deduplication, RF provenance and normal bulletin readers; no automatic RF replies, publication or forwarding.
+- JS8 ham-microblog compatibility: dedicated MICROBLOG bulletin area, verified local publishing, opt-in station announcements and directed/group POST? replies, separately opt-in named-author sharing, console reading/query commands and sysop RF hold. Original author/time deduplication, provenance and normal bulletin readers; no Packet forwarding or automatic rebroadcast.

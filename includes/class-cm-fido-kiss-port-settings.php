@@ -162,6 +162,9 @@ final class CM_FIDO_KISS_Port_Settings
             }
             $port['js8_microblog_group'] = $group;
             $port['js8_microblog_receive'] = self::text($input, 'js8_microblog_receive') === '1';
+            foreach (['announce', 'direct_reply', 'group_reply', 'share_other'] as $blogFlag) {
+                $port['js8_microblog_' . $blogFlag] = self::text($input, 'js8_microblog_' . $blogFlag) === '1';
+            }
             $tune = self::integer($input['js8_tune_seconds'] ?? '20', 5, 30);
             $presets = array_key_exists('js8_band_presets', $input)
                 ? (is_string($input['js8_band_presets']) ? CM_FIDO_JS8_Radio_Control::parsePresets($input['js8_band_presets']) : null) : CM_FIDO_JS8_Radio_Control::PRESETS;
@@ -526,7 +529,15 @@ final class CM_FIDO_KISS_Port_Settings
                     <p><label><input type="checkbox" name="kiss_port[js8_microblog_receive]" value="1" <?php checked(!empty($port['js8_microblog_receive'])); ?>> <?php esc_html_e('Receive microblog posts into MICROBLOG', 'anything-goes-bbs'); ?></label></p>
                     <p><label><?php esc_html_e('Microblog group', 'anything-goes-bbs'); ?>
                         <input type="text" name="kiss_port[js8_microblog_group]" maxlength="12" value="<?php echo esc_attr($port['js8_microblog_group'] ?? CM_FIDO_JS8_Microblog::GROUP); ?>"></label>
-                        <span class="description"><?php esc_html_e('Default @BLOG. Also enable Microblog storage on JS8 Bulletin Areas. Receives complete POST messages only, including directed replies; works in Listen only and never transmits or subscribes.', 'anything-goes-bbs'); ?></span></p>
+                        <span class="description"><?php esc_html_e('Default @BLOG. Also enable Microblog storage on JS8 Bulletin Areas. Receives complete POST messages only, including directed replies; works in Listen only and never subscribes automatically.', 'anything-goes-bbs'); ?></span></p>
+                    <?php foreach ([
+                        'announce' => __('Announce new local station microblog posts', 'anything-goes-bbs'),
+                        'direct_reply' => __('Reply to directed POST? requests', 'anything-goes-bbs'),
+                        'group_reply' => __('Reply to group POST? requests (random delay)', 'anything-goes-bbs'),
+                        'share_other' => __('Allow named-author replies with received posts (unverified)', 'anything-goes-bbs'),
+                    ] as $blogFlag => $blogLabel) : ?>
+                        <p><label><input type="checkbox" name="kiss_port[js8_microblog_<?php echo esc_attr($blogFlag); ?>]" value="1" <?php checked(!empty($port['js8_microblog_' . $blogFlag])); ?>> <?php echo esc_html($blogLabel); ?></label></p>
+                    <?php endforeach; ?>
                     <p><label><?php esc_html_e('TUNE timeout (seconds)', 'anything-goes-bbs'); ?>
                         <input type="number" min="5" max="30" name="kiss_port[js8_tune_seconds]" value="<?php echo esc_attr((string) ($port['js8_tune_seconds'] ?? 20)); ?>"></label>
                         <span class="description"><?php esc_html_e('Default 20; allowed 5–30. TUNE stops automatically and the BBS remains on transmit hold until RIG RESUME.', 'anything-goes-bbs'); ?></span></p>

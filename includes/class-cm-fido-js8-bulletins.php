@@ -54,14 +54,14 @@ final class CM_FIDO_JS8_Bulletins
         submit_button();
         echo '</form>';
         echo '<h2>' . esc_html__('Microblog Posts', 'anything-goes-bbs') . '</h2>';
-        echo '<p>' . esc_html__('Enable the dedicated MICROBLOG area for passive ham-microblog POST reception. Then enable reception on each desired JS8Call port. This does not enable radio replies, announcements or forwarding.', 'anything-goes-bbs') . '</p>';
+        echo '<p>' . esc_html__('Enable the dedicated MICROBLOG area for local publishing and ham-microblog POST reception. Radio announcements and replies require separate port settings. Packet forwarding is not enabled.', 'anything-goes-bbs') . '</p>';
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::BLOG_ACTION) . '">';
         wp_nonce_field(self::BLOG_ACTION);
         echo '<input type="hidden" name="microblog_enabled" value="0">'
             . '<p><label><input type="checkbox" name="microblog_enabled" value="1"'
             . checked(get_option(CM_FIDO_JS8_Microblog::OPTION, '0') === '1', true, false) . '> '
-            . esc_html__('Enable receive-only microblog storage', 'anything-goes-bbs') . '</label></p>';
+            . esc_html__('Enable microblog storage and local publishing', 'anything-goes-bbs') . '</label></p>';
         submit_button(__('Save Microblog Settings', 'anything-goes-bbs'));
         echo '</form></div>';
     }

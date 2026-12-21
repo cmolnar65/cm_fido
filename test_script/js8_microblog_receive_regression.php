@@ -8,11 +8,21 @@ function sanitize_text_field($s) { return trim(strip_tags($s)); }
 function wp_html_excerpt($s,$n) { return substr($s,0,$n); }
 function wp_json_encode($v) { return json_encode($v); }
 class WP_Error { public function __construct(public $code, public $message) {} }
+$options = ['cm_fido_js8_microblog_receive'=>'1','general'=>['enable_packet_mail'=>true]];
+function get_option($key,$default=false) { return $GLOBALS['options'][$key] ?? $default; }
+class CM_FIDO_Settings { const OPTION_NAME='general'; }
 class CM_FIDO_Packet_Bulletins {
+    public static function bulletin_reads_table(): string { return 'reads'; }
+    public static function user_can_compose_bulletins(int $user): bool { return $user===1; }
     public static function areas_table(): string { return 'areas'; }
     public static function bulletins_table(): string { return 'bulletins'; }
 }
-class CM_FIDO_JS8_Queries { public static function observe(...$args): void {} }
+class CM_FIDO_JS8_Queries {
+    public static function observe(...$args): void {}
+    public static function operator($user,$packet): string { return $user===1 ? 'KO4YAW' : ''; }
+    public static function station(): string { return 'KO4YAW'; }
+    public static function ports(): array { return []; }
+}
 require __DIR__ . '/../includes/class-cm-fido-kiss-port-settings.php';
 require __DIR__ . '/../includes/class-cm-fido-js8-received.php';
 require __DIR__ . '/../worker/class-cm-fido-js8-port.php';
@@ -20,11 +30,14 @@ require __DIR__ . '/../worker/class-cm-fido-js8-port.php';
 final class MicroblogDB
 {
     public SQLite3 $db;
+    public string $options = 'options';
     public bool $failInsert = false;
     public int $insert_id = 0;
     public function __construct() {
         $this->db = new SQLite3(':memory:');
         $this->db->enableExceptions(true);
+        $this->db->exec('CREATE TABLE reads (bulletin_id INTEGER,user_id INTEGER)');
+        $this->db->exec('CREATE TABLE options (option_name TEXT PRIMARY KEY,option_value TEXT)');
         $this->db->exec('CREATE TABLE areas (id INTEGER PRIMARY KEY,area_tag TEXT UNIQUE,display_name TEXT,enabled INTEGER,js8_enabled INTEGER,next_message_number INTEGER,created_at TEXT,updated_at TEXT)');
         $this->db->exec('CREATE TABLE bulletins (id INTEGER PRIMARY KEY,area_id INTEGER,message_number INTEGER,bid_key TEXT UNIQUE,message_type TEXT,from_field TEXT,to_area TEXT,at_route TEXT,subject TEXT,message_date TEXT,message_date_utc TEXT,message_date_source TEXT,body TEXT,raw_headers TEXT,raw_message BLOB,source_map_peer TEXT,source_bbs TEXT,received_at TEXT,created_at TEXT,UNIQUE(area_id,message_number))');
     }
@@ -46,6 +59,11 @@ final class MicroblogDB
     public function get_row(string $sql): ?object {
         $r=$this->db->query($this->translate($sql))->fetchArray(SQLITE3_ASSOC);
         return $r===false?null:(object)$r;
+    }
+    public function get_results(string $sql): array {
+        $result=$this->db->query($this->translate($sql)); $rows=[];
+        while ($row=$result->fetchArray(SQLITE3_ASSOC)) $rows[]=(object)$row;
+        return $rows;
     }
     public function get_var(string $sql): mixed { return $this->db->querySingle($this->translate($sql)); }
     public function update(string $table,array $data,array $where): int {
@@ -132,4 +150,48 @@ check(str_contains(implode("\n",array_column($worker->monitor()['events'],'js8')
 $worker->heartbeatTick($now,array_replace($card,['js8_microblog_receive'=>false,'microblog_area_enabled'=>true]),false);
 $read->invoke($worker,json_encode($frame('POST '.CM_FIDO_JS8_Microblog::encodeTime($time+3).' FOURTH POST')),$now);
 check((int)$wpdb->get_var('SELECT COUNT(*) FROM bulletins')===3,'live per-port opt-out');
-echo "PASS $count microblog receive checks\n";
+check(!$card['js8_microblog_announce'] && !$card['js8_microblog_direct_reply'] && !$card['js8_microblog_group_reply'] && !$card['js8_microblog_share_other'],'new flags opt in');
+check(str_contains(CM_FIDO_JS8_Microblog::publish(2,0,0,'NO'),'requires'),'unapproved publisher rejected');
+check(str_contains(CM_FIDO_JS8_Microblog::publish(1,0,0,str_repeat('A',121)),'120'),'overlong post rejected');
+check(str_contains(CM_FIDO_JS8_Microblog::publish(1,0,0,"BAD\nTEXT"),'120'),'multiline rejected');
+check(str_contains(CM_FIDO_JS8_Microblog::publish(1,0,0,'hello from BBS'),'saved locally'),'verified local publish even with no port');
+$local=CM_FIDO_JS8_Microblog::rows(1,'KO4YAW',false,0,true)[0];
+check($local->body==='HELLO FROM BBS' && $local->source_map_peer==='@LOCALBLOG','wire uppercase and trusted origin');
+check(count(CM_FIDO_JS8_Microblog::rows(1,'W8NAL'))===3,'author filter');
+$wpdb->query('INSERT INTO reads VALUES ('.(int)$local->id.',1)');
+check(count(CM_FIDO_JS8_Microblog::rows(1,'KO4YAW',true))===0,'unread filter');
+$direct=CM_FIDO_JS8_Microblog::queryEvent($frame('POST?','W8NAL','KO4YAW'),'@BLOG','KO4YAW');
+$group=CM_FIDO_JS8_Microblog::queryEvent($frame('POST? W8NAL','K9ROB'),'@BLOG','KO4YAW');
+check($direct['author']==='KO4YAW' && !$direct['group_query'],'direct latest query');
+check($group['author']==='W8NAL' && $group['group_query'],'named group query');
+check(CM_FIDO_JS8_Microblog::queryEvent($frame('POST?','W8NAL','@OTHER'),'@BLOG','KO4YAW')===null,'unrelated group ignored');
+check(CM_FIDO_JS8_Microblog::queryEvent($frame('POST? BAD','W8NAL','@BLOG'),'@BLOG','KO4YAW')===null,'invalid author ignored');
+$tx=array_replace($card,['listen_only'=>false,'microblog_area_enabled'=>true,'js8_microblog_direct_reply'=>true,'js8_microblog_group_reply'=>true,'js8_microblog_announce'=>true]);
+check(CM_FIDO_JS8_Microblog::replyAllowed($tx,7,$direct,'KO4YAW'),'direct opt in');
+check(!CM_FIDO_JS8_Microblog::replyAllowed($tx,7,$group,'KO4YAW'),'named other blocked by default');
+$tx['js8_microblog_share_other']=true;
+check(CM_FIDO_JS8_Microblog::replyAllowed($tx,7,$group,'KO4YAW'),'explicit named other sharing');
+check(str_starts_with(CM_FIDO_JS8_Microblog::reply($direct,'KO4YAW'),'W8NAL POST '),'own reply wire format');
+check(str_starts_with(CM_FIDO_JS8_Microblog::reply($group,'KO4YAW'),'K9ROB POST W8NAL '),'named reply wire format');
+$payload=CM_FIDO_JS8_Microblog::payload($local,'KO4YAW');
+check(CM_FIDO_JS8_Microblog::announcementAllowed($tx,7,(int)$local->message_number,'KO4YAW','@BLOG',$payload),'authorized local announcement');
+check(!CM_FIDO_JS8_Microblog::announcementAllowed($tx,7,(int)$local->message_number,'KO4YAW','@BLOG','POST forged'),'reject changed payload');
+$wpdb->query("INSERT INTO options VALUES ('cm_fido_js8_blog_hold_7','1')");
+check(!CM_FIDO_JS8_Microblog::replyAllowed($tx,7,$direct,'KO4YAW') && !CM_FIDO_JS8_Microblog::announcementAllowed($tx,7,(int)$local->message_number,'KO4YAW','@BLOG',$payload),'hold blocks replies and announcement');
+$wpdb->query('DELETE FROM options');
+check(!CM_FIDO_JS8_Microblog::replyAllowed(array_replace($tx,['listen_only'=>true]),7,$direct,'KO4YAW'),'listen-only blocks replies');
+$txWorker=new CM_FIDO_JS8_Port($tx,[],[],'KO4YAW',7);
+$txWorker->heartbeatTick($now,$tx,false);
+$receiveQuery=new ReflectionMethod($txWorker,'receiveQuery');
+$getBlog=new ReflectionProperty($txWorker,'blogQuery');
+$incoming=$frame('POST? W8NAL','K9ROB');
+$incoming['params']['SNR']=-10;
+$receiveQuery->invoke($txWorker,$incoming,$incoming['params'],$now);
+$pending=$getBlog->getValue($txWorker);
+check($pending['command']==='BLOG' && $pending['not_before'] >= $now+15 && $pending['not_before'] <= $now+45,'worker group reply waits one to three normal slots');
+check((new ReflectionProperty($txWorker,'query'))->getValue($txWorker)===null,'blog reply does not occupy ordinary query slot');
+$txWorker->heartbeatTick($now+1,array_replace($tx,['js8_microblog_group_reply'=>false]),false);
+check($getBlog->getValue($txWorker)===null,'disable group reply cancels pending request');
+$receiveQuery->invoke($txWorker,$incoming,$incoming['params'],$now+2);
+check($getBlog->getValue($txWorker)===null,'group reply rate limit');
+echo "PASS $count microblog receive and publish checks\n";
