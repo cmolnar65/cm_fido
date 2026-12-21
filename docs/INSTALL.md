@@ -1502,6 +1502,10 @@ For caller query tests, use an approved account whose callsign matches the JS8Ca
 
 The worker rereads **Listen only**, heartbeat and query settings, automatic pickup, the shared weather file path, station text, and history retention for an existing endpoint. **Received activity retention** defaults to 24 hours, accepts 1–168 hours, and is capped at 2,048 entries per port. Map pins use grids received in the last 24 hours. See the [Web Sysop Guide](Web-Sysop-Guide.md#js8-port-settings-and-verification) and [Terminal User Guide](Terminal-User-Guide.md#sending-js8-station-queries).
 
+### Local JS8 pickup in 0.5.3
+
+Enable JS8 Mail and RF Pickup on a JS8Call port. No schema change is needed. Load the updated terminal worker during the normal upgrade. Verify that WordPress, the terminal and the JS8 worker can append to the same private message log (daily files use mode 0640 by default). Use a common service identity or appropriate private ACLs. Verify database support for GET_LOCK and RELEASE_LOCK for concurrent guest deposits. See [local pickup](reference/js8.md) for console and Personal Mail instructions.
+
 ### Upgrade to 0.5.1 for JS8 Personal Mail
 
 Install the 0.5.1 plugin ZIP over Anything Goes BBS and open WordPress Admin

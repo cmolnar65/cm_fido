@@ -75,6 +75,59 @@ final class CM_FIDO_JS8_Mail
             && (CM_FIDO_Packet_Users::approved_sender_for_user($user)['callsign'] ?? '') === $call ? $user : 0;
     }
 
+    /** A leading MSG TO: is local. Leave station-prefixed lines to the modem command parser. */
+    public static function consoleDeposit(string $line, int $user, int $packet, int $port): ?string
+    {
+        if (!preg_match('/\AMSG +TO:/i', $line)) {
+            return null;
+        }
+        preg_match('/\AMSG +TO: *(\S+) +(.+)\z/iD', $line, $parts);
+        $result = self::deposit($user, $packet, $port, $parts[1] ?? '', $parts[2] ?? '');
+        return is_wp_error($result) ? $result->get_error_message() : $result;
+    }
+
+    /** Write directly to the existing JS8 inbox. Never create an outbox, ACK or modem job. */
+    public static function deposit(int $user, int $packet, int $port, string $to, string $body, string $subject = 'JS8 message', string $route = '')
+    {
+        $web = $port === 0;
+        $available = CM_FIDO_JS8_Received::ports();
+        $ports = array_filter($available, static fn(array $card): bool => !empty($card['js8_mail']));
+        if ($web && $available) {
+            // When mail is disabled, retain a real port for the rejection log only.
+            $port = min(array_keys($ports ?: $available));
+        }
+        $now = time();
+        $station = CM_FIDO_JS8_Queries::station();
+        $sender = $web ? CM_FIDO_Packet_Users::approved_sender_for_user($user) : null;
+        $from = $web ? (string) ($sender['callsign'] ?? '') : CM_FIDO_JS8_Queries::operator($user, $packet);
+        $to = strtoupper(trim($to, ' '));
+        $body = strtoupper(trim($body, ' '));
+        $trace = ['origin'=>$web ? 'web-js8-pickup' : 'console-js8-pickup', 'from'=>$from,
+            'local'=>$station, 'to'=>$to, 'command'=>'MSG TO:', 'trace_id'=>wp_generate_uuid4()];
+        $general = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
+        if (!preg_match(self::CALL, $from) || ($web ? empty($sender['profile']->permit_email) : $from !== $station)) {
+            $error = new WP_Error('js8_permission', __('You are not authorized to store JS8 mail.', 'anything-goes-bbs'));
+        } elseif (empty($general['enable_packet_mail']) || !isset($ports[$port]) || !preg_match(self::CALL, $station)) {
+            $error = new WP_Error('js8_disabled', __('JS8 Mail and RF Pickup is unavailable. Nothing was sent.', 'anything-goes-bbs'));
+        } elseif (trim($route) !== '' || !preg_match(self::CALL, $to) || $subject === '' || strlen($subject) > 255 || !self::fitsRadio($body)) {
+            $error = new WP_Error('js8_input', __('Use a base callsign, no Packet route and 1–160 JS8 characters on one line. Console: MSG TO:CALLSIGN MESSAGE', 'anything-goes-bbs'));
+        } else {
+            $card = $ports[$port];
+            $event = ['station'=>$station, 'from'=>$from, 'to'=>$to, 'body'=>$body, 'subject'=>$subject,
+                'command'=>'MSG TO:', 'utc'=>(int) (microtime(true) * 1000), 'deposit_id'=>$trace['trace_id']];
+            $id = self::store($event, $port, false, max(1, min(30, (int) ($card['js8_guest_days'] ?? 7))),
+                max(1, min(100, (int) ($card['js8_guest_limit'] ?? 20))), $now, 0, $diagnostic);
+            CM_FIDO_JS8_Message_Log::write($port, 'EVENT', 'mail.local', $now, $trace + $diagnostic + ['text'=>$body]);
+            if ($id > 0) {
+                /* translators: 1: recipient callsign, 2: stored message ID. */
+                return sprintf(__('Stored locally for JS8 pickup by %1$s. Message ID %2$d. No transmission or Packet forwarding.', 'anything-goes-bbs'), $to, $id);
+            }
+            return new WP_Error('js8_storage', __('JS8 storage failed. Check the guest limit and mailbox log. Nothing was sent.', 'anything-goes-bbs'));
+        }
+        CM_FIDO_JS8_Message_Log::write($port, 'EVENT', 'mail.local', $now, $trace + ['reason'=>$error->get_error_code(), 'status'=>'rejected']);
+        return $error;
+    }
+
     public static function store(array $event, int $port, bool $ack, int $guestDays, int $guestLimit, int $now, int $retrievalOwner = 0, ?array &$diagnostic = null): int
     {
         global $wpdb;
@@ -87,17 +140,42 @@ final class CM_FIDO_JS8_Mail
             $diagnostic['reason'] = 'retrieval_owner_mismatch';
             return 0;
         }
-        // The JS8 worker holds a process-wide lock and serializes guest admission.
+        // The web, terminal and RF workers can now admit guests concurrently.
+        if (!$user) {
+            $lock = 'cm_js8_' . hash('sha224', $table . ':' . $recipient);
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Serialize the live guest count and insert across connections.
+            if ((int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 2)', $lock)) !== 1) {
+                $diagnostic['reason'] = 'guest_busy';
+                return 0;
+            }
+        }
+        try {
+            return self::insertMail($event, $port, $ack, $guestDays, $guestLimit, $now, $retrievalOwner, $diagnostic, $wantDiagnostic);
+        } finally {
+            if (isset($lock)) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Release this connection's guest admission lock.
+                $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
+            }
+        }
+    }
+
+    private static function insertMail(array $event, int $port, bool $ack, int $guestDays, int $guestLimit, int $now, int $retrievalOwner, array &$diagnostic, bool $wantDiagnostic): int
+    {
+        global $wpdb;
+        $table = CM_FIDO_Packet_Bulletins::deferred_table();
+        $recipient = $event['to'];
+        $user = $diagnostic['recipient_user_id'];
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live cross-process mail and pickup state; caching could expose stale permission, read/deleted, guest or ACK state.
-        if ($user === 0 && (int) $wpdb->get_var($wpdb->prepare(
+        $guestCount = $user === 0 ? $wpdb->get_var($wpdb->prepare(
             "SELECT COUNT(*) FROM %i WHERE message_type='G' AND recipient_callsign=%s AND js8_guest_until >= %s",
             $table, $recipient, gmdate('Y-m-d H:i:s', $now)
-        )) >= $guestLimit) {
+        )) : 0;
+        if ($guestCount === null || (int) $guestCount >= $guestLimit) {
             $diagnostic['reason'] = 'guest_limit';
             return 0;
         }
         $bid = 'JS8-' . hash('sha224', serialize([$event['station'], $event['from'], $recipient,
-            $event['command'], $event['body'], $event['utc']]));
+            $event['deposit_id'] ?? $event['command'], $event['body'], $event['utc']]));
         $diagnostic['bid'] = $bid;
         $date = gmdate('Y-m-d H:i:s', $now);
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live cross-process mail and pickup state; caching could expose stale permission, read/deleted, guest or ACK state.
@@ -106,7 +184,7 @@ final class CM_FIDO_JS8_Mail
              at_route,source_bbs,recipient_user_id,recipient_callsign,recipient_status,state,received_at,processed_at,js8_port,js8_ack,js8_guest_until)
              VALUES (%s,%s,%s,%s,%s,%s,'',%s,%s,%s,NULLIF(%d,0),%s,%s,%s,%s,%s,%d,%d,NULLIF(%s,''))
              ON DUPLICATE KEY UPDATE id=id",
-            $table, $bid, $user ? 'P' : 'G', $event['from'], $recipient, 'JS8 message',
+            $table, $bid, $user ? 'P' : 'G', $event['from'], $recipient, $event['subject'] ?? 'JS8 message',
             gmdate('Y-m-d H:i:s', intdiv($event['utc'], 1000)), "\r\n\r\n" . $event['body'],
             $event['station'], $event['from'], $user, $recipient, $user ? 'approved' : 'js8_guest',
             $user ? 'delivered_local' : 'js8_guest', $date, $date, $port, (int) $ack,

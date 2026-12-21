@@ -3276,6 +3276,13 @@ final class CM_FIDO_Packet_Terminal_Session
     {
         $port = $this->js8Console['port'];
         require_once dirname(__DIR__) . '/includes/class-cm-fido-js8-radio-control.php';
+        require_once dirname(__DIR__) . '/includes/class-cm-fido-js8-mail.php';
+        $deposit = CM_FIDO_JS8_Mail::consoleDeposit($line, $this->userId, $this->packetId, $port);
+        if ($deposit !== null) {
+            $this->printMonitorLine($deposit, $port);
+            $this->prompt();
+            return;
+        }
         if (preg_match('/\ABLOG(?: +|\z)/iD', $line)) {
             foreach ($this->blogCommand(trim(substr($line, 4)), $port) as $entry) {
                 foreach (explode("\n", wordwrap($entry, max(16, $this->columns - 2), "\n", true)) as $part) {
@@ -3327,6 +3334,8 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printMonitorLine('BLOG HELP - Read, publish and query MICROBLOG posts; RF announcements/replies are opt-in.', $port);
                 $this->printMonitorLine('CALLSIGN SNR? | INFO? | GRID? | STATUS? | HEARING? | WX?', $port);
                 $this->printMonitorLine('CALLSIGN QUERY CALL OTHERCALL? | HEARD CALLSIGN [BAND] | EXIT', $port);
+                $this->printMonitorLine('MSG TO:CALLSIGN MESSAGE - Local JS8 pickup only, no TX or Packet.', $port);
+                $this->printMonitorLine('Space after colon optional. Use up to 160 JS8 characters.', $port);
                 $this->printMonitorLine('CALLSIGN MSG MESSAGE | CALLSIGN MSG TO:RECIPIENT MESSAGE', $port);
                 $this->printMonitorLine('MAILBOX CALLSIGN - Query stored messages. MAILBOX shows the current offer.', $port);
                 $this->printMonitorLine('GET ID - Retrieve the offered message and save it in Personal Mail.', $port);

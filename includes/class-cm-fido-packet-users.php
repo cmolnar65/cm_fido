@@ -934,6 +934,7 @@ final class CM_FIDO_Packet_Users
         echo '<input type="hidden" name="action" value="cm_fido_packet_personal_send" />';
         wp_nonce_field('cm_fido_packet_personal_send');
         echo '<label>' . esc_html__('To callsign', 'anything-goes-bbs') . '<input type="text" name="to_callsign" value="' . esc_attr($reply['recipient'] ?? '') . '" maxlength="128" autocomplete="off" required /><small>' . esc_html__('Enter the recipient’s base callsign without an SSID. International callsign formats, including /, are accepted.', 'anything-goes-bbs') . '</small></label>';
+        echo '<label><input type="checkbox" name="js8_pickup" value="1" /> ' . esc_html__('Store for JS8 Pickup', 'anything-goes-bbs') . '<small>' . esc_html__('Or add @JS8 to the callsign. Leave Home BBS blank. One line, up to 160 JS8 characters, stored uppercase. No immediate transmission or Packet forwarding.', 'anything-goes-bbs') . '</small></label>';
         echo '<label>' . esc_html__('Home BBS / @ route (optional)', 'anything-goes-bbs') . '<input type="text" name="at_route" value="' . esc_attr($reply['route'] ?? '') . '" maxlength="128" autocomplete="off" /><small>' . esc_html__('Enter a remote Home BBS when known. Leave blank to hold a message for an unmapped callsign until it can be mapped.', 'anything-goes-bbs') . '</small></label>';
         echo '<div data-packet-white-pages data-url="' . esc_url(admin_url('admin-ajax.php')) . '" data-nonce="' . esc_attr(wp_create_nonce('cm_fido_packet_white_pages')) . '"';
         echo ' data-empty="' . esc_attr__('No White Pages entries found.', 'anything-goes-bbs') . '" data-error="' . esc_attr__('White Pages lookup failed. Check the callsign and try again.', 'anything-goes-bbs') . '"';
@@ -943,7 +944,7 @@ final class CM_FIDO_Packet_Users
         echo '<p role="status" data-wp-status></p><ul data-wp-results hidden></ul></div>';
         echo '<label>' . esc_html__('Subject', 'anything-goes-bbs') . '<input type="text" name="subject" value="' . esc_attr($reply['subject'] ?? '') . '" maxlength="255" required /></label>';
         echo '<label>' . esc_html__('Message', 'anything-goes-bbs') . '<textarea name="body" rows="14" required>' . esc_textarea($reply['quote'] ?? '') . '</textarea></label>';
-        echo '<div class="cm-fido-compose-actions"><button class="cm-fido-mail-button cm-fido-mail-primary" type="submit">' . esc_html__('Save to packet outbox', 'anything-goes-bbs') . '</button></div>';
+        echo '<div class="cm-fido-compose-actions"><button class="cm-fido-mail-button cm-fido-mail-primary" data-js8-label="' . esc_attr__('Store for JS8 Pickup', 'anything-goes-bbs') . '" type="submit">' . esc_html__('Save to packet outbox', 'anything-goes-bbs') . '</button></div>';
         echo '</form>';
         $isp_outbox = CM_FIDO_ISP_Mail::recent($user_id);
         if ($isp_outbox) {
@@ -974,15 +975,22 @@ final class CM_FIDO_Packet_Users
             // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The packet field is validated by the receiving method.
             is_string($_POST['subject'] ?? null) ? wp_unslash($_POST['subject']) : '',
             // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The packet field is validated by the receiving method.
-            is_string($_POST['body'] ?? null) ? wp_unslash($_POST['body']) : ''
+            is_string($_POST['body'] ?? null) ? wp_unslash($_POST['body']) : '',
+            isset($_POST['js8_pickup'])
         );
         self::set_compose_notice($user_id, is_wp_error($result) ? 'error' : 'success', is_wp_error($result) ? $result->get_error_message() : $result);
         self::redirect_personal_compose();
     }
 
     /** Validate and submit personal mail from the web or an authenticated terminal. */
-    public static function submit_personal(int $user_id, string $recipient, string $route, string $subject, string $body)
+    public static function submit_personal(int $user_id, string $recipient, string $route, string $subject, string $body, bool $js8 = false)
     {
+        $address = trim($recipient, ' ');
+        $suffix = str_ends_with(strtoupper($address), '@JS8');
+        if ($js8 || ($suffix && !str_starts_with(strtoupper($address), 'SMTP:'))) {
+            return CM_FIDO_JS8_Mail::deposit($user_id, 0, 0, $suffix ? substr($address, 0, -4) : $address,
+                $body, sanitize_text_field($subject), $route);
+        }
         $sender = self::approved_sender_for_user($user_id);
         if (!$sender || empty($sender['profile']->permit_email)) {
             return new WP_Error('packet_personal_forbidden', __('An approved packet profile with Permit Email enabled is required to send.', 'anything-goes-bbs'));

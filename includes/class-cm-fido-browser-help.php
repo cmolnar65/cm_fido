@@ -132,6 +132,7 @@ final class CM_FIDO_Browser_Help
                 'summary' => __('Read, compose, and reply to messages addressed to a callsign.', 'anything-goes-bbs'),
                 'browser' => [
                     __('Open Packet Station, then Personal Mail. Select a message to read it and use Reply to answer. Check Sent or queued messages to see the status of outgoing mail.', 'anything-goes-bbs'),
+                    __('For local JS8 pickup, enter XX9XXX@JS8 or check Store for JS8 Pickup. XX9XXX is a placeholder. The suffix checks the box. Clear the box to return to Packet. Leave Home BBS blank. Enter a subject and one line of up to 160 JS8 characters. The uppercase body is held for pickup with a message ID. No immediate RF or Packet forwarding occurs.', 'anything-goes-bbs'),
                     __('Use Compose Personal Mail to enter the destination callsign, subject, and body. Sending requires an approved Packet profile with Permit Email. Enter a route only if you know the destination BBS or the sysop gives you one.', 'anything-goes-bbs'),
                     __('JS8 mail delivered to your callsign appears here too. The JS8 RF pickup setting controls which of your own messages can be transmitted in response to an RF query. The sysop controls whether the port offers pickup.', 'anything-goes-bbs'),
                 ],
@@ -192,6 +193,7 @@ final class CM_FIDO_Browser_Help
                     'MON 7' => __('Watch activity on the selected port. JS8Call ports show received RF text, including over-the-air mail. JS8Net ports show live frame activity. Use MON OFF to stop.', 'anything-goes-bbs'),
                     'JS8 7 XX9XXX HEARING?' => __('Ask which stations the destination hears. Other queries include SNR?, INFO?, GRID?, STATUS?, WX?, and QUERY CALL followed by a callsign and question mark.', 'anything-goes-bbs'),
                     'JS8 CONSOLE 7' => __('Open the full-screen JS8 console. There, type XX9XXX HEARING? directly or type EXIT to return.', 'anything-goes-bbs'),
+                    'MSG TO:XX9XXX MESSAGE' => __('Store locally without transmitting. A space after the colon is optional. Use a verified station operator and an enabled JS8 Mail port. The ID is available to eligible recipients through heartbeat offers and QUERY MSGS. Personal Mail also accepts XX9XXX@JS8.', 'anything-goes-bbs'),
                     'XX9XXX MSG MESSAGE' => __('In the JS8 Console, send a message for storage at the destination. Use XX9XXX MSG TO:XX9XXX MESSAGE to specify a recipient. Replace each placeholder with the intended callsign.', 'anything-goes-bbs'),
                     'XX9XXX QUERY MSGS / XX9XXX QUERY MSG ID' => __('Use these commands or MAILBOX XX9XXX followed by GET ID. The console shows the reply and saves matched messages in Personal Mail as read. Sysops can enable automatic pickup of directed mailbox offers on a JS8Call port. Automatically retrieved mail is saved unread.', 'anything-goes-bbs'),
                     'XX9XXX MESSAGE / XX9XXX>MESSAGE' => __('Send directed text or ask the selected station to relay it. Console HELP lists station reports, acknowledgments, and contact replies.', 'anything-goes-bbs'),

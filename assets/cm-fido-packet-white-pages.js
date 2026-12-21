@@ -7,6 +7,35 @@ document.querySelectorAll('[data-packet-white-pages]').forEach((lookup) => {
     const status = lookup.querySelector('[data-wp-status]');
     const results = lookup.querySelector('[data-wp-results]');
 
+    const pickup = form.elements.namedItem('js8_pickup');
+    if (pickup) {
+        const submit = form.querySelector('[data-js8-label]');
+        const packetLabel = submit.textContent;
+        const suffix = /@JS8$/i;
+        function syncPickup() {
+            const address = recipient.value.trim();
+            if (suffix.test(address) && !/^SMTP:/i.test(address)) {
+                pickup.checked = true;
+            }
+            route.disabled = pickup.checked;
+            lookup.hidden = pickup.checked;
+            submit.textContent = pickup.checked ? submit.dataset.js8Label : packetLabel;
+        }
+        pickup.addEventListener('change', () => {
+            const address = recipient.value.trim();
+            if (!pickup.checked) {
+                recipient.value = address.replace(suffix, '');
+            } else if (address && !address.includes('@') && !/^SMTP:/i.test(address)) {
+                recipient.value = address + '@JS8';
+            }
+            syncPickup();
+        });
+        recipient.addEventListener('input', syncPickup);
+        recipient.addEventListener('change', syncPickup);
+        window.addEventListener('pageshow', syncPickup);
+        syncPickup();
+    }
+
     async function findHomeBbs() {
         if (search.disabled) {
             return;
