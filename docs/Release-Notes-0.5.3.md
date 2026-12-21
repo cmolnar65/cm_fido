@@ -127,3 +127,4 @@ No release status or test outcome is asserted by this checklist.
 
 - JS8 ham-microblog compatibility: dedicated MICROBLOG bulletin area, verified local publishing, opt-in station announcements and directed/group POST? replies, separately opt-in named-author sharing, console reading/query commands and sysop RF hold. Original author/time deduplication, provenance and normal bulletin readers; no Packet forwarding or automatic rebroadcast.
 - Independent persistent private JS8 message-processing log for local MSG assembly, mailbox outcomes, outgoing queue and possible RF activity; 30-day retention by default. See docs/reference/js8.md.
+- BBS-owned JS8 heartbeat replies advertise the oldest eligible waiting message ID, honoring existing pickup preferences and logging the offer in the private message processing journal.

@@ -206,14 +206,9 @@ final class CM_FIDO_JS8_Mail
     public static function query(array $job, int $now): string
     {
         $call = $job['from'];
-        $user = self::owner($call);
-        $mode = 'js8';
-        if ($user > 0) {
-            self::promote($call, $user, $now);
-            $mode = self::preference($user);
-            if ($mode === 'off') {
-                return $call . ' NO';
-            }
+        [$user, $mode] = self::pickupContext($call, $now);
+        if ($mode === 'off') {
+            return $call . ' NO';
         }
         if ($job['kind'] === 'list') {
             $summary = self::summary($user, $call, $mode, $now, 0);
@@ -235,6 +230,31 @@ final class CM_FIDO_JS8_Mail
         $next = self::summary($user, $call, $mode, $now, (int) $job['id']);
         $ahead = self::offer('', (int) ($next->first_id ?? 0), (int) ($next->total ?? 0));
         return $call . ' MSG ' . $body . $from . ($ahead === ' NO' ? '' : ' NEXT' . substr($ahead, 4));
+    }
+
+    /** Reuse QUERY MSGS eligibility, including guest promotion and fresh pickup preferences. */
+    private static function pickupContext(string $call, int $now): array
+    {
+        $user = self::owner($call);
+        if ($user > 0) {
+            self::promote($call, $user, $now);
+            return [$user, self::preference($user)];
+        }
+        return [0, 'js8'];
+    }
+
+    /** Offer only the oldest eligible waiting ID, without marking it read or claiming it. */
+    public static function heartbeatOfferId(string $call, int $now): int
+    {
+        if (!preg_match(self::CALL, $call)) {
+            return 0;
+        }
+        [$user, $mode] = self::pickupContext($call, $now);
+        if ($mode === 'off') {
+            return 0;
+        }
+        $summary = self::summary($user, $call, $mode, $now, 0);
+        return max(0, (int) ($summary->first_id ?? 0));
     }
 
     /** Keep recipient, pickup mode, and personal read/deleted flags inside prepared SQL. */

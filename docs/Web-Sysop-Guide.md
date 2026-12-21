@@ -451,3 +451,5 @@ jq -r '.record | fromjson | select(.time >= (now - 21600)) | "\(.time|todateiso8
 
 For the optional radio activity archive, decode its envelope first as well: `jq -r '.record | fromjson | select((.text // "") | test("\\b(MSG|MSGS|ACK)\\b"; "i"))' /var/lib/cm-fido-js8/radio-archive/port-7-js8-*.jsonl`.
 
+
+**Heartbeat mail offers:** A BBS-owned HB response on a transmit-enabled, mail-enabled JS8Call TCP port with matching station identity and native AUTO off includes `MSG ID n` when the calling station has eligible unread mail (for example, `XX9XXX HEARTBEAT SNR -13 MSG ID 142`). The same eligibility and pickup preferences as QUERY MSGS apply: JS8-origin only by default, ALL or OFF for verified callers, eligible unexpired guest mail otherwise. Only the oldest ID is advertised, no separate transmission, and no read/claim on the offer. With no eligible mail, the reply is unchanged. The independent message log records the offered mailbox ID, destination, API submission result and possible TX stages under origin `heartbeat-mail-offer`. Retrieve with `QUERY MSG n`; API observations are not RF confirmation.

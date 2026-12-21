@@ -1455,6 +1455,7 @@ final class CM_FIDO_JS8_Port
         $callerQuery = $job['kind'] === 'station-query';
         $isPickup = $job['kind'] === 'auto-pickup';
         $mail = in_array($job['kind'], ['mail-query', 'mail-ack'], true);
+        $heartbeatOfferId = 0;
         if ($mail && (!$this->mailEnabled || $call !== $this->localCall || ($config['AUTO_REPLY'] ?? true) !== false)) {
             CM_FIDO_JS8_Message_Log::write($this->number, 'TX', 'mail.skipped', $now,
                 ['trace_id'=>$job['mail']['trace_id'] ?? '', 'mail_id'=>$job['id'] ?? '', 'origin'=>$job['kind'],
@@ -1546,6 +1547,19 @@ final class CM_FIDO_JS8_Port
             }
             $type = 'TX.SEND_MESSAGE';
             $value = sprintf('%s HEARTBEAT SNR %+03d', $job['call'], $job['snr']);
+            // Preserve the ordinary HB reply if pickup is disabled, unavailable or fails.
+            if ($this->mailEnabled && !empty($saved['js8_mail']) && $call === $this->localCall
+                && ($saved['station_query_callsign'] ?? '') === $call && ($config['AUTO_REPLY'] ?? true) === false) {
+                try {
+                    $heartbeatOfferId = CM_FIDO_JS8_Mail::heartbeatOfferId($job['call'], $now);
+                } catch (Throwable $error) {
+                    CM_FIDO_JS8_Message_Log::write($this->number, 'TX', 'hb.offer_lookup_failed', $now,
+                        ['local'=>$call, 'to'=>$job['call'], 'reason'=>'mail_lookup_failed']);
+                }
+                if ($heartbeatOfferId > 0) {
+                    $value .= ' MSG ID ' . $heartbeatOfferId;
+                }
+            }
             $label = $value;
             $this->nextReply = $now + 60;
             $this->reply = null;
@@ -1590,13 +1604,17 @@ final class CM_FIDO_JS8_Port
         }
         $this->finishMessageLogTx('tx.superseded', $now);
         $sent = $this->write(self::command($type, $value, $id), $now);
-        if ($type === 'TX.SEND_MESSAGE' && (in_array($job['kind'], ['mail-query','mail-ack','auto-pickup'], true)
+        if ($type === 'TX.SEND_MESSAGE' && ($heartbeatOfferId > 0 || in_array($job['kind'], ['mail-query','mail-ack','auto-pickup'], true)
             || CM_FIDO_JS8_Message_Log::isMailCommand((string)($job['command'] ?? '')))) {
             $destination = explode(' ', $value, 2)[0];
             $trace = (string)($job['id'] ?? $job['mail']['trace_id'] ?? 'api-' . $id);
             $meta = ['trace_id'=>$trace, 'request_id'=>$id, 'from'=>$call, 'to'=>$destination, 'local'=>$call,
                 'origin'=>$job['kind'], 'text'=>$value, 'status'=>$sent ? 'api_submitted_rf_unconfirmed' : 'api_write_failed_rf_unknown'];
             if ($job['kind'] === 'mail-ack') { $meta['mail_id'] = $job['id']; }
+            if ($heartbeatOfferId > 0) {
+                $meta['mail_id'] = $heartbeatOfferId;
+                $meta['origin'] = 'heartbeat-mail-offer';
+            }
             CM_FIDO_JS8_Message_Log::write($this->number, 'TX', $sent ? 'tx.submitted' : 'tx.write_failed', $now, $meta);
             if ($sent) { $this->messageLogTx = ['data'=>$meta, 'stage'=>'submitted', 'time'=>$now]; }
         }

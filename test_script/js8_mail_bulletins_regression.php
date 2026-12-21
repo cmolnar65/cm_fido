@@ -5,8 +5,11 @@ declare(strict_types=1);
 // supplies the equivalent CONCAT/FIND_IN_SET functions used by these queries.
 define('ABSPATH', __DIR__);
 define('MINUTE_IN_SECONDS', 60);
+define('CM_FIDO_JS8_MESSAGE_LOG_DIR', sys_get_temp_dir() . '/js8-hb-offer-' . bin2hex(random_bytes(8)));
 require __DIR__ . '/../includes/class-cm-fido-js8-mail.php';
 require __DIR__ . '/../includes/class-cm-fido-js8-bulletins.php';
+require __DIR__ . '/../includes/class-cm-fido-js8-received.php';
+require __DIR__ . '/../worker/class-cm-fido-js8-port.php';
 
 function check(bool $result, string $label): void
 {
@@ -133,6 +136,9 @@ INSERT INTO usermeta(user_id,meta_key,meta_value) VALUES
 $list = static fn(string $call): string => CM_FIDO_JS8_Mail::query(['kind'=>'list','from'=>$call], $now);
 $get = static fn(string $call, int $id): string => CM_FIDO_JS8_Mail::query(['kind'=>'get','from'=>$call,'id'=>$id], $now);
 check($list('KO4YAW') === 'KO4YAW YES MSG ID 1 +1', 'JS8-only unread list promotes eligible guest and excludes deleted, read, and other owners');
+check(CM_FIDO_JS8_Mail::heartbeatOfferId('KO4YAW',$now)===1,'heartbeat offers oldest eligible JS8 ID');
+check(CM_FIDO_JS8_Mail::heartbeatOfferId('ZZ9ZZ',$now)===6 && CM_FIDO_JS8_Mail::heartbeatOfferId('ZZ9XX',$now)===0,'heartbeat guest eligibility and empty inbox');
+check(CM_FIDO_JS8_Mail::heartbeatOfferId('@HB',$now)===0,'heartbeat rejects group recipient');
 check($get('KO4YAW', 1) === 'KO4YAW MSG ONE FROM XX9XXX NEXT MSG ID 8', 'Next message skips deleted/read and non-JS8 mail');
 check($get('KO4YAW', 2) === 'KO4YAW NO', 'JS8-only mode excludes non-JS8 retrieval');
 check($get('KO4YAW', 3) === 'KO4YAW NO', 'Deleted messages cannot be retrieved');
@@ -142,8 +148,51 @@ check($list('ZZ9ZZ') === 'ZZ9ZZ YES MSG ID 6' && $get('ZZ9ZZ', 7) === 'ZZ9ZZ NO'
 check($get('ZZ9ZZ', 1) === 'ZZ9ZZ NO' && $get('ZZ9ZZ', 5) === 'ZZ9ZZ NO', 'Guest cannot retrieve verified private mail');
 $wpdb->query("INSERT INTO usermeta(user_id,meta_key,meta_value) VALUES(1,'_cm_fido_js8_pickup','all')");
 check($list('KO4YAW') === 'KO4YAW YES MSG ID 1 +2' && str_starts_with($get('KO4YAW', 2), 'KO4YAW MSG NON JS8'), 'All mode includes eligible non-JS8 mail');
+$wpdb->query("INSERT INTO usermeta(user_id,meta_key,meta_value) VALUES(1,'_cm_fido_personal_read_1','1')");
+check(CM_FIDO_JS8_Mail::heartbeatOfferId('KO4YAW',$now)===2,'ALL heartbeat offers oldest non-JS8 unread ID');
+$wpdb->query("UPDATE usermeta SET meta_value='js8' WHERE meta_key='_cm_fido_js8_pickup'");
+check(CM_FIDO_JS8_Mail::heartbeatOfferId('KO4YAW',$now)===8,'live JS8 preference excludes ordinary mail and read/deleted IDs');
 $wpdb->query("UPDATE usermeta SET meta_value='off' WHERE meta_key='_cm_fido_js8_pickup'");
 check($list('KO4YAW') === 'KO4YAW NO' && $get('KO4YAW', 1) === 'KO4YAW NO', 'Off preference immediately blocks pickup');
+
+
+check(CM_FIDO_JS8_Mail::heartbeatOfferId('KO4YAW',$now)===0,'OFF preference suppresses heartbeat offer');
+$card=['portnum'=>7,'driver'=>'js8','listen_only'=>false,'enabled'=>1,'js8_mail'=>true,'js8_auto_reply'=>true,'station_query_callsign'=>'TEST1'];
+$worker=new CM_FIDO_JS8_Port($card,[],[],'TEST1',7);
+$socket=fopen('php://temp','w+');
+$set=static fn($name,$value)=>(new ReflectionProperty($worker,$name))->setValue($worker,$value);
+$set('socket',$socket);
+$set('mailEnabled',true);
+$checks=['STATION.CONFIG'=>['params'=>['TX_ENABLED'=>true,'CAN_HB'=>true,'HB_TIMER_ACTIVE'=>false,'HBACK'=>false,'AUTO_REPLY'=>false]],
+    'STATION.CALLSIGN'=>['value'=>'TEST1'],'RIG.PTT_STATUS'=>['params'=>['PTT'=>false]],'TX.QUEUE_DEPTH'=>['params'=>['DEPTH'=>0]],'TX.TEXT'=>['value'=>'']];
+$complete=new ReflectionMethod($worker,'completeHeartbeat');
+$reply=static function(array $saved,array $ready) use($worker,$set,$socket,$complete,$now): array {
+    ftruncate($socket,0);rewind($socket);
+    $set('checks',$ready);
+    $set('job',['kind'=>'reply','call'=>'KO4YAW','snr'=>-13,'expires'=>$now+20]);
+    $complete->invoke($worker,$now,$saved);
+    rewind($socket);
+    return json_decode(stream_get_contents($socket),true);
+};
+try {
+    check(($reply($card,$checks)['value']??'')==='KO4YAW HEARTBEAT SNR -13','OFF leaves ordinary heartbeat response');
+    $wpdb->query("UPDATE usermeta SET meta_value='all' WHERE meta_key='_cm_fido_js8_pickup'");
+    $wire=$reply($card,$checks);
+    check($wire['type']==='TX.SEND_MESSAGE' && $wire['value']==='KO4YAW HEARTBEAT SNR -13 MSG ID 2','one modem request with exact compatible format');
+    $path=CM_FIDO_JS8_MESSAGE_LOG_DIR.'/port-7-js8-'.gmdate('Y-m-d',$now).'.jsonl';
+    $rows=array_map(static fn($line)=>json_decode(json_decode($line,true)['record'],true),file($path));
+    $record=end($rows);
+    check($record['kind']==='tx.submitted' && $record['origin']==='heartbeat-mail-offer' && $record['mail_id']==='2' && $record['to']==='KO4YAW','persistent offered ID and destination');
+    check(CM_FIDO_JS8_Mail::heartbeatOfferId('KO4YAW',$now)===2,'HB advertisement does not consume or mark message read');
+    check(($reply(array_replace($card,['js8_mail'=>false]),$checks)['value']??'')==='KO4YAW HEARTBEAT SNR -13','port mail disabled suppresses offer');
+    $native=$checks; $native['STATION.CONFIG']['params']['AUTO_REPLY']=true;
+    check(($reply($card,$native)['value']??'')==='KO4YAW HEARTBEAT SNR -13','native AUTO suppresses BBS mailbox offer');
+    check(($reply(array_replace($card,['station_query_callsign'=>'OTHER1']),$checks)['value']??'')==='KO4YAW HEARTBEAT SNR -13','identity mismatch suppresses offer');
+} finally {
+    fclose($socket);
+    foreach(glob(CM_FIDO_JS8_MESSAGE_LOG_DIR.'/*.jsonl')?:[] as $file) { unlink($file); }
+    if(is_dir(CM_FIDO_JS8_MESSAGE_LOG_DIR)) { rmdir(CM_FIDO_JS8_MESSAGE_LOG_DIR); }
+}
 
 $wpdb->db->exec("INSERT INTO areas VALUES (1,'TEST',1,1),(2,'PRIVATE',1,0),(3,'DISABLED',0,1),(4,'OTHER',1,1);
 INSERT INTO bulletins VALUES
