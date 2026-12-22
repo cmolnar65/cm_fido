@@ -408,7 +408,10 @@ final class CM_FIDO_JS8_Port
             if (count($this->activityBuffers) >= 32) {
                 array_shift($this->activityBuffers);
             }
-            $this->activityBuffers[$key] = ['text' => $frame, 'last' => $now, 'call' => $match[1]];
+            // Tag the raw monitor event just recorded. Console clients can fold only
+            // frames that actually belong to this assembly, even across snapshots.
+            $this->events[array_key_last($this->events)]['js8_fragment'] = $this->sequence;
+            $this->activityBuffers[$key] = ['text' => $frame, 'last' => $now, 'call' => $match[1], 'first_seq' => $this->sequence];
             return;
         }
 
@@ -434,6 +437,7 @@ final class CM_FIDO_JS8_Port
             unset($this->activityBuffers[$key]);
             return;
         }
+        $this->events[array_key_last($this->events)]['js8_fragment'] = $buffer['first_seq'];
         if ($last) {
             unset($this->activityBuffers[$key]);
             $description = 'RX.ASSEMBLED ' . self::monitorText($buffer['text'], 2048);
@@ -445,6 +449,7 @@ final class CM_FIDO_JS8_Port
                     ['from'=>$buffer['call'], 'to'=>$this->localCall, 'local'=>$this->localCall, 'text'=>$buffer['text'], 'status'=>'monitor_only_not_mail_delivery']);
             }
             $this->record($description, $now);
+            $this->events[array_key_last($this->events)]['js8_complete'] = $buffer['first_seq'];
             $this->rememberActivity($buffer['call'], $description, $now, null, $params);
             return;
         }

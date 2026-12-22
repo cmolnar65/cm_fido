@@ -1740,6 +1740,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('JS8 HB [port] - Request a manual heartbeat (sysop).');
                     $this->printLine('JS8 HEARD callsign [band] - Show its latest received HEARING report.');
                     $this->printLine('JS8 CONSOLE [port] - Open the JS8 activity and transmit console.');
+                    $this->printLine('In JS8 Console: DEBUG [ON|OFF] and SHOWHB [ON|OFF] save your display choices.');
                     $this->printLine('MON and CONSOLE show recent activity. Optional private RF archives are in WordPress Radio Activity Log.');
                     $this->printLine('Inside the console, use HELP for directed messages, MAILBOX and GET, WX?, and BULL commands.');
                     $this->printLine('JS8 PICKUP [JS8|ALL|OFF] - Set or view your own RF pickup at the Node.');
@@ -3055,11 +3056,14 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         $this->suspendMonitorPane();
         $this->js8Console = ['port' => $port, 'local_time' => !empty($ports[$port]['js8_console_local_time']), 'mailbox_request' => null, 'mailbox_offer' => null, 'previous' => [$this->textMonitorPorts, $this->traceCursors, $this->monitorLines]];
+        $this->js8Console['DEBUG'] = get_user_meta($this->userId, 'cm_fido_js8_debug', true) === 'on';
+        $this->js8Console['SHOWHB'] = get_user_meta($this->userId, 'cm_fido_js8_showhb', true) !== 'off';
+        $this->js8Console['pending'] = [];
         $this->textMonitorPorts = [$port];
         // Show the most recent events from the current worker snapshot on entry.
         $this->traceCursors = [$port => ['generation' => '', 'sequence' => 0]];
         $this->monitorLines = [];
-        $this->printMonitorLine('JS8 Console ' . $port . ' (' . ($this->js8Console['local_time'] ? 'local time: ' . wp_timezone_string() : 'UTC') . '). HELP for commands, EXIT to return.', $port);
+        $this->printMonitorLine('JS8 Console ' . $port . ' (' . ($this->js8Console['local_time'] ? 'local time: ' . wp_timezone_string() : 'UTC') . ') ' . $this->js8DisplayStatus() . ' | HELP | EXIT', $port);
     }
 
     private function closeJs8Console(): void
@@ -3360,9 +3364,38 @@ final class CM_FIDO_Packet_Terminal_Session
         return $lines;
     }
 
+    private function js8DisplayStatus(): string
+    {
+        return 'DEBUG ' . ($this->js8Console['DEBUG'] ? 'ON' : 'OFF')
+            . ' | SHOWHB ' . ($this->js8Console['SHOWHB'] ? 'ON' : 'OFF');
+    }
+
+    private function js8DisplayCommand(string $name, string $value): string
+    {
+        if ($value === '') {
+            return $name . ($this->js8Console[$name] ? ' ON' : ' OFF');
+        }
+        if (!in_array($value, ['ON', 'OFF'], true)) {
+            return 'Use ' . $name . ' [ON|OFF].';
+        }
+        $key = 'cm_fido_js8_' . strtolower($name);
+        $saved = strtolower($value);
+        // WordPress also returns false when the stored value is unchanged.
+        if (!update_user_meta($this->userId, $key, $saved) && get_user_meta($this->userId, $key, true) !== $saved) {
+            return 'Could not save ' . $name . '. Display unchanged.';
+        }
+        $this->js8Console[$name] = $value === 'ON';
+        return $name . ' ' . $value . ' - preference saved.';
+    }
+
     private function dispatchJs8Console(string $line): void
     {
         $port = $this->js8Console['port'];
+        if (preg_match('/\A(DEBUG|SHOWHB)(?:\s+(.*))?\z/D', strtoupper($line), $display)) {
+            $this->printMonitorLine($this->js8DisplayCommand($display[1], $display[2] ?? ''), $port);
+            $this->prompt();
+            return;
+        }
         require_once dirname(__DIR__) . '/includes/class-cm-fido-js8-radio-control.php';
         require_once dirname(__DIR__) . '/includes/class-cm-fido-js8-mail.php';
         $deposit = CM_FIDO_JS8_Mail::consoleDeposit($line, $this->userId, $this->packetId, $port);
@@ -3443,6 +3476,9 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printMonitorLine('HEARDGROUPS [BAND] | HEARDGROUP @GROUP [BAND] - Passive group discovery.', $port);
                 $this->printMonitorLine('WHOHEARD 20M filters local HEARING and PSK reports; no band shows all.', $port);
                 $this->printMonitorLine('Optional RF archives are private in WordPress Radio Activity Log; this console is live activity.', $port);
+                $this->printMonitorLine('DEBUG [ON|OFF] - Frames, PTT, API, retries and RX timer. Default OFF.', $port);
+                $this->printMonitorLine('SHOWHB [ON|OFF] - Routine received heartbeats. Default ON. Offers stay visible.', $port);
+                $this->printMonitorLine('Omit ON/OFF to check. Both settings follow your account across ports.', $port);
                 $this->printMonitorLine('For your RF pickup preference, EXIT and use JS8 PICKUP at the Node.', $port);
                 break;
             case '':
@@ -3481,7 +3517,7 @@ final class CM_FIDO_Packet_Terminal_Session
     {
         $port = $this->js8Console['port'];
         $screen = "\x1b[r\x1b[2J\x1b[H" . $this->encodeDisplay(
-            $this->displayLabel('JS8 ' . $port . ' (' . (!empty($this->js8Console['local_time']) ? 'local time' : 'UTC') . ') | HELP | EXIT'));
+            $this->displayLabel('JS8 ' . $port . ' (' . (!empty($this->js8Console['local_time']) ? 'local time' : 'UTC') . ') | ' . $this->js8DisplayStatus() . ' | HELP | EXIT'));
         foreach (array_values(array_slice($this->monitorLines, -($this->rows - 2))) as $index => [$text]) {
             $screen .= sprintf("\x1b[%d;1H", $index + 2)
                 . $this->encodeDisplay($this->displayLabel(self::cleanOutput($text)));
@@ -3597,6 +3633,51 @@ final class CM_FIDO_Packet_Terminal_Session
         return $this->wantsMonitor() ? [1] : [];
     }
 
+    /** Only suppress a complete routine RX heartbeat, never a message or offer. */
+    private static function routineJs8Heartbeat(string $line): bool
+    {
+        if (!preg_match('~\ARX\.(?:ACTIVITY|DIRECTED|ASSEMBLED) +(.+)\z~D', $line, $match)) {
+            return false;
+        }
+        // Accept both raw "FROM: TO ..." and normalized "FROM > TO: ..." forms.
+        $text = preg_replace('/ +\[(?:(?:SNR|dial|offset|speed)=[0-9.+-]+ *)+\]\z/D', '', $match[1]);
+        return (bool) preg_match('~\A[A-Z0-9/]+(?: > @HB:|: +@HB) +(?:HEARTBEAT|HB)'
+            . '(?: +[A-R]{2}[0-9]{2}(?:[A-X]{2})?)?\z~iD', $text)
+            || (bool) preg_match('~\A[A-Z0-9/]+(?: > [A-Z0-9/]+:|: +[A-Z0-9/]+)'
+                . ' +HEARTBEAT +SNR +[+-]?[0-9]{1,2}\z~iD', $text);
+    }
+
+    private function showJs8Event(array $event, string $generation): bool
+    {
+        $line = $event['js8'];
+        if (isset($event['js8_complete'])) {
+            unset($this->js8Console['pending'][$generation . ':' . $event['js8_complete']]);
+        }
+        if (isset($event['js8_mailbox'])) {
+            return true;
+        }
+        if (!$this->js8Console['DEBUG'] && isset($event['js8_fragment'])) {
+            $key = $generation . ':' . $event['js8_fragment'];
+            $pending = &$this->js8Console['pending'];
+            // On overflow show raw text rather than dropping unassembled traffic.
+            if ((!isset($pending[$key]) && count($pending) >= 32) || count($pending[$key]['lines'] ?? []) >= 64) {
+                return true;
+            }
+            $pending[$key]['last'] = (int) $event['time'];
+            $pending[$key]['lines'][] = $line;
+            return false;
+        }
+        if (!$this->js8Console['SHOWHB'] && self::routineJs8Heartbeat($line)) {
+            return false;
+        }
+        if ($this->js8Console['DEBUG']) {
+            return true;
+        }
+        return !preg_match('~\A(?:TX PTT (?:on|off)$|TX\.(?:START|END|FRAME)\b|HB (?:API response|possible TX\.)'
+            . '|RX protection (?:started:|updated:|extended:|ended$)|TX skipped: heartbeat .*; will retry$'
+            . '|TX deferred: caller transmission, directed receive protection active$)~D', $line);
+    }
+
     public function monitor(array $snapshot, int $port = 1): void
     {
         $textMonitor = $this->wantsTextMonitor();
@@ -3623,7 +3704,8 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         $after = $cursor['generation'] === $generation ? $cursor['sequence'] : 0;
-        if ($cursor['generation'] === $generation && $latest <= $after) {
+        $console = $this->js8Console !== null && $this->js8Console['port'] === $port;
+        if ($cursor['generation'] === $generation && $latest <= $after && (!$console || !$this->js8Console['pending'])) {
             return;
         }
         $this->traceCursors[$port] = ['generation' => $generation, 'sequence' => $latest];
@@ -3649,7 +3731,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 continue;
             }
             if (isset($event['js8'])) {
-                if ($textMonitor && is_string($event['js8'])) {
+                if ($textMonitor && is_string($event['js8']) && (!$console || $this->showJs8Event($event, $generation))) {
                     if ($this->js8Console !== null && !$this->ansiDisplay() && strlen($this->output) === $outputBefore) {
                         $this->printLine('');
                     }
@@ -3694,7 +3776,21 @@ final class CM_FIDO_Packet_Terminal_Session
             $selector = $event['tx'] ? "\x5B" : "\x11";
             $this->output .= "\xFF\x1B" . $selector . self::cleanOutput($text) . "\r\xFE";
         }
-        if ($this->js8Console !== null) {
+        if ($console) {
+            // Process completions first, including when replaying a snapshot on entry.
+            $cutoff = time() - 60;
+            foreach ($this->js8Console['pending'] as $key => $buffer) {
+                if ($buffer['last'] >= $cutoff) {
+                    continue;
+                }
+                unset($this->js8Console['pending'][$key]);
+                if (!$this->ansiDisplay() && strlen($this->output) === $outputBefore) {
+                    $this->printLine('');
+                }
+                foreach ($buffer['lines'] as $part) {
+                    $this->printMonitorLine('[INCOMPLETE] ' . $part, $port);
+                }
+            }
             if ($this->ansiDisplay() && $monitorLinesBefore !== $this->monitorLines) {
                 $this->drawJs8Console();
             } elseif (!$this->ansiDisplay() && strlen($this->output) !== $outputBefore) {

@@ -455,6 +455,17 @@ or another station query directly. `HELP` lists the queries and `EXIT` returns
 to the Node prompt and restores any previous monitor. The usual approved caller
 and radio transmit checks still apply. Listen-only ports can display activity.
 
+**JS8 Console display preferences**
+
+| Command | Default | What changes |
+|---|---|---|
+| `DEBUG [ON\|OFF]` | OFF | Turn on PTT, TX stages, raw frames, heartbeat API and retry details, and receive protection notices. Failures and transmit hold warnings remain visible either way. |
+| `SHOWHB [ON\|OFF]` | ON | Turn off routine received heartbeats and plain heartbeat SNR replies. Mail offers including `MSG ID`, outgoing requests and other station traffic remain visible. |
+
+Enter either command alone to check its value. Changes apply immediately to new output and follow your account across ports and logins. To see all activity, use `DEBUG ON` and `SHOWHB ON`. Neither setting changes `MON`, web activity, logs, mailbox processing or radio operation.
+
+With `DEBUG OFF`, the console waits for assembled text when the JS8Call worker can match fragments. Unmatched traffic remains visible. After more than 60 seconds without another matching fragment, the console shows the available parts with `[INCOMPLETE]`. A directed `HEARTBEAT SNR` reply can start or extend receive protection even when hidden. A broadcast to `@HB` alone does not start it.
+
 `JS8 HEARD XX9XXX` at the Node prompt, or `HEARD XX9XXX` in the JS8 Console,
 shows the latest completed HEARING report decoded from that station. Reports
 addressed to other stations also count. This command reads the saved report
@@ -540,7 +551,7 @@ Optional private [Radio Activity Log](reference/radio-activity-log.md) records J
 
 ### JS8 heartbeat observations
 
-JS8 CONSOLE and MON display manual and scheduled heartbeat requests, matching API responses and possible subsequent TX.START/TX.FRAME/TX.END events with heartbeat text context. An API response or TX event is not remote reception or proof of the specific RF content. The JS8 Console defaults to UTC. Enable **Show local time in JS8 Console** on the JS8 port card to use the WordPress site timezone, including daylight saving time. Reopen the console to apply the preference. MON and stored activity timestamps remain unchanged.
+The JS8 Console with `DEBUG ON` and MON display manual and scheduled heartbeat requests, matching API responses and possible subsequent TX.START/TX.FRAME/TX.END events with heartbeat text context. An API response or TX event is not remote reception or proof of the specific RF content. The JS8 Console defaults to UTC. Enable **Show local time in JS8 Console** on the JS8 port card to use the WordPress site timezone, including daylight saving time. Reopen the console to apply the preference. MON and stored activity timestamps remain unchanged.
 
 The worker retains one pending manual or scheduled heartbeat when JS8Call is busy, in the 30-second transmit cooldown, disconnected, or a readiness check times out. It retries at five-second intervals (or after the cooldown), with a five-minute limit. A manual and scheduled request can coalesce. The next scheduled interval begins at the scheduled API submission attempt rather than the original due time; expired or cancelled scheduled requests start a new interval. An off-cycle manual send preserves the existing schedule unless it satisfies an already-due request. No catch-up burst or automatic repeat of an attempted API write occurs. Listen only, disabled/changed ports, invalid identity/grid and JS8Call native HB/HBACK or TX-disabled settings still prevent submission.
 
@@ -563,7 +574,7 @@ The Received Map shows the fresh current dial frequency in MHz next to each port
 
 On JS8Call TCP port cards, **Enable directed receive protection** defaults ON (including existing ports with no saved value); **Directed receive protection (slots)** defaults to 6, selectable 1–12. A complete directed header addressed to the local callsign, including early RX.ACTIVITY headers, starts a receive window; unambiguous subsequent frames extend it. Durations use the decoded submode: Normal 15s, Fast 10s, JS8 40 6s, Slow 30s, JS8 60 4s per slot (unknown speed uses 30s). Caller queries and MSG/QUERY requests also reserve a window at submission and extend it during observed TX through TX.END. For Normal, six slots means 90 seconds.
 
-The worker defers scheduled/manual heartbeats, unrelated automatic replies, caller transmissions and automatic pickup; short-lived automatic replies may expire rather than transmit stale data. A complete request from the sole protected peer may receive its normal directed query/mail response or stored-mail ACK if ready. Multiple protected peers or incomplete activity prevent that exception. An accepted caller transmission held by protection may remain queued up to ten additional minutes, with authorization, endpoint and readiness rechecked before submission. The heartbeat retry deadline remains five minutes. HALT and TUNE OFF remain available; TUNE ON is blocked during protection. RIG STATUS shows protection and remaining time; monitor/Console show start, changes, deferred requests and end. This is a BBS-side guard, not channel-busy detection or a guarantee of receiving every frame; it cannot undo a modem submission or prevent native/manual JS8Call TX. Leave native automatic TX controls off. JS8Net remains unchanged.
+The worker defers scheduled/manual heartbeats, unrelated automatic replies, caller transmissions and automatic pickup; short-lived automatic replies may expire rather than transmit stale data. A complete request from the sole protected peer may receive its normal directed query/mail response or stored-mail ACK if ready. Multiple protected peers or incomplete activity prevent that exception. An accepted caller transmission held by protection may remain queued up to ten additional minutes, with authorization, endpoint and readiness rechecked before submission. The heartbeat retry deadline remains five minutes. HALT and TUNE OFF remain available; TUNE ON is blocked during protection. RIG STATUS shows protection and remaining time; use MON or `DEBUG ON` to see the start, changes, deferred requests and end. This is a BBS-side guard, not channel-busy detection or a guarantee of receiving every frame; it cannot undo a modem submission or prevent native/manual JS8Call TX. Leave native automatic TX controls off. JS8Net remains unchanged.
 
 ### JS8 microblog publishing and reception
 

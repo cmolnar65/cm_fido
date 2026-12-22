@@ -325,6 +325,19 @@ The JS8 Received Map can overlay orange PSK Reporter receiver pins from the shar
 
 Select **JS8Net (WebSocket)** on the Radio Ports card. Enter the hostname or IP address and the port configured on the RF host. The JS8 worker connects to `/ws`. Use a private network or SSH tunnel because the upstream listener accepts radio commands without application authentication. Restart `cm-fido-js8.service` after changing the endpoint. Listen only is checked for JS8Net. `PORTS` and `MON <port>` show the logical JS8 port and its live frame activity. Mail, directed queries, and map reporting require complete message assembly and are currently available through the JS8Call backend. Configure audio and Hamlib CAT/PTT in JS8Net. If using `rigctld`, select the Hamlib network rig in JS8Net and enter its address there.
 
+**JS8 Console display preferences**
+
+| Command | Default | What changes |
+|---|---|---|
+| `DEBUG [ON\|OFF]` | OFF | Turn on PTT, TX stages, raw frames, heartbeat API and retry details, and receive protection notices. Failures and transmit hold warnings remain visible either way. |
+| `SHOWHB [ON\|OFF]` | ON | Turn off routine received heartbeats and plain heartbeat SNR replies. Mail offers including `MSG ID`, outgoing requests and other station traffic remain visible. |
+
+Enter either command alone to check its value. Changes apply immediately to new output and follow your account across ports and logins. To see all activity, use `DEBUG ON` and `SHOWHB ON`. Neither setting changes `MON`, web activity, logs, mailbox processing or radio operation.
+
+With `DEBUG OFF`, the console waits for assembled text when the JS8Call worker can match fragments. Unmatched traffic remains visible. After more than 60 seconds without another matching fragment, the console shows the available parts with `[INCOMPLETE]`. A directed `HEARTBEAT SNR` reply can start or extend receive protection even when hidden. A broadcast to `@HB` alone does not start it.
+
+After updating the plugin, ensure both `cm-fido-telnet.service` and `cm-fido-js8.service` have loaded the new code. The terminal worker handles preferences and the JS8 worker identifies related fragments. No schema change or port reconfiguration is required.
+
 ### Sending storage messages from the JS8 Console
 
 **Store a message for JS8 pickup**
@@ -409,7 +422,7 @@ Optional private [Radio Activity Log](reference/radio-activity-log.md) records J
 
 ### Schema recovery and JS8 heartbeat monitoring
 
-Schema installers verify required tables, columns and indexes before certifying the installation version. Existing installations receive a one-time verification; incomplete groups are retried during their normal installer scope (some require a sysop administration request). No table is dropped. JS8 CONSOLE and MON now show the heartbeat request, correlated API response and possible subsequent modem TX events separately; these observations are not proof of RF content or delivery.
+Schema installers verify required tables, columns and indexes before certifying the installation version. Existing installations receive a one-time verification; incomplete groups are retried during their normal installer scope (some require a sysop administration request). No table is dropped. The JS8 Console with `DEBUG ON` and MON show the heartbeat request, correlated API response and possible subsequent modem TX events separately; these observations are not proof of RF content or delivery.
 
 The worker retains one pending manual or scheduled heartbeat when JS8Call is busy, in the 30-second transmit cooldown, disconnected, or a readiness check times out. It retries at five-second intervals (or after the cooldown), with a five-minute limit. A manual and scheduled request can coalesce. The next scheduled interval begins at the scheduled API submission attempt rather than the original due time; expired or cancelled scheduled requests start a new interval. An off-cycle manual send preserves the existing schedule unless it satisfies an already-due request. No catch-up burst or automatic repeat of an attempted API write occurs. Listen only, disabled/changed ports, invalid identity/grid and JS8Call native HB/HBACK or TX-disabled settings still prevent submission.
 
@@ -436,7 +449,7 @@ The control mailbox uses the existing private JS8 state directory (default /var/
 
 On JS8Call TCP port cards, **Enable directed receive protection** defaults ON (including existing ports with no saved value); **Directed receive protection (slots)** defaults to 6, selectable 1–12. A complete directed header addressed to the local callsign, including early RX.ACTIVITY headers, starts a receive window; unambiguous subsequent frames extend it. Durations use the decoded submode: Normal 15s, Fast 10s, JS8 40 6s, Slow 30s, JS8 60 4s per slot (unknown speed uses 30s). Caller queries and MSG/QUERY requests also reserve a window at submission and extend it during observed TX through TX.END. For Normal, six slots means 90 seconds.
 
-The worker defers scheduled/manual heartbeats, unrelated automatic replies, caller transmissions and automatic pickup; short-lived automatic replies may expire rather than transmit stale data. A complete request from the sole protected peer may receive its normal directed query/mail response or stored-mail ACK if ready. Multiple protected peers or incomplete activity prevent that exception. An accepted caller transmission held by protection may remain queued up to ten additional minutes, with authorization, endpoint and readiness rechecked before submission. The heartbeat retry deadline remains five minutes. HALT and TUNE OFF remain available; TUNE ON is blocked during protection. RIG STATUS shows protection and remaining time; monitor/Console show start, changes, deferred requests and end. This is a BBS-side guard, not channel-busy detection or a guarantee of receiving every frame; it cannot undo a modem submission or prevent native/manual JS8Call TX. Leave native automatic TX controls off. JS8Net remains unchanged.
+The worker defers scheduled/manual heartbeats, unrelated automatic replies, caller transmissions and automatic pickup; short-lived automatic replies may expire rather than transmit stale data. A complete request from the sole protected peer may receive its normal directed query/mail response or stored-mail ACK if ready. Multiple protected peers or incomplete activity prevent that exception. An accepted caller transmission held by protection may remain queued up to ten additional minutes, with authorization, endpoint and readiness rechecked before submission. The heartbeat retry deadline remains five minutes. HALT and TUNE OFF remain available; TUNE ON is blocked during protection. RIG STATUS shows protection and remaining time; use MON or `DEBUG ON` to see the start, changes, deferred requests and end. This is a BBS-side guard, not channel-busy detection or a guarantee of receiving every frame; it cannot undo a modem submission or prevent native/manual JS8Call TX. Leave native automatic TX controls off. JS8Net remains unchanged.
 
 ### JS8 microblog publishing and reception
 
