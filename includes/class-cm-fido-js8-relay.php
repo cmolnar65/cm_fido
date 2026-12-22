@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 defined('ABSPATH') || exit;
 
-/** Explicit native paths only. A received path never grants an identity or schedules a transmission. */
+/** Explicit native paths only. A received path never establishes user identity or mailbox rights. */
 final class CM_FIDO_JS8_Relay
 {
     private const CALL = '~\A(?:[A-Z0-9]{1,4}/)?[A-Z0-9]{1,2}[0-9][A-Z]{1,3}(?:/[A-Z0-9]{1,4})?\z~D';
@@ -19,7 +19,9 @@ final class CM_FIDO_JS8_Relay
     {
         return [
             'via' => __('Use approved relays for explicit Console paths', 'anything-goes-bbs'),
-            'from' => __('Assess incoming requests to relay through us (observe only)', 'anything-goes-bbs'),
+            'from' => __('Assess incoming requests (observe only unless forwarding is enabled)', 'anything-goes-bbs'),
+            'forward' => __('Forward approved incoming requests once over RF', 'anything-goes-bbs'),
+            'return_ack' => __('Return a matching destination ACK over the recorded reverse path', 'anything-goes-bbs'),
             'native_off' => __('I have disabled native relaying on this JS8Call profile', 'anything-goes-bbs'),
             'multi' => __('Allow multiple relay stations within the hop limit', 'anything-goes-bbs'),
             'text' => __('Directed text', 'anything-goes-bbs'),
@@ -45,7 +47,8 @@ final class CM_FIDO_JS8_Relay
             $policy[$key] = (int) $value;
         }
         $rows = $input['rules'] ?? '';
-        if (!is_string($rows) || strlen($rows) > 16384 || ($policy['from'] && !$policy['native_off'])) {
+        if (!is_string($rows) || strlen($rows) > 16384 || ($policy['from'] && !$policy['native_off'])
+            || ($policy['forward'] && !$policy['from']) || ($policy['return_ack'] && !$policy['forward'])) {
             return null;
         }
         $policy['peers'] = [];
@@ -83,7 +86,7 @@ final class CM_FIDO_JS8_Relay
     public static function render(array $policy): void
     {
         echo '<details><summary>' . esc_html__('JS8 relay permissions and limits', 'anything-goes-bbs') . '</summary>';
-        echo '<p>' . esc_html__('Both roles default off. Inbound assessment requires confirmed BBS ownership and native relay off. Nothing forwards automatically. Group and cross-callsign relays are disabled.', 'anything-goes-bbs') . '</p>';
+        echo '<p>' . esc_html__('Both roles default off. Inbound assessment requires confirmed BBS ownership and native relay off. Forwarding and ACK return require separate opt-ins. Existing observation settings stay passive. Group and cross-callsign relays are disabled.', 'anything-goes-bbs') . '</p>';
         foreach (self::switches() as $key => $label) {
             echo '<label><input type="checkbox" name="kiss_port[js8_relay][' . esc_attr($key) . ']" value="1" '
                 . checked(!empty($policy[$key]), true, false) . '> ' . esc_html($label) . '</label><br>';
@@ -108,7 +111,7 @@ final class CM_FIDO_JS8_Relay
     }
 
     /** Parse the native forward chain and trailing history in transmission order. */
-    public static function parse(string $local, string $peer, string $command, bool $incoming): ?array
+    public static function parse(string $local, string $peer, string $command, bool $incoming, ?string &$payload = null): ?array
     {
         if (!preg_match(self::CALL, $peer) || !preg_match(self::CALL, $local)
             || !str_starts_with($command, '>') || strlen($command) > 512 || preg_match('/[^\x20-\x7e]/', $command)) {
@@ -147,6 +150,9 @@ final class CM_FIDO_JS8_Relay
             str_ends_with($body, '?') => 'query',
             default => 'text',
         };
+        if ($body === 'MSG' || ($kind === 'pickup' && !preg_match('/^QUERY +(?:MSGS\??|MSG +[1-9][0-9]{0,18})$/D', $body))) {
+            return null;
+        }
         $recipient = '';
         if (preg_match('/^MSG +TO:/', $body)) {
             if (!preg_match('/^MSG +TO: *([^ ]+) +.+$/', $body, $match)
@@ -155,11 +161,42 @@ final class CM_FIDO_JS8_Relay
             }
             $recipient = $match[1];
         }
+        $payload = $body;
         $origin = $path[0];
         $final = end($path);
         $reverse = $incoming ? array_reverse(array_slice($past, 0, -1)) : array_reverse(array_slice($path, 0, -1));
         $fingerprint = hash('sha256', implode('|', [self::base($origin), self::base($final), preg_replace('/ +/', ' ', $body)]));
         return compact('origin', 'peer', 'final', 'recipient', 'path', 'reverse', 'kind', 'fingerprint');
+    }
+
+    /** Build only the remaining native path. History is always derived from parsed stations. */
+    public static function wire(array $route, string $local, string $body): string
+    {
+        $at = array_search($local, $route['path'], true);
+        if ($at === false || $at === 0 || $local === $route['final'] || $body === '') {
+            return '';
+        }
+        $next = array_slice($route['path'], $at + 1);
+        $history = array_slice($route['path'], 0, $at);
+        $value = implode('>', $next) . '>' . $body . ' *DE* ' . implode(' *DE* ', $history);
+        return strlen($value) <= 512 ? $value : '';
+    }
+
+    public static function validPending(array $row): bool
+    {
+        if ($row['stage'] === 'return_waiting') {
+            $path = array_reverse($row['path']);
+            return isset($row['DESTINATION_ACK']) && $row['pending'] === self::wire(
+                ['path'=>$path, 'final'=>$row['origin']], $row['station'], 'ACK');
+        }
+        $suffix = ' *DE* ' . $row['peer'];
+        if ($row['stage'] !== 'waiting' || !str_ends_with($row['pending'], $suffix)) {
+            return false;
+        }
+        $command = '>' . substr($row['pending'], 0, -strlen($suffix));
+        $route = self::parse($row['station'], $row['peer'], $command, true, $body);
+        return $route && $route['path'] === $row['path'] && $route['fingerprint'] === $row['fingerprint']
+            && $route['kind'] === $row['kind'] && $row['pending'] === self::wire($route, $row['station'], $body);
     }
 
     private static function base(string $call): string

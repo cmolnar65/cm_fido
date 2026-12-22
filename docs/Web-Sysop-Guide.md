@@ -270,9 +270,11 @@ Open **Packet Ports**, expand the JS8Call card, then open **JS8 relay permission
 | Role | Setup | Effect |
 | --- | --- | --- |
 | Use approved relays | Enable the outbound checkbox, select traffic and add a `via` rule. | A verified station operator may enter an explicit native path. No automatic route selection. |
-| Assess incoming requests | Disable native JS8Call relaying, confirm it on the card, configure [BBS managed ownership](#automatic-response-ownership), clear Listen only, select traffic and add a `from` rule. | The worker evaluates and records requests only. No forwarding, mailbox action or BBS ACK. |
+| Assess incoming requests | Disable native JS8Call relaying, confirm it on the card, configure [BBS managed ownership](#automatic-response-ownership), clear Listen only, select traffic and add a `from` rule. | By itself, records eligible requests without transmitting. |
+| Forward approved incoming requests | Enable assessment first, then check forwarding. | Save a complete request briefly and submit the remaining native path once when the same band and radio are ready. |
+| Return a matching destination ACK | Enable forwarding first, then check ACK return. | Pass back a uniquely matched native ACK once. No ACK is generated merely for queueing or forwarding. |
 
-The modem can act independently. The worker cannot verify its relay switch. Check it again after any profile change. To stop assessment, clear the incoming checkbox before changing ownership. Neither role enables group relays, cross-callsign transmission, automatic retries or store-and-forward.
+The modem can act independently. The worker cannot verify its relay switch. Check it again after any profile change. Use `RIG STATUS` to review the configured roles. To stop assessment, clear return ACK, forwarding and assessment together before changing ownership. Neither role enables group relays, cross-callsign transmission, automatic retries or store-and-forward.
 
 Enter one rule per line in the order `CALL ROLE TYPES BANDS PRIORITY`. Replace the placeholder `XX9XXX`. For example, these two rules allow outbound text and station queries on two bands but assess incoming text only on 40 m.
 
@@ -291,7 +293,9 @@ Use `both` for identical grants, or replace all rows for a station with `block` 
 | Duplicate memory and return paths | 24 hours each. Identical content between the same endpoints can be rejected even on another band, port or path. |
 | Reserved for later work | `store` off, three attempts, 15-minute retry interval, queue 24 hours, storage 72 hours, route observations 60 minutes |
 
-Watch `MON 7` on port 7 for `JS8 relay RX observed only` or a reason such as `hop_limit`, `duplicate`, `rate_limit` or `ledger_unavailable`. Check the private state directory and worker permissions before retrying a storage failure. Never clear the ledger to force a retry. See [transaction details](reference/js8.md#native-relay-transactions).
+The immediate sender and claimed prior stations need `from` grants. Additional intermediate stations ahead need `via` grants. The final destination can be any valid individual station unless blocked or suspended. All grants are port, band and traffic specific. Leave forwarding off to evaluate your rules. Keep the standard `♢` end marker. Requests addressed to the local endpoint without another hop stay local to monitoring. The BBS never treats relay history as authority to read mail.
+
+Watch `MON 7` on port 7 for `JS8 relay RX observed only`, `forward_queued`, `return_queued`, `unmatched_or_ambiguous_ack` or a reason such as `hop_limit`, `duplicate`, `rate_limit` or `ledger_unavailable`. Check the private state directory and worker permissions before retrying a storage failure. Never clear the ledger to force a retry. See [transaction details](reference/js8.md#native-relay-transactions).
 
 ### Automatic Response Ownership
 
@@ -406,7 +410,18 @@ In the JS8 Console, enter `CALLSIGN MSG MESSAGE` to send a storage message to th
 
 Use `CALLSIGN QUERY MSGS` to list messages held by a remote station and `CALLSIGN QUERY MSG ID` to retrieve one. Enter `CALLSIGN MESSAGE` for direct text. Use `RELAYCALL>DESTCALL>MESSAGE` for an explicit native path. `RELAYCALL>MESSAGE` addresses the first station and specifies no further destination unless the message starts with a callsign followed by a space or `>`. The console also accepts `CALLSIGN SNR REPORT`, `CALLSIGN INFO TEXT`, `CALLSIGN GRID LOCATOR`, and the directed commands `AGN?`, `QSL?`, `QSL`, `YES`, `NO`, `HW CPY?`, `RR`, `FB`, `73`, `SK`, and `DIT DIT`. Each command goes through the existing caller identity and transmit checks. The remote station determines how it replies or relays.
 
-Both relay roles default off. The operator must match the transmitting station. The sysop must enable outbound use and approve each relay, traffic type and band on that port. Use distinct callsigns and omit `*DE*` and `VIA` history. A queued request can still fail the worker’s band, duplicate, rate or radio checks. Watch `MON` for the reason. Neither a modem TX event nor an ambiguous ACK proves delivery. `ROUTE` only shows observations. Incoming assessment never forwards or acknowledges a request. Local `MSG TO:` and `@JS8` pickup remain local.
+Both relay roles default off. The operator must match the transmitting station. The sysop must enable outbound use and approve each relay, traffic type and band on that port. Use distinct callsigns and omit `*DE*` and `VIA` history. A queued request can still fail the worker’s band, duplicate, rate or radio checks. Watch `MON` for the reason. Neither a modem TX event nor an ambiguous ACK proves delivery. `ROUTE` only shows observations. Forwarding and ACK return each require explicit activation. Local `MSG TO:` and `@JS8` pickup remain local.
+
+| JS8 Console command | Action |
+| --- | --- |
+| `RELAY RELAYCALL DESTCALL TEXT` | Request one explicit relay. Substitute two distinct callsigns. |
+| `SEND VIA RELAYCALL DESTCALL TEXT` | Same request using the longer spelling. |
+| `RELAY RELAYCALL DESTCALL MSG TEXT` | Request remote storage with deposit permission. |
+| `OUTBOX` | Show your ten most recent relay requests on this port within 24 hours. |
+| `TRACK ID` | Enter the number printed when queued. Shows the path, status and any failure reason. |
+| `CANCEL ID` | Cancel before the worker starts submission. An on-air transmission cannot be recalled. |
+
+`ROUTE_SELECTED` and `WAITING_RADIO` can be cancelled. `SUBMITTING` closes cancellation. `SUBMITTED` means the modem API accepted the write. `RELAY_ACK` indicates an apparent first-hop reply and `DESTINATION_ACK` indicates an apparent reply over the exact reverse path. Neither proves storage or reading. `UNCONFIRMED` means the outcome is uncertain. `FAILED` and `CANCELLED` end the request. No automatic resend occurs.
 
 For group traffic, enter `@MYGROUP HELLO EVERYONE`, `@MYGROUP SNR?`, or `@MYGROUP MSG MESSAGE` directly in the JS8 Console. Existing verified, station-matching transmit permissions and modem preflight still apply; no sysop role is required. The destination is sent once through TX.SEND_MESSAGE (not expanded into individual callsigns). JS8 compound group names allow up to eight alphanumeric characters after @, excluding supported slash separators (for example `@GROUP/1`; compound slash slots follow the third or sixth non-slash character, including @); `@ALLCALL HELLO` is also supported. `@HB` and group heartbeat or relay commands are reserved/not supported. An addressed group station may reply to queries or save a group MSG in its own inbox and send an ACK depending on its implementation/configuration; multiple stations may respond. Stock JS8Call does not process SNR?/MSG addressed to @ALLCALL as it does a subscribed group. Group replies appear in live activity; use individual callsigns with MAILBOX/GET for correlated retrieval. This does not change group subscriptions, inbound BBS mailbox delivery, or the web map send form.
 

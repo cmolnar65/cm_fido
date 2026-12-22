@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 defined('ABSPATH') || exit;
 require_once __DIR__ . '/class-cm-fido-js8-relay.php';
+require_once __DIR__ . '/class-cm-fido-js8-relay-outbox.php';
 require_once __DIR__ . '/class-cm-fido-js8-relay-ledger.php';
 require_once __DIR__ . '/class-cm-fido-js8-groups.php';
 require_once __DIR__ . '/class-cm-fido-js8-message-log.php';
@@ -116,7 +117,7 @@ final class CM_FIDO_JS8_Queries
             isset(CM_FIDO_RF_Beacon::choices($card, $status[$number] ?? [])['heartbeat']), ARRAY_FILTER_USE_BOTH);
     }
 
-    public static function request(int $user, int $packet, int $port, string $destination, string $query, bool $fromConsole = false, ?string &$queuedId = null, bool $allowGroup = false, int $blogNumber = 0): ?string
+    public static function request(int $user, int $packet, int $port, string $destination, string $query, bool $fromConsole = false, ?string &$queuedId = null, bool $allowGroup = false, int $blogNumber = 0, ?string &$relayNumber = null): ?string
     {
         $operator = self::operator($user, $packet);
         if ($operator === '') {
@@ -153,7 +154,7 @@ final class CM_FIDO_JS8_Queries
         }
         $now = time();
         $id = wp_generate_uuid4();
-        $value = $now . ' ' . wp_json_encode([
+        $job = [
             'id' => $id,
             'expires' => $now + self::TTL,
             'port' => $port,
@@ -166,7 +167,15 @@ final class CM_FIDO_JS8_Queries
             'from_console' => $fromConsole,
             'group_destination' => $group,
             'blog_number' => $blogNumber,
-        ]);
+        ];
+        if (isset($route)) {
+            $relayNumber = CM_FIDO_JS8_Relay_Outbox::add($job, $route, $now);
+            if ($relayNumber === null) {
+                return __('Cannot reserve relay tracking. Nothing queued.', 'anything-goes-bbs');
+            }
+            $job['relay_number'] = $relayNumber;
+        }
+        $value = $now . ' ' . wp_json_encode($job);
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Discard expired commands across processes.
         $wpdb->query($wpdb->prepare("DELETE FROM %i WHERE option_name=%s AND CAST(SUBSTRING_INDEX(option_value, ' ', 1) AS UNSIGNED)<%d",
@@ -183,7 +192,23 @@ final class CM_FIDO_JS8_Queries
             }
             return null;
         }
+        if (isset($job['relay_number'])) {
+            CM_FIDO_JS8_Relay_Outbox::update($id, 'FAILED', $now, 'queue_unavailable');
+        }
         return $saved === false ? __('Could not queue the JS8 transmission.', 'anything-goes-bbs') : __('A JS8 transmission is already queued. Try again shortly.', 'anything-goes-bbs');
+    }
+
+    /** Release only the exact slot whose outbox entry is already cancelled. */
+    public static function releaseCancelled(string $id): void
+    {
+        global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read live shared slot.
+        $raw = $wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name=%s', $wpdb->options, self::OPTION));
+        $job = is_string($raw) ? json_decode(explode(' ', $raw, 2)[1] ?? '', true) : null;
+        if (isset($job['relay_number']) && ($job['id'] ?? '') === $id) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Never remove a replacement request.
+            $wpdb->query($wpdb->prepare('DELETE FROM %i WHERE option_name=%s AND option_value=%s', $wpdb->options, self::OPTION, $raw));
+        }
     }
 
     public static function blogQueue(int $port): string
@@ -238,6 +263,10 @@ final class CM_FIDO_JS8_Queries
     public static function observe(array $job, string $stage, int $now, string $reason = ''): void
     {
         CM_FIDO_JS8_Relay_Ledger::stage($job, $stage, $now);
+        if (isset($job['relay_number']) && in_array($stage, ['submitted','skipped','interrupted'], true)) {
+            $status = ['submitted'=>'SUBMITTED','skipped'=>'FAILED','interrupted'=>'UNCONFIRMED'][$stage];
+            CM_FIDO_JS8_Relay_Outbox::update($job['id'], $status, $now, $reason);
+        }
         if (in_array($stage, ['skipped','deferred','interrupted'], true)) {
             CM_FIDO_JS8_Message_Log::job((int)($job['port'] ?? 0), $job, 'tx.' . $stage, $now, $reason);
         }

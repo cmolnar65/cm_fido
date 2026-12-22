@@ -150,7 +150,18 @@ In the JS8 Console, enter `CALLSIGN MSG MESSAGE` to send a storage message to th
 
 Use `CALLSIGN QUERY MSGS` to list messages held by a remote station and `CALLSIGN QUERY MSG ID` to retrieve one. Enter `CALLSIGN MESSAGE` for direct text. Use `RELAYCALL>DESTCALL>MESSAGE` for an explicit native path. `RELAYCALL>MESSAGE` addresses the first station and specifies no further destination unless the message starts with a callsign followed by a space or `>`. The console also accepts `CALLSIGN SNR REPORT`, `CALLSIGN INFO TEXT`, `CALLSIGN GRID LOCATOR`, and the directed commands `AGN?`, `QSL?`, `QSL`, `YES`, `NO`, `HW CPY?`, `RR`, `FB`, `73`, `SK`, and `DIT DIT`. Each command goes through the existing caller identity and transmit checks. The remote station determines how it replies or relays.
 
-Both relay roles default off. The operator must match the transmitting station. The sysop must enable outbound use and approve each relay, traffic type and band on that port. Use distinct callsigns and omit `*DE*` and `VIA` history. A queued request can still fail the worker’s band, duplicate, rate or radio checks. Watch `MON` for the reason. Neither a modem TX event nor an ambiguous ACK proves delivery. `ROUTE` only shows observations. Incoming assessment never forwards or acknowledges a request. Local `MSG TO:` and `@JS8` pickup remain local.
+Both relay roles default off. The operator must match the transmitting station. The sysop must enable outbound use and approve each relay, traffic type and band on that port. Use distinct callsigns and omit `*DE*` and `VIA` history. A queued request can still fail the worker’s band, duplicate, rate or radio checks. Watch `MON` for the reason. Neither a modem TX event nor an ambiguous ACK proves delivery. `ROUTE` only shows observations. Forwarding and ACK return each require explicit activation. Local `MSG TO:` and `@JS8` pickup remain local.
+
+| JS8 Console command | Action |
+| --- | --- |
+| `RELAY RELAYCALL DESTCALL TEXT` | Request one explicit relay. Substitute two distinct callsigns. |
+| `SEND VIA RELAYCALL DESTCALL TEXT` | Same request using the longer spelling. |
+| `RELAY RELAYCALL DESTCALL MSG TEXT` | Request remote storage with deposit permission. |
+| `OUTBOX` | Show your ten most recent relay requests on this port within 24 hours. |
+| `TRACK ID` | Enter the number printed when queued. Shows the path, status and any failure reason. |
+| `CANCEL ID` | Cancel before the worker starts submission. An on-air transmission cannot be recalled. |
+
+`ROUTE_SELECTED` and `WAITING_RADIO` can be cancelled. `SUBMITTING` closes cancellation. `SUBMITTED` means the modem API accepted the write. `RELAY_ACK` indicates an apparent first-hop reply and `DESTINATION_ACK` indicates an apparent reply over the exact reverse path. Neither proves storage or reading. `UNCONFIRMED` means the outcome is uncertain. `FAILED` and `CANCELLED` end the request. No automatic resend occurs.
 
 ### JS8 web messaging and transmission status
 

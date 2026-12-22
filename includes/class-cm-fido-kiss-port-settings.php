@@ -197,7 +197,7 @@ final class CM_FIDO_KISS_Port_Settings
             $relay = $input['js8_relay'] ?? [];
             $port['js8_relay'] = is_array($relay) ? CM_FIDO_JS8_Relay::settings($relay) : null;
             if ($port['js8_relay'] === null || ($port['js8_relay']['from'] && ($input['js8_response_owner'] ?? '') !== 'bbs')) {
-                return new WP_Error('bad_js8_relay', __('Check relay limits and unique station and direction rules. Incoming assessment requires BBS managed ownership and confirmation that native relaying is disabled.', 'anything-goes-bbs'));
+                return new WP_Error('bad_js8_relay', __('Check relay limits and unique station and direction rules. Assessment requires confirmed BBS ownership and native relay off. Enable assessment before forwarding and forwarding before returning ACKs.', 'anything-goes-bbs'));
             }
             $owner = $input['js8_response_owner'] ?? 'conservative';
             if (!in_array($owner, ['conservative', 'bbs', 'native'], true)) {

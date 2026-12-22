@@ -1741,7 +1741,8 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('Sysops: RIG STATUS in JS8 Console shows response ownership and AUTO.');
                     $this->printLine('JS8 HEARD callsign [band] - Show its latest received HEARING report.');
                     $this->printLine('JS8 CONSOLE [port] - Open the JS8 activity and transmit console.');
-                    $this->printLine('Console relay paths require port and station approval. Inbound is observe only.');
+                    $this->printLine('Console: RELAY VIA-CALL DESTCALL TEXT | SEND VIA VIA-CALL DESTCALL TEXT');
+                    $this->printLine('OUTBOX | TRACK ID | CANCEL ID in Console. Relay permissions required.');
                     $this->printLine('In JS8 Console: DEBUG [ON|OFF] and SHOWHB [ON|OFF] save your display choices.');
                     $this->printLine('MON and CONSOLE show recent activity. Optional private RF archives are in WordPress Radio Activity Log.');
                     $this->printLine('Inside the console, use HELP for directed messages, MAILBOX and GET, WX?, and BULL commands.');
@@ -3219,7 +3220,12 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         $id = null;
-        $error = CM_FIDO_JS8_Queries::request($this->userId, $this->packetId, $port, $destination, $command, true, $id, $allowGroup);
+        $relayNumber = null;
+        $error = CM_FIDO_JS8_Queries::request($this->userId, $this->packetId, $port, $destination, $command, true, $id, $allowGroup, 0, $relayNumber);
+        if ($error === null && $relayNumber !== null) {
+            $this->printMonitorLine('Relay #' . $relayNumber . ' queued. TRACK ' . $relayNumber . ' for status.', $port);
+            return;
+        }
         $destination = strtoupper($destination);
         $this->printMonitorLine($error ?? 'JS8 transmission queued for ' . $destination . '.', $port);
         if ($error !== null || str_starts_with($destination, '@')) {
@@ -3393,6 +3399,21 @@ final class CM_FIDO_Packet_Terminal_Session
     private function dispatchJs8Console(string $line): void
     {
         $port = $this->js8Console['port'];
+        if (preg_match('/\A(?:RELAY|SEND +VIA|OUTBOX|TRACK|CANCEL)(?: +|\z)/iD', $line)) {
+            if (preg_match('/\A(?:RELAY|SEND +VIA) +([^ >]+) +([^ >]+) +([^ >].*)\z/iD', $line, $m)) {
+                $this->queueJs8ConsoleTransmission($port, $m[1], '>' . $m[2] . '>' . $m[3], false);
+            } elseif (preg_match('/\A(OUTBOX|(?:TRACK|CANCEL) +[1-9][0-9]*)\z/iD', $line)) {
+                $args = preg_split('/ +/', strtoupper($line));
+                $result = CM_FIDO_JS8_Relay_Outbox::console($this->userId, $this->packetId, $port, $args[0], $args[1] ?? '', time());
+                foreach (explode("\n", $result) as $entry) {
+                    $this->printMonitorLine($entry, $port);
+                }
+            } else {
+                $this->printMonitorLine('RELAY or SEND VIA followed by relay, destination and text | OUTBOX | TRACK ID | CANCEL ID', $port);
+            }
+            $this->prompt();
+            return;
+        }
         if (preg_match('/\A(DEBUG|SHOWHB)(?:\s+(.*))?\z/D', strtoupper($line), $display)) {
             $this->printMonitorLine($this->js8DisplayCommand($display[1], $display[2] ?? ''), $port);
             $this->prompt();
@@ -3470,7 +3491,9 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printMonitorLine('CALLSIGN BULL [AREA] BEFORE ID?', $port);
                 $this->printMonitorLine('CALLSIGN MESSAGE | RELAYCALL>MESSAGE | RELAYCALL>DESTCALL>MESSAGE', $port);
                 $this->printMonitorLine('Relay off by default. Port, peer, band and traffic must be approved.', $port);
-                $this->printMonitorLine('Incoming relay assessment only. No automatic routing or delivery proof.', $port);
+                $this->printMonitorLine('RELAY RELAYCALL DESTCALL TEXT | SEND VIA RELAYCALL DESTCALL MSG TEXT', $port);
+                $this->printMonitorLine('OUTBOX (last 10) | TRACK ID | CANCEL ID before submission starts', $port);
+                $this->printMonitorLine('Forwarding and return ACKs are opt-in. ACK does not prove storage.', $port);
                 $this->printMonitorLine('@MYGROUP MESSAGE | @MYGROUP SNR? | @MYGROUP MSG MESSAGE', $port);
                 $this->printMonitorLine('Group names: up to 8 letters/digits after @; e.g. @GROUP/1, @ALLCALL.', $port);
                 $this->printMonitorLine('Group MSG may store a copy at multiple stations; replies are not mailbox offers.', $port);

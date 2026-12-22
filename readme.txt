@@ -26,9 +26,9 @@ support. An optional JS8Call TCP port provides live monitoring, a received
 station map, heartbeats, and permission-checked station queries. The JS8 Console
 saves DEBUG (default OFF) and SHOWHB (default ON) for each caller. Each JS8Call
 port defaults to Conservative response ownership. Sysops can choose BBS managed
-with a confirmed local-only allowlist or leave replies to JS8Call. Explicit Console relays and
-incoming relay assessment have independent per-port permissions. Both default
-off. The BBS never automatically forwards incoming requests.
+with a confirmed local-only allowlist or leave replies to JS8Call. The Console supports
+RELAY, SEND VIA, OUTBOX, TRACK and CANCEL. Incoming forwarding and return
+ACKs require separate opt-ins on the JS8Call port. Both default off.
 Review the [installation guide](https://github.com/cmolnar65/cm_fido/blob/develop/docs/INSTALL.md)
 for host requirements, service setup, and configuration.
 
