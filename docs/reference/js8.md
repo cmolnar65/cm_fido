@@ -38,9 +38,17 @@ Explicit Console paths pass through the existing operator and endpoint checks. A
 
 The incoming request must end in `♢` or `♦`. The worker removes the current hop, normalizes the remaining path and appends `*DE*` and the immediate sender. Before transmission it checks the saved path, endpoint, operator settings, ownership, current dial band, radio availability and receive protection. Only a complete `>` ACK matching one submitted reverse path on that port, endpoint and band within the return window can travel back. A partial first-hop ACK only updates local tracking. If several submissions share that path during the return window, the ACK remains ambiguous. Plain direct ACKs, unsolicited ACKs and duplicate returns cannot trigger forwarding.
 
-The non-autoloaded `cm_fido_js8_relay_outbox` option holds up to 1,024 status records for 24 hours without payloads. The terminal and worker compare and replace the exact previous value. Cancellation and submission compete for the same state transition. A failed tracking claim prevents transmission. Separate activity logs retain their own policies.
+The non-autoloaded `cm_fido_js8_relay_outbox` option holds up to 1,024 records. Pending automatic SEND jobs include their body until claimed, cancelled, failed or expired. Manual requests keep status only. The terminal and worker compare and replace the exact previous value. Cancellation and submission compete for the same state transition. A failed tracking claim prevents transmission. Separate activity logs retain their own policies.
 
-The worker serializes updates across ports with `relay.json.lock` and replaces the ledger atomically. Busy, unreadable, invalid or full state blocks submission. The limits are 4,096 records and 8 MiB. Reservations survive interruption, including uncertain writes. Submitted, started and ended are observations only. Nothing automatically retries. On updates and once per minute while running, the worker expires transactions, removes expired reverse paths and drops rows after all retention and hourly windows close.
+The worker serializes updates across ports with `relay.json.lock` and replaces the ledger atomically. Busy, unreadable, invalid or full state blocks submission. The limits are 4,096 records and 8 MiB. Reservations survive interruption, including uncertain writes. Submitted, started and ended are observations only. A socket write is never retried automatically. On updates and once per minute while running, the worker expires transactions, removes expired reverse paths and drops rows after all retention and hourly windows close.
+
+## Ranked routes and persistent forwarding
+
+The worker builds directed links from HEARING lists, local decodes and optional cached PSK Reporter spots for the configured station. Only reciprocal pairs within 3 kHz of the current dial on the same band qualify. Radio observations stay on their originating port. The cache alone cannot qualify a path. Future observations and entries older than the shorter of the route and history limits are ignored. No lookup fetches network data or retunes.
+
+Search starts with direct delivery and expands up to the configured intermediate count, at most three. Each level retains up to 128 candidate prefixes. Among equal-hop paths higher minimum relay priority wins, then the newest oldest observation and finally callsign order. The worker checks the actual traffic type, endpoint, authenticated operator, radio protection, permissions, duplicate and rate limits before submission. The Node and Console rank text paths. The public map keeps advisory observations without exposing the configured permission list.
+
+Only explicit `SEND` requests enter the automatic queue. Mail deposits can use the longer queue lifetime. The worker re-evaluates unclaimed jobs after restart. A missing route does not consume a radio attempt. Busy or timed-out checks use the configured attempt limit. Delayed incoming mail uses the private ledger and keeps the native path. Return ACKs remain separately gated. Cancellation or expiry removes the pending body. Storage at a remote mailbox cannot be inferred from a modem event.
 
 ## Automatic response ownership
 
@@ -131,14 +139,19 @@ Both relay roles default off. The operator must match the transmitting station. 
 
 | JS8 Console command | Action |
 | --- | --- |
+| `ROUTE DESTCALL [BAND]` | Preview ranked text paths and alternatives. No transmission. |
+| `SEND DESTCALL TEXT` | Choose a direct or approved relay path on the current port and channel. |
+| `SEND DESTCALL MSG TEXT` | Request remote storage. Persistent queueing requires a separate opt-in. |
 | `RELAY RELAYCALL DESTCALL TEXT` | Request one explicit relay. Substitute two distinct callsigns. |
 | `SEND VIA RELAYCALL DESTCALL TEXT` | Same request using the longer spelling. |
 | `RELAY RELAYCALL DESTCALL MSG TEXT` | Request remote storage with deposit permission. |
-| `OUTBOX` | Show your ten most recent relay requests on this port within 24 hours. |
+| `OUTBOX` | Show up to ten of your pending or recent requests on this port. |
 | `TRACK ID` | Enter the number printed when queued. Shows the path, status and any failure reason. |
 | `CANCEL ID` | Cancel before the worker starts submission. An on-air transmission cannot be recalled. |
 
-`ROUTE_SELECTED` and `WAITING_RADIO` can be cancelled. `SUBMITTING` closes cancellation. `SUBMITTED` means the modem API accepted the write. `RELAY_ACK` indicates an apparent first-hop reply and `DESTINATION_ACK` indicates an apparent reply over the exact reverse path. Neither proves storage or reading. `UNCONFIRMED` means the outcome is uncertain. `FAILED` and `CANCELLED` end the request. No automatic resend occurs.
+Replace `DESTCALL` with an individual callsign. For example, `SEND XX9XXX MSG ARRIVING AT NOON` uses a placeholder. `SEND` requires a verified station operator and an enabled traffic type. It prefers direct two-way evidence, then fewer relays, higher peer priority and fresher observations. The preview is for text. A deposit may have different grants. Use `SEND VIA` to specify the relay yourself. Ordinary directed commands and local pickup never enter automatic routing.
+
+Use `TRACK ID` to see the selected path or waiting reason, attempts and next check. `WAITING_ROUTE`, `ROUTE_SELECTED` and `WAITING_RADIO` can be cancelled. `POSSIBLE_ACK` indicates a direct ACK without a transaction ID. `SUBMITTING` closes cancellation. `SUBMITTED` means the modem API accepted the write. `RELAY_ACK` indicates an apparent first-hop reply and `DESTINATION_ACK` indicates an apparent reply over the exact reverse path. Neither proves storage or reading. `UNCONFIRMED` means the outcome is uncertain. `FAILED` and `CANCELLED` end the request. Readiness can be checked again before submission. No automatic resend follows a write attempt.
 
 **Received Map station cards.** Open a station and verify that Send Query appears first when authorized, with scrollable Recent Activity below. Open another station and verify that the previous card closes. From a band-colored RF pin, use View station or Send Query to open the matching card. Check that automatic refresh restores the open card and activity scroll position.
 

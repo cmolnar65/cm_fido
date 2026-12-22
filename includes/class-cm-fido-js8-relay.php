@@ -2,8 +2,9 @@
 declare(strict_types=1);
 
 defined('ABSPATH') || exit;
+require_once __DIR__ . '/class-cm-fido-js8-routing.php';
 
-/** Explicit native paths only. A received path never establishes user identity or mailbox rights. */
+/** Native path syntax and port policy. A received path never establishes user identity or mailbox rights. */
 final class CM_FIDO_JS8_Relay
 {
     private const CALL = '~\A(?:[A-Z0-9]{1,4}/)?[A-Z0-9]{1,2}[0-9][A-Z]{1,3}(?:/[A-Z0-9]{1,4})?\z~D';
@@ -18,7 +19,8 @@ final class CM_FIDO_JS8_Relay
     private static function switches(): array
     {
         return [
-            'via' => __('Use approved relays for explicit Console paths', 'anything-goes-bbs'),
+            'automatic' => __('Allow automatic path selection for Console SEND', 'anything-goes-bbs'),
+            'via' => __('Allow approved relays for manual paths and automatic SEND', 'anything-goes-bbs'),
             'from' => __('Assess incoming requests (observe only unless forwarding is enabled)', 'anything-goes-bbs'),
             'forward' => __('Forward approved incoming requests once over RF', 'anything-goes-bbs'),
             'return_ack' => __('Return a matching destination ACK over the recorded reverse path', 'anything-goes-bbs'),
@@ -28,7 +30,8 @@ final class CM_FIDO_JS8_Relay
             'query' => __('Station queries', 'anything-goes-bbs'),
             'deposit' => __('Message deposits', 'anything-goes-bbs'),
             'pickup' => __('Mailbox queries and retrieval', 'anything-goes-bbs'),
-            'store' => __('Permit future delayed forwarding (inactive)', 'anything-goes-bbs'),
+            'store' => __('Persist outgoing SEND mailbox deposits until a path is available', 'anything-goes-bbs'),
+            'delayed' => __('Hold approved incoming mailbox deposits until the next hop is reachable', 'anything-goes-bbs'),
         ];
     }
 
@@ -48,6 +51,7 @@ final class CM_FIDO_JS8_Relay
         }
         $rows = $input['rules'] ?? '';
         if (!is_string($rows) || strlen($rows) > 16384 || ($policy['from'] && !$policy['native_off'])
+            || ($policy['delayed'] && (!$policy['forward'] || !$policy['deposit']))
             || ($policy['forward'] && !$policy['from']) || ($policy['return_ack'] && !$policy['forward'])) {
             return null;
         }
@@ -94,7 +98,7 @@ final class CM_FIDO_JS8_Relay
         $rows = $policy['rules'] ?? [];
         echo '<p><label>' . esc_html__('One rule per line. Separate via and from rows may name the same station. Example placeholder XX9XXX via text,query 40m,20m 50', 'anything-goes-bbs')
             . '<br><textarea name="kiss_port[js8_relay][rules]" rows="5" class="large-text code">' . esc_textarea(implode("\n", $rows)) . '</textarea></label></p>';
-        echo '<p>' . esc_html__('Use via, from, both, block or suspend. Types are text, query, deposit, pickup and store. Use comma-separated bands and priority 0–99. Priority, attempts, retry, queue, store and route limits are reserved for later routing. Blank denies all.', 'anything-goes-bbs') . '</p>';
+        echo '<p>' . esc_html__('Use via, from, both, block or suspend. Types are text, query, deposit, pickup and store. Use comma-separated bands and priority 0–99. Higher priority wins among equal-length paths. SEND prefers direct two-way evidence. Delayed relay deposits need deposit and store on the peer. Queue hours apply to outgoing mail and store hours to incoming mail. Attempts and retry minutes only apply before RF submission. A blank list denies relay use.', 'anything-goes-bbs') . '</p>';
         $labels = [
             'hops'=>__('Relay stations', 'anything-goes-bbs'), 'interval'=>__('Minimum seconds apart', 'anything-goes-bbs'),
             'hourly'=>__('Requests per hour', 'anything-goes-bbs'), 'duplicates'=>__('Duplicate hours', 'anything-goes-bbs'),
@@ -227,6 +231,10 @@ final class CM_FIDO_JS8_Relay
             return 'hop_limit';
         }
         $required = $role === 'via' ? array_slice($route['path'], 1, max(1, $hops)) : $route['reverse'];
+        if ($role === 'automatic') {
+            $required = [];
+            $role = 'via';
+        }
         $forward = $role === 'from' ? array_slice($route['path'], count($required) + 1, -1) : [];
         foreach (array_merge($route['path'], [$route['recipient']]) as $call) {
             $direction = in_array($call, $forward, true) ? 'via' : $role;

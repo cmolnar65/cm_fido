@@ -56,6 +56,7 @@ final class CM_FIDO_JS8_Port
     private array $serviceCard = [];
     private array $relayEvents = [];
     private int $relayPoll = 0;
+    private int $routingPoll = 0;
     private int $nextBlogReply = 0;
     private ?array $blogQuery = null;
     private bool $autoPickup = false;
@@ -252,8 +253,11 @@ final class CM_FIDO_JS8_Port
                 $reason = 'unsupported_ack';
             } else {
                 $reason = CM_FIDO_JS8_Relay_Ledger::reserve($card, $route, 'from', $band, $now,
-                    $forward ? ['wire'=>$wire, 'received'=>(int) ($utc / 1000)] : []);
-                $reason = $reason ?: ($forward ? 'forward_queued' : 'observed only');
+                    $forward ? ['wire'=>$wire, 'received'=>(int) ($utc / 1000),
+                        'stored'=>CM_FIDO_JS8_Routing::canStore($policy, $route)] : []);
+                $reason = $reason ?: ($forward
+                    ? (CM_FIDO_JS8_Routing::canStore($policy, $route) ? 'mail_held' : 'forward_queued')
+                    : 'observed only');
             }
         }
         $this->record('JS8 relay RX ' . $reason . ' from ' . self::monitorText($peer, 30), $now);
@@ -829,6 +833,9 @@ final class CM_FIDO_JS8_Port
             && ($params['FROM'] ?? null) === $job['destination'] && ($params['TO'] ?? null) === $job['operator']
             && is_string($params['CMD'] ?? null) && trim($params['CMD']) === 'ACK') {
             $stage = 'ack';
+            if (!empty($job['automatic'])) {
+                CM_FIDO_JS8_Relay_Outbox::update($job['id'], 'POSSIBLE_ACK', $now, 'direct_ack_without_transaction_id');
+            }
         }
         if ($stage !== null) {
             CM_FIDO_JS8_Queries::observe($job, $stage, $now);
@@ -1174,6 +1181,9 @@ final class CM_FIDO_JS8_Port
             $policy = $saved['js8_relay'] ?? [];
             $details[] = 'Relay via ' . (!empty($policy['via']) ? 'ON' : 'OFF')
                 . ' | inbound ' . (!empty($policy['forward']) ? 'FORWARD' : (!empty($policy['from']) ? 'OBSERVE' : 'OFF'))
+                . ' | SEND ' . (!empty($policy['automatic']) ? 'AUTO' : 'OFF')
+                . ' | queue mail ' . (!empty($policy['store']) ? 'ON' : 'OFF')
+                . ' | hold inbound mail ' . (!empty($policy['delayed']) ? 'ON' : 'OFF')
                 . ' | return ACK ' . (!empty($policy['return_ack']) ? 'ON' : 'OFF');
             $details[] = 'BBS hold ' . ($this->radioHold ? 'ON' : 'OFF') . ' | RX protection ' . $this->rxProtection->status($now);
         }
@@ -1446,11 +1456,24 @@ final class CM_FIDO_JS8_Port
         }
         if (!$heartbeat && $this->reply === null && $readyQuery === null && $this->outboundQuery === null
             && $this->mailQuery === null && $this->pickup === null && $ack === 0) {
-            if ($now < $this->relayPoll || empty($saved['js8_relay']['forward'])) {
-                return;
+            $policy = $saved['js8_relay'] ?? [];
+            if ($now >= $this->relayPoll && !empty($policy['forward'])) {
+                $this->relayPoll = $now + 3;
+                $candidate = CM_FIDO_JS8_Relay_Ledger::next($this->number, $now);
+                if (!empty($candidate['record']['stored']) && $candidate['record']['stage'] === 'waiting') {
+                    $candidate += ['delayed'=>true, 'retry_delay'=>60 * $policy['retry_minutes'],
+                        'max_attempts'=>$policy['attempts'], 'return_seconds'=>3600 * $policy['returns'],
+                        'duplicate_seconds'=>3600 * $policy['duplicates'], 'message_seconds'=>60 * $policy['text_minutes']];
+                }
             }
-            $this->relayPoll = $now + 3;
-            $candidate = CM_FIDO_JS8_Relay_Ledger::next($this->number, $now);
+            if ($candidate === null && $now >= $this->routingPoll && !empty($policy['automatic'])) {
+                $this->routingPoll = $now + 5;
+                $candidate = CM_FIDO_JS8_Relay_Outbox::next($this->number, $now);
+                if ($candidate) {
+                    $candidate['max_attempts'] = $policy['attempts'];
+                    $candidate['retry_delay'] = $candidate['stored'] ? 60 * $policy['retry_minutes'] : 15;
+                }
+            }
             if ($candidate === null) {
                 return;
             }
@@ -1481,7 +1504,7 @@ final class CM_FIDO_JS8_Port
         $this->deadline = $now + 5;
         $commands = '';
         $preflight = self::PREFLIGHT;
-        if ($this->job['kind'] === 'relay' || ($this->job['kind'] === 'station-query' && str_starts_with($this->job['command'], '>'))) {
+        if (!empty($this->job['automatic']) || $this->job['kind'] === 'relay' || ($this->job['kind'] === 'station-query' && str_starts_with($this->job['command'], '>'))) {
             $preflight['RIG.GET_FREQ'] = 'RIG.FREQ';
         }
         if ($this->job['kind'] === 'query') {
@@ -1551,6 +1574,9 @@ final class CM_FIDO_JS8_Port
                 $this->deferHeartbeat('directed receive protection active', $now);
                 break;
             case 'station-query':
+                if (!empty($job['automatic'])) {
+                    break; // Still durable and unclaimed.
+                }
                 $this->deferCaller($job, $now);
                 $this->outboundQuery = $job;
                 break;
@@ -1572,6 +1598,12 @@ final class CM_FIDO_JS8_Port
                 break;
             // ACK is still unclaimed in the database.
         }
+    }
+
+    private function routingLinks(array $card, int $dial, int $now): array
+    {
+        return CM_FIDO_JS8_Routing::links($this->localCall, $dial, $now - CM_FIDO_JS8_Routing::age($card), $now,
+            $this->hearing, array_merge($this->receivedStations, $this->activityHistory), CM_FIDO_JS8_Routing::cached($this->localCall));
     }
 
     private function completeHeartbeat(int $now, array $saved): void
@@ -1732,13 +1764,24 @@ final class CM_FIDO_JS8_Port
             $row = $job['record'];
             $dial = $this->checks['RIG.FREQ']['params']['DIAL'] ?? null;
             $band = CM_FIDO_JS8_Received::band(is_int($dial) ? $dial : null);
-            $reason = CM_FIDO_JS8_Relay::denied($saved, $row, 'from', $band);
+            $reason = CM_FIDO_JS8_Relay::denied($saved, $row, 'from', !empty($job['delayed']) ? $row['band'] : $band);
             $returning = $row['stage'] === 'return_waiting';
             $valid = $reason === '' && !empty($saved['js8_relay']['forward'])
                 && (!$returning || !empty($saved['js8_relay']['return_ack']))
                 && $row['station'] === $call && $row['endpoint'] === CM_FIDO_RF_Beacon::endpoint($saved)
-                && $row['band'] === $band && $row['port'] === $this->number
+                && (!empty($job['delayed']) || $row['band'] === $band) && $row['port'] === $this->number
                 && CM_FIDO_JS8_Relay::validPending($row);
+            if ($valid && !empty($job['delayed'])) {
+                $policy = $saved['js8_relay'];
+                $valid = CM_FIDO_JS8_Routing::canStore($policy, $row)
+                    && $row['time'] + $policy['store_hours'] * 3600 > $now && $row['attempts'] < $policy['attempts'];
+                if ($valid && ($row['band'] !== $band || !isset($this->routingLinks($saved, $dial, $now)[$call][$job['destination']])
+                    || CM_FIDO_JS8_Relay_Ledger::delayedLimit($saved, $now))) {
+                    CM_FIDO_JS8_Relay_Ledger::delay($job, $now, false);
+                    $this->record('JS8 stored relay waiting for band, two-way evidence or rate limit', $now);
+                    return;
+                }
+            }
             if (!CM_FIDO_JS8_Relay_Ledger::claim($job, $now, $valid) || !$valid) {
                 $this->record('TX skipped: JS8 relay ' . ($reason ?: 'stale, disabled or path changed'), $now);
                 return;
@@ -1766,14 +1809,43 @@ final class CM_FIDO_JS8_Port
             $value = '';
             $label = $call . ': @HB HEARTBEAT ' . strtoupper(substr($grid, 0, 4));
         }
-        if ($callerQuery && str_starts_with($job['command'], '>')) {
+        if ($callerQuery && !empty($job['automatic'])) {
             $dial = $this->checks['RIG.FREQ']['params']['DIAL'] ?? null;
             $band = CM_FIDO_JS8_Received::band(is_int($dial) ? $dial : null);
-            $route = CM_FIDO_JS8_Relay::parse($call, $job['destination'], $job['command'], false);
-            $reason = CM_FIDO_JS8_Relay::denied($saved, $route, 'via', $band);
+            $policy = $saved['js8_relay'] ?? [];
+            $direct = CM_FIDO_JS8_Relay::parse($call, $job['destination'], '>' . $job['command'], false);
+            $reason = CM_FIDO_JS8_Relay::denied($saved, $direct, 'automatic', $band);
+            if ($reason !== '' || $job['attempts'] >= $policy['attempts']
+                || ($job['stored'] && (empty($policy['store']) || $now >= $job['queued'] + 3600 * $policy['queue_hours']))) {
+                CM_FIDO_JS8_Queries::observe($job, 'skipped', $now, $reason ?: 'routing_policy_changed');
+                return;
+            }
+            $choices = $band === 'unknown' ? [] : CM_FIDO_JS8_Routing::ranked($saved,
+                $this->routingLinks($saved, $dial, $now), $call, $job['destination'], $job['command'], $band, $job['stored']);
+            if (!$choices) {
+                CM_FIDO_JS8_Relay_Outbox::defer($job, $now, 'no_eligible_two_way_path', false);
+                return;
+            }
+            $route = $choices[0]['route'];
+            if (CM_FIDO_JS8_Relay_Ledger::reserve($saved, $route, 'via', $band, $now, $job, true) === 'rate_limit') {
+                CM_FIDO_JS8_Relay_Outbox::defer($job, $now, 'rate_limit', false);
+                return;
+            }
+            $job['destination'] = $route['peer'];
+            $job['command'] = $choices[0]['command'];
+            $value = $job['destination'] . ($choices[0]['hops'] ? '' : ' ') . $job['command'];
+            $label = $call . ': ' . $value;
+        }
+        if ($callerQuery && (!empty($job['automatic']) || str_starts_with($job['command'], '>'))) {
+            $dial = $this->checks['RIG.FREQ']['params']['DIAL'] ?? null;
+            $band = CM_FIDO_JS8_Received::band(is_int($dial) ? $dial : null);
+            if (empty($job['automatic'])) {
+                $route = CM_FIDO_JS8_Relay::parse($call, $job['destination'], $job['command'], false);
+                $reason = CM_FIDO_JS8_Relay::denied($saved, $route, 'via', $band);
+            }
             $minutes = $saved['js8_relay'][in_array($route['kind'] ?? '', ['query','pickup'], true) ? 'query_minutes' : 'text_minutes'] ?? 0;
             if ($reason === '' && (!isset($job['relay_number']) || !CM_FIDO_JS8_Relay_Outbox::update(
-                $job['id'], 'SUBMITTING', $now, '', $now + $minutes * 60))) {
+                $job['id'], 'SUBMITTING', $now, '', $now + $minutes * 60, $route['path']))) {
                 $reason = 'cancelled_or_tracking_unavailable';
             }
             if ($reason === '') {

@@ -117,6 +117,33 @@ final class CM_FIDO_JS8_Queries
             isset(CM_FIDO_RF_Beacon::choices($card, $status[$number] ?? [])['heartbeat']), ARRAY_FILTER_USE_BOTH);
     }
 
+    /** Only the explicit SEND verb opts in. Direct, group and local pickup calls never enter here. */
+    public static function send(int $user, int $packet, int $port, string $target, string $body): string
+    {
+        $operator = self::operator($user, $packet);
+        $card = self::ports()[$port] ?? [];
+        $policy = $card['js8_relay'] ?? [];
+        if ($operator === '' || $operator !== self::station() || empty($policy['automatic'])) {
+            return 'SEND requires a verified station operator and automatic routing on this TX port.';
+        }
+        $target = strtoupper($target);
+        $body = self::consoleCommand($body);
+        $route = $body === null ? null : CM_FIDO_JS8_Relay::parse($operator, $target, '>' . $body, false);
+        if (!$route || count($route['path']) !== 2 || preg_match('/^ACK\b/i', $body)
+            || CM_FIDO_JS8_Relay::denied($card, $route, 'automatic', null) !== '') {
+            return 'SEND rejected. Check individual destination, traffic permissions and body. Use SEND VIA for explicit paths.';
+        }
+        $stored = $route['kind'] === 'deposit' && !empty($policy['store']);
+        $ttl = $stored ? 3600 * $policy['queue_hours'] : 60 * $policy[in_array($route['kind'], ['query','pickup'], true) ? 'query_minutes' : 'text_minutes'];
+        $now = time();
+        $job = compact('user','packet','port','operator','stored') + [
+            'id'=>wp_generate_uuid4(), 'expires'=>$now + $ttl, 'endpoint'=>CM_FIDO_RF_Beacon::endpoint($card),
+            'destination'=>$target, 'command'=>$body, 'from_console'=>true, 'automatic'=>true,
+        ];
+        $id = CM_FIDO_JS8_Relay_Outbox::add($job, $route, $now);
+        return $id === null ? 'SEND unavailable or already pending.' : 'SEND #' . $id . ' queued. TRACK ' . $id . ' for status.';
+    }
+
     public static function request(int $user, int $packet, int $port, string $destination, string $query, bool $fromConsole = false, ?string &$queuedId = null, bool $allowGroup = false, int $blogNumber = 0, ?string &$relayNumber = null): ?string
     {
         $operator = self::operator($user, $packet);
@@ -262,6 +289,16 @@ final class CM_FIDO_JS8_Queries
 
     public static function observe(array $job, string $stage, int $now, string $reason = ''): void
     {
+        if (!empty($job['delayed']) && $stage === 'skipped'
+            && in_array($reason, ['preflight_timeout','modem_busy_or_tx_unavailable'], true)) {
+            CM_FIDO_JS8_Relay_Ledger::delay($job, $now, true);
+            return;
+        }
+        if (!empty($job['automatic']) && $stage === 'skipped'
+            && in_array($reason, ['preflight_timeout','modem_busy_or_tx_unavailable'], true)) {
+            CM_FIDO_JS8_Relay_Outbox::defer($job, $now, $reason, true);
+            return;
+        }
         CM_FIDO_JS8_Relay_Ledger::stage($job, $stage, $now);
         if (isset($job['relay_number']) && in_array($stage, ['submitted','skipped','interrupted'], true)) {
             $status = ['submitted'=>'SUBMITTED','skipped'=>'FAILED','interrupted'=>'UNCONFIRMED'][$stage];

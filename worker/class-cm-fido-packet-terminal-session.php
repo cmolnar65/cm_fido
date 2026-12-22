@@ -1741,7 +1741,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('Sysops: RIG STATUS in JS8 Console shows response ownership and AUTO.');
                     $this->printLine('JS8 HEARD callsign [band] - Show its latest received HEARING report.');
                     $this->printLine('JS8 CONSOLE [port] - Open the JS8 activity and transmit console.');
-                    $this->printLine('Console: RELAY VIA-CALL DESTCALL TEXT | SEND VIA VIA-CALL DESTCALL TEXT');
+                    $this->printLine('Console: SEND DESTCALL MSG TEXT (automatic) | RELAY RELAYCALL DESTCALL TEXT');
                     $this->printLine('OUTBOX | TRACK ID | CANCEL ID in Console. Relay permissions required.');
                     $this->printLine('In JS8 Console: DEBUG [ON|OFF] and SHOWHB [ON|OFF] save your display choices.');
                     $this->printLine('MON and CONSOLE show recent activity. Optional private RF archives are in WordPress Radio Activity Log.');
@@ -3084,7 +3084,7 @@ final class CM_FIDO_Packet_Terminal_Session
         if (preg_match('/\AWHOHEARD(?: +(.*))?\z/iD', $input, $who)) {
             $lines = CM_FIDO_JS8_Reachability::whoLines(time(), $who[1] ?? '');
         } elseif (preg_match('/\AROUTE(?: +(.*))?\z/iD', $input, $route)) {
-            $lines = CM_FIDO_JS8_Reachability::routeLines($route[1] ?? '', time());
+            $lines = CM_FIDO_JS8_Reachability::routeLines($route[1] ?? '', time(), $consolePort);
         } else {
             return false;
         }
@@ -3399,6 +3399,14 @@ final class CM_FIDO_Packet_Terminal_Session
     private function dispatchJs8Console(string $line): void
     {
         $port = $this->js8Console['port'];
+        if (preg_match('/\ASEND(?: +|\z)/iD', $line) && !preg_match('/\ASEND +VIA(?: +|\z)/iD', $line)) {
+            $result = preg_match('/\ASEND +([^ >]+) +(.+)\z/iD', $line, $m)
+                ? CM_FIDO_JS8_Queries::send($this->userId, $this->packetId, $port, $m[1], $m[2])
+                : 'SEND DESTCALL TEXT | SEND DESTCALL MSG TEXT | SEND VIA RELAYCALL DESTCALL TEXT';
+            $this->printMonitorLine($result, $port);
+            $this->prompt();
+            return;
+        }
         if (preg_match('/\A(?:RELAY|SEND +VIA|OUTBOX|TRACK|CANCEL)(?: +|\z)/iD', $line)) {
             if (preg_match('/\A(?:RELAY|SEND +VIA) +([^ >]+) +([^ >]+) +([^ >].*)\z/iD', $line, $m)) {
                 $this->queueJs8ConsoleTransmission($port, $m[1], '>' . $m[2] . '>' . $m[3], false);
@@ -3491,6 +3499,8 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printMonitorLine('CALLSIGN BULL [AREA] BEFORE ID?', $port);
                 $this->printMonitorLine('CALLSIGN MESSAGE | RELAYCALL>MESSAGE | RELAYCALL>DESTCALL>MESSAGE', $port);
                 $this->printMonitorLine('Relay off by default. Port, peer, band and traffic must be approved.', $port);
+                $this->printMonitorLine('SEND DESTCALL [MSG] TEXT - opt-in routing, direct then approved relays.', $port);
+                $this->printMonitorLine('SEND MSG deposits can wait for a path. No retries after submission.', $port);
                 $this->printMonitorLine('RELAY RELAYCALL DESTCALL TEXT | SEND VIA RELAYCALL DESTCALL MSG TEXT', $port);
                 $this->printMonitorLine('OUTBOX (last 10) | TRACK ID | CANCEL ID before submission starts', $port);
                 $this->printMonitorLine('Forwarding and return ACKs are opt-in. ACK does not prove storage.', $port);
@@ -3501,7 +3511,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printMonitorLine('CALLSIGN SNR REPORT | INFO TEXT | GRID LOCATOR', $port);
                 $this->printMonitorLine('CALLSIGN AGN? | QSL? | QSL | YES | NO | HW CPY?', $port);
                 $this->printMonitorLine('CALLSIGN RR | FB | 73 | SK | DIT DIT', $port);
-                $this->printMonitorLine('WHOHEARD [BAND] | ROUTE CALLSIGN [BAND] - Read-only observations.', $port);
+                $this->printMonitorLine('WHOHEARD [BAND] | ROUTE CALLSIGN [BAND] - Ranked paths, no TX.', $port);
                 $this->printMonitorLine('HEARDGROUPS [BAND] | HEARDGROUP @GROUP [BAND] - Passive group discovery.', $port);
                 $this->printMonitorLine('WHOHEARD 20M filters local HEARING and PSK reports; no band shows all.', $port);
                 $this->printMonitorLine('Optional RF archives are private in WordPress Radio Activity Log; this console is live activity.', $port);

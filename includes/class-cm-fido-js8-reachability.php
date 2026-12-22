@@ -60,7 +60,7 @@ final class CM_FIDO_JS8_Reachability
                 break;
             }
         }
-        uasort($candidates, static fn(array $a, array $b): int => $b['time'] <=> $a['time']);
+        uasort($candidates, static fn(array $a, array $b): int => [$b['return_leg'], $b['time']] <=> [$a['return_leg'], $a['time']]);
         return $candidates;
     }
 
@@ -129,7 +129,7 @@ final class CM_FIDO_JS8_Reachability
         return $rows;
     }
 
-    public static function routeLines(string $target, int $now): array
+    public static function routeLines(string $target, int $now, int $port = 0, bool $rank = true): array
     {
         $parts = preg_split('/\s+/', strtoupper(trim($target)));
         $target = $parts[0] ?? '';
@@ -143,6 +143,16 @@ final class CM_FIDO_JS8_Reachability
         }
         /* translators: %s: destination station callsign. */
         $lines = [sprintf(__('Observed JS8 paths to %s in the past hour', 'anything-goes-bbs'), $target) . ($band === 'all' ? '' : ' / ' . $band)];
+        if ($rank) {
+            $ranked = CM_FIDO_JS8_Routing::preview($target, $local, $band, $now, $port);
+            if ($ranked) {
+                $lines[] = __('Ranked SEND text paths by port. The worker checks live frequency and traffic permissions.', 'anything-goes-bbs');
+                array_push($lines, ...$ranked);
+            } else {
+                $lines[] = __('No ranked SEND text path. Check port permissions and recent two-way evidence.', 'anything-goes-bbs');
+            }
+            $lines[] = __('Advisory observations across ports follow.', 'anything-goes-bbs');
+        }
         $outbound = $heard[$target][0] ?? null;
         $inbound = null;
         foreach (CM_FIDO_JS8_Received::ports() as $number => $port) {
@@ -173,7 +183,7 @@ final class CM_FIDO_JS8_Reachability
                 $candidates[$relay . ':' . $observedBand] = $candidate + ['relay' => $relay];
             }
         }
-        uasort($candidates, static fn(array $a, array $b): int => $b['time'] <=> $a['time']);
+        uasort($candidates, static fn(array $a, array $b): int => [$b['return_leg'], $b['time']] <=> [$a['return_leg'], $a['time']]);
         foreach (array_slice($candidates, 0, 10, true) as $candidate) {
             $relay = $candidate['relay'];
             $lines[] = $local . ' -> ' . $relay . ' -> ' . $target . ' / ' . self::evidence($candidate)
@@ -205,7 +215,7 @@ final class CM_FIDO_JS8_Reachability
         echo '</ul></details>';
         if ($target !== '') {
             echo '<h2>' . esc_html__('Route observations', 'anything-goes-bbs') . '</h2><ul>';
-            foreach (self::routeLines($target, $now) as $line) {
+            foreach (self::routeLines($target, $now, 0, false) as $line) {
                 echo '<li class="cm-fido-js8-time">' . esc_html($line) . '</li>';
             }
             echo '</ul>';

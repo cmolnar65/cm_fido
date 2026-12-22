@@ -9,7 +9,7 @@ final class CM_FIDO_JS8_Relay_Ledger
     private const MAX_ROWS = 4096;
     private static int $sweep = 0;
 
-    public static function reserve(array $card, array $route, string $role, string $band, int $now, array $job = []): string
+    public static function reserve(array $card, array $route, string $role, string $band, int $now, array $job = [], bool $checkOnly = false): string
     {
         $p = $card['js8_relay'];
         $id = $job['id'] ?? wp_generate_uuid4();
@@ -24,11 +24,17 @@ final class CM_FIDO_JS8_Relay_Ledger
         if ($role === 'from' && isset($job['wire'])) {
             $record['pending'] = $job['wire'];
             $record['stage'] = 'waiting';
+            if (!empty($job['stored'])) {
+                $record['stored'] = true;
+                $record['attempts'] = 0;
+                $record['expires'] = $now + 3600 * $p['store_hours'];
+                $record['return_until'] = max($record['expires'], $record['return_until']);
+            }
         }
-        return self::change($now, static function (array &$rows) use ($record, $id, $p, $now): string {
+        return self::change($now, static function (array &$rows) use ($record, $id, $p, $now, $checkOnly): string {
             $recent = 0;
             foreach ($rows as $key => $old) {
-                if ($key === $id || ($old['fingerprint'] === $record['fingerprint'] && $old['dedup_until'] > $now)) {
+                if ($key === $id || ($old['fingerprint'] === $record['fingerprint'] && ($old['dedup_until'] > $now || isset($old['pending'])))) {
                     return 'duplicate';
                 }
                 if ($old['port'] === $record['port'] && $old['role'] === $record['role'] && $old['time'] > $now - 3600) {
@@ -40,7 +46,9 @@ final class CM_FIDO_JS8_Relay_Ledger
             if (count($rows) >= self::MAX_ROWS) {
                 return 'ledger_full';
             }
-            $rows[$id] = $record;
+            if (!$checkOnly) {
+                $rows[$id] = $record;
+            }
             return '';
         });
     }
@@ -103,7 +111,7 @@ final class CM_FIDO_JS8_Relay_Ledger
         }
         $result = self::change($now, static function (array &$rows) use (&$job, $port, $now): string {
             foreach ($rows as $id => $row) {
-                if ($row['port'] === $port && isset($row['pending']) && $row['expires'] > $now) {
+                if ($row['port'] === $port && isset($row['pending']) && $row['expires'] > $now && ($row['due'] ?? 0) <= $now) {
                     $job = ['id'=>$id, 'kind'=>'relay', 'record'=>$row, 'destination'=>explode('>', $row['pending'], 2)[0]];
                     break;
                 }
@@ -111,6 +119,37 @@ final class CM_FIDO_JS8_Relay_Ledger
             return '';
         });
         return $result === '' ? $job : null;
+    }
+
+    public static function delayedLimit(array $card, int $now): bool
+    {
+        return self::change($now, static function (array &$rows) use ($card, $now): string {
+            $count = 0;
+            foreach ($rows as $row) {
+                if ($row['port'] === $card['portnum'] && $row['role'] === 'from' && ($row['submitted'] ?? 0) > $now - 3600
+                    && ($row['submitted'] > $now - $card['js8_relay']['interval'] || ++$count >= $card['js8_relay']['hourly'])) {
+                    return 'rate_limit';
+                }
+            }
+            return '';
+        }) !== '';
+    }
+
+    /** Waiting for evidence does not consume a radio attempt. Never restore a claimed line. */
+    public static function delay(array $job, int $now, bool $attempt): void
+    {
+        self::change($now, static function (array &$rows) use ($job, $now, $attempt): string {
+            $id = $job['id'];
+            if (isset($rows[$id]['pending']) && $rows[$id] === $job['record']) {
+                if ($attempt && ++$rows[$id]['attempts'] >= $job['max_attempts']) {
+                    unset($rows[$id]['pending']);
+                    $rows[$id]['stage'] = 'failed';
+                } else {
+                    $rows[$id]['due'] = $now + $job['retry_delay'];
+                }
+            }
+            return '';
+        });
     }
 
     public static function discard(int $port, bool $returnsOnly, int $now): void
@@ -138,13 +177,18 @@ final class CM_FIDO_JS8_Relay_Ledger
             }
             unset($rows[$id]['pending']);
             $rows[$id]['stage'] = $send ? 'submitting' : 'rejected';
+            if ($send && !empty($job['delayed'])) {
+                $rows[$id]['return_until'] = $now + $job['return_seconds'];
+                $rows[$id]['dedup_until'] = $now + $job['duplicate_seconds'];
+                $rows[$id]['expires'] = $now + $job['message_seconds'];
+            }
             return '';
         }) === '';
     }
 
     public static function stage(array $job, string $stage, int $now): void
     {
-        if (!isset($job['id']) || (($job['kind'] ?? '') !== 'relay' && !str_starts_with($job['command'] ?? '', '>'))
+        if (!isset($job['id']) || (empty($job['automatic']) && ($job['kind'] ?? '') !== 'relay' && !str_starts_with($job['command'] ?? '', '>'))
             || !in_array($stage, ['submitted','started','ended','interrupted'], true)) {
             return;
         }

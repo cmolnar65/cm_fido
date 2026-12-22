@@ -3,11 +3,11 @@ declare(strict_types=1);
 
 defined('ABSPATH') || exit;
 
-/** Small shared status index. No message bodies. Only the originating login can track or cancel. */
+/** Bounded status index. Only unclaimed automatic requests retain their payload. Only the originating login can track or cancel. */
 final class CM_FIDO_JS8_Relay_Outbox
 {
     private const OPTION = 'cm_fido_js8_relay_outbox';
-    private const QUEUED = ['ROUTE_SELECTED', 'WAITING_RADIO'];
+    private const QUEUED = ['ROUTE_SELECTED', 'WAITING_RADIO', 'WAITING_ROUTE'];
 
     // phpcs:disable WordPress.DB.DirectDatabaseQuery -- Cross-process compare-and-swap must bypass option caches.
     private static function change(int $now, callable $edit, bool $create = false): ?string
@@ -31,12 +31,13 @@ final class CM_FIDO_JS8_Relay_Outbox
                 return null;
             }
             foreach ($rows as $id => &$row) {
-                if ($row['time'] + 86400 <= $now) {
+                if (($row['retain'] ?? $row['time'] + 86400) <= $now) {
                     unset($rows[$id]);
                 } elseif ($row['expires'] <= $now) {
                     if (in_array($row['state'], self::QUEUED, true)) {
                         $row['state'] = 'FAILED';
                         $row['reason'] = 'queue_expired';
+                        unset($row['auto_job']);
                     } elseif (in_array($row['state'], ['SUBMITTING','SUBMITTED'], true)) {
                         $row['state'] = 'UNCONFIRMED';
                     }
@@ -64,31 +65,89 @@ final class CM_FIDO_JS8_Relay_Outbox
             if (count($rows) >= 1024) {
                 return null;
             }
+            if (!empty($job['automatic'])) {
+                foreach ($rows as $existing) {
+                    if (isset($existing['auto_job']) && $existing['fingerprint'] === $route['fingerprint']) {
+                        return null;
+                    }
+                }
+            }
             do {
                 $number = (string) wp_rand(1000000, 9999999);
             } while (isset($rows[$number]));
             $rows[$number] = array_intersect_key($job, array_flip(['id','user','packet','port','operator','expires']))
                 + ['path'=>$route['path'], 'kind'=>$route['kind'], 'time'=>$now, 'state'=>'ROUTE_SELECTED'];
+            if (!empty($job['automatic'])) {
+                $rows[$number]['state'] = 'WAITING_ROUTE';
+                $rows[$number] += ['auto_job'=>$job, 'attempts'=>0, 'due'=>$now,
+                    'retain'=>$job['expires'] + 86400, 'fingerprint'=>$route['fingerprint']];
+            }
             return $number;
         }, true);
     }
 
-    public static function update(string $id, string $state, int $now, string $reason = '', int $expires = 0): bool
+    /** Peeking is safe across workers. The final compare-and-swap still owns submission. */
+    public static function next(int $port, int $now): ?array
     {
-        return self::change($now, static function (array &$rows) use ($id, $state, $reason, $expires): string {
+        $job = null;
+        $result = self::change($now, static function (array &$rows) use ($port, $now, &$job): string {
+            $job = null;
+            foreach ($rows as $number => $row) {
+                if ($row['port'] === $port && isset($row['auto_job']) && $row['due'] <= $now) {
+                    $job = $row['auto_job'] + ['kind'=>'station-query', 'relay_number'=>(string) $number,
+                        'attempts'=>$row['attempts'], 'queued'=>$row['time']];
+                    break;
+                }
+            }
+            return 'ok';
+        });
+        return $result === 'ok' ? $job : null;
+    }
+
+    public static function defer(array $job, int $now, string $reason, bool $attempt): void
+    {
+        self::change($now, static function (array &$rows) use ($job, $now, $reason, $attempt): string {
+            $key = $job['relay_number'];
+            if (!isset($rows[$key]['auto_job']) || $rows[$key]['id'] !== $job['id']) {
+                return '';
+            }
+            $row = &$rows[$key];
+            $row['reason'] = $reason;
+            $row['state'] = $attempt ? 'WAITING_RADIO' : 'WAITING_ROUTE';
+            if ($attempt && ++$row['attempts'] >= $job['max_attempts']) {
+                $row['state'] = 'FAILED';
+                unset($row['auto_job']);
+            } else {
+                $row['due'] = $now + $job['retry_delay'];
+            }
+            return '';
+        });
+    }
+
+    public static function update(string $id, string $state, int $now, string $reason = '', int $expires = 0, array $path = []): bool
+    {
+        return self::change($now, static function (array &$rows) use ($id, $state, $reason, $expires, $path, $now): string {
             foreach ($rows as &$row) {
                 if ($row['id'] !== $id) {
                     continue;
                 }
                 $allowed = match ($state) {
-                    'FAILED','UNCONFIRMED' => ['ROUTE_SELECTED','WAITING_RADIO','SUBMITTING','SUBMITTED'],
+                    'FAILED','UNCONFIRMED' => array_merge(self::QUEUED, ['SUBMITTING','SUBMITTED']),
                     'SUBMITTED' => ['SUBMITTING'],
                     'DESTINATION_ACK' => ['SUBMITTED','UNCONFIRMED','RELAY_ACK'],
-                    'RELAY_ACK' => ['SUBMITTED','UNCONFIRMED'],
+                    'RELAY_ACK','POSSIBLE_ACK' => ['SUBMITTED','UNCONFIRMED'],
                     default => self::QUEUED,
                 };
                 if (!in_array($row['state'], $allowed, true)) {
                     return '';
+                }
+                if (isset($row['auto_job']) && !in_array($state, self::QUEUED, true)) {
+                    unset($row['auto_job']);
+                    $row['retain'] = $now + 86400;
+                    if ($state === 'SUBMITTING') {
+                        ++$row['attempts'];
+                        $row['path'] = $path;
+                    }
                 }
                 $row['state'] = $state;
                 $row['reason'] = $reason;
@@ -108,7 +167,7 @@ final class CM_FIDO_JS8_Relay_Outbox
             return 'Verified operator required.';
         }
         $cancelled = '';
-        $result = self::change($now, static function (array &$rows) use ($user, $packet, $port, $verb, $number, $operator, &$cancelled): string {
+        $result = self::change($now, static function (array &$rows) use ($user, $packet, $port, $verb, $number, $operator, $now, &$cancelled): string {
             $cancelled = '';
             $lines = [];
             foreach (array_reverse($rows, true) as $key => $row) {
@@ -120,13 +179,21 @@ final class CM_FIDO_JS8_Relay_Outbox
                     if (!in_array($row['state'], self::QUEUED, true)) {
                         return '#' . $key . ' cannot be cancelled (' . $row['state'] . ').';
                     }
+                    unset($rows[$key]['auto_job']);
                     $rows[$key]['state'] = 'CANCELLED';
                     $cancelled = $row['id'];
                     return '#' . $key . ' CANCELLED';
                 }
+                if ($verb === 'OUTBOX' && !isset($row['auto_job']) && $row['time'] + 86400 <= $now) {
+                    continue;
+                }
                 $lines[] = '#' . $key . ' ' . gmdate('H:i:s', $row['time']) . ' UTC ' . $row['state']
                     . ' ' . implode('>', $row['path']) . ' ' . $row['kind'];
                 if ($verb === 'TRACK') {
+                    if (isset($row['attempts'])) {
+                        $lines[] = 'Automatic / attempts ' . $row['attempts'] . (isset($row['auto_job'])
+                            ? ' / check ' . gmdate('H:i:s', $row['due']) . ' UTC / expires ' . gmdate('m-d H:i', $row['expires']) . ' UTC' : '');
+                    }
                     $lines[] = $row['reason'] ?? '';
                     $lines[] = 'ACKs are path observations. Storage and reading are unverified.';
                 }
