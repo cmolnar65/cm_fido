@@ -401,6 +401,8 @@ Select **JS8Net (WebSocket)** on the Radio Ports card. Enter the hostname or IP 
 
 **JS8 Console display preferences**
 
+Type `CLEAR` or `RESET` by itself to clear the current screen and return to the JS8 prompt. New traffic continues on the same port. Both commands preserve display preferences, mailbox offers, queued messages and logs. Neither sends anything over RF.
+
 | Command | Default | What changes |
 |---|---|---|
 | `DEBUG [ON\|OFF]` | OFF | Turn on PTT, TX stages, raw frames, heartbeat API and retry details, and receive protection notices. Failures and transmit hold warnings remain visible either way. |

@@ -1743,6 +1743,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('JS8 CONSOLE [port] - Open the JS8 activity and transmit console.');
                     $this->printLine('Console: SEND DESTCALL MSG TEXT (automatic) | RELAY RELAYCALL DESTCALL TEXT');
                     $this->printLine('OUTBOX | TRACK ID | CANCEL ID in Console. Relay permissions required.');
+                    $this->printLine('In JS8 Console: CLEAR or RESET clears just your screen.');
                     $this->printLine('In JS8 Console: DEBUG [ON|OFF] and SHOWHB [ON|OFF] save your display choices.');
                     $this->printLine('MON and CONSOLE show recent activity. Optional private RF archives are in WordPress Radio Activity Log.');
                     $this->printLine('Inside the console, use HELP for directed messages, MAILBOX and GET, WX?, and BULL commands.');
@@ -3399,6 +3400,19 @@ final class CM_FIDO_Packet_Terminal_Session
     private function dispatchJs8Console(string $line): void
     {
         $port = $this->js8Console['port'];
+        if (in_array(strtoupper($line), ['CLEAR', 'RESET'], true)) {
+            // Preserve the worker cursor, pending frames and the caller's previous MON pane.
+            $this->monitorLines = [];
+            if (!$this->ansiDisplay()) {
+                if ($this->displayTransport === '' || strtoupper((string) $this->terminalType) === 'DUMB') {
+                    $this->printLine(str_repeat("\n", $this->rows - 1), false);
+                } else {
+                    $this->clearCallerDisplay();
+                }
+            }
+            $this->prompt();
+            return;
+        }
         if (preg_match('/\ASEND(?: +|\z)/iD', $line) && !preg_match('/\ASEND +VIA(?: +|\z)/iD', $line)) {
             $result = preg_match('/\ASEND +([^ >]+) +(.+)\z/iD', $line, $m)
                 ? CM_FIDO_JS8_Queries::send($this->userId, $this->packetId, $port, $m[1], $m[2])
@@ -3521,6 +3535,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printMonitorLine('RIG STATUS shows ownership. API cannot verify the allowlist.', $port);
                 }
                 $this->printMonitorLine('DEBUG [ON|OFF] - Frames, PTT, API, retries and RX timer. Default OFF.', $port);
+                $this->printMonitorLine('CLEAR | RESET - Clear this screen. Keep monitoring and settings.', $port);
                 $this->printMonitorLine('SHOWHB [ON|OFF] - Routine received heartbeats. Default ON. Offers stay visible.', $port);
                 $this->printMonitorLine('Omit ON/OFF to check. Both settings follow your account across ports.', $port);
                 $this->printMonitorLine('For your RF pickup preference, EXIT and use JS8 PICKUP at the Node.', $port);
