@@ -37,9 +37,17 @@ final class CM_FIDO_JS8_Relay_Outbox
                     if (in_array($row['state'], self::QUEUED, true)) {
                         $row['state'] = 'FAILED';
                         $row['reason'] = 'queue_expired';
+                        $row['tx']['FAILED'] = $row['expires'];
                         unset($row['auto_job'], $row['interactive_job']);
+                    } elseif ($row['state'] === 'RELAY_ACK') {
+                        $row['tx']['UNCONFIRMED'] ??= $row['expires'];
                     } elseif (in_array($row['state'], ['SUBMITTING','SUBMITTED'], true)) {
-                        $row['state'] = 'UNCONFIRMED';
+                        // Only the feedback deadline moves. Never extend routing or retry permissions.
+                        $deadline = max($row['expires'], $row['observe_until'] ?? 0);
+                        if ($now >= $deadline) {
+                            $row['state'] = 'UNCONFIRMED';
+                            $row['tx']['UNCONFIRMED'] = $deadline;
+                        }
                     }
                 }
             }
@@ -85,6 +93,9 @@ final class CM_FIDO_JS8_Relay_Outbox
             } while (isset($rows[$number]));
             $rows[$number] = array_intersect_key($job, array_flip(['id','user','packet','port','operator','expires']))
                 + ['path'=>$route['path'], 'kind'=>$route['kind'], 'time'=>$now, 'state'=>'ROUTE_SELECTED'];
+            // Keep the expected response, never the message body, after submission.
+            $rows[$number]['expects_ack'] = $route['kind'] === 'deposit'
+                || (empty($job['group_destination']) && preg_match('/\AMSG(?: |$)/iD', $job['command'] ?? ''));
             if (!empty($job['cross'])) {
                 $rows[$number] += ['cross'=>true, 'station'=>$job['station'], 'endpoint'=>$job['endpoint'],
                     'remote'=>$route['final'], 'recipient'=>$route['recipient'], 'traffic'=>$job['traffic']];
@@ -219,6 +230,7 @@ final class CM_FIDO_JS8_Relay_Outbox
             $row['state'] = $attempt ? 'WAITING_RADIO' : 'WAITING_ROUTE';
             if ($attempt && ++$row['attempts'] >= $job['max_attempts']) {
                 $row['state'] = 'FAILED';
+                $row['tx']['FAILED'] = $now;
                 unset($row['auto_job']);
             } else {
                 $row['due'] = $now + $job['retry_delay'];
@@ -233,6 +245,25 @@ final class CM_FIDO_JS8_Relay_Outbox
             foreach ($rows as &$row) {
                 if ($row['id'] !== $id) {
                     continue;
+                }
+                // Modem observations are independent of delivery and cancellation state.
+                if (in_array($state, ['TRANSMITTING','TX_ACTIVE','TX COMPLETED'], true)) {
+                    $previous = $state === 'TRANSMITTING' ? 'SUBMITTED' : 'TRANSMITTING';
+                    if (!isset($row['tx'][$previous]) || isset($row['tx'][$state])
+                        || isset($row['tx']['TX COMPLETED']) || $now < $row['tx'][$previous]) {
+                        return '';
+                    }
+                    if ($state !== 'TX_ACTIVE') {
+                        $row['tx'][$state] = $now;
+                    }
+                    // Allow the end event to arrive before reporting a timeout.
+                    if ($state === 'TX COMPLETED') {
+                        $row['observe_until'] = $now + (!empty($row['expects_ack']) ? 60 : 0);
+                    } else {
+                        // The worker accepts events through the 180th second of inactivity.
+                        $row['observe_until'] = $now + 181;
+                    }
+                    return 'ok';
                 }
                 $allowed = match ($state) {
                     'FAILED','UNCONFIRMED' => array_merge(self::QUEUED, ['SUBMITTING','SUBMITTED']),
@@ -258,6 +289,9 @@ final class CM_FIDO_JS8_Relay_Outbox
                 if ($state === 'SUBMITTED' && !empty($row['cross'])) {
                     $row['submitted'] = $now;
                     $row['retain'] = $now + 86400;
+                }
+                if (in_array($state, ['SUBMITTED','POSSIBLE_ACK','RELAY_ACK','DESTINATION_ACK','FAILED','UNCONFIRMED'], true)) {
+                    $row['tx'][$state] ??= $now;
                 }
                 $row['state'] = $state;
                 $row['reason'] = $reason;
@@ -293,6 +327,7 @@ final class CM_FIDO_JS8_Relay_Outbox
                 $key = $matches[0];
                 $rows[$key]['reply'] ??= $mailId;
                 $rows[$key]['state'] = 'REPLIED';
+                $rows[$key]['tx']['REPLIED'] = $now;
             }
             return '';
         });
@@ -320,6 +355,79 @@ final class CM_FIDO_JS8_Relay_Outbox
         return $ok === 'ok' ? $result : [];
     }
 
+    /** Modem events carry no request ID. Never infer delivery from a local TX. */
+    private static function timeline(array $row): array
+    {
+        $events = [];
+        foreach ($row['tx'] ?? [] as $stage => $when) {
+            $elapsed = $when - ($row['tx']['TRANSMITTING'] ?? $when);
+            $label = match ($stage) {
+                'SUBMITTED' => 'SUBMITTED to JS8Call',
+                'TRANSMITTING' => 'TRANSMITTING (TX started)',
+                'TX COMPLETED' => sprintf('TX COMPLETED (%dm %02ds)', intdiv($elapsed, 60), $elapsed % 60)
+                    . (!empty($row['expects_ack']) && $row['state'] === 'SUBMITTED' ? ' - awaiting ACK' : ''),
+                'POSSIBLE_ACK' => 'ACK RECEIVED (possible direct match, no ID)',
+                'RELAY_ACK' => 'ACK RECEIVED (first hop only)',
+                'DESTINATION_ACK' => 'ACK RECEIVED (destination path)',
+                'UNCONFIRMED' => 'DELIVERY UNCONFIRMED',
+                'REPLIED' => 'REPLIED - check Personal Mail',
+                default => $stage,
+            };
+            if (in_array($stage, ['FAILED','UNCONFIRMED'], true) && !empty($row['reason']) && $row['state'] === $stage) {
+                $label .= ' - ' . $row['reason'];
+            }
+            $events[$stage] = [$when, $label];
+        }
+        return $events;
+    }
+
+    private static function owns(array $row, int $user, int $packet, int $port, string $operator): bool
+    {
+        return $row['user'] === $user && ($user > 0 || $row['packet'] === $packet)
+            && $row['port'] === $port && $row['operator'] === $operator;
+    }
+
+    /** One read for all requests watched in this Console, even on quiet ports. */
+    public static function feedback(int $user, int $packet, int $port, array &$watch, int $now): array
+    {
+        $operator = CM_FIDO_JS8_Queries::operator($user, $packet);
+        if ($operator === '' || ($user <= 0 && $packet <= 0)) {
+            $watch = [];
+            return [];
+        }
+        $next = $events = [];
+        $ok = self::change($now, static function (array &$rows) use ($watch, $user, $packet, $port, $operator, $now, &$next, &$events): string {
+            $next = $events = [];
+            foreach ($watch as $number => $seen) {
+                $row = $rows[$number] ?? null;
+                if (!$row || !self::owns($row, $user, $packet, $port, $operator)) {
+                    continue;
+                }
+                $timeline = self::timeline($row);
+                foreach (array_diff_key($timeline, $seen) as $stage => [$when, $label]) {
+                    $events[] = [$when, '#' . $number . ' ' . $label];
+                    $seen[$stage] = true;
+                }
+                if ($row['state'] === 'CANCELLED') {
+                    $events[] = [$now, '#' . $number . ' CANCELLED' . (empty($row['reason']) ? '' : ' - ' . $row['reason'])];
+                } elseif (in_array($row['state'], self::QUEUED, true)
+                    || in_array($row['state'], ['SUBMITTING','SUBMITTED'], true)
+                    || ($row['state'] === 'RELAY_ACK' && $row['expires'] > $now)
+                    || ($row['state'] === 'UNCONFIRMED' && !empty($row['expects_ack'])
+                        && ($row['tx']['TX COMPLETED'] ?? 0) + 180 >= $now)) {
+                    $next[$number] = $seen;
+                }
+            }
+            return 'ok';
+        });
+        if ($ok !== 'ok') {
+            return [];
+        }
+        $watch = $next;
+        usort($events, static fn($a, $b) => $a[0] <=> $b[0]);
+        return $events;
+    }
+
     public static function console(int $user, int $packet, int $port, string $verb, string $number, int $now): string
     {
         $operator = CM_FIDO_JS8_Queries::operator($user, $packet);
@@ -331,8 +439,7 @@ final class CM_FIDO_JS8_Relay_Outbox
             $cancelled = '';
             $lines = [];
             foreach (array_reverse($rows, true) as $key => $row) {
-                if ($row['user'] !== $user || ($user === 0 && $row['packet'] !== $packet) || $row['port'] !== $port
-                    || $row['operator'] !== $operator || ($verb !== 'OUTBOX' && (string) $key !== $number)) {
+                if (!self::owns($row, $user, $packet, $port, $operator) || ($verb !== 'OUTBOX' && (string) $key !== $number)) {
                     continue;
                 }
                 if ($verb === 'CANCEL') {
@@ -347,9 +454,20 @@ final class CM_FIDO_JS8_Relay_Outbox
                 if ($verb === 'OUTBOX' && !isset($row['auto_job']) && $row['time'] + 86400 <= $now) {
                     continue;
                 }
-                $lines[] = '#' . $key . ' ' . gmdate('H:i:s', $row['time']) . ' UTC ' . $row['state']
+                $state = $row['state'];
+                if ($verb === 'TRACK' && in_array($state, self::QUEUED, true)) {
+                    $state = 'QUEUED / ' . $state;
+                } elseif ($state === 'SUBMITTED' && isset($row['tx']['TRANSMITTING'])) {
+                    $state = isset($row['tx']['TX COMPLETED']) ? 'TX COMPLETED' : 'TRANSMITTING';
+                }
+                $clock = gmdate('H:i:s', $row['time']) . ' UTC ';
+                $lines[] = '#' . $key . ' ' . ($verb === 'OUTBOX' ? $clock : '') . $state
                     . ' ' . implode('>', $row['path']) . ' ' . $row['kind'];
                 if ($verb === 'TRACK') {
+                    $lines[] = $clock . 'QUEUED';
+                    foreach (self::timeline($row) as [$when, $label]) {
+                        $lines[] = gmdate('H:i:s', $when) . ' UTC ' . $label;
+                    }
                     if (!empty($row['cross'])) {
                         $lines[] = 'Caller ' . $row['operator'] . ' / RF station ' . $row['station']
                             . ($row['recipient'] !== '' ? ' / recipient ' . $row['recipient'] : '');
@@ -361,8 +479,10 @@ final class CM_FIDO_JS8_Relay_Outbox
                         $lines[] = 'Automatic / attempts ' . $row['attempts'] . (isset($row['auto_job'])
                             ? ' / check ' . gmdate('H:i:s', $row['due']) . ' UTC / expires ' . gmdate('m-d H:i', $row['expires']) . ' UTC' : '');
                     }
-                    $lines[] = $row['reason'] ?? '';
-                    $lines[] = 'ACKs are path observations. Storage and reading are unverified.';
+                    if (!isset($row['tx'][$row['state']])) {
+                        $lines[] = $row['reason'] ?? '';
+                    }
+                    $lines[] = 'Modem events are inferred. ACKs do not prove storage or reading.';
                 }
                 if (count($lines) >= 10) {
                     break;

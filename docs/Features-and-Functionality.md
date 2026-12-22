@@ -169,12 +169,12 @@ Both relay roles default off. The sysop must enable outbound relay use and selec
 | `SEND VIA RELAYCALL DESTCALL TEXT` | Same request using the longer spelling. |
 | `RELAY RELAYCALL DESTCALL MSG TEXT` | Request remote storage with deposit permission. |
 | `OUTBOX` | Show up to ten of your pending or recent requests on this port. |
-| `TRACK ID` | Enter the number printed when queued. Shows the path, status and any failure reason. |
+| `TRACK ID` | Enter the number printed when queued. Shows the path, UTC transmission history, elapsed time and any failure reason. |
 | `CANCEL ID` | Cancel before the worker starts submission. An on-air transmission cannot be recalled. |
 
 Replace `DESTCALL` with an individual callsign. For example, `SEND XX9XXX MSG ARRIVING AT NOON` uses a placeholder. `SEND` requires a verified, authorized caller and an enabled traffic type. It prefers direct two-way evidence, then fewer relays and fresher observations. The preview is for text. Deposits require their own traffic switch for routing. Use `SEND VIA` to specify the relay yourself. Ordinary directed commands and local pickup never enter automatic routing.
 
-Use `TRACK ID` to see the selected path or waiting reason, attempts and next check. `WAITING_ROUTE`, `ROUTE_SELECTED` and `WAITING_RADIO` can be cancelled. `POSSIBLE_ACK` indicates a direct ACK without a transaction ID. `SUBMITTING` closes cancellation. `SUBMITTED` means the modem API accepted the write. `RELAY_ACK` indicates an apparent first-hop reply and `DESTINATION_ACK` indicates an apparent reply over the exact reverse path. Neither proves storage or reading. `UNCONFIRMED` means the outcome is uncertain. `FAILED` and `CANCELLED` end the request. Readiness can be checked again before submission. No automatic resend follows a write attempt.
+Numbered Console requests show submission, observed start and completion, elapsed time and qualified ACK or unconfirmed status even with `DEBUG OFF`. `TRACK ID` retains the UTC timeline alongside route and retry details. Local TX completion does not establish delivery. See [transmission feedback](Terminal-User-Guide.md#reading-transmission-feedback).
 
 ### JS8 web messaging and transmission status
 

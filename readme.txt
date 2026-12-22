@@ -27,7 +27,8 @@ station map, heartbeats, and permission-checked station queries. The JS8 Console
 saves DEBUG (default OFF) and SHOWHB (default ON) for each caller. Each JS8Call
 port defaults to Conservative response ownership. Sysops can choose BBS managed
 with a confirmed local-only allowlist or leave replies to JS8Call. The Console supports
-RELAY, SEND VIA, OUTBOX, TRACK and CANCEL. Optional SEND ranks recent
+RELAY, SEND VIA, OUTBOX, TRACK and CANCEL. TRACK shows observed TX duration and ACK status.
+Numbered sends show progress even with DEBUG OFF. Optional SEND ranks recent
 two-way paths, preferring direct delivery. Persistent outgoing and delayed
 incoming mailbox forwarding are separately configurable. Incoming forwarding and return
 ACKs require separate opt-ins on the JS8Call port. Both default off.

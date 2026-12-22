@@ -69,7 +69,7 @@ For the 0.5.2 terminal screen milestone, existing Node, Files and login artwork 
 
 ### JS8 relay permissions
 
-[JS8 transmit queue and receive diagnostics](Web-Sysop-Guide.md#js8-transmit-queue-and-receive-diagnostics) are available on JS8Call ports without schema changes. Let staged transmissions finish before upgrading. Restart `cm-fido-js8.service` and `cm-fido-telnet.service` after deployment. The queue starts unheld unless a sysop previously saved a hold. Verify the selected port with `TXQUEUE` and `RX STATUS`. No native AUTO change is needed for this upgrade.
+[JS8 transmit queue and receive diagnostics](Web-Sysop-Guide.md#js8-transmit-queue-and-receive-diagnostics) are available on JS8Call ports without schema changes. Let staged transmissions finish before upgrading. Restart `cm-fido-js8.service` and `cm-fido-telnet.service` after deployment. The queue starts unheld unless a sysop previously saved a hold. Verify the selected port with `TXQUEUE` and `RX STATUS`. No native AUTO change is needed for this upgrade. Both updated workers are required for [Console transmission feedback](Terminal-User-Guide.md#reading-transmission-feedback). Earlier requests have no recorded start or end times to display.
 
 [JS8 group mail](Web-Sysop-Guide.md#js8-group-mail) and [microblog redistribution](Web-Sysop-Guide.md#microblog-redistribution) default off on new and existing ports. Existing modem memberships and named-author replies do not enable either option. Reload the JS8 and terminal workers after replacing the files. No schema migration is required.
 

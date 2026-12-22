@@ -120,7 +120,7 @@ final class CM_FIDO_JS8_Queries
     }
 
     /** Only the explicit SEND verb opts in. Direct, group and local pickup calls never enter here. */
-    public static function send(int $user, int $packet, int $port, string $target, string $body, bool $personal = false): string
+    public static function send(int $user, int $packet, int $port, string $target, string $body, bool $personal = false, ?string &$number = null): string
     {
         $operator = self::operator($user, $packet);
         $card = self::ports()[$port] ?? [];
@@ -153,6 +153,7 @@ final class CM_FIDO_JS8_Queries
             'destination'=>$target, 'command'=>$body, 'from_console'=>true, 'automatic'=>true,
         ];
         $id = CM_FIDO_JS8_Relay_Outbox::add($job, $route, $now);
+        $number = $id;
         return $id === null ? 'SEND unavailable or already pending.' : 'SEND #' . $id . ' queued. TRACK ' . $id . ' for status.';
     }
 
@@ -358,8 +359,15 @@ final class CM_FIDO_JS8_Queries
             return;
         }
         CM_FIDO_JS8_Relay_Ledger::stage($job, $stage, $now);
-        if (isset($job['relay_number']) && in_array($stage, ['submitted','skipped','interrupted'], true)) {
-            $status = ['submitted'=>'SUBMITTED','skipped'=>'FAILED','interrupted'=>'UNCONFIRMED'][$stage];
+        $status = match ($stage) {
+            'submitted' => 'SUBMITTED',
+            'started' => 'TRANSMITTING',
+            'ended' => 'TX COMPLETED',
+            'skipped' => 'FAILED',
+            'interrupted' => 'UNCONFIRMED',
+            default => null,
+        };
+        if (isset($job['relay_number']) && $status !== null) {
             CM_FIDO_JS8_Relay_Outbox::update($job['id'], $status, $now, $reason);
         }
         if (in_array($stage, ['skipped','deferred','interrupted'], true)) {

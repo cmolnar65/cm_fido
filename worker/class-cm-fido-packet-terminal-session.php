@@ -1745,6 +1745,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('JS8 CONSOLE [port] - Open the JS8 activity and transmit console.');
                     $this->printLine('Console: SEND DESTCALL MSG TEXT (automatic) | RELAY RELAYCALL DESTCALL TEXT');
                     $this->printLine('OUTBOX | TRACK ID | CANCEL ID in Console. Relay permissions required.');
+                    $this->printLine('TRACK shows TX times, duration and ACK evidence. TX completion is local.');
                     $this->printLine('Web: Received Map > Show Routes. Use JS8 Outbox in Personal Mail.');
                     $this->printLine('Cross-callsign TX: approved signed-in users on enabled ports unless blocked.');
                     $this->printLine('In JS8 Console: CLEAR or RESET clears just your screen.');
@@ -3239,6 +3240,7 @@ final class CM_FIDO_Packet_Terminal_Session
         $relayNumber = null;
         $error = CM_FIDO_JS8_Queries::request($this->userId, $this->packetId, $port, $destination, $command, true, $id, $allowGroup, 0, $relayNumber, true);
         if ($error === null && $relayNumber !== null) {
+            $this->js8Console['watch'][$relayNumber] = [];
             $this->printMonitorLine('JS8 request #' . $relayNumber . ' queued. TRACK ' . $relayNumber . ' for status.', $port);
         } else {
             $this->printMonitorLine($error ?? 'JS8 transmission queued for ' . strtoupper($destination) . '.', $port);
@@ -3437,9 +3439,13 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         if (preg_match('/\ASEND(?: +|\z)/iD', $line) && !preg_match('/\ASEND +VIA(?: +|\z)/iD', $line)) {
+            $number = null;
             $result = preg_match('/\ASEND +([^ >]+) +(.+)\z/iD', $line, $m)
-                ? CM_FIDO_JS8_Queries::send($this->userId, $this->packetId, $port, $m[1], $m[2])
+                ? CM_FIDO_JS8_Queries::send($this->userId, $this->packetId, $port, $m[1], $m[2], number: $number)
                 : 'SEND DESTCALL TEXT | SEND DESTCALL MSG TEXT | SEND VIA RELAYCALL DESTCALL TEXT';
+            if ($number !== null) {
+                $this->js8Console['watch'][$number] = [];
+            }
             $this->printMonitorLine($result, $port);
             $this->prompt();
             return;
@@ -3450,6 +3456,9 @@ final class CM_FIDO_Packet_Terminal_Session
             } elseif (preg_match('/\A(OUTBOX|(?:TRACK|CANCEL) +[1-9][0-9]*)\z/iD', $line)) {
                 $args = preg_split('/ +/', strtoupper($line));
                 $result = CM_FIDO_JS8_Relay_Outbox::console($this->userId, $this->packetId, $port, $args[0], $args[1] ?? '', time());
+                if ($args[0] === 'CANCEL' && $result === '#' . $args[1] . ' CANCELLED') {
+                    unset($this->js8Console['watch'][$args[1]]);
+                }
                 foreach (explode("\n", $result) as $entry) {
                     $this->printMonitorLine($entry, $port);
                 }
@@ -3565,6 +3574,9 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printMonitorLine('SEND MSG deposits can wait for a path. No retries after submission.', $port);
                 $this->printMonitorLine('RELAY RELAYCALL DESTCALL TEXT | SEND VIA RELAYCALL DESTCALL MSG TEXT', $port);
                 $this->printMonitorLine('OUTBOX (last 10) | TRACK ID | CANCEL ID before submission starts', $port);
+                $this->printMonitorLine('Your numbered sends show submission, TX start and duration even with DEBUG OFF.', $port);
+                $this->printMonitorLine('TRACK ID shows UTC history. TX COMPLETED is local, delivery may be unconfirmed.', $port);
+                $this->printMonitorLine('Direct ACK matches are tentative. A relay ACK covers only the first hop.', $port);
                 $this->printMonitorLine('Forwarding and return ACKs are opt-in. ACK does not prove storage.', $port);
                 $this->printMonitorLine('@MYGROUP MESSAGE | @MYGROUP SNR? | @MYGROUP MSG MESSAGE', $port);
                 $this->printMonitorLine('Group names: up to 8 letters/digits after @; e.g. @GROUP/1, @ALLCALL.', $port);
@@ -3815,7 +3827,10 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         $after = $cursor['generation'] === $generation ? $cursor['sequence'] : 0;
         $console = $this->js8Console !== null && $this->js8Console['port'] === $port;
-        if ($cursor['generation'] === $generation && $latest <= $after && (!$console || !$this->js8Console['pending'])) {
+        $now = time();
+        $poll = $console && !empty($this->js8Console['watch']) && $now >= ($this->js8Console['poll_at'] ?? 0)
+            && strlen($this->output) < 16384;
+        if (!$poll && $cursor['generation'] === $generation && $latest <= $after && (!$console || !$this->js8Console['pending'])) {
             return;
         }
         $this->traceCursors[$port] = ['generation' => $generation, 'sequence' => $latest];
@@ -3887,6 +3902,17 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->output .= "\xFF\x1B" . $selector . self::cleanOutput($text) . "\r\xFE";
         }
         if ($console) {
+            if ($poll) {
+                $this->js8Console['poll_at'] = $now + 1;
+                $updates = CM_FIDO_JS8_Relay_Outbox::feedback($this->userId, $this->packetId, $port, $this->js8Console['watch'], $now);
+                if ($updates && !$this->ansiDisplay() && strlen($this->output) === $outputBefore) {
+                    $this->printLine('');
+                }
+                foreach ($updates as [$when, $label]) {
+                    $clock = !empty($this->js8Console['local_time']) ? wp_date('H:i:s', $when) : gmdate('H:i:s', $when);
+                    $this->printMonitorLine($clock . ' ' . $label, $port);
+                }
+            }
             // Process completions first, including when replaying a snapshot on entry.
             $cutoff = time() - 60;
             foreach ($this->js8Console['pending'] as $key => $buffer) {

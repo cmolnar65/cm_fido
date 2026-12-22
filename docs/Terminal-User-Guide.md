@@ -465,7 +465,7 @@ Type `CLEAR` or `RESET` by itself to clear the current screen and return to the 
 
 | Command | Default | What changes |
 |---|---|---|
-| `DEBUG [ON\|OFF]` | OFF | Turn on PTT, TX stages, raw frames, heartbeat API and retry details, and receive protection notices. Failures and transmit hold warnings remain visible either way. |
+| `DEBUG [ON\|OFF]` | OFF | Turn on PTT, raw TX events, individual frames, heartbeat API and retry details, and receive protection notices. Failures and transmit hold warnings remain visible either way. |
 | `SHOWHB [ON\|OFF]` | ON | Turn off routine received heartbeats and plain heartbeat SNR replies. Mail offers including `MSG ID`, outgoing requests and other station traffic remain visible. |
 
 Enter either command alone to check its value. Changes apply immediately to new output and follow your account across ports and logins. To see all activity, use `DEBUG ON` and `SHOWHB ON`. Neither setting changes `MON`, web activity, logs, mailbox processing or radio operation.
@@ -520,12 +520,26 @@ Both relay roles default off. The sysop must enable outbound relay use and selec
 | `SEND VIA RELAYCALL DESTCALL TEXT` | Same request using the longer spelling. |
 | `RELAY RELAYCALL DESTCALL MSG TEXT` | Request remote storage with deposit permission. |
 | `OUTBOX` | Show up to ten of your pending or recent requests on this port. |
-| `TRACK ID` | Enter the number printed when queued. Shows the path, status and any failure reason. |
+| `TRACK ID` | Enter the number printed when queued. Shows the path, UTC transmission history, elapsed time and any failure reason. |
 | `CANCEL ID` | Cancel before the worker starts submission. An on-air transmission cannot be recalled. |
 
 Replace `DESTCALL` with an individual callsign. For example, `SEND XX9XXX MSG ARRIVING AT NOON` uses a placeholder. `SEND` requires a verified, authorized caller and an enabled traffic type. It prefers direct two-way evidence, then fewer relays and fresher observations. The preview is for text. Deposits require their own traffic switch for routing. Use `SEND VIA` to specify the relay yourself. Ordinary directed commands and local pickup never enter automatic routing.
 
-Use `TRACK ID` to see the selected path or waiting reason, attempts and next check. `WAITING_ROUTE`, `ROUTE_SELECTED` and `WAITING_RADIO` can be cancelled. `POSSIBLE_ACK` indicates a direct ACK without a transaction ID. `SUBMITTING` closes cancellation. `SUBMITTED` means the modem API accepted the write. `RELAY_ACK` indicates an apparent first-hop reply and `DESTINATION_ACK` indicates an apparent reply over the exact reverse path. Neither proves storage or reading. `UNCONFIRMED` means the outcome is uncertain. `FAILED` and `CANCELLED` end the request. Readiness can be checked again before submission. No automatic resend follows a write attempt.
+Use `TRACK ID` for the path, waiting reason, attempt count and next check. `QUEUED` includes `WAITING_ROUTE`, `ROUTE_SELECTED` and `WAITING_RADIO`. You can cancel until `SUBMITTING`. The BBS never retries a modem write automatically.
+
+#### Reading transmission feedback
+
+Your numbered requests in the current Console show progress even with `DEBUG OFF`. Live lines use the Console clock. `TRACK ID` retains UTC history on the same port after you reconnect. Use `DEBUG ON` for individual PTT changes and raw frame events.
+
+| What you see | What it tells you |
+|---|---|
+| `SUBMITTED` | The BBS wrote the request to the JS8Call API. |
+| `TRANSMITTING` | The worker observed a possible matching `TX.START`. |
+| `TX COMPLETED (2m 12s)` | The worker observed `TX.END`. The example duration runs from start to end, including pauses between frames. For an individual MSG, the Console allows at least 60 seconds after completion for an ACK. |
+| `ACK RECEIVED` | `POSSIBLE_ACK` is a tentative direct match. `RELAY_ACK` covers the first hop only. `DESTINATION_ACK` follows the recorded reverse path. |
+| `DELIVERY UNCONFIRMED` | The tracking window expired without a matching acknowledgment or submission was interrupted. Check the preceding events before resending. |
+
+JS8Call supplies no request ID on these transmit events or RF ACKs. A completed local transmission can remain unconfirmed. Neither modem activity nor a path match establishes mailbox storage or reading.
 
 For group traffic, enter `@MYGROUP HELLO EVERYONE`, `@MYGROUP SNR?`, or `@MYGROUP MSG MESSAGE` directly in the JS8 Console. Existing verified, station-matching transmit permissions and modem preflight still apply; no sysop role is required. The destination is sent once through TX.SEND_MESSAGE (not expanded into individual callsigns). JS8 compound group names allow up to eight alphanumeric characters after @, excluding supported slash separators (for example `@GROUP/1`; compound slash slots follow the third or sixth non-slash character, including @); `@ALLCALL HELLO` is also supported. `@HB` and group heartbeat or relay commands are reserved/not supported. An addressed group station may reply to queries or save a group MSG in its own inbox and send an ACK depending on its implementation/configuration; multiple stations may respond. Stock JS8Call does not process SNR?/MSG addressed to @ALLCALL as it does a subscribed group. Group replies appear in live activity; use individual callsigns with MAILBOX/GET for correlated retrieval. Local group mailbox delivery requires separate permission and subscription.
 

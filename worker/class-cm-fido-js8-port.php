@@ -853,6 +853,15 @@ final class CM_FIDO_JS8_Port
             $this->observedTx = null;
             return;
         }
+        // A multi-frame send can outlast the original observation window.
+        // Refresh liveness without publishing individual frames to the Console.
+        if ($type === 'TX.FRAME' && $job['stage'] === 'started' && isset($job['relay_number'])) {
+            if ($now - $job['observed_at'] >= 60) {
+                $this->observedTx['observed_at'] = $now;
+                CM_FIDO_JS8_Relay_Outbox::update($job['id'], 'TX_ACTIVE', $now);
+            }
+            return;
+        }
         $stage = null;
         if ($type === 'TX.START' && $job['stage'] === 'submitted') {
             $stage = 'started';
