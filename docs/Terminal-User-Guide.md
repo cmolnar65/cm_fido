@@ -529,6 +529,26 @@ Use `TRACK ID` to see the selected path or waiting reason, attempts and next che
 
 For group traffic, enter `@MYGROUP HELLO EVERYONE`, `@MYGROUP SNR?`, or `@MYGROUP MSG MESSAGE` directly in the JS8 Console. Existing verified, station-matching transmit permissions and modem preflight still apply; no sysop role is required. The destination is sent once through TX.SEND_MESSAGE (not expanded into individual callsigns). JS8 compound group names allow up to eight alphanumeric characters after @, excluding supported slash separators (for example `@GROUP/1`; compound slash slots follow the third or sixth non-slash character, including @); `@ALLCALL HELLO` is also supported. `@HB` and group heartbeat or relay commands are reserved/not supported. An addressed group station may reply to queries or save a group MSG in its own inbox and send an ACK depending on its implementation/configuration; multiple stations may respond. Stock JS8Call does not process SNR?/MSG addressed to @ALLCALL as it does a subscribed group. Group replies appear in live activity; use individual callsigns with MAILBOX/GET for correlated retrieval. Local group mailbox delivery requires separate permission and subscription.
 
+### JS8 transmit queue and receive diagnostics
+
+Open the JS8 Console on the port you want to inspect. The following commands require sysop access. At the Node prompt, open the Console first. Ordinary callers can continue to use `OUTBOX`, `TRACK ID` and `CANCEL ID` for their own requests.
+
+| Console command | What it does |
+| --- | --- |
+| `TXQUEUE` | List pending BBS transmissions, their age, UTC expiry and wait reason. Check the port summary for a hold, PTT, cooldown, preflight or receive protection. |
+| `TXQUEUE ID` | Look up a pending seven-digit request on this port. Enter the digits without `#`. |
+| `TXQUEUE CANCEL ID` | Cancel a numbered request before submission, including another caller’s pending request. System replies and incoming relay work are view-only. |
+| `TXQUEUE HOLD` | Pause new BBS submissions. The hold survives worker restarts. Reception, native AUTO, radio controls and expiry clocks continue. |
+| `TXQUEUE RESUME` | Release only the queue hold. The worker repeats readiness checks. Expired work stays expired. |
+| `RX STATUS` | Show connection, PTT, last decode, directed receive protection, eligible reply peer and active assembly count. |
+| `RX BUFFERS` | Show incomplete assemblies by callsign, dial, speed code and offset, with byte count, age and idle seconds. Entries idle over 60 seconds drop from the display. No message text is shown. |
+
+In **Packet Ports → JS8 routing and delivery → Forwarding Queue**, refresh to see each port and use **Hold queue**, **Resume queue** or **Cancel**. The list combines caller requests, incoming relays, mail ACKs, pickup, automatic replies, blog traffic and due heartbeats. If worker status is unavailable, local replies and RX diagnostics are missing. A blank list in that state cannot establish that the port is idle.
+
+Queue hold cannot recall a submission or stop a transmission in progress. `HALT` stops the modem and can discard work. `RIG RESUME` and `BLOG RESUME` release their separate holds. Check `RIG STATUS` for ownership and `HB STATUS` for future heartbeat deadlines. A queue entry or modem response alone does not confirm RF delivery.
+
+Multiple callers can queue work. Each JS8Call port accepts up to 16 waiting interactive requests with a three-minute initial lifetime. Mailbox replies, ACKs and automatic pickup precede heartbeats. A pending `GET` can move ahead of ordinary requests on that port. After three foreground selections the worker gives due forwarding or repost work a turn when receive protection allows. Existing permissions, duplicate limits and modem checks still apply.
+
 ### JS8 group mail
 
 In **Personal Mail → JS8 group mail**, choose **Subscribe** or **Unsubscribe**. In the JS8 Console, `GROUPMAIL` lists eligible groups. Use `GROUPMAIL @CLUB ON` or `GROUPMAIL @CLUB OFF`. At the Node use `JS8 GROUPMAIL @CLUB ON`. Replace `@CLUB` with an approved group. This preference follows your verified account and callsign across eligible ports. It does not change the modem or send a transmission.
@@ -640,7 +660,7 @@ Read received posts in the existing web or terminal Packet Bulletin area `MICROB
 
 **Packet Ports → JS8Call → Microblog redistribution** defaults to **Off**. Enable MICROBLOG storage and port reception first. Configure an explicit list of original author callsigns. Choose **Sysop BLOG REPOST only** for manual review or **Automatic new posts and sysop BLOG REPOST** for unattended operation. RF identities remain unverified. An empty allowlist cannot enable redistribution.
 
-A verified station sysop can inspect `BLOG READ ID` and issue `BLOG REPOST ID` on the receiving port. `BLOG ANNOUNCE ID` remains for local station posts. Use `BLOG STATUS` for limits, `BLOG QUEUE` for the shared manual slot and `MON` for worker activity. `BLOG HOLD` stops new repost submissions until `BLOG RESUME`. A submission already at the modem cannot be recalled.
+A verified station sysop can inspect `BLOG READ ID` and issue `BLOG REPOST ID` on the receiving port. `BLOG ANNOUNCE ID` remains for local station posts. Use `BLOG STATUS` for limits, `BLOG QUEUE` for pending manual requests and `MON` for worker activity. `BLOG HOLD` stops new repost submissions until `BLOG RESUME`. A submission already at the modem cannot be recalled.
 
 | Per-port limit | Default | Range |
 |---|---:|---:|

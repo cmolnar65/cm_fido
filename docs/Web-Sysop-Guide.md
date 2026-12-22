@@ -264,9 +264,29 @@ Add a **JS8 (JS8Call TCP)** card under **Packet Ports**. The [installation guide
 
 Anything Goes BBS responds to direct `SNR?`, `INFO?`, `GRID?`, `STATUS?`, `HEARING?` and `QUERY CALL <call>?` requests. The grid comes from JS8Call. Heard-station responses use the port’s last 30 minutes of receptions. `AGN?` can repeat the last query reply Anything Goes BBS queued to that same caller within five minutes.
 
+### JS8 transmit queue and receive diagnostics
+
+Open the JS8 Console on the port you want to inspect. The following commands require sysop access. At the Node prompt, open the Console first. Ordinary callers can continue to use `OUTBOX`, `TRACK ID` and `CANCEL ID` for their own requests.
+
+| Console command | What it does |
+| --- | --- |
+| `TXQUEUE` | List pending BBS transmissions, their age, UTC expiry and wait reason. Check the port summary for a hold, PTT, cooldown, preflight or receive protection. |
+| `TXQUEUE ID` | Look up a pending seven-digit request on this port. Enter the digits without `#`. |
+| `TXQUEUE CANCEL ID` | Cancel a numbered request before submission, including another caller’s pending request. System replies and incoming relay work are view-only. |
+| `TXQUEUE HOLD` | Pause new BBS submissions. The hold survives worker restarts. Reception, native AUTO, radio controls and expiry clocks continue. |
+| `TXQUEUE RESUME` | Release only the queue hold. The worker repeats readiness checks. Expired work stays expired. |
+| `RX STATUS` | Show connection, PTT, last decode, directed receive protection, eligible reply peer and active assembly count. |
+| `RX BUFFERS` | Show incomplete assemblies by callsign, dial, speed code and offset, with byte count, age and idle seconds. Entries idle over 60 seconds drop from the display. No message text is shown. |
+
+In **Packet Ports → JS8 routing and delivery → Forwarding Queue**, refresh to see each port and use **Hold queue**, **Resume queue** or **Cancel**. The list combines caller requests, incoming relays, mail ACKs, pickup, automatic replies, blog traffic and due heartbeats. If worker status is unavailable, local replies and RX diagnostics are missing. A blank list in that state cannot establish that the port is idle.
+
+Queue hold cannot recall a submission or stop a transmission in progress. `HALT` stops the modem and can discard work. `RIG RESUME` and `BLOG RESUME` release their separate holds. Check `RIG STATUS` for ownership and `HB STATUS` for future heartbeat deadlines. A queue entry or modem response alone does not confirm RF delivery.
+
+Multiple callers can queue work. Each JS8Call port accepts up to 16 waiting interactive requests with a three-minute initial lifetime. Mailbox replies, ACKs and automatic pickup precede heartbeats. A pending `GET` can move ahead of ordinary requests on that port. After three foreground selections the worker gives due forwarding or repost work a turn when receive protection allows. Existing permissions, duplicate limits and modem checks still apply.
+
 ### JS8 routing and delivery
 
-Open **Packet Ports → JS8 routing and delivery**. Review **JS8 Relay Stations** for configured directions, traffic types, bands and priorities. **Routing Table** displays current reciprocal links on automatic ports. Use **Show Routes** on the Received Map to check eligible paths. **Forwarding Queue** lists pending caller requests and incoming work from the worker snapshot. **Delivery History** lists retained outcomes. These read-only views omit message bodies. Edit permissions on the individual port. Inbound records require read access to the worker’s private `relay.json`.
+Open **Packet Ports → JS8 routing and delivery**. Review **JS8 Relay Stations** for configured directions, traffic types, bands and priorities. **Routing Table** displays current reciprocal links on automatic ports. Use **Show Routes** on the Received Map to check eligible paths. **Forwarding Queue** lists pending caller requests and incoming work from the worker snapshot. **Delivery History** lists retained outcomes. These views omit message bodies. Sysops can pause and resume the queue or cancel pending numbered requests. Edit permissions on the individual port. Inbound records require read access to the worker’s private `relay.json`.
 
 The private JS8 transmission log records `transaction_id` (the outbox number), `trace_id` and `route` at modem submission. A submitted request or observed ACK alone cannot establish storage or reading.
 
@@ -304,7 +324,7 @@ Use `both` for identical grants, or replace all rows for a station with `block` 
 | --- | --- |
 | Intermediate stations | One. Enable multiple relays and raise the limit for two or three. |
 | Per port and direction | 120 seconds apart, at most 10 in a rolling hour |
-| Transaction lifetime | Five minutes for messages, two for queries and pickup. The existing 45-second caller queue still applies. |
+| Transaction lifetime | Five minutes for messages, two for queries and pickup. Interactive requests initially wait up to three minutes before submission. |
 | Duplicate memory and return paths | 24 hours each. Identical content between the same endpoints can be rejected even on another band, port or path. |
 | Observation lifetime | 60 minutes, capped by port history |
 | Persistent mail | Off. Outgoing queue 24 hours, incoming storage 72 hours |
@@ -610,7 +630,7 @@ Read received posts in the existing web or terminal Packet Bulletin area `MICROB
 
 **Packet Ports → JS8Call → Microblog redistribution** defaults to **Off**. Enable MICROBLOG storage and port reception first. Configure an explicit list of original author callsigns. Choose **Sysop BLOG REPOST only** for manual review or **Automatic new posts and sysop BLOG REPOST** for unattended operation. RF identities remain unverified. An empty allowlist cannot enable redistribution.
 
-A verified station sysop can inspect `BLOG READ ID` and issue `BLOG REPOST ID` on the receiving port. `BLOG ANNOUNCE ID` remains for local station posts. Use `BLOG STATUS` for limits, `BLOG QUEUE` for the shared manual slot and `MON` for worker activity. `BLOG HOLD` stops new repost submissions until `BLOG RESUME`. A submission already at the modem cannot be recalled.
+A verified station sysop can inspect `BLOG READ ID` and issue `BLOG REPOST ID` on the receiving port. `BLOG ANNOUNCE ID` remains for local station posts. Use `BLOG STATUS` for limits, `BLOG QUEUE` for pending manual requests and `MON` for worker activity. `BLOG HOLD` stops new repost submissions until `BLOG RESUME`. A submission already at the modem cannot be recalled.
 
 | Per-port limit | Default | Range |
 |---|---:|---:|

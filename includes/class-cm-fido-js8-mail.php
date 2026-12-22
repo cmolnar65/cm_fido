@@ -267,6 +267,23 @@ final class CM_FIDO_JS8_Mail
         }
     }
 
+    public static function queuedAcks(int $port, string $station, int $now): array
+    {
+        global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live pending ACK metadata only.
+        $rows = $wpdb->get_results($wpdb->prepare(
+            'SELECT received_at FROM %i WHERE js8_port=%d AND at_route=%s AND js8_ack=1 AND received_at >= %s ORDER BY id',
+            CM_FIDO_Packet_Bulletins::deferred_table(), $port, $station, gmdate('Y-m-d H:i:s', $now - self::ACK_TTL)
+        ));
+        $pending = [];
+        foreach ($rows ?? [] as $row) {
+            if (isset($row->received_at) && ($time = strtotime($row->received_at . ' UTC'))) {
+                $pending[] = ['type'=>'mail ACK', 'time'=>$time, 'expires'=>$time + self::ACK_TTL];
+            }
+        }
+        return $pending;
+    }
+
     public static function pendingAck(int $port, string $station, int $now, string $sender = ''): int
     {
         global $wpdb;

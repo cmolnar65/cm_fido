@@ -22,6 +22,7 @@ final class CM_FIDO_KISS_Port_Settings
         add_action('admin_post_' . self::ACTION, [self::class, 'save']);
         add_action('admin_post_cm_fido_js8_weather_file', [self::class, 'saveWeatherFile']);
         add_action('admin_post_cm_fido_rf_beacon', [self::class, 'send_beacon']);
+        add_action('admin_post_cm_fido_js8_tx_queue', [self::class, 'txQueue']);
         add_action('admin_post_cm_fido_js8_radio_control', [self::class, 'radioControl']);
     }
 
@@ -432,6 +433,23 @@ final class CM_FIDO_KISS_Port_Settings
             ['error' => $error !== null, 'message' => $error ?? __('Beacon request queued for the radio worker.', 'anything-goes-bbs')],
             MINUTE_IN_SECONDS);
         wp_safe_redirect(admin_url('admin.php?page=' . CM_FIDO_Packet_Mail_Settings::PORTS_PAGE_SLUG . '#cm-fido-kiss-ports'));
+        exit;
+    }
+
+    public static function txQueue(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('Sysop access required.', 'anything-goes-bbs'), '', ['response'=>403]);
+        }
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized,WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Bounded integer.
+        $port = self::integer($_POST['queue_port'] ?? null, 3, 255) ?? 0;
+        check_admin_referer('cm_fido_js8_tx_queue_' . $port, '_js8_queue_nonce_' . $port);
+        $action = isset($_POST['queue_action']) && is_string($_POST['queue_action'])
+            ? sanitize_text_field(wp_unslash($_POST['queue_action'])) : '';
+        $user = get_current_user_id();
+        $message = CM_FIDO_JS8_Tx_Queue::control($user, $port, $action);
+        set_transient('cm_fido_js8_queue_notice_' . $user, $message, MINUTE_IN_SECONDS);
+        wp_safe_redirect(admin_url('admin.php?page=' . CM_FIDO_Packet_Mail_Settings::PORTS_PAGE_SLUG . '#js8-tx-queue'), 303);
         exit;
     }
 

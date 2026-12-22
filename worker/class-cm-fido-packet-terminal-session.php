@@ -1738,6 +1738,8 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('JS8 WHOHEARD [band] | JS8 ROUTE callsign [band] - Read-only reception and path observations.');
                     $this->printLine('JS8 WHOHEARD 20M filters both HEARING and PSK Reporter; no band shows all.');
                     $this->printLine('JS8 HB [port] - Request a manual heartbeat (sysop).');
+                    $this->printLine('JS8 Console sysops: TXQUEUE [ID] | TXQUEUE CANCEL ID | TXQUEUE HOLD/RESUME');
+                    $this->printLine('RX STATUS | RX BUFFERS - Receive protection and incomplete assemblies.');
                     $this->printLine('Sysops: RIG STATUS in JS8 Console shows response ownership and AUTO.');
                     $this->printLine('JS8 HEARD callsign [band] - Show its latest received HEARING report.');
                     $this->printLine('JS8 CONSOLE [port] - Open the JS8 activity and transmit console.');
@@ -3238,10 +3240,10 @@ final class CM_FIDO_Packet_Terminal_Session
         $error = CM_FIDO_JS8_Queries::request($this->userId, $this->packetId, $port, $destination, $command, true, $id, $allowGroup, 0, $relayNumber, true);
         if ($error === null && $relayNumber !== null) {
             $this->printMonitorLine('JS8 request #' . $relayNumber . ' queued. TRACK ' . $relayNumber . ' for status.', $port);
-            return;
+        } else {
+            $this->printMonitorLine($error ?? 'JS8 transmission queued for ' . strtoupper($destination) . '.', $port);
         }
         $destination = strtoupper($destination);
-        $this->printMonitorLine($error ?? 'JS8 transmission queued for ' . $destination . '.', $port);
         if ($error !== null || str_starts_with($destination, '@')) {
             return; // Group replies are live activity, not a single-station mailbox offer.
         }
@@ -3470,6 +3472,18 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->prompt();
             return;
         }
+        if (preg_match('/\A(?:TXQUEUE(?:\s|\z)|RX +(?:STATUS|BUFFERS)(?:\s|\z))/iD', $line)) {
+            $lines = CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)
+                ? CM_FIDO_JS8_Tx_Queue::console($this->userId, $port, strtoupper(preg_replace('/ +/', ' ', trim($line))))
+                : ['Sysop access required.'];
+            foreach ($lines as $entry) {
+                foreach (explode("\n", wordwrap($entry, max(16, $this->columns - 2), "\n", true)) as $part) {
+                    $this->printMonitorLine($part, $port);
+                }
+            }
+            $this->prompt();
+            return;
+        }
         if (preg_match('/\AGROUPMAIL(?: +(.+))?\z/iD', $line, $groups)) {
             $this->printMonitorLine(CM_FIDO_JS8_Group_Mail::preference($this->userId, $groups[1] ?? ''), $port);
             $this->prompt();
@@ -3516,6 +3530,9 @@ final class CM_FIDO_Packet_Terminal_Session
                 if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
                     $this->printMonitorLine('Local station queries (no RF): ' . CM_FIDO_JS8_Queries::station() . ' BULLS? | INFO? | QUERY MSGS', $port);
                     $this->printMonitorLine('HB | HB STATUS | RIG STATUS | VERSION | FREE (sysop)', $port);
+                    $this->printMonitorLine('TXQUEUE [ID] | TXQUEUE CANCEL ID - Pending work on this port (sysop).', $port);
+                    $this->printMonitorLine('TXQUEUE HOLD | TXQUEUE RESUME - Pause new BBS TX. Expiry continues.', $port);
+                    $this->printMonitorLine('RX STATUS | RX BUFFERS - Protection and partial frames without text.', $port);
                     $this->printMonitorLine('RIG STATUS shows reply ownership, native AUTO/HB and BBS holds.', $port);
                     $this->printMonitorLine('FREQ [Hz] | BAND [40m] | OFFSET [500-2500 Hz] | SPEED [NORMAL/FAST/JS8 40/SLOW/JS8 60]', $port);
                     $this->printMonitorLine('FILTER [ON/OFF or center width] | GROUPS [ADD @GROUP or @GROUP ... or CLEAR]', $port);

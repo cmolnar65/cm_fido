@@ -35,6 +35,9 @@ Optional per-user web and terminal grants let verified callers send through the
 station. Text and deposits identify the caller. Addressed replies use JS8 Mail.
 The Received Map previews paths. Personal Mail supports direct, automatic,
 relay and remote mailbox delivery with a private JS8 Outbox.
+Mailbox traffic takes priority over heartbeats. Sysops can inspect,
+hold and resume each JS8Call queue, cancel pending caller requests and
+check receive protection and incomplete assemblies in the Console.
 Optional group mail delivers to approved local subscribers. Microblog
 redistribution supports sysop review or automatic one-hop reposts with
 author, age and rate limits. Both features default off.

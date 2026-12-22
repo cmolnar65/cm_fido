@@ -25,6 +25,7 @@ This README covers [FidoNet mail](#fidonet-mail), [packet networking and termina
 - Caller file catalog with moderated web uploads, web downloads, and direct YMODEM or ZMODEM downloads over binary Telnet.
 - Custom Node and Files screens for ANSI and native text callers.
 - AX.25 packet networking, NET/ROM, Packet Personal Mail, bulletins, FBB forwarding, White Pages, and NTS traffic.
+- [JS8 transmit queue and receive diagnostics](docs/Web-Sysop-Guide.md#js8-transmit-queue-and-receive-diagnostics) support multiple pending requests, mailbox priority and regular forwarding turns. Sysops can inspect, hold, resume and cancel pending caller work in Packet Ports or the Console. Use `RX STATUS` and `RX BUFFERS` for receive diagnostics.
 - [JS8 group mail](docs/Web-Sysop-Guide.md#js8-group-mail) and [microblog redistribution](docs/Web-Sysop-Guide.md#microblog-redistribution) are independent port options. Both default off.
 - [Web routing](docs/Web-Sysop-Guide.md#js8-routing-and-delivery) adds Received Map path previews, JS8 delivery from Personal Mail, a private JS8 Outbox and sysop queue and history views.
 - Optional [JS8 cross-callsign web and terminal access](docs/Web-Sysop-Guide.md#js8-cross-callsign-transmissions) keeps the RF station identity, attributes text and deposits to verified callers and tracks addressed Personal Mail replies.

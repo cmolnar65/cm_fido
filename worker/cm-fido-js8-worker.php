@@ -108,7 +108,8 @@ function cm_fido_js8_run(): void
             $weather = (array) maybe_unserialize($options[CM_FIDO_APRS::OPTION_NAME] ?? '');
             $stationCall = CM_FIDO_JS8_Queries::stationCall($packet);
             $query = CM_FIDO_JS8_Queries::take((int) $now, static fn(int $number): bool =>
-                ($ports[$number] ?? null) instanceof CM_FIDO_JS8_Port && $ports[$number]->canQueueStationQuery());
+                ($ports[$number] ?? null) instanceof CM_FIDO_JS8_Port && $ports[$number]->canQueueStationQuery()
+                && !CM_FIDO_JS8_Tx_Queue::held($number));
             if ($query !== null) {
                 $ports[$query['port']]->queueStationQuery($query);
             }

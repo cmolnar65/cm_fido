@@ -38,7 +38,7 @@ Explicit Console paths pass through the existing operator and endpoint checks. A
 
 The incoming request must end in `♢` or `♦`. The worker removes the current hop, normalizes the remaining path and appends `*DE*` and the immediate sender. Before transmission it checks the saved path, endpoint, operator settings, ownership, current dial band, radio availability and receive protection. Only a complete `>` ACK matching one submitted reverse path on that port, endpoint and band within the return window can travel back. A partial first-hop ACK only updates local tracking. If several submissions share that path during the return window, the ACK remains ambiguous. Plain direct ACKs, unsolicited ACKs and duplicate returns cannot trigger forwarding.
 
-The non-autoloaded `cm_fido_js8_relay_outbox` option holds up to 1,024 records. Pending automatic SEND jobs include their body until claimed, cancelled, failed or expired. Manual requests keep status only. The terminal and worker compare and replace the exact previous value. Cancellation and submission compete for the same state transition. A failed tracking claim prevents transmission. Separate activity logs retain their own policies.
+The non-autoloaded `cm_fido_js8_relay_outbox` option holds up to 1,024 records. Pending automatic SEND jobs include their body until claimed, cancelled, failed or expired. Interactive requests retain the body until staged, cancelled or expired. The terminal and worker compare and replace the exact previous value. Cancellation and submission compete for the same state transition. A failed tracking claim prevents transmission. Separate activity logs retain their own policies.
 
 The worker serializes updates across ports with `relay.json.lock` and replaces the ledger atomically. Busy, unreadable, invalid or full state blocks submission. The limits are 4,096 records and 8 MiB. Reservations survive interruption, including uncertain writes. Submitted, started and ended are observations only. A socket write is never retried automatically. On updates and once per minute while running, the worker expires transactions, removes expired reverse paths and drops rows after all retention and hourly windows close.
 
@@ -48,7 +48,7 @@ The worker builds directed links from HEARING lists, local decodes and optional 
 
 Search starts with direct delivery and expands up to the configured intermediate count, at most three. Each level retains up to 128 candidate prefixes. Among equal-hop paths higher minimum relay priority wins, then the newest oldest observation and finally callsign order. The worker checks the actual traffic type, endpoint, authenticated operator, radio protection, permissions, duplicate and rate limits before submission. The Node and Console rank text paths. The public map keeps advisory observations without exposing the configured permission list.
 
-Only explicit `SEND` requests enter the automatic queue. Mail deposits can use the longer queue lifetime. The worker re-evaluates unclaimed jobs after restart. A missing route does not consume a radio attempt. Busy or timed-out checks use the configured attempt limit. Delayed incoming mail uses the private ledger and keeps the native path. Return ACKs remain separately gated. Cancellation or expiry removes the pending body. Storage at a remote mailbox cannot be inferred from a modem event.
+Explicit `SEND` and web Automatic Route requests enter the automatic queue. Mail deposits can use the longer queue lifetime. The worker re-evaluates unclaimed jobs after restart. A missing route does not consume a radio attempt. Busy or timed-out checks use the configured attempt limit. Delayed incoming mail uses the private ledger and keeps the native path. Return ACKs remain separately gated. Cancellation or expiry removes the pending body. Storage at a remote mailbox cannot be inferred from a modem event.
 
 ## Automatic response ownership
 
@@ -162,6 +162,32 @@ Use `TRACK ID` to see the selected path or waiting reason, attempts and next che
 **Received Map station cards.** Open a station and verify that Send Query appears first when authorized, with scrollable Recent Activity below. Open another station and verify that the previous card closes. From a band-colored RF pin, use View station or Send Query to open the matching card. Check that automatic refresh restores the open card and activity scroll position.
 
 For group traffic, enter `@MYGROUP HELLO EVERYONE`, `@MYGROUP SNR?`, or `@MYGROUP MSG MESSAGE` directly in the JS8 Console. Existing verified, station-matching transmit permissions and modem preflight still apply; no sysop role is required. The destination is sent once through TX.SEND_MESSAGE (not expanded into individual callsigns). JS8 compound group names allow up to eight alphanumeric characters after @, excluding supported slash separators (for example `@GROUP/1`; compound slash slots follow the third or sixth non-slash character, including @); `@ALLCALL HELLO` is also supported. `@HB` and group heartbeat or relay commands are reserved/not supported. An addressed group station may reply to queries or save a group MSG in its own inbox and send an ACK depending on its implementation/configuration; multiple stations may respond. Stock JS8Call does not process SNR?/MSG addressed to @ALLCALL as it does a subscribed group. Group replies appear in live activity; use individual callsigns with MAILBOX/GET for correlated retrieval. Local group mailbox delivery requires separate permission and subscription.
+
+### JS8 transmit queue and receive diagnostics
+
+Open the JS8 Console on the port you want to inspect. The following commands require sysop access. At the Node prompt, open the Console first. Ordinary callers can continue to use `OUTBOX`, `TRACK ID` and `CANCEL ID` for their own requests.
+
+| Console command | What it does |
+| --- | --- |
+| `TXQUEUE` | List pending BBS transmissions, their age, UTC expiry and wait reason. Check the port summary for a hold, PTT, cooldown, preflight or receive protection. |
+| `TXQUEUE ID` | Look up a pending seven-digit request on this port. Enter the digits without `#`. |
+| `TXQUEUE CANCEL ID` | Cancel a numbered request before submission, including another caller’s pending request. System replies and incoming relay work are view-only. |
+| `TXQUEUE HOLD` | Pause new BBS submissions. The hold survives worker restarts. Reception, native AUTO, radio controls and expiry clocks continue. |
+| `TXQUEUE RESUME` | Release only the queue hold. The worker repeats readiness checks. Expired work stays expired. |
+| `RX STATUS` | Show connection, PTT, last decode, directed receive protection, eligible reply peer and active assembly count. |
+| `RX BUFFERS` | Show incomplete assemblies by callsign, dial, speed code and offset, with byte count, age and idle seconds. Entries idle over 60 seconds drop from the display. No message text is shown. |
+
+In **Packet Ports → JS8 routing and delivery → Forwarding Queue**, refresh to see each port and use **Hold queue**, **Resume queue** or **Cancel**. The list combines caller requests, incoming relays, mail ACKs, pickup, automatic replies, blog traffic and due heartbeats. If worker status is unavailable, local replies and RX diagnostics are missing. A blank list in that state cannot establish that the port is idle.
+
+Queue hold cannot recall a submission or stop a transmission in progress. `HALT` stops the modem and can discard work. `RIG RESUME` and `BLOG RESUME` release their separate holds. Check `RIG STATUS` for ownership and `HB STATUS` for future heartbeat deadlines. A queue entry or modem response alone does not confirm RF delivery.
+
+Multiple callers can queue work. Each JS8Call port accepts up to 16 waiting interactive requests with a three-minute initial lifetime. Mailbox replies, ACKs and automatic pickup precede heartbeats. A pending `GET` can move ahead of ordinary requests on that port. After three foreground selections the worker gives due forwarding or repost work a turn when receive protection allows. Existing permissions, duplicate limits and modem checks still apply.
+
+The shared queue uses the existing outbox and an atomic compare-and-swap for each claim. The worker stages one interactive request per port. It takes the oldest eligible request, preferring a numbered `QUERY MSG` on that port. The former single option is drained for upgrades. Unclaimed interactive requests survive worker restart until expiry. Worker-local replies and staged interactive work can be lost on restart. No uncertain submission is replayed.
+
+Scheduling counts preflight selections, including unsuccessful ones. During directed receive protection only replies eligible for the sole decoded peer can proceed. Heartbeat SNR reports do not start or extend the timer. Outside protection the worker rotates due inbound forwarding, automatic routing and automatic reposts after three foreground turns or when foreground work is absent. Poll intervals and retry deadlines still apply. A due heartbeat remains subject to the existing retry window.
+
+`cm_fido_js8_tx_hold_<port>` defaults off. The worker checks it before staging and scheduling. A hold during preflight returns unsubmitted work for fresh checks. `status.json` carries bounded `tx_queue` metadata. The sysop views combine this with pending ACK timestamps, outbox metadata and the private `relay.json` snapshot. No message body or endpoint is added to the queue display.
 
 ### JS8 group mail
 
@@ -310,7 +336,7 @@ Read received posts in the existing web or terminal Packet Bulletin area `MICROB
 
 **Packet Ports → JS8Call → Microblog redistribution** defaults to **Off**. Enable MICROBLOG storage and port reception first. Configure an explicit list of original author callsigns. Choose **Sysop BLOG REPOST only** for manual review or **Automatic new posts and sysop BLOG REPOST** for unattended operation. RF identities remain unverified. An empty allowlist cannot enable redistribution.
 
-A verified station sysop can inspect `BLOG READ ID` and issue `BLOG REPOST ID` on the receiving port. `BLOG ANNOUNCE ID` remains for local station posts. Use `BLOG STATUS` for limits, `BLOG QUEUE` for the shared manual slot and `MON` for worker activity. `BLOG HOLD` stops new repost submissions until `BLOG RESUME`. A submission already at the modem cannot be recalled.
+A verified station sysop can inspect `BLOG READ ID` and issue `BLOG REPOST ID` on the receiving port. `BLOG ANNOUNCE ID` remains for local station posts. Use `BLOG STATUS` for limits, `BLOG QUEUE` for pending manual requests and `MON` for worker activity. `BLOG HOLD` stops new repost submissions until `BLOG RESUME`. A submission already at the modem cannot be recalled.
 
 | Per-port limit | Default | Range |
 |---|---:|---:|

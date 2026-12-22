@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 defined('ABSPATH') || exit;
 
-/** Bounded status index. Only unclaimed automatic requests retain their payload. Only the originating login can track or cancel. */
+/** Bounded status index. Only pending work retains payloads. Owner tracking and sysop controls are separate. */
 final class CM_FIDO_JS8_Relay_Outbox
 {
     private const OPTION = 'cm_fido_js8_relay_outbox';
@@ -37,7 +37,7 @@ final class CM_FIDO_JS8_Relay_Outbox
                     if (in_array($row['state'], self::QUEUED, true)) {
                         $row['state'] = 'FAILED';
                         $row['reason'] = 'queue_expired';
-                        unset($row['auto_job']);
+                        unset($row['auto_job'], $row['interactive_job']);
                     } elseif (in_array($row['state'], ['SUBMITTING','SUBMITTED'], true)) {
                         $row['state'] = 'UNCONFIRMED';
                     }
@@ -93,9 +93,100 @@ final class CM_FIDO_JS8_Relay_Outbox
                 $rows[$number]['state'] = 'WAITING_ROUTE';
                 $rows[$number] += ['auto_job'=>$job, 'attempts'=>0, 'due'=>$now,
                     'retain'=>$job['expires'] + 86400, 'fingerprint'=>$route['fingerprint']];
+            } else {
+                $count = 0;
+                foreach ($rows as $row) {
+                    if (isset($row['interactive_job']) && $row['port'] === $job['port'] && ++$count >= 16) {
+                        return null;
+                    }
+                }
+                $rows[$number]['interactive_job'] = $job + ['relay_number'=>$number];
             }
             return $number;
         }, true);
+    }
+
+    public static function takeInteractive(int $now, callable $accept): ?array
+    {
+        $job = null;
+        $ok = self::change($now, static function (array &$rows) use ($accept, &$job): string {
+            $job = null;
+            $selected = null;
+            $available = [];
+            foreach ($rows as $key => $row) {
+                if (!isset($row['interactive_job'])) {
+                    continue;
+                }
+                $port = $row['port'];
+                $available[$port] ??= $accept($port);
+                if (!$available[$port]) {
+                    continue;
+                }
+                $selected ??= $key;
+                // Continue an offered mailbox retrieval first, without reordering other ports.
+                if ($rows[$selected]['port'] === $port
+                    && preg_match('/\AQUERY MSG +[1-9][0-9]{0,18}\z/iD', $row['interactive_job']['command'])) {
+                    $selected = $key;
+                    break;
+                }
+            }
+            if ($selected !== null) {
+                $job = $rows[$selected]['interactive_job'];
+                unset($rows[$selected]['interactive_job']);
+            }
+            return 'ok';
+        });
+        return $ok === 'ok' ? $job : null;
+    }
+
+    /** A modem stop cancels waiting interactive work. Queue HOLD never calls this. */
+    public static function stopInteractive(int $port, int $now): void
+    {
+        self::change($now, static function (array &$rows) use ($port): string {
+            foreach ($rows as &$row) {
+                if ($row['port'] === $port && isset($row['interactive_job'])) {
+                    unset($row['interactive_job']);
+                    $row['state'] = 'CANCELLED';
+                    $row['reason'] = 'radio_stop';
+                }
+            }
+            return 'ok';
+        });
+    }
+
+    public static function blogs(int $port): string
+    {
+        return self::change(time(), static function (array &$rows) use ($port): string {
+            $lines = [];
+            foreach ($rows as $row) {
+                $job = $row['interactive_job'] ?? [];
+                if ($row['port'] === $port && !empty($job['blog_number'])) {
+                    $lines[] = (!empty($job['repost']) ? 'Pending repost #' : 'Pending announcement #') . (int)$job['blog_number'];
+                }
+            }
+            return implode(', ', $lines);
+        }) ?? '';
+    }
+
+    public static function cancelPending(int $user, int $port, string $number): bool
+    {
+        if (!user_can($user, 'manage_options')) {
+            return false;
+        }
+        $id = self::change(time(), static function (array &$rows) use ($port, $number): string {
+            if (($rows[$number]['port'] ?? null) !== $port || !in_array($rows[$number]['state'], self::QUEUED, true)) {
+                return '';
+            }
+            unset($rows[$number]['interactive_job'], $rows[$number]['auto_job']);
+            $rows[$number]['state'] = 'CANCELLED';
+            $rows[$number]['reason'] = 'sysop_cancelled';
+            return $rows[$number]['id'];
+        });
+        if (!$id) {
+            return false;
+        }
+        CM_FIDO_JS8_Queries::releaseCancelled($id);
+        return true;
     }
 
     /** Peeking is safe across workers. The final compare-and-swap still owns submission. */
@@ -153,6 +244,9 @@ final class CM_FIDO_JS8_Relay_Outbox
                 if (!in_array($row['state'], $allowed, true)) {
                     return '';
                 }
+                if (!in_array($state, self::QUEUED, true)) {
+                    unset($row['interactive_job']);
+                }
                 if (isset($row['auto_job']) && !in_array($state, self::QUEUED, true)) {
                     unset($row['auto_job']);
                     $row['retain'] = $now + 86400;
@@ -205,9 +299,9 @@ final class CM_FIDO_JS8_Relay_Outbox
     }
 
     /** Return metadata only. The browser never needs auto_job, endpoints or message content. */
-    public static function summary(int $user, string $operator, bool $admin = false): array
+    public static function summary(int $user, string $operator, bool $admin = false, int $sysop = 0): array
     {
-        if ($admin ? !current_user_can('manage_options') : ($user < 1 || $operator === '' || $user !== get_current_user_id()
+        if ($admin ? !($sysop ? user_can($sysop, 'manage_options') : current_user_can('manage_options')) : ($user < 1 || $operator === '' || $user !== get_current_user_id()
             || CM_FIDO_JS8_Queries::operator($user, 0) !== $operator)) {
             return [];
         }
@@ -245,7 +339,7 @@ final class CM_FIDO_JS8_Relay_Outbox
                     if (!in_array($row['state'], self::QUEUED, true)) {
                         return '#' . $key . ' cannot be cancelled (' . $row['state'] . ').';
                     }
-                    unset($rows[$key]['auto_job']);
+                    unset($rows[$key]['auto_job'], $rows[$key]['interactive_job']);
                     $rows[$key]['state'] = 'CANCELLED';
                     $cancelled = $row['id'];
                     return '#' . $key . ' CANCELLED';
@@ -274,7 +368,7 @@ final class CM_FIDO_JS8_Relay_Outbox
                     break;
                 }
             }
-            return $lines ? implode("\n", array_filter($lines)) : 'No matching relay on this port.';
+            return $lines ? implode("\n", array_filter($lines)) : 'No matching request on this port.';
         });
         if ($result !== null && $cancelled !== '') {
             CM_FIDO_JS8_Queries::releaseCancelled($cancelled);

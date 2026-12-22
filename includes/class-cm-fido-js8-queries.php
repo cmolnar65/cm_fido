@@ -4,6 +4,7 @@ declare(strict_types=1);
 defined('ABSPATH') || exit;
 require_once __DIR__ . '/class-cm-fido-js8-relay.php';
 require_once __DIR__ . '/class-cm-fido-js8-web.php';
+require_once __DIR__ . '/class-cm-fido-js8-tx-queue.php';
 require_once __DIR__ . '/class-cm-fido-js8-relay-outbox.php';
 require_once __DIR__ . '/class-cm-fido-js8-relay-ledger.php';
 require_once __DIR__ . '/class-cm-fido-js8-groups.php';
@@ -13,7 +14,7 @@ require_once __DIR__ . '/class-cm-fido-js8-message-log.php';
 final class CM_FIDO_JS8_Queries
 {
     private const OPTION = 'cm_fido_js8_station_query';
-    private const TTL = 45;
+    private const TTL = 180;
     private const STATUS_TTL = 3600;
     private const CALL = '~\A(?=[A-Z0-9/]*[0-9])[A-Z0-9]{3,8}(?:/[A-Z0-9]{1,8}){0,2}\z~D';
     public const COMMANDS = ['SNR?', 'INFO?', 'GRID?', 'STATUS?', 'HEARING?', 'WX?', 'QUERY CALL'];
@@ -231,34 +232,23 @@ final class CM_FIDO_JS8_Queries
             'blog_number' => $blogNumber,
             'repost' => $repost,
         ];
-        if (isset($route)) {
-            $relayNumber = CM_FIDO_JS8_Relay_Outbox::add($job, $route, $now);
-            if ($relayNumber === null) {
-                return __('Tracking unavailable or another request to that station is active. Nothing queued.', 'anything-goes-bbs');
-            }
-            $job['relay_number'] = $relayNumber;
+        // Store payload and tracking metadata in one atomic operation.
+        if (!isset($route)) {
+            $job['direct_request'] = true;
+            $route = ['path'=>[$station, $destination], 'kind'=>!$blogNumber ? 'direct' : ($repost ? 'repost' : 'announcement')];
         }
-        $value = $now . ' ' . wp_json_encode($job);
-        global $wpdb;
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Discard expired commands across processes.
-        $wpdb->query($wpdb->prepare("DELETE FROM %i WHERE option_name=%s AND CAST(SUBSTRING_INDEX(option_value, ' ', 1) AS UNSIGNED)<%d",
-            $wpdb->options, self::OPTION, $now - self::TTL));
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The unique option name prevents overwriting another caller's command.
-        $saved = $wpdb->query($wpdb->prepare("INSERT IGNORE INTO %i (option_name,option_value,autoload) VALUES (%s,%s,'no')",
-            $wpdb->options, self::OPTION, $value));
-        if ($saved === 1) {
-            $queuedId = $id;
-            if ($user > 0) {
-                set_transient('cm_fido_js8_last_tx_' . $user, [
-                    'id' => $id, 'port' => $port, 'destination' => $destination, 'queued' => $now,
-                ], self::STATUS_TTL);
-            }
-            return null;
+        $number = CM_FIDO_JS8_Relay_Outbox::add($job, $route, $now);
+        if ($number === null) {
+            return __('JS8 queue full, tracking unavailable or conflicting request. Nothing queued.', 'anything-goes-bbs');
         }
-        if (isset($job['relay_number'])) {
-            CM_FIDO_JS8_Relay_Outbox::update($id, 'FAILED', $now, 'queue_unavailable');
+        $relayNumber = $number;
+        $queuedId = $id;
+        if ($user > 0) {
+            set_transient('cm_fido_js8_last_tx_' . $user, [
+                'id' => $id, 'port' => $port, 'destination' => $destination, 'queued' => $now,
+            ], self::STATUS_TTL);
         }
-        return $saved === false ? __('Could not queue the JS8 transmission.', 'anything-goes-bbs') : __('A JS8 transmission is already queued. Try again shortly.', 'anything-goes-bbs');
+        return null;
     }
 
     /** Release only the exact slot whose outbox entry is already cancelled. */
@@ -280,6 +270,10 @@ final class CM_FIDO_JS8_Queries
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Inspect the live shared command slot without claiming it.
         $value = $wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name=%s', $wpdb->options, self::OPTION));
         $job = is_string($value) ? json_decode(explode(' ', $value, 2)[1] ?? '', true) : null;
+        $pending = CM_FIDO_JS8_Relay_Outbox::blogs($port);
+        if ($pending !== '') {
+            return $pending;
+        }
         return is_array($job) && ($job['port'] ?? 0) === $port && ($job['expires'] ?? 0) >= time() && !empty($job['blog_number'])
             ? (!empty($job['repost']) ? 'Pending repost #' : 'Pending announcement #') . (int)$job['blog_number']
             : 'No manual blog request in shared queue. See MON for worker activity.';
@@ -287,6 +281,11 @@ final class CM_FIDO_JS8_Queries
 
     public static function take(int $now, callable $canAccept): ?array
     {
+        $next = CM_FIDO_JS8_Relay_Outbox::takeInteractive($now, $canAccept);
+        if ($next !== null) {
+            return $next;
+        }
+        // Drain a pre-upgrade single-slot request, if any.
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the live command from the shared database.
         $value = $wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name=%s', $wpdb->options, self::OPTION));

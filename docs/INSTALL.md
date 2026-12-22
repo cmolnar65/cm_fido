@@ -1494,6 +1494,8 @@ JS8Call runs on the radio host and handles audio, rig control, timing and PTT. A
 
 ### JS8 transmit setup and verification
 
+[JS8 transmit queue and receive diagnostics](Web-Sysop-Guide.md#js8-transmit-queue-and-receive-diagnostics) are available on JS8Call ports without schema changes. Let staged transmissions finish before upgrading. Restart `cm-fido-js8.service` and `cm-fido-telnet.service` after deployment. The queue starts unheld unless a sysop previously saved a hold. Verify the selected port with `TXQUEUE` and `RX STATUS`. No native AUTO change is needed for this upgrade.
+
 [JS8 group mail](Web-Sysop-Guide.md#js8-group-mail) and [microblog redistribution](Web-Sysop-Guide.md#microblog-redistribution) default off on new and existing ports. Existing modem memberships and named-author replies do not enable either option. Reload the JS8 and terminal workers after replacing the files. No schema migration is required.
 
 [Cross-callsign web and terminal access](Web-Sysop-Guide.md#js8-cross-callsign-transmissions) defaults off. No existing relay grant authorizes a different caller. Enable the separate port option and grant only the needed permissions to each verified account. The modem keeps its station callsign. Review existing cross-callsign grants before upgrading because they also authorize web requests. [Check routing and delivery](Web-Sysop-Guide.md#js8-routing-and-delivery) after loading the updated JS8 and terminal workers. No schema migration is needed.

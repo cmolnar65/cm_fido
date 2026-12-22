@@ -249,7 +249,7 @@ final class CM_FIDO_JS8_Web
         $radios = CM_FIDO_JS8_Received::currentRadios();
         $station = CM_FIDO_JS8_Queries::station();
         $now = time();
-        $sections = ['JS8 Relay Stations'=>[], 'Routing Table'=>[], 'Forwarding Queue'=>[], 'Delivery History'=>[]];
+        $sections = ['JS8 Relay Stations'=>[], 'Routing Table'=>[], 'Delivery History'=>[]];
         foreach ($ports as $port => $card) {
             foreach ($card['js8_relay']['peers'] ?? [] as $call => $rules) {
                 foreach ($rules as $direction => $rule) {
@@ -271,24 +271,52 @@ final class CM_FIDO_JS8_Web
                 }
             }
         }
-        foreach (CM_FIDO_JS8_Relay_Outbox::summary(0, '', true) as $id => $row) {
-            $sections[$row['cancel'] || $row['state'] === 'SUBMITTING' ? 'Forwarding Queue' : 'Delivery History'][] = self::line($id, $row);
+        $outbox = CM_FIDO_JS8_Relay_Outbox::summary(0, '', true);
+        $inbound = CM_FIDO_JS8_Tx_Queue::inbound();
+        foreach ($outbox as $id => $row) {
+            if (!$row['cancel'] && $row['state'] !== 'SUBMITTING') {
+                $sections['Delivery History'][] = self::line($id, $row);
+            }
         }
-        // Read the worker's atomically replaced snapshot, never display pending message bodies.
-        $file = CM_FIDO_KISS_Port_Settings::js8StateDirectory() . '/relay.json';
-        if (is_file($file) && !is_link($file)) {
-            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Bounded local worker snapshot.
-            $rows = json_decode((string) @file_get_contents($file, false, null, 0, 8388609), true, 8);
-            foreach (is_array($rows) ? $rows : [] as $row) {
-                if (($row['role'] ?? '') === 'from' && is_array($row['path'] ?? null)) {
-                    $pending = isset($row['pending']) && $row['expires'] > $now;
-                    $sections[$pending ? 'Forwarding Queue' : 'Delivery History'][] = 'Inbound · Port ' . $row['port']
-                        . ' · ' . implode(' > ', $row['path']) . ' · ' . $row['stage'] . ' · ' . gmdate('m-d H:i:s', $row['time']) . ' UTC';
-                }
+        foreach ($inbound as $row) {
+            if (!$row['pending'] || $row['expires'] <= $now) {
+                $sections['Delivery History'][] = 'Port ' . $row['port'] . ' · ' . $row['type'] . ' · ' . gmdate('m-d H:i:s', $row['time']) . ' UTC';
             }
         }
         echo '<h3>' . esc_html__('JS8 routing and delivery', 'anything-goes-bbs') . '</h3><p>'
-            . esc_html__('Read-only snapshots. Edit permissions on each port. Reciprocal links are observations. Check Show Routes on the map for eligible paths. ACKs do not prove delivery.', 'anything-goes-bbs') . '</p>';
+            . esc_html__('Refresh for current snapshots. Edit permissions on each port. Reciprocal links are observations. Check Show Routes on the map for eligible paths. ACKs do not prove delivery.', 'anything-goes-bbs') . '</p>';
+        $key = 'cm_fido_js8_queue_notice_' . get_current_user_id();
+        $notice = get_transient($key);
+        if (is_string($notice)) {
+            delete_transient($key);
+        }
+        $live = CM_FIDO_KISS_Port_Settings::liveStatus();
+        echo '<details id="js8-tx-queue"' . (is_string($notice) ? ' open' : '') . '><summary>'
+            . esc_html__('Forwarding Queue', 'anything-goes-bbs') . '</summary>';
+        if (is_string($notice)) {
+            echo '<p>' . esc_html($notice) . '</p>';
+        }
+        echo '<p>' . esc_html__('Hold pauses BBS submissions on this port. Expiry continues. Native AUTO and submitted work are unaffected. Cancel is available only before submission. Use RX STATUS and RX BUFFERS in JS8 Console for receive diagnostics.', 'anything-goes-bbs') . '</p>';
+        foreach ($ports as $port => $card) {
+            [$summary, $held, $rows] = CM_FIDO_JS8_Tx_Queue::view($port, $live[$port] ?? [], $outbox, $inbound);
+            echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
+                . '<input type="hidden" name="action" value="cm_fido_js8_tx_queue">'
+                . '<input type="hidden" name="queue_port" value="' . (int)$port . '">';
+            wp_nonce_field('cm_fido_js8_tx_queue_' . $port, '_js8_queue_nonce_' . $port, false);
+            echo '<strong>' . esc_html($summary) . ' (' . count($rows) . ')</strong> '
+                . '<button class="button" name="queue_action" value="' . ($held ? 'RESUME' : 'HOLD') . '">'
+                . ($held ? esc_html__('Resume queue', 'anything-goes-bbs') : esc_html__('Hold queue', 'anything-goes-bbs')) . '</button><ul>';
+            foreach ($rows as [$line, $id]) {
+                echo '<li>' . esc_html($line);
+                if ($id !== '') {
+                    echo ' <button class="button" name="queue_action" value="CANCEL ' . esc_attr($id) . '">'
+                        . esc_html__('Cancel', 'anything-goes-bbs') . '</button>';
+                }
+                echo '</li>';
+            }
+            echo '</ul></form>';
+        }
+        echo '</details>';
         foreach ($sections as $label => $lines) {
             echo '<details><summary>' . esc_html($label) . ' (' . count($lines) . ')</summary><ul>';
             foreach ($lines as $line) {
