@@ -255,12 +255,43 @@ Add a **JS8 (JS8Call TCP)** card under **Packet Ports**. The [installation guide
 | **Send Heartbeat** | Manual send from the port card when the connected port and modem permit it. |
 | **Send Heartbeat Every** | 0 (off). Sets the interval in minutes. Busy or cooldown heartbeats retry for up to five minutes. |
 | **Show local time in JS8 Console** | Off (UTC). Uses the WordPress site timezone when enabled; reopen the console to apply. |
+| **JS8 relay permissions and limits** | [Configure independent outbound and incoming rules](#js8-relay-permissions-and-limits). Both default off. |
 | **Automatic Response Ownership** | Conservative by default. See [setup and verification](#automatic-response-ownership) before changing AUTO. |
 | **Auto Respond to Heartbeats** | Off. Replies to a decoded `@HB` announcement with a directed `HEARTBEAT SNR` report, subject to radio readiness and cooldown. |
 | **Auto Reply to Queries** | Off. Enables supported direct query responses. The selected ownership mode also applies. |
 | **Station Info** / **Station Status** | Blank. Use the corresponding JS8Call text when blank. Port overrides are sent in response to `INFO?` and `STATUS?`. Treat the values as public on-air text. |
 
 Anything Goes BBS responds to direct `SNR?`, `INFO?`, `GRID?`, `STATUS?`, `HEARING?` and `QUERY CALL <call>?` requests. The grid comes from JS8Call. Heard-station responses use the port’s last 30 minutes of receptions. `AGN?` can repeat the last query reply Anything Goes BBS queued to that same caller within five minutes.
+
+### JS8 relay permissions and limits
+
+Open **Packet Ports**, expand the JS8Call card, then open **JS8 relay permissions and limits**. Save each port separately. An empty station list denies all. Normal direct traffic needs neither role.
+
+| Role | Setup | Effect |
+| --- | --- | --- |
+| Use approved relays | Enable the outbound checkbox, select traffic and add a `via` rule. | A verified station operator may enter an explicit native path. No automatic route selection. |
+| Assess incoming requests | Disable native JS8Call relaying, confirm it on the card, configure [BBS managed ownership](#automatic-response-ownership), clear Listen only, select traffic and add a `from` rule. | The worker evaluates and records requests only. No forwarding, mailbox action or BBS ACK. |
+
+The modem can act independently. The worker cannot verify its relay switch. Check it again after any profile change. To stop assessment, clear the incoming checkbox before changing ownership. Neither role enables group relays, cross-callsign transmission, automatic retries or store-and-forward.
+
+Enter one rule per line in the order `CALL ROLE TYPES BANDS PRIORITY`. Replace the placeholder `XX9XXX`. For example, these two rules allow outbound text and station queries on two bands but assess incoming text only on 40 m.
+
+```text
+XX9XXX via text,query 40m,20m 50
+XX9XXX from text 40m 50
+```
+
+Use `both` for identical grants, or replace all rows for a station with `block` or `suspend` to deny it in both directions. Keep all five fields. Duplicate directions are invalid. Use comma-separated lists without spaces. Each type must also be checked on the port. `deposit` permits native MSG and MSG TO, and `pickup` permits mailbox queries. Approval does not authorize local mailbox access. Priority 0–99 is saved for future routing.
+
+| Limit | Default |
+| --- | --- |
+| Intermediate stations | One. Enable multiple relays and raise the limit for two or three. |
+| Per port and direction | 120 seconds apart, at most 10 in a rolling hour |
+| Transaction lifetime | Five minutes for messages, two for queries and pickup. The existing 45-second caller queue still applies. |
+| Duplicate memory and return paths | 24 hours each. Identical content between the same endpoints can be rejected even on another band, port or path. |
+| Reserved for later work | `store` off, three attempts, 15-minute retry interval, queue 24 hours, storage 72 hours, route observations 60 minutes |
+
+Watch `MON 7` on port 7 for `JS8 relay RX observed only` or a reason such as `hop_limit`, `duplicate`, `rate_limit` or `ledger_unavailable`. Check the private state directory and worker permissions before retrying a storage failure. Never clear the ledger to force a retry. See [transaction details](reference/js8.md#native-relay-transactions).
 
 ### Automatic Response Ownership
 
@@ -373,7 +404,9 @@ Enter one line of up to 160 JS8 characters. The BBS stores it in uppercase and c
 
 In the JS8 Console, enter `CALLSIGN MSG MESSAGE` to send a storage message to that station, or `CALLSIGN MSG TO:RECIPIENT MESSAGE` to store it there for another recipient. Use a verified account whose approved callsign matches the RF station and a transmit-enabled JS8Call port. The console reports queueing. The remote station controls storage and acknowledgments.
 
-Use `CALLSIGN QUERY MSGS` to list messages held by a remote station and `CALLSIGN QUERY MSG ID` to retrieve one. Enter `CALLSIGN MESSAGE` for directed text or `RELAYCALL>MESSAGE` for stock JS8Call relay syntax. The console also accepts `CALLSIGN SNR REPORT`, `CALLSIGN INFO TEXT`, `CALLSIGN GRID LOCATOR`, and the directed commands `AGN?`, `QSL?`, `QSL`, `YES`, `NO`, `HW CPY?`, `RR`, `FB`, `73`, `SK`, and `DIT DIT`. Each command goes through the existing caller identity and transmit checks. The remote station determines how it replies or relays.
+Use `CALLSIGN QUERY MSGS` to list messages held by a remote station and `CALLSIGN QUERY MSG ID` to retrieve one. Enter `CALLSIGN MESSAGE` for direct text. Use `RELAYCALL>DESTCALL>MESSAGE` for an explicit native path. `RELAYCALL>MESSAGE` addresses the first station and specifies no further destination unless the message starts with a callsign followed by a space or `>`. The console also accepts `CALLSIGN SNR REPORT`, `CALLSIGN INFO TEXT`, `CALLSIGN GRID LOCATOR`, and the directed commands `AGN?`, `QSL?`, `QSL`, `YES`, `NO`, `HW CPY?`, `RR`, `FB`, `73`, `SK`, and `DIT DIT`. Each command goes through the existing caller identity and transmit checks. The remote station determines how it replies or relays.
+
+Both relay roles default off. The operator must match the transmitting station. The sysop must enable outbound use and approve each relay, traffic type and band on that port. Use distinct callsigns and omit `*DE*` and `VIA` history. A queued request can still fail the worker’s band, duplicate, rate or radio checks. Watch `MON` for the reason. Neither a modem TX event nor an ambiguous ACK proves delivery. `ROUTE` only shows observations. Incoming assessment never forwards or acknowledges a request. Local `MSG TO:` and `@JS8` pickup remain local.
 
 For group traffic, enter `@MYGROUP HELLO EVERYONE`, `@MYGROUP SNR?`, or `@MYGROUP MSG MESSAGE` directly in the JS8 Console. Existing verified, station-matching transmit permissions and modem preflight still apply; no sysop role is required. The destination is sent once through TX.SEND_MESSAGE (not expanded into individual callsigns). JS8 compound group names allow up to eight alphanumeric characters after @, excluding supported slash separators (for example `@GROUP/1`; compound slash slots follow the third or sixth non-slash character, including @); `@ALLCALL HELLO` is also supported. `@HB` and group heartbeat or relay commands are reserved/not supported. An addressed group station may reply to queries or save a group MSG in its own inbox and send an ACK depending on its implementation/configuration; multiple stations may respond. Stock JS8Call does not process SNR?/MSG addressed to @ALLCALL as it does a subscribed group. Group replies appear in live activity; use individual callsigns with MAILBOX/GET for correlated retrieval. This does not change group subscriptions, inbound BBS mailbox delivery, or the web map send form.
 

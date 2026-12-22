@@ -67,6 +67,10 @@ For later 0.5.1 builds, install the current ZIP and open WordPress to apply the 
 
 For the 0.5.2 terminal screen milestone, existing Node, Files and login artwork and settings are retained. Menus without uploaded art use the bundled original ANSI theme when enabled; clearing an upload restores that theme. Explicitly disabled settings are retained. Expert users now receive menus on request; MENU and HELP remain available, and Normal help restores automatic displays. SSH/browser and XTERM/VT220 Telnet clients receive Unicode artwork for DISPLAY ANSI; classic ANSI-BBS Telnet clients continue to use CP437. Open Terminal Screens to disable, replace, or preview each menu. The native text flag is separate on legacy cards; RF never receives custom ANSI. Restart the PHP terminal workers using the normal deployment procedure and reconnect. No database schema change is required.
 
+### JS8 relay permissions
+
+**Existing Console users** must have [explicit permission](Web-Sysop-Guide.md#js8-relay-permissions-and-limits) to use native `>` paths after this upgrade. Both roles default off on existing and new ports. Direct traffic and local pickup keep their existing controls. Reload the JS8 and terminal workers after replacing the code and reconnect terminal sessions. No schema changes. Retain the private JS8 state directory across updates so outstanding duplicate windows survive restarts. Disabling the BBS roles leaves native modem settings unchanged.
+
 ### JS8 automatic response ownership
 
 Existing JS8Call ports keep Conservative behavior. No schema migration, modem patch or automatic change to AUTO is involved. After replacement, verify that the JS8 and terminal workers have loaded the new build. For unattended BBS replies with AUTO on, review the [port setup and allowlist confirmation](Web-Sysop-Guide.md#automatic-response-ownership). Check `RIG STATUS` after saving. To undo the opt-in, return the port to Conservative and save.

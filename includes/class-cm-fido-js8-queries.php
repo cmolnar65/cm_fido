@@ -2,6 +2,8 @@
 declare(strict_types=1);
 
 defined('ABSPATH') || exit;
+require_once __DIR__ . '/class-cm-fido-js8-relay.php';
+require_once __DIR__ . '/class-cm-fido-js8-relay-ledger.php';
 require_once __DIR__ . '/class-cm-fido-js8-groups.php';
 require_once __DIR__ . '/class-cm-fido-js8-message-log.php';
 
@@ -141,6 +143,14 @@ final class CM_FIDO_JS8_Queries
         if (!isset($ports[$port])) {
             return __('Select an available transmit-enabled JS8 port.', 'anything-goes-bbs');
         }
+        if (str_starts_with($command, '>')) {
+            $route = CM_FIDO_JS8_Relay::parse($operator, $destination, $command, false);
+            $reason = CM_FIDO_JS8_Relay::denied($ports[$port], $route, 'via', null);
+            if ($reason !== '') {
+                /* translators: %s: relay policy reason code. */
+                return sprintf(__('JS8 relay rejected (%s). Check the path and port permissions.', 'anything-goes-bbs'), $reason);
+            }
+        }
         $now = time();
         $id = wp_generate_uuid4();
         $value = $now . ' ' . wp_json_encode([
@@ -227,6 +237,7 @@ final class CM_FIDO_JS8_Queries
 
     public static function observe(array $job, string $stage, int $now, string $reason = ''): void
     {
+        CM_FIDO_JS8_Relay_Ledger::stage($job, $stage, $now);
         if (in_array($stage, ['skipped','deferred','interrupted'], true)) {
             CM_FIDO_JS8_Message_Log::job((int)($job['port'] ?? 0), $job, 'tx.' . $stage, $now, $reason);
         }

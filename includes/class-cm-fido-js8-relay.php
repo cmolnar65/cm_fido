@@ -1,0 +1,209 @@
+<?php
+declare(strict_types=1);
+
+defined('ABSPATH') || exit;
+
+/** Explicit native paths only. A received path never grants an identity or schedules a transmission. */
+final class CM_FIDO_JS8_Relay
+{
+    private const CALL = '~\A(?:[A-Z0-9]{1,4}/)?[A-Z0-9]{1,2}[0-9][A-Z]{1,3}(?:/[A-Z0-9]{1,4})?\z~D';
+    private const LIMITS = [
+        'hops' => [1, 1, 3], 'interval' => [120, 1, 3600], 'hourly' => [10, 1, 100],
+        'duplicates' => [24, 1, 168], 'returns' => [24, 1, 168],
+        'text_minutes' => [5, 1, 60], 'query_minutes' => [2, 1, 60],
+        'attempts' => [3, 1, 5], 'retry_minutes' => [15, 1, 1440],
+        'queue_hours' => [24, 1, 168], 'store_hours' => [72, 1, 168], 'route_minutes' => [60, 1, 1440],
+    ];
+
+    private static function switches(): array
+    {
+        return [
+            'via' => __('Use approved relays for explicit Console paths', 'anything-goes-bbs'),
+            'from' => __('Assess incoming requests to relay through us (observe only)', 'anything-goes-bbs'),
+            'native_off' => __('I have disabled native relaying on this JS8Call profile', 'anything-goes-bbs'),
+            'multi' => __('Allow multiple relay stations within the hop limit', 'anything-goes-bbs'),
+            'text' => __('Directed text', 'anything-goes-bbs'),
+            'query' => __('Station queries', 'anything-goes-bbs'),
+            'deposit' => __('Message deposits', 'anything-goes-bbs'),
+            'pickup' => __('Mailbox queries and retrieval', 'anything-goes-bbs'),
+            'store' => __('Permit future delayed forwarding (inactive)', 'anything-goes-bbs'),
+        ];
+    }
+
+    /** Allow separate grants per direction. Reject the entire edit on an ambiguous or partial rule. */
+    public static function settings(array $input): ?array
+    {
+        $policy = [];
+        foreach (self::switches() as $key => $label) {
+            $policy[$key] = ($input[$key] ?? '') === '1';
+        }
+        foreach (self::LIMITS as $key => [$default, $min, $max]) {
+            $value = $input[$key] ?? (string) $default;
+            if (!is_string($value) || !ctype_digit($value) || (int) $value < $min || (int) $value > $max) {
+                return null;
+            }
+            $policy[$key] = (int) $value;
+        }
+        $rows = $input['rules'] ?? '';
+        if (!is_string($rows) || strlen($rows) > 16384 || ($policy['from'] && !$policy['native_off'])) {
+            return null;
+        }
+        $policy['peers'] = [];
+        foreach (explode("\n", $rows) as $line) {
+            if (trim($line) === '') {
+                continue;
+            }
+            $fields = preg_split('/\s+/', strtolower(trim($line)));
+            if (count($fields) !== 5) {
+                return null;
+            }
+            [$call, $role, $types, $bands, $priority] = $fields;
+            $call = strtoupper($call);
+            $types = explode(',', $types);
+            $bands = explode(',', $bands);
+            if (!preg_match(self::CALL, $call)
+                || !in_array($role, ['via','from','both','block','suspend'], true)
+                || array_diff($types, ['text','query','deposit','pickup','store'])
+                || array_diff($bands, array_keys(CM_FIDO_JS8_Received::BANDS))
+                || !ctype_digit($priority) || (int) $priority > 99) {
+                return null;
+            }
+            $directions = in_array($role, ['via','from'], true) ? [$role] : ['via','from'];
+            foreach ($directions as $direction) {
+                if (isset($policy['peers'][$call][$direction])) {
+                    return null;
+                }
+                $policy['peers'][$call][$direction] = compact('role', 'types', 'bands', 'priority');
+            }
+            $policy['rules'][] = implode(' ', [$call, $role, implode(',', $types), implode(',', $bands), $priority]);
+        }
+        return $policy;
+    }
+
+    public static function render(array $policy): void
+    {
+        echo '<details><summary>' . esc_html__('JS8 relay permissions and limits', 'anything-goes-bbs') . '</summary>';
+        echo '<p>' . esc_html__('Both roles default off. Inbound assessment requires confirmed BBS ownership and native relay off. Nothing forwards automatically. Group and cross-callsign relays are disabled.', 'anything-goes-bbs') . '</p>';
+        foreach (self::switches() as $key => $label) {
+            echo '<label><input type="checkbox" name="kiss_port[js8_relay][' . esc_attr($key) . ']" value="1" '
+                . checked(!empty($policy[$key]), true, false) . '> ' . esc_html($label) . '</label><br>';
+        }
+        $rows = $policy['rules'] ?? [];
+        echo '<p><label>' . esc_html__('One rule per line. Separate via and from rows may name the same station. Example placeholder XX9XXX via text,query 40m,20m 50', 'anything-goes-bbs')
+            . '<br><textarea name="kiss_port[js8_relay][rules]" rows="5" class="large-text code">' . esc_textarea(implode("\n", $rows)) . '</textarea></label></p>';
+        echo '<p>' . esc_html__('Use via, from, both, block or suspend. Types are text, query, deposit, pickup and store. Use comma-separated bands and priority 0–99. Priority, attempts, retry, queue, store and route limits are reserved for later routing. Blank denies all.', 'anything-goes-bbs') . '</p>';
+        $labels = [
+            'hops'=>__('Relay stations', 'anything-goes-bbs'), 'interval'=>__('Minimum seconds apart', 'anything-goes-bbs'),
+            'hourly'=>__('Requests per hour', 'anything-goes-bbs'), 'duplicates'=>__('Duplicate hours', 'anything-goes-bbs'),
+            'returns'=>__('Return path hours', 'anything-goes-bbs'), 'text_minutes'=>__('Message minutes', 'anything-goes-bbs'),
+            'query_minutes'=>__('Query minutes', 'anything-goes-bbs'), 'attempts'=>__('Attempts', 'anything-goes-bbs'),
+            'retry_minutes'=>__('Retry minutes', 'anything-goes-bbs'), 'queue_hours'=>__('Queue hours', 'anything-goes-bbs'),
+            'store_hours'=>__('Store hours', 'anything-goes-bbs'), 'route_minutes'=>__('Route minutes', 'anything-goes-bbs'),
+        ];
+        foreach (self::LIMITS as $key => [$default, $min, $max]) {
+            echo '<label>' . esc_html($labels[$key]) . ' <input type="number" name="kiss_port[js8_relay][' . esc_attr($key)
+                . ']" min="' . (int) $min . '" max="' . (int) $max . '" value="' . (int) ($policy[$key] ?? $default) . '"></label> ';
+        }
+        echo '</details>';
+    }
+
+    /** Parse the native forward chain and trailing history in transmission order. */
+    public static function parse(string $local, string $peer, string $command, bool $incoming): ?array
+    {
+        if (!preg_match(self::CALL, $peer) || !preg_match(self::CALL, $local)
+            || !str_starts_with($command, '>') || strlen($command) > 512 || preg_match('/[^\x20-\x7e]/', $command)) {
+            return null;
+        }
+        $parts = preg_split('/ +(?:\*DE\*|VIA) +/', strtoupper(trim(substr($command, 1))));
+        $body = array_shift($parts);
+        if ((!$incoming && $parts) || str_contains($body, '*DE*') || preg_match('/\bVIA\b/', $body)) {
+            return null;
+        }
+        $past = $incoming ? array_merge($parts, [$peer, $local]) : [$local, $peer];
+        $path = $past;
+        while (preg_match('/\A([^ >]+)(?:>| +)(.*)\z/D', $body, $m) && preg_match(self::CALL, $m[1])) {
+            $path[] = $m[1];
+            $body = ltrim($m[2]);
+        }
+        $seen = [];
+        foreach ($path as $call) {
+            if (!preg_match(self::CALL, $call)) {
+                return null;
+            }
+            $base = self::base($call);
+            if (isset($seen[$base])) {
+                return null;
+            }
+            $seen[$base] = true;
+        }
+        if (preg_match('~^(?:[A-Z0-9]{1,4}/)?[A-Z0-9]{1,2}[0-9](?:/[A-Z0-9]{1,4})? ~', $body)
+            || $body === '' || str_contains($body, '>') || str_starts_with($body, '@') || count($path) > 5) {
+            return null;
+        }
+        $kind = match (true) {
+            (bool) preg_match('/^MSG(?: |$)/', $body) => 'deposit',
+            (bool) preg_match('/^QUERY +MSG/', $body) => 'pickup',
+            (bool) preg_match('/^(?:QUERY |[A-Z]+\?|BULL |HEARING |SNR |INFO |GRID |STATUS |HB\b|ACK\b)/', $body),
+            str_ends_with($body, '?') => 'query',
+            default => 'text',
+        };
+        $recipient = '';
+        if (preg_match('/^MSG +TO:/', $body)) {
+            if (!preg_match('/^MSG +TO: *([^ ]+) +.+$/', $body, $match)
+                || !preg_match(self::CALL, $match[1]) || isset($seen[self::base($match[1])])) {
+                return null;
+            }
+            $recipient = $match[1];
+        }
+        $origin = $path[0];
+        $final = end($path);
+        $reverse = $incoming ? array_reverse(array_slice($past, 0, -1)) : array_reverse(array_slice($path, 0, -1));
+        $fingerprint = hash('sha256', implode('|', [self::base($origin), self::base($final), preg_replace('/ +/', ' ', $body)]));
+        return compact('origin', 'peer', 'final', 'recipient', 'path', 'reverse', 'kind', 'fingerprint');
+    }
+
+    private static function base(string $call): string
+    {
+        foreach (explode('/', $call) as $part) {
+            if (preg_match(self::CALL, $part)) {
+                return $part;
+            }
+        }
+        return $call;
+    }
+
+    public static function denied(array $card, ?array $route, string $role, ?string $band): string
+    {
+        $policy = $card['js8_relay'] ?? [];
+        if (empty($policy[$role])) {
+            return 'role_disabled';
+        }
+        if (!$route || empty($policy[$route['kind']])) {
+            return $route ? 'traffic_disabled' : 'invalid_path_or_loop';
+        }
+        if ($role === 'from' && (empty($policy['native_off']) || !empty($card['listen_only'])
+            || CM_FIDO_JS8_Response_Ownership::mode($card) !== 'bbs' || !CM_FIDO_JS8_Response_Ownership::confirmed($card))) {
+            return 'ownership_or_listen_only';
+        }
+        $hops = count($route['path']) - 2;
+        if ($hops > (empty($policy['multi']) ? 1 : min(3, $policy['hops']))) {
+            return 'hop_limit';
+        }
+        $required = $role === 'via' ? array_slice($route['path'], 1, max(1, $hops)) : $route['reverse'];
+        $forward = $role === 'from' ? array_slice($route['path'], count($required) + 1, -1) : [];
+        foreach (array_merge($route['path'], [$route['recipient']]) as $call) {
+            $direction = in_array($call, $forward, true) ? 'via' : $role;
+            $peer = $policy['peers'][$call][$direction] ?? [];
+            if (in_array($peer['role'] ?? '', ['block','suspend'], true)
+                || in_array($policy['peers'][self::base($call)][$direction]['role'] ?? '', ['block','suspend'], true)) {
+                return 'station_blocked';
+            }
+            if ((in_array($call, $required, true) || in_array($call, $forward, true))
+                && (!in_array($peer['role'] ?? '', [$direction, 'both'], true)
+                || !in_array($route['kind'], $peer['types'], true) || ($band !== null && !in_array($band, $peer['bands'], true)))) {
+                return 'station_traffic_or_band_denied';
+            }
+        }
+        return '';
+    }
+}

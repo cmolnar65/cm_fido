@@ -1741,6 +1741,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('Sysops: RIG STATUS in JS8 Console shows response ownership and AUTO.');
                     $this->printLine('JS8 HEARD callsign [band] - Show its latest received HEARING report.');
                     $this->printLine('JS8 CONSOLE [port] - Open the JS8 activity and transmit console.');
+                    $this->printLine('Console relay paths require port and station approval. Inbound is observe only.');
                     $this->printLine('In JS8 Console: DEBUG [ON|OFF] and SHOWHB [ON|OFF] save your display choices.');
                     $this->printLine('MON and CONSOLE show recent activity. Optional private RF archives are in WordPress Radio Activity Log.');
                     $this->printLine('Inside the console, use HELP for directed messages, MAILBOX and GET, WX?, and BULL commands.');
@@ -3467,7 +3468,9 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printMonitorLine('CALLSIGN QUERY MSGS | CALLSIGN QUERY MSG ID', $port);
                 $this->printMonitorLine('CALLSIGN BULL? | BULL AREAS? | BULL AREA? | BULL ID?', $port);
                 $this->printMonitorLine('CALLSIGN BULL [AREA] BEFORE ID?', $port);
-                $this->printMonitorLine('CALLSIGN MESSAGE | RELAYCALL>MESSAGE', $port);
+                $this->printMonitorLine('CALLSIGN MESSAGE | RELAYCALL>MESSAGE | RELAYCALL>DESTCALL>MESSAGE', $port);
+                $this->printMonitorLine('Relay off by default. Port, peer, band and traffic must be approved.', $port);
+                $this->printMonitorLine('Incoming relay assessment only. No automatic routing or delivery proof.', $port);
                 $this->printMonitorLine('@MYGROUP MESSAGE | @MYGROUP SNR? | @MYGROUP MSG MESSAGE', $port);
                 $this->printMonitorLine('Group names: up to 8 letters/digits after @; e.g. @GROUP/1, @ALLCALL.', $port);
                 $this->printMonitorLine('Group MSG may store a copy at multiple stations; replies are not mailbox offers.', $port);

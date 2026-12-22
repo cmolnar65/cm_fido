@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-js8-relay.php';
 require_once __DIR__ . '/class-cm-fido-kiss-port-status.php';
 require_once __DIR__ . '/class-cm-fido-rf-beacon.php';
 require_once __DIR__ . '/class-cm-fido-js8-radio-control.php';
@@ -192,6 +193,11 @@ final class CM_FIDO_KISS_Port_Settings
             $port['js8_mail_ack'] = !empty($input['js8_mail_ack']);
             foreach (['js8_station_info', 'js8_station_status'] as $field) {
                 $port[$field] = is_string($input[$field] ?? null) ? substr(sanitize_text_field($input[$field]), 0, 120) : '';
+            }
+            $relay = $input['js8_relay'] ?? [];
+            $port['js8_relay'] = is_array($relay) ? CM_FIDO_JS8_Relay::settings($relay) : null;
+            if ($port['js8_relay'] === null || ($port['js8_relay']['from'] && ($input['js8_response_owner'] ?? '') !== 'bbs')) {
+                return new WP_Error('bad_js8_relay', __('Check relay limits and unique station and direction rules. Incoming assessment requires BBS managed ownership and confirmation that native relaying is disabled.', 'anything-goes-bbs'));
             }
             $owner = $input['js8_response_owner'] ?? 'conservative';
             if (!in_array($owner, ['conservative', 'bbs', 'native'], true)) {
@@ -585,6 +591,7 @@ final class CM_FIDO_KISS_Port_Settings
                     <?php if ($owner === 'bbs' && !$confirmed): ?>
                         <p><strong><?php esc_html_e('Confirmation required. BBS-managed responses are blocked.', 'anything-goes-bbs'); ?></strong></p>
                     <?php endif; ?>
+                    <?php CM_FIDO_JS8_Relay::render($port['js8_relay'] ?? []); ?>
                     <p><label><input type="checkbox" name="kiss_port[js8_auto_reply]" value="1" <?php checked(!empty($port['js8_auto_reply'])); ?>> <?php esc_html_e('Auto Respond to Heartbeats', 'anything-goes-bbs'); ?></label></p>
                     <p><label><input type="checkbox" name="kiss_port[js8_mail]" value="1" <?php checked(!empty($port['js8_mail'])); ?>> <?php esc_html_e('JS8 Mail and RF Pickup', 'anything-goes-bbs'); ?></label></p>
                     <p><label><input type="checkbox" name="kiss_port[js8_auto_pickup]" value="1" <?php checked(!empty($port['js8_auto_pickup'])); ?>> <?php esc_html_e('Automatically pick up advertised JS8 mail', 'anything-goes-bbs'); ?></label>
