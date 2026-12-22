@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 defined('ABSPATH') || exit;
 require_once __DIR__ . '/class-cm-fido-js8-routing.php';
+require_once __DIR__ . '/class-cm-fido-js8-origin.php';
 
 /** Native path syntax and port policy. A received path never establishes user identity or mailbox rights. */
 final class CM_FIDO_JS8_Relay
@@ -90,7 +91,7 @@ final class CM_FIDO_JS8_Relay
     public static function render(array $policy): void
     {
         echo '<details><summary>' . esc_html__('JS8 relay permissions and limits', 'anything-goes-bbs') . '</summary>';
-        echo '<p>' . esc_html__('Both roles default off. Inbound assessment requires confirmed BBS ownership and native relay off. Forwarding and ACK return require separate opt-ins. Existing observation settings stay passive. Group and cross-callsign relays are disabled.', 'anything-goes-bbs') . '</p>';
+        echo '<p>' . esc_html__('Both roles default off. Inbound assessment requires confirmed BBS ownership and native relay off. Forwarding and ACK return require separate opt-ins. Existing observation settings stay passive. Group relays are disabled. Different callsigns also need separate cross-callsign authorization.', 'anything-goes-bbs') . '</p>';
         foreach (self::switches() as $key => $label) {
             echo '<label><input type="checkbox" name="kiss_port[js8_relay][' . esc_attr($key) . ']" value="1" '
                 . checked(!empty($policy[$key]), true, false) . '> ' . esc_html($label) . '</label><br>';
@@ -203,7 +204,7 @@ final class CM_FIDO_JS8_Relay
             && $route['kind'] === $row['kind'] && $row['pending'] === self::wire($route, $row['station'], $body);
     }
 
-    private static function base(string $call): string
+    public static function base(string $call): string
     {
         foreach (explode('/', $call) as $part) {
             if (preg_match(self::CALL, $part)) {

@@ -65,6 +65,14 @@ final class CM_FIDO_JS8_Relay_Outbox
             if (count($rows) >= 1024) {
                 return null;
             }
+            if (!empty($job['cross'])) {
+                foreach ($rows as $other) {
+                    if (!empty($other['cross']) && $other['port'] === $job['port'] && $other['expires'] > $now
+                        && $other['remote'] === $route['final'] && !in_array($other['state'], ['FAILED','CANCELLED','REPLIED'], true)) {
+                        return null; // Native replies do not carry transaction IDs.
+                    }
+                }
+            }
             if (!empty($job['automatic'])) {
                 foreach ($rows as $existing) {
                     if (isset($existing['auto_job']) && $existing['fingerprint'] === $route['fingerprint']) {
@@ -77,6 +85,10 @@ final class CM_FIDO_JS8_Relay_Outbox
             } while (isset($rows[$number]));
             $rows[$number] = array_intersect_key($job, array_flip(['id','user','packet','port','operator','expires']))
                 + ['path'=>$route['path'], 'kind'=>$route['kind'], 'time'=>$now, 'state'=>'ROUTE_SELECTED'];
+            if (!empty($job['cross'])) {
+                $rows[$number] += ['cross'=>true, 'station'=>$job['station'], 'endpoint'=>$job['endpoint'],
+                    'remote'=>$route['final'], 'recipient'=>$route['recipient'], 'traffic'=>$job['traffic']];
+            }
             if (!empty($job['automatic'])) {
                 $rows[$number]['state'] = 'WAITING_ROUTE';
                 $rows[$number] += ['auto_job'=>$job, 'attempts'=>0, 'due'=>$now,
@@ -149,6 +161,10 @@ final class CM_FIDO_JS8_Relay_Outbox
                         $row['path'] = $path;
                     }
                 }
+                if ($state === 'SUBMITTED' && !empty($row['cross'])) {
+                    $row['submitted'] = $now;
+                    $row['retain'] = $now + 86400;
+                }
                 $row['state'] = $state;
                 $row['reason'] = $reason;
                 if ($expires > 0) {
@@ -158,6 +174,34 @@ final class CM_FIDO_JS8_Relay_Outbox
             }
             return '';
         }) === 'ok';
+    }
+
+    /** Link an already delivered, explicitly addressed deposit. Never choose a mailbox from an RF path. */
+    public static function reply(array $card, array $event, int $owner, int $mailId, int $now): void
+    {
+        if ($owner <= 0 || $mailId <= 0 || ($event['command'] ?? '') !== 'MSG TO:'
+            || empty($card['js8_origin']['enabled']) || ($card['js8_origin']['users'][$owner]['call'] ?? '') !== $event['to']) {
+            return;
+        }
+        self::change($now, static function (array &$rows) use ($card, $event, $owner, $mailId, $now): string {
+            $matches = [];
+            foreach ($rows as $key => $row) {
+                if (isset($row['submitted']) && $row['user'] === $owner && $row['operator'] === $event['to']
+                    && $row['port'] === $card['portnum'] && $row['station'] === $event['station']
+                    && $row['endpoint'] === CM_FIDO_RF_Beacon::endpoint($card)
+                    && ($row['recipient'] ?: $row['remote']) === $event['from']
+                    && $row['submitted'] <= $now && $row['submitted'] + 86400 > $now
+                    && $event['utc'] >= $row['submitted'] * 1000 && $event['utc'] <= ($now + 5) * 1000) {
+                    $matches[] = $key;
+                }
+            }
+            if (count($matches) === 1) {
+                $key = $matches[0];
+                $rows[$key]['reply'] ??= $mailId;
+                $rows[$key]['state'] = 'REPLIED';
+            }
+            return '';
+        });
     }
 
     public static function console(int $user, int $packet, int $port, string $verb, string $number, int $now): string
@@ -190,6 +234,13 @@ final class CM_FIDO_JS8_Relay_Outbox
                 $lines[] = '#' . $key . ' ' . gmdate('H:i:s', $row['time']) . ' UTC ' . $row['state']
                     . ' ' . implode('>', $row['path']) . ' ' . $row['kind'];
                 if ($verb === 'TRACK') {
+                    if (!empty($row['cross'])) {
+                        $lines[] = 'Caller ' . $row['operator'] . ' / RF station ' . $row['station']
+                            . ($row['recipient'] !== '' ? ' / recipient ' . $row['recipient'] : '');
+                        if (isset($row['reply'])) {
+                            $lines[] = 'Addressed reply in Personal Mail #' . $row['reply'];
+                        }
+                    }
                     if (isset($row['attempts'])) {
                         $lines[] = 'Automatic / attempts ' . $row['attempts'] . (isset($row['auto_job'])
                             ? ' / check ' . gmdate('H:i:s', $row['due']) . ' UTC / expires ' . gmdate('m-d H:i', $row['expires']) . ' UTC' : '');

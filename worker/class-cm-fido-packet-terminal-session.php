@@ -1743,6 +1743,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('JS8 CONSOLE [port] - Open the JS8 activity and transmit console.');
                     $this->printLine('Console: SEND DESTCALL MSG TEXT (automatic) | RELAY RELAYCALL DESTCALL TEXT');
                     $this->printLine('OUTBOX | TRACK ID | CANCEL ID in Console. Relay permissions required.');
+                    $this->printLine('Different callsign? Ask the sysop for a per-port grant. See Console HELP.');
                     $this->printLine('In JS8 Console: CLEAR or RESET clears just your screen.');
                     $this->printLine('In JS8 Console: DEBUG [ON|OFF] and SHOWHB [ON|OFF] save your display choices.');
                     $this->printLine('MON and CONSOLE show recent activity. Optional private RF archives are in WordPress Radio Activity Log.');
@@ -1776,7 +1777,13 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('Use JS8 HELP for station query syntax.');
                     return;
                 }
-                $error = CM_FIDO_JS8_Queries::request($this->userId, $this->packetId, (int) $query[1], $query[2], $query[3]);
+                $relayNumber = null;
+                $error = CM_FIDO_JS8_Queries::request($this->userId, $this->packetId, (int) $query[1], $query[2], $query[3],
+                    relayNumber: $relayNumber, terminal: true);
+                if ($error === null && $relayNumber !== null) {
+                    $this->printLine('JS8 request #' . $relayNumber . ' queued. Use TRACK in the Console.');
+                    return;
+                }
                 $this->printLine($error ?? 'JS8 query queued. Watch MON for transmit and receive activity.');
                 return;
             case 'FIDO':
@@ -3222,9 +3229,9 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         $id = null;
         $relayNumber = null;
-        $error = CM_FIDO_JS8_Queries::request($this->userId, $this->packetId, $port, $destination, $command, true, $id, $allowGroup, 0, $relayNumber);
+        $error = CM_FIDO_JS8_Queries::request($this->userId, $this->packetId, $port, $destination, $command, true, $id, $allowGroup, 0, $relayNumber, true);
         if ($error === null && $relayNumber !== null) {
-            $this->printMonitorLine('Relay #' . $relayNumber . ' queued. TRACK ' . $relayNumber . ' for status.', $port);
+            $this->printMonitorLine('JS8 request #' . $relayNumber . ' queued. TRACK ' . $relayNumber . ' for status.', $port);
             return;
         }
         $destination = strtoupper($destination);
@@ -3501,6 +3508,10 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printMonitorLine('RX protection defers unrelated TX for six slots by default. See RIG STATUS.', $port);
                 $this->printMonitorLine('Heartbeat replies, including MSG ID offers, leave the RX timer unchanged.', $port);
                 $this->printMonitorLine('BLOG HELP - Read, publish and query MICROBLOG posts; RF announcements/replies are opt-in.', $port);
+                $this->printMonitorLine('Cross-callsign TX needs a verified account and sysop grant on this port.', $port);
+                $this->printMonitorLine('Text/MSG adds FROM yourcall AT station. Queries use the RF station.', $port);
+                $this->printMonitorLine('Ask for replies as STATION MSG TO:YOURCALL TEXT. Use Personal Mail.', $port);
+                $this->printMonitorLine('No cross-call GET, group TX, heartbeat or radio controls.', $port);
                 $this->printMonitorLine('CALLSIGN SNR? | INFO? | GRID? | STATUS? | HEARING? | WX?', $port);
                 $this->printMonitorLine('CALLSIGN QUERY CALL OTHERCALL? | HEARD CALLSIGN [BAND] | EXIT', $port);
                 $this->printMonitorLine('MSG TO:CALLSIGN MESSAGE - Local JS8 pickup only, no TX or Packet.', $port);

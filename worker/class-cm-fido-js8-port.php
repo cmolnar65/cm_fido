@@ -444,6 +444,9 @@ final class CM_FIDO_JS8_Port
         if ($event['kind'] === 'store') {
             $diagnostic = null;
             $id = CM_FIDO_JS8_Mail::store($event, $this->number, $this->mailAck, $this->guestDays, $this->guestLimit, $now, 0, $diagnostic);
+            if ($id > 0 && $event['command'] === 'MSG TO:') {
+                CM_FIDO_JS8_Relay_Outbox::reply($this->serviceCard, $event, (int) ($diagnostic['recipient_user_id'] ?? 0), $id, $now);
+            }
             CM_FIDO_JS8_Message_Log::write($this->number, 'RX', 'mail.storage', $now,
                 ($trace ?? []) + ($diagnostic ?? []) + ['mail_id'=>$id, 'reason'=>'storage_unconfirmed', 'text'=>$event['body']]);
         } elseif (!$this->listenOnly && $this->mailQuery === null) {
@@ -568,7 +571,7 @@ final class CM_FIDO_JS8_Port
 
     private function mailboxReply(array $message, array $params, int $now): ?array
     {
-        $manual = $this->observedTx;
+        $manual = empty($this->observedTx['cross']) ? $this->observedTx : null;
         $automatic = $this->pickupAwaiting;
         $request = $manual;
         if (($automatic['destination'] ?? null) === ($params['FROM'] ?? '')
@@ -830,10 +833,10 @@ final class CM_FIDO_JS8_Port
             $stage = 'ended';
         } elseif ($type === 'RX.DIRECTED' && $job['stage'] === 'ended'
             && preg_match('/\AMSG(?: |\z)/iD', $job['command'])
-            && ($params['FROM'] ?? null) === $job['destination'] && ($params['TO'] ?? null) === $job['operator']
+            && ($params['FROM'] ?? null) === $job['destination'] && ($params['TO'] ?? null) === ($job['station'] ?? $job['operator'])
             && is_string($params['CMD'] ?? null) && trim($params['CMD']) === 'ACK') {
             $stage = 'ack';
-            if (!empty($job['automatic'])) {
+            if (!empty($job['automatic']) || !empty($job['cross'])) {
                 CM_FIDO_JS8_Relay_Outbox::update($job['id'], 'POSSIBLE_ACK', $now, 'direct_ack_without_transaction_id');
             }
         }
@@ -1179,6 +1182,7 @@ final class CM_FIDO_JS8_Port
             $details[] = CM_FIDO_JS8_Response_Ownership::status($saved, $this->localCall,
                 is_string($modem) ? $modem : '', is_array($config) ? $config : []);
             $policy = $saved['js8_relay'] ?? [];
+            $details[] = 'Cross-callsign origination ' . (!empty($saved['js8_origin']['enabled']) ? 'ON' : 'OFF');
             $details[] = 'Relay via ' . (!empty($policy['via']) ? 'ON' : 'OFF')
                 . ' | inbound ' . (!empty($policy['forward']) ? 'FORWARD' : (!empty($policy['from']) ? 'OBSERVE' : 'OFF'))
                 . ' | SEND ' . (!empty($policy['automatic']) ? 'AUTO' : 'OFF')
@@ -1504,7 +1508,7 @@ final class CM_FIDO_JS8_Port
         $this->deadline = $now + 5;
         $commands = '';
         $preflight = self::PREFLIGHT;
-        if (!empty($this->job['automatic']) || $this->job['kind'] === 'relay' || ($this->job['kind'] === 'station-query' && str_starts_with($this->job['command'], '>'))) {
+        if (!empty($this->job['cross']) || !empty($this->job['automatic']) || $this->job['kind'] === 'relay' || ($this->job['kind'] === 'station-query' && str_starts_with($this->job['command'], '>'))) {
             $preflight['RIG.GET_FREQ'] = 'RIG.FREQ';
         }
         if ($this->job['kind'] === 'query') {
@@ -1652,7 +1656,7 @@ final class CM_FIDO_JS8_Port
         if ($callerQuery && (!is_string($call) || $call !== $this->localCall
             || $call !== ($saved['station_query_callsign'] ?? '')
             || $job['endpoint'] !== CM_FIDO_RF_Beacon::endpoint($saved)
-            || !CM_FIDO_JS8_Queries::authorized($job, $call, $now)
+            || !CM_FIDO_JS8_Queries::authorized($job, $call, $now, $saved)
             || (!empty($job['blog_number']) && !CM_FIDO_JS8_Microblog::announcementAllowed($saved, $this->number,
                 (int)$job['blog_number'], $call, $job['destination'], $job['command'])))) {
             CM_FIDO_JS8_Queries::observe($job, 'skipped', $now, 'authorization_or_endpoint_changed');
@@ -1791,7 +1795,7 @@ final class CM_FIDO_JS8_Port
         } elseif ($callerQuery || $isPickup) {
             $type = 'TX.SEND_MESSAGE';
             $value = $job['destination'] . (str_starts_with($job['command'], '>') ? '' : ' ') . $job['command'];
-            $label = $job['operator'] . ': ' . $value;
+            $label = $call . ': ' . $value;
         } elseif ($isQuery) {
             $type = 'TX.SEND_MESSAGE';
             $value = $this->queryResponse($job, $now, $saved);
@@ -1820,6 +1824,17 @@ final class CM_FIDO_JS8_Port
                 CM_FIDO_JS8_Queries::observe($job, 'skipped', $now, $reason ?: 'routing_policy_changed');
                 return;
             }
+            if (!empty($job['cross'])) {
+                $grant = $saved['js8_origin']['users'][$job['user']];
+                if (!in_array('relay', $grant['types'], true)) {
+                    $saved['js8_relay']['via'] = false;
+                }
+                foreach (array_keys($saved['js8_relay']['peers']) as $peer) {
+                    if (CM_FIDO_JS8_Relay::base($peer) === CM_FIDO_JS8_Relay::base($job['operator'])) {
+                        unset($saved['js8_relay']['peers'][$peer]);
+                    }
+                }
+            }
             $choices = $band === 'unknown' ? [] : CM_FIDO_JS8_Routing::ranked($saved,
                 $this->routingLinks($saved, $dial, $now), $call, $job['destination'], $job['command'], $band, $job['stored']);
             if (!$choices) {
@@ -1836,12 +1851,20 @@ final class CM_FIDO_JS8_Port
             $value = $job['destination'] . ($choices[0]['hops'] ? '' : ' ') . $job['command'];
             $label = $call . ': ' . $value;
         }
-        if ($callerQuery && (!empty($job['automatic']) || str_starts_with($job['command'], '>'))) {
+        if ($callerQuery && (!empty($job['cross']) || !empty($job['automatic']) || str_starts_with($job['command'], '>'))) {
             $dial = $this->checks['RIG.FREQ']['params']['DIAL'] ?? null;
             $band = CM_FIDO_JS8_Received::band(is_int($dial) ? $dial : null);
             if (empty($job['automatic'])) {
-                $route = CM_FIDO_JS8_Relay::parse($call, $job['destination'], $job['command'], false);
-                $reason = CM_FIDO_JS8_Relay::denied($saved, $route, 'via', $band);
+                $manual = str_starts_with($job['command'], '>');
+                $route = CM_FIDO_JS8_Relay::parse($call, $job['destination'], $manual ? $job['command'] : '>' . $job['command'], false);
+                $reason = $manual ? CM_FIDO_JS8_Relay::denied($saved, $route, 'via', $band) : '';
+                if (!$route || $band === 'unknown') {
+                    $reason = 'invalid_path_or_band';
+                }
+            }
+            if (!empty($job['cross']) && (in_array($job['operator'], $route['path'] ?? [], true)
+                || strlen($value) > 512)) {
+                $reason = 'originator_loop_or_length';
             }
             $minutes = $saved['js8_relay'][in_array($route['kind'] ?? '', ['query','pickup'], true) ? 'query_minutes' : 'text_minutes'] ?? 0;
             if ($reason === '' && (!isset($job['relay_number']) || !CM_FIDO_JS8_Relay_Outbox::update(
@@ -1882,7 +1905,7 @@ final class CM_FIDO_JS8_Port
             $destination = explode(' ', $value, 2)[0];
             $trace = (string)($job['id'] ?? $job['mail']['trace_id'] ?? 'api-' . $id);
             $meta = ['trace_id'=>$trace, 'request_id'=>$id, 'from'=>$call, 'to'=>$destination, 'local'=>$call,
-                'origin'=>$job['kind'], 'text'=>$value, 'status'=>$sent ? 'api_submitted_rf_unconfirmed' : 'api_write_failed_rf_unknown'];
+                'origin'=>$job['kind'], 'operator'=>$job['operator'] ?? '', 'text'=>$value, 'status'=>$sent ? 'api_submitted_rf_unconfirmed' : 'api_write_failed_rf_unknown'];
             if ($job['kind'] === 'mail-ack') { $meta['mail_id'] = $job['id']; }
             if ($heartbeatOfferId > 0) {
                 $meta['mail_id'] = $heartbeatOfferId;
@@ -1922,7 +1945,7 @@ final class CM_FIDO_JS8_Port
             if ($callerQuery) {
                 // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Record the authenticated operator in the worker journal.
                 fwrite(STDOUT, 'JS8 caller transmission queued at modem ' . wp_json_encode([
-                    'port' => $job['port'], 'operator' => $job['operator'], 'user' => $job['user'], 'packet' => $job['packet'],
+                    'port' => $job['port'], 'station' => $call, 'operator' => $job['operator'], 'user' => $job['user'], 'packet' => $job['packet'],
                     'destination' => $job['destination'], 'command' => $kind === 'station-message' ? 'console' : $job['command'],
                 ]) . "\n");
             }

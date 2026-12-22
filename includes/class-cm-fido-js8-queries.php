@@ -123,12 +123,22 @@ final class CM_FIDO_JS8_Queries
         $operator = self::operator($user, $packet);
         $card = self::ports()[$port] ?? [];
         $policy = $card['js8_relay'] ?? [];
-        if ($operator === '' || $operator !== self::station() || empty($policy['automatic'])) {
-            return 'SEND requires a verified station operator and automatic routing on this TX port.';
+        $station = self::station();
+        if ($operator === '' || $station === '' || empty($policy['automatic'])) {
+            return 'SEND requires a verified caller and automatic routing on this TX port.';
         }
         $target = strtoupper($target);
         $body = self::consoleCommand($body);
-        $route = $body === null ? null : CM_FIDO_JS8_Relay::parse($operator, $target, '>' . $body, false);
+        $origin = [];
+        if ($operator !== $station) {
+            $origin = $body === null || str_starts_with($body, '>') ? null
+                : CM_FIDO_JS8_Origin::prepare($card, $station, $operator, $user, $target, $body);
+            if (!$origin) {
+                return 'SEND requires cross-callsign permission for this account and traffic type.';
+            }
+            $body = $origin['command'];
+        }
+        $route = $body === null ? null : CM_FIDO_JS8_Relay::parse($station, $target, '>' . $body, false);
         if (!$route || count($route['path']) !== 2 || preg_match('/^ACK\b/i', $body)
             || CM_FIDO_JS8_Relay::denied($card, $route, 'automatic', null) !== '') {
             return 'SEND rejected. Check individual destination, traffic permissions and body. Use SEND VIA for explicit paths.';
@@ -136,7 +146,7 @@ final class CM_FIDO_JS8_Queries
         $stored = $route['kind'] === 'deposit' && !empty($policy['store']);
         $ttl = $stored ? 3600 * $policy['queue_hours'] : 60 * $policy[in_array($route['kind'], ['query','pickup'], true) ? 'query_minutes' : 'text_minutes'];
         $now = time();
-        $job = compact('user','packet','port','operator','stored') + [
+        $job = $origin + compact('user','packet','port','operator','stored') + [
             'id'=>wp_generate_uuid4(), 'expires'=>$now + $ttl, 'endpoint'=>CM_FIDO_RF_Beacon::endpoint($card),
             'destination'=>$target, 'command'=>$body, 'from_console'=>true, 'automatic'=>true,
         ];
@@ -144,13 +154,14 @@ final class CM_FIDO_JS8_Queries
         return $id === null ? 'SEND unavailable or already pending.' : 'SEND #' . $id . ' queued. TRACK ' . $id . ' for status.';
     }
 
-    public static function request(int $user, int $packet, int $port, string $destination, string $query, bool $fromConsole = false, ?string &$queuedId = null, bool $allowGroup = false, int $blogNumber = 0, ?string &$relayNumber = null): ?string
+    public static function request(int $user, int $packet, int $port, string $destination, string $query, bool $fromConsole = false, ?string &$queuedId = null, bool $allowGroup = false, int $blogNumber = 0, ?string &$relayNumber = null, bool $terminal = false): ?string
     {
         $operator = self::operator($user, $packet);
         if ($operator === '') {
             return __('An approved callsign and a verified account are required to transmit through JS8.', 'anything-goes-bbs');
         }
-        if ($operator !== self::station()) {
+        $station = self::station();
+        if ($station === '' || ($operator !== $station && (!$terminal || $blogNumber !== 0))) {
             return __('JS8 transmissions require your approved callsign to match the station callsign on air.', 'anything-goes-bbs');
         }
         $destination = strtoupper(trim($destination));
@@ -171,8 +182,20 @@ final class CM_FIDO_JS8_Queries
         if (!isset($ports[$port])) {
             return __('Select an available transmit-enabled JS8 port.', 'anything-goes-bbs');
         }
+        $origin = [];
+        if ($operator !== $station) {
+            $origin = CM_FIDO_JS8_Origin::prepare($ports[$port], $station, $operator, $user, $destination, $command);
+            if (!$origin) {
+                return __('Cross-callsign request denied. Check your grant, individual destination and message format.', 'anything-goes-bbs');
+            }
+            $command = $origin['command'];
+            $route = CM_FIDO_JS8_Relay::parse($station, $destination, '>' . ltrim($command, '>'), false);
+            if (!$route) {
+                return __('Invalid attributed JS8 path.', 'anything-goes-bbs');
+            }
+        }
         if (str_starts_with($command, '>')) {
-            $route = CM_FIDO_JS8_Relay::parse($operator, $destination, $command, false);
+            $route = CM_FIDO_JS8_Relay::parse($station, $destination, $command, false);
             $reason = CM_FIDO_JS8_Relay::denied($ports[$port], $route, 'via', null);
             if ($reason !== '') {
                 /* translators: %s: relay policy reason code. */
@@ -181,7 +204,7 @@ final class CM_FIDO_JS8_Queries
         }
         $now = time();
         $id = wp_generate_uuid4();
-        $job = [
+        $job = $origin + [
             'id' => $id,
             'expires' => $now + self::TTL,
             'port' => $port,
@@ -198,7 +221,7 @@ final class CM_FIDO_JS8_Queries
         if (isset($route)) {
             $relayNumber = CM_FIDO_JS8_Relay_Outbox::add($job, $route, $now);
             if ($relayNumber === null) {
-                return __('Cannot reserve relay tracking. Nothing queued.', 'anything-goes-bbs');
+                return __('Tracking unavailable or another request to that station is active. Nothing queued.', 'anything-goes-bbs');
             }
             $job['relay_number'] = $relayNumber;
         }
@@ -269,7 +292,7 @@ final class CM_FIDO_JS8_Queries
         return $claimed === 1 && $current ? $job : null;
     }
 
-    public static function authorized(array $job, string $station, int $now): bool
+    public static function authorized(array $job, string $station, int $now, array $card = []): bool
     {
         $operator = $job['operator'] ?? '';
         $destination = $job['destination'] ?? '';
@@ -281,7 +304,20 @@ final class CM_FIDO_JS8_Queries
             && self::groupDestination($destination, $command);
         $normalized = !empty($job['from_console']) ? self::consoleCommand($command)
             : (!empty($job['storage_message']) ? self::messageCommand($command) : self::command($command));
-        return ($job['expires'] ?? 0) >= $now && $operator !== '' && $operator === $station
+        if (!empty($job['cross'])) {
+            if (!is_string($job['original'] ?? null) || empty($job['relay_number']) || !empty($job['blog_number'])
+                || $group || $operator === $station || ($job['station'] ?? '') !== $station
+                || ($job['port'] ?? 0) !== ($card['portnum'] ?? null)) {
+                return false;
+            }
+            $origin = CM_FIDO_JS8_Origin::prepare($card, $station, $operator, (int) $job['user'], $destination, $job['original']);
+            if (!$origin || $origin['command'] !== $command || $origin['traffic'] !== ($job['traffic'] ?? '')) {
+                return false;
+            }
+        } elseif ($operator !== $station) {
+            return false;
+        }
+        return ($job['expires'] ?? 0) >= $now && $operator !== ''
             && ($group || preg_match(self::CALL, $destination)) && $destination !== $operator
             && $command !== '' && $normalized === $command
             && self::operator((int) $job['user'], (int) $job['packet']) === $operator;

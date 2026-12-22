@@ -255,6 +255,7 @@ Add a **JS8 (JS8Call TCP)** card under **Packet Ports**. The [installation guide
 | **Send Heartbeat** | Manual send from the port card when the connected port and modem permit it. |
 | **Send Heartbeat Every** | 0 (off). Sets the interval in minutes. Busy or cooldown heartbeats retry for up to five minutes. |
 | **Show local time in JS8 Console** | Off (UTC). Uses the WordPress site timezone when enabled; reopen the console to apply. |
+| **JS8 cross-callsign transmissions** | [Authorize individual terminal users](#js8-cross-callsign-transmissions). Defaults off. |
 | **JS8 relay permissions and limits** | [Configure independent outbound and incoming rules](#js8-relay-permissions-and-limits). Both default off. |
 | **Automatic Response Ownership** | Conservative by default. See [setup and verification](#automatic-response-ownership) before changing AUTO. |
 | **Auto Respond to Heartbeats** | Off. Replies to a decoded `@HB` announcement with a directed `HEARTBEAT SNR` report, subject to radio readiness and cooldown. |
@@ -262,6 +263,14 @@ Add a **JS8 (JS8Call TCP)** card under **Packet Ports**. The [installation guide
 | **Station Info** / **Station Status** | Blank. Use the corresponding JS8Call text when blank. Port overrides are sent in response to `INFO?` and `STATUS?`. Treat the values as public on-air text. |
 
 Anything Goes BBS responds to direct `SNR?`, `INFO?`, `GRID?`, `STATUS?`, `HEARING?` and `QUERY CALL <call>?` requests. The grid comes from JS8Call. Heard-station responses use the port’s last 30 minutes of receptions. `AGN?` can repeat the last query reply Anything Goes BBS queued to that same caller within five minutes.
+
+### JS8 cross-callsign transmissions
+
+Under **Packet Ports**, expand the JS8Call port and open **JS8 cross-callsign transmissions**. This option defaults off. Enable it only on a transmit-enabled port. Add one row per caller and save the port. For example, replace both placeholder values in `42 XX9XXX text,deposit,query,relay` with the WordPress user ID and that account’s verified, approved callsign. Use each ID and call once. A blank list denies everyone.
+
+Grant only the required permissions. `text` allows directed text, `deposit` allows remote `MSG` and `MSG TO:`, and `query` allows station queries and `QUERY MSGS`. Add `relay` alongside a traffic type for relayed paths. Existing relay traffic, peer and band rules still apply, including `pickup` for a relayed mailbox list. Automatic `SEND` needs its own port switch. Enable JS8 Mail to accept addressed replies. The web map still requires a station match.
+
+The default limit is five attempts per user per hour on this port (range 1–100). Shared port limits and duplicate checks also apply. Check `RIG STATUS`. Remove a row or disable the switch and save to revoke access. The worker rechecks account, callsign, grant, endpoint and station before submission. A request already sent to the modem cannot be recalled.
 
 ### JS8 relay permissions and limits
 
@@ -274,7 +283,7 @@ Open **Packet Ports**, expand the JS8Call card, then open **JS8 relay permission
 | Forward approved incoming requests | Enable assessment first, then check forwarding. | Save a complete request briefly and submit the remaining native path once when the same band and radio are ready. |
 | Return a matching destination ACK | Enable forwarding first, then check ACK return. | Pass back a uniquely matched native ACK once. No ACK is generated merely for queueing or forwarding. |
 
-The modem can act independently. The worker cannot verify its relay switch. Check it again after any profile change. Use `RIG STATUS` to review the configured roles. To stop assessment, clear delayed inbound storage, return ACK, forwarding and assessment together before changing ownership. Group relaying and cross-callsign transmission remain disabled.
+The modem can act independently. The worker cannot verify its relay switch. Check it again after any profile change. Use `RIG STATUS` to review the configured roles. To stop assessment, clear delayed inbound storage, return ACK, forwarding and assessment together before changing ownership. Group relaying remains disabled.
 
 Enter one rule per line in the order `CALL ROLE TYPES BANDS PRIORITY`. Replace the placeholder `XX9XXX`. For example, these two rules allow outbound text and station queries on two bands but assess incoming text only on 40 m.
 
@@ -343,7 +352,7 @@ Expand a callsign below the map to see raw and directed decodes, assembled fragm
 
 Select **Send Query** beside the recipient, choose the port and query, and select **Transmit Query**. **Callsign to look up** only appears for `QUERY CALL`. It tells the recipient which station to search for in its heard list. **Verified operator** displays the logged-in caller’s approved callsign. Anything Goes BBS requires that callsign to match the configured station and modem on-air callsign, and rechecks it before the send. [Terminal syntax](Terminal-User-Guide.md#sending-js8-station-queries)
 
-**Queued** means Anything Goes BBS accepted the request. Watch `MON <port>` for the transmit request, local modem TX/PTT events and remote decode. The JS8 worker journal also records caller queries submitted to the modem. The query feature is independent of **Auto Reply to Queries**. Operators with a different verified callsign remain blocked pending on-air interoperability tests.
+**Queued** means Anything Goes BBS accepted the request. Watch `MON <port>` for the transmit request, local modem TX/PTT events and remote decode. The JS8 worker journal also records caller queries submitted to the modem. The query feature is independent of **Auto Reply to Queries**. The map requires a station match even when the user has a terminal grant.
 
 Restart the JS8 worker after deploying JS8 PHP worker code or changing a modem endpoint. For PHP changes to Telnet or the browser terminal, restart the Telnet worker and reconnect. A map-only change needs a page reload.
 
@@ -424,11 +433,17 @@ In **Personal Mail → Compose**, type `XX9XXX@JS8` or check **Store for JS8 Pic
 
 Enter one line of up to 160 JS8 characters. The BBS stores it in uppercase and confirms the message ID. Storage never transmits, queues Packet forwarding or falls back to Packet. An enabled JS8 Mail and RF Pickup port is required. Web deposits use the lowest numbered eligible port for guest limits, expiry and logging. Guest mail can be picked up before verification. Verified mail remains in Personal Mail even with pickup off. JS8-only and All allow pickup. Eligible unread IDs can appear in heartbeat replies and `QUERY MSGS`. Use `QUERY MSG ID` with the number to retrieve. Neither advertising nor RF retrieval marks mail read.
 
-In the JS8 Console, enter `CALLSIGN MSG MESSAGE` to send a storage message to that station, or `CALLSIGN MSG TO:RECIPIENT MESSAGE` to store it there for another recipient. Use a verified account whose approved callsign matches the RF station and a transmit-enabled JS8Call port. The console reports queueing. The remote station controls storage and acknowledgments.
+**Sending under your own callsign through the BBS.** With a per-port grant, use the usual Console commands. The modem still transmits as the station. For example, with caller `XX9XXX` (a placeholder) and station `KO4YAW`, `DESTCALL MSG MEET AT NOON` sends `DESTCALL MSG FROM XX9XXX AT KO4YAW MEET AT NOON`. Replace `DESTCALL` with a different station. The BBS adds the author after any `MSG TO:RECIPIENT` header. Leave room for the author in the 160-character body. Omit your own `FROM`, `VIA` and `*DE*` markers.
+
+A query grant allows Node and Console station queries. Native replies describe the RF station. Console `QUERY MSGS` checks offers for the station. This grant gives no access to `GET`, group transmissions, heartbeat, radio controls or web queries. `SEND` still requires automatic routing. Explicit or automatic relay use also requires relay permission.
+
+**Getting a reply.** Ask the other station to send `KO4YAW MSG TO:XX9XXX TEXT` with the real station and caller callsigns. With JS8 Mail enabled, check Personal Mail. Use `OUTBOX` and `TRACK ID` on the sending port. A unique addressed match within 24 hours shows `REPLIED` and the mail number. Ordinary RF replies and ACKs stay visible as activity and cannot identify a private recipient. Only one cross-callsign request per destination and port can be active at a time. `CANCEL ID` works before submission.
+
+In the JS8 Console, enter `CALLSIGN MSG MESSAGE` to send a storage message to that station, or `CALLSIGN MSG TO:RECIPIENT MESSAGE` to store it there for another recipient. Use a transmit-enabled JS8Call port and a verified account with a station match or deposit grant. The console reports queueing. The remote station controls storage and acknowledgments.
 
 Use `CALLSIGN QUERY MSGS` to list messages held by a remote station and `CALLSIGN QUERY MSG ID` to retrieve one. Enter `CALLSIGN MESSAGE` for direct text. Use `RELAYCALL>DESTCALL>MESSAGE` for an explicit native path. `RELAYCALL>MESSAGE` addresses the first station and specifies no further destination unless the message starts with a callsign followed by a space or `>`. The console also accepts `CALLSIGN SNR REPORT`, `CALLSIGN INFO TEXT`, `CALLSIGN GRID LOCATOR`, and the directed commands `AGN?`, `QSL?`, `QSL`, `YES`, `NO`, `HW CPY?`, `RR`, `FB`, `73`, `SK`, and `DIT DIT`. Each command goes through the existing caller identity and transmit checks. The remote station determines how it replies or relays.
 
-Both relay roles default off. The operator must match the transmitting station. The sysop must enable outbound use and approve each relay, traffic type and band on that port. Use distinct callsigns and omit `*DE*` and `VIA` history. A queued request can still fail the worker’s band, duplicate, rate or radio checks. Watch `MON` for the reason. Neither a modem TX event nor an ambiguous ACK proves delivery. `ROUTE` only shows observations. Forwarding and ACK return each require explicit activation. Local `MSG TO:` and `@JS8` pickup remain local.
+Both relay roles default off. A caller with a different callsign needs a grant for both the traffic type and relay use. The sysop must enable outbound use and approve each relay, traffic type and band on that port. Use distinct callsigns and omit `*DE*` and `VIA` history. A queued request can still fail the worker’s band, duplicate, rate or radio checks. Watch `MON` for the reason. Neither a modem TX event nor an ambiguous ACK proves delivery. `ROUTE` only shows observations. Forwarding and ACK return each require explicit activation. Local `MSG TO:` and `@JS8` pickup remain local.
 
 | JS8 Console command | Action |
 | --- | --- |
@@ -442,7 +457,7 @@ Both relay roles default off. The operator must match the transmitting station. 
 | `TRACK ID` | Enter the number printed when queued. Shows the path, status and any failure reason. |
 | `CANCEL ID` | Cancel before the worker starts submission. An on-air transmission cannot be recalled. |
 
-Replace `DESTCALL` with an individual callsign. For example, `SEND XX9XXX MSG ARRIVING AT NOON` uses a placeholder. `SEND` requires a verified station operator and an enabled traffic type. It prefers direct two-way evidence, then fewer relays, higher peer priority and fresher observations. The preview is for text. A deposit may have different grants. Use `SEND VIA` to specify the relay yourself. Ordinary directed commands and local pickup never enter automatic routing.
+Replace `DESTCALL` with an individual callsign. For example, `SEND XX9XXX MSG ARRIVING AT NOON` uses a placeholder. `SEND` requires a verified, authorized caller and an enabled traffic type. It prefers direct two-way evidence, then fewer relays, higher peer priority and fresher observations. The preview is for text. A deposit may have different grants. Use `SEND VIA` to specify the relay yourself. Ordinary directed commands and local pickup never enter automatic routing.
 
 Use `TRACK ID` to see the selected path or waiting reason, attempts and next check. `WAITING_ROUTE`, `ROUTE_SELECTED` and `WAITING_RADIO` can be cancelled. `POSSIBLE_ACK` indicates a direct ACK without a transaction ID. `SUBMITTING` closes cancellation. `SUBMITTED` means the modem API accepted the write. `RELAY_ACK` indicates an apparent first-hop reply and `DESTINATION_ACK` indicates an apparent reply over the exact reverse path. Neither proves storage or reading. `UNCONFIRMED` means the outcome is uncertain. `FAILED` and `CANCELLED` end the request. Readiness can be checked again before submission. No automatic resend follows a write attempt.
 

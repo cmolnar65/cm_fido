@@ -31,13 +31,17 @@ final class CM_FIDO_JS8_Relay_Ledger
                 $record['return_until'] = max($record['expires'], $record['return_until']);
             }
         }
-        return self::change($now, static function (array &$rows) use ($record, $id, $p, $now, $checkOnly): string {
-            $recent = 0;
+        return self::change($now, static function (array &$rows) use ($record, $id, $p, $now, $checkOnly, $job, $card): string {
+            $recent = $personal = 0;
             foreach ($rows as $key => $old) {
                 if ($key === $id || ($old['fingerprint'] === $record['fingerprint'] && ($old['dedup_until'] > $now || isset($old['pending'])))) {
                     return 'duplicate';
                 }
                 if ($old['port'] === $record['port'] && $old['role'] === $record['role'] && $old['time'] > $now - 3600) {
+                    if (!empty($job['cross']) && $old['user'] === $record['user']
+                        && ++$personal >= ($card['js8_origin']['hourly'] ?? 1)) {
+                        return 'rate_limit';
+                    }
                     if ($old['time'] > $now - $p['interval'] || ++$recent >= $p['hourly']) {
                         return 'rate_limit';
                     }
@@ -188,7 +192,7 @@ final class CM_FIDO_JS8_Relay_Ledger
 
     public static function stage(array $job, string $stage, int $now): void
     {
-        if (!isset($job['id']) || (empty($job['automatic']) && ($job['kind'] ?? '') !== 'relay' && !str_starts_with($job['command'] ?? '', '>'))
+        if (!isset($job['id']) || (empty($job['automatic']) && empty($job['cross']) && ($job['kind'] ?? '') !== 'relay' && !str_starts_with($job['command'] ?? '', '>'))
             || !in_array($stage, ['submitted','started','ended','interrupted'], true)) {
             return;
         }

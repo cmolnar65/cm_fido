@@ -31,6 +31,8 @@ RELAY, SEND VIA, OUTBOX, TRACK and CANCEL. Optional SEND ranks recent
 two-way paths, preferring direct delivery. Persistent outgoing and delayed
 incoming mailbox forwarding are separately configurable. Incoming forwarding and return
 ACKs require separate opt-ins on the JS8Call port. Both default off.
+Optional per-user terminal grants let verified callers send through the
+station. Text and deposits identify the caller. Addressed replies use JS8 Mail.
 Review the [installation guide](https://github.com/cmolnar65/cm_fido/blob/develop/docs/INSTALL.md)
 for host requirements, service setup, and configuration.
 

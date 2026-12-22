@@ -103,8 +103,8 @@ final class CM_FIDO_JS8_Message_Log
         if (!is_string($command) || !self::isMailCommand($command)) {
             return;
         }
-        self::write($port, 'TX', $stage, $now, ['trace_id'=>$job['id'] ?? '', 'local'=>$job['operator'] ?? '',
-            'from'=>$job['operator'] ?? '', 'to'=>$job['destination'] ?? '', 'command'=>$command,
+        self::write($port, 'TX', $stage, $now, ['trace_id'=>$job['id'] ?? '', 'local'=>$job['station'] ?? $job['operator'] ?? '',
+            'from'=>$job['station'] ?? $job['operator'] ?? '', 'operator'=>$job['operator'] ?? '', 'to'=>$job['destination'] ?? '', 'command'=>$command,
             'text'=>$command, 'reason'=>$reason, 'origin'=>$job['kind'] ?? 'station-query',
             'status'=>'rf_unconfirmed']);
     }
