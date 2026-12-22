@@ -525,7 +525,7 @@ final class CM_FIDO_KISS_Port_Settings
                     <p><label><input type="checkbox" name="kiss_port[js8_rx_protection]" value="1" <?php checked($port['js8_rx_protection'] ?? true); ?>> <?php esc_html_e('Enable directed receive protection', 'anything-goes-bbs'); ?></label></p>
                     <p><label><?php esc_html_e('Directed receive protection (slots)', 'anything-goes-bbs'); ?>
                         <input type="number" min="1" max="12" name="kiss_port[js8_rx_protection_slots]" value="<?php echo esc_attr((string) ($port['js8_rx_protection_slots'] ?? 6)); ?>"></label>
-                        <span class="description"><?php esc_html_e('Default 6 (90 seconds at Normal speed). Defers unrelated BBS transmissions after queries and directed receive activity; allows required replies after a complete request.', 'anything-goes-bbs'); ?></span></p>
+                        <span class="description"><?php esc_html_e('Default 6 (90 seconds at Normal speed). Defers unrelated BBS transmissions after queries and directed receive activity. Allows required replies after a complete request. Heartbeat replies, including mail offers, leave the timer unchanged.', 'anything-goes-bbs'); ?></span></p>
                     <p><label><input type="checkbox" name="kiss_port[js8_microblog_receive]" value="1" <?php checked(!empty($port['js8_microblog_receive'])); ?>> <?php esc_html_e('Receive microblog posts into MICROBLOG', 'anything-goes-bbs'); ?></label></p>
                     <p><label><?php esc_html_e('Microblog group', 'anything-goes-bbs'); ?>
                         <input type="text" name="kiss_port[js8_microblog_group]" maxlength="12" value="<?php echo esc_attr($port['js8_microblog_group'] ?? CM_FIDO_JS8_Microblog::GROUP); ?>"></label>

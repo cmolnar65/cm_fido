@@ -3452,7 +3452,8 @@ final class CM_FIDO_Packet_Terminal_Session
                 }
                 $this->printMonitorLine('Busy or cooldown heartbeat requests retry for up to five minutes; no duplicate catch-up sends.', $port);
                 $this->printMonitorLine('Heartbeat API responses and possible TX stages are not RF confirmation.', $port);
-                $this->printMonitorLine('Directed receive protection defers unrelated TX (default six slots); RIG STATUS shows the timer.', $port);
+                $this->printMonitorLine('RX protection defers unrelated TX for six slots by default. See RIG STATUS.', $port);
+                $this->printMonitorLine('Heartbeat replies, including MSG ID offers, leave the RX timer unchanged.', $port);
                 $this->printMonitorLine('BLOG HELP - Read, publish and query MICROBLOG posts; RF announcements/replies are opt-in.', $port);
                 $this->printMonitorLine('CALLSIGN SNR? | INFO? | GRID? | STATUS? | HEARING? | WX?', $port);
                 $this->printMonitorLine('CALLSIGN QUERY CALL OTHERCALL? | HEARD CALLSIGN [BAND] | EXIT', $port);

@@ -130,6 +130,21 @@ final class CM_FIDO_JS8_RX_Protection
             $to = strtoupper($m[2]);
         }
         if ($from !== $local && $to === $local && preg_match('~\A' . self::CALL . '\z~D', $from)) {
+            // A burst of replies to our HB must not reserve the channel or
+            // replace an existing receive window, even if a reply offers mail.
+            $cmd = is_string($p['CMD'] ?? null) ? trim($p['CMD']) : '';
+            if (preg_match('/\AHEARTBEAT\s+SNR\z/iD', $cmd)) {
+                return;
+            }
+            // Early activity often carries only "FROM: TO HEARTBEAT SNR ...".
+            // Match at the command boundary so ordinary MSG bodies stay protected.
+            if ($cmd === '' || strcasecmp($cmd, 'HEARTBEAT') === 0) {
+                $header = '~\A\s*(?:' . preg_quote($from, '~') . ':\s*)?(?:' . preg_quote($local, '~')
+                    . '\s+)?HEARTBEAT\s+SNR(?:\s|\z)~iD';
+                if (preg_match($header, $text) || (is_string($p['TEXT'] ?? null) && preg_match($header, $p['TEXT']))) {
+                    return;
+                }
+            }
             // Only RX.DIRECTED permits a reply; RX.ACTIVITY, even its last fragment, does not.
             $this->protect($from, $speed, $now, $type === 'RX.DIRECTED', $channel);
             return;
