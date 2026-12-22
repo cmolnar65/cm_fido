@@ -1749,6 +1749,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('In JS8 Console: DEBUG [ON|OFF] and SHOWHB [ON|OFF] save your display choices.');
                     $this->printLine('MON and CONSOLE show recent activity. Optional private RF archives are in WordPress Radio Activity Log.');
                     $this->printLine('Inside the console, use HELP for directed messages, MAILBOX and GET, WX?, and BULL commands.');
+                    $this->printLine('JS8 GROUPMAIL [@GROUP ON|OFF] - Local Personal Mail subscriptions.');
                     $this->printLine('JS8 PICKUP [JS8|ALL|OFF] - Set or view your own RF pickup at the Node.');
                     $this->printLine('Read JS8 mail in Personal Mail. On RF, use MSG TO:, QUERY MSGS, and QUERY MSG <id>.');
                     return;
@@ -1768,6 +1769,10 @@ final class CM_FIDO_Packet_Terminal_Session
                 }
                 if (preg_match('/\ACONSOLE(?: +(.*))?\z/iD', $argument, $console)) {
                     $this->openJs8Console($console[1] ?? '');
+                    return;
+                }
+                if (preg_match('/\AGROUPMAIL(?: +(.+))?\z/iD', $argument, $groups)) {
+                    $this->printLine(CM_FIDO_JS8_Group_Mail::preference($this->userId, $groups[1] ?? ''));
                     return;
                 }
                 if (preg_match('/\APICKUP(?: +(.+))?\z/iD', $argument, $pickup)) {
@@ -3303,6 +3308,8 @@ final class CM_FIDO_Packet_Terminal_Session
                 'BLOG QUERY [CALLSIGN] - Send POST? to the configured group or station.',
                 'BLOG QUERY TARGET AUTHOR - Request the named author from TARGET (group or station).'];
             if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
+                $help[] = 'BLOG REPOST ID - Repeat an approved original RF group post once.';
+                $help[] = 'Reposts obey port author, age, spacing, hourly and daily limits.';
                 $help[] = 'BLOG STATUS | QUEUE | ANNOUNCE ID | HOLD | RESUME (sysop; selected port)';
             }
             return $help;
@@ -3326,6 +3333,10 @@ final class CM_FIDO_Packet_Terminal_Session
                     . '; directed replies ' . (!empty($card['js8_microblog_direct_reply']) ? 'on' : 'off')
                     . '; group replies ' . (!empty($card['js8_microblog_group_reply']) ? 'on' : 'off')
                     . '; named-author sharing ' . (!empty($card['js8_microblog_share_other']) ? 'on' : 'off')
+                    . '; repost ' . ($card['js8_repost']['mode'] ?? 'off')
+                    . '; age h ' . ($card['js8_repost']['age'] ?? 24)
+                    . '; spacing min ' . ($card['js8_repost']['interval'] ?? 30)
+                    . '; hourly/daily ' . ($card['js8_repost']['hourly'] ?? 2) . '/' . ($card['js8_repost']['daily'] ?? 6)
                     . '; hold ' . (CM_FIDO_JS8_Microblog::held($port) ? 'on' : 'off')],
                 'QUEUE' => [CM_FIDO_JS8_Queries::blogQueue($port)],
                 'HOLD', 'RESUME' => [CM_FIDO_JS8_Microblog::hold($this->userId, $port, $verb === 'HOLD')
@@ -3334,7 +3345,9 @@ final class CM_FIDO_Packet_Terminal_Session
                 'ANNOUNCE' => [ctype_digit($value) && (int)$value > 0
                     ? CM_FIDO_JS8_Microblog::announce($this->userId, $this->packetId, $port, (int)$value)
                     : 'Use BLOG ANNOUNCE ID.'],
-                default => ['Third-party rebroadcast is deferred. BLOG ANNOUNCE ID retries a local station post.'],
+                'REPOST' => [ctype_digit($value) && (int)$value > 0
+                    ? CM_FIDO_JS8_Repost::manual($this->userId, $this->packetId, $port, (int)$value)
+                    : 'Use BLOG REPOST ID.'],
             };
         }
         if ($verb === 'QUERY') {
@@ -3457,6 +3470,11 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->prompt();
             return;
         }
+        if (preg_match('/\AGROUPMAIL(?: +(.+))?\z/iD', $line, $groups)) {
+            $this->printMonitorLine(CM_FIDO_JS8_Group_Mail::preference($this->userId, $groups[1] ?? ''), $port);
+            $this->prompt();
+            return;
+        }
         if (preg_match('/\ABLOG(?: +|\z)/iD', $line)) {
             foreach ($this->blogCommand(trim(substr($line, 4)), $port) as $entry) {
                 foreach (explode("\n", wordwrap($entry, max(16, $this->columns - 2), "\n", true)) as $part) {
@@ -3539,6 +3557,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printMonitorLine('CALLSIGN AGN? | QSL? | QSL | YES | NO | HW CPY?', $port);
                 $this->printMonitorLine('CALLSIGN RR | FB | 73 | SK | DIT DIT', $port);
                 $this->printMonitorLine('WHOHEARD [BAND] | ROUTE CALLSIGN [BAND] - Ranked paths, no TX.', $port);
+                $this->printMonitorLine('GROUPMAIL [@GROUP ON|OFF] - Local Personal Mail only. No modem change.', $port);
                 $this->printMonitorLine('HEARDGROUPS [BAND] | HEARDGROUP @GROUP [BAND] - Passive group discovery.', $port);
                 $this->printMonitorLine('WHOHEARD 20M filters local HEARING and PSK reports; no band shows all.', $port);
                 $this->printMonitorLine('Optional RF archives are private in WordPress Radio Activity Log; this console is live activity.', $port);

@@ -155,7 +155,7 @@ final class CM_FIDO_JS8_Queries
         return $id === null ? 'SEND unavailable or already pending.' : 'SEND #' . $id . ' queued. TRACK ' . $id . ' for status.';
     }
 
-    public static function request(int $user, int $packet, int $port, string $destination, string $query, bool $fromConsole = false, ?string &$queuedId = null, bool $allowGroup = false, int $blogNumber = 0, ?string &$relayNumber = null, bool $terminal = false, bool $web = false, bool $personal = false): ?string
+    public static function request(int $user, int $packet, int $port, string $destination, string $query, bool $fromConsole = false, ?string &$queuedId = null, bool $allowGroup = false, int $blogNumber = 0, ?string &$relayNumber = null, bool $terminal = false, bool $web = false, bool $personal = false, bool $repost = false): ?string
     {
         $operator = self::operator($user, $packet);
         if ($operator === '') {
@@ -168,6 +168,9 @@ final class CM_FIDO_JS8_Queries
         $destination = strtoupper(trim($destination));
         $command = $fromConsole ? self::consoleCommand($query) : self::command($query);
         $group = $allowGroup && $fromConsole && $command !== null && self::groupDestination($destination, $command);
+        if ($group && !$blogNumber && preg_match('/^POST +[^ ]+ +[A-J]{10} +/i', $command)) {
+            return __('Use BLOG POST for publishing or BLOG REPOST for approved redistribution.', 'anything-goes-bbs');
+        }
         if (str_starts_with($destination, '@') && !$group) {
             return __('Use a valid group address and single-line message in JS8 Console (up to eight letters/digits after @, with valid JS8 slash positions). Group heartbeat and relay commands are not available.', 'anything-goes-bbs');
         }
@@ -226,6 +229,7 @@ final class CM_FIDO_JS8_Queries
             'from_console' => $fromConsole,
             'group_destination' => $group,
             'blog_number' => $blogNumber,
+            'repost' => $repost,
         ];
         if (isset($route)) {
             $relayNumber = CM_FIDO_JS8_Relay_Outbox::add($job, $route, $now);
@@ -277,7 +281,8 @@ final class CM_FIDO_JS8_Queries
         $value = $wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name=%s', $wpdb->options, self::OPTION));
         $job = is_string($value) ? json_decode(explode(' ', $value, 2)[1] ?? '', true) : null;
         return is_array($job) && ($job['port'] ?? 0) === $port && ($job['expires'] ?? 0) >= time() && !empty($job['blog_number'])
-            ? 'Pending announcement #' . (int)$job['blog_number'] : 'No microblog announcement in shared queue (worker may have claimed it).';
+            ? (!empty($job['repost']) ? 'Pending repost #' : 'Pending announcement #') . (int)$job['blog_number']
+            : 'No manual blog request in shared queue. See MON for worker activity.';
     }
 
     public static function take(int $now, callable $canAccept): ?array
@@ -317,6 +322,9 @@ final class CM_FIDO_JS8_Queries
         }
         $group = !empty($job['from_console']) && ($job['group_destination'] ?? false) === true
             && self::groupDestination($destination, $command);
+        if ($group && empty($job['blog_number']) && preg_match('/^POST +[^ ]+ +[A-J]{10} +/i', $command)) {
+            return false;
+        }
         $normalized = !empty($job['from_console']) ? self::consoleCommand($command)
             : (!empty($job['storage_message']) ? self::messageCommand($command) : self::command($command));
         if (!empty($job['cross'])) {

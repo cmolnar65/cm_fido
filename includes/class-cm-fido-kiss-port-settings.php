@@ -9,6 +9,7 @@ require_once __DIR__ . '/class-cm-fido-rf-beacon.php';
 require_once __DIR__ . '/class-cm-fido-js8-radio-control.php';
 require_once __DIR__ . '/class-cm-fido-js8-response-ownership.php';
 require_once __DIR__ . '/class-cm-fido-js8-microblog.php';
+require_once __DIR__ . '/class-cm-fido-js8-group-mail.php';
 
 /** Persistent configuration for TCP radio ports. */
 final class CM_FIDO_KISS_Port_Settings
@@ -161,6 +162,16 @@ final class CM_FIDO_KISS_Port_Settings
             $group = CM_FIDO_JS8_Microblog::group(self::text($input, 'js8_microblog_group') ?: CM_FIDO_JS8_Microblog::GROUP);
             if ($group === null || (isset($input['js8_microblog_group']) && !is_string($input['js8_microblog_group']))) {
                 return new WP_Error('bad_js8_microblog_group', __('Enter a valid JS8 microblog group, such as @BLOG.', 'anything-goes-bbs'));
+            }
+            $groups = $input['js8_group_mail'] ?? [];
+            $repost = $input['js8_repost'] ?? [];
+            $port['js8_group_mail'] = is_array($groups) ? CM_FIDO_JS8_Group_Mail::settings($groups) : null;
+            $port['js8_repost'] = is_array($repost) ? CM_FIDO_JS8_Repost::settings($repost) : null;
+            if ($port['js8_group_mail'] === null) {
+                return new WP_Error('bad_group_mail', __('Use one unique subscribable group, sender list and ID:callsign list per line. Maximum 50 recipients per group.', 'anything-goes-bbs'));
+            }
+            if ($port['js8_repost'] === null) {
+                return new WP_Error('bad_repost', __('Check repost policy, required author list and numeric limits.', 'anything-goes-bbs'));
             }
             $port['js8_microblog_group'] = $group;
             $port['js8_microblog_receive'] = self::text($input, 'js8_microblog_receive') === '1';
@@ -571,6 +582,7 @@ final class CM_FIDO_KISS_Port_Settings
                     ] as $blogFlag => $blogLabel) : ?>
                         <p><label><input type="checkbox" name="kiss_port[js8_microblog_<?php echo esc_attr($blogFlag); ?>]" value="1" <?php checked(!empty($port['js8_microblog_' . $blogFlag])); ?>> <?php echo esc_html($blogLabel); ?></label></p>
                     <?php endforeach; ?>
+                    <?php CM_FIDO_JS8_Repost::render($port['js8_repost'] ?? []); ?>
                     <p><label><?php esc_html_e('TUNE timeout (seconds)', 'anything-goes-bbs'); ?>
                         <input type="number" min="5" max="30" name="kiss_port[js8_tune_seconds]" value="<?php echo esc_attr((string) ($port['js8_tune_seconds'] ?? 20)); ?>"></label>
                         <span class="description"><?php esc_html_e('Default 20; allowed 5–30. TUNE stops automatically and the BBS remains on transmit hold until RIG RESUME.', 'anything-goes-bbs'); ?></span></p>
@@ -603,6 +615,13 @@ final class CM_FIDO_KISS_Port_Settings
                     <p><label><input type="checkbox" name="kiss_port[js8_mail]" value="1" <?php checked(!empty($port['js8_mail'])); ?>> <?php esc_html_e('JS8 Mail and RF Pickup', 'anything-goes-bbs'); ?></label></p>
                     <p><label><input type="checkbox" name="kiss_port[js8_auto_pickup]" value="1" <?php checked(!empty($port['js8_auto_pickup'])); ?>> <?php esc_html_e('Automatically pick up advertised JS8 mail', 'anything-goes-bbs'); ?></label>
                         <span class="description"><?php esc_html_e('Retrieve mail advertised to this station and save it unread for its verified Personal Mail account.', 'anything-goes-bbs'); ?></span></p>
+                    <details><summary><?php esc_html_e('JS8 group mail', 'anything-goes-bbs'); ?></summary>
+                        <label><input type="checkbox" name="kiss_port[js8_group_mail][enabled]" value="1" <?php checked(!empty($port['js8_group_mail']['enabled'])); ?>>
+                            <?php esc_html_e('Deliver group MSG copies to eligible Personal Mail subscribers', 'anything-goes-bbs'); ?></label>
+                        <p><label><?php esc_html_e('One group, allowed senders and approved WordPress ID:callsign pairs per line. Separate list entries with commas. Example with placeholders', 'anything-goes-bbs'); ?>
+                            <textarea name="kiss_port[js8_group_mail][rules]" rows="4" class="large-text code" placeholder="@CLUB KO4YAW 42:XX9XXX"><?php echo esc_textarea($port['js8_group_mail']['rules'] ?? ''); ?></textarea></label></p>
+                        <p><?php esc_html_e('Requires JS8 Mail, confirmed modem subscription and individual opt-in. Blank denies all. RF callsigns are unverified. No group ACK, forwarding or RF pickup.', 'anything-goes-bbs'); ?></p>
+                    </details>
                     <p><label><input type="checkbox" name="kiss_port[js8_mail_ack]" value="1" <?php checked(!empty($port['js8_mail_ack'])); ?>> <?php esc_html_e('ACK Stored JS8 Mail', 'anything-goes-bbs'); ?></label></p>
                     <p><label><?php esc_html_e('Guest retention (days)', 'anything-goes-bbs'); ?>
                         <input type="number" min="1" max="30" name="kiss_port[js8_guest_days]" value="<?php echo esc_attr((string) ($port['js8_guest_days'] ?? 7)); ?>"></label>

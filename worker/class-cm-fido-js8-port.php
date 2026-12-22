@@ -52,6 +52,8 @@ final class CM_FIDO_JS8_Port
     private ?array $observedHeartbeat = null;
     private bool $autoQueries = false;
     private bool $autoWeather = false;
+    private ?array $pendingRepost = null;
+    private int $mailCallTime = 0;
     private ?string $microblogGroup = null;
     private array $serviceCard = [];
     private array $relayEvents = [];
@@ -177,6 +179,8 @@ final class CM_FIDO_JS8_Port
         $this->query = $this->blogQuery = $this->lastQueryReply = $this->outboundQuery = null;
         $this->checks = [];
         $this->busy = false;
+        $this->pendingRepost = null;
+        $this->mailCallTime = 0;
         $this->mailCall = '';
         $this->mailPoll = 0;
         $this->mailPollId = 0;
@@ -318,10 +322,26 @@ final class CM_FIDO_JS8_Port
         }
 
         $params = is_array($message['params'] ?? null) ? $message['params'] : [];
+        if (!$relay && $type === 'RX.DIRECTED' && $this->mailEnabled && $this->mailCall === $this->localCall
+            && $this->mailCallTime >= $now - 45 && !empty($this->serviceCard['js8_group_mail']['enabled'])) {
+            $copies = CM_FIDO_JS8_Group_Mail::deliver($this->serviceCard, $params, $this->localCall,
+                $this->subscriptions, $this->groupsTime, $now);
+            if ($copies > 0) {
+                $this->record('JS8 group mail ' . $params['TO'] . ' delivered locally', $now);
+            }
+        }
         if ($this->microblogGroup !== null && $type === 'RX.DIRECTED') {
             $post = CM_FIDO_JS8_Microblog::event($message, $this->microblogGroup, $this->localCall, $now);
             if ($post !== null) {
-                $result = CM_FIDO_JS8_Microblog::store($post, $this->number, $now);
+                $number = null;
+                $result = CM_FIDO_JS8_Microblog::store($post, $this->number, $now, 0, $number);
+                if ($result === 'stored' && !$relay && $number && !$this->pendingRepost && !$this->radioHold
+                    && ($this->serviceCard['js8_repost']['mode'] ?? '') === 'auto') {
+                    $this->pendingRepost = CM_FIDO_JS8_Repost::automatic($this->serviceCard, $number, $this->localCall, $now);
+                    if ($this->pendingRepost) {
+                        $this->record('Microblog repost pending #' . $number, $now);
+                    }
+                }
                 if ($result !== 'duplicate') {
                     $this->record('Microblog ' . $result . ': ' . $post['author'] . ' via ' . $post['sender'] . ' [' . $post['group'] . ']', $now);
                 }
@@ -712,6 +732,7 @@ final class CM_FIDO_JS8_Port
         if ($type === 'STATION.CALLSIGN' && $this->mailPollId > 0
             && (string) ($params['_ID'] ?? -1) === (string) $this->mailPollId) {
             $this->mailCall = is_string($message['value'] ?? null) ? $message['value'] : '';
+            $this->mailCallTime = $now;
             $this->mailPollId = 0;
         }
         if ($this->controlJob !== null && is_string($type) && isset($this->controlJob['ids'][$type])
@@ -1182,6 +1203,8 @@ final class CM_FIDO_JS8_Port
             $details[] = CM_FIDO_JS8_Response_Ownership::status($saved, $this->localCall,
                 is_string($modem) ? $modem : '', is_array($config) ? $config : []);
             $policy = $saved['js8_relay'] ?? [];
+            $details[] = 'Group mail ' . (!empty($saved['js8_group_mail']['enabled']) && !empty($saved['js8_mail']) ? 'ON' : 'OFF')
+                . ' | blog redistribution ' . ($saved['js8_repost']['mode'] ?? 'off');
             $details[] = 'Cross-callsign origination ' . (!empty($saved['js8_origin']['enabled']) ? 'ON' : 'OFF');
             $details[] = 'Relay via ' . (!empty($policy['via']) ? 'ON' : 'OFF')
                 . ' | inbound ' . (!empty($policy['forward']) ? 'FORWARD' : (!empty($policy['from']) ? 'OBSERVE' : 'OFF'))
@@ -1337,6 +1360,11 @@ final class CM_FIDO_JS8_Port
         if (!$queryAllowed || ($this->query['expires'] ?? 0) < $now) {
             $this->query = null;
         }
+        if ($this->pendingRepost && ($this->listenOnly || $this->radioHold || $this->pendingRepost['expires'] < $now
+            || ($saved['js8_repost']['mode'] ?? '') !== 'auto' || $this->microblogGroup !== $this->pendingRepost['destination']
+            || CM_FIDO_JS8_Microblog::held($this->number))) {
+            $this->pendingRepost = null;
+        }
         if ($this->blogQuery !== null && ($this->listenOnly || ($this->blogQuery['expires'] ?? 0) < $now
             || !CM_FIDO_JS8_Microblog::replyAllowed($saved, $this->number, $this->blogQuery, $this->localCall))) {
             $this->blogQuery = null;
@@ -1478,6 +1506,10 @@ final class CM_FIDO_JS8_Port
                     $candidate['retry_delay'] = $candidate['stored'] ? 60 * $policy['retry_minutes'] : 15;
                 }
             }
+            if ($candidate === null && $this->pendingRepost && $this->pendingRepost['due'] <= $now) {
+                $candidate = $this->pendingRepost;
+                $this->pendingRepost = null;
+            }
             if ($candidate === null) {
                 return;
             }
@@ -1577,6 +1609,9 @@ final class CM_FIDO_JS8_Port
             case 'scheduled':
                 $this->deferHeartbeat('directed receive protection active', $now);
                 break;
+            case 'blog-repost':
+                $this->pendingRepost ??= $job;
+                break;
             case 'station-query':
                 if (!empty($job['automatic'])) {
                     break; // Still durable and unclaimed.
@@ -1624,6 +1659,7 @@ final class CM_FIDO_JS8_Port
         $heartbeat = in_array($job['kind'], ['manual', 'scheduled'], true);
         $isQuery = $job['kind'] === 'query';
         $callerQuery = $job['kind'] === 'station-query';
+        $autoRepost = $job['kind'] === 'blog-repost';
         $isPickup = $job['kind'] === 'auto-pickup';
         $mail = in_array($job['kind'], ['mail-query', 'mail-ack'], true);
         $heartbeatOfferId = 0;
@@ -1657,7 +1693,7 @@ final class CM_FIDO_JS8_Port
             || $call !== ($saved['station_query_callsign'] ?? '')
             || $job['endpoint'] !== CM_FIDO_RF_Beacon::endpoint($saved)
             || !CM_FIDO_JS8_Queries::authorized($job, $call, $now, $saved)
-            || (!empty($job['blog_number']) && !CM_FIDO_JS8_Microblog::announcementAllowed($saved, $this->number,
+            || (!empty($job['blog_number']) && empty($job['repost']) && !CM_FIDO_JS8_Microblog::announcementAllowed($saved, $this->number,
                 (int)$job['blog_number'], $call, $job['destination'], $job['command'])))) {
             CM_FIDO_JS8_Queries::observe($job, 'skipped', $now, 'authorization_or_endpoint_changed');
             $this->record('TX skipped: caller transmission expired or authorization changed', $now);
@@ -1710,7 +1746,7 @@ final class CM_FIDO_JS8_Port
         if ($this->busy || ($this->checks['RIG.PTT_STATUS']['params']['PTT'] ?? true) !== false
             || ($this->checks['TX.QUEUE_DEPTH']['params']['DEPTH'] ?? -1) !== 0
             || ($this->checks['TX.TEXT']['value'] ?? null) !== ''
-            || ($config['TX_ENABLED'] ?? false) !== true || (!$relay && !$isQuery && !$callerQuery && !$isPickup && !$mail && ($config['CAN_HB'] ?? false) !== true)
+            || ($config['TX_ENABLED'] ?? false) !== true || (!$relay && !$isQuery && !$callerQuery && !$autoRepost && !$isPickup && !$mail && ($config['CAN_HB'] ?? false) !== true)
             || ($config['HB_TIMER_ACTIVE'] ?? true) !== false || ($config['HBACK'] ?? true) !== false
             || !is_string($call) || !preg_match('~\A[A-Z0-9]+(?:/[A-Z0-9]+){0,2}\z~D', $call)) {
             CM_FIDO_JS8_Queries::observe($job, 'skipped', $now, 'modem_busy_or_tx_unavailable');
@@ -1792,7 +1828,13 @@ final class CM_FIDO_JS8_Port
             }
             $value = $row['pending'];
             $label = $call . ': ' . $value;
-        } elseif ($callerQuery || $isPickup) {
+        } elseif ($autoRepost || $callerQuery || $isPickup) {
+            if (($autoRepost || !empty($job['repost'])) && ($call !== $this->localCall
+                || !CM_FIDO_JS8_Repost::claim($saved, $job, $call, $now))) {
+                $this->record('TX skipped: microblog repost permission, identity, age, hold, duplicate or limit', $now);
+                CM_FIDO_JS8_Queries::observe($job, 'skipped', $now, 'repost_denied');
+                return;
+            }
             $type = 'TX.SEND_MESSAGE';
             $value = $job['destination'] . (str_starts_with($job['command'], '>') ? '' : ' ') . $job['command'];
             $label = $call . ': ' . $value;

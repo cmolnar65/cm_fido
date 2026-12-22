@@ -161,7 +161,23 @@ Use `TRACK ID` to see the selected path or waiting reason, attempts and next che
 
 **Received Map station cards.** Open a station and verify that Send Query appears first when authorized, with scrollable Recent Activity below. Open another station and verify that the previous card closes. From a band-colored RF pin, use View station or Send Query to open the matching card. Check that automatic refresh restores the open card and activity scroll position.
 
-For group traffic, enter `@MYGROUP HELLO EVERYONE`, `@MYGROUP SNR?`, or `@MYGROUP MSG MESSAGE` directly in the JS8 Console. Existing verified, station-matching transmit permissions and modem preflight still apply; no sysop role is required. The destination is sent once through TX.SEND_MESSAGE (not expanded into individual callsigns). JS8 compound group names allow up to eight alphanumeric characters after @, excluding supported slash separators (for example `@GROUP/1`; compound slash slots follow the third or sixth non-slash character, including @); `@ALLCALL HELLO` is also supported. `@HB` and group heartbeat or relay commands are reserved/not supported. An addressed group station may reply to queries or save a group MSG in its own inbox and send an ACK depending on its implementation/configuration; multiple stations may respond. Stock JS8Call does not process SNR?/MSG addressed to @ALLCALL as it does a subscribed group. Group replies appear in live activity; use individual callsigns with MAILBOX/GET for correlated retrieval. This does not change group subscriptions, inbound BBS mailbox delivery, or the web map send form.
+For group traffic, enter `@MYGROUP HELLO EVERYONE`, `@MYGROUP SNR?`, or `@MYGROUP MSG MESSAGE` directly in the JS8 Console. Existing verified, station-matching transmit permissions and modem preflight still apply; no sysop role is required. The destination is sent once through TX.SEND_MESSAGE (not expanded into individual callsigns). JS8 compound group names allow up to eight alphanumeric characters after @, excluding supported slash separators (for example `@GROUP/1`; compound slash slots follow the third or sixth non-slash character, including @); `@ALLCALL HELLO` is also supported. `@HB` and group heartbeat or relay commands are reserved/not supported. An addressed group station may reply to queries or save a group MSG in its own inbox and send an ACK depending on its implementation/configuration; multiple stations may respond. Stock JS8Call does not process SNR?/MSG addressed to @ALLCALL as it does a subscribed group. Group replies appear in live activity; use individual callsigns with MAILBOX/GET for correlated retrieval. Local group mailbox delivery requires separate permission and subscription.
+
+### JS8 group mail
+
+In **Personal Mail → JS8 group mail**, choose **Subscribe** or **Unsubscribe**. In the JS8 Console, `GROUPMAIL` lists eligible groups. Use `GROUPMAIL @CLUB ON` or `GROUPMAIL @CLUB OFF`. At the Node use `JS8 GROUPMAIL @CLUB ON`. Replace `@CLUB` with an approved group. This preference follows your verified account and callsign across eligible ports. It does not change the modem or send a transmission.
+
+A complete `@CLUB MSG MEETING AT NOON` from an allowed sender creates an unread Personal Mail copy for each eligible subscriber except the sender. The subject identifies the group. No guest delivery, Packet forwarding, BBS ACK, heartbeat offer or RF retrieval occurs for these copies, even with pickup set to All. The modem has separate native controls. Group chat, `MSG TO:`, missing frames and relay history are excluded. The BBS suppresses repeated copies of the same normalized body from the same sender to the same group and account across ports for 24 hours. RF callsigns are claims and can be impersonated.
+
+**Sysop setup.** Open **Packet Ports → JS8Call**, enable **JS8 Mail and RF Pickup** and **JS8 group mail**, then save a rule for each group. Example with placeholders for the group, remote sender and local account on a KO4YAW installation:
+
+```text
+@CLUB XX9XXX 42:KO4YAW
+```
+
+Replace `42` with the WordPress ID that owns the approved callsign. Separate additional senders or additional ID/callsign pairs with commas, without spaces. Up to 50 recipients are allowed per group. Blank rules deny delivery. Reserved service and broadcast groups are rejected. The worker checks caller ownership and individual opt-in on delivery. Removing an account from a rule prevents new delivery on that port.
+
+Use `GROUPS ADD @CLUB` separately if the modem has not joined. The worker requires a matching station identity, a fresh modem subscription list and a complete directed MSG of up to 160 characters with a timestamp within five minutes. Listen only permits reception. Check `RIG STATUS` and `GROUPS`. Hearing a group alone grants no access.
 
 ### Passive group discovery
 
@@ -288,7 +304,24 @@ Read received posts in the existing web or terminal Packet Bulletin area `MICROB
 
 **Sysop:** On each JS8Call port, separately opt in to local announcements, directed POST? replies, group POST? replies, and sharing received named-author posts. All four default off. Automatic RF activity also requires master storage, port reception, modem identity and transmit readiness; replies require Conservative with AUTO off or confirmed BBS-managed ownership. Local station posts announce as `@BLOG POST TIMECODE TEXT` (configured group). A bare POST? requests the station's latest locally authored post; a named POST? asks for that author's latest stored post (other-author sharing requires opt-in; RF author claims are unverified). Replies are addressed to the requester, retain the original author's timestamp, and add the author's callsign when different from the transmitter. Group replies wait a random 1–3 slots; at most one reply is queued per 120 seconds per port. No reply for missing or over-length posts. All submissions follow existing modem preflight and directed receive protection.
 
-`BLOG STATUS`, `BLOG QUEUE`, `BLOG ANNOUNCE ID`, `BLOG HOLD`, `BLOG RESUME` are sysop-only console commands for the selected port. Hold blocks automatic replies and queued announcements before modem submission; it does not recall submitted RF traffic or block ordinary operator commands. ANNOUNCE retries a locally authored station post using normal TX permissions, not a third-party rebroadcast. A post is saved locally even when no unique eligible port/queue is available. No automatic repeat catch-up, third-party rebroadcast, RF ACK or new database schema; controlled rebroadcast remains future work.
+`BLOG STATUS`, `BLOG QUEUE`, `BLOG ANNOUNCE ID`, `BLOG HOLD`, `BLOG RESUME` are sysop-only console commands for the selected port. Hold blocks automatic replies and queued announcements before modem submission; it does not recall submitted RF traffic or block ordinary operator commands. ANNOUNCE retries a locally authored station post using normal TX permissions, not a third-party rebroadcast. A post is saved locally even when no unique eligible port/queue is available. Third-party reposts require the separate policy below.
+
+### Microblog redistribution
+
+**Packet Ports → JS8Call → Microblog redistribution** defaults to **Off**. Enable MICROBLOG storage and port reception first. Configure an explicit list of original author callsigns. Choose **Sysop BLOG REPOST only** for manual review or **Automatic new posts and sysop BLOG REPOST** for unattended operation. RF identities remain unverified. An empty allowlist cannot enable redistribution.
+
+A verified station sysop can inspect `BLOG READ ID` and issue `BLOG REPOST ID` on the receiving port. `BLOG ANNOUNCE ID` remains for local station posts. Use `BLOG STATUS` for limits, `BLOG QUEUE` for the shared manual slot and `MON` for worker activity. `BLOG HOLD` stops new repost submissions until `BLOG RESUME`. A submission already at the modem cannot be recalled.
+
+| Per-port limit | Default | Range |
+|---|---:|---:|
+| Maximum original post age in hours | 24 | 1–168 |
+| Minimum minutes between attempts | 30 | 1–1,440 |
+| Attempts in the previous hour | 2 | 1–20 |
+| Attempts in the previous 24 hours | 6 | 1–100 |
+
+Only original RF posts received directly from an allowed author on the configured group and port qualify. The BBS keeps the original author and timecode in `POST AUTHOR TIMECODE TEXT`. It excludes local posts, directed replies, already relayed posts and bodies over 120 characters. Entering a third-party POST envelope directly in a group send is blocked. Named-author `POST?` replies retain their separate controls.
+
+Automatic mode considers newly stored posts only. One candidate per port waits at least 60 seconds for an idle radio and expires after five minutes. There is no backlog replay. Manual and automatic reposts share the same limits, worker preflight, radio holds and receive protection. A site-wide reservation permits one attempt per original author and timestamp across ports during the seven-day eligibility horizon. An uncertain socket write consumes the attempt.
 
 ### Persistent JS8 message processing log
 

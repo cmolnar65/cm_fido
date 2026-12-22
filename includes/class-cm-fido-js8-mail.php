@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 defined('ABSPATH') || exit;
+require_once __DIR__ . '/class-cm-fido-js8-group-mail.php';
 
 /** Store guest and verified JS8 mail under the same stable message IDs. */
 final class CM_FIDO_JS8_Mail
@@ -60,7 +61,7 @@ final class CM_FIDO_JS8_Mail
             'utc' => $utc, 'station' => $station, 'command' => $command];
     }
 
-    private static function fitsRadio(string $body): bool
+    public static function fitsRadio(string $body): bool
     {
         return strlen($body) <= self::BODY_LIMIT
             && preg_match('~\A[A-Z0-9 .,/?!@#$%&*()+:=<>\'"_-]+\z~D', $body) === 1
@@ -176,6 +177,20 @@ final class CM_FIDO_JS8_Mail
         }
         $bid = 'JS8-' . hash('sha224', serialize([$event['station'], $event['from'], $recipient,
             $event['deposit_id'] ?? $event['command'], $event['body'], $event['utc']]));
+        if (isset($event['group'])) {
+            // The unique BID handles concurrent copies. Also check yesterday across the UTC boundary.
+            $day = intdiv($now, 86400);
+            $identity = [$event['group'], $event['from'], $user, preg_replace('/ +/', ' ', $event['body'])];
+            $bid = 'JS8GRP-' . hash('sha224', serialize([$identity, $day]));
+            $previous = 'JS8GRP-' . hash('sha224', serialize([$identity, $day - 1]));
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live indexed duplicate check across ports.
+            $recent = $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i WHERE bid_key=%s AND received_at>%s',
+                $table, $previous, gmdate('Y-m-d H:i:s', $now - 86400)));
+            if ($recent === null || (int)$recent !== 0) {
+                $diagnostic['reason'] = $recent === null ? 'database_read_failed' : 'duplicate';
+                return 0;
+            }
+        }
         $diagnostic['bid'] = $bid;
         $date = gmdate('Y-m-d H:i:s', $now);
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live cross-process mail and pickup state; caching could expose stale permission, read/deleted, guest or ACK state.
@@ -352,7 +367,7 @@ final class CM_FIDO_JS8_Mail
         return $wpdb->get_row($wpdb->prepare(
             "SELECT MIN(mail.id) AS first_id, COUNT(*) AS total FROM %i AS mail
              WHERE mail.message_type='P' AND mail.recipient_user_id=%d AND mail.recipient_status='approved'
-             AND (%d=0 OR mail.js8_port>0) AND mail.id>%d
+             AND LEFT(mail.bid_key,7)<>'JS8GRP-' AND (%d=0 OR mail.js8_port>0) AND mail.id>%d
              AND NOT EXISTS (SELECT 1 FROM %i AS mailbox_state WHERE mailbox_state.user_id=%d
                 AND mailbox_state.meta_key IN (CONCAT(%s, mail.id), CONCAT(%s, mail.id)))",
             $table, $user, (int) ($mode === 'js8'), $after, $wpdb->usermeta, $user,
@@ -376,7 +391,7 @@ final class CM_FIDO_JS8_Mail
         return $wpdb->get_row($wpdb->prepare(
             "SELECT mail.raw_message,mail.from_field FROM %i AS mail
              WHERE mail.message_type='P' AND mail.recipient_user_id=%d AND mail.recipient_status='approved'
-             AND (%d=0 OR mail.js8_port>0) AND mail.id=%d
+             AND LEFT(mail.bid_key,7)<>'JS8GRP-' AND (%d=0 OR mail.js8_port>0) AND mail.id=%d
              AND NOT EXISTS (SELECT 1 FROM %i AS mailbox_state WHERE mailbox_state.user_id=%d
                 AND mailbox_state.meta_key=CONCAT(%s, mail.id))",
             $table, $user, (int) ($mode === 'js8'), $id, $wpdb->usermeta, $user, '_cm_fido_personal_deleted_'
@@ -422,6 +437,7 @@ final class CM_FIDO_JS8_Mail
 
     public static function renderPreference(int $user): void
     {
+        CM_FIDO_JS8_Group_Mail::render($user);
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
         echo '<input type="hidden" name="action" value="cm_fido_js8_pickup">';
         wp_nonce_field('cm_fido_js8_pickup');
@@ -439,7 +455,9 @@ final class CM_FIDO_JS8_Mail
         check_admin_referer('cm_fido_js8_pickup');
         $mode = isset($_POST['pickup']) && is_string($_POST['pickup']) ? sanitize_key(wp_unslash($_POST['pickup'])) : '';
         $user = get_current_user_id();
-        if (isset(self::modes()[$mode]) && CM_FIDO_Packet_Users::approved_sender_for_user($user)) {
+        if (isset($_POST['group_mail']) && is_string($_POST['group_mail'])) {
+            CM_FIDO_JS8_Group_Mail::preference($user, sanitize_text_field(wp_unslash($_POST['group_mail'])));
+        } elseif (isset(self::modes()[$mode]) && CM_FIDO_Packet_Users::approved_sender_for_user($user)) {
             update_user_meta($user, self::PREFERENCE, $mode);
         }
         wp_safe_redirect(CM_FIDO_BBS_URL::url('packet/personal/'));

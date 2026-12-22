@@ -35,6 +35,9 @@ Optional per-user web and terminal grants let verified callers send through the
 station. Text and deposits identify the caller. Addressed replies use JS8 Mail.
 The Received Map previews paths. Personal Mail supports direct, automatic,
 relay and remote mailbox delivery with a private JS8 Outbox.
+Optional group mail delivers to approved local subscribers. Microblog
+redistribution supports sysop review or automatic one-hop reposts with
+author, age and rate limits. Both features default off.
 Review the [installation guide](https://github.com/cmolnar65/cm_fido/blob/develop/docs/INSTALL.md)
 for host requirements, service setup, and configuration.
 

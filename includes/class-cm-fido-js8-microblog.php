@@ -4,6 +4,7 @@ declare(strict_types=1);
 defined('ABSPATH') || exit;
 
 require_once __DIR__ . '/class-cm-fido-js8-groups.php';
+require_once __DIR__ . '/class-cm-fido-js8-repost.php';
 
 /** Ham-microblog adapter; the existing bulletin table is authoritative. */
 final class CM_FIDO_JS8_Microblog
@@ -292,7 +293,7 @@ final class CM_FIDO_JS8_Microblog
     }
 
     /** Return stored/duplicate/conflict/unavailable/error; no outbox, BID routing or ACK is created. */
-    public static function store(array $post, int $port, int $now, int $localUser = 0): string
+    public static function store(array $post, int $port, int $now, int $localUser = 0, ?int &$storedNumber = null): string
     {
         global $wpdb;
         $areas = CM_FIDO_Packet_Bulletins::areas_table();
@@ -354,6 +355,7 @@ final class CM_FIDO_JS8_Microblog
                 return 'error';
             }
             $committed = true;
+            $storedNumber = $number;
             return 'stored';
         } catch (Throwable $error) {
             return 'error';
