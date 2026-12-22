@@ -12,14 +12,29 @@ document.querySelectorAll('[data-packet-white-pages]').forEach((lookup) => {
         const submit = form.querySelector('[data-js8-label]');
         const packetLabel = submit.textContent;
         const suffix = /@JS8$/i;
+        const delivery = form.elements.namedItem('js8_delivery');
+        const subject = form.elements.namedItem('subject');
+        delivery?.addEventListener('change', syncPickup);
         function syncPickup() {
             const address = recipient.value.trim();
             if (suffix.test(address) && !/^SMTP:/i.test(address)) {
                 pickup.checked = true;
             }
-            route.disabled = pickup.checked;
-            lookup.hidden = pickup.checked;
-            submit.textContent = pickup.checked ? submit.dataset.js8Label : packetLabel;
+            const rf = delivery && delivery.value !== 'normal';
+            route.disabled = pickup.checked || rf;
+            lookup.hidden = route.disabled;
+            if (delivery) {
+                const conflict = rf && pickup.checked;
+                delivery.setCustomValidity(conflict ? 'Clear local pickup or choose Normal delivery.' : '');
+                subject.disabled = rf;
+                for (const [name, active] of [['js8_port', rf], ['via', delivery.value === 'relay'], ['mailbox', delivery.value === 'remote']]) {
+                    const field = form.elements.namedItem(name);
+                    if (!field) continue;
+                    field.disabled = !active;
+                    field.required = active;
+                }
+            }
+            submit.textContent = rf ? 'Queue public JS8 transmission' : pickup.checked ? submit.dataset.js8Label : packetLabel;
         }
         pickup.addEventListener('change', () => {
             const address = recipient.value.trim();

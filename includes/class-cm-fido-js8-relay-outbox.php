@@ -204,6 +204,28 @@ final class CM_FIDO_JS8_Relay_Outbox
         });
     }
 
+    /** Return metadata only. The browser never needs auto_job, endpoints or message content. */
+    public static function summary(int $user, string $operator, bool $admin = false): array
+    {
+        if ($admin ? !current_user_can('manage_options') : ($user < 1 || $operator === '' || $user !== get_current_user_id()
+            || CM_FIDO_JS8_Queries::operator($user, 0) !== $operator)) {
+            return [];
+        }
+        $result = [];
+        $ok = self::change(time(), static function (array &$rows) use ($admin, $user, $operator, &$result): string {
+            $result = [];
+            foreach (array_reverse($rows, true) as $id => $row) {
+                if (!$admin && ($row['user'] !== $user || $row['operator'] !== $operator)) {
+                    continue;
+                }
+                $result[$id] = ['number'=>$id, 'cancel'=>in_array($row['state'], self::QUEUED, true)]
+                    + array_intersect_key($row, array_flip(['port','time','operator','path','kind','state','reason','attempts','due','expires','reply']));
+            }
+            return 'ok';
+        });
+        return $ok === 'ok' ? $result : [];
+    }
+
     public static function console(int $user, int $packet, int $port, string $verb, string $number, int $now): string
     {
         $operator = CM_FIDO_JS8_Queries::operator($user, $packet);
@@ -215,7 +237,7 @@ final class CM_FIDO_JS8_Relay_Outbox
             $cancelled = '';
             $lines = [];
             foreach (array_reverse($rows, true) as $key => $row) {
-                if ($row['user'] !== $user || $row['packet'] !== $packet || $row['port'] !== $port
+                if ($row['user'] !== $user || ($user === 0 && $row['packet'] !== $packet) || $row['port'] !== $port
                     || $row['operator'] !== $operator || ($verb !== 'OUTBOX' && (string) $key !== $number)) {
                     continue;
                 }

@@ -1743,6 +1743,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('JS8 CONSOLE [port] - Open the JS8 activity and transmit console.');
                     $this->printLine('Console: SEND DESTCALL MSG TEXT (automatic) | RELAY RELAYCALL DESTCALL TEXT');
                     $this->printLine('OUTBOX | TRACK ID | CANCEL ID in Console. Relay permissions required.');
+                    $this->printLine('Web: Received Map > Show Routes. Use JS8 Outbox in Personal Mail.');
                     $this->printLine('Different callsign? Ask the sysop for a per-port grant. See Console HELP.');
                     $this->printLine('In JS8 Console: CLEAR or RESET clears just your screen.');
                     $this->printLine('In JS8 Console: DEBUG [ON|OFF] and SHOWHB [ON|OFF] save your display choices.');
@@ -3508,6 +3509,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printMonitorLine('RX protection defers unrelated TX for six slots by default. See RIG STATUS.', $port);
                 $this->printMonitorLine('Heartbeat replies, including MSG ID offers, leave the RX timer unchanged.', $port);
                 $this->printMonitorLine('BLOG HELP - Read, publish and query MICROBLOG posts; RF announcements/replies are opt-in.', $port);
+                $this->printMonitorLine('Web and Console share TRACK IDs and grants. See JS8 Outbox on the map.', $port);
                 $this->printMonitorLine('Cross-callsign TX needs a verified account and sysop grant on this port.', $port);
                 $this->printMonitorLine('Text/MSG adds FROM yourcall AT station. Queries use the RF station.', $port);
                 $this->printMonitorLine('Ask for replies as STATION MSG TO:YOURCALL TEXT. Use Personal Mail.', $port);

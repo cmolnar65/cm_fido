@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 defined('ABSPATH') || exit;
 require_once __DIR__ . '/class-cm-fido-js8-relay.php';
+require_once __DIR__ . '/class-cm-fido-js8-web.php';
 require_once __DIR__ . '/class-cm-fido-js8-relay-outbox.php';
 require_once __DIR__ . '/class-cm-fido-js8-relay-ledger.php';
 require_once __DIR__ . '/class-cm-fido-js8-groups.php';
@@ -118,7 +119,7 @@ final class CM_FIDO_JS8_Queries
     }
 
     /** Only the explicit SEND verb opts in. Direct, group and local pickup calls never enter here. */
-    public static function send(int $user, int $packet, int $port, string $target, string $body): string
+    public static function send(int $user, int $packet, int $port, string $target, string $body, bool $personal = false): string
     {
         $operator = self::operator($user, $packet);
         $card = self::ports()[$port] ?? [];
@@ -146,7 +147,7 @@ final class CM_FIDO_JS8_Queries
         $stored = $route['kind'] === 'deposit' && !empty($policy['store']);
         $ttl = $stored ? 3600 * $policy['queue_hours'] : 60 * $policy[in_array($route['kind'], ['query','pickup'], true) ? 'query_minutes' : 'text_minutes'];
         $now = time();
-        $job = $origin + compact('user','packet','port','operator','stored') + [
+        $job = $origin + compact('user','packet','port','operator','stored','personal') + [
             'id'=>wp_generate_uuid4(), 'expires'=>$now + $ttl, 'endpoint'=>CM_FIDO_RF_Beacon::endpoint($card),
             'destination'=>$target, 'command'=>$body, 'from_console'=>true, 'automatic'=>true,
         ];
@@ -154,14 +155,14 @@ final class CM_FIDO_JS8_Queries
         return $id === null ? 'SEND unavailable or already pending.' : 'SEND #' . $id . ' queued. TRACK ' . $id . ' for status.';
     }
 
-    public static function request(int $user, int $packet, int $port, string $destination, string $query, bool $fromConsole = false, ?string &$queuedId = null, bool $allowGroup = false, int $blogNumber = 0, ?string &$relayNumber = null, bool $terminal = false): ?string
+    public static function request(int $user, int $packet, int $port, string $destination, string $query, bool $fromConsole = false, ?string &$queuedId = null, bool $allowGroup = false, int $blogNumber = 0, ?string &$relayNumber = null, bool $terminal = false, bool $web = false, bool $personal = false): ?string
     {
         $operator = self::operator($user, $packet);
         if ($operator === '') {
             return __('An approved callsign and a verified account are required to transmit through JS8.', 'anything-goes-bbs');
         }
         $station = self::station();
-        if ($station === '' || ($operator !== $station && (!$terminal || $blogNumber !== 0))) {
+        if ($station === '' || ($operator !== $station && ((!$terminal && !$web) || $blogNumber !== 0))) {
             return __('JS8 transmissions require your approved callsign to match the station callsign on air.', 'anything-goes-bbs');
         }
         $destination = strtoupper(trim($destination));
@@ -202,6 +203,13 @@ final class CM_FIDO_JS8_Queries
                 return sprintf(__('JS8 relay rejected (%s). Check the path and port permissions.', 'anything-goes-bbs'), $reason);
             }
         }
+        if ($web && !isset($route)) {
+            $route = CM_FIDO_JS8_Relay::parse($station, $destination, '>' . $command, false);
+            if (!$route || count($route['path']) !== 2) {
+                return __('Invalid direct JS8 destination or message.', 'anything-goes-bbs');
+            }
+            $origin['web_direct'] = true;
+        }
         $now = time();
         $id = wp_generate_uuid4();
         $job = $origin + [
@@ -214,6 +222,7 @@ final class CM_FIDO_JS8_Queries
             'operator' => $operator,
             'destination' => $destination,
             'command' => $command,
+            'personal' => $personal,
             'from_console' => $fromConsole,
             'group_destination' => $group,
             'blog_number' => $blogNumber,
@@ -300,6 +309,12 @@ final class CM_FIDO_JS8_Queries
         if (!is_string($operator) || !is_string($destination) || !is_string($command)) {
             return false;
         }
+        if (!empty($job['personal'])) {
+            $sender = CM_FIDO_Packet_Users::approved_sender_for_user((int) $job['user']);
+            if (empty($sender['profile']->permit_email) || $sender['callsign'] !== $operator) {
+                return false;
+            }
+        }
         $group = !empty($job['from_console']) && ($job['group_destination'] ?? false) === true
             && self::groupDestination($destination, $command);
         $normalized = !empty($job['from_console']) ? self::consoleCommand($command)
@@ -370,42 +385,30 @@ final class CM_FIDO_JS8_Queries
     public static function webSubmit(): void
     {
         check_admin_referer('cm_fido_js8_query');
-        $fields = [];
-        foreach (['destination', 'command', 'heard_call', 'port'] as $key) {
-            $fields[$key] = isset($_POST[$key]) && is_string($_POST[$key])
-                ? sanitize_text_field(wp_unslash($_POST[$key])) : '';
-        }
-        $query = $fields['command'] === 'QUERY CALL' ? 'QUERY CALL ' . $fields['heard_call'] : $fields['command'];
         $user = get_current_user_id();
-        $mode = isset($_POST['message_mode']) && is_string($_POST['message_mode'])
-            ? sanitize_key(wp_unslash($_POST['message_mode'])) : '';
-        if ($mode === '') {
-            $error = self::request($user, 0, absint($fields['port']), $fields['destination'], $query);
+        $fields = self::fields(['destination','command','heard_call','port','js8_delivery','via','recipient','message_body','message_mode','cancel']);
+        $port = (int) $fields['port'];
+        if (isset($_POST['cancel'])) {
+            $notice = CM_FIDO_JS8_Relay_Outbox::console($user, 0, $port, 'CANCEL', $fields['cancel'], time());
         } else {
-            $body = isset($_POST['message_body']) && is_string($_POST['message_body'])
-                // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Preserve literal radio message text; invalid UTF-8, control characters, length and protocol syntax are checked before submission.
-                ? wp_check_invalid_utf8(wp_unslash($_POST['message_body'])) : '';
-            $recipient = isset($_POST['recipient']) && is_string($_POST['recipient'])
-                // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Callsign is checked against the strict radio callsign allowlist before submission.
-                ? strtoupper(trim(wp_unslash($_POST['recipient']))) : '';
-            $command = match ($mode) {
-                'directed' => $body,
-                'msg' => 'MSG ' . $body,
-                'msg_to' => 'MSG TO:' . $recipient . ' ' . $body,
-                default => '',
-            };
-            $error = trim($body) === '' || preg_match('/[\x00-\x1f\x7f]/', $body) || $command === ''
-                || ($mode === 'msg_to' && !preg_match(self::CALL, $recipient))
-                || strlen($fields['destination'] . ' ' . $command) > 512
-                ? __('Enter a valid single-line JS8 message and, for MSG TO:, a recipient callsign.', 'anything-goes-bbs')
-                : self::request($user, 0, absint($fields['port']), $fields['destination'], $command, true);
+            $query = $fields['command'] === 'QUERY CALL' ? 'QUERY CALL ' . $fields['heard_call'] : $fields['command'];
+            $result = CM_FIDO_JS8_Web::queue($user, $port, $fields['destination'], $fields['message_mode'] ?: 'query',
+                $fields['message_mode'] ? $fields['message_body'] : $query, $fields['recipient'], $fields['js8_delivery'], $fields['via']);
+            $notice = is_wp_error($result) ? $result->get_error_message() : $result;
         }
-        if ($user > 0) {
-            set_transient('cm_fido_js8_query_notice_' . $user,
-                $error ?? ($mode === '' ? __('JS8 query queued. Watch MON or the station activity for the reply.', 'anything-goes-bbs')
-                    : __('JS8 message queued. See Latest Transmission for activity.', 'anything-goes-bbs')), MINUTE_IN_SECONDS);
-        }
-        wp_safe_redirect(CM_FIDO_BBS_URL::url('packet/js8map/') . ($mode === '' ? '' : '#cm-fido-js8-tx-status'), 303);
+        set_transient('cm_fido_js8_query_notice_' . $user, $notice, MINUTE_IN_SECONDS);
+        wp_safe_redirect(CM_FIDO_BBS_URL::url('packet/js8map/') . '#js8-notice', 303);
         exit;
+    }
+
+    /** Called after the map or compose nonce check. Preserve literal radio text for protocol validation. */
+    public static function fields(array $keys): array
+    {
+        $fields = [];
+        foreach ($keys as $key) {
+            // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validated by the routing and callsign parsers.
+            $fields[$key] = is_string($_POST[$key] ?? null) ? wp_check_invalid_utf8(wp_unslash($_POST[$key])) : '';
+        }
+        return $fields;
     }
 }

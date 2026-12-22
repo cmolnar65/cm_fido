@@ -372,12 +372,13 @@ final class CM_FIDO_JS8_Received
         $notice = $user > 0 ? get_transient('cm_fido_js8_query_notice_' . $user) : false;
         if (is_string($notice)) {
             delete_transient('cm_fido_js8_query_notice_' . $user);
-            echo '<p role="status">' . esc_html($notice) . '</p>';
+            echo '<p id="js8-notice" role="status">' . esc_html($notice) . '</p>';
         }
         self::renderTransmitStatus($user);
+        CM_FIDO_JS8_Web::outbox($user);
         $operator = CM_FIDO_JS8_Queries::operator($user, 0);
         $station = CM_FIDO_JS8_Queries::station();
-        $queryPorts = $operator !== '' && $operator === $station ? CM_FIDO_JS8_Queries::ports() : [];
+        $queryPorts = CM_FIDO_JS8_Web::ports($user);
         $settings = (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
         $locator = strtoupper(trim((string) ($settings['locator'] ?? '')));
         $localGrid = self::center($locator);
@@ -435,13 +436,14 @@ final class CM_FIDO_JS8_Received
         echo '<div class="cm-fido-js8-current-data" hidden data-radios="' . esc_attr((string) wp_json_encode((object) $currentRadios)) . '" data-bands="' . esc_attr((string) wp_json_encode((object) $currentBands)) . '" data-unavailable="' . esc_attr__('Current radio band and frequency unavailable', 'anything-goes-bbs') . '"></div>';
         $pskPins = CM_FIDO_JS8_PSK_Reporter::mapMarkers(CM_FIDO_JS8_PSK_Reporter::cache(), $now, $localGrid);
         echo '<div class="cm-fido-js8-psk-data" hidden data-pins="' . esc_attr((string) wp_json_encode($pskPins)) . '"></div>';
+        CM_FIDO_JS8_Web::routes($routeTarget, $station, $queryPorts, $currentRadios, $now);
         CM_FIDO_JS8_Reachability::renderReports($routeTarget, $now);
         self::renderGroups($now);
         if ($user > 0 && $queryPorts === []) {
             if ($operator === '') {
                 $reason = __('Station queries require a verified account with an approved callsign.', 'anything-goes-bbs');
             } elseif ($operator !== $station) {
-                $reason = __('Station queries require your approved callsign to match the on-air station callsign.', 'anything-goes-bbs');
+                $reason = __('Ask the sysop for a cross-callsign grant on a connected transmit-enabled port.', 'anything-goes-bbs');
             } else {
                 $reason = __('Station queries require a connected JS8 port with Listen only turned off.', 'anything-goes-bbs');
             }
@@ -527,10 +529,12 @@ final class CM_FIDO_JS8_Received
                 echo '</span>';
             }
             echo '</summary><div class="cm-fido-js8-station-body">';
-            if ($queryPorts !== [] && $spot['call'] !== $operator) {
+            if ($queryPorts !== [] && !in_array($spot['call'], [$operator, $station], true)) {
                 echo '<p class="cm-fido-js8-band-warning" role="status">' . esc_html__('Check the radio before transmitting: the selected port may be on a different or unknown band. The BBS will not retune it.', 'anything-goes-bbs') . '</p>';
                 self::renderQueryForm($spot['call'], $spot['port'], $operator, $queryPorts);
                 self::renderQueryForm($spot['call'], $spot['port'], $operator, $queryPorts, true);
+                echo '<a href="' . esc_url(add_query_arg('js8_route', $spot['call'], CM_FIDO_BBS_URL::url('packet/js8map/')) . '#js8-routes')
+                    . '">' . esc_html__('Show Routes', 'anything-goes-bbs') . '</a>';
             }
             echo '<h2>' . esc_html__('Recent Activity', 'anything-goes-bbs') . '</h2>';
             /* translators: %s is a station callsign. */
@@ -643,6 +647,11 @@ final class CM_FIDO_JS8_Received
 
     private static function renderQueryForm(string $call, int $heardPort, string $operator, array $ports, bool $message = false): void
     {
+        $ports = array_filter($ports, static fn($card) => !isset($card['allowed'])
+            || array_intersect($card['allowed'], $message ? ['text','deposit'] : ['query']));
+        if (!$ports) {
+            return;
+        }
         $preferredPort = isset($ports[$heardPort]) ? $heardPort : (int) array_key_first($ports);
         echo '<details class="cm-fido-js8-query"><summary>' . esc_html($message
             ? __('Send Message', 'anything-goes-bbs') : __('Send Query', 'anything-goes-bbs')) . '</summary>';
@@ -650,7 +659,7 @@ final class CM_FIDO_JS8_Received
             . '<input type="hidden" name="action" value="cm_fido_js8_query">'
             . '<input type="hidden" name="destination" value="' . esc_attr($call) . '">';
         wp_nonce_field('cm_fido_js8_query', '_wpnonce', false);
-        /* translators: %s is the operator callsign sent on air. */
+        /* translators: %s is the verified account callsign. */
         echo '<p>' . esc_html(sprintf(__('Verified operator: %s', 'anything-goes-bbs'), $operator)) . '</p>';
         echo '<p><label>' . esc_html__('Port', 'anything-goes-bbs') . ' <select name="port">';
         foreach (array_keys($ports) as $port) {
@@ -658,10 +667,17 @@ final class CM_FIDO_JS8_Received
                 . esc_html((string) $port) . '</option>';
         }
         echo '</select></label></p>';
+        CM_FIDO_JS8_Web::methods($ports);
+        echo '<p>' . esc_html__('Public RF station', 'anything-goes-bbs') . ' ' . esc_html(CM_FIDO_JS8_Queries::station()) . '</p>';
         if ($message) {
+            $types = [];
+            foreach ($ports as $card) {
+                $types = array_merge($types, $card['allowed'] ?? ['text','deposit']);
+            }
             echo '<p><label>' . esc_html__('Message type', 'anything-goes-bbs') . ' <select name="message_mode">'
-                . '<option value="directed">' . esc_html__('Directed text', 'anything-goes-bbs') . '</option>'
-                . '<option value="msg">MSG</option><option value="msg_to">MSG TO:</option></select></label></p>'
+                . (in_array('text', $types, true) ? '<option value="directed">' . esc_html__('Directed text', 'anything-goes-bbs') . '</option>' : '')
+                . (in_array('deposit', $types, true) ? '<option value="msg">MSG</option><option value="msg_to">MSG TO:</option>' : '')
+                . '</select></label></p>'
                 . '<p><label>' . esc_html__('Recipient for MSG TO:', 'anything-goes-bbs') . ' <input name="recipient" maxlength="26" autocomplete="off"></label></p>'
                 . '<p><label>' . esc_html__('Message', 'anything-goes-bbs') . ' <input name="message_body" maxlength="512" required></label></p>'
                 . '<button type="submit">' . esc_html__('Transmit Message', 'anything-goes-bbs') . '</button></form></details>';

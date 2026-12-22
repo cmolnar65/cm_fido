@@ -653,6 +653,7 @@ final class CM_FIDO_Packet_Users
         $sender = self::approved_sender_for_user($user_id);
         if ($sender && !$show_all) {
             CM_FIDO_JS8_Mail::renderPreference($user_id);
+            CM_FIDO_JS8_Web::outbox($user_id);
         }
         if ($sender && !empty($sender['profile']->permit_email)) {
             echo '<p><a class="cm-fido-mail-button" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/personal/compose/')) . '">' . esc_html__('Compose Personal Mail', 'anything-goes-bbs') . '</a></p>';
@@ -934,6 +935,7 @@ final class CM_FIDO_Packet_Users
         echo '<input type="hidden" name="action" value="cm_fido_packet_personal_send" />';
         wp_nonce_field('cm_fido_packet_personal_send');
         echo '<label>' . esc_html__('To callsign', 'anything-goes-bbs') . '<input type="text" name="to_callsign" value="' . esc_attr($reply['recipient'] ?? '') . '" maxlength="128" autocomplete="off" required /><small>' . esc_html__('Enter the recipient’s base callsign without an SSID. International callsign formats, including /, are accepted.', 'anything-goes-bbs') . '</small></label>';
+        CM_FIDO_JS8_Web::compose($user_id);
         echo '<label><input type="checkbox" name="js8_pickup" value="1" /> ' . esc_html__('Store for JS8 Pickup', 'anything-goes-bbs') . '<small>' . esc_html__('Or add @JS8 to the callsign. Leave Home BBS blank. One line, up to 160 JS8 characters, stored uppercase. No immediate transmission or Packet forwarding.', 'anything-goes-bbs') . '</small></label>';
         echo '<label>' . esc_html__('Home BBS / @ route (optional)', 'anything-goes-bbs') . '<input type="text" name="at_route" value="' . esc_attr($reply['route'] ?? '') . '" maxlength="128" autocomplete="off" /><small>' . esc_html__('Enter a remote Home BBS when known. Leave blank to hold a message for an unmapped callsign until it can be mapped.', 'anything-goes-bbs') . '</small></label>';
         echo '<div data-packet-white-pages data-url="' . esc_url(admin_url('admin-ajax.php')) . '" data-nonce="' . esc_attr(wp_create_nonce('cm_fido_packet_white_pages')) . '"';
@@ -966,18 +968,25 @@ final class CM_FIDO_Packet_Users
         }
         check_admin_referer('cm_fido_packet_personal_send');
         $user_id = get_current_user_id();
-        $result = self::submit_personal(
-            $user_id,
-            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The packet field is validated by the receiving method.
-            is_string($_POST['to_callsign'] ?? null) ? wp_unslash($_POST['to_callsign']) : '',
-            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The packet field is validated by the receiving method.
-            is_string($_POST['at_route'] ?? null) ? wp_unslash($_POST['at_route']) : '',
-            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The packet field is validated by the receiving method.
-            is_string($_POST['subject'] ?? null) ? wp_unslash($_POST['subject']) : '',
-            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The packet field is validated by the receiving method.
-            is_string($_POST['body'] ?? null) ? wp_unslash($_POST['body']) : '',
-            isset($_POST['js8_pickup'])
-        );
+        if ((isset($_POST['js8_delivery']) && $_POST['js8_delivery'] !== 'normal')
+            || (!isset($_POST['js8_delivery']) && isset($_POST['js8_port']))) {
+            $fields = CM_FIDO_JS8_Queries::fields(['js8_delivery','js8_port','via','mailbox','to_callsign','at_route','body']);
+            $result = CM_FIDO_JS8_Web::personal($user_id, $fields['to_callsign'], $fields['at_route'], $fields['body'],
+                isset($_POST['js8_pickup']), $fields);
+        } else {
+            $result = self::submit_personal(
+                $user_id,
+                // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The packet field is validated by the receiving method.
+                is_string($_POST['to_callsign'] ?? null) ? wp_unslash($_POST['to_callsign']) : '',
+                // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The packet field is validated by the receiving method.
+                is_string($_POST['at_route'] ?? null) ? wp_unslash($_POST['at_route']) : '',
+                // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The packet field is validated by the receiving method.
+                is_string($_POST['subject'] ?? null) ? wp_unslash($_POST['subject']) : '',
+                // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The packet field is validated by the receiving method.
+                is_string($_POST['body'] ?? null) ? wp_unslash($_POST['body']) : '',
+                isset($_POST['js8_pickup'])
+            );
+        }
         self::set_compose_notice($user_id, is_wp_error($result) ? 'error' : 'success', is_wp_error($result) ? $result->get_error_message() : $result);
         self::redirect_personal_compose();
     }

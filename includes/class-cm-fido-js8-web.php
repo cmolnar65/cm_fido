@@ -1,0 +1,300 @@
+<?php
+declare(strict_types=1);
+defined('ABSPATH') || exit;
+
+/** Browser actions share the Console queue, grants, tracking and worker preflight. */
+final class CM_FIDO_JS8_Web
+{
+    public static function ports(int $user): array
+    {
+        $call = CM_FIDO_JS8_Queries::operator($user, 0);
+        $station = CM_FIDO_JS8_Queries::station();
+        if ($user < 1 || !$call || !$station) {
+            return [];
+        }
+        $ports = CM_FIDO_JS8_Queries::ports();
+        if ($call !== $station) {
+            if (CM_FIDO_JS8_Mail::owner($call) !== $user) {
+                return [];
+            }
+            foreach ($ports as $number => &$card) {
+                $grant = $card['js8_origin']['users'][$user] ?? [];
+                if (empty($card['js8_origin']['enabled']) || ($grant['call'] ?? '') !== $call) {
+                    unset($ports[$number]);
+                    continue;
+                }
+                $card['allowed'] = $grant['types'];
+                if (!in_array('relay', $grant['types'], true)) {
+                    $card['js8_relay']['via'] = false;
+                }
+                foreach (array_keys($card['js8_relay']['peers'] ?? []) as $peer) {
+                    if (CM_FIDO_JS8_Relay::base($peer) === CM_FIDO_JS8_Relay::base($call)) {
+                        unset($card['js8_relay']['peers'][$peer]);
+                    }
+                }
+            }
+            unset($card);
+        }
+        return $ports;
+    }
+
+    /** Return a tracking notice or an error. Never fall through to a different transport. */
+    public static function queue(int $user, int $port, string $target, string $mode, string $body, string $recipient, string $method, string $via, bool $personal = false)
+    {
+        $card = self::ports($user)[$port] ?? [];
+        $target = strtoupper(trim($target));
+        $via = strtoupper(trim($via));
+        $recipient = strtoupper(trim($recipient));
+        $station = CM_FIDO_JS8_Queries::station();
+        if (!$card || !in_array($method, ['direct','automatic','relay'], true)
+            || !CM_FIDO_JS8_Received::hearingCall($target) || trim($body) === ''
+            || preg_match('/[^ -~]/', $body) || str_contains($body, '>')
+            || ($method !== 'relay' && $via !== '')
+            || ($method === 'relay' && !CM_FIDO_JS8_Received::hearingCall($via))
+            || ($mode === 'msg_to' && !CM_FIDO_JS8_Received::hearingCall($recipient))) {
+            return new WP_Error('js8_fields', __('Check port, delivery method, individual callsigns and single-line text.', 'anything-goes-bbs'));
+        }
+        $body = trim($body);
+        $command = match ($mode) {
+            'query' => CM_FIDO_JS8_Queries::command($body),
+            'directed' => $body,
+            'msg' => 'MSG ' . $body,
+            'msg_to' => 'MSG TO:' . $recipient . ' ' . $body,
+            default => null,
+        };
+        $route = $command !== null ? CM_FIDO_JS8_Relay::parse($station, $target, '>' . $command, false) : null;
+        if (!$route || count($route['path']) !== 2 || strlen($target . ' ' . $command) > 512
+            || ($mode === 'msg' && $route['recipient'] !== '')
+            || ($mode === 'directed' && preg_match('/^(?:MSG|HB|HEARTBEAT|ACK|QUERY)\b/i', $body))
+            || (in_array($mode, ['msg','msg_to'], true) && strlen($body) > 160)) {
+            return new WP_Error('js8_syntax', __('Invalid JS8 format, length or loop. Use the dedicated message type and relay fields.', 'anything-goes-bbs'));
+        }
+        if ($method === 'automatic') {
+            $result = CM_FIDO_JS8_Queries::send($user, 0, $port, $target, $command, $personal);
+            return str_starts_with($result, 'SEND #') ? $result : new WP_Error('js8_send', $result);
+        }
+        if ($method === 'relay') {
+            $command = '>' . $target . '>' . $command;
+            $target = $via;
+        }
+        $error = CM_FIDO_JS8_Queries::request($user, 0, $port, $target, $command, true,
+            relayNumber: $number, web: true, personal: $personal);
+        if ($error !== null) {
+            return new WP_Error('js8_queue', $error);
+        }
+        /* translators: %s is the JS8 Outbox tracking number. */
+        return sprintf(__('JS8 request #%s queued. Check JS8 Outbox for progress.', 'anything-goes-bbs'), $number);
+    }
+
+    public static function personal(int $user, string $to, string $route, string $body, bool $pickup, array $fields)
+    {
+        $sender = CM_FIDO_Packet_Users::approved_sender_for_user($user);
+        $mode = $fields['js8_delivery'] ?? '';
+        if (empty($sender['profile']->permit_email) || $sender['callsign'] !== CM_FIDO_JS8_Queries::operator($user, 0)
+            || $pickup || trim($route) !== '' || str_contains($to, '@')
+            || !in_array($mode, ['direct','automatic','relay','remote'], true)) {
+            return new WP_Error('js8_delivery', __('Use an approved profile with Permit Email. For RF delivery clear pickup, @JS8 and Home BBS.', 'anything-goes-bbs'));
+        }
+        $remote = $mode === 'remote';
+        return self::queue($user, (int) ($fields['js8_port'] ?? 0), $remote ? ($fields['mailbox'] ?? '') : $to,
+            $remote ? 'msg_to' : 'msg', $body, $remote ? $to : '', $remote ? 'direct' : $mode, $mode === 'relay' ? ($fields['via'] ?? '') : '', true);
+    }
+
+    public static function methods(array $ports, bool $personal = false): void
+    {
+        $auto = $via = false;
+        foreach ($ports as $card) {
+            $auto = $auto || !empty($card['js8_relay']['automatic']);
+            $via = $via || !empty($card['js8_relay']['via']);
+        }
+        $modes = $personal ? ['normal'=>__('Normal delivery', 'anything-goes-bbs')] : [];
+        $modes['direct'] = __('Send Direct', 'anything-goes-bbs');
+        if ($auto) {
+            $modes['automatic'] = __('Automatic Route', 'anything-goes-bbs');
+        }
+        if ($via) {
+            $modes['relay'] = __('Send via Relay', 'anything-goes-bbs');
+        }
+        if ($personal) {
+            $modes['remote'] = __('Deposit at Remote JS8 Mailbox', 'anything-goes-bbs');
+        }
+        echo '<p><label>' . esc_html__('JS8 delivery', 'anything-goes-bbs') . ' <select name="js8_delivery">';
+        foreach ($modes as $value => $label) {
+            echo '<option value="' . esc_attr($value) . '">' . esc_html($label) . '</option>';
+        }
+        echo '</select></label></p>';
+        if ($via) {
+            echo '<label>' . esc_html__('Preferred relay (required for Send via Relay only)', 'anything-goes-bbs')
+                . ' <input name="via" maxlength="26" autocomplete="off"></label>';
+        }
+    }
+
+    public static function compose(int $user): void
+    {
+        $ports = array_filter(self::ports($user), static fn($c) => !isset($c['allowed']) || in_array('deposit', $c['allowed'], true));
+        if (!$ports) {
+            return;
+        }
+        echo '<fieldset><legend>' . esc_html__('Optional JS8 radio delivery', 'anything-goes-bbs') . '</legend>';
+        self::methods($ports, true);
+        echo '<label>' . esc_html__('JS8 port', 'anything-goes-bbs') . ' <select name="js8_port">';
+        foreach (array_keys($ports) as $number) {
+            echo '<option>' . (int) $number . '</option>';
+        }
+        echo '</select></label><label>' . esc_html__('Remote mailbox station (remote deposit only)', 'anything-goes-bbs')
+            . ' <input name="mailbox" maxlength="26"></label><p>'
+            . esc_html__('RF messages are public. Only the body goes on air as MSG or MSG TO:. One line, 160 characters including any caller attribution. Leave Home BBS blank. For local pickup keep Normal delivery.', 'anything-goes-bbs')
+            . '</p></fieldset>';
+    }
+
+    public static function outbox(int $user): void
+    {
+        if ($user < 1 || !($operator = CM_FIDO_JS8_Queries::operator($user, 0))) {
+            return;
+        }
+        $rows = CM_FIDO_JS8_Relay_Outbox::summary($user, $operator);
+        echo '<details id="js8-outbox"><summary>' . esc_html__('JS8 Outbox', 'anything-goes-bbs') . ' (' . count($rows) . ')</summary><p>'
+            . esc_html__('Refresh for status. ACKs do not prove mailbox delivery. Cancel only before submission.', 'anything-goes-bbs') . '</p>';
+        foreach ($rows as $id => $row) {
+            echo '<p>' . esc_html(self::line($id, $row)) . '</p>';
+            if ($row['cancel']) {
+                echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
+                    . '<input type="hidden" name="action" value="cm_fido_js8_query">'
+                    . '<input type="hidden" name="port" value="' . (int) $row['port'] . '">';
+                wp_nonce_field('cm_fido_js8_query', '_wpnonce', false);
+                echo '<button type="submit" name="cancel" value="' . (int) $id . '">' . esc_html__('Cancel', 'anything-goes-bbs') . ' #' . (int) $id . '</button></form>';
+            }
+        }
+        echo '</details>';
+    }
+
+    private static function line(int $id, array $row): string
+    {
+        return '#' . $id . ' · ' . gmdate('m-d H:i:s', $row['time']) . ' UTC · Port ' . $row['port']
+            . ' · ' . $row['operator'] . ' · ' . implode(' > ', $row['path']) . ' · ' . $row['kind'] . ' · ' . $row['state']
+            . (!empty($row['reason']) ? ' · ' . $row['reason'] : '')
+            . (isset($row['attempts']) ? ' · attempts ' . $row['attempts'] : '')
+            . (isset($row['due']) && $row['cancel'] ? ' · next ' . gmdate('m-d H:i', $row['due']) . ' UTC' : '')
+            . ($row['cancel'] ? ' · expires ' . gmdate('m-d H:i', $row['expires']) . ' UTC' : '')
+            . (isset($row['reply']) ? ' · Personal Mail #' . $row['reply'] : '');
+    }
+
+    /** Read only fresh reciprocal links at the current dial. Never retune or request a report. */
+    private static function links(array $card, array $radio, string $station, int $now): array
+    {
+        $port = $card['portnum'];
+        return CM_FIDO_JS8_Routing::links($station, $radio['dial'], $now - CM_FIDO_JS8_Routing::age($card), $now,
+            CM_FIDO_JS8_Received::readHearing($port),
+            array_merge(CM_FIDO_JS8_Received::read($port), CM_FIDO_JS8_Received::readActivity($port)),
+            CM_FIDO_JS8_Routing::cached($station));
+    }
+
+    public static function routes(string $target, string $station, array $ports, array $radios, int $now): void
+    {
+        $parts = preg_split('/ +/', trim($target), 2);
+        $target = $parts[0];
+        $filter = CM_FIDO_JS8_Received::bandArgument($parts[1] ?? 'all');
+        if (!$filter || !$ports || !CM_FIDO_JS8_Received::hearingCall($target) || $target === $station) {
+            return;
+        }
+        $user = get_current_user_id();
+        $operator = CM_FIDO_JS8_Queries::operator($user, 0);
+        if ($target === $operator) {
+            return;
+        }
+        echo '<section id="js8-routes"><h2>' . esc_html__('Show Routes', 'anything-goes-bbs') . ' · ' . esc_html($target)
+            . '</h2><p>' . esc_html__('Current automatic candidates. Estimates count one transmission per leg, excluding frames, retries and replies. The worker chooses again before sending. Green indicates direct, blue preferred relay and dashed orange alternate. Lines require visible grids for every hop.', 'anything-goes-bbs') . '</p>';
+        $history = CM_FIDO_JS8_Relay_Outbox::summary($user, $operator);
+        foreach ($ports as $port => $card) {
+            if ($filter !== 'all' && ($radios[$port]['band'] ?? '') !== $filter) {
+                continue;
+            }
+            echo '<h3>' . esc_html('Port ' . $port . ' · ' . ($radios[$port]['band'] ?? 'Offline')) . '</h3>';
+            foreach ($history as $row) {
+                if ($row['port'] === $port && end($row['path']) === $target && in_array($row['state'], ['DESTINATION_ACK','REPLIED'], true)) {
+                    echo '<p>' . esc_html__('Last acknowledged or replied route', 'anything-goes-bbs') . ' · ' . esc_html(self::line($row['number'], $row)) . '</p>';
+                    break;
+                }
+            }
+            if (!isset($radios[$port]) || empty($card['js8_relay']['automatic'])) {
+                echo '<p>' . esc_html__('Automatic routing disabled or no current radio frequency.', 'anything-goes-bbs') . '</p>';
+                continue;
+            }
+            $links = self::links($card, $radios[$port], $station, $now);
+            $band = $radios[$port]['band'];
+            foreach (['text'=>'TEST','deposit'=>'MSG TEST','query'=>'SNR?'] as $type => $body) {
+                if (empty($card['js8_relay'][$type]) || (isset($card['allowed']) && !in_array($type, $card['allowed'], true))) {
+                    continue;
+                }
+                $stored = $type === 'deposit' && !empty($card['js8_relay']['store']);
+                $choices = CM_FIDO_JS8_Routing::ranked($card, $links, $station, $target, $body, $band, $stored);
+                echo '<p><strong>' . esc_html(ucfirst($type)) . '</strong> ' . (!$choices ? esc_html__('No eligible path', 'anything-goes-bbs') : '') . '</p>';
+                foreach ($choices as $i => $entry) {
+                    $path = $entry['route']['path'];
+                    $color = $i ? 'orange' : ($entry['hops'] ? 'blue' : 'green');
+                    echo '<p data-js8-path="' . esc_attr(implode(' ', $path)) . '" data-band="' . esc_attr($band) . '" data-color="' . esc_attr($color) . '">'
+                        . esc_html(($i ? 'Alternate' : 'Preferred') . ' · ' . implode(' > ', $path) . ' · estimated TX ' . ($entry['hops'] + 1)
+                            . ' · oldest link ' . intdiv($now - $entry['time'], 60) . ' min') . '</p>';
+                }
+            }
+        }
+        echo '</section>';
+    }
+
+    public static function dashboard(): void
+    {
+        if (!current_user_can('manage_options') || !($ports = CM_FIDO_JS8_Received::ports())) {
+            return;
+        }
+        $radios = CM_FIDO_JS8_Received::currentRadios();
+        $station = CM_FIDO_JS8_Queries::station();
+        $now = time();
+        $sections = ['JS8 Relay Stations'=>[], 'Routing Table'=>[], 'Forwarding Queue'=>[], 'Delivery History'=>[]];
+        foreach ($ports as $port => $card) {
+            foreach ($card['js8_relay']['peers'] ?? [] as $call => $rules) {
+                foreach ($rules as $direction => $rule) {
+                    $sections['JS8 Relay Stations'][] = "Port $port · $call · $direction · " . $rule['role'] . ' · '
+                        . implode(',', $rule['types']) . ' · ' . implode(',', $rule['bands']) . ' · priority ' . $rule['priority'];
+                }
+            }
+            if (!isset($radios[$port]) || empty($card['js8_relay']['automatic'])) {
+                $sections['Routing Table'][] = "Port $port · automatic routing disabled or dial unavailable";
+                continue;
+            }
+            $radio = $radios[$port];
+            $links = self::links($card, $radio, $station, $now);
+            foreach ($links as $from => $edges) {
+                foreach ($edges as $to => $time) {
+                    if (strcmp($from, $to) < 0) {
+                        $sections['Routing Table'][] = "Port $port · " . $radio['band'] . " · $from ↔ $to · " . gmdate('H:i:s', $time) . ' UTC';
+                    }
+                }
+            }
+        }
+        foreach (CM_FIDO_JS8_Relay_Outbox::summary(0, '', true) as $id => $row) {
+            $sections[$row['cancel'] || $row['state'] === 'SUBMITTING' ? 'Forwarding Queue' : 'Delivery History'][] = self::line($id, $row);
+        }
+        // Read the worker's atomically replaced snapshot, never display pending message bodies.
+        $file = CM_FIDO_KISS_Port_Settings::js8StateDirectory() . '/relay.json';
+        if (is_file($file) && !is_link($file)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Bounded local worker snapshot.
+            $rows = json_decode((string) @file_get_contents($file, false, null, 0, 8388609), true, 8);
+            foreach (is_array($rows) ? $rows : [] as $row) {
+                if (($row['role'] ?? '') === 'from' && is_array($row['path'] ?? null)) {
+                    $pending = isset($row['pending']) && $row['expires'] > $now;
+                    $sections[$pending ? 'Forwarding Queue' : 'Delivery History'][] = 'Inbound · Port ' . $row['port']
+                        . ' · ' . implode(' > ', $row['path']) . ' · ' . $row['stage'] . ' · ' . gmdate('m-d H:i:s', $row['time']) . ' UTC';
+                }
+            }
+        }
+        echo '<h3>' . esc_html__('JS8 routing and delivery', 'anything-goes-bbs') . '</h3><p>'
+            . esc_html__('Read-only snapshots. Edit permissions on each port. Reciprocal links are observations. Check Show Routes on the map for eligible paths. ACKs do not prove delivery.', 'anything-goes-bbs') . '</p>';
+        foreach ($sections as $label => $lines) {
+            echo '<details><summary>' . esc_html($label) . ' (' . count($lines) . ')</summary><ul>';
+            foreach ($lines as $line) {
+                echo '<li>' . esc_html($line) . '</li>';
+            }
+            echo '</ul></details>';
+        }
+    }
+}

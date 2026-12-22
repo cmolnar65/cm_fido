@@ -458,6 +458,7 @@ final class CM_FIDO_KISS_Port_Settings
         ?>
         <section id="cm-fido-kiss-ports">
             <h2><?php esc_html_e('Radio Ports', 'anything-goes-bbs'); ?></h2>
+            <?php CM_FIDO_JS8_Web::dashboard(); ?>
             <?php if (is_array($notice)): ?>
                 <div class="notice inline <?php echo $notice['error'] === '' ? 'notice-success' : 'notice-error'; ?>">
                     <p><?php echo esc_html($notice['error'] !== '' ? $notice['error'] : __('Radio port settings saved.', 'anything-goes-bbs')); ?></p>

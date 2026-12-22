@@ -65,11 +65,25 @@
         input.required = lookup;
     }
 
+    function updateDelivery(form) {
+        const via = form.elements.namedItem('via');
+        if (via) {
+            via.disabled = form.elements.namedItem('js8_delivery').value !== 'relay';
+            via.required = !via.disabled;
+        }
+        const recipient = form.elements.namedItem('recipient');
+        if (recipient) {
+            recipient.disabled = form.elements.namedItem('message_mode').value !== 'msg_to';
+            recipient.required = !recipient.disabled;
+        }
+    }
     function updateQueryForms() {
+        results.querySelectorAll('.cm-fido-js8-query form').forEach(updateDelivery);
         results.querySelectorAll('.cm-fido-js8-query select[name="command"]').forEach(updateLookupField);
     }
 
     results.addEventListener('change', event => {
+        if (event.target.matches('.cm-fido-js8-query select')) updateDelivery(event.target.form);
         if (event.target.matches('.cm-fido-js8-query select[name="command"]')) {
             updateLookupField(event.target);
         }
@@ -201,11 +215,15 @@
         }
     });
 
+    const paths = L.layerGroup().addTo(map);
     function updateStations() {
+        paths.clearLayers();
+        const locations = new Map();
         const groups = new Map();
         for (const row of results.querySelectorAll('.cm-fido-js8-station')) {
             if (row.hidden) continue;
             const position = [Number(row.dataset.lat), Number(row.dataset.lon)];
+            locations.set(row.dataset.band + '/' + row.dataset.call, position);
             const popup = document.createElement('div');
             const title = document.createElement('strong');
             title.textContent = row.dataset.call + ' — ' + row.dataset.grid + ' — ' + row.dataset.band;
@@ -245,6 +263,21 @@
 
             if (!groups.has(key)) groups.set(key, { position, color: bandColors.get(row.dataset.band) || '#777777', content: document.createElement('div') });
             groups.get(key).content.append(popup);
+        }
+        if (container.dataset.localLat !== undefined && container.dataset.localLon !== undefined) {
+            const origin = [Number(container.dataset.localLat), Number(container.dataset.localLon)];
+            const seen = new Set();
+            for (const item of results.querySelectorAll('[data-js8-path]')) {
+                const { js8Path, band, color } = item.dataset;
+                const key = band + '/' + js8Path;
+                if (seen.has(key)) continue;
+                seen.add(key);
+                const points = js8Path.split(' ').slice(1).map(call => locations.get(band + '/' + call));
+                if (points.every(Boolean)) {
+                    L.polyline([origin, ...points], { color, weight: 3, opacity: 0.75, interactive: false,
+                        dashArray: color === 'orange' ? '6 6' : null }).addTo(paths);
+                }
+            }
         }
         for (const [key, group] of groups) {
             const marker = received.get(key);

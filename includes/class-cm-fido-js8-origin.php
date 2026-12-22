@@ -44,7 +44,7 @@ final class CM_FIDO_JS8_Origin
         }
         echo '<details><summary>' . esc_html__('JS8 cross-callsign transmissions', 'anything-goes-bbs') . '</summary>';
         echo '<p><label><input type="checkbox" name="kiss_port[js8_origin][enabled]" value="1" '
-            . checked(!empty($policy['enabled']), true, false) . '> ' . esc_html__('Permit cross-callsign origination (default off)', 'anything-goes-bbs') . '</label></p>';
+            . checked(!empty($policy['enabled']), true, false) . '> ' . esc_html__('Permit cross-callsign origination in terminal and web (default off)', 'anything-goes-bbs') . '</label></p>';
         echo '<p><label>' . esc_html__('One WordPress user ID, verified callsign and permission list per line. Example placeholder 42 XX9XXX text,deposit,query,relay', 'anything-goes-bbs')
             . '<textarea class="large-text code" rows="4" name="kiss_port[js8_origin][rules]">' . esc_textarea(implode("\n", $lines)) . '</textarea></label></p>';
         echo '<p><label>' . esc_html__('Maximum attempts per user per hour (1–100)', 'anything-goes-bbs')

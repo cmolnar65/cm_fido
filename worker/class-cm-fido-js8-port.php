@@ -836,7 +836,7 @@ final class CM_FIDO_JS8_Port
             && ($params['FROM'] ?? null) === $job['destination'] && ($params['TO'] ?? null) === ($job['station'] ?? $job['operator'])
             && is_string($params['CMD'] ?? null) && trim($params['CMD']) === 'ACK') {
             $stage = 'ack';
-            if (!empty($job['automatic']) || !empty($job['cross'])) {
+            if (isset($job['relay_number'])) {
                 CM_FIDO_JS8_Relay_Outbox::update($job['id'], 'POSSIBLE_ACK', $now, 'direct_ack_without_transaction_id');
             }
         }
@@ -1880,11 +1880,21 @@ final class CM_FIDO_JS8_Port
                 return;
             }
         }
+        if ($callerQuery && !empty($job['web_direct']) && !CM_FIDO_JS8_Relay_Outbox::update(
+            $job['id'], 'SUBMITTING', $now, '', $now + 180)) {
+            CM_FIDO_JS8_Queries::observe($job, 'skipped', $now, 'cancelled_or_tracking_unavailable');
+            return;
+        }
         $id = ++$this->requestId;
         $archive = ['local' => $call, 'from' => $call, 'to' => $job['destination'] ?? $job['call'] ?? ($type === 'STATION.SEND_HB' ? '@HB' : ''),
             'mode' => 'JS8', 'text' => $type === 'STATION.SEND_HB' ? $label : $value,
             'origin' => $job['kind'], 'operator' => $job['operator'] ?? '', 'request_id' => $id,
             'status' => 'requested_unconfirmed'];
+        if ($callerQuery && isset($job['relay_number'])) {
+            $archive['transaction_id'] = $job['relay_number'];
+            $archive['route'] = implode('>', $route['path'] ?? [$call, $job['destination']]);
+            $archive['trace_id'] = $job['id'];
+        }
         if ($this->dial !== null && $now - $this->dialTime <= 45) {
             $archive['dial'] = $this->dial;
             $archive['dial_source'] = 'recent_correlated_poll';
@@ -1900,19 +1910,27 @@ final class CM_FIDO_JS8_Port
         }
         $this->finishMessageLogTx('tx.superseded', $now);
         $sent = $this->write(self::command($type, $value, $id), $now);
-        if ($type === 'TX.SEND_MESSAGE' && ($heartbeatOfferId > 0 || in_array($job['kind'], ['mail-query','mail-ack','auto-pickup'], true)
+        if ($type === 'TX.SEND_MESSAGE' && (isset($archive['transaction_id']) || $heartbeatOfferId > 0 || in_array($job['kind'], ['mail-query','mail-ack','auto-pickup'], true)
             || CM_FIDO_JS8_Message_Log::isMailCommand((string)($job['command'] ?? '')))) {
-            $destination = explode(' ', $value, 2)[0];
+            $destination = $job['destination'] ?? explode(' ', $value, 2)[0];
             $trace = (string)($job['id'] ?? $job['mail']['trace_id'] ?? 'api-' . $id);
             $meta = ['trace_id'=>$trace, 'request_id'=>$id, 'from'=>$call, 'to'=>$destination, 'local'=>$call,
                 'origin'=>$job['kind'], 'operator'=>$job['operator'] ?? '', 'text'=>$value, 'status'=>$sent ? 'api_submitted_rf_unconfirmed' : 'api_write_failed_rf_unknown'];
+            if (isset($archive['transaction_id'])) {
+                $meta['transaction_id'] = $archive['transaction_id'];
+                $meta['route'] = $archive['route'];
+                if (!CM_FIDO_JS8_Message_Log::isMailCommand((string) $job['command'])) {
+                    // Routing diagnostics must not opt ordinary text into message-content logging.
+                    unset($meta['text']);
+                }
+            }
             if ($job['kind'] === 'mail-ack') { $meta['mail_id'] = $job['id']; }
             if ($heartbeatOfferId > 0) {
                 $meta['mail_id'] = $heartbeatOfferId;
                 $meta['origin'] = 'heartbeat-mail-offer';
             }
             CM_FIDO_JS8_Message_Log::write($this->number, 'TX', $sent ? 'tx.submitted' : 'tx.write_failed', $now, $meta);
-            if ($sent) { $this->messageLogTx = ['data'=>$meta, 'stage'=>'submitted', 'time'=>$now]; }
+            if ($sent && isset($meta['text'])) { $this->messageLogTx = ['data'=>$meta, 'stage'=>'submitted', 'time'=>$now]; }
         }
         if ($relay) {
             CM_FIDO_JS8_Relay_Ledger::stage($job, $sent ? 'submitted' : 'interrupted', $now);
