@@ -2,13 +2,18 @@
 
 ## 1. JS8 development
 
-- [ ] **1. JS8 message routing** — Route messages through intermediate stations using hearing and reachability information.
-- [ ] **2. JS8 relay management** — Define relay permissions and return paths, suppress duplicates and prevent loops.
-- [ ] **3. Cross-callsign transmissions** — Allow authorized BBS users whose callsigns differ from the modem callsign to originate supported communications.
-- [ ] **4. JS8 group mailbox delivery** — Receive group-addressed messages and distribute them to eligible local subscribers.
-- [ ] **5. Microblog milestone C** — Add controlled third-party post rebroadcast, redistribution policies and duplicate protection.
-- [ ] **6. Native JS8Call response ownership** — Resolve conflicts between native JS8Call automatic responses and BBS-managed acknowledgments and mailbox pickup replies.
-- [ ] **7. Thin RF backend** — Move additional protocol handling into the BBS while retaining a lightweight radio interface.
+Checked items are implemented on `develop` after release 0.5.5. Live verification is tracked separately in the [open checklist](Anything_Goes_BBS_0.5.3_Test_Checklist.docx), tests 75–84.
+
+- [x] **1. JS8 message routing** — Manual and automatic paths, reciprocal hearing evidence, queued deposits, tracking and cancellation.
+- [x] **2. JS8 relay management** — Independent outbound and inbound controls, station blocklist, forwarding, delayed deposits, reverse ACKs, duplicate and loop protection.
+- [x] **3. Cross-callsign transmissions** — Terminal and web access for eligible verified users, user blocklist, attribution, rate limits and worker authorization.
+- [x] **4. JS8 group mailbox delivery** — Authorized group messages reach eligible Personal Mail subscribers once, without forwarding or RF pickup.
+- [x] **5. Microblog milestone C** — Manual and automatic redistribution with author permissions, age and rate limits, duplicate and loop prevention.
+- [x] **6. Native JS8Call response ownership** — Conservative, BBS managed and JS8Call managed modes with saved confirmation and runtime checks.
+- [ ] **7. Thin RF backend** — Partially implemented. JS8Call remains the modem.
+  - [x] **7A–7C** — BBS transmit scheduling and queue controls, receive diagnostics and web queue visibility.
+  - [ ] **7D** — Defer backend abstraction and adapter refactoring.
+  - [ ] **7E** — Defer native modem work.
 - [ ] **8. JS8Net headless operation** — **On hold.** Complete audio capture, headless radio operation and automatic SSH tunnel management.
 
 ## 2. Packet radio and forwarding
