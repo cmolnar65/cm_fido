@@ -2,7 +2,7 @@
 
 ## 1. JS8 development
 
-Checked items are implemented on `develop` after release 0.5.5. Live verification is tracked separately in the [open checklist](Anything_Goes_BBS_0.5.3_Test_Checklist.docx), tests 75–84.
+Checked items are implemented on `develop` after release 0.5.5. Live verification is tracked separately in the [open checklist](Anything_Goes_BBS_0.5.3_Test_Checklist.docx), tests 75–85.
 
 - [x] **1. JS8 message routing** — Manual and automatic paths, reciprocal hearing evidence, queued deposits, tracking and cancellation.
 - [x] **2. JS8 relay management** — Independent outbound and inbound controls, station blocklist, forwarding, delayed deposits, reverse ACKs, duplicate and loop protection.
