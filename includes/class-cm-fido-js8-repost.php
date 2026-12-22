@@ -8,27 +8,38 @@ final class CM_FIDO_JS8_Repost
     private const OPTION = 'cm_fido_js8_repost_ledger';
     public const LIMITS = ['age'=>[24,1,168], 'interval'=>[30,1,1440], 'hourly'=>[2,1,20], 'daily'=>[6,1,100]];
 
-    public static function settings(array $input): ?array
+    public static function settings(array $input, array $prior = [], ?array &$warnings = null): ?array
     {
         $mode = $input['mode'] ?? 'off';
-        $text = $input['authors'] ?? '';
-        if (!in_array($mode, ['off','manual','auto'], true) || !is_string($text) || strlen($text) > 2048) {
-            return null;
-        }
-        $authors = preg_split('/[\s,]+/', strtoupper(trim($text)), -1, PREG_SPLIT_NO_EMPTY);
-        if (!$authors && $mode !== 'off') {
-            return null;
-        }
-        foreach ($authors as $call) {
-            if (!CM_FIDO_JS8_Received::hearingCall($call)) {
+        if (!in_array($mode, ['off','manual','auto'], true)) {
+            if ($warnings === null) {
                 return null;
             }
+            $warnings[] = __('Choose Off, manual or automatic for microblog redistribution.', 'anything-goes-bbs');
+            $mode = $prior['mode'] ?? 'off';
+        }
+        $text = $input['authors'] ?? '';
+        $authors = is_string($text) && strlen($text) <= 2048
+            ? preg_split('/[\s,]+/', strtoupper(trim($text)), -1, PREG_SPLIT_NO_EMPTY) : null;
+        if ($authors === null || array_filter($authors, static fn($call) => !CM_FIDO_JS8_Received::hearingCall($call))
+            || (!$authors && $mode !== 'off')) {
+            if ($warnings === null) {
+                return null;
+            }
+            $warnings[] = __('Microblog redistribution requires valid original author callsigns. The author list was not changed.', 'anything-goes-bbs');
+            $authors = $prior['authors'] ?? [];
+            $mode = $mode === 'off' ? 'off' : ($prior['mode'] ?? 'off');
         }
         $result = compact('mode','authors');
         foreach (self::LIMITS as $name => [$default,$min,$max]) {
             $value = $input[$name] ?? (string) $default;
             if (!is_string($value) || !ctype_digit($value) || (int) $value < $min || (int) $value > $max) {
-                return null;
+                if ($warnings === null) {
+                    return null;
+                }
+                /* translators: 1: repost setting, 2: minimum, 3: maximum. */
+                $warnings[] = sprintf(__('Microblog repost %1$s must be between %2$d and %3$d.', 'anything-goes-bbs'), $name, $min, $max);
+                $value = $prior[$name] ?? $default;
             }
             $result[$name] = (int) $value;
         }

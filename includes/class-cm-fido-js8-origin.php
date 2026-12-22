@@ -6,17 +6,28 @@ defined('ABSPATH') || exit;
 /** Delegated Console traffic retains the modem's RF identity. Only verified owners can originate. */
 final class CM_FIDO_JS8_Origin
 {
-    public static function settings(array $input): ?array
+    public static function settings(array $input, array $prior = [], ?array &$warnings = null): ?array
     {
         $rules = $input['rules'] ?? '';
         $limit = $input['hourly'] ?? '5';
-        if (!is_string($rules) || !is_string($limit)
-            || !ctype_digit($limit) || (int) $limit < 1 || (int) $limit > 100) {
-            return null;
+        $enabled = ($input['enabled'] ?? '') === '1';
+        if (!is_string($limit) || !ctype_digit($limit) || (int) $limit < 1 || (int) $limit > 100) {
+            if ($warnings === null) {
+                return null;
+            }
+            $warnings[] = __('Cross-callsign attempts per user per hour must be between 1 and 100.', 'anything-goes-bbs');
+            $limit = $prior['hourly'] ?? 5;
         }
-        $blocked = CM_FIDO_JS8_Relay::blacklist($rules, true);
-        return $blocked === null ? null : ['enabled'=>($input['enabled'] ?? '') === '1',
-            'hourly'=>(int) $limit, 'blocked'=>$blocked];
+        $blocked = is_string($rules) ? CM_FIDO_JS8_Relay::blacklist($rules, true) : null;
+        if ($blocked === null) {
+            if ($warnings === null) {
+                return null;
+            }
+            $warnings[] = __('Invalid user blacklist. Leave it blank or enter one WordPress ID or callsign per line. The list was not changed and new access was not enabled.', 'anything-goes-bbs');
+            $blocked = $prior['blocked'] ?? [];
+            $enabled = $enabled && !empty($prior['enabled']);
+        }
+        return ['enabled'=>$enabled, 'hourly'=>(int) $limit, 'blocked'=>$blocked];
     }
 
     public static function eligible(array $policy, int $user, string $operator): bool

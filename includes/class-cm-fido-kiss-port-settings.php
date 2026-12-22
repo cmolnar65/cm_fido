@@ -125,8 +125,11 @@ final class CM_FIDO_KISS_Port_Settings
     }
 
     /** @return array|WP_Error */
-    private static function sanitize(array $input)
+    private static function sanitize(array $input, array $prior = [], array &$warnings = [], array $others = [])
     {
+        if (($prior['driver'] ?? '') !== 'js8') {
+            $prior = [];
+        }
         $driver = $input['driver'] ?? 'kiss';
         if (!in_array($driver, ['kiss', 'agw', 'vara', 'js8', 'js8net'], true)) {
             return new WP_Error('bad_driver', __('Select a supported radio port driver.', 'anything-goes-bbs'));
@@ -135,7 +138,12 @@ final class CM_FIDO_KISS_Port_Settings
         if (in_array($driver, CM_FIDO_Radio_Archive::DRIVERS, true)) {
             $days = self::integer($input['radio_log_days'] ?? '365', 0, 3650);
             if ($days === null) {
-                return new WP_Error('bad_radio_log_days', __('Enter 0 to 3650 archive retention days (0 for indefinite retention).', 'anything-goes-bbs'));
+                $message = __('Enter 0 to 3650 archive retention days (0 for indefinite retention).', 'anything-goes-bbs');
+                if ($driver !== 'js8') {
+                    return new WP_Error('bad_radio_log_days', $message);
+                }
+                $warnings[] = $message;
+                $days = $prior['radio_log_days'] ?? 365;
             }
             $logging = ['driver' => $driver, 'radio_log_days' => $days];
             foreach (['radio_log_enabled', 'radio_log_rx', 'radio_log_tx', 'radio_log_overheard', 'radio_log_content', 'radio_log_events'] as $field) {
@@ -144,48 +152,59 @@ final class CM_FIDO_KISS_Port_Settings
             $port += CM_FIDO_Radio_Archive::policy($logging);
         }
         if ($driver === 'js8') {
-            $interval = self::integer($input['js8_heartbeat_interval'] ?? '0', 0, 1440);
-            if ($interval === null) {
-                return new WP_Error('bad_js8_interval', __('Enter 0 to 1440 minutes for JS8 heartbeats.', 'anything-goes-bbs'));
-            }
-            $hours = self::integer($input['js8_history_hours'] ?? '24', 1, 168);
-            if ($hours === null) {
-                return new WP_Error('bad_js8_history', __('Enter 1 to 168 hours for JS8 activity retention.', 'anything-goes-bbs'));
-            }
-            $port['js8_history_hours'] = $hours;
-            $port['js8_heartbeat_interval'] = $interval;
-            $slots = self::integer($input['js8_rx_protection_slots'] ?? '6', 1, 12);
-            if ($slots === null) {
-                return new WP_Error('bad_js8_rx_slots', __('Enter 1 to 12 directed receive protection slots.', 'anything-goes-bbs'));
+            $limits = [
+                'js8_heartbeat_interval'=>[0, 1440, 0, __('Heartbeat interval must be 0–1440 minutes.', 'anything-goes-bbs')],
+                'js8_history_hours'=>[1, 168, 24, __('Activity retention must be 1–168 hours.', 'anything-goes-bbs')],
+                'js8_rx_protection_slots'=>[1, 12, 6, __('Receive protection must be 1–12 slots.', 'anything-goes-bbs')],
+                'js8_tune_seconds'=>[5, 30, 20, __('TUNE timeout must be 5–30 seconds.', 'anything-goes-bbs')],
+                'js8_guest_days'=>[1, 30, 7, __('Guest mailbox retention must be 1–30 days.', 'anything-goes-bbs')],
+                'js8_guest_limit'=>[1, 100, 20, __('Guest mailbox limit must be 1–100 messages per callsign.', 'anything-goes-bbs')],
+            ];
+            foreach ($limits as $field => [$min, $max, $default, $message]) {
+                $value = self::integer($input[$field] ?? (string) $default, $min, $max);
+                if ($value === null) {
+                    $warnings[] = $message;
+                    $value = $prior[$field] ?? $default;
+                }
+                $port[$field] = $value;
             }
             $port['js8_rx_protection'] = self::text($input, 'js8_rx_protection') !== '0';
-            $port['js8_rx_protection_slots'] = $slots;
             $group = CM_FIDO_JS8_Microblog::group(self::text($input, 'js8_microblog_group') ?: CM_FIDO_JS8_Microblog::GROUP);
             if ($group === null || (isset($input['js8_microblog_group']) && !is_string($input['js8_microblog_group']))) {
-                return new WP_Error('bad_js8_microblog_group', __('Enter a valid JS8 microblog group, such as @BLOG.', 'anything-goes-bbs'));
+                $warnings[] = __('Enter a valid JS8 microblog group, such as @BLOG.', 'anything-goes-bbs');
+                $group = $prior['js8_microblog_group'] ?? CM_FIDO_JS8_Microblog::GROUP;
+            }
+            foreach (['js8_group_mail','js8_repost','js8_origin','js8_relay'] as $section) {
+                if (isset($input[$section]) && !is_array($input[$section])) {
+                    /* translators: %s: settings section. */
+                    $warnings[] = sprintf(__('Invalid %s settings. Previous values retained.', 'anything-goes-bbs'), $section);
+                    if (isset($prior[$section])) {
+                        $port[$section] = $prior[$section];
+                    }
+                    unset($input[$section]);
+                }
             }
             $groups = $input['js8_group_mail'] ?? [];
-            $repost = $input['js8_repost'] ?? [];
-            $port['js8_group_mail'] = is_array($groups) ? CM_FIDO_JS8_Group_Mail::settings($groups) : null;
-            $port['js8_repost'] = is_array($repost) ? CM_FIDO_JS8_Repost::settings($repost) : null;
+            $port['js8_group_mail'] ??= CM_FIDO_JS8_Group_Mail::settings($groups);
             if ($port['js8_group_mail'] === null) {
-                return new WP_Error('bad_group_mail', __('Use one unique subscribable group, sender list and ID:callsign list per line. Maximum 50 recipients per group.', 'anything-goes-bbs'));
+                $warnings[] = __('Group mail rules need a unique group, senders and up to 50 ID:callsign pairs per line. Previous rules retained.', 'anything-goes-bbs');
+                $port['js8_group_mail'] = $prior['js8_group_mail'] ?? CM_FIDO_JS8_Group_Mail::settings([]);
+                if (empty($groups['enabled'])) {
+                    $port['js8_group_mail']['enabled'] = false;
+                }
             }
-            if ($port['js8_repost'] === null) {
-                return new WP_Error('bad_repost', __('Check repost policy, required author list and numeric limits.', 'anything-goes-bbs'));
-            }
+            $port['js8_repost'] ??= CM_FIDO_JS8_Repost::settings($input['js8_repost'] ?? [], $prior['js8_repost'] ?? [], $warnings);
             $port['js8_microblog_group'] = $group;
             $port['js8_microblog_receive'] = self::text($input, 'js8_microblog_receive') === '1';
             foreach (['announce', 'direct_reply', 'group_reply', 'share_other'] as $blogFlag) {
                 $port['js8_microblog_' . $blogFlag] = self::text($input, 'js8_microblog_' . $blogFlag) === '1';
             }
-            $tune = self::integer($input['js8_tune_seconds'] ?? '20', 5, 30);
             $presets = array_key_exists('js8_band_presets', $input)
                 ? (is_string($input['js8_band_presets']) ? CM_FIDO_JS8_Radio_Control::parsePresets($input['js8_band_presets']) : null) : CM_FIDO_JS8_Radio_Control::PRESETS;
-            if ($tune === null || $presets === null) {
-                return new WP_Error('bad_js8_radio_control', __('Set TUNE timeout to 5–30 seconds and use valid band=Hz presets, one per line.', 'anything-goes-bbs'));
+            if ($presets === null) {
+                $warnings[] = __('Use valid JS8 band=Hz presets, one per line.', 'anything-goes-bbs');
+                $presets = $prior['js8_band_presets'] ?? CM_FIDO_JS8_Radio_Control::PRESETS;
             }
-            $port['js8_tune_seconds'] = $tune;
             $port['js8_band_presets'] = $presets;
             $port['js8_console_local_time'] = self::text($input, 'js8_console_local_time') === '1';
             $port['js8_auto_reply'] = self::text($input, 'js8_auto_reply') === '1';
@@ -193,32 +212,18 @@ final class CM_FIDO_KISS_Port_Settings
             $port['js8_weather_reply'] = !empty($input['js8_weather_reply']);
             $port['js8_weather_location'] = trim(substr((string) preg_replace('/[^A-Z0-9 ,.-]/', '',
                 strtoupper(self::text($input, 'js8_weather_location'))), 0, 24));
-            $guestDays = self::integer($input['js8_guest_days'] ?? '7', 1, 30);
-            $guestLimit = self::integer($input['js8_guest_limit'] ?? '20', 1, 100);
-            if ($guestDays === null || $guestLimit === null) {
-                return new WP_Error('bad_js8_guest', __('Enter 1 to 30 guest mailbox days and 1 to 100 messages per callsign.', 'anything-goes-bbs'));
-            }
-            $port['js8_guest_days'] = $guestDays;
-            $port['js8_guest_limit'] = $guestLimit;
             $port['js8_mail'] = !empty($input['js8_mail']);
             $port['js8_auto_pickup'] = !empty($input['js8_auto_pickup']);
             $port['js8_mail_ack'] = !empty($input['js8_mail_ack']);
             foreach (['js8_station_info', 'js8_station_status'] as $field) {
                 $port[$field] = is_string($input[$field] ?? null) ? substr(sanitize_text_field($input[$field]), 0, 120) : '';
             }
-            $origin = $input['js8_origin'] ?? [];
-            $port['js8_origin'] = is_array($origin) ? CM_FIDO_JS8_Origin::settings($origin) : null;
-            if ($port['js8_origin'] === null) {
-                return new WP_Error('bad_js8_origin', __('Check the hourly limit and enter one blocked WordPress user ID or callsign per line.', 'anything-goes-bbs'));
-            }
+            $port['js8_origin'] ??= CM_FIDO_JS8_Origin::settings($input['js8_origin'] ?? [], $prior['js8_origin'] ?? [], $warnings);
             $relay = $input['js8_relay'] ?? [];
-            $port['js8_relay'] = is_array($relay) ? CM_FIDO_JS8_Relay::settings($relay) : null;
-            if ($port['js8_relay'] === null || ($port['js8_relay']['from'] && ($input['js8_response_owner'] ?? '') !== 'bbs')) {
-                return new WP_Error('bad_js8_relay', __('Check relay limits and enter one blocked station callsign per line. Assessment requires confirmed BBS ownership and native relay off. Enable assessment before forwarding and forwarding before returning ACKs. Delayed inbound mail requires forwarding and deposits.', 'anything-goes-bbs'));
-            }
             $owner = $input['js8_response_owner'] ?? 'conservative';
             if (!in_array($owner, ['conservative', 'bbs', 'native'], true)) {
-                return new WP_Error('bad_js8_owner', __('Select a valid automatic response owner.', 'anything-goes-bbs'));
+                $warnings[] = __('Select a valid automatic response owner.', 'anything-goes-bbs');
+                $owner = $prior['js8_response_owner'] ?? 'conservative';
             }
             $port['js8_response_owner'] = $owner;
             $confirmation = self::text($input, 'js8_response_confirmation');
@@ -263,17 +268,27 @@ final class CM_FIDO_KISS_Port_Settings
             $max = $driver === 'vara' && $key === 'tcpport' ? 65534 : $max;
             $value = self::integer($input[$key] ?? null, $min, $max);
             if ($value === null || $value % $step !== 0) {
-                return new WP_Error('bad_number', sprintf(
+                $message = sprintf(
                     /* translators: 1: field name. 2: minimum. 3: maximum. 4: increment. */
                     __('%1$s must be between %2$d and %3$d in increments of %4$d.', 'anything-goes-bbs'),
                     $label, $min, $max, $step
-                ));
+                );
+                if ($driver !== 'js8' || !isset($prior[$key])) {
+                    return new WP_Error('bad_number', $message);
+                }
+                $warnings[] = $message;
+                $value = $prior[$key];
             }
             $port[$key] = $value;
         }
         $address = self::endpoint(self::text($input, 'host'));
         if ($address === null) {
-            return new WP_Error('bad_host', __('Enter a DNS hostname, IPv4 address, or IPv6 address for the modem.', 'anything-goes-bbs'));
+            $message = __('Enter a DNS hostname, IPv4 address, or IPv6 address for the modem.', 'anything-goes-bbs');
+            if ($driver !== 'js8' || !isset($prior['host'])) {
+                return new WP_Error('bad_host', $message);
+            }
+            $warnings[] = $message;
+            $address = $prior['host'];
         }
         $port['host'] = $address;
         $label = sanitize_text_field(self::text($input, 'id'));
@@ -302,13 +317,37 @@ final class CM_FIDO_KISS_Port_Settings
             return new WP_Error('bad_unproto', __('UNPROTO accepts a destination callsign and up to eight comma-separated digipeater callsigns.', 'anything-goes-bbs'));
         }
         if ($driver === 'js8') {
+            // Resolve conflicts before validating the attestation against the final endpoint.
+            if ($prior && isset($others[$port['portnum']])) {
+                $warnings[] = __('Logical port already in use. Port number unchanged.', 'anything-goes-bbs');
+                $port['portnum'] = $prior['portnum'];
+            }
+            foreach ($others as $existing) {
+                if ($prior && ($existing['driver'] ?? '') === 'js8' && $existing['host'] === $port['host']
+                    && $existing['tcpport'] === $port['tcpport'] && $existing['channel'] === $port['channel']) {
+                    $warnings[] = __('JS8Call endpoint already in use. Previous host and TCP port retained.', 'anything-goes-bbs');
+                    $port['host'] = $prior['host'];
+                    $port['tcpport'] = $prior['tcpport'];
+                    break;
+                }
+            }
             $binding = self::responseBinding($port);
             if ($binding !== '' && $confirmation !== '' && hash_equals($binding, $confirmation)) {
                 // Save the attestation independently without granting BBS ownership.
                 $port['js8_response_confirmation'] = $binding;
             } elseif ($owner === 'bbs') {
-                return new WP_Error('bad_js8_confirmation', __('Save the station and endpoint in Conservative mode first. Reopen this card and confirm the local-only JS8Call allowlist and disabled native HB controls before selecting BBS managed.', 'anything-goes-bbs'));
+                $port['js8_response_owner'] = ($prior['js8_response_owner'] ?? '') === 'native' ? 'native' : 'conservative';
+                $warnings[] = __('BBS managed was not enabled. Reopen this port and confirm the local-only JS8Call allowlist and disabled native HB controls.', 'anything-goes-bbs');
+            } elseif ($confirmation !== '') {
+                $warnings[] = __('The endpoint or station changed. Recheck the JS8Call confirmation on the saved card.', 'anything-goes-bbs');
             }
+            $confirmed = $port['js8_response_owner'] === 'bbs' && isset($port['js8_response_confirmation']);
+            if (isset($port['js8_relay'])) {
+                // Even a retained relay policy must honor a change of ownership.
+                $relay = array_map(static fn($v) => is_scalar($v) ? (string) $v : '', $port['js8_relay']);
+                $relay['rules'] = implode("\n", array_keys($port['js8_relay']['blocked'] ?? []));
+            }
+            $port['js8_relay'] = CM_FIDO_JS8_Relay::settings($relay, $prior['js8_relay'] ?? [], $warnings, $confirmed);
         }
         $port['unproto'] = implode(',', $path);
         return $port;
@@ -354,7 +393,8 @@ final class CM_FIDO_KISS_Port_Settings
         } else {
             // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The handler validates each field before use.
             $input = isset($_POST['kiss_port']) && is_array($_POST['kiss_port']) ? wp_unslash($_POST['kiss_port']) : [];
-            $port = self::sanitize($input);
+            $warnings = [];
+            $port = self::sanitize($input, $ports[$original] ?? [], $warnings, array_diff_key($ports, [$original=>true]));
             if (is_wp_error($port)) {
                 self::redirect($port->get_error_message());
             }
@@ -376,12 +416,15 @@ final class CM_FIDO_KISS_Port_Settings
         if ($ports !== $previous && !update_option(self::OPTION_NAME, $ports, false)) {
             self::redirect(__('The Radio port settings could not be saved.', 'anything-goes-bbs'));
         }
+        if (!empty($warnings)) {
+            self::redirect('', [], $number, $warnings);
+        }
         self::redirect();
     }
 
-    private static function redirect(string $error = '', array $draft = [], int $original = 0): void
+    private static function redirect(string $error = '', array $draft = [], int $original = 0, array $warnings = []): void
     {
-        set_transient('cm_fido_kiss_notice_' . get_current_user_id(), ['error' => $error, 'draft' => $draft, 'original' => $original], MINUTE_IN_SECONDS);
+        set_transient('cm_fido_kiss_notice_' . get_current_user_id(), ['error' => $error, 'draft' => $draft, 'original' => $original, 'warnings'=>$warnings], MINUTE_IN_SECONDS);
         wp_safe_redirect(admin_url('admin.php?page=' . CM_FIDO_Packet_Mail_Settings::PORTS_PAGE_SLUG . '#cm-fido-kiss-ports'));
         exit;
     }
@@ -490,7 +533,16 @@ final class CM_FIDO_KISS_Port_Settings
         <section id="cm-fido-kiss-ports">
             <h2><?php esc_html_e('Radio Ports', 'anything-goes-bbs'); ?></h2>
             <?php CM_FIDO_JS8_Web::dashboard(); ?>
-            <?php if (is_array($notice)): ?>
+            <?php if (!empty($notice['warnings'])): ?>
+                <div class="notice inline notice-warning">
+                    <p><?php esc_html_e('Valid JS8Call settings saved. The following settings need attention.', 'anything-goes-bbs'); ?></p>
+                    <ul class="ul-disc">
+                        <?php foreach ($notice['warnings'] as $warning): ?>
+                            <li><?php echo esc_html($warning); ?></li>
+                        <?php endforeach; ?>
+                    </ul>
+                </div>
+            <?php elseif (is_array($notice)): ?>
                 <div class="notice inline <?php echo $notice['error'] === '' ? 'notice-success' : 'notice-error'; ?>">
                     <p><?php echo esc_html($notice['error'] !== '' ? $notice['error'] : __('Radio port settings saved.', 'anything-goes-bbs')); ?></p>
                 </div>
@@ -503,7 +555,8 @@ final class CM_FIDO_KISS_Port_Settings
             $status = self::liveStatus();
             foreach ($ports as $port) {
                 $draft = ($notice['original'] ?? null) === $port['portnum'] ? ($notice['draft'] ?? []) : [];
-                self::renderCard($port, false, $status[$port['portnum']] ?? [], $draft);
+                $partial = !empty($notice['warnings']) && $notice['original'] === $port['portnum'];
+                self::renderCard($port, false, $status[$port['portnum']] ?? [], $draft, $partial);
             }
             for ($next = 3; $next <= 255 && isset($ports[$next]); $next++) {
                 // Select the first unassigned logical port.
@@ -523,7 +576,7 @@ final class CM_FIDO_KISS_Port_Settings
             (int) ($packet['js8_station_revision'] ?? 0));
     }
 
-    private static function renderCard(array $port, bool $new = false, array $status = [], array $draft = []): void
+    private static function renderCard(array $port, bool $new = false, array $status = [], array $draft = [], bool $partial = false): void
     {
         $original = $new ? 0 : (int) $port['portnum'];
         $prefix = 'cm-fido-kiss-' . $original . '-';
@@ -543,7 +596,7 @@ final class CM_FIDO_KISS_Port_Settings
         }
         $radio_notice = get_transient('cm_fido_js8_radio_notice_' . get_current_user_id());
         ?>
-        <details class="postbox" <?php if ($draft !== [] || (!$new && is_array($radio_notice) && ($radio_notice['port'] ?? 0) === $original)) { echo 'open'; } ?>>
+        <details class="postbox" <?php if ($partial || $draft !== [] || (!$new && is_array($radio_notice) && ($radio_notice['port'] ?? 0) === $original)) { echo 'open'; } ?>>
             <summary class="inside"><?php echo esc_html($heading); ?></summary>
             <form class="inside" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                 <input type="hidden" name="action" value="<?php echo esc_attr(self::ACTION); ?>">
@@ -717,7 +770,10 @@ final class CM_FIDO_KISS_Port_Settings
 
                 </div>
                 <p>
-                    <?php submit_button($new ? __('Add port', 'anything-goes-bbs') : __('Save port', 'anything-goes-bbs'), 'primary', 'submit', false); ?>
+                    <?php if ($driver === 'js8'): ?>
+                        <span class="description"><?php esc_html_e('Valid changes are saved even if another field fails. Invalid limits keep their previous values or defaults. Both blacklists are optional. Dependent relay functions stay off until their prerequisites are met.', 'anything-goes-bbs'); ?></span><br>
+                    <?php endif; ?>
+                    <?php submit_button($new ? __('Add port', 'anything-goes-bbs') : __('Save port', 'anything-goes-bbs'), 'primary', 'submit', false, $driver === 'js8' || $new ? ['formnovalidate'=>'formnovalidate'] : ''); ?>
                     <?php if (!$new): ?>
                         <button type="submit" class="button button-link-delete" name="remove_kiss_port" value="1" formnovalidate><?php esc_html_e('Remove port', 'anything-goes-bbs'); ?></button>
                     <?php endif; ?>

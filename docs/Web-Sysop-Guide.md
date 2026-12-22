@@ -302,6 +302,10 @@ Directed text, `MSG`, `MSG TO:`, station queries and `QUERY MSGS` are supported.
 
 Open **Packet Ports**, expand the JS8Call card, then open **JS8 relay permissions and limits**. Save each port separately. An empty relay blacklist allows all stations for enabled roles and traffic. Normal direct traffic needs neither role.
 
+**Saving a JS8Call card.** Save port applies valid edits even if another setting fails. A warning lists the problems and the card reopens with the saved values. Invalid numbers and lists retain their previous values or use defaults on a new port. Both blacklists can be empty. Clearing a blacklist removes its blocks. A malformed list cannot enable new access. A new port still needs a valid, unique port number and modem endpoint.
+
+For example, selecting forwarding without assessment leaves forwarding off and saves unrelated changes such as heartbeat timing. Turning off a prerequisite also turns off features that depend on it. After correcting the prerequisite, select the desired features again and save.
+
 | Role | Setup | Effect |
 | --- | --- | --- |
 | Use relays | Enable the outbound checkbox and select traffic. | A verified station operator may enter an explicit native path. Automatic use also requires SEND permission. |
@@ -309,7 +313,7 @@ Open **Packet Ports**, expand the JS8Call card, then open **JS8 relay permission
 | Forward eligible incoming requests | Enable assessment first, then check forwarding. | Save a complete request briefly and submit the remaining native path once when the same band and radio are ready. |
 | Return a matching destination ACK | Enable forwarding first, then check ACK return. | Pass back a uniquely matched native ACK once. No ACK is generated merely for queueing or forwarding. |
 
-The modem can act independently. The worker cannot verify its relay switch. Check it again after any profile change. Use `RIG STATUS` to review the configured roles. To stop assessment, clear delayed inbound storage, return ACK, forwarding and assessment together before changing ownership. Group relaying remains disabled.
+The modem can act independently. The worker cannot verify its relay switch. Check it again after any profile change. Use `RIG STATUS` to review the configured roles. Clearing assessment also disables forwarding, ACK return and delayed inbound storage. Group relaying remains disabled.
 
 Enter **one blocked station callsign per line** in the relay station blacklist. For example, replace `XX9XXX` with the problem station. The worker compares base callsigns in both directions, including portable variants, prior senders, intermediate relays, destinations and `MSG TO:` recipients. The list applies to manual relay paths, automatic `SEND` (including direct candidates), delayed forwarding and return ACKs. Remove a line to restore eligibility. Ordinary direct transmissions and passive monitoring are separate.
 

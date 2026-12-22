@@ -79,8 +79,21 @@ final class CM_FIDO_JS8_Relay
         return false;
     }
 
-    public static function settings(array $input): ?array
+    private static function labels(): array
     {
+        return [
+            'hops'=>__('Relay stations', 'anything-goes-bbs'), 'interval'=>__('Minimum seconds apart', 'anything-goes-bbs'),
+            'hourly'=>__('Requests per hour', 'anything-goes-bbs'), 'duplicates'=>__('Duplicate hours', 'anything-goes-bbs'),
+            'returns'=>__('Return path hours', 'anything-goes-bbs'), 'text_minutes'=>__('Message minutes', 'anything-goes-bbs'),
+            'query_minutes'=>__('Query minutes', 'anything-goes-bbs'), 'attempts'=>__('Attempts', 'anything-goes-bbs'),
+            'retry_minutes'=>__('Retry minutes', 'anything-goes-bbs'), 'queue_hours'=>__('Queue hours', 'anything-goes-bbs'),
+            'store_hours'=>__('Store hours', 'anything-goes-bbs'), 'route_minutes'=>__('Route minutes', 'anything-goes-bbs'),
+        ];
+    }
+
+    public static function settings(array $input, array $prior = [], ?array &$warnings = null, bool $confirmed = true): ?array
+    {
+        $errors = [];
         $policy = [];
         foreach (self::switches() as $key => $label) {
             $policy[$key] = ($input[$key] ?? '') === '1';
@@ -88,18 +101,49 @@ final class CM_FIDO_JS8_Relay
         foreach (self::LIMITS as $key => [$default, $min, $max]) {
             $value = $input[$key] ?? (string) $default;
             if (!is_string($value) || !ctype_digit($value) || (int) $value < $min || (int) $value > $max) {
-                return null;
+                /* translators: 1: relay field name, 2: minimum, 3: maximum. */
+                $errors[] = sprintf(__('Relay %1$s must be between %2$d and %3$d.', 'anything-goes-bbs'), self::labels()[$key], $min, $max);
+                $value = $prior[$key] ?? $default;
             }
             $policy[$key] = (int) $value;
         }
         $rows = $input['rules'] ?? '';
-        if (!is_string($rows) || ($policy['from'] && !$policy['native_off'])
-            || ($policy['delayed'] && (!$policy['forward'] || !$policy['deposit']))
-            || ($policy['forward'] && !$policy['from']) || ($policy['return_ack'] && !$policy['forward'])) {
-            return null;
+        $policy['blocked'] = is_string($rows) ? self::blacklist($rows) : null;
+        if ($policy['blocked'] === null) {
+            $errors[] = __('Invalid relay blacklist. Leave it blank or enter one callsign per line. The list was not changed and new relay roles were not enabled.', 'anything-goes-bbs');
+            $policy['blocked'] = $prior['blocked'] ?? [];
+            // Never open a new route against an unintended empty blacklist.
+            foreach (['automatic','via','from','forward','return_ack','delayed'] as $key) {
+                $policy[$key] = $policy[$key] && !empty($prior[$key]);
+            }
         }
-        $policy['blocked'] = self::blacklist($rows);
-        return $policy['blocked'] === null ? null : $policy;
+        // Resolve dependencies in order. Disabling a prerequisite must also stop dependent activity.
+        if ($policy['from'] && (!$confirmed || !$policy['native_off'])) {
+            if (!$confirmed) {
+                $errors[] = __('Incoming assessment is off. Select BBS managed and confirm ownership first.', 'anything-goes-bbs');
+            }
+            if (!$policy['native_off']) {
+                $errors[] = __('Incoming assessment is off. Disable native relaying in JS8Call and confirm it on the port.', 'anything-goes-bbs');
+            }
+            $policy['from'] = false;
+        }
+        if ($policy['forward'] && !$policy['from']) {
+            $errors[] = __('Forwarding is off because incoming assessment is off.', 'anything-goes-bbs');
+            $policy['forward'] = false;
+        }
+        if ($policy['return_ack'] && !$policy['forward']) {
+            $errors[] = __('ACK return is off because forwarding is off.', 'anything-goes-bbs');
+            $policy['return_ack'] = false;
+        }
+        if ($policy['delayed'] && (!$policy['forward'] || !$policy['deposit'])) {
+            $errors[] = __('Delayed inbound mail is off. Enable forwarding and message deposits to use it.', 'anything-goes-bbs');
+            $policy['delayed'] = false;
+        }
+        if ($warnings === null) {
+            return $errors ? null : $policy;
+        }
+        array_push($warnings, ...$errors);
+        return $policy;
     }
 
     public static function render(array $policy): void
@@ -111,17 +155,10 @@ final class CM_FIDO_JS8_Relay
                 . checked(!empty($policy[$key]), true, false) . '> ' . esc_html($label) . '</label><br>';
         }
         $rows = array_keys($policy['blocked'] ?? []);
-        echo '<p><label>' . esc_html__('Relay station blacklist. Enter one callsign per line. Example placeholder XX9XXX.', 'anything-goes-bbs')
+        echo '<p><label>' . esc_html__('Relay station blacklist (optional). Enter one blocked callsign per line. Example placeholder XX9XXX.', 'anything-goes-bbs')
             . '<br><textarea name="kiss_port[js8_relay][rules]" rows="5" class="large-text code">' . esc_textarea(implode("\n", $rows)) . '</textarea></label></p>';
         echo '<p>' . esc_html__('Blank permits all stations for enabled roles and traffic. A base callsign block covers portable variants, both directions, automatic SEND paths and deposit recipients. Ordinary direct sends are separate. Queue hours apply to outgoing mail and store hours to incoming mail. Attempts and retry minutes apply before RF submission.', 'anything-goes-bbs') . '</p>';
-        $labels = [
-            'hops'=>__('Relay stations', 'anything-goes-bbs'), 'interval'=>__('Minimum seconds apart', 'anything-goes-bbs'),
-            'hourly'=>__('Requests per hour', 'anything-goes-bbs'), 'duplicates'=>__('Duplicate hours', 'anything-goes-bbs'),
-            'returns'=>__('Return path hours', 'anything-goes-bbs'), 'text_minutes'=>__('Message minutes', 'anything-goes-bbs'),
-            'query_minutes'=>__('Query minutes', 'anything-goes-bbs'), 'attempts'=>__('Attempts', 'anything-goes-bbs'),
-            'retry_minutes'=>__('Retry minutes', 'anything-goes-bbs'), 'queue_hours'=>__('Queue hours', 'anything-goes-bbs'),
-            'store_hours'=>__('Store hours', 'anything-goes-bbs'), 'route_minutes'=>__('Route minutes', 'anything-goes-bbs'),
-        ];
+        $labels = self::labels();
         foreach (self::LIMITS as $key => [$default, $min, $max]) {
             echo '<label>' . esc_html($labels[$key]) . ' <input type="number" name="kiss_port[js8_relay][' . esc_attr($key)
                 . ']" min="' . (int) $min . '" max="' . (int) $max . '" value="' . (int) ($policy[$key] ?? $default) . '"></label> ';
