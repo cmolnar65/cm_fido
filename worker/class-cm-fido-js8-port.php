@@ -7,6 +7,7 @@ require_once __DIR__ . '/../includes/class-cm-fido-radio-archive.php';
 require_once __DIR__ . '/../includes/class-cm-fido-js8-message-log.php';
 require_once __DIR__ . '/../includes/class-cm-fido-js8-radio-control.php';
 require_once __DIR__ . '/class-cm-fido-js8-rx-protection.php';
+require_once __DIR__ . '/../includes/class-cm-fido-js8-response-ownership.php';
 require_once __DIR__ . '/../includes/class-cm-fido-js8-microblog.php';
 
 /** Passive reader for JS8Call's newline-delimited TCP event stream. */
@@ -68,6 +69,7 @@ final class CM_FIDO_JS8_Port
     private bool $busy = false;
     private bool $listenOnly = true;
     private bool $mailEnabled = false;
+    private int $ackRecheck = 0;
     private bool $mailAck = false;
     private int $guestDays = 7;
     private int $guestLimit = 20;
@@ -943,7 +945,7 @@ final class CM_FIDO_JS8_Port
             } else {
                 $this->controlJob = ['request'=>$request, 'command'=>$command];
                 $reads = match ($command['action']) {
-                    'status'=>['RIG.GET_FREQ'=>'RIG.FREQ','RIG.GET_PTT'=>'RIG.PTT_STATUS','TX.GET_QUEUE_DEPTH'=>'TX.QUEUE_DEPTH','STATION.GET_CONFIG'=>'STATION.CONFIG','MODE.GET_SPEED'=>'MODE.SPEED'],
+                    'status'=>['STATION.GET_CALLSIGN'=>'STATION.CALLSIGN','RIG.GET_FREQ'=>'RIG.FREQ','RIG.GET_PTT'=>'RIG.PTT_STATUS','TX.GET_QUEUE_DEPTH'=>'TX.QUEUE_DEPTH','STATION.GET_CONFIG'=>'STATION.CONFIG','MODE.GET_SPEED'=>'MODE.SPEED'],
                     'freq'=>['RIG.GET_FREQ'=>'RIG.FREQ'],
                     'speed'=>['MODE.GET_SPEED'=>'MODE.SPEED'],
                     'free'=>['RX.GET_FREE_OFFSETS'=>'RX.FREE_OFFSETS'],
@@ -1086,6 +1088,13 @@ final class CM_FIDO_JS8_Port
             return false;
         }
         $details = [];
+        if ($action === 'status') {
+            $modem = $responses['STATION.CALLSIGN']['value'] ?? '';
+            $config = $responses['STATION.CONFIG']['params'] ?? [];
+            $details[] = CM_FIDO_JS8_Response_Ownership::status($saved, $this->localCall,
+                is_string($modem) ? $modem : '', is_array($config) ? $config : []);
+            $details[] = 'BBS hold ' . ($this->radioHold ? 'ON' : 'OFF') . ' | RX protection ' . $this->rxProtection->status($now);
+        }
         $mismatch = false;
         if (in_array($action, ['set_groups','add_group'], true)) {
             $expected = $job['expectedGroups'] ?? $args['GROUPS'] ?? [];
@@ -1121,7 +1130,7 @@ final class CM_FIDO_JS8_Port
             }
             $details[] = $type . ' ' . wp_json_encode($params, JSON_INVALID_UTF8_SUBSTITUTE);
         }
-        $this->finishControl(implode(' | ', $details) . ($action === 'status' ? ' | BBS hold ' . ($this->radioHold ? 'ON' : 'OFF') . ' | RX protection ' . $this->rxProtection->status($now) : ''), $now, $mismatch);
+        $this->finishControl(implode(' | ', $details), $now, $mismatch);
         return false;
     }
 
@@ -1194,7 +1203,10 @@ final class CM_FIDO_JS8_Port
         $this->mailEnabled = $mailEnabled;
         $this->guestDays = max(1, min(30, (int) ($saved['js8_guest_days'] ?? 7)));
         $this->guestLimit = max(1, min(100, (int) ($saved['js8_guest_limit'] ?? 20)));
-        $this->mailAck = $mailEnabled && !empty($saved['js8_mail_ack']) && !$this->listenOnly;
+        // Keep receiving mail regardless of who answers. Never queue a native-owned ACK.
+        $mode = CM_FIDO_JS8_Response_Ownership::mode($saved);
+        $this->mailAck = $mailEnabled && !empty($saved['js8_mail_ack']) && !$this->listenOnly
+            && ($mode === 'conservative' || ($mode === 'bbs' && CM_FIDO_JS8_Response_Ownership::confirmed($saved)));
         if (!$mailEnabled || $this->listenOnly || ($this->mailQuery['expires'] ?? 0) < $now) {
             $this->mailQuery = null;
         }
@@ -1316,7 +1328,7 @@ final class CM_FIDO_JS8_Port
             $this->deferHeartbeat('directed receive protection active', $now);
             $heartbeat = false;
         }
-        $ack = (!$protected || $peer !== '') && $this->mailAck && $this->mailCall === $this->localCall && !$this->busy && $now >= $this->nextSend
+        $ack = (!$protected || $peer !== '') && $this->mailAck && $now >= $this->ackRecheck && $this->mailCall === $this->localCall && !$this->busy && $now >= $this->nextSend
             ? CM_FIDO_JS8_Mail::pendingAck($this->number, $this->localCall, $now, $protected ? $peer : '') : 0;
         if ($this->busy || $now < $this->nextSend) {
             if ($heartbeat) {
@@ -1476,11 +1488,26 @@ final class CM_FIDO_JS8_Port
         $isPickup = $job['kind'] === 'auto-pickup';
         $mail = in_array($job['kind'], ['mail-query', 'mail-ack'], true);
         $heartbeatOfferId = 0;
-        if ($mail && (!$this->mailEnabled || $call !== $this->localCall || ($config['AUTO_REPLY'] ?? true) !== false)) {
-            CM_FIDO_JS8_Message_Log::write($this->number, 'TX', 'mail.skipped', $now,
-                ['trace_id'=>$job['mail']['trace_id'] ?? '', 'mail_id'=>$job['id'] ?? '', 'origin'=>$job['kind'],
-                 'reason'=>'mail_disabled_identity_or_native_auto']);
-            $this->record('TX skipped: JS8 mail disabled or modem identity or AUTO setting differs', $now);
+        // Re-evaluate the latest saved policy against the correlated modem response.
+        // WX and BULL are BBS extensions. A plain heartbeat reply remains independent.
+        $overlap = $isQuery && !in_array($job['command'] ?? '', ['WX?', 'BULL'], true);
+        $block = '';
+        if ($mail || $overlap || $job['kind'] === 'reply') {
+            $block = CM_FIDO_JS8_Response_Ownership::blockReason($saved, $this->localCall,
+                is_string($call) ? $call : '', is_array($config) ? $config : []);
+        }
+        if ($mail && !$this->mailEnabled) {
+            $block = 'JS8 mail disabled or configured station changed';
+        }
+        if (($mail || $overlap) && $block !== '') {
+            if ($mail) {
+                CM_FIDO_JS8_Message_Log::job($this->number, $job, 'mail.skipped', $now, $block);
+                if ($job['kind'] === 'mail-ack') {
+                    // Leave the ACK unclaimed without monopolizing every preflight.
+                    $this->ackRecheck = $now + 15;
+                }
+            }
+            $this->record('TX skipped: ' . $block, $now);
             return;
         }
         if ($callerQuery && (!is_string($call) || $call !== $this->localCall
@@ -1505,11 +1532,11 @@ final class CM_FIDO_JS8_Port
         $canReply = match ($job['command'] ?? '') {
             'WX?' => $this->autoWeather,
             'BULL' => !$this->listenOnly,
-            'BLOG' => ($config['AUTO_REPLY'] ?? true) === false && CM_FIDO_JS8_Microblog::replyAllowed($saved, $this->number, $job, $this->localCall),
-            default => $this->autoQueries && ($config['AUTO_REPLY'] ?? true) === false,
+            'BLOG' => CM_FIDO_JS8_Microblog::replyAllowed($saved, $this->number, $job, $this->localCall),
+            default => $this->autoQueries,
         };
         if ($isQuery && (!$canReply || $job['expires'] < $now || $call !== $this->localCall)) {
-            $this->record('TX skipped: JS8 query replies disabled, expired, or JS8Call station or auto-reply settings differ', $now);
+            $this->record('TX skipped: JS8 query disabled, expired or station callsign differs', $now);
             return;
         }
         if ($heartbeat) {
@@ -1544,7 +1571,12 @@ final class CM_FIDO_JS8_Port
             || ($config['HB_TIMER_ACTIVE'] ?? true) !== false || ($config['HBACK'] ?? true) !== false
             || !is_string($call) || !preg_match('~\A[A-Z0-9]+(?:/[A-Z0-9]+){0,2}\z~D', $call)) {
             CM_FIDO_JS8_Queries::observe($job, 'skipped', $now, 'modem_busy_or_tx_unavailable');
-            $this->record('TX skipped: JS8Call busy, TX unavailable, or its heartbeat controls are enabled', $now);
+            $reason = match (true) {
+                ($config['HB_TIMER_ACTIVE'] ?? null) !== false => 'native heartbeat timer enabled or unknown',
+                ($config['HBACK'] ?? null) !== false => 'native heartbeat acknowledgments enabled or unknown',
+                default => 'JS8Call busy or TX unavailable',
+            };
+            $this->record('TX skipped: ' . $reason, $now);
             return;
         }
         if ($mail) {
@@ -1562,6 +1594,11 @@ final class CM_FIDO_JS8_Port
             $type = 'TX.SEND_MESSAGE';
             $label = $value;
         } elseif ($job['kind'] === 'reply') {
+            if (CM_FIDO_JS8_Response_Ownership::mode($saved) === 'bbs'
+                && ($call !== $this->localCall || ($saved['station_query_callsign'] ?? '') !== $call)) {
+                $this->record('TX skipped: heartbeat station callsign mismatch', $now);
+                return;
+            }
             if (empty($saved['js8_auto_reply']) || $job['expires'] < $now || $job['call'] === $call) {
                 return;
             }
@@ -1569,7 +1606,7 @@ final class CM_FIDO_JS8_Port
             $value = sprintf('%s HEARTBEAT SNR %+03d', $job['call'], $job['snr']);
             // Preserve the ordinary HB reply if pickup is disabled, unavailable or fails.
             if ($this->mailEnabled && !empty($saved['js8_mail']) && $call === $this->localCall
-                && ($saved['station_query_callsign'] ?? '') === $call && ($config['AUTO_REPLY'] ?? true) === false) {
+                && ($saved['station_query_callsign'] ?? '') === $call && $block === '') {
                 try {
                     $heartbeatOfferId = CM_FIDO_JS8_Mail::heartbeatOfferId($job['call'], $now);
                 } catch (Throwable $error) {

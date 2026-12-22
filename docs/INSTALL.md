@@ -376,7 +376,7 @@ Save the settings in WordPress first. Restart only the installed services that u
 | **Packet Mail** — station callsign, alias, welcome or information text. **Packet Ports** — port labels or Port 1 MHEARD. **Terminal Settings** — Port 2 MHEARD | Both `cm-fido-axip` and `cm-fido-telnet` if installed. They each load settings for their terminal entry points. |
 | **Packet Ports** — radio port cards, including Listen only and modem parameter settings | Restart `cm-fido-kiss` for KISS or BPQtoAGW, or `cm-fido-vara` for VARA HF. |
 | **Packet Ports** — JS8 card added, enabled, renumbered, or moved to a different API endpoint, or **Packet Mail** NODECALL changed | Restart `cm-fido-js8`. The worker opens its ports and loads its local callsign at startup. |
-| **Packet Ports** — JS8 Listen only, heartbeat timer, auto replies, station info/status, or activity retention | No restart. The JS8 worker rereads these fields for ports it already opened. |
+| **Packet Ports** — JS8 Listen only, heartbeat timer, response ownership, auto replies, station info/status, or activity retention | No restart. The JS8 worker rereads these fields for ports it already opened. |
 | **Packet Ports** — Port 2 **TCPPORT** and **FBBPORT** | The running Telnet worker checks for changes every 10 seconds. It keeps existing listeners if a new bind fails. |
 | **Terminal Settings** or **Terminal Screens** | The Telnet worker reloads settings on the same schedule. Reconnect for per-session settings or redraw the menu after a custom screen change. Restart the worker when deploying updated PHP code. |
 | **File Settings** — BinkP file-feed mappings, auto-create, ZIP prefix, or TIC password | Restart `cm-fido-binkp` when idle so the listener uses the saved feed settings. Scheduled polls read settings when they run. Queuing a hatch or approving a caller file does not require a restart. |
@@ -1494,13 +1494,13 @@ JS8Call runs on the radio host and handles audio, rig control, timing and PTT. A
 
 ### JS8 transmit setup and verification
 
-Leave **Listen only** checked until the modem and station identity are ready. Before letting Anything Goes BBS transmit, configure JS8Call’s station callsign and Maidenhead grid, enable JS8Call transmit, and turn off its native heartbeat timer and heartbeat acknowledgments. For Anything Goes BBS’s automatic **station-query replies**, also disable JS8Call **AUTO** and restrict JS8Call’s Auto Reply whitelist to your own station callsign. Some direct requests still get native replies with **AUTO** off in the reviewed build, so the whitelist prevents duplicate replies. The BBS extensions `WX?` and `BULL` have their own opt-ins and can submit replies with native AUTO on.
+Leave **Listen only** checked until the modem and station identity are ready. Before letting Anything Goes BBS transmit, configure JS8Call’s station callsign and Maidenhead grid, enable JS8Call transmit, and turn off its native heartbeat timer and heartbeat acknowledgments. For BBS replies, restrict the JS8Call auto-reply allowlist to the local base callsign alone. A blank list allows remote senders. Some native commands can respond even with AUTO off. Leave AUTO off for the default **Conservative** mode. For unattended operation with AUTO on, first save the port, then follow [Automatic Response Ownership](Web-Sysop-Guide.md#automatic-response-ownership) to select **BBS managed** and confirm your settings. The API cannot verify the allowlist. The BBS extensions `WX?` and `BULL` have their own opt-ins and can submit replies with native AUTO on.
 
 On the JS8 port card, uncheck **Listen only** and save. **Send Heartbeat** runs a manual test. **Send Heartbeat Every** defaults to 0 (off). **Auto Respond to Heartbeats** and **Auto Reply to Queries** default unchecked. Test one action at a time with a second station. The automatic checkboxes control Anything Goes BBS’s responses; callers can send a permitted query with **Auto Reply to Queries** unchecked.
 
 For caller query tests, use an approved account whose callsign matches the JS8Call station callsign and Packet Mail NODECALL without its AX.25 SSID. Use **Send Query** on the map or `JS8 <port> <remote-call> STATUS?` at the Node prompt. Watch `MON <port>` for the queued transmit request, modem TX/PTT events and any decoded reply. A request records what Anything Goes BBS submitted. A transmit cycle and a remote decode establish separate results.
 
-The worker rereads **Listen only**, heartbeat and query settings, automatic pickup, the shared weather file path, station text, and history retention for an existing endpoint. **Received activity retention** defaults to 24 hours, accepts 1–168 hours, and is capped at 2,048 entries per port. Map pins use grids received in the last 24 hours. See the [Web Sysop Guide](Web-Sysop-Guide.md#js8-port-settings-and-verification) and [Terminal User Guide](Terminal-User-Guide.md#sending-js8-station-queries).
+The worker rereads **Listen only**, response ownership, heartbeat and query settings, automatic pickup, the shared weather file path, station text, and history retention for an existing endpoint. **Received activity retention** defaults to 24 hours, accepts 1–168 hours, and is capped at 2,048 entries per port. Map pins use grids received in the last 24 hours. See the [Web Sysop Guide](Web-Sysop-Guide.md#js8-port-settings-and-verification) and [Terminal User Guide](Terminal-User-Guide.md#sending-js8-station-queries).
 
 ### Local JS8 pickup in 0.5.3
 
@@ -1524,8 +1524,9 @@ so restarting `cm-fido-telnet.service` also updates SSH terminal sessions. A
 restart of `cm-fido-ssh.service` is unnecessary. Web and web-terminal requests
 load the updated plugin on their next request under the normal PHP deployment setup.
 
-On the radio host, turn off native JS8Call **AUTO**, automatic **HB**, and
-**HB ACK**. In the auto-reply allowlist, enter only the station callsign
+On the radio host, turn off automatic **HB** and **HB ACK**. Keep **AUTO** off
+for Conservative BBS replies. Only use AUTO on for BBS mail after completing
+the [BBS-managed setup](Web-Sysop-Guide.md#automatic-response-ownership). In the auto-reply allowlist, enter only the station callsign
 (`KO4YAW` at the reference station). An empty allowlist allows remote callers
 through the native command handler. Enable **Disable message relay (>) when
 autoreply is enabled**. Keep the TCP API available on Port 7's configured

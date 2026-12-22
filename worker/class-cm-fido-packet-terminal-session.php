@@ -1738,6 +1738,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('JS8 WHOHEARD [band] | JS8 ROUTE callsign [band] - Read-only reception and path observations.');
                     $this->printLine('JS8 WHOHEARD 20M filters both HEARING and PSK Reporter; no band shows all.');
                     $this->printLine('JS8 HB [port] - Request a manual heartbeat (sysop).');
+                    $this->printLine('Sysops: RIG STATUS in JS8 Console shows response ownership and AUTO.');
                     $this->printLine('JS8 HEARD callsign [band] - Show its latest received HEARING report.');
                     $this->printLine('JS8 CONSOLE [port] - Open the JS8 activity and transmit console.');
                     $this->printLine('In JS8 Console: DEBUG [ON|OFF] and SHOWHB [ON|OFF] save your display choices.');
@@ -3445,6 +3446,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
                     $this->printMonitorLine('Local station queries (no RF): ' . CM_FIDO_JS8_Queries::station() . ' BULLS? | INFO? | QUERY MSGS', $port);
                     $this->printMonitorLine('HB | HB STATUS | RIG STATUS | VERSION | FREE (sysop)', $port);
+                    $this->printMonitorLine('RIG STATUS shows reply ownership, native AUTO/HB and BBS holds.', $port);
                     $this->printMonitorLine('FREQ [Hz] | BAND [40m] | OFFSET [500-2500 Hz] | SPEED [NORMAL/FAST/JS8 40/SLOW/JS8 60]', $port);
                     $this->printMonitorLine('FILTER [ON/OFF or center width] | GROUPS [ADD @GROUP or @GROUP ... or CLEAR]', $port);
                     $this->printMonitorLine('HALT | TUNE ON/OFF | RIG RESUME (HALT/TUNE hold BBS TX until resumed).', $port);
@@ -3477,6 +3479,11 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printMonitorLine('HEARDGROUPS [BAND] | HEARDGROUP @GROUP [BAND] - Passive group discovery.', $port);
                 $this->printMonitorLine('WHOHEARD 20M filters local HEARING and PSK reports; no band shows all.', $port);
                 $this->printMonitorLine('Optional RF archives are private in WordPress Radio Activity Log; this console is live activity.', $port);
+                if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
+                    $this->printMonitorLine('Packet Ports: Conservative (AUTO off), BBS managed or JS8Call managed.', $port);
+                    $this->printMonitorLine('BBS managed: confirm local-only allowlist, HB timer and HB ACK off.', $port);
+                    $this->printMonitorLine('RIG STATUS shows ownership. API cannot verify the allowlist.', $port);
+                }
                 $this->printMonitorLine('DEBUG [ON|OFF] - Frames, PTT, API, retries and RX timer. Default OFF.', $port);
                 $this->printMonitorLine('SHOWHB [ON|OFF] - Routine received heartbeats. Default ON. Offers stay visible.', $port);
                 $this->printMonitorLine('Omit ON/OFF to check. Both settings follow your account across ports.', $port);

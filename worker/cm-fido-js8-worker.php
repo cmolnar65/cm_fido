@@ -121,6 +121,7 @@ function cm_fido_js8_run(): void
                 }
                 if ($card !== []) {
                     $card['station_query_callsign'] = $stationCall;
+                    $card['js8_station_revision'] = (int) ($packet['js8_station_revision'] ?? 0);
                     $card['weather_settings'] = $weather;
                     $card['microblog_area_enabled'] = ($options[CM_FIDO_JS8_Microblog::OPTION] ?? '') === '1';
                 }

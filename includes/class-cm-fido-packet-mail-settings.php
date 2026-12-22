@@ -760,6 +760,10 @@ final class CM_FIDO_Packet_Mail_Settings
         foreach (['nodecall' => 9, 'locator' => 40, 'nodealias' => 10, 'mapcomment' => 250] as $key => $max) {
             $clean[$key] = self::clean_text($input[$key] ?? '', $max);
         }
+        // Returning to a former base call must not revive an old JS8 allowlist confirmation.
+        if (CM_FIDO_JS8_Queries::stationCall($clean) !== CM_FIDO_JS8_Queries::stationCall($old)) {
+            $clean['js8_station_revision'] = (int) ($old['js8_station_revision'] ?? 0) + 1;
+        }
         $clean['autosave'] = self::checkbox_value($input['autosave'] ?? null);
         $clean['savemh'] = self::checkbox_value($input['savemh'] ?? null);
         $clean['full_ctext'] = self::checkbox_value($input['full_ctext'] ?? null);

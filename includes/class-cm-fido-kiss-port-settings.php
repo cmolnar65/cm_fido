@@ -6,6 +6,7 @@ defined('ABSPATH') || exit;
 require_once __DIR__ . '/class-cm-fido-kiss-port-status.php';
 require_once __DIR__ . '/class-cm-fido-rf-beacon.php';
 require_once __DIR__ . '/class-cm-fido-js8-radio-control.php';
+require_once __DIR__ . '/class-cm-fido-js8-response-ownership.php';
 require_once __DIR__ . '/class-cm-fido-js8-microblog.php';
 
 /** Persistent configuration for TCP radio ports. */
@@ -192,6 +193,12 @@ final class CM_FIDO_KISS_Port_Settings
             foreach (['js8_station_info', 'js8_station_status'] as $field) {
                 $port[$field] = is_string($input[$field] ?? null) ? substr(sanitize_text_field($input[$field]), 0, 120) : '';
             }
+            $owner = $input['js8_response_owner'] ?? 'conservative';
+            if (!in_array($owner, ['conservative', 'bbs', 'native'], true)) {
+                return new WP_Error('bad_js8_owner', __('Select a valid automatic response owner.', 'anything-goes-bbs'));
+            }
+            $port['js8_response_owner'] = $owner;
+            $confirmation = self::text($input, 'js8_response_confirmation');
             $listenOnly = self::text($input, 'js8_listen_only') !== '0';
             $input = array_intersect_key($input, array_flip(['enabled', 'host', 'id', 'portnum', 'js8_tcpport']));
             $input['tcpport'] = $input['js8_tcpport'] ?? '2242';
@@ -270,6 +277,13 @@ final class CM_FIDO_KISS_Port_Settings
         $path = self::parseUnproto(self::text($input, 'unproto'));
         if ($path === null) {
             return new WP_Error('bad_unproto', __('UNPROTO accepts a destination callsign and up to eight comma-separated digipeater callsigns.', 'anything-goes-bbs'));
+        }
+        if ($driver === 'js8' && $owner === 'bbs') {
+            $binding = self::responseBinding($port);
+            if ($binding === '' || $confirmation === '' || !hash_equals($binding, $confirmation)) {
+                return new WP_Error('bad_js8_confirmation', __('Save the station and endpoint in Conservative mode first. Reopen this card and confirm the local-only JS8Call allowlist and disabled native HB controls before selecting BBS managed.', 'anything-goes-bbs'));
+            }
+            $port['js8_response_confirmation'] = $binding;
         }
         $port['unproto'] = implode(',', $path);
         return $port;
@@ -459,6 +473,13 @@ final class CM_FIDO_KISS_Port_Settings
         <?php
     }
 
+    private static function responseBinding(array $port): string
+    {
+        $packet = (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
+        return CM_FIDO_JS8_Response_Ownership::binding($port, CM_FIDO_JS8_Queries::stationCall($packet),
+            (int) ($packet['js8_station_revision'] ?? 0));
+    }
+
     private static function renderCard(array $port, bool $new = false, array $status = [], array $draft = []): void
     {
         $original = $new ? 0 : (int) $port['portnum'];
@@ -546,6 +567,24 @@ final class CM_FIDO_KISS_Port_Settings
                         <span class="description"><?php esc_html_e('BAND uses these saved frequencies. Verify that each is appropriate for your station and operating privileges.', 'anything-goes-bbs'); ?></span></p>
                     <p><label><?php esc_html_e('Send Heartbeat Every (minutes, 0 for off)', 'anything-goes-bbs'); ?>
                         <input type="number" min="0" max="1440" name="kiss_port[js8_heartbeat_interval]" value="<?php echo esc_attr((string) ($port['js8_heartbeat_interval'] ?? 0)); ?>"></label></p>
+                    <?php
+                    $owner = CM_FIDO_JS8_Response_Ownership::mode($port);
+                    $binding = self::responseBinding($port);
+                    $confirmed = $owner === 'bbs' && $binding !== '' && ($port['js8_response_confirmation'] ?? '') === $binding;
+                    ?>
+                    <p><label><?php esc_html_e('Automatic Response Ownership', 'anything-goes-bbs'); ?>
+                        <select name="kiss_port[js8_response_owner]">
+                            <option value="conservative" <?php selected($owner, 'conservative'); ?>><?php esc_html_e('Conservative (default)', 'anything-goes-bbs'); ?></option>
+                            <option value="bbs" <?php selected($owner, 'bbs'); ?>><?php esc_html_e('BBS managed — restricted native AUTO', 'anything-goes-bbs'); ?></option>
+                            <option value="native" <?php selected($owner, 'native'); ?>><?php esc_html_e('JS8Call managed', 'anything-goes-bbs'); ?></option>
+                        </select></label></p>
+                    <p class="description"><?php esc_html_e('Conservative requires AUTO off for BBS storage ACKs, pickup replies, heartbeat mail offers, station queries and microblog replies. BBS managed also allows AUTO on after confirmation. JS8Call managed suppresses these BBS responses even with AUTO off. Mail storage, ordinary BBS heartbeats, WX and BULL keep their own controls.', 'anything-goes-bbs'); ?></p>
+                    <p><label><input type="checkbox" name="kiss_port[js8_response_confirmation]" value="<?php echo esc_attr($binding); ?>" <?php checked($confirmed); disabled($binding === ''); ?>>
+                        <?php esc_html_e('For BBS managed, I confirm the JS8Call auto-reply allowlist contains only this station’s base callsign and native HB timer and HB ACK are off.', 'anything-goes-bbs'); ?></label></p>
+                    <p class="description"><?php esc_html_e('The API cannot verify the allowlist. An empty list permits native replies. Recheck after modem changes. Save new or changed endpoints in Conservative mode first, then reopen and confirm. Use RIG STATUS to check ownership. The BBS never toggles native AUTO.', 'anything-goes-bbs'); ?></p>
+                    <?php if ($owner === 'bbs' && !$confirmed): ?>
+                        <p><strong><?php esc_html_e('Confirmation required. BBS-managed responses are blocked.', 'anything-goes-bbs'); ?></strong></p>
+                    <?php endif; ?>
                     <p><label><input type="checkbox" name="kiss_port[js8_auto_reply]" value="1" <?php checked(!empty($port['js8_auto_reply'])); ?>> <?php esc_html_e('Auto Respond to Heartbeats', 'anything-goes-bbs'); ?></label></p>
                     <p><label><input type="checkbox" name="kiss_port[js8_mail]" value="1" <?php checked(!empty($port['js8_mail'])); ?>> <?php esc_html_e('JS8 Mail and RF Pickup', 'anything-goes-bbs'); ?></label></p>
                     <p><label><input type="checkbox" name="kiss_port[js8_auto_pickup]" value="1" <?php checked(!empty($port['js8_auto_pickup'])); ?>> <?php esc_html_e('Automatically pick up advertised JS8 mail', 'anything-goes-bbs'); ?></label>
@@ -564,7 +603,7 @@ final class CM_FIDO_KISS_Port_Settings
                     <p><label><?php esc_html_e('Station Status', 'anything-goes-bbs'); ?>
                         <input type="text" class="regular-text" maxlength="120" name="kiss_port[js8_station_status]" value="<?php echo esc_attr($port['js8_station_status'] ?? ''); ?>"></label></p>
                     <p class="description"><?php esc_html_e('Optional text for public INFO? and STATUS? replies. Blank fields use the corresponding JS8Call setting.', 'anything-goes-bbs'); ?></p>
-                    <p class="description"><?php esc_html_e('Reply only to station queries addressed to this station. Disable JS8Call AUTO and restrict its Auto Reply whitelist to your own callsign to prevent native replies. Listen only blocks all Fido transmissions.', 'anything-goes-bbs'); ?></p>
+                    <p class="description"><?php esc_html_e('Reply only to queries addressed to this station. Restrict native replies to the local callsign whenever the BBS owns replies. Listen only blocks all BBS transmissions.', 'anything-goes-bbs'); ?></p>
                     <p class="description"><?php esc_html_e('Listen only blocks heartbeat sends and replies. Disable the JS8Call heartbeat timer and heartbeat acknowledgments before letting Fido transmit. Use MON with this logical port number to see received activity and outbound events.', 'anything-goes-bbs'); ?></p>
                 </div>
                 <div class="cm-fido-radio-archive-settings">

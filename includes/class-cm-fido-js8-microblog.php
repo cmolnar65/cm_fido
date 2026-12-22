@@ -274,6 +274,11 @@ final class CM_FIDO_JS8_Microblog
 
     public static function replyAllowed(array $card, int $port, array $job, string $station): bool
     {
+        // The port form persists unchecked Listen only as integer zero. Normalize
+        // only for opt-in BBS replies, leaving announcement permissions unchanged.
+        if (($card['js8_response_owner'] ?? '') === 'bbs' && ($card['listen_only'] ?? null) === 0) {
+            $card['listen_only'] = false;
+        }
         return self::rfAllowed($card, $port, !empty($job['group_query']) ? 'js8_microblog_group_reply' : 'js8_microblog_direct_reply')
             && self::group($card['js8_microblog_group'] ?? self::GROUP) === ($job['group'] ?? '')
             && (($job['author'] ?? '') === $station || !empty($card['js8_microblog_share_other']));
