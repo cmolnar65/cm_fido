@@ -21,9 +21,9 @@ final class CM_FIDO_JS8_Relay
     {
         return [
             'automatic' => __('Allow automatic path selection for Console SEND', 'anything-goes-bbs'),
-            'via' => __('Allow approved relays for manual paths and automatic SEND', 'anything-goes-bbs'),
+            'via' => __('Allow relays for manual paths and automatic SEND', 'anything-goes-bbs'),
             'from' => __('Assess incoming requests (observe only unless forwarding is enabled)', 'anything-goes-bbs'),
-            'forward' => __('Forward approved incoming requests once over RF', 'anything-goes-bbs'),
+            'forward' => __('Forward eligible incoming requests once over RF', 'anything-goes-bbs'),
             'return_ack' => __('Return a matching destination ACK over the recorded reverse path', 'anything-goes-bbs'),
             'native_off' => __('I have disabled native relaying on this JS8Call profile', 'anything-goes-bbs'),
             'multi' => __('Allow multiple relay stations within the hop limit', 'anything-goes-bbs'),
@@ -32,11 +32,53 @@ final class CM_FIDO_JS8_Relay
             'deposit' => __('Message deposits', 'anything-goes-bbs'),
             'pickup' => __('Mailbox queries and retrieval', 'anything-goes-bbs'),
             'store' => __('Persist outgoing SEND mailbox deposits until a path is available', 'anything-goes-bbs'),
-            'delayed' => __('Hold approved incoming mailbox deposits until the next hop is reachable', 'anything-goes-bbs'),
+            'delayed' => __('Hold eligible incoming mailbox deposits until the next hop is reachable', 'anything-goes-bbs'),
         ];
     }
 
-    /** Allow separate grants per direction. Reject the entire edit on an ambiguous or partial rule. */
+    /** Match all portable variants of a blocked call. Invalid edits must not clear prior blocks. */
+    public static function blacklist(string $rules, bool $users = false): ?array
+    {
+        if (strlen($rules) > 16384) {
+            return null;
+        }
+        $blocked = [];
+        foreach (preg_split('/\r\n?|\n/', $rules) as $line) {
+            $entry = strtoupper(trim($line));
+            if ($entry === '') {
+                continue;
+            }
+            if ($users && ctype_digit($entry)) {
+                if ((int)$entry < 1 || (string)(int)$entry !== $entry) {
+                    return null;
+                }
+                $blocked[(int)$entry] = true;
+            } elseif (preg_match(self::CALL, $entry) || ($users && CM_FIDO_JS8_Received::hearingCall($entry)
+                && preg_match('/[A-Z]/', $entry))) {
+                $blocked[self::base($entry)] = true;
+            } else {
+                return null;
+            }
+        }
+        return $blocked;
+    }
+
+    public static function blocked(array $policy, string $call): bool
+    {
+        $base = self::base($call);
+        return isset($policy['blocked'][$base]) || ($policy['exclude_operator'] ?? null) === $base;
+    }
+
+    public static function blockedPath(array $policy, array $route): bool
+    {
+        foreach (array_merge($route['path'], [$route['recipient'] ?? '']) as $call) {
+            if ($call !== '' && self::blocked($policy, $call)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static function settings(array $input): ?array
     {
         $policy = [];
@@ -51,55 +93,27 @@ final class CM_FIDO_JS8_Relay
             $policy[$key] = (int) $value;
         }
         $rows = $input['rules'] ?? '';
-        if (!is_string($rows) || strlen($rows) > 16384 || ($policy['from'] && !$policy['native_off'])
+        if (!is_string($rows) || ($policy['from'] && !$policy['native_off'])
             || ($policy['delayed'] && (!$policy['forward'] || !$policy['deposit']))
             || ($policy['forward'] && !$policy['from']) || ($policy['return_ack'] && !$policy['forward'])) {
             return null;
         }
-        $policy['peers'] = [];
-        foreach (explode("\n", $rows) as $line) {
-            if (trim($line) === '') {
-                continue;
-            }
-            $fields = preg_split('/\s+/', strtolower(trim($line)));
-            if (count($fields) !== 5) {
-                return null;
-            }
-            [$call, $role, $types, $bands, $priority] = $fields;
-            $call = strtoupper($call);
-            $types = explode(',', $types);
-            $bands = explode(',', $bands);
-            if (!preg_match(self::CALL, $call)
-                || !in_array($role, ['via','from','both','block','suspend'], true)
-                || array_diff($types, ['text','query','deposit','pickup','store'])
-                || array_diff($bands, array_keys(CM_FIDO_JS8_Received::BANDS))
-                || !ctype_digit($priority) || (int) $priority > 99) {
-                return null;
-            }
-            $directions = in_array($role, ['via','from'], true) ? [$role] : ['via','from'];
-            foreach ($directions as $direction) {
-                if (isset($policy['peers'][$call][$direction])) {
-                    return null;
-                }
-                $policy['peers'][$call][$direction] = compact('role', 'types', 'bands', 'priority');
-            }
-            $policy['rules'][] = implode(' ', [$call, $role, implode(',', $types), implode(',', $bands), $priority]);
-        }
-        return $policy;
+        $policy['blocked'] = self::blacklist($rows);
+        return $policy['blocked'] === null ? null : $policy;
     }
 
     public static function render(array $policy): void
     {
         echo '<details><summary>' . esc_html__('JS8 relay permissions and limits', 'anything-goes-bbs') . '</summary>';
-        echo '<p>' . esc_html__('Both roles default off. Inbound assessment requires confirmed BBS ownership and native relay off. Forwarding and ACK return require separate opt-ins. Existing observation settings stay passive. Group relays are disabled. Different callsigns also need separate cross-callsign authorization.', 'anything-goes-bbs') . '</p>';
+        echo '<p>' . esc_html__('Both roles default off. Inbound assessment requires confirmed BBS ownership and native relay off. Forwarding and ACK return require separate opt-ins. Existing observation settings stay passive. Group relays are disabled. For a different caller callsign, enable cross-callsign transmissions separately.', 'anything-goes-bbs') . '</p>';
         foreach (self::switches() as $key => $label) {
             echo '<label><input type="checkbox" name="kiss_port[js8_relay][' . esc_attr($key) . ']" value="1" '
                 . checked(!empty($policy[$key]), true, false) . '> ' . esc_html($label) . '</label><br>';
         }
-        $rows = $policy['rules'] ?? [];
-        echo '<p><label>' . esc_html__('One rule per line. Separate via and from rows may name the same station. Example placeholder XX9XXX via text,query 40m,20m 50', 'anything-goes-bbs')
+        $rows = array_keys($policy['blocked'] ?? []);
+        echo '<p><label>' . esc_html__('Relay station blacklist. Enter one callsign per line. Example placeholder XX9XXX.', 'anything-goes-bbs')
             . '<br><textarea name="kiss_port[js8_relay][rules]" rows="5" class="large-text code">' . esc_textarea(implode("\n", $rows)) . '</textarea></label></p>';
-        echo '<p>' . esc_html__('Use via, from, both, block or suspend. Types are text, query, deposit, pickup and store. Use comma-separated bands and priority 0–99. Higher priority wins among equal-length paths. SEND prefers direct two-way evidence. Delayed relay deposits need deposit and store on the peer. Queue hours apply to outgoing mail and store hours to incoming mail. Attempts and retry minutes only apply before RF submission. A blank list denies relay use.', 'anything-goes-bbs') . '</p>';
+        echo '<p>' . esc_html__('Blank permits all stations for enabled roles and traffic. A base callsign block covers portable variants, both directions, automatic SEND paths and deposit recipients. Ordinary direct sends are separate. Queue hours apply to outgoing mail and store hours to incoming mail. Attempts and retry minutes apply before RF submission.', 'anything-goes-bbs') . '</p>';
         $labels = [
             'hops'=>__('Relay stations', 'anything-goes-bbs'), 'interval'=>__('Minimum seconds apart', 'anything-goes-bbs'),
             'hourly'=>__('Requests per hour', 'anything-goes-bbs'), 'duplicates'=>__('Duplicate hours', 'anything-goes-bbs'),
@@ -231,24 +245,11 @@ final class CM_FIDO_JS8_Relay
         if ($hops > (empty($policy['multi']) ? 1 : min(3, $policy['hops']))) {
             return 'hop_limit';
         }
-        $required = $role === 'via' ? array_slice($route['path'], 1, max(1, $hops)) : $route['reverse'];
-        if ($role === 'automatic') {
-            $required = [];
-            $role = 'via';
+        if ($band !== null && !isset(CM_FIDO_JS8_Received::BANDS[$band])) {
+            return 'unknown_band';
         }
-        $forward = $role === 'from' ? array_slice($route['path'], count($required) + 1, -1) : [];
-        foreach (array_merge($route['path'], [$route['recipient']]) as $call) {
-            $direction = in_array($call, $forward, true) ? 'via' : $role;
-            $peer = $policy['peers'][$call][$direction] ?? [];
-            if (in_array($peer['role'] ?? '', ['block','suspend'], true)
-                || in_array($policy['peers'][self::base($call)][$direction]['role'] ?? '', ['block','suspend'], true)) {
-                return 'station_blocked';
-            }
-            if ((in_array($call, $required, true) || in_array($call, $forward, true))
-                && (!in_array($peer['role'] ?? '', [$direction, 'both'], true)
-                || !in_array($route['kind'], $peer['types'], true) || ($band !== null && !in_array($band, $peer['bands'], true)))) {
-                return 'station_traffic_or_band_denied';
-            }
+        if (self::blockedPath($policy, $route)) {
+            return 'station_blocked';
         }
         return '';
     }

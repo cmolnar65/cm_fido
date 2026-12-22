@@ -286,39 +286,32 @@ Multiple callers can queue work. Each JS8Call port accepts up to 16 waiting inte
 
 ### JS8 routing and delivery
 
-Open **Packet Ports → JS8 routing and delivery**. Review **JS8 Relay Stations** for configured directions, traffic types, bands and priorities. **Routing Table** displays current reciprocal links on automatic ports. Use **Show Routes** on the Received Map to check eligible paths. **Forwarding Queue** lists pending caller requests and incoming work from the worker snapshot. **Delivery History** lists retained outcomes. These views omit message bodies. Sysops can pause and resume the queue or cancel pending numbered requests. Edit permissions on the individual port. Inbound records require read access to the worker’s private `relay.json`.
+Open **Packet Ports → JS8 routing and delivery**. Review **JS8 Relay Stations** for blocked stations on each port. **Routing Table** displays current reciprocal links on automatic ports. Use **Show Routes** on the Received Map to check eligible paths. **Forwarding Queue** lists pending caller requests and incoming work from the worker snapshot. **Delivery History** lists retained outcomes. These views omit message bodies. Sysops can pause and resume the queue or cancel pending numbered requests. Edit permissions on the individual port. Inbound records require read access to the worker’s private `relay.json`.
 
 The private JS8 transmission log records `transaction_id` (the outbox number), `trace_id` and `route` at modem submission. A submitted request or observed ACK alone cannot establish storage or reading.
 
 ### JS8 cross-callsign transmissions
 
-Under **Packet Ports**, expand the JS8Call port and open **JS8 cross-callsign transmissions**. This option defaults off. Enable it only on a transmit-enabled port. Add one row per caller and save the port. For example, replace both placeholder values in `42 XX9XXX text,deposit,query,relay` with the WordPress user ID and that account’s verified, approved callsign. Use each ID and call once. A blank list denies everyone.
+Under **Packet Ports → JS8Call → JS8 cross-callsign transmissions**, enable origination on the desired transmit port. It defaults off. Once enabled, every signed-in, approved user with a verified callsign can send through the terminal and web. Leave the **User blacklist** blank to allow all eligible users.
 
-Grant only the required permissions. `text` allows directed text, `deposit` allows remote `MSG` and `MSG TO:`, and `query` allows station queries and `QUERY MSGS`. Add `relay` alongside a traffic type for relayed paths. Existing relay traffic, peer and band rules still apply, including `pickup` for a relayed mailbox list. Automatic `SEND` needs its own port switch. Enable JS8 Mail to accept addressed replies. These grants cover the terminal and web. Review existing grants before upgrading.
+To deny access, enter **one WordPress user ID or callsign per line** and save the port. For example, `42` blocks a placeholder account and `XX9XXX` blocks a placeholder callsign, including portable variants. Either match is sufficient. Remove the line and save to restore eligibility. The blacklist applies only to cross-callsign origination. It does not grant or revoke normal station, mailbox or radio-control rights.
 
-The default limit is five attempts per user per hour on this port (range 1–100). Shared port limits and duplicate checks also apply. Check `RIG STATUS`. Remove a row or disable the switch and save to revoke access. The worker rechecks account, callsign, grant, endpoint and station before submission. A request already sent to the modem cannot be recalled.
+Directed text, `MSG`, `MSG TO:`, station queries and `QUERY MSGS` are supported. Relay and automatic routing require their separate port switches and traffic types. Enable JS8 Mail to accept addressed replies. The worker rechecks ownership, blacklist, endpoint and station before submission. The limit defaults to five attempts per user per hour (1–100). Shared rate and duplicate limits remain active. A modem submission cannot be recalled.
 
 ### JS8 relay permissions and limits
 
-Open **Packet Ports**, expand the JS8Call card, then open **JS8 relay permissions and limits**. Save each port separately. An empty station list denies all relay stations. Direct SEND needs no intermediary grant. Normal direct traffic needs neither role.
+Open **Packet Ports**, expand the JS8Call card, then open **JS8 relay permissions and limits**. Save each port separately. An empty relay blacklist allows all stations for enabled roles and traffic. Normal direct traffic needs neither role.
 
 | Role | Setup | Effect |
 | --- | --- | --- |
-| Use approved relays | Enable the outbound checkbox, select traffic and add a `via` rule. | A verified station operator may enter an explicit native path. Automatic use also requires SEND permission. |
-| Assess incoming requests | Disable native JS8Call relaying, confirm it on the card, configure [BBS managed ownership](#automatic-response-ownership), clear Listen only, select traffic and add a `from` rule. | By itself, records eligible requests without transmitting. |
-| Forward approved incoming requests | Enable assessment first, then check forwarding. | Save a complete request briefly and submit the remaining native path once when the same band and radio are ready. |
+| Use relays | Enable the outbound checkbox and select traffic. | A verified station operator may enter an explicit native path. Automatic use also requires SEND permission. |
+| Assess incoming requests | Disable native JS8Call relaying, confirm it on the card, configure [BBS managed ownership](#automatic-response-ownership), clear Listen only, and select traffic. | By itself, records eligible requests without transmitting. |
+| Forward eligible incoming requests | Enable assessment first, then check forwarding. | Save a complete request briefly and submit the remaining native path once when the same band and radio are ready. |
 | Return a matching destination ACK | Enable forwarding first, then check ACK return. | Pass back a uniquely matched native ACK once. No ACK is generated merely for queueing or forwarding. |
 
 The modem can act independently. The worker cannot verify its relay switch. Check it again after any profile change. Use `RIG STATUS` to review the configured roles. To stop assessment, clear delayed inbound storage, return ACK, forwarding and assessment together before changing ownership. Group relaying remains disabled.
 
-Enter one rule per line in the order `CALL ROLE TYPES BANDS PRIORITY`. Replace the placeholder `XX9XXX`. For example, these two rules allow outbound text and station queries on two bands but assess incoming text only on 40 m.
-
-```text
-XX9XXX via text,query 40m,20m 50
-XX9XXX from text 40m 50
-```
-
-Use `both` for identical grants, or replace all rows for a station with `block` or `suspend` to deny it in both directions. Keep all five fields. Duplicate directions are invalid. Use comma-separated lists without spaces. Each type must also be checked on the port. `deposit` permits native MSG and MSG TO, and `pickup` permits mailbox queries. Approval does not authorize local mailbox access. Priority ranges from 0 to 99. Higher values win among paths of equal length.
+Enter **one blocked station callsign per line** in the relay station blacklist. For example, replace `XX9XXX` with the problem station. The worker compares base callsigns in both directions, including portable variants, prior senders, intermediate relays, destinations and `MSG TO:` recipients. The list applies to manual relay paths, automatic `SEND` (including direct candidates), delayed forwarding and return ACKs. Remove a line to restore eligibility. Ordinary direct transmissions and passive monitoring are separate.
 
 | Limit | Default |
 | --- | --- |
@@ -330,7 +323,7 @@ Use `both` for identical grants, or replace all rows for a station with `block` 
 | Persistent mail | Off. Outgoing queue 24 hours, incoming storage 72 hours |
 | Readiness attempts | Three, with a 15-minute interval for persistent mail |
 
-The immediate sender and claimed prior stations need `from` grants. Additional intermediate stations ahead need `via` grants. The final destination can be any valid individual station unless blocked or suspended. All grants are port, band and traffic specific. Leave forwarding off to evaluate your rules. Keep the standard `♢` end marker. Requests addressed to the local endpoint without another hop stay local to monitoring. The BBS never treats relay history as authority to read mail.
+The port traffic switches apply across recognized bands. Leave forwarding off to evaluate your rules. Keep the standard `♢` end marker. Requests addressed to the local endpoint without another hop stay local to monitoring. The BBS never treats relay history as authority to read mail.
 
 Watch `MON 7` on port 7 for `JS8 relay RX observed only`, `forward_queued`, `return_queued`, `unmatched_or_ambiguous_ack` or a reason such as `hop_limit`, `duplicate`, `rate_limit` or `ledger_unavailable`. Check the private state directory and worker permissions before retrying a storage failure. Never clear the ledger to force a retry. See [transaction details](reference/js8.md#native-relay-transactions).
 
@@ -340,11 +333,11 @@ In **JS8 relay permissions and limits**, choose the functions needed on each por
 
 | Setting | Operation |
 | --- | --- |
-| Automatic path selection | Enable the desired traffic types. Direct SEND works without a relay grant. To use relays, also enable approved relays and add `via` rules. |
-| Persist outgoing SEND mailbox deposits | Enable automatic selection and deposits. For example, `XX9XXX via text,deposit,store 40m 80` permits this placeholder relay for text and delayed deposits. Replace XX9XXX before saving. |
-| Hold incoming mailbox deposits | Enable BBS-managed assessment, forwarding and deposits. Use `XX9XXX from deposit,store 40m 50` for an approved sender. Require `store` on each prior station and any remaining intermediate relay. Leave native relaying disabled. |
+| Automatic path selection | Enable the desired traffic types. To use intermediaries, also enable outbound relays. Shorter paths win, then fresher two-way observations. |
+| Persist outgoing SEND mailbox deposits | Enable automatic selection and deposits. Eligible stations need no individual entry. |
+| Hold incoming mailbox deposits | Enable BBS-managed assessment, forwarding and deposits. Leave native relaying disabled. |
 
-Without a `store` grant, an otherwise authorized incoming deposit follows the ordinary immediate forwarding rules. With delayed handling enabled and granted, the BBS waits for a reciprocal next hop on the original band. It preserves the specified path and never retunes. `MON 7` shows `mail_held` for stored traffic on port 7. ACK return remains separate. Local storage for pickup does not create an outbound job.
+Delayed forwarding waits for a reciprocal next hop on the original band. The BBS preserves the specified path and never retunes. `MON 7` shows `mail_held` for stored traffic on port 7. ACK return remains separate. Local storage for pickup does not create an outbound job.
 
 Use `RIG STATUS` to check the switches. Compare `ROUTE XX9XXX 40M` with `TRACK ID`. Missing evidence and rate limits defer a pending request without spending a modem attempt. Busy or timed-out preflight checks consume attempts. For short-lived SEND requests the worker checks again after 15 seconds. Stored deposits use the configured retry interval. Disabled automatic selection pauses pending SEND work until expiry or re-enablement. Cancel unwanted requests before turning it back on.
 
@@ -366,6 +359,8 @@ In **Packet Ports**, open the saved JS8Call TCP card. This setting covers BBS ac
 4. Use **Rig status** on the card or `RIG STATUS` in the JS8 Console. Check the station, owner, AUTO, HB, HBACK, hold and receive timer. “Sysop confirmed” records your assertion. The API cannot read the allowlist. Recheck it manually after changing profiles or modem settings. Listen only and BBS holds do not silence JS8Call itself.
 5. When ready for a controlled RF check, clear **Listen only**. Use a cooperating station to deposit mail, list it and retrieve the advertised ID. Check for exactly one appropriate remote reply per request and no native duplicate. Local API acceptance and PTT alone cannot establish delivery.
 
+The verification checkbox saves independently of the selected mode. Checking it in Conservative mode leaves Conservative behavior in place. Select **BBS managed** to use it. To clear the confirmation, choose another mode and uncheck it. The native JS8Call auto-reply allowlist is independent of both BBS blacklists.
+
 Changing the logical port or endpoint requires saving in Conservative first, then confirming the new card. Changing the NODECALL base invalidates the previous confirmation even if you change back. Reload the worker after endpoint or identity changes. A mode-only change is read live. If the allowlist is uncertain, return to Conservative and verify the radio before resuming.
 
 The mode does not enable any feature or change JS8Call settings. Local storage, caller-initiated traffic, outbound pickup, BBS heartbeat scheduling, plain heartbeat replies, weather and bulletins keep their existing controls. A restricted native allowlist can silence native-only commands. The BBS does not add substitutes for those commands.
@@ -376,9 +371,9 @@ Open **BBS → Packet Station → JS8 Received Map**. Its default path is `/cm-f
 
 Expand a callsign below the map to see raw and directed decodes, assembled fragments when available, and remote SNR reports. The page checks for fresh data about every 30 seconds and pauses updates while a query form is open. Collapse the station to close its query form as well.
 
-Select **Send Query** beside the recipient, choose the port and query, and select **Transmit Query**. **Callsign to look up** only appears for `QUERY CALL`. It tells the recipient which station to search for in its heard list. **Verified operator** displays the logged-in caller’s approved callsign. A different callsign requires an explicit grant. The worker checks the caller and the modem again before sending. [Terminal syntax](Terminal-User-Guide.md#sending-js8-station-queries)
+Select **Send Query** beside the recipient, choose the port and query, and select **Transmit Query**. **Callsign to look up** only appears for `QUERY CALL`. It tells the recipient which station to search for in its heard list. **Verified operator** displays the logged-in caller’s approved callsign. A different callsign requires enabled cross-callsign access and must pass the user blacklist. The worker checks the caller and the modem again before sending. [Terminal syntax](Terminal-User-Guide.md#sending-js8-station-queries)
 
-**Queued** means Anything Goes BBS accepted the request. Watch `MON <port>` for the transmit request, local modem TX/PTT events and remote decode. The JS8 worker journal also records caller queries submitted to the modem. The query feature is independent of **Auto Reply to Queries**. The map and Console use the same per-port grants.
+**Queued** means Anything Goes BBS accepted the request. Watch `MON <port>` for the transmit request, local modem TX/PTT events and remote decode. The JS8 worker journal also records caller queries submitted to the modem. The query feature is independent of **Auto Reply to Queries**. The map and Console use the same per-port blacklists.
 
 Restart the JS8 worker after deploying JS8 PHP worker code or changing a modem endpoint. For PHP changes to Telnet or the browser terminal, restart the Telnet worker and reconnect. A map-only change needs a page reload.
 
@@ -459,22 +454,22 @@ In **Personal Mail → Compose**, type `XX9XXX@JS8` or check **Store for JS8 Pic
 
 Enter one line of up to 160 JS8 characters. The BBS stores it in uppercase and confirms the message ID. Storage never transmits, queues Packet forwarding or falls back to Packet. An enabled JS8 Mail and RF Pickup port is required. Web deposits use the lowest numbered eligible port for guest limits, expiry and logging. Guest mail can be picked up before verification. Verified mail remains in Personal Mail even with pickup off. JS8-only and All allow pickup. Eligible unread IDs can appear in heartbeat replies and `QUERY MSGS`. Use `QUERY MSG ID` with the number to retrieve. Neither advertising nor RF retrieval marks mail read.
 
-**Sending under your own callsign through the BBS.** With a per-port grant, use the usual Console commands. The modem still transmits as the station. For example, with caller `XX9XXX` (a placeholder) and station `KO4YAW`, `DESTCALL MSG MEET AT NOON` sends `DESTCALL MSG FROM XX9XXX AT KO4YAW MEET AT NOON`. Replace `DESTCALL` with a different station. The BBS adds the author after any `MSG TO:RECIPIENT` header. Leave room for the author in the 160-character body. Omit your own `FROM`, `VIA` and `*DE*` markers.
+**Sending under your own callsign through the BBS.** On a port with cross-callsign transmissions enabled, signed-in approved users with verified callsigns can use the usual Console commands unless the sysop has blocked their WordPress ID or callsign. No individual setup is required. The modem still transmits as the station. For example, with caller `XX9XXX` (a placeholder) and station `KO4YAW`, `DESTCALL MSG MEET AT NOON` sends `DESTCALL MSG FROM XX9XXX AT KO4YAW MEET AT NOON`. Replace `DESTCALL` with a different station. The BBS adds the author after any `MSG TO:RECIPIENT` header. Leave room for the author in the 160-character body. Omit your own `FROM`, `VIA` and `*DE*` markers.
 
-A query grant allows station queries on the map, at the Node and in the Console. Native replies describe the RF station. Console `QUERY MSGS` checks offers for the station. This grant gives no access to `GET`, group transmissions, heartbeat or radio controls. `SEND` still requires automatic routing. Explicit or automatic relay use also requires relay permission.
+Eligible callers can send station queries on the map, at the Node and in the Console. Native replies describe the RF station. Console `QUERY MSGS` checks offers for the station. Cross-callsign access gives no access to `GET`, group transmissions, heartbeat or radio controls. `SEND` still requires automatic routing. Explicit or automatic relay use also requires relay permission.
 
 **Getting a reply.** Ask the other station to send `KO4YAW MSG TO:XX9XXX TEXT` with the real station and caller callsigns. With JS8 Mail enabled, check Personal Mail. Use `OUTBOX` and `TRACK ID` on the sending port. A unique addressed match within 24 hours shows `REPLIED` and the mail number. Ordinary RF replies and ACKs stay visible as activity and cannot identify a private recipient. Only one cross-callsign request per destination and port can be active at a time. `CANCEL ID` works before submission.
 
-In the JS8 Console, enter `CALLSIGN MSG MESSAGE` to send a storage message to that station, or `CALLSIGN MSG TO:RECIPIENT MESSAGE` to store it there for another recipient. Use a transmit-enabled JS8Call port and a verified account with a station match or deposit grant. The console reports queueing. The remote station controls storage and acknowledgments.
+In the JS8 Console, enter `CALLSIGN MSG MESSAGE` to send a storage message to that station, or `CALLSIGN MSG TO:RECIPIENT MESSAGE` to store it there for another recipient. Use a transmit-enabled JS8Call port and a verified account with a station match or enabled cross-callsign access. The console reports queueing. The remote station controls storage and acknowledgments.
 
 Use `CALLSIGN QUERY MSGS` to list messages held by a remote station and `CALLSIGN QUERY MSG ID` to retrieve one. Enter `CALLSIGN MESSAGE` for direct text. Use `RELAYCALL>DESTCALL>MESSAGE` for an explicit native path. `RELAYCALL>MESSAGE` addresses the first station and specifies no further destination unless the message starts with a callsign followed by a space or `>`. The console also accepts `CALLSIGN SNR REPORT`, `CALLSIGN INFO TEXT`, `CALLSIGN GRID LOCATOR`, and the directed commands `AGN?`, `QSL?`, `QSL`, `YES`, `NO`, `HW CPY?`, `RR`, `FB`, `73`, `SK`, and `DIT DIT`. Each command goes through the existing caller identity and transmit checks. The remote station determines how it replies or relays.
 
-Both relay roles default off. A caller with a different callsign needs a grant for both the traffic type and relay use. The sysop must enable outbound use and approve each relay, traffic type and band on that port. Use distinct callsigns and omit `*DE*` and `VIA` history. A queued request can still fail the worker’s band, duplicate, rate or radio checks. Watch `MON` for the reason. Neither a modem TX event nor an ambiguous ACK proves delivery. `ROUTE` only shows observations. Forwarding and ACK return each require explicit activation. Local `MSG TO:` and `@JS8` pickup remain local.
+Both relay roles default off. The sysop must enable outbound relay use and select traffic types. A blank relay blacklist allows all stations. A listed base callsign blocks that station and its portable variants anywhere on the path. Cross-callsign access is a separate port switch. Use distinct callsigns and omit `*DE*` and `VIA` history. A queued request can still fail the worker’s band, duplicate, rate or radio checks. Watch `MON` for the reason. Neither a modem TX event nor an ambiguous ACK proves delivery. `ROUTE` only shows observations. Forwarding and ACK return each require explicit activation. Local `MSG TO:` and `@JS8` pickup remain local.
 
 | JS8 Console command | Action |
 | --- | --- |
 | `ROUTE DESTCALL [BAND]` | Preview ranked text paths and alternatives. No transmission. |
-| `SEND DESTCALL TEXT` | Choose a direct or approved relay path on the current port and channel. |
+| `SEND DESTCALL TEXT` | Choose a direct or eligible relay path on the current port and channel. |
 | `SEND DESTCALL MSG TEXT` | Request remote storage. Persistent queueing requires a separate opt-in. |
 | `RELAY RELAYCALL DESTCALL TEXT` | Request one explicit relay. Substitute two distinct callsigns. |
 | `SEND VIA RELAYCALL DESTCALL TEXT` | Same request using the longer spelling. |
@@ -483,7 +478,7 @@ Both relay roles default off. A caller with a different callsign needs a grant f
 | `TRACK ID` | Enter the number printed when queued. Shows the path, status and any failure reason. |
 | `CANCEL ID` | Cancel before the worker starts submission. An on-air transmission cannot be recalled. |
 
-Replace `DESTCALL` with an individual callsign. For example, `SEND XX9XXX MSG ARRIVING AT NOON` uses a placeholder. `SEND` requires a verified, authorized caller and an enabled traffic type. It prefers direct two-way evidence, then fewer relays, higher peer priority and fresher observations. The preview is for text. A deposit may have different grants. Use `SEND VIA` to specify the relay yourself. Ordinary directed commands and local pickup never enter automatic routing.
+Replace `DESTCALL` with an individual callsign. For example, `SEND XX9XXX MSG ARRIVING AT NOON` uses a placeholder. `SEND` requires a verified, authorized caller and an enabled traffic type. It prefers direct two-way evidence, then fewer relays and fresher observations. The preview is for text. Deposits require their own traffic switch for routing. Use `SEND VIA` to specify the relay yourself. Ordinary directed commands and local pickup never enter automatic routing.
 
 Use `TRACK ID` to see the selected path or waiting reason, attempts and next check. `WAITING_ROUTE`, `ROUTE_SELECTED` and `WAITING_RADIO` can be cancelled. `POSSIBLE_ACK` indicates a direct ACK without a transaction ID. `SUBMITTING` closes cancellation. `SUBMITTED` means the modem API accepted the write. `RELAY_ACK` indicates an apparent first-hop reply and `DESTINATION_ACK` indicates an apparent reply over the exact reverse path. Neither proves storage or reading. `UNCONFIRMED` means the outcome is uncertain. `FAILED` and `CANCELLED` end the request. Readiness can be checked again before submission. No automatic resend follows a write attempt.
 
@@ -517,7 +512,7 @@ Sysops can enter `HB` inside the JS8 Console or `JS8 HB 7` at the Node to reques
 
 **Received Map → Show Routes** opens a read-only preview for the selected station. It lists eligible automatic paths by port and traffic type, the oldest link, estimated transmissions and your latest retained destination ACK or addressed reply when available. Each leg counts once, excluding frames, retries and responses. Green lines indicate direct paths, blue preferred relays and dashed orange alternates. Lines require the local position and visible stations with grids on the same band. Missing coordinates do not prevent routing.
 
-Under **Send Query** or **Send Message**, choose a port. **Send Direct** uses that station without a relay. **Send via Relay** requires one approved callsign in **Preferred relay**. **Automatic Route** lets the worker choose again at send time. A preview never queues traffic or changes frequency. Port, peer, band and account permissions still apply.
+Under **Send Query** or **Send Message**, choose a port. **Send Direct** uses that station without a relay. **Send via Relay** requires one unblocked callsign in **Preferred relay**. **Automatic Route** lets the worker choose again at send time. A preview never queues traffic or changes frequency. Port, peer, band and account permissions still apply.
 
 **Personal Mail → Compose** defaults to **Normal delivery**. Keep that selection for local **Store for JS8 Pickup** or `@JS8`. For public RF delivery, clear pickup and Home BBS. Enter the recipient in **To callsign**. Direct, automatic and relay modes send `MSG`. **Deposit at Remote JS8 Mailbox** sends `MSG TO:` directly to the separate mailbox station for that recipient. Only the single-line body goes on air, up to 160 characters including caller identification. RF delivery requires an approved profile with Permit Email. A failed RF request never switches to Packet or SMTP.
 

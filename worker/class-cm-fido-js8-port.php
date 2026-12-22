@@ -243,7 +243,9 @@ final class CM_FIDO_JS8_Port
         if (!$ack && empty($policy['from'])) {
             return true;
         }
-        $reason = $ack ? '' : CM_FIDO_JS8_Relay::denied($card, $route, 'from', $band);
+        $reason = $ack ? (!$route ? 'invalid_path_or_loop'
+            : (CM_FIDO_JS8_Relay::blockedPath($policy, $route) ? 'station_blocked' : ''))
+            : CM_FIDO_JS8_Relay::denied($card, $route, 'from', $band);
         $minutes = $policy[in_array($route['kind'] ?? '', ['query','pickup'], true) ? 'query_minutes' : 'text_minutes'];
         if ($reason === '' && (!$timestamp || $utc / 1000 > $now + 5 || $now - $utc / 1000 >= 60 * $minutes)) {
             $reason = 'stale_or_missing_timestamp';
@@ -1911,15 +1913,7 @@ final class CM_FIDO_JS8_Port
                 return;
             }
             if (!empty($job['cross'])) {
-                $grant = $saved['js8_origin']['users'][$job['user']];
-                if (!in_array('relay', $grant['types'], true)) {
-                    $saved['js8_relay']['via'] = false;
-                }
-                foreach (array_keys($saved['js8_relay']['peers']) as $peer) {
-                    if (CM_FIDO_JS8_Relay::base($peer) === CM_FIDO_JS8_Relay::base($job['operator'])) {
-                        unset($saved['js8_relay']['peers'][$peer]);
-                    }
-                }
+                $saved['js8_relay']['exclude_operator'] = CM_FIDO_JS8_Relay::base($job['operator']);
             }
             $choices = $band === 'unknown' ? [] : CM_FIDO_JS8_Routing::ranked($saved,
                 $this->routingLinks($saved, $dial, $now), $call, $job['destination'], $job['command'], $band, $job['stored']);

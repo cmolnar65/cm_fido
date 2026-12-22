@@ -136,7 +136,7 @@ final class CM_FIDO_JS8_Queries
             $origin = $body === null || str_starts_with($body, '>') ? null
                 : CM_FIDO_JS8_Origin::prepare($card, $station, $operator, $user, $target, $body);
             if (!$origin) {
-                return 'SEND requires cross-callsign permission for this account and traffic type.';
+                return 'SEND requires enabled cross-callsign access, an unblocked approved caller and a supported message.';
             }
             $body = $origin['command'];
         }
@@ -191,7 +191,7 @@ final class CM_FIDO_JS8_Queries
         if ($operator !== $station) {
             $origin = CM_FIDO_JS8_Origin::prepare($ports[$port], $station, $operator, $user, $destination, $command);
             if (!$origin) {
-                return __('Cross-callsign request denied. Check your grant, individual destination and message format.', 'anything-goes-bbs');
+                return __('Cross-callsign request denied. Check account approval, port blocks, individual destination and message format.', 'anything-goes-bbs');
             }
             $command = $origin['command'];
             $route = CM_FIDO_JS8_Relay::parse($station, $destination, '>' . ltrim($command, '>'), false);

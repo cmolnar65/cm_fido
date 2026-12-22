@@ -69,7 +69,7 @@ final class CM_FIDO_JS8_Response_Ownership
         return 'Response ownership: ' . (['bbs'=>'BBS managed', 'native'=>'JS8Call managed'][$mode] ?? $mode)
             . ' | Station ' . ($modem ?: 'unknown') . ' | Native AUTO ' . $flag($config['AUTO_REPLY'] ?? null)
             . ' HB ' . $flag($config['HB_TIMER_ACTIVE'] ?? null) . ' HBACK ' . $flag($config['HBACK'] ?? null)
-            . ' | Allowlist: ' . ($mode !== 'bbs' ? 'not confirmed' : (self::confirmed($card) ? 'sysop confirmed' : 'confirmation required'))
+            . ' | Allowlist: ' . (self::confirmed($card) ? 'sysop confirmed' : ($mode === 'bbs' ? 'confirmation required' : 'not confirmed'))
             . ' (API check unavailable) | Ownership check: ' . ($reason ?: 'passed')
             . ' | Configured: Listen only ' . $flag((bool) ($card['listen_only'] ?? true))
             . ', mail/RF pickup ' . $flag($mail) . ', ACK ' . $flag($mail && !empty($card['js8_mail_ack']))

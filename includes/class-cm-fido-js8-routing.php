@@ -60,17 +60,7 @@ final class CM_FIDO_JS8_Routing
         if (empty($policy['delayed']) || $route['kind'] !== 'deposit') {
             return false;
         }
-        foreach ($route['reverse'] as $sender) {
-            if (!in_array('store', $policy['peers'][$sender]['from']['types'] ?? [], true)) {
-                return false;
-            }
-        }
-        foreach (array_slice($route['path'], count($route['reverse']) + 1, -1) as $via) {
-            if (!in_array('store', $policy['peers'][$via]['via']['types'] ?? [], true)) {
-                return false;
-            }
-        }
-        return true;
+        return !CM_FIDO_JS8_Relay::blockedPath($policy, $route);
     }
 
     public static function age(array $card): int
@@ -78,19 +68,19 @@ final class CM_FIDO_JS8_Routing
         return min(60 * ($card['js8_relay']['route_minutes'] ?? 60), 3600 * ($card['js8_history_hours'] ?? 24));
     }
 
-    /** Breadth first, then higher minimum peer priority and newer weakest link. */
+    /** Prefer fewer hops, then the freshest weakest link. */
     public static function ranked(array $card, array $links, string $local, string $target, string $body, string $band, bool $stored = false): array
     {
-        if (empty($card['js8_relay']['automatic'])) {
+        if (empty($card['js8_relay']['automatic']) || ($stored && empty($card['js8_relay']['store']))) {
             return [];
         }
         $p = $card['js8_relay'] ?? [];
         $limit = empty($p['multi']) ? 1 : min(3, $p['hops']);
-        $frontier = [[[$local], PHP_INT_MAX, 100]];
+        $frontier = [[[$local], PHP_INT_MAX]];
         $choices = [];
         for ($depth = 0; $depth <= $limit && $frontier; ++$depth) {
             $next = [];
-            foreach ($frontier as [$path, $age, $priority]) {
+            foreach ($frontier as [$path, $age]) {
                 $tail = end($path);
                 if (isset($links[$tail][$target])) {
                     $stations = array_merge(array_slice($path, 1), [$target]);
@@ -100,26 +90,24 @@ final class CM_FIDO_JS8_Routing
                     if ($route && $route['path'] === array_merge($path, [$target])
                         && CM_FIDO_JS8_Relay::denied($card, $route, $depth ? 'via' : 'automatic', $band) === '') {
                         $choices[] = ['route'=>$route, 'command'=>$depth ? $command : $body,
-                            'time'=>min($age, $links[$tail][$target]), 'priority'=>$priority, 'hops'=>$depth];
+                            'time'=>min($age, $links[$tail][$target]), 'hops'=>$depth];
                     }
                 }
                 if ($depth === $limit || empty($p['via'])) {
                     continue;
                 }
                 foreach ($links[$tail] ?? [] as $via => $time) {
-                    $rule = $p['peers'][$via]['via'] ?? [];
-                    if ($via === $target || in_array($via, $path, true) || !in_array($rule['role'] ?? '', ['via','both'], true)
-                        || !in_array($band, $rule['bands'], true) || ($stored && !in_array('store', $rule['types'], true))) {
+                    if ($via === $target || in_array($via, $path, true) || CM_FIDO_JS8_Relay::blocked($p, $via)) {
                         continue;
                     }
-                    $next[] = [array_merge($path, [$via]), min($age, $time), min($priority, (int) $rule['priority'])];
+                    $next[] = [array_merge($path, [$via]), min($age, $time)];
                 }
             }
-            usort($next, static fn($a, $b) => [$b[2], $b[1]] <=> [$a[2], $a[1]]);
+            usort($next, static fn($a, $b) => $b[1] <=> $a[1]);
             $frontier = array_slice($next, 0, 128);
         }
-        usort($choices, static fn($a, $b) => [$a['hops'], $b['priority'], $b['time'], $a['route']['path']]
-            <=> [$b['hops'], $a['priority'], $a['time'], $b['route']['path']]);
+        usort($choices, static fn($a, $b) => [$a['hops'], $b['time'], $a['route']['path']]
+            <=> [$b['hops'], $a['time'], $b['route']['path']]);
         return array_slice($choices, 0, 10);
     }
 

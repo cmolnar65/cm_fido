@@ -209,12 +209,12 @@ final class CM_FIDO_KISS_Port_Settings
             $origin = $input['js8_origin'] ?? [];
             $port['js8_origin'] = is_array($origin) ? CM_FIDO_JS8_Origin::settings($origin) : null;
             if ($port['js8_origin'] === null) {
-                return new WP_Error('bad_js8_origin', __('Check the hourly limit and each unique user ID, callsign and permission list. Relay requires at least one traffic type.', 'anything-goes-bbs'));
+                return new WP_Error('bad_js8_origin', __('Check the hourly limit and enter one blocked WordPress user ID or callsign per line.', 'anything-goes-bbs'));
             }
             $relay = $input['js8_relay'] ?? [];
             $port['js8_relay'] = is_array($relay) ? CM_FIDO_JS8_Relay::settings($relay) : null;
             if ($port['js8_relay'] === null || ($port['js8_relay']['from'] && ($input['js8_response_owner'] ?? '') !== 'bbs')) {
-                return new WP_Error('bad_js8_relay', __('Check relay limits and unique station and direction rules. Assessment requires confirmed BBS ownership and native relay off. Enable assessment before forwarding and forwarding before returning ACKs. Delayed inbound mail requires forwarding and deposits.', 'anything-goes-bbs'));
+                return new WP_Error('bad_js8_relay', __('Check relay limits and enter one blocked station callsign per line. Assessment requires confirmed BBS ownership and native relay off. Enable assessment before forwarding and forwarding before returning ACKs. Delayed inbound mail requires forwarding and deposits.', 'anything-goes-bbs'));
             }
             $owner = $input['js8_response_owner'] ?? 'conservative';
             if (!in_array($owner, ['conservative', 'bbs', 'native'], true)) {
@@ -301,12 +301,14 @@ final class CM_FIDO_KISS_Port_Settings
         if ($path === null) {
             return new WP_Error('bad_unproto', __('UNPROTO accepts a destination callsign and up to eight comma-separated digipeater callsigns.', 'anything-goes-bbs'));
         }
-        if ($driver === 'js8' && $owner === 'bbs') {
+        if ($driver === 'js8') {
             $binding = self::responseBinding($port);
-            if ($binding === '' || $confirmation === '' || !hash_equals($binding, $confirmation)) {
+            if ($binding !== '' && $confirmation !== '' && hash_equals($binding, $confirmation)) {
+                // Save the attestation independently without granting BBS ownership.
+                $port['js8_response_confirmation'] = $binding;
+            } elseif ($owner === 'bbs') {
                 return new WP_Error('bad_js8_confirmation', __('Save the station and endpoint in Conservative mode first. Reopen this card and confirm the local-only JS8Call allowlist and disabled native HB controls before selecting BBS managed.', 'anything-goes-bbs'));
             }
-            $port['js8_response_confirmation'] = $binding;
         }
         $port['unproto'] = implode(',', $path);
         return $port;
@@ -612,7 +614,7 @@ final class CM_FIDO_KISS_Port_Settings
                     <?php
                     $owner = CM_FIDO_JS8_Response_Ownership::mode($port);
                     $binding = self::responseBinding($port);
-                    $confirmed = $owner === 'bbs' && $binding !== '' && ($port['js8_response_confirmation'] ?? '') === $binding;
+                    $confirmed = $binding !== '' && ($port['js8_response_confirmation'] ?? '') === $binding;
                     ?>
                     <p><label><?php esc_html_e('Automatic Response Ownership', 'anything-goes-bbs'); ?>
                         <select name="kiss_port[js8_response_owner]">
@@ -623,7 +625,7 @@ final class CM_FIDO_KISS_Port_Settings
                     <p class="description"><?php esc_html_e('Conservative requires AUTO off for BBS storage ACKs, pickup replies, heartbeat mail offers, station queries and microblog replies. BBS managed also allows AUTO on after confirmation. JS8Call managed suppresses these BBS responses even with AUTO off. Mail storage, ordinary BBS heartbeats, WX and BULL keep their own controls.', 'anything-goes-bbs'); ?></p>
                     <p><label><input type="checkbox" name="kiss_port[js8_response_confirmation]" value="<?php echo esc_attr($binding); ?>" <?php checked($confirmed); disabled($binding === ''); ?>>
                         <?php esc_html_e('For BBS managed, I confirm the JS8Call auto-reply allowlist contains only this station’s base callsign and native HB timer and HB ACK are off.', 'anything-goes-bbs'); ?></label></p>
-                    <p class="description"><?php esc_html_e('The API cannot verify the allowlist. An empty list permits native replies. Recheck after modem changes. Save new or changed endpoints in Conservative mode first, then reopen and confirm. Use RIG STATUS to check ownership. The BBS never toggles native AUTO.', 'anything-goes-bbs'); ?></p>
+                    <p class="description"><?php esc_html_e('Confirmation saves independently. Select BBS managed to use it. To clear confirmation, uncheck it with another mode selected. The API cannot verify the allowlist. An empty list permits native replies. Recheck after modem changes. Save new or changed endpoints in Conservative mode first, then reopen and confirm. Use RIG STATUS to check ownership. The BBS never toggles native AUTO.', 'anything-goes-bbs'); ?></p>
                     <?php if ($owner === 'bbs' && !$confirmed): ?>
                         <p><strong><?php esc_html_e('Confirmation required. BBS-managed responses are blocked.', 'anything-goes-bbs'); ?></strong></p>
                     <?php endif; ?>

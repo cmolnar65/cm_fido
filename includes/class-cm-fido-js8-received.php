@@ -443,7 +443,7 @@ final class CM_FIDO_JS8_Received
             if ($operator === '') {
                 $reason = __('Station queries require a verified account with an approved callsign.', 'anything-goes-bbs');
             } elseif ($operator !== $station) {
-                $reason = __('Ask the sysop for a cross-callsign grant on a connected transmit-enabled port.', 'anything-goes-bbs');
+                $reason = __('Check your approved callsign and ask the sysop about cross-callsign access or blocks on a connected transmit port.', 'anything-goes-bbs');
             } else {
                 $reason = __('Station queries require a connected JS8 port with Listen only turned off.', 'anything-goes-bbs');
             }
@@ -647,8 +647,6 @@ final class CM_FIDO_JS8_Received
 
     private static function renderQueryForm(string $call, int $heardPort, string $operator, array $ports, bool $message = false): void
     {
-        $ports = array_filter($ports, static fn($card) => !isset($card['allowed'])
-            || array_intersect($card['allowed'], $message ? ['text','deposit'] : ['query']));
         if (!$ports) {
             return;
         }
@@ -670,13 +668,9 @@ final class CM_FIDO_JS8_Received
         CM_FIDO_JS8_Web::methods($ports);
         echo '<p>' . esc_html__('Public RF station', 'anything-goes-bbs') . ' ' . esc_html(CM_FIDO_JS8_Queries::station()) . '</p>';
         if ($message) {
-            $types = [];
-            foreach ($ports as $card) {
-                $types = array_merge($types, $card['allowed'] ?? ['text','deposit']);
-            }
             echo '<p><label>' . esc_html__('Message type', 'anything-goes-bbs') . ' <select name="message_mode">'
-                . (in_array('text', $types, true) ? '<option value="directed">' . esc_html__('Directed text', 'anything-goes-bbs') . '</option>' : '')
-                . (in_array('deposit', $types, true) ? '<option value="msg">MSG</option><option value="msg_to">MSG TO:</option>' : '')
+                . '<option value="directed">' . esc_html__('Directed text', 'anything-goes-bbs') . '</option>'
+                . '<option value="msg">MSG</option><option value="msg_to">MSG TO:</option>'
                 . '</select></label></p>'
                 . '<p><label>' . esc_html__('Recipient for MSG TO:', 'anything-goes-bbs') . ' <input name="recipient" maxlength="26" autocomplete="off"></label></p>'
                 . '<p><label>' . esc_html__('Message', 'anything-goes-bbs') . ' <input name="message_body" maxlength="512" required></label></p>'

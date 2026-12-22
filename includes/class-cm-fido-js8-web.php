@@ -2,7 +2,7 @@
 declare(strict_types=1);
 defined('ABSPATH') || exit;
 
-/** Browser actions share the Console queue, grants, tracking and worker preflight. */
+/** Browser actions share the Console queue, permissions, tracking and worker preflight. */
 final class CM_FIDO_JS8_Web
 {
     public static function ports(int $user): array
@@ -14,24 +14,12 @@ final class CM_FIDO_JS8_Web
         }
         $ports = CM_FIDO_JS8_Queries::ports();
         if ($call !== $station) {
-            if (CM_FIDO_JS8_Mail::owner($call) !== $user) {
-                return [];
-            }
             foreach ($ports as $number => &$card) {
-                $grant = $card['js8_origin']['users'][$user] ?? [];
-                if (empty($card['js8_origin']['enabled']) || ($grant['call'] ?? '') !== $call) {
+                if (!CM_FIDO_JS8_Origin::eligible($card['js8_origin'] ?? [], $user, $call)) {
                     unset($ports[$number]);
                     continue;
                 }
-                $card['allowed'] = $grant['types'];
-                if (!in_array('relay', $grant['types'], true)) {
-                    $card['js8_relay']['via'] = false;
-                }
-                foreach (array_keys($card['js8_relay']['peers'] ?? []) as $peer) {
-                    if (CM_FIDO_JS8_Relay::base($peer) === CM_FIDO_JS8_Relay::base($call)) {
-                        unset($card['js8_relay']['peers'][$peer]);
-                    }
-                }
+                $card['js8_relay']['exclude_operator'] = CM_FIDO_JS8_Relay::base($call);
             }
             unset($card);
         }
@@ -131,7 +119,7 @@ final class CM_FIDO_JS8_Web
 
     public static function compose(int $user): void
     {
-        $ports = array_filter(self::ports($user), static fn($c) => !isset($c['allowed']) || in_array('deposit', $c['allowed'], true));
+        $ports = self::ports($user);
         if (!$ports) {
             return;
         }
@@ -223,7 +211,7 @@ final class CM_FIDO_JS8_Web
             $links = self::links($card, $radios[$port], $station, $now);
             $band = $radios[$port]['band'];
             foreach (['text'=>'TEST','deposit'=>'MSG TEST','query'=>'SNR?'] as $type => $body) {
-                if (empty($card['js8_relay'][$type]) || (isset($card['allowed']) && !in_array($type, $card['allowed'], true))) {
+                if (empty($card['js8_relay'][$type])) {
                     continue;
                 }
                 $stored = $type === 'deposit' && !empty($card['js8_relay']['store']);
@@ -251,12 +239,8 @@ final class CM_FIDO_JS8_Web
         $now = time();
         $sections = ['JS8 Relay Stations'=>[], 'Routing Table'=>[], 'Delivery History'=>[]];
         foreach ($ports as $port => $card) {
-            foreach ($card['js8_relay']['peers'] ?? [] as $call => $rules) {
-                foreach ($rules as $direction => $rule) {
-                    $sections['JS8 Relay Stations'][] = "Port $port · $call · $direction · " . $rule['role'] . ' · '
-                        . implode(',', $rule['types']) . ' · ' . implode(',', $rule['bands']) . ' · priority ' . $rule['priority'];
-                }
-            }
+            $blocked = array_keys($card['js8_relay']['blocked'] ?? []);
+            $sections['JS8 Relay Stations'][] = "Port $port · blocked stations · " . ($blocked ? implode(', ', $blocked) : 'none');
             if (!isset($radios[$port]) || empty($card['js8_relay']['automatic'])) {
                 $sections['Routing Table'][] = "Port $port · automatic routing disabled or dial unavailable";
                 continue;

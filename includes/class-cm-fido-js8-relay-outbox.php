@@ -274,7 +274,7 @@ final class CM_FIDO_JS8_Relay_Outbox
     public static function reply(array $card, array $event, int $owner, int $mailId, int $now): void
     {
         if ($owner <= 0 || $mailId <= 0 || ($event['command'] ?? '') !== 'MSG TO:'
-            || empty($card['js8_origin']['enabled']) || ($card['js8_origin']['users'][$owner]['call'] ?? '') !== $event['to']) {
+            || !CM_FIDO_JS8_Origin::eligible($card['js8_origin'] ?? [], $owner, $event['to'] ?? '')) {
             return;
         }
         self::change($now, static function (array &$rows) use ($card, $event, $owner, $mailId, $now): string {

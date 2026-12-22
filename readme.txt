@@ -31,8 +31,9 @@ RELAY, SEND VIA, OUTBOX, TRACK and CANCEL. Optional SEND ranks recent
 two-way paths, preferring direct delivery. Persistent outgoing and delayed
 incoming mailbox forwarding are separately configurable. Incoming forwarding and return
 ACKs require separate opt-ins on the JS8Call port. Both default off.
-Optional per-user web and terminal grants let verified callers send through the
-station. Text and deposits identify the caller. Addressed replies use JS8 Mail.
+When enabled, cross-callsign access lets signed-in approved users with verified
+callsigns send through the station. Separate user and relay blacklists default
+to empty. Text and deposits identify the caller. Addressed replies use JS8 Mail.
 The Received Map previews paths. Personal Mail supports direct, automatic,
 relay and remote mailbox delivery with a private JS8 Outbox.
 Mailbox traffic takes priority over heartbeats. Sysops can inspect,

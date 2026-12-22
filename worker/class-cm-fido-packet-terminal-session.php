@@ -1746,7 +1746,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('Console: SEND DESTCALL MSG TEXT (automatic) | RELAY RELAYCALL DESTCALL TEXT');
                     $this->printLine('OUTBOX | TRACK ID | CANCEL ID in Console. Relay permissions required.');
                     $this->printLine('Web: Received Map > Show Routes. Use JS8 Outbox in Personal Mail.');
-                    $this->printLine('Different callsign? Ask the sysop for a per-port grant. See Console HELP.');
+                    $this->printLine('Cross-callsign TX: approved signed-in users on enabled ports unless blocked.');
                     $this->printLine('In JS8 Console: CLEAR or RESET clears just your screen.');
                     $this->printLine('In JS8 Console: DEBUG [ON|OFF] and SHOWHB [ON|OFF] save your display choices.');
                     $this->printLine('MON and CONSOLE show recent activity. Optional private RF archives are in WordPress Radio Activity Log.');
@@ -3544,8 +3544,8 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printMonitorLine('RX protection defers unrelated TX for six slots by default. See RIG STATUS.', $port);
                 $this->printMonitorLine('Heartbeat replies, including MSG ID offers, leave the RX timer unchanged.', $port);
                 $this->printMonitorLine('BLOG HELP - Read, publish and query MICROBLOG posts; RF announcements/replies are opt-in.', $port);
-                $this->printMonitorLine('Web and Console share TRACK IDs and grants. See JS8 Outbox on the map.', $port);
-                $this->printMonitorLine('Cross-callsign TX needs a verified account and sysop grant on this port.', $port);
+                $this->printMonitorLine('Web and Console share TRACK IDs and blacklists. See JS8 Outbox on the map.', $port);
+                $this->printMonitorLine('Cross-call TX: enabled port, approved login and verified call unless blocked.', $port);
                 $this->printMonitorLine('Text/MSG adds FROM yourcall AT station. Queries use the RF station.', $port);
                 $this->printMonitorLine('Ask for replies as STATION MSG TO:YOURCALL TEXT. Use Personal Mail.', $port);
                 $this->printMonitorLine('No cross-call GET, group TX, heartbeat or radio controls.', $port);
@@ -3560,8 +3560,8 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printMonitorLine('CALLSIGN BULL? | BULL AREAS? | BULL AREA? | BULL ID?', $port);
                 $this->printMonitorLine('CALLSIGN BULL [AREA] BEFORE ID?', $port);
                 $this->printMonitorLine('CALLSIGN MESSAGE | RELAYCALL>MESSAGE | RELAYCALL>DESTCALL>MESSAGE', $port);
-                $this->printMonitorLine('Relay off by default. Port, peer, band and traffic must be approved.', $port);
-                $this->printMonitorLine('SEND DESTCALL [MSG] TEXT - opt-in routing, direct then approved relays.', $port);
+                $this->printMonitorLine('Relay defaults off. Enabled traffic allows all stations except blocked calls.', $port);
+                $this->printMonitorLine('SEND DESTCALL [MSG] TEXT - opt-in routing, direct then eligible relays.', $port);
                 $this->printMonitorLine('SEND MSG deposits can wait for a path. No retries after submission.', $port);
                 $this->printMonitorLine('RELAY RELAYCALL DESTCALL TEXT | SEND VIA RELAYCALL DESTCALL MSG TEXT', $port);
                 $this->printMonitorLine('OUTBOX (last 10) | TRACK ID | CANCEL ID before submission starts', $port);
@@ -3580,8 +3580,10 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printMonitorLine('Optional RF archives are private in WordPress Radio Activity Log; this console is live activity.', $port);
                 if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
                     $this->printMonitorLine('Packet Ports: Conservative (AUTO off), BBS managed or JS8Call managed.', $port);
+                    $this->printMonitorLine('Sysop: blacklist a user ID or call for cross-call TX, a call for relay.', $port);
+                    $this->printMonitorLine('The API cannot verify the separate native JS8Call allowlist.', $port);
                     $this->printMonitorLine('BBS managed: confirm local-only allowlist, HB timer and HB ACK off.', $port);
-                    $this->printMonitorLine('RIG STATUS shows ownership. API cannot verify the allowlist.', $port);
+                    $this->printMonitorLine('Confirmation saves separately. RIG STATUS shows ownership.', $port);
                 }
                 $this->printMonitorLine('DEBUG [ON|OFF] - Frames, PTT, API, retries and RX timer. Default OFF.', $port);
                 $this->printMonitorLine('CLEAR | RESET - Clear this screen. Keep monitoring and settings.', $port);
