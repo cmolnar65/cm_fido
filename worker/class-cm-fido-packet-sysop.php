@@ -230,9 +230,9 @@ final class CM_FIDO_Packet_Sysop
         $value = strtoupper(trim($argument));
         if ($value === 'HELP') {
             return "FWD [call] - List partners or show settings\nFWD QUEUE [call] - Show queued counts\n"
-                . "FWD call NOW - Request a poll\nFWD call seconds / FWD call REV seconds\n"
+                . "FWD call NOW - Request a Port 1 poll\nFWD call seconds / FWD call REV seconds\n"
                 . "FWD call +EN|-EN +RE|-RE +SE|-SE - Change forwarding flags\n"
-                . "SYSOP STATUS at the Node prompt shows the last worker request.";
+                . "SYSOP STATUS at the Node prompt shows the last Port 1 worker request.\nScheduled RF uses C port callsign and Allowed times on the forwarding card.";
         }
         $routes = CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes(
             CM_FIDO_Packet_Mail_Settings::fresh_forwarding_partners());
@@ -262,6 +262,14 @@ final class CM_FIDO_Packet_Sysop
         if ($operation === 'NOW') {
             if (empty($route['enabled']) || empty($route['fbb_blocked'])) {
                 return 'Enable forwarding and FBB blocked mode for this partner first.';
+            }
+            require_once __DIR__ . '/cm-fido-ax25-fbb-forwarder.php';
+            $steps = CM_FIDO_AX25_FBB_Forwarder::connectSteps((string) ($route['connect_script'] ?? ''));
+            if ($steps === null) {
+                return 'No active supported connect script; check the forwarding card.';
+            }
+            if ($steps['port'] > 1) {
+                return 'RF forwarding runs on the selected port schedule. FWD NOW is a Port 1 control.';
             }
             $request = ['action' => 'forward_now', 'peer' => $call, 'user' => $user, 'time' => time()];
             return self::write(self::NODE_REQUEST, $request, true)

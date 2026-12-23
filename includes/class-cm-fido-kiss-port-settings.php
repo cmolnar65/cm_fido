@@ -550,7 +550,7 @@ final class CM_FIDO_KISS_Port_Settings
             <?php if (is_array($beacon_notice)): ?>
                 <div class="notice inline <?php echo !empty($beacon_notice['error']) ? 'notice-error' : 'notice-success'; ?>"><p><?php echo esc_html($beacon_notice['message']); ?></p></div>
             <?php endif; ?>
-            <p><?php esc_html_e('Configure each KISS, BPQtoAGW, VARA HF, or JS8 port as a logical Port 3 or higher. Each worker loads its cards at startup.', 'anything-goes-bbs'); ?></p>
+            <p><?php esc_html_e('Configure each KISS, BPQtoAGW, VARA HF, or JS8 port as a logical Port 3 or higher. Each worker loads its cards at startup. To schedule direct FBB forwarding on a transmit-capable KISS, BPQtoAGW or VARA HF port, select its logical number at the start of the forwarding partner\'s Connect script.', 'anything-goes-bbs'); ?></p>
             <?php
             $status = self::liveStatus();
             foreach ($ports as $port) {
@@ -717,7 +717,7 @@ final class CM_FIDO_KISS_Port_Settings
                 </div>
                 <div class="cm-fido-vara-settings">
                     <p><label><?php esc_html_e('Command TCP port', 'anything-goes-bbs'); ?> <input type="number" min="1" max="65534" name="kiss_port[vara_tcpport]" value="<?php echo esc_attr((string) ($driver === 'vara' ? $port['tcpport'] : 8300)); ?>"></label></p>
-                    <p><?php esc_html_e('For VARA HF, set the command port (normally 8300). The data port is the next TCP port. Listen only disables RF sessions.', 'anything-goes-bbs'); ?></p>
+                    <p><?php esc_html_e('For VARA HF, set the command port (normally 8300). The data port is the next TCP port. Listen only disables RF sessions, including scheduled FBB. Use the partner\'s Connect script and Allowed times for mailbox push and reverse pickup.', 'anything-goes-bbs'); ?></p>
                     <p><label><?php esc_html_e('Station callsign', 'anything-goes-bbs'); ?> <input name="kiss_port[vara_call]" maxlength="9" value="<?php echo esc_attr($port['vara_call'] ?? ''); ?>"></label></p>
                     <p><label><?php esc_html_e('Bandwidth (Hz)', 'anything-goes-bbs'); ?>
                         <select name="kiss_port[vara_bandwidth]">

@@ -61,6 +61,10 @@ The same screen contains **Packet Chat** and **Public map reporting**. Configure
 
 Review each forwarding card's **Enable forwarding**, **FBB blocked mode**, connect script, transport, allowed times, and reverse-poll policy. Use the card's current status and poll result to see whether a request ran. A mailbox handshake, a reverse poll, and a saved or forwarded message are separate events.
 
+Scheduled direct RF mailbox forwarding uses the existing partner card. Enable forwarding and FBB blocked mode; leave NET/ROM mailbox off. Set **Allowed times** (HHMM-HHMM in the WordPress site time zone), forward and reverse intervals, and Request reverse as needed. Start the Connect script with `C 3 XX9XXX` (replace 3 with the actual enabled transmit-capable KISS, BPQtoAGW or VARA HF logical port, and XX9XXX with the remote station). Put `BBS` on a separate line if the remote node requires mailbox entry. `C 1 XX9XXX` and existing implicit MAP selection continue to use Port 1. A `TIMES HHMM-HHMM` block can select a different port at different times; the partner's Allowed times still applies. Port 2, JS8, listen-only and unavailable ports cannot originate FBB. RF connections need no AX/IP MAP and do not fall back to Port 1. The selected worker reuses FBB queue claims, BIDs, transfer negotiation and reverse receipt. VARA HF outbound calls use the configured modem callsign; incoming ordinary terminal sessions remain unchanged. Manual `FWD call NOW` is still a Port 1 control. Shared KISS/VARA transmitter coordination is not implemented; avoid overlapping schedules when sharing a transmitter. Live interoperability and RF acceptance remain pending.
+
+See [scheduled direct RF mailbox forwarding](INSTALL.md#scheduled-direct-rf-mailbox-forwarding).
+
 | Task | Settings to check |
 | --- | --- |
 | Send bulletins by area | List the accepted area tags under **Bulletin areas for this partner**. |

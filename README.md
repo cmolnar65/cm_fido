@@ -24,7 +24,7 @@ This README covers [FidoNet mail](#fidonet-mail), [packet networking and termina
 - FidoNet netmail, echomail, and opt-in file echoes with a host-side BinkP worker.
 - Caller file catalog with moderated web uploads, web downloads, and direct YMODEM or ZMODEM downloads over binary Telnet.
 - Custom Node and Files screens for ANSI and native text callers.
-- AX.25 packet networking, NET/ROM, Packet Personal Mail, bulletins, FBB forwarding, White Pages, and NTS traffic.
+- AX.25 packet networking, NET/ROM, Packet Personal Mail, bulletins, FBB forwarding (Port 1 and scheduled direct KISS, BPQtoAGW and VARA HF), White Pages, and NTS traffic.
 - [JS8 transmit queue and receive diagnostics](docs/Web-Sysop-Guide.md#js8-transmit-queue-and-receive-diagnostics) support multiple pending requests, mailbox priority and regular forwarding turns. Sysops can inspect, hold, resume and cancel pending caller work in Packet Ports or the Console. Use `RX STATUS` and `RX BUFFERS` for receive diagnostics.
 - [JS8 group mail](docs/Web-Sysop-Guide.md#js8-group-mail) and [microblog redistribution](docs/Web-Sysop-Guide.md#microblog-redistribution) are independent port options. Both default off.
 - [Web routing](docs/Web-Sysop-Guide.md#js8-routing-and-delivery) adds Received Map path previews, JS8 delivery from Personal Mail, a private JS8 Outbox and sysop queue and history views.
@@ -484,6 +484,10 @@ When **Enable Amateur Radio Packet Mail** is active, the default BBS home page i
 #### Port 1 mailbox forwarding
 
 In **Anything Goes BBS → Packet BBS Forwarding**, an enabled FBB partner can use direct AX.25 mailbox entry or **Open mailbox over NET/ROM on the mapped node**. The NET/ROM option opens a mailbox circuit on the mapped node and can reuse its AX.25 link. Use it for a peer such as a JNOS node that presents its mailbox through NET/ROM. Enable **Request reverse** to ask that partner for queued mail and bulletins. Forward and reverse polls have independent schedules. See [Port 1 forwarding setup and diagnostics](docs/INSTALL.md#8-configure-port-1-bbs-forwarding).
+
+Scheduled direct RF mailbox forwarding uses the existing partner card. Enable forwarding and FBB blocked mode; leave NET/ROM mailbox off. Set **Allowed times** (HHMM-HHMM in the WordPress site time zone), forward and reverse intervals, and Request reverse as needed. Start the Connect script with `C 3 XX9XXX` (replace 3 with the actual enabled transmit-capable KISS, BPQtoAGW or VARA HF logical port, and XX9XXX with the remote station). Put `BBS` on a separate line if the remote node requires mailbox entry. `C 1 XX9XXX` and existing implicit MAP selection continue to use Port 1. A `TIMES HHMM-HHMM` block can select a different port at different times; the partner's Allowed times still applies. Port 2, JS8, listen-only and unavailable ports cannot originate FBB. RF connections need no AX/IP MAP and do not fall back to Port 1. The selected worker reuses FBB queue claims, BIDs, transfer negotiation and reverse receipt. VARA HF outbound calls use the configured modem callsign; incoming ordinary terminal sessions remain unchanged. Manual `FWD call NOW` is still a Port 1 control. Shared KISS/VARA transmitter coordination is not implemented; avoid overlapping schedules when sharing a transmitter. Live interoperability and RF acceptance remain pending.
+
+See the [installation guide](docs/INSTALL.md#scheduled-direct-rf-mailbox-forwarding).
 
 #### Bulletin subjects and dates
 

@@ -37,7 +37,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
     private const QUEUED_RETRY_BASE = 30;
     private const QUEUED_RETRY_MAX = 300;
 
-    public function __construct(string $bbsCall, callable $sendText, callable $log, ?callable $prepareIncoming = null, ?callable $abandonIncoming = null, private string $localAx25Call = '', private bool $queuedRetryBackoff = false)
+    public function __construct(string $bbsCall, callable $sendText, callable $log, ?callable $prepareIncoming = null, ?callable $abandonIncoming = null, private string $localAx25Call = '', private bool $queuedRetryBackoff = false, private int $transportPort = 1, private string $transport = 'ax25')
     {
         $this->bbsCall = strtoupper(trim($bbsCall));
         $this->sendText = $sendText;
@@ -45,8 +45,26 @@ final class CM_FIDO_AX25_FBB_Forwarder
         $this->prepareIncoming = $prepareIncoming;
         $this->abandonIncoming = $abandonIncoming;
         $this->encoder = new CM_FIDO_FBB_Encoder();
-        $saved = get_option('cm_fido_packet_forwarding_runtime', []);
+        $saved = get_option($this->runtimeOption(), []);
         $this->lastAttempt = is_array($saved) ? $saved : [];
+    }
+
+    private function runtimeOption(): string
+    {
+        return 'cm_fido_packet_forwarding_runtime' . ($this->transportPort === 1 ? '' : '_port_' . $this->transportPort);
+    }
+
+    public static function rfPeers(array $routes, int $port): array
+    {
+        $peers = [];
+        foreach ($routes as $route) {
+            $script = self::connectSteps((string) ($route['connect_script'] ?? ''));
+            if (!empty($route['enabled']) && !empty($route['fbb_blocked']) && empty($route['netrom_mailbox'])
+                && $script !== null && $script['port'] === $port && $script['peer'] !== '') {
+                $peers[] = $script['peer'];
+            }
+        }
+        return array_values(array_unique($peers));
     }
 
     public function activePeers(): array
@@ -151,10 +169,10 @@ final class CM_FIDO_AX25_FBB_Forwarder
     }
 
     /** Check the independent forwarding and reverse poll schedules. */
-    public function tick(array $routes, CM_FIDO_AX25_Link_Engine $links, array $peerCalls, callable $sendFrame, array $terminalPeers = [], ?callable $hasInboundConversation = null, bool $batchQueueLookup = false): void
+    public function tick(array $routes, CM_FIDO_AX25_Link_Engine|CM_FIDO_VARA_Port $links, array $peerCalls, callable $sendFrame, array $terminalPeers = [], ?callable $hasInboundConversation = null, bool $batchQueueLookup = false): void
     {
         foreach (array_keys($this->disconnectWhenIdle) as $peer) {
-            if (!isset($this->netrom[$peer]) && !isset($terminalPeers[$peer]) && $links->disconnectPeer($peer, $sendFrame, $this->log)) {
+            if (!isset($this->netrom[$peer]) && !isset($terminalPeers[$peer]) && $links->disconnectPeer($peer, $sendFrame, $this->log, $this->transportPort > 1)) {
                 unset($this->disconnectWhenIdle[$peer]);
             }
         }
@@ -169,6 +187,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
         $queueBatchChecked = false;
         $queuedPartners = null;
         foreach ($routes as $route) {
+            if ($this->transportPort > 1 && ($this->sessions || $this->disconnectWhenIdle)) {
+                break;
+            }
             if (!is_array($route) || empty($route['enabled'])) {
                 continue;
             }
@@ -187,7 +208,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
             $peer = $this->routeTransportPeer($route, $peerCalls, $script);
             $route['script_types'] = $script['types'];
             if ($routePeer === '' || $peer === '' || $links->isDisconnecting($peer)
-                || isset($this->sessions[$peer]) || isset($this->netrom[$peer])) {
+                || isset($this->sessions[$peer]) || isset($this->netrom[$peer])
+                || ($this->transportPort > 1 && $links->isConnecting($peer))) {
                 continue;
             }
             if (!$this->withinTimes((string) ($route['times'] ?? ''), $now)) {
@@ -267,9 +289,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
             }
             if ($forwardDue || $reverseDue) {
                 $this->lastAttempt[$peer] = $last;
-                update_option('cm_fido_packet_forwarding_runtime', $this->lastAttempt, false);
+                update_option($this->runtimeOption(), $this->lastAttempt, false);
             }
-            ($this->log)(['event' => 'packet_fbb_outbound_session_started', 'peer' => $peer, 'transport' => empty($route['netrom_mailbox']) ? 'ax25' : 'netrom', 'message_queued' => (bool) $message, 'forward_poll' => $forwardDue, 'reverse_poll' => $reverseDue, 'manual_poll' => $manual, 'mail_for_poll' => $beaconPoll && $reverseDue]);
+            ($this->log)(['event' => 'packet_fbb_outbound_session_started', 'peer' => $peer, 'transport' => empty($route['netrom_mailbox']) ? $this->transport : 'netrom', 'message_queued' => (bool) $message, 'forward_poll' => $forwardDue, 'reverse_poll' => $reverseDue, 'manual_poll' => $manual, 'mail_for_poll' => $beaconPoll && $reverseDue]);
         }
         foreach ($this->sessions as $peer => $session) {
             if ($session['phase'] === 'script_delay' && microtime(true) >= $session['script_resume']) {
@@ -300,7 +322,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
         if (!$this->usesNetrom($peer)) {
             $this->runConnectScript($peer);
         }
-        $this->sessions[$peer]['started_at'] = microtime(true);
+        if (isset($this->sessions[$peer])) {
+            $this->sessions[$peer]['started_at'] = microtime(true);
+        }
     }
 
     private function runConnectScript(string $peer): void
@@ -1184,7 +1208,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
     }
 
     /** Publish status metadata only. Dates represent eligibility, subject to link availability. */
-    public function partnerStatus(array $routes, array $peerCalls, CM_FIDO_AX25_Link_Engine $links, CM_FIDO_AX25_FBB_Receiver $receiver, int $now): array
+    public function partnerStatus(array $routes, array $peerCalls, CM_FIDO_AX25_Link_Engine|CM_FIDO_VARA_Port $links, CM_FIDO_AX25_FBB_Receiver $receiver, int $now): array
     {
         $status = [];
         $windowDue = [];
@@ -1243,11 +1267,15 @@ final class CM_FIDO_AX25_FBB_Forwarder
 
     public static function connectSteps(string $script): ?array
     {
-        $steps = ['peer' => '', 'commands' => [], 'mbl' => false, 'types' => 'BPT'];
+        $steps = ['peer' => '', 'port' => 0, 'commands' => [], 'mbl' => false, 'types' => 'BPT'];
         $skip = false;
         $band = false;
         $selectedBand = false;
         $activeBand = true;
+        // BPQ Connect-script imports may store the initial connect and subsequent
+        // node commands on one line separated by pipes. Do not split other text.
+        $script = preg_replace_callback('/^(?:C|CONNECT) +[0-9]{1,3} +[A-Z0-9-]+\\|[^\\r\\n]*$/mi',
+            static fn(array $match): string => str_replace('|', "\n", $match[0]), $script);
         foreach (preg_split('/\r\n|\r|\n/', $script) ?: [] as $line) {
             $line = trim($line);
             if ($line === '' || $line[0] === ';' || $line[0] === '#') {
@@ -1273,8 +1301,12 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 return null;
             }
             if ($steps['peer'] === '' && $steps['commands'] === []
-                && preg_match('/^(?:C|CONNECT) +1 +([A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?)$/iD', $line, $match)) {
-                $steps['peer'] = strtoupper($match[1]);
+                && preg_match('/^(?:C|CONNECT) +([0-9]{1,3}) +([A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?)$/iD', $line, $match)) {
+                $steps['port'] = (int) $match[1];
+                if ($steps['port'] < 1 || $steps['port'] === 2 || $steps['port'] > 255) {
+                    return null;
+                }
+                $steps['peer'] = strtoupper($match[2]);
             } elseif (preg_match('/^MSGTYPE +([BPTR]{1,4})$/iD', $line, $match)) {
                 $steps['types'] = strtoupper($match[1]);
             } elseif (strcasecmp($line, 'TEXTFORWARDING') === 0) {
@@ -1299,7 +1331,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
     private function routeTransportPeer(array $route, array $peerCalls, ?array $steps = null): string
     {
         $steps = $steps ?? self::connectSteps((string) ($route['connect_script'] ?? ''));
-        if ($steps === null) {
+        if ($steps === null || ($this->transportPort === 1 && $steps['port'] > 1)
+            || ($this->transportPort > 1 && ($steps['port'] !== $this->transportPort || !empty($route['netrom_mailbox'])))) {
             return '';
         }
         if (empty($route['netrom_mailbox'])) {

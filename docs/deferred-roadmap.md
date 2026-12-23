@@ -16,7 +16,7 @@ Database housekeeping and file retention are implemented. Production verificatio
 
 ## Other deferred packet-mail work
 
-- **KISS mail and routing:** Direct AX.25 terminal links and optional KISS UI operations are available. Mail For-triggered reverse pickup is implemented. NET/ROM and scheduled outbound FBB forwarding over KISS are deferred.
+- **KISS mail and routing:** Direct AX.25 terminal links and optional KISS UI operations are available. Mail For-triggered reverse pickup is implemented. Scheduled direct FBB forwarding over KISS and BPQtoAGW is implemented with per-partner Connect script port selection and Allowed times; controlled RF acceptance remains pending. NET/ROM over physical KISS remains deferred.
 - **NTS handling:** Private operator review, local disposition, and opt-in FBB push/pickup are implemented. Verify classic, B1, and B2 against LinBPQ before production use. Verify deadline alerts, alternate-net handoff, and linked service-radiogram review on the deployed build.
 - **Winlink mailbox polling:** Per-account polling, durable restart offsets, outbound B2F, and opt-in redirect policies are implemented. Verify them against an authorized Winlink endpoint.
 - **Winlink gateway:** Direct Telnet and verified-MAP AX.25 CMS bridging, connection-failure relay fallback, and outbound Relay SYNC are implemented for authorized interoperability testing.
@@ -44,7 +44,7 @@ Static IPv4 host routes over direct AX.25 datagrams on Port 1 are implemented fo
 
 ## VARA HF forwarding and live interoperability
 
-Verify bidirectional terminal traffic and recovery with a controlled VARA HF peer. Extract or adapt the existing FBB session and queue handling to a connected modem stream, with explicit forwarding partner port selection. Verify reverse poll, inbound commit, per-partner acknowledgment and independent BID state. Winlink RMS/B2F remains separate interoperability work.
+Verify bidirectional terminal traffic and recovery with a controlled VARA HF peer. The existing FBB session and queue handling is adapted to outbound connected VARA HF sessions, with explicit forwarding partner port selection, Allowed times, forward/reverse intervals and modem availability checks. Unsolicited inbound VARA FBB remains outside this implementation. Verify reverse poll, inbound commit, per-partner acknowledgment and independent BID state. Winlink RMS/B2F remains separate interoperability work.
 
 ## Shared HF transmitter coordination — on hold
 

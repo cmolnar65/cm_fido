@@ -31,6 +31,11 @@ final class CM_FIDO_VARA_Port
     private ?string $monitorGeneration = null;
     private int $monitorSequence = 0;
     private int $monitorPublished = 0;
+    private ?CM_FIDO_RF_FBB $forwarding = null;
+    private bool $forwardingAllowed = false;
+    private float $lastRadioWrite = 0;
+    private bool $forwardingDrain = false;
+    private const FBB_QUEUE_LIMIT = 4194304;
 
     public function __construct(private array $port, private array $station, private string $path)
     {
@@ -42,6 +47,77 @@ final class CM_FIDO_VARA_Port
             throw new RuntimeException('Could not create VARA terminal socket.');
         }
         stream_set_blocking($this->listener, false);
+    }
+
+    public function enableForwarding(string $spool, callable $log): void
+    {
+        $this->forwarding = new CM_FIDO_RF_FBB($this->port['vara_call'], $this->station['bbs'], $spool,
+            $this, static fn(string $peer, string $frame): bool => false, $log, (int) $this->port['portnum'], 'vara');
+    }
+
+    public function tickForwarding(array $routes): void
+    {
+        $this->forwarding?->tick($routes, [], $this->forwardingAllowed);
+    }
+
+    public function isConnected(string $peer): bool
+    {
+        return $peer === $this->peer && $this->phase === 'fbb_outbound';
+    }
+
+    public function isConnecting(string $peer): bool
+    {
+        return $peer === $this->peer && $this->phase === 'fbb_dialing';
+    }
+
+    public function isDisconnecting(string $peer): bool
+    {
+        return $peer === $this->peer && ($this->phase === 'closing' || $this->forwardingDrain);
+    }
+
+    public function connectPeer(string $peer, callable $send, callable $log, bool $direct = false): bool
+    {
+        if (!$this->forwardingAllowed || $this->phase !== 'idle' || !is_resource($this->control)
+            || !is_resource($this->data) || !preg_match('/^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$/D', $peer)) {
+            return false;
+        }
+        $this->forwardingAllowed = false;
+        $this->peer = $peer;
+        $this->commands .= "LISTEN OFF\rCONNECT " . $this->port['vara_call'] . ' ' . $peer . "\r";
+        $this->listening = false;
+        $this->phase = 'fbb_dialing';
+        $this->deadline = microtime(true) + 50;
+        return true;
+    }
+
+    public function sendApplication(string $peer, string $bytes): bool
+    {
+        if (!$this->isConnected($peer) || $this->forwardingDrain
+            || strlen($this->toRadio) + strlen($bytes) > self::FBB_QUEUE_LIMIT) {
+            return false;
+        }
+        $this->toRadio .= $bytes;
+        return true;
+    }
+
+    public function disconnectPeer(string $peer, callable $send, callable $log, bool $waitForDelivery = false): bool
+    {
+        if ($this->isConnecting($peer)) {
+            $this->abort(microtime(true));
+            return true;
+        }
+        if (!$this->isConnected($peer)) {
+            return true;
+        }
+        if (!$waitForDelivery) {
+            $this->abort(microtime(true));
+            return true;
+        }
+        if (!$this->forwardingDrain) {
+            $this->forwardingDrain = true;
+            $this->deadline = microtime(true) + 1800;
+        }
+        return true;
     }
 
     public function group(): int
@@ -61,7 +137,7 @@ final class CM_FIDO_VARA_Port
                 'connection_state' => is_resource($this->control) ? 'connected' : 'waiting',
                 'busy' => $this->busy || microtime(true) < $this->busyUntil,
                 'session_state' => $this->phase, 'peer' => $this->peer, 'tx_buffer' => $this->buffered,
-                'links' => in_array($this->phase, ['inbound', 'outbound'], true) ? [$this->peer] : [],
+                'links' => in_array($this->phase, ['inbound', 'outbound', 'fbb_outbound'], true) ? [$this->peer] : [],
                 'last_error' => $this->error];
     }
 
@@ -109,6 +185,11 @@ final class CM_FIDO_VARA_Port
 
     private function finish(): void
     {
+        if ($this->peer !== '' && in_array($this->phase, ['fbb_dialing', 'fbb_outbound', 'closing'], true)) {
+            $this->forwarding?->disconnected($this->peer, 'link_disconnected');
+        }
+        $this->forwardingAllowed = $this->forwardingDrain = false;
+        $this->lastRadioWrite = 0;
         if (is_resource($this->client)) {
             fclose($this->client); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use direct stream I/O on the worker socket.
         }
@@ -207,6 +288,10 @@ final class CM_FIDO_VARA_Port
                 $this->pending = false;
                 $this->phase = 'outbound';
                 $this->toClient = "OK\n";
+            } elseif ($this->phase === 'fbb_dialing' && $match[1] === $local && $match[2] === $this->peer) {
+                $this->pending = false;
+                $this->phase = 'fbb_outbound';
+                $this->forwarding?->connected($this->peer);
             } elseif ($this->phase === 'idle' && $this->listening && $match[2] === $local) {
                 $this->peer = $match[1];
                 $this->pending = false;
@@ -238,6 +323,7 @@ final class CM_FIDO_VARA_Port
 
     public function tick(float $now, bool $interlocked): void
     {
+        $this->forwardingAllowed = false;
         if ($now < $this->retry) {
             return;
         }
@@ -261,7 +347,7 @@ final class CM_FIDO_VARA_Port
             }
             $this->accept($now, $interlocked);
             $payload = self::read($this->data);
-            if ($this->phase === 'dialing' || ($this->listening && $this->phase === 'idle')) {
+            if (in_array($this->phase, ['dialing', 'fbb_dialing'], true) || ($this->listening && $this->phase === 'idle')) {
                 $this->earlyData .= $payload;
             }
             if ($this->phase === 'request') {
@@ -288,6 +374,24 @@ final class CM_FIDO_VARA_Port
                     @fwrite($this->client, "VARA connection timed out.\n"); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Use direct stream I/O on the worker socket.
                     $this->abort($now);
                 }
+            } elseif ($this->phase === 'fbb_dialing') {
+                if ($now >= $this->deadline) {
+                    $this->abort($now);
+                }
+            } elseif ($this->phase === 'fbb_outbound') {
+                $incoming = $this->earlyData . $payload;
+                $this->earlyData = '';
+                if ($incoming !== '') {
+                    $this->forwarding?->receiveBytes($this->peer, $incoming);
+                }
+                if ($this->forwardingDrain && $this->toRadio === '' && $this->buffered === 0
+                    && $now - $this->lastRadioWrite >= 1) {
+                    $this->commands .= "DISCONNECT\r";
+                    $this->phase = 'closing';
+                    $this->deadline = $now + 15;
+                } elseif ($this->forwardingDrain && $now >= $this->deadline) {
+                    $this->abort($now);
+                }
             } elseif ($this->phase === 'outbound') {
                 $this->toRadio .= self::read($this->client);
                 $this->toClient .= $this->earlyData . $payload;
@@ -311,12 +415,26 @@ final class CM_FIDO_VARA_Port
                 throw new RuntimeException('VARA disconnect timed out.');
             }
             if ($this->buffered < self::QUEUE_LIMIT) {
-                self::write($this->data, $this->toRadio);
+                $before = strlen($this->toRadio);
+                if ($this->phase === 'fbb_outbound') {
+                    $chunk = substr($this->toRadio, 0, min(8192, self::QUEUE_LIMIT - $this->buffered));
+                    $offered = strlen($chunk);
+                    self::write($this->data, $chunk);
+                    $this->toRadio = substr($this->toRadio, $offered - strlen($chunk));
+                } else {
+                    self::write($this->data, $this->toRadio);
+                }
+                if (strlen($this->toRadio) < $before) {
+                    $this->lastRadioWrite = $now;
+                }
             }
-            if (max(strlen($this->controlInput), strlen($this->commands), strlen($this->toRadio),
-                strlen($this->toClient), strlen($this->earlyData)) > self::QUEUE_LIMIT) {
+            if (max(strlen($this->controlInput), strlen($this->commands),
+                strlen($this->toClient), strlen($this->earlyData)) > self::QUEUE_LIMIT
+                || strlen($this->toRadio) > ($this->phase === 'fbb_outbound' ? self::FBB_QUEUE_LIMIT : self::QUEUE_LIMIT)) {
                 throw new RuntimeException('VARA queue exceeded its limit.');
             }
+            $this->forwardingAllowed = $this->phase === 'idle' && !$interlocked && !$this->busy && !$this->pending
+                && $now >= $this->busyUntil && empty($this->port['listen_only']);
         } catch (RuntimeException $error) {
             if (is_resource($this->control)) {
                 @fwrite($this->control, "LISTEN OFF\rABORT\r"); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Use direct stream I/O on the worker socket.

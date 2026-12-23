@@ -377,7 +377,7 @@ final class CM_FIDO_Packet_Mail_Settings
         ?>
         <div class="wrap cm-fido-packet-mail-settings">
             <h1><?php echo esc_html__('Packet BBS Forwarding', 'anything-goes-bbs'); ?></h1>
-            <p><?php echo esc_html__('Configure scheduled FBB forwarding for approved packet users with the administrator-assigned BBS flag. The AX/IP worker connects to enabled MAP peers, sends queued Personal Mail and selected bulletin areas, and honors each partner’s B1, B2, and uncompressed transfer settings.', 'anything-goes-bbs'); ?></p>
+            <p><?php echo esc_html__('Configure scheduled FBB forwarding for approved packet users with the administrator-assigned BBS flag. Port 1 uses enabled MAP peers; an explicit initial C port callsign selects a transmit-capable KISS, BPQtoAGW or VARA HF port. Each worker uses the same queued Personal Mail, bulletin and FBB transfer settings.', 'anything-goes-bbs'); ?></p>
             <?php if ($notice === '1') : ?><div class="notice notice-success is-dismissible"><p><?php echo esc_html__('Packet BBS forwarding settings saved.', 'anything-goes-bbs'); ?></p></div><?php endif; ?>
             <?php if ($notice === 'error') : ?><div class="notice notice-error"><p><?php echo esc_html__('Forwarding settings could not be saved. Review the fields and try again.', 'anything-goes-bbs'); ?></p></div><?php endif; ?>
             <?php CM_FIDO_Packet_Mail_Rules::render(); ?>
@@ -415,7 +415,7 @@ final class CM_FIDO_Packet_Mail_Settings
                                 <span class="description"><?php echo esc_html(sprintf(/* translators: Home BBS address. */ __('Home BBS: %s', 'anything-goes-bbs'), (string) $profile->home_bbs)); ?></span>
                                 <span class="<?php echo $enabled ? 'notice-success' : 'notice-warning'; ?>" style="font-weight:600"><?php echo esc_html($enabled ? __('Enabled', 'anything-goes-bbs') : __('Disabled', 'anything-goes-bbs')); ?></span>
                             </summary>
-                            <?php self::render_forwarding_status($call, $enabled, (array) $status); ?>
+                            <?php self::render_forwarding_status($call, $enabled, (array) $status, (string) $row['connect_script']); ?>
                             <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                                 <input type="hidden" name="action" value="cm_fido_save_packet_forwarding" />
                                 <input type="hidden" name="partner_key" value="<?php echo esc_attr((string) $user_id); ?>" />
@@ -445,7 +445,7 @@ final class CM_FIDO_Packet_Mail_Settings
                                     <span class="description"><?php echo esc_html(sprintf(/* translators: Home BBS address. */ __('Home BBS: %s', 'anything-goes-bbs'), (string) $identities[$partner_key]->home_bbs)); ?></span>
                                     <span style="font-weight:600"><?php echo esc_html($enabled ? __('Enabled', 'anything-goes-bbs') : __('Disabled', 'anything-goes-bbs')); ?></span>
                                 </summary>
-                                <?php self::render_forwarding_status($call, $enabled, (array) $status); ?>
+                                <?php self::render_forwarding_status($call, $enabled, (array) $status, (string) $row['connect_script']); ?>
                                 <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                                     <input type="hidden" name="action" value="cm_fido_save_packet_forwarding" />
                                     <input type="hidden" name="partner_key" value="<?php echo esc_attr($partner_key); ?>" />
@@ -476,8 +476,16 @@ final class CM_FIDO_Packet_Mail_Settings
         <?php
     }
 
-    private static function render_forwarding_status(string $call, bool $enabled, array $snapshot): void
+    private static function render_forwarding_status(string $call, bool $enabled, array $snapshot, string $script = ''): void
     {
+        require_once dirname(__DIR__) . '/worker/cm-fido-ax25-fbb-forwarder.php';
+        $steps = CM_FIDO_AX25_FBB_Forwarder::connectSteps($script);
+        $port = (int) ($steps['port'] ?? 0);
+        if ($port > 1) {
+            $snapshot = (array) get_option('cm_fido_packet_forwarding_status_port_' . $port, []);
+        } elseif ($steps === null) {
+            $snapshot = [];
+        }
         $entry = (array) ($snapshot['partners'][strtoupper(trim($call))] ?? []);
         $history = (array) ($snapshot['history'][$entry['peer'] ?? $call] ?? []);
         $peer = (string) ($entry['peer'] ?? $call);
@@ -489,7 +497,7 @@ final class CM_FIDO_Packet_Mail_Settings
             'connected' => __('Connected', 'anything-goes-bbs'),
             'receiving' => __('Receiving', 'anything-goes-bbs'),
             'forwarding' => __('Forwarding', 'anything-goes-bbs'),
-            'unmapped' => __('No enabled MAP peer', 'anything-goes-bbs'),
+            'unmapped' => $port > 1 ? __('RF port or script unavailable', 'anything-goes-bbs') : __('No enabled MAP peer', 'anything-goes-bbs'),
             'blocked_mode_required' => __('Polling requires FBB blocked mode', 'anything-goes-bbs'),
         ];
         $state = !$enabled ? __('Disabled', 'anything-goes-bbs') : ($fresh
@@ -506,6 +514,7 @@ final class CM_FIDO_Packet_Mail_Settings
             : __('None recorded', 'anything-goes-bbs');
         ?>
         <p class="description">
+            <?php if ($port > 1): ?><?php echo esc_html(sprintf(/* translators: Logical radio port. */ __('Port %d', 'anything-goes-bbs'), $port)); ?> · <?php endif; ?>
             <?php echo esc_html(sprintf(/* translators: Current status. */ __('Status: %s', 'anything-goes-bbs'), $state)); ?> ·
             <?php echo esc_html(sprintf(/* translators: Time of the last connection. */ __('Last connected: %s', 'anything-goes-bbs'), $connected > 0 ? $date($connected) : __('None recorded', 'anything-goes-bbs'))); ?> ·
             <?php echo esc_html(sprintf(/* translators: Time and direction of the last successful transfer. */ __('Last successful transfer: %s', 'anything-goes-bbs'), $last_transfer)); ?> ·
@@ -573,8 +582,8 @@ final class CM_FIDO_Packet_Mail_Settings
         }
         self::forward_textarea_row($partner_key, $base, 'to_calls', __('TO (Personal recipients / NTS postal routing)', 'anything-goes-bbs'), self::recipient_rules($row), __('Enter exact Personal callsigns or NTS postal rules, one per line. NTS also supports prefix wildcards and exclusions.', 'anything-goes-bbs'));
         self::forward_textarea_row($partner_key, $base, 'at_callsign', __('AT (remote BBS call)', 'anything-goes-bbs'), (string) $row['at_callsign'], __('Enter one remote BBS call or NTS route per line. NTS also supports prefix wildcards.', 'anything-goes-bbs'));
-        self::forward_textarea_row($partner_key, $base, 'times', __('Allowed times (HHMM-HHMM)', 'anything-goes-bbs'), (string) $row['times'], __('One time window per line using a 24-hour clock, for example 0100-2359.', 'anything-goes-bbs'));
-        self::forward_textarea_row($partner_key, $base, 'connect_script', __('Connect script', 'anything-goes-bbs'), (string) $row['connect_script'], __('Use one command per line. An initial C 1 callsign selects a MAP for direct AX/IP. Use TEXTFORWARDING to select legacy MBL. See the installation guide for supported directives.', 'anything-goes-bbs'));
+        self::forward_textarea_row($partner_key, $base, 'times', __('Allowed times (HHMM-HHMM)', 'anything-goes-bbs'), (string) $row['times'], __('One time window per line in the WordPress site time zone, for example 0100-2359. Applies to all transports, including scheduled RF connections.', 'anything-goes-bbs'));
+        self::forward_textarea_row($partner_key, $base, 'connect_script', __('Connect script', 'anything-goes-bbs'), (string) $row['connect_script'], __('Use one command per line (or initial C port callsign|BBS). Initial C 1 callsign selects a MAP; C 3 callsign (or another configured RF port number) selects a direct KISS, BPQtoAGW or VARA HF connection. Port 2 and JS8 are not FBB transports. Disable NET/ROM mailbox for RF. Use TIMES for time-specific routes and TEXTFORWARDING for MBL.', 'anything-goes-bbs'));
         self::forward_textarea_row($partner_key, $base, 'bulletin_areas', __('Bulletin areas for this partner', 'anything-goes-bbs'), (string) $row['bulletin_areas'], __('One area tag per line. Required unless Match bulletins by distribution across all areas is enabled.', 'anything-goes-bbs'));
         self::forward_textarea_row($partner_key, $base, 'hierarchical_routes', __('Hierarchical Routes (Flood Bulls)', 'anything-goes-bbs'), (string) $row['hierarchical_routes'], __('One distribution per line, for example WW or GBR.EU.', 'anything-goes-bbs'));
         self::forward_textarea_row($partner_key, $base, 'hr_routes', __('HR (Personals and Directed Bulls)', 'anything-goes-bbs'), (string) $row['hr_routes'], __('One hierarchical route per line.', 'anything-goes-bbs'));

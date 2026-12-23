@@ -384,7 +384,7 @@ Save the settings in WordPress first. Restart only the installed services that u
 | **Packet Mail** — Packet Chat enabled or direct BBS or Chat destination callsigns | Restart `cm-fido-axip` and `cm-fido-telnet` where installed. Reconnect existing SSH terminal sessions. WordPress applies the chat setting on the next request. |
 | **Packet Mail** — BPQ Chat link mode, alias, peer list, or public map reporting | Restart `cm-fido-axip`. |
 | **Packet Ports** — **SSHPRT** | Re-run `setup-cm-fido-ssh.sh` without a key file after saving the port. It regenerates the dedicated SSH configuration and restarts both `cm-fido-telnet` and `cm-fido-ssh`. |
-| **Packet BBS Forwarding** — partner routing, NET/ROM mailbox mode, or schedules | Port 1 re-reads forwarding routes about once a minute. If the worker continues to use old settings, restart `cm-fido-axip` when Port 1 is idle so it reloads the saved values. |
+| **Packet BBS Forwarding** — partner routing, NET/ROM mailbox mode, or schedules | AX/IP, KISS and VARA workers re-read forwarding routes about once a minute. If the worker continues to use old settings, restart `cm-fido-axip` when Port 1 is idle so it reloads the saved values. |
 | **Echomail Areas** or **Packet Users** — area or moderation settings, callsign approvals, and user permissions | No listener restart for routine edits. Reconnect a terminal session after changing its account link or sign-in identity. |
 
 ### Verify mailbox negotiation after upgrading
@@ -738,6 +738,12 @@ Run `sudo systemctl daemon-reload` and `sudo systemctl start cm-fido-vara.servic
 3. Enable **Open mailbox over NET/ROM on the mapped node** if the peer presents its mailbox through NET/ROM, as in the verified JNOS setup. On N2NOV, the MAP is `N2NOV-7` and the imported partner is `N2NOV`. The circuit can reuse the node's connected AX.25 link. This option does not require enabling NET/ROM transit. For a direct AX.25 mailbox, leave the option off. A peer that opens at a node menu can receive the built-in `BBS` command, while a peer that presents a mailbox SID immediately can enter forwarding directly. The **Connect script** can run a sequence of remote mailbox or node commands.
 4. Enable **Request reverse** to ask the partner for its queued mail. Set the forward and reverse intervals separately and confirm the allowed times in the WordPress site time zone. **Next poll due** shows the earlier eligible schedule. It can show a future time while the current attempt is still running. Active application sessions can defer a due poll. Direct AX.25 polling can reopen an idle peer link before entry. NET/ROM mailbox mode uses a separate circuit and leaves the underlying link available.
 
+### Scheduled direct RF mailbox forwarding
+
+Scheduled direct RF mailbox forwarding uses the existing partner card. Enable forwarding and FBB blocked mode; leave NET/ROM mailbox off. Set **Allowed times** (HHMM-HHMM in the WordPress site time zone), forward and reverse intervals, and Request reverse as needed. Start the Connect script with `C 3 XX9XXX` (replace 3 with the actual enabled transmit-capable KISS, BPQtoAGW or VARA HF logical port, and XX9XXX with the remote station). Put `BBS` on a separate line if the remote node requires mailbox entry; the existing BPQ-style inline `C 3 XX9XXX|BBS` is also accepted. `C 1 XX9XXX` and existing implicit MAP selection continue to use Port 1. A `TIMES HHMM-HHMM` block can select a different port at different times; the partner's Allowed times still applies. Port 2, JS8, listen-only and unavailable ports cannot originate FBB. RF connections need no AX/IP MAP and do not fall back to Port 1. The selected worker reuses FBB queue claims, BIDs, transfer negotiation and reverse receipt. VARA HF outbound calls use the configured modem callsign; incoming ordinary terminal sessions remain unchanged. Manual `FWD call NOW` is still a Port 1 control. Shared KISS/VARA transmitter coordination is not implemented; avoid overlapping schedules when sharing a transmitter. Live interoperability and RF acceptance remain pending.
+
+Check the forwarding card for the selected port, current session state, last connection, last successful transfer, and next eligible poll. Forward and reverse interval runtime is maintained per port. A busy or reserved terminal link defers an RF poll. The VARA worker also honors modem BUSY/PENDING and configured VARA interlock groups. After installing the updated files, restart the affected `cm-fido-axip`, `cm-fido-kiss` and `cm-fido-vara` workers (where installed and enabled); restart terminal workers for updated sysop help. No database migration or additional PHP dependency is needed. A newly enabled RF route can connect within its allowed times, so keep the partner disabled until ready for authorized production verification.
+
 ### Optional terminal bulletin exchange
 
 For sysop `IMPORT` and `EXPORT`, create a private exchange directory owned by the account running the terminal worker. The default is `/var/lib/cm-fido-packet/exchange`. Set the absolute path with `CM_FIDO_PACKET_EXCHANGE_DIR` in `wp-config.php` if needed. Give write access only to accounts that maintain bulletin archives.
@@ -791,7 +797,7 @@ per five minutes on each port.
   required. Use the partner callsign or list the RF mailbox callsign in
   **AT**. RF pickup is receive-only at the mail level, and uses a direct AX.25
   circuit rather than a NET/ROM mailbox. A blank connect script works when
-  the RF station presents its BBS automatically.
+  the RF station presents its BBS automatically. An explicit RF port selection restricts beacon pickup to that port and connect target; the older implicit or Port 1 scripts retain their existing beacon pickup behavior.
 - **Listen only or unavailable:** A KISS port can hear a beacon while in
   Listen only mode, but it cannot transmit a poll or a beacon. A disconnected
   modem cannot transmit either.
@@ -803,7 +809,7 @@ in the worker logs. A subsequent `packet_fbb_outbound_session_started` with
 ### BPQ forwarding scripts and MBL
 
 Connect scripts accept one command per line. For direct AX/IP, an initial
-`C 1 CALLSIGN` selects an enabled Port 1 MAP. On a NET/ROM mailbox circuit,
+`C 1 CALLSIGN` selects an enabled Port 1 MAP. An initial `C port CALLSIGN` with a configured logical port 3–255 selects a direct RF connection using that port's KISS, BPQtoAGW or VARA HF driver. On a NET/ROM mailbox circuit,
 commands run after the circuit opens to the mapped peer. Subsequent commands
 are sent to the remote station in order, retaining their case. Intermediate
 commands wait for a connection banner, an OK response, or a prompt ending in

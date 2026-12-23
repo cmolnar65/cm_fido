@@ -64,6 +64,7 @@ function cm_fido_vara_run(): void
     require_once __DIR__ . '/class-cm-fido-packet-terminal-activity.php';
     require_once __DIR__ . '/class-cm-fido-packet-terminal-auth.php';
     require_once __DIR__ . '/class-cm-fido-vara-port.php';
+    require_once __DIR__ . '/class-cm-fido-kiss-mail-poll.php';
     $state = CM_FIDO_KISS_Port_Settings::varaStateDirectory();
     $lock = fopen($state . '/worker.lock', 'c'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Manage the local descriptor that holds the worker lock.
     if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
@@ -86,11 +87,24 @@ function cm_fido_vara_run(): void
             if (($port['driver'] ?? '') === 'vara' && !empty($port['enabled']) && !empty($system['enable_packet_mail'])) {
                 $ports[$number] = new CM_FIDO_VARA_Port($port, cm_fido_vara_station($config),
                     CM_FIDO_KISS_Port_Settings::varaSocketPath((int) $number));
+                $spool = $state . '/mail-port-' . $number;
+                if (empty($port['listen_only']) && (is_dir($spool) || @mkdir($spool, 0750)) && !is_link($spool) && is_writable($spool)) {
+                    $ports[$number]->enableForwarding($spool, static function (array $event) use ($number): void {
+                        cm_fido_vara_log($event['event'], json_encode(['port' => $number] + $event));
+                    });
+                }
             }
         }
         $nextStatus = 0;
+        $nextForwardingRefresh = 0;
+        $forwardingRoutes = [];
         do {
             $now = microtime(true);
+            if ($now >= $nextForwardingRefresh) {
+                $forwardingRoutes = CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes(
+                    CM_FIDO_Packet_Mail_Settings::fresh_forwarding_partners());
+                $nextForwardingRefresh = $now + 60;
+            }
             foreach ($ports as $number => $port) {
                 $interlocked = false;
                 foreach ($ports as $otherNumber => $other) {
@@ -100,6 +114,7 @@ function cm_fido_vara_run(): void
                     }
                 }
                 $port->tick($now, $interlocked);
+                $port->tickForwarding($forwardingRoutes);
             }
             if ($now >= $nextStatus) {
                 foreach ($ports as $number => $port) {

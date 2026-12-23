@@ -109,6 +109,21 @@ final class CM_FIDO_Browser_Help
     private static function topics(): array
     {
         return [
+            'packet-forwarding' => [
+                'title' => __('Packet and VARA mailbox forwarding', 'anything-goes-bbs'),
+                'summary' => __('Sysop scheduling, port selection and queue visibility.', 'anything-goes-bbs'),
+                'browser' => [
+                    __('Sysops enable a forwarding partner and FBB blocked mode in Packet BBS Forwarding. Use C 1 XX9XXX for a direct AX/IP MAP, or C 3 XX9XXX for a configured, enabled and transmit-capable KISS, BPQtoAGW or VARA HF port with logical number 3. Use one command per line, followed by BBS if needed. XX9XXX is a remote placeholder.', 'anything-goes-bbs'),
+                    __('Allowed times and TIMES script bands use the WordPress time zone. Set forward and reverse intervals and Request reverse as desired. Disable NET/ROM mailbox for direct RF ports. The selected worker runs the exchange and uses the same mail delivery queue. Port 2 and JS8 cannot be selected for FBB.', 'anything-goes-bbs'),
+                    __('Check the forwarding card for status and next poll, and the selected radio worker for diagnostics. A modem connection alone does not establish message delivery. VARA HF supports outbound calls and reverse pickup within those sessions; ordinary incoming terminal connections are unchanged.', 'anything-goes-bbs'),
+                ],
+                'commands' => [
+                    'FWD QUEUE [call]' => __('Sysop: display pending routed mail and deliveries.', 'anything-goes-bbs'),
+                    'FWD call NOW' => __('Sysop: request an immediate Port 1 poll. Scheduled RF uses the forwarding card.', 'anything-goes-bbs'),
+                    'FWD call seconds / FWD call REV seconds' => __('Sysop: adjust forward and reverse intervals.', 'anything-goes-bbs'),
+                ],
+                'related' => ['getting-started'],
+            ],
             'getting-started' => [
                 'title' => __('Getting started', 'anything-goes-bbs'),
                 'summary' => __('Sign in, request approval, and open the terminal.', 'anything-goes-bbs'),

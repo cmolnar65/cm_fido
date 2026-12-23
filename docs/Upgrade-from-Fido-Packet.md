@@ -108,3 +108,8 @@ Existing private storage, publication/moderation decisions, file IDs, TIC record
 ### FidoNet file-echo downstream distribution
 
 Open WordPress **File Settings** as an administrator after deploying the new build to install file schema 5 (TIC metadata, transit and replacement state, separate downstream deliveries, subscription and FileFix receipt tables). Existing areas, feed configuration, files, manual hatch queues and receipts remain. No new downlink, FileFix password or transit area is enabled automatically. Earlier received files without saved provenance are not backfilled or automatically redistributed. Configure each authenticated downlink explicitly in File Settings and map Sysop to an administrator if enabling FileFix. Use the normal authorized BinkP worker restart procedure; queued deliveries and requests persist. Review [downstream distribution and FileFix](Web-Sysop-Guide.md#downstream-file-distribution-and-filefix) before enabling a link. No added runtime dependency.
+
+
+### Scheduled RF forwarding
+
+Existing Port 1 forwarding scripts and schedules remain valid. No new database schema or dependency is required. To opt into scheduled direct KISS, BPQtoAGW or VARA HF, configure a transmit-capable port and change the partner's initial Connect script to `C port callsign`. Verify Allowed times and disable NET/ROM mailbox for RF. Restart the affected AX/IP, KISS, VARA and terminal workers after installing the code. Keep RF forwarding disabled until ready to verify against a cooperating peer. See [installation and setup](INSTALL.md#scheduled-direct-rf-mailbox-forwarding).

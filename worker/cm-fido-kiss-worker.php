@@ -263,7 +263,7 @@ function cm_fido_kiss_run(array $options): void
             $mailPoll = null;
             // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir, WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Keep KISS worker locks, native stream I/O, and atomic local state publication.
             if ((is_dir($spool) || @mkdir($spool, 0750)) && !is_link($spool) && is_writable($spool)) {
-                $mailPoll = new CM_FIDO_KISS_Mail_Poll($local, $mailForSource, $spool, $link, $send, $log);
+                $mailPoll = new CM_FIDO_KISS_Mail_Poll($local, $mailForSource, $spool, $link, $send, $log, (int) $number);
             } else {
                 cm_fido_kiss_log('mail_poll_unavailable', ['port' => $number, 'error' => 'KISS mail spool is not writable.']);
             }
@@ -338,7 +338,7 @@ function cm_fido_kiss_run(array $options): void
         if ($frame['destination'] !== $local || $frame['address_count'] !== 2) {
             return;
         }
-        if ($mailPoll !== null && isset($mailPoll->activePeers()[$peer])) {
+        if ($mailPoll !== null && isset($mailPoll->ownedPeers()[$peer])) {
             $mailPoll->handle($frame, $peer);
             return;
         }
@@ -444,7 +444,7 @@ function cm_fido_kiss_run(array $options): void
                     $mailPoll->tick($forwardingRoutes, $bridge === null ? [] : $bridge->reservedPeers());
                 }
                 if ($bridge !== null) {
-                    $bridge->tick($link, [], $mailPoll === null ? [] : $mailPoll->activePeers(),
+                    $bridge->tick($link, [], $mailPoll === null ? [] : $mailPoll->ownedPeers(),
                         $circuit['send'], $circuit['log'], null, $local);
                 }
                 $ports[$port]['links'] = $link->kissLinkStatus();

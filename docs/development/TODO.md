@@ -19,9 +19,9 @@ Checked items are implemented on `develop` after release 0.5.5. Live verificatio
 ## 2. Packet radio and forwarding
 
 - [ ] **9. NET/ROM over KISS** — Extend NET/ROM networking to physical RF packet ports.
-- [ ] **10. Scheduled FBB forwarding over KISS** — Allow forwarding partners to use scheduled RF connections through KISS ports.
-- [ ] **11. VARA HF mailbox forwarding** — Adapt existing FBB forwarding and queue management to connected VARA HF sessions.
-- [ ] **12. Forwarding partner port selection** — Let sysops select the transport and physical port for each forwarding partner.
+- [x] **10. Scheduled FBB forwarding over KISS** — Direct scheduled KISS/BPQtoAGW FBB push and reverse polling using partner intervals and Allowed times. Live RF verification pending.
+- [x] **11. VARA HF mailbox forwarding** — Existing FBB queue/session engine adapted to outbound VARA HF calls and reverse pickup; ordinary inbound terminal access unchanged. Live RF verification pending.
+- [x] **12. Forwarding partner port selection** — Initial `C port callsign` and optional TIMES blocks select Port 1 MAP or direct configured KISS/BPQtoAGW/VARA HF. Manual FWD NOW remains Port 1; unsolicited inbound VARA FBB is outside the outbound scheduler scope.
 - [ ] **13. Shared HF transmitter coordination** — **On hold.** Prevent simultaneous transmissions by Dire Wolf and VARA HF when they share a radio.
 
 ## 3. BPQ IPv4 gateway
