@@ -66,10 +66,14 @@ Checked items are implemented on `develop` after release 0.5.5. Live verificatio
 
 ## 9. Caller file system
 
-- [ ] **36. Terminal file uploads** — Allow direct caller uploads through supported terminal transfer protocols.
-- [ ] **37. Batch file selection** — Let callers select multiple files for a single download session.
-- [ ] **38. Archive browsing** — Display supported archive contents before download.
-- [ ] **39. New-files scan** — Display files added since the caller’s previous visit.
+Items 36–39 are implemented on `develop` at `746aa2ef` within the scope below. PHP checks and production acceptance are pending in the [open checklist](Anything_Goes_BBS_0.5.3_Test_Checklist.docx), tests 89–92.
+
+- [x] **36. Terminal file uploads** — Verified callers can submit one file using YMODEM over binary Telnet to an upload-enabled area, with description, configured size limit, private storage and existing sysop moderation.
+  - [ ] Further scope, deferred pending authorization: direct ZMODEM uploads; existing ZMODEM downloads remain supported.
+- [x] **37. Batch file selection** — Session-local selection of up to 20 catalog files, YMODEM/ZMODEM in one binary Telnet session, per-file confirmation and download receipts. Browser downloads remain single-file.
+- [x] **38. Archive browsing** — Terminal and browser ZIP member metadata listing for published downloadable files, using PHP ZIP, without extracting files.
+  - [ ] Further scope, deferred pending authorization: other archive formats.
+- [x] **39. New-files scan** — Shared per-caller previous Files visit in browser and terminal; publication-date scan, stable visit window, first-visit history and explicit date filter retained.
 
 ## 10. QWK and offline mail
 
