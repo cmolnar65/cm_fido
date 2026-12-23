@@ -113,3 +113,8 @@ Open WordPress **File Settings** as an administrator after deploying the new bui
 ### Scheduled RF forwarding
 
 Existing Port 1 forwarding scripts and schedules remain valid. No new database schema or dependency is required. To opt into scheduled direct KISS, BPQtoAGW or VARA HF, configure a transmit-capable port and change the partner's initial Connect script to `C port callsign`. Verify Allowed times and disable NET/ROM mailbox for RF. Restart the affected AX/IP, KISS, VARA and terminal workers after installing the code. Keep RF forwarding disabled until ready to verify against a cooperating peer. See [installation and setup](INSTALL.md#scheduled-direct-rf-mailbox-forwarding).
+
+
+### APRS-IS gateway downlink options
+
+Existing gateway settings and RF message gating retain their behavior. Associated position gating is off by default and downlink paths are blank for direct transmission. Enable either enhancement in APRS settings when desired; no schema migration or additional dependency is required. Install the updated code and restart the affected APRS-IS and KISS workers for changed settings. See [APRS-IS gateway setup](INSTALL.md#aprs-is-gateway).

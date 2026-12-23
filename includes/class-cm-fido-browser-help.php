@@ -124,6 +124,16 @@ final class CM_FIDO_Browser_Help
                 ],
                 'related' => ['getting-started'],
             ],
+            'aprs-gateway' => [
+                'title' => __('APRS-IS gateway', 'anything-goes-bbs'),
+                'summary' => __('RF message delivery, associated station positions and per-port downlink paths.', 'anything-goes-bbs'),
+                'browser' => [
+                    __('Sysops select eligible receive and RF downlink ports in APRS settings. Only eligible messages to recently directly heard RF stations are gated; Internet-only positions are not broadcast.', 'anything-goes-bbs'),
+                    __('Optionally enable associated sender position gating. After a message is accepted by the RF transport, the gateway uses recent compatible APRS-IS position history for the exact sender on that same port. Unchanged positions are suppressed for 30 minutes. The option defaults off and does not confirm reception.', 'anything-goes-bbs'),
+                    __('Set a separate APRS-IS RF downlink digipeater path for each enabled radio port. Blank means direct; WIDE1-1 is an example. The path affects gated messages and their associated positions, not local station or weather beacons, messaging or Mail For notices.', 'anything-goes-bbs'),
+                ],
+                'related' => ['getting-started'],
+            ],
             'getting-started' => [
                 'title' => __('Getting started', 'anything-goes-bbs'),
                 'summary' => __('Sign in, request approval, and open the terminal.', 'anything-goes-bbs'),

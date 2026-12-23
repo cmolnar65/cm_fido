@@ -103,7 +103,7 @@ With JS8Call, `MON <port>`, the JS8 Console, and station activity on the web Rec
 - Interactive map with APRS symbols, receive-port colors, and station and weather details.
 - Configurable position and weather beacons, including background APRS-IS transmission and local station display on the map.
 - APRS messaging with acknowledgments, retries, and optional APRS notifications for new Packet Personal Mail.
-- APRS-IS client with server filters and an IPv4-only option. Configurable iGate operation on eligible RF ports.
+- APRS-IS client with server filters and an IPv4-only option. Configurable iGate operation on eligible RF ports, optional associated sender position gating after accepted messages, and independent per-port RF downlink digipeater paths. Direct paths and message-only gating remain the defaults.
 
 ## NNTP, Internet mail, and Winlink
 

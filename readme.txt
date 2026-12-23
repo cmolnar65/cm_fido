@@ -80,7 +80,7 @@ Optional JS8 radio activity logging is off by default, per port. When enabled, l
 * The echomail area catalog downloads [BACKBONE.NA](https://ftp.csc.fi/pub/msdos/Mirrors/zeus/backbone/backbone.na) on administrator request or when its weekly schedule is enabled. It sends the server IP and requested file, not local messages. New installations have automatic refresh disabled; the sysop can enable it in Echomail Areas → AreaFix requests.
 * The APRS-IS worker connects to the configured APRS-IS server when enabled.
   It sends the station callsign, login information, optional filter, and any
-  reports or packets selected for transmission. See the
+  reports or packets selected for transmission. Optional associated sender position gating uses recent receive history after an eligible RF message, and per-port RF downlink paths default to direct. See the
   [APRS-IS network documentation](https://www.aprs-is.net/).
 * Public map reporting can send station identifiers, location and software
   information to the [UK Packet Network](https://nodes.ukpacketradio.network/)

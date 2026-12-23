@@ -15,6 +15,8 @@ final class CM_FIDO_APRS_IGate
     private array $uplink;
     private array $next = [];
     private int $nextCleanup = 0;
+    private const POSITION_MAX_AGE = 1800;
+    private const POSITION_REPEAT = 1800;
 
     public function __construct(private array $settings)
     {
@@ -103,11 +105,16 @@ final class CM_FIDO_APRS_IGate
         ));
     }
 
-    public static function downlinkTarget(array $packet, string $gateway): string
+    private static function internetAllowed(array $packet, string $gateway): bool
     {
         $path = $packet['digipeaters'];
-        if ($packet['source'] === $gateway || self::blocked($path, ['NOGATE', 'RFONLY', 'TCPXX', $gateway])
-            || !preg_match('/^qA[CRUoOS]$/D', $path[count($path) - 2] ?? '')
+        return $packet['source'] !== $gateway && !self::blocked($path, ['NOGATE', 'RFONLY', 'TCPXX', $gateway])
+            && preg_match('/^qA[CRUoOS]$/D', $path[count($path) - 2] ?? '') === 1;
+    }
+
+    public static function downlinkTarget(array $packet, string $gateway): string
+    {
+        if (!self::internetAllowed($packet, $gateway)
             || !preg_match('/^:([A-Z0-9-]{1,9} *):([ -~]{1,74})$/D', $packet['payload'], $m)
             || strlen($m[1]) !== 9 || str_starts_with($m[2], '?')) {
             return '';
@@ -135,7 +142,20 @@ final class CM_FIDO_APRS_IGate
             || $wpdb->last_error !== '') {
             return;
         }
+        $port = $this->eligiblePort($target, $now);
+        if ($port) {
+            $this->enqueue('down', $port, $packet, $now);
+        }
+    }
+
+    private function eligiblePort(string $target, int $now): int
+    {
+        global $wpdb;
+        $heard = CM_FIDO_APRS_Gateway::table('rf_heard');
         $ports = implode(',', array_map('intval', $this->downlink));
+        if ($ports === '') {
+            return 0;
+        }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $port = (int) $wpdb->get_var($wpdb->prepare(
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Compose only fixed SQL clauses, prepared predicates and bounded numeric port lists.
@@ -144,16 +164,14 @@ final class CM_FIDO_APRS_IGate
              ORDER BY direct_at DESC,port LIMIT 1", $heard, $target, $now - 1800, $heard, $target, $now - 1800
             // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         ));
-        if ($port) {
-            $this->enqueue('down', $port, $packet, $now);
-        }
+        return $wpdb->last_error === '' ? $port : 0;
     }
 
     private function enqueue(string $direction, int $port, array $packet, int $now): void
     {
         global $wpdb;
         $queue = CM_FIDO_APRS_Gateway::table('gateway_queue');
-        $key = hash('sha256', $direction . self::key($packet));
+        $key = hash('sha256', $direction . ($direction === 'position_lookup' ? ':' . $port . ':' : '') . self::key($packet));
         $data = wp_json_encode($packet, JSON_INVALID_UTF8_SUBSTITUTE);
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare(
@@ -175,12 +193,140 @@ final class CM_FIDO_APRS_IGate
                 || $wpdb->last_error !== '') {
                 return;
             }
-            $payload = '}' . $packet['source'] . '>' . $packet['destination'] . ',TCPIP,' . $gateway . '*:' . $packet['payload'];
-            $frame = CM_FIDO_APRS_Transmit::frame($gateway, $payload, $limit);
-            if ($frame !== null) {
-                $send($frame);
+            $path = CM_FIDO_APRS_Gateway::downlinkPath($this->settings['is_downlink_paths'][$port] ?? '');
+            if ($path === null) {
+                return; // Do not transmit on an invalid stored path.
+            }
+            if (($packet['kind'] ?? '') === 'position_lookup') {
+                if (!empty($this->settings['is_associated_position'])) {
+                    $this->sendAssociatedPosition($packet, $port, $limit, $send, $now, $gateway, $path);
+                }
+                return;
+            }
+            $frame = self::downlinkFrame($packet, $gateway, $limit, $path);
+            if ($frame !== null && $send($frame) && !empty($this->settings['is_associated_position'])
+                && self::downlinkTarget($packet, $gateway) !== '') {
+                // A second, normal queue slot considers a position only after
+                // successful message submission, at the existing RF rate limit.
+                // Looking up the position then also permits an arriving companion
+                // APRS-IS position to be received shortly after the message.
+                $packet['kind'] = 'position_lookup';
+                $this->enqueue('position_lookup', $port, $packet, $now);
             }
         }, $port, 10);
+    }
+
+    public static function downlinkFrame(array $packet, string $gateway, int $limit, array $path = []): ?string
+    {
+        $payload = '}' . $packet['source'] . '>' . $packet['destination'] . ',TCPIP,' . $gateway . '*:' . $packet['payload'];
+        return CM_FIDO_APRS_Transmit::frame($gateway, $payload, $limit, $path);
+    }
+
+    /** Decode and validate the exact stored APRS-IS station position, never an object. */
+    public static function associatedPosition(array $row, string $source, string $gateway, int $now): ?array
+    {
+        $date = (string) ($row['received_at'] ?? '');
+        $received = preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/D', $date) ? strtotime($date . ' UTC') : false;
+        $path = (string) ($row['digipeater_path'] ?? '');
+        if ($received === false || $received > $now || $received < $now - self::POSITION_MAX_AGE
+            || strlen($path) >= 80 || ($row['source_call'] ?? '') !== $source) {
+            return null;
+        }
+        $packet = self::parse($source . '>' . ($row['destination_call'] ?? '')
+            . ($path === '' ? '' : ',' . $path) . ':' . ($row['raw_payload'] ?? ''));
+        if ($packet === null || !self::internetAllowed($packet, $gateway)) {
+            return null;
+        }
+        $decoded = CM_FIDO_APRS_Decoder::payload($packet['destination'], $packet['payload']);
+        $fields = $decoded['fields'] ?? [];
+        if (!in_array($decoded['type'] ?? '', ['position', 'weather'], true)
+            || !isset($fields['latitude'], $fields['longitude'], $fields['symbol_table'], $fields['symbol_code'])
+            || !self::freshPositionTimestamp((string) ($fields['timestamp'] ?? ''), $now)) {
+            return null;
+        }
+        // Ignore comment and timestamp changes at an unchanged reported position.
+        $packet['position_key'] = hash('sha256', implode('|', [$source, $fields['latitude'], $fields['longitude'],
+            $fields['symbol_table'], $fields['symbol_code'], $fields['ambiguity'] ?? 0]));
+        return $packet;
+    }
+
+    private static function freshPositionTimestamp(string $stamp, int $now): bool
+    {
+        if ($stamp === '') {
+            return true; // Unstamped positions use the recorded reception age.
+        }
+        $kind = substr($stamp, -1);
+        if ($kind === 'h') {
+            $midnight = $now - ($now % 86400);
+            $seconds = (int) substr($stamp, 0, 2) * 3600 + (int) substr($stamp, 2, 2) * 60 + (int) substr($stamp, 4, 2);
+            $candidates = [$midnight + $seconds, $midnight + $seconds - 86400, $midnight + $seconds + 86400];
+        } elseif ($kind === 'z') {
+            $candidates = [];
+            $day = (int) substr($stamp, 0, 2);
+            foreach ([-1, 0, 1] as $offset) {
+                $monthStart = gmmktime(0, 0, 0, (int) gmdate('n', $now) + $offset, 1, (int) gmdate('Y', $now));
+                $month = (int) gmdate('n', $monthStart);
+                $year = (int) gmdate('Y', $monthStart);
+                if (checkdate($month, $day, $year)) {
+                    $candidates[] = gmmktime((int) substr($stamp, 2, 2), (int) substr($stamp, 4, 2), 0, $month, $day, $year);
+                }
+            }
+        } else {
+            return false; // A sender-local timestamp cannot be aged reliably.
+        }
+        foreach ($candidates as $time) {
+            if ($time >= $now - self::POSITION_MAX_AGE && $time <= $now + 120) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private function sendAssociatedPosition(array $message, int $port, int $limit, callable $send, int $now, string $gateway, array $path): void
+    {
+        $target = self::downlinkTarget($message, $gateway);
+        if ($target === '' || $target === $gateway || $this->eligiblePort($target, $now) !== $port) {
+            return;
+        }
+        global $wpdb;
+        // Reuse the APRS receive history and its indexed entity history; no
+        // separate position store or background Internet query is required.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current gateway reception history.
+        $row = $wpdb->get_row($wpdb->prepare(
+            "SELECT p.source_call,p.destination_call,p.digipeater_path,p.raw_payload,p.received_at
+             FROM %i s INNER JOIN %i p ON p.entity_id=s.id
+             WHERE s.entity_type='station' AND s.source_call=%s AND s.object_name=''
+             AND p.port=0 AND p.packet_type IN ('position','weather') AND p.latitude IS NOT NULL AND p.received_at >= %s
+             ORDER BY p.received_at DESC,p.id DESC LIMIT 1",
+            CM_FIDO_APRS::station_table(), CM_FIDO_APRS::packet_table(), $message['source'], gmdate('Y-m-d H:i:s', $now - self::POSITION_MAX_AGE)
+        ), ARRAY_A);
+        if (!is_array($row) || $wpdb->last_error !== '') {
+            return;
+        }
+        $position = self::associatedPosition($row, $message['source'], $gateway, $now);
+        if ($position === null) {
+            return;
+        }
+        $frame = self::downlinkFrame($position, $gateway, $limit, $path);
+        if ($frame === null) {
+            return;
+        }
+        // Atomically reserve a per-port position fingerprint for 30 minutes.
+        // Claimed rows are never transmitted by the queue, and existing queue
+        // cleanup expires the reservation. A failed submission releases it.
+        $queue = CM_FIDO_APRS_Gateway::table('gateway_queue');
+        $key = hash('sha256', 'position_sent:' . $port . ':' . $position['position_key']);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Use the shared queue's atomic duplicate reservation.
+        if ($wpdb->query($wpdb->prepare(
+            "INSERT IGNORE INTO %i (packet_key,port,packet,expires,claimed) VALUES (%s,%d,%s,%d,1)",
+            $queue, $key, $port, '{}', $now + self::POSITION_REPEAT
+        )) !== 1) {
+            return;
+        }
+        if (!$send($frame)) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Release only this unsuccessful position reservation.
+            $wpdb->delete($queue, ['packet_key' => $key, 'claimed' => 1]);
+        }
     }
 
     public function tickInternet(int $now, callable $send): void

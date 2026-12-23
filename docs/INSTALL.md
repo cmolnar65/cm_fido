@@ -1096,10 +1096,13 @@ to RF under both **Receive ports** and the desired gateway direction.
 Listen-only KISS channels support RF-to-IS. IS-to-RF only sends addressed
 messages to stations heard directly in the preceding 30 minutes. It
 excludes recently RF-heard senders and recipients observed as directly
-connected to APRS-IS. This initial gateway sends messages on RF without
-associated position reports or an outbound digipeater path. Port 1
-AX/IP is available for local APRS use. This gateway uses KISS channels
-for RF locality decisions.
+connected to APRS-IS. Port 1 AX/IP is available for local APRS use. This gateway uses KISS channels for RF locality decisions.
+
+The optional **Gate associated sender position after an eligible APRS-IS message** setting (off by default) looks up the sender's most recent station position from APRS-IS receive history after the RF transport accepts the message. The lookup uses the same downlink port and existing ten-second RF queue spacing, so a companion position received shortly after the message can qualify. The position must be no more than 30 minutes old, match the exact source callsign/SSID, and pass existing gating and loop checks. UTC timestamps must also be recent; sender-local timestamps, objects, positionless weather and unsupported encodings such as Mic-E are excluded. Unchanged coordinates, ambiguity and symbol are suppressed per port for 30 minutes; no standalone Internet position is gated. A message or position submission is not proof of on-air delivery.
+
+Under **APRS-IS RF downlink digipeater paths**, enter a comma-separated path for each transmit-capable port, for example `WIDE1-1`. Blank preserves direct transmission. Up to eight valid RF callsigns or aliases are accepted. The path applies to the outer AX.25 frame for gated messages and associated positions only; the enclosed third-party Internet origin and loop-prevention header are unchanged. This does not expand recipient eligibility or change local station/weather beacons, caller messaging or Mail For notifications. Only enabled receive and downlink RF ports can transmit.
+
+The APRS-IS server filter must supply a compatible position packet; the gateway does not request additional Internet traffic automatically. No database schema change is required.
 
 Restart `cm-fido-aprs-is.service` and `cm-fido-kiss.service` after
 changing gateway settings. The worker drops expired gateway traffic

@@ -12,6 +12,7 @@ final class CM_FIDO_APRS_Gateway
         return [
             'is_enabled' => 0, 'is_host' => 'rotate.aprs2.net', 'is_port' => 14580,
             'is_ipv4_only' => 0, 'is_filter' => '', 'is_uplink' => [], 'is_downlink' => [],
+            'is_associated_position' => 0, 'is_downlink_paths' => [],
             'is_beacon_enabled' => 0, 'is_beacon_interval' => 30,
             'is_weather_enabled' => 0, 'is_weather_interval' => 30,
             'mail_notice_port' => 0,
@@ -37,6 +38,20 @@ final class CM_FIDO_APRS_Gateway
         $rf = array_filter($ports, static fn(array $p, int $n): bool => $n >= 3 && $p['enabled'], ARRAY_FILTER_USE_BOTH);
         $writable = array_filter($rf, static fn(array $p): bool => $p['transmit']);
         $notice = (int) ($input['mail_notice_port'] ?? 0);
+        $paths = [];
+        $submitted = $input['is_downlink_paths'] ?? [];
+        if (!is_array($submitted)) {
+            return null;
+        }
+        foreach ($writable as $number => $unused) {
+            $path = self::downlinkPath($submitted[$number] ?? '');
+            if ($path === null) {
+                return null;
+            }
+            if ($path !== []) {
+                $paths[$number] = implode(',', $path);
+            }
+        }
         return [
             'is_enabled' => (int) !empty($input['is_enabled']), 'is_host' => $host,
             'is_port' => $port, 'is_ipv4_only' => (int) !empty($input['is_ipv4_only']), 'is_filter' => $filter,
@@ -46,8 +61,28 @@ final class CM_FIDO_APRS_Gateway
             'is_weather_interval' => $weatherInterval,
             'is_uplink' => array_values(array_intersect(array_keys($rf), (array) ($input['is_uplink'] ?? []))),
             'is_downlink' => array_values(array_intersect(array_keys($writable), (array) ($input['is_downlink'] ?? []))),
+            'is_associated_position' => (int) !empty($input['is_associated_position']),
+            'is_downlink_paths' => $paths,
             'mail_notice_port' => !empty($ports[$notice]['transmit']) ? $notice : 0,
         ];
+    }
+
+    /** The RF path is independent of the enclosed Internet packet's path. */
+    public static function downlinkPath($value): ?array
+    {
+        if (!is_string($value) || preg_match('/[\x00-\x1f\x7f]/', $value)) {
+            return null;
+        }
+        $path = strtoupper(trim($value));
+        if ($path === '') {
+            return [];
+        }
+        if (!preg_match('/^[A-Z0-9]{1,6}(?:-(?:[1-9]|1[0-5]))?(?:, *[A-Z0-9]{1,6}(?:-(?:[1-9]|1[0-5]))?){0,7}$/D', $path)) {
+            return null;
+        }
+        $calls = array_map('trim', explode(',', $path));
+        // These are Internet or gating-control tokens, not RF delivery hops.
+        return array_intersect($calls, ['TCPIP', 'TCPXX', 'NOGATE', 'RFONLY']) ? null : $calls;
     }
 
     public static function table(string $suffix): string
@@ -119,6 +154,18 @@ final class CM_FIDO_APRS_Gateway
                 <?php endforeach; ?>
             </fieldset>
         <?php endforeach; ?>
+        <p><label><input type="checkbox" name="<?php echo esc_attr($name . '[is_associated_position]'); ?>" value="1" <?php checked(!empty($s['is_associated_position'])); ?>>
+            <?php esc_html_e('Gate associated sender position after an eligible APRS-IS message', 'anything-goes-bbs'); ?></label></p>
+        <p class="description"><?php esc_html_e('Uses a recent station position received from APRS-IS, only after the message is accepted by the RF transport. Unchanged positions are suppressed on that port for 30 minutes. This does not gate standalone Internet positions.', 'anything-goes-bbs'); ?></p>
+        <fieldset><legend><?php esc_html_e('APRS-IS RF downlink digipeater paths', 'anything-goes-bbs'); ?></legend>
+            <?php foreach ($ports as $number => $port): ?>
+                <?php if ($number < 3 || !$port['enabled'] || !$port['transmit']) { continue; } ?>
+                <p><label><?php echo esc_html($port['label']); ?>
+                    <input type="text" maxlength="87" name="<?php echo esc_attr($name . '[is_downlink_paths][' . $number . ']'); ?>"
+                        value="<?php echo esc_attr((string) ($s['is_downlink_paths'][$number] ?? '')); ?>" placeholder="WIDE1-1"></label></p>
+            <?php endforeach; ?>
+            <p class="description"><?php esc_html_e('Blank means direct. Enter up to eight comma-separated RF digipeater calls or aliases. Applies to gated messages and associated positions, not local beacons, weather or caller messaging. Only enabled downlink ports can transmit.', 'anything-goes-bbs'); ?></p>
+        </fieldset>
         <h2><?php esc_html_e('APRS Mail For notifications', 'anything-goes-bbs'); ?></h2>
         <p><label><?php esc_html_e('Notification transmit port', 'anything-goes-bbs'); ?> <select name="<?php echo esc_attr($name); ?>[mail_notice_port]">
             <option value="0"><?php esc_html_e('Disabled', 'anything-goes-bbs'); ?></option>

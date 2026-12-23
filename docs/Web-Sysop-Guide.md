@@ -147,11 +147,13 @@ When a BinkP poll shows activity but no new mail, check the handshake log for co
 | Screen or card | Sysop workflow |
 | --- | --- |
 | **Packet Ports → JS8 (JS8Call TCP)** | Configure the modem endpoint, Listen only, activity retention, heartbeat and station-query controls. See [JS8 port settings and verification](#js8-port-settings-and-verification). |
-| **APRS** | Configure selected ports, weather and station beacons, APRS messaging, and APRS-IS options. Check the APRS page for received data and the relevant worker status for transport. See [APRS setup](INSTALL.md#aprs). |
+| **APRS** | Configure selected ports, weather and station beacons, APRS messaging, APRS-IS options, associated sender position gating and per-port RF downlink paths. Check the APRS page for received data and the relevant worker status for transport. See [APRS setup](INSTALL.md#aprs). |
 | **Packet Mail → NNTP reader** | Choose which Packet and FidoNet areas the reader exposes and set NNTP read-only independently of web posting. See [NNTP setup](INSTALL.md#nntp-reader-for-packet-and-fidonet). |
 | **POP3S / SMTP submission** | Configure this optional mail-client listener on the host. Check cm-fido-mail.service in Worker Status. See [Packet Personal Mail over POP3S and SMTP](INSTALL.md#packet-personal-mail-over-pop3s-and-smtp-submission). |
 | **Packet Mail → ISP Mail** | Configure the upstream provider and permitted accounts. Check cm-fido-isp.timer for schedule and the service log for actual provider transfers. See [Upstream ISP email gateway](INSTALL.md#upstream-isp-email-gateway). |
 | **Winlink** | Use the station and per-user controls for RMS polling and the CMS gateway. See the [Winlink User and Sysop Guide](Winlink-User-and-Sysop-Guide.md). |
+
+For the APRS-IS gateway, associated position gating is optional and defaults off. Set the RF downlink path for each enabled downlink port (blank means direct). Positions are eligible only after a message is accepted for RF, using recent APRS-IS history and the same port; unchanged station positions are suppressed for 30 minutes. These settings do not extend the existing local-recipient eligibility rules. See [APRS-IS gateway setup](INSTALL.md#aprs-is-gateway).
 
 Use [Features and Functionality](Features-and-Functionality.md) for an overview and the [deferred roadmap](deferred-roadmap.md) for work that still needs implementation or live verification.
 

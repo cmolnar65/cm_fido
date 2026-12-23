@@ -47,8 +47,8 @@ Checked items are implemented on `develop` after release 0.5.5. Live verificatio
 
 ## 6. APRS
 
-- [ ] **26. Associated position gating** — Include associated station position information when gating eligible traffic.
-- [ ] **27. Configurable downlink paths** — Let sysops configure RF delivery paths for gated APRS traffic.
+- [x] **26. Associated position gating** — Opt-in recent APRS-IS sender position after an eligible RF message, with exact callsign/SSID, age and per-port duplicate checks. Production/RF verification pending.
+- [x] **27. Configurable downlink paths** — Independent validated outer RF digipeater paths for each eligible downlink port; blank remains direct. Production/RF verification pending.
 
 ## 7. Internet mail
 
