@@ -88,13 +88,16 @@ final class CM_FIDO_Door_Settings
         }
         return ['title' => $title, 'program' => $program, 'mode' => $mode, 'driver' => $driver, 'encoding' => $encoding,
             'arguments' => $arguments, 'minutes' => $minutes, 'enabled' => !empty($door['enabled'])]
-            + (!empty($door['browser_access']) ? ['browser_access' => true] : []);
+            + (!empty($door['browser_access']) ? ['browser_access' => true] : [])
+            + (!empty($door['browser_verified']) ? ['browser_verified' => true] : []);
     }
 
     public static function browser_compatible(array $door): bool
     {
-        return !empty($door['browser_access']) && ($door['driver'] ?? '') === 'stdio'
-            && ($door['program'] ?? '') === 'tic-tac-toe/play.php';
+        return !empty($door['browser_access']) && (
+            (($door['driver'] ?? '') === 'stdio' && ($door['program'] ?? '') === 'tic-tac-toe/play.php')
+            || (!empty($door['browser_verified']) && in_array($door['driver'] ?? '', ['stdio', 'usurper'], true))
+        );
     }
 
     public static function render(): void
@@ -121,13 +124,16 @@ final class CM_FIDO_Door_Settings
         echo '<details class="card" style="max-width:680px"><summary><strong>' . esc_html($heading) . '</strong></summary>';
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
         wp_nonce_field('cm_fido_save_doors');
+        if ($id !== '') { echo '<p>Menu tree door ID: <code>' . esc_html($id) . '</code></p>'; }
         echo '<input type="hidden" name="action" value="cm_fido_save_doors">';
         echo '<input type="hidden" name="id" value="' . esc_attr($id) . '">';
         echo '<p><label><input type="checkbox" name="enabled" value="1"' . checked($door['enabled'], true, false)
             . '> Enabled</label></p>';
         echo '<p><label><input type="checkbox" name="browser_access" value="1"' . checked(!empty($door['browser_access']), true, false)
             . '> ' . esc_html__('Browser Door Access', 'anything-goes-bbs') . '</label><br>'
-            . esc_html__('The first browser release supports the bundled Tic-Tac-Toe door.', 'anything-goes-bbs') . '</p>';
+            . esc_html__('Browser access is opt-in. Native standard I/O and Usurper launchers require explicit compatibility confirmation (except existing Tic-Tac-Toe).', 'anything-goes-bbs') . '</p>';
+        echo '<p><label><input type="checkbox" name="browser_verified" value="1"' . checked(!empty($door['browser_verified']), true, false)
+            . '> Confirm this native door is suitable for browser keyboard/ANSI operation</label><br>Only enable for a trusted native executable that has been checked for safe exit, no shell escape, and browser compatibility.</p>';
         echo '<p><label>Display name<br><input class="regular-text" name="title" maxlength="80" required value="'
             . esc_attr($door['title']) . '"></label></p>';
         echo '<p><label>Executable path relative to the doors directory<br><input class="regular-text" name="program"'
@@ -177,6 +183,11 @@ final class CM_FIDO_Door_Settings
             if ($door === null) {
                 wp_die('Check the door name, relative executable path, options, time limit, and JSON arguments.',
                     '', ['response' => 400, 'back_link' => true]);
+            }
+            if ($id !== '' && !empty($doors[$id]['browser_verified'])) {
+                foreach (['program', 'driver', 'arguments', 'encoding', 'mode'] as $field) {
+                    if ($doors[$id][$field] !== $door[$field]) { unset($door['browser_verified']); break; }
+                }
             }
             $doors[$id === '' ? 'door-' . bin2hex(random_bytes(8)) : $id] = $door;
         }

@@ -8,6 +8,8 @@ if (!defined('ABSPATH')) {
     }
 }
 
+require_once __DIR__ . '/class-cm-fido-menu-trees.php';
+
 /** Shared defaults and sysop overrides for terminal menu screens. */
 final class CM_FIDO_Terminal_Screens
 {
@@ -20,7 +22,7 @@ final class CM_FIDO_Terminal_Screens
     /** The registry is a presentation allowlist, never an authorization source. */
     public static function registry(): array
     {
-        return [
+        $registry = [
             'node' => 'Node', 'files' => 'Files', 'packet' => 'Packet BBS',
             'personal' => 'Personal Mail', 'bulletins' => 'Packet Bulletins',
             'bulletin_areas' => 'Bulletin Areas', 'fido' => 'FidoNet',
@@ -29,6 +31,10 @@ final class CM_FIDO_Terminal_Screens
             'newmail' => 'New Mail', 'settings' => 'Caller Settings', 'offline' => 'Offline Mail',
             'node_sysop' => 'Node Sysop', 'packet_sysop' => 'Packet BBS Sysop', 'fido_sysop' => 'FidoNet Sysop',
         ];
+        foreach (CM_FIDO_Menu_Trees::saved()['menus'] as $id => $menu) {
+            if (isset(self::saved()[CM_FIDO_Menu_Trees::KEY])) { $registry['tree-' . $id] = $menu['title']; }
+        }
+        return $registry;
     }
 
     public static function entries(string $screen): array
@@ -180,6 +186,9 @@ final class CM_FIDO_Terminal_Screens
             __('Terminal Screens', 'anything-goes-bbs'), 'manage_options', self::PAGE, [self::class, 'admin']);
         if ($hook) {
             add_action('load-' . $hook, [self::class, 'save']);
+            add_action('admin_enqueue_scripts', static function (string $page) use ($hook): void {
+                if ($page === $hook) { wp_enqueue_script('cm-fido-menu-editor', CM_FIDO_URL . 'assets/cm-fido-menu-editor.js', [], (string) filemtime(CM_FIDO_DIR . 'assets/cm-fido-menu-editor.js'), true); }
+            });
         }
     }
 
@@ -201,6 +210,21 @@ final class CM_FIDO_Terminal_Screens
         check_admin_referer('cm_fido_terminal_screens');
         $post = wp_unslash($_POST);
         $screen = self::field($post, 'screen');
+        if ($screen === CM_FIDO_Menu_Trees::KEY) {
+            $saved = (array) get_option(self::OPTION, []);
+            if (self::field($post, 'reset') === '1') {
+                unset($saved[CM_FIDO_Menu_Trees::KEY]);
+            } else {
+                $json = self::field($post, 'tree_json');
+                $decoded = strlen($json) <= 300000 ? json_decode($json, true) : null;
+                $tree = is_array($decoded) ? CM_FIDO_Menu_Trees::validate($decoded) : null;
+                if ($tree === null) { self::reject('Invalid menu tree: check labels, targets, unique shortcuts, rules and circular links.'); }
+                $saved[CM_FIDO_Menu_Trees::KEY] = $tree;
+            }
+            update_option(self::OPTION, $saved, false);
+            wp_safe_redirect(add_query_arg(['page' => self::PAGE, 'saved' => '1'], admin_url('admin.php')), 303);
+            exit;
+        }
         if ($screen === '_global') {
             $saved = self::saved();
             $saved['_global'] = ['enabled' => self::field($post, 'enabled') === '1'];
@@ -252,6 +276,14 @@ final class CM_FIDO_Terminal_Screens
             $output['text'] = $text;
         }
         $art = self::field($post, 'clear_artwork') === '1' ? '' : $previous['artwork'];
+        $edited = self::field($post, 'edited_artwork');
+        if ($edited !== '' && self::field($post, 'clear_artwork') !== '1') {
+            $bytes = strlen($edited) <= 44000 ? base64_decode($edited, true) : false;
+            if (!is_string($bytes) || CM_FIDO_Telnet_Login_Screen::artwork($bytes) === null) {
+                self::reject('Invalid edited ANSI artwork.');
+            }
+            $art = base64_encode($bytes);
+        }
         if (($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
             $path = self::field($upload, 'tmp_name');
             if (($upload['error'] ?? null) !== UPLOAD_ERR_OK || !is_uploaded_file($path)
@@ -425,6 +457,12 @@ final class CM_FIDO_Terminal_Screens
         $entries = [];
         foreach (self::entries($screen) as $command => $label) { $entries[] = [$label, $command]; }
         $entries = self::menu($screen, $entries, $settings);
+        if (str_starts_with($screen, 'tree-')) {
+            foreach (CM_FIDO_Menu_Trees::saved()['menus'][substr($screen, 5)]['entries'] ?? [] as $entry) {
+                $entries[] = [$entry['label'], $entry['target'], $entry['key']];
+            }
+            $entries[] = ['Back / return to root', '', ''];
+        }
         if (!$entries) { $entries = [['Live entries appear here', '', '']]; }
         $layout = $settings['layout'];
         $write = static function (int $r, int $c, string $text, int $width) use (&$cells): void {
@@ -477,6 +515,7 @@ final class CM_FIDO_Terminal_Screens
         echo '<label><input type="checkbox" name="enabled" value="1"' . checked(self::enabled(), true, false) . '> '
             . esc_html__('Allow bundled and uploaded ANSI artwork for compatible non-RF sessions', 'anything-goes-bbs') . '</label> '
             . '<button class="button">' . esc_html__('Save global settings', 'anything-goes-bbs') . '</button></form>';
+        CM_FIDO_Menu_Trees::admin();
         echo '<p>' . esc_html__('Artwork tokens: {SCREEN_TITLE:40}, {BBS_NAME:30}, {CALLER_NAME:20}, {FIRST_NAME}, {CALLSIGN}, {USERNAME}, {NODE_CALL}, {NODE_ALIAS}, {BBS_CALL}, {SYSOP_NAME}, {QTH}, {FIDONET_ADDRESS}, {VERSION}. Add :width to reserve cells.', 'anything-goes-bbs') . '</p>';
         $general = self::general();
         $packet = (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
@@ -505,13 +544,17 @@ final class CM_FIDO_Terminal_Screens
             } else {
                 echo esc_html__('Bundled ANSI artwork', 'anything-goes-bbs');
             }
-            echo '</p><p>' . esc_html__('Bundled artwork uses fixed coordinates. These coordinates apply only to uploaded artwork. Clear an input to restore its default.', 'anything-goes-bbs') . '</p>';
+            $editorArt = $settings['artwork'] !== '' ? $settings['artwork'] : base64_encode(CM_FIDO_ANSI_Theme::menu($screen));
+            $editorLayout = $settings['artwork'] !== '' ? $settings['layout'] : CM_FIDO_ANSI_Theme::layout($screen);
+            echo '</p><div data-ansi-editor data-art="' . esc_attr($editorArt) . '" data-layout="' . esc_attr(wp_json_encode($editorLayout)) . '">'
+                . '<input type="hidden" name="edited_artwork" value=""><button type="button" class="button" data-edit-ansi>Edit ANSI artwork</button><div data-ansi-workspace></div></div>';
+            echo '<p>' . esc_html__('Bundled artwork uses fixed coordinates. These coordinates apply only to uploaded artwork. Clear an input to restore its default.', 'anything-goes-bbs') . '</p>';
             foreach (['row' => 'Menu row', 'column' => 'Menu column', 'width' => 'Menu width', 'lines' => 'Menu rows',
                 'prompt_row' => 'Prompt row', 'prompt_column' => 'Prompt column'] as $key => $label) {
                 echo '<label>' . esc_html($label) . ' <input type="number" min="1" max="80" name="layout[' . esc_attr($key)
                     . ']" value="' . esc_attr((string) $settings['layout'][$key]) . '"></label> ';
             }
-            echo '<p>' . esc_html__('Enter a shortcut letter followed by Enter. The default is no extra shortcut. Built-in commands remain available.', 'anything-goes-bbs') . '</p>';
+            echo '<p>' . esc_html__('For custom trees, edit entries in the tree editor above. Enter a shortcut letter followed by Enter. The default is no extra shortcut. Built-in commands remain available.', 'anything-goes-bbs') . '</p>';
             echo '<table class="widefat striped"><thead><tr>';
             foreach (['Command', 'Label', 'Order', 'Shortcut', 'Hide'] as $label) {
                 echo '<th scope="col">' . esc_html($label) . '</th>';

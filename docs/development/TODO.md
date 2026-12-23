@@ -93,7 +93,7 @@ Items 40–42 have an implemented scope on `develop` at `1f5299e2`. Offline PHP 
 
 ## 11. Terminal customization and doors
 
-- [ ] **43. Custom menu trees** — Allow sysops to define arbitrary menus, commands and navigation structures.
-- [ ] **44. Caller-specific menus** — Assign menu structures according to caller profiles and access levels.
-- [ ] **45. Interactive ANSI editor** — Let sysops create and modify ANSI screens within BBS administration.
-- [ ] **46. Expanded browser door support** — Extend browser-based door compatibility beyond the currently supported launchers.
+- [x] **43. Custom menu trees** — Implemented opt-in Node menu trees, drag-and-drop entries/menu links, native command and door destinations, ANSI/text rendering, and validated navigation. Production acceptance pending.
+- [x] **44. Caller-specific menus** — Implemented ordered caller ID, access and transport rules with built-in fallback and native authorization. Production acceptance pending.
+- [x] **45. Interactive ANSI editor** — Implemented 80×25 CP437 menu artwork editor in Terminal Screens, drawing/text, lines, boxes, fill, palette, placeholders, undo/redo and validated staging. Production acceptance pending.
+- [x] **46. Expanded browser door support** — Implemented separately confirmed native stdio/Usurper browser access and general keyboard/cursor-addressed ANSI display. Each door requires compatibility acceptance; existing Tic-Tac-Toe preserved. No DOS expansion.

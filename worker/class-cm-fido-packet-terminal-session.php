@@ -183,6 +183,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private string $doorOutputTail = '';
     private ?CM_FIDO_Terminal_Door $door = null;
     private string $browserDoorId = '';
+    private bool $browserGeneralDoor = false;
     private CM_FIDO_Terminal_Download|CM_FIDO_Terminal_Upload|null $download = null;
     private ?Closure $downloadConfirmed = null;
     private bool $doorAfterLaunch = false;
@@ -197,6 +198,10 @@ final class CM_FIDO_Packet_Terminal_Session
     private bool $doorInputCr = false;
     private int $nextDoorAccessCheck = 0;
     private array $menu = [];
+    private array $treePath = [];
+    private array $treeEntries = [];
+    private bool $treeVisible = false;
+    private bool $treeAction = false;
     private array $terminalColors;
     private string $areaMenuTitle = '';
     private string $areaScreen = '';
@@ -437,7 +442,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->printLine('DISPLAY ANSI / UTF8 / TEXT. MENU displays the ANSI screen; MENU OFF restores text.');
         }
         $this->printLine($this->userId > 0 || $this->telnet || $this->packet || $this->bpqTerm ? 'Enter ? for node commands.' : 'Guest terminal. Enter ? for node commands.');
-        if (!$this->expert && !$this->fido && !$this->mail && ($this->hasCustomScreen('node') || $this->bundledScreenFits('node'))) {
+        if (!$this->expert && !$this->fido && !$this->mail && (($this->menuMode && $this->treeRoot() !== '') || $this->hasCustomScreen('node') || $this->bundledScreenFits('node'))) {
             $this->showNodeScreen();
         }
         $this->prompt();
@@ -974,6 +979,10 @@ final class CM_FIDO_Packet_Terminal_Session
         [$word, $argument] = array_pad(preg_split('/ +/', trim($line), 2), 2, '');
         $argument = trim($argument);
         $command = strtoupper($word);
+        if (!$this->mail && !$this->fido && !$this->filesMenu && !$this->doorsMenu && !$this->treeAction
+            && $this->customMenuInput($command, $argument)) {
+            return;
+        }
         if ($command === 'MON' && !$this->pendingCaller) {
             $this->configureTextMonitor($argument);
             if (!$this->doorsMenu) {
@@ -1001,6 +1010,10 @@ final class CM_FIDO_Packet_Terminal_Session
                 }
             }
         }
+        if ($this->treeVisible && !in_array($command, ['DISPLAY', 'CLR'], true)) {
+            $this->treeVisible = false;
+            $this->menu = [];
+        }
         if ($command === 'DISPLAY' && $this->displayTransport !== '') {
             $this->changeDisplay($argument);
             return;
@@ -1017,7 +1030,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->dispatchFiles($command, $argument);
             return;
         }
-        if (!$this->mail && !$this->fido && !$this->doorsMenu && $argument === ''
+        if (!$this->treeAction && !$this->mail && !$this->fido && !$this->doorsMenu && $argument === ''
             && ($shortcut = $this->screenShortcut('node', $command)) !== null) {
             [$command, $argument] = array_pad(explode(' ', $shortcut, 2), 2, '');
         }
@@ -1054,6 +1067,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->showDoors(true);
             return;
         }
+        $wasMailContext = $this->mail || $this->fido;
         $previousMenu = $this->automaticMenuEnabled() ? $this->menuLocation() : '';
         if ($this->displayTransport !== '') {
             if ($this->reader !== null && $this->menuEnabled() && $command === 'L' && $argument === '') {
@@ -1132,6 +1146,9 @@ final class CM_FIDO_Packet_Terminal_Session
             if ($this->js8Console === null && $previousMenu !== '' && $this->chatSession === '' && $this->automaticMenuEnabled()
                 && $this->menu === [] && $this->displayLines === [] && $previousMenu !== $this->menuLocation()) {
                 $this->openMenu(true);
+            }
+            if ($wasMailContext && !$this->mail && !$this->fido && !$this->expert && $this->menuMode && !$this->ansiDisplay()) {
+                $this->showCustomMenu(false);
             }
             $this->prompt();
         }
@@ -1432,6 +1449,9 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function printScreenHelp(): void
     {
+        if ($this->treeRoot() !== '') {
+            $this->printLine('Custom menus: MENU redraws; MENU ROOT returns to the assigned root; BACK goes up; HELP MENU lists entry help; MENU OFF restores direct commands.');
+        }
         if ($this->displayTransport !== '') {
             $this->printLine('DISPLAY ANSI (CP437) / UTF8 - graphics; MENU - current menu; MENU OFF / DISPLAY TEXT (ASCII) - native text. Expert help suppresses automatic menus; MENU and ? remain available. On numbered menus, type the full number and press Enter.');
         }
@@ -1477,7 +1497,7 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->menu = [];
         if ($this->automaticMenuEnabled()) {
             $this->openMenu(true);
-        }
+        } elseif (!$this->expert && $this->menuMode) { $this->showCustomMenu(false); }
         $this->prompt();
     }
 
@@ -4870,6 +4890,11 @@ final class CM_FIDO_Packet_Terminal_Session
         return $this->displayTransport === 'web' && $this->door !== null;
     }
 
+    public function browserDoorMode(): string
+    {
+        return $this->browserDoorActive() ? ($this->browserGeneralDoor ? 'door-general' : 'door') : '';
+    }
+
     private function canUseDoors(): bool
     {
         $browser = $this->displayTransport === 'web';
@@ -4912,7 +4937,7 @@ final class CM_FIDO_Packet_Terminal_Session
             foreach (array_values($doors) as $index => $door) {
                 $this->printLine(($index + 1) . '  ' . $door['title']);
             }
-            $this->printLine('L or LIST lists doors. Enter a door number to play, or NODE to return.');
+            $this->printLine('L or LIST lists doors. Enter a door number to play, or NODE to return. HELP shows door controls.');
         }
         if ($doors === []) {
             $this->printLine('No doors available for this display mode.');
@@ -4938,7 +4963,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->menu = [];
                 if ($this->automaticMenuEnabled()) {
                     $this->openMenu(true);
-                }
+                } elseif (!$this->expert && $this->menuMode) { $this->showCustomMenu(false); }
                 $this->prompt();
                 return;
             case 'MENU':
@@ -4953,6 +4978,10 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->launchDoor(ctype_digit($number) ? ($this->doorsShown[(int) $number - 1] ?? '') : '');
                 return;
             case '':
+            case 'HELP':
+                $this->printLine('DOORS: LIST or L, PLAY number, NODE or BACK. Use the game’s quit command to return. Browser access is enabled separately by the sysop; use keyboard controls or Disconnect to end the session.');
+                $this->prompt();
+                return;
             case 'L':
             case 'LIST':
             case '?':
@@ -4978,6 +5007,7 @@ final class CM_FIDO_Packet_Terminal_Session
         try {
             $this->door = CM_FIDO_Terminal_Door::start($id, $door, $this->userId, $this->packetId, $this->ansiDisplay());
             $this->browserDoorId = $this->displayTransport === 'web' ? $id : '';
+            $this->browserGeneralDoor = $this->browserDoorId !== '' && $door['program'] !== 'tic-tac-toe/play.php';
             $this->doorDriver = $door['driver'];
             $this->doorEncoding = $door['encoding'];
             $this->doorInputTail = $this->doorOutputTail = '';
@@ -5156,6 +5186,7 @@ final class CM_FIDO_Packet_Terminal_Session
         $notice = $this->door->notice();
         $this->door = null;
         $this->browserDoorId = '';
+        $this->browserGeneralDoor = false;
         if ($this->closing) {
             return;
         }
@@ -5174,6 +5205,9 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function screenContext(): ?string
     {
+        if ($this->treeVisible && $this->treePath && !$this->mail && !$this->fido && !$this->filesMenu && !$this->doorsMenu) {
+            return 'tree-' . end($this->treePath);
+        }
         if ($this->areaMenuTitle !== '') {
             return $this->areaScreen ?: null;
         }
@@ -5235,6 +5269,10 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function activateScreenEntry(string $command): void
     {
+        if ($this->treeVisible && preg_match('/^TREE ([0-9]+)$/D', $command, $m)) {
+            $this->selectCustomEntry((int) $m[1]);
+            return;
+        }
         if ($this->filesMenu && CM_FIDO_Terminal_Screens::usage($command) !== $command) {
             $this->leaveScreenArtwork();
             $this->menu = [];
@@ -5245,8 +5283,166 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->dispatch($command);
     }
 
+    private function treeCaller(): array
+    {
+        $signed = $this->userId > 0 || $this->packetId > 0;
+        $approved = $signed && !$this->pendingCaller;
+        $verified = $approved && class_exists('CM_FIDO_Terminal_Callers')
+            && CM_FIDO_Terminal_Callers::verified($this->userId, $this->packetId);
+        return ['ids' => array_filter([$this->userId > 0 ? 'wp:' . $this->userId : '',
+            $this->packetId > 0 ? 'packet:' . $this->packetId : '']),
+            'transport' => in_array($this->displayTransport, ['telnet', 'ssh', 'web'], true) ? $this->displayTransport : 'rf',
+            'guest' => !$signed, 'pending' => $this->pendingCaller, 'approved' => $approved,
+            'verified' => $verified, 'sysop' => $approved && CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)];
+    }
+
+    private function treeRoot(): string
+    {
+        $config = CM_FIDO_Menu_Trees::saved();
+        return $config['enabled'] ? CM_FIDO_Menu_Trees::root($config, $this->treeCaller()) : '';
+    }
+
+    private function currentTreeEntries(): ?array
+    {
+        $config = CM_FIDO_Menu_Trees::saved();
+        if (!$config['enabled']) { $this->treePath = []; return null; }
+        $caller = $this->treeCaller();
+        $root = CM_FIDO_Menu_Trees::root($config, $caller);
+        if ($root === '') { $this->treePath = []; return null; }
+        if (($this->treePath[0] ?? '') !== $root) { $this->treePath = [$root]; }
+        // Revalidate every parent link after a profile or configuration change.
+        for ($i = 1; $i < count($this->treePath); $i++) {
+            $valid = false;
+            foreach ($config['menus'][$this->treePath[$i - 1]]['entries'] ?? [] as $entry) {
+                if ($entry['type'] === 'menu' && $entry['target'] === $this->treePath[$i]
+                    && CM_FIDO_Menu_Trees::allowed($entry['access'], $caller)) { $valid = true; break; }
+            }
+            if (!$valid) { $this->treePath = array_slice($this->treePath, 0, $i); break; }
+        }
+        $entries = [];
+        foreach ($config['menus'][end($this->treePath)]['entries'] ?? [] as $entry) {
+            if (!CM_FIDO_Menu_Trees::allowed($entry['access'], $caller)) { continue; }
+            if ($entry['type'] === 'door' && !isset($this->availableDoors()[$entry['target']])) { continue; }
+            if ($entry['type'] === 'command') {
+                $word = strtoupper(explode(' ', $entry['target'], 2)[0]);
+                $context = $entry['context'] ?? 'node';
+                if (($context === 'doors' && !$this->canUseDoors()) || ($context === 'files' && !$this->fileCaller())) { continue; }
+                if (($word === 'DOORS' && !$this->canUseDoors()) || ($word === 'FILES' && !$this->fileCaller())
+                    || ($word === 'SYSOP' && !$caller['sysop']) || (in_array($word, ['NEWMAIL','SETTINGS'], true) && !$caller['approved'])
+                    || ($context === 'node' && $this->pendingCaller && !in_array($word, ['?', 'HELP', 'FIDO', 'BBS', 'INFO', 'PORTS', 'VERSION', 'STATUS', 'BYE', 'MENU'], true))) { continue; }
+            }
+            $entries[] = $entry;
+        }
+        return $entries;
+    }
+
+    private function showCustomMenu(bool $clear): bool
+    {
+        $entries = $this->currentTreeEntries();
+        if ($entries === null) { $this->treeVisible = false; $this->treeEntries = []; return false; }
+        $this->treeVisible = true;
+        $this->treeEntries = $entries;
+        $this->menu = []; $this->menuIndex = 0;
+        $this->areaCounts = false; $this->areaMenuTitle = ''; $this->displayLines = [];
+        foreach ($entries as $n => $entry) {
+            $this->menu[] = [$this->screenText($entry['label']), 'TREE ' . ($n + 1), $entry['key']];
+        }
+        $this->menu[] = ['Back / return to root', 'TREE 0'];
+        if ($this->menuEnabled()) { $this->drawMenu($clear); }
+        else {
+            $this->printLine($this->screenText($this->menuLocation()));
+            $settings = CM_FIDO_Terminal_Screens::settings('tree-' . end($this->treePath));
+            if ($settings['enabled'] && $settings['text'] !== '') { $this->printLine($this->screenText($settings['text'])); }
+            foreach ($this->menu as $n => $entry) {
+                $this->printLine(($n + 1) . '  ' . $entry[0] . (!empty($entry[2]) ? ' [' . $entry[2] . ']' : ''));
+            }
+            $this->printLine('Select a number or shortcut; BACK, MENU ROOT, HELP MENU, MENU OFF.');
+        }
+        return true;
+    }
+
+    private function selectCustomEntry(int $number): void
+    {
+        if ($this->terminalCaller && !$this->refreshCallerAccess()) { return; }
+        // An old numbered display must not select a different entry after edits.
+        $previousPath = $this->treePath;
+        $entries = $this->currentTreeEntries();
+        if ($entries === null || $previousPath !== $this->treePath || $entries !== $this->treeEntries) {
+            $this->menu = []; $this->treeVisible = false;
+            $this->printLine('Menu changed. Select again.');
+            $this->showCustomMenu(true); $this->prompt(); return;
+        }
+        if ($number === 0 || $number === count($entries) + 1) {
+            if (count($this->treePath) > 1) { array_pop($this->treePath); }
+            $this->showCustomMenu(true); $this->prompt(); return;
+        }
+        $entry = $entries[$number - 1] ?? null;
+        if (!$entry) { $this->printLine('Unknown menu selection.'); $this->prompt(); return; }
+        if ($entry['type'] === 'menu') {
+            $this->treePath[] = $entry['target'];
+            $this->showCustomMenu(true); $this->prompt(); return;
+        }
+        $this->leaveScreenArtwork(); $this->treeVisible = false; $this->menu = [];
+        if ($entry['type'] === 'door') {
+            $this->doorsMenu = true;
+            $this->launchDoor($entry['target']);
+            return;
+        }
+        if (strtoupper($entry['target']) === 'MENU OFF') {
+            $this->menuMode = false;
+            $this->printLine('Menu mode off. Enter MENU to turn it back on.'); $this->prompt(); return;
+        }
+        $this->treeAction = true;
+        try {
+            $context = $entry['context'] ?? 'node';
+            if ($context !== 'node') {
+                $this->dispatch(['packet' => 'BBS', 'fido' => 'FIDO', 'files' => 'FILES', 'doors' => 'DOORS'][$context]);
+                $entered = match ($context) {
+                    'packet' => $this->mail, 'fido' => $this->fido,
+                    'files' => $this->filesMenu, 'doors' => $this->doorsMenu,
+                    default => false,
+                };
+                // Never feed a configured command into authentication or a draft.
+                if (!$entered || $this->closing || $this->loginStage !== '' || $this->draft !== null
+                    || $this->door !== null || $this->js8Console !== null || is_resource($this->remote)) { return; }
+                $this->menu = []; $this->displayLines = []; $this->areaMenuTitle = ''; $this->areaCounts = false;
+            }
+            $this->dispatch($entry['target']);
+        } finally { $this->treeAction = false; }
+    }
+
+    private function customMenuInput(string $command, string $argument): bool
+    {
+        if ($command === 'MENU' && in_array(strtoupper($argument), ['', 'ROOT'], true) && $this->treeRoot() !== '') {
+            $this->menuMode = true;
+            if (strtoupper($argument) === 'ROOT') { $this->treePath = []; }
+            $this->showCustomMenu(true); $this->prompt(); return true;
+        }
+        if (!$this->treeVisible) { return false; }
+        if ($command === 'MENU' && strtoupper($argument) === 'OFF') {
+            $this->leaveScreenArtwork(); $this->treeVisible = false; $this->menu = []; $this->menuMode = false;
+            $this->printLine('Menu mode off. Enter MENU to turn it back on.'); $this->prompt(); return true;
+        }
+        if ($command === 'HELP' && strtoupper($argument) === 'MENU') {
+            $this->leaveScreenArtwork();
+            foreach ($this->currentTreeEntries() ?? [] as $i => $entry) {
+                $this->printLine(($i + 1) . ' ' . $entry['label'] . ' - ' . ($entry['help'] ?: $entry['target']));
+            }
+            $this->prompt(); return true;
+        }
+        if ($argument === '' && $command === 'BACK') { $this->selectCustomEntry(0); return true; }
+        if ($argument === '' && ctype_digit($command)) { $this->selectCustomEntry((int) $command); return true; }
+        if ($argument === '' && strlen($command) === 1) {
+            foreach ($this->treeEntries as $i => $entry) {
+                if ($entry['key'] === $command) { $this->selectCustomEntry($i + 1); return true; }
+            }
+        }
+        return false;
+    }
+
     private function showNodeScreen(): void
     {
+        if ($this->menuMode && $this->showCustomMenu(true)) { return; }
         if ($this->menuEnabled()) {
             $this->openMenu(true);
         } else {
@@ -5340,6 +5536,7 @@ final class CM_FIDO_Packet_Terminal_Session
     {
         $this->areaCounts = false;
         if (!$this->fido && !$this->mail) {
+            if (!$this->filesMenu && !$this->doorsMenu && $this->menuMode && $this->showCustomMenu($clear)) { return; }
             $this->menu = $this->screenEntries('node');
             $this->menuIndex = 0;
             $this->drawMenu($clear);
@@ -5422,6 +5619,9 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function menuLocation(): string
     {
+        if ($this->treeVisible && $this->treePath && !$this->mail && !$this->fido && !$this->filesMenu && !$this->doorsMenu) {
+            return CM_FIDO_Menu_Trees::saved()['menus'][end($this->treePath)]['title'] ?? 'Custom menu';
+        }
         if ($this->areaMenuTitle !== '') {
             return $this->areaMenuTitle;
         }

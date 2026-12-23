@@ -146,6 +146,7 @@ final class CM_FIDO_Browser_Help
                 'links' => ['packet/profile/' => __('Packet Profile', 'anything-goes-bbs'),
                     'terminal/' => __('Browser terminal', 'anything-goes-bbs')],
                 'commands' => ['HELP' => __('List commands at your current prompt.', 'anything-goes-bbs'),
+                    'MENU ROOT / BACK / HELP MENU' => __('When assigned a custom Node menu, return to the root, go up a level or show entry help. MENU reopens the menu; MENU OFF restores direct commands. All normal access checks remain in force.', 'anything-goes-bbs'),
                     'MENU / MENU OFF' => __('Use bundled or sysop-uploaded ANSI screens and arrow-key navigation on compatible Telnet, SSH and browser terminals, or return to native text. DISPLAY ANSI (alias for DISPLAY CP437) selects ANSI graphics using the client-compatible encoding; DISPLAY UTF8 uses Unicode; DISPLAY TEXT (alias for DISPLAY ASCII) restores native text. Normal mode redraws the menu when the display changes; type the full number and Enter to choose a numbered entry. Expert mode suppresses automatic menus but MENU and HELP still work. RF always uses text.', 'anything-goes-bbs'),
                     'BBS' => __('Open the Packet BBS from the Node prompt.', 'anything-goes-bbs'),
                     'FIDO' => __('Open the FidoNet menu from the Node prompt.', 'anything-goes-bbs'),
@@ -308,7 +309,7 @@ final class CM_FIDO_Browser_Help
                 'summary' => __('Launch a game or utility configured by the sysop.', 'anything-goes-bbs'),
                 'browser' => [
                     __('Check the Terminal link on the BBS home. Door availability depends on the terminal transport and the sysop configuration. Use Telnet or SSH for doors that require those transports.', 'anything-goes-bbs'),
-                    __('Open Doors, select a listed program, and use its help or quit command. A door returns you to the BBS after it exits.', 'anything-goes-bbs'),
+                    __('Open Doors, select a listed program, and use its help or quit command. Confirmed native browser doors accept general printable and navigation keys and an 80×25 ANSI display subset. Disconnect ends the session; use Telnet or SSH for incompatible doors.', 'anything-goes-bbs'),
                 ],
                 'links' => ['terminal/' => __('Open the browser terminal', 'anything-goes-bbs')],
                 'commands' => ['DOORS' => __('List available doors from the Node prompt.', 'anything-goes-bbs')],

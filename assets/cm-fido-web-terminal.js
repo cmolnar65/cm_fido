@@ -84,7 +84,82 @@
         }
     }
 
+    // Native browser doors use their own bounded 80x25 ANSI grid. Keep the
+    // existing Tic-Tac-Toe transcript and input contract unchanged.
+    let doorGrid = [], doorRow = 0, doorCol = 0, doorStyle = [7, 0, false], doorSaved = [0, 0], doorEscape = '';
+    const doorPalette = ['#000000','#aa0000','#00aa00','#aa5500','#0000aa','#aa00aa','#00aaaa','#aaaaaa',
+        '#555555','#ff5555','#55ff55','#ffff55','#5555ff','#ff55ff','#55ffff','#ffffff'];
+    const doorBlank = () => [' ', doorStyle[0], doorStyle[1], doorStyle[2]];
+    const doorLine = () => Array.from({length:80}, doorBlank);
+    function resetDoorGrid() {
+        doorStyle = [7, 0, false]; doorGrid = Array.from({length:25}, doorLine);
+        doorRow = doorCol = 0; doorSaved = [0,0]; doorEscape = '';
+    }
+    function renderDoorGrid() {
+        const pre = document.createElement('span');
+        pre.style.cssText = 'display:block;width:max-content;background:#000;color:#aaa;white-space:pre;line-height:inherit';
+        for (const row of doorGrid) {
+            let last = '', span;
+            for (const [ch, f, b, under] of row) {
+                const style = 'color:' + doorPalette[f] + ';background:' + doorPalette[b] + ';text-decoration:' + (under ? 'underline' : 'none');
+                if (style !== last || !span) { span = document.createElement('span'); span.style.cssText = style; pre.append(span); last = style; }
+                span.append(ch);
+            }
+            pre.append('\n');
+        }
+        transcript.replaceChildren(pre);
+    }
+    function appendDoor(value) {
+        const chunks = (doorEscape + value).split(/(\x1b\[[?0-9;]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))/);
+        doorEscape = '';
+        const nextRow = () => {
+            if (++doorRow >= 25) { doorGrid.shift(); doorGrid.push(doorLine()); doorRow = 24; }
+        };
+        for (let i=0;i<chunks.length;i++) {
+            let part = chunks[i];
+            if (i % 2) {
+                const m = part.match(/^\x1b\[([0-9;]*)([A-Za-z])$/);
+                if (!m) continue; // Never process OSC or private-mode commands.
+                const p=m[1].split(';').map(Number),n=p[0]||1,op=m[2];
+                if(op==='m') for(const k of p) {
+                    if(k===0)doorStyle=[7,0,false]; else if(k===1)doorStyle[0]|=8;
+                    else if(k===22)doorStyle[0]&=7;else if(k===4)doorStyle[2]=true;else if(k===24)doorStyle[2]=false;
+                    else if(k>=30&&k<=37)doorStyle[0]=(doorStyle[0]&8)+k-30;
+                    else if(k>=40&&k<=47)doorStyle[1]=k-40;else if(k>=90&&k<=97)doorStyle[0]=k-90+8;
+                    else if(k>=100&&k<=107)doorStyle[1]=k-100+8;else if(k===39)doorStyle[0]=7;else if(k===49)doorStyle[1]=0;
+                    else if(k===7)[doorStyle[0],doorStyle[1]]=[doorStyle[1],doorStyle[0]];
+                }
+                else if(op==='H'||op==='f'){doorRow=n-1;doorCol=(p[1]||1)-1;}
+                else if(op==='A')doorRow-=n;else if(op==='B')doorRow+=n;else if(op==='C')doorCol+=n;else if(op==='D')doorCol-=n;
+                else if(op==='E'){doorRow+=n;doorCol=0;}else if(op==='F'){doorRow-=n;doorCol=0;}
+                else if(op==='G')doorCol=n-1;else if(op==='d')doorRow=n-1;
+                else if(op==='s')doorSaved=[doorRow,doorCol];else if(op==='u')[doorRow,doorCol]=doorSaved;
+                else if(op==='J'||op==='K')for(let r=0;r<25;r++)for(let c=0;c<80;c++) {
+                    if(op==='K'&&r!==doorRow)continue;
+                    if(p[0]===2||(p[0]===0&&r*80+c>=doorRow*80+doorCol)||(p[0]===1&&r*80+c<=doorRow*80+doorCol))doorGrid[r][c]=doorBlank();
+                }
+                doorRow=Math.max(0,Math.min(24,doorRow));doorCol=Math.max(0,Math.min(79,doorCol));
+                continue;
+            }
+            const partial=i===chunks.length-1?part.match(/\x1b(?:\[[?0-9;]{0,48})?$/):null;
+            if(partial){doorEscape=partial[0];part=part.slice(0,-doorEscape.length);}
+            for(const ch of part) {
+                if(ch==='\r')doorCol=0;
+                else if(ch==='\n'){nextRow();doorCol=0;}
+                else if(ch==='\b')doorCol=Math.max(0,doorCol-1);
+                else if(ch==='\t')doorCol=Math.min(79,doorCol+8-doorCol%8);
+                else if(ch==='\x0c')resetDoorGrid();
+                else if(ch>=' '&&ch!=='\x7f'){
+                    if(doorCol>=80){doorCol=0;nextRow();}
+                    doorGrid[doorRow][doorCol++]=[ch,...doorStyle];
+                }
+            }
+        }
+        renderDoorGrid();
+    }
+
     function append(value) {
+        if (inputMode === 'door-general') { appendDoor(value); return; }
         const follow = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 32;
         const chunks = (escape + value).split(/(\x0c|\x1b\[[?0-9;]*[A-Za-z])/);
         escape = '';
@@ -134,20 +209,24 @@
 
     function setInputMode(mode) {
         if (inputMode === mode) return;
+        if (inputMode === 'door-general' || mode === 'door-general') {
+            transcript.replaceChildren(); transcriptLength = 0; escape = ''; color = ''; selected = underlined = false;
+        }
         inputMode = mode;
+        if (mode === 'door-general') resetDoorGrid();
         input.value = '';
-        input.placeholder = mode === 'door' ? 'Press a game key' : (mode ? 'Press a reader key' : commandPlaceholder);
+        input.placeholder = mode.startsWith('door') ? 'Press a game key' : (mode ? 'Press a reader key' : commandPlaceholder);
         sendButton.disabled = !ready || mode !== '';
         if (ready) input.focus();
     }
 
     function sendDoorKeys(value) {
-        if (inputMode !== 'door' || !ready || !socket || socket.readyState !== WebSocket.OPEN) return;
+        if (!inputMode.startsWith('door') || !ready || !socket || socket.readyState !== WebSocket.OPEN) return;
         if (socket.bufferedAmount > 16384) {
             status.textContent = 'Terminal is busy. Wait and try again.';
             return;
         }
-        const keys = value.replace(/[^1-9mqyn]/gi, '').slice(0, 32);
+        const keys = inputMode === 'door-general' ? value.slice(0, 128) : value.replace(/[^1-9mqyn]/gi, '').slice(0, 32);
         if (keys) socket.send(keys);
     }
 
@@ -201,6 +280,8 @@
                     update('Connected', true);
                     input.focus();
                     sendSize();
+                } else if (event.data === 'door-general-on') {
+                    setInputMode('door-general');
                 } else if (event.data === 'door-on') {
                     setInputMode('door');
                 } else if (event.data === 'reader-list' || event.data === 'reader-detail') {
@@ -247,7 +328,7 @@
     form.addEventListener('submit', event => {
         event.preventDefault();
         if (!inputMode) transmit('\r');
-        else if (inputMode !== 'door') sendReaderKey('Enter');
+        else if (!inputMode.startsWith('door')) sendReaderKey('Enter');
     });
     function readerKey(key) {
         const keys = {
@@ -267,7 +348,7 @@
     }
 
     input.addEventListener('input', () => {
-        if (inputMode === 'door') {
+        if (inputMode.startsWith('door')) {
             sendDoorKeys(input.value);
         } else if (inputMode) {
             if (input.value.length === 1) sendReaderKey(input.value);
@@ -277,6 +358,14 @@
         input.value = '';
     });
     input.addEventListener('keydown', event => {
+        if (inputMode === 'door-general') {
+            if (event.ctrlKey || event.altKey || event.metaKey) return;
+            const keys = {Enter:'\r',Backspace:'\x7f',Tab:'\t',Escape:'\x1b',ArrowUp:'\x1b[A',ArrowDown:'\x1b[B',
+                ArrowRight:'\x1b[C',ArrowLeft:'\x1b[D',Home:'\x1b[H',End:'\x1b[F',Delete:'\x1b[3~',PageUp:'\x1b[5~',PageDown:'\x1b[6~'};
+            if(Object.hasOwn(keys,event.key)){event.preventDefault();sendDoorKeys(keys[event.key]);}
+            else if(event.key.length===1){event.preventDefault();sendDoorKeys(event.key);}
+            return;
+        }
         if (inputMode === 'door') {
             if (!event.ctrlKey && !event.altKey && !event.metaKey && /^[1-9mqyn]$/i.test(event.key)) {
                 event.preventDefault();

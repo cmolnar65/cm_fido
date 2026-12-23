@@ -4,7 +4,7 @@ This file records features that are intentionally incomplete or on hold. Update 
 
 ## Doors in the web terminal
 
-The browser Node menu and `DOORS` support the bundled Tic-Tac-Toe game through the existing door card's opt-in **Browser Door Access** setting. The sysop confirmed that the game launches from the web menu. The browser ANSI reader accepts single-key input, and terminal door exit clears the display before returning to Doors. Broader door support depends on testing cursor-addressed ANSI, terminal input handling, and process cleanup with each launcher.
+The browser Node menu and `DOORS` support the bundled Tic-Tac-Toe game through the existing door card's opt-in **Browser Door Access** setting. The sysop confirmed that the game launches from the web menu. The browser ANSI reader accepts single-key input, and terminal door exit clears the display before returning to Doors. General native browser door support is implemented behind separate per-door compatibility confirmation. Controlled acceptance remains pending for each candidate native stdio/Usurper door: cursor-addressed ANSI, printable/navigation keys, safe exit, access revocation, timeout and disconnect cleanup. Full terminal emulation and DOS expansion are outside this implementation.
 
 ## Onward FBB forwarding — live verification pending
 

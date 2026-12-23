@@ -36,6 +36,10 @@ In menu mode, **List messages** opens the ANSI reader for NetMail, Packet Bullet
 
 Inside a message, use Up and Down to scroll one line, Page Up and Page Down to scroll a page, and Space to page down in an ANSI terminal client. Use Left or `P` for the previous message, Right or `N` for the next message, and `H` to toggle stored transport headers. `R` opens the reply editor when you have permission. In a packet bulletin, **R** opens a private reply to the sender. Enter `SR n` from the Packet BBS prompt to post a public follow-up. In the browser ANSI reader, press the keys directly, including Space to page down. The browser returns to line entry when you leave the reader or start writing a reply. Plain profiles and command-only sessions keep their existing mail commands.
 
+## Custom navigation
+
+If your sysop assigns a custom menu tree, the Node prompt shows its starting menu in ANSI or native text (RF remains text). Enter the displayed number or letter shortcut, or use arrow keys and Enter in graphical mode. `BACK` returns to the parent, `MENU ROOT` returns to your assigned root, `HELP MENU` lists the current entries and their help, and `MENU OFF` returns to direct commands. `MENU` reopens the menu. Typing an existing command still uses its original permissions; hidden entries do not grant or revoke access. Built-in BBS, FidoNet, Files and Doors screens keep their original navigation. Expert help and command-only preferences suppress automatic menus.
+
 ## Doors and active games
 
 **Without a graphical menu:** At the Node prompt in Telnet or SSH, type `DOORS` (plural) and press Enter. The station displays a numbered list of available games. At the `DOORS>` prompt, type `LIST` or `L` and press Enter to show the list again. Type a game number from that list to play.
@@ -55,7 +59,7 @@ DOORS> LIST
 DOORS> PLAY 1
 ```
 
-The catalog shows games enabled by the station for your current ANSI or plain-text display mode. Door access requires an approved account. In the browser terminal, choose **Doors** or enter `DOORS` from the Node prompt. The bundled Tic-Tac-Toe door appears when the sysop enables **Browser Door Access** on its existing card. Once the game opens, press each game key directly. Quit from inside a game to clear the terminal before returning to Doors. **Disconnect** ends the browser terminal and releases the door slot.
+The catalog shows games enabled by the station for your current ANSI or plain-text display mode. Door access requires an approved account. In the browser terminal, choose **Doors** or enter `DOORS` from the Node prompt. The bundled Tic-Tac-Toe door appears when the sysop enables **Browser Door Access** on its existing card. Other compatible native doors appear only when the sysop enables and confirms browser access for them. General browser doors accept printable keys, Enter, Backspace, Tab, Escape, arrow keys and other navigation keys. The browser provides an 80×25 ANSI display subset, not a general-purpose terminal emulator. If a door does not display or accept input correctly, disconnect and use Telnet or SSH. Once a game opens, press its game keys directly. Quit from inside a game to clear the terminal before returning to Doors. **Disconnect** ends the browser terminal and releases the door slot.
 
 Anything Goes BBS echoes input at recognized Usurper prompts, including the English character-name and menu-choice prompts. Passwords and unrecognized prompts keep input hidden.
 
@@ -121,7 +125,8 @@ Use `?` or `HELP` for help in the current menu. In BBS, `AREA -` returns to pack
 | `STATUS` | Show whether your terminal account application is pending or approved. |
 | `DOORS` | Open the door catalog and show active games. At `DOORS>`, use `LIST` or `L` to refresh. See [Doors and active games](#doors-and-active-games). |
 | `DISPLAY [TEXT\|ANSI\|UTF8]` | Show or set your terminal display mode. ASCII and CP437 remain accepted aliases. |
-| `MENU`, `MENU OFF` | Open the ANSI menu or switch to typed commands. |
+| `MENU`, `MENU OFF` | Open the assigned menu or switch to typed commands. |
+| `MENU ROOT`, `BACK`, `HELP MENU` | In an assigned custom Node menu, return to its root, go up one menu, or view entry help. |
 | `BBS` | Enter packet personal mail and bulletins. |
 | `CHAT [topic]` | Join Packet Chat after signing in. With no topic, start in General. |
 | `FIDO` | Enter FidoNet private netmail and echomail. A guest is prompted to sign in. |

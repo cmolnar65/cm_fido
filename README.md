@@ -363,7 +363,7 @@ sudo tail -F /var/lib/cm-fido-packet/axip.jsonl | grep --line-buffered 'axip_tem
 
 ### Port 2 terminal services
 
-See the [Terminal User Guide](docs/Terminal-User-Guide.md) for BBS, FIDO, Files, and sysop commands. Configure custom terminal menu screens under [Terminal Screens](docs/Web-Sysop-Guide.md#custom-node-and-files-screens).
+See the [Terminal User Guide](docs/Terminal-User-Guide.md) for BBS, FIDO, Files, and sysop commands. Configure custom terminal screens, drag-and-drop menu trees, caller-specific root menus and the interactive CP437 ANSI artwork editor under [Terminal Screens](docs/Web-Sysop-Guide.md#custom-node-and-files-screens). Existing navigation remains the default. Native stdio and Usurper doors may be individually enabled for the browser after sysop compatibility confirmation; see [door setup](docs/INSTALL.md#terminal-doors-and-caller-accounts).
 
 #### Install the Telnet service
 
