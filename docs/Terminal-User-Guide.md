@@ -286,7 +286,7 @@ The worker reloads saved partner settings within 60 seconds. A poll request
 bypasses the interval timers and honors the saved time window, MAP availability,
 and busy links. It expires after five minutes if a session cannot start.
 Use `NODE`, then `SYSOP STATUS` to see whether the worker accepted the request.
-Check **Packet BBS Forwarding** for the resulting session and transfer status. Failed outbound sessions pause automatic attempts to the affected peer on that port for five minutes; the card shows the cooldown and next scheduled eligibility. Scheduled RF FBB uses the card's initial `C port callsign`, Allowed times, and saved poll intervals on KISS, BPQtoAGW or VARA HF. `FWD QUEUE`, interval and flag controls apply to all partners; `FWD call NOW` remains a Port 1 control.
+Check **Packet BBS Forwarding** for the resulting session and transfer status. Failed outbound sessions pause automatic attempts to the affected peer on that port for five minutes; the card shows the cooldown and next scheduled eligibility. Scheduled RF FBB uses the card's initial `C port callsign`, Allowed times, and saved poll intervals on KISS, BPQtoAGW or VARA HF. `FWD QUEUE`, interval and flag controls apply to all partners; `FWD call NOW` remains a Port 1 control. Incoming known BIDs are rejected as duplicates, active reservations deferred; a real BID reservation problem is retryable and appears in the worker journal (`packet_fbb_bid_reservation_error`).
 
 ### BBS maintenance
 

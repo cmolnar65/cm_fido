@@ -146,4 +146,4 @@ For expanded archive browsing, install the optional Debian/Ubuntu package with `
 
 ### Packet forwarding failure handling
 
-Existing forwarding partner cards require no change: failed outbound FBB sessions now impose a five-minute automatic retry cooldown per peer and worker port, with an explicit Port 1 sysop poll override. AX/IP, KISS and VARA workers must reload the installed PHP to use the new scheduling and diagnostic events. No new service, dependency or schema change is required.
+Existing forwarding partner cards require no change: failed outbound FBB sessions now impose a five-minute automatic retry cooldown per peer and worker port, with an explicit Port 1 sysop poll override. AX/IP, KISS and VARA workers must reload the installed PHP to use the new scheduling and diagnostic events. Known incoming FBB/MBL BIDs are now rejected or deferred before attempting a reservation; confirmed concurrent collisions are quiet and genuine failures remain retryable with structured diagnostics. Existing BID ledger and duplicate protection are unchanged. No new service, dependency or schema change is required.

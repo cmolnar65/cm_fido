@@ -1384,30 +1384,66 @@ final class CM_FIDO_AX25_FBB_Receiver
     private function reserveBid(string $bidKey, string $type, string $peerCall, string $sourceBbs): string
     {
         global $wpdb;
+        $table = CM_FIDO_Packet_Bulletins::bids_table();
+        // Known duplicates and active reservations are normal protocol results.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current ledger state across workers.
+        $existing = $wpdb->get_row($wpdb->prepare('SELECT state FROM %i WHERE bid_key = %s', $table, $bidKey), ARRAY_A);
+        if ($wpdb->last_error !== '') {
+            return $this->bidReservationError($peerCall, $bidKey, $type, 'lookup', true);
+        }
+        if (is_array($existing)) {
+            return self::existingBidResult($existing);
+        }
+
         $now = current_time('mysql', true);
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
-        $inserted = $wpdb->insert(CM_FIDO_Packet_Bulletins::bids_table(), [
-            'bid_key' => $bidKey,
-            // A B2 offer does not identify the mail type until its payload is decoded.
-            'message_type' => $type === 'B2' ? '' : $type,
-            'storage_type' => 'incoming',
-            'storage_id' => null,
-            'state' => 'receiving',
-            'source_map_peer' => $peerCall,
-            'source_bbs' => self::limit($sourceBbs, 32),
-            'received_at' => $now,
-            'updated_at' => $now,
-        ]);
+        // The primary key remains the atomic arbiter if another worker reserves
+        // this BID after the lookup. Suppress only this INSERT's raw SQL error;
+        // report unexpected failures below, and always restore wpdb's setting.
+        $previousSuppression = $wpdb->suppress_errors(true);
+        try {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
+            $inserted = $wpdb->insert($table, [
+                'bid_key' => $bidKey,
+                // A B2 offer does not identify the mail type until its payload is decoded.
+                'message_type' => $type === 'B2' ? '' : $type,
+                'storage_type' => 'incoming',
+                'storage_id' => null,
+                'state' => 'receiving',
+                'source_map_peer' => $peerCall,
+                'source_bbs' => self::limit($sourceBbs, 32),
+                'received_at' => $now,
+                'updated_at' => $now,
+            ]);
+            $insertError = (string) $wpdb->last_error;
+        } finally {
+            $wpdb->suppress_errors($previousSuppression);
+        }
         if ($inserted === 1) {
             return 'reserved';
         }
 
-        // Only a confirmed ledger row can turn a failed insert into a duplicate response.
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
-        $existing = $wpdb->get_row($wpdb->prepare(
-            'SELECT state FROM %i WHERE bid_key = %s', CM_FIDO_Packet_Bulletins::bids_table(),
-            $bidKey
-        ), ARRAY_A);
+        // Confirm a competing reservation in the ledger only on an expected
+        // duplicate-key error. Unknown or unrelated failures must remain visible
+        // and retryable, rather than being mistaken for permanent rejection.
+        if (stripos($insertError, 'Duplicate entry ') === 0) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Confirm the competing ledger row across workers.
+            $existing = $wpdb->get_row($wpdb->prepare('SELECT state FROM %i WHERE bid_key = %s', $table, $bidKey), ARRAY_A);
+            if ($wpdb->last_error !== '') {
+                return $this->bidReservationError($peerCall, $bidKey, $type, 'conflict_lookup', true);
+            }
+            if (is_array($existing)) {
+                $result = self::existingBidResult($existing);
+                if ($result !== 'bid_reservation_failed') {
+                    return $result;
+                }
+            }
+            return $this->bidReservationError($peerCall, $bidKey, $type, 'conflict_unconfirmed', true);
+        }
+        return $this->bidReservationError($peerCall, $bidKey, $type, 'insert', $insertError !== '');
+    }
+
+    private static function existingBidResult(array $existing): string
+    {
         $state = $existing['state'] ?? null;
         if ($state === 'receiving') {
             return 'bid_in_progress';
@@ -1415,6 +1451,14 @@ final class CM_FIDO_AX25_FBB_Receiver
         return in_array($state, ['stored', 'quarantined', 'pending_toss', 'deferred', 'queued', 'forwarded'], true)
             ? 'duplicate_bid'
             : 'bid_reservation_failed';
+    }
+
+    private function bidReservationError(string $peerCall, string $bidKey, string $type, string $stage, bool $databaseError): string
+    {
+        // Keep genuine errors observable without emitting a raw SQL statement.
+        ($this->log)(['event' => 'packet_fbb_bid_reservation_error', 'peer' => $peerCall, 'bid' => $bidKey,
+            'message_type' => $type, 'stage' => $stage, 'database_error' => $databaseError]);
+        return 'bid_reservation_failed';
     }
 
     private function bidRefusal(string $bidKey, string $type, string $peerCall, string $sourceBbs, string $reason): array

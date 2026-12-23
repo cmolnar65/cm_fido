@@ -230,7 +230,7 @@ final class CM_FIDO_Packet_Sysop
         $value = strtoupper(trim($argument));
         if ($value === 'HELP') {
             return "FWD [call] - List partners or show settings\nFWD QUEUE [call] - Show queued counts\n"
-                . "FWD call NOW - Request one Port 1 poll (overrides automatic retry cooldown)\nFWD call seconds / FWD call REV seconds\n"
+                . "FWD call NOW - Request one Port 1 poll (overrides automatic retry cooldown)\nKnown inbound BIDs are rejected; active reservations are deferred. Genuine reservation failures are retryable; see the worker journal.\nFWD call seconds / FWD call REV seconds\n"
                 . "FWD call +EN|-EN +RE|-RE +SE|-SE - Change forwarding flags\n"
                 . "SYSOP STATUS at the Node prompt shows the last Port 1 worker request.\nScheduled RF uses C port callsign and Allowed times on the forwarding card.";
         }

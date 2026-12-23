@@ -58,7 +58,7 @@ With JS8Call, `MON <port>`, the JS8 Console, and station activity on the web Rec
 - Automatic five-minute per-peer/port failure cooldown across FBB forward/reverse schedules, queued mail and Mail For pickup; explicit Port 1 sysop poll override; bounded SID capability and phase-specific timeout diagnostics.
 - Bulletin forwarding by area or by an explicit matching distribution across areas, with independent delivery status per feed and routing-history loop prevention.
 - Originating `R:` lines on locally posted bulletins and preserved routing traces on relays. B1 sends the trace and body, with the author callsign in the proposal. Private bulletin replies can recover the sender’s route from the originating `R:` line. B2 carries its message envelope.
-- BID duplicate detection, quarantine and import review, and terminal import and export of BPQ-format bulletin archives.
+- Shared FBB/MBL BID duplicate detection: preflight ledger lookup, atomic reservation of new BIDs, quiet confirmed collisions, and structured diagnostics for genuine reservation failures. Quarantine and import review, and terminal import and export of BPQ-format bulletin archives.
 - BPQ Mail For beacons and beacon-triggered reverse pickup on configured ports.
 - Packet White Pages lookup, learning from received updates, per-partner publication, and onward forwarding of directed updates.
 - Private NTS radiogram origination, operator review, relay, local delivery and disposition, service-message tracking, and deadline alerts.

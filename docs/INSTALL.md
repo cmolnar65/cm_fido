@@ -885,6 +885,10 @@ locally generated batches.
 
 After an outbound FBB session fails, automatic forwarding, reverse polling, queued-mail attempts and Mail For pickup to that peer on the same port wait at least five minutes (300 seconds). Existing partner cards need no changes. The cooldown is worker-local and is cleared by worker restart; the existing queued-message retry delay can also apply. An explicit sysop `FWD call NOW` request on Port 1 may override the cooldown once, but not Allowed times, disabled or unavailable transports, active conversations or terminal reservations. A local modem-busy or unavailable connection request is not a failed established session. No new services, settings or database schema are required. Restart/reload the AX/IP, KISS and VARA workers after installing the update.
 
+### Inbound BID reservation and duplicate diagnostics
+
+Known FBB/MBL BIDs are checked before reservation: completed BIDs are rejected without a duplicate INSERT, active reservations deferred. An atomic primary key still arbitrates concurrent reservations. Expected collisions are handled quietly after ledger confirmation; database failures defer the offer and log `packet_fbb_bid_reservation_error` (stage and bounded metadata, no raw INSERT). Unknown/conflict-unconfirmed states are deferred, not accepted. FBB replies remain `+` (accept), `-` (duplicate) and `=` (defer); MBL retains `OK`, `NO - BID` and `NO - TRY LATER`. Watch `packet_fbb_duplicate_rejected`, `packet_fbb_bid_deferred`, and `packet_fbb_bid_reservation_error` on the receiving worker. A repeated proposal is not a database fault. A real reservation error indicates a retryable failure; investigate rather than deleting BIDs. No configuration or schema changes; reload the applicable AX/IP, KISS and VARA workers after installation.
+
 ### Per-station forwarding diagnostics
 
 In **Packet Ports → Port 1 → MAP entries**, check **Enable diagnostics** for

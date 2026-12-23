@@ -322,6 +322,28 @@ function verifyBulletinToss(callable $log): void
         public $dbh = null;
         public array $rows = [];
         public bool $failBidInsert = false;
+        public bool $failBidLookup = false;
+        public ?string $competingBidState = null;
+        public bool $conflictLookupFails = false;
+        public int $bidInsertAttempts = 0;
+        public int $visibleInsertErrors = 0;
+        public bool $errorsSuppressed = false;
+
+        public function suppress_errors(bool $suppress = true): bool
+        {
+            $previous = $this->errorsSuppressed;
+            $this->errorsSuppressed = $suppress;
+            return $previous;
+        }
+
+        private function insertError(string $error): bool
+        {
+            $this->last_error = $error;
+            if (!$this->errorsSuppressed) {
+                $this->visibleInsertErrors++;
+            }
+            return false;
+        }
 
         public function prepare(string $sql, ...$args): array
         {
@@ -336,14 +358,27 @@ function verifyBulletinToss(callable $log): void
 
         public function insert(string $table, array $row): int|false
         {
+            $this->last_error = '';
             if (in_array($table, ['bids', 'events'], true) && strlen($row['message_type']) > 1) {
                 return false;
             }
-            if ($table === 'bids' && $this->failBidInsert) {
-                return false;
-            }
-            if ($table === 'bids' && $this->index('bids', ['bid_key' => $row['bid_key']]) !== null) {
-                return 0;
+            if ($table === 'bids') {
+                $this->bidInsertAttempts++;
+                if ($this->failBidInsert) {
+                    return $this->insertError('Simulated database write failure');
+                }
+                if ($this->competingBidState !== null) {
+                    // Another worker claims the key after our preflight lookup.
+                    $this->insert_id++;
+                    $this->rows[$table][$this->insert_id] = ['id' => $this->insert_id, 'state' => $this->competingBidState] + $row;
+                    $this->competingBidState = null;
+                    if ($this->conflictLookupFails) {
+                        $this->failBidLookup = true;
+                    }
+                }
+                if ($this->index('bids', ['bid_key' => $row['bid_key']]) !== null) {
+                    return $this->insertError("Duplicate entry '" . $row['bid_key'] . "' for key 'PRIMARY'");
+                }
             }
             $this->insert_id++;
             $this->rows[$table][$this->insert_id] = ['id' => $this->insert_id] + $row;
@@ -404,6 +439,11 @@ function verifyBulletinToss(callable $log): void
             if (!preg_match('/FROM (\w+) WHERE (\w+) = %[ds]/', $sql, $match)) {
                 throw new RuntimeException('Unexpected query: ' . $sql);
             }
+            $this->last_error = '';
+            if ($match[1] === 'bids' && $this->failBidLookup) {
+                $this->last_error = 'Simulated ledger read failure';
+                return null;
+            }
             $id = $this->index($match[1], [$match[2] => $args[0]]);
             return $id === null ? null : $this->rows[$match[1]][$id];
         }
@@ -441,11 +481,18 @@ function verifyBulletinToss(callable $log): void
     $tmp = sys_get_temp_dir() . '/cm-fido-fbb-fixture-' . bin2hex(random_bytes(6));
     mkdir($tmp, 0700);
     $replies = [];
+    $reservationEvents = [];
     $receiver = new CM_FIDO_AX25_FBB_Receiver('KO4YAW-7', $tmp,
         static function (string $peer, string $bytes) use (&$replies): bool {
             $replies[] = $bytes;
             return true;
-        }, $log);
+        }, static function (array $event) use ($log, &$reservationEvents): void {
+            $reservationEvents[] = $event;
+            $log($event);
+        });
+    $reservationErrors = static function () use (&$reservationEvents): array {
+        return array_values(array_filter($reservationEvents, static fn(array $e): bool => $e['event'] === 'packet_fbb_bid_reservation_error'));
+    };
     $peer = 'KO4YAW-15';
     $encoder = new CM_FIDO_FBB_Encoder();
     $queue = 0;
@@ -462,13 +509,53 @@ function verifyBulletinToss(callable $log): void
                 ? "FA B KO4YAW WW TEST {$bid} " . strlen($message) . "\r"
                 : "FC EM {$bid} " . strlen($message) . ' ' . strlen($payload) . " 0\r";
             $block = $proposal . sprintf('F> %02X', -array_sum(unpack('C*', $proposal)) & 0xff) . "\r";
+            $before = $wpdb->bidInsertAttempts;
+            $wpdb->failBidLookup = true;
+            $sendToReceiver($block, $mode);
+            $errors = $reservationErrors();
+            expect(end($replies) === "FS =\r" && $wpdb->bidInsertAttempts === $before
+                && end($errors)['stage'] === 'lookup', "{$mode} defers and diagnoses ledger read failure without inserting");
+            $wpdb->failBidLookup = false;
+
             $wpdb->failBidInsert = true;
             $sendToReceiver($block, $mode);
-            expect(end($replies) === "FS =\r", "{$mode} defers an offer when the BID write fails");
+            $errors = $reservationErrors();
+            expect(end($replies) === "FS =\r" && end($errors)['stage'] === 'insert'
+                && end($errors)['database_error'] && !$wpdb->errorsSuppressed,
+                "{$mode} defers and diagnoses genuine BID write failure, restoring error settings");
             $wpdb->failBidInsert = false;
+
             $wpdb->insert('bids', ['bid_key' => $bid, 'message_type' => '', 'state' => 'receiving']);
+            $before = $wpdb->bidInsertAttempts;
             $sendToReceiver($block, $mode);
-            expect(end($replies) === "FS =\r", "{$mode} defers another transfer's BID reservation");
+            expect(end($replies) === "FS =\r" && $wpdb->bidInsertAttempts === $before,
+                "{$mode} defers an existing reservation without inserting");
+            $wpdb->delete('bids', ['bid_key' => $bid]);
+
+            $before = count($reservationErrors());
+            $wpdb->competingBidState = 'receiving';
+            $sendToReceiver($block, $mode);
+            expect(end($replies) === "FS =\r" && count($reservationErrors()) === $before
+                && !$wpdb->errorsSuppressed && $wpdb->visibleInsertErrors === 0,
+                "{$mode} quietly defers a competing in-progress reservation");
+            $wpdb->delete('bids', ['bid_key' => $bid]);
+
+            $wpdb->competingBidState = 'stored';
+            $wpdb->suppress_errors(true);
+            $sendToReceiver($block, $mode);
+            expect(end($replies) === "FS -\r" && count($reservationErrors()) === $before
+                && $wpdb->errorsSuppressed && $wpdb->visibleInsertErrors === 0,
+                "{$mode} quietly rejects a competing committed BID and preserves prior error settings");
+            $wpdb->suppress_errors(false);
+            $wpdb->delete('bids', ['bid_key' => $bid]);
+
+            $wpdb->competingBidState = 'stored';
+            $wpdb->conflictLookupFails = true;
+            $sendToReceiver($block, $mode);
+            $errors = $reservationErrors();
+            expect(end($replies) === "FS =\r" && end($errors)['stage'] === 'conflict_lookup'
+                && !$wpdb->errorsSuppressed, "{$mode} defers a collision when confirmation fails");
+            $wpdb->failBidLookup = $wpdb->conflictLookupFails = false;
             $wpdb->delete('bids', ['bid_key' => $bid]);
             $sendToReceiver($block, $mode);
             expect(end($replies) === "FS +\r", "{$mode} proposal is accepted in the matching reverse mode");
@@ -488,13 +575,26 @@ function verifyBulletinToss(callable $log): void
             $relay = end(CM_FIDO_Packet_Bulletins::$relays);
             expect($relay['bid'] === $bid && $relay['body'] === $body && $relay['source_peer'] === $peer,
                 "{$mode} receive toss passes the original body, BID and ingress identity to the relay queue");
+            $before = $wpdb->bidInsertAttempts;
+            $storedRows = $wpdb->rows['bulletins'];
+            $relayRows = CM_FIDO_Packet_Bulletins::$relays;
             $sendToReceiver($block, $mode);
-            expect(end($replies) === "FS -\r", "{$mode} rejects an already stored BID as a duplicate");
+            expect(end($replies) === "FS -\r" && $wpdb->bidInsertAttempts === $before
+                && $wpdb->rows['bulletins'] === $storedRows && CM_FIDO_Packet_Bulletins::$relays === $relayRows,
+                "{$mode} rejects a stored BID without INSERT or duplicate storage/relay");
             $duplicateEvent = end($wpdb->rows['events']);
             expect(($duplicateEvent['event_type'] ?? '') === 'duplicate_rejected'
                 && ($duplicateEvent['bid_key'] ?? '') === $bid, "{$mode} records the verified duplicate");
             $sendToReceiver("FQ\r", $mode);
         }
+        $receiver->beginFbbConversation($peer);
+        $mixed = "FA B KO4YAW WW TEST FIXTURE1 30\rFA B KO4YAW WW TEST MIXEDNEW 30\r";
+        $before = $wpdb->bidInsertAttempts;
+        $sendToReceiver($mixed . sprintf('F> %02X', -array_sum(unpack('C*', $mixed)) & 0xff) . "\r", 'FA');
+        expect(end($replies) === "FS -+\r" && $wpdb->bidInsertAttempts === $before + 1,
+            'Mixed proposal block rejects known duplicate and reserves only the new BID');
+        $receiver->onLinkConnected($peer);
+
         foreach (['/ex' => 'MBLFIX1', "\x1a" => 'MBLFIX2'] as $ending => $bid) {
             $receiver->beginFbbConversation($peer);
             $offer = "SB TEST @ WW < KO4YAW \$$bid\r";
@@ -511,8 +611,10 @@ function verifyBulletinToss(callable $log): void
             expect(($stored['bid_key'] ?? '') === $bid && ($stored['subject'] ?? '') === 'MBL fixture'
                 && str_contains($stored['body'] ?? '', 'Synthetic body') && end($replies) === "F>\r",
                 'MBL stores the bulletin before acknowledging the completed text');
-            $sendToReceiver("SB TEST @ WW < KO4YAW \$$bid\r", 'MBL');
-            expect(in_array("NO - BID\rF>\r", $replies, true), 'MBL rejects a duplicate BID');
+            $before = $wpdb->bidInsertAttempts;
+            $sendToReceiver("SB TEST @ WW < KO4YAW \$bid\r", 'MBL');
+            expect(end($replies) === "NO - BID\rF>\r" && $wpdb->bidInsertAttempts === $before
+                && $wpdb->visibleInsertErrors === 0, 'MBL rejects a duplicate BID without INSERT');
             $sendToReceiver("*** DONE\r", 'MBL');
         }
         require_once dirname(__DIR__) . '/worker/class-cm-fido-kiss-mail-poll.php';
