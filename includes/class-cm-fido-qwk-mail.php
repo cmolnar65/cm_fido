@@ -87,7 +87,7 @@ final class CM_FIDO_QWK_Mail
             : new WP_Error('qwk_unavailable', __('No retained offline packet is available.', 'anything-goes-bbs'));
     }
 
-    /** Return one outcome per reply. The archive's From and To fields never establish identity or routing. */
+    /** Return one outcome per reply. From never establishes identity; To is used only for explicit new private messages. */
     public static function import(int $userId, int $packetId, string $archive)
     {
         $caller = CM_FIDO_QWK_State::caller($userId, $packetId);
@@ -114,7 +114,9 @@ final class CM_FIDO_QWK_Mail
             $result = new WP_Error('rep_conference', __('Select a valid public conference or an authorized private reply to a referenced message.', 'anything-goes-bbs'));
             $private = $number === 0 && !empty($reply['private']) && CM_FIDO_QWK_State::private_enabled($caller);
             if (($reply['public'] && $area) || $private) {
-                $content = hash('sha256', serialize([$number, $reply['reference'], $reply['subject'], $reply['body']]));
+                $identity = [$number, $reply['reference'], $reply['subject'], $reply['body']];
+                if ($private && !$reply['reference']) { $identity[] = $reply['recipient'] ?? ''; }
+                $content = hash('sha256', serialize($identity));
                 $occurrences[$content] = ($occurrences[$content] ?? 0) + 1;
                 $fingerprint = hash('sha256', $content . ':' . $occurrences[$content]);
                 $claim = CM_FIDO_QWK_State::claim_reply($caller['key'], $fingerprint);
@@ -124,7 +126,10 @@ final class CM_FIDO_QWK_Mail
                         : self::unconfirmed($number);
                     continue;
                 }
-                $result = $private ? CM_FIDO_Packet_Users::offline_personal_reply($caller['user_id'], $reply['reference'], $reply['subject'], $reply['body']) : self::submit($caller, $area, $reply);
+                $result = $private
+                    ? ($reply['reference'] ? CM_FIDO_Packet_Users::offline_personal_reply($caller['user_id'], $reply['reference'], $reply['subject'], $reply['body'])
+                        : self::submit_private($caller, $reply))
+                    : self::submit($caller, $area, $reply);
                 if (!CM_FIDO_QWK_State::finish_reply($caller['key'], $fingerprint, is_wp_error($result) ? 'rejected' : $result)) {
                     $results[] = self::unconfirmed($number);
                     continue;
@@ -135,6 +140,33 @@ final class CM_FIDO_QWK_Mail
                 : ['conference' => $number, 'status' => $result];
         }
         return $results;
+    }
+
+    /** Explicit new private message; validated destination and existing online queue permissions. */
+    private static function submit_private(array $caller, array $reply)
+    {
+        $recipient = trim((string) ($reply['recipient'] ?? ''));
+        $body = $reply['body'];
+        $subject = $reply['subject'];
+        $route = '';
+        if (strcasecmp($recipient, 'SMTP') === 0 || strcasecmp($recipient, 'FTN') === 0) {
+            // Extended addresses must be specified explicitly, not silently truncated in the 25-byte QWK To field.
+            if (strcasecmp($recipient, 'SMTP') === 0 && preg_match('/^TO: ([^\n\r]+)\n(.+)$/isD', $body, $m)) {
+                $recipient = 'SMTP:' . trim($m[1]); $body = $m[2];
+            } elseif (strcasecmp($recipient, 'FTN') === 0 && preg_match('/^ADDRESS: ([^\r\n]+)\nTO: ([^\r\n]+)\n(.+)$/isD', $body, $m)) {
+                $result = CM_FIDO_Messages::queue_netmail($caller, ['address' => trim($m[1]), 'recipient' => trim($m[2]), 'subject' => $subject, 'body' => $m[3]]);
+                return is_wp_error($result) ? $result : 'posted';
+            } else {
+                return new WP_Error('rep_private_destination', __('Use SMTP with TO: email on the first body line, or FTN with ADDRESS: and TO: lines.', 'anything-goes-bbs'));
+            }
+        } elseif (preg_match('/^([A-Z0-9]{1,7})(?:@([A-Z0-9.#_-]{1,17}))?$/iD', $recipient, $m)) {
+            if (isset($m[2]) && strcasecmp($m[2], 'JS8') === 0) { $recipient = $m[1] . '@JS8'; }
+            else { $recipient = $m[1]; $route = $m[2] ?? ''; }
+        } else {
+            return new WP_Error('rep_private_destination', __('Use a base callsign, CALL@route, CALL@JS8, SMTP, or FTN as the private destination.', 'anything-goes-bbs'));
+        }
+        $result = CM_FIDO_Packet_Users::submit_personal($caller['user_id'], $recipient, $route, $subject, $body);
+        return is_wp_error($result) ? $result : 'posted';
     }
 
     private static function unconfirmed(int $conference): array

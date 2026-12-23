@@ -119,7 +119,7 @@ final class CM_FIDO_Files
 
     private static function settings(): array
     {
-        return (array) get_option(self::OPTION, []) + ['enabled' => false, 'directory' => '', 'max_mib' => 10];
+        return (array) get_option(self::OPTION, []) + ['enabled' => false, 'directory' => '', 'max_mib' => 10, 'wildcard_replaces' => false];
     }
 
     public static function enabled(): bool
@@ -201,8 +201,16 @@ final class CM_FIDO_Files
                 'enabled' => $enabled,
                 'directory' => $directory,
                 'max_mib' => max(1, min(100, absint(self::field($_POST, 'max_mib')))),
+                'wildcard_replaces' => self::field($_POST, 'wildcard_replaces') === '1',
             ], false);
             $saved = true;
+        } elseif ($operation === 'tic_backfill') {
+            return self::backfill_tic($id, self::field($_POST, 'queue_backfill') === '1');
+        } elseif ($operation === 'filefix_outbound') {
+            $peer = self::feed_key(self::field($_POST, 'peer'));
+            $commands = preg_split('/\r\n|\r|\n/', trim(self::field($_POST, 'commands')), -1, PREG_SPLIT_NO_EMPTY);
+            $result = CM_FIDO_Messages::queue_filefix_request($peer, $commands ?: []);
+            return !empty($result['success']) ? __('Saved.', 'anything-goes-bbs') : (string) $result['message'];
         } elseif ($operation === 'tic_feed') {
             // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- The nonce-checked handler unslashes and validates the individual feed fields.
             return self::save_tic_feed($_POST);
@@ -287,9 +295,10 @@ final class CM_FIDO_Files
         self::checkbox('enabled', __('Enable caller file areas', 'anything-goes-bbs'), (bool) $settings['enabled']);
         echo '</p><p><label>' . esc_html__('Private storage directory', 'anything-goes-bbs')
             . ' <input class="regular-text" name="directory" value="' . esc_attr($settings['directory']) . '"></label></p>'
-            . '<p>' . esc_html__('Use a writable directory outside the web root with no web-server alias. Changing it affects future uploads. The Telnet service user needs write access for direct YMODEM uploads, which enter the same review queue.', 'anything-goes-bbs') . '</p>'
+            . '<p>' . esc_html__('Use a writable directory outside the web root with no web-server alias. Changing it affects future uploads. The Telnet service user needs write access for direct YMODEM or ZMODEM uploads, which enter the same review queue.', 'anything-goes-bbs') . '</p>'
             . '<p><label>' . esc_html__('Maximum upload size (MiB)', 'anything-goes-bbs')
             . ' <input type="number" name="max_mib" min="1" max="100" value="' . esc_attr((string) $settings['max_mib']) . '"></label></p>';
+        self::checkbox('wildcard_replaces', __('Allow a TIC Replaces wildcard only if it identifies one prior received file in the same area; explicit review remains mandatory', 'anything-goes-bbs'), !empty($settings['wildcard_replaces']));
         submit_button(__('Save file settings', 'anything-goes-bbs'));
         echo '</form><h2>' . esc_html__('File areas', 'anything-goes-bbs') . '</h2>';
         $areas = self::areas();
@@ -314,6 +323,15 @@ final class CM_FIDO_Files
         self::review_queue();
         self::tic_review();
         self::render_hatches();
+        if (self::relay_ready()) {
+            echo '<h2>' . esc_html__('Recover legacy TIC provenance', 'anything-goes-bbs') . '</h2><p>' . esc_html__('Recover a received file by catalog ID only when its original authenticated receipt and stored payload match uniquely. Missing or conflicting metadata cannot be reconstructed.', 'anything-goes-bbs') . '</p>';
+            self::admin_form('tic_backfill', null);
+            echo '<p><label>' . esc_html__('File ID', 'anything-goes-bbs') . ' <input type="number" name="id" min="1" required></label></p><p>';
+            self::checkbox('queue_backfill', __('Queue this recovered file for currently eligible downstream links', 'anything-goes-bbs'), false);
+            echo '</p>';
+            submit_button(__('Recover retained provenance', 'anything-goes-bbs'), 'secondary');
+            echo '</form>';
+        }
         echo '</div>';
     }
 
@@ -520,16 +538,12 @@ final class CM_FIDO_Files
             return ['status' => 'duplicate', 'file_id' => (int) $existing['id']];
         }
         if (self::relay_ready() && !empty($tic['replaces'])) {
-            // Exact basename only; never allow a remote wildcard or deletion of a local upload.
-            if (!self::valid_filename($tic['replaces']) || str_contains($tic['replaces'], '*') || str_contains($tic['replaces'], '?')) {
-                return ['status' => 'conflict', 'file_id' => null];
-            }
-            $old = $wpdb->get_results($wpdb->prepare("SELECT * FROM %i WHERE area_id=%d AND LOWER(filename)=%s AND status IN ('published','transit')", $entries, $tic['area'], strtolower($tic['replaces'])), ARRAY_A);
+            $old = self::replacement_targets((int) $tic['area'], $tic['replaces']);
             if (count($old ?: []) !== 1 || empty($old[0]['tic_meta']) || ($existing && (int) $existing['id'] !== (int) $old[0]['id'])) {
                 return ['status' => 'conflict', 'file_id' => null];
             }
             $prior = json_decode($old[0]['tic_meta'], true);
-            if (!is_array($prior) || self::feed_key($prior['origin'] ?? '') !== self::feed_key($tic['origin'])) { return ['status' => 'conflict', 'file_id' => null]; }
+            if (!is_array($prior) || self::feed_key($prior['origin'] ?? '') === '' || self::feed_key($prior['origin'] ?? '') !== self::feed_key($tic['origin'])) { return ['status' => 'conflict', 'file_id' => null]; }
             $replacement = (int) $old[0]['id'];
         } elseif ($existing) {
             return ['status' => 'conflict', 'file_id' => (int) $existing['id']];
@@ -593,6 +607,16 @@ final class CM_FIDO_Files
         return $feed;
     }
 
+    public static function outbound_filefix_password(string $address): string
+    {
+        $key = self::feed_key($address);
+        $node = self::feed_nodes()[$key] ?? [];
+        if (empty($node['enabled']) || empty($node['binkp_password'])) { return ''; }
+        $feeds = (array) get_option(self::FEEDS_OPTION, []);
+        $secret = (string) ($feeds[$key]['outbound_filefix_password'] ?? '');
+        return preg_match('/^[\x21-\x7e]{1,72}$/D', $secret) ? $secret : '';
+    }
+
     public static function relay_ready(): bool
     {
         return get_option('cm_fido_files_schema') === '5';
@@ -637,7 +661,7 @@ final class CM_FIDO_Files
                 $job = CM_FIDO_File_Hatch::relay($file, $route, $bytes, $tic, time(), $request);
             } else {
                 // Only rescan can redistribute a previously hatched local file.
-                if ($request === '') { return true; }
+                if ($request === '' || str_starts_with((string) ($file['caller_key'] ?? ''), 'tic:')) { return true; }
                 $job = CM_FIDO_File_Hatch::prepare($file, $route, $bytes, '', time());
                 $job['delivery_kind'] = 'relay';
                 $job['identity_key'] = hash('sha256', 'rescan:' . $job['identity_key'] . ':' . $request);
@@ -665,6 +689,74 @@ final class CM_FIDO_Files
         }
     }
 
+    /** Convert only a safe basename glob to a SQL LIKE pattern; no path or arbitrary SQL wildcard. */
+    public static function replacement_pattern(string $pattern, bool $allowWildcard): ?string
+    {
+        if (self::valid_filename($pattern)) { return strtolower($pattern); }
+        if (!$allowWildcard || !preg_match('/^[A-Za-z0-9*?][A-Za-z0-9 .*?_-]{0,127}$/D', $pattern)
+            || !preg_match('/[A-Za-z0-9]/', $pattern) || str_ends_with($pattern, ' ') || str_ends_with($pattern, '.')
+            || !strpbrk($pattern, '*?') || str_contains($pattern, '..')) { return null; }
+        return strtolower($pattern);
+    }
+
+    private static function replacement_targets(int $area, string $pattern, bool $lock = false): array
+    {
+        $pattern = self::replacement_pattern($pattern, !empty(self::settings()['wildcard_replaces']));
+        if ($pattern === null) { return []; }
+        global $wpdb;
+        if (!strpbrk($pattern, '*?')) {
+            $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM %i WHERE area_id=%d AND LOWER(filename)=%s AND status IN ('published','transit')" . ($lock ? ' FOR UPDATE' : ''),
+                self::table('entries'), $area, $pattern), ARRAY_A);
+        } else {
+            $like = str_replace(['*', '?'], ['%', '_'], $wpdb->esc_like($pattern));
+            $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM %i WHERE area_id=%d AND LOWER(filename) LIKE %s AND status IN ('published','transit') ORDER BY id LIMIT 2" . ($lock ? ' FOR UPDATE' : ''),
+                self::table('entries'), $area, $like), ARRAY_A);
+        }
+        return $wpdb->last_error === '' && is_array($rows) ? $rows : [];
+    }
+
+    /** Recover only unambiguous provenance from a retained authenticated receipt and the exact original stored bytes. */
+    private static function backfill_tic(int $id, bool $queue): string
+    {
+        if (!self::relay_ready() || !self::enabled() || !$id) { return __('File echo storage is unavailable.', 'anything-goes-bbs'); }
+        global $wpdb;
+        $table = self::table('entries');
+        $file = $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE id=%d AND status IN ('published','transit') AND tic_meta IS NULL", $table, $id), ARRAY_A);
+        if (!$file || !str_starts_with($file['caller_key'], 'tic:')) { return __('Select a legacy received TIC file without retained provenance.', 'anything-goes-bbs'); }
+        $bytes = self::hatch_payload($id, true);
+        if ($bytes === null) { return __('The private payload is unavailable or exceeds the file echo limit.', 'anything-goes-bbs'); }
+        $sha = hash('sha256', $bytes);
+        $crc = hash('crc32b', $bytes);
+        $matches = [];
+        try {
+            foreach (CM_FIDO_TIC::review() as $receipt) {
+                $tic = $receipt['tic'] ?? null;
+                if (!is_array($tic) || ($receipt['type'] ?? '') !== 'tic' || (int) ($receipt['file_id'] ?? 0) !== $id
+                    || !in_array($receipt['status'] ?? '', ['pending_review','duplicate','transit'], true)
+                    || $file['caller_key'] !== 'tic:' . substr((string) ($receipt['link'] ?? ''), 0, 36)
+                    || strcasecmp((string) ($tic['name'] ?? ''), $file['filename']) !== 0
+                    || ($tic['crc'] ?? '') !== $crc || (($tic['size'] ?? null) !== null && (int) $tic['size'] !== strlen($bytes))
+                    || !self::feed_key($tic['origin'] ?? '') || !self::feed_key($tic['from'] ?? '') || empty($tic['path']) || empty($tic['seenby'])
+                    || !empty($tic['replaces'])
+                    || !hash_equals($file['object_key'], hash('sha256', 'tic:' . $file['area_id'] . ':' . strtolower($file['filename']) . ':' . $sha))) { continue; }
+                $tic['area'] = (int) $file['area_id'];
+                $tic['peer'] = (string) (($receipt['peer'] ?? '') ?: $tic['from']);
+                $tic['sha'] = $sha;
+                unset($tic['auto_create']);
+                $matches[hash('sha256', serialize($tic))] = $tic;
+            }
+        } catch (Throwable $error) { return __('Private TIC receipts could not be read.', 'anything-goes-bbs'); }
+        if (count($matches) !== 1) { return __('No unique matching retained TIC receipt; provenance was not invented or changed.', 'anything-goes-bbs'); }
+        $meta = wp_json_encode(reset($matches));
+        if (!$meta || 1 !== $wpdb->update($table, ['tic_meta' => $meta, 'forward_pending' => $queue ? 1 : 0, 'forward_after' => 0],
+            ['id' => $id, 'tic_meta' => null, 'status' => $file['status'], 'object_key' => $file['object_key']])) {
+            return __('The legacy file changed or provenance could not be saved.', 'anything-goes-bbs');
+        }
+        // Normal existing downstream queue and loop policy; never initiate a connection here.
+        if ($queue) { self::flush_forwarding($id); }
+        return __('Saved.', 'anything-goes-bbs');
+    }
+
     /** Local moderation is the forwarding gate, except explicitly transit-only areas. */
     private static function moderate(int $id, string $decision, string $description): string
     {
@@ -682,7 +774,9 @@ final class CM_FIDO_Files
                 if ($decision !== 'replace' || !$replacement || !$tic) { throw new RuntimeException('Explicit replacement approval is required.'); }
                 $old = $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE id=%d AND area_id=%d AND status IN ('published','transit') FOR UPDATE", $table, $replacement, $file['area_id']), ARRAY_A);
                 $old_tic = json_decode((string) ($old['tic_meta'] ?? ''), true);
-                if (!$old || !$old_tic || strcasecmp($old['filename'], $tic['replaces']) !== 0 || self::feed_key($old_tic['origin']) !== self::feed_key($tic['origin'])) { throw new RuntimeException('Replacement target changed.'); }
+                $targets = self::replacement_targets((int) $file['area_id'], (string) $tic['replaces'], true);
+                if (!$old || !$old_tic || count($targets) !== 1 || (int) $targets[0]['id'] !== $replacement
+                    || self::feed_key($old_tic['origin'] ?? '') === '' || self::feed_key($old_tic['origin']) !== self::feed_key($tic['origin'])) { throw new RuntimeException('Replacement target changed.'); }
                 if (1 !== $wpdb->update($table, ['status' => 'superseded', 'forward_pending' => 0], ['id' => $replacement])) { throw new RuntimeException('Could not supersede old file.'); }
                 $tic['approved_replaces'] = $old['filename'];
             } elseif ($decision === 'replace') { throw new RuntimeException('No replacement to approve.'); }
@@ -831,7 +925,14 @@ final class CM_FIDO_Files
         if ($fix !== '' && (strlen($fix) > 72 || preg_match('/[^\x21-\x7e]/D', $fix))) { return __('FileFix password must be printable without spaces, maximum 72 characters.', 'anything-goes-bbs'); }
         if ($fix === '' && self::field($input, 'clear_filefix') !== '1') { $fix = (string) ($feeds[$key]['filefix_password'] ?? ''); }
         if (self::field($input, 'filefix_enabled') === '1' && (!$downstream || $fix === '')) { return __('FileFix requires at least one downstream mapping and a separate password.', 'anything-goes-bbs'); }
-        $feeds[$key] = ['enabled' => $enabled, 'areas' => $areas, 'auto_create' => $auto_create,
+        $outboundFix = self::field($input, 'outbound_filefix_password');
+        if ($outboundFix !== '' && !preg_match('/^[\x21-\x7e]{1,72}$/D', $outboundFix)) {
+            return __('Outbound FileFix password must be printable without spaces, maximum 72 characters.', 'anything-goes-bbs');
+        }
+        if ($outboundFix === '' && self::field($input, 'clear_outbound_filefix') !== '1') {
+            $outboundFix = (string) ($feeds[$key]['outbound_filefix_password'] ?? '');
+        }
+        $feeds[$key] = ['outbound_filefix_password' => $outboundFix, 'enabled' => $enabled, 'areas' => $areas, 'auto_create' => $auto_create,
             'zip_prefixes' => array_values(array_unique($prefixes)), 'password' => $password, 'downstream' => $downstream,
             'filefix_password' => $fix, 'filefix_enabled' => self::field($input, 'filefix_enabled') === '1'];
         update_option(self::FEEDS_OPTION, $feeds, false);
@@ -915,8 +1016,18 @@ final class CM_FIDO_Files
                 self::checkbox('reset_subscriptions', __('Reset all permitted downstream mappings to subscribed', 'anything-goes-bbs'), false);
                 echo '</p><p>' . esc_html__('Active subscriptions: ' . implode(', ', array_keys(self::downstream($address)))) . '</p>';
             }
+            echo '<p><label>' . esc_html__('Separate outbound FileFix password', 'anything-goes-bbs') . ' <input type="password" name="outbound_filefix_password" autocomplete="new-password"></label> ';
+            self::checkbox('clear_outbound_filefix', __('Clear outbound FileFix password', 'anything-goes-bbs'), false);
+            echo '</p>';
             submit_button(__('Save file feed', 'anything-goes-bbs'), 'secondary');
-            echo '</form></details>';
+            echo '</form>';
+            if (self::outbound_filefix_password($address) !== '') {
+                self::admin_form('filefix_outbound');
+                echo '<input type="hidden" name="peer" value="' . esc_attr($address) . '"><p><label>' . esc_html__('Outbound FileFix commands (one per line: +TAG, -TAG, %LIST, %QUERY, %HELP, %RESCAN TAG [count], +TAG R)', 'anything-goes-bbs') . '<br><textarea name="commands" rows="4" maxlength="8192" required></textarea></label></p>';
+                submit_button(__('Queue FileFix request', 'anything-goes-bbs'), 'secondary');
+                echo '</form>';
+            }
+            echo '</details>';
         }
     }
 
@@ -1155,18 +1266,94 @@ final class CM_FIDO_Files
         ), ARRAY_A);
     }
 
-    /** ZIP metadata only (never extract or decompress members). */
+    /** Supported archive metadata formats; no external executables or extraction. */
+    private static function archive_format(string $filename): ?string
+    {
+        $name = strtolower($filename);
+        if (str_ends_with($name, '.zip') && class_exists('ZipArchive')) { return 'zip'; }
+        if (str_ends_with($name, '.tar')) { return 'tar'; }
+        if ((str_ends_with($name, '.tar.gz') || str_ends_with($name, '.tgz')) && in_array('zlib.*', stream_get_filters(), true)) { return 'gzip'; }
+        if ((str_ends_with($name, '.tar.bz2') || str_ends_with($name, '.tbz2')) && in_array('bzip2.*', stream_get_filters(), true)) { return 'bzip2'; }
+        return null;
+    }
+
+    /** Read only bounded tar records, skipping payload in chunks; unsupported extensions fail closed. */
+    public static function tar_listing($stream, int $start, int $limit): ?array
+    {
+        if (!is_resource($stream)) { return null; }
+        $remaining = 100 * 1048576;
+        $read = static function (int $size) use ($stream, &$remaining): ?string {
+            if ($size > $remaining) { return null; }
+            $data = '';
+            while (strlen($data) < $size) {
+                $part = @fread($stream, $size - strlen($data));
+                if ($part === false || $part === '') { return null; }
+                $data .= $part;
+            }
+            $remaining -= $size;
+            return $data;
+        };
+        $rows = [];
+        $count = 0;
+        while ($count <= 100000) {
+            $header = $read(512);
+            if ($header === null) { return null; }
+            if ($header === str_repeat("\0", 512)) {
+                if ($read(512) !== str_repeat("\0", 512)) { return null; }
+                return ['rows' => $rows, 'total' => $count, 'more' => $start + $limit < $count];
+            }
+            $sizeText = trim(substr($header, 124, 12), " \0");
+            $checkText = trim(substr($header, 148, 8), " \0");
+            if (!preg_match('/^[0-7]{1,11}$/D', $sizeText) || !preg_match('/^[0-7]{1,7}$/D', $checkText)
+                || array_sum(unpack('C*', substr_replace($header, '        ', 148, 8))) !== octdec($checkText)) { return null; }
+            $size = octdec($sizeText);
+            if ($size > $remaining || $count === 100000) { return null; }
+            $type = $header[156];
+            if (!in_array($type, ["\0", '0', '1', '2', '5'], true)) { return null; }
+            $name = rtrim(substr($header, 0, 100), "\0");
+            if (substr($header, 257, 6) === "ustar\0") {
+                $prefix = rtrim(substr($header, 345, 155), "\0");
+                if ($prefix !== '') { $name = $prefix . '/' . $name; }
+            }
+            if ($name === '') { return null; }
+            if ($count >= $start && $count < $start + $limit) {
+                $name = wp_check_invalid_utf8($name, true);
+                $name = preg_replace('/[\p{Cc}\p{Cf}]/u', '?', $name) ?? '';
+                $rows[] = ['name' => $name !== '' ? $name : '[unreadable name]', 'size' => (int) $size, 'directory' => $type === '5'];
+            }
+            ++$count;
+            $padding = (512 - ($size % 512)) % 512;
+            for ($skip = $size + $padding; $skip > 0;) {
+                $chunk = min(65536, $skip);
+                if ($read($chunk) === null) { return null; }
+                $skip -= $chunk;
+            }
+        }
+        return null;
+    }
+
+    /** Bounded metadata listing only; archive members are never extracted. */
     public static function archive_rows(int $id, int $page = 1, int $pageSize = 20): ?array
     {
         $details = self::file_details($id);
-        if (!$details || !$details['can_download'] || !class_exists('ZipArchive')
-            || strtolower(pathinfo($details['filename'], PATHINFO_EXTENSION)) !== 'zip'
+        $format = $details ? self::archive_format($details['filename']) : null;
+        if (!$details || !$details['can_download'] || !$format
             || (int) $details['byte_count'] > 100 * 1048576) {
             return null;
         }
         $stream = self::open_file(self::downloadable($id));
         if (!$stream) {
             return null;
+        }
+        $page = max(1, min(100000, $page));
+        $pageSize = max(1, min(25, $pageSize));
+        if ($format !== 'zip') {
+            try {
+                if ($format === 'gzip' && !@stream_filter_append($stream, 'zlib.inflate', STREAM_FILTER_READ, ['window' => 31])) { return null; }
+                if ($format === 'bzip2' && !@stream_filter_append($stream, 'bzip2.decompress', STREAM_FILTER_READ)) { return null; }
+                $listing = self::tar_listing($stream, ($page - 1) * $pageSize, $pageSize);
+                return $listing === null ? null : ['filename' => $details['filename']] + $listing;
+            } finally { fclose($stream); }
         }
         $zip = new ZipArchive();
         $opened = false;
@@ -1439,7 +1626,7 @@ final class CM_FIDO_Files
             $archive = self::archive_rows($browse, $archivePage, 20);
             echo '<h2>' . esc_html__('Archive contents', 'anything-goes-bbs') . '</h2>';
             if (!$archive) {
-                echo '<p>' . esc_html__('ZIP archive listing unavailable.', 'anything-goes-bbs') . '</p>';
+                echo '<p>' . esc_html__('Archive listing unavailable or unsupported.', 'anything-goes-bbs') . '</p>';
             } else {
                 echo '<p>' . esc_html($archive['filename'] . ' · ' . $archive['total'] . ' entries') . '</p><ul>';
                 foreach ($archive['rows'] as $entry) {
@@ -1482,8 +1669,8 @@ final class CM_FIDO_Files
                 . '<p>' . esc_html($row['description']) . '</p>';
             if ($row['can_download']) {
                 echo '<a href="' . esc_url(self::url(['get_file' => (int) $row['id']])) . '">' . esc_html__('Download', 'anything-goes-bbs') . '</a>';
-                if (class_exists('ZipArchive') && strtolower(pathinfo($row['filename'], PATHINFO_EXTENSION)) === 'zip') {
-                    echo ' · <a href="' . esc_url(self::url(['area' => $area, 'browse_file' => (int) $row['id']])) . '">' . esc_html__('Browse ZIP', 'anything-goes-bbs') . '</a>';
+                if (self::archive_format($row['filename']) !== null) {
+                    echo ' · <a href="' . esc_url(self::url(['area' => $area, 'browse_file' => (int) $row['id']])) . '">' . esc_html__('Browse archive', 'anything-goes-bbs') . '</a>';
                 }
             }
             echo '</li>';

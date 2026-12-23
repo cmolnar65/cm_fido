@@ -22,6 +22,7 @@ final class CM_FIDO_Messages
     private const MAX_OUTBOUND_BODY_BYTES = 65536;
     private const MAX_OUTBOUND_BATCH_MESSAGES = 100;
     private const AREFIX_SUBJECT_MARKER = '__CM_FIDO_AREFIX_SUBJECT__';
+    private const FILEFIX_SUBJECT_MARKER = '__CM_FIDO_FILEFIX_SUBJECT__';
 
     public static function init(): void
     {
@@ -446,7 +447,7 @@ final class CM_FIDO_Messages
         $to_name = self::outbound_field($draft['recipient']);
         $subject = self::outbound_field($draft['subject']);
         $body = str_replace("\0", '', sanitize_textarea_field($draft['body']));
-        if ($address === null || $to_name === '' || strlen($to_name) > 36 || $subject === '' || strlen($subject) > 72 || trim($body) === '' || strlen($body) > self::MAX_OUTBOUND_BODY_BYTES || $subject === self::AREFIX_SUBJECT_MARKER) {
+        if ($address === null || $to_name === '' || strlen($to_name) > 36 || $subject === '' || strlen($subject) > 72 || trim($body) === '' || strlen($body) > self::MAX_OUTBOUND_BODY_BYTES || in_array($subject, [self::AREFIX_SUBJECT_MARKER, self::FILEFIX_SUBJECT_MARKER], true)) {
             return new WP_Error('invalid_netmail', __('Enter a valid FTN address, recipient name of up to 36 bytes, subject of up to 72 bytes, and body of 1–65,536 bytes.', 'anything-goes-bbs'));
         }
         $from_name = self::terminal_sender_name($owner);
@@ -505,6 +506,21 @@ final class CM_FIDO_Messages
     /** Queue an administrator-requested AreaFix command without storing its password in the outbox. */
     public static function queue_areafix_request(string $address, array $commands): array
     {
+        return self::queue_fix_request($address, $commands, false);
+    }
+
+    public static function queue_filefix_request(string $address, array $commands): array
+    {
+        return self::queue_fix_request($address, $commands, true);
+    }
+
+    public static function valid_filefix_command(string $command): bool
+    {
+        return (bool) preg_match('/^(?:%HELP|%LIST|%QUERY|%RESCAN +[A-Z0-9][A-Z0-9._-]{0,79}(?: +(?:[1-9]|[1-4][0-9]|50))?|[+-][A-Z0-9][A-Z0-9._-]{0,79}|\+[A-Z0-9][A-Z0-9._-]{0,79} +R)$/D', $command);
+    }
+
+    private static function queue_fix_request(string $address, array $commands, bool $filefix): array
+    {
         if (!current_user_can('manage_options')) {
             return ['success' => false, 'message' => __('Only an administrator can send AreaFix requests.', 'anything-goes-bbs')];
         }
@@ -513,10 +529,11 @@ final class CM_FIDO_Messages
         if ($node === null) {
             return ['success' => false, 'message' => __('Select an enabled remote node configured for AreaFix.', 'anything-goes-bbs')];
         }
-        if (trim((string) ($node['areafix_password'] ?? '')) === '') {
-            return ['success' => false, 'message' => __('Save the AreaFix password for this node under Fido settings before sending a request.', 'anything-goes-bbs')];
+        $secret = $filefix ? CM_FIDO_Files::outbound_filefix_password((string) $address) : trim((string) ($node['areafix_password'] ?? ''));
+        if ($secret === '' || ($filefix && empty($node['binkp_password']))) {
+            return ['success' => false, 'message' => $filefix ? __('Configure a separate outbound FileFix password and authenticated BinkP node in File Settings.', 'anything-goes-bbs') : __('Save the AreaFix password for this node under Fido settings before sending a request.', 'anything-goes-bbs')];
         }
-        $to_name = self::outbound_field((string) ($node['areafix_name'] ?? 'AreaFix'));
+        $to_name = $filefix ? 'FileFix' : self::outbound_field((string) ($node['areafix_name'] ?? 'AreaFix'));
         if ($to_name === '') {
             $to_name = 'AreaFix';
         }
@@ -526,12 +543,12 @@ final class CM_FIDO_Messages
                 continue;
             }
             $command = strtoupper(trim((string) $command));
-            if (!preg_match('/^(?:%LIST|%QUERY|[+-](?![+\-%])[\x21-\x7E]{1,64})$/D', $command)) {
+            if ($filefix ? !self::valid_filefix_command($command) : !preg_match('/^(?:%LIST|%QUERY|[+-](?![+\-%])[\x21-\x7E]{1,64})$/D', $command)) {
                 return ['success' => false, 'message' => __('The AreaFix command is invalid.', 'anything-goes-bbs')];
             }
             $clean_commands[] = $command;
         }
-        if ($clean_commands === []) {
+        if ($clean_commands === [] || ($filefix && count($clean_commands) > 50)) {
             return ['success' => false, 'message' => __('Choose an AreaFix command to send.', 'anything-goes-bbs')];
         }
         try {
@@ -564,12 +581,12 @@ final class CM_FIDO_Messages
             'recipient_address' => $address,
             'next_hop_address' => $address,
             'remote_address' => $address,
-            'route_id' => 'areafix-direct',
+            'route_id' => $filefix ? 'filefix-direct' : 'areafix-direct',
             'message_address' => '',
             'delivery_mode' => 'normal',
             'to_name' => self::truncate_utf8($to_name, 36),
             'from_name' => $from_name,
-            'subject' => self::AREFIX_SUBJECT_MARKER,
+            'subject' => $filefix ? self::FILEFIX_SUBJECT_MARKER : self::AREFIX_SUBJECT_MARKER,
             'body' => implode("\n", $clean_commands),
             'status' => 'queued',
             'attempts' => 0,
@@ -582,7 +599,7 @@ final class CM_FIDO_Messages
             return ['success' => false, 'message' => __('The AreaFix request could not be added to the outgoing queue.', 'anything-goes-bbs')];
         }
         self::schedule_outbound_queue();
-        return ['success' => true, 'message' => __('AreaFix request queued as private netmail. Read the reply in the Sysop inbox.', 'anything-goes-bbs')];
+        return ['success' => true, 'message' => $filefix ? __('FileFix request queued as private netmail. Read the reply in the Sysop inbox.', 'anything-goes-bbs') : __('AreaFix request queued as private netmail. Read the reply in the Sysop inbox.', 'anything-goes-bbs')];
     }
 
     /** Retry a failed outgoing message owned by this user or reviewed by an admin. */
@@ -1248,6 +1265,11 @@ final class CM_FIDO_Messages
     /** Resolve a queued subject for packet generation. Null means it cannot be sent. */
     public static function outgoing_wire_subject(string $subject, string $recipient_address, bool $allow_areafix = true): ?string
     {
+        if ($subject === self::FILEFIX_SUBJECT_MARKER) {
+            if (!$allow_areafix || !class_exists('CM_FIDO_Files') || self::find_enabled_node($recipient_address) === null) { return null; }
+            $password = CM_FIDO_Files::outbound_filefix_password($recipient_address);
+            return $password !== '' ? $password : null;
+        }
         if ($subject !== self::AREFIX_SUBJECT_MARKER) {
             return $subject;
         }
@@ -1262,7 +1284,7 @@ final class CM_FIDO_Messages
     /** Keep the private AreaFix credential marker readable without exposing the password. */
     private static function display_outgoing_subject(string $subject): string
     {
-        return $subject === self::AREFIX_SUBJECT_MARKER ? __('AreaFix request', 'anything-goes-bbs') : $subject;
+        return $subject === self::FILEFIX_SUBJECT_MARKER ? __('FileFix request', 'anything-goes-bbs') : ($subject === self::AREFIX_SUBJECT_MARKER ? __('AreaFix request', 'anything-goes-bbs') : $subject);
     }
 
     private static function truncate_utf8(string $value, int $bytes): string

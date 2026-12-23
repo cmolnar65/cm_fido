@@ -1,12 +1,41 @@
 <?php
 defined('ABSPATH') || exit;
 
-/** Opt-in, sysop-initiated Synchronet HTTPS QWKnet node exchange. */
+/** Opt-in Synchronet HTTPS QWKnet node exchange, manual or hourly WordPress Cron. */
 final class CM_FIDO_QWKNet
 {
+    public const POLL_HOOK = 'cm_fido_qwknet_poll_hourly';
+
     public static function init(): void
     {
         add_action('admin_menu', [self::class, 'menu']);
+        add_action('init', [self::class, 'schedule']);
+        add_action(self::POLL_HOOK, [self::class, 'scheduled_poll']);
+    }
+
+    /** Scheduling does not contact any hub. Each callback rechecks the current opt-in. */
+    public static function schedule(): void
+    {
+        $enabled = false;
+        foreach (self::hubs() as $id => $config) {
+            if (is_string($id) && is_array($config) && ($config['auto_poll'] ?? false) === true) { $enabled = true; break; }
+        }
+        if ($enabled && !wp_next_scheduled(self::POLL_HOOK)) {
+            wp_schedule_event(time() + 300, 'hourly', self::POLL_HOOK);
+        } elseif (!$enabled && wp_next_scheduled(self::POLL_HOOK)) {
+            wp_clear_scheduled_hook(self::POLL_HOOK);
+        }
+    }
+
+    public static function scheduled_poll(): void
+    {
+        foreach (self::hubs() as $id => $config) {
+            if (!is_string($id) || !preg_match('/^[A-Z0-9]{1,8}$/D', $id) || !is_array($config)
+                || ($config['auto_poll'] ?? false) !== true) { continue; }
+            try { $notice = self::poll($id, true); }
+            catch (Throwable $error) { $notice = $error instanceof RuntimeException ? $error->getMessage() : 'Scheduled poll failed.'; }
+            update_option('cm_fido_qwknet_last_' . strtolower($id), ['time' => gmdate('Y-m-d H:i:s'), 'notice' => $notice], false);
+        }
     }
 
     public static function menu(): void
@@ -31,13 +60,13 @@ final class CM_FIDO_QWKNet
             check_admin_referer('cm_fido_qwknet_poll');
             $hub = sanitize_text_field(wp_unslash($_POST['cm_qwknet_hub']));
             try {
-                $notice = self::poll($hub);
+                $notice = self::poll($hub, false, isset($_POST['cm_qwknet_retry_uncertain']));
             } catch (RuntimeException $error) {
                 $notice = $error->getMessage();
             }
         }
         echo '<div class="wrap"><h1>' . esc_html__('QWKnet', 'anything-goes-bbs') . '</h1>';
-        echo '<p>' . esc_html__('Configure CM_FIDO_QWKNET_HUBS in wp-config.php for a Synchronet HTTPS hub and explicit local-only echomail conference mappings. Poll now exchanges public packets. No background polls are scheduled. Private mail, files and voting are not supported for federation.', 'anything-goes-bbs') . '</p>';
+        echo '<p>' . esc_html__('Configure CM_FIDO_QWKNET_HUBS in wp-config.php for a Synchronet HTTPS hub and explicit local-only echomail conference mappings. Poll now exchanges public packets. Set auto_poll to true for hourly WordPress Cron polling per hub. Ambiguous outbound attempts stop automatic polling until manually reviewed. Private mail, files and voting are not supported for federation.', 'anything-goes-bbs') . '</p>';
         if ($notice !== '') {
             echo '<p role="status">' . esc_html($notice) . '</p>';
         }
@@ -48,6 +77,12 @@ final class CM_FIDO_QWKNet
             echo '<form method="post"><h2>' . esc_html($id) . '</h2>';
             wp_nonce_field('cm_fido_qwknet_poll');
             echo '<input type="hidden" name="cm_qwknet_hub" value="' . esc_attr($id) . '">';
+            $last = get_option('cm_fido_qwknet_last_' . strtolower($id), []);
+            echo '<p>' . esc_html(($config['auto_poll'] ?? false) === true ? 'Automatic hourly poll enabled.' : 'Manual polling only.') . '</p>';
+            if (is_array($last) && isset($last['time'], $last['notice'])) {
+                echo '<p>' . esc_html($last['time'] . ' UTC: ' . $last['notice']) . '</p>';
+            }
+            echo '<p><label><input type="checkbox" name="cm_qwknet_retry_uncertain" value="1"> ' . esc_html__('I checked the hub and authorize retrying an uncertain earlier REP upload, if present.', 'anything-goes-bbs') . '</label></p>';
             submit_button(__('Poll now', 'anything-goes-bbs'), 'secondary', 'submit', false);
             echo '</form>';
         }
@@ -152,7 +187,7 @@ final class CM_FIDO_QWKNet
     }
 
     /** Explicit administrator action only. A pending outbound archive is retained until hub HTTP 200. */
-    private static function poll(string $hub): string
+    private static function poll(string $hub, bool $automatic = false, bool $retryUncertain = false): string
     {
         if (!CM_FIDO_QWK_Codec::available()) {
             throw new RuntimeException('PHP ZIP is required.');
@@ -171,6 +206,7 @@ final class CM_FIDO_QWKNet
                 $pending = self::build($hub, $config);
                 if ($pending !== null) {
                     $pending['configuration'] = $fingerprint;
+                    $pending['attempted'] = false;
                     if (!add_option($key, $pending, '', false)) {
                         throw new RuntimeException('Could not retain the outbound REP.');
                     }
@@ -186,6 +222,11 @@ final class CM_FIDO_QWKNet
                     throw new RuntimeException('Invalid retained REP. Do not transmit.');
                 }
                 if (empty($pending['accepted'])) {
+                    // A prior attempt without durable HTTP acceptance may already have reached the hub.
+                    // Automatic retries must never blindly resend such a packet.
+                    if ((!empty($pending['attempted']) || !array_key_exists('attempted', $pending)) && ($automatic || !$retryUncertain)) {
+                        throw new RuntimeException('Retained REP has uncertain prior upload status. Check the hub and explicitly authorize a manual retry.');
+                    }
                     foreach ($pending['manifest'] as $conference => $ids) {
                         foreach ($ids as $id) {
                             $eligible = $wpdb->get_var($wpdb->prepare(
@@ -194,6 +235,12 @@ final class CM_FIDO_QWKNet
                             if (!$eligible) {
                                 throw new RuntimeException('Pending REP includes a post that is no longer eligible; resolve it before transmitting.');
                             }
+                        }
+                    }
+                    if (empty($pending['attempted'])) {
+                        $pending['attempted'] = true;
+                        if (!update_option($key, $pending, false)) {
+                            throw new RuntimeException('Could not persist the outbound attempt marker; no connection made.');
                         }
                     }
                     [$code] = self::request($config, 'POST', $archive);

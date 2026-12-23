@@ -37,4 +37,10 @@ $tic['replaces'] = 'OLD.BIN';
 expect_relay(!str_contains(CM_FIDO_File_Hatch::relay($file, $route, $bytes, $tic, 4)['tic_body'], 'Replaces '), 'do not relay unapproved replacement');
 $tic['approved_replaces'] = 'OLD.BIN';
 expect_relay(str_contains(CM_FIDO_File_Hatch::relay($file, $route, $bytes, $tic, 4)['tic_body'], 'Replaces OLD.BIN'), 'relay approved replacement');
+expect_relay(CM_FIDO_Files::replacement_pattern('OLD.BIN', false) === 'old.bin', 'Exact replacement remains valid');
+expect_relay(CM_FIDO_Files::replacement_pattern('OLD*.BIN', false) === null, 'Wildcard default disabled');
+expect_relay(CM_FIDO_Files::replacement_pattern('OLD?.BIN', true) === 'old?.bin', 'Restricted wildcard accepted');
+foreach (['*', '*.*', '../OLD*', 'C:\\OLD*', 'OLD%*', 'OLD..*'] as $invalid) {
+    expect_relay(CM_FIDO_Files::replacement_pattern($invalid, true) === null, 'Unsafe or non-specific wildcard rejected');
+}
 echo "File echo relay provenance checks passed.\n";

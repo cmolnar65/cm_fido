@@ -127,6 +127,7 @@ register_deactivation_hook(CM_FIDO_FILE, static function (): void {
     CM_FIDO_Report_History::deactivate();
     CM_FIDO_Housekeeping::deactivate();
     wp_clear_scheduled_hook(CM_FIDO_JS8_PSK_Reporter::HOOK);
+    wp_clear_scheduled_hook(CM_FIDO_QWKNet::POLL_HOOK);
     CM_FIDO_Nodelist::deactivate();
     CM_FIDO_Messages::deactivate();
     CM_FIDO_EchoMail::deactivate();

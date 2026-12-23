@@ -12,6 +12,7 @@ require_once __DIR__ . '/trait-cm-fido-terminal-mail-reader.php';
 require_once __DIR__ . '/class-cm-fido-terminal-door.php';
 require_once __DIR__ . '/class-cm-fido-terminal-download.php';
 require_once __DIR__ . '/class-cm-fido-terminal-upload.php';
+require_once __DIR__ . '/class-cm-fido-terminal-zmodem-upload.php';
 require_once dirname(__DIR__) . '/includes/class-cm-fido-telnet-login-screen.php';
 require_once dirname(__DIR__) . '/includes/class-cm-fido-terminal-screens.php';
 require_once dirname(__DIR__) . '/includes/class-cm-fido-terminal-colors.php';
@@ -44,7 +45,7 @@ final class CM_FIDO_Packet_Terminal_Session
         'OP n - Set the number of lines per page (pending)',
         'PASS - Set your BBS password (pending)',
         'POLLRMS - Show your RMS polling status',
-        'QWK DOWNLOAD [ZMODEM|YMODEM] - Download offline mail; QWK UPLOAD YMODEM - Upload REP; QWK HELP lists all commands',
+        'QWK DOWNLOAD [ZMODEM|YMODEM] - Download offline mail; QWK UPLOAD [YMODEM|ZMODEM] - Upload REP; QWK HELP lists all commands',
         'Q [location] / QTH [location] / ZIP [postal code] - View or set packet profile details',
         'R n - Read in the current area or inbox; RP n always reads personal mail',
         'READ name - Read a file (pending)',
@@ -184,7 +185,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private ?CM_FIDO_Terminal_Door $door = null;
     private string $browserDoorId = '';
     private bool $browserGeneralDoor = false;
-    private CM_FIDO_Terminal_Download|CM_FIDO_Terminal_Upload|null $download = null;
+    private CM_FIDO_Terminal_Download|CM_FIDO_Terminal_Upload|CM_FIDO_Terminal_Zmodem_Upload|null $download = null;
     private ?Closure $downloadConfirmed = null;
     private bool $doorAfterLaunch = false;
     private float $doorShortcutUntil = 0.0;
@@ -1415,7 +1416,8 @@ final class CM_FIDO_Packet_Terminal_Session
                 }
                 return;
             default:
-                $this->printLine('QWK DOWNLOAD [ZMODEM|YMODEM], QWK UPLOAD [YMODEM], QWK PRIVATE [ON|OFF], QWK WEB, QWK AREAS [after-number], QWK ALL, QWK SELECT [numbers]. * marks scanned areas.');
+                $this->printLine('QWK DOWNLOAD [ZMODEM|YMODEM], QWK UPLOAD [YMODEM|ZMODEM], QWK PRIVATE [ON|OFF], QWK WEB, QWK AREAS [after-number], QWK ALL, QWK SELECT [numbers]. * marks scanned areas.');
+                $this->printLine('Private REP: reply to owned mail or create conference 0 mail with no reference; use CALL, CALL@route, CALL@JS8, SMTP (TO: email), FTN (ADDRESS: and TO: body lines).');
         }
     }
 
@@ -1463,7 +1465,7 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->printLine('AREAS, AREA <id>, LIST, SEARCH <words>, NEW [YYYY-MM-DD], MORE, PREV');
         $this->printLine('INFO <id>, BROWSE <id> [page], GET <id> [YMODEM|ZMODEM]');
         $this->printLine('MARK <ids>, UNMARK <ids>, BATCH [LIST|CLEAR|YMODEM|ZMODEM]');
-        $this->printLine('UPLOAD <area-id> <description> (YMODEM), BACK');
+        $this->printLine('UPLOAD [YMODEM|ZMODEM] <area-id> <description>, BACK');
         $this->printLine('Transit-only file echoes are private; sysops manage FileFix and downlinks in File Settings.');
     }
 
@@ -1590,7 +1592,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $page = (int) ($parts[2] ?? 1);
                 $archive = CM_FIDO_Files::archive_rows((int) $parts[1], $page, 15);
                 if (!$archive) {
-                    $this->printLine('ZIP archive listing unavailable.');
+                    $this->printLine('Archive listing unavailable or unsupported.');
                     break;
                 }
                 $this->printLine($archive['filename'] . ': ' . $archive['total'] . ' entries.');
@@ -1739,8 +1741,13 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function uploadCatalogFile(string $argument): void
     {
+        $protocol = 'ymodem';
+        if (preg_match('/^(YMODEM|ZMODEM) +(.+)$/iD', $argument, $selection)) {
+            $protocol = strtolower($selection[1]);
+            $argument = $selection[2];
+        }
         if (!preg_match('/^([1-9][0-9]{0,18}) +(.+)$/D', $argument, $parts)) {
-            $this->printLine('Use UPLOAD <area-id> <description>. Start YMODEM send when prompted.');
+            $this->printLine('Use UPLOAD [YMODEM|ZMODEM] <area-id> <description>.');
             return;
         }
         $area = (int) $parts[1];
@@ -1752,8 +1759,10 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         $this->fileUpload = ['area' => $area, 'description' => $description];
         $this->suspendMonitorPane();
-        $this->download = new CM_FIDO_Terminal_Upload(microtime(true), $limit, static fn(string $name): bool => CM_FIDO_Files::valid_filename($name));
-        $this->printLine('Start YMODEM send of one file, maximum ' . size_format($limit) . '. Uploads await sysop review.');
+        $validator = static fn(string $name): bool => CM_FIDO_Files::valid_filename($name);
+        $this->download = $protocol === 'zmodem' ? new CM_FIDO_Terminal_Zmodem_Upload(microtime(true), $limit, $validator)
+            : new CM_FIDO_Terminal_Upload(microtime(true), $limit, $validator);
+        $this->printLine('Start ' . strtoupper($protocol) . ' send of one file, maximum ' . size_format($limit) . '. Uploads await sysop review.');
         $this->pumpDownload();
     }
 
@@ -1813,8 +1822,8 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function uploadRep(string $protocol): void
     {
-        if ($protocol !== 'ymodem') {
-            $this->printLine('Use QWK UPLOAD YMODEM or QWK WEB.');
+        if (!in_array($protocol, ['ymodem', 'zmodem'], true)) {
+            $this->printLine('Use QWK UPLOAD YMODEM, QWK UPLOAD ZMODEM or QWK WEB.');
             return;
         }
         $caller = CM_FIDO_QWK_State::caller($this->userId, $this->packetId);
@@ -1827,8 +1836,9 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         $this->suspendMonitorPane();
-        $this->download = new CM_FIDO_Terminal_Upload(microtime(true));
-        $this->printLine('Start YMODEM send of one REP file (maximum 4 MiB).');
+        $this->download = $protocol === 'zmodem' ? new CM_FIDO_Terminal_Zmodem_Upload(microtime(true), CM_FIDO_QWK_Codec::MAX_BYTES,
+            static fn(string $name): bool => (bool) preg_match('/^[A-Za-z0-9_.-]{1,64}\.rep$/iD', $name)) : new CM_FIDO_Terminal_Upload(microtime(true));
+        $this->printLine('Start ' . strtoupper($protocol) . ' send of one REP file (maximum 4 MiB).');
         $this->pumpDownload();
     }
 
@@ -1879,13 +1889,13 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->downloadConfirmed = null;
         $this->afterCr = false;
         $this->resumeMonitorPane();
-        if ($transfer instanceof CM_FIDO_Terminal_Upload && $transfer->result() && $fileUpload !== null) {
+        if (($transfer instanceof CM_FIDO_Terminal_Upload || $transfer instanceof CM_FIDO_Terminal_Zmodem_Upload) && $transfer->result() && $fileUpload !== null) {
             $stream = $transfer->stream();
             $saved = $stream && CM_FIDO_Files::terminal_upload($this->userId, $this->packetId, $fileUpload['area'],
                 $transfer->filename(), $fileUpload['description'], $stream);
             $transfer->close();
             $this->printLine($saved ? 'Upload received for sysop review.' : 'Upload completed but could not be recorded. Contact SYSOP.');
-        } elseif ($transfer instanceof CM_FIDO_Terminal_Upload && $transfer->result()) {
+        } elseif (($transfer instanceof CM_FIDO_Terminal_Upload || $transfer instanceof CM_FIDO_Terminal_Zmodem_Upload) && $transfer->result()) {
             $results = CM_FIDO_QWK_Mail::import($this->userId, $this->packetId, $transfer->archive());
             $transfer->close();
             if (is_wp_error($results)) {

@@ -33,19 +33,11 @@
 - [ ] **24. Reverse RMS Relay SYNC** — Receive Relay-side updates and reconcile message states using message IDs.
 - [ ] **25. Native Winlink Hybrid operation** — Add radio-only HF forwarding and Message Pickup Station routing when an interoperability path is available.
 
-## 8. FidoNet file echoes
-
-- [ ] **31. File-echo distribution policies** — Further scope, deferred pending authorization: reconstruction/backfill of legacy received TIC provenance; earlier imports without retained metadata are not redistributed automatically.
-- [ ] **32. FileFix** — Further scope, deferred pending authorization: dedicated outbound FileFix client/admin panel for upstream requests.
-- [ ] **35. TIC Replaces handling** — Further scope, deferred pending authorization: wildcard Replaces or broader replacement rules; no arbitrary remote file deletion.
-
 ## 9. Caller file system
 
-- [ ] **36. Terminal file uploads** — Further scope, deferred pending authorization: direct ZMODEM uploads; existing ZMODEM downloads remain supported.
-- [ ] **38. Archive browsing** — Further scope, deferred pending authorization: other archive formats.
+- [ ] **38. Archive browsing** — ZIP and bounded TAR/TAR.GZ/TAR.BZ2 metadata implemented; further formats (TAR.XZ, 7z, RAR, ARJ, LZH and extended TAR) remain unimplemented. No additional runtime dependencies authorized.
 
 ## 10. QWK and offline mail
 
-- [ ] **40. Terminal REP uploads** — Further scope, deferred pending authorization: direct ZMODEM uploads. ZMODEM downloads remain supported.
-- [ ] **41. Private QWK mail (Packet Personal Mail)** — Further scope, deferred pending authorization: new private messages composed offline, FidoNet NetMail, ISP and JS8-specific offline replies. Existing online paths remain available.
-- [ ] **42. QWKnet federation (Synchronet HTTPS node)** — Further scope, deferred pending authorization: automatic polling, serving as a QWKnet hub, private federation mail, file/voting exchange, and UTF-8/QWKE support. Live hub interoperability is testing, not unfinished implementation of the current scope.
+- [ ] **41. Private QWK mail** — New private Packet/ISP/FTN messages and owned ISP/JS8 pickup replies implemented; FidoNet NetMail inbox export and referenced NetMail replies remain to implement.
+- [ ] **42. QWKnet federation** — Opt-in hourly node polling implemented; hub service, private federation mail, file/voting exchange and UTF-8/QWKE remain to implement. Live interoperability remains separate testing.

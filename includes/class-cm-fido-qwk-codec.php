@@ -122,7 +122,9 @@ final class CM_FIDO_QWK_Codec
             $binary = unpack('v', substr($header, 123, 2))[1];
             $conference = ctype_digit($ascii) ? (int) $ascii : 0;
             $body = rtrim(substr($data, $offset + self::RECORD, $length - self::RECORD), " \0");
-            $replies[] = [
+            $recipient = self::decode(trim(substr($header, 21, 25), " \0"));
+            $newPrivate = ($reference === '' || (ctype_digit($reference) && (int) $reference === 0)) && $recipient !== '';
+            $reply = [
                 'conference' => $conference,
                 'reference' => (int) $reference,
                 'public' => $conference >= 1 && $conference <= 65535 && ($binary === 0 || $binary === $conference)
@@ -131,13 +133,15 @@ final class CM_FIDO_QWK_Codec
                     && in_array($header[122], ["\xe1", " ", "\0"], true)
                     && trim(substr($header, 96, 12), " \0") === '',
                 'private' => $conference === 0 && ctype_digit($ascii) && $binary === 0
-                    && ctype_digit($reference) && (int) $reference > 0
+                    && ((ctype_digit($reference) && (int) $reference > 0) || $newPrivate)
                     && in_array($header[0], ['*', '+'], true)
                     && in_array($header[122], ["\xe1", " ", "\0"], true)
                     && trim(substr($header, 96, 12), " \0") === '',
                 'subject' => self::decode(trim(substr($header, 71, 25), " \0")),
                 'body' => self::decode(str_replace("\xe3", "\n", $body)),
             ];
+            if ($reply['private'] && $newPrivate) { $reply['recipient'] = $recipient; }
+            $replies[] = $reply;
         }
         return $replies;
     }

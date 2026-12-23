@@ -46,7 +46,12 @@ $reply = CM_FIDO_QWK_Codec::replies($zip, $board)[0];
 qwk_check($reply['private'] && !$reply['public'] && $reply['reference'] === 42, 'Private reply requires conference zero and an explicit parent.');
 $noParent = substr_replace($privateZero, '        ', 108, 8);
 $zip = CM_FIDO_QWK_Codec::archive([$board . '.MSG' => $preamble . $noParent . $body]);
-qwk_check(!CM_FIDO_QWK_Codec::replies($zip, $board)[0]['private'], 'Unreferenced private reply is rejected.');
+qwk_check(!CM_FIDO_QWK_Codec::replies($zip, $board)[0]['private'], 'Unreferenced private message without a destination is rejected.');
+$newPrivate = substr_replace($noParent, str_pad('XX9XXX@JS8', 25), 21, 25);
+$zip = CM_FIDO_QWK_Codec::archive([$board . '.MSG' => $preamble . $newPrivate . $body]);
+$reply = CM_FIDO_QWK_Codec::replies($zip, $board)[0];
+qwk_check($reply['private'] && $reply['reference'] === 0 && $reply['recipient'] === 'XX9XXX@JS8', 'Explicit new private message destination.');
+
 $mismatch = substr_replace($header, "\x10\x00", 123, 2);
 $zip = CM_FIDO_QWK_Codec::archive([$board . '.MSG' => $preamble . $mismatch . $body]);
 qwk_check(!CM_FIDO_QWK_Codec::replies($zip, $board)[0]['public'], 'Conflicting conference fields are rejected.');

@@ -612,8 +612,19 @@ final class CM_FIDO_Packet_Users
     public static function offline_personal_reply(int $user, int $id, string $subject, string $body)
     {
         $row = self::offline_personal_visible($user, $id) ? self::personal_message_for_user($id, $user) : null;
-        if (!$row || CM_FIDO_ISP_Mail::is_import($row) || !empty($row->js8_port)) {
-            return new WP_Error('rep_private_parent', __('Reply to an available Packet Personal Mail message using the online reader for ISP or JS8 mail.', 'anything-goes-bbs'));
+        if (!$row) {
+            return new WP_Error('rep_private_parent', __('Reply to an available owned Personal Mail message.', 'anything-goes-bbs'));
+        }
+        if (CM_FIDO_ISP_Mail::is_import($row)) {
+            $result = self::submit_personal($user, 'SMTP:' . trim((string) $row->from_field), '', $subject, $body);
+            return is_wp_error($result) ? $result : 'posted';
+        }
+        if (!empty($row->js8_port)) {
+            if (str_starts_with((string) $row->bid_key, 'JS8GRP-')) {
+                return new WP_Error('rep_private_group', __('Use the online reader for group JS8 messages.', 'anything-goes-bbs'));
+            }
+            $result = self::submit_personal($user, trim((string) $row->from_field) . '@JS8', '', $subject, $body);
+            return is_wp_error($result) ? $result : 'posted';
         }
         $sender = strtoupper(trim((string) $row->from_field));
         if (!preg_match('/^[A-Z0-9]{1,7}$/D', $sender)) {
