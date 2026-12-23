@@ -186,9 +186,7 @@ final class CM_FIDO_QWK_State
     /** The classic QWK main-board conference (0) is reserved for opted-in private mail. */
     public static function private_eligible(array $caller): bool
     {
-        $settings = get_option(CM_FIDO_Settings::OPTION_NAME, []);
-        return $caller['verified'] && $caller['user_id'] > 0 && !empty($settings['enable_packet_mail'])
-            && CM_FIDO_Packet_Users::terminal_profile($caller['user_id']) !== null;
+        return $caller['verified'] && $caller['user_id'] > 0;
     }
 
     public static function private_enabled(array $caller): bool
@@ -424,7 +422,7 @@ final class CM_FIDO_QWK_State
             }
             foreach ($ids as $id) {
                 if (!is_int($id) || $id < 1 || ((int) $conference === 0
-                    && !CM_FIDO_Packet_Users::offline_personal_visible($caller['user_id'], $id))) {
+                    && !CM_FIDO_QWK_Mail::private_visible($caller, $id))) {
                     return null;
                 }
             }
@@ -473,7 +471,7 @@ final class CM_FIDO_QWK_State
         }
         if (isset($manifest[0])) {
             foreach ((array) $manifest[0] as $id) {
-                if (!self::private_enabled($caller) || !CM_FIDO_Packet_Users::offline_personal_visible($caller['user_id'], (int) $id)) {
+                if (!self::private_enabled($caller) || !CM_FIDO_QWK_Mail::private_visible($caller, (int) $id)) {
                     unset($available[0]);
                     break;
                 }
@@ -525,8 +523,8 @@ final class CM_FIDO_QWK_State
                     $area = $available[$conference];
                     if ($area->network === 'personal') {
                         foreach ($ids as $id) {
-                            if (!CM_FIDO_Packet_Users::offline_personal_visible($caller['user_id'], (int) $id)
-                                || !CM_FIDO_Packet_Users::mark_personal_read($caller['user_id'], (int) $id)) {
+                            if (!CM_FIDO_QWK_Mail::private_visible($caller, (int) $id)
+                                || !CM_FIDO_QWK_Mail::mark_private_read($caller, (int) $id)) {
                                 return false;
                             }
                         }

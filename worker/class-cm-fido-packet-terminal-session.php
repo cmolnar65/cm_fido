@@ -1417,7 +1417,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             default:
                 $this->printLine('QWK DOWNLOAD [ZMODEM|YMODEM], QWK UPLOAD [YMODEM|ZMODEM], QWK PRIVATE [ON|OFF], QWK WEB, QWK AREAS [after-number], QWK ALL, QWK SELECT [numbers]. * marks scanned areas.');
-                $this->printLine('Private REP: reply to owned mail or create conference 0 mail with no reference; use CALL, CALL@route, CALL@JS8, SMTP (TO: email), FTN (ADDRESS: and TO: body lines).');
+                $this->printLine('Private REP: reply to owned Personal Mail or confirmed FTN NetMail, or create conference 0 mail with no reference; use CALL, CALL@route, CALL@JS8, SMTP (TO: email), FTN (ADDRESS: and TO: body lines).');
         }
     }
 
@@ -1464,6 +1464,7 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->printScreenHelp();
         $this->printLine('AREAS, AREA <id>, LIST, SEARCH <words>, NEW [YYYY-MM-DD], MORE, PREV');
         $this->printLine('INFO <id>, BROWSE <id> [page], GET <id> [YMODEM|ZMODEM]');
+        $this->printLine('Browse ZIP, TAR, ARJ, and with the optional decoder 7z, RAR, LZH and extended/compressed TAR.');
         $this->printLine('MARK <ids>, UNMARK <ids>, BATCH [LIST|CLEAR|YMODEM|ZMODEM]');
         $this->printLine('UPLOAD [YMODEM|ZMODEM] <area-id> <description>, BACK');
         $this->printLine('Transit-only file echoes are private; sysops manage FileFix and downlinks in File Settings.');

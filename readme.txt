@@ -18,7 +18,7 @@ Anything Goes BBS provides a web interface for private netmail, echomail, packet
 bulletins, and packet personal mail. Where configured, separate host workers
 provide BinkP, AX.25, Telnet, packet chat, and APRS network access.
 
-Current development also supports single-file binary Telnet YMODEM/ZMODEM uploads, REP uploads, bounded ZIP/TAR browsing, retained legacy TIC recovery, controlled single-target wildcard Replaces, outbound FileFix and opt-in hourly public QWKnet node polling. New private REP submissions and owned ISP/JS8 pickup replies reuse existing permissions. No new service or external archive tool is required. QWKnet hub/private/file/voting/UTF-8/QWKE and offline NetMail inbox replies remain outstanding.
+Current development supports binary terminal YMODEM/ZMODEM uploads and REP uploads; ZIP/TAR/ARJ browsing and optional libarchive-tools for extended TAR, TAR.XZ, 7z, RAR and LHA/LZH; retained TIC recovery, controlled wildcard replacement, outbound FileFix, private NetMail QWK export and replies, QWKnet polling and hub service, mapped private mail, sysop-managed file/voting exchange and UTF-8/QWKE. No additional systemd service is required.
 
 Current development adds caller file areas and customizable Node and Files
 screens. The file catalog supports moderated web uploads and direct Telnet

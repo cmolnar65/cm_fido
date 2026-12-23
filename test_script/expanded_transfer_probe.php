@@ -62,3 +62,28 @@ foreach (['+*','%RESCAN TEST 51','-TEST R','%UNKNOWN','+../TEST'] as $command) {
     expect_expanded(!CM_FIDO_Messages::valid_filefix_command($command), 'Invalid FileFix command');
 }
 echo "Expanded transfer and FileFix checks passed.\n";
+
+// Synthetic ARJ basic header records (no compression/extraction needed).
+function arj_header(string $name, string $payload, bool $main = false): string
+{
+    $header = str_repeat("\0", 30);
+    $header[0] = chr(30);
+    $header[6] = chr($main ? 2 : 0);
+    $header = substr_replace($header, pack('VV', strlen($payload), strlen($payload)), 12, 8);
+    $header .= $name . "\0\0";
+    return "\x60\xea" . pack('v', strlen($header)) . $header . pack('V', crc32($header)) . "\0\0" . $payload;
+}
+$arj = arj_header('test.arj', '', true) . arj_header('one.txt', 'one') . "\x60\xea\0\0";
+foreach ([$arj, substr($arj, 0, -1)] as $i => $bytes) {
+    $stream = fopen('php://temp', 'w+b'); fwrite($stream, $bytes); rewind($stream);
+    $listing = CM_FIDO_Files::arj_listing($stream, 0, 10); fclose($stream);
+    expect_expanded($i === 0 ? ($listing['total'] === 1 && $listing['rows'][0]['name'] === 'one.txt' &&
+        $listing['rows'][0]['size'] === 3) : $listing === null, 'ARJ metadata and truncation rejection');
+}
+if (is_executable('/usr/bin/bsdtar') && function_exists('proc_open')) {
+    $tmp = tmpfile(); fwrite($tmp, $tar); rewind($tmp);
+    $listing = CM_FIDO_Files::libarchive_listing($tmp, 1, 1); fclose($tmp);
+    expect_expanded($listing !== null && $listing['total'] === 2 && $listing['rows'][0]['name'] === 'two.bin', 'libarchive metadata paging');
+    echo "libarchive listing fixture passed.\n";
+} else { echo "SKIP: optional libarchive-tools unavailable.\n"; }
+echo "Expanded archive metadata checks passed.\n";

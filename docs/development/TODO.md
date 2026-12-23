@@ -32,12 +32,3 @@
 
 - [ ] **24. Reverse RMS Relay SYNC** — Receive Relay-side updates and reconcile message states using message IDs.
 - [ ] **25. Native Winlink Hybrid operation** — Add radio-only HF forwarding and Message Pickup Station routing when an interoperability path is available.
-
-## 9. Caller file system
-
-- [ ] **38. Archive browsing** — ZIP and bounded TAR/TAR.GZ/TAR.BZ2 metadata implemented; further formats (TAR.XZ, 7z, RAR, ARJ, LZH and extended TAR) remain unimplemented. No additional runtime dependencies authorized.
-
-## 10. QWK and offline mail
-
-- [ ] **41. Private QWK mail** — New private Packet/ISP/FTN messages and owned ISP/JS8 pickup replies implemented; FidoNet NetMail inbox export and referenced NetMail replies remain to implement.
-- [ ] **42. QWKnet federation** — Opt-in hourly node polling implemented; hub service, private federation mail, file/voting exchange and UTF-8/QWKE remain to implement. Live interoperability remains separate testing.

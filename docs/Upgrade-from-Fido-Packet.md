@@ -139,3 +139,5 @@ changed mail classes. The ISP timer's next oneshot run loads the updated code;
 use the existing ISP timer/service setup. Validate with an isolated mailbox and
 test accounts before switching real shared mail. No new PHP runtime dependencies
 or service units are required.
+
+For expanded archive browsing, install the optional Debian/Ubuntu package with `sudo apt install libarchive-tools` and permit PHP `proc_open` in the web and terminal worker runtimes. See the installation dependencies. Existing ZIP/TAR/ARJ paths do not require that program. Private QWK preference and existing receipt tables are retained; verified linked callers may now export FTN NetMail with owner-scoped references. The opt-in QWKnet hub and additional exchanges use private wp-config.php settings and existing WordPress storage; leave them unset to preserve the prior behavior. No new systemd unit is required.

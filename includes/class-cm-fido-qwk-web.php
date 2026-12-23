@@ -161,8 +161,8 @@ final class CM_FIDO_QWK_Web
             $enabled = CM_FIDO_QWK_State::private_enabled($caller);
             self::form('private', $action);
             echo '<input type="hidden" name="private_mail" value="' . ($enabled ? '0' : '1') . '">';
-            self::button($enabled ? __('Exclude private Personal Mail', 'anything-goes-bbs') : __('Include private Personal Mail', 'anything-goes-bbs'));
-            echo '<p>' . esc_html__('Private mail is off by default. If included, keep your downloaded QWK file private. Private replies use a matching owned Personal Mail reference. For a new private message use conference 0 without a reference: callsign, CALL@route, CALL@JS8, SMTP (first body line TO: email), or FTN (ADDRESS: FTN-address and TO: name on the first two lines). Normal mail permissions apply; JS8 stores for pickup.', 'anything-goes-bbs') . '</p>';
+            self::button($enabled ? __('Exclude private Personal Mail and NetMail', 'anything-goes-bbs') : __('Include private Personal Mail and NetMail', 'anything-goes-bbs'));
+            echo '<p>' . esc_html__('Private mail is off by default. If included, keep your downloaded QWK file private. Private replies use the original owned message reference; confirmed FTN NetMail references select the stored FTN sender and address. For a new private message use conference 0 without a reference: callsign, CALL@route, CALL@JS8, SMTP (first body line TO: email), or FTN (ADDRESS: FTN-address and TO: name on the first two lines). Normal mail permissions apply; JS8 stores for pickup.', 'anything-goes-bbs') . '</p>';
         }
         $packet = CM_FIDO_QWK_State::retained_packet($caller['user_id'], $caller['packet_id']);
         if (!$packet || $packet['acknowledged']) {

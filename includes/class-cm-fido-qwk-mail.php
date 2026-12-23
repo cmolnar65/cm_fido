@@ -4,6 +4,72 @@ defined('ABSPATH') || exit;
 /** Shared offline mail operations. IDs must come from an authenticated caller session. */
 final class CM_FIDO_QWK_Mail
 {
+    // Preserve existing Packet reference numbers; reserve the upper classic QWK
+    // range for FTN. Ambiguous historical references are rejected, never guessed.
+    private const FTN_OFFSET = 8000000;
+    private const MAX_NUMBER = 9999999;
+
+    private static function packet_private_enabled(): bool
+    {
+        $settings = get_option(CM_FIDO_Settings::OPTION_NAME, []);
+        return !empty($settings['enable_packet_mail']);
+    }
+
+    private static function netmail_parent(array $caller, int $number): ?object
+    {
+        return $number > self::FTN_OFFSET && $number <= self::MAX_NUMBER
+            ? CM_FIDO_Messages::terminal_message($caller, $number - self::FTN_OFFSET) : null;
+    }
+
+    public static function private_visible(array $caller, int $number): bool
+    {
+        $packet = self::packet_private_enabled() && CM_FIDO_Packet_Users::offline_personal_visible($caller['user_id'], $number);
+        $ftn = self::netmail_parent($caller, $number) !== null;
+        if ($number <= self::FTN_OFFSET) { return $packet; }
+        // Historical Packet IDs in the reserved range cannot be newly exported.
+        // Do not repurpose an old acknowledged Packet reference for a different FTN message.
+        if ($ftn && !$packet) {
+            $prior = CM_FIDO_QWK_State::delivered_ids($caller['user_id'], $caller['packet_id'], 0, [$number]);
+            $ftnPrior = CM_FIDO_QWK_State::delivered_ids($caller['user_id'], $caller['packet_id'], 65536, [$number]);
+            return !$prior || (bool) $ftnPrior;
+        }
+        return $packet && !$ftn;
+    }
+
+    public static function mark_private_read(array $caller, int $number): bool
+    {
+        if (!self::private_visible($caller, $number)) { return false; }
+        if (!self::netmail_parent($caller, $number)) {
+            return CM_FIDO_Packet_Users::mark_personal_read($caller['user_id'], $number);
+        }
+        global $wpdb;
+        return CM_FIDO_Messages::offline_netmail_mark($caller, $number - self::FTN_OFFSET)
+            && $wpdb->query($wpdb->prepare('INSERT IGNORE INTO %i (caller_key,conference_no,message_id) VALUES (%s,%d,%d)',
+                $wpdb->prefix . 'cm_fido_qwk_delivered', $caller['key'], 65536, $number)) !== false;
+    }
+
+    private static function private_reply(array $caller, int $number, string $subject, string $body)
+    {
+        if (!self::private_visible($caller, $number)) {
+            return new WP_Error('rep_private_parent', __('Original private message is unavailable or its reference is ambiguous.', 'anything-goes-bbs'));
+        }
+        $ftn = self::netmail_parent($caller, $number);
+        if ($ftn === null) {
+            return CM_FIDO_Packet_Users::offline_personal_reply($caller['user_id'], $number, $subject, $body);
+        }
+        // Require evidence that this caller received the FTN reference; never interpret
+        // arbitrary old Packet references as FTN recipients.
+        $delivered = CM_FIDO_QWK_State::delivered_ids($caller['user_id'], $caller['packet_id'], 65536, [$number]);
+        if (!in_array($number, $delivered, true)) {
+            return new WP_Error('rep_ftn_reference', __('Download and acknowledge the original FTN NetMail before replying offline.', 'anything-goes-bbs'));
+        }
+        $result = CM_FIDO_Messages::queue_netmail($caller, [
+            'address' => (string) $ftn->origin_address, 'recipient' => (string) $ftn->from_name,
+            'subject' => $subject, 'body' => $body,
+        ], false, $ftn);
+        return is_wp_error($result) ? $result : 'posted';
+    }
+
     /** Return a staged archive and its transfer token, without acknowledging it. */
     public static function export(int $userId, int $packetId = 0)
     {
@@ -127,7 +193,7 @@ final class CM_FIDO_QWK_Mail
                     continue;
                 }
                 $result = $private
-                    ? ($reply['reference'] ? CM_FIDO_Packet_Users::offline_personal_reply($caller['user_id'], $reply['reference'], $reply['subject'], $reply['body'])
+                    ? ($reply['reference'] ? self::private_reply($caller, $reply['reference'], $reply['subject'], $reply['body'])
                         : self::submit_private($caller, $reply))
                     : self::submit($caller, $area, $reply);
                 if (!CM_FIDO_QWK_State::finish_reply($caller['key'], $fingerprint, is_wp_error($result) ? 'rejected' : $result)) {
@@ -164,6 +230,9 @@ final class CM_FIDO_QWK_Mail
             else { $recipient = $m[1]; $route = $m[2] ?? ''; }
         } else {
             return new WP_Error('rep_private_destination', __('Use a base callsign, CALL@route, CALL@JS8, SMTP, or FTN as the private destination.', 'anything-goes-bbs'));
+        }
+        if (!self::packet_private_enabled()) {
+            return new WP_Error('rep_packet_disabled', __('Packet Personal Mail is disabled.', 'anything-goes-bbs'));
         }
         $result = CM_FIDO_Packet_Users::submit_personal($caller['user_id'], $recipient, $route, $subject, $body);
         return is_wp_error($result) ? $result : 'posted';
@@ -217,7 +286,24 @@ final class CM_FIDO_QWK_Mail
     {
         global $wpdb;
         if ($area->network === 'personal') {
-            return CM_FIDO_Packet_Users::offline_personal_batch($caller['user_id'], $after);
+            $rows = self::packet_private_enabled() ? CM_FIDO_Packet_Users::offline_personal_batch($caller['user_id'], $after) : [];
+            if ($rows === null) { return null; }
+            foreach ($rows as $row) {
+                if ((int) $row->id > self::FTN_OFFSET) { return null; }
+            }
+            if (count($rows) < 32) {
+                $ftnRows = CM_FIDO_Messages::offline_netmail_batch($caller, max(0, $after - self::FTN_OFFSET), 32 - count($rows));
+                if ($ftnRows === null) { return null; }
+                foreach ($ftnRows as $row) {
+                    $row->id = $row->message_number = self::FTN_OFFSET + (int) $row->id;
+                    if ($row->id > self::MAX_NUMBER || !self::private_visible($caller, $row->id)) { return null; }
+                    $row->body = "FTN sender: " . $row->sender . " @ " . $row->origin_address . "\n" . $row->body;
+                    $row->private = true;
+                    $rows[] = $row;
+                }
+            }
+            usort($rows, static fn($a, $b) => (int) $a->message_number <=> (int) $b->message_number);
+            return $rows;
         }
         $delivered = $wpdb->prefix . 'cm_fido_qwk_delivered';
         $where = 'm.area_id=%d AND m.message_number>%d AND NOT EXISTS (

@@ -146,88 +146,212 @@ final class CM_FIDO_QWK_Codec
         return $replies;
     }
 
-    /** Read public messages from a classic Synchronet hub QWK without extracting ZIP members. */
-    public static function network_messages(string $archive): array
+    /** Parse flat, checksum-verified network members, with a total expanded size limit. */
+    public static function network_members(string $archive): array
     {
-        if ($archive === '' || strlen($archive) > self::MAX_BYTES) {
-            throw new RuntimeException('Hub QWK is empty or oversized.');
-        }
+        if ($archive === '' || strlen($archive) > self::MAX_BYTES) { throw new RuntimeException('Network ZIP size invalid.'); }
         $path = self::temporary_file();
         try {
-            if (file_put_contents($path, $archive) !== strlen($archive)) {
-                throw new RuntimeException('Could not stage hub QWK.');
-            }
+            if (file_put_contents($path, $archive) !== strlen($archive)) { throw new RuntimeException('Could not stage network ZIP.'); }
             $zip = new ZipArchive();
-            if ($zip->open($path, ZipArchive::RDONLY) !== true) {
-                throw new RuntimeException('Invalid hub QWK ZIP.');
-            }
+            if ($zip->open($path, ZipArchive::RDONLY) !== true) { throw new RuntimeException('Invalid network ZIP.'); }
             try {
-                $index = $zip->locateName('MESSAGES.DAT', ZipArchive::FL_NOCASE);
-                $entry = $index === false ? false : $zip->statIndex($index);
-                if (!$entry || $entry['size'] > self::MAX_BYTES || !empty($entry['encryption_method'])) {
-                    throw new RuntimeException('Missing or oversized hub MESSAGES.DAT.');
+                if ($zip->numFiles > 256) { throw new RuntimeException('Too many network members.'); }
+                $members = []; $total = 0;
+                for ($i = 0; $i < $zip->numFiles; ++$i) {
+                    $entry = $zip->statIndex($i);
+                    $name = strtoupper($entry['name'] ?? '');
+                    if (!$entry || !preg_match('/^[A-Z0-9][A-Z0-9._ -]{0,127}$/D', $name)
+                        || isset($members[$name]) || !empty($entry['encryption_method'])
+                        || ($total += $entry['size']) > self::MAX_BYTES) { throw new RuntimeException('Invalid network ZIP member.'); }
+                    $data = $zip->getFromIndex($i, self::MAX_BYTES);
+                    if ($data === false || strlen($data) !== $entry['size'] || hash('crc32b', $data) !== sprintf('%08x', $entry['crc'])) {
+                        throw new RuntimeException('Network ZIP checksum failed.');
+                    }
+                    $members[$name] = $data;
                 }
-                $data = $zip->getFromIndex($index, self::MAX_BYTES);
-                if ($data === false || strlen($data) !== $entry['size'] || hash('crc32b', $data) !== sprintf('%08x', $entry['crc'])) {
-                    throw new RuntimeException('Hub MESSAGES.DAT checksum failed.');
-                }
-            } finally {
-                $zip->close();
+                return $members;
+            } finally { $zip->close(); }
+        } finally { unlink($path); }
+    }
+
+    /** Synchronet HEADERS.DAT uses hexadecimal byte-offset sections. Never use INI evaluation. */
+    public static function network_headers(string $data): array
+    {
+        $sections = []; $section = null;
+        foreach (preg_split('/\r\n|\r|\n/', $data) as $line) {
+            if ($line === '' || $line[0] === ';') { continue; }
+            if (preg_match('/^\[([0-9a-f]{1,8})\]$/iD', trim($line), $m)) {
+                $section = (int) hexdec($m[1]);
+                if (isset($sections[$section])) { throw new RuntimeException('Duplicate QWK header offset.'); }
+                $sections[$section] = [];
+            } elseif ($section === null && $line[0] === '[') {
+                // A board-ID metadata section is not an individual message.
+                continue;
+            } elseif ($section !== null && preg_match('/^([A-Za-z0-9-]+)\s*[:=]\s*(.*)$/D', $line, $m)) {
+                $key = strtolower($m[1]);
+                if (!isset($sections[$section][$key])) { $sections[$section][$key] = $m[2]; }
             }
-        } finally {
-            unlink($path);
         }
+        return $sections;
+    }
+
+    /** Synchronet VOTING.DAT: hexadecimal offset marker followed by a typed event section. */
+    public static function network_votes(string $data): array
+    {
+        $result = []; $offset = null; $active = false;
+        foreach (preg_split('/\r\n|\r|\n/', $data) as $line) {
+            $line = trim($line);
+            if ($line === '' || $line[0] === ';') { continue; }
+            if (preg_match('/^\[([0-9a-f]{1,8})\]$/iD', $line, $m)) {
+                $offset = (int) hexdec($m[1]); $active = false;
+                if (isset($result[$offset])) { throw new RuntimeException('Duplicate voting offset.'); }
+            } elseif (!$active && $offset !== null && preg_match('/^\[(poll|vote|close):([^\x00-\x20\]]{1,200})\]$/iD', $line, $m)) {
+                $result[$offset] = ['kind' => strtolower($m[1]), 'msgid' => $m[2], 'fields' => []]; $active = true;
+            } elseif ($active && preg_match('/^([A-Za-z0-9-]{1,80})\s*[:=]\s*(.{0,4096})$/D', $line, $m)) {
+                $key = strtolower($m[1]);
+                if (isset($result[$offset]['fields'][$key])) { throw new RuntimeException('Duplicate voting field.'); }
+                $result[$offset]['fields'][$key] = $m[2];
+            } else { throw new RuntimeException('Invalid voting data.'); }
+            if (count($result) > self::MAX_MESSAGES) { throw new RuntimeException('Too many votes.'); }
+        }
+        return $result;
+    }
+
+    public static function voting_record(int $conference, array $event, int $offset, bool $rep): array
+    {
+        $row = (object) ['message_number' => $rep ? $conference : 1, 'sender' => $event['fields']['sender'] ?? 'SYSOP',
+            'subject' => $event['fields']['subject'] ?? 'Voting', 'body' => '', 'posted_at' => gmdate('Y-m-d H:i:s'), 'reply_number' => 0];
+        $record = self::message($conference, $row, 0);
+        $record[0] = 'V';
+        $fields = $event['fields'];
+        $fields['conference'] = (string) $conference;
+        $text = '[' . dechex($offset) . "]\n[" . $event['kind'] . ':' . $event['msgid'] . "]\n";
+        foreach ($fields as $key => $value) { $text .= $key . ': ' . $value . "\n"; }
+        self::network_votes($text);
+        return ['record' => $record, 'voting' => $text . "\n"];
+    }
+
+    /** Read a QWK or network REP, keeping public and private records distinct. */
+    public static function network_messages(string $archive, ?string $repBoard = null, bool $allowPrivate = false, bool $allowVotes = false): array
+    {
+        $members = self::network_members($archive);
+        $name = $repBoard === null ? 'MESSAGES.DAT' : strtoupper($repBoard) . '.MSG';
+        $data = $members[$name] ?? '';
+        $headers = self::network_headers($members['HEADERS.DAT'] ?? '');
+        $votes = self::network_votes($members['VOTING.DAT'] ?? '');
         $size = strlen($data);
-        if ($size < 128 || $size % 128 !== 0) {
-            throw new RuntimeException('Invalid hub QWK record length.');
+        if ($size < 128 || $size % 128 !== 0
+            || ($repBoard !== null && strcasecmp(rtrim(substr($data, 0, 128), " \0"), $repBoard) !== 0)) {
+            throw new RuntimeException('Invalid network message file.');
         }
         $messages = [];
         for ($offset = 128; $offset < $size; $offset += $length) {
             $header = substr($data, $offset, 128);
             $blocks = trim(substr($header, 116, 6));
-            if (!ctype_digit($blocks) || (int) $blocks < 2 || count($messages) >= self::MAX_MESSAGES) {
-                throw new RuntimeException('Invalid hub message blocks.');
+            if (!ctype_digit($blocks) || (int) $blocks < 1 || count($messages) >= self::MAX_MESSAGES) {
+                throw new RuntimeException('Invalid network message blocks.');
             }
             $length = (int) $blocks * 128;
-            if ($length > $size - $offset || $length > self::MAX_BODY + 128) {
-                throw new RuntimeException('Truncated or oversized hub message.');
-            }
+            if ($length > $size - $offset || $length > self::MAX_BODY + 128) { throw new RuntimeException('Invalid network message length.'); }
             $conference = unpack('v', substr($header, 123, 2))[1];
-            if ($conference === 0 || !in_array($header[0], [' ', '-'], true) || $header[122] !== "\xe1") {
-                throw new RuntimeException('Hub contains unsupported private, voting or invalid messages.');
+            if ($repBoard !== null) {
+                $ascii = trim(substr($header, 1, 7));
+                if (!ctype_digit($ascii) || (int) $ascii > 65535 || ($conference !== 0 && $conference !== (int) $ascii)) {
+                    throw new RuntimeException('Conflicting network REP conference.');
+                }
+                $conference = (int) $ascii;
             }
-            $body = self::decode(str_replace("\xe3", "\n", rtrim(substr($data, $offset + 128, $length - 128), " \0")));
+            if ($header[0] === 'V') {
+                $event = $votes[$offset] ?? null;
+                if (!$allowVotes || !$event || $conference === 0 || $length !== 128
+                    || (string) $conference !== ($event['fields']['conference'] ?? '') || $header[122] !== "\xe1") {
+                    throw new RuntimeException('Invalid or disabled voting record.');
+                }
+                $messages[] = ['conference' => $conference, 'vote' => $event, 'msgid' => $event['msgid'],
+                    'via' => $event['fields']['sendernetaddr'] ?? '', 'private' => false];
+                unset($votes[$offset]); continue;
+            }
+            if ($length === 128) { throw new RuntimeException('Empty network message.'); }
+            $private = $conference === 0 && in_array($header[0], ['*', '+'], true);
+            if ((!$private && ($conference === 0 || !in_array($header[0], [' ', '-'], true))) ||
+                ($private && !$allowPrivate) || $header[122] !== "\xe1") {
+                throw new RuntimeException('Unsupported private, voting or invalid network message.');
+            }
+            $meta = $headers[$offset] ?? [];
+            $utf8 = strcasecmp($meta['utf8'] ?? '', 'true') === 0;
+            $decode = static function (string $value) use ($utf8): string {
+                if (!$utf8) { return self::decode($value); }
+                if (!preg_match('//u', $value)) { throw new RuntimeException('Invalid UTF-8 in network record.'); }
+                return preg_replace('/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/', '', $value);
+            };
+            $raw = rtrim(substr($data, $offset + 128, $length - 128), " \0");
+            $body = $decode($utf8 ? $raw : str_replace("\xe3", "\n", $raw));
             $metadata = [];
-            $lines = explode("\n", $body);
-            while ($lines && preg_match('/^@(VIA|MSGID|REPLY|TZ|REPLYTO):[ ]*(.*)$/iD', $lines[0], $m)) {
-                $metadata[strtoupper($m[1])] = trim($m[2]);
-                array_shift($lines);
+            $netmailAddress = '';
+            $lines = explode("\n", str_replace("\r", '', $body));
+            if ($private && strcasecmp(trim(substr($header, 21, 25)), 'NETMAIL') === 0 && $lines && preg_match('/^.+@[A-Z0-9]{1,8}$/iD', $lines[0])) { $netmailAddress = array_shift($lines) . "\n"; }
+            while ($lines && preg_match('/^(@VIA|@MSGID|@REPLY|@TZ|@REPLYTO|FROM|TO|SUBJECT):[ ]*(.*)$/iD', $lines[0], $m)) {
+                $metadata[strtoupper($m[1])] = trim($m[2]); array_shift($lines);
             }
-            $msgid = $metadata['MSGID'] ?? '';
+            $msgid = $meta['message-id'] ?? $metadata['@MSGID'] ?? '';
+            if ($msgid === '' && $private) { $msgid = '<private-' . hash('sha256', $header . $raw) . '@qwk>'; }
             if ($msgid === '' || strlen($msgid) > 200 || preg_match('/[\x00-\x20\x7f]/', $msgid)) {
-                throw new RuntimeException('Hub must supply a valid @MSGID on every public message.');
+                throw new RuntimeException('Network message requires a valid stable Message-ID.');
             }
+            $sender = $decode($meta['sender'] ?? trim(substr($header, 46, 25)));
+            $recipient = isset($meta['to']) ? $decode($meta['to']) : ($metadata['TO'] ?? $decode(trim(substr($header, 21, 25))));
+            $subject = isset($meta['subject']) ? $decode($meta['subject']) : ($metadata['SUBJECT'] ?? $decode(trim(substr($header, 71, 25))));
             $messages[] = [
-                'conference' => $conference,
-                'sender' => self::decode(trim(substr($header, 46, 25))),
-                'subject' => self::decode(trim(substr($header, 71, 25))),
-                'body' => implode("\n", $lines),
-                'msgid' => $msgid, 'via' => $metadata['VIA'] ?? '',
-                'reply' => $metadata['REPLY'] ?? '',
+                'conference' => $conference, 'private' => $private, 'sender' => $sender,
+                'recipient' => $recipient, 'recipient_net' => $meta['tonetaddr'] ?? '',
+                'subject' => $subject, 'body' => $netmailAddress . implode("\n", $lines), 'msgid' => $msgid,
+                'via' => $meta['sendernetaddr'] ?? $metadata['@VIA'] ?? '', 'reply' => $meta['in-reply-to'] ?? $metadata['@REPLY'] ?? '',
             ];
         }
+        if ($votes) { throw new RuntimeException('Unmatched voting records.'); }
         return $messages;
     }
 
-    /** Classic network REP uses the hub conference in both fields and preserves stable message IDs. */
-    public static function network_reply(int $conference, object $row, string $msgid): string
+    /** Network records with optional QWKE full fields and Synchronet UTF-8 headers. */
+    public static function network_record(int $conference, object $row, string $msgid, int $offset, bool $utf8 = false, bool $rep = true): array
     {
         $row = clone $row;
-        $row->message_number = $conference;
+        $row->message_number = $rep ? $conference : ($row->message_number ?? 1);
         $row->reply_number = 0;
-        $row->body = '@MSGID: ' . $msgid . "\n" . $row->body;
+        $line = static fn(string $v): string => trim(str_replace(["\r", "\n", "\0"], ' ', $v));
+        $prefix = '@MSGID: ' . $line($msgid) . "\n";
+        if (!empty($row->via)) { $prefix .= '@VIA: ' . $line($row->via) . "\n"; }
+        if (!empty($row->reply)) { $prefix .= '@REPLY: ' . $line($row->reply) . "\n"; }
+        if (strlen($row->subject) > 25) { $prefix .= 'Subject: ' . $line($row->subject) . "\n"; }
+        if (!empty($row->private) && strlen($row->recipient) > 25) { $prefix .= 'To: ' . $line($row->recipient) . "\n"; }
+        if (!empty($row->private) && strcasecmp($row->recipient, 'NETMAIL') === 0 && str_contains($row->body, "\n")) {
+            [$address, $rest] = explode("\n", $row->body, 2);
+            $row->body = $address . "\n" . $prefix . $rest;
+        } else { $row->body = $prefix . $row->body; }
         $record = self::message($conference, $row, 0);
-        return substr_replace($record, '   ', 125, 3);
+        $hdrs = '';
+        if ($utf8) {
+            $raw = str_replace(["\r\n", "\r"], "\n", $row->body);
+            if (strlen($raw) > self::MAX_BODY) { throw new RuntimeException('UTF-8 network message exceeds size limit.'); }
+            if (!preg_match('//u', $raw)) { throw new RuntimeException('Invalid UTF-8 network body.'); }
+            $blocks = (int) ceil(strlen($raw) / 128);
+            $record = substr_replace(substr($record, 0, 128), str_pad((string) ($blocks + 1), 6, ' ', STR_PAD_LEFT), 116, 6)
+                . str_pad($raw, $blocks * 128);
+            $hdrs = '[' . dechex($offset) . "]\nUtf8 = true\nMessage-ID: " . $line($msgid)
+                . "\nSender: " . $line($row->sender) . "\nSubject: " . $line($row->subject)
+                . "\nTo: " . $line($row->recipient ?? 'ALL') . "\n";
+            if (!empty($row->via)) { $hdrs .= 'SenderNetAddr: ' . $line($row->via) . "\n"; }
+            if (!empty($row->reply)) { $hdrs .= 'In-Reply-To: ' . $line($row->reply) . "\n"; }
+            if (!empty($row->recipient_net)) { $hdrs .= 'ToNetAddr: ' . $line($row->recipient_net) . "\n"; }
+            $hdrs .= "\n";
+        }
+        return ['record' => substr_replace($record, '  *', 125, 3), 'headers' => $hdrs];
+    }
+
+    public static function network_reply(int $conference, object $row, string $msgid): string
+    {
+        return self::network_record($conference, $row, $msgid, 128)['record'];
     }
 
     private static function decode(string $bytes): string

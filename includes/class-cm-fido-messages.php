@@ -1465,6 +1465,28 @@ final class CM_FIDO_Messages
         return $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE {$where} AND id=%d", self::table_name(), $id));
     }
 
+    /** Offline FTN inbox: use the ordinary owner predicate, never the administrator audit view. */
+    public static function offline_netmail_batch(array $owner, int $after, int $limit = 32): ?array
+    {
+        global $wpdb;
+        $where = self::owner_where('recipient', $owner['user_id'], $owner['packet_id']);
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT id,from_name AS sender,to_name AS recipient,subject,LEFT(body,65537) AS body,
+             received_at AS posted_at,origin_address,0 AS reply_number FROM %i
+             WHERE {$where} AND terminal_read=0 AND id>%d ORDER BY id LIMIT %d",
+            self::table_name(), $after, $limit));
+        return $wpdb->last_error === '' ? (array) $rows : null;
+    }
+
+    public static function offline_netmail_mark(array $owner, int $id): bool
+    {
+        global $wpdb;
+        if (!self::terminal_message($owner, $id)) { return false; }
+        $where = self::owner_where('recipient', $owner['user_id'], $owner['packet_id']);
+        return $wpdb->query($wpdb->prepare("UPDATE %i SET terminal_read=1 WHERE {$where} AND id=%d",
+            self::table_name(), $id)) !== false;
+    }
+
     private static function terminal_audit_where(int $actor, array $mailbox): ?string
     {
         if ($actor < 1 || !user_can($actor, 'manage_options')) {

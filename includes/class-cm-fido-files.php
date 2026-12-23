@@ -1266,7 +1266,7 @@ final class CM_FIDO_Files
         ), ARRAY_A);
     }
 
-    /** Supported archive metadata formats; no external executables or extraction. */
+    /** Supported archive metadata formats; optional libarchive listing, never extraction. */
     private static function archive_format(string $filename): ?string
     {
         $name = strtolower($filename);
@@ -1274,7 +1274,116 @@ final class CM_FIDO_Files
         if (str_ends_with($name, '.tar')) { return 'tar'; }
         if ((str_ends_with($name, '.tar.gz') || str_ends_with($name, '.tgz')) && in_array('zlib.*', stream_get_filters(), true)) { return 'gzip'; }
         if ((str_ends_with($name, '.tar.bz2') || str_ends_with($name, '.tbz2')) && in_array('bzip2.*', stream_get_filters(), true)) { return 'bzip2'; }
+        if (str_ends_with($name, '.arj')) { return 'arj'; }
+        if (preg_match('/\.(?:7z|rar|lha|lzh|tar\.xz|txz|tar\.gz|tgz|tar\.bz2|tbz2)$/D', $name)
+            && self::archive_tool_available()) { return 'libarchive'; }
         return null;
+    }
+
+    private static function archive_tool_available(): bool
+    {
+        return function_exists('proc_open') && is_executable('/usr/bin/bsdtar');
+    }
+
+    /** ARJ basic/extended header CRC validation; seek over compressed payload, never decode it. */
+    public static function arj_listing($stream, int $start, int $limit): ?array
+    {
+        $rows = []; $count = 0; $main = true;
+        $length = (int) (fstat($stream)['size'] ?? 0);
+        $read = static function (int $n) use ($stream): ?string {
+            if ($n === 0) { return ''; }
+            $data = fread($stream, $n);
+            return $data !== false && strlen($data) === $n ? $data : null;
+        };
+        while ($count < 100000 && ftell($stream) < $length) {
+            $prefix = $read(4);
+            if ($prefix === null || substr($prefix, 0, 2) !== "\x60\xea") { return null; }
+            $n = unpack('v', substr($prefix, 2))[1];
+            if ($n === 0) {
+                return !$main && ftell($stream) === $length
+                    ? ['rows' => $rows, 'total' => $count, 'more' => $start + $limit < $count] : null;
+            }
+            if ($n < 30 || $n > 2600) { return null; }
+            $header = $read($n); $crc = $read(4);
+            if ($header === null || $crc === null || pack('V', crc32($header)) !== $crc) { return null; }
+            $fixed = ord($header[0]);
+            if ($fixed < 30 || $fixed >= $n) { return null; }
+            $name = substr($header, $fixed);
+            $end = strpos($name, "\0");
+            if ($end === false) { return null; }
+            $name = substr($name, 0, $end);
+            do {
+                $extended = $read(2);
+                if ($extended === null) { return null; }
+                $size = unpack('v', $extended)[1];
+                if ($size > 0) {
+                    $extra = $read($size); $crc = $read(4);
+                    if ($extra === null || $crc === null || pack('V', crc32($extra)) !== $crc) { return null; }
+                }
+            } while ($size > 0);
+            if ($main) { $main = false; continue; }
+            $compressed = unpack('V', substr($header, 12, 4))[1];
+            $original = unpack('V', substr($header, 16, 4))[1];
+            if ($compressed > $length - ftell($stream) || fseek($stream, $compressed, SEEK_CUR) !== 0 || $name === '') { return null; }
+            if ($count >= $start && $count < $start + $limit) {
+                $rows[] = ['name' => self::archive_display_name($name), 'size' => $original, 'directory' => ord($header[6]) === 3];
+            }
+            ++$count;
+        }
+        return null;
+    }
+
+    private static function archive_display_name(string $name): string
+    {
+        $name = wp_check_invalid_utf8($name, true);
+        $name = preg_replace('/[\p{Cc}\p{Cf}]/u', '?', $name) ?? '';
+        return $name !== '' ? $name : '[unreadable name]';
+    }
+
+    /** List via fixed argv and an open, validated file stream (no shell, no filenames as commands).
+     * Bound child lifetime and output; require success before displaying any entry.
+     */
+    public static function libarchive_listing($stream, int $start, int $limit): ?array
+    {
+        if (!self::archive_tool_available() || !is_resource($stream)) { return null; }
+        $process = @proc_open(['/usr/bin/bsdtar', '-tvf', '-'], [0 => $stream, 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes, null, ['LC_ALL' => 'C', 'TZ' => 'UTC', 'PATH' => '/usr/bin:/bin']);
+        if (!is_resource($process)) { return null; }
+        $deadline = microtime(true) + 8; $out = ''; $errors = ''; $exit = -1; $done = false;
+        stream_set_blocking($pipes[1], false); stream_set_blocking($pipes[2], false);
+        try {
+            do {
+                $out .= fread($pipes[1], 65536);
+                $errors .= fread($pipes[2], 8192);
+                if (strlen($out) > 8 * 1048576 || strlen($errors) > 65536 || microtime(true) > $deadline) { return null; }
+                $status = proc_get_status($process);
+                if (!$status['running']) {
+                    $exit = $status['exitcode'];
+                    // Drain buffered output before closing.
+                    $out .= stream_get_contents($pipes[1], 8 * 1048576 + 1 - strlen($out));
+                    $errors .= stream_get_contents($pipes[2], 65537 - strlen($errors));
+                    $done = true; break;
+                }
+                usleep(10000);
+            } while (true);
+        } finally {
+            if (!$done) { proc_terminate($process, 9); }
+            fclose($pipes[1]); fclose($pipes[2]);
+            $closed = proc_close($process);
+        }
+        if (($exit !== 0 && $closed !== 0) || $errors !== '' || strlen($out) > 8 * 1048576) { return null; }
+        $rows = []; $count = 0;
+        foreach (explode("\n", rtrim($out, "\n")) as $line) {
+            if ($line === '') { continue; }
+            // bsdtar C locale verbose listing: mode, links, owner, group, bytes,
+            // month, day, time/year, then display pathname (escaped by bsdtar).
+            if (!preg_match('/^([bcdlps-][rwxstST-]{9})\s+\d+\s+\S+\s+\S+\s+(\d+)\s+[A-Z][a-z]{2}\s+\d{1,2}\s+(?:\d{2}:\d{2}|\d{4})\s+(.*)$/D', $line, $m)
+                || ++$count > 100000) { return null; }
+            if ($count > $start && $count <= $start + $limit) {
+                $rows[] = ['name' => self::archive_display_name($m[3]), 'size' => (int) $m[2], 'directory' => $m[1][0] === 'd'];
+            }
+        }
+        return ['rows' => $rows, 'total' => $count, 'more' => $start + $limit < $count];
     }
 
     /** Read only bounded tar records, skipping payload in chunks; unsupported extensions fail closed. */
@@ -1349,11 +1458,23 @@ final class CM_FIDO_Files
         $pageSize = max(1, min(25, $pageSize));
         if ($format !== 'zip') {
             try {
+                if ($format === 'arj' || $format === 'libarchive') {
+                    $listing = $format === 'arj' ? self::arj_listing($stream, ($page - 1) * $pageSize, $pageSize)
+                        : self::libarchive_listing($stream, ($page - 1) * $pageSize, $pageSize);
+                    return $listing === null ? null : ['filename' => $details['filename']] + $listing;
+                }
                 if ($format === 'gzip' && !@stream_filter_append($stream, 'zlib.inflate', STREAM_FILTER_READ, ['window' => 31])) { return null; }
                 if ($format === 'bzip2' && !@stream_filter_append($stream, 'bzip2.decompress', STREAM_FILTER_READ)) { return null; }
                 $listing = self::tar_listing($stream, ($page - 1) * $pageSize, $pageSize);
+                // PAX/GNU long-name and other extended TAR metadata are handled by libarchive.
+                if ($listing === null && self::archive_tool_available()) {
+                    fclose($stream);
+                    $stream = self::open_file(self::downloadable($id));
+                    if (!$stream) { return null; }
+                    $listing = self::libarchive_listing($stream, ($page - 1) * $pageSize, $pageSize);
+                }
                 return $listing === null ? null : ['filename' => $details['filename']] + $listing;
-            } finally { fclose($stream); }
+            } finally { if (is_resource($stream)) { fclose($stream); } }
         }
         $zip = new ZipArchive();
         $opened = false;

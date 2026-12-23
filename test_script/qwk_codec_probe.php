@@ -83,3 +83,24 @@ $network = CM_FIDO_QWK_Codec::network_messages($hubPacket);
 qwk_check(count($network) === 1 && $network[0]['conference'] === 100 && $network[0]['msgid'] === '<test@mybbs>'
     && $network[0]['body'] === "NETWORK\nBODY", 'Network QWK archive decode and message ID preservation.');
 echo "QWK codec checks passed.\n";
+
+// Synchronet extended network messages, private mail and voting fixtures.
+$extended = (object) ['sender' => 'Remote User', 'subject' => 'A lengthy UTF-8 subject 日本語',
+    'body' => "漢字 and Café\nSecond line", 'posted_at' => '2026-12-22 00:00:00'];
+$encoded = CM_FIDO_QWK_Codec::network_record(100, $extended, '<utf8@mybbs>', 128, true);
+$privateRow = (object) ['private' => true, 'sender' => 'Remote User', 'recipient' => 'Local User',
+    'subject' => 'Private', 'body' => 'Private message', 'posted_at' => '2026-12-22 00:00:00'];
+$encodedPrivate = CM_FIDO_QWK_Codec::network_record(0, $privateRow, '<private@mybbs>', 128 + strlen($encoded['record']), true);
+$event = ['kind' => 'vote', 'msgid' => '<vote@mybbs>', 'fields' => ['conference' => '100', 'sender' => 'Remote User',
+    'in-reply-to' => '<poll@mybbs>', 'upvote' => 'true']];
+$encodedVote = CM_FIDO_QWK_Codec::voting_record(100, $event, 128 + strlen($encoded['record']) + strlen($encodedPrivate['record']), true);
+$packet = CM_FIDO_QWK_Codec::archive(['HUB.MSG' => str_pad('HUB', 128) . $encoded['record'] . $encodedPrivate['record'] . $encodedVote['record'],
+    'HEADERS.DAT' => $encoded['headers'] . $encodedPrivate['headers'], 'VOTING.DAT' => $encodedVote['voting'], 'TEST.TXT' => 'fixture']);
+$records = CM_FIDO_QWK_Codec::network_messages($packet, 'HUB', true, true);
+qwk_check(count($records) === 3 && $records[0]['body'] === $extended->body && $records[0]['subject'] === $extended->subject,
+    'UTF-8 and extended subject round trip');
+qwk_check($records[1]['private'] && $records[1]['recipient'] === 'Local User' && $records[2]['vote'] === $event, 'Private and voting records isolated');
+$rejected = false;
+try { CM_FIDO_QWK_Codec::network_messages($packet, 'HUB'); } catch (RuntimeException $e) { $rejected = true; }
+qwk_check($rejected && CM_FIDO_QWK_Codec::network_members($packet)['TEST.TXT'] === 'fixture', 'Disabled private/voting and file preservation');
+echo "Extended federation codec checks passed.\n";
