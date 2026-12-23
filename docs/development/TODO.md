@@ -73,9 +73,14 @@ Checked items are implemented on `develop` after release 0.5.5. Live verificatio
 
 ## 10. QWK and offline mail
 
-- [ ] **40. Terminal REP uploads** — Support direct uploads of offline reply packets through terminal sessions.
-- [ ] **41. Private QWK mail** — Include authorized personal mail in offline mail packets and support private replies.
-- [ ] **42. QWKnet federation** — Exchange QWK message packets between participating BBS systems.
+Items 40–42 have an implemented scope on `develop` at `1f5299e2`. Offline PHP checks, production acceptance and Synchronet interoperability are not yet verified; see the [open checklist](Anything_Goes_BBS_0.5.3_Test_Checklist.docx), tests 86–88.
+
+- [x] **40. Terminal REP uploads** — Verified callers can upload a single REP archive (up to 4 MiB) using YMODEM over binary Telnet. Existing web transfer remains available.
+  - [ ] Further scope, deferred pending authorization: direct ZMODEM uploads. ZMODEM downloads remain supported.
+- [x] **41. Private QWK mail (Packet Personal Mail)** — Opt-in conference 0 for eligible verified WordPress-linked Packet callers, owner-scoped unread downloads, transfer-confirmed read marks, and referenced replies through existing Packet Personal Mail permissions and routing.
+  - [ ] Further scope, deferred pending authorization: new private messages composed offline, FidoNet NetMail, ISP and JS8-specific offline replies. Existing online paths remain available.
+- [x] **42. QWKnet federation (Synchronet HTTPS node)** — Sysop-initiated public conference exchange through `qwk.ssjs`, mapped local-only echomail groups, stable outbound IDs, retained REP and receipts, inbound deduplication and loop suppression, acknowledgment after import.
+  - [ ] Further scope, deferred pending authorization: automatic polling, serving as a QWKnet hub, private federation mail, file/voting exchange, and UTF-8/QWKE support. Live hub interoperability is testing, not unfinished implementation of the current scope.
 
 ## 11. Terminal customization and doors
 
