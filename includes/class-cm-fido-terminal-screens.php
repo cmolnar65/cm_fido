@@ -47,7 +47,8 @@ final class CM_FIDO_Terminal_Screens
             'files' => [
                 'AREAS' => 'File areas', 'AREA' => 'Select area', 'LIST' => 'List files', 'SEARCH' => 'Search files',
                 'NEW' => 'New files', 'MORE' => 'Next page', 'PREV' => 'Previous page', 'INFO' => 'File details',
-                'GET' => 'Download a file', 'BACK' => 'Back',
+                'GET' => 'Download a file', 'BROWSE' => 'Browse ZIP contents', 'MARK' => 'Select files', 'UNMARK' => 'Deselect files',
+                'BATCH' => 'Batch downloads', 'UPLOAD' => 'Upload a file (YMODEM)', 'BACK' => 'Back',
             ],
             'packet' => $mail + $common,
             'personal' => ['L' => 'List personal mail'] + $mail + $common,
@@ -107,7 +108,11 @@ final class CM_FIDO_Terminal_Screens
         return match ($command) {
             'AREA', 'INFO' => $command . ' <id>',
             'SEARCH' => 'SEARCH <words>',
-            'NEW' => 'NEW <YYYY-MM-DD>',
+            'NEW' => 'NEW [YYYY-MM-DD]',
+            'BROWSE' => 'BROWSE <id> [page]',
+            'MARK', 'UNMARK' => $command . ' <ids>',
+            'BATCH' => 'BATCH [LIST|CLEAR|YMODEM|ZMODEM]',
+            'UPLOAD' => 'UPLOAD <area-id> <description>',
             'GET' => 'GET <id> [YMODEM|ZMODEM]',
             default => $command,
         };

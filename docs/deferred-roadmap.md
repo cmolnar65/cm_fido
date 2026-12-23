@@ -70,7 +70,7 @@ The web catalog and direct YMODEM and ZMODEM downloads have been verified on the
 - Verify a manual hatch with one agreed upstream. Check both local acknowledgments, then verify the remote file processor imported the pair. Check the receiver's ZIP naming policy before testing an archive.
 - Add explicit outbound forwarding of received files, with per-downlink policy, preservation of `Origin` and `Path`, loop prevention using ingress and `Seenby`, and independent delivery state. Manual hatching covers approved local uploads.
 - Decide whether to add FileFix and file-echo rescan requests, transit-only areas, and sysop-controlled handling of `Replaces`.
-- Consider direct terminal uploads, batch selection, archive browsing, and a new-files scan since the caller's prior visit.
+- Direct caller uploads via YMODEM, multi-file terminal YMODEM/ZMODEM downloads, bounded read-only ZIP browsing, and a per-caller prior-visit new-files scan are implemented. Native PHP and controlled production/terminal-client acceptance remain open. Direct ZMODEM upload and non-ZIP archive formats require separate development if requested.
 
 ## Terminal screen customization
 

@@ -263,7 +263,7 @@ final class CM_FIDO_Files
         self::checkbox('enabled', __('Enable caller file areas', 'anything-goes-bbs'), (bool) $settings['enabled']);
         echo '</p><p><label>' . esc_html__('Private storage directory', 'anything-goes-bbs')
             . ' <input class="regular-text" name="directory" value="' . esc_attr($settings['directory']) . '"></label></p>'
-            . '<p>' . esc_html__('Use a writable directory outside the web root with no web-server alias. Changing it affects future uploads.', 'anything-goes-bbs') . '</p>'
+            . '<p>' . esc_html__('Use a writable directory outside the web root with no web-server alias. Changing it affects future uploads. The Telnet service user needs write access for direct YMODEM uploads, which enter the same review queue.', 'anything-goes-bbs') . '</p>'
             . '<p><label>' . esc_html__('Maximum upload size (MiB)', 'anything-goes-bbs')
             . ' <input type="number" name="max_mib" min="1" max="100" value="' . esc_attr((string) $settings['max_mib']) . '"></label></p>';
         submit_button(__('Save file settings', 'anything-goes-bbs'));
@@ -765,28 +765,42 @@ final class CM_FIDO_Files
             return __('Upload failed. Check the file and the server upload limit.', 'anything-goes-bbs');
         }
         $bytes = filesize($temporary);
-        if (!preg_match('/^[a-zA-Z0-9][a-zA-Z0-9 ._-]{0,127}$/D', $name)
-            || str_ends_with($name, '.') || str_ends_with($name, ' ')
-            || preg_match('/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:[. ]|$)/i', $name)) {
+        if (!self::valid_filename($name)) {
             return __('Choose a filename using letters, numbers, spaces, periods, underscores, or hyphens.', 'anything-goes-bbs');
         }
         if (!$bytes || $bytes > $settings['max_mib'] * 1048576 || $description === '' || strlen($description) > 4000) {
             return __('Provide a description and a nonempty file within the upload limit.', 'anything-goes-bbs');
         }
-        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Verify write access as the current PHP process.
         if (!$directory || !is_writable($directory)) {
             return __('Private file storage is unavailable.', 'anything-goes-bbs');
         }
         $key = bin2hex(random_bytes(32));
         $path = $directory . DIRECTORY_SEPARATOR . $key;
-        // phpcs:ignore Generic.PHP.ForbiddenFunctions.Found -- Move the verified PHP upload directly to private storage outside the web root.
+        // phpcs:ignore Generic.PHP.ForbiddenFunctions.Found -- Preserve PHP upload provenance for the web path.
         if (file_exists($path) || is_link($path) || !move_uploaded_file($temporary, $path)) {
             return __('Could not save the uploaded file.', 'anything-goes-bbs');
         }
+        if (!self::record_upload($area, $caller, $name, $description, $directory, $key, $bytes)) {
+            return __('Could not record the upload.', 'anything-goes-bbs');
+        }
+        wp_safe_redirect(self::url(['area' => (int) $area['id'], 'submitted' => '1']), 303);
+        exit;
+    }
+
+    public static function valid_filename(string $name): bool
+    {
+        return (bool) preg_match('/^[a-zA-Z0-9][a-zA-Z0-9 ._-]{0,127}$/D', $name)
+            && !str_ends_with($name, '.') && !str_ends_with($name, ' ')
+            && !preg_match('/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:[. ]|$)/i', $name);
+    }
+
+    /** Shared finalization of a private, fully received file; all uploads await sysop review. */
+    private static function record_upload(array $area, array $caller, string $name, string $description, string $directory, string $key, int $bytes): bool
+    {
+        global $wpdb;
+        $path = $directory . DIRECTORY_SEPARATOR . $key;
         $mode = ((fileperms($directory) ?: 0) & 02000) !== 0 ? 0640 : 0600;
-        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chgrp -- Preserve shared-group access for the uploaded file.
         if (($mode === 0640 && filegroup($path) !== filegroup($directory) && !chgrp($path, filegroup($directory)))
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Record private upload metadata. Enforce local private or shared-group permissions.
             || !chmod($path, $mode) || !$wpdb->insert(self::table('entries'), [
             'area_id' => (int) $area['id'], 'caller_key' => self::caller_key($caller),
             'filename' => $name, 'description' => $description, 'directory' => $directory,
@@ -794,10 +808,64 @@ final class CM_FIDO_Files
             'submitted_at' => current_time('mysql', true),
         ])) {
             wp_delete_file($path);
-            return __('Could not record the upload.', 'anything-goes-bbs');
+            return false;
         }
-        wp_safe_redirect(self::url(['area' => (int) $area['id'], 'submitted' => '1']), 303);
-        exit;
+        return true;
+    }
+
+    /** Recheck the authenticated caller, current area permission and configured limit. */
+    public static function terminal_upload_limit(int $user, int $packet, int $areaId): int
+    {
+        wp_cache_delete(self::OPTION, 'options');
+        $caller = CM_FIDO_QWK_State::caller($user, $packet);
+        $area = self::area($areaId);
+        if (!self::terminal_enabled() || !$caller || !$caller['verified'] || !$area || !$area['can_upload']) {
+            return 0;
+        }
+        $settings = self::settings();
+        $dir = self::private_directory($settings['directory']);
+        return $dir && is_writable($dir) ? max(1, min(100, (int) $settings['max_mib'])) * 1048576 : 0;
+    }
+
+    /** Only a completed, bounded YMODEM receiver may supply this stream. */
+    public static function terminal_upload(int $user, int $packet, int $areaId, string $name, string $description, $stream): bool
+    {
+        $limit = self::terminal_upload_limit($user, $packet, $areaId);
+        $caller = CM_FIDO_QWK_State::caller($user, $packet);
+        $area = self::area($areaId);
+        $description = sanitize_textarea_field($description);
+        $directory = self::private_directory(self::settings()['directory']);
+        if (!$limit || !$caller || !$caller['verified'] || !$area || !$area['can_upload'] || !$directory
+            || !self::valid_filename($name) || $description === '' || strlen($description) > 4000 || !is_resource($stream)
+            || !rewind($stream)) {
+            return false;
+        }
+        $size = (int) (fstat($stream)['size'] ?? 0);
+        if ($size < 1 || $size > $limit) {
+            return false;
+        }
+        $key = bin2hex(random_bytes(32));
+        $path = $directory . DIRECTORY_SEPARATOR . $key;
+        $previous = umask(0077);
+        try {
+            $target = fopen($path, 'xb');
+        } finally {
+            umask($previous);
+        }
+        if (!$target) {
+            return false;
+        }
+        try {
+            $copied = stream_copy_to_stream($stream, $target, $limit + 1);
+            $flushed = fflush($target);
+        } finally {
+            fclose($target);
+        }
+        if (!$flushed || $copied !== $size || self::terminal_upload_limit($user, $packet, $areaId) < $size) {
+            wp_delete_file($path);
+            return false;
+        }
+        return self::record_upload($area, $caller, $name, $description, $directory, $key, $size);
     }
 
     public static function review_download(): void
@@ -833,6 +901,107 @@ final class CM_FIDO_Files
         ), ARRAY_A);
     }
 
+    /** ZIP metadata only (never extract or decompress members). */
+    public static function archive_rows(int $id, int $page = 1, int $pageSize = 20): ?array
+    {
+        $details = self::file_details($id);
+        if (!$details || !$details['can_download'] || !class_exists('ZipArchive')
+            || strtolower(pathinfo($details['filename'], PATHINFO_EXTENSION)) !== 'zip'
+            || (int) $details['byte_count'] > 100 * 1048576) {
+            return null;
+        }
+        $stream = self::open_file(self::downloadable($id));
+        if (!$stream) {
+            return null;
+        }
+        $zip = new ZipArchive();
+        $opened = false;
+        try {
+            $uri = stream_get_meta_data($stream)['uri'] ?? '';
+            $opened = is_string($uri) && $zip->open($uri, ZipArchive::RDONLY) === true;
+            if (!$opened || $zip->numFiles > 100000) {
+                return null;
+            }
+            $page = max(1, min(100000, $page));
+            $pageSize = max(1, min(25, $pageSize));
+            $start = ($page - 1) * $pageSize;
+            $rows = [];
+            for ($i = $start; $i < min($zip->numFiles, $start + $pageSize); ++$i) {
+                $entry = $zip->statIndex($i);
+                if (!$entry) {
+                    return null;
+                }
+                $name = wp_check_invalid_utf8((string) $entry['name'], true);
+                $name = preg_replace('/[\p{Cc}\p{Cf}]/u', '?', $name) ?? '';
+                $name = $name !== '' ? $name : '[unreadable name]';
+                $rows[] = ['name' => $name, 'size' => (int) $entry['size'], 'directory' => str_ends_with($name, '/')];
+            }
+            return ['filename' => $details['filename'], 'rows' => $rows, 'total' => $zip->numFiles, 'more' => $start + $pageSize < $zip->numFiles];
+        } finally {
+            if ($opened) {
+                $zip->close();
+            }
+            fclose($stream);
+        }
+    }
+
+    /** Durable per-caller UTC visit snapshot, shared across linked terminal and browser identities. */
+    public static function begin_visit(array $caller): ?array
+    {
+        global $wpdb;
+        $key = 'cm_fido_file_visit_' . hash('sha256', $caller['key']);
+        $lock = 'cmf-file-visit-' . substr(hash('sha256', $wpdb->prefix . $key), 0, 40);
+        if ((int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,1)', $lock)) !== 1) {
+            return null;
+        }
+        try {
+            $previous = $wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name=%s', $wpdb->options, $key));
+            if ($wpdb->last_error !== '') {
+                return null;
+            }
+            $now = current_time('mysql', true);
+            if (!is_string($previous) || !preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/D', $previous)) {
+                $previous = '1970-01-01 00:00:00';
+            }
+            // Store non-autoloaded state directly to avoid stale request-local caches in workers.
+            if ($wpdb->query($wpdb->prepare(
+                "INSERT INTO %i (option_name,option_value,autoload) VALUES (%s,%s,'no')
+                 ON DUPLICATE KEY UPDATE option_value=VALUES(option_value)",
+                $wpdb->options, $key, $now
+            )) === false) {
+                return null;
+            }
+            return ['since' => min($previous, $now), 'through' => $now];
+        } finally {
+            $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
+        }
+    }
+
+    /** A browser visit is a signed 30-minute snapshot; navigating catalog pages does not advance it. */
+    private static function web_visit(array $caller): ?array
+    {
+        $cookie = 'cm_fido_files_visit';
+        $value = self::field($_COOKIE, $cookie);
+        $parts = explode('|', $value);
+        if (count($parts) === 4) {
+            [$since, $through, $expires, $signature] = $parts;
+            if (ctype_digit($expires) && (int) $expires >= time()
+                && preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/D', $since)
+                && preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/D', $through)
+                && hash_equals(hash_hmac('sha256', $caller['key'] . '|' . $since . '|' . $through . '|' . $expires, wp_salt('auth')), $signature)) {
+                return ['since' => $since, 'through' => $through];
+            }
+        }
+        $visit = self::begin_visit($caller);
+        if ($visit) {
+            $expires = time() + 1800;
+            $payload = $visit['since'] . '|' . $visit['through'] . '|' . $expires;
+            setcookie($cookie, $payload . '|' . hash_hmac('sha256', $caller['key'] . '|' . $payload, wp_salt('auth')),
+                ['expires' => $expires, 'path' => '/', 'secure' => is_ssl(), 'httponly' => true, 'samesite' => 'Lax']);
+        }
+        return $visit;
+    }
+
     private static function downloadable(int $id): ?array
     {
         global $wpdb;
@@ -851,15 +1020,19 @@ final class CM_FIDO_Files
         if (!$stream) {
             return null;
         }
-        // Use the sender's portable filename subset. Keep the file extension
-        // when shortening a catalog name, including names with spaces.
-        $name = str_replace(' ', '_', $file['filename']);
+        return ['stream' => $stream, 'filename' => self::terminal_filename($file['filename']), 'length' => (int) $file['byte_count']];
+    }
+
+    public static function terminal_filename(string $filename): string
+    {
+        // Use the sender's portable filename subset; keep the extension when shortening.
+        $name = str_replace(' ', '_', $filename);
         $extension = pathinfo($name, PATHINFO_EXTENSION);
         $suffix = $extension !== '' && strlen($extension) <= 16 ? '.' . $extension : '';
         if (strlen($name) > 96) {
             $name = rtrim(substr($name, 0, 96 - strlen($suffix)), '.') . $suffix;
         }
-        return ['stream' => $stream, 'filename' => $name, 'length' => (int) $file['byte_count']];
+        return $name;
     }
 
     public static function record_terminal_download(int $id, string $caller_key, string $protocol): bool
@@ -931,6 +1104,7 @@ final class CM_FIDO_Files
             self::send_file(self::downloadable($get));
         }
         $notice = self::field($_SERVER, 'REQUEST_METHOD') === 'POST' ? self::upload($area, $caller) : '';
+        $visit = self::web_visit($caller);
         CM_FIDO_Page_Layout::header();
         echo '<main class="cm-fido-bbs-home"><div class="cm-fido-bbs-home-inner"><p><a href="'
             . esc_url(CM_FIDO_BBS_URL::url()) . '">' . esc_html__('Return to BBS', 'anything-goes-bbs') . '</a></p><h1>'
@@ -951,7 +1125,7 @@ final class CM_FIDO_Files
             self::upload_form($area_id);
         }
         if (!$area_id || ($area && $area['can_list'])) {
-            self::catalog($area_id);
+            self::catalog($area_id, $visit);
         }
         self::submissions($caller);
         echo '</div></main>';
@@ -975,24 +1149,27 @@ final class CM_FIDO_Files
             && checkdate((int) substr($date, 5, 2), (int) substr($date, 8, 2), (int) $date);
     }
 
-    public static function catalog_rows(int $area, string $search, string $since, int $page, int $page_size): array
+    public static function catalog_rows(int $area, string $search, string $since, int $page, int $page_size, ?array $visit = null): array
     {
         global $wpdb;
         $since_utc = $since !== '' ? get_gmt_from_date($since . ' 00:00:00') : '';
         $like = '%' . $wpdb->esc_like($search) . '%';
+        $visitSince = $visit['since'] ?? '';
+        $visitThrough = $visit['through'] ?? '';
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the current catalog with its access filters.
         return $wpdb->get_results($wpdb->prepare(
             "SELECT f.id, f.filename, f.description, f.byte_count, f.reviewed_at, f.caller_key,
             a.name AS area_name, a.can_download FROM %i f JOIN %i a ON a.id = f.area_id
             WHERE f.status = 'published' AND a.can_list = 1 AND (%d = 0 OR f.area_id = %d)
             AND (f.filename LIKE %s OR f.description LIKE %s) AND (%s = '' OR f.reviewed_at >= %s)
+            AND (%s = '' OR f.reviewed_at >= %s) AND (%s = '' OR f.reviewed_at <= %s)
             ORDER BY f.reviewed_at DESC, f.id DESC LIMIT %d OFFSET %d",
             self::table('entries'), self::table('areas'), $area, $area, $like, $like, $since_utc, $since_utc,
-            $page_size + 1, ($page - 1) * $page_size
+            $visitSince, $visitSince, $visitThrough, $visitThrough, $page_size + 1, ($page - 1) * $page_size
         ), ARRAY_A) ?: [];
     }
 
-    private static function catalog(int $area): void
+    private static function catalog(int $area, ?array $visit): void
     {
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read the catalog search filter.
         $search = sanitize_text_field(self::field($_GET, 'file_search'));
@@ -1001,9 +1178,35 @@ final class CM_FIDO_Files
         $since = self::valid_date($since) ? $since : '';
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read catalog pagination.
         $page = max(1, absint(self::field($_GET, 'file_page')));
-        $rows = self::catalog_rows($area, $search, $since, $page, 25);
+        $new = self::field($_GET, 'file_new') === '1';
+        $browse = absint(self::field($_GET, 'browse_file'));
+        if ($browse) {
+            $archivePage = min(100000, max(1, absint(self::field($_GET, 'archive_page'))));
+            $archive = self::archive_rows($browse, $archivePage, 20);
+            echo '<h2>' . esc_html__('Archive contents', 'anything-goes-bbs') . '</h2>';
+            if (!$archive) {
+                echo '<p>' . esc_html__('ZIP archive listing unavailable.', 'anything-goes-bbs') . '</p>';
+            } else {
+                echo '<p>' . esc_html($archive['filename'] . ' · ' . $archive['total'] . ' entries') . '</p><ul>';
+                foreach ($archive['rows'] as $entry) {
+                    echo '<li>' . esc_html($entry['name'] . ' · ' . ($entry['directory'] ? __('Directory', 'anything-goes-bbs') : size_format($entry['size']))) . '</li>';
+                }
+                echo '</ul>';
+                foreach ([$archivePage - 1 => __('Previous archive page', 'anything-goes-bbs'), $archivePage + 1 => __('Next archive page', 'anything-goes-bbs')] as $target => $label) {
+                    if ($target > 0 && ($target < $archivePage || $archive['more'])) {
+                        echo '<p><a href="' . esc_url(self::url(['area' => $area, 'browse_file' => $browse, 'archive_page' => $target])) . '">' . esc_html($label) . '</a></p>';
+                    }
+                }
+            }
+        }
+        echo '<p><a href="' . esc_url(self::url(['area' => $area, 'file_new' => '1'])) . '">' . esc_html__('New since previous visit', 'anything-goes-bbs') . '</a> · <a href="' . esc_url(self::url(['area' => $area])) . '">' . esc_html__('All files', 'anything-goes-bbs') . '</a></p>';
+        if ($new && !$visit) {
+            echo '<p>' . esc_html__('Previous visit scan unavailable.', 'anything-goes-bbs') . '</p>';
+            return;
+        }
+        $rows = self::catalog_rows($area, $search, $since, $page, 25, $new ? $visit : null);
         echo '<form method="get" action="' . esc_url(CM_FIDO_BBS_URL::url()) . '"><input type="hidden" name="caller_files" value="1">'
-            . '<input type="hidden" name="area" value="' . esc_attr((string) $area) . '"><label>' . esc_html__('Filename or description', 'anything-goes-bbs')
+            . '<input type="hidden" name="area" value="' . esc_attr((string) $area) . '">' . ($new ? '<input type="hidden" name="file_new" value="1">' : '') . '<label>' . esc_html__('Filename or description', 'anything-goes-bbs')
             . ' <input name="file_search" value="' . esc_attr($search) . '"></label> <label>' . esc_html__('New since', 'anything-goes-bbs')
             . ' <input type="date" name="file_since" value="' . esc_attr($since) . '"></label> <button>'
             . esc_html__('Find files', 'anything-goes-bbs') . '</button></form><ul>';
@@ -1025,6 +1228,9 @@ final class CM_FIDO_Files
                 . '<p>' . esc_html($row['description']) . '</p>';
             if ($row['can_download']) {
                 echo '<a href="' . esc_url(self::url(['get_file' => (int) $row['id']])) . '">' . esc_html__('Download', 'anything-goes-bbs') . '</a>';
+                if (class_exists('ZipArchive') && strtolower(pathinfo($row['filename'], PATHINFO_EXTENSION)) === 'zip') {
+                    echo ' · <a href="' . esc_url(self::url(['area' => $area, 'browse_file' => (int) $row['id']])) . '">' . esc_html__('Browse ZIP', 'anything-goes-bbs') . '</a>';
+                }
             }
             echo '</li>';
         }
@@ -1034,7 +1240,7 @@ final class CM_FIDO_Files
         }
         foreach ([$page - 1 => __('Previous', 'anything-goes-bbs'), $page + 1 => __('Next', 'anything-goes-bbs')] as $target => $label) {
             if ($target > 0 && ($target < $page || count($rows) > 25)) {
-                echo '<a href="' . esc_url(self::url(['area' => $area, 'file_search' => $search, 'file_since' => $since, 'file_page' => $target]))
+                echo '<a href="' . esc_url(self::url(['area' => $area, 'file_search' => $search, 'file_since' => $since, 'file_new' => $new ? '1' : '0', 'file_page' => $target]))
                     . '">' . esc_html($label) . '</a> ';
             }
         }

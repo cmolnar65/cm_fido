@@ -5,13 +5,17 @@ if (!defined('ABSPATH') && PHP_SAPI !== 'cli') {
     exit;
 }
 
-/** Single-file YMODEM CRC receiver for bounded REP uploads. No filesystem paths are accepted. */
+/** Single-file YMODEM CRC receiver for bounded REP or caller file uploads. No filesystem paths are accepted. */
 final class CM_FIDO_Terminal_Upload
 {
     private string $state = 'metadata';
     private string $frame = '';
     private string $out = 'C';
-    private string $archive = '';
+    private $stream = null;
+    private string $filename = '';
+    private int $received = 0;
+    private int $maxBytes;
+    private ?Closure $validateName;
     private int $length = 0;
     private int $sequence = 1;
     private int $retries = 0;
@@ -20,15 +24,34 @@ final class CM_FIDO_Terminal_Upload
     private float $expires;
     private ?bool $success = null;
 
-    public function __construct(float $now)
+    public function __construct(float $now, ?int $maxBytes = null, ?Closure $validateName = null)
     {
+        $this->maxBytes = $maxBytes ?? CM_FIDO_QWK_Codec::MAX_BYTES;
+        $this->validateName = $validateName;
         $this->deadline = $now + 10;
         $this->expires = $now + 600;
+        // Spill larger uploads to a process-private temporary stream instead of RAM.
+        $this->stream = fopen('php://temp/maxmemory:2097152', 'w+b');
+        if (!$this->stream || $this->maxBytes < 1) {
+            $this->cancel();
+        }
     }
 
     public function result(): ?bool { return $this->success; }
 
-    public function archive(): string { return $this->success === true ? $this->archive : ''; }
+    public function filename(): string { return $this->filename; }
+
+    /** Borrow the completed stream until close(); callers never receive a filesystem path. */
+    public function stream()
+    {
+        return $this->success === true && is_resource($this->stream) && rewind($this->stream) ? $this->stream : false;
+    }
+
+    public function archive(): string
+    {
+        $stream = $this->stream();
+        return $stream ? (string) stream_get_contents($stream, $this->maxBytes + 1) : '';
+    }
 
     public function output(): string
     {
@@ -39,14 +62,22 @@ final class CM_FIDO_Terminal_Upload
 
     public function close(): void
     {
-        $this->archive = $this->frame = $this->out = '';
+        if (is_resource($this->stream)) {
+            fclose($this->stream);
+        }
+        $this->stream = null;
+        $this->frame = $this->out = '';
         $this->success ??= false;
     }
 
     public function cancel(): void
     {
         $this->success = false;
-        $this->archive = $this->frame = '';
+        if (is_resource($this->stream)) {
+            fclose($this->stream);
+        }
+        $this->stream = null;
+        $this->frame = '';
         $this->out .= "\x18\x18";
     }
 
@@ -87,7 +118,7 @@ final class CM_FIDO_Terminal_Upload
             }
             $this->cancels = 0;
             if ($byte === "\x04") {
-                if ($this->state === 'data' && strlen($this->archive) === $this->length) {
+                if ($this->state === 'data' && $this->received === $this->length) {
                     $this->state = 'end';
                     $this->out .= "\x15";
                 } elseif ($this->state === 'end' || $this->state === 'trailer') {
@@ -120,24 +151,31 @@ final class CM_FIDO_Terminal_Upload
         $this->deadline = $now + 10;
         if ($this->state === 'metadata') {
             [$name, $metadata] = array_pad(explode("\0", $data, 2), 2, '');
-            if ($sequence !== 0 || !preg_match('/^[A-Za-z0-9_.-]{1,64}\.rep$/iD', $name)
-                || !preg_match('/^([1-9][0-9]{0,6})(?:[ \x00]|$)/D', $metadata, $match)
-                || (int) $match[1] > CM_FIDO_QWK_Codec::MAX_BYTES) {
+            $validName = $this->validateName ? ($this->validateName)($name) : preg_match('/^[A-Za-z0-9_.-]{1,64}\.rep$/iD', $name);
+            if ($sequence !== 0 || !$validName
+                || !preg_match('/^([1-9][0-9]{0,8})(?:[ \x00]|$)/D', $metadata, $match)
+                || (int) $match[1] > $this->maxBytes) {
                 $this->cancel();
                 return;
             }
+            $this->filename = $name;
             $this->length = (int) $match[1];
             $this->state = 'data';
             $this->out .= "\x06C";
         } elseif ($this->state === 'data') {
             if ($sequence === (($this->sequence + 255) & 255)) {
                 // Re-ACK the last accepted frame without appending it twice.
-                $this->out .= $sequence === 0 && $this->sequence === 1 && $this->archive === '' ? "\x06C" : "\x06";
-            } elseif ($sequence !== $this->sequence || strlen($this->archive) >= $this->length) {
+                $this->out .= $sequence === 0 && $this->sequence === 1 && $this->received === 0 ? "\x06C" : "\x06";
+            } elseif ($sequence !== $this->sequence || $this->received >= $this->length) {
                 $this->retry($now);
                 return;
             } else {
-                $this->archive .= substr($data, 0, $this->length - strlen($this->archive));
+                $chunk = substr($data, 0, $this->length - $this->received);
+                if (!is_resource($this->stream) || fwrite($this->stream, $chunk) !== strlen($chunk)) {
+                    $this->cancel();
+                    return;
+                }
+                $this->received += strlen($chunk);
                 $this->sequence = ($this->sequence + 1) & 255;
                 $this->out .= "\x06";
             }
@@ -151,6 +189,8 @@ final class CM_FIDO_Terminal_Upload
         }
         $this->retries = 0;
     }
+
+    public function __destruct() { $this->close(); }
 
     private static function crc16(string $bytes): string
     {

@@ -371,21 +371,27 @@ Pending accounts can download public mail. To upload replies, sign in with a ver
 
 ## Caller file areas
 
-Enter `FILES` from the Node, Packet BBS, or FidoNet prompt when the sysop has enabled the catalog. In ANSI menus, choose **Files**. Signed-in callers can use the catalog from Telnet, SSH, or the browser terminal. Interactive AX.25 and BPQTermTCP sessions do not offer this catalog. For uploads, use the BBS home **Files** tile and submit to an area that permits uploads. Verified callers can track the submission there while the sysop reviews it.
+Enter `FILES` from the Node, Packet BBS, or FidoNet prompt when the sysop has enabled the catalog. In ANSI menus, choose **Files**. Signed-in callers can use the catalog from Telnet, SSH, or the browser terminal. Interactive AX.25 and BPQTermTCP sessions do not offer this catalog. Verified callers can upload to an eligible area using YMODEM over binary Telnet or the BBS home **Files** tile. Track submission status in the web catalog while the sysop reviews it.
 
 | Command | Action |
 | --- | --- |
-| `AREAS` | List readable file areas and their IDs. |
+| `AREAS` | List readable file areas and upload-only areas available to verified callers. |
 | `AREA <id>` | Browse an area. Use `AREA 0` for all readable areas. |
 | `LIST` | List files in the selected area and clear search and date filters. |
 | `SEARCH <words>` | Search names and descriptions in the selected area. |
+| `NEW` | Scan files published since your previous Files visit, through the start of this visit (UTC). The first visit displays all available history. | 
 | `NEW YYYY-MM-DD` | List files published on or after the given date, using the site's time zone. |
 | `MORE`, `PREV` | Move through the current results. |
 | `INFO <id>` | Read the description and see download availability. |
+| `BROWSE <id> [page]` | List an eligible ZIP's member names and sizes without extraction (PHP ZIP required). |
 | `GET <id> [YMODEM\|ZMODEM]` | Download one file in a Telnet client with binary mode enabled in both directions. The default protocol comes from Caller Settings. |
+| `MARK <ids>` / `UNMARK <ids>` | Select or deselect up to 20 downloadable files; separate IDs with spaces or commas. Marked entries show an asterisk. |
+| `BATCH LIST` / `BATCH CLEAR` | Review or clear the current selection. |
+| `BATCH [YMODEM\|ZMODEM]` | Download selected files in one binary Telnet transfer session. |
+| `UPLOAD <area-id> <description>` | Send one file via YMODEM for private sysop review (verified callers only). |
 | `BACK` | Return to the menu you came from. |
 
-Use the number shown after `#` in the catalog. Start the corresponding receive command in your terminal client when prompted. A transfer canceled before protocol completion can be started again with `GET`. The Files prompt returns after the transfer. A successful catalog download records a file receipt, independently of QWK and mail read state.
+Use the number shown after `#` in the catalog. Start the corresponding receive command in your terminal client when prompted. A transfer canceled before protocol completion can be started again with `GET`. The Files prompt returns after the transfer. A successful catalog download records a file receipt, independently of QWK and mail read state. In a batch, each file is recorded when its own end-of-file acknowledgment is received; unconfirmed files remain selected after an interrupted session. Duplicate portable filenames cannot be sent in the same batch. The selection persists across area and page navigation, but ends when you leave Files. For example, `MARK 12 15`, `BATCH LIST`, `BATCH YMODEM`. For upload, `UPLOAD 2 Test archive` prompts you to send one file using YMODEM. The filename must be safe and the file within the sysop's limit; it stays private and pending until approved. Direct ZMODEM upload is not supported; use YMODEM or the web. `NEW` uses the prior Files-entry timestamp shared with browser visits, and remains fixed across paging; an entry published in the boundary second may repeat rather than be missed. `NEW YYYY-MM-DD` retains the explicit date filter. The browser supports ZIP browsing and a previous-visit scan too. A browser catalog visit lasts 30 minutes.
 
 
 ### ANSI menu artwork

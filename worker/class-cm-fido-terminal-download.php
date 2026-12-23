@@ -45,6 +45,7 @@ final class CM_FIDO_Terminal_Download
     private int $recoveries = 0;
     private float $deadline;
     private ?bool $result = null;
+    private bool $batchNextReady = false;
 
     /**
      * Takes ownership of an authorized, seekable file stream at offset zero.
@@ -57,7 +58,9 @@ final class CM_FIDO_Terminal_Download
         private string $filename,
         private $stream,
         private int $length,
-        float $now
+        float $now,
+        private ?Closure $nextFile = null,
+        private ?Closure $fileConfirmed = null
     ) {
         if (!in_array($protocol, ['ymodem', 'zmodem'], true)
             || !preg_match('/^[a-z0-9][a-z0-9_.-]{0,95}$/iD', $filename)
@@ -212,6 +215,39 @@ final class CM_FIDO_Terminal_Download
         }
     }
 
+    /** Per-file acknowledgment in a batch; never advance on skips, errors or cancellation. */
+    private function advanceBatch(): ?bool
+    {
+        if ($this->nextFile === null) {
+            return null;
+        }
+        $this->close();
+        if ($this->fileConfirmed === null || !($this->fileConfirmed)()) {
+            $this->cancel();
+            return false;
+        }
+        $file = ($this->nextFile)();
+        if ($file === null) {
+            return null;
+        }
+        if (!is_array($file) || !is_resource($file['stream'] ?? null)
+            || !is_string($file['filename'] ?? null) || !preg_match('/^[a-z0-9][a-z0-9_.-]{0,95}$/iD', $file['filename'])
+            || !is_int($file['length'] ?? null) || $file['length'] < 0 || $file['length'] > 0x7fffffff
+            || empty(stream_get_meta_data($file['stream'])['seekable'])) {
+            if (is_array($file) && is_resource($file['stream'] ?? null)) {
+                fclose($file['stream']);
+            }
+            $this->cancel();
+            return false;
+        }
+        $this->stream = $file['stream'];
+        $this->filename = $file['filename'];
+        $this->length = $file['length'];
+        $this->offset = $this->next = $this->furthest = $this->recoveries = 0;
+        $this->sequence = 1;
+        return true;
+    }
+
     private function ymodem(string $byte, float $now): void
     {
         if ($this->state === 'y_start' && $byte === self::CRC_REQUEST) {
@@ -227,10 +263,20 @@ final class CM_FIDO_Terminal_Download
             $this->sequence = ($this->sequence + 1) & 255;
             $this->yData($now);
         } elseif ($this->state === 'y_eot' && $byte === self::ACK) {
+            $next = $this->advanceBatch();
+            if ($next === false) {
+                return;
+            }
+            $this->batchNextReady = $next === true;
             $this->state = 'y_end';
             $this->deadline = $now + 10;
         } elseif ($this->state === 'y_end' && $byte === self::CRC_REQUEST) {
-            $this->send('y_final', self::yBlock(0, '', 128), $now);
+            if ($this->batchNextReady) {
+                $this->batchNextReady = false;
+                $this->send('y_meta', self::yBlock(0, $this->metadata(), 128), $now);
+            } else {
+                $this->send('y_final', self::yBlock(0, '', 128), $now);
+            }
         } elseif ($this->state === 'y_final' && $byte === self::ACK) {
             $this->finish(true);
         } elseif ($byte === self::NAK && $this->state !== 'y_start') {
@@ -378,7 +424,17 @@ final class CM_FIDO_Terminal_Download
             $this->offset = $this->next;
             $this->zData($now);
         } elseif ($this->state === 'z_eof' && $type === self::ZRINIT) {
-            $this->send('z_finish', self::zHex(self::ZFIN), $now);
+            $next = $this->advanceBatch();
+            if ($next === false) {
+                return;
+            }
+            if ($next === true) {
+                $buffer = $value & 0xffff;
+                $this->blockSize = $buffer > 0 ? min(1024, $buffer) : 1024;
+                $this->send('z_file', self::zBinary(self::ZFILE, 0x01040000) . self::zSubpacket($this->metadata()), $now);
+            } else {
+                $this->send('z_finish', self::zHex(self::ZFIN), $now);
+            }
         } elseif ($this->state === 'z_finish' && $type === self::ZFIN) {
             $this->out .= 'OO';
             $this->finish(true);

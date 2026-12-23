@@ -53,4 +53,25 @@ receive_check($r->result() === false && $r->archive() === '', 'Canceled upload d
 $r = new CM_FIDO_Terminal_Upload(0.0);
 $r->tick(601.0);
 receive_check($r->result() === false, 'Transfer deadline');
-echo "Terminal REP receiver checks passed.\n";
+// The shared receiver also handles a caller file with a supplied size and filename policy.
+require dirname(__DIR__) . '/includes/class-cm-fido-files.php';
+$validateName = static fn(string $name): bool => CM_FIDO_Files::valid_filename($name);
+$r = new CM_FIDO_Terminal_Upload(0.0, 128, $validateName);
+$r->output();
+receive_check(receive_feed($r, receive_block(0, "README.TXT\0" . "4 0")) === "\x06C", 'Generic file metadata');
+receive_check(receive_feed($r, receive_block(1, 'DATA')) === "\x06", 'Generic file data');
+receive_feed($r, "\x04\x04");
+receive_feed($r, receive_block(0, ''));
+$stream = $r->stream();
+receive_check($r->result() === true && $r->filename() === 'README.TXT' && is_resource($stream)
+    && stream_get_contents($stream) === 'DATA', 'Completed generic stream keeps exact bytes and name');
+$r->close();
+foreach (['../BAD.TXT', 'CON', 'BAD.', 'BAD/NAME.ZIP', 'BAD\NAME.ZIP'] as $bad) {
+    $r = new CM_FIDO_Terminal_Upload(0.0, 128, $validateName);
+    receive_feed($r, receive_block(0, $bad . "\0" . "4"));
+    receive_check($r->result() === false && !$r->stream(), 'Reject unsafe file name');
+}
+$r = new CM_FIDO_Terminal_Upload(0.0, 128, $validateName);
+receive_feed($r, receive_block(0, "BIG.ZIP\0" . "129"));
+receive_check($r->result() === false && !$r->stream(), 'Reject declared file above area limit');
+echo "Terminal REP and caller-file receiver checks passed.\n";

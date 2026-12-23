@@ -170,6 +170,11 @@ final class CM_FIDO_Packet_Terminal_Session
     private string $fileSearch = '';
     private string $fileSince = '';
     private bool $moreFiles = false;
+    private ?array $fileVisit = null;
+    private bool $fileNew = false;
+    private array $fileBatch = [];
+    private ?array $fileUpload = null;
+    private string $batchFailure = '';
     private array $doorsShown = [];
     private string $doorDriver = 'usurper';
     private string $doorEncoding = 'CP437';
@@ -1021,13 +1026,16 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->prompt();
             return;
         }
-        if ($command === 'FILES' && $argument === '' && $this->fileCaller() && !$this->doorsMenu
+        if ($command === 'FILES' && $argument === '' && ($fileCaller = $this->fileCaller()) && !$this->doorsMenu
             && $this->draft === null && $this->loginStage === '') {
             $this->filesMenu = true;
             $this->fileArea = 0;
             $this->filePage = 1;
             $this->fileSearch = $this->fileSince = '';
             $this->moreFiles = false;
+            $this->fileVisit = CM_FIDO_Files::begin_visit($fileCaller);
+            $this->fileNew = false;
+            $this->fileBatch = [];
             $this->reader = null;
             $this->menu = $this->displayLines = [];
             $this->areaMenuTitle = '';
@@ -1401,11 +1409,12 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function showFileAreas(): void
     {
+        $caller = $this->fileCaller();
         if ($this->menuEnabled() && ($this->hasCustomScreen('file_areas') || $this->graphicalScreen('file_areas'))) {
             $choices = [['All readable areas', 'AREA 0']];
             foreach (CM_FIDO_Files::areas() as $area) {
-                if ($area['can_list']) {
-                    $choices[] = [$area['name'], 'AREA ' . (int) $area['id']];
+                if ($area['can_list'] || ($area['can_upload'] && !empty($caller['verified']))) {
+                    $choices[] = [$area['name'] . (!$area['can_list'] ? ' (upload only)' : ''), 'AREA ' . (int) $area['id']];
                 }
             }
             $this->openAreaMenu('File Areas', $choices, false, false, false, 'file_areas');
@@ -1414,8 +1423,8 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->printLine('File areas');
         $this->printLine('0  All readable areas');
         foreach (CM_FIDO_Files::areas() as $area) {
-            if ($area['can_list']) {
-                $this->printLine($area['id'] . '  ' . $area['name']);
+            if ($area['can_list'] || ($area['can_upload'] && !empty($caller['verified']))) {
+                $this->printLine($area['id'] . '  ' . $area['name'] . (!$area['can_list'] ? ' (upload only)' : ''));
             }
         }
     }
@@ -1430,17 +1439,23 @@ final class CM_FIDO_Packet_Terminal_Session
     private function printFileHelp(): void
     {
         $this->printScreenHelp();
-        $this->printLine('AREAS, AREA <id>, LIST, SEARCH <words>, NEW <YYYY-MM-DD>');
-        $this->printLine('MORE, PREV, INFO <id>, GET <id> [YMODEM|ZMODEM], BACK');
+        $this->printLine('AREAS, AREA <id>, LIST, SEARCH <words>, NEW [YYYY-MM-DD], MORE, PREV');
+        $this->printLine('INFO <id>, BROWSE <id> [page], GET <id> [YMODEM|ZMODEM]');
+        $this->printLine('MARK <ids>, UNMARK <ids>, BATCH [LIST|CLEAR|YMODEM|ZMODEM]');
+        $this->printLine('UPLOAD <area-id> <description> (YMODEM), BACK');
     }
 
     private function showFiles(): void
     {
-        $rows = CM_FIDO_Files::catalog_rows($this->fileArea, $this->fileSearch, $this->fileSince, $this->filePage, 10);
+        if ($this->fileNew && !$this->fileVisit) {
+            $this->printLine('Previous visit scan unavailable.');
+            return;
+        }
+        $rows = CM_FIDO_Files::catalog_rows($this->fileArea, $this->fileSearch, $this->fileSince, $this->filePage, 10, $this->fileNew ? $this->fileVisit : null);
         $this->moreFiles = count($rows) > 10;
         foreach (array_slice($rows, 0, 10) as $file) {
             $date = get_date_from_gmt($file['reviewed_at'], 'Y-m-d');
-            $this->printLine('#' . $file['id'] . '  ' . $file['filename'] . '  (' . size_format((int) $file['byte_count'])
+            $this->printLine((in_array((int) $file['id'], $this->fileBatch, true) ? '*' : '') . '#' . $file['id'] . '  ' . $file['filename'] . '  (' . size_format((int) $file['byte_count'])
                 . ', ' . $date . ', ' . $file['area_name'] . ')');
         }
         if (!$rows) {
@@ -1454,6 +1469,9 @@ final class CM_FIDO_Packet_Terminal_Session
     private function leaveFiles(): void
     {
         $this->filesMenu = false;
+        $this->fileBatch = [];
+        $this->fileVisit = null;
+        $this->fileNew = false;
         $this->menu = [];
         if ($this->automaticMenuEnabled()) {
             $this->openMenu(true);
@@ -1494,7 +1512,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $id = ctype_digit($argument) ? (int) $argument : -1;
                 $available = $id === 0;
                 foreach (CM_FIDO_Files::areas() as $area) {
-                    $available = $available || ((int) $area['id'] === $id && $area['can_list']);
+                    $available = $available || ((int) $area['id'] === $id && ($area['can_list'] || ($area['can_upload'] && $caller['verified'])));
                 }
                 if (!$available) {
                     $this->printLine('Choose an area from AREAS.');
@@ -1502,18 +1520,20 @@ final class CM_FIDO_Packet_Terminal_Session
                 }
                 $this->fileArea = $id;
                 $this->fileSearch = $this->fileSince = '';
+                $this->fileNew = false;
                 $this->filePage = 1;
                 $this->showFiles();
                 break;
             case 'LIST':
             case 'SEARCH':
             case 'NEW':
-                if ($command === 'NEW' && !CM_FIDO_Files::valid_date($argument)) {
-                    $this->printLine('Use NEW YYYY-MM-DD.');
+                if ($command === 'NEW' && $argument !== '' && !CM_FIDO_Files::valid_date($argument)) {
+                    $this->printLine('Use NEW or NEW YYYY-MM-DD.');
                     break;
                 }
                 $this->fileSearch = $command === 'SEARCH' ? $argument : '';
                 $this->fileSince = $command === 'NEW' ? $argument : '';
+                $this->fileNew = $command === 'NEW' && $argument === '';
                 $this->filePage = 1;
                 $this->showFiles();
                 break;
@@ -1540,6 +1560,41 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printLine($file['description']);
                 $this->printLine($file['can_download'] ? 'Use GET ' . $file['id'] . ' to download.' : 'Downloads are disabled in this area.');
                 break;
+            case 'BROWSE':
+                if (!preg_match('/^([1-9][0-9]{0,18})(?: +([1-9][0-9]{0,5}))?$/D', $argument, $parts)) {
+                    $this->printLine('Use BROWSE <id> [page].');
+                    break;
+                }
+                $page = (int) ($parts[2] ?? 1);
+                $archive = CM_FIDO_Files::archive_rows((int) $parts[1], $page, 15);
+                if (!$archive) {
+                    $this->printLine('ZIP archive listing unavailable.');
+                    break;
+                }
+                $this->printLine($archive['filename'] . ': ' . $archive['total'] . ' entries.');
+                foreach ($archive['rows'] as $entry) {
+                    $this->printLine(wp_check_invalid_utf8(substr($entry['name'], 0, 120), true) . '  ' . ($entry['directory'] ? '<DIR>' : size_format($entry['size'])));
+                }
+                if ($archive['more']) {
+                    $this->printLine('More: BROWSE ' . $parts[1] . ' ' . ($page + 1));
+                }
+                break;
+            case 'MARK':
+            case 'UNMARK':
+                $this->markFiles($argument, $command === 'MARK');
+                break;
+            case 'BATCH':
+                $this->batchFiles($argument, $caller['key']);
+                if ($this->download !== null) {
+                    return;
+                }
+                break;
+            case 'UPLOAD':
+                $this->uploadCatalogFile($argument);
+                if ($this->download !== null) {
+                    return;
+                }
+                break;
             case 'GET':
                 $this->downloadCatalogFile($argument, $caller['key']);
                 if ($this->download !== null) {
@@ -1550,6 +1605,134 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printFileHelp();
         }
         $this->prompt();
+    }
+
+    private function markFiles(string $argument, bool $mark): void
+    {
+        $ids = preg_split('/[\s,]+/', trim($argument), -1, PREG_SPLIT_NO_EMPTY);
+        if (!$ids || count($ids) > 20) {
+            $this->printLine('Use ' . ($mark ? 'MARK' : 'UNMARK') . ' <ids>; maximum 20.');
+            return;
+        }
+        $selected = $this->fileBatch;
+        foreach ($ids as $id) {
+            if (!preg_match('/^[1-9][0-9]{0,18}$/D', $id)) {
+                $this->printLine('Invalid file ID; selection unchanged.');
+                return;
+            }
+            $number = (int) $id;
+            if ($mark) {
+                $details = CM_FIDO_Files::file_details($number);
+                if (!$details || !$details['can_download']) {
+                    $this->printLine('File #' . $number . ' is unavailable; selection unchanged.');
+                    return;
+                }
+                if (!in_array($number, $selected, true)) {
+                    $selected[] = $number;
+                }
+            } else {
+                $selected = array_values(array_diff($selected, [$number]));
+            }
+        }
+        if (count($selected) > 20) {
+            $this->printLine('Maximum 20 selected files; selection unchanged.');
+            return;
+        }
+        $this->fileBatch = $selected;
+        $this->printLine(count($selected) . ' selected. BATCH LIST shows your selection.');
+    }
+
+    private function batchFiles(string $argument, string $callerKey): void
+    {
+        $command = strtoupper(trim($argument));
+        if ($command === 'CLEAR') {
+            $this->fileBatch = [];
+            $this->printLine('Batch selection cleared.');
+            return;
+        }
+        if ($command === 'LIST') {
+            foreach ($this->fileBatch as $id) {
+                $file = CM_FIDO_Files::file_details($id);
+                $this->printLine('#' . $id . ' ' . ($file && $file['can_download'] ? $file['filename'] . ' (' . size_format((int) $file['byte_count']) . ')' : 'Unavailable'));
+            }
+            $this->printLine(count($this->fileBatch) . ' selected.');
+            return;
+        }
+        $protocol = strtolower($command ?: ($this->callerPreferences()['protocol'] ?? 'zmodem'));
+        if (!in_array($protocol, ['ymodem', 'zmodem'], true)) {
+            $this->printLine('Use BATCH [LIST|CLEAR|YMODEM|ZMODEM].');
+            return;
+        }
+        if (!$this->fileBatch || !$this->canDownload()) {
+            $this->printLine('Select files with MARK and use binary Telnet in both directions.');
+            return;
+        }
+        $names = [];
+        foreach ($this->fileBatch as $id) {
+            $file = CM_FIDO_Files::file_details($id);
+            if (!$file || !$file['can_download']) {
+                $this->printLine('File #' . $id . ' is unavailable. UNMARK it before starting.');
+                return;
+            }
+            $name = strtolower(CM_FIDO_Files::terminal_filename($file['filename']));
+            if (isset($names[$name]) || !preg_match('/^[a-z0-9][a-z0-9_.-]{0,95}$/iD', $name)) {
+                $this->printLine('Batch contains duplicate or invalid transfer filenames. UNMARK an affected file.');
+                return;
+            }
+            $names[$name] = true;
+        }
+        $queue = $this->fileBatch;
+        $id = array_shift($queue);
+        $first = CM_FIDO_Files::terminal_download($id);
+        if (!$first) {
+            $this->printLine('The first file cannot be opened.');
+            return;
+        }
+        $this->batchFailure = '';
+        $confirmed = function () use (&$id, $callerKey, $protocol): bool {
+            if (!CM_FIDO_Files::record_terminal_download($id, $callerKey, $protocol)) {
+                $this->batchFailure = 'Receiver confirmed file #' . $id . ' but the receipt could not be saved.';
+                return false;
+            }
+            $this->fileBatch = array_values(array_diff($this->fileBatch, [$id]));
+            return true;
+        };
+        $next = function () use (&$id, &$queue, $callerKey) {
+            if (!$queue) {
+                return null;
+            }
+            $id = array_shift($queue);
+            $caller = $this->fileCaller();
+            $details = $caller && $caller['key'] === $callerKey ? CM_FIDO_Files::file_details($id) : null;
+            $file = $details && $details['can_download'] ? CM_FIDO_Files::terminal_download($id) : null;
+            if (!$file) {
+                $this->batchFailure = 'File #' . $id . ' became unavailable; remaining files stay selected.';
+                return false;
+            }
+            return $file;
+        };
+        $this->printLine('Starting ' . count($this->fileBatch) . ' selected files in one ' . strtoupper($protocol) . ' session.');
+        $this->beginDownload($protocol, $first['filename'], $first['stream'], $first['length'], null, $next, $confirmed);
+    }
+
+    private function uploadCatalogFile(string $argument): void
+    {
+        if (!preg_match('/^([1-9][0-9]{0,18}) +(.+)$/D', $argument, $parts)) {
+            $this->printLine('Use UPLOAD <area-id> <description>. Start YMODEM send when prompted.');
+            return;
+        }
+        $area = (int) $parts[1];
+        $description = sanitize_textarea_field($parts[2]);
+        $limit = CM_FIDO_Files::terminal_upload_limit($this->userId, $this->packetId, $area);
+        if (!$limit || $description === '' || strlen($description) > 4000 || !$this->canDownload()) {
+            $this->printLine('Upload requires a verified caller, an upload-enabled area, description and binary Telnet. Private storage must be writable.');
+            return;
+        }
+        $this->fileUpload = ['area' => $area, 'description' => $description];
+        $this->suspendMonitorPane();
+        $this->download = new CM_FIDO_Terminal_Upload(microtime(true), $limit, static fn(string $name): bool => CM_FIDO_Files::valid_filename($name));
+        $this->printLine('Start YMODEM send of one file, maximum ' . size_format($limit) . '. Uploads await sysop review.');
+        $this->pumpDownload();
     }
 
     private function downloadCatalogFile(string $argument, string $caller_key): void
@@ -1640,7 +1823,7 @@ final class CM_FIDO_Packet_Terminal_Session
      *
      * @param resource $stream
      */
-    private function beginDownload(string $protocol, string $filename, $stream, int $length, ?Closure $confirmed = null): void
+    private function beginDownload(string $protocol, string $filename, $stream, int $length, ?Closure $confirmed = null, ?Closure $nextFile = null, ?Closure $fileConfirmed = null): void
     {
         if (!$this->canDownload()) {
             fclose($stream); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use PHP stream operations for the binary terminal transfer.
@@ -1648,7 +1831,7 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         try {
-            $this->download = new CM_FIDO_Terminal_Download($protocol, $filename, $stream, $length, microtime(true));
+            $this->download = new CM_FIDO_Terminal_Download($protocol, $filename, $stream, $length, microtime(true), $nextFile, $fileConfirmed);
         } catch (InvalidArgumentException $error) {
             fclose($stream); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use PHP stream operations for the binary terminal transfer.
             $this->printLine('Could not start the file transfer.');
@@ -1668,11 +1851,19 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         $confirmed = $this->downloadConfirmed;
+        $fileUpload = $this->fileUpload;
+        $this->fileUpload = null;
         $this->download = null;
         $this->downloadConfirmed = null;
         $this->afterCr = false;
         $this->resumeMonitorPane();
-        if ($transfer instanceof CM_FIDO_Terminal_Upload && $transfer->result()) {
+        if ($transfer instanceof CM_FIDO_Terminal_Upload && $transfer->result() && $fileUpload !== null) {
+            $stream = $transfer->stream();
+            $saved = $stream && CM_FIDO_Files::terminal_upload($this->userId, $this->packetId, $fileUpload['area'],
+                $transfer->filename(), $fileUpload['description'], $stream);
+            $transfer->close();
+            $this->printLine($saved ? 'Upload received for sysop review.' : 'Upload completed but could not be recorded. Contact SYSOP.');
+        } elseif ($transfer instanceof CM_FIDO_Terminal_Upload && $transfer->result()) {
             $results = CM_FIDO_QWK_Mail::import($this->userId, $this->packetId, $transfer->archive());
             $transfer->close();
             if (is_wp_error($results)) {
@@ -1684,11 +1875,15 @@ final class CM_FIDO_Packet_Terminal_Session
             }
         } elseif (!$transfer->result()) {
             $this->printLine('File transfer did not complete.');
+            if ($this->batchFailure !== '') {
+                $this->printLine($this->batchFailure);
+            }
         } elseif ($confirmed !== null && !$confirmed()) {
             $this->printLine('File received, but the download receipt could not be saved.');
         } else {
             $this->printLine('File transfer complete.');
         }
+        $this->batchFailure = '';
         $this->prompt();
     }
 
@@ -4161,6 +4356,8 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->download?->close();
         $this->download = null;
         $this->downloadConfirmed = null;
+        $this->fileUpload = null;
+        $this->fileBatch = [];
         $this->door?->close();
         $this->door = null;
         $this->application = [];

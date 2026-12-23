@@ -146,7 +146,7 @@ sudo journalctl -u cm-fido-binkp -n 50 --no-pager
 
 ### Optional caller file areas and BinkP file echoes
 
-1. Create a private directory outside the document root and WordPress content directories. Give the WordPress PHP account access. Add access for Port 2 Telnet if you plan to offer direct downloads, and for the BinkP listener and the PHP account that runs scheduled polls if you plan to exchange file echoes.
+1. Create a private directory outside the document root and WordPress content directories. Give the WordPress PHP account access. Add read/write access for Port 2 Telnet if you plan to offer direct uploads and downloads, and for the BinkP listener and the PHP account that runs scheduled polls if you plan to exchange file echoes.
 
    Example for a shared service account, using a dedicated path:
 
@@ -155,10 +155,10 @@ sudo journalctl -u cm-fido-binkp -n 50 --no-pager
    ```
 
    When workers run under different accounts, use a shared service group and a private setgid directory such as mode `2770`. Keep it outside web-server aliases. For an existing `tic-inbox` created under a different account, see [file inbox permissions](Web-Sysop-Guide.md#inbound-binkp-file-feeds).
-2. Open **Anything Goes BBS → File Settings** as an administrator after deploying the upgrade. This initializes the catalog, area associations, download receipts, and hatch queue. Enter the private directory, choose an upload limit, enable caller file areas, and save. Create an area and choose listing, download, and upload permissions. PHP's web upload and POST limits still apply.
+2. Open **Anything Goes BBS → File Settings** as an administrator after deploying the upgrade. This initializes the catalog, area associations, download receipts, and hatch queue. Enter the private directory, choose an upload limit, enable caller file areas, and save. Create an area and choose listing, download, and upload permissions. PHP's web upload and POST limits still apply. The Telnet YMODEM upload receiver uses the configured file-area limit and bounded private temporary storage; provide sufficient space. PHP ZIP in the CLI and web runtime enables archive metadata browsing.
 3. For file echoes, add and enable the upstream in **General Settings → Node authentication** with a BinkP session password. In **File Settings → Inbound BinkP file echoes**, enable only the agreed link and add `TAG area-id` mappings or enable auto-create for unmapped tags. Set the separate TIC password if agreed. Reserve a ZIP prefix only when the peer uses it for file payloads. See [inbound file feeds](Web-Sysop-Guide.md#inbound-binkp-file-feeds).
 4. Restart the BinkP listener after deploying worker changes or changing an active file feed. Restart Telnet after deploying new terminal worker code. Verify the effective paths and drop-ins first. Leave feeds off until ready for the agreed transfer, since an enabled upstream can send on its next normal authenticated session.
-5. Verify upload, approval, and web download with a small test file. Then verify `FILES` and `GET <id>` on binary Telnet. For BinkP, run the local fixtures below before an agreed peer test. Check both the handshake log and **File Settings** for processing results.
+5. Verify upload, approval, and web download with a small test file. Then verify `FILES`, `GET <id>`, `UPLOAD area-id description`, `MARK`, `BATCH`, `BROWSE id` and `NEW` on binary Telnet, and ZIP browsing/new-files scan in the browser. For BinkP, run the local fixtures below before an agreed peer test. Check both the handshake log and **File Settings** for processing results.
 
 ```sh
 php test_script/tic_inbox_test.php
