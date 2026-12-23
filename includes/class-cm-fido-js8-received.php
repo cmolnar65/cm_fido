@@ -72,13 +72,13 @@ final class CM_FIDO_JS8_Received
     {
         $status = CM_FIDO_KISS_Port_Settings::liveStatus();
         $radios = [];
-        foreach (self::ports() as $number => $card) {
+        foreach (self::receivePorts() as $number => $card) {
             $row = $status[$number] ?? [];
             $dial = $row['dial'] ?? null;
             if (($row['connection_state'] ?? '') === 'connected' && is_int($dial) && $dial > 0
                 && (int) ($row['dial_time'] ?? 0) >= time() - 45
                 && ($row['host'] ?? null) === ($card['host'] ?? null) && ($row['tcpport'] ?? null) === ($card['tcpport'] ?? null)
-                && ($row['driver'] ?? 'js8') === 'js8') {
+                && ($row['driver'] ?? 'js8') === ($card['driver'] ?? 'js8')) {
                 $radios[$number] = ['band'=>self::band($dial), 'dial'=>$dial];
             }
         }
@@ -95,6 +95,13 @@ final class CM_FIDO_JS8_Received
     {
         return array_filter(CM_FIDO_KISS_Port_Settings::ports(), static fn(array $port): bool =>
             !empty($port['enabled']) && ($port['driver'] ?? '') === 'js8');
+    }
+
+    /** Passive views may include JS8Net without making it eligible for TX/mail pickup. */
+    public static function receivePorts(): array
+    {
+        return array_filter(CM_FIDO_KISS_Port_Settings::ports(), static fn(array $port): bool =>
+            !empty($port['enabled']) && in_array($port['driver'] ?? '', ['js8', 'js8net'], true));
     }
 
     public static function path(int $port): string
@@ -151,7 +158,8 @@ final class CM_FIDO_JS8_Received
 
         // The pinned API appends the modem EOT to a finished directed event.
         $prefix = '(?:' . preg_quote($call, '~') . ':\s+)?' . preg_quote($to, '~') . '\s+HEARING\s+';
-        if (!preg_match('~\A' . $prefix . '(.+?)\s+♢\s*\z~uD', trim($text), $matches)) {
+        $end = !empty($message['observation_only']) ? '\s*\z' : '\s+♢\s*\z';
+        if (!preg_match('~\A' . $prefix . '(.+?)' . $end . '~uD', trim($text), $matches)) {
             return null;
         }
         $heard = preg_split('/\s+/', trim($matches[1]));
@@ -172,7 +180,7 @@ final class CM_FIDO_JS8_Received
     public static function hearingReports(int $now, string $band = 'all', bool $perBand = false): array
     {
         $reports = [];
-        foreach (self::ports() as $number => $port) {
+        foreach (self::receivePorts() as $number => $port) {
             $cutoff = self::activityCutoff($port, $now);
             foreach (self::readHearing((int) $number) as $key => $row) {
                 if ($band !== 'all' && self::band($row['dial']) !== $band) {
@@ -339,7 +347,7 @@ final class CM_FIDO_JS8_Received
         $activity = [];
         $now = time();
         $hearing = self::hearingReports($now, 'all', true);
-        foreach (self::ports() as $number => $port) {
+        foreach (self::receivePorts() as $number => $port) {
             $cutoff = self::activityCutoff($port, $now);
             foreach (self::readActivity((int) $number) as $row) {
                 if ($row['time'] >= $cutoff) {

@@ -61,7 +61,9 @@ function cm_fido_js8_run(): void
             continue;
         }
         if (($port['driver'] ?? '') === 'js8net') {
-            $ports[$number] = new CM_FIDO_JS8Net_Port($port);
+            $ports[$number] = new CM_FIDO_JS8Net_Port($port, CM_FIDO_JS8_Received::read((int) $number),
+                CM_FIDO_JS8_Received::readActivity((int) $number), $localCall,
+                CM_FIDO_JS8_Received::readHearing((int) $number), CM_FIDO_JS8_Groups::read((int) $number, $port, time()));
         } elseif (($port['driver'] ?? '') === 'js8') {
             $ports[$number] = new CM_FIDO_JS8_Port($port, CM_FIDO_JS8_Received::read((int) $number),
                 CM_FIDO_JS8_Received::readActivity((int) $number), $localCall, (int) $number, CM_FIDO_JS8_Received::readHearing((int) $number), CM_FIDO_JS8_Groups::read((int) $number, $port, time()));
@@ -117,18 +119,17 @@ function cm_fido_js8_run(): void
                 $card = $saved[$number] ?? [];
                 if ($port instanceof CM_FIDO_JS8Net_Port) {
                     $port->checkSettings($card, $now);
-                    cm_fido_js8_publish(CM_FIDO_KISS_Port_Status::monitorPath((int) $number, $state), $port->monitor());
-                    continue;
+                } else {
+                    if ($card !== []) {
+                        $card['station_query_callsign'] = $stationCall;
+                        $card['js8_station_revision'] = (int) ($packet['js8_station_revision'] ?? 0);
+                        $card['weather_settings'] = $weather;
+                        $card['microblog_area_enabled'] = ($options[CM_FIDO_JS8_Microblog::OPTION] ?? '') === '1';
+                    }
+                    $requested = ($manual['port'] ?? null) === (int) $number && $card !== []
+                        && $manual['endpoint'] === CM_FIDO_RF_Beacon::endpoint($card);
+                    $port->heartbeatTick((int) $now, $card, $requested, CM_FIDO_JS8_Radio_Control::take((int) $number));
                 }
-                if ($card !== []) {
-                    $card['station_query_callsign'] = $stationCall;
-                    $card['js8_station_revision'] = (int) ($packet['js8_station_revision'] ?? 0);
-                    $card['weather_settings'] = $weather;
-                    $card['microblog_area_enabled'] = ($options[CM_FIDO_JS8_Microblog::OPTION] ?? '') === '1';
-                }
-                $requested = ($manual['port'] ?? null) === (int) $number && $card !== []
-                    && $manual['endpoint'] === CM_FIDO_RF_Beacon::endpoint($card);
-                $port->heartbeatTick((int) $now, $card, $requested, CM_FIDO_JS8_Radio_Control::take((int) $number));
                 $cutoff = CM_FIDO_JS8_Received::activityCutoff($card, (int) $now);
                 $groups = $port->groups($cutoff, (int) $now);
                 if ($groups !== ($publishedGroups[$number] ?? null)) {
@@ -153,7 +154,7 @@ function cm_fido_js8_run(): void
                 cm_fido_js8_publish(CM_FIDO_KISS_Port_Status::monitorPath((int) $number, $state), $port->monitor());
             }
             cm_fido_js8_publish($state . '/status.json', ['updated_at' => gmdate('c'), 'running' => true,
-                'ports' => array_values(array_map(static fn(CM_FIDO_JS8_Port|CM_FIDO_JS8Net_Port $port): array => $port->status(), $ports))]);
+                'ports' => array_values(array_map(static fn(CM_FIDO_JS8_RF_Backend $port): array => $port->status(), $ports))]);
             $nextStatus = $now + 1;
         }
         usleep(20000);

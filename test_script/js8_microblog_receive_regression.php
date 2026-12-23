@@ -211,4 +211,56 @@ $txWorker->heartbeatTick($now+1,array_replace($tx,['js8_microblog_group_reply'=>
 check($getBlog->getValue($txWorker)===null,'disable group reply cancels pending request');
 $receiveQuery->invoke($txWorker,$incoming,$incoming['params'],$now+2);
 check($getBlog->getValue($txWorker)===null,'group reply rate limit');
+// JS8Net phases A-D: no sockets, hardware, or live WordPress.
+require __DIR__ . '/../worker/class-cm-fido-js8net-port.php';
+$prior = array_replace($card, ['listen_only'=>0,'js8_heartbeat_interval'=>15,
+    'js8_console_local_time'=>true,'js8_response_owner'=>'bbs','js8_response_confirmation'=>'old-endpoint',
+    'js8_relay'=>array_replace($card['js8_relay'], ['from'=>true,'forward'=>true,'native_off'=>true])]);
+$netForm=['driver'=>'js8net','host'=>'192.168.2.200','id'=>'RF','portnum'=>'7','js8net_tcpport'=>'18081','enabled'=>'1'];
+$warnings=[];
+$net=$sanitize->invokeArgs(null,[$netForm,$prior,&$warnings]);
+check(is_array($net) && $net['listen_only'] && !$net['js8_saved_listen_only'] && $net['js8_heartbeat_interval']===15
+    && $net['js8_relay']===$prior['js8_relay'] && $net['js8_microblog_receive'] && !isset($net['js8_response_confirmation']),
+    'switch to JS8Net preserves saved policy, forces RX, drops endpoint attestation');
+$warnings=[];
+$back=$sanitize->invokeArgs(null,[$form,$net,&$warnings]);
+check(is_array($back) && !$back['listen_only'] && $back['js8_heartbeat_interval']===15 &&
+    $back['js8_microblog_receive'] && $back['js8_response_owner']==='conservative'
+    && !$back['js8_relay']['from'] && $back['js8_restore_relay']['forward']
+    && !isset($back['js8_response_confirmation']),'return to JS8Call restores preferences but needs fresh consent');
+check(CM_FIDO_JS8_Groups::endpoint($net)!==CM_FIDO_JS8_Groups::endpoint(array_replace($net,['driver'=>'js8'])),
+    'backend-specific group snapshots');
+$at=strtotime('2026-12-23 12:00:20 UTC');
+$evt=static fn(string $data,int $bits,int $utc,int $freq=1500,int $mode=0): array =>
+    ['type'=>'decoded','data'=>$data,'frame_type'=>$bits,'utc'=>$utc,'frequency'=>$freq,'mode'=>$mode,'snr'=>-12];
+$norm=static fn(array $e): ?array => CM_FIDO_JS8Net_Receive::frame($e,7078000,$at);
+$join=new CM_FIDO_JS8Net_Receive();
+check($join->push($norm($evt('W8NAL @BLOG POST',1,120000)),$at)===null,'first frame not complete');
+$assembled=$join->push($norm($evt('ABCDEFGHIA HELLO',2,120015,1501)),$at);
+check($assembled['observation_only'] && $assembled['params']['FROM']==='W8NAL'
+    && $assembled['params']['TEXT']==='@BLOG POST ABCDEFGHIA HELLO','contiguous, drift-tolerant assembly');
+check(CM_FIDO_JS8_Microblog::event($assembled,'@BLOG','KO4YAW',$at)===null,'unverified assembly cannot create blog bulletin');
+check($join->push($norm($evt('ABCDEFGHIA HELLO',2,120015,1501)),$at)===null,'duplicate last frame ignored');
+$join->clear();
+check($join->push($norm($evt('W8NAL @BLOG POST',1,115930)),$at)===null &&
+    $join->push($norm($evt('MISSING',2,120015)),$at)===null,'missing slots cannot assemble');
+$join->clear();
+check($join->push($norm($evt('W8NAL @BLOG POST',1,120000,1498)),$at)===null &&
+    $join->push($norm($evt('K9ROB @BLOG POST',1,120000,1502)),$at)===null &&
+    $join->push($norm($evt('AMBIGUOUS',2,120015,1500)),$at)===null,'ambiguous drift rejected');
+check(CM_FIDO_JS8Net_Receive::slot(235959,strtotime('2026-12-24 00:00:03 UTC'))===strtotime('2026-12-23 23:59:59 UTC'),'UTC midnight');
+check($norm($evt("BAD\nTEXT",3,120015))===null,'reject control characters');
+$nw=new CM_FIDO_JS8Net_Port($net,[],[],'KO4YAW');
+$rx=new ReflectionMethod($nw,'receive');
+$inject=static fn(array $e)=>$rx->invoke($nw,json_encode($e),$at);
+$inject(['type'=>'hello','callsign'=>'KO4YAW','grid'=>'DM79','history'=>[$evt('W8NAL: @HB HEARTBEAT FM19',3,120000)],'rig'=>['online'=>true]]);
+check(!$nw->supportsTransmit() && $nw->status()['listen_only'] && !$nw->stations(),'hello history never replayed');
+$inject(['type'=>'rig_state','online'=>true,'rx_frequency'=>7078000,'ptt'=>false]);
+$inject($evt('W8NAL: @HB HEARTBEAT FM19',3,120015));
+check(count($nw->stations())===1 && array_values($nw->stations())[0]['grid']==='FM19','heartbeat populates map');
+$inject($evt('K9ROB @BLOG POST',1,120000,1700));
+$inject($evt($code.' PASSIVE',2,120015,1700));
+check(count($nw->groups($at-3600,$at)['rows'])===1 && count($nw->activity($at-3600))===2,'passive group and activity snapshots');
+check($nw->status()['beacon_types']===[] && str_contains(implode(' ',array_column($nw->monitor()['events'],'js8')),'observation only'),
+    'no TX capability and monitor labels assembly');
 echo "PASS $count microblog receive and publish checks\n";

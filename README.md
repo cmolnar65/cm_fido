@@ -534,3 +534,7 @@ Station cards retain Band, Frequency, Grid, Addressed to, Port, Local SNR and Re
 ### Optional radio activity archive
 
 Optional private [Radio Activity Log](docs/reference/radio-activity-log.md) records JS8 modem API observations independently of the bounded map and monitor. Enable per JS8/JS8Net radio port (off by default); RX, TX, radio events, overheard traffic and decoded content have independent controls. Administrators can filter, export CSV and print the logbook, select UTC/local/IST reporting, inspect storage and write health, and configure retention (365 days by default, 0 indefinite). TX requests are not confirmed RF transmissions; actual modem events are separately labeled and missing data is not guessed. AX.25/IP and Telnet traffic are excluded. The archive is not a guaranteed complete RF capture or a certification of regulatory compliance.
+
+### JS8Net receive backend
+
+Switch a JS8Call Radio Ports card to JS8Net without discarding saved JS8 policy. Receive-only MON/Console, bounded frame assembly, map and group observations share existing JS8 services; RF services and authoritative message storage remain JS8Call-only. See [JS8Net setup](docs/INSTALL.md#js8net-receive-monitoring).

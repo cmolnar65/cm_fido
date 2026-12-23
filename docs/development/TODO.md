@@ -3,9 +3,9 @@
 ## 1. JS8 development
 
 - [ ] **7. Thin RF backend** — Partially implemented. JS8Call remains the modem.
-  - [ ] **7D** — Defer backend abstraction and adapter refactoring.
+  - [ ] **7D** — Common receive backend and observation processing implemented; complete capability-aware transmit/control adapter and shared scheduling.
   - [ ] **7E** — Defer native modem work.
-- [ ] **8. JS8Net headless operation** — **On hold.** Complete audio capture, headless radio operation and automatic SSH tunnel management.
+- [ ] **8. JS8Net headless operation** — Passive monitoring/assembly, driver policy retention and map/group history implemented. Complete verified directed-message and microblog receive (upstream frame class/checksum evidence), controlled outbound TX, unattended services, sysop controls, headless operation and automatic SSH tunnel management. Audio capture and Port 8 verification remain testing.
 
 ## 2. Packet radio and forwarding
 

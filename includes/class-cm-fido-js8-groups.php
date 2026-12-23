@@ -41,7 +41,9 @@ final class CM_FIDO_JS8_Groups
 
     public static function endpoint(array $card): array
     {
-        return [$card['host'] ?? '', $card['tcpport'] ?? null, $card['channel'] ?? 0];
+        $endpoint = [$card['host'] ?? '', $card['tcpport'] ?? null, $card['channel'] ?? 0];
+        if (($card['driver'] ?? '') === 'js8net') { $endpoint[] = 'js8net'; }
+        return $endpoint;
     }
 
     public static function path(int $port): string
@@ -113,7 +115,7 @@ final class CM_FIDO_JS8_Groups
     {
         $result = [];
         $statuses = CM_FIDO_KISS_Port_Settings::liveStatus();
-        foreach (CM_FIDO_JS8_Received::ports() as $port=>$card) {
+        foreach (CM_FIDO_JS8_Received::receivePorts() as $port=>$card) {
             if ($onlyPort !== null && $onlyPort !== (int) $port) { continue; }
             $sub = self::subscriptionStatus($card, $statuses[$port] ?? [], $now);
             foreach (self::read((int) $port, $card, $now) as $row) {

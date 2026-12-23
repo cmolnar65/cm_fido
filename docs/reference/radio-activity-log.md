@@ -52,10 +52,7 @@ transmission, not passive archive capture. Logging failures do not stop radio
 processing; the port status and log page show failures since worker startup
 and the log page shows last successful write when available.
 
-JS8Net currently supports only receive frame observations and connection/rig
-state; it cannot identify the addressee from the integrated observation, so
-frame logging requires the overheard option. It does not expose message text,
-band or outbound transmissions to this adapter. No information is invented.
+JS8Net records decoded frames, fresh frequency/SNR/offset/mode metadata, local assemblies and connection/rig state. Unverified JS8Net observations require the overheard option; decoded content still requires its separate opt-in. Assemblies are observation only, not authenticated or checksum-verified messages. No TX events are inferred or generated. Cached hello history is not replayed.
 
 ## View, export and print
 

@@ -86,7 +86,7 @@ The JS8Call TCP worker, receive monitoring, Received Map, heartbeats and station
 - **Routed calls and relays:** Define eligible routes and relay permissions, return paths, duplicate and loop prevention, and on-air operator identification when the caller’s verified callsign differs from the modem’s. Cross-callsign caller queries stay disabled pending interoperability tests.
 - **Weather and bulletin verification:** Test directed `WX?`, `BULL AREAS?`, bulletin listing and paging, single-article retrieval, the two-line preview and short link, and Packet Report request counts.
 - **Microblogging:** Review the protocol and caller workflow before deciding what to send, receive and retain.
-- **Headless backend:** The JS8Net receive-only connection and station identity passed. Audio capture is blocked on the RF host and `MON 8` remains pending. Defer the production SSH tunnel service until capture and monitoring pass.
+- **Headless backend:** Shared passive backend contract, receive monitoring, bounded first/last frame assembly and map/hearing/group observations implemented. JS8Net remains forced receive-only; no authoritative directed envelope or checksum status from the current bridge. Remaining: verified directed-message/POST reception, modem TX readiness and controls, common transmit scheduling/adapter, unattended services and automatic SSH tunnel management. Fresh HF audio decode and MON/Console acceptance pending on Port 8.
 
 See the [pinned source and weather and microblogging references](reference/js8.md).
 

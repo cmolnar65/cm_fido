@@ -2025,7 +2025,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('TRACK shows TX times, duration and ACK evidence. TX completion is local.');
                     $this->printLine('Web: Received Map > Show Routes. Use JS8 Outbox in Personal Mail.');
                     $this->printLine('Cross-callsign TX: approved signed-in users on enabled ports unless blocked.');
-                    $this->printLine('In JS8 Console: CLEAR or RESET clears just your screen.');
+                    $this->printLine('JS8Net: JS8 CONSOLE port and MON port show decoded observations; no RF commands. CLEAR or RESET clears your console.');
                     $this->printLine('In JS8 Console: DEBUG [ON|OFF] and SHOWHB [ON|OFF] save your display choices.');
                     $this->printLine('MON and CONSOLE show recent activity. Optional private RF archives are in WordPress Radio Activity Log.');
                     $this->printLine('Inside the console, use HELP for directed messages, MAILBOX and GET, WX?, and BULL commands.');
@@ -3343,7 +3343,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->printLine('Use JS8 CONSOLE from Telnet, SSH, or the web terminal as an approved linked packet user.');
             return;
         }
-        $ports = CM_FIDO_JS8_Received::ports();
+        $ports = CM_FIDO_JS8_Received::receivePorts();
         $port = $argument === '' && count($ports) === 1 ? (int) array_key_first($ports)
             : (preg_match('/\A[1-9][0-9]{0,2}\z/D', $argument) ? (int) $argument : 0);
         if (!isset($ports[$port])) {
@@ -3360,6 +3360,9 @@ final class CM_FIDO_Packet_Terminal_Session
         // Show the most recent events from the current worker snapshot on entry.
         $this->traceCursors = [$port => ['generation' => '', 'sequence' => 0]];
         $this->monitorLines = [];
+        if (($ports[$port]['driver'] ?? '') === 'js8net') {
+            $this->printMonitorLine('JS8Net receive only: decoded monitor and passive history; RF commands unavailable.', $port);
+        }
         $this->printMonitorLine('JS8 Console ' . $port . ' (' . ($this->js8Console['local_time'] ? 'local time: ' . wp_timezone_string() : 'UTC') . ') ' . $this->js8DisplayStatus() . ' | HELP | EXIT', $port);
     }
 
@@ -3758,6 +3761,19 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->prompt();
             return;
         }
+        if (($card = CM_FIDO_JS8_Received::receivePorts()[$port] ?? []) && ($card['driver'] ?? '') === 'js8net'
+            && preg_match('/\A(?:RX (?:STATUS|BUFFERS)|RIG STATUS)\z/iD', trim($line))) {
+            $status = CM_FIDO_KISS_Port_Status::current($card, CM_FIDO_KISS_Port_Settings::liveStatus());
+            if (!CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
+                $this->printMonitorLine('Sysop access required.', $port);
+            } else {
+                $this->printMonitorLine('JS8Net receive only | Rig ' . (!empty($status['rig_online']) ? 'online' : 'offline/unknown')
+                    . ' | Dial ' . ($status['dial'] ?? 'unknown') . ' | PTT ' . (isset($status['ptt']) ? ($status['ptt'] ? 'ON' : 'OFF') : 'unknown')
+                    . ' | RX ' . ($status['rx_protection'] ?? 'unknown') . ' | incomplete buffers ' . ($status['rx_buffers'] ?? 0), $port);
+            }
+            $this->prompt();
+            return;
+        }
         if (preg_match('/\A(?:TXQUEUE(?:\s|\z)|RX +(?:STATUS|BUFFERS)(?:\s|\z))/iD', $line)) {
             $lines = CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)
                 ? CM_FIDO_JS8_Tx_Queue::console($this->userId, $port, strtoupper(preg_replace('/ +/', ' ', trim($line))))
@@ -3813,6 +3829,13 @@ final class CM_FIDO_Packet_Terminal_Session
                 break;
             case 'HELP':
             case '?':
+                if ((CM_FIDO_JS8_Received::receivePorts()[$port]['driver'] ?? '') === 'js8net') {
+                    $this->printMonitorLine('JS8Net: decoded frames and locally assembled observations, not verified mailbox messages.', $port);
+                    $this->printMonitorLine('CLEAR/RESET | DEBUG [ON|OFF] | SHOWHB [ON|OFF] | HEARDGROUPS [BAND] | HEARDGROUP @GROUP [BAND] | EXIT', $port);
+                    $this->printMonitorLine('Sysops: RIG STATUS | RX STATUS | RX BUFFERS. No RF transmit or modem control.', $port);
+                    $this->printMonitorLine('Mail, automatic replies and microblog storage need verified directed envelopes and later TX support.', $port);
+                    break;
+                }
                 if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
                     $this->printMonitorLine('Local station queries (no RF): ' . CM_FIDO_JS8_Queries::station() . ' BULLS? | INFO? | QUERY MSGS', $port);
                     $this->printMonitorLine('HB | HB STATUS | RIG STATUS | VERSION | FREE (sysop)', $port);
