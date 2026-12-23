@@ -89,7 +89,10 @@ With JS8Call, `MON <port>`, the JS8 Console, and station activity on the web Rec
 - Download public Packet bulletins and published FidoNet echomail in a QWK archive. Telnet uses ZMODEM by default and also supports YMODEM. The BBS web page offers browser downloads.
 - Manage Packet and echomail subscriptions and QWK download choices on the corresponding web area lists with separate checkboxes and **All** and **None** controls in each column. Save selections on the area list. Terminal QWK commands update the same download list.
 - The server advances the offline scan after the Telnet receiver confirms completion or the web caller confirms a saved download. A confirmed download updates existing echomail read pointers and Packet bulletin read marks for linked and terminal-only callers. Interrupted transfers can retry the retained packet.
-- Upload REP replies through the web workflow. Import applies the destination area's posting permissions and moderation, with per-reply results and retry receipts.
+- Upload REP replies via HTTPS or directly with YMODEM over binary Telnet. The shared import applies the destination area's posting permissions and moderation, with per-reply results and retry receipts. Direct terminal uploads require a verified caller and one REP file up to 4 MiB.
+- Opt-in private Packet Personal Mail in QWK conference 0 for verified, approved linked callers, with owner-scoped unread exports, transfer-confirmed read marks, and private replies to the original owned Packet sender through existing Permit Email and routing controls. ISP and JS8 replies and new private messages use the normal online interface.
+
+- Sysop-initiated QWKnet public conference federation as a Synchronet-compatible HTTPS node (`qwk.ssjs`). Explicit hub-to-local-only echomail mappings, retained outbound REP receipts, inbound QWK validation, stable message-ID deduplication, loop suppression and acknowledgment after import. No automatic polling, private federation mail, files or voting.
 
 ## APRS
 

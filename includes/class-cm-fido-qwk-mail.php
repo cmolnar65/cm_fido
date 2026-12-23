@@ -61,7 +61,7 @@ final class CM_FIDO_QWK_Mail
             }
         }
         if (!$manifest) {
-            return new WP_Error('qwk_empty', __('No new public messages match your offline scan.', 'anything-goes-bbs'));
+            return new WP_Error('qwk_empty', __('No new messages match your offline scan.', 'anything-goes-bbs'));
         }
 
         $files['CONTROL.DAT'] = self::control($boardId, $caller, $scan['conferences'], $count);
@@ -111,8 +111,9 @@ final class CM_FIDO_QWK_Mail
         foreach ($replies as $reply) {
             $number = $reply['conference'];
             $area = $scan['available'][$number] ?? null;
-            $result = new WP_Error('rep_conference', __('Select a valid public conference for this reply.', 'anything-goes-bbs'));
-            if ($reply['public'] && $area) {
+            $result = new WP_Error('rep_conference', __('Select a valid public conference or an authorized private reply to a referenced message.', 'anything-goes-bbs'));
+            $private = $number === 0 && !empty($reply['private']) && CM_FIDO_QWK_State::private_enabled($caller);
+            if (($reply['public'] && $area) || $private) {
                 $content = hash('sha256', serialize([$number, $reply['reference'], $reply['subject'], $reply['body']]));
                 $occurrences[$content] = ($occurrences[$content] ?? 0) + 1;
                 $fingerprint = hash('sha256', $content . ':' . $occurrences[$content]);
@@ -123,7 +124,7 @@ final class CM_FIDO_QWK_Mail
                         : self::unconfirmed($number);
                     continue;
                 }
-                $result = self::submit($caller, $area, $reply);
+                $result = $private ? CM_FIDO_Packet_Users::offline_personal_reply($caller['user_id'], $reply['reference'], $reply['subject'], $reply['body']) : self::submit($caller, $area, $reply);
                 if (!CM_FIDO_QWK_State::finish_reply($caller['key'], $fingerprint, is_wp_error($result) ? 'rejected' : $result)) {
                     $results[] = self::unconfirmed($number);
                     continue;
@@ -183,6 +184,9 @@ final class CM_FIDO_QWK_Mail
     private static function message_batch(object $area, int $conference, array $caller, int $after): ?array
     {
         global $wpdb;
+        if ($area->network === 'personal') {
+            return CM_FIDO_Packet_Users::offline_personal_batch($caller['user_id'], $after);
+        }
         $delivered = $wpdb->prefix . 'cm_fido_qwk_delivered';
         $where = 'm.area_id=%d AND m.message_number>%d AND NOT EXISTS (
                     SELECT 1 FROM %i d WHERE d.caller_key=%s AND d.conference_no=%d AND d.message_id=m.id
@@ -228,10 +232,12 @@ final class CM_FIDO_QWK_Mail
     private static function control(string $boardId, array $caller, array $conferences, int $count): string
     {
         $settings = get_option(CM_FIDO_Settings::OPTION_NAME, []);
+        $private = isset($conferences[0]);
+        unset($conferences[0]);
         $lines = [
             $settings['bbs_name'] ?? 'Anything Goes BBS', '', '', $settings['sysop_name'] ?? 'Sysop',
             '0,' . $boardId, gmdate('m-d-Y,H:i:s'), strtoupper(CM_FIDO_Messages::terminal_sender_name($caller)),
-            '', '0', (string) $count, (string) count($conferences), '0', 'Main Board',
+            '', '0', (string) $count, (string) count($conferences), '0', $private ? 'Personal Mail' : 'Main Board',
         ];
         foreach ($conferences as $number => $area) {
             $lines[] = (string) $number;

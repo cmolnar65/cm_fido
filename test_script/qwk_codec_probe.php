@@ -35,10 +35,18 @@ $private = '*' . substr($header, 1);
 $zip = CM_FIDO_QWK_Codec::archive([$board . '.MSG' => $preamble . $header . $body . $private . $body]);
 $replies = CM_FIDO_QWK_Codec::replies($zip, $board);
 qwk_check($replies[0] === [
-    'conference' => 65535, 'reference' => 42, 'public' => true, 'subject' => 'Offline reply',
+    'conference' => 65535, 'reference' => 42, 'public' => true, 'private' => false, 'subject' => 'Offline reply',
     'body' => "Café\nSecond line",
 ], 'REP header, unsigned conference and CP437 body.');
-qwk_check(!$replies[1]['public'], 'Explicit private reply cannot become public.');
+qwk_check(!$replies[1]['public'] && !$replies[1]['private'], 'Explicit private reply in a public conference cannot be posted.');
+$privateZero = substr_replace($private, '      0', 1, 7);
+$privateZero = substr_replace($privateZero, "\0\0", 123, 2);
+$zip = CM_FIDO_QWK_Codec::archive([$board . '.MSG' => $preamble . $privateZero . $body]);
+$reply = CM_FIDO_QWK_Codec::replies($zip, $board)[0];
+qwk_check($reply['private'] && !$reply['public'] && $reply['reference'] === 42, 'Private reply requires conference zero and an explicit parent.');
+$noParent = substr_replace($privateZero, '        ', 108, 8);
+$zip = CM_FIDO_QWK_Codec::archive([$board . '.MSG' => $preamble . $noParent . $body]);
+qwk_check(!CM_FIDO_QWK_Codec::replies($zip, $board)[0]['private'], 'Unreferenced private reply is rejected.');
 $mismatch = substr_replace($header, "\x10\x00", 123, 2);
 $zip = CM_FIDO_QWK_Codec::archive([$board . '.MSG' => $preamble . $mismatch . $body]);
 qwk_check(!CM_FIDO_QWK_Codec::replies($zip, $board)[0]['public'], 'Conflicting conference fields are rejected.');
@@ -53,4 +61,20 @@ $message = CM_FIDO_QWK_Codec::message(65535, (object) [
 qwk_check(strlen($message) === 256 && substr($message, 116, 12) === "     2\xe1\xff\xff\x01\x00 ", 'QWK header and block count.');
 qwk_check(rtrim(substr($message, 128)) === "Caf\x82\xe3Second line", 'QWK body encoding.');
 qwk_check(bin2hex(CM_FIDO_QWK_Codec::index(2, 65535)) === '00000082ff', 'NDX record pointer and low conference byte.');
+$privateMessage = CM_FIDO_QWK_Codec::message(0, (object) [
+    'private' => true, 'message_number' => 42, 'reply_number' => 0, 'sender' => 'XX9XXX',
+    'recipient' => 'KO4YAW', 'subject' => 'Private export', 'body' => 'PRIVATE',
+    'posted_at' => '2026-12-14 15:00:00',
+], 1);
+qwk_check($privateMessage[0] === '*' && trim(substr($privateMessage, 21, 25)) === 'KO4YAW'
+    && substr($privateMessage, 123, 2) === "\0\0", 'QWK private status, recipient and conference.');
+$networkRow = (object) ['message_number' => 7, 'sender' => 'Remote User', 'subject' => 'Network post',
+    'body' => "NETWORK\nBODY", 'reply_number' => 0, 'posted_at' => '2026-12-22 00:00:00'];
+$networkRecord = CM_FIDO_QWK_Codec::network_reply(100, $networkRow, '<test@mybbs>');
+qwk_check((int) trim(substr($networkRecord, 1, 7)) === 100 && substr($networkRecord, 123, 2) === pack('v', 100),
+    'QWKnet REP conference fields');
+$hubPacket = CM_FIDO_QWK_Codec::archive(['MESSAGES.DAT' => str_pad('Hub packet', 128) . $networkRecord, 'CONTROL.DAT' => 'control']);
+$network = CM_FIDO_QWK_Codec::network_messages($hubPacket);
+qwk_check(count($network) === 1 && $network[0]['conference'] === 100 && $network[0]['msgid'] === '<test@mybbs>'
+    && $network[0]['body'] === "NETWORK\nBODY", 'Network QWK archive decode and message ID preservation.');
 echo "QWK codec checks passed.\n";

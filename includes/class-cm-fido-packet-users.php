@@ -565,6 +565,63 @@ final class CM_FIDO_Packet_Users
         ] : [];
     }
 
+    /** QWK reads must not advance online read state before transfer confirmation. */
+    public static function offline_personal_batch(int $user, int $after): ?array
+    {
+        if (!self::terminal_profile($user)) {
+            return [];
+        }
+        global $wpdb;
+        $visible = self::without_personal_flag($user, 'deleted');
+        $unread = self::without_personal_flag($user, 'read');
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT id,id AS message_number,from_field AS sender,to_field AS recipient,subject,
+             LEFT(raw_message,131072) AS raw_message,received_at AS posted_at,0 AS reply_number
+             FROM %i WHERE message_type='P' AND recipient_user_id=%d AND recipient_status='approved'
+             AND id>%d AND {$visible} AND {$unread} ORDER BY id LIMIT 32",
+            CM_FIDO_Packet_Bulletins::deferred_table(), $user, $after
+        ));
+        if ($wpdb->last_error !== '') {
+            return null;
+        }
+        foreach ((array) $rows as $row) {
+            $row->subject = self::display_personal_subject((string) $row->subject);
+            $row->body = self::personal_message_body((string) $row->raw_message);
+            $row->private = true;
+            unset($row->raw_message);
+        }
+        return (array) $rows;
+    }
+
+    public static function offline_personal_visible(int $user, int $id): bool
+    {
+        if (!self::terminal_profile($user)) {
+            return false;
+        }
+        global $wpdb;
+        $visible = self::without_personal_flag($user, 'deleted');
+        return (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT id FROM %i WHERE id=%d AND message_type='P' AND recipient_user_id=%d
+             AND recipient_status='approved' AND {$visible}",
+            CM_FIDO_Packet_Bulletins::deferred_table(), $id, $user
+        )) === $id && $id > 0;
+    }
+
+    /** A private reply is addressed to the original owned message's sender, never the REP header. */
+    public static function offline_personal_reply(int $user, int $id, string $subject, string $body)
+    {
+        $row = self::offline_personal_visible($user, $id) ? self::personal_message_for_user($id, $user) : null;
+        if (!$row || CM_FIDO_ISP_Mail::is_import($row) || !empty($row->js8_port)) {
+            return new WP_Error('rep_private_parent', __('Reply to an available Packet Personal Mail message using the online reader for ISP or JS8 mail.', 'anything-goes-bbs'));
+        }
+        $sender = strtoupper(trim((string) $row->from_field));
+        if (!preg_match('/^[A-Z0-9]{1,7}$/D', $sender)) {
+            return new WP_Error('rep_private_sender', __('The original sender is not a valid Packet reply address.', 'anything-goes-bbs'));
+        }
+        $result = self::submit_personal($user, $sender, '', $subject, $body);
+        return is_wp_error($result) ? $result : 'posted';
+    }
+
     /** POP3 uses the same owner and visibility rules as the web inbox. */
     public static function pop_ids(int $user_id): ?array
     {

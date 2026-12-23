@@ -59,6 +59,11 @@ final class CM_FIDO_QWK_Web
                         }
                         wp_safe_redirect(self::url(), 303);
                         exit;
+                    case 'private':
+                        $notice = CM_FIDO_QWK_State::set_private($userId, $packetId, self::value($_POST, 'private_mail') === '1')
+                            ? __('Private offline mail preference saved.', 'anything-goes-bbs')
+                            : __('Could not save private offline mail preference.', 'anything-goes-bbs');
+                        break;
                     case 'prepare':
                         $packet = CM_FIDO_QWK_Mail::export($userId, $packetId);
                         if (!is_wp_error($packet)) {
@@ -152,6 +157,13 @@ final class CM_FIDO_QWK_Web
             self::button(__('End terminal transfer session', 'anything-goes-bbs'));
         }
         echo '<h2>' . esc_html__('Download QWK', 'anything-goes-bbs') . '</h2>';
+        if (CM_FIDO_QWK_State::private_eligible($caller)) {
+            $enabled = CM_FIDO_QWK_State::private_enabled($caller);
+            self::form('private', $action);
+            echo '<input type="hidden" name="private_mail" value="' . ($enabled ? '0' : '1') . '">';
+            self::button($enabled ? __('Exclude private Personal Mail', 'anything-goes-bbs') : __('Include private Personal Mail', 'anything-goes-bbs'));
+            echo '<p>' . esc_html__('Private mail is off by default. If included, keep your downloaded QWK file private. Private replies use a matching owned Packet message reference.', 'anything-goes-bbs') . '</p>';
+        }
         $packet = CM_FIDO_QWK_State::retained_packet($caller['user_id'], $caller['packet_id']);
         if (!$packet || $packet['acknowledged']) {
             self::form('prepare', $action);

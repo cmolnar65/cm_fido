@@ -96,3 +96,7 @@ The archive uses the existing JS8 worker state directory, normally `/var/lib/cm-
 ### 0.5.3 schema verification
 
 Existing schema version markers are verified once against the actual plugin tables and indexes; missing structures are retried through the normal additive installers. Open WordPress administration as a sysop for features whose installers are admin-scoped. Keep a database backup; no schema version or table names change. JS8 Console/MON heartbeat observation changes require the usual authorized JS8 worker update/restart.
+
+### Offline QWK and REP mail
+
+Direct REP uploads use YMODEM over binary Telnet; the existing web transfer remains available. Restart the Telnet worker through the normal authorized update process after installing the changed code. PHP ZIP is still required in the web and Telnet runtimes. There is no new database schema or external runtime requirement. Existing public conference IDs and receipts are preserved. Private Packet Personal Mail is off by default; eligible linked callers may opt in from Offline mail or with `QWK PRIVATE ON`. Protect private database backups and locally downloaded packets. The optional Synchronet-compatible QWKnet node starts unconfigured and sends nothing until a sysop configures explicit local-only conference mappings and selects Poll now; existing public mail, FTN routing and QWK receipts remain intact. See [Offline mail](Web-Sysop-Guide.md#offline-mail).

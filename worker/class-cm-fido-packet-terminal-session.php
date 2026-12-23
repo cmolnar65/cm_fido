@@ -11,6 +11,7 @@ if (!defined('ABSPATH')) {
 require_once __DIR__ . '/trait-cm-fido-terminal-mail-reader.php';
 require_once __DIR__ . '/class-cm-fido-terminal-door.php';
 require_once __DIR__ . '/class-cm-fido-terminal-download.php';
+require_once __DIR__ . '/class-cm-fido-terminal-upload.php';
 require_once dirname(__DIR__) . '/includes/class-cm-fido-telnet-login-screen.php';
 require_once dirname(__DIR__) . '/includes/class-cm-fido-terminal-screens.php';
 require_once dirname(__DIR__) . '/includes/class-cm-fido-terminal-colors.php';
@@ -43,7 +44,7 @@ final class CM_FIDO_Packet_Terminal_Session
         'OP n - Set the number of lines per page (pending)',
         'PASS - Set your BBS password (pending)',
         'POLLRMS - Show your RMS polling status',
-        'QWK DOWNLOAD [ZMODEM|YMODEM] - Download offline mail; QWK HELP lists all commands',
+        'QWK DOWNLOAD [ZMODEM|YMODEM] - Download offline mail; QWK UPLOAD YMODEM - Upload REP; QWK HELP lists all commands',
         'Q [location] / QTH [location] / ZIP [postal code] - View or set packet profile details',
         'R n - Read in the current area or inbox; RP n always reads personal mail',
         'READ name - Read a file (pending)',
@@ -176,7 +177,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private string $doorOutputTail = '';
     private ?CM_FIDO_Terminal_Door $door = null;
     private string $browserDoorId = '';
-    private ?CM_FIDO_Terminal_Download $download = null;
+    private CM_FIDO_Terminal_Download|CM_FIDO_Terminal_Upload|null $download = null;
     private ?Closure $downloadConfirmed = null;
     private bool $doorAfterLaunch = false;
     private float $doorShortcutUntil = 0.0;
@@ -1322,6 +1323,20 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'DOWNLOAD':
                 $this->downloadQwk(strtolower($value !== '' ? $value : ($this->callerPreferences()['protocol'] ?? 'zmodem')));
                 return;
+            case 'PRIVATE':
+                if ($value === '') {
+                    $caller = CM_FIDO_QWK_State::caller($this->userId, $this->packetId);
+                    $this->printLine('QWK PRIVATE ' . (($caller && CM_FIDO_QWK_State::private_enabled($caller)) ? 'ON' : 'OFF') . ' (conference 0).');
+                } elseif (in_array(strtoupper($value), ['ON', 'OFF'], true)) {
+                    $saved = CM_FIDO_QWK_State::set_private($this->userId, $this->packetId, strtoupper($value) === 'ON');
+                    $this->printLine($saved ? 'Private offline mail preference saved.' : 'Private offline mail is unavailable for this account.');
+                } else {
+                    $this->printLine('Use QWK PRIVATE ON or OFF.');
+                }
+                return;
+            case 'UPLOAD':
+                $this->uploadRep(strtolower($value ?: 'ymodem'));
+                return;
             case 'WEB':
                 $code = CM_FIDO_QWK_State::issue_ticket($this->userId, $this->packetId);
                 if ($code === null) {
@@ -1374,7 +1389,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 }
                 return;
             default:
-                $this->printLine('QWK DOWNLOAD [ZMODEM|YMODEM], QWK WEB, QWK AREAS [after-number], QWK ALL, QWK SELECT [numbers]. * marks scanned areas.');
+                $this->printLine('QWK DOWNLOAD [ZMODEM|YMODEM], QWK UPLOAD [YMODEM], QWK PRIVATE [ON|OFF], QWK WEB, QWK AREAS [after-number], QWK ALL, QWK SELECT [numbers]. * marks scanned areas.');
         }
     }
 
@@ -1591,6 +1606,27 @@ final class CM_FIDO_Packet_Terminal_Session
             static fn(): bool => CM_FIDO_QWK_State::acknowledge_packet($userId, $packetId, $token));
     }
 
+    private function uploadRep(string $protocol): void
+    {
+        if ($protocol !== 'ymodem') {
+            $this->printLine('Use QWK UPLOAD YMODEM or QWK WEB.');
+            return;
+        }
+        $caller = CM_FIDO_QWK_State::caller($this->userId, $this->packetId);
+        if (!$caller || !$caller['verified'] || !CM_FIDO_QWK_Codec::available()) {
+            $this->printLine('REP upload requires a verified account and PHP ZIP.');
+            return;
+        }
+        if (!$this->canDownload()) {
+            $this->printLine('Direct REP upload requires binary Telnet in both directions. Use QWK WEB for other terminals.');
+            return;
+        }
+        $this->suspendMonitorPane();
+        $this->download = new CM_FIDO_Terminal_Upload(microtime(true));
+        $this->printLine('Start YMODEM send of one REP file (maximum 4 MiB).');
+        $this->pumpDownload();
+    }
+
     private function canDownload(): bool
     {
         return $this->telnet && $this->displayTransport === 'telnet' && $this->binaryInput && $this->binaryOutput
@@ -1636,7 +1672,17 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->downloadConfirmed = null;
         $this->afterCr = false;
         $this->resumeMonitorPane();
-        if (!$transfer->result()) {
+        if ($transfer instanceof CM_FIDO_Terminal_Upload && $transfer->result()) {
+            $results = CM_FIDO_QWK_Mail::import($this->userId, $this->packetId, $transfer->archive());
+            $transfer->close();
+            if (is_wp_error($results)) {
+                $this->printLine('REP rejected: ' . $results->get_error_message());
+            } else {
+                foreach ($results as $result) {
+                    $this->printLine('Conference ' . $result['conference'] . ': ' . $result['status'] . (empty($result['detail']) ? '' : ' - ' . $result['detail']));
+                }
+            }
+        } elseif (!$transfer->result()) {
             $this->printLine('File transfer did not complete.');
         } elseif ($confirmed !== null && !$confirmed()) {
             $this->printLine('File received, but the download receipt could not be saved.');

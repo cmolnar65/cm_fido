@@ -183,6 +183,46 @@ final class CM_FIDO_QWK_State
         ];
     }
 
+    /** The classic QWK main-board conference (0) is reserved for opted-in private mail. */
+    public static function private_eligible(array $caller): bool
+    {
+        $settings = get_option(CM_FIDO_Settings::OPTION_NAME, []);
+        return $caller['verified'] && $caller['user_id'] > 0 && !empty($settings['enable_packet_mail'])
+            && CM_FIDO_Packet_Users::terminal_profile($caller['user_id']) !== null;
+    }
+
+    public static function private_enabled(array $caller): bool
+    {
+        if (!self::private_eligible($caller)) {
+            return false;
+        }
+        global $wpdb;
+        // Workers must see preference changes made in the web session.
+        return $wpdb->get_var($wpdb->prepare('SELECT meta_value FROM %i WHERE user_id=%d AND meta_key=%s ORDER BY umeta_id DESC LIMIT 1',
+            $wpdb->usermeta, $caller['user_id'], '_cm_fido_qwk_private')) === '1';
+    }
+
+    public static function set_private(int $userId, int $packetId, bool $enabled): bool
+    {
+        $caller = self::caller($userId, $packetId);
+        if (!$caller || $caller['user_id'] <= 0 || ($enabled && !self::private_eligible($caller))) {
+            return false;
+        }
+        $value = $enabled ? '1' : '0';
+        wp_cache_delete($caller['user_id'], 'user_meta');
+        update_user_meta($caller['user_id'], '_cm_fido_qwk_private', $value);
+        if ((string) get_user_meta($caller['user_id'], '_cm_fido_qwk_private', true) !== $value) {
+            return false;
+        }
+        return self::discard_staged($userId, $packetId);
+    }
+
+    private static function private_conference(): object
+    {
+        return (object) ['conference_no' => 0, 'network' => 'personal', 'area_id' => 0,
+            'area_tag' => 'PERSONAL', 'display_name' => 'Personal Mail'];
+    }
+
     /** Current readable public conferences, keyed by their on-wire number. */
     private static function conferences(): ?array
     {
@@ -256,6 +296,9 @@ final class CM_FIDO_QWK_State
                 $subscriptions[$number] = $area;
             }
         }
+        if (self::private_enabled($caller)) {
+            $conferences[0] = self::private_conference();
+        }
         ksort($conferences);
         return [
             'mode' => $mode, 'selected' => $selected, 'available' => $available,
@@ -278,7 +321,7 @@ final class CM_FIDO_QWK_State
             }
         }
         if ($network !== null) {
-            $outside = static fn(object $area): bool => $area->network !== $network;
+            $outside = static fn(object $area): bool => $area->network !== $network && $area->network !== 'personal';
             $selected = array_merge($selected, array_keys(array_filter($scan['conferences'], $outside)));
             $subscriptions = array_merge($subscriptions ?? [], array_keys(array_filter($scan['subscriptions'], $outside)));
         }
@@ -300,6 +343,10 @@ final class CM_FIDO_QWK_State
             }
         }
         $downloads = $mode === 'all' ? $scan['available'] : array_intersect_key($scan['available'], array_fill_keys($selected, true));
+        if (self::private_enabled($caller)) {
+            $downloads[0] = self::private_conference();
+            ksort($downloads);
+        }
         global $wpdb;
         if ($wpdb->query('START TRANSACTION') === false) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Transaction control must run on the active database connection.
             return false;
@@ -376,7 +423,8 @@ final class CM_FIDO_QWK_State
                 return null;
             }
             foreach ($ids as $id) {
-                if (!is_int($id) || $id < 1) {
+                if (!is_int($id) || $id < 1 || ((int) $conference === 0
+                    && !CM_FIDO_Packet_Users::offline_personal_visible($caller['user_id'], $id))) {
                     return null;
                 }
             }
@@ -420,6 +468,17 @@ final class CM_FIDO_QWK_State
         if ($available === null) {
             return null;
         }
+        if (self::private_enabled($caller)) {
+            $available[0] = self::private_conference();
+        }
+        if (isset($manifest[0])) {
+            foreach ((array) $manifest[0] as $id) {
+                if (!self::private_enabled($caller) || !CM_FIDO_Packet_Users::offline_personal_visible($caller['user_id'], (int) $id)) {
+                    unset($available[0]);
+                    break;
+                }
+            }
+        }
         if (!is_array($manifest) || !$manifest || array_diff_key($manifest, $available)) {
             if ($row) {
                 // Discard an undelivered archive if its areas are no longer selected or available.
@@ -440,6 +499,9 @@ final class CM_FIDO_QWK_State
         global $wpdb;
         $packets = self::table('packets');
         $available = self::conferences();
+        if ($available !== null && self::private_enabled($caller)) {
+            $available[0] = self::private_conference();
+        }
         if ($available === null || $wpdb->query('START TRANSACTION') === false) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Transaction control must run on the active database connection.
             return false;
         }
@@ -461,11 +523,21 @@ final class CM_FIDO_QWK_State
                         return false;
                     }
                     $area = $available[$conference];
-                    $marked = $area->network === 'packet'
+                    if ($area->network === 'personal') {
+                        foreach ($ids as $id) {
+                            if (!CM_FIDO_Packet_Users::offline_personal_visible($caller['user_id'], (int) $id)
+                                || !CM_FIDO_Packet_Users::mark_personal_read($caller['user_id'], (int) $id)) {
+                                return false;
+                            }
+                        }
+                        $marked = true;
+                    } else {
+                        $marked = $area->network === 'packet'
                         ? CM_FIDO_Packet_Bulletins::mark_offline_read(
                             CM_FIDO_Packet_Bulletins::reader_id($caller['user_id'], $caller['packet_id']), (int) $area->area_id, $ids
                         )
                         : CM_FIDO_EchoMail::mark_offline_read($caller, (int) $area->area_id, $ids);
+                    }
                     if (!$marked) {
                         return false;
                     }

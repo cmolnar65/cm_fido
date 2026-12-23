@@ -878,6 +878,24 @@ final class CM_FIDO_EchoMail
         return hash('sha256', 'fingerprint:' . implode("\0", $parts));
     }
 
+    /** QWKnet is an independent public conference source, not an FTN delivery. */
+    public static function import_qwknet(string $tag, string $hub, array $message): string
+    {
+        $area = self::find_area_by_tag($tag, true);
+        if (!$area || (string) $area->uplink_address !== '') {
+            return 'error';
+        }
+        $reply = (string) ($message['reply'] ?? '');
+        return self::store_message([
+            'area_tag' => $tag, 'author_name' => (string) $message['sender'],
+            'subject' => (string) $message['subject'], 'body' => (string) $message['body'],
+            'msgid' => 'QWKNET ' . $message['msgid'],
+            'reply_msgid' => $reply !== '' && strlen($reply) <= 200 ? 'QWKNET ' . $reply : '',
+            'origin_address' => 'QWKNET:' . $hub,
+            'control_data' => wp_json_encode(['qwknet_hub' => $hub, 'via' => $message['via']]),
+        ], $area, ['source_type' => 'qwknet', 'packet_source' => 'QWKNET:' . $hub]);
+    }
+
     /** Store one message and assign its independent area sequence number. */
     private static function store_message(array $record, $area, array $extra): string
     {
@@ -915,7 +933,7 @@ final class CM_FIDO_EchoMail
                 'thread_root_number' => $thread_root,
                 'status' => (string) ($extra['status'] ?? 'published'),
                 'source_type' => (string) ($extra['source_type'] ?? 'inbound'),
-                'network_status' => (string) (($extra['source_type'] ?? 'inbound') === 'inbound' ? 'received' : 'local'),
+                'network_status' => in_array(($extra['source_type'] ?? 'inbound'), ['inbound', 'qwknet'], true) ? 'received' : 'local',
                 'author_name' => (string) ($record['author_name'] ?? ''),
                 'subject' => (string) ($record['subject'] ?? ''),
                 'body' => (string) ($record['body'] ?? ''),

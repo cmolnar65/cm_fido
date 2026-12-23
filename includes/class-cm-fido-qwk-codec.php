@@ -49,9 +49,9 @@ final class CM_FIDO_QWK_Codec
         }
         $blocks = (int) ceil(strlen($body) / self::RECORD);
         $date = strtotime($row->posted_at . ' UTC') ?: time();
-        $header = ' ' . str_pad((string) $row->message_number, 7, ' ', STR_PAD_LEFT)
+        $header = (!empty($row->private) ? '*' : ' ') . str_pad((string) $row->message_number, 7, ' ', STR_PAD_LEFT)
             . gmdate('m-d-yH:i', $date)
-            . str_pad('ALL', 25)
+            . str_pad(substr(self::text(!empty($row->private) ? (string) $row->recipient : 'ALL'), 0, 25), 25)
             . str_pad(substr(self::text($row->sender), 0, 25), 25)
             . str_pad(substr(self::text($row->subject), 0, 25), 25)
             . str_repeat(' ', 12)
@@ -130,11 +130,100 @@ final class CM_FIDO_QWK_Codec
                     && in_array($header[0], [' ', '-'], true)
                     && in_array($header[122], ["\xe1", " ", "\0"], true)
                     && trim(substr($header, 96, 12), " \0") === '',
+                'private' => $conference === 0 && ctype_digit($ascii) && $binary === 0
+                    && ctype_digit($reference) && (int) $reference > 0
+                    && in_array($header[0], ['*', '+'], true)
+                    && in_array($header[122], ["\xe1", " ", "\0"], true)
+                    && trim(substr($header, 96, 12), " \0") === '',
                 'subject' => self::decode(trim(substr($header, 71, 25), " \0")),
                 'body' => self::decode(str_replace("\xe3", "\n", $body)),
             ];
         }
         return $replies;
+    }
+
+    /** Read public messages from a classic Synchronet hub QWK without extracting ZIP members. */
+    public static function network_messages(string $archive): array
+    {
+        if ($archive === '' || strlen($archive) > self::MAX_BYTES) {
+            throw new RuntimeException('Hub QWK is empty or oversized.');
+        }
+        $path = self::temporary_file();
+        try {
+            if (file_put_contents($path, $archive) !== strlen($archive)) {
+                throw new RuntimeException('Could not stage hub QWK.');
+            }
+            $zip = new ZipArchive();
+            if ($zip->open($path, ZipArchive::RDONLY) !== true) {
+                throw new RuntimeException('Invalid hub QWK ZIP.');
+            }
+            try {
+                $index = $zip->locateName('MESSAGES.DAT', ZipArchive::FL_NOCASE);
+                $entry = $index === false ? false : $zip->statIndex($index);
+                if (!$entry || $entry['size'] > self::MAX_BYTES || !empty($entry['encryption_method'])) {
+                    throw new RuntimeException('Missing or oversized hub MESSAGES.DAT.');
+                }
+                $data = $zip->getFromIndex($index, self::MAX_BYTES);
+                if ($data === false || strlen($data) !== $entry['size'] || hash('crc32b', $data) !== sprintf('%08x', $entry['crc'])) {
+                    throw new RuntimeException('Hub MESSAGES.DAT checksum failed.');
+                }
+            } finally {
+                $zip->close();
+            }
+        } finally {
+            unlink($path);
+        }
+        $size = strlen($data);
+        if ($size < 128 || $size % 128 !== 0) {
+            throw new RuntimeException('Invalid hub QWK record length.');
+        }
+        $messages = [];
+        for ($offset = 128; $offset < $size; $offset += $length) {
+            $header = substr($data, $offset, 128);
+            $blocks = trim(substr($header, 116, 6));
+            if (!ctype_digit($blocks) || (int) $blocks < 2 || count($messages) >= self::MAX_MESSAGES) {
+                throw new RuntimeException('Invalid hub message blocks.');
+            }
+            $length = (int) $blocks * 128;
+            if ($length > $size - $offset || $length > self::MAX_BODY + 128) {
+                throw new RuntimeException('Truncated or oversized hub message.');
+            }
+            $conference = unpack('v', substr($header, 123, 2))[1];
+            if ($conference === 0 || !in_array($header[0], [' ', '-'], true) || $header[122] !== "\xe1") {
+                throw new RuntimeException('Hub contains unsupported private, voting or invalid messages.');
+            }
+            $body = self::decode(str_replace("\xe3", "\n", rtrim(substr($data, $offset + 128, $length - 128), " \0")));
+            $metadata = [];
+            $lines = explode("\n", $body);
+            while ($lines && preg_match('/^@(VIA|MSGID|REPLY|TZ|REPLYTO):[ ]*(.*)$/iD', $lines[0], $m)) {
+                $metadata[strtoupper($m[1])] = trim($m[2]);
+                array_shift($lines);
+            }
+            $msgid = $metadata['MSGID'] ?? '';
+            if ($msgid === '' || strlen($msgid) > 200 || preg_match('/[\x00-\x20\x7f]/', $msgid)) {
+                throw new RuntimeException('Hub must supply a valid @MSGID on every public message.');
+            }
+            $messages[] = [
+                'conference' => $conference,
+                'sender' => self::decode(trim(substr($header, 46, 25))),
+                'subject' => self::decode(trim(substr($header, 71, 25))),
+                'body' => implode("\n", $lines),
+                'msgid' => $msgid, 'via' => $metadata['VIA'] ?? '',
+                'reply' => $metadata['REPLY'] ?? '',
+            ];
+        }
+        return $messages;
+    }
+
+    /** Classic network REP uses the hub conference in both fields and preserves stable message IDs. */
+    public static function network_reply(int $conference, object $row, string $msgid): string
+    {
+        $row = clone $row;
+        $row->message_number = $conference;
+        $row->reply_number = 0;
+        $row->body = '@MSGID: ' . $msgid . "\n" . $row->body;
+        $record = self::message($conference, $row, 0);
+        return substr_replace($record, '   ', 125, 3);
     }
 
     private static function decode(string $bytes): string

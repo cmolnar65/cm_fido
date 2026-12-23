@@ -153,13 +153,37 @@ Use [Features and Functionality](Features-and-Functionality.md) for an overview 
 
 ## Offline mail
 
-The BBS home page has an **Offline mail (QWK/REP)** tile. Enable the PHP ZIP extension for WordPress web requests and for the PHP CLI runtime that runs `cm-fido-telnet.service`. The web runtime uses it for QWK export and REP import. The Telnet worker uses it for QWK export. The PHP upload limit must allow up to 4 MiB, with room for multipart form overhead in the POST limit. The transfer page requires HTTPS.
+The BBS home page has an **Offline mail (QWK/REP)** tile. Enable the PHP ZIP extension for WordPress web requests and for the PHP CLI runtime that runs `cm-fido-telnet.service`. The web runtime uses it for QWK export and REP import. The Telnet worker uses it for QWK export and direct REP import. The PHP upload limit must allow up to 4 MiB, with room for multipart form overhead in the POST limit. The transfer page requires HTTPS.
 
 Callers manage Packet and echomail areas on the **Echomail groups** and **Bulletin areas** lists. Each row has a **Subscribe** and a **Download** checkbox. **Subscribe** preserves the existing echomail posting subscription or saves Packet area membership. **Download** controls which enabled conferences contribute unread messages to QWK. Use **All** or **None** at the top of either column to select or clear its enabled checkboxes, then choose **Save area preferences**. The **Offline mail** screen handles transfers. Packet posting continues to use the account’s Packet permissions.
 
-Web callers choose **Prepare QWK**, **Download QWK**, then **Confirm saved download**. Telnet callers open Packet BBS or FidoNet mail and enter `QWK DOWNLOAD` for ZMODEM or `QWK DOWNLOAD YMODEM` for YMODEM. The client must negotiate Telnet binary mode in both directions. Successful protocol completion records receipt automatically. A confirmed download updates the shared echomail read pointers and the Packet bulletin read marks for both linked and terminal-only callers. Previously confirmed Packet QWK downloads are included in the upgrade. An interrupted download leaves the retained packet available to retry. Terminal callers can use `QWK WEB` for browser-based REP uploads.
+Web callers choose **Prepare QWK**, **Download QWK**, then **Confirm saved download**. Telnet callers open Packet BBS or FidoNet mail and enter `QWK DOWNLOAD` for ZMODEM or `QWK DOWNLOAD YMODEM` for YMODEM. The client must negotiate Telnet binary mode in both directions. Successful protocol completion records receipt automatically. A confirmed download updates the shared echomail read pointers and the Packet bulletin read marks for both linked and terminal-only callers. Previously confirmed Packet QWK downloads are included in the upgrade. An interrupted download leaves the retained packet available to retry. Verified callers can use `QWK UPLOAD YMODEM` to upload one REP file of at most 4 MiB over binary Telnet, or `QWK WEB` for HTTPS transfers from Telnet and SSH. The receiver validates CRC and size and imports only a completed single-file transfer; the shared importer validates board and packet contents. ZMODEM uploads are not supported.
+
+Verified WordPress-linked Packet callers with an approved profile can opt in to private Personal Mail on the Offline mail page or with `QWK PRIVATE ON`. Conference 0 contains only their own unread, undeleted messages. Private inclusion is off by default; turning it on or off discards an unconfirmed staged packet. Retained private packets require current authorization and message visibility. Confirming delivery marks included Personal Mail read. Private REP replies require the original owned Packet message reference and normal Permit Email; sender routing comes from the stored parent, rather than the archive header. Use the online interface for new private messages or ISP/JS8 replies. Retained archives are private database records; protect database backups and downloaded files.
 
 REP imports report each reply separately. An already imported reply shows its prior outcome. An unconfirmed reply may still be processing or may have been interrupted after it was claimed. Check the destination area, moderation queue, and active requests before intervening. The system keeps that receipt reserved to avoid posting the same reply twice.
+
+### QWKnet (Synchronet HTTPS hub)
+
+This is node-side public conference exchange using the Synchronet `qnet-http` convention. Obtain a QWK node ID/password and conference numbers from the hub sysop. Configure classic CP437 ZIP packets, with `@MSGID` and `@VIA` enabled; disable UTF-8/QWKE, voting, files and private QWKnet mail for this node. Configure distinct, enabled local echomail areas **with no FidoNet uplink**. They must use the existing local posting permissions and moderation. A local area cannot map to two hubs.
+
+In private `wp-config.php`, add a constant like this (replace every example value, especially the start time and password):
+
+```php
+define('CM_FIDO_QWKNET_HUBS', [
+    'HUBID' => [
+        'node' => 'MYBBS',
+        'url' => 'https://hub.example.org/qwk.ssjs',
+        'password' => 'REPLACE_WITH_HUB_PASSWORD',
+        'since' => '2026-12-22 00:00:00', // UTC; no older local posts exported
+        'conferences' => [100 => 'QWK.CHAT', 101 => 'QWK.TECH'],
+    ],
+]);
+```
+
+Open **Anything Goes BBS → QWKnet → Poll now** as sysop. Only this explicit action contacts the configured HTTPS hub. Each poll sends a bounded classic REP of published local posts created on or after the UTC start time, downloads the hub's QWK, validates its public records and mapped conferences, and acknowledges the byte count only after import. The hub receives no caller private mail. Imported posts appear in mapped Echomail groups and are not exported to the originating hub or FidoNet. A message's remote ID is retained for duplicate suppression. Unknown/private/voting records or missing IDs stop the import without acknowledgment; correct the hub settings or mappings before retrying. Ancillary ZIP members are not extracted.
+
+Outbound packets are retained privately in the database until accepted (HTTP 200) and recorded. An uncertain upload may already have been accepted; verify with the hub before manually polling again. The same retained REP uses stable message IDs. A confirmed outbound upload whose local receipts fail can finish recording receipts on the next poll without another upload. Do not change the hub identity, mappings, or start time while a pending packet remains. No automatic poll scheduling or QWKnet hub-serving endpoint is provided. Inbound dates are stored using the local receipt time. Keep passwords and database backups private.
 
 ## Caller file areas
 

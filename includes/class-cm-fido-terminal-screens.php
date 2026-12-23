@@ -58,7 +58,7 @@ final class CM_FIDO_Terminal_Screens
             'node_sysop' => ['SYSOP STATUS' => 'Port 1 action status', 'SYSOP HELP' => 'Node maintenance commands', 'SYSOP WORKERS' => 'Worker status'],
             'packet_sysop' => ['FWD QUEUE' => 'Forwarding queue', 'SHOWRMSPOLL' => 'RMS poll flags', 'SYSOP HELP' => 'Packet BBS commands', 'SYSOP WORKERS' => 'Worker status'],
             'fido_sysop' => ['QUEUE' => 'Queue status', 'ALL' => 'Read-only local netmail', 'SYSOP HELP' => 'Mailbox commands', 'SYSOP WORKERS' => 'Worker status'],
-            'offline' => ['QWK DOWNLOAD' => 'Download QWK', 'QWK WEB' => 'Web transfer', 'QWK AREAS' => 'Conference list', 'QWK ALL' => 'Scan all', 'QWK HELP' => 'Offline mail commands'],
+            'offline' => ['QWK DOWNLOAD' => 'Download QWK', 'QWK UPLOAD' => 'Upload REP (YMODEM)', 'QWK WEB' => 'Web transfer', 'QWK AREAS' => 'Conference list', 'QWK ALL' => 'Scan all', 'QWK HELP' => 'Offline mail commands'],
             'settings' => [
                 'SETTINGS DISPLAY AUTO' => 'Automatic display', 'SETTINGS DISPLAY ASCII' => 'ASCII display',
                 'SETTINGS DISPLAY UTF8' => 'UTF-8 display', 'SETTINGS DISPLAY CP437' => 'ANSI display (CP437)',

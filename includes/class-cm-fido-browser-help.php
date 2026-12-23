@@ -282,14 +282,16 @@ final class CM_FIDO_Browser_Help
             ],
             'offline-mail' => [
                 'title' => __('Offline Mail (QWK/REP)', 'anything-goes-bbs'),
-                'summary' => __('Read selected areas offline and upload public replies.', 'anything-goes-bbs'),
+                'summary' => __('Read selected areas offline, optionally include private Personal Mail, and upload replies.', 'anything-goes-bbs'),
                 'browser' => [
                     __('Choose areas on the Packet Bulletin or EchoMail listing using Subscribe and Download. Then open Offline Mail from the BBS home to create a QWK packet.', 'anything-goes-bbs'),
-                    __('Download the packet, confirm the saved download when prompted, and open it in a QWK reader. Save public replies as a REP packet and upload it from Offline Mail. Normal area permissions and moderation still apply.', 'anything-goes-bbs'),
+                    __('Download the packet, confirm the saved download when prompted, and open it in a QWK reader. Save replies as a REP packet and upload it from Offline Mail. Normal area permissions and moderation still apply. Verified linked Packet callers can opt in to private Personal Mail (conference 0); private replies require an existing owned Packet message reference and Permit Email. Keep downloaded private packets confidential.', 'anything-goes-bbs'),
                 ],
                 'links' => ['?offline_mail=1' => __('Open Offline Mail', 'anything-goes-bbs')],
                 'commands' => ['QWK HELP' => __('Show available offline mail commands.', 'anything-goes-bbs'),
                     'QWK DOWNLOAD' => __('Request a QWK download using your terminal client’s transfer support.', 'anything-goes-bbs'),
+                    'QWK UPLOAD YMODEM' => __('Upload one REP file from a binary Telnet client; other terminals use web transfer.', 'anything-goes-bbs'),
+                    'QWK PRIVATE ON / OFF' => __('Include or exclude your private Personal Mail from QWK downloads.', 'anything-goes-bbs'),
                     'QWK WEB' => __('Get a browser transfer code when supported.', 'anything-goes-bbs')],
                 'related' => ['packet-bulletins', 'fidonet'],
             ],

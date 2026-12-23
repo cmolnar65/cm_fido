@@ -357,14 +357,16 @@ After signing in over Telnet, enter Packet BBS or FidoNet mail and use:
 
 - `QWK DOWNLOAD` or `QWK DOWNLOAD ZMODEM` to receive a QWK in your terminal client's ZMODEM receiver.
 - `QWK DOWNLOAD YMODEM` to use YMODEM. Start the client's YMODEM receive command when prompted.
+- `QWK UPLOAD YMODEM` (or `QWK UPLOAD`) to send one REP archive of up to 4 MiB from a binary Telnet client. Start YMODEM send when prompted. A verified account is required. ZMODEM remains available for downloads, not direct uploads.
+- `QWK PRIVATE ON` or `QWK PRIVATE OFF` opts an eligible verified, linked Packet caller into or out of private Personal Mail in conference 0. `QWK PRIVATE` shows the saved setting. It is off by default.
 - `QWK AREAS` to list conference numbers. An asterisk marks an area in your scan. Use `QWK AREAS number` to continue after that number.
 - `QWK SELECT 1,3` sets the QWK download list to conferences 1 and 3. `QWK ALL` downloads from all enabled areas. These commands leave posting subscriptions alone. On the web, **Echomail groups** and **Bulletin areas** use separate **Subscribe** and **Download** checkboxes for each area. **All** and **None** act on one column at a time. Choose **Save area preferences** before opening **Offline mail** to transfer files.
 
 Enable Telnet binary negotiation in the terminal client. After a completed transfer, the BBS updates the echomail read pointers and the caller’s Packet bulletin read marks. In the terminal bulletin reader, press `U` to switch between All and Unread. Read marks persist across sessions, including for terminal-only accounts. If a transfer times out, is cancelled, or disconnects, reconnect if needed and use the same download command to receive the retained QWK again. Changes to your scan selection apply when the BBS builds the next packet.
 
-For REP upload, enter `QWK WEB` over Telnet or SSH. Open the displayed HTTPS address and enter the one-time code within five minutes. This opens a 30-minute transfer session under the same BBS account, including terminal-only accounts. You can also download a QWK from that page. Confirm a web download after saving the file, and use **End terminal transfer session** when finished. The BBS web home's Offline mail link uses your signed-in WordPress account.
+For browser REP upload, enter `QWK WEB` over Telnet or SSH. Open the displayed HTTPS address and enter the one-time code within five minutes. This opens a 30-minute transfer session under the same BBS account, including terminal-only accounts. You can also download a QWK from that page. Confirm a web download after saving the file, and use **End terminal transfer session** when finished. The BBS web home's Offline mail link uses your signed-in WordPress account.
 
-Pending accounts can download public mail. To upload public replies, sign in with a verified account and check each REP result. Packet posts require an approved callsign and bulletin posting permission. Echomail applies its normal posting and moderation rules.
+Pending accounts can download public mail. To upload replies, sign in with a verified account and check each REP result. Packet posts require an approved callsign and bulletin posting permission. Echomail applies its normal posting and moderation rules. Private downloads contain only your unread, undeleted Packet Personal Mail; confirmation marks the included messages read. Private replies must reference an available owned Packet message and use the original sender, with Permit Email required. Compose new private messages and ISP or JS8 replies in the normal online mail interface. Keep private QWK files confidential; changing private inclusion discards an unconfirmed staged packet.
 
 
 ## Caller file areas
