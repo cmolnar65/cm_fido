@@ -69,6 +69,7 @@ class CM_FIDO_RF_FBB
     {
         $now = time();
         if ($peer === $this->local || $peer === $this->bbs || ($this->cooldown[$peer] ?? 0) > $now
+            || $this->forwarder->automaticRetryAfter($peer) > $now
             || isset($this->forwarder->activePeers()[$peer])) {
             return;
         }

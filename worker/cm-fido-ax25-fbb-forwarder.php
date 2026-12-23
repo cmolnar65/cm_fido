@@ -34,6 +34,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
     private array $netrom = [];
     private int $netromId = 0;
     private array $queuedRetry = [];
+    private array $connectionRetry = [];
+    private const CONNECTION_RETRY_SECONDS = 300;
     private const QUEUED_RETRY_BASE = 30;
     private const QUEUED_RETRY_MAX = 300;
 
@@ -142,10 +144,26 @@ final class CM_FIDO_AX25_FBB_Forwarder
         return true;
     }
 
+    /** Automatic connection eligibility is shared by all poll sources on this worker/port. */
+    public function automaticRetryAfter(string $peer): int
+    {
+        return max($this->connectionRetry[$peer] ?? 0, $this->queuedRetry[$peer]['until'] ?? 0);
+    }
+
+    private function deferConnectionRetry(string $peer, string $reason): void
+    {
+        $this->connectionRetry[$peer] = time() + self::CONNECTION_RETRY_SECONDS;
+        ($this->log)(['event' => 'packet_fbb_connection_retry_backoff', 'peer' => $peer,
+            'port' => $this->transportPort, 'reason' => $reason,
+            'retry_after_seconds' => self::CONNECTION_RETRY_SECONDS,
+            'retry_at' => $this->connectionRetry[$peer]]);
+    }
+
     /** An RF beacon admits a one-shot pickup on its own connected AX.25 port. */
     public function beginRfPickup(string $peer, array $route, CM_FIDO_AX25_Link_Engine $links, callable $sendFrame): bool
     {
         if (isset($this->sessions[$peer]) || $links->isConnected($peer) || $links->isConnecting($peer)
+            || $this->automaticRetryAfter($peer) > time()
             || !$this->withinTimes((string) ($route['times'] ?? ''), time())) {
             return false;
         }
@@ -172,7 +190,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
     public function tick(array $routes, CM_FIDO_AX25_Link_Engine|CM_FIDO_VARA_Port $links, array $peerCalls, callable $sendFrame, array $terminalPeers = [], ?callable $hasInboundConversation = null, bool $batchQueueLookup = false): void
     {
         foreach (array_keys($this->disconnectWhenIdle) as $peer) {
-            if (!isset($this->netrom[$peer]) && !isset($terminalPeers[$peer]) && $links->disconnectPeer($peer, $sendFrame, $this->log, $this->transportPort > 1)) {
+            if (!isset($this->netrom[$peer]) && !isset($terminalPeers[$peer])
+                && ((!$links->isConnected($peer) && !$links->isConnecting($peer) && !$links->isDisconnecting($peer))
+                    || $links->disconnectPeer($peer, $sendFrame, $this->log, $this->transportPort > 1))) {
                 unset($this->disconnectWhenIdle[$peer]);
             }
         }
@@ -221,7 +241,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
             $forwardDue = $manual || $now - (int) ($last['forward'] ?? 0) >= $interval;
             $reverseDue = (!empty($route['request_reverse']) || strpos($script['types'], 'R') !== false)
                 && ($manual || $beaconPoll || $now - (int) ($last['reverse'] ?? 0) >= $reverseInterval);
-            if (!$forwardDue && !$reverseDue && $now < ($this->queuedRetry[$peer]['until'] ?? 0)) {
+            // A sysop's explicit one-shot poll may override the automatic cooldown,
+            // but still respects allowed times, reservations and live session checks.
+            if (!$manual && $now < $this->automaticRetryAfter($peer)) {
                 continue;
             }
             $lookForMail = $forwardDue || !empty($route['send_new_without_poll']);
@@ -309,7 +331,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 $sessionTimeout = max($sessionTimeout, 1800);
             }
             if (microtime(true) - (float) $session['started_at'] > $sessionTimeout) {
-                $this->fail($peer, 'session_timeout');
+                $this->fail($peer, 'session_timeout', ['timeout_seconds' => $sessionTimeout,
+                    'elapsed_seconds' => (int) (microtime(true) - (float) $session['started_at'])]);
             }
         }
     }
@@ -481,7 +504,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     $reverseBuffer = substr($reverseBuffer, 1);
                 }
                 if ((strcasecmp($line, 'FQ') === 0 || (($state['mode'] ?? '') === 'MBL' && strcasecmp($line, '*** DONE') === 0))) {
-                    unset($this->queuedRetry[$peer]);
+                    unset($this->queuedRetry[$peer], $this->connectionRetry[$peer]);
                     ($this->log)(['event' => 'packet_fbb_reverse_fq_received', 'peer' => $peer]);
                     $this->disconnectWhenIdle[$peer] = true;
                     unset($state);
@@ -600,7 +623,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     $state['rf_bbs_requested'] = true;
                     continue;
                 }
-                $mode = self::negotiateMode($state['partner'], $state['remote_sid']);
+                $sidReason = null;
+                $mode = self::negotiateMode($state['partner'], $state['remote_sid'], $sidReason);
                 if ($mode === null && !empty($state['reverse_only'])
                     && preg_match('/-[A-Z0-9]+\$?$/iD', $state['remote_sid'])
                     && !preg_match('/-[A-Z0-9]*F[A-Z0-9]*\$?$/iD', $state['remote_sid'])) {
@@ -609,8 +633,18 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     continue;
                 }
                 if ($mode === null) {
+                    // Report only bounded SID-shaped text and boolean capability settings,
+                    // never arbitrary mailbox output, script commands or credentials.
+                    $sid = $state['remote_sid'];
+                    $details = [
+                        'remote_sid' => preg_match('/^[A-Za-z0-9][A-Za-z0-9._+\-]{0,119}\$?$/D', $sid) ? $sid : '(invalid SID format)',
+                        'sid_reason' => $sidReason,
+                        'allow_binary' => !empty($state['partner']['allow_binary']),
+                        'use_b1' => !empty($state['partner']['use_b1']),
+                        'use_b2' => !empty($state['partner']['use_b2']),
+                    ];
                     unset($state);
-                    $this->fail($peer, 'incompatible_fbb_sid');
+                    $this->fail($peer, 'incompatible_fbb_sid', $details);
                     return true;
                 }
                 $state['mode'] = $mode;
@@ -682,8 +716,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 }
                 if (isset($state['message'])) {
                     $this->deferQueuedRetry($peer, 'remote_quit_before_offer');
+                    $this->deferConnectionRetry($peer, 'remote_quit_before_offer');
                 } else {
-                    unset($this->queuedRetry[$peer]);
+                    unset($this->queuedRetry[$peer], $this->connectionRetry[$peer]);
                 }
                 $this->disconnectWhenIdle[$peer] = true;
                 unset($state);
@@ -785,6 +820,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
             $this->fail($peer, 'quit_send_failed');
             return;
         }
+        unset($this->connectionRetry[$peer]);
         $state['phase'] = 'finished';
     }
 
@@ -1233,6 +1269,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     $entry['state'] = $receiver->hasActiveConversation($peer) ? 'receiving' : 'connected';
                 } elseif (empty($route['fbb_blocked'])) {
                     $entry['state'] = 'blocked_mode_required';
+                } elseif ($this->automaticRetryAfter($peer) > $now) {
+                    $entry['state'] = 'retry_backoff';
                 }
                 if (!empty($route['fbb_blocked'])) {
                     [$last, $interval, $reverseInterval] = $this->schedule($route, $peer, $now);
@@ -1240,7 +1278,11 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     if (!empty($route['request_reverse']) || strpos($script['types'] ?? '', 'R') !== false) {
                         $due = min($due, (int) ($last['reverse'] ?? 0) + $reverseInterval);
                     }
-                    $due = max($this->manualPolls[$call] ?? 0, $this->beaconPolls[$call] ?? 0) > $now ? $now : max($now, $due);
+                    $manual = ($this->manualPolls[$call] ?? 0) > $now;
+                    $due = $manual || ($this->beaconPolls[$call] ?? 0) > $now ? $now : max($now, $due);
+                    if (!$manual) {
+                        $due = max($due, $this->automaticRetryAfter($peer));
+                    }
                     $windows = (string) ($route['times'] ?? '');
                     if ($this->withinTimes($windows, $due)) {
                         $entry['next_poll'] = $due;
@@ -1344,22 +1386,32 @@ final class CM_FIDO_AX25_FBB_Forwarder
     }
 
     /** Select the same B1/B2 intersection used by LinBPQ's reply SID. */
-    private static function negotiateMode(array $route, string $sid): ?string
+    private static function negotiateMode(array $route, string $sid, ?string &$reason = null): ?string
     {
+        $reason = null;
         if (!preg_match('/-([A-Z0-9]+\$?)$/iD', $sid, $capabilities)) {
+            $reason = 'invalid_capability_field';
             return null;
         }
         $flags = strtoupper($capabilities[1]);
         if (strpos($flags, 'F') === false) {
+            $reason = 'remote_fbb_capability_missing';
             return null;
         }
-        if (!empty($route['allow_binary']) && preg_match('/B(12|1|2)/', $flags, $version)) {
+        if (empty($route['allow_binary'])) {
+            $reason = 'local_binary_disabled';
+            return null;
+        }
+        if (preg_match('/B(12|1|2)/', $flags, $version)) {
             if (!empty($route['use_b2']) && strpos($version[1], '2') !== false) {
                 return 'FC';
             }
             if (!empty($route['use_b1']) || (!empty($route['use_b2']) && $version[1] === '1')) {
                 return 'FA';
             }
+            $reason = 'no_common_binary_mode';
+        } else {
+            $reason = 'remote_binary_capability_missing';
         }
         return null;
     }
@@ -1510,9 +1562,12 @@ final class CM_FIDO_AX25_FBB_Forwarder
         ]);
     }
 
-    private function fail(string $peer, string $reason): void
+    private function fail(string $peer, string $reason, array $details = []): void
     {
         $state = $this->sessions[$peer] ?? [];
+        if ($state !== [] && $reason !== 'operator_stopped') {
+            $this->deferConnectionRetry($peer, $reason);
+        }
         if (isset($state['partner'], $state['message']) && $reason !== 'operator_stopped') {
             $this->deferQueuedRetry($peer, $reason);
         }
@@ -1540,7 +1595,10 @@ final class CM_FIDO_AX25_FBB_Forwarder
         if (($state['phase'] ?? '') === 'reverse_receive' && is_callable($this->abandonIncoming)) {
             ($this->abandonIncoming)($peer);
         }
-        ($this->log)(['event' => 'packet_fbb_outbound_session_failed', 'peer' => $peer, 'reason' => $reason]);
+        ($this->log)(['event' => 'packet_fbb_outbound_session_failed', 'peer' => $peer, 'reason' => $reason,
+            'phase' => $state['phase'] ?? 'unknown', 'port' => $this->transportPort,
+            'transport' => !empty($state['partner']['netrom_mailbox']) ? 'netrom' : $this->transport,
+            'remote_sid_received' => !empty($state['remote_sid']), 'payload_sent' => !empty($state['sent_payload'])] + $details);
     }
 
     private function withinTimes(string $windows, int $timestamp): bool

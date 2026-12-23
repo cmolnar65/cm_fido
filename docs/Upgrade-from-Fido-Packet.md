@@ -141,3 +141,7 @@ test accounts before switching real shared mail. No new PHP runtime dependencies
 or service units are required.
 
 For expanded archive browsing, install the optional Debian/Ubuntu package with `sudo apt install libarchive-tools` and permit PHP `proc_open` in the web and terminal worker runtimes. See the installation dependencies. Existing ZIP/TAR/ARJ paths do not require that program. Private QWK preference and existing receipt tables are retained; verified linked callers may now export FTN NetMail with owner-scoped references. The opt-in QWKnet hub and additional exchanges use private wp-config.php settings and existing WordPress storage; leave them unset to preserve the prior behavior. No new systemd unit is required.
+
+### Packet forwarding failure handling
+
+Existing forwarding partner cards require no change: failed outbound FBB sessions now impose a five-minute automatic retry cooldown per peer and worker port, with an explicit Port 1 sysop poll override. AX/IP, KISS and VARA workers must reload the installed PHP to use the new scheduling and diagnostic events. No new service, dependency or schema change is required.

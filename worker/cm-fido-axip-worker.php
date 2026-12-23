@@ -1047,6 +1047,15 @@ function cm_fido_axip_run(array $options): int
                         break;
                     }
                 }
+                // Only the forwarder's bounded protocol metadata; never mailbox text.
+                if ($name === 'packet_fbb_outbound_session_failed') {
+                    foreach (['phase', 'sid_reason', 'remote_sid', 'timeout_seconds', 'elapsed_seconds',
+                        'remote_sid_received', 'payload_sent', 'allow_binary', 'use_b1', 'use_b2'] as $field) {
+                        if (isset($event[$field]) && is_scalar($event[$field])) {
+                            $record[$field] = $event[$field];
+                        }
+                    }
+                }
                 $forwarding_diagnostics[$peer][] = $record;
                 if (count($forwarding_diagnostics[$peer]) > 32) {
                     array_shift($forwarding_diagnostics[$peer]);

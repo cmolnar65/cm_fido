@@ -275,7 +275,7 @@ Supported `EU` flags include `BBS`, `PMS`, `EXPERT`, `EMAIL`, `BULLETINS`, `HOLD
 | Command | What it does |
 | --- | --- |
 | `FWD QUEUE [call]` | Show outstanding routed Personal, NTS, and per-partner bulletin deliveries by partner and state. |
-| `FWD call NOW` | Request one immediate Port 1 FBB cycle using the saved connect script. Includes reverse polling when enabled. |
+| `FWD call NOW` | Request one immediate Port 1 FBB cycle using the saved connect script. Bypasses automatic failure cooldown once, not allowed times or link reservations. Includes reverse polling when enabled. |
 | `FWD call seconds` / `FWD call REV seconds` | Save the forwarding or reverse polling interval, from 60 to 604800 seconds. |
 | `FWD call +EN -RE +SE` | Set any combination of forwarding enable (EN), reverse polling (RE), and send new mail without waiting for the poll timer (SE). Use plus to enable and minus to disable each flag. |
 
@@ -284,7 +284,7 @@ The worker reloads saved partner settings within 60 seconds. A poll request
 bypasses the interval timers and honors the saved time window, MAP availability,
 and busy links. It expires after five minutes if a session cannot start.
 Use `NODE`, then `SYSOP STATUS` to see whether the worker accepted the request.
-Check **Packet BBS Forwarding** for the resulting session and transfer status. Scheduled RF FBB uses the card's initial `C port callsign`, Allowed times, and saved poll intervals on KISS, BPQtoAGW or VARA HF. `FWD QUEUE`, interval and flag controls apply to all partners; `FWD call NOW` remains a Port 1 control.
+Check **Packet BBS Forwarding** for the resulting session and transfer status. Failed outbound sessions pause automatic attempts to the affected peer on that port for five minutes; the card shows the cooldown and next scheduled eligibility. Scheduled RF FBB uses the card's initial `C port callsign`, Allowed times, and saved poll intervals on KISS, BPQtoAGW or VARA HF. `FWD QUEUE`, interval and flag controls apply to all partners; `FWD call NOW` remains a Port 1 control.
 
 ### BBS maintenance
 

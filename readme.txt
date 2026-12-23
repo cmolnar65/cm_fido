@@ -13,6 +13,7 @@ Run a FidoNet and amateur radio packet BBS with mail, file areas, chat, and APRS
 == Description ==
 
 Scheduled FBB forwarding supports Port 1 AX/IP and direct configured KISS, BPQtoAGW and VARA HF ports. Select the port with the initial Connect script command and set Allowed times on the forwarding partner card. RF interoperability remains pending.
+Failed outbound FBB sessions pause automatic attempts for five minutes per peer and port by default. Explicit Port 1 sysop polls can override once. SID and timeout failures now report protocol capabilities and session phase.
 
 Anything Goes BBS provides a web interface for private netmail, echomail, packet
 bulletins, and packet personal mail. Where configured, separate host workers

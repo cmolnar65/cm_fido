@@ -377,7 +377,7 @@ final class CM_FIDO_Packet_Mail_Settings
         ?>
         <div class="wrap cm-fido-packet-mail-settings">
             <h1><?php echo esc_html__('Packet BBS Forwarding', 'anything-goes-bbs'); ?></h1>
-            <p><?php echo esc_html__('Configure scheduled FBB forwarding for approved packet users with the administrator-assigned BBS flag. Port 1 uses enabled MAP peers; an explicit initial C port callsign selects a transmit-capable KISS, BPQtoAGW or VARA HF port. Each worker uses the same queued Personal Mail, bulletin and FBB transfer settings.', 'anything-goes-bbs'); ?></p>
+            <p><?php echo esc_html__('Configure scheduled FBB forwarding for approved packet users with the administrator-assigned BBS flag. Port 1 uses enabled MAP peers; an explicit initial C port callsign selects a transmit-capable KISS, BPQtoAGW or VARA HF port. Each worker uses the same queued Personal Mail, bulletin and FBB transfer settings. Failed outbound sessions pause automatic attempts to that peer for five minutes by default; no partner card change is required.', 'anything-goes-bbs'); ?></p>
             <?php if ($notice === '1') : ?><div class="notice notice-success is-dismissible"><p><?php echo esc_html__('Packet BBS forwarding settings saved.', 'anything-goes-bbs'); ?></p></div><?php endif; ?>
             <?php if ($notice === 'error') : ?><div class="notice notice-error"><p><?php echo esc_html__('Forwarding settings could not be saved. Review the fields and try again.', 'anything-goes-bbs'); ?></p></div><?php endif; ?>
             <?php CM_FIDO_Packet_Mail_Rules::render(); ?>
@@ -493,6 +493,7 @@ final class CM_FIDO_Packet_Mail_Settings
         $fresh = (int) ($snapshot['published_at'] ?? 0) >= time() - 45;
         $labels = [
             'idle' => __('Idle', 'anything-goes-bbs'),
+            'retry_backoff' => __('Automatic retry cooldown', 'anything-goes-bbs'),
             'connecting' => __('Connecting', 'anything-goes-bbs'),
             'connected' => __('Connected', 'anything-goes-bbs'),
             'receiving' => __('Receiving', 'anything-goes-bbs'),
@@ -533,6 +534,12 @@ final class CM_FIDO_Packet_Mail_Settings
                                 <?php if (isset($event['detail'])): ?>
                                     <code><?php echo esc_html($event['detail']); ?></code>
                                 <?php endif; ?>
+                                <?php foreach (['phase', 'sid_reason', 'remote_sid', 'timeout_seconds', 'elapsed_seconds',
+                                    'remote_sid_received', 'payload_sent', 'allow_binary', 'use_b1', 'use_b2'] as $field):
+                                    if (!isset($event[$field]) || !is_scalar($event[$field])) { continue; }
+                                    $value = is_bool($event[$field]) ? ($event[$field] ? 'true' : 'false') : (string) $event[$field]; ?>
+                                    <code><?php echo esc_html($field . '=' . $value); ?></code>
+                                <?php endforeach; ?>
                             </li>
                         <?php endforeach; ?>
                     </ul>

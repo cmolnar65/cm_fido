@@ -879,6 +879,8 @@ excluded from onward delivery. A bulletin addressed to WP follows normal
 bulletin forwarding rules. Received directory records are excluded from
 locally generated batches.
 
+After an outbound FBB session fails, automatic forwarding, reverse polling, queued-mail attempts and Mail For pickup to that peer on the same port wait at least five minutes (300 seconds). Existing partner cards need no changes. The cooldown is worker-local and is cleared by worker restart; the existing queued-message retry delay can also apply. An explicit sysop `FWD call NOW` request on Port 1 may override the cooldown once, but not Allowed times, disabled or unavailable transports, active conversations or terminal reservations. A local modem-busy or unavailable connection request is not a failed established session. No new services, settings or database schema are required. Restart/reload the AX/IP, KISS and VARA workers after installing the update.
+
 ### Per-station forwarding diagnostics
 
 In **Packet Ports → Port 1 → MAP entries**, check **Enable diagnostics** for
@@ -890,6 +892,16 @@ first. Refresh the page after a poll. The timeline starts fresh when the
 worker restarts and records event names and status codes. Message content
 and credentials are excluded. The normal service journal still provides
 the existing operational logs.
+
+The service journal records `packet_fbb_connection_retry_backoff` with `retry_after_seconds` (300) and `retry_at` (Unix UTC). `packet_fbb_outbound_session_failed` includes phase, port, transport, and whether a SID or payload was observed. For `incompatible_fbb_sid`, inspect `remote_sid` (bounded SID-shaped text or invalid-format marker), `sid_reason`, `allow_binary`, `use_b1` and `use_b2`; negotiation rules are unchanged. For `session_timeout`, inspect `timeout_seconds` and `elapsed_seconds`. No message content, connect-script text or credentials are logged by these diagnostics. If the failure is in phase `connecting`, investigate AX.25/transport before changing FBB mode. Check logs on the selected worker:
+
+```sh
+sudo journalctl --since '12 hours ago' --no-pager -l \
+  -u cm-fido-axip.service -u cm-fido-kiss.service -u cm-fido-vara.service |
+  grep -E 'packet_fbb_(connection_retry_backoff|outbound_session_failed)'
+```
+
+The Port 1 optional recent diagnostics panel also shows the bounded failure metadata. A successful local send or modem connection is not evidence of delivery.
 
 ### Verify a reverse poll and bulletin import
 
