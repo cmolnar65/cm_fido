@@ -263,6 +263,7 @@ final class CM_FIDO_Browser_Help
                 'browser' => [
                     __('Open Files from the BBS home when available. Choose an area, then read file descriptions and download permitted files. New since previous visit scans newly published files; Browse ZIP lists archive entries without extracting them.', 'anything-goes-bbs'),
                     __('If your account and the area allow uploads, use the Upload action and supply a description. Files awaiting approval remain private until approved. Verified binary Telnet callers can also upload a single file with YMODEM.', 'anything-goes-bbs'),
+                    __('Transit-only FidoNet file echo areas are not available in the caller catalog. Sysops configure downstream delivery, FileFix and replacement approval in WordPress File Settings; ordinary callers cannot manage network subscriptions.', 'anything-goes-bbs'),
                 ],
                 'links' => ['?caller_files=1' => __('Open Files', 'anything-goes-bbs')],
                 'commands' => ['FILES' => __('Open the Files menu from the Node prompt.', 'anything-goes-bbs'),

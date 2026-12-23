@@ -670,9 +670,12 @@ function cm_fido_binkp_file_feed(array $system, array $event, array $peer, bool 
         return [];
     }
     $feed = CM_FIDO_Files::tic_feed($peer['address']);
-    if (empty($feed['enabled']) || (empty($feed['areas']) && empty($feed['auto_create']))) {
-        return [];
-    }
+    $downstream = CM_FIDO_Files::downstream($peer['address']);
+    $inbound = !empty($feed['enabled']) && (!empty($feed['areas']) || !empty($feed['auto_create']));
+    if (!$inbound && !$downstream && empty($feed['filefix_enabled'])) { return []; }
+    if (!$inbound) { $feed['areas'] = []; $feed['auto_create'] = false; }
+    $feed['inbound'] = $inbound;
+    $feed['downstream_active'] = $downstream;
     $address = $peer['address'];
     return $feed + [
         'link' => 'binkp-' . substr(hash('sha256', $address), 0, 24),
@@ -827,6 +830,11 @@ function cm_fido_binkp_process_staged_packet(string $final_path, array $offer, a
     $final_name = basename($final_path);
     $accept_unauthenticated_netmail = !empty($system['accept_unauthenticated_netmail']);
     $inspection = cm_fido_binkp_inspect_packet($final_path, $system, $event['remote_akas'], $peer, $authenticated, $accept_unauthenticated_netmail);
+    // FileFix requires the exact authenticated configured peer, not a routed origin.
+    $fix_feed = cm_fido_binkp_file_feed($system, $event, $peer, $authenticated);
+    if ($fix_feed && !empty($fix_feed['filefix_enabled'])) {
+        $inspection['filefix_peer'] = $fix_feed['peer'];
+    }
     $echomail_received_by_area = [];
     if (class_exists('CM_FIDO_EchoMail') && method_exists('CM_FIDO_EchoMail', 'count_packet_areas')) {
         $echomail_received_by_area = CM_FIDO_EchoMail::count_packet_areas($final_path);
@@ -1038,7 +1046,7 @@ function cm_fido_binkp_claim_outbound_packets(array $remote_akas, array $system,
         $transport = $authenticated && $next_hop !== null && isset($canonical_akas[$next_hop])
             ? $next_hop
             : (!$authenticated && $recipient !== null && isset($canonical_akas[$recipient]) ? $recipient : null);
-        if ($transport === null) {
+        if ($transport === null || ((string) ($row->route_id ?? '') === 'filefix-direct' && (!$authenticated || $recipient !== $transport || CM_FIDO_Files::feed_key($peer['address'] ?? '') !== CM_FIDO_Files::feed_key($transport)))) {
             continue;
         }
         $groups[$transport][] = $row;
@@ -1192,10 +1200,12 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
     $remote_eob = false;
     try {
     if ($feed && class_exists('CM_FIDO_File_Hatch')) {
+        CM_FIDO_Files::flush_forwarding();
         $hatches = CM_FIDO_File_Hatch::claim(
             CM_FIDO_Files::feed_key($peer['address']),
             $feed['areas'],
-            max(0, $system['session_files'] - count($outbound))
+            max(0, $system['session_files'] - count($outbound)),
+            $feed['downstream_active'] ?? []
         );
         $outbound = array_merge($outbound, $hatches);
     }
@@ -1233,7 +1243,7 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
             $offer = cm_fido_binkp_parse_file_offer($argument);
             $extension = strtolower(pathinfo($offer['name'], PATHINFO_EXTENSION));
             $bundle = $extension === 'zip' || preg_match('/^(?:mo|tu|we|th|fr|sa|su)[a-z0-9]$/D', $extension) === 1;
-            $file_echo_kind = cm_fido_binkp_file_echo_kind($offer['name'], $extension, $bundle, $feed);
+            $file_echo_kind = cm_fido_binkp_file_echo_kind($offer['name'], $extension, $bundle, !empty($feed['inbound']) ? $feed : []);
             $reason = '';
             if ($file_echo_kind !== '' && ($offer['size'] < 1 || $offer['size'] > ($file_echo_kind === 'tic' ? 65536 : CM_FIDO_BINKP_MAX_INBOUND_FILE))) {
                 $reason = 'File echo object is empty or over its receive limit.';

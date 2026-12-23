@@ -315,6 +315,34 @@ final class CM_FIDO_Messages
                 $subject = self::clean_field(self::decode_text($subject, $parsed['charset']), 72);
                 $origin = self::message_address($parsed['intl_from'], self::address_parts(preg_replace('/@.*$/', '', $packet_source))[0], self::u16le($header, 6), self::u16le($header, 2), $parsed['fmpt']);
                 $destination = self::message_address($parsed['intl_to'], self::address_parts(preg_replace('/@.*$/', '', $packet_destination))[0], self::u16le($header, 8), self::u16le($header, 4), $parsed['topt']);
+                if (strcasecmp($to, 'FileFix') === 0) {
+                    // Reserve this service name; never store a password-bearing request in a mailbox.
+                    $peer = (string) ($inspection['filefix_peer'] ?? '');
+                    $numeric = static fn(string $aka): string => explode('@', CM_FIDO_Files::feed_key($aka), 2)[0];
+                    if (!$unverified && $peer !== '' && class_exists('CM_FIDO_Files')
+                        && $numeric($origin) === $numeric($peer) && CM_FIDO_Files::feed_key($packet_source) === CM_FIDO_Files::feed_key($peer)
+                        && $numeric($destination) === $numeric($packet_destination) && $from !== '') {
+                        $owner = self::resolve_recipient('Sysop');
+                        if (($owner['status'] ?? '') === 'user' && user_can((int) $owner['user_id'], 'manage_options')) {
+                            $request_key = $parsed['msgid'] !== '' ? strtolower(trim($parsed['msgid'])) : $packet_hash . ':' . $message_index;
+                            $reply = CM_FIDO_Files::filefix($peer, $subject, self::decode_body($parsed['body'], $parsed['charset']), $request_key);
+                            if ($reply !== null) {
+                                $local = self::canonical_aka((string) ($packet_destination));
+                                $remote = self::canonical_aka($peer);
+                                $serial = $local ? CM_FIDO_BinkP_Client::allocate_msgid($local) : null;
+                                if (!$serial || !$remote || !$wpdb->insert(self::outbox_table_name(), [
+                                    'sender_user_id' => (int) $owner['user_id'], 'recipient_address' => $remote,
+                                    'next_hop_address' => $remote, 'remote_address' => $remote, 'route_id' => 'filefix-direct',
+                                    'message_address' => '', 'delivery_mode' => 'normal', 'to_name' => $from, 'from_name' => 'FileFix',
+                                    'subject' => 'FileFix response', 'body' => $reply, 'status' => 'queued', 'attempts' => 0,
+                                    'last_error' => '', 'msgid' => $serial, 'created_at' => current_time('mysql', true),
+                                    'updated_at' => current_time('mysql', true),
+                                ])) { throw new RuntimeException('Could not queue FileFix response.'); }
+                            }
+                        }
+                    }
+                    continue;
+                }
                 $route = self::resolve_recipient($to, $unverified ? '' : $parsed['reply_msgid'], $origin, $destination, true);
                 if ($unverified) {
                     if ($accept_unauthenticated_netmail) {
@@ -666,15 +694,15 @@ final class CM_FIDO_Messages
             $recipient_address = self::canonical_aka($remote_address);
         }
         $delivery_mode = (string) ($row->delivery_mode ?? 'normal') === 'crash_direct' ? 'crash_direct' : 'normal';
-        $is_areafix = (string) ($row->route_id ?? '') === 'areafix-direct';
+        $is_areafix = in_array((string) ($row->route_id ?? ''), ['areafix-direct', 'filefix-direct'], true);
         if ($recipient_address === null) {
             $route = null;
         } elseif ($is_areafix) {
             $peer = self::find_enabled_node($recipient_address);
-            $route = $peer === null ? null : [
+            $route = $peer === null || ($row->route_id === 'filefix-direct' && empty($peer['binkp_password'])) ? null : [
                 'node' => $peer,
                 'next_hop_address' => $recipient_address,
-                'route_id' => 'areafix-direct',
+                'route_id' => (string) $row->route_id,
                 'message_address' => '',
             ];
         } else {
@@ -1135,15 +1163,15 @@ final class CM_FIDO_Messages
                     $recipient = self::canonical_aka((string) ($row->next_hop_address ?: $row->remote_address));
                 }
                 $delivery_mode = (string) ($row->delivery_mode ?? 'normal') === 'crash_direct' ? 'crash_direct' : 'normal';
-                $is_areafix = (string) ($row->route_id ?? '') === 'areafix-direct';
+                $is_areafix = in_array((string) ($row->route_id ?? ''), ['areafix-direct', 'filefix-direct'], true);
                 if ($recipient === null) {
                     $route = null;
                 } elseif ($is_areafix) {
                     $peer = self::find_enabled_node($recipient);
-                    $route = $peer === null ? null : [
+                    $route = $peer === null || ($row->route_id === 'filefix-direct' && empty($peer['binkp_password'])) ? null : [
                         'node' => $peer,
                         'next_hop_address' => $recipient,
-                        'route_id' => 'areafix-direct',
+                        'route_id' => (string) $row->route_id,
                         'message_address' => '',
                     ];
                 } else {
@@ -1158,7 +1186,7 @@ final class CM_FIDO_Messages
                         'recipient_address' => $recipient ?? '',
                         'next_hop_address' => '',
                         'remote_address' => '',
-                        'route_id' => $is_areafix ? 'areafix-direct' : '',
+                        'route_id' => $is_areafix ? (string) $row->route_id : '',
                         'message_address' => '',
                         'last_error' => $is_areafix
                             ? __('The selected AreaFix peer is missing, disabled, or has no usable BinkP endpoint.', 'anything-goes-bbs')

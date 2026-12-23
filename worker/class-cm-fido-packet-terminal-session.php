@@ -1443,6 +1443,7 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->printLine('INFO <id>, BROWSE <id> [page], GET <id> [YMODEM|ZMODEM]');
         $this->printLine('MARK <ids>, UNMARK <ids>, BATCH [LIST|CLEAR|YMODEM|ZMODEM]');
         $this->printLine('UPLOAD <area-id> <description> (YMODEM), BACK');
+        $this->printLine('Transit-only file echoes are private; sysops manage FileFix and downlinks in File Settings.');
     }
 
     private function showFiles(): void

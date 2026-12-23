@@ -371,7 +371,7 @@ Pending accounts can download public mail. To upload replies, sign in with a ver
 
 ## Caller file areas
 
-Enter `FILES` from the Node, Packet BBS, or FidoNet prompt when the sysop has enabled the catalog. In ANSI menus, choose **Files**. Signed-in callers can use the catalog from Telnet, SSH, or the browser terminal. Interactive AX.25 and BPQTermTCP sessions do not offer this catalog. Verified callers can upload to an eligible area using YMODEM over binary Telnet or the BBS home **Files** tile. Track submission status in the web catalog while the sysop reviews it.
+Enter `FILES` from the Node, Packet BBS, or FidoNet prompt when the sysop has enabled the catalog. In ANSI menus, choose **Files**. Signed-in callers can use the catalog from Telnet, SSH, or the browser terminal. Interactive AX.25 and BPQTermTCP sessions do not offer this catalog. Verified callers can upload to an eligible area using YMODEM over binary Telnet or the BBS home **Files** tile. Track submission status in the web catalog while the sysop reviews it. FidoNet transit-only file areas are never offered to callers; network subscriptions and replacements are managed by the sysop in WordPress File Settings or by authorized remote FileFix requests, not through the Files menu.
 
 | Command | Action |
 | --- | --- |

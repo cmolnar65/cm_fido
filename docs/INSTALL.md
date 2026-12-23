@@ -156,16 +156,17 @@ sudo journalctl -u cm-fido-binkp -n 50 --no-pager
 
    When workers run under different accounts, use a shared service group and a private setgid directory such as mode `2770`. Keep it outside web-server aliases. For an existing `tic-inbox` created under a different account, see [file inbox permissions](Web-Sysop-Guide.md#inbound-binkp-file-feeds).
 2. Open **Anything Goes BBS → File Settings** as an administrator after deploying the upgrade. This initializes the catalog, area associations, download receipts, and hatch queue. Enter the private directory, choose an upload limit, enable caller file areas, and save. Create an area and choose listing, download, and upload permissions. PHP's web upload and POST limits still apply. The Telnet YMODEM upload receiver uses the configured file-area limit and bounded private temporary storage; provide sufficient space. PHP ZIP in the CLI and web runtime enables archive metadata browsing.
-3. For file echoes, add and enable the upstream in **General Settings → Node authentication** with a BinkP session password. In **File Settings → Inbound BinkP file echoes**, enable only the agreed link and add `TAG area-id` mappings or enable auto-create for unmapped tags. Set the separate TIC password if agreed. Reserve a ZIP prefix only when the peer uses it for file payloads. See [inbound file feeds](Web-Sysop-Guide.md#inbound-binkp-file-feeds).
+3. For file echoes, add and enable the upstream in **General Settings → Node authentication** with a BinkP session password. In **File Settings → BinkP file echoes — inbound feeds and downstream distribution**, enable only the agreed link and add `TAG area-id` mappings or enable auto-create for unmapped tags. Set the separate TIC password if agreed. Reserve a ZIP prefix only when the peer uses it for file payloads. See [inbound file feeds](Web-Sysop-Guide.md#inbound-binkp-file-feeds).
 4. Restart the BinkP listener after deploying worker changes or changing an active file feed. Restart Telnet after deploying new terminal worker code. Verify the effective paths and drop-ins first. Leave feeds off until ready for the agreed transfer, since an enabled upstream can send on its next normal authenticated session.
 5. Verify upload, approval, and web download with a small test file. Then verify `FILES`, `GET <id>`, `UPLOAD area-id description`, `MARK`, `BATCH`, `BROWSE id` and `NEW` on binary Telnet, and ZIP browsing/new-files scan in the browser. For BinkP, run the local fixtures below before an agreed peer test. Check both the handshake log and **File Settings** for processing results.
 
 ```sh
 php test_script/tic_inbox_test.php
 php test_script/binkp_file_echo_test.php
+php test_script/file_echo_relay_probe.php
 ```
 
-Run these from the repository checkout with the PHP ZIP extension. They use disposable private state and a scripted peer. For manual hatching and log checks, see the [Web Sysop Guide](Web-Sysop-Guide.md#manually-hatch-an-approved-file).
+Run these from the repository checkout with the PHP ZIP extension. The relay probe checks TIC provenance, loop suppression and approved Replaces without a network connection. They use disposable private state and a scripted peer. For manual hatching and log checks, see the [Web Sysop Guide](Web-Sysop-Guide.md#manually-hatch-an-approved-file). To distribute received files, open File Settings as an administrator to apply file schema 5, add explicit downstream mappings and optionally separate FileFix credentials and transit-only areas. No existing link is automatically enabled for downstream delivery. Map Sysop to an administrator for FileFix replies. Restart the BinkP listener after an authorized deployment and verify its effective installed path. See [downstream distribution and FileFix](Web-Sysop-Guide.md#downstream-file-distribution-and-filefix).
 
 ### Packet Port 1 — AX/IP
 

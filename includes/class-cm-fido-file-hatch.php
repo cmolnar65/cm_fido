@@ -29,6 +29,7 @@ final class CM_FIDO_File_Hatch
             area_id bigint unsigned NOT NULL,
             peer varchar(96) NOT NULL,
             area_tag varchar(80) NOT NULL,
+            delivery_kind varchar(12) NOT NULL DEFAULT 'hatch',
             payload_name varchar(12) NOT NULL,
             payload_bytes bigint unsigned NOT NULL,
             payload_sha char(64) NOT NULL,
@@ -55,7 +56,7 @@ final class CM_FIDO_File_Hatch
 
     public static function ready(): bool
     {
-        return get_option('cm_fido_files_schema') === '4';
+        return in_array(get_option('cm_fido_files_schema'), ['4', '5'], true);
     }
 
     /** Create immutable wire metadata once, before any network session can claim it. */
@@ -114,40 +115,79 @@ final class CM_FIDO_File_Hatch
         ];
     }
 
+    /** Preserve incoming provenance; only the immediate sender, receiver and password change. */
+    public static function relay(array $file, array $route, string $bytes, array $tic, int $now, string $rescan = ''): array
+    {
+        if (strtolower((string) ($tic['crc'] ?? '')) !== hash('crc32b', $bytes)
+            || (isset($tic['sha']) && !hash_equals((string) $tic['sha'], hash('sha256', $bytes)))
+            || (isset($tic['size']) && (int) $tic['size'] !== strlen($bytes))) { throw new InvalidArgumentException('Retained file does not match incoming TIC.'); }
+        $job = self::prepare($file, $route, $bytes, $tic['names'][0], $now);
+        $seen = array_values(array_unique(array_merge($tic['seenby'], [$tic['from'], $route['local'], $route['peer']])));
+        $lines = preg_split('/\r\n/', trim($job['tic_body']));
+        $lines = array_values(array_filter($lines, static fn(string $line): bool => !preg_match('/^(Origin|Path|Seenby|Pw) /i', $line)));
+        $lines[] = 'Origin ' . $tic['origin'];
+        foreach ($tic['path'] as $hop) { $lines[] = 'Path ' . $hop; }
+        $lines[] = 'Path ' . $route['local'] . ' ' . $now;
+        foreach ($seen as $aka) { $lines[] = 'Seenby ' . $aka; }
+        if (!empty($tic['approved_replaces'])) { $lines[] = 'Replaces ' . $tic['approved_replaces']; }
+        if ($route['password'] !== '') { $lines[] = 'Pw ' . $route['password']; }
+        $job['tic_body'] = implode("\r\n", $lines) . "\r\n";
+        if (strlen($job['tic_body']) > 65536) { throw new InvalidArgumentException('Relayed TIC exceeds the size limit.'); }
+        $job['delivery_kind'] = 'relay';
+        $job['identity_key'] = hash('sha256', 'relay:' . $job['identity_key'] . ':' . $rescan);
+        return $job;
+    }
+
     public static function enqueue(array $job): bool
     {
         global $wpdb;
         // A second click or another admin queues no second copy of this published file.
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Queue each hatch identity only once.
+        $kind = $job['delivery_kind'] ?? 'hatch';
+        // Legacy installations can still queue a manual hatch until the new schema is installed.
+        if (get_option('cm_fido_files_schema') !== '5') {
+            return $kind === 'hatch' && 1 === $wpdb->query($wpdb->prepare(
+                'INSERT INTO %i (identity_key,file_id,area_id,peer,area_tag,payload_name,payload_bytes,payload_sha,tic_name,tic_body,wire_time) VALUES (%s,%d,%d,%s,%s,%s,%d,%s,%s,%s,%d) ON DUPLICATE KEY UPDATE id=id',
+                self::table(), $job['identity_key'], $job['file_id'], $job['area_id'], $job['peer'], $job['area_tag'], $job['payload_name'], $job['payload_bytes'], $job['payload_sha'], $job['tic_name'], $job['tic_body'], $job['wire_time']));
+        }
         return 1 === $wpdb->query($wpdb->prepare(
-            'INSERT INTO %i (identity_key,file_id,area_id,peer,area_tag,payload_name,payload_bytes,payload_sha,tic_name,tic_body,wire_time)
-            VALUES (%s,%d,%d,%s,%s,%s,%d,%s,%s,%s,%d) ON DUPLICATE KEY UPDATE id = id',
+            'INSERT INTO %i (identity_key,file_id,area_id,peer,area_tag,payload_name,payload_bytes,payload_sha,tic_name,tic_body,wire_time,delivery_kind)
+            VALUES (%s,%d,%d,%s,%s,%s,%d,%s,%s,%s,%d,%s) ON DUPLICATE KEY UPDATE id = id',
             self::table(), $job['identity_key'], $job['file_id'], $job['area_id'], $job['peer'], $job['area_tag'],
-            $job['payload_name'], $job['payload_bytes'], $job['payload_sha'], $job['tic_name'], $job['tic_body'], $job['wire_time']
+            $job['payload_name'], $job['payload_bytes'], $job['payload_sha'], $job['tic_name'], $job['tic_body'], $job['wire_time'], $kind
         ));
     }
 
-    public static function claim(string $peer, array $areas, int $slots): array
+    public static function ensure(array $job): bool
     {
-        if (!$slots || !$areas || !self::ready()) {
+        global $wpdb;
+        return self::enqueue($job) || (bool) $wpdb->get_var($wpdb->prepare('SELECT id FROM %i WHERE identity_key=%s', self::table(), $job['identity_key']));
+    }
+
+    public static function claim(string $peer, array $areas, int $slots, array $downstream = []): array
+    {
+        if (!$slots || (!$areas && !$downstream) || !self::ready()) {
             return [];
         }
         global $wpdb;
         $now = time();
         $job = null;
-        foreach ($areas as $tag => $area) {
+        $policies = get_option('cm_fido_files_schema') === '5' ? ['hatch' => $areas, 'relay' => $downstream] : ['' => $areas];
+        foreach ($policies as $kind => $mappings) {
+            foreach ($mappings as $tag => $area) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Select the oldest eligible delivery for this mapping from the live queue.
             $candidate = $wpdb->get_row($wpdb->prepare(
                 "SELECT queue.* FROM %i queue WHERE peer = %s AND cancelled = 0 AND (payload_sent = 0 OR tic_sent = 0)
                 AND retry_after <= %d AND claim_until <= %d
                 AND NOT EXISTS (SELECT 1 FROM %i active WHERE active.peer = queue.peer AND active.claim_until > %d)
-                AND area_tag = %s AND area_id = %d ORDER BY id LIMIT 1",
+                AND area_tag = %s AND area_id = %d " . ($kind === '' ? '' : $wpdb->prepare('AND delivery_kind = %s ', $kind)) . "ORDER BY id LIMIT 1",
                 self::table(), $peer, $now, $now, self::table(), $now, $tag, $area
             ), ARRAY_A);
             if ($candidate && (!$job || (int) $candidate['id'] < (int) $job['id'])) {
                 $job = $candidate;
             }
+        }
         }
         if (!$job) {
             return [];
@@ -166,7 +206,7 @@ final class CM_FIDO_File_Hatch
             $base = ['hatch_id' => (int) $job['id'], 'claim' => $claim, 'address' => $peer,
                 'mtime' => (int) $job['wire_time'], 'acknowledged' => false, 'resume_requests' => 0, 'status' => 'sending'];
             if (empty($job['payload_sent'])) {
-                $bytes = CM_FIDO_Files::hatch_payload((int) $job['file_id']);
+                $bytes = CM_FIDO_Files::hatch_payload((int) $job['file_id'], ($job['delivery_kind'] ?? '') === 'relay');
                 if (!is_string($bytes) || strlen($bytes) !== (int) $job['payload_bytes'] || hash('sha256', $bytes) !== $job['payload_sha']) {
                     throw new RuntimeException('Approved payload is unavailable or changed.');
                 }

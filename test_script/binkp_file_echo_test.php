@@ -19,6 +19,8 @@ final class CM_FIDO_Files
     public static function hatch_payload(int $id): ?string { return $id === 100 ? self::$outbound : null; }
 
     public static function feed_key(string $address): string { return $address; }
+    public static function downstream(string $peer): array { return []; }
+    public static function flush_forwarding(): void {}
     public static function enabled(): bool { return self::$enabled; }
     public static function tic_storage(): ?string { return self::$storage ? self::$root : null; }
     public static function tic_feed(string $address): array

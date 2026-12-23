@@ -68,8 +68,8 @@ The BBS web home links to Offline mail. Telnet callers can use `QWK DOWNLOAD` wi
 The web catalog and direct YMODEM and ZMODEM downloads have been verified on the station. Inbound TIC intake from `1:154/10` has been observed through pairing, automatic area creation, upstream association, and sysop approval. The manual hatch implementation passed the scripted local BinkP peer fixture. Live outbound delivery and upstream import verification are still pending.
 
 - Verify a manual hatch with one agreed upstream. Check both local acknowledgments, then verify the remote file processor imported the pair. Check the receiver's ZIP naming policy before testing an archive.
-- Add explicit outbound forwarding of received files, with per-downlink policy, preservation of `Origin` and `Path`, loop prevention using ingress and `Seenby`, and independent delivery state. Manual hatching covers approved local uploads.
-- Decide whether to add FileFix and file-echo rescan requests, transit-only areas, and sysop-controlled handling of `Replaces`.
+- Implemented explicit per-downlink forwarding of accepted received files with Origin, Path, Seenby, loop prevention and individual payload/TIC delivery receipts. Manual hatch remains available for approved local uploads. Offline and controlled peer verification pending.
+- Implemented authenticated inbound FileFix subscription/list/query/rescan commands, private transit-only areas and explicit exact-name same-origin Replaces approval. Dedicated outbound FileFix client UI, wildcard replacement and reconstruction of legacy TIC provenance are not implemented; controlled peer interoperability remains pending.
 - Direct caller uploads via YMODEM, multi-file terminal YMODEM/ZMODEM downloads, bounded read-only ZIP browsing, and a per-caller prior-visit new-files scan are implemented. Native PHP and controlled production/terminal-client acceptance remain open. Direct ZMODEM upload and non-ZIP archive formats require separate development if requested.
 
 ## Terminal screen customization

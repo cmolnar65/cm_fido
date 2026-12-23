@@ -318,7 +318,7 @@ final class CM_FIDO_TIC
                 $result = CM_FIDO_Files::queue_tic($tic, $root . '/' . $payload_id . '.blob', $payload);
                 $entry['status'] = $result['status'];
                 $entry['file_id'] = $result['file_id'];
-                if (in_array($entry['status'], ['pending_review', 'duplicate'], true)) {
+                if (in_array($entry['status'], ['pending_review', 'duplicate', 'transit'], true)) {
                     $payload['status'] = 'paired';
                     self::save($root, $payload_id, $payload);
                     $records[$payload_id] = $payload;
