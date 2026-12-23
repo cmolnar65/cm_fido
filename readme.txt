@@ -115,6 +115,16 @@ Optional JS8 radio activity logging is off by default, per port. When enabled, l
 [Leaflet 1.9.4](https://github.com/Leaflet/Leaflet/tree/v1.9.4) is bundled under
 the BSD 2-Clause License. See assets/leaflet/LICENSE.txt.
 
+== Internet mail ==
+
+The optional ISP gateway supports a dedicated recipient or shared inbound
+POP3S mailbox with explicit address-to-callsign mappings using a trusted
+provider envelope header. Unknown or ambiguous recipients remain upstream.
+Authorized users can send Internet mail with up to three attachments totaling
+1 MiB using browser Personal Mail or authenticated SMTP; received attachments
+are private downloads or POP3S MIME parts. Terminal SP SMTP: remains text-only.
+See docs/INSTALL.md for configuration, transport limits and upgrade notes.
+
 == Changelog ==
 
 = 0.5.5 =

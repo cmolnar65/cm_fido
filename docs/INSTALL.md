@@ -1281,9 +1281,7 @@ configuration described in the NNTP section.
 Set the account email address to `YOURCALL@packet.example.org`. Send to one
 recipient per submission using `RECIPIENT@packet.example.org`, or use
 `RECIPIENT+BBS.HIERARCHICAL.ROUTE@packet.example.org` to specify a packet route.
-Use a subject and a plain-text body. The worker accepts a plain-text part in
-multipart/alternative mail and rejects HTML-only mail and attachments.
-Submission is limited to 64 KiB including mail headers.
+Use a subject and a plain-text body. Packet-domain submissions accept a plain-text part in multipart/alternative and reject attachments; their existing 64 KiB wire limit remains. For an authorized external Internet address, SMTP accepts the expanded ISP MIME format described below (2 MiB wire limit). POP3S returns private ISP attachments as multipart/mixed MIME. HTML-only mail is not supported.
 
 Enable **Leave messages on server** in your POP3 client if you also use the
 web inbox. POP3 retrieval marks the message read. A successful POP3 QUIT
@@ -1291,24 +1289,50 @@ applies any deletion requests to the same inbox the web and terminal use.
 
 ### Upstream ISP email gateway
 
-Install this optional gateway to collect a dedicated provider mailbox into one
-approved Packet Personal Mail inbox and deliver authorized outgoing Internet
+Install this optional gateway to collect a dedicated or shared provider mailbox into
+approved Packet Personal Mail inboxes and deliver authorized outgoing Internet
 mail through a provider's authenticated SMTP server. Either direction can be
 enabled independently. Use a provider account that supports password or
 app-password authentication. Both directions verify the provider's TLS certificate.
 
 Open **Anything Goes BBS → Packet Mail → ISP Mail**. Enable ISP Mail and the
 directions you want to use. For POP3S, enter the provider hostname, account and
-password, then select the approved linked packet recipient. All collected mail
-goes to this callsign. Use a dedicated provider inbox. Provider copies are
-kept by default.
+password, then select the approved linked packet recipient for dedicated mode.
+Existing installations and legacy environment configuration retain this mode.
+All collected mail goes to this callsign. Provider copies are kept by default.
+
+For a shared POP3S mailbox, enable **Shared inbound mailbox**. Select the
+provider's authoritative envelope recipient header (Delivered-To, X-Original-To,
+or Envelope-To). Use this only with a provider that removes sender-supplied
+versions of that header and supplies exactly one authoritative address per
+delivered copy. The visible To and Cc fields are not used; a shared copy with
+missing, repeated or ambiguous delivery headers is not assigned to anyone.
+Enter one exact address and linked callsign separated by whitespace per line,
+for example:
+
+```text
+chris@example.org KO4YAW
+other@example.org XX9XXX
+```
+
+XX9XXX is a placeholder. Address comparison is case-insensitive; duplicate
+aliases are rejected. Multiple different aliases can map to one callsign.
+The destination must be approved, linked, not excluded, and have Permit Email
+at import time. Unmatched copies stay upstream and retry after one hour; there
+is no default recipient in shared mode. For mail with multiple envelope
+recipients, configure the provider to deliver an individual authoritative copy
+for each recipient. A copy is never broadcast to several users. Do not switch
+a shared mailbox containing pending user mail to dedicated mode.
 
 For SMTP, enter the provider account, password, and authorized From address.
 Select the approved linked packet callsigns permitted to send. The recipient
 and senders must retain **Permit Email** on their profiles. Blank ports use
 995 for POP3S, 587 for SMTP STARTTLS, or 465 for implicit SMTP TLS. The From
-address receives Internet replies, so use the same dedicated account for
-collection if replies should reach the packet inbox.
+address receives Internet replies in dedicated mode. In shared mode, the
+first mapped address for the sending callsign is set as Reply-To when shared
+POP collection is enabled; the provider-authorized From address stays unchanged.
+Configure that alias at the provider. A sender with no mapping has no
+automatic per-user reply address.
 
 The card reports the last worker run. ISP Mail starts disabled on new
 installations. A disabled worker or incomplete direction exits or skips
@@ -1353,14 +1377,36 @@ The timer checks every two minutes after each run. POP3S requires stable
 does not re-import mail. Messages remain at the provider by default.
 Enable **Delete provider copies after successful import** only if you intend
 to remove successfully imported mail from the provider inbox. Unsupported or oversized messages remain at the
-provider and are skipped on later polls. The gateway handles plain text and
-the plain-text part of multipart/alternative messages, up to 64 KiB.
-Attachments, HTML-only messages and OAuth-only accounts are outside this gateway.
+provider and are skipped on later polls. The gateway handles plain text,
+multipart/alternative with a plain-text part, and multipart/mixed with named or
+explicit attachment parts (base64, quoted-printable or 7bit/8bit). Up to three
+attachments may total 1 MiB decoded; the wire limit is 2 MiB and the text body
+limit is 64 KiB. Unsupported or malformed MIME is not partially delivered.
+HTML alternatives are not rendered. HTML-only messages, unsupported MIME
+structures and OAuth-only accounts remain outside this gateway.
+
+Attachment names are normalized for safe download. Files are private database
+records, never placed in the WordPress Media Library or public file catalog.
+Only the owner of a visible approved Personal Mail message can retrieve its
+files from browser Personal Mail or via authenticated POP3S. Downloads are
+forced as application/octet-stream; files are not scanned or executed by the
+BBS. The terminal displays an attachment notice; Packet, JS8 and QWK do not
+transfer these file bytes. Successful provider receipts prevent re-imports
+and are preserved even after local message removal. Provider copies are only
+deleted after durable local delivery and receipt storage. Incoming attachment
+bytes are cleared during collection after the corresponding local mail row is
+purged.
 
 To send from WordPress Personal Mail, enter `SMTP:recipient@example.org` and
-leave the Home BBS route blank. From the packet terminal use
-`SP SMTP:recipient@example.org`. An authorized user of the SMTP submission
-service can use the Internet address directly in their email client.
+leave the Home BBS route blank, select normal delivery and optionally select
+up to three files in **Internet mail attachments (SMTP only)**. The WordPress/PHP
+upload and POST size settings must permit the selected files. From the packet
+terminal use `SP SMTP:recipient@example.org` for text only. An authorized user
+of the SMTP submission service can use the Internet address directly in their
+email client and attach supported MIME files. Outbound attachments are queued
+with the message, retained on retries and cleared on provider acceptance or
+permission revocation; failed queue records expire under the existing 30-day
+cleanup.
 Messages sent via the provider are tracked separately from packet forwarding.
 The Personal Mail compose page shows recent ISP submission outcomes for the
 signed-in user. **Accepted by provider** confirms SMTP acceptance by the

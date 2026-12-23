@@ -228,7 +228,7 @@ final class CM_FIDO_Mail_Session
                 $sender = false;
                 $target = null;
                 $this->reply($verb === 'HELO' ? '250 ' . $this->domain : '250-' . $this->domain
-                    . "\r\n250-SIZE " . CM_FIDO_Mail_Wire::MAX_DATA . "\r\n250-8BITMIME\r\n250 AUTH PLAIN LOGIN");
+                    . "\r\n250-SIZE " . CM_FIDO_Mail_Wire::MAX_ISP_DATA . "\r\n250-8BITMIME\r\n250 AUTH PLAIN LOGIN");
                 continue;
             }
             if ($verb === 'NOOP' || $verb === 'RSET') {
@@ -260,7 +260,7 @@ final class CM_FIDO_Mail_Session
                 if (!preg_match('/^FROM:\s*<([^<> ]+)>(?:\s+SIZE=(\d+))?(?:\s+BODY=(?:8BITMIME|7BIT))?$/iD', $arg, $m)
                     || strcasecmp($m[1], $this->call . '@' . $this->domain) !== 0) {
                     $this->reply('553 5.7.1 Use your approved callsign at the submission domain');
-                } elseif ((int) ($m[2] ?? 0) > CM_FIDO_Mail_Wire::MAX_DATA) {
+                } elseif ((int) ($m[2] ?? 0) > CM_FIDO_Mail_Wire::MAX_ISP_DATA) {
                     $this->reply('552 5.3.4 Message too large');
                 } else {
                     $sender = true;
@@ -334,9 +334,11 @@ final class CM_FIDO_Mail_Session
         }
         $this->reply('354 End data with <CRLF>.<CRLF>');
         $data = '';
+        $isp = str_starts_with($target[0], 'SMTP:');
+        $limit = $isp ? CM_FIDO_Mail_Wire::MAX_ISP_DATA : CM_FIDO_Mail_Wire::MAX_DATA;
         while (($line = $this->line(1001)) !== null && $line !== '.') {
             $data .= (str_starts_with($line, '.') ? substr($line, 1) : $line) . "\r\n";
-            if (strlen($data) > CM_FIDO_Mail_Wire::MAX_DATA) {
+            if (strlen($data) > $limit) {
                 $this->reply('552 5.3.4 Message too large');
                 return false;
             }
@@ -344,15 +346,15 @@ final class CM_FIDO_Mail_Session
         if ($line === null) {
             return false;
         }
-        $message = CM_FIDO_Mail_Wire::decode($data);
+        $message = $isp ? CM_FIDO_Mail_Wire::decode_isp($data) : CM_FIDO_Mail_Wire::decode($data);
         if ($message === null) {
-            return $this->reply('554 5.6.0 Submit a plain-text message with a subject');
+            return $this->reply('554 5.6.0 Unsupported message, attachment or subject');
         }
         $profile = CM_FIDO_Packet_Users::terminal_profile($this->user);
         if (!$profile || empty($profile->permit_email) || $profile->callsign !== $this->call) {
             return $this->reply('550 5.7.1 Packet mail permission changed');
         }
-        $result = CM_FIDO_Packet_Users::submit_personal($this->user, $target[0], $target[1], $message[0], $message[1]);
+        $result = CM_FIDO_Packet_Users::submit_personal($this->user, $target[0], $target[1], $message[0], $message[1], false, $message[3] ?? []);
         if (!is_wp_error($result)) {
             ++$this->submitted;
         }

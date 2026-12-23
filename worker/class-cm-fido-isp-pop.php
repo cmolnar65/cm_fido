@@ -8,7 +8,7 @@ if (!defined('ABSPATH')) {
     }
 }
 
-/** POP3S client for one dedicated inbound provider mailbox. */
+/** POP3S client for an inbound provider mailbox. */
 final class CM_FIDO_ISP_POP
 {
     private $stream;

@@ -52,8 +52,8 @@ Checked items are implemented on `develop` after release 0.5.5. Live verificatio
 
 ## 7. Internet mail
 
-- [ ] **28. Shared inbound ISP mailbox** — Route messages retrieved from a shared upstream mailbox to individual BBS users.
-- [ ] **29. Expanded attachment support** — Expand attachment handling for incoming and outgoing mail.
+- [x] **28. Shared inbound ISP mailbox** — Opt-in exact address-to-callsign routing using one authoritative provider envelope header per delivered copy. Dedicated mode preserved; unresolved copies remain upstream, with bounded retry and no fallback. Controlled provider and production verification pending.
+- [x] **29. Expanded attachment support** — ISP MIME input/output, private browser downloads and uploads, authenticated POP3S/SMTP attachment handling; three files, 1 MiB aggregate, 2 MiB wire. Packet/JS8/QWK binary attachments are outside this scope. Targeted PHP probes, schema upgrade and controlled provider verification pending.
 
 ## 8. FidoNet file echoes
 

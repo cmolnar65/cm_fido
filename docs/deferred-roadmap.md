@@ -28,7 +28,7 @@ Database housekeeping and file retention are implemented. Production verificatio
 - **APRS iGate:** Prior gateway verification is complete. Optional associated sender position gating and configurable per-port RF downlink paths are implemented. Controlled production/RF acceptance of the enhancements remains pending.
 - **Mail For:** Verify RF reverse pickup from a KISS-port beacon and confirm that APRS new-mail notices remain independent of BPQ Mail For polling.
 - **POP3S and SMTP:** Verify live TLS authentication, retrieval and deletion with a client, and submission through the packet outbox.
-- **Upstream ISP mail:** Verify POP3S import twice against a dedicated provider mailbox, then test authenticated SMTP delivery and its status. Shared inbound mailbox routing and broader attachment support remain open.
+- **Upstream ISP mail:** Dedicated and shared POP3S routing and Internet-mail MIME attachments are implemented. Pending: run the targeted ISP and Packet mail protocol probes; verify the additive schema upgrade, a controlled provider mailbox with two mapped recipients and unmatched/ambiguous copies, repeat UIDLs and confirmed deletion, browser owner isolation, binary POP3S/SMTP round trips, limits, and provider submission outcomes. No provider or production testing has yet been performed for these changes.
 
 ## Native JNOS Convers federation — deferred
 

@@ -11,6 +11,7 @@ if (!defined('ABSPATH')) {
 final class CM_FIDO_Mail_Wire
 {
     public const MAX_DATA = 65536;
+    public const MAX_ISP_DATA = 2097152;
 
     public static function recipient(string $address, string $domain): ?array
     {
@@ -48,6 +49,25 @@ final class CM_FIDO_Mail_Wire
         }
         $date = strtotime($message['received_at'] . ' UTC');
         $body = preg_replace('/\r\n|\r|\n/', "\r\n", $message['body']);
+        $files = $message['attachments'] ?? [];
+        if ($files) {
+            $boundary = 'cm-fido-' . hash('sha256', $id . "\0" . $body);
+            $wire = implode("\r\n", [
+                "From: {$sender}", "To: {$call}@{$domain}", 'Subject: ' . $subject,
+                'Date: ' . gmdate('D, d M Y H:i:s +0000', $date === false ? 0 : $date),
+                "Message-ID: <packet-personal.{$id}@{$domain}>",
+                'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="' . $boundary . '"', '', '',
+            ]);
+            $wire .= "--{$boundary}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+                . chunk_split(base64_encode($body), 76, "\r\n");
+            foreach ($files as $file) {
+                $name = CM_FIDO_ISP_Mail::filename($file['name']);
+                $wire .= "--{$boundary}\r\nContent-Type: application/octet-stream\r\n"
+                    . "Content-Disposition: attachment; filename=\"{$name}\"\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+                    . (chunk_split(base64_encode($file['data']), 76, "\r\n") ?: "\r\n");
+            }
+            return $wire . "--{$boundary}--\r\n";
+        }
         return implode("\r\n", [
             "From: {$sender}", "To: {$call}@{$domain}", 'Subject: ' . $subject,
             'Date: ' . gmdate('D, d M Y H:i:s +0000', $date === false ? 0 : $date),
@@ -82,6 +102,126 @@ final class CM_FIDO_Mail_Wire
         return $includeHeaders ? [$subject, $body, $headers] : [$subject, $body];
     }
 
+    /** ISP-only MIME path; the existing Packet text codec remains unchanged. */
+    public static function decode_isp(string $wire): ?array
+    {
+        if (strlen($wire) > CM_FIDO_ISP_Mail::MAX_WIRE || str_contains($wire, "\0")) {
+            return null;
+        }
+        $pair = explode("\r\n\r\n", $wire, 2);
+        if (count($pair) !== 2 || strlen($pair[0]) > 16384 || ($headers = self::headers($pair[0])) === null) {
+            return null;
+        }
+        $subject = $headers['subject'] ?? '';
+        if (function_exists('iconv_mime_decode')) {
+            $subject = @iconv_mime_decode($subject, 0, 'UTF-8');
+        }
+        $files = [];
+        $parts = 0;
+        $body = self::isp_part($headers, $pair[1], $files, $parts, 0);
+        if ($body === false || $subject === false || !preg_match('//u', $body . $subject)
+            || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $body)
+            || preg_match('/[\x00-\x1F\x7F]/', $subject)
+            || trim($subject) === '' || strlen($subject) > 255 || strlen($body) > CM_FIDO_ISP_Mail::MAX_BYTES
+            || (trim($body) === '' && !$files) || CM_FIDO_ISP_Mail::pack($files) === null) {
+            return null;
+        }
+        return [$subject, trim($body) === '' ? '[Attachments only]' : $body, $headers, $files];
+    }
+
+    private static function mime_parameter(string $header, string $key): string
+    {
+        if (preg_match('/;\s*' . preg_quote($key, '/') . '\s*=\s*(?:"([^"\r\n]*)"|([^;\s"]+))/i', $header, $m)) {
+            return $m[1] !== '' ? $m[1] : ($m[2] ?? '');
+        }
+        return '';
+    }
+
+    private static function isp_part(array $h, string $body, array &$files, int &$parts, int $depth): string|false
+    {
+        if (++$parts > 24 || $depth > 4) {
+            return false;
+        }
+        $type = $h['content-type'] ?? 'text/plain';
+        $media = strtolower(trim(explode(';', $type, 2)[0]));
+        $disposition = $h['content-disposition'] ?? '';
+        $name = self::mime_parameter($disposition, 'filename');
+        if ($name === '') {
+            $extended = self::mime_parameter($disposition, 'filename*');
+            if (preg_match("/^UTF-8'[^']*'(.*)$/iD", $extended, $m)) {
+                $name = rawurldecode($m[1]);
+            }
+        }
+        if ($name === '') {
+            $name = self::mime_parameter($type, 'name');
+        }
+        if ($name !== '' || preg_match('/^attachment(?:\s*;|$)/i', $disposition)) {
+            if (str_starts_with($media, 'multipart/') || count($files) >= CM_FIDO_ISP_Mail::MAX_ATTACHMENTS) {
+                return false;
+            }
+            $bytes = match (strtolower(trim($h['content-transfer-encoding'] ?? '7bit'))) {
+                'base64' => base64_decode($body, true),
+                'quoted-printable' => quoted_printable_decode($body),
+                '7bit', '8bit' => $body,
+                default => false,
+            };
+            if ($bytes === false) {
+                return false;
+            }
+            $files[] = ['name' => CM_FIDO_ISP_Mail::filename($name), 'data' => $bytes];
+            return CM_FIDO_ISP_Mail::pack($files) === null ? false : '';
+        }
+        if ($media === 'text/plain') {
+            return self::text($h, $body, false);
+        }
+        if (!in_array($media, ['multipart/mixed', 'multipart/alternative'], true)) {
+            return false;
+        }
+        $boundary = self::mime_parameter($type, 'boundary');
+        if (!preg_match('/^[ -~]{1,70}$/D', $boundary)) {
+            return false;
+        }
+        $segments = preg_split('/(?:^|\r\n)--' . preg_quote($boundary, '/') . '(--|)[ \t]*(?:\r\n|$)/',
+            $body, -1, PREG_SPLIT_DELIM_CAPTURE);
+        if (!is_array($segments) || count($segments) < 3 || $segments[1] !== '') {
+            return false;
+        }
+        $plain = '';
+        $closed = false;
+        for ($i = 2; $i + 1 < count($segments); $i += 2) {
+            $pair = explode("\r\n\r\n", $segments[$i], 2);
+            if (count($pair) !== 2 || strlen($pair[0]) > 16384 || ($inner = self::headers($pair[0])) === null) {
+                return false;
+            }
+            $innerMedia = strtolower(trim(explode(';', $inner['content-type'] ?? 'text/plain', 2)[0]));
+            // An HTML alternative is ignored, never displayed or saved as executable content.
+            if ($media === 'multipart/alternative' && $innerMedia === 'text/html'
+                && !isset($inner['content-disposition']) && self::mime_parameter($inner['content-type'], 'name') === '') {
+                ++$parts;
+            } else {
+                $text = self::isp_part($inner, $pair[1], $files, $parts, $depth + 1);
+                if ($text === false) {
+                    return false;
+                }
+                if ($text !== '') {
+                    if ($plain !== '' && $media === 'multipart/mixed') {
+                        $plain .= "\r\n" . $text;
+                    } elseif ($plain === '') {
+                        $plain = $text;
+                    }
+                }
+            }
+            if ($parts > 24) {
+                return false;
+            }
+            if ($segments[$i + 1] === '--') {
+                $closed = true;
+                break;
+            }
+        }
+        return $closed && ($media !== 'multipart/alternative' || trim($plain) !== '') ? $plain : false;
+    }
+
     private static function headers(string $raw): ?array
     {
         $headers = [];
@@ -93,7 +233,11 @@ final class CM_FIDO_Mail_Wire
             if (isset($headers[$key]) && in_array($key, ['subject', 'content-type', 'content-transfer-encoding', 'content-disposition'], true)) {
                 return null;
             }
-            $headers[$key] = $m[2];
+            if (array_key_exists($key, $headers) && in_array($key, ['delivered-to', 'x-original-to', 'envelope-to'], true)) {
+                $headers[$key] = ''; // Duplicate envelope headers are ambiguous, even if identical.
+            } else {
+                $headers[$key] = $m[2];
+            }
         }
         return $headers;
     }

@@ -27,6 +27,7 @@ final class CM_FIDO_Packet_Users
         add_action('admin_post_cm_fido_packet_profile_save', [self::class, 'save_profile']);
         add_action('admin_post_cm_fido_packet_personal_delete', [self::class, 'delete_personal']);
         add_action('admin_post_cm_fido_packet_personal_send', [self::class, 'send_personal']);
+        add_action('admin_post_cm_fido_isp_attachment', [self::class, 'download_isp_attachment']);
         add_action('admin_post_cm_fido_packet_user_approve', [self::class, 'approve_profile']);
         add_action('admin_post_cm_fido_packet_user_reject', [self::class, 'reject_profile']);
         add_action('admin_post_cm_fido_packet_user_flags', [self::class, 'save_admin_flags']);
@@ -544,7 +545,7 @@ final class CM_FIDO_Packet_Users
         $row = self::terminal_profile($user) ? self::personal_message_for_user($id, $user) : null;
         if ($row) {
             self::mark_personal_read($user, $id);
-            $row->body = self::personal_message_body((string) $row->raw_message);
+            $row->body = self::personal_message_body((string) $row->raw_message) . CM_FIDO_ISP_Mail::attachment_notice($row);
             $row->subject = self::display_personal_subject((string) $row->subject);
             $row->sent_at = $row->received_at;
         }
@@ -559,7 +560,7 @@ final class CM_FIDO_Packet_Users
         }
         return $message ? [
             'subject' => self::display_personal_subject((string) $message->subject),
-            'body' => self::personal_message_body((string) $message->raw_message),
+            'body' => self::personal_message_body((string) $message->raw_message) . CM_FIDO_ISP_Mail::attachment_notice($message),
             'from' => (string) $message->from_field,
             'isp' => CM_FIDO_ISP_Mail::is_import($message),
         ] : [];
@@ -647,6 +648,7 @@ final class CM_FIDO_Packet_Users
             'subject' => self::display_personal_subject((string) $row->subject),
             'body' => self::personal_message_body((string) $row->raw_message),
             'received_at' => (string) $row->received_at,
+            'attachments' => CM_FIDO_ISP_Mail::attachments($row),
         ] : null;
     }
 
@@ -939,6 +941,20 @@ final class CM_FIDO_Packet_Users
             echo '<div><dt>' . esc_html__('BID', 'anything-goes-bbs') . '</dt><dd>' . esc_html((string) ($message->bid_key ?? '')) . '</dd></div>';
         }
         echo '</dl><div class="cm-fido-message-body">' . esc_html(self::personal_message_body((string) $message->raw_message)) . '</div>';
+        if (self::owns_personal_message($message, get_current_user_id())) {
+            $files = CM_FIDO_ISP_Mail::attachments($message);
+            if ($files) {
+                echo '<h2>' . esc_html__('Internet mail attachments', 'anything-goes-bbs') . '</h2><ul>';
+                foreach ($files as $index => $file) {
+                    $url = wp_nonce_url(add_query_arg(['action' => 'cm_fido_isp_attachment',
+                        'id' => (int) $message->id, 'part' => $index], admin_url('admin-post.php')),
+                        'cm_fido_isp_attachment_' . (int) $message->id);
+                    echo '<li><a href="' . esc_url($url) . '">' . esc_html($file['name']) . '</a> (' .
+                        esc_html(size_format(strlen($file['data']))) . ')</li>';
+                }
+                echo '</ul>';
+            }
+        }
         if ((string) $message->raw_headers !== '') {
             echo '<details class="cm-fido-personal-raw"><summary>' . esc_html__('Message headers', 'anything-goes-bbs') . '</summary><pre>' . esc_html((string) $message->raw_headers) . '</pre></details>';
         }
@@ -949,6 +965,68 @@ final class CM_FIDO_Packet_Users
             self::render_personal_delete((int) $message->id, true, $show_admin_all);
         }
         echo '</article></main>';
+    }
+
+    public static function download_isp_attachment(): void
+    {
+        if (!is_user_logged_in()) {
+            auth_redirect();
+            exit;
+        }
+        $id = is_scalar($_GET['id'] ?? null) ? absint($_GET['id']) : 0;
+        $part = filter_var($_GET['part'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+        check_admin_referer('cm_fido_isp_attachment_' . $id);
+        $user = get_current_user_id();
+        $row = self::terminal_profile($user) ? self::personal_message_for_user($id, $user) : null;
+        $files = $row ? CM_FIDO_ISP_Mail::attachments($row) : [];
+        if ($part === false || $part === null || !isset($files[$part])) {
+            wp_die(esc_html__('Attachment unavailable.', 'anything-goes-bbs'), '', ['response' => 404]);
+        }
+        $file = $files[$part];
+        nocache_headers();
+        header('Content-Type: application/octet-stream');
+        header('X-Content-Type-Options: nosniff');
+        header('Content-Disposition: attachment; filename="' . CM_FIDO_ISP_Mail::filename($file['name']) . '"');
+        header('Content-Length: ' . strlen($file['data']));
+        echo $file['data'];
+        exit;
+    }
+
+    private static function isp_uploads(): array|WP_Error
+    {
+        $input = $_FILES['isp_attachments'] ?? null;
+        if ($input === null) {
+            return [];
+        }
+        if (!is_array($input) || !is_array($input['error'] ?? null) || count($input['error']) > CM_FIDO_ISP_Mail::MAX_ATTACHMENTS) {
+            return new WP_Error('isp_upload', __('Select at most three Internet mail attachments.', 'anything-goes-bbs'));
+        }
+        $files = [];
+        $remaining = CM_FIDO_ISP_Mail::MAX_ATTACHMENT_BYTES;
+        foreach ($input['error'] as $i => $error) {
+            if ($error === UPLOAD_ERR_NO_FILE) {
+                continue;
+            }
+            if (CM_FIDO_ISP_Mail::allowed(get_current_user_id()) === null) {
+                return new WP_Error('isp_upload', __('Internet mail attachments require ISP sender authorization.', 'anything-goes-bbs'));
+            }
+            $tmp = $input['tmp_name'][$i] ?? null;
+            $name = $input['name'][$i] ?? null;
+            if ($error !== UPLOAD_ERR_OK || !is_string($tmp) || !is_string($name) || !is_uploaded_file($tmp)) {
+                return new WP_Error('isp_upload', __('An Internet mail attachment could not be uploaded.', 'anything-goes-bbs'));
+            }
+            $size = filesize($tmp);
+            if ($size === false || $size > $remaining) {
+                return new WP_Error('isp_upload', __('Internet mail attachments may total at most 1 MiB.', 'anything-goes-bbs'));
+            }
+            $bytes = file_get_contents($tmp, false, null, 0, $remaining + 1);
+            if ($bytes === false || strlen($bytes) !== $size) {
+                return new WP_Error('isp_upload', __('An Internet mail attachment could not be read.', 'anything-goes-bbs'));
+            }
+            $remaining -= strlen($bytes);
+            $files[] = ['name' => $name, 'data' => $bytes];
+        }
+        return $files;
     }
 
     private static function render_personal_compose(): void
@@ -988,7 +1066,7 @@ final class CM_FIDO_Packet_Users
         if (CM_FIDO_ISP_Mail::allowed($user_id) !== null) {
             echo '<p>' . esc_html__('For Internet mail, enter SMTP:address@example.org in the recipient field and leave the Home BBS route blank.', 'anything-goes-bbs') . '</p>';
         }
-        echo '<form class="cm-fido-compose-form" action="' . esc_url(admin_url('admin-post.php')) . '" method="post">';
+        echo '<form class="cm-fido-compose-form" action="' . esc_url(admin_url('admin-post.php')) . '" method="post" enctype="multipart/form-data">';
         echo '<input type="hidden" name="action" value="cm_fido_packet_personal_send" />';
         wp_nonce_field('cm_fido_packet_personal_send');
         echo '<label>' . esc_html__('To callsign', 'anything-goes-bbs') . '<input type="text" name="to_callsign" value="' . esc_attr($reply['recipient'] ?? '') . '" maxlength="128" autocomplete="off" required /><small>' . esc_html__('Enter the recipient’s base callsign without an SSID. International callsign formats, including /, are accepted.', 'anything-goes-bbs') . '</small></label>';
@@ -1003,6 +1081,11 @@ final class CM_FIDO_Packet_Users
         echo '<p role="status" data-wp-status></p><ul data-wp-results hidden></ul></div>';
         echo '<label>' . esc_html__('Subject', 'anything-goes-bbs') . '<input type="text" name="subject" value="' . esc_attr($reply['subject'] ?? '') . '" maxlength="255" required /></label>';
         echo '<label>' . esc_html__('Message', 'anything-goes-bbs') . '<textarea name="body" rows="14" required>' . esc_textarea($reply['quote'] ?? '') . '</textarea></label>';
+        if (CM_FIDO_ISP_Mail::allowed($user_id) !== null) {
+            echo '<label>' . esc_html__('Internet mail attachments (SMTP only)', 'anything-goes-bbs')
+                . '<input type="file" name="isp_attachments[]" multiple><small>'
+                . esc_html__('Up to three files, 1 MiB total. Use SMTP:address and normal delivery; attachments cannot travel by Packet or JS8.', 'anything-goes-bbs') . '</small></label>';
+        }
         echo '<div class="cm-fido-compose-actions"><button class="cm-fido-mail-button cm-fido-mail-primary" data-js8-label="' . esc_attr__('Store for JS8 Pickup', 'anything-goes-bbs') . '" type="submit">' . esc_html__('Save to packet outbox', 'anything-goes-bbs') . '</button></div>';
         echo '</form>';
         $isp_outbox = CM_FIDO_ISP_Mail::recent($user_id);
@@ -1022,10 +1105,19 @@ final class CM_FIDO_Packet_Users
     {
         if (!is_user_logged_in()) {
             auth_redirect();
+            exit;
         }
         check_admin_referer('cm_fido_packet_personal_send');
         $user_id = get_current_user_id();
-        if ((isset($_POST['js8_delivery']) && $_POST['js8_delivery'] !== 'normal')
+        $files = self::isp_uploads();
+        if (is_wp_error($files)) {
+            $result = $files;
+        } elseif ($files && ((isset($_POST['js8_delivery']) && $_POST['js8_delivery'] !== 'normal')
+            || (!isset($_POST['js8_delivery']) && isset($_POST['js8_port']))
+            || isset($_POST['js8_pickup']) || !is_string($_POST['to_callsign'] ?? null)
+            || !str_starts_with(strtoupper(trim(wp_unslash($_POST['to_callsign']))), 'SMTP:'))) {
+            $result = new WP_Error('isp_attachment_route', __('Attachments require normal SMTP Internet mail delivery.', 'anything-goes-bbs'));
+        } elseif ((isset($_POST['js8_delivery']) && $_POST['js8_delivery'] !== 'normal')
             || (!isset($_POST['js8_delivery']) && isset($_POST['js8_port']))) {
             $fields = CM_FIDO_JS8_Queries::fields(['js8_delivery','js8_port','via','mailbox','to_callsign','at_route','body']);
             $result = CM_FIDO_JS8_Web::personal($user_id, $fields['to_callsign'], $fields['at_route'], $fields['body'],
@@ -1041,7 +1133,7 @@ final class CM_FIDO_Packet_Users
                 is_string($_POST['subject'] ?? null) ? wp_unslash($_POST['subject']) : '',
                 // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The packet field is validated by the receiving method.
                 is_string($_POST['body'] ?? null) ? wp_unslash($_POST['body']) : '',
-                isset($_POST['js8_pickup'])
+                isset($_POST['js8_pickup']), $files
             );
         }
         self::set_compose_notice($user_id, is_wp_error($result) ? 'error' : 'success', is_wp_error($result) ? $result->get_error_message() : $result);
@@ -1049,8 +1141,11 @@ final class CM_FIDO_Packet_Users
     }
 
     /** Validate and submit personal mail from the web or an authenticated terminal. */
-    public static function submit_personal(int $user_id, string $recipient, string $route, string $subject, string $body, bool $js8 = false)
+    public static function submit_personal(int $user_id, string $recipient, string $route, string $subject, string $body, bool $js8 = false, array $files = [])
     {
+        if ($files && ($js8 || !str_starts_with(strtoupper(trim($recipient)), 'SMTP:'))) {
+            return new WP_Error('isp_attachment_route', __('Attachments require normal SMTP Internet mail delivery.', 'anything-goes-bbs'));
+        }
         $address = trim($recipient, ' ');
         $suffix = str_ends_with(strtoupper($address), '@JS8');
         if ($js8 || ($suffix && !str_starts_with(strtoupper($address), 'SMTP:'))) {
@@ -1070,7 +1165,7 @@ final class CM_FIDO_Packet_Users
             if (trim($route) !== '') {
                 return new WP_Error('isp_route', __('Leave the Home BBS route blank for an SMTP address.', 'anything-goes-bbs'));
             }
-            return CM_FIDO_ISP_Mail::queue($user_id, trim(substr(trim($recipient), 5)), sanitize_text_field($subject), $body);
+            return CM_FIDO_ISP_Mail::queue($user_id, trim(substr(trim($recipient), 5)), sanitize_text_field($subject), $body, $files);
         }
 
         $recipient = strtoupper(trim(sanitize_text_field($recipient)));

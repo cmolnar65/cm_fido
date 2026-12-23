@@ -729,3 +729,27 @@ For the optional radio activity archive, decode its envelope first as well: `jq 
 
 
 **Heartbeat mail offers:** A BBS-owned HB response on a transmit-enabled, mail-enabled JS8Call TCP port with matching station identity and permission under Automatic Response Ownership includes `MSG ID n` when the calling station has eligible unread mail (for example, `XX9XXX HEARTBEAT SNR -13 MSG ID 142`). The same eligibility and pickup preferences as QUERY MSGS apply: JS8-origin only by default, ALL or OFF for verified callers, eligible unexpired guest mail otherwise. Only the oldest ID is advertised, no separate transmission, and no read/claim on the offer. With no eligible mail, the reply is unchanged. The independent message log records the offered mailbox ID, destination, API submission result and possible TX stages under origin `heartbeat-mail-offer`. Retrieve with `QUERY MSG n`; API observations are not RF confirmation.
+
+### Shared Internet mail and attachments
+
+Under **Anything Goes BBS → Packet Mail → ISP Mail**, the existing dedicated
+recipient mode is unchanged. To share an upstream mailbox, enable **Shared
+inbound mailbox**, select the authoritative provider envelope header and enter
+one address/callsign mapping per line. For example `chris@example.org KO4YAW`
+and `other@example.org XX9XXX` (XX9XXX is a placeholder). The provider must
+remove sender-supplied copies of the chosen header and provide exactly one
+envelope address per delivered message. Unmatched, ambiguous and unapproved
+recipients stay at the provider and are reconsidered after an hour. No shared
+fallback is used. Monitor counts in the ISP service journal; it does not log
+mail addresses or attachment contents.
+
+Authorized callers can upload Internet attachments through Personal Mail with
+`SMTP:recipient@example.org`, normal delivery and a blank Home BBS. Received
+files appear in the owner's message, or as MIME parts through POP3S. The browser
+requires owner authorization and a download nonce; files are never published.
+The cap is three files totaling 1 MiB, with 2 MiB wire and 64 KiB body limits.
+The first configured alias for each authorized sender becomes Reply-To when
+shared POP collection is enabled; the provider From address stays unchanged.
+Test with a controlled provider account before enabling deletion. See the
+[installation guide](INSTALL.md#upstream-isp-email-gateway) for exact settings,
+upgrade behavior and unsupported formats.

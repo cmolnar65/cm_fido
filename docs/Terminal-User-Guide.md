@@ -694,3 +694,15 @@ A verified station sysop can inspect `BLOG READ ID` and issue `BLOG REPOST ID` o
 Only original RF posts received directly from an allowed author on the configured group and port qualify. The BBS keeps the original author and timecode in `POST AUTHOR TIMECODE TEXT`. It excludes local posts, directed replies, already relayed posts and bodies over 120 characters. Entering a third-party POST envelope directly in a group send is blocked. Named-author `POST?` replies retain their separate controls.
 
 Automatic mode considers newly stored posts only. One candidate per port waits at least 60 seconds for an idle radio and expires after five minutes. There is no backlog replay. Manual and automatic reposts share the same limits, worker preflight, radio holds and receive protection. A site-wide reservation permits one attempt per original author and timestamp across ports during the seven-day eligibility horizon. An uncertain socket write consumes the attempt.
+
+### Internet mail and attachments
+
+An approved caller with Permit Email and the sysop's ISP sender authorization
+can enter `SP SMTP:recipient@example.org` at the Packet BBS prompt, supply a
+subject and text, and finish as for ordinary Personal Mail. `LP` and `RP number`
+list and read ISP messages delivered to your own mailbox; a shared provider
+mailbox may route different Internet addresses to different callers. Use the
+normal reply procedure to answer an Internet sender. Terminal submissions are
+text only. For incoming attachment bytes or outgoing attachments, use browser
+Personal Mail or an authenticated POP3S/SMTP email client. Up to three files
+totaling 1 MiB are supported; files do not travel by Packet, JS8 or QWK.

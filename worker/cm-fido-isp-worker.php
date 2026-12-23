@@ -18,16 +18,13 @@ function cm_fido_isp_collect(array $config): string
     $host = $config['host'];
     $name = $config['user'];
     $pass = $config['password'];
-    $call = $config['recipient'];
     $port = CM_FIDO_ISP_Settings::port('pop', $config);
     $delete = !empty($config['delete']);
-    $recipient = CM_FIDO_Packet_Users::resolve_personal_recipient($call);
-    $user = (int) $recipient['user_id'];
 
     $receipts = CM_FIDO_ISP_Mail::receipts_table();
     $pop = new CM_FIDO_ISP_POP($host, $port);
     $pop->login($name, $pass);
-    $imported = $skipped = $removed = $count = 0;
+    $imported = $skipped = $unmapped = $removed = $count = $retried = 0;
     $deadline = time() + 35;
     $keys = array_map(static fn(string $uid): string => CM_FIDO_ISP_Mail::receipt_key($host, $port, $name, $uid), $pop->uidls());
     foreach (array_chunk($keys, 250, true) as $batch) {
@@ -35,7 +32,7 @@ function cm_fido_isp_collect(array $config): string
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         $seen = $wpdb->get_results($wpdb->prepare(
             // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- The list contains one generated %s placeholder per receipt key.
-            "SELECT bid_key,recipient_id FROM %i WHERE bid_key IN ({$placeholders})", array_merge([$receipts], array_values($batch))
+            "SELECT bid_key,recipient_id,retry_after FROM %i WHERE bid_key IN ({$placeholders})", array_merge([$receipts], array_values($batch))
         ), OBJECT_K);
         if (!is_array($seen) || $wpdb->last_error !== '') {
             throw new RuntimeException('Could not read the ISP receipt table.');
@@ -45,47 +42,78 @@ function cm_fido_isp_collect(array $config): string
                 break 2;
             }
             $owner = $seen[$bid]->recipient_id ?? null;
-            if ($owner !== null) {
-                if ($delete && (int) $owner === $user && $pop->delete($number)) {
+            $retry = (int) ($seen[$bid]->retry_after ?? 0);
+            if ($owner !== null && ($retry === 0 || $retry > time())) {
+                // Confirmed deliveries alone may be deleted; unresolved and unsupported copies remain upstream.
+                $dedicated = empty($config['shared']) ? CM_FIDO_ISP_Settings::route($config, []) : null;
+                if ($delete && (int) $owner > 0
+                    && (!empty($config['shared']) || (int) ($dedicated['user_id'] ?? 0) === (int) $owner)
+                    && $pop->delete($number)) {
                     ++$removed;
                     ++$count;
                 }
                 continue;
             }
 
+            // Reserve most of each poll for fresh mail, even with a large unresolved backlog.
+            if ($retry > 0 && $retried >= 5) {
+                continue;
+            }
+            if ($retry > 0) {
+                ++$retried;
+            }
             ++$count;
             $size = $pop->size($number);
             if ($size === null) {
                 continue;
             }
             $message = null;
-            if ($size <= CM_FIDO_ISP_Mail::MAX_BYTES) {
-                $wire = $pop->retrieve($number, CM_FIDO_ISP_Mail::MAX_BYTES);
+            if ($size <= CM_FIDO_ISP_Mail::MAX_WIRE) {
+                $wire = $pop->retrieve($number, CM_FIDO_ISP_Mail::MAX_WIRE);
                 if ($wire === null) {
                     continue;
                 }
-                $message = CM_FIDO_Mail_Wire::decode($wire, true);
+                $message = CM_FIDO_Mail_Wire::decode_isp($wire);
             }
-            if ($message === null) {
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
-                if ($wpdb->insert($receipts, ['bid_key' => $bid, 'recipient_id' => 0]) !== 1) {
-                    throw new RuntimeException('Could not record an unsupported ISP message.');
+            $recipient = $message !== null ? CM_FIDO_ISP_Settings::route($config, $message[2]) : null;
+            if ($message === null || $recipient === null) {
+                // Unmapped messages are retried hourly, without holding up later deliveries.
+                $next = $message === null ? 0 : time() + HOUR_IN_SECONDS;
+                if ($wpdb->query($wpdb->prepare(
+                    'INSERT INTO %i (bid_key, recipient_id, retry_after) VALUES (%s,0,%d)
+                     ON DUPLICATE KEY UPDATE retry_after=IF(recipient_id=0,VALUES(retry_after),retry_after)',
+                    $receipts, $bid, $next
+                )) === false) {
+                    throw new RuntimeException('Could not record an unresolved or unsupported ISP message.');
                 }
-                ++$skipped;
+                if ($message === null) {
+                    ++$skipped;
+                } else {
+                    ++$unmapped;
+                }
                 continue;
             }
 
-            [$subject, $body, $headers] = $message;
+            [$subject, $body, $headers, $files] = $message;
+            $user = (int) $recipient['user_id'];
             $from = trim($headers['from'] ?? '');
             if (preg_match('/<([^<>]+)>\s*$/D', $from, $match)) {
                 $from = $match[1];
             }
             $from = CM_FIDO_ISP_Mail::address($from) ? $from : 'ISP';
-            if (!CM_FIDO_ISP_Mail::import($bid, $recipient, $from, $subject, $body)) {
+            $packed = CM_FIDO_ISP_Mail::pack($files);
+            if ($packed === null || !CM_FIDO_ISP_Mail::import($bid, $recipient, $from, $subject, $body)) {
                 throw new RuntimeException('Could not save ISP mail to the packet mailbox.');
             }
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
-            if ($wpdb->insert($receipts, ['bid_key' => $bid, 'recipient_id' => $user]) !== 1) {
+            // Keep bytes and owner in the durable receipt before issuing DELE.
+            if ($wpdb->query($wpdb->prepare(
+                'INSERT INTO %i (bid_key,recipient_id,retry_after,attachments) VALUES (%s,%d,0,NULLIF(%s,\'[]\'))
+                 ON DUPLICATE KEY UPDATE attachments=IF(recipient_id=0,VALUES(attachments),attachments),
+                   retry_after=IF(recipient_id=0,0,retry_after),recipient_id=IF(recipient_id=0,VALUES(recipient_id),recipient_id)',
+                $receipts, $bid, $user, $packed
+            )) === false || (int) $wpdb->get_var($wpdb->prepare(
+                'SELECT recipient_id FROM %i WHERE bid_key=%s', $receipts, $bid
+            )) !== $user) {
                 throw new RuntimeException('Could not confirm the ISP receipt.');
             }
             ++$imported;
@@ -95,7 +123,12 @@ function cm_fido_isp_collect(array $config): string
         }
     }
     $pop->quit();
-    fprintf(STDOUT, '%s', "Provider POP3S poll completed. Imported={$imported} unsupported={$skipped} removed={$removed}\n");
+    $wpdb->query($wpdb->prepare(
+        "UPDATE %i r SET attachments=NULL WHERE r.attachments IS NOT NULL AND r.recipient_id>0
+         AND NOT EXISTS (SELECT 1 FROM %i m WHERE m.bid_key=r.bid_key AND m.source_bbs='ISP') LIMIT 100",
+        $receipts, CM_FIDO_Packet_Bulletins::deferred_table()
+    ));
+    fprintf(STDOUT, '%s', "Provider POP3S poll completed. Imported={$imported} unsupported={$skipped} unmatched={$unmapped} removed={$removed}\n");
     return 'completed';
 }
 
@@ -134,7 +167,7 @@ function cm_fido_isp_send(array $config): string
         $where = ['id' => (int) $row->id, 'state' => 'queued', 'attempts' => (int) $row->attempts];
         if (CM_FIDO_ISP_Mail::allowed((int) $row->user_id) !== $row->callsign) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
-            $wpdb->update($table, ['state' => 'blocked', 'body' => ''], $where);
+            $wpdb->update($table, ['state' => 'blocked', 'body' => '', 'attachments' => null], $where);
             continue;
         }
         $attempt = (int) $row->attempts + 1;
@@ -158,8 +191,24 @@ function cm_fido_isp_send(array $config): string
         try {
             $mailer->setFrom($from, $row->callsign);
             $mailer->addAddress($row->recipient);
+            // The provider-authorized From is unchanged; a mapped alias receives replies.
+            foreach ((array) ($config['reply_routes'] ?? []) as $alias => $call) {
+                if ($call === $row->callsign && CM_FIDO_ISP_Mail::address((string) $alias)) {
+                    $mailer->addReplyTo($alias);
+                    break;
+                }
+            }
             $mailer->Subject = $row->subject;
             $mailer->Body = $row->body;
+            $files = CM_FIDO_ISP_Mail::unpack($row->attachments ?? null);
+            if ($files === null) {
+                $wpdb->update($table, ['state' => 'failed'], $where);
+                $hadDeliveryErrors = true;
+                continue;
+            }
+            foreach ($files as $file) {
+                $mailer->addStringAttachment($file['data'], $file['name'], 'base64', 'application/octet-stream');
+            }
             $mailer->send();
         } catch (PHPMailer\PHPMailer\Exception $error) {
             $hadDeliveryErrors = true;
@@ -174,7 +223,7 @@ function cm_fido_isp_send(array $config): string
             continue;
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
-        if ($wpdb->update($table, ['state' => 'sent', 'body' => ''], $where) !== 1) {
+        if ($wpdb->update($table, ['state' => 'sent', 'body' => '', 'attachments' => null], $where) !== 1) {
             throw new RuntimeException('Provider accepted mail but the delivery status could not be saved.');
         }
         fprintf(STDOUT, '%s', "Provider SMTP accepted queue ID={$row->id}\n");
@@ -252,7 +301,7 @@ if ((int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,0)', $lock)) !== 1) 
 $failed = false;
 try {
     CM_FIDO_ISP_Mail::install();
-    if (!extension_loaded('openssl') || get_option('cm_fido_isp_version') !== '1') {
+    if (!extension_loaded('openssl') || get_option('cm_fido_isp_version') !== '2') {
         throw new RuntimeException('ISP mail requires PHP CLI OpenSSL and the mail tables.');
     }
     // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.

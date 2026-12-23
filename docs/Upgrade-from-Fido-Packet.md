@@ -118,3 +118,22 @@ Existing Port 1 forwarding scripts and schedules remain valid. No new database s
 ### APRS-IS gateway downlink options
 
 Existing gateway settings and RF message gating retain their behavior. Associated position gating is off by default and downlink paths are blank for direct transmission. Enable either enhancement in APRS settings when desired; no schema migration or additional dependency is required. Install the updated code and restart the affected APRS-IS and KISS workers for changed settings. See [APRS-IS gateway setup](INSTALL.md#aprs-is-gateway).
+
+### Shared ISP mailbox and Internet mail attachments
+
+Existing dedicated POP3S accounts, SMTP provider settings, sender authorizations,
+receipts and queued mail remain valid. The ISP worker or next authorized queue
+submission verifies the additive ISP schema version 2 (outbox attachment column,
+receipt attachment and retry columns); no existing tables are dropped. Previously
+unsupported retained provider copies recorded with owner zero are reconsidered
+once under the expanded decoder. Confirm a database backup and the successful
+schema verification before enabling shared mode. Configure explicit aliases and
+a trusted authoritative provider header in **Packet Mail → ISP Mail**; existing
+environment-only configuration remains dedicated. See [ISP setup](INSTALL.md#upstream-isp-email-gateway).
+
+For the authorized maintenance window, ensure the installed plugin is updated
+and restart the existing long-running mail and terminal workers that use the
+changed mail classes. The ISP timer's next oneshot run loads the updated code;
+use the existing ISP timer/service setup. Validate with an isolated mailbox and
+test accounts before switching real shared mail. No new PHP runtime dependencies
+or service units are required.

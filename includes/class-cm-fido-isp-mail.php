@@ -10,6 +10,81 @@ require_once __DIR__ . '/class-cm-fido-isp-settings.php';
 final class CM_FIDO_ISP_Mail
 {
     public const MAX_BYTES = 65536;
+    public const MAX_ATTACHMENT_BYTES = 1048576;
+    public const MAX_ATTACHMENTS = 3;
+    public const MAX_WIRE = 2097152;
+
+    /** Normalize an untrusted download name; never use it as a local path. */
+    public static function filename(string $name): string
+    {
+        $name = preg_replace('/[^A-Za-z0-9._ -]/', '_', $name);
+        return substr(trim((string) $name, ' .'), 0, 120) ?: 'attachment';
+    }
+
+    /** The database representation is bounded JSON containing base64, not filesystem paths. */
+    public static function pack(array $files): ?string
+    {
+        if (count($files) > self::MAX_ATTACHMENTS) {
+            return null;
+        }
+        $total = 0;
+        $safe = [];
+        foreach ($files as $file) {
+            if (!is_string($file['name'] ?? null) || !is_string($file['data'] ?? null)) {
+                return null;
+            }
+            $total += strlen($file['data']);
+            if ($total > self::MAX_ATTACHMENT_BYTES) {
+                return null;
+            }
+            $safe[] = ['name' => self::filename($file['name']), 'data' => base64_encode($file['data'])];
+        }
+        $json = json_encode($safe);
+        return is_string($json) ? $json : null;
+    }
+
+    public static function unpack(?string $json): ?array
+    {
+        if ($json === null || $json === '') {
+            return [];
+        }
+        if (strlen($json) > self::MAX_WIRE) {
+            return null;
+        }
+        $data = json_decode($json, true);
+        if (!is_array($data) || ($data !== [] && array_keys($data) !== range(0, count($data) - 1)) || count($data) > self::MAX_ATTACHMENTS) {
+            return null;
+        }
+        $files = [];
+        foreach ($data as $file) {
+            if (!is_string($file['name'] ?? null) || !is_string($file['data'] ?? null)
+                || ($bytes = base64_decode($file['data'], true)) === false) {
+                return null;
+            }
+            $files[] = ['name' => self::filename($file['name']), 'data' => $bytes];
+        }
+        return self::pack($files) !== null ? $files : null;
+    }
+
+    /** Caller must already have authorized this exact private message. */
+    public static function attachments(object $message): array
+    {
+        if (!self::is_import($message) || get_option('cm_fido_isp_version') !== '2') {
+            return [];
+        }
+        global $wpdb;
+        $json = $wpdb->get_var($wpdb->prepare(
+            'SELECT attachments FROM %i WHERE bid_key=%s AND recipient_id=%d',
+            self::receipts_table(), $message->bid_key, (int) $message->recipient_user_id
+        ));
+        return self::unpack($json) ?? [];
+    }
+
+    public static function attachment_notice(object $message): string
+    {
+        $files = self::attachments($message);
+        return $files ? "\n\n[Internet mail attachments: " . count($files) . "; download in browser Personal Mail or POP3S.]" : '';
+    }
 
     public static function receipt_key(string $host, int $port, string $account, string $uid): string
     {
@@ -53,10 +128,11 @@ final class CM_FIDO_ISP_Mail
 
     public static function install(): void
     {
-        if (CM_FIDO_Schema::current('cm_fido_isp_version', '1')) {
+        if (CM_FIDO_Schema::current('cm_fido_isp_version', '2')) {
             return;
         }
         global $wpdb;
+        $previous = get_option('cm_fido_isp_version');
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         $outbox = self::table();
         $receipts = self::receipts_table();
@@ -68,6 +144,7 @@ final class CM_FIDO_ISP_Mail
             recipient varchar(254) NOT NULL,
             subject varchar(255) NOT NULL,
             body longtext NOT NULL,
+            attachments longtext NULL,
             state varchar(12) NOT NULL DEFAULT 'queued',
             attempts smallint unsigned NOT NULL DEFAULT 0,
             next_attempt bigint unsigned NOT NULL,
@@ -75,14 +152,16 @@ final class CM_FIDO_ISP_Mail
             PRIMARY KEY  (id),
             KEY due (state,next_attempt,id),
             KEY by_user (user_id,created_at)
-        ) {$collate};", 'cm_fido_isp_version', '1')) {
+        ) {$collate};", 'cm_fido_isp_version', '2')) {
             return;
         }
         if (!CM_FIDO_Schema::apply("CREATE TABLE {$receipts} (
             bid_key varchar(64) NOT NULL,
             recipient_id bigint unsigned NOT NULL DEFAULT 0,
+            attachments longtext NULL,
+            retry_after bigint unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (bid_key)
-        ) {$collate};", 'cm_fido_isp_version', '1')) {
+        ) {$collate};", 'cm_fido_isp_version', '2')) {
             return;
         }
         foreach ([$outbox, $receipts] as $table) {
@@ -91,13 +170,20 @@ final class CM_FIDO_ISP_Mail
                 return;
             }
         }
-        CM_FIDO_Schema::mark('cm_fido_isp_version', '1');
+        // Version 1 recorded attachments and all other unsupported messages as owner zero.
+        // Reconsider those retained upstream once using the expanded decoder; successful receipts are untouched.
+        if ($previous === '1' && $wpdb->query($wpdb->prepare(
+            'UPDATE %i SET retry_after=1 WHERE recipient_id=0 AND retry_after=0', $receipts
+        )) === false) {
+            return;
+        }
+        CM_FIDO_Schema::mark('cm_fido_isp_version', '2');
     }
 
     public static function recent(int $user): array
     {
         global $wpdb;
-        if (get_option('cm_fido_isp_version') !== '1') {
+        if (!in_array(get_option('cm_fido_isp_version'), ['1', '2'], true)) {
             return [];
         }
         $table = self::table();
@@ -107,7 +193,7 @@ final class CM_FIDO_ISP_Mail
         ));
     }
 
-    public static function queue(int $user, string $recipient, string $subject, string $body)
+    public static function queue(int $user, string $recipient, string $subject, string $body, array $files = [])
     {
         global $wpdb;
         $call = self::allowed($user);
@@ -118,7 +204,14 @@ final class CM_FIDO_ISP_Mail
             || preg_match('/[\x00-\x1f\x7f]/', $subject) || str_contains($body, "\0") || !preg_match('//u', $subject . $body)) {
             return new WP_Error('isp_content', __('ISP mail requires a valid subject and a plain-text body of up to 64 KiB.', 'anything-goes-bbs'));
         }
+        $attachments = self::pack($files);
+        if ($attachments === null) {
+            return new WP_Error('isp_attachments', __('ISP mail supports up to three attachments totaling 1 MiB.', 'anything-goes-bbs'));
+        }
         self::install();
+        if (get_option('cm_fido_isp_version') !== '2') {
+            return new WP_Error('isp_schema', __('ISP mail tables are not ready.', 'anything-goes-bbs'));
+        }
         $table = self::table();
         $now = time();
         $lock = 'cm_isp_submit_' . substr(hash('sha256', $table . ':' . $user), 0, 40);
@@ -138,7 +231,7 @@ final class CM_FIDO_ISP_Mail
             }
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             if ($wpdb->insert($table, ['user_id' => $user, 'callsign' => $call, 'recipient' => $recipient,
-                'subject' => $subject, 'body' => $body, 'next_attempt' => $now, 'created_at' => $now]) !== 1) {
+                'subject' => $subject, 'body' => $body, 'attachments' => $attachments, 'next_attempt' => $now, 'created_at' => $now]) !== 1) {
                 return new WP_Error('isp_queue', __('Could not queue ISP mail.', 'anything-goes-bbs'));
             }
         } finally {

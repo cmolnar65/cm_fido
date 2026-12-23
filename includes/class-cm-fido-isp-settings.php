@@ -40,6 +40,8 @@ final class CM_FIDO_ISP_Settings
                 $saved[$direction]['password'] = self::decrypt((string) ($saved[$direction]['secret'] ?? ''));
             }
             $saved['smtp']['send_calls'] = (array) ($saved['send_calls'] ?? []);
+            $saved['smtp']['reply_routes'] = !empty($saved['pop']['enabled']) && !empty($saved['pop']['shared'])
+                ? (array) ($saved['pop']['routes'] ?? []) : [];
             return $saved;
         }
 
@@ -80,14 +82,61 @@ final class CM_FIDO_ISP_Settings
                 && in_array($config['tls'] ?? '', ['starttls', 'implicit'], true)
                 && (!array_key_exists('send_calls', $config) || !empty($config['send_calls']));
         }
-        $call = (string) ($config['recipient'] ?? '');
+        if (!empty($config['shared'])) {
+            return in_array($config['delivery_header'] ?? '', ['delivered-to', 'x-original-to', 'envelope-to'], true)
+                && !empty($config['routes']);
+        }
+        return self::recipient((string) ($config['recipient'] ?? '')) !== null;
+    }
+
+    public static function recipient(string $call): ?array
+    {
         if (!self::validCall($call)) {
-            return false;
+            return null;
         }
         $recipient = CM_FIDO_Packet_Users::resolve_personal_recipient($call);
         $profile = CM_FIDO_Packet_Users::terminal_profile((int) ($recipient['user_id'] ?? 0));
         return ($recipient['status'] ?? '') === 'approved' && $profile
-            && !empty($profile->permit_email) && $call === $profile->callsign;
+            && !empty($profile->permit_email) && $call === $profile->callsign ? $recipient : null;
+    }
+
+    /** One provider-confirmed envelope address per copy. No To/Cc or fallback routing. */
+    public static function route(array $config, array $headers): ?array
+    {
+        if (empty($config['shared'])) {
+            return self::recipient((string) ($config['recipient'] ?? ''));
+        }
+        $header = $config['delivery_header'] ?? '';
+        if (!in_array($header, ['delivered-to', 'x-original-to', 'envelope-to'], true)) {
+            return null;
+        }
+        $value = trim((string) ($headers[$header] ?? ''));
+        if (preg_match('/^<([^<>]+)>$/D', $value, $m)) {
+            $value = $m[1];
+        }
+        $call = CM_FIDO_ISP_Mail::address($value) ? ($config['routes'][strtolower($value)] ?? '') : '';
+        return self::recipient((string) $call);
+    }
+
+    /** Reject the entire route list rather than saving a partially ambiguous map. */
+    public static function parse_routes(string $raw): ?array
+    {
+        if (strlen($raw) > 32768) {
+            return null;
+        }
+        $routes = [];
+        foreach (preg_split('/\r\n|\n|\r/', $raw) as $line) {
+            if (trim($line) === '') {
+                continue;
+            }
+            if (!preg_match('/^\s*(\S+)\s+([A-Za-z0-9-]+)\s*$/D', $line, $m)
+                || !CM_FIDO_ISP_Mail::address($m[1]) || !self::validCall(strtoupper($m[2]))
+                || isset($routes[strtolower($m[1])]) || count($routes) >= 250) {
+                return null;
+            }
+            $routes[strtolower($m[1])] = strtoupper($m[2]);
+        }
+        return $routes;
     }
 
     public static function port(string $direction, array $config): int|false
@@ -181,6 +230,15 @@ final class CM_FIDO_ISP_Settings
         $smtp = (array) ($input['smtp'] ?? []);
         $settings['pop']['recipient'] = strtoupper(trim(self::field($pop, 'recipient')));
         $settings['pop']['delete'] = self::field($pop, 'delete') === '1';
+        $settings['pop']['shared'] = self::field($pop, 'shared') === '1';
+        $header = self::field($pop, 'delivery_header');
+        $routes = self::parse_routes(self::field($pop, 'routes'));
+        if ($routes === null || ($settings['pop']['shared'] && (!$routes
+            || !in_array($header, ['delivered-to', 'x-original-to', 'envelope-to'], true)))) {
+            wp_die(esc_html__('ISP Mail settings were not saved. Enter unique address CALLSIGN mappings and select the trusted provider delivery header for shared mode.', 'anything-goes-bbs'), '', ['response' => 400]);
+        }
+        $settings['pop']['delivery_header'] = $header;
+        $settings['pop']['routes'] = $routes;
         $settings['smtp']['from'] = sanitize_email(self::field($smtp, 'from'));
         $settings['smtp']['tls'] = self::field($smtp, 'tls') === 'implicit' ? 'implicit' : 'starttls';
         $calls = is_array($input['send_calls'] ?? null) ? $input['send_calls'] : [];
@@ -265,6 +323,21 @@ final class CM_FIDO_ISP_Settings
                                     <option value=""><?php esc_html_e('Select a callsign', 'anything-goes-bbs'); ?></option>
                                     <?php self::callOptions($approved, [(string) ($fields['recipient'] ?? '')]); ?>
                                 </select></label></p>
+                            <p><label><input type="checkbox" name="pop[shared]" value="1" <?php checked(!empty($fields['shared'])); ?>>
+                                <?php esc_html_e('Shared inbound mailbox (use mappings instead of the single recipient)', 'anything-goes-bbs'); ?></label></p>
+                            <p><label><?php esc_html_e('Trusted provider envelope recipient header', 'anything-goes-bbs'); ?>
+                                <select name="pop[delivery_header]">
+                                    <?php foreach (['delivered-to', 'x-original-to', 'envelope-to'] as $header) : ?>
+                                        <option value="<?php echo esc_attr($header); ?>" <?php selected($fields['delivery_header'] ?? 'delivered-to', $header); ?>><?php echo esc_html($header); ?></option>
+                                    <?php endforeach; ?>
+                                </select></label></p>
+                            <p><?php esc_html_e('Enable shared mode only if your provider supplies exactly one authoritative envelope header per delivered copy and removes sender-supplied versions. To/Cc are never used. Unknown, duplicate or unapproved recipients remain upstream.', 'anything-goes-bbs'); ?></p>
+                            <p><label><?php esc_html_e('Shared mailbox routes (one address CALLSIGN per line; case-insensitive addresses)', 'anything-goes-bbs'); ?><br>
+                                <textarea name="pop[routes]" rows="6" class="large-text code"><?php
+                                    foreach ((array) ($fields['routes'] ?? []) as $address => $call) {
+                                        echo esc_textarea($address . ' ' . $call . "\n");
+                                    }
+                                ?></textarea></label></p>
                             <p><label><input type="checkbox" name="pop[delete]" value="1" <?php checked(!empty($fields['delete'])); ?>>
                                 <?php esc_html_e('Delete provider copies after successful import', 'anything-goes-bbs'); ?></label></p>
                         <?php else : ?>

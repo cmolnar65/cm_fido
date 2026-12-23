@@ -160,6 +160,8 @@ final class CM_FIDO_Browser_Help
                     __('For public RF mail, clear pickup and Home BBS. Choose Send Direct, Automatic Route or Send via Relay for MSG. For Deposit at Remote JS8 Mailbox, enter the mailbox station separately from the recipient. Only the body goes on air, up to 160 characters including attribution. Check JS8 Outbox for progress.', 'anything-goes-bbs'),
                     __('Open JS8 group mail in Personal Mail to subscribe or unsubscribe. Both port approval and your opt-in are required. Group copies stay local even with RF pickup set to All.', 'anything-goes-bbs'),
                     __('For local JS8 pickup, enter XX9XXX@JS8 or check Store for JS8 Pickup. XX9XXX is a placeholder. The suffix checks the box. Clear the box to return to Packet. Leave Home BBS blank. Enter a subject and one line of up to 160 JS8 characters. The uppercase body is held for pickup with a message ID. No immediate RF or Packet forwarding occurs.', 'anything-goes-bbs'),
+                    __('Authorized Internet mail senders may enter SMTP:recipient@example.org, leave Home BBS blank and select normal delivery. Attach up to three files totaling 1 MiB. Received Internet attachments are available only in your own message or through authenticated POP3S. Terminal SP SMTP: is text-only; Packet, JS8 and QWK do not transfer these attachment bytes.', 'anything-goes-bbs'),
+                    __('When the sysop uses a shared provider mailbox, only mail mapped to your approved linked callsign is imported into your Personal Mail.', 'anything-goes-bbs'),
                     __('Use Compose Personal Mail to enter the destination callsign, subject, and body. Sending requires an approved Packet profile with Permit Email. Enter a route only if you know the destination BBS or the sysop gives you one.', 'anything-goes-bbs'),
                     __('JS8 mail delivered to your callsign appears here too. The JS8 RF pickup setting controls which of your own messages can be transmitted in response to an RF query. The sysop controls whether the port offers pickup.', 'anything-goes-bbs'),
                 ],
@@ -167,7 +169,8 @@ final class CM_FIDO_Browser_Help
                 'commands' => ['BBS' => __('Open the Packet BBS.', 'anything-goes-bbs'),
                     'LP' => __('List Personal Mail.', 'anything-goes-bbs'),
                     'RP 123' => __('Read personal message 123 from the Packet BBS prompt.', 'anything-goes-bbs'),
-                    'SP XX9XXX' => __('Compose a Personal Message for the specified callsign.', 'anything-goes-bbs')],
+                    'SP XX9XXX' => __('Compose a Personal Message for the specified callsign.', 'anything-goes-bbs'),
+                    'SP SMTP:recipient@example.org' => __('Submit authorized Internet text mail; use browser Personal Mail or an email client for attachments.', 'anything-goes-bbs')],
                 'related' => ['packet-bulletins', 'js8'],
             ],
             'packet-bulletins' => [

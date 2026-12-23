@@ -50,6 +50,7 @@ final class CM_FIDO_Packet_Terminal_Session
         'READ name - Read a file (pending)',
         'S - Compose in the current area or inbox',
         'SP [call[@route]] - Send personal mail; SB [@route] posts to the current area',
+        'SP SMTP:address - Authorized Internet text mail. Use web Personal Mail or POP3S/SMTP for attachments.',
         'SR n [@route] - Reply in the current area or inbox; SRP n replies to personal mail',
         'REPLY n [@route] - Reply privately to the sender of a bulletin in the current area',
         'End a draft with /EX or Ctrl-Z. /ABORT cancels it.',
