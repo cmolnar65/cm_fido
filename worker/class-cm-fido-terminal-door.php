@@ -153,19 +153,30 @@ final class CM_FIDO_Terminal_Door
         return true;
     }
 
-    public function input(string $byte): void
+    public function input(string $bytes): void
     {
-        $afterCr = $this->afterCr;
-        $this->afterCr = $byte === "\r";
-        if ($afterCr && ($byte === "\n" || $byte === "\0")) {
+        if ($this->finished) {
             return;
         }
-        if (strlen($this->input) >= 8192) {
-            $this->notice = 'Door input limit reached.';
-            $this->close();
-            return;
+        foreach (str_split($bytes) as $byte) {
+            // Never pass interrupt, EOF, suspend, quit, flow-control or other
+            // non-game C0 codes to a door, even in pasted or converted input.
+            // Retain ordinary typing, editing and ANSI navigation sequences.
+            if (ord($byte) < 32 && !in_array($byte, ["\x08", "\t", "\n", "\r", "\x1b"], true)) {
+                continue;
+            }
+            $afterCr = $this->afterCr;
+            $this->afterCr = $byte === "\r";
+            if ($afterCr && $byte === "\n") {
+                continue;
+            }
+            if (strlen($this->input) >= 8192) {
+                $this->notice = 'Door input limit reached.';
+                $this->close();
+                return;
+            }
+            $this->input .= $byte === "\r" ? "\n" : $byte;
         }
-        $this->input .= $byte === "\r" ? "\n" : $byte;
     }
 
     public function tick(bool $canRead): string

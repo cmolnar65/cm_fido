@@ -155,7 +155,7 @@ See docs/INSTALL.md for configuration, transport limits and upgrade notes.
 * Add a caller file catalog, private storage, area permissions, upload moderation, and web and Telnet downloads.
 * Receive TIC and payload pairs from opted-in BinkP links, with optional area creation and sysop approval.
 * Queue manual file hatches to a mapped upstream and track separate TIC and payload acknowledgments.
-* Customize built-in ANSI and native text menus with per-screen defaults and reset. Optional drag-and-drop Node menu trees, ordered caller/access/transport assignments, and an interactive 80×25 CP437 menu artwork editor. Native browser door access is opt-in with per-door compatibility confirmation; existing Tic-Tac-Toe behavior is retained.
+* Customize built-in ANSI and native text menus with per-screen defaults and reset. Optional drag-and-drop Node menu trees, ordered caller/access/transport assignments, and an interactive 80×25 CP437 menu artwork editor. Native browser door access is opt-in with per-door compatibility confirmation; existing Tic-Tac-Toe behavior is retained. Door input blocks interrupt, EOF, suspend and other non-game control keys; trusted programs only, not an OS sandbox.
 * Add a configurable BBS URL slug while preserving existing public links.
 * Add JS8Call TCP ports, live monitoring, received-station mapping, heartbeats, and station queries.
 * Keep the ANSI monitor pane across menus and restore it after doors and transfers.

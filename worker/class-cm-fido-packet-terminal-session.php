@@ -585,6 +585,9 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->telnetState = 0;
                     if ($this->download !== null && in_array($byte, [244, 245], true)) {
                         $this->download->cancel(); // IAC IP or AO.
+                    } elseif ($this->door !== null) {
+                        // Telnet commands are not door input or BBS menu actions.
+                        // In particular, IP/BRK/AO must not interrupt the child.
                     } elseif ($byte === 245) { // IAC AO
                         $this->output = '';
                         if ($this->loginStage === 'application') {
@@ -4990,7 +4993,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             case '':
             case 'HELP':
-                $this->printLine('DOORS: LIST or L, PLAY number, NODE or BACK. Use the game’s quit command to return. Browser access is enabled separately by the sysop; use keyboard controls or Disconnect to end the session.');
+                $this->printLine('DOORS: LIST or L, PLAY number, NODE or BACK. Use the game’s quit command to return; Ctrl+C, Ctrl+Z and other interrupt/control keys are blocked. Disconnect to end the session. Browser access is enabled separately by the sysop.');
                 $this->prompt();
                 return;
             case 'L':

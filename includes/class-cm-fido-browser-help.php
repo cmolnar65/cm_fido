@@ -309,7 +309,7 @@ final class CM_FIDO_Browser_Help
                 'summary' => __('Launch a game or utility configured by the sysop.', 'anything-goes-bbs'),
                 'browser' => [
                     __('Check the Terminal link on the BBS home. Door availability depends on the terminal transport and the sysop configuration. Use Telnet or SSH for doors that require those transports.', 'anything-goes-bbs'),
-                    __('Open Doors, select a listed program, and use its help or quit command. Confirmed native browser doors accept general printable and navigation keys and an 80×25 ANSI display subset. Disconnect ends the session; use Telnet or SSH for incompatible doors.', 'anything-goes-bbs'),
+                    __('Open Doors, select a listed program, and use its help or quit command. Confirmed native browser doors accept general printable and navigation keys and an 80×25 ANSI display subset. Ctrl+C, Ctrl+D, Ctrl+Z and other non-game control keys are blocked. Use the game’s quit command or Disconnect to end the session; use Telnet or SSH for incompatible doors.', 'anything-goes-bbs'),
                 ],
                 'links' => ['terminal/' => __('Open the browser terminal', 'anything-goes-bbs')],
                 'commands' => ['DOORS' => __('List available doors from the Node prompt.', 'anything-goes-bbs')],

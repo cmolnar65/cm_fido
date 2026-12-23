@@ -61,6 +61,8 @@ DOORS> PLAY 1
 
 The catalog shows games enabled by the station for your current ANSI or plain-text display mode. Door access requires an approved account. In the browser terminal, choose **Doors** or enter `DOORS` from the Node prompt. The bundled Tic-Tac-Toe door appears when the sysop enables **Browser Door Access** on its existing card. Other compatible native doors appear only when the sysop enables and confirms browser access for them. General browser doors accept printable keys, Enter, Backspace, Tab, Escape, arrow keys and other navigation keys. The browser provides an 80×25 ANSI display subset, not a general-purpose terminal emulator. If a door does not display or accept input correctly, disconnect and use Telnet or SSH. Once a game opens, press its game keys directly. Quit from inside a game to clear the terminal before returning to Doors. **Disconnect** ends the browser terminal and releases the door slot.
 
+Ctrl+C, Ctrl+D, Ctrl+Z, Ctrl+\\ and other non-game control keys are blocked while a door is active. Use the game's own Quit/Exit command or disconnect the terminal; ordinary editing and navigation keys remain available. A disconnected SSH or Telnet client returns to the caller's local environment, not the BBS host shell.
+
 Anything Goes BBS echoes input at recognized Usurper prompts, including the English character-name and menu-choice prompts. Passwords and unrecognized prompts keep input hidden.
 
 In **Tic-Tac-Toe**, press **1** to play the computer or **2** to wait for

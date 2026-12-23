@@ -507,6 +507,10 @@ directory. Anything Goes BBS passes the configured arguments directly to the pro
 without shell expansion. Choose a program that accepts piped terminal input
 and output and handles its own prompts and input echo.
 
+The worker launches doors without an intermediate shell or PTY, and drops interrupt, EOF, suspend, quit, flow-control and other non-game control bytes before the child receives them (including Ctrl+C, Ctrl+D, Ctrl+Z and Ctrl+\\). Ordinary text, Enter, Backspace, Delete, Tab, Escape and navigation sequences remain available. Telnet interrupt/break/abort-output commands do not interrupt a door. The dedicated SSH bridge disables terminal-generated signals and software flow control during the interactive session and restores the original terminal settings when it exits; reconnect after updating.
+
+**Security boundary:** The input filter is not an operating-system sandbox. Never enable a program, script, emulator or launcher that can invoke a command interpreter, enter a debugger, expose host files, or leave a caller at an operating-system prompt. Root ownership and argument-vector invocation alone do not prevent a door's own shell escape. Keep known unsafe doors disabled. Verify every enabled third-party door using an isolated test account: ordinary keys, control keys, game exit, disconnect, timeout and failed launch must never expose a shell. If shell access is possible, disable that door rather than relying on keyboard filtering. No additional runtime packages are required for this input hardening.
+
 In the door card, select **Standard I/O with DOOR32.SYS** and set the program
 path relative to the installation directory, for example `mygame/play`.
 Set the game's encoding and JSON argument array. For example,

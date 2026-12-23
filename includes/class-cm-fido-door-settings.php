@@ -108,6 +108,7 @@ final class CM_FIDO_Door_Settings
         echo '<div class="wrap"><h1>Door Settings</h1>';
         echo '<p>Enabled doors are available to approved Telnet and SSH callers. Install programs under <code>'
             . esc_html(self::INSTALL) . '</code> on the server.</p>';
+        echo '<p>' . esc_html__('Interrupt, suspend, EOF and other non-game control keys are blocked. Only enable trusted programs and launchers verified not to expose a shell, command interpreter or host filesystem. Input filtering is not an operating-system sandbox.', 'anything-goes-bbs') . '</p>';
         foreach (self::settings() as $id => $door) {
             self::renderCard($id, $door);
         }

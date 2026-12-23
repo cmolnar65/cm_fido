@@ -49,7 +49,12 @@ if ($watchSize) {
     register_shutdown_function(static function () use ($ttyMode): void {
         shell_exec('stty ' . escapeshellarg(trim($ttyMode)));
     });
-    shell_exec('stty -icanon -echo min 1 time 0');
+    // Deliver keys as bytes, not signals to this forced-command bridge.
+    // The terminal worker filters dangerous control bytes during door play.
+    if (shell_exec('stty -icanon -echo -isig -iexten -ixon -ixoff min 1 time 0 && printf ok') !== 'ok') {
+        fprintf(STDERR, '%s', "Could not prepare the interactive terminal.\n");
+        exit(1);
+    }
     // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
     $size = $readSize();
     if (function_exists('pcntl_signal') && defined('SIGWINCH')) {

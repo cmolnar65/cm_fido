@@ -136,6 +136,24 @@ check($doorOutput->invoke($doors, $board) === "\x1b[31mSHDC\x1b[0m <>\xc9\xcd",
 $doors->receive("DISPLAY UTF8\r");
 check($doorOutput->invoke($doors, $board) === $board, 'UTF-8 door output keeps original suits and arrows');
 
+// The final child-pipe boundary filters all non-game C0 bytes, including
+// chunks received directly or after terminal encoding conversion.
+$inputProbe = (new ReflectionClass(CM_FIDO_Terminal_Door::class))->newInstanceWithoutConstructor();
+$inputBuffer = new ReflectionProperty(CM_FIDO_Terminal_Door::class, 'input');
+$controls = implode('', array_map('chr', range(0, 31)));
+$inputProbe->input($controls);
+check($inputBuffer->getValue($inputProbe) === "\x08\t\n\n\x1b",
+    'All C0 control bytes except editing, newline and Escape are blocked');
+$inputBuffer->setValue($inputProbe, '');
+$inputProbe->input("a\x03\x04\x1a\x1c\x1d\x1b[A\x7f\x08\t\xc3\xa9\r");
+$inputProbe->input("\x03\0\nb");
+check($inputBuffer->getValue($inputProbe) === "a\x1b[A\x7f\x08\t\xc3\xa9\nb",
+    'Mixed control bytes, split CRLF, UTF-8 and navigation retain only game input');
+$inputProbe->close();
+$inputProbe->input('ignored');
+check($inputBuffer->getValue($inputProbe) === "a\x1b[A\x7f\x08\t\xc3\xa9\nb",
+    'A closed door accepts no more input');
+
 $path = sys_get_temp_dir() . '/cm-fido-door-test-' . bin2hex(random_bytes(8));
 mkdir($path, 0700);
 file_put_contents($path . '/UsurperReborn', <<<'SH'
@@ -180,6 +198,11 @@ try {
     $menuProperty = new ReflectionProperty(CM_FIDO_Packet_Terminal_Session::class, 'doorsMenu');
     $doorProperty->setValue($doors, $first);
     $menuProperty->setValue($doors, true);
+    $doors->output = 'door output';
+    $doors->receive("\x03\x04\x1a\x1c\x1d\xff");
+    $doors->receive("\xf4\xff\xf3\xff\xf5");
+    check(!$first->finished() && $doors->output === 'door output',
+        'Control keys and fragmented Telnet IP, BRK and AO cannot interrupt the door or expose a BBS prompt');
     $doors->output = '';
     $doors->receive("q\xff\xfd\x03\r");
     $doors->receive("\n");
