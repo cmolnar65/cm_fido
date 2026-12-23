@@ -90,6 +90,9 @@ try {
 }
 CM_FIDO_Terminal_Screens::reload([], []);
 
+// The shared display fixture finishes with a saved ASCII Telnet preference.
+// This case tests automatic CP437 detection for a caller with no saved choice.
+unset($GLOBALS['preferences'][1]['cm_fido_terminal_display_telnet']);
 CM_FIDO_Terminal_Screens::reload($custom, $general);
 $loginStation = $station + ['ansi_login' => ['artwork' => "\x1b[31m{BBS_NAME:30} {CALLER_NAME:10}\n\xB3",
     'positions' => CM_FIDO_Telnet_Login_Screen::positions([])]];
@@ -98,6 +101,7 @@ $cp->receive("\xff\xfb\x18\xff\xfa\x18\x00ANSI-BBS\xff\xf0\xff\xfb\x00\xff\xfd\x
     . "\xff\xfb\x1f\xff\xfa\x1f" . pack('nn', 80, 25) . "\xff\xf0");
 check(str_contains($cp->output, 'Anything Goes BBS') && str_contains($cp->output, 'Guest') && str_contains($cp->output, "\xb3"),
     'CP437 ANSI login art uses BBS name, guest identity and original character bytes');
+$cp->output = '';
 $cp->receive("test\rpassword\r");
 check(str_contains($cp->output,'ART-NODE') && str_contains($cp->output,'Chris'),'CP437 authenticated login draws personalized menu');
 $plain = new CM_FIDO_Packet_Terminal_Session($loginStation, true, '', false, false, '', 0, 'telnet');
