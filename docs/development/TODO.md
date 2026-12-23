@@ -57,12 +57,17 @@ Checked items are implemented on `develop` after release 0.5.5. Live verificatio
 
 ## 8. FidoNet file echoes
 
-- [ ] **30. Automatic downstream file forwarding** — Forward received files and TIC records to configured downstream systems.
-- [ ] **31. File-echo distribution policies** — Support per-downlink selection and independent delivery tracking. Preserve Origin, Path and Seenby.
-- [ ] **32. FileFix** — Automate file-area subscription and unsubscription management.
-- [ ] **33. File-echo rescan** — Allow authorized systems to request previously distributed files.
-- [ ] **34. Transit-only file areas** — Forward files without publishing them in the local caller catalog.
-- [ ] **35. TIC Replaces handling** — Give sysops control over replacement of previously received files.
+Items 30–35 are implemented on `develop` at `8714321c` within the scope below. PHP checks, schema upgrade verification and controlled BinkP interoperability are pending in the [open checklist](Anything_Goes_BBS_0.5.3_Test_Checklist.docx), tests 93–98.
+
+- [x] **30. Automatic downstream file forwarding** — Accepted received files and matching TICs are queued automatically for expressly mapped subscribed downlinks. Ordinary areas retain sysop moderation; transit-only areas accept validated non-Replaces pairs automatically. Delivery occurs in normal authenticated BinkP sessions.
+- [x] **31. File-echo distribution policies** — Independent inbound and downstream mappings, per-link subscription state, separate payload/TIC receipts, retry and cancellation. Preserve Origin, Path and Seenby and suppress return loops. Existing manual hatches retain their independent eligibility.
+  - [ ] Further scope, deferred pending authorization: reconstruction/backfill of legacy received TIC provenance; earlier imports without retained metadata are not redistributed automatically.
+- [x] **32. FileFix** — Opt-in inbound service for the exact authenticated configured peer, separate FileFix password, permitted mappings only; +TAG, -TAG, %HELP, %LIST, %QUERY; private direct replies.
+  - [ ] Further scope, deferred pending authorization: dedicated outbound FileFix client/admin panel for upstream requests.
+- [x] **33. File-echo rescan** — %RESCAN TAG [count] and +TAG R for active permitted subscriptions, recent 20 by default, up to 50 files across a request; retained provenance or previously delivered manual hatch, request deduplication and loop protection.
+- [x] **34. Transit-only file areas** — Private retained payloads and TIC metadata, no caller catalog publication, listing, downloads or uploads; validated non-Replaces pairs bypass ordinary review.
+- [x] **35. TIC Replaces handling** — Exact stored filename and matching origin of a previously accepted received file in the same area; explicit sysop approve/reject even in transit areas. Superseded bytes and history retained.
+  - [ ] Further scope, deferred pending authorization: wildcard Replaces or broader replacement rules; no arbitrary remote file deletion.
 
 ## 9. Caller file system
 
