@@ -16,9 +16,10 @@ function get_user_meta(int $user, string $key, bool $single): string
 {
     return $GLOBALS['preferences'][$user][$key] ?? '';
 }
-function update_user_meta(int $user, string $key, string $mode): void
+function update_user_meta(int $user, string $key, string $mode): bool
 {
     $GLOBALS['preferences'][$user][$key] = $mode;
+    return true;
 }
 
 final class CM_FIDO_Packet_Users
@@ -562,7 +563,8 @@ require_once __DIR__ . '/../includes/class-cm-fido-js8-received.php';
 final class CM_FIDO_JS8_Queries
 {
     public static array $last = [];
-    public static function request(int $user, int $packet, int $port, string $destination, string $query, bool $fromConsole = false, ?string &$id = null, bool $allowGroup = false): ?string
+    public static function station(): string { return 'KO4YAW'; }
+    public static function request(int $user, int $packet, int $port, string $destination, string $query, bool $fromConsole = false, ?string &$id = null, bool $allowGroup = false, int $blogNumber = 0, ?string &$relayNumber = null, bool $terminal = false, bool $web = false, bool $personal = false, bool $repost = false): ?string
     {
         self::$last = [$user, $port, $destination, $query, $fromConsole, $allowGroup];
         if (str_starts_with($destination, '@') && !$allowGroup) {
@@ -588,9 +590,18 @@ foreach (['UTF8','ASCII'] as $display) {
         ['seq'=>1,'time'=>1,'js8'=>'TX requested (scheduled) KO4YAW: @HB HEARTBEAT DM79'],
         ['seq'=>2,'time'=>2,'js8'=>'HB possible TX.START (scheduled): KO4YAW: @HB HEARTBEAT DM79']
     ]], 7);
-    check(str_contains($console->output, 'TX requested (scheduled)') && str_contains($console->output, 'HB possible TX.START'),
-        'Outbound heartbeat request and observation rendered by ' . $display . ' JS8 Console');
+    check(str_contains($console->output, 'TX requested (scheduled)') && !str_contains($console->output, 'HB possible TX.START'),
+        'DEBUG OFF preserves heartbeat request but hides raw TX observation in ' . $display);
     check(str_contains($console->output, ($localTime ? '17:00:01' : '00:00:01') . ' JS8 7'), 'Console uses selected timezone');
+    $console->receive("DEBUG ON\r");
+    $console->output = '';
+    $console->monitor(['generation'=>'hb-test','latest'=>3,'events'=>[
+        ['seq'=>3,'time'=>1,'js8'=>'HB possible TX.START (scheduled): KO4YAW: @HB HEARTBEAT DM79']
+    ]], 7);
+    check(str_contains($console->output, 'HB possible TX.START'),
+        'DEBUG ON displays raw heartbeat TX observation in ' . $display);
+    check(str_contains($console->output, ($localTime ? '17:00:01' : '00:00:01') . ' JS8 7'), 'DEBUG output uses selected timezone');
+    $console->receive("DEBUG OFF\r");
     $console->output = '';
     $console->receive("HELP\r");
     check(str_contains($console->output, '@MYGROUP SNR?'), 'Standard console HELP includes group syntax');
@@ -612,8 +623,8 @@ foreach (['UTF8','ASCII'] as $display) {
     $console->receive("FREQ 14078000\r");
     check(str_contains($console->output, 'Sysop access required.'), 'Non-sysop radio command denied rather than sent as RF text');
     $console->output = '';
-    $console->monitor(['generation'=>'hb-test','latest'=>3,'events'=>[
-        ['seq'=>3,'time'=>3,'js8_control'=>['user'=>9,'line'=>'RIG STATUS','message'=>'PRIVATE RIG RESULT']]
+    $console->monitor(['generation'=>'hb-test','latest'=>4,'events'=>[
+        ['seq'=>4,'time'=>3,'js8_control'=>['user'=>9,'line'=>'RIG STATUS','message'=>'PRIVATE RIG RESULT']]
     ]],7);
     check(!str_contains($console->output, 'PRIVATE RIG RESULT'), 'Non-sysop cannot read control result');
     $console->receive("EXIT\r");

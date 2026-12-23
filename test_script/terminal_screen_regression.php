@@ -11,9 +11,10 @@ if (!class_exists('CM_FIDO_QWK_State')) {
     }
     final class CM_FIDO_Files {
         public static function terminal_enabled(): bool { return true; }
+        public static function begin_visit(array $caller): ?array { return ['since' => '1970-01-01 00:00:00', 'through' => '2026-12-22 00:00:00']; }
         public static function areas(): array { return [
-            ['id' => 1, 'name' => 'Public files', 'can_list' => true],
-            ['id' => 2, 'name' => 'Restricted files', 'can_list' => false],
+            ['id' => 1, 'name' => 'Public files', 'can_list' => true, 'can_upload' => false],
+            ['id' => 2, 'name' => 'Restricted files', 'can_list' => false, 'can_upload' => false],
         ]; }
     }
     final class CM_FIDO_New_Mail {

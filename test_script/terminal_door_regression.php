@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/terminal_display_regression.php';
-define('ABSPATH', __DIR__);
+if (!defined('ABSPATH')) { define('ABSPATH', __DIR__); }
 require_once __DIR__ . '/../includes/class-cm-fido-door-settings.php';
 
 final class DoorSettingsRedirect extends RuntimeException {}

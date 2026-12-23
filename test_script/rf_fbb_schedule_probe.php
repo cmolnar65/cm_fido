@@ -53,7 +53,9 @@ $send = static function (string $call, string $frame) use (&$frames): bool {
     return true;
 };
 $log = static function (array $event): void {};
-$link = new CM_FIDO_AX25_Link_Engine('KO4YAW-7', 4, '', false, false);
+// KISS supplies its own FCS; use physical-port link parameters, not the AX/IP defaults.
+$link = new CM_FIDO_AX25_Link_Engine('KO4YAW-7', 4, '', false, false, '', 240, false,
+    1000, 3, 300, [], ['frack' => 1000, 'retries' => 3, 'maxframe' => 4, 'paclen' => 200, 'resptime' => 100]);
 $forwarder = new CM_FIDO_AX25_FBB_Forwarder('KO4YAW', [$link, 'sendApplication'], $log, null, null, 'KO4YAW-7', true, 4, 'kiss');
 $forwarder->tick([array_replace($base, ['times' => 'invalid'])], $link, [$peer], $send);
 check_rf(!$frames && !$forwarder->activePeers(), 'outside allowed times no connection');
@@ -63,7 +65,9 @@ $axip = new CM_FIDO_AX25_FBB_Forwarder('KO4YAW', [$link, 'sendApplication'], $lo
 $axip->tick([$base], $link, [$peer], $send);
 check_rf(!$frames && !$axip->activePeers(), 'Port 1 never falls back to a selected RF route');
 $forwarder->tick([$base], $link, [$peer], $send);
-check_rf(isset($forwarder->activePeers()[$peer]) && $frames[0][0] === $peer, 'due schedule starts direct KISS connection');
+check_rf(isset($forwarder->activePeers()[$peer]) && count($frames) === 1 && $frames[0][0] === $peer
+    && strlen($frames[0][1]) === 15 && ord($frames[0][1][14]) === 0x3f,
+    'due schedule starts direct KISS connection with an unchecksummed SABM');
 
 $reflection = new ReflectionClass(CM_FIDO_VARA_Port::class);
 $vara = $reflection->newInstanceWithoutConstructor();

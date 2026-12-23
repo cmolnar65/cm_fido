@@ -183,7 +183,13 @@ check(CM_FIDO_Mail_Wire::decode_isp(str_replace('--outer--', '--bad--', $fixture
 check(CM_FIDO_Mail_Wire::decode($fixture) === null, 'ordinary Packet SMTP still rejects attachment mail');
 $wire = CM_FIDO_Mail_Wire::encode($record + ['isp' => true, 'attachments' => $files], 12, 'K1ABC', 'packet.example.org');
 $decoded = CM_FIDO_Mail_Wire::decode_isp($wire);
-check($decoded !== null && $decoded[3] === CM_FIDO_ISP_Mail::unpack($packed), 'POP3S MIME reconstruction preserves attachment bytes');
+check($decoded !== null && $decoded[1] === $record['body'] && $decoded[3] === CM_FIDO_ISP_Mail::unpack($packed),
+    'POP3S MIME reconstruction preserves body and attachment bytes');
+$empty = ['name' => 'empty.bin', 'data' => ''];
+$wire = CM_FIDO_Mail_Wire::encode(array_replace($record, ['body' => '', 'isp' => true, 'attachments' => [$empty]]), 13, 'K1ABC', 'packet.example.org');
+$decoded = CM_FIDO_Mail_Wire::decode_isp($wire);
+check($decoded !== null && $decoded[1] === '[Attachments only]' && $decoded[3] === [$empty],
+    'MIME reconstruction preserves an empty attachment and attachment-only message');
 $wpdb->count = 0;
 check(is_string(CM_FIDO_ISP_Mail::queue(1, 'person@example.org', 'Attachments', 'Body', $files))
     && CM_FIDO_ISP_Mail::unpack(end($wpdb->rows)['attachments']) === CM_FIDO_ISP_Mail::unpack($packed),

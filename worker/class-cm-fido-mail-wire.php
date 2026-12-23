@@ -51,7 +51,8 @@ final class CM_FIDO_Mail_Wire
         $body = preg_replace('/\r\n|\r|\n/', "\r\n", $message['body']);
         $files = $message['attachments'] ?? [];
         if ($files) {
-            $boundary = 'cm-fido-' . hash('sha256', $id . "\0" . $body);
+            // Keep the complete boundary within the decoder's 70-character limit.
+            $boundary = 'cm-fido-' . substr(hash('sha256', $id . "\0" . $body), 0, 62);
             $wire = implode("\r\n", [
                 "From: {$sender}", "To: {$call}@{$domain}", 'Subject: ' . $subject,
                 'Date: ' . gmdate('D, d M Y H:i:s +0000', $date === false ? 0 : $date),
@@ -59,7 +60,7 @@ final class CM_FIDO_Mail_Wire
                 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="' . $boundary . '"', '', '',
             ]);
             $wire .= "--{$boundary}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
-                . chunk_split(base64_encode($body), 76, "\r\n");
+                . (chunk_split(base64_encode($body), 76, "\r\n") ?: "\r\n");
             foreach ($files as $file) {
                 $name = CM_FIDO_ISP_Mail::filename($file['name']);
                 $wire .= "--{$boundary}\r\nContent-Type: application/octet-stream\r\n"

@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+define('ABSPATH', __DIR__ . '/');
+require_once __DIR__ . '/../includes/class-cm-fido-isp-mail.php';
 require_once __DIR__ . '/../worker/class-cm-fido-mail-session.php';
 
 function check(bool $condition, string $label): void
@@ -46,6 +48,7 @@ final class CM_FIDO_Packet_Users
     public static array $read = [];
     public static array $deleted = [];
     public static array $queued = [];
+    public static array $attachments = [];
 
     public static function terminal_profile(int $user): ?object
     {
@@ -63,18 +66,25 @@ final class CM_FIDO_Packet_Users
         self::$deleted[] = [$user, $id];
         return true;
     }
-    public static function submit_personal(int $user, string $call, string $route, string $subject, string $body): string
+    public static function submit_personal(int $user, string $call, string $route, string $subject, string $body, bool $js8 = false, array $attachments = []): string
     {
         self::$queued[] = [$user, $call, $route, $subject, $body];
+        self::$attachments[] = $attachments;
         return 'Queued';
     }
 }
 
-final class CM_FIDO_ISP_Mail
+// Use the real ISP codec and authorization. Only WordPress settings/storage are simulated.
+final class CM_FIDO_Settings { public const OPTION_NAME = 'cm_fido'; }
+$fixtureIspAuthorized = false;
+function get_option(string $name, $default = false)
 {
-    public static bool $authorized = false;
-    public static function allowed(int $user): ?string { return self::$authorized && $user === 9 ? 'K1ABC' : null; }
-    public static function address(string $address): bool { return filter_var($address, FILTER_VALIDATE_EMAIL) !== false; }
+    return match ($name) {
+        CM_FIDO_Settings::OPTION_NAME => ['enable_packet_mail' => true],
+        'cm_fido_isp_settings' => ['enabled' => $GLOBALS['fixtureIspAuthorized'],
+            'smtp' => ['enabled' => true], 'send_calls' => ['K1ABC']],
+        default => $default,
+    };
 }
 
 function transact(string $protocol, string $input): string
@@ -113,8 +123,18 @@ $alternative = "Subject: Test\r\nContent-Type: multipart/alternative;\r\n bounda
     . base64_encode('plain part') . "\r\n--Example\r\nContent-Type: text/html\r\n\r\nHTML\r\n--Example--\r\n";
 check(CM_FIDO_Mail_Wire::decode($alternative) === ['Test', 'plain part'], 'Alternative messages use the plain-text part');
 
-CM_FIDO_ISP_Mail::$authorized = true;
+$fixtureIspAuthorized = true;
 $result = transact('smtp', "EHLO client\r\nAUTH PLAIN {$auth}\r\nMAIL FROM:<K1ABC@packet.example.org>\r\n"
     . "RCPT TO:<External@outside.example>\r\nDATA\r\nSubject: ISP test\r\n\r\nHello\r\n.\r\nQUIT\r\n");
 check(str_contains($result, '250 2.0.0') && CM_FIDO_Packet_Users::$queued[1] === [9, 'SMTP:External@outside.example', '', 'ISP test', "Hello\r\n"],
     'Explicit ISP authorization sends a foreign domain through the Internet route');
+
+$attachment = ['name' => 'test.bin', 'data' => "\0\xff\r\n"];
+$message = CM_FIDO_Mail_Wire::encode([
+    'from' => 'K1ABC', 'subject' => 'ISP attachment', 'body' => 'Binary fixture',
+    'received_at' => '2026-12-09 01:00:00', 'attachments' => [$attachment],
+], 43, 'K1ABC', 'packet.example.org');
+$result = transact('smtp', "EHLO client\r\nAUTH PLAIN {$auth}\r\nMAIL FROM:<K1ABC@packet.example.org>\r\n"
+    . "RCPT TO:<External@outside.example>\r\nDATA\r\n" . $message . ".\r\nQUIT\r\n");
+check(str_contains($result, '250 2.0.0') && CM_FIDO_Packet_Users::$attachments[2] === [$attachment],
+    'Authorized ISP SMTP preserves attachment bytes through the actual MIME codec');

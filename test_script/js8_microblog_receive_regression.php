@@ -3,14 +3,25 @@
 declare(strict_types=1);
 if (PHP_SAPI !== 'cli') { exit(1); }
 define('ABSPATH', __DIR__);
+if (!class_exists('SQLite3')) {
+    fwrite(STDERR, "This offline fixture requires the PHP SQLite3 extension.\n");
+    exit(1);
+}
+// Never consult the installed worker's private state or archives.
+$state = sys_get_temp_dir() . '/cm-fido-microblog-test-' . bin2hex(random_bytes(8));
+define('CM_FIDO_JS8_STATE_DIR', $state);
+define('CM_FIDO_RADIO_ARCHIVE_DIR', $state . '/archive');
+define('CM_FIDO_JS8_MESSAGE_LOG_DIR', $state . '/message-log');
 function __($s,$d='') { return $s; }
 function sanitize_text_field($s) { return trim(strip_tags($s)); }
 function wp_html_excerpt($s,$n) { return substr($s,0,$n); }
 function wp_json_encode($v) { return json_encode($v); }
 class WP_Error { public function __construct(public $code, public $message) {} }
-$options = ['cm_fido_js8_microblog_receive'=>'1','general'=>['enable_packet_mail'=>true]];
+$options = ['cm_fido_js8_microblog_receive'=>'1','general'=>['enable_packet_mail'=>true],
+    'cm_fido_packet_mail_config'=>['nodecall'=>'KO4YAW-7']];
 function get_option($key,$default=false) { return $GLOBALS['options'][$key] ?? $default; }
 class CM_FIDO_Settings { const OPTION_NAME='general'; }
+class CM_FIDO_Packet_Mail_Settings { const OPTION_NAME='cm_fido_packet_mail_config'; }
 class CM_FIDO_Packet_Bulletins {
     public static function bulletin_reads_table(): string { return 'reads'; }
     public static function user_can_compose_bulletins(int $user): bool { return $user===1; }
@@ -20,11 +31,14 @@ class CM_FIDO_Packet_Bulletins {
 class CM_FIDO_JS8_Queries {
     public static function observe(...$args): void {}
     public static function operator($user,$packet): string { return $user===1 ? 'KO4YAW' : ''; }
-    public static function station(): string { return 'KO4YAW'; }
+    public static function stationCall(array $settings): string { return explode('-', strtoupper(trim((string) ($settings['nodecall'] ?? ''))), 2)[0]; }
+    public static function station(): string { return self::stationCall(get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, [])); }
     public static function ports(): array { return []; }
 }
 require __DIR__ . '/../includes/class-cm-fido-kiss-port-settings.php';
 require __DIR__ . '/../includes/class-cm-fido-js8-received.php';
+require __DIR__ . '/../includes/class-cm-fido-js8-relay-outbox.php';
+require __DIR__ . '/../includes/class-cm-fido-js8-tx-queue.php';
 require __DIR__ . '/../worker/class-cm-fido-js8-port.php';
 
 final class MicroblogDB
@@ -132,7 +146,10 @@ $sanitize=new ReflectionMethod(CM_FIDO_KISS_Port_Settings::class,'sanitize');
 $form=['driver'=>'js8','host'=>'localhost','id'=>'RF','portnum'=>'7','js8_tcpport'=>'2442','enabled'=>'1','js8_listen_only'=>'1'];
 $card=$sanitize->invoke(null,$form);
 check(is_array($card) && !$card['js8_microblog_receive'] && $card['js8_microblog_group']==='@BLOG','port defaults off @BLOG');
-check($sanitize->invoke(null,$form+['js8_microblog_group'=>'@ALLCALL']) instanceof WP_Error,'reserved group rejected');
+$warnings = [];
+$invalid = $sanitize->invokeArgs(null, [$form+['js8_microblog_group'=>'@ALLCALL'], $card, &$warnings]);
+check(is_array($invalid) && $invalid['js8_microblog_group']==='@BLOG'
+    && str_contains(implode(' ', $warnings), 'microblog group'), 'reserved group rejected with field-specific warning and valid group retained');
 $card=$sanitize->invoke(null,$form+['js8_microblog_receive'=>'1','js8_microblog_group'=>'@blog']);
 check($card['js8_microblog_receive'] && $card['js8_microblog_group']==='@BLOG' && $card['listen_only'],'save port opt-in, normalized group and listen-only');
 $worker=new CM_FIDO_JS8_Port($card,[],[],'KO4YAW',7);
