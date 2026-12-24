@@ -4,7 +4,7 @@ Tags: bbs, fidonet, packet radio, aprs, amateur radio
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 0.5.5
+Stable tag: 0.5.6
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -129,6 +129,9 @@ are private downloads or POP3S MIME parts. Terminal SP SMTP: remains text-only.
 See docs/INSTALL.md for configuration, transport limits and upgrade notes.
 
 == Changelog ==
+
+= 0.5.6 =
+* Development checkpoint; not a published release.
 
 = 0.5.5 =
 * Added local JS8 message storage, shared time filters for stations and PSK Reporter, collapsible heard groups and private sysop previews of local station replies.

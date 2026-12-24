@@ -3,7 +3,7 @@
  * Plugin Name: Anything Goes BBS
  * Plugin URI:  https://github.com/cmolnar65/cm_fido
  * Description: A WordPress BBS for FidoNet, amateur radio, message and file areas, chat, and doors.
- * Version:     0.5.5
+ * Version:     0.5.6
  * Requires at least: 6.2
  * Requires PHP: 8.0
  * Author:      Christopher Molnar
@@ -35,7 +35,7 @@ if (defined('CM_FIDO_FILE') || array_intersect(
     return;
 }
 
-define('CM_FIDO_VERSION', '0.5.5');
+define('CM_FIDO_VERSION', '0.5.6');
 define('CM_FIDO_FILE', __FILE__);
 define('CM_FIDO_DIR', plugin_dir_path(__FILE__));
 define('CM_FIDO_URL', plugin_dir_url(__FILE__));
