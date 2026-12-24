@@ -1,9 +1,5 @@
 # Anything Goes BBS development TODO
 
-## 1. JS8 development
-
-- [ ] **8. JS8Net headless operation** — **On hold in favor of JS8Modem.** Preserve tested receive-only monitoring/assembly, driver policy retention and map/group history. Further verified directed-message and microblog receive, outbound TX, unattended services, sysop controls and SSH tunnel/headless work remain unimplemented for JS8Net; do not expand or fork JS8Net without explicit authorization. Audio capture and Port 8 production verification remain testing (#111).
-
 ## 2. Packet radio and forwarding
 
 - [ ] **9. NET/ROM over KISS** — Extend NET/ROM networking to physical RF packet ports.
