@@ -433,7 +433,10 @@ final class CM_FIDO_JS8Modem_API
             : $commandBody === '';
         if (($bareQuery || ($completeUnverified && !in_array($cmd, ['QUERY MSGS','QUERY MSGS?'], true)))
             && isset($commandIds[$cmd]) && ($p['command_id'] ?? null) === $commandIds[$cmd]
-            && CM_FIDO_JS8_Received::hearingCall($from) && CM_FIDO_JS8_Received::hearingCall($to)
+            && CM_FIDO_JS8_Received::hearingCall($from)
+            && (CM_FIDO_JS8_Received::hearingCall($to)
+                || (in_array($cmd, ['SNR?','INFO?','GRID?','STATUS?','HEARING?'], true)
+                    && CM_FIDO_JS8_Groups::subscribable($to)))
             && $from !== $to && $bodyValid && is_array($directedHeader)
             && is_int($directedHeader['snr_db'] ?? null)
             && $directedHeader['snr_db'] >= -60 && $directedHeader['snr_db'] <= 60

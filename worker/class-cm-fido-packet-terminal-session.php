@@ -2025,7 +2025,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('TRACK shows TX times, duration and ACK evidence. TX completion is local.');
                     $this->printLine('Web: Received Map > Show Routes. Use JS8 Outbox in Personal Mail.');
                     $this->printLine('Cross-callsign TX: approved signed-in users on enabled ports unless blocked.');
-                    $this->printLine('JS8Net: receive only. JS8Modem: checksum-verified mail; eligible direct queries may reply. SPEED sets TX only. CLEAR or RESET clears your console.');
+                    $this->printLine('JS8Net: receive only. JS8Modem: eligible station and subscribed-group queries may reply. SPEED sets TX only. CLEAR or RESET clears your console.');
                     $this->printLine('In JS8 Console: DEBUG [ON|OFF] and SHOWHB [ON|OFF] save your display choices.');
                     $this->printLine('MON and CONSOLE show recent activity. Optional private RF archives are in WordPress Radio Activity Log.');
                     $this->printLine('Inside the console, use HELP for directed messages, MAILBOX and GET, WX?, and BULL commands.');
@@ -3360,7 +3360,7 @@ final class CM_FIDO_Packet_Terminal_Session
         // Show the most recent events from the current worker snapshot on entry.
         $this->traceCursors = [$port => ['generation' => '', 'sequence' => 0]];
         $this->monitorLines = [];
-        if (($ports[$port]['driver'] ?? '') === 'js8modem') { $this->printMonitorLine('JS8Modem: eligible direct queries and marked bare QUERY MSGS use port controls; ACKs tentative.', $port); }
+        if (($ports[$port]['driver'] ?? '') === 'js8modem') { $this->printMonitorLine('JS8Modem: eligible station and subscribed-group queries use port controls; ACKs tentative.', $port); }
         if (($ports[$port]['driver'] ?? '') === 'js8net') {
             $this->printMonitorLine('JS8Net receive only: decoded monitor and passive history; RF commands unavailable.', $port);
         }
@@ -3850,6 +3850,8 @@ final class CM_FIDO_Packet_Terminal_Session
                         $this->printMonitorLine('TX speed defaults to Normal on worker start and survives modem reconnects.', $port);
                         $this->printMonitorLine('HB offset: 500-950 Hz, recent decodes; 500 Hz fallback if occupied.', $port);
                         $this->printMonitorLine('Decoded normal heartbeat frames can receive enabled BBS replies; CQ cannot.', $port);
+                        $this->printMonitorLine('Enabled query replies cover SNR?, INFO?, GRID?, STATUS? and HEARING? to subscribed groups.', $port);
+                        $this->printMonitorLine('Custom groups require modem support; checksum-less requests do not authenticate the sender.', $port);
                     } else {
                         $this->printMonitorLine('FREQ [Hz] | BAND [40m] | OFFSET [500-2500 Hz] | SPEED [NORMAL/FAST/JS8 40/SLOW/JS8 60]', $port);
                     }

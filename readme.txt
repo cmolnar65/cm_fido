@@ -131,7 +131,7 @@ See docs/INSTALL.md for configuration, transport limits and upgrade notes.
 == Changelog ==
 
 = 0.5.6 =
-* JS8Modem complete checksum-less direct queries use existing BBS reply controls; SNR reports are observations and matching ACKs are tentative. The explicit bare QUERY MSGS marker permits a BBS mailbox-list request under existing mail and pickup controls; other missing or failed checksums remain rejected.
+* JS8Modem complete checksum-less station and subscribed-group SNR?, INFO?, GRID?, STATUS? and HEARING? queries use existing BBS reply controls; custom groups require modem support; SNR reports are observations and matching ACKs are tentative. The explicit bare QUERY MSGS marker permits a BBS mailbox-list request under existing mail and pickup controls; other missing or failed checksums remain rejected.
 * JS8Modem heartbeats use per-transmission offsets chosen from recent decodes with 500 Hz fallback; enabled BBS heartbeat replies accept decoded normal heartbeat frames separately from checksum-verified messages, while CQ frames do not trigger replies.
 * Development checkpoint; not a published release. JS8Modem group subscriptions are saved by the BBS per port, with Subscribe, Unsubscribe and sysop GROUPS controls; JS8Call retains its native subscriptions and JS8Net stays passive.
 

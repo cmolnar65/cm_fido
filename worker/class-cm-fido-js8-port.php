@@ -864,17 +864,30 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         }
     }
 
-    /** Act only on the adapter's allowlisted complete checksum-less direct commands. */
+    /** Only these decoded group queries use per-port JS8Modem subscriptions. */
+    private function modemGroupQueryAllowed(string $to, string $command, int $now): bool
+    {
+        return $this->modem !== null && $this->endpointEnabled
+            && in_array($command, ['SNR?','INFO?','GRID?','STATUS?','HEARING?'], true)
+            && CM_FIDO_JS8_Groups::subscribable($to)
+            && is_array($this->subscriptions) && $this->groupsTime >= $now - 90
+            && $this->groupsTime <= $now && in_array($to, $this->subscriptions, true);
+    }
+
+    /** Act only on the adapter's allowlisted complete checksum-less commands. */
     private function handleModemCommand(array $event, int $now): void
     {
         $params = $event['params'] ?? [];
         $id = $params['FRAME_ID'] ?? '';
         $command = $params['CMD'] ?? '';
+        $to = $params['TO'] ?? '';
+        $groupQuery = is_string($to) && is_string($command)
+            && $this->modemGroupQueryAllowed($to, $command, $now);
         if ($this->modem === null || !$this->endpointEnabled || !$this->modem->ready()
             || $this->serviceCard === [] || $this->localCall === ''
             || ($this->stationFields['STATION.CALLSIGN']['value'] ?? '') !== $this->localCall
             || ($this->serviceCard['station_query_callsign'] ?? '') !== $this->localCall
-            || ($params['TO'] ?? '') !== $this->localCall || ($params['FROM'] ?? '') === $this->localCall
+            || ($to !== $this->localCall && !$groupQuery) || ($params['FROM'] ?? '') === $this->localCall
             || !is_string($id) || !preg_match('/\\A[0-9a-f]{64}\\z/D', $id)) {
             return;
         }
@@ -1567,6 +1580,8 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             'BULL' => !$this->listenOnly,
             default => $this->autoQueries,
         };
+        if (isset($this->query['group']) && !$this->modemGroupQueryAllowed(
+            $this->query['group'], $this->query['command'], $now)) { $queryAllowed = false; }
         if (!$queryAllowed || ($this->query['expires'] ?? 0) < $now) {
             $this->query = null;
         }
@@ -1902,6 +1917,14 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         $grid = $this->checks['STATION.GRID']['value'] ?? '';
         $heartbeat = in_array($job['kind'], ['manual', 'scheduled'], true);
         $isQuery = $job['kind'] === 'query';
+        if ($isQuery && isset($job['group'])) {
+            $groups = CM_FIDO_JS8_Groups::subscriptions($saved['js8_modem_groups'] ?? null);
+            if (!$this->modemGroupQueryAllowed($job['group'], $job['command'], $now)
+                || $groups === null || count($groups) > 16 || !in_array($job['group'], $groups, true)) {
+                $this->record('TX skipped: JS8Modem group subscription changed', $now);
+                return;
+            }
+        }
         $callerQuery = $job['kind'] === 'station-query';
         $autoRepost = $job['kind'] === 'blog-repost';
         $isPickup = $job['kind'] === 'auto-pickup';
@@ -2294,8 +2317,13 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
                 return;
             }
         }
+        $destination = $params['TO'] ?? '';
+        $decodedCommand = $params['CMD'] ?? '';
+        $groupQuery = ($message['type'] ?? '') === 'JS8MODEM.COMMAND'
+            && is_string($destination) && is_string($decodedCommand)
+            && $this->modemGroupQueryAllowed($destination, $decodedCommand, $now);
         if ($this->listenOnly || !in_array($message['type'] ?? '', ['RX.DIRECTED','JS8MODEM.COMMAND'], true)
-            || ($params['TO'] ?? '') !== $this->localCall) {
+            || ($destination !== $this->localCall && !$groupQuery)) {
             return;
         }
         $command = trim(self::monitorText($params['CMD'] ?? '', 30));
@@ -2326,6 +2354,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         if ($this->query === null && $this->autoQueries && in_array($command, ['SNR?', 'INFO?', 'GRID?', 'STATUS?', 'HEARING?', 'QUERY CALL', 'AGN?'], true)) {
             $this->query = ['kind' => 'query', 'command' => $command, 'call' => $call, 'snr' => $snr,
                 'text' => strtoupper(self::monitorText($params['TEXT'] ?? '', 30)), 'band' => $band, 'queued'=>$now, 'expires' => $now + 45];
+            if ($groupQuery) { $this->query['group'] = $destination; }
         }
     }
 
