@@ -394,6 +394,12 @@ final class CM_FIDO_JS8Modem_API
         $params['CALL']=$from;
         $params['TEXT']=$to.' '.$cmd.' '.$body;
         $params['OBS_TYPE']=$type;
+        // Show only bounded, machine-readable modem reasons; never echo arbitrary remote text.
+        if ($type === 'RX.INCOMPLETE') {
+            $reason = $p['reason'] ?? null;
+            $params['MODEM_REASON'] = is_string($reason) && preg_match('/\\A[a-z][a-z0-9_]{0,47}\\z/D', $reason)
+                ? $reason : 'unknown';
+        }
         $completeUnverified = $type === 'RX.INCOMPLETE'
             && ($p['structurally_complete'] ?? false) === true
             && ($p['reason'] ?? '') === 'integrity_not_available'

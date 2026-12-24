@@ -3860,6 +3860,9 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printMonitorLine('HALT | TUNE ON/OFF | RIG RESUME (HALT/TUNE hold BBS TX until resumed).', $port);
                     $this->printMonitorLine('TUNE automatically stops after the configured 5-30 seconds.', $port);
                 }
+                if ((CM_FIDO_JS8_Received::receivePorts()[$port]['driver'] ?? '') === 'js8modem') {
+                    $this->printMonitorLine('RX OBS includes modem reasons such as missing_slot; observations are unverified.', $port);
+                }
                 $this->printMonitorLine('Busy or cooldown heartbeat requests retry for up to five minutes; no duplicate catch-up sends.', $port);
                 $this->printMonitorLine('Heartbeat API responses and possible TX stages are not RF confirmation.', $port);
                 $this->printMonitorLine('RX protection defers unrelated TX for six slots by default. See RIG STATUS.', $port);

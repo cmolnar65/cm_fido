@@ -375,7 +375,8 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             if (($params['OBS_TYPE'] ?? '') === 'RX.FRAME') { $this->rxProtection->receive($passive,$this->localCall,$now); }
             $this->archive->event('RX','RX.FRAME',$now,['local'=>$this->localCall,
                 'from'=>$params['FROM'],'to'=>$params['TO'],'text'=>$event['value'],'status'=>'observation_only'],true);
-            $this->record('JS8Modem observation ('.$params['REASON'].'): '.self::monitorText($event['value'],600),$now);
+            $reason = ($params['OBS_TYPE'] ?? '') === 'RX.INCOMPLETE' ? '; ' . ($params['MODEM_REASON'] ?? 'unknown') : '';
+            $this->record('JS8Modem observation ('.$params['REASON'].$reason.'): '.self::monitorText($event['value'],600),$now);
             return;
         }
         if (str_starts_with($type,'TX.') && $this->observedTx!==null && $this->observedTx['stage']!=='ended') {
