@@ -40,9 +40,14 @@ poll result.
 If the manual poll rejects a proposal block, its command output identifies a
 sanitized category: invalid FC proposal (with a field category and counts),
 checksum without proposals, invalid checksum format, checksum mismatch, or an
-unexpected protocol line. It does not print the received line, message ID,
-message contents, password or authentication response. A generic unexpected
-line does not establish its cause or prove authentication succeeded. The account
+unexpected protocol line. For a server notice it also reports fixed `notice`
+categories (`authentication`, `service`, `protocol`, or `other`) and a
+fixed `marker` (`asterisks`, `error`, `invalid`, `denied`, or
+`rejected`). For example, `type=server_notice, notice=other,
+marker=asterisks, accepted_proposals=0`. The category is a wording-based hint,
+not proof of the cause, authentication success or rejection, or server state.
+It does not print the received line, message ID, message contents, password or
+authentication response. A generic unexpected line does not establish its cause. The account
 page and `POLLRMS` retain the general last status; they do not show the
 detailed CLI diagnostic. Share only the sanitized error when requesting help.
 A rejected block is not accepted by the BBS; earlier blocks in the same session

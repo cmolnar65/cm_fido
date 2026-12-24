@@ -214,6 +214,29 @@ final class CM_FIDO_Winlink_Poll
         throw new RuntimeException('No Winlink reply.');
     }
 
+    /**
+     * Classify an unexpected server notice without returning its contents.
+     * These are textual hints, not proof of authentication or server state.
+     */
+    private static function noticeDiagnostic(string $line): array
+    {
+        $marker = 'other';
+        if (preg_match('/\\A\\*\\*\\*/D', $line)) {
+            $marker = 'asterisks';
+        } elseif (preg_match('/\\A(error|invalid|denied|rejected)\\b/i', $line, $match)) {
+            $marker = strtolower($match[1]);
+        }
+        $category = 'other';
+        if (preg_match('/\\b(auth(?:entication|orization|orisation)?|password|passcode|credential|login|logon|challenge)\\b/i', $line)) {
+            $category = 'authentication';
+        } elseif (preg_match('/\\b(busy|maintenance|unavailable|offline|overload(?:ed)?|rate[ -]limit(?:ed)?)\\b/i', $line)) {
+            $category = 'service';
+        } elseif (preg_match('/\\b(protocol|proposal|format|sequence|syntax|unsupported|FBB|SID)\\b/i', $line)) {
+            $category = 'protocol';
+        }
+        return [$category, $marker];
+    }
+
     private function blocks(callable $exists, callable $store, ?callable $checkpoint = null): int
     {
         $count = 0;
@@ -277,8 +300,13 @@ final class CM_FIDO_Winlink_Poll
                 } elseif (preg_match('/\\A(?:\\*\\*\\*|error\\b|invalid\\b|denied\\b|rejected\\b)/i', $line)) {
                     $lineType = 'server_notice';
                 }
+                $notice = '';
+                if ($lineType === 'server_notice') {
+                    [$category, $marker] = self::noticeDiagnostic($line);
+                    $notice = ', notice=' . $category . ', marker=' . $marker;
+                }
                 throw new RuntimeException('Winlink polling: unexpected protocol line (type=' . $lineType
-                    . ', accepted_proposals=' . count($proposals) . ').');
+                    . $notice . ', accepted_proposals=' . count($proposals) . ').');
             }
             $accept = [];
             $marks = '';
