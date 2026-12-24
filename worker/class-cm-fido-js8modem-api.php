@@ -371,12 +371,32 @@ final class CM_FIDO_JS8Modem_API
         $params['REASON']=$completeUnverified ? 'complete, unverified'
             : ($type==='RX.INCOMPLETE'?'incomplete or unverified':'frame observation');
         $display = $from . ': ' . $params['TEXT'];
-        if ($type === 'RX.FRAME' && ($p['classification'] ?? '') === 'heartbeat'
-            && CM_FIDO_JS8_Received::hearingCall($from)) {
+        $heartbeatFrame = $type === 'RX.FRAME' && ($p['classification'] ?? '') === 'heartbeat';
+        $subtype = $p['subtype'] ?? null;
+        if ($heartbeatFrame && CM_FIDO_JS8_Received::hearingCall($from)) {
             $grid = is_string($p['grid'] ?? null) && preg_match('/\\A[A-R]{2}[0-9]{2}(?:[A-X]{2})?\\z/iD', $p['grid'])
                 ? ' ' . strtoupper($p['grid']) : '';
-            $display = $from . ': HEARTBEAT frame' . $grid;
+            $label = $subtype === 'normal' ? 'HEARTBEAT' : ($subtype === 'alternate' ? 'CQ' : 'HB/CQ');
+            $display = $from . ': ' . $label . ' frame' . $grid;
         }
-        return ['', [self::event('JS8MODEM.OBSERVATION',$display,$params)]];
+        $events = [self::event('JS8MODEM.OBSERVATION',$display,$params)];
+        // This single-frame exception authorizes only BBS heartbeat reply handling.
+        // It is never normalized to RX.DIRECTED or message-level verified traffic.
+        $observed = self::utc($p['observed_at'] ?? null, $now);
+        if ($heartbeatFrame && $subtype === 'normal'
+            && CM_FIDO_JS8_Received::hearingCall($from)
+            && ($p['first'] ?? null) === true && ($p['last'] ?? null) === true
+            && is_int($p['type_bits'] ?? null) && ($p['type_bits'] & 7) === 3
+            && is_int($p['mode'] ?? null) && in_array($p['mode'], [0,1,4], true)
+            && is_int($p['snr_db'] ?? null) && $p['snr_db'] >= -60 && $p['snr_db'] <= 60
+            && is_string($p['packed'] ?? null) && strlen($p['packed']) > 0 && strlen($p['packed']) <= 128
+            && is_int($p['core_utc'] ?? null)
+            && $observed !== null && $observed >= ($now - 20) * 1000 && $observed <= ($now + 5) * 1000) {
+            $events[] = self::event('JS8MODEM.HEARTBEAT', '', [
+                'FROM'=>$from, 'SNR'=>$p['snr_db'], 'OBSERVED'=>intdiv($observed, 1000),
+                'FRAME_ID'=>hash('sha256', $p['mode'] . ':' . $p['core_utc'] . ':' . $p['packed']),
+            ]);
+        }
+        return ['', $events];
     }
 }

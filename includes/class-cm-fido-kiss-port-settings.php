@@ -766,7 +766,7 @@ final class CM_FIDO_KISS_Port_Settings
                     <?php endif; ?>
                 </div>
                 <div class="cm-fido-js8-settings">
-                     <p class="description"><?php esc_html_e('JS8Modem: enter the private loopback tunnel host and TCP port. Set the shared token per logical port in wp-config.php (CM_FIDO_JS8MODEM_API_TOKENS). Native JS8Call ownership controls are retained for return to JS8Call; JS8Modem uses BBS ownership. Only checksum-verified messages may trigger BBS actions.', 'anything-goes-bbs'); ?></p>
+                     <p class="description"><?php esc_html_e('JS8Modem: enter the private loopback tunnel host and TCP port. Set the shared token per logical port in wp-config.php (CM_FIDO_JS8MODEM_API_TOKENS). Native JS8Call ownership controls are retained for return to JS8Call; JS8Modem uses BBS ownership. Message handling requires checksum verification; decoded normal heartbeat frames can trigger separately enabled BBS heartbeat replies.', 'anything-goes-bbs'); ?></p>
                     <p><label><?php esc_html_e('JS8Call / JS8Modem TCP API port', 'anything-goes-bbs'); ?> <input type="number" min="1" max="65535" name="kiss_port[js8_tcpport]" value="<?php echo esc_attr((string) (in_array($driver, ['js8', 'js8modem'], true) ? $port['tcpport'] : 2242)); ?>"></label></p>
                     <input type="hidden" name="kiss_port[js8_listen_only]" value="0">
                     <p><label><input type="checkbox" name="kiss_port[js8_listen_only]" value="1" <?php checked($driver === 'js8net' ? ($port['js8_saved_listen_only'] ?? true) : (!in_array($driver, ['js8', 'js8modem'], true) || !isset($port['listen_only']) || !empty($port['listen_only']))); ?>> <?php esc_html_e('Listen only', 'anything-goes-bbs'); ?></label></p>
@@ -801,7 +801,7 @@ final class CM_FIDO_KISS_Port_Settings
                         <span class="description"><?php esc_html_e('BAND uses these saved frequencies. Verify that each is appropriate for your station and operating privileges.', 'anything-goes-bbs'); ?></span></p>
                     <p><label><?php esc_html_e('Send Heartbeat Every (minutes, 0 for off)', 'anything-goes-bbs'); ?>
                         <input type="number" min="0" max="1440" name="kiss_port[js8_heartbeat_interval]" value="<?php echo esc_attr((string) ($port['js8_heartbeat_interval'] ?? 0)); ?>"></label>
-                        <?php if (($port['driver'] ?? '') === 'js8modem'): ?><span class="description"><?php esc_html_e('JS8Modem heartbeats use a 500–950 Hz audio offset selected from recent decoded activity, with 500 Hz fallback. Decoded activity cannot guarantee a clear channel. Unverified incoming heartbeats do not trigger replies.', 'anything-goes-bbs'); ?></span><?php endif; ?></p>
+                        <?php if (($port['driver'] ?? '') === 'js8modem'): ?><span class="description"><?php esc_html_e('JS8Modem heartbeats use a 500–950 Hz audio offset selected from recent decoded activity, with 500 Hz fallback. Decoded activity cannot guarantee a clear channel. A decoded normal heartbeat can trigger an SNR reply when Auto Respond to Heartbeats is enabled; CQ does not.', 'anything-goes-bbs'); ?></span><?php endif; ?></p>
                     <?php
                     $owner = $port['js8_restore_owner'] ?? ($port['js8_response_owner'] ?? 'conservative');
                     $binding = self::responseBinding($port);

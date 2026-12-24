@@ -97,6 +97,8 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
     private ?int $offset = null;
     /** Recent decoded offsets for JS8Modem heartbeat selection, scoped to a dial. */
     private array $heartbeatOffsets = [];
+    /** Bounded recent heartbeat-frame identities suppress repeated decoder reports. */
+    private array $heartbeatFrames = [];
     private ?array $controlJob = null;
     private array $controlResult = [];
     private bool $radioHold = false;
@@ -327,6 +329,10 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
     private function modemEvent(array $event, int $now): void
     {
         $type=$event['type']; $params=$event['params'];
+        if ($type === 'JS8MODEM.HEARTBEAT') {
+            $this->queueModemHeartbeat($params, $now);
+            return;
+        }
         if ($type==='JS8MODEM.OBSERVATION') {
             if (($params['OBS_TYPE'] ?? '') === 'RX.FRAME' && is_int($params['OFFSET'] ?? null)
                 && is_int($params['DIAL'] ?? null) && $params['DIAL'] === $this->dial) {
@@ -850,6 +856,35 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             && is_int($snr) && $snr >= -60 && $snr <= 60) {
             $this->reply = ['call' => $call, 'snr' => max(-30, min(31, $snr)), 'queued'=>$now, 'expires' => $now + 20];
         }
+    }
+
+    /** Accept only the adapter's decoded normal heartbeat exception, not arbitrary observations. */
+    private function queueModemHeartbeat(array $params, int $now): void
+    {
+        $call = $params['FROM'] ?? null;
+        $snr = $params['SNR'] ?? null;
+        $observed = $params['OBSERVED'] ?? null;
+        $id = $params['FRAME_ID'] ?? null;
+        if ($this->modem === null || !$this->endpointEnabled || !$this->modem->ready()
+            || $this->listenOnly || $this->serviceCard === [] || empty($this->serviceCard['js8_auto_reply'])
+            || ($this->stationFields['STATION.CALLSIGN']['value'] ?? '') !== $this->localCall
+            || ($this->serviceCard['station_query_callsign'] ?? '') !== $this->localCall
+            || $this->localCall === '' || $now < $this->nextReply || $this->reply !== null
+            || ($this->job['kind'] ?? '') === 'reply'
+            || !is_string($call) || $call === $this->localCall
+            || !preg_match('~\\A(?=[A-Z0-9/]*[0-9])[A-Z0-9]{3,8}(?:/[A-Z0-9]{1,8}){0,2}\\z~D', $call)
+            || !is_int($snr) || $snr < -60 || $snr > 60 || !is_int($observed)
+            || $observed < $now - 20 || $observed > $now + 5
+            || !is_string($id) || !preg_match('/\\A[0-9a-f]{64}\\z/D', $id)) {
+            return;
+        }
+        $this->heartbeatFrames = array_filter($this->heartbeatFrames, static fn(int $at): bool => $at > $now - 120);
+        if (isset($this->heartbeatFrames[$id])) { return; }
+        if (count($this->heartbeatFrames) >= 256) { array_shift($this->heartbeatFrames); }
+        $this->heartbeatFrames[$id] = $now;
+        $this->reply = ['call'=>$call, 'snr'=>max(-30, min(31, $snr)),
+            'queued'=>$now, 'expires'=>min($now + 20, $observed + 20)];
+        $this->record('Decoded heartbeat from ' . $call . '; BBS reply queued (frame not message-checksum verified)', $now);
     }
 
     /** Stock JS8Call replies with the HB request ID, but TX events carry no ID or decoded text. */
