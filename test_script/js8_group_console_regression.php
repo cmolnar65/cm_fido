@@ -15,6 +15,8 @@ register_shutdown_function(static function (): void {
     if (is_dir(CM_FIDO_JS8_MESSAGE_LOG_DIR)) { rmdir(CM_FIDO_JS8_MESSAGE_LOG_DIR); }
 });
 function wp_json_encode($data) { return json_encode($data); }
+function wp_unslash($value) { return is_string($value) ? stripslashes($value) : $value; }
+$_SERVER['DOCUMENT_ROOT'] = '';
 function get_transient($key) { return $GLOBALS['transients'][$key] ?? false; }
 function set_transient($key, $value, $ttl) { $GLOBALS['transients'][$key] = $value; }
 class CM_FIDO_Settings { const OPTION_NAME = 'general'; }
@@ -91,6 +93,20 @@ foreach ([['@mygroup','snr?','@MYGROUP','SNR?'],['@MYGROUP','MSG message to grou
     check($wire['type']==='TX.SEND_MESSAGE' && $wire['value']===$expectedDest.' '.$expectedCmd,'one native API submission with exact destination and command');
     fclose($socket);
 }
+$log = CM_FIDO_JS8_MESSAGE_LOG_DIR . '/port-7-js8-' . gmdate('Y-m-d',$now) . '.jsonl';
+check(is_file($log),'private message diagnostic archive was created');
+$submitted = [];
+foreach (file($log, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
+    $envelope = json_decode($line,true,512,JSON_THROW_ON_ERROR);
+    check(hash('sha256',$envelope['record'])===$envelope['sha256'],'archive record integrity');
+    $row = json_decode($envelope['record'],true,512,JSON_THROW_ON_ERROR);
+    if ($row['kind']==='tx.submitted' && $row['direction']==='TX') {
+        check($row['status']==='api_submitted_rf_unconfirmed','archive distinguishes submission from RF delivery');
+        $submitted[$row['to']] = $row['text'];
+    }
+}
+check(($submitted['@MYGROUP']??null)==='@MYGROUP MSG message to group'
+    && ($submitted['XX9XXX']??null)==='XX9XXX MSG hello','group and individual message submissions recorded in private archive');
 foreach ([['@GROUPNAME','SNR?'],['@','SNR?'],['@A//B','SNR?'],['@ABCD/EF','SNR?'],['@A-B','SNR?'],['@HB','HEARTBEAT DM79'],
     ['@ALLCALL','HB DM79'],['@ALLCALL','heartbeat DM79'],['@MYGROUP','>XX9XXX TEST'],['@MYGROUP','MSG'],['@MYGROUP',"TEXT\nHB"]] as [$dest,$cmd]) {
     check(queue($dest,$cmd)[0]!==null && takeJob()===null,'reject invalid/reserved '.$dest.' '.$cmd);

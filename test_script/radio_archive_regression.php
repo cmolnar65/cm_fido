@@ -67,11 +67,21 @@ try {
     check($saved['js8_rx_protection'] && $saved['js8_rx_protection_slots']===6,'receive protection defaults enabled, six slots');
     $rx=$sanitize->invoke(null,$form+['js8_rx_protection'=>'0','js8_rx_protection_slots'=>'12']);
     check(!$rx['js8_rx_protection'] && $rx['js8_rx_protection_slots']===12,'explicit disabled protection and custom slots saved');
-    check($sanitize->invoke(null,$form+['js8_rx_protection_slots'=>'13']) instanceof WP_Error,'out of range receive slots rejected');
-    check($sanitize->invoke(null,$form+['js8_rx_protection_slots'=>'0']) instanceof WP_Error,'zero receive slots rejected');
+    $warnings=[];
+    $invalid=$sanitize->invokeArgs(null,[$form+['js8_rx_protection_slots'=>'13','radio_log_enabled'=>'1'],$rx,&$warnings]);
+    check(is_array($invalid) && $invalid['js8_rx_protection_slots']===12 && $invalid['radio_log_enabled']
+        && in_array('Receive protection must be 1–12 slots.',$warnings,true),'out of range receive slots retain prior value and preserve valid changes');
+    $warnings=[];
+    $invalid=$sanitize->invokeArgs(null,[$form+['js8_rx_protection_slots'=>'0'],[],&$warnings]);
+    check(is_array($invalid) && $invalid['js8_rx_protection_slots']===6
+        && in_array('Receive protection must be 1–12 slots.',$warnings,true),'zero receive slots use default and identify invalid field');
     $saved=$sanitize->invoke(null,$form+['radio_log_enabled'=>'1','radio_log_rx'=>'1','radio_log_content'=>'1','radio_log_days'=>'0']);
     check($saved['radio_log_enabled'] && $saved['radio_log_rx'] && $saved['radio_log_content'] && !$saved['radio_log_tx'] && $saved['radio_log_days']===0,'actual port settings saved independently');
-    check($sanitize->invoke(null,$form+['radio_log_days'=>'3651']) instanceof WP_Error,'invalid retention rejected');
+    $warnings=[];
+    $invalid=$sanitize->invokeArgs(null,[$form+['radio_log_days'=>'3651','radio_log_tx'=>'1'],$saved,&$warnings]);
+    check(is_array($invalid) && $invalid['radio_log_days']===0 && $invalid['radio_log_tx']
+        && in_array('Enter 0 to 3650 archive retention days (0 for indefinite retention).',$warnings,true),
+        'invalid retention retains prior value, saves valid changes and identifies invalid field');
     check(!$sanitize->invoke(null,$form+['radio_log_enabled'=>['1']])['radio_log_enabled'],'malformed checkbox rejected');
     $netForm=array_replace($form,['driver'=>'js8net','js8net_tcpport'=>'2443','radio_log_enabled'=>'1','radio_log_rx'=>'1']);
     check($sanitize->invoke(null,$netForm)['radio_log_enabled'],'JS8Net archive option saved');

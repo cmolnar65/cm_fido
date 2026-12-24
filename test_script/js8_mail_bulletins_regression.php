@@ -316,7 +316,8 @@ try {
 }
 $user->setValue($session, 2);
 check(str_contains($console('KO4YAW BULLS?'), 'Sysop access required'), 'Ordinary user denied local preview');
-check(str_contains($console('XX9XXX BULL?'), 'available transmit-enabled JS8 port'), 'Remote destination cannot transmit through a listen-only port');
+check(str_contains($console('XX9XXX BULL?'), 'Enter a remote callsign'), 'Caller cannot address their own callsign as a remote destination');
+check(str_contains($console('XX8XXX BULL?'), 'available transmit-enabled JS8 port'), 'Remote destination cannot transmit through a listen-only port');
 
 $_POST = ['complete'=>'1','areas'=>['2','4','4']];
 try { CM_FIDO_JS8_Bulletins::save(); } catch (RuntimeException $e) {

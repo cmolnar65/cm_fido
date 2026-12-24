@@ -137,9 +137,14 @@ foreach ([
     $responses = [$response=>['params'=>$params]];
     if ($line === 'RIG STATUS') {
         $responses += ['RIG.PTT_STATUS'=>['params'=>['PTT'=>false]], 'TX.QUEUE_DEPTH'=>['params'=>['DEPTH'=>0]],
-            'STATION.CONFIG'=>['params'=>['CAN_HB'=>true]],'MODE.SPEED'=>['params'=>['SPEED'=>0]]];
+            'STATION.CONFIG'=>$ready['STATION.CONFIG'],'MODE.SPEED'=>['params'=>['SPEED'=>0]]];
+        $respond($now+1,$responses); $tick($now+1);
+        check($get('controlJob') !== null, 'status waits for correlated station identity');
+        $responses = ['STATION.CALLSIGN'=>['value'=>'KO4YAW']];
+        $respond($now+2,$responses); $tick($now+2);
+    } else {
+        $respond($now+1,$responses); $tick($now+1);
     }
-    $respond($now+1,$responses); $tick($now+1);
     check(str_contains($worker->status()['radio_control']['message'],$response),'read correlated response ' . $line);
 }
 foreach ([

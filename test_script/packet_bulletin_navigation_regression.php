@@ -37,6 +37,8 @@ function wp_safe_redirect(string $url, int $status): void { throw new Redirect($
 $wpdb = new class {
     public string $prefix = 'wp_';
     public array $prepared = [];
+    public int $latest = PHP_INT_MAX;
+    public int $affected = 30;
     public function prepare(string $sql, ...$args): string
     {
         $values = [];
@@ -61,9 +63,11 @@ $wpdb = new class {
     }
     public function query(string $sql): int
     {
-        check($this->prepared[$sql] === [27, 27, 4] && str_contains($sql, 'WHERE b.area_id=%d AND a.enabled=1')
-            && str_contains($sql, 'ON DUPLICATE KEY UPDATE'), 'Bulk read is user- and area-scoped and safe to repeat');
-        return 30;
+        check($this->prepared[$sql] === [27, 27, 4, $this->latest]
+            && str_contains($sql, 'r ON r.user_id=%d AND r.bulletin_id=b.id')
+            && str_contains($sql, "WHERE b.area_id=%d AND a.enabled=1 AND b.message_type='B' AND b.message_number<=%d AND r.bulletin_id IS NULL")
+            && str_contains($sql, 'ON DUPLICATE KEY UPDATE'), 'Bulk read is user- and area-scoped, bounded and safe to repeat');
+        return $this->affected;
     }
 };
 $adjacent = new ReflectionMethod(CM_FIDO_Packet_Bulletins::class, 'adjacent_message_url');
@@ -84,3 +88,7 @@ try {
     check($redirect->getCode() === 303 && strcasecmp($redirect->getMessage(), home_url('/cm-fido/packet/bulletins/tech/')) === 0,
         'Mark All Read returns to the area list');
 }
+$wpdb->latest = 50;
+check(CM_FIDO_Packet_Bulletins::mark_area_read_through(27, 4, 50), 'Read-through applies the specified last message number');
+$wpdb->affected = 0;
+check(CM_FIDO_Packet_Bulletins::mark_area_read_through(27, 4, 50), 'Repeating an already-read range succeeds with no affected rows');
