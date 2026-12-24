@@ -32,11 +32,11 @@ const html = () => '<!DOCTYPE html><html><head><link rel="stylesheet" href="/lea
     await check(async()=>await visible()===2,'all cards');
     await check(async()=>await color('#16a34a')===1,'one grouped marker using latest band');
     await page.locator('path[fill="#16a34a"]').click();
-    await check(async()=> (await page.locator('.leaflet-popup-content').innerText()).includes('Approx. distance: 1009 mi / 1624 km'),'local popup distance');
+    await check(async()=> (await page.locator('.leaflet-popup-content').filter({hasText:'XX9XXX'}).innerText()).includes('Approx. distance: 1009 mi / 1624 km'),'local popup distance');
     await page.locator('#cm-fido-js8-psk-pins').check();
     await check(async()=>await color('#f7902b')===1,'grouped orange marker');
     await page.locator('path[fill="#f7902b"]').click();
-    await check(async()=> (await page.locator('.leaflet-popup-content').innerText()).includes('Approx. distance: 1009 mi / 1624 km'),'PSK popup distance');
+    await check(async()=> (await page.locator('.leaflet-popup-content').filter({hasText:'XX9XXY'}).innerText()).includes('Approx. distance: 1009 mi / 1624 km'),'PSK popup distance');
     await page.locator('input[value="40m"]').uncheck();
     await page.locator('input[value="unknown"]').uncheck();
     await check(async()=>await visible()===1 && await color('#2563eb')===1,'20m filter and color');
@@ -44,8 +44,9 @@ const html = () => '<!DOCTYPE html><html><head><link rel="stylesheet" href="/lea
     await check(async()=>await page.locator('.cm-fido-js8-activity li[data-band="unknown"]:not([hidden])').count()===0,'unknown activity hidden');
     await check(async()=>await color('#f7902b')===1,'PSK 20m retained');
     await page.locator('path[fill="#f7902b"]').click();
-    await check(async()=> (await page.locator('.leaflet-popup-content').innerText()).includes('20m') && !(await page.locator('.leaflet-popup-content').innerText()).includes('40m'),'orange popup filter');
-    await check(async()=> !(await page.locator('.leaflet-popup-content').innerText()).includes('Approx. distance:'),'missing distance omitted');
+    const filteredPskPopup = page.locator('.leaflet-popup-content').filter({hasText:'XX9XXY'}).filter({hasText:'20m', hasNotText:'40m'});
+    await check(async()=> (await filteredPskPopup.innerText()).includes('20m') && !(await filteredPskPopup.innerText()).includes('40m'),'orange popup filter');
+    await check(async()=> !(await filteredPskPopup.innerText()).includes('Approx. distance:'),'missing distance omitted');
     await page.locator('#cm-fido-js8-no-bands').click();
     await check(async()=>await visible()===0 && await color('#f7902b')===0 && await color('#a674dc')===1,'clear all retains local');
     await page.locator('#cm-fido-js8-current-only').check();
