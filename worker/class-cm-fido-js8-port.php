@@ -889,6 +889,17 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         } elseif (in_array($command, ['SNR','HEARTBEAT SNR'], true)) {
             $this->rememberActivity($params['FROM'], 'Decoded SNR report: ' . $event['value'],
                 $now, $params['REPORTED_SNR'], $params);
+        } elseif (in_array($command, ['QUERY MSGS','QUERY MSGS?'], true)
+            && ($params['COMMAND_FORM'] ?? '') === 'bare_query_msgs') {
+            if (!$this->listenOnly && $this->mailEnabled && $this->mailCall === $this->localCall
+                && $this->mailCallTime >= $now - 45 && $this->mailQuery === null) {
+                $this->rxProtection->receive($event, $this->localCall, $now);
+                $this->logRxProtection($now);
+                // Same list job as JS8Call's mail parser, without manufacturing RX.DIRECTED or EOT.
+                $this->mailQuery = ['from'=>$params['FROM'], 'kind'=>'list', 'queued'=>$now,
+                    'expires'=>$now + 90, 'trace_id'=>''];
+                $this->record('Bare QUERY MSGS observed; BBS mailbox query queued (no message checksum)', $now);
+            }
         } elseif (in_array($command, ['SNR?','INFO?','GRID?','STATUS?','HEARING?','AGN?'], true)) {
             $this->rxProtection->receive($event, $this->localCall, $now);
             $this->logRxProtection($now);

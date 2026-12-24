@@ -3360,7 +3360,7 @@ final class CM_FIDO_Packet_Terminal_Session
         // Show the most recent events from the current worker snapshot on entry.
         $this->traceCursors = [$port => ['generation' => '', 'sequence' => 0]];
         $this->monitorLines = [];
-        if (($ports[$port]['driver'] ?? '') === 'js8modem') { $this->printMonitorLine('JS8Modem: complete checksum-less direct queries may receive enabled replies; ACKs are tentative.', $port); }
+        if (($ports[$port]['driver'] ?? '') === 'js8modem') { $this->printMonitorLine('JS8Modem: eligible direct queries and marked bare QUERY MSGS use port controls; ACKs tentative.', $port); }
         if (($ports[$port]['driver'] ?? '') === 'js8net') {
             $this->printMonitorLine('JS8Net receive only: decoded monitor and passive history; RF commands unavailable.', $port);
         }

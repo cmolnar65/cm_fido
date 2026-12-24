@@ -400,7 +400,8 @@ final class CM_FIDO_JS8Modem_API
         // Checksum-less commands are a distinct, narrowly allowlisted event.
         // They never become verified RX.DIRECTED messages.
         $commandIds = ['SNR?'=>0, 'HEARING?'=>3, 'GRID?'=>4, 'STATUS?'=>6,
-            'INFO?'=>16, 'AGN?'=>30, 'ACK'=>14, 'SNR'=>25, 'HEARTBEAT SNR'=>29];
+            'INFO?'=>16, 'AGN?'=>30, 'ACK'=>14, 'SNR'=>25, 'HEARTBEAT SNR'=>29,
+            'QUERY MSGS'=>12, 'QUERY MSGS?'=>12];
         $frames = $p['frames'] ?? null;
         $utc = self::utc($p['last_slot_utc'] ?? null, $now);
         $firstUtc = self::utc($p['first_slot_utc'] ?? null, $now);
@@ -413,13 +414,25 @@ final class CM_FIDO_JS8Modem_API
                 }
             }
         }
+        $bareQuery = $type === 'RX.INCOMPLETE' && ($p['reason'] ?? '') === 'missing_checksum'
+            && ($p['command_form'] ?? '') === 'bare_query_msgs'
+            && ($p['structurally_complete'] ?? null) === true
+            && ($p['integrity']['status'] ?? '') === 'unverified'
+            && ($p['integrity']['verified'] ?? null) === false
+            && in_array($cmd, ['QUERY MSGS','QUERY MSGS?'], true)
+            && ($p['command_id'] ?? null) === 12 && ($p['text'] ?? null) === ''
+            && is_array($frames) && $frames !== [] && is_array($directedHeader)
+            && end($frames) === $directedHeader
+            && count(array_filter($frames, static fn($frame): bool => !is_array($frame)
+                || !in_array($frame['classification'] ?? '', ['compound','directed','compound_directed'], true))) === 0;
         $commandBody = trim($body);
         $bodyValid = in_array($cmd, ['SNR','HEARTBEAT SNR'], true)
             ? (is_int($p['reported_snr_db'] ?? null) && $p['reported_snr_db'] >= -30 && $p['reported_snr_db'] <= 32
                 && preg_match('/\\A[+-][0-9]{2}\\z/D', $commandBody)
                 && (int) $commandBody === $p['reported_snr_db'])
             : $commandBody === '';
-        if ($completeUnverified && isset($commandIds[$cmd]) && ($p['command_id'] ?? null) === $commandIds[$cmd]
+        if (($bareQuery || ($completeUnverified && !in_array($cmd, ['QUERY MSGS','QUERY MSGS?'], true)))
+            && isset($commandIds[$cmd]) && ($p['command_id'] ?? null) === $commandIds[$cmd]
             && CM_FIDO_JS8_Received::hearingCall($from) && CM_FIDO_JS8_Received::hearingCall($to)
             && $from !== $to && $bodyValid && is_array($directedHeader)
             && is_int($directedHeader['snr_db'] ?? null)
@@ -435,6 +448,10 @@ final class CM_FIDO_JS8Modem_API
             $params['TEXT'] = $to . ' ' . $cmd . ($commandBody === '' ? '' : ' ' . $commandBody);
             $params['FRAME_ID'] = hash('sha256', $from . ':' . $to . ':' . $cmd . ':' . $p['mode'] . ':' . $utc . ':' . $directedHeader['packed']);
             if (in_array($cmd, ['SNR','HEARTBEAT SNR'], true)) { $params['REPORTED_SNR'] = $p['reported_snr_db']; }
+            if ($bareQuery) {
+                $params['COMMAND_FORM'] = 'bare_query_msgs';
+                $events[0]['params']['REASON'] = 'bare query, unverified';
+            }
             $events[] = self::event('JS8MODEM.COMMAND', $from . ': ' . $params['TEXT'], $params);
         }
         return ['', $events];
