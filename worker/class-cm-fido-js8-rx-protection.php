@@ -110,7 +110,7 @@ final class CM_FIDO_JS8_RX_Protection
             return;
         }
         $type = $message['type'] ?? '';
-        if (!in_array($type, ['RX.ACTIVITY', 'RX.DIRECTED'], true)) {
+        if (!in_array($type, ['RX.ACTIVITY', 'RX.DIRECTED', 'JS8MODEM.COMMAND'], true)) {
             return;
         }
         $this->prune($now);
@@ -145,8 +145,8 @@ final class CM_FIDO_JS8_RX_Protection
                     return;
                 }
             }
-            // Only RX.DIRECTED permits a reply; RX.ACTIVITY, even its last fragment, does not.
-            $this->protect($from, $speed, $now, $type === 'RX.DIRECTED', $channel);
+            // Complete directed messages and validated decoded commands permit their specific replies.
+            $this->protect($from, $speed, $now, in_array($type, ['RX.DIRECTED','JS8MODEM.COMMAND'], true), $channel);
             return;
         }
         if ($type !== 'RX.ACTIVITY' || $channel === null || ($bits & 1) !== 0 || $from !== '' || $to !== '') {

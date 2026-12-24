@@ -99,6 +99,8 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
     private array $heartbeatOffsets = [];
     /** Bounded recent heartbeat-frame identities suppress repeated decoder reports. */
     private array $heartbeatFrames = [];
+    /** Recent decoded-command identifiers prevent repeated application actions. */
+    private array $decodedCommands = [];
     private ?array $controlJob = null;
     private array $controlResult = [];
     private bool $radioHold = false;
@@ -329,6 +331,10 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
     private function modemEvent(array $event, int $now): void
     {
         $type=$event['type']; $params=$event['params'];
+        if ($type === 'JS8MODEM.COMMAND') {
+            $this->handleModemCommand($event, $now);
+            return;
+        }
         if ($type === 'JS8MODEM.HEARTBEAT') {
             $this->queueModemHeartbeat($params, $now);
             return;
@@ -858,6 +864,38 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         }
     }
 
+    /** Act only on the adapter's allowlisted complete checksum-less direct commands. */
+    private function handleModemCommand(array $event, int $now): void
+    {
+        $params = $event['params'] ?? [];
+        $id = $params['FRAME_ID'] ?? '';
+        $command = $params['CMD'] ?? '';
+        if ($this->modem === null || !$this->endpointEnabled || !$this->modem->ready()
+            || $this->serviceCard === [] || $this->localCall === ''
+            || ($this->stationFields['STATION.CALLSIGN']['value'] ?? '') !== $this->localCall
+            || ($this->serviceCard['station_query_callsign'] ?? '') !== $this->localCall
+            || ($params['TO'] ?? '') !== $this->localCall || ($params['FROM'] ?? '') === $this->localCall
+            || !is_string($id) || !preg_match('/\\A[0-9a-f]{64}\\z/D', $id)) {
+            return;
+        }
+        $this->decodedCommands = array_filter($this->decodedCommands, static fn(int $at): bool => $at > $now - 120);
+        if (isset($this->decodedCommands[$id])) { return; }
+        if (count($this->decodedCommands) >= 256) { array_shift($this->decodedCommands); }
+        $this->decodedCommands[$id] = $now;
+        if ($command === 'ACK') {
+            // Existing matchers record possible ACK only; never confirm delivery.
+            $this->observeMessageLogTx('JS8MODEM.COMMAND', $params, $now);
+            $this->observeCallerTx('JS8MODEM.COMMAND', $params, $now);
+        } elseif (in_array($command, ['SNR','HEARTBEAT SNR'], true)) {
+            $this->rememberActivity($params['FROM'], 'Decoded SNR report: ' . $event['value'],
+                $now, $params['REPORTED_SNR'], $params);
+        } elseif (in_array($command, ['SNR?','INFO?','GRID?','STATUS?','HEARING?','AGN?'], true)) {
+            $this->rxProtection->receive($event, $this->localCall, $now);
+            $this->logRxProtection($now);
+            $this->receiveQuery($event, $params, $now);
+        }
+    }
+
     /** Accept only the adapter's decoded normal heartbeat exception, not arbitrary observations. */
     private function queueModemHeartbeat(array $params, int $now): void
     {
@@ -939,7 +977,8 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             $this->messageLogTx['stage'] = 'ended';
         } elseif ($type === 'TX.START' && $job['stage'] === 'ended') {
             $this->messageLogTx = null;
-        } elseif ($type === 'RX.DIRECTED' && $job['stage'] === 'ended'
+        } elseif (in_array($type, ['RX.DIRECTED','JS8MODEM.COMMAND'], true) && $job['stage'] === 'ended'
+            && ($type !== 'JS8MODEM.COMMAND' || (int) ($params['UTC'] ?? 0) >= $job['time'] * 1000)
             && preg_match('/^[^ ]+ MSG(?: |$)/i', $job['data']['text'])
             && ($params['FROM'] ?? '') === $job['data']['to'] && ($params['TO'] ?? '') === $job['data']['from']
             && is_string($params['CMD'] ?? null) && trim($params['CMD']) === 'ACK') {
@@ -976,7 +1015,8 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             $stage = 'started';
         } elseif ($type === 'TX.END' && $job['stage'] === 'started') {
             $stage = 'ended';
-        } elseif ($type === 'RX.DIRECTED' && $job['stage'] === 'ended'
+        } elseif (in_array($type, ['RX.DIRECTED','JS8MODEM.COMMAND'], true) && $job['stage'] === 'ended'
+            && ($type !== 'JS8MODEM.COMMAND' || (int) ($params['UTC'] ?? 0) >= $job['observed_at'] * 1000)
             && preg_match('/\AMSG(?: |\z)/iD', $job['command'])
             && ($params['FROM'] ?? null) === $job['destination'] && ($params['TO'] ?? null) === ($job['station'] ?? $job['operator'])
             && is_string($params['CMD'] ?? null) && trim($params['CMD']) === 'ACK') {
@@ -2243,7 +2283,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
                 return;
             }
         }
-        if ($this->listenOnly || ($message['type'] ?? '') !== 'RX.DIRECTED'
+        if ($this->listenOnly || !in_array($message['type'] ?? '', ['RX.DIRECTED','JS8MODEM.COMMAND'], true)
             || ($params['TO'] ?? '') !== $this->localCall) {
             return;
         }

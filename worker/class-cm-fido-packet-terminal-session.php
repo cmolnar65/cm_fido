@@ -2025,7 +2025,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('TRACK shows TX times, duration and ACK evidence. TX completion is local.');
                     $this->printLine('Web: Received Map > Show Routes. Use JS8 Outbox in Personal Mail.');
                     $this->printLine('Cross-callsign TX: approved signed-in users on enabled ports unless blocked.');
-                    $this->printLine('JS8Net: receive only. JS8Modem: verified directed messages only; SPEED sets TX only with all supported RX speeds enabled. CLEAR or RESET clears your console.');
+                    $this->printLine('JS8Net: receive only. JS8Modem: checksum-verified mail; eligible direct queries may reply. SPEED sets TX only. CLEAR or RESET clears your console.');
                     $this->printLine('In JS8 Console: DEBUG [ON|OFF] and SHOWHB [ON|OFF] save your display choices.');
                     $this->printLine('MON and CONSOLE show recent activity. Optional private RF archives are in WordPress Radio Activity Log.');
                     $this->printLine('Inside the console, use HELP for directed messages, MAILBOX and GET, WX?, and BULL commands.');
@@ -3360,7 +3360,7 @@ final class CM_FIDO_Packet_Terminal_Session
         // Show the most recent events from the current worker snapshot on entry.
         $this->traceCursors = [$port => ['generation' => '', 'sequence' => 0]];
         $this->monitorLines = [];
-        if (($ports[$port]['driver'] ?? '') === 'js8modem') { $this->printMonitorLine('JS8Modem: verified directed messages only for BBS processing; unverified ACKs and queries are observations.', $port); }
+        if (($ports[$port]['driver'] ?? '') === 'js8modem') { $this->printMonitorLine('JS8Modem: complete checksum-less direct queries may receive enabled replies; ACKs are tentative.', $port); }
         if (($ports[$port]['driver'] ?? '') === 'js8net') {
             $this->printMonitorLine('JS8Net receive only: decoded monitor and passive history; RF commands unavailable.', $port);
         }

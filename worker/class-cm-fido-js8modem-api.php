@@ -397,6 +397,46 @@ final class CM_FIDO_JS8Modem_API
                 'FRAME_ID'=>hash('sha256', $p['mode'] . ':' . $p['core_utc'] . ':' . $p['packed']),
             ]);
         }
+        // Checksum-less commands are a distinct, narrowly allowlisted event.
+        // They never become verified RX.DIRECTED messages.
+        $commandIds = ['SNR?'=>0, 'HEARING?'=>3, 'GRID?'=>4, 'STATUS?'=>6,
+            'INFO?'=>16, 'AGN?'=>30, 'ACK'=>14, 'SNR'=>25, 'HEARTBEAT SNR'=>29];
+        $frames = $p['frames'] ?? null;
+        $utc = self::utc($p['last_slot_utc'] ?? null, $now);
+        $firstUtc = self::utc($p['first_slot_utc'] ?? null, $now);
+        $directedHeader = null;
+        if (is_array($frames) && array_values($frames) === $frames && count($frames) > 0 && count($frames) <= 32) {
+            foreach ($frames as $frame) {
+                if (is_array($frame) && in_array($frame['classification'] ?? '', ['directed','compound_directed'], true)) {
+                    if ($directedHeader !== null) { $directedHeader = false; break; }
+                    $directedHeader = $frame;
+                }
+            }
+        }
+        $commandBody = trim($body);
+        $bodyValid = in_array($cmd, ['SNR','HEARTBEAT SNR'], true)
+            ? (is_int($p['reported_snr_db'] ?? null) && $p['reported_snr_db'] >= -30 && $p['reported_snr_db'] <= 32
+                && preg_match('/\\A[+-][0-9]{2}\\z/D', $commandBody)
+                && (int) $commandBody === $p['reported_snr_db'])
+            : $commandBody === '';
+        if ($completeUnverified && isset($commandIds[$cmd]) && ($p['command_id'] ?? null) === $commandIds[$cmd]
+            && CM_FIDO_JS8_Received::hearingCall($from) && CM_FIDO_JS8_Received::hearingCall($to)
+            && $from !== $to && $bodyValid && is_array($directedHeader)
+            && is_int($directedHeader['snr_db'] ?? null)
+            && $directedHeader['snr_db'] >= -60 && $directedHeader['snr_db'] <= 60
+            && is_int($p['mode'] ?? null) && in_array($p['mode'], [0,1,4], true)
+            && ($p['frame_count'] ?? null) === count($frames)
+            && ($frames[0]['first'] ?? null) === true && ($frames[count($frames)-1]['last'] ?? null) === true
+            && $utc !== null && $firstUtc !== null && $firstUtc <= $utc && $utc >= ($now - 45) * 1000
+            && is_string($directedHeader['packed'] ?? null) && strlen($directedHeader['packed']) > 0
+            && strlen($directedHeader['packed']) <= 128) {
+            $params['UTC'] = $utc;
+            $params['SNR'] = $directedHeader['snr_db'];
+            $params['TEXT'] = $to . ' ' . $cmd . ($commandBody === '' ? '' : ' ' . $commandBody);
+            $params['FRAME_ID'] = hash('sha256', $from . ':' . $to . ':' . $cmd . ':' . $p['mode'] . ':' . $utc . ':' . $directedHeader['packed']);
+            if (in_array($cmd, ['SNR','HEARTBEAT SNR'], true)) { $params['REPORTED_SNR'] = $p['reported_snr_db']; }
+            $events[] = self::event('JS8MODEM.COMMAND', $from . ': ' . $params['TEXT'], $params);
+        }
         return ['', $events];
     }
 }
