@@ -1023,20 +1023,15 @@ final class CM_FIDO_KISS_Port_Settings
                     <button class="button" name="radio_command" value="RIG RESUME" <?php disabled(!$connected); ?>><?php esc_html_e('Resume BBS TX', 'anything-goes-bbs'); ?></button></p>
             </form>
             <h4><?php esc_html_e('Heard groups on this port', 'anything-goes-bbs'); ?></h4>
-            <?php if (($port['driver'] ?? '') === 'js8modem'): ?>
-                <p class="description"><?php esc_html_e('JS8Modem groups are saved by the BBS per port. Subscribe adds a group without removing others; discovery never subscribes or transmits. Personal Mail subscriptions and group-mail rules are separate.', 'anything-goes-bbs'); ?></p>
-                <?php $savedGroups = CM_FIDO_JS8_Groups::subscriptions($port['js8_modem_groups'] ?? []); ?>
-                <p><?php echo esc_html__('BBS subscriptions:', 'anything-goes-bbs') . ' ' . esc_html($savedGroups === null ? __('Invalid saved list', 'anything-goes-bbs') : ($savedGroups ? implode(', ', $savedGroups) : __('None', 'anything-goes-bbs'))); ?></p>
-                <?php if (is_array($savedGroups)): foreach ($savedGroups as $savedGroup): ?>
-                    <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
-                        <?php wp_nonce_field('cm_fido_js8_radio_control'); ?>
-                        <input type="hidden" name="action" value="cm_fido_js8_radio_control">
-                        <input type="hidden" name="radio_port" value="<?php echo esc_attr((string) $number); ?>">
-                        <input type="hidden" name="radio_command" value="GROUPS REMOVE">
-                        <input type="hidden" name="radio_args" value="<?php echo esc_attr($savedGroup); ?>">
-                        <button class="button" type="submit" <?php disabled(!$connected); ?>><?php echo esc_html(sprintf(__('Unsubscribe %s', 'anything-goes-bbs'), $savedGroup)); ?></button>
-                    </form>
-                <?php endforeach; endif; ?>
+            <?php $isModemGroups = ($port['driver'] ?? '') === 'js8modem'; ?>
+            <?php if ($isModemGroups): ?>
+                <p class="description"><?php esc_html_e('JS8Modem subscriptions are saved by the BBS per port. The table shows saved subscriptions and heard groups; a saved group can remain after its heard history expires. Discovery never subscribes or transmits. Personal Mail subscriptions and group-mail rules are separate.', 'anything-goes-bbs'); ?></p>
+                <?php
+                $savedGroups = CM_FIDO_JS8_Groups::subscriptions($port['js8_modem_groups'] ?? []);
+                if ($savedGroups !== null && count($savedGroups) > 16) { $savedGroups = null; }
+                if ($savedGroups === null): ?>
+                    <p><?php esc_html_e('Invalid saved subscription list; subscription status is unknown.', 'anything-goes-bbs'); ?></p>
+                <?php endif; ?>
             <?php else: ?>
                 <p class="description"><?php esc_html_e('Subscribe adds the selected group to a fresh modem list without removing existing groups. Discovery alone never subscribes or transmits. Native modem group reply settings still apply after subscription.', 'anything-goes-bbs'); ?></p>
             <?php endif; ?>
@@ -1047,14 +1042,41 @@ final class CM_FIDO_KISS_Port_Settings
                     $heard[$row['group']] = $row;
                 }
             }
+            if ($isModemGroups && is_array($savedGroups)) {
+                foreach ($savedGroups as $savedGroup) {
+                    if (!isset($heard[$savedGroup])) {
+                        $heard[$savedGroup] = ['group'=>$savedGroup, 'time'=>null, 'subscribed'=>true];
+                    }
+                }
+            }
             if (!$heard): ?>
-                <p><?php esc_html_e('No heard groups on this port in retained history.', 'anything-goes-bbs'); ?></p>
+                <p><?php echo esc_html($isModemGroups
+                    ? __('No heard or subscribed groups on this port.', 'anything-goes-bbs')
+                    : __('No heard groups on this port in retained history.', 'anything-goes-bbs')); ?></p>
             <?php else: ?>
                 <table class="widefat striped"><thead><tr><th><?php esc_html_e('Group','anything-goes-bbs'); ?></th>
                     <th><?php esc_html_e('Last heard (UTC)','anything-goes-bbs'); ?></th><th><?php esc_html_e('Subscription','anything-goes-bbs'); ?></th></tr></thead><tbody>
                 <?php foreach ($heard as $row): ?>
-                    <tr><th scope="row"><?php echo esc_html($row['group']); ?></th><td><?php echo esc_html(gmdate('Y-m-d H:i:s',$row['time'])); ?></td><td>
-                        <?php if ($row['subscribed'] === true): ?>
+                    <tr><th scope="row"><?php echo esc_html($row['group']); ?></th><td><?php echo esc_html($row['time'] === null
+                        ? __('Not in retained history', 'anything-goes-bbs') : gmdate('Y-m-d H:i:s',$row['time'])); ?></td><td>
+                        <?php if ($isModemGroups):
+                            $subscribed = is_array($savedGroups) ? in_array($row['group'], $savedGroups, true) : null;
+                            if ($subscribed === true || ($subscribed === false && CM_FIDO_JS8_Groups::subscribable($row['group']))): ?>
+                                <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                                    <?php wp_nonce_field('cm_fido_js8_radio_control'); ?>
+                                    <input type="hidden" name="action" value="cm_fido_js8_radio_control">
+                                    <input type="hidden" name="radio_port" value="<?php echo esc_attr((string) $number); ?>">
+                                    <input type="hidden" name="radio_command" value="<?php echo esc_attr($subscribed ? 'GROUPS REMOVE' : 'GROUPS ADD'); ?>">
+                                    <input type="hidden" name="radio_args" value="<?php echo esc_attr($row['group']); ?>">
+                                    <?php echo esc_html($subscribed ? __('Subscribed', 'anything-goes-bbs') : __('Not subscribed', 'anything-goes-bbs')); ?>
+                                    <button class="button" type="submit" <?php disabled(!$connected); ?>><?php echo esc_html($subscribed ? __('Unsubscribe', 'anything-goes-bbs') : __('Subscribe', 'anything-goes-bbs')); ?></button>
+                                </form>
+                            <?php elseif ($subscribed === null): ?>
+                                <?php esc_html_e('Current subscription unknown', 'anything-goes-bbs'); ?>
+                            <?php else: ?>
+                                <?php esc_html_e('Not available for subscription', 'anything-goes-bbs'); ?>
+                            <?php endif; ?>
+                        <?php elseif ($row['subscribed'] === true): ?>
                             <?php esc_html_e('Subscribed','anything-goes-bbs'); ?>
                         <?php elseif (!CM_FIDO_JS8_Groups::subscribable($row['group'])): ?>
                             <?php esc_html_e('Not available for subscription','anything-goes-bbs'); ?>

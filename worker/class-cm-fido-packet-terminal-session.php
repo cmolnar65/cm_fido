@@ -3856,7 +3856,7 @@ final class CM_FIDO_Packet_Terminal_Session
                         $this->printMonitorLine('FREQ [Hz] | BAND [40m] | OFFSET [500-2500 Hz] | SPEED [NORMAL/FAST/JS8 40/SLOW/JS8 60]', $port);
                     }
                     $this->printMonitorLine('FILTER [ON/OFF or center width] | GROUPS [ADD @GROUP or @GROUP ... or CLEAR]', $port);
-                    $this->printMonitorLine('JS8Modem: GROUPS REMOVE @GROUP; groups are saved by the BBS per port.', $port);
+                    $this->printMonitorLine('JS8Modem: GROUPS REMOVE @GROUP; port card lists saved and heard groups with row controls.', $port);
                     $this->printMonitorLine('HALT | TUNE ON/OFF | RIG RESUME (HALT/TUNE hold BBS TX until resumed).', $port);
                     $this->printMonitorLine('TUNE automatically stops after the configured 5-30 seconds.', $port);
                 }
