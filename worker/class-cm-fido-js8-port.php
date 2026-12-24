@@ -794,7 +794,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             $this->stationFields[$type] = ['value' => self::monitorText($message['value'] ?? '', 120)];
             unset($this->stationPollIds[$type]);
         }
-        if ($type === 'STATION.CONFIG' && $this->groupsPollId > 0
+        if ($this->modem === null && $type === 'STATION.CONFIG' && $this->groupsPollId > 0
             && (string) ($params['_ID'] ?? -1) === (string) $this->groupsPollId) {
             $this->subscriptions = CM_FIDO_JS8_Groups::subscriptions($params['MY_GROUPS'] ?? null);
             $this->groupsTime = $now;
@@ -1100,6 +1100,9 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             $command = $endpointMatches ? CM_FIDO_JS8_Radio_Control::authorize($request, $this->number ?: (int) $this->port['portnum'], $saved, $now) : null;
             if ($command === null) {
                 $this->controlEvent($request, 'Rejected: expired, endpoint changed or sysop authorization revoked', $now);
+            } elseif ($this->modem !== null && in_array($command['action'], ['groups','add_group','remove_group','set_groups'], true)) {
+                $this->controlEvent($request, CM_FIDO_KISS_Port_Settings::changeModemGroups(
+                    $this->number ?: (int) $this->port['portnum'], $request, $command), $now);
             } elseif ($this->modem!==null && !in_array($command['action'],['status','freq','speed','set_freq','set_speed','halt','resume','heartbeat','version'],true)) {
                 $this->controlEvent($request,'Control unavailable on JS8Modem API v1',$now);
             } elseif ($this->modem!==null && $command['action']==='set_speed' && !in_array($command['args']['SPEED'],[0,1,4],true)) {
@@ -1326,7 +1329,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
                 : 'STATION.SET_GROUPS subscriptions unconfirmed or differ; refresh GROUPS', $now, !$match);
             return false;
         }
-        if (isset($responses['STATION.CONFIG'])) {
+        if ($this->modem === null && isset($responses['STATION.CONFIG'])) {
             $this->subscriptions = CM_FIDO_JS8_Groups::subscriptions($responses['STATION.CONFIG']['params']['MY_GROUPS'] ?? null);
             $this->groupsTime = $now;
         }
@@ -1395,6 +1398,11 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             $this->endpointEnabled=$endpointMatches;
             if (!$endpointMatches && is_resource($this->socket)) { $this->disconnect($now); }
             if (!$this->modem->ready()) { $endpointMatches=false; }
+        }
+        if ($this->modem !== null) {
+            $this->subscriptions = $endpointMatches ? CM_FIDO_JS8_Groups::subscriptions($saved['js8_modem_groups'] ?? []) : null;
+            if ($this->subscriptions !== null && count($this->subscriptions) > 16) { $this->subscriptions = null; }
+            $this->groupsTime = $this->subscriptions === null ? 0 : $now;
         }
         $this->archive->configure($endpointMatches ? $saved : [], $now, $this->localCall);
         if ($endpointMatches) { $this->port['js8_history_hours'] = $saved['js8_history_hours'] ?? 24; }

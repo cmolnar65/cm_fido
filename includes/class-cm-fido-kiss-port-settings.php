@@ -36,6 +36,60 @@ final class CM_FIDO_KISS_Port_Settings
         return $ports;
     }
 
+    /** Update only the JS8Modem-owned list under the same lock as port-card saves. */
+    public static function changeModemGroups(int $number, array $request, array $command): string
+    {
+        global $wpdb;
+        $lock = 'cm_fido_radio_ports_' . md5($wpdb->options);
+        if ((string) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 5)', $lock)) !== '1') {
+            return 'Radio port settings are busy; try again';
+        }
+        try {
+            wp_cache_delete(self::OPTION_NAME, 'options');
+            wp_cache_delete('notoptions', 'options');
+            $ports = self::ports();
+            $card = $ports[$number] ?? [];
+            if (($card['driver'] ?? '') !== 'js8modem'
+                || CM_FIDO_JS8_Radio_Control::authorize($request, $number, $card, time()) !== $command) {
+                return 'Port or authorization changed; no groups changed';
+            }
+            $groups = CM_FIDO_JS8_Groups::subscriptions($card['js8_modem_groups'] ?? []);
+            if ($groups === null || count($groups) > 16) {
+                return 'Saved JS8Modem group list is invalid; no groups changed';
+            }
+            $action = $command['action'];
+            if ($action === 'groups') {
+                return 'BBS JS8Modem groups: ' . ($groups ? implode(' ', $groups) : '(none)');
+            }
+            if ($action === 'add_group') {
+                $group = $command['args']['GROUP'];
+                if (!in_array($group, $groups, true)) {
+                    if (count($groups) >= 16) { return 'Group limit reached; no groups changed'; }
+                    $groups[] = $group;
+                }
+            } elseif ($action === 'remove_group') {
+                $groups = array_values(array_diff($groups, [$command['args']['GROUP']]));
+            } elseif ($action === 'set_groups') {
+                $groups = $command['args']['GROUPS'];
+                foreach ($groups as $group) {
+                    if (!CM_FIDO_JS8_Groups::subscribable($group)) {
+                        return 'Reserved or invalid group; no groups changed';
+                    }
+                }
+            } else {
+                return 'Unsupported group command';
+            }
+            $previous = $card['js8_modem_groups'] ?? [];
+            $ports[$number]['js8_modem_groups'] = $groups;
+            if ($groups !== $previous && !update_option(self::OPTION_NAME, $ports, false)) {
+                return 'Unable to save JS8Modem groups; no change confirmed';
+            }
+            return 'BBS JS8Modem groups saved: ' . ($groups ? implode(' ', $groups) : '(none)');
+        } finally {
+            $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
+        }
+    }
+
     public static function stateDirectory(): string
     {
         return defined('CM_FIDO_KISS_STATE_DIR') ? (string) CM_FIDO_KISS_STATE_DIR : '/var/lib/cm-fido-kiss';
@@ -152,6 +206,8 @@ final class CM_FIDO_KISS_Port_Settings
             $port += CM_FIDO_Radio_Archive::policy($logging);
         }
         if (in_array($driver, ['js8', 'js8modem'], true)) {
+            // BBS-owned JS8Modem groups survive card saves and conversions among JS8 drivers.
+            $port['js8_modem_groups'] = $prior['js8_modem_groups'] ?? [];
             $limits = [
                 'js8_heartbeat_interval'=>[0, 1440, 0, __('Heartbeat interval must be 0–1440 minutes.', 'anything-goes-bbs')],
                 'js8_history_hours'=>[1, 168, 24, __('Activity retention must be 1–168 hours.', 'anything-goes-bbs')],
@@ -915,7 +971,9 @@ final class CM_FIDO_KISS_Port_Settings
                 ? __('BBS transmit speed (view or Normal/Fast/Slow; all receive modes enabled)', 'anything-goes-bbs')
                 : __('Speed (view or Normal/Fast/JS8 40/Slow/JS8 60)', 'anything-goes-bbs'),
             'FREE'=>__('Free offsets', 'anything-goes-bbs'), 'FILTER'=>__('Filter (view, ON/OFF or center width)', 'anything-goes-bbs'),
-            'GROUPS'=>__('Groups (view, ADD @GROUP, @GROUP list or CLEAR)', 'anything-goes-bbs'),
+            'GROUPS'=>($port['driver'] ?? '') === 'js8modem'
+                ? __('BBS groups (view, ADD/REMOVE @GROUP, @GROUP list or CLEAR)', 'anything-goes-bbs')
+                : __('Groups (view, ADD @GROUP, @GROUP list or CLEAR)', 'anything-goes-bbs'),
             'VERSION'=>__('Modem version', 'anything-goes-bbs'), 'HB STATUS'=>__('BBS heartbeat status', 'anything-goes-bbs'),
         ];
         ?>
@@ -964,7 +1022,23 @@ final class CM_FIDO_KISS_Port_Settings
                     <button class="button" name="radio_command" value="RIG RESUME" <?php disabled(!$connected); ?>><?php esc_html_e('Resume BBS TX', 'anything-goes-bbs'); ?></button></p>
             </form>
             <h4><?php esc_html_e('Heard groups on this port', 'anything-goes-bbs'); ?></h4>
-            <p class="description"><?php esc_html_e('Subscribe adds the selected group to a fresh modem list without removing existing groups. Discovery alone never subscribes or transmits. Native modem group reply settings still apply after subscription.', 'anything-goes-bbs'); ?></p>
+            <?php if (($port['driver'] ?? '') === 'js8modem'): ?>
+                <p class="description"><?php esc_html_e('JS8Modem groups are saved by the BBS per port. Subscribe adds a group without removing others; discovery never subscribes or transmits. Personal Mail subscriptions and group-mail rules are separate.', 'anything-goes-bbs'); ?></p>
+                <?php $savedGroups = CM_FIDO_JS8_Groups::subscriptions($port['js8_modem_groups'] ?? []); ?>
+                <p><?php echo esc_html__('BBS subscriptions:', 'anything-goes-bbs') . ' ' . esc_html($savedGroups === null ? __('Invalid saved list', 'anything-goes-bbs') : ($savedGroups ? implode(', ', $savedGroups) : __('None', 'anything-goes-bbs'))); ?></p>
+                <?php if (is_array($savedGroups)): foreach ($savedGroups as $savedGroup): ?>
+                    <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                        <?php wp_nonce_field('cm_fido_js8_radio_control'); ?>
+                        <input type="hidden" name="action" value="cm_fido_js8_radio_control">
+                        <input type="hidden" name="radio_port" value="<?php echo esc_attr((string) $number); ?>">
+                        <input type="hidden" name="radio_command" value="GROUPS REMOVE">
+                        <input type="hidden" name="radio_args" value="<?php echo esc_attr($savedGroup); ?>">
+                        <button class="button" type="submit" <?php disabled(!$connected); ?>><?php echo esc_html(sprintf(__('Unsubscribe %s', 'anything-goes-bbs'), $savedGroup)); ?></button>
+                    </form>
+                <?php endforeach; endif; ?>
+            <?php else: ?>
+                <p class="description"><?php esc_html_e('Subscribe adds the selected group to a fresh modem list without removing existing groups. Discovery alone never subscribes or transmits. Native modem group reply settings still apply after subscription.', 'anything-goes-bbs'); ?></p>
+            <?php endif; ?>
             <?php
             $heard = [];
             foreach (CM_FIDO_JS8_Groups::summaries(time(), 'all', $number) as $row) {

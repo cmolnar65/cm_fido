@@ -91,6 +91,9 @@ final class CM_FIDO_JS8_Radio_Control
         if (preg_match('/\AGROUPS ADD (\S+)\z/D', $line, $m)) {
             return CM_FIDO_JS8_Groups::subscribable($m[1]) ? ['action'=>'add_group','args'=>['GROUP'=>$m[1]]] : null;
         }
+        if (($card['driver'] ?? '') === 'js8modem' && preg_match('/\AGROUPS (?:REMOVE|DELETE) (\S+)\z/D', $line, $m)) {
+            return CM_FIDO_JS8_Groups::subscribable($m[1]) ? ['action'=>'remove_group','args'=>['GROUP'=>$m[1]]] : null;
+        }
         if ($line === 'GROUPS CLEAR') {
             return ['action'=>'set_groups','args'=>['GROUPS'=>[]]];
         }

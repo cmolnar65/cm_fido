@@ -131,7 +131,7 @@ See docs/INSTALL.md for configuration, transport limits and upgrade notes.
 == Changelog ==
 
 = 0.5.6 =
-* Development checkpoint; not a published release.
+* Development checkpoint; not a published release. JS8Modem group subscriptions are saved by the BBS per port, with Subscribe, Unsubscribe and sysop GROUPS controls; JS8Call retains its native subscriptions and JS8Net stays passive.
 
 = 0.5.5 =
 * Added local JS8 message storage, shared time filters for stations and PSK Reporter, collapsible heard groups and private sysop previews of local station replies.
