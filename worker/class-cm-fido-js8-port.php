@@ -106,6 +106,8 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
     private bool $radioHold = false;
     private string $radioHoldReason = 'none';
     private int $radioHoldSince = 0;
+    private array $recovery = [];
+    private int $recoveryNext = 0;
     private int $tuneUntil = 0;
     private int $tuneStopRetry = 0;
     private bool $tuneStopPending = false;
@@ -207,6 +209,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
 
     private function disconnect(float $now): void
     {
+        $this->recovery = []; $this->recoveryNext = 0;
         $this->archive->event('EVENT', 'api.disconnected', (int) $now, ['local' => $this->localCall]);
         if ($this->modem !== null) {
             if ($this->modem->busy()) {
@@ -333,6 +336,18 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
     private function modemEvent(array $event, int $now): void
     {
         $type=$event['type']; $params=$event['params'];
+        if ($type === 'JS8MODEM.RECOVERY_STATUS') {
+            $id = $params['id'] ?? '';
+            if ($this->recovery && $now < ($this->recovery['deadline'] ?? 0)
+                && is_string($id) && in_array($id, $this->recovery['ids'] ?? [], true)) {
+                $kind = $params['kind'] ?? '';
+                if (in_array($kind, ['TX.GET_STATUS','RIG.GET_STATUS'], true)
+                    && ($this->recovery['ids'][$kind] ?? null) === $id) {
+                    $this->recovery['responses'][$kind] = $params['status'] ?? [];
+                }
+            }
+            return;
+        }
         if ($type === 'JS8MODEM.COMMAND') {
             $this->handleModemCommand($event, $now);
             return;
@@ -1121,7 +1136,10 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         $reason = self::HOLD_REASONS[$this->radioHoldReason] ?? self::HOLD_REASONS['unknown'];
         return $reason . ($this->radioHoldSince > 0 ? ' since ' . gmdate('Y-m-d H:i:s', $this->radioHoldSince) . ' UTC' : '')
             . (in_array($this->radioHoldReason, ['modem_tx_interrupted','worker_shutdown_tx'], true)
-                ? '; automatic recovery awaiting reliable modem TX status' : '; manual resume required');
+                ? ($this->modem !== null && $this->modem->recoveryCapable()
+                    ? '; automatic recovery requires stable modem idle and rig PTT off'
+                    : '; automatic recovery unavailable; manual resume required')
+                : '; manual resume required');
     }
 
     private function saveRadioHold(bool $hold, bool $tuning, ?string $reason = null, int $now = 0): bool
@@ -1168,6 +1186,79 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             }
         }
         return $saved;
+    }
+
+    /**
+     * Only interruption holds are eligible. Repeated correlated snapshots must
+     * stay idle for the configured interval; an unknown snapshot restarts it.
+     * The rig observation is separate and cannot reserve the transmitter.
+     */
+    private function recoveryTick(int $now, array $saved, bool $endpointMatches): void
+    {
+        if ($this->modem === null || !$this->radioHold
+            || !in_array($this->radioHoldReason, ['modem_tx_interrupted','worker_shutdown_tx'], true)
+            || !$endpointMatches || !$this->modem->recoveryCapable() || $this->listenOnly
+            || $this->tuneStopPending || $this->tuneUntil > 0 || $this->controlJob !== null) {
+            $this->recovery = []; $this->recoveryNext = 0;
+            return;
+        }
+        if ($this->recovery && !empty($this->recovery['ids'])) {
+            if (count($this->recovery['responses']) === 2) {
+                $tx = $this->recovery['responses']['TX.GET_STATUS'] ?? [];
+                $rig = $this->recovery['responses']['RIG.GET_STATUS'] ?? [];
+                $valid = is_array($tx) && is_array($rig)
+                    && is_string($tx['instance_id'] ?? null)
+                    && preg_match('/\\A[0-9a-f]{32}\\z/D', $tx['instance_id']) === 1
+                    && is_int($tx['generation'] ?? null) && $tx['generation'] >= 0
+                    && ($tx['state'] ?? null) === 'idle' && ($tx['idle'] ?? null) === true
+                    && array_key_exists('active', $tx) && $tx['active'] === null
+                    && isset($tx['queued_request_ids']) && $tx['queued_request_ids'] === []
+                    && ($tx['engine_running'] ?? null) === true && ($tx['core_transmitting'] ?? null) === false
+                    && ($tx['tx_enabled'] ?? null) === true && ($tx['stopping'] ?? null) === false
+                    && ($rig['online'] ?? null) === true && ($rig['ptt'] ?? null) === false;
+                if (!$valid) {
+                    $this->recovery = [];
+                } else {
+                    if (($this->recovery['instance'] ?? '') !== $tx['instance_id']
+                        || ($this->recovery['generation'] ?? null) !== $tx['generation']) {
+                        $this->recovery['instance'] = $tx['instance_id'];
+                        $this->recovery['generation'] = $tx['generation'];
+                        $this->recovery['since'] = $now;
+                    }
+                    $delay = max(1, min(1440, (int) ($saved['js8_recovery_minutes'] ?? 5))) * 60;
+                    if ($now - $this->recovery['since'] >= $delay) {
+                        // The old request is never replayed; its outcome remains unknown.
+                        if ($this->modem->clearRecoveredUncertainty() && $this->saveRadioHold(false, false, null, $now)) {
+                            $this->radioHold = false;
+                            $this->nextSend = max($this->nextSend, $now + 5);
+                            $this->record('JS8Modem interruption hold automatically released after recovery; prior TX delivery unknown', $now);
+                            $this->recovery = []; $this->recoveryNext = 0;
+                            return;
+                        }
+                    }
+                    $this->recovery['ids'] = $this->recovery['responses'] = [];
+                }
+            } elseif ($now >= ($this->recovery['deadline'] ?? 0)) {
+                $this->recovery = [];
+            } else {
+                return;
+            }
+        }
+        if ($now < $this->recoveryNext) { return; }
+        $this->recoveryNext = $now + 10;
+        $this->requestId = max($this->requestId, (int) (microtime(true) * 1000));
+        $ids = ['TX.GET_STATUS'=>(string) ++$this->requestId, 'RIG.GET_STATUS'=>(string) ++$this->requestId];
+        $this->recovery['ids'] = $ids;
+        $this->recovery['responses'] = [];
+        $this->recovery['deadline'] = $now + 5;
+        try {
+            $wire = $this->modem->recoveryProbe($ids['TX.GET_STATUS'], 'TX.GET_STATUS')
+                . $this->modem->recoveryProbe($ids['RIG.GET_STATUS'], 'RIG.GET_STATUS');
+            if ($wire === '' || !$this->rawWrite($wire, $now)) { $this->recovery = []; }
+        } catch (RuntimeException $e) {
+            $this->recovery = [];
+            $this->disconnect($now);
+        }
     }
 
     private function controlEvent(array $request, string $message, int $now): void
@@ -1269,7 +1360,12 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             } elseif ($this->modem!==null && $command['action']==='set_speed' && !in_array($command['args']['SPEED'],[0,1,4],true)) {
                 $this->controlEvent($request,'JS8Modem supports A, B and E only',$now);
             } elseif ($this->modem!==null && $command['action']==='halt') {
-                $this->radioHold=true; $this->saveRadioHold(true, false, 'manual_halt', $now); $this->cancelForHold($now);
+                $this->radioHold=true;
+                if (!$this->saveRadioHold(true, false, 'manual_halt', $now)) {
+                    $this->radioHoldReason='manual_halt'; $this->radioHoldSince=$now;
+                    $this->record('Manual transmit hold could not be persisted; check private worker storage', $now);
+                }
+                $this->cancelForHold($now);
                 $cancel=$this->modem->cancel(++$this->requestId);
                 if ($cancel!=='') { $this->rawWrite($cancel,$now); }
                 $this->controlEvent($request,'BBS transmit hold active; modem cancellation requested if a request is known (await TX.CANCEL)',$now);
@@ -1672,6 +1768,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         }
         $this->queueHeld = CM_FIDO_JS8_Tx_Queue::held($this->number);
         $controlBusy = $this->radioControlTick($now, $saved, $endpointMatches, $radioCommand);
+        $this->recoveryTick($now, $saved, $endpointMatches);
         if ($this->listenOnly || empty($saved['js8_auto_reply']) || ($this->reply['expires'] ?? 0) < $now) {
             $this->reply = null;
         }

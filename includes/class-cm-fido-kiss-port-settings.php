@@ -808,7 +808,7 @@ final class CM_FIDO_KISS_Port_Settings
                     <?php if ($driver === 'js8modem'): ?>
                     <p><label><?php esc_html_e('Automatic TX recovery delay (minutes)', 'anything-goes-bbs'); ?>
                         <input type="number" min="1" max="1440" name="kiss_port[js8_recovery_minutes]" value="<?php echo esc_attr((string) ($port['js8_recovery_minutes'] ?? 5)); ?>"></label>
-                        <span class="description"><?php esc_html_e('Default 5 minutes. Automatic release is not yet available: the modem API must first provide reliable active TX status. Interrupted transmissions remain held for RIG RESUME.', 'anything-goes-bbs'); ?></span></p>
+                        <span class="description"><?php esc_html_e('Default 5 minutes. Eligible interruption holds recover after stable modem idle and rig PTT-off observations; older modems require manual recovery. Manual and unknown holds remain held.', 'anything-goes-bbs'); ?></span></p>
                     <?php endif; ?>
                     <p><label><?php esc_html_e('Send Heartbeat Every (minutes, 0 for off)', 'anything-goes-bbs'); ?>
                         <input type="number" min="0" max="1440" name="kiss_port[js8_heartbeat_interval]" value="<?php echo esc_attr((string) ($port['js8_heartbeat_interval'] ?? 0)); ?>"></label>

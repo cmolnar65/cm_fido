@@ -131,7 +131,7 @@ See docs/INSTALL.md for configuration, transport limits and upgrade notes.
 == Changelog ==
 
 = 0.5.6 =
-* JS8Modem transmit holds report their cause; the port saves a five-minute recovery delay, but automatic release awaits reliable modem TX status.
+* JS8Modem transmit holds report their cause. Eligible interruption holds may recover after stable modem idle and rig PTT-off observations for the configured delay (default five minutes); manual and unknown holds require manual recovery.
 * Winlink manual polling reports sanitized proposal error categories without exposing server text, message IDs, credentials or contents.
 * JS8Modem complete checksum-less station and subscribed-group SNR?, INFO?, GRID?, STATUS? and HEARING? queries use existing BBS reply controls; custom groups require modem support; SNR reports are observations and matching ACKs are tentative. The explicit bare QUERY MSGS marker permits a BBS mailbox-list request under existing mail and pickup controls; other missing or failed checksums remain rejected.
 * JS8Modem heartbeats use per-transmission offsets chosen from recent decodes with 500 Hz fallback; enabled BBS heartbeat replies accept decoded normal heartbeat frames separately from checksum-verified messages, while CQ frames do not trigger replies.

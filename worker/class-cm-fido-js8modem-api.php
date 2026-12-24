@@ -55,6 +55,26 @@ final class CM_FIDO_JS8Modem_API
 
     public function ready(): bool { return $this->phase === 'ready'; }
     public function txAvailable(): bool { return $this->ready() && ($this->capabilities['transmission'] ?? false) === true; }
+    public function recoveryCapable(): bool
+    {
+        return $this->ready() && in_array('TX.GET_STATUS', (array) ($this->capabilities['requests'] ?? []), true);
+    }
+
+    /** Read-only recovery probes share the authenticated connection and request correlation. */
+    public function recoveryProbe(string $id, string $kind): string
+    {
+        if (!$this->recoveryCapable() || !in_array($kind, ['TX.GET_STATUS','RIG.GET_STATUS'], true)) { return ''; }
+        return $this->request($kind, $id, [], 'JS8MODEM.RECOVERY.' . $kind);
+    }
+
+    /** Forget only the old correlation; this says nothing about its delivery. */
+    public function clearRecoveredUncertainty(): bool
+    {
+        if (!$this->ready() || $this->active !== null) { return false; }
+        $this->uncertain = null;
+        return true;
+    }
+
     public function requestId(): ?string { return $this->active ?? $this->uncertain; }
     public function busy(): bool { return $this->active !== null || $this->uncertain !== null; }
     public function failed(): bool { return in_array($this->phase,['authentication failed','incompatible API','subscription failed','receive modes unavailable','failed'],true); }
@@ -243,6 +263,17 @@ final class CM_FIDO_JS8Modem_API
                 'STATION.GET_INFO'=>'STATION.INFO','STATION.GET_STATUS'=>'STATION.STATUS',
                 'MODE.GET_SPEED'=>'MODE.SPEED',default=>$legacy
             };
+            if (str_starts_with($legacy, 'JS8MODEM.RECOVERY.')) {
+                // Pass only the small, non-sensitive status fields to the policy owner.
+                $fields = $pending['type'] === 'TX.GET_STATUS'
+                    ? ['instance_id','generation','state','idle','active','queued_request_ids','engine_running','core_transmitting','tx_enabled','stopping']
+                    : ['online','ptt'];
+                $status = [];
+                if ($type === 'RESPONSE') {
+                    foreach ($fields as $field) { if (array_key_exists($field, $p)) { $status[$field] = $p[$field]; } }
+                }
+                return ['', [self::event('JS8MODEM.RECOVERY_STATUS', '', ['id'=>$id, 'kind'=>$pending['type'], 'status'=>$status])]];
+            }
             if ($pending['type'] === 'TX.SEND') {
                 if ($this->active === null || $pending['request_id'] !== $this->active) { return ['',[]]; }
                 if ($type === 'RESPONSE' && ($p['request_id'] ?? '') !== $this->active && $this->active !== null) { $this->phase='failed'; return ['',[]]; }
