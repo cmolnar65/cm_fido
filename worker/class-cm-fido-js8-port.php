@@ -104,6 +104,8 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
     private ?array $controlJob = null;
     private array $controlResult = [];
     private bool $radioHold = false;
+    private string $radioHoldReason = 'none';
+    private int $radioHoldSince = 0;
     private int $tuneUntil = 0;
     private int $tuneStopRetry = 0;
     private bool $tuneStopPending = false;
@@ -209,7 +211,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         if ($this->modem !== null) {
             if ($this->modem->busy()) {
                 $this->radioHold=true;
-                $this->saveRadioHold(true,false);
+                $this->saveRadioHold(true, $this->tuneStopPending || $this->tuneUntil > 0, 'modem_tx_interrupted', (int) $now);
                 $this->record('JS8Modem request interrupted; modem outcome unknown, transmit hold active',(int)$now);
             }
             $this->modem->disconnected();
@@ -531,7 +533,9 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
 
     public function archiveStop(int $now): void
     {
-        if ($this->modem!==null && $this->modem->busy()) { $this->saveRadioHold(true,false); }
+        if ($this->modem!==null && $this->modem->busy()) {
+            $this->saveRadioHold(true, $this->tuneStopPending || $this->tuneUntil > 0, 'worker_shutdown_tx', $now);
+        }
         if (($this->tuneUntil > 0 || $this->tuneStopPending) && is_resource($this->socket)) {
             // Best effort on graceful shutdown; persisted stop intent is replayed on startup.
             $this->write(self::command('RIG.SET_TUNE', 'false', ++$this->requestId), $now);
@@ -1086,9 +1090,17 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         if (!is_array($state)) {
             // Unknown stop intent: fail closed until the modem is idle and a sysop resumes.
             $this->radioHold = $this->tuneStopPending = true;
+            $this->radioHoldReason = 'unknown'; $this->radioHoldSince = 0;
         } elseif (($state['endpoint'] ?? '') === CM_FIDO_RF_Beacon::endpoint($this->port)) {
             $this->radioHold = !empty($state['hold']);
             $this->tuneStopPending = !empty($state['tuning']);
+            $this->radioHoldReason = $this->radioHold && is_string($state['reason'] ?? null)
+                && isset(self::HOLD_REASONS[$state['reason']]) ? $state['reason'] : ($this->radioHold ? 'unknown' : 'none');
+            $this->radioHoldSince = $this->radioHold && is_int($state['since'] ?? null) && $state['since'] > 0
+                ? $state['since'] : 0;
+        }
+        if ($this->radioHold) {
+            $this->record('BBS transmit hold restored: ' . $this->holdDescription(), time());
         }
     }
 
@@ -1097,13 +1109,42 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         return CM_FIDO_KISS_Port_Settings::js8StateDirectory() . '/radio-hold-' . (int) $this->port['portnum'] . '.json';
     }
 
-    private function saveRadioHold(bool $hold, bool $tuning): bool
+    private const HOLD_REASONS = [
+        'manual_halt'=>'manual HALT', 'tuning'=>'tuning or stop intent',
+        'control_uncertain'=>'unconfirmed radio control', 'modem_tx_interrupted'=>'modem connection lost during TX',
+        'worker_shutdown_tx'=>'worker stopped with TX outcome unknown', 'unknown'=>'unknown or legacy hold',
+    ];
+
+    private function holdDescription(): string
+    {
+        if (!$this->radioHold) { return 'off'; }
+        $reason = self::HOLD_REASONS[$this->radioHoldReason] ?? self::HOLD_REASONS['unknown'];
+        return $reason . ($this->radioHoldSince > 0 ? ' since ' . gmdate('Y-m-d H:i:s', $this->radioHoldSince) . ' UTC' : '')
+            . (in_array($this->radioHoldReason, ['modem_tx_interrupted','worker_shutdown_tx'], true)
+                ? '; automatic recovery awaiting reliable modem TX status' : '; manual resume required');
+    }
+
+    private function saveRadioHold(bool $hold, bool $tuning, ?string $reason = null, int $now = 0): bool
     {
         $path = $this->holdPath();
         if (is_link($path) || (file_exists($path) && !is_file($path))) {
             return false;
         }
-        $raw = wp_json_encode(['endpoint'=>CM_FIDO_RF_Beacon::endpoint($this->port), 'hold'=>$hold, 'tuning'=>$tuning]);
+        $newReason = 'none'; $since = 0;
+        if ($hold) {
+            $newReason = $reason !== null && isset(self::HOLD_REASONS[$reason]) ? $reason
+                : (isset(self::HOLD_REASONS[$this->radioHoldReason]) ? $this->radioHoldReason : 'unknown');
+            // Preserve a manual HALT or other nonautomatic hold when interruptions overlap.
+            if (($this->radioHoldReason === 'manual_halt' && $newReason !== 'manual_halt')
+                || (in_array($newReason, ['modem_tx_interrupted','worker_shutdown_tx'], true)
+                    && in_array($this->radioHoldReason, ['tuning','control_uncertain','unknown'], true))) {
+                $newReason = $this->radioHoldReason;
+            }
+            $since = $newReason === $this->radioHoldReason
+                ? $this->radioHoldSince : ($now > 0 ? $now : time());
+        }
+        $raw = wp_json_encode(['endpoint'=>CM_FIDO_RF_Beacon::endpoint($this->port), 'hold'=>$hold,
+            'tuning'=>$tuning, 'reason'=>$newReason, 'since'=>$since]);
         if (!is_string($raw)) {
             return false;
         }
@@ -1113,8 +1154,20 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             return false;
         }
         // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Worker-owned state must be written locally with locking.
-        return file_put_contents($temp, $raw, LOCK_EX) === strlen($raw)
+        $saved = file_put_contents($temp, $raw, LOCK_EX) === strlen($raw)
             && rename($temp, $path); // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Private worker state replacement.
+        if ($saved) {
+            $changed = $this->radioHoldReason !== $newReason;
+            $this->radioHoldReason = $newReason; $this->radioHoldSince = $since;
+            if ($changed) {
+                $description = $hold ? 'BBS transmit hold: ' . (self::HOLD_REASONS[$newReason] ?? 'unknown') : 'BBS transmit hold released';
+                $when = $now > 0 ? $now : time();
+                $this->record($description, $when);
+                $this->archive->event('EVENT', $hold ? 'hold.set' : 'hold.released', $when,
+                    ['local'=>$this->localCall, 'reason'=>$newReason]);
+            }
+        }
+        return $saved;
     }
 
     private function controlEvent(array $request, string $message, int $now): void
@@ -1139,7 +1192,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             if ($uncertain && in_array($this->controlJob['command']['action'], ['set_freq','set_speed'], true)
                 && in_array($this->controlJob['stage'] ?? '', ['settle','settle_speed','verify'], true)) {
                 $this->radioHold = true;
-                $this->saveRadioHold(true, false);
+                $this->saveRadioHold(true, false, 'control_uncertain', $now);
                 $message .= '; BBS TX held until sysop verifies radio and resumes';
             }
             $this->controlEvent($this->controlJob['request'], $message, $now);
@@ -1216,7 +1269,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             } elseif ($this->modem!==null && $command['action']==='set_speed' && !in_array($command['args']['SPEED'],[0,1,4],true)) {
                 $this->controlEvent($request,'JS8Modem supports A, B and E only',$now);
             } elseif ($this->modem!==null && $command['action']==='halt') {
-                $this->radioHold=true; $this->saveRadioHold(true,false); $this->cancelForHold($now);
+                $this->radioHold=true; $this->saveRadioHold(true, false, 'manual_halt', $now); $this->cancelForHold($now);
                 $cancel=$this->modem->cancel(++$this->requestId);
                 if ($cancel!=='') { $this->rawWrite($cancel,$now); }
                 $this->controlEvent($request,'BBS transmit hold active; modem cancellation requested if a request is known (await TX.CANCEL)',$now);
@@ -1226,7 +1279,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
                     $this->pendingHeartbeat['kind'] ?? 'none',
                     $this->pendingHeartbeat !== null ? gmdate('H:i:s', $this->pendingHeartbeat['retry_at']) : '-',
                     $this->pendingHeartbeat !== null ? gmdate('H:i:s', $this->pendingHeartbeat['expires']) : '-',
-                    $this->radioHold ? 'ON' : 'OFF', $this->queueHeld ? 'ON' : 'OFF'), $now);
+                    $this->radioHold ? 'ON (' . $this->holdDescription() . ')' : 'OFF', $this->queueHeld ? 'ON' : 'OFF'), $now);
             } elseif (!is_resource($this->socket)) {
                 $this->controlEvent($request, 'JS8Call disconnected', $now);
             } elseif (CM_FIDO_JS8_Radio_Control::urgent($command)) {
@@ -1234,7 +1287,8 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
                     $this->finishControl('Interrupted by sysop stop', $now);
                 }
                 $this->radioHold = true;
-                $savedHold = $this->saveRadioHold(true, $this->tuneStopPending || $this->tuneUntil > 0 || $command['action'] === 'tune_off');
+                $savedHold = $this->saveRadioHold(true, $this->tuneStopPending || $this->tuneUntil > 0 || $command['action'] === 'tune_off',
+                    $command['action'] === 'halt' ? 'manual_halt' : 'tuning', $now);
                 if (!$savedHold) {
                     $this->record('Radio transmit hold could not be persisted; check private worker storage', $now);
                 }
@@ -1319,7 +1373,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
                     || ($config['HBACK'] ?? true) !== false || ($config['AUTO_REPLY'] ?? true) !== false) {
                     $this->finishControl('TUNE blocked by transmit hold, receive protection, cooldown, Listen only or native automatic controls', $now);
                 } else {
-                    if (!$this->saveRadioHold(true, true)) {
+                    if (!$this->saveRadioHold(true, true, 'tuning', $now)) {
                         $this->finishControl('Cannot persist TUNE stop intent; not sent', $now);
                         return false;
                     }
@@ -1424,7 +1478,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
                 . ' | queue mail ' . (!empty($policy['store']) ? 'ON' : 'OFF')
                 . ' | hold inbound mail ' . (!empty($policy['delayed']) ? 'ON' : 'OFF')
                 . ' | return ACK ' . (!empty($policy['return_ack']) ? 'ON' : 'OFF');
-            $details[] = 'Queue hold ' . ($this->queueHeld ? 'ON' : 'OFF') . ' | BBS hold ' . ($this->radioHold ? 'ON' : 'OFF') . ' | RX protection ' . $this->rxProtection->status($now);
+            $details[] = 'Queue hold ' . ($this->queueHeld ? 'ON' : 'OFF') . ' | BBS hold ' . ($this->radioHold ? 'ON (' . $this->holdDescription() . ')' : 'OFF') . ' | RX protection ' . $this->rxProtection->status($now);
         }
         $mismatch = false;
         if (in_array($action, ['set_groups','add_group'], true)) {
@@ -1658,7 +1712,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         }
         if ($controlBusy || $this->radioHold || $this->tuneUntil > 0 || $this->tuneStopPending) {
             if ($this->pendingHeartbeat !== null && $now >= $this->pendingHeartbeat['retry_at']) {
-                $this->deferHeartbeat($this->radioHold ? 'sysop transmit hold' : 'radio control in progress', $now);
+                $this->deferHeartbeat($this->radioHold ? 'transmit hold: ' . $this->holdDescription() : 'radio control in progress', $now);
             }
             return;
         }
@@ -2526,7 +2580,8 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             'tx_queue' => $this->queueStatus(time()),
             'radio_archive' => $this->archive->status(), 'offset' => $this->offset,
             'groups' => $this->subscriptions, 'groups_time' => $this->groupsTime,
-            'radio_control' => $this->controlResult, 'radio_hold' => $this->radioHold, 'tune_until' => $this->tuneUntil,
+            'radio_control' => $this->controlResult, 'radio_hold' => $this->radioHold,
+            'radio_hold_reason' => $this->radioHold ? $this->holdDescription() : '', 'tune_until' => $this->tuneUntil,
         ] + ($this->modem === null ? [] : ['tx_speed'=>$this->modem->transmitSpeed(), 'rx_modes'=>$this->modem->receiveModes()]);
     }
 

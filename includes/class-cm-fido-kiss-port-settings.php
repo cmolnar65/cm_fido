@@ -208,6 +208,12 @@ final class CM_FIDO_KISS_Port_Settings
         if (in_array($driver, ['js8', 'js8modem'], true)) {
             // BBS-owned JS8Modem groups survive card saves and conversions among JS8 drivers.
             $port['js8_modem_groups'] = $prior['js8_modem_groups'] ?? [];
+            $recoveryMinutes = self::integer($input['js8_recovery_minutes'] ?? (string) ($prior['js8_recovery_minutes'] ?? 5), 1, 1440);
+            if ($recoveryMinutes === null) {
+                $warnings[] = __('JS8Modem recovery delay must be 1–1440 minutes.', 'anything-goes-bbs');
+                $recoveryMinutes = $prior['js8_recovery_minutes'] ?? 5;
+            }
+            $port['js8_recovery_minutes'] = $recoveryMinutes;
             $limits = [
                 'js8_heartbeat_interval'=>[0, 1440, 0, __('Heartbeat interval must be 0–1440 minutes.', 'anything-goes-bbs')],
                 'js8_history_hours'=>[1, 168, 24, __('Activity retention must be 1–168 hours.', 'anything-goes-bbs')],
@@ -799,6 +805,11 @@ final class CM_FIDO_KISS_Port_Settings
                     <p><label><?php esc_html_e('JS8 dial frequency presets (band=Hz, one per line)', 'anything-goes-bbs'); ?><br>
                         <textarea name="kiss_port[js8_band_presets]" rows="5" maxlength="512"><?php echo esc_textarea(CM_FIDO_JS8_Radio_Control::presetText($port)); ?></textarea></label>
                         <span class="description"><?php esc_html_e('BAND uses these saved frequencies. Verify that each is appropriate for your station and operating privileges.', 'anything-goes-bbs'); ?></span></p>
+                    <?php if ($driver === 'js8modem'): ?>
+                    <p><label><?php esc_html_e('Automatic TX recovery delay (minutes)', 'anything-goes-bbs'); ?>
+                        <input type="number" min="1" max="1440" name="kiss_port[js8_recovery_minutes]" value="<?php echo esc_attr((string) ($port['js8_recovery_minutes'] ?? 5)); ?>"></label>
+                        <span class="description"><?php esc_html_e('Default 5 minutes. Automatic release is not yet available: the modem API must first provide reliable active TX status. Interrupted transmissions remain held for RIG RESUME.', 'anything-goes-bbs'); ?></span></p>
+                    <?php endif; ?>
                     <p><label><?php esc_html_e('Send Heartbeat Every (minutes, 0 for off)', 'anything-goes-bbs'); ?>
                         <input type="number" min="0" max="1440" name="kiss_port[js8_heartbeat_interval]" value="<?php echo esc_attr((string) ($port['js8_heartbeat_interval'] ?? 0)); ?>"></label>
                         <?php if (($port['driver'] ?? '') === 'js8modem'): ?><span class="description"><?php esc_html_e('JS8Modem heartbeats use a 500–950 Hz audio offset selected from recent decoded activity, with 500 Hz fallback. Decoded activity cannot guarantee a clear channel. A decoded normal heartbeat can trigger an SNR reply when Auto Respond to Heartbeats is enabled; CQ does not.', 'anything-goes-bbs'); ?></span><?php endif; ?></p>
@@ -992,6 +1003,9 @@ final class CM_FIDO_KISS_Port_Settings
             <?php endif; ?>
             <?php if ($connected): ?>
                 <p><?php echo esc_html(!empty($status['radio_hold']) ? __('BBS transmit HOLD active', 'anything-goes-bbs') : __('BBS transmit hold off', 'anything-goes-bbs')); ?>
+                <?php if (!empty($status['radio_hold']) && is_string($status['radio_hold_reason'] ?? null) && $status['radio_hold_reason'] !== ''): ?>
+                    <?php echo esc_html(' — ' . $status['radio_hold_reason']); ?>
+                <?php endif; ?>
                     <?php if (is_int($status['dial'] ?? null) && ($status['dial_time'] ?? 0) >= time() - 45): ?>
                         — <?php echo esc_html(CM_FIDO_JS8_Received::band($status['dial']) . ' ' . sprintf('%.6f MHz', $status['dial'] / 1000000)); ?>
                     <?php endif; ?></p>

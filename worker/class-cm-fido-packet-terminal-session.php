@@ -3843,7 +3843,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printMonitorLine('TXQUEUE [ID] | TXQUEUE CANCEL ID - Pending work on this port (sysop).', $port);
                     $this->printMonitorLine('TXQUEUE HOLD | TXQUEUE RESUME - Pause new BBS TX. Expiry continues.', $port);
                     $this->printMonitorLine('RX STATUS | RX BUFFERS - Protection and partial frames without text.', $port);
-                    $this->printMonitorLine('RIG STATUS shows reply ownership, native AUTO/HB and BBS holds.', $port);
+                    $this->printMonitorLine('RIG STATUS and HB STATUS show hold reasons; JS8Modem automatic recovery awaits reliable TX status.', $port);
                     if ((CM_FIDO_JS8_Received::receivePorts()[$port]['driver'] ?? '') === 'js8modem') {
                         $this->printMonitorLine('FREQ [Hz] | BAND [40m] | OFFSET [500-2500 Hz] | SPEED [NORMAL/FAST/SLOW]', $port);
                         $this->printMonitorLine('JS8Modem SPEED selects BBS TX only; all A/B/E RX modes remain enabled. SPEED or RIG STATUS shows both.', $port);
