@@ -205,7 +205,7 @@ Enter `BBS` from the node prompt. A new session starts in personal mail. Packet 
 | `N [name]`, `Q [location]`, `ZIP [postal code]` | View or update your linked Packet profile. `NAME` and `QTH` are accepted aliases. |
 | `HOMEBBS` | Show your profile's Home BBS. Change it in WordPress. |
 | `CMSPASS` | Show where to set your Winlink credential. Enter or update it in your WordPress Packet profile. |
-| `POLLRMS` | Show whether Winlink polling is enabled for your callsign and the last result, if available. This command displays general status; detailed sanitized proposal errors and server-notice categories appear in manual polling command output. |
+| `POLLRMS` | Show whether Winlink polling is enabled for your callsign and the last result, if available. This command displays general status; detailed sanitized proposal errors and opt-in server-notice indicators appear in sysop manual polling command output. |
 | `INFO` | Show station information. |
 | `A` | Clear pending BBS output. |
 | `X` | Toggle Expert help for this session. Expert suppresses automatic menus but MENU and HELP remain available. |

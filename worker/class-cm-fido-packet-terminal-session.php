@@ -44,7 +44,7 @@ final class CM_FIDO_Packet_Terminal_Session
         'NODE - Return to the node prompt',
         'OP n - Set the number of lines per page (pending)',
         'PASS - Set your BBS password (pending)',
-        'POLLRMS - Show RMS polling status; sysop manual polls report sanitized details',
+        'POLLRMS - RMS status; sysop CLI polls support sanitized notice diagnostics',
         'QWK DOWNLOAD [ZMODEM|YMODEM] - Download offline mail; QWK UPLOAD [YMODEM|ZMODEM] - Upload REP; QWK HELP lists all commands',
         'Q [location] / QTH [location] / ZIP [postal code] - View or set packet profile details',
         'R n - Read in the current area or inbox; RP n always reads personal mail',

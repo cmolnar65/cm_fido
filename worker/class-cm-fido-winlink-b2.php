@@ -114,7 +114,7 @@ final class CM_FIDO_Winlink_Poll
         $this->deadline = time() + 120;
     }
 
-    public function receive(string $call, string $secret, array $ssids, callable $exists, callable $store, ?callable $checkpoint = null, ?array $outgoing = null, ?callable $outcome = null): int
+    public function receive(string $call, string $secret, array $ssids, callable $exists, callable $store, ?callable $checkpoint = null, ?array $outgoing = null, ?callable $outcome = null, bool $noticeDiagnostics = false): int
     {
         $sid = false;
         $challenge = '';
@@ -150,7 +150,7 @@ final class CM_FIDO_Winlink_Poll
                     $this->sendOne($outgoing, $outcome);
                 }
                 $this->write("FF\r");
-                return $this->blocks($exists, $store, $checkpoint);
+                return $this->blocks($exists, $store, $checkpoint, $noticeDiagnostics);
             }
         }
         throw new RuntimeException('Winlink login did not complete.');
@@ -237,7 +237,46 @@ final class CM_FIDO_Winlink_Poll
         return [$category, $marker];
     }
 
-    private function blocks(callable $exists, callable $store, ?callable $checkpoint = null): int
+    /**
+     * Fixed labels only. Never return matched text, captures, identifiers or lengths.
+     * Indicators describe wording, not a conclusion about the server.
+     */
+    private static function noticeIndicators(string $line): array
+    {
+        $patterns = [
+            'account_term'=>'/\\baccounts?\\b/i',
+            'callsign_term'=>'/\\b(?:call ?signs?|calls?)\\b/i',
+            'user_term'=>'/\\busers?\\b/i',
+            'access_term'=>'/\\baccess\\b/i',
+            'denied_term'=>'/\\b(?:denied|denial|deny|forbidden)\\b/i',
+            'rejected_term'=>'/\\breject(?:ed|ion)?\\b/i',
+            'invalid_term'=>'/\\binvalid\\b/i',
+            'unknown_term'=>'/\\bunknown\\b/i',
+            'unrecognized_term'=>'/\\bunrecogni[sz]ed\\b/i',
+            'registered_term'=>'/\\bregist(?:er(?:ed)?|ration)\\b/i',
+            'not_term'=>'/\\b(?:not|no|never)\\b/i',
+            'blocked_term'=>'/\\b(?:blocked|banned|blacklisted)\\b/i',
+            'authentication_term'=>'/\\b(?:auth(?:entication|orization|orisation)?|credentials?)\\b/i',
+            'password_term'=>'/\\b(?:password|passcode)\\b/i',
+            'login_term'=>'/\\b(?:login|logon)\\b/i',
+            'challenge_term'=>'/\\bchallenge\\b/i',
+            'session_term'=>'/\\bsessions?\\b/i',
+            'connection_term'=>'/\\bconnect(?:ion|ed|ing)?\\b/i',
+            'server_term'=>'/\\b(?:server|CMS)\\b/i',
+            'gateway_term'=>'/\\bgateway\\b/i',
+            'protocol_term'=>'/\\b(?:protocol|FBB|B2F|SID)\\b/i',
+            'version_term'=>'/\\b(?:version|software|client)\\b/i',
+            'service_term'=>'/\\b(?:busy|maintenance|unavailable|offline|overload(?:ed)?)\\b/i',
+            'error_term'=>'/\\b(?:error|failure|failed)\\b/i',
+        ];
+        $found = [];
+        foreach ($patterns as $label => $pattern) {
+            if (preg_match($pattern, $line) === 1) { $found[] = $label; }
+        }
+        return $found;
+    }
+
+    private function blocks(callable $exists, callable $store, ?callable $checkpoint = null, bool $noticeDiagnostics = false): int
     {
         $count = 0;
         $proposals = [];
@@ -304,6 +343,10 @@ final class CM_FIDO_Winlink_Poll
                 if ($lineType === 'server_notice') {
                     [$category, $marker] = self::noticeDiagnostic($line);
                     $notice = ', notice=' . $category . ', marker=' . $marker;
+                    if ($noticeDiagnostics) {
+                        $indicators = self::noticeIndicators($line);
+                        $notice .= ', indicators=' . ($indicators === [] ? 'none' : implode('|', $indicators));
+                    }
                 }
                 throw new RuntimeException('Winlink polling: unexpected protocol line (type=' . $lineType
                     . $notice . ', accepted_proposals=' . count($proposals) . ').');

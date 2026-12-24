@@ -259,7 +259,7 @@ final class CM_FIDO_Winlink
     {
         $settings = self::settings();
         echo '<details class="postbox" style="padding:1rem"><summary><strong>' . esc_html__('Winlink CMS and RMS', 'anything-goes-bbs') . '</strong></summary>';
-        echo '<p>' . esc_html__('Manual mailbox polling reports sanitized proposal and server-notice categories in the command output; account status shows the general result. Notice categories are hints, not authentication confirmation. See the Winlink user and sysop guide.', 'anything-goes-bbs') . '</p>';
+        echo '<p>' . esc_html__('Manual mailbox polling reports sanitized proposal and server-notice categories; opt-in receive-only CLI diagnostics report fixed notice indicators. Account status shows the general result. Indicators are hints, not authentication confirmation. See the Winlink user and sysop guide.', 'anything-goes-bbs') . '</p>';
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="cm_fido_winlink_settings">';
         wp_nonce_field('cm_fido_winlink_settings');
         foreach (['poll' => 'Allow per-account mailbox polling', 'outbound' => 'Allow explicit per-account Winlink submission',
@@ -557,8 +557,11 @@ final class CM_FIDO_Winlink
         exit;
     }
 
-    public static function poll(string $call, bool $send = false): int
+    public static function poll(string $call, bool $send = false, bool $noticeDiagnostics = false): int
     {
+        if ($noticeDiagnostics && (PHP_SAPI !== 'cli' || $send)) {
+            throw new RuntimeException('Winlink notice diagnostics are available only for manual receive-only CLI polls.');
+        }
         global $wpdb;
         $call = self::call($call);
         $settings = self::settings();
@@ -628,7 +631,7 @@ final class CM_FIDO_Winlink
                 }
             }
             $count = (new CM_FIDO_Winlink_Poll($stream))->receive(
-                $call, $secret, self::ssids($account->ssids) ?? [0], $exists, $store, $checkpoint, $outgoing, $outcome
+                $call, $secret, self::ssids($account->ssids) ?? [0], $exists, $store, $checkpoint, $outgoing, $outcome, $noticeDiagnostics
             );
             $result = 'received ' . $count;
             return $count;

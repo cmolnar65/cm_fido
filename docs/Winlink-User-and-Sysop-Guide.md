@@ -53,6 +53,23 @@ detailed CLI diagnostic. Share only the sanitized error when requesting help.
 A rejected block is not accepted by the BBS; earlier blocks in the same session
 may already have been processed.
 
+For a manually requested, receive-only notice investigation, add the opt-in
+`--diagnose-notice` option:
+
+```sh
+php /var/www/cmolnar.com/wp-content/plugins/anything-goes-bbs/worker/cm-fido-winlink-poll.php \
+  --wp-path=/var/www/cmolnar.com --call=KO4YAW --diagnose-notice
+```
+
+This performs an ordinary receive poll, so mail may be received and stored.
+It cannot be combined with `--send` or `--relay-sync`. For a server notice,
+the command adds `indicators=` followed only by fixed allowlisted labels
+such as `callsign_term|not_term|registered_term`, or `none` if no labels
+match. Labels merely signal the presence of a word or phrase in the notice;
+they do not establish the cause or server state. No raw notice, matched text,
+identifiers, password, authentication response, or message contents are
+printed or saved by this diagnostic. The server notice is still rejected.
+
 A poll accepts an envelope addressed in To or Cc to the configured callsign or
 SSID. A transfer block is acknowledged after storage. MIDs suppress repeat
 deliveries within that mailbox. The database retains a bounded checkpoint for
