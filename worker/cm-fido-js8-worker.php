@@ -64,7 +64,7 @@ function cm_fido_js8_run(): void
             $ports[$number] = new CM_FIDO_JS8Net_Port($port, CM_FIDO_JS8_Received::read((int) $number),
                 CM_FIDO_JS8_Received::readActivity((int) $number), $localCall,
                 CM_FIDO_JS8_Received::readHearing((int) $number), CM_FIDO_JS8_Groups::read((int) $number, $port, time()));
-        } elseif (($port['driver'] ?? '') === 'js8') {
+        } elseif (in_array($port['driver'] ?? '', ['js8', 'js8modem'], true)) {
             $ports[$number] = new CM_FIDO_JS8_Port($port, CM_FIDO_JS8_Received::read((int) $number),
                 CM_FIDO_JS8_Received::readActivity((int) $number), $localCall, (int) $number, CM_FIDO_JS8_Received::readHearing((int) $number), CM_FIDO_JS8_Groups::read((int) $number, $port, time()));
             $ports[$number]->restoreRadioHold();
@@ -96,7 +96,7 @@ function cm_fido_js8_run(): void
             $saved = !empty($settings['enable_packet_mail'])
                 ? (array) maybe_unserialize($options[CM_FIDO_KISS_Port_Settings::OPTION_NAME] ?? '') : [];
             if ($now >= $nextMailMaintenance && array_filter($saved, static fn(array $card): bool =>
-                !empty($card['enabled']) && ($card['driver'] ?? '') === 'js8' && !empty($card['js8_mail']))) {
+                !empty($card['enabled']) && in_array($card['driver'] ?? '', ['js8', 'js8modem'], true) && !empty($card['js8_mail']))) {
                 CM_FIDO_JS8_Mail::maintain((int) $now);
                 $nextMailMaintenance = $now + 30;
             }

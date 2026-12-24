@@ -1,0 +1,305 @@
+<?php
+declare(strict_types=1);
+defined('ABSPATH') || exit;
+
+/**
+ * JS8Modem v1 wire adapter. The existing JS8 port owns all application policy,
+ * queues, observation and tracking; this class never accesses BBS mail.
+ */
+final class CM_FIDO_JS8Modem_API
+{
+    private const EVENTS = ['RX.FRAME','RX.DIRECTED','RX.INCOMPLETE','RX.BUFFER',
+        'TX.QUEUED','TX.START','TX.FRAME','TX.END','TX.CANCEL','TX.ERROR'];
+    private array $pending = [];
+    private array $capabilities = [];
+    private string $phase = 'disconnected';
+    private int $deadline = 0;
+    private string $session = '';
+    private ?string $active = null;
+    private ?string $uncertain = null;
+    private string $stage = '';
+    private string $grid = '';
+    private array $speeds = [];
+    private ?int $offset = null;
+    private int $lastResponse = 0;
+    private int $nextPing = 0;
+
+    public static function token(int $port): string
+    {
+        $tokens = defined('CM_FIDO_JS8MODEM_API_TOKENS') ? constant('CM_FIDO_JS8MODEM_API_TOKENS') : [];
+        $token = is_array($tokens) ? ($tokens[$port] ?? '') : '';
+        return is_string($token) && strlen($token) >= 16 && strlen($token) <= 4096 ? $token : '';
+    }
+
+    public function ready(): bool { return $this->phase === 'ready'; }
+    public function txAvailable(): bool { return $this->ready() && ($this->capabilities['transmission'] ?? false) === true; }
+    public function requestId(): ?string { return $this->active ?? $this->uncertain; }
+    public function busy(): bool { return $this->active !== null || $this->uncertain !== null; }
+    public function failed(): bool { return in_array($this->phase,['authentication failed','incompatible API','subscription failed','failed'],true); }
+    public function state(): string { return $this->phase; }
+    public function expired(int $now): bool
+    {
+        return ($this->phase !== 'ready' && $now >= $this->deadline)
+            || ($this->phase === 'ready' && $now - $this->lastResponse > 30);
+    }
+
+    private function request(string $type, string $id, array $payload, string $legacy = ''): string
+    {
+        if (count($this->pending) >= 128) { throw new RuntimeException('JS8Modem pending request limit'); }
+        $this->pending[$id] = ['type'=>$type,'legacy'=>$legacy,'at'=>time(),'request_id'=>$payload['request_id'] ?? null];
+        return json_encode(['version'=>1,'type'=>$type,'id'=>$id,'payload'=>(object)$payload],
+            JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE) . "\n";
+    }
+
+    public function begin(string $token, int $now): string
+    {
+        $this->pending = $this->capabilities = $this->speeds = [];
+        $this->grid = ''; $this->offset = null;
+        $this->session = bin2hex(random_bytes(12));
+        $this->phase = 'authenticating'; $this->deadline = $now + 5;
+        $this->lastResponse = $now; $this->nextPing = $now + 10;
+        return $this->request('AUTH', 'auth', ['token'=>$token]);
+    }
+
+    public function disconnected(): void
+    {
+        // No replay after an attempted write. An old request can still be active
+        // at the modem; keep its ID for an explicit recovery cancellation.
+        if ($this->active !== null) { $this->uncertain = $this->active; }
+        $this->active = null; $this->stage = '';
+        $this->phase = 'disconnected'; $this->pending = [];
+    }
+
+    public function ping(int $now): string
+    {
+        foreach ($this->pending as $id=>$p) {
+            if ($now - $p['at'] > 15) {
+                // A timed-out mutation or queue result is uncertain, not retryable.
+                if (in_array($p['type'], ['TX.SEND','TX.CANCEL'], true)) {
+                    $this->phase = 'failed';
+                    return '';
+                }
+                unset($this->pending[$id]);
+            }
+        }
+        if (!$this->ready() || $now < $this->nextPing) { return ''; }
+        $this->nextPing = $now + 10;
+        return $this->request('PING', 'ping-' . $now, []);
+    }
+
+    public function cancel(int $id): string
+    {
+        $target = $this->active ?? $this->uncertain;
+        return $this->ready() && $target !== null
+            ? $this->request('TX.CANCEL', (string)$id, ['request_id'=>$target], 'RIG.TX_HALT') : '';
+    }
+
+    /** Convert the scheduler's internal command vocabulary to actual v1 requests. */
+    public function encode(string $lines): string
+    {
+        if (!$this->ready()) { return ''; }
+        $wire = '';
+        foreach (explode("\n", trim($lines)) as $line) {
+            $m = json_decode($line, true);
+            $type = $m['type'] ?? ''; $p = $m['params'] ?? [];
+            $id = (string)($p['_ID'] ?? '');
+            if ($id === '') { continue; }
+            $payload = []; $target = $type;
+            switch ($type) {
+                case 'STATION.GET_CONFIG': case 'TX.GET_QUEUE_DEPTH': case 'TX.GET_TEXT':
+                case 'STATION.GET_INFO': case 'STATION.GET_STATUS': case 'STATION.VERSION':
+                    $target = 'MODEM.GET_STATUS'; break;
+                case 'RIG.GET_PTT': case 'RIG.GET_FREQ':
+                    $target = 'RIG.GET_STATUS'; break;
+                case 'RIG.SET_FREQ':
+                    if (isset($p['OFFSET'])) {
+                        $target = 'MODEM.SET_OFFSET'; $payload = ['audio_frequency_hz'=>$p['OFFSET']];
+                    } else { $payload = ['frequency_hz'=>$p['DIAL'] ?? 0]; }
+                    break;
+                case 'MODE.SET_SPEED':
+                    $mode = [0=>'A',1=>'B',4=>'E'][$p['SPEED'] ?? -1] ?? null;
+                    if ($mode === null) { continue 2; }
+                    $payload = ['speeds'=>[$mode]]; break;
+                case 'RIG.TX_HALT':
+                    $wire .= $this->cancel((int)$id); continue 2;
+                case 'TX.SEND_MESSAGE': case 'STATION.SEND_HB':
+                    if (!$this->txAvailable() || $this->busy() || $this->speeds === []) { return ''; }
+                    $text = $type === 'STATION.SEND_HB' ? '@HB HEARTBEAT ' . substr($this->grid, 0, 4) : ($m['value'] ?? '');
+                    if (!is_string($text) || trim($text) === '') { return ''; }
+                    $this->active = 'bbs-' . $this->session . '-' . $id;
+                    $this->stage = 'submitted';
+                    $target = 'TX.SEND';
+                    $payload = ['request_id'=>$this->active,'text'=>$text,'mode'=>$this->speeds[0]];
+                    break;
+                case 'STATION.GET_CALLSIGN': case 'STATION.GET_GRID': case 'MODE.GET_SPEED': break;
+                default: continue 2; // Unsupported native controls are rejected at the BBS boundary.
+            }
+            $wire .= $this->request($target, $id, $payload, $type);
+        }
+        return $wire;
+    }
+
+    private static function utc(mixed $value, int $now): ?int
+    {
+        if (!is_string($value) || !preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/D',$value)) { return null; }
+        $at=strtotime($value);
+        return $at!==false && $at>=$now-120 && $at<=$now+5 ? $at*1000 : null;
+    }
+
+    private static function event(string $type, string $value, array $params = []): array
+    {
+        return ['type'=>$type,'value'=>$value,'params'=>$params];
+    }
+
+    /** Returns normalized events, and never reflects remote error text or credentials. */
+    public function accept(string $line, int $now, ?int $dial): array
+    {
+        $m = json_decode($line, true, 64);
+        if (!is_array($m) || ($m['version'] ?? null) !== 1 || !is_array($m['payload'] ?? null)) { return ['',[]]; }
+        $p=$m['payload']; $type=$m['type'] ?? ''; $id=$m['id'] ?? null;
+        if ($type === 'RESPONSE' || $type === 'ERROR') {
+            if (!is_string($id) && !is_int($id)) { return ['',[]]; }
+            $id=(string)$id; $pending=$this->pending[$id] ?? null; unset($this->pending[$id]);
+            if ($pending === null) { return ['',[]]; }
+            $this->lastResponse=$now;
+            if ($id === 'auth') {
+                if ($type !== 'RESPONSE' || ($p['authenticated'] ?? null) !== true) {
+                    $this->phase='authentication failed'; return ['',[]];
+                }
+                $this->phase='discovering'; $this->deadline=$now+5;
+                return [$this->request('MODEM.GET_CAPABILITIES','capabilities',[]),[]];
+            }
+            if ($id === 'capabilities') {
+                if ($type !== 'RESPONSE' || !in_array(1,(array)($p['api_versions'] ?? []),true)
+                    || ($p['directed_assembly'] ?? false) !== true || array_diff(self::EVENTS,(array)($p['events'] ?? []))) {
+                    $this->phase='incompatible API'; return ['',[]];
+                }
+                $this->capabilities=$p; $this->speeds=array_values(array_intersect((array)($p['mode_speeds'] ?? []),['A','B','E'])); $this->phase='subscribing'; $this->deadline=$now+5;
+                return [$this->request('SUBSCRIBE','subscribe',['events'=>self::EVENTS]),[]];
+            }
+            if ($id === 'subscribe') {
+                if ($type !== 'RESPONSE' || array_diff(self::EVENTS,(array)($p['events'] ?? []))) {
+                    $this->phase='subscription failed'; return ['',[]];
+                }
+                $this->phase='ready'; return ['',[]];
+            }
+            if (!$this->ready()) { return ['',[]]; }
+            $legacy=$pending['legacy']; $params=['_ID'=>(int)$id]; $value='';
+            $response=match($legacy) {
+                'STATION.GET_CONFIG'=>'STATION.CONFIG','TX.GET_QUEUE_DEPTH'=>'TX.QUEUE_DEPTH',
+                'TX.GET_TEXT'=>'TX.TEXT','RIG.GET_PTT'=>'RIG.PTT_STATUS','RIG.GET_FREQ'=>'RIG.FREQ',
+                'STATION.GET_CALLSIGN'=>'STATION.CALLSIGN','STATION.GET_GRID'=>'STATION.GRID',
+                'STATION.GET_INFO'=>'STATION.INFO','STATION.GET_STATUS'=>'STATION.STATUS',
+                'MODE.GET_SPEED'=>'MODE.SPEED',default=>$legacy
+            };
+            if ($pending['type'] === 'TX.SEND') {
+                if ($this->active === null || $pending['request_id'] !== $this->active) { return ['',[]]; }
+                if ($type === 'RESPONSE' && ($p['request_id'] ?? '') !== $this->active && $this->active !== null) { $this->phase='failed'; return ['',[]]; }
+                if ($type === 'ERROR' || ($p['accepted'] ?? false) !== true) {
+                    // A terminal event may have raced ahead of the response.
+                    if ($this->active === null) { return ['',[]]; }
+                    if ($this->stage !== 'submitted') { $this->phase='failed'; return ['',[]]; }
+                    $this->active=null; $this->stage='';
+                    return ['', [self::event('TX.ERROR','',['REASON'=>'modem_queue_rejected'])]];
+                }
+                if ($this->stage === 'submitted') {
+                    $this->stage='queued';
+                    return ['', [self::event('TX.QUEUED','',['REQUEST_ID'=>$this->active])]];
+                }
+                return ['',[]];
+            }
+            if ($pending['type'] === 'TX.CANCEL' && $type === 'ERROR') {
+                if (($p['code'] ?? '') === 'unknown_request_id' && $this->uncertain !== null && $this->active === null) {
+                    $this->uncertain=null;
+                    return ['', [self::event('JS8MODEM.RECOVERY','Previous request no longer queued or active; delivery unknown, hold remains until sysop resumes')]];
+                }
+                return ['', [self::event('JS8MODEM.CANCEL_FAILED','Cancellation unconfirmed; transmit hold remains')]];
+            }
+            if ($type === 'ERROR') {
+                $params['ERROR']='JS8Modem request refused';
+                return ['', $response === '' ? [] : [self::event($response,'',$params)]];
+            }
+            if ($pending['type'] === 'MODEM.GET_STATUS') {
+                if (is_numeric($p['tx_audio_frequency_hz'] ?? null)) { $this->offset=(int)$p['tx_audio_frequency_hz']; }
+                $enabled=$this->txAvailable() && ($p['tx_enabled'] ?? false) === true
+                    && ($p['engine_running'] ?? false) === true && ($p['audio_enabled'] ?? false) === true
+                    && ($p['rig_enabled'] ?? false) === true;
+                $depth=is_int($p['tx_queued'] ?? null) ? $p['tx_queued'] : -1;
+                if ($this->busy()) { $depth=max(1,$depth); }
+                if ($legacy === 'STATION.GET_CONFIG') {
+                    // These are adapter facts: this API has no native automatic service.
+                    $params += ['TX_ENABLED'=>$enabled,'CAN_HB'=>$enabled,'AUTO_REPLY'=>false,'HB_TIMER_ACTIVE'=>false,'HBACK'=>false];
+                } elseif ($legacy === 'TX.GET_QUEUE_DEPTH') { $params['DEPTH']=$depth; }
+                elseif ($legacy === 'TX.GET_TEXT') { $value=$depth===0 ? '' : 'busy or unknown'; }
+                elseif ($legacy === 'STATION.VERSION') { $params['API_VERSION']=1; }
+            } elseif ($pending['type'] === 'RIG.GET_STATUS') {
+                $online=($p['online'] ?? false) === true;
+                $params += ['PTT'=>!$online || ($p['ptt'] ?? true) !== false];
+                if ($online && is_int($p['rx_frequency_hz'] ?? null)) { $params['DIAL']=$p['rx_frequency_hz']; }
+                $params['OFFSET']=$this->offset;
+            } elseif ($legacy === 'STATION.GET_CALLSIGN') { $value=is_string($p['callsign'] ?? null) ? $p['callsign'] : ''; }
+            elseif ($legacy === 'STATION.GET_GRID') { $value=$this->grid=is_string($p['grid'] ?? null) ? $p['grid'] : ''; }
+            elseif ($legacy === 'MODE.GET_SPEED' || $legacy === 'MODE.SET_SPEED') {
+                $this->speeds=array_values(array_intersect((array)($p['speeds'] ?? []),['A','B','E']));
+                $params['SPEED']=['A'=>0,'B'=>1,'E'=>4][$this->speeds[0] ?? ''] ?? null;
+            } elseif ($pending['type'] === 'MODEM.SET_OFFSET' && is_numeric($p['audio_frequency_hz'] ?? null)) {
+                $this->offset=(int)$p['audio_frequency_hz'];
+            }
+            return ['', $response === '' ? [] : [self::event($response,$value,$params)]];
+        }
+        if (!$this->ready() || $id !== null) { return ['',[]]; }
+        if (is_string($type) && str_starts_with($type,'TX.')) {
+            $rid=$p['request_id'] ?? null;
+            if (!is_string($rid)) { return ['',[]]; }
+            if ($rid === $this->uncertain && in_array($type,['TX.END','TX.CANCEL','TX.ERROR'],true)) {
+                $this->uncertain=null; return ['', [self::event('JS8MODEM.RECOVERY','Previous request terminal event observed')]];
+            }
+            if ($rid !== $this->active) { return ['',[]]; }
+            if ($type === 'TX.QUEUED') {
+                if ($this->stage !== 'submitted') { return ['',[]]; }
+                $this->stage='queued';
+            }
+            $priorEvents=[];
+            if ($type === 'TX.START') {
+                if ($this->stage === 'started') { return ['',[]]; }
+                if ($this->stage==='submitted') { $priorEvents[]=self::event('TX.QUEUED','',['REQUEST_ID'=>$rid]); }
+                $this->stage='started';
+            }
+            if ($type === 'TX.FRAME' && $this->stage !== 'started') { return ['',[]]; }
+            if ($type === 'TX.END' && $this->stage !== 'started') { $type='TX.ERROR'; }
+            if (in_array($type,['TX.END','TX.CANCEL','TX.ERROR'],true)) {
+                $this->active=null; $this->stage='';
+            }
+            return ['', array_merge($priorEvents,[self::event($type,'',['REQUEST_ID'=>$rid,'FRAME_INDEX'=>is_int($p['index'] ?? null)?$p['index']:null,'REASON'=>$type==='TX.ERROR'?'modem_error':($type==='TX.CANCEL'?'modem_cancelled':'')])])];
+        }
+        if (!in_array($type,self::EVENTS,true)) { return ['',[]]; }
+        $from=is_string($p['source'] ?? null) ? $p['source'] : '';
+        $to=is_string($p['destination'] ?? null) ? $p['destination'] : '';
+        $cmd=is_string($p['command'] ?? null) ? trim($p['command']) : '';
+        $body=is_string($p['text'] ?? null) ? $p['text'] : (is_string($p['content'] ?? null)?$p['content']:'');
+        $params=['FROM'=>$from,'TO'=>$to,'CMD'=>$cmd,'GRID'=>is_string($p['grid'] ?? null)?$p['grid']:''];
+        $header=$p['frames'][0] ?? $p;
+        if (is_int($header['snr_db'] ?? null)) { $params['SNR']=$header['snr_db']; }
+        if (is_numeric($p['offset_hz'] ?? null)) { $params['OFFSET']=(int)round($p['offset_hz']); }
+        if (is_int($p['mode'] ?? null)) { $params['SPEED']=$p['mode']; }
+        if (is_int($p['type_bits'] ?? null)) { $params['BITS']=$p['type_bits']; }
+        if ($dial !== null) { $params['DIAL']=$dial; if (isset($params['OFFSET'])) { $params['FREQ']=$dial+$params['OFFSET']; } }
+        if ($type === 'RX.DIRECTED' && ($p['integrity']['verified'] ?? null) === true
+            && ($p['structurally_complete'] ?? false) === true && ($p['integrity']['status'] ?? '') === 'verified' && in_array($p['integrity']['checksum_bits'] ?? null,[16,32],true)
+            && CM_FIDO_JS8_Received::hearingCall($from)
+            && (CM_FIDO_JS8_Received::hearingCall($to) || CM_FIDO_JS8_Groups::validAddress($to))
+            && $cmd !== '' && strlen($cmd)<=32 && strlen($body)<=4096 && !preg_match('/\p{C}/u',$body.$cmd)
+            && ($utc=self::utc($p['last_slot_utc'] ?? null,$now))!==null) {
+            // Existing application parsers use the JS8Call completed-message EOT
+            // convention. Only a checksum-verified envelope authorizes this normalization.
+            $params['UTC']=$utc;
+            $params['TEXT']=$to . ($cmd==='>'?'':' ') . $cmd . ($body===''?'':' '.$body) . ' ♢';
+            return ['', [self::event('RX.DIRECTED',$from.': '.$params['TEXT'],$params)]];
+        }
+        $params['CALL']=$from;
+        $params['TEXT']=$to.' '.$cmd.' '.$body;
+        $params['OBS_TYPE']=$type;
+        $params['REASON']=$type==='RX.INCOMPLETE'?'incomplete or unverified':'frame observation';
+        return ['', [self::event('JS8MODEM.OBSERVATION',$from.': '.$params['TEXT'],$params)]];
+    }
+}

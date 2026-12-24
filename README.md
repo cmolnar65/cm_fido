@@ -533,8 +533,15 @@ Station cards retain Band, Frequency, Grid, Addressed to, Port, Local SNR and Re
 
 ### Optional radio activity archive
 
-Optional private [Radio Activity Log](docs/reference/radio-activity-log.md) records JS8 modem API observations independently of the bounded map and monitor. Enable per JS8/JS8Net radio port (off by default); RX, TX, radio events, overheard traffic and decoded content have independent controls. Administrators can filter, export CSV and print the logbook, select UTC/local/IST reporting, inspect storage and write health, and configure retention (365 days by default, 0 indefinite). TX requests are not confirmed RF transmissions; actual modem events are separately labeled and missing data is not guessed. AX.25/IP and Telnet traffic are excluded. The archive is not a guaranteed complete RF capture or a certification of regulatory compliance.
+Optional private [Radio Activity Log](docs/reference/radio-activity-log.md) records JS8 modem API observations independently of the bounded map and monitor. Enable per JS8Call, JS8Net or JS8Modem radio port (off by default); RX, TX, radio events, overheard traffic and decoded content have independent controls. Administrators can filter, export CSV and print the logbook, select UTC/local/IST reporting, inspect storage and write health, and configure retention (365 days by default, 0 indefinite). TX requests are not confirmed RF transmissions; actual modem events are separately labeled and missing data is not guessed. AX.25/IP and Telnet traffic are excluded. The archive is not a guaranteed complete RF capture or a certification of regulatory compliance.
 
 ### JS8Net receive backend
 
-Switch a JS8Call Radio Ports card to JS8Net without discarding saved JS8 policy. Receive-only MON/Console, bounded frame assembly, map and group observations share existing JS8 services; RF services and authoritative message storage remain JS8Call-only. See [JS8Net setup](docs/INSTALL.md#js8net-receive-monitoring).
+Switch a JS8Call Radio Ports card to JS8Net without discarding saved JS8 policy. Receive-only MON/Console, bounded frame assembly, map and group observations share existing JS8 services; JS8Net remains observation-only. See [JS8Net setup](docs/INSTALL.md#js8net-receive-monitoring).
+
+### JS8Modem authenticated RF backend
+
+JS8Modem is the third interchangeable JS8 backend, using an authenticated newline-delimited JSON v1 API over a private loopback SSH tunnel. Existing JS8Call functionality and JS8Net receive-only behavior remain unchanged. The JS8 worker reuses the BBS permissions, TX scheduler, verified-message application handlers, routing and tracking. JS8Modem only permits checksum-verified `RX.DIRECTED` events into those handlers; `RX.FRAME`, `RX.BUFFER` and `RX.INCOMPLETE` are diagnostic observations, including structurally complete but checksum-less ACK, heartbeat and query commands. These cannot trigger replies, pickup, mailbox processing or delivery confirmation. Group subscription-dependent delivery remains unavailable because the API does not report modem groups. `TX.QUEUED` is queue acceptance, `TX.START` is modulation start and `TX.END` is modem completion, not remote delivery. Cancellation/error and connection loss leave delivery unconfirmed when appropriate; no attempted write is replayed.
+
+See [installation and configuration](docs/INSTALL.md#js8modem-authenticated-rf-backend) for token and tunnel configuration.
+

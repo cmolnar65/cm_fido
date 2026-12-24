@@ -127,11 +127,11 @@ final class CM_FIDO_KISS_Port_Settings
     /** @return array|WP_Error */
     private static function sanitize(array $input, array $prior = [], array &$warnings = [], array $others = [])
     {
-        if (!in_array($prior['driver'] ?? '', ['js8', 'js8net'], true)) {
+        if (!in_array($prior['driver'] ?? '', ['js8', 'js8net', 'js8modem'], true)) {
             $prior = [];
         }
         $driver = $input['driver'] ?? 'kiss';
-        if (!in_array($driver, ['kiss', 'agw', 'vara', 'js8', 'js8net'], true)) {
+        if (!in_array($driver, ['kiss', 'agw', 'vara', 'js8', 'js8net', 'js8modem'], true)) {
             return new WP_Error('bad_driver', __('Select a supported radio port driver.', 'anything-goes-bbs'));
         }
         $port = ['mheard' => (int) in_array($driver, ['kiss', 'agw'], true), 'driver' => $driver];
@@ -139,7 +139,7 @@ final class CM_FIDO_KISS_Port_Settings
             $days = self::integer($input['radio_log_days'] ?? '365', 0, 3650);
             if ($days === null) {
                 $message = __('Enter 0 to 3650 archive retention days (0 for indefinite retention).', 'anything-goes-bbs');
-                if ($driver !== 'js8') {
+                if (!in_array($driver, ['js8', 'js8modem'], true)) {
                     return new WP_Error('bad_radio_log_days', $message);
                 }
                 $warnings[] = $message;
@@ -151,7 +151,7 @@ final class CM_FIDO_KISS_Port_Settings
             }
             $port += CM_FIDO_Radio_Archive::policy($logging);
         }
-        if ($driver === 'js8') {
+        if (in_array($driver, ['js8', 'js8modem'], true)) {
             $limits = [
                 'js8_heartbeat_interval'=>[0, 1440, 0, __('Heartbeat interval must be 0–1440 minutes.', 'anything-goes-bbs')],
                 'js8_history_hours'=>[1, 168, 24, __('Activity retention must be 1–168 hours.', 'anything-goes-bbs')],
@@ -243,7 +243,7 @@ final class CM_FIDO_KISS_Port_Settings
                     $port[$key] = $value;
                 }
             }
-            $port['js8_saved_listen_only'] = ($prior['driver'] ?? '') === 'js8'
+            $port['js8_saved_listen_only'] = in_array($prior['driver'] ?? '', ['js8', 'js8modem'], true)
                 ? (bool) ($prior['listen_only'] ?? true) : (bool) ($prior['js8_saved_listen_only'] ?? true);
             // Only passive options are editable while JS8Net is receive-only.
             if (isset($input['js8net_passive_present'])) {
@@ -295,7 +295,7 @@ final class CM_FIDO_KISS_Port_Settings
                     __('%1$s must be between %2$d and %3$d in increments of %4$d.', 'anything-goes-bbs'),
                     $label, $min, $max, $step
                 );
-                if ($driver !== 'js8' || !isset($prior[$key])) {
+                if (!in_array($driver, ['js8', 'js8modem'], true) || !isset($prior[$key])) {
                     return new WP_Error('bad_number', $message);
                 }
                 $warnings[] = $message;
@@ -306,7 +306,7 @@ final class CM_FIDO_KISS_Port_Settings
         $address = self::endpoint(self::text($input, 'host'));
         if ($address === null) {
             $message = __('Enter a DNS hostname, IPv4 address, or IPv6 address for the modem.', 'anything-goes-bbs');
-            if ($driver !== 'js8' || !isset($prior['host'])) {
+            if (!in_array($driver, ['js8', 'js8modem'], true) || !isset($prior['host'])) {
                 return new WP_Error('bad_host', $message);
             }
             $warnings[] = $message;
@@ -375,18 +375,40 @@ final class CM_FIDO_KISS_Port_Settings
                 if (isset($prior['js8_restore_relay'])) { $port['js8_restore_relay']=$prior['js8_restore_relay']; }
             }
         }
+        if ($driver === 'js8modem') {
+            if (!in_array($port['host'], ['127.0.0.1','::1'], true)) {
+                return new WP_Error('bad_host', __('JS8Modem requires a loopback SSH tunnel endpoint.', 'anything-goes-bbs'));
+            }
+            foreach ($others as $existing) {
+                if (($existing['driver'] ?? '') === 'js8modem' && $existing['host'] === $port['host'] && $existing['tcpport'] === $port['tcpport']) {
+                    return new WP_Error('duplicate_endpoint', __('JS8Modem endpoint already in use.', 'anything-goes-bbs'));
+                }
+            }
+            if (in_array($prior['driver'] ?? '', ['js8','js8net'], true)) {
+                foreach ($prior as $key => $value) {
+                    if ((str_starts_with((string)$key, 'js8_') || str_starts_with((string)$key, 'radio_log_')) && $key !== 'js8_response_confirmation') { $port[$key]=$value; }
+                }
+                $port['listen_only']=(int)($prior['js8_saved_listen_only'] ?? $prior['listen_only'] ?? true);
+                if (isset($prior['js8_restore_relay'])) { $port['js8_relay']=$prior['js8_restore_relay']; }
+            } else {
+                $relay['native_off']='1'; // JS8Modem does not implement native relaying.
+                $port['js8_relay']=CM_FIDO_JS8_Relay::settings($relay, $prior['js8_relay'] ?? [], $warnings, true);
+            }
+            if (isset($port['js8_relay'])) { $port['js8_relay']['native_off']=true; }
+            unset($port['js8_response_confirmation'], $port['js8_saved_listen_only']);
+        }
         $port['unproto'] = implode(',', $path);
-        if ($driver === 'js8net' && ($prior['driver'] ?? '') === 'js8') {
+        if ($driver === 'js8net' && in_array($prior['driver'] ?? '', ['js8', 'js8modem'], true)) {
             foreach ($prior as $key => $value) {
                 if (str_starts_with((string)$key, 'radio_log_')) { $port[$key]=$value; }
             }
         }
-        if ($driver === 'js8' && ($prior['driver'] ?? '') === 'js8net') {
+        if ($driver === 'js8' && in_array($prior['driver'] ?? '', ['js8net','js8modem'], true)) {
             foreach ($prior as $key => $value) {
                 if ((str_starts_with((string)$key, 'js8_') || str_starts_with((string)$key, 'radio_log_'))
                     && !in_array($key, ['js8_response_confirmation','js8_saved_listen_only'], true)) { $port[$key]=$value; }
             }
-            $port['listen_only']=(int)($prior['js8_saved_listen_only'] ?? true);
+            $port['listen_only']=(int)($prior['js8_saved_listen_only'] ?? $prior['listen_only'] ?? true);
             unset($port['js8_response_confirmation']);
             if (($port['js8_response_owner'] ?? '') === 'bbs') {
                 $port['js8_restore_owner']='bbs';
@@ -634,6 +656,7 @@ final class CM_FIDO_KISS_Port_Settings
             'vara' => __('VARA HF', 'anything-goes-bbs'),
             'js8' => __('JS8 (JS8Call TCP)', 'anything-goes-bbs'),
             'js8net' => __('JS8Net (WebSocket)', 'anything-goes-bbs'),
+            'js8modem' => __('JS8Modem (authenticated TCP)', 'anything-goes-bbs'),
             'agw' => __('BPQtoAGW', 'anything-goes-bbs'),
             default => __('TCP KISS', 'anything-goes-bbs'),
         };
@@ -661,7 +684,8 @@ final class CM_FIDO_KISS_Port_Settings
                         <option value="kiss" <?php selected($driver, 'kiss'); ?>><?php esc_html_e('KISS', 'anything-goes-bbs'); ?></option>
                         <option value="agw" <?php selected($driver, 'agw'); ?>><?php esc_html_e('BPQtoAGW (AGWPE TCP)', 'anything-goes-bbs'); ?></option>
                         <option value="js8" <?php selected($driver, 'js8'); ?>><?php esc_html_e('JS8 (JS8Call TCP)', 'anything-goes-bbs'); ?></option>
-                        <option value="js8net" <?php selected($driver, 'js8net'); ?>><?php esc_html_e('JS8Net (WebSocket)', 'anything-goes-bbs'); ?></option>
+                        <option value="js8modem" <?php selected($driver, 'js8modem'); ?>><?php esc_html_e('JS8Modem (authenticated TCP)', 'anything-goes-bbs'); ?></option>
+                         <option value="js8net" <?php selected($driver, 'js8net'); ?>><?php esc_html_e('JS8Net (WebSocket)', 'anything-goes-bbs'); ?></option>
                         <option value="vara" <?php selected($driver, 'vara'); ?>><?php esc_html_e('VARA HF', 'anything-goes-bbs'); ?></option>
                     </select></p>
                 <p class="description cm-fido-agw-help"><?php esc_html_e('Enter the AGWPE TCP listener and configure modem timing on the AGWPE server.', 'anything-goes-bbs'); ?></p>
@@ -670,7 +694,7 @@ final class CM_FIDO_KISS_Port_Settings
                     <input type="text" class="regular-text" id="<?php echo esc_attr($prefix . 'id'); ?>" name="kiss_port[id]" value="<?php echo esc_attr($port['id'] ?? ''); ?>" maxlength="80"></p>
                 <p><label for="<?php echo esc_attr($prefix . 'host'); ?>"><?php esc_html_e('Modem hostname or IP address', 'anything-goes-bbs'); ?></label>
                     <input type="text" class="regular-text" id="<?php echo esc_attr($prefix . 'host'); ?>" name="kiss_port[host]" value="<?php echo esc_attr($port['host'] ?? ''); ?>" maxlength="253" required></p>
-                <div class="cm-fido-ax25-settings"><?php self::renderNumber($prefix, 'tcpport', in_array($driver, ['vara', 'js8', 'js8net'], true) ? [] : $port); ?></div>
+                <div class="cm-fido-ax25-settings"><?php self::renderNumber($prefix, 'tcpport', in_array($driver, ['vara', 'js8', 'js8net', 'js8modem'], true) ? [] : $port); ?></div>
                 <div class="cm-fido-js8net-settings">
                     <p><label><?php esc_html_e('JS8Net WebSocket port', 'anything-goes-bbs'); ?>
                         <input type="number" min="1" max="65535" name="kiss_port[js8net_tcpport]" value="<?php echo esc_attr((string) ($driver === 'js8net' ? $port['tcpport'] : '')); ?>"></label></p>
@@ -686,9 +710,10 @@ final class CM_FIDO_KISS_Port_Settings
                     <?php endif; ?>
                 </div>
                 <div class="cm-fido-js8-settings">
-                    <p><label><?php esc_html_e('JS8Call TCP API port', 'anything-goes-bbs'); ?> <input type="number" min="1" max="65535" name="kiss_port[js8_tcpport]" value="<?php echo esc_attr((string) ($driver === 'js8' ? $port['tcpport'] : 2242)); ?>"></label></p>
+                     <p class="description"><?php esc_html_e('JS8Modem: enter the private loopback tunnel host and TCP port. Set the shared token per logical port in wp-config.php (CM_FIDO_JS8MODEM_API_TOKENS). Native JS8Call ownership controls are retained for return to JS8Call; JS8Modem uses BBS ownership. Only checksum-verified messages may trigger BBS actions.', 'anything-goes-bbs'); ?></p>
+                    <p><label><?php esc_html_e('JS8Call / JS8Modem TCP API port', 'anything-goes-bbs'); ?> <input type="number" min="1" max="65535" name="kiss_port[js8_tcpport]" value="<?php echo esc_attr((string) (in_array($driver, ['js8', 'js8modem'], true) ? $port['tcpport'] : 2242)); ?>"></label></p>
                     <input type="hidden" name="kiss_port[js8_listen_only]" value="0">
-                    <p><label><input type="checkbox" name="kiss_port[js8_listen_only]" value="1" <?php checked($driver === 'js8net' ? ($port['js8_saved_listen_only'] ?? true) : ($driver !== 'js8' || !isset($port['listen_only']) || !empty($port['listen_only']))); ?>> <?php esc_html_e('Listen only', 'anything-goes-bbs'); ?></label></p>
+                    <p><label><input type="checkbox" name="kiss_port[js8_listen_only]" value="1" <?php checked($driver === 'js8net' ? ($port['js8_saved_listen_only'] ?? true) : (!in_array($driver, ['js8', 'js8modem'], true) || !isset($port['listen_only']) || !empty($port['listen_only']))); ?>> <?php esc_html_e('Listen only', 'anything-goes-bbs'); ?></label></p>
                     <p><label><?php esc_html_e('Received activity retention (hours)', 'anything-goes-bbs'); ?>
                         <input type="number" min="1" max="168" name="kiss_port[js8_history_hours]" value="<?php echo esc_attr((string) ($port['js8_history_hours'] ?? 24)); ?>"></label>
                         <span class="description"><?php esc_html_e('Default 24 hours. Up to 2,048 messages are kept per port.', 'anything-goes-bbs'); ?></span></p>
@@ -721,7 +746,7 @@ final class CM_FIDO_KISS_Port_Settings
                     <p><label><?php esc_html_e('Send Heartbeat Every (minutes, 0 for off)', 'anything-goes-bbs'); ?>
                         <input type="number" min="0" max="1440" name="kiss_port[js8_heartbeat_interval]" value="<?php echo esc_attr((string) ($port['js8_heartbeat_interval'] ?? 0)); ?>"></label></p>
                     <?php
-                    $owner = $port['js8_restore_owner'] ?? CM_FIDO_JS8_Response_Ownership::mode($port);
+                    $owner = $port['js8_restore_owner'] ?? ($port['js8_response_owner'] ?? 'conservative');
                     $binding = self::responseBinding($port);
                     $confirmed = $binding !== '' && ($port['js8_response_confirmation'] ?? '') === $binding;
                     ?>
@@ -735,7 +760,7 @@ final class CM_FIDO_KISS_Port_Settings
                     <p><label><input type="checkbox" name="kiss_port[js8_response_confirmation]" value="<?php echo esc_attr($binding); ?>" <?php checked($confirmed); disabled($binding === ''); ?>>
                         <?php esc_html_e('For BBS managed, I confirm the JS8Call auto-reply allowlist contains only this station’s base callsign and native HB timer and HB ACK are off.', 'anything-goes-bbs'); ?></label></p>
                     <p class="description"><?php esc_html_e('Confirmation saves independently. Select BBS managed to use it. To clear confirmation, uncheck it with another mode selected. The API cannot verify the allowlist. An empty list permits native replies. Recheck after modem changes. Save new or changed endpoints in Conservative mode first, then reopen and confirm. Use RIG STATUS to check ownership. The BBS never toggles native AUTO.', 'anything-goes-bbs'); ?></p>
-                    <?php if ($owner === 'bbs' && !$confirmed): ?>
+                    <?php if ($driver !== 'js8modem' && $owner === 'bbs' && !$confirmed): ?>
                         <p><strong><?php esc_html_e('Confirmation required. BBS-managed responses are blocked.', 'anything-goes-bbs'); ?></strong></p>
                     <?php endif; ?>
                     <?php CM_FIDO_JS8_Origin::render($port['js8_origin'] ?? []); ?>
@@ -826,19 +851,19 @@ final class CM_FIDO_KISS_Port_Settings
 
                 </div>
                 <p>
-                    <?php if ($driver === 'js8'): ?>
+                    <?php if (in_array($driver, ['js8', 'js8modem'], true)): ?>
                         <span class="description"><?php esc_html_e('Valid changes are saved even if another field fails. Invalid limits keep their previous values or defaults. Both blacklists are optional. Dependent relay functions stay off until their prerequisites are met.', 'anything-goes-bbs'); ?></span><br>
                     <?php endif; ?>
-                    <?php submit_button($new ? __('Add port', 'anything-goes-bbs') : __('Save port', 'anything-goes-bbs'), 'primary', 'submit', false, $driver === 'js8' || $new ? ['formnovalidate'=>'formnovalidate'] : ''); ?>
+                    <?php submit_button($new ? __('Add port', 'anything-goes-bbs') : __('Save port', 'anything-goes-bbs'), 'primary', 'submit', false, in_array($driver, ['js8', 'js8modem'], true) || $new ? ['formnovalidate'=>'formnovalidate'] : ''); ?>
                     <?php if (!$new): ?>
                         <button type="submit" class="button button-link-delete" name="remove_kiss_port" value="1" formnovalidate><?php esc_html_e('Remove port', 'anything-goes-bbs'); ?></button>
                     <?php endif; ?>
                 </p>
             </form>
-            <?php if (!$new && $driver === 'js8' && current_user_can('manage_options')) {
+            <?php if (!$new && in_array($driver, ['js8', 'js8modem'], true) && current_user_can('manage_options')) {
                 self::renderRadioControl($original, $port, $status);
             } ?>
-            <?php if (!$new && $driver === 'js8'): ?>
+            <?php if (!$new && in_array($driver, ['js8', 'js8modem'], true)): ?>
                 <form class="inside" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                     <input type="hidden" name="action" value="cm_fido_js8_weather_file">
                     <?php wp_nonce_field('cm_fido_js8_weather_file'); ?>
@@ -849,13 +874,13 @@ final class CM_FIDO_KISS_Port_Settings
                     <button type="submit" class="button"><?php esc_html_e('Save Weather File', 'anything-goes-bbs'); ?></button>
                 </form>
             <?php endif; ?>
-            <?php if (!$new && in_array($driver, ['kiss', 'agw', 'js8'], true)):
+            <?php if (!$new && in_array($driver, ['kiss', 'agw', 'js8', 'js8modem'], true)):
                 $choices = CM_FIDO_RF_Beacon::choices($port, $status); ?>
                 <form class="inside" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                     <input type="hidden" name="action" value="cm_fido_rf_beacon">
                     <input type="hidden" name="beacon_port" value="<?php echo esc_attr((string) $original); ?>">
                     <?php wp_nonce_field('cm_fido_rf_beacon'); ?>
-                    <?php if ($driver === 'js8'): ?>
+                    <?php if (in_array($driver, ['js8', 'js8modem'], true)): ?>
                         <input type="hidden" name="beacon_type" value="heartbeat">
                         <button type="submit" class="button" <?php disabled(!isset($choices['heartbeat'])); ?>><?php esc_html_e('Send Heartbeat', 'anything-goes-bbs'); ?></button>
                     <?php else: ?>
@@ -988,7 +1013,7 @@ final class CM_FIDO_KISS_Port_Settings
             : ($states[$status['connection_state'] ?? ''] ?? __('No recent worker status', 'anything-goes-bbs'));
         ?>
         <p><strong><?php esc_html_e('Connection status', 'anything-goes-bbs'); ?></strong> <?php echo esc_html($state); ?></p>
-        <?php if (in_array($port['driver'] ?? '', ['js8', 'js8net'], true) && !empty($status['last_decode'])): ?>
+        <?php if (in_array($port['driver'] ?? '', ['js8', 'js8net', 'js8modem'], true) && !empty($status['last_decode'])): ?>
             <p><strong><?php esc_html_e('Last decode (UTC)', 'anything-goes-bbs'); ?></strong> <?php echo esc_html($status['last_decode']); ?></p>
         <?php endif; ?>
         <?php if (is_array($status['radio_archive'] ?? null)): ?>

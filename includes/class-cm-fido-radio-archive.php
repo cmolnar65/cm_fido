@@ -6,7 +6,7 @@ defined('ABSPATH') || exit;
 /** Private, optional radio activity journal. Adapters pass only observed facts. */
 final class CM_FIDO_Radio_Archive
 {
-    public const DRIVERS = ['js8', 'js8net'];
+    public const DRIVERS = ['js8', 'js8net', 'js8modem'];
     private const MAX_LINE = 262144;
     private array $policy;
     private int $failures = 0;
@@ -201,7 +201,7 @@ final class CM_FIDO_Radio_Archive
         $directory = self::privateDirectory($directory);
         if ($directory === null) { return []; }
         foreach (glob($directory . '/port-*-*.jsonl') ?: [] as $path) {
-            if (is_link($path) || !is_file($path) || !preg_match('/^port-([0-9]{1,3})-(js8|js8net)-(\d{4}-\d{2}-\d{2})\.jsonl$/D', basename($path), $m)
+            if (is_link($path) || !is_file($path) || !preg_match('/^port-([0-9]{1,3})-(js8|js8net|js8modem)-(\d{4}-\d{2}-\d{2})\.jsonl$/D', basename($path), $m)
                 || (int) $m[1] < 3 || (int) $m[1] > 255 || ($port && $port !== (int) $m[1])
                 || ($from !== '' && $m[3] < $from) || ($to !== '' && $m[3] > $to)) {
                 continue;

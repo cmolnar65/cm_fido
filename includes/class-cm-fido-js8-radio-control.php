@@ -111,8 +111,8 @@ final class CM_FIDO_JS8_Radio_Control
 
     public static function matches(array $card, array $status): bool
     {
-        return !empty($card['enabled']) && ($card['driver'] ?? '') === 'js8'
-            && ($status['driver'] ?? '') === 'js8'
+        return !empty($card['enabled']) && in_array($card['driver'] ?? '', ['js8', 'js8modem'], true)
+            && ($status['driver'] ?? '') === ($card['driver'] ?? '')
             && ($card['host'] ?? null) === ($status['host'] ?? '')
             && ($card['tcpport'] ?? null) === ($status['tcpport'] ?? '')
             && ($card['channel'] ?? null) === ($status['channel'] ?? '');
@@ -131,7 +131,7 @@ final class CM_FIDO_JS8_Radio_Control
         }
         if (!self::matches($card, $status) || empty(((array) get_option(CM_FIDO_Settings::OPTION_NAME, []))['enable_packet_mail'])
             || (($status['connection_state'] ?? '') !== 'connected' && $command['action'] !== 'heartbeat')) {
-            return __('Select a connected JS8Call port (heartbeat status also works while reconnecting).', 'anything-goes-bbs');
+            return __('Select a connected JS8 transmit-capable port (heartbeat status also works while reconnecting).', 'anything-goes-bbs');
         }
         if ($command['action'] === 'tune_on' && (!empty($card['listen_only']) || !empty($status['listen_only']))) {
             return __('TUNE is unavailable on a listen-only port.', 'anything-goes-bbs');
@@ -154,7 +154,7 @@ final class CM_FIDO_JS8_Radio_Control
     {
         if (($job['port'] ?? null) !== $port || !is_int($job['user'] ?? null) || $job['user'] < 1
             || !is_int($job['expires'] ?? null) || $job['expires'] < $now || $job['expires'] > $now + self::TTL
-            || !is_string($job['line'] ?? null) || empty($card['enabled']) || ($card['driver'] ?? '') !== 'js8'
+            || !is_string($job['line'] ?? null) || empty($card['enabled']) || !in_array($card['driver'] ?? '', ['js8','js8modem'], true)
             || ($job['endpoint'] ?? '') !== CM_FIDO_RF_Beacon::endpoint($card)) {
             return null;
         }

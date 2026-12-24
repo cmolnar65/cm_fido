@@ -10,6 +10,7 @@ require_once __DIR__ . '/../includes/class-cm-fido-js8-message-log.php';
 require_once __DIR__ . '/../includes/class-cm-fido-js8-radio-control.php';
 require_once __DIR__ . '/class-cm-fido-js8-rx-protection.php';
 require_once __DIR__ . '/class-cm-fido-js8-rf-backend.php';
+require_once __DIR__ . '/class-cm-fido-js8modem-api.php';
 require_once __DIR__ . '/../includes/class-cm-fido-js8-response-ownership.php';
 require_once __DIR__ . '/../includes/class-cm-fido-js8-microblog.php';
 
@@ -18,7 +19,11 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
 {
     use CM_FIDO_JS8_Passive_Receive;
 
-    public function supportsTransmit(): bool { return true; }
+    private ?CM_FIDO_JS8Modem_API $modem = null;
+    private bool $endpointEnabled = true;
+    private string $modemError = '';
+
+    public function supportsTransmit(): bool { return $this->modem === null || $this->modem->txAvailable(); }
     private const LINE_LIMIT = 16384;
     private const HB_RETRY_SECONDS = 5;
     private const HB_RETRY_WINDOW = 300;
@@ -114,7 +119,8 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
     {
         $this->rxProtection = new CM_FIDO_JS8_RX_Protection();
         $this->rxProtection->configure($port);
-        $this->archive = new CM_FIDO_Radio_Archive($number ?: (int) ($port['portnum'] ?? 0), 'js8', $port);
+        if (($port['driver'] ?? '') === 'js8modem') { $this->modem = new CM_FIDO_JS8Modem_API(); }
+        $this->archive = new CM_FIDO_Radio_Archive($number ?: (int) ($port['portnum'] ?? 0), $port['driver'] ?? 'js8', $port);
         $this->archive->event('EVENT', 'worker.start', time(), ['local' => $localCall]);
         $this->generation = bin2hex(random_bytes(12));
         $this->listenOnly = (bool) ($port['listen_only'] ?? true);
@@ -124,11 +130,17 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
 
     public function tick(float $now): void
     {
+        if ($this->modem !== null && !$this->endpointEnabled) { return; }
         if (!is_resource($this->socket)) {
             if ($now < $this->retryAt) {
                 return;
             }
             $host = $this->port['host'];
+            if ($this->modem !== null && (!in_array($host,['127.0.0.1','::1'],true)
+                || CM_FIDO_JS8Modem_API::token($this->number)==='')) {
+                $this->modemError='JS8Modem requires loopback endpoint and configured API token';
+                $this->retryAt=$now+5; return;
+            }
             if (str_contains($host, ':')) {
                 $host = '[' . $host . ']';
             }
@@ -139,6 +151,19 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             }
             stream_set_blocking($this->socket, false);
             $this->archive->event('EVENT', 'api.connected', (int) $now, ['local' => $this->localCall]);
+            if ($this->modem !== null) {
+                $this->modemError='';
+                if (!$this->rawWrite($this->modem->begin(CM_FIDO_JS8Modem_API::token($this->number),(int)$now),(int)$now)) { return; }
+            }
+        }
+        if ($this->modem !== null) {
+            $ping=$this->modem->ping((int)$now);
+            if ($this->modem->failed() || $this->modem->expired((int)$now)) {
+                $this->modemError='JS8Modem API ' . $this->modem->state() . ' or response timed out';
+                $this->record($this->modemError,(int)$now);
+                $this->disconnect($now); return;
+            }
+            if ($ping!=='' && !$this->rawWrite($ping,(int)$now)) { return; }
         }
 
         $bytes = @fread($this->socket, 8192); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- Read the live TCP stream.
@@ -148,15 +173,26 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         }
         $this->buffer .= $bytes;
         while (($end = strpos($this->buffer, "\n")) !== false) {
-            if ($end > self::LINE_LIMIT) {
+            if ($end > ($this->modem===null?self::LINE_LIMIT:262144)) {
                 $this->disconnect($now);
                 return;
             }
             $line = substr($this->buffer, 0, $end);
             $this->buffer = substr($this->buffer, $end + 1);
-            $this->receive($line, (int) $now);
+            if ($this->modem === null) { $this->receive($line,(int)$now); }
+            else {
+                [$out,$events]=$this->modem->accept($line,(int)$now,
+                    $now-$this->dialTime<=45?$this->dial:null);
+                if ($this->modem->failed()) {
+                    $this->modemError='JS8Modem API ' . $this->modem->state();
+                    $this->record($this->modemError,(int)$now); $this->disconnect($now); return;
+                }
+                if ($out!=='' && !$this->rawWrite($out,(int)$now)) { return; }
+                foreach ($events as $event) { $this->modemEvent($event,(int)$now); }
+            }
+            if (!is_resource($this->socket)) { return; }
         }
-        if (strlen($this->buffer) > self::LINE_LIMIT || feof($this->socket)) {
+        if (strlen($this->buffer) > ($this->modem===null?self::LINE_LIMIT:262144) || feof($this->socket)) {
             $this->disconnect($now);
         }
     }
@@ -164,6 +200,14 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
     private function disconnect(float $now): void
     {
         $this->archive->event('EVENT', 'api.disconnected', (int) $now, ['local' => $this->localCall]);
+        if ($this->modem !== null) {
+            if ($this->modem->busy()) {
+                $this->radioHold=true;
+                $this->saveRadioHold(true,false);
+                $this->record('JS8Modem request interrupted; modem outcome unknown, transmit hold active',(int)$now);
+            }
+            $this->modem->disconnected();
+        }
         fclose($this->socket); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the TCP stream.
         $this->socket = null;
         $this->buffer = '';
@@ -277,6 +321,59 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         return true;
     }
 
+    private function modemEvent(array $event, int $now): void
+    {
+        $type=$event['type']; $params=$event['params'];
+        if ($type==='JS8MODEM.OBSERVATION') {
+            $this->lastDecode=gmdate('c',$now);
+            $passive=$event;
+            $passive['type']='RX.DIRECTED'; // Only the passive observer sees this candidate.
+            $passive['observation_only']=true;
+            $this->observePassive($passive,$now);
+            if (CM_FIDO_JS8_Received::hearingCall($params['FROM'] ?? '')) {
+                $this->rememberActivity($params['FROM'],'JS8Modem observation: '.self::monitorText($event['value'],600),$now,null,$params);
+            }
+            // Header evidence can protect receive slots, but cannot authorize a reply.
+            $passive['type']='RX.ACTIVITY';
+            if (($params['OBS_TYPE'] ?? '') === 'RX.FRAME') { $this->rxProtection->receive($passive,$this->localCall,$now); }
+            $this->archive->event('RX','RX.FRAME',$now,['local'=>$this->localCall,
+                'from'=>$params['FROM'],'to'=>$params['TO'],'text'=>$event['value'],'status'=>'observation_only'],true);
+            $this->record('JS8Modem observation ('.$params['REASON'].'): '.self::monitorText($event['value'],600),$now);
+            return;
+        }
+        if (str_starts_with($type,'TX.') && $this->observedTx!==null && $this->observedTx['stage']!=='ended') {
+            $this->observedTx['observed_at']=$now;
+        }
+        if (str_starts_with($type,'TX.') && $this->messageLogTx!==null) { $this->messageLogTx['time']=$now; }
+        if ($type==='TX.QUEUED') {
+            if ($this->observedTx!==null && $this->observedTx['stage']==='submitted') {
+                CM_FIDO_JS8_Queries::observe($this->observedTx,'submitted',$now);
+                $this->observedTx['observed_at']=$now;
+            }
+            $this->archive->event('TX','TX.QUEUED',$now,['local'=>$this->localCall,'status'=>'modem_queued','transaction_id'=>$params['REQUEST_ID'] ?? '']);
+            $this->record('TX.QUEUED modem accepted request (RF unconfirmed)',$now);
+            return;
+        }
+        if (in_array($type,['TX.ERROR','TX.CANCEL'],true)) {
+            $reason=$params['REASON'] ?? 'modem request failed';
+            if ($this->observedTx!==null && $this->observedTx['stage']!=='ended') {
+                CM_FIDO_JS8_Queries::observe($this->observedTx,
+                    $this->observedTx['stage']==='started'?'interrupted':'skipped',$now,$reason);
+                $this->observedTx=null;
+            }
+            $this->archive->event('TX',$type,$now,['local'=>$this->localCall,'status'=>$reason,'transaction_id'=>$params['REQUEST_ID'] ?? '']);
+            $this->finishMessageLogTx($type==='TX.CANCEL'?'tx.cancelled':'tx.modem_error',$now);
+            $this->observedHeartbeat=null; $this->busy=false;
+            $this->record($type.' '.$reason,$now);
+            return;
+        }
+        if (str_starts_with($type,'JS8MODEM.')) { $this->record($event['value'],$now); return; }
+        if ($type==='TX.START') { $this->busy=true; }
+        if ($type==='TX.END') { $this->busy=false; }
+        if ($type==='RX.DIRECTED' && (!$this->endpointEnabled || $this->serviceCard===[] || ($this->stationFields['STATION.CALLSIGN']['value'] ?? '') !== $this->localCall)) { return; }
+        $this->receive(json_encode($event,JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE),$now);
+    }
+
     private function receive(string $line, int $now): void
     {
         $message = json_decode($line, true, 16);
@@ -374,6 +471,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         $type = $message['type'] ?? '';
         $params = is_array($message['params'] ?? null) ? $message['params'] : [];
         $data = ['local' => $this->localCall, 'mode' => 'JS8'];
+        if ($this->modem!==null && is_string($params['REQUEST_ID'] ?? null)) { $data['transaction_id']=$params['REQUEST_ID']; }
         foreach (['FROM' => 'from', 'TO' => 'to', 'GRID' => 'grid', 'DIAL' => 'dial', 'FREQ' => 'frequency',
             'OFFSET' => 'offset', 'SNR' => 'snr', 'SPEED' => 'speed'] as $key => $field) {
             if (isset($params[$key])) {
@@ -413,6 +511,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
 
     public function archiveStop(int $now): void
     {
+        if ($this->modem!==null && $this->modem->busy()) { $this->saveRadioHold(true,false); }
         if (($this->tuneUntil > 0 || $this->tuneStopPending) && is_resource($this->socket)) {
             // Best effort on graceful shutdown; persisted stop intent is replayed on startup.
             $this->write(self::command('RIG.SET_TUNE', 'false', ++$this->requestId), $now);
@@ -751,7 +850,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             return;
         }
         $hb = $this->observedHeartbeat;
-        if ($now - $hb['time'] > 180) {
+        if (($this->modem===null || !$this->modem->busy()) && $now - $hb['time'] > 180 && $type!=='TX.END') {
             $this->record('HB observation expired (RF transmission unconfirmed): ' . $hb['label'], $now);
             $this->observedHeartbeat = null;
             return;
@@ -783,7 +882,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
     {
         if ($this->messageLogTx === null) { return; }
         $job = $this->messageLogTx;
-        if ($now - $job['time'] > 180) {
+        if (($this->modem===null || !$this->modem->busy()) && $now - $job['time'] > 180) {
             $this->finishMessageLogTx('tx.observation_expired', $now);
             return;
         }
@@ -815,7 +914,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         }
         $job = $this->observedTx;
         // JS8Call sends unsolicited TX events and RF ACKs without a request ID.
-        if ($now - $job['observed_at'] > 180 || ($type === 'TX.START' && $job['stage'] === 'ended')) {
+        if (($this->modem===null || !$this->modem->busy()) && $now - $job['observed_at'] > 180 || ($type === 'TX.START' && $job['stage'] === 'ended')) {
             $this->observedTx = null;
             return;
         }
@@ -855,7 +954,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
 
     public function canQueueStationQuery(): bool
     {
-        return $this->outboundQuery === null && ($this->job['kind'] ?? null) !== 'station-query';
+        return ($this->modem===null || ($this->modem->txAvailable() && !$this->modem->busy())) && $this->outboundQuery === null && ($this->job['kind'] ?? null) !== 'station-query';
     }
 
     public function queueStationQuery(array $job): void
@@ -1001,6 +1100,15 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             $command = $endpointMatches ? CM_FIDO_JS8_Radio_Control::authorize($request, $this->number ?: (int) $this->port['portnum'], $saved, $now) : null;
             if ($command === null) {
                 $this->controlEvent($request, 'Rejected: expired, endpoint changed or sysop authorization revoked', $now);
+            } elseif ($this->modem!==null && !in_array($command['action'],['status','freq','speed','set_freq','set_speed','halt','resume','heartbeat','version'],true)) {
+                $this->controlEvent($request,'Control unavailable on JS8Modem API v1',$now);
+            } elseif ($this->modem!==null && $command['action']==='set_speed' && !in_array($command['args']['SPEED'],[0,1,4],true)) {
+                $this->controlEvent($request,'JS8Modem supports A, B and E only',$now);
+            } elseif ($this->modem!==null && $command['action']==='halt') {
+                $this->radioHold=true; $this->saveRadioHold(true,false); $this->cancelForHold($now);
+                $cancel=$this->modem->cancel(++$this->requestId);
+                if ($cancel!=='') { $this->rawWrite($cancel,$now); }
+                $this->controlEvent($request,'BBS transmit hold active; modem cancellation requested if a request is known (await TX.CANCEL)',$now);
             } elseif ($command['action'] === 'heartbeat') {
                 $this->controlEvent($request, sprintf('BBS HB interval %d min; next due %s UTC; pending %s; retry %s; expires %s; transmit hold %s; queue hold %s',
                     $this->interval, $this->interval > 0 ? gmdate('Y-m-d H:i:s', $this->nextHeartbeat) : 'off',
@@ -1269,9 +1377,14 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         CM_FIDO_JS8_Relay_Ledger::sweep($now);
         $this->rxProtection->configure($saved);
         $this->logRxProtection($now);
-        $endpointMatches = ($saved['driver'] ?? '') === 'js8' && !empty($saved['enabled'])
+        $endpointMatches = ($saved['driver'] ?? '') === ($this->port['driver'] ?? 'js8') && !empty($saved['enabled'])
             && $saved['host'] === $this->port['host'] && $saved['tcpport'] === $this->port['tcpport']
             && ($saved['channel'] ?? 0) === ($this->port['channel'] ?? 0);
+        if ($this->modem!==null) {
+            $this->endpointEnabled=$endpointMatches;
+            if (!$endpointMatches && is_resource($this->socket)) { $this->disconnect($now); }
+            if (!$this->modem->ready()) { $endpointMatches=false; }
+        }
         $this->archive->configure($endpointMatches ? $saved : [], $now, $this->localCall);
         if ($endpointMatches) { $this->port['js8_history_hours'] = $saved['js8_history_hours'] ?? 24; }
         if ($endpointMatches && is_resource($this->socket) && $now >= $this->dialPoll) {
@@ -1295,7 +1408,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             }
             $this->write($poll, $now);
         }
-        $this->listenOnly = !$endpointMatches || (bool) ($saved['listen_only'] ?? true);
+        $this->listenOnly = !$endpointMatches || (bool) ($saved['listen_only'] ?? true) || !$this->supportsTransmit();
         $this->microblogGroup = $endpointMatches && !empty($saved['microblog_area_enabled']) && !empty($saved['js8_microblog_receive'])
             && is_string($saved['js8_microblog_group'] ?? CM_FIDO_JS8_Microblog::GROUP)
             ? CM_FIDO_JS8_Microblog::group($saved['js8_microblog_group'] ?? CM_FIDO_JS8_Microblog::GROUP) : null;
@@ -1452,7 +1565,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         }
         $ack = (!$protected || $peer !== '') && $this->mailAck && $now >= $this->ackRecheck && $this->mailCall === $this->localCall && !$this->busy && $now >= $this->nextSend
             ? CM_FIDO_JS8_Mail::pendingAck($this->number, $this->localCall, $now, $protected ? $peer : '') : 0;
-        if ($this->busy || $now < $this->nextSend) {
+        if ($this->busy || ($this->modem!==null && $this->modem->busy()) || $now < $this->nextSend) {
             if ($heartbeat) {
                 if ($this->busy) {
                     $this->deferHeartbeat('JS8Call busy (PTT active)', $now);
@@ -2003,7 +2116,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             }
             $this->observedTx = ($callerQuery || $isPickup) ? $job + ['stage' => 'submitted', 'observed_at' => $now] : null;
             if ($callerQuery) {
-                CM_FIDO_JS8_Queries::observe($job, 'submitted', $now);
+                if ($this->modem===null) { CM_FIDO_JS8_Queries::observe($job, 'submitted', $now); }
             } elseif ($isPickup) {
                 set_transient($job['pickup_key'], 1, 10 * MINUTE_IN_SECONDS);
             }
@@ -2012,7 +2125,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             $this->nextSend = $now + 30;
             if ($callerQuery) {
                 // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Record the authenticated operator in the worker journal.
-                fwrite(STDOUT, 'JS8 caller transmission queued at modem ' . wp_json_encode([
+                fwrite(STDOUT, 'JS8 caller transmission submitted to API ' . wp_json_encode([
                     'port' => $job['port'], 'station' => $call, 'operator' => $job['operator'], 'user' => $job['user'], 'packet' => $job['packet'],
                     'destination' => $job['destination'], 'command' => $kind === 'station-message' ? 'console' : $job['command'],
                 ]) . "\n");
@@ -2162,9 +2275,21 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
 
     private function write(string $bytes, int $now): bool
     {
+        if ($this->modem!==null) {
+            if (!is_resource($this->socket) || !$this->modem->ready()) { return false; }
+            try { $bytes=$this->modem->encode($bytes); }
+            catch (RuntimeException $e) { $this->disconnect($now); return false; }
+            if ($bytes==='') { return false; }
+        }
+        return $this->rawWrite($bytes,$now);
+    }
+
+    private function rawWrite(string $bytes,int $now): bool
+    {
+        if (!is_resource($this->socket)) { return false; }
         $sent = @fwrite($this->socket, $bytes); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Write to the live JS8Call API socket.
         if ($sent !== strlen($bytes)) {
-            $this->record('TX request interrupted: JS8Call API connection lost', $now);
+            $this->record('TX request interrupted: modem API connection lost', $now);
             $this->disconnect($now);
             return false;
         }
@@ -2220,10 +2345,11 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             ? $this->stationFields : [];
         return [
             'local_query' => ['station' => $this->localCall, 'checks' => $fields, 'heard' => array_values($this->heard)],
-            'port' => $this->port['portnum'], 'driver' => 'js8', 'host' => $this->port['host'],
+            'port' => $this->port['portnum'], 'driver' => $this->port['driver'] ?? 'js8', 'host' => $this->port['host'],
             'tcpport' => $this->port['tcpport'], 'channel' => $this->port['channel'], 'listen_only' => $this->listenOnly,
-            'beacon_types' => $this->listenOnly ? [] : ['heartbeat'],
-            'connection_state' => is_resource($this->socket) ? 'connected' : 'waiting',
+            'beacon_types' => $this->listenOnly || !$this->supportsTransmit() ? [] : ['heartbeat'],
+            'connection_state' => is_resource($this->socket) && ($this->modem===null || $this->modem->ready()) ? 'connected' : 'waiting',
+            'last_error'=>$this->modemError,
             'last_decode' => $this->lastDecode, 'dial' => $this->dial, 'dial_time' => $this->dialTime,
             'tx_queue' => $this->queueStatus(time()),
             'radio_archive' => $this->archive->status(), 'offset' => $this->offset,

@@ -94,14 +94,14 @@ final class CM_FIDO_JS8_Received
     public static function ports(): array
     {
         return array_filter(CM_FIDO_KISS_Port_Settings::ports(), static fn(array $port): bool =>
-            !empty($port['enabled']) && ($port['driver'] ?? '') === 'js8');
+            !empty($port['enabled']) && in_array($port['driver'] ?? '', ['js8', 'js8modem'], true));
     }
 
     /** Passive views may include JS8Net without making it eligible for TX/mail pickup. */
     public static function receivePorts(): array
     {
         return array_filter(CM_FIDO_KISS_Port_Settings::ports(), static fn(array $port): bool =>
-            !empty($port['enabled']) && in_array($port['driver'] ?? '', ['js8', 'js8net'], true));
+            !empty($port['enabled']) && in_array($port['driver'] ?? '', ['js8', 'js8net', 'js8modem'], true));
     }
 
     public static function path(int $port): string
@@ -631,7 +631,7 @@ final class CM_FIDO_JS8_Received
             $labels = [
                 'queued' => __('Queued by the BBS', 'anything-goes-bbs'),
                 'deferred' => __('Deferred by directed receive protection', 'anything-goes-bbs'),
-                'submitted' => __('Submitted to JS8Call', 'anything-goes-bbs'),
+                'submitted' => __('Submitted to modem', 'anything-goes-bbs'),
                 'started' => __('TX start observed', 'anything-goes-bbs'),
                 'ended' => __('TX end observed', 'anything-goes-bbs'),
                 'ack' => __('Directed ACK observed from destination', 'anything-goes-bbs'),
@@ -648,7 +648,7 @@ final class CM_FIDO_JS8_Received
                         . esc_html(gmdate('Y-m-d H:i:s', $time) . ' UTC') . '</time></li>';
                 }
             }
-            echo '</ul><p>' . esc_html__('JS8Call TX events and RF ACKs have no message ID. These observations are correlated by port, time, and callsign where available.', 'anything-goes-bbs') . '</p>';
+            echo '</ul><p>' . esc_html__('JS8Modem TX events use correlated request IDs. JS8Call TX events and RF ACKs do not provide message IDs; observations are correlated by port, time, and callsign where available.', 'anything-goes-bbs') . '</p>';
         }
         echo '</div>';
     }

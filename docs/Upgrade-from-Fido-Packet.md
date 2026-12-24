@@ -93,7 +93,7 @@ Station cards retain Band, Frequency, Grid, Addressed to, Port, Local SNR and Re
 
 ### Optional radio activity archive
 
-Optional private [Radio Activity Log](reference/radio-activity-log.md) records JS8 modem API observations independently of the bounded map and monitor. Enable per JS8/JS8Net radio port (off by default); RX, TX, radio events, overheard traffic and decoded content have independent controls. Administrators can filter, export CSV and print the logbook, select UTC/local/IST reporting, inspect storage and write health, and configure retention (365 days by default, 0 indefinite). TX requests are not confirmed RF transmissions; actual modem events are separately labeled and missing data is not guessed. AX.25/IP and Telnet traffic are excluded. The archive is not a guaranteed complete RF capture or a certification of regulatory compliance.
+Optional private [Radio Activity Log](reference/radio-activity-log.md) records JS8 modem API observations independently of the bounded map and monitor. Enable per JS8Call, JS8Net or JS8Modem radio port (off by default); RX, TX, radio events, overheard traffic and decoded content have independent controls. Administrators can filter, export CSV and print the logbook, select UTC/local/IST reporting, inspect storage and write health, and configure retention (365 days by default, 0 indefinite). TX requests are not confirmed RF transmissions; actual modem events are separately labeled and missing data is not guessed. AX.25/IP and Telnet traffic are excluded. The archive is not a guaranteed complete RF capture or a certification of regulatory compliance.
 
 The archive uses the existing JS8 worker state directory, normally `/var/lib/cm-fido-js8/radio-archive/`. No new daemon or schema migration. Ensure private permissions and sufficient disk, include the archive in backups, and restart the JS8 worker through the normal authorized installation process if its code changed. Preserve existing records; logging remains off until explicitly enabled.
 
@@ -147,3 +147,10 @@ For expanded archive browsing, install the optional Debian/Ubuntu package with `
 ### Packet forwarding failure handling
 
 Existing forwarding partner cards require no change: failed outbound FBB sessions now impose a five-minute automatic retry cooldown per peer and worker port, with an explicit Port 1 sysop poll override. AX/IP, KISS and VARA workers must reload the installed PHP to use the new scheduling and diagnostic events. Known incoming FBB/MBL BIDs are now rejected or deferred before attempting a reservation; confirmed concurrent collisions are quiet and genuine failures remain retryable with structured diagnostics. Existing BID ledger and duplicate protection are unchanged. No new service, dependency or schema change is required.
+
+### JS8Modem authenticated RF backend
+
+JS8Modem is the third interchangeable JS8 backend, using an authenticated newline-delimited JSON v1 API over a private loopback SSH tunnel. Existing JS8Call functionality and JS8Net receive-only behavior remain unchanged. The JS8 worker reuses the BBS permissions, TX scheduler, verified-message application handlers, routing and tracking. JS8Modem only permits checksum-verified `RX.DIRECTED` events into those handlers; `RX.FRAME`, `RX.BUFFER` and `RX.INCOMPLETE` are diagnostic observations, including structurally complete but checksum-less ACK, heartbeat and query commands. These cannot trigger replies, pickup, mailbox processing or delivery confirmation. Group subscription-dependent delivery remains unavailable because the API does not report modem groups. `TX.QUEUED` is queue acceptance, `TX.START` is modulation start and `TX.END` is modem completion, not remote delivery. Cancellation/error and connection loss leave delivery unconfirmed when appropriate; no attempted write is replayed.
+
+See [installation and configuration](INSTALL.md#js8modem-authenticated-rf-backend) for token and tunnel configuration.
+

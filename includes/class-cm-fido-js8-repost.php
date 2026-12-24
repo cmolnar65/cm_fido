@@ -68,7 +68,7 @@ final class CM_FIDO_JS8_Repost
         $policy = $card['js8_repost'] ?? [];
         $port = $card['portnum'] ?? 0;
         $group = CM_FIDO_JS8_Microblog::group($card['js8_microblog_group'] ?? '@BLOG');
-        if (!$group || !$station || $number < 1 || !$port || empty($card['enabled']) || ($card['driver'] ?? '') !== 'js8'
+        if (!$group || !$station || $number < 1 || !$port || empty($card['enabled']) || !in_array($card['driver'] ?? '', ['js8','js8modem'], true)
             || !in_array($policy['mode'] ?? '', $automatic ? ['auto'] : ['manual','auto'], true)
             || !in_array($card['listen_only'] ?? true, [false,0], true)
             || empty($card['microblog_area_enabled']) || empty($card['js8_microblog_receive'])

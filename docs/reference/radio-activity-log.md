@@ -131,3 +131,10 @@ overheard traffic or content. No automatic data transfer to regulators exists.
     `php test_script/js8_mail_bulletins_regression.php` and
     `node test_script/js8_band_map_logic.cjs`. Run live browser, real worker/RF
     and Plugin Check separately only when authorized. Preserve prior test results.
+
+### JS8Modem authenticated RF backend
+
+JS8Modem is the third interchangeable JS8 backend, using an authenticated newline-delimited JSON v1 API over a private loopback SSH tunnel. Existing JS8Call functionality and JS8Net receive-only behavior remain unchanged. The JS8 worker reuses the BBS permissions, TX scheduler, verified-message application handlers, routing and tracking. JS8Modem only permits checksum-verified `RX.DIRECTED` events into those handlers; `RX.FRAME`, `RX.BUFFER` and `RX.INCOMPLETE` are diagnostic observations, including structurally complete but checksum-less ACK, heartbeat and query commands. These cannot trigger replies, pickup, mailbox processing or delivery confirmation. Group subscription-dependent delivery remains unavailable because the API does not report modem groups. `TX.QUEUED` is queue acceptance, `TX.START` is modulation start and `TX.END` is modem completion, not remote delivery. Cancellation/error and connection loss leave delivery unconfirmed when appropriate; no attempted write is replayed.
+
+The log distinguishes queue acceptance, correlated TX lifecycle, verified completed RX and unverified observations; the token is never logged.
+

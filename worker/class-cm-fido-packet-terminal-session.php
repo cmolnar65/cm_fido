@@ -2025,7 +2025,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('TRACK shows TX times, duration and ACK evidence. TX completion is local.');
                     $this->printLine('Web: Received Map > Show Routes. Use JS8 Outbox in Personal Mail.');
                     $this->printLine('Cross-callsign TX: approved signed-in users on enabled ports unless blocked.');
-                    $this->printLine('JS8Net: JS8 CONSOLE port and MON port show decoded observations; no RF commands. CLEAR or RESET clears your console.');
+                    $this->printLine('JS8Net: receive only. JS8Modem: authenticated RF backend; only verified directed messages trigger BBS actions. CLEAR or RESET clears your console.');
                     $this->printLine('In JS8 Console: DEBUG [ON|OFF] and SHOWHB [ON|OFF] save your display choices.');
                     $this->printLine('MON and CONSOLE show recent activity. Optional private RF archives are in WordPress Radio Activity Log.');
                     $this->printLine('Inside the console, use HELP for directed messages, MAILBOX and GET, WX?, and BULL commands.');
@@ -2125,7 +2125,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     ? CM_FIDO_Packet_Terminal_Data::heard($command, $argument, [
                         1 => ['enabled' => !empty($this->station['mheard']), 'path' => (string) ($this->station['status_path'] ?? '')],
                         2 => ['enabled' => !empty($this->station['port2_mheard']), 'rows' => [CM_FIDO_Packet_Terminal_Activity::class, 'heardRows']],
-                    ] + array_map(static fn(array $port): ?array => in_array($port['driver'] ?? 'kiss', ['vara', 'js8', 'js8net'], true) ? null
+                    ] + array_map(static fn(array $port): ?array => in_array($port['driver'] ?? 'kiss', ['vara', 'js8', 'js8net', 'js8modem'], true) ? null
                         : ['enabled' => true, 'kiss_log' => true], CM_FIDO_KISS_Port_Settings::ports()))
                     : 'Sign in as an approved linked packet user.');
                 return;
@@ -2189,7 +2189,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 foreach (CM_FIDO_KISS_Port_Settings::ports() as $number => $port) {
                     $running = CM_FIDO_KISS_Port_Status::current($port, $status);
                     $vara = ($port['driver'] ?? '') === 'vara';
-                    $rows[$number] = sprintf('%d %s [%s%s]', $number, $port['id'] ?: ($vara ? 'VARA HF' : (in_array($port['driver'] ?? '', ['js8', 'js8net'], true) ? 'JS8' : 'TCP KISS')),
+                    $rows[$number] = sprintf('%d %s [%s%s]', $number, $port['id'] ?: ($vara ? 'VARA HF' : (in_array($port['driver'] ?? '', ['js8', 'js8net', 'js8modem'], true) ? 'JS8' : 'TCP KISS')),
                         CM_FIDO_KISS_Port_Status::stateLabel($port, $running), !empty($port['listen_only']) ? ', Listen only' : '');
                     if ($vara && isset($running['session_state'])) {
                         $rows[$number] .= sprintf(' %d Hz %s%s%s', $running['vara_bandwidth'], $running['session_state'],
@@ -3360,6 +3360,7 @@ final class CM_FIDO_Packet_Terminal_Session
         // Show the most recent events from the current worker snapshot on entry.
         $this->traceCursors = [$port => ['generation' => '', 'sequence' => 0]];
         $this->monitorLines = [];
+        if (($ports[$port]['driver'] ?? '') === 'js8modem') { $this->printMonitorLine('JS8Modem: verified directed messages only for BBS processing; unverified ACKs and queries are observations.', $port); }
         if (($ports[$port]['driver'] ?? '') === 'js8net') {
             $this->printMonitorLine('JS8Net receive only: decoded monitor and passive history; RF commands unavailable.', $port);
         }
@@ -3977,7 +3978,7 @@ final class CM_FIDO_Packet_Terminal_Session
         $configured = CM_FIDO_KISS_Port_Settings::ports();
         foreach ($ports as $number) {
             $port = $configured[$number] ?? [];
-            if ($number !== 1 && (empty($port['enabled']) || !in_array($port['driver'] ?? 'kiss', ['kiss', 'agw', 'vara', 'js8', 'js8net'], true))) {
+            if ($number !== 1 && (empty($port['enabled']) || !in_array($port['driver'] ?? 'kiss', ['kiss', 'agw', 'vara', 'js8', 'js8net', 'js8modem'], true))) {
                 $this->printLine('Port ' . $number . ' does not support frame monitoring or is disabled.');
                 return;
             }
@@ -4294,7 +4295,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printLine('That port is unavailable for a connection. Use PORTS to list packet ports.');
                 return;
             }
-            if (in_array($port['driver'] ?? '', ['js8', 'js8net'], true)) {
+            if (in_array($port['driver'] ?? '', ['js8', 'js8net', 'js8modem'], true)) {
                 $this->printLine('JS8 does not support connected AX.25 sessions. Use MON ' . $portNumber . '.');
                 return;
             }

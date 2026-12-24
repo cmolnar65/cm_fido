@@ -362,7 +362,7 @@ final class CM_FIDO_JS8_Relay_Outbox
         foreach ($row['tx'] ?? [] as $stage => $when) {
             $elapsed = $when - ($row['tx']['TRANSMITTING'] ?? $when);
             $label = match ($stage) {
-                'SUBMITTED' => 'SUBMITTED to JS8Call',
+                'SUBMITTED' => (($row['port'] ?? 0) && (CM_FIDO_KISS_Port_Settings::ports()[$row['port']]['driver'] ?? '') === 'js8modem') ? 'SUBMITTED to JS8Modem' : 'SUBMITTED to JS8Call',
                 'TRANSMITTING' => 'TRANSMITTING (TX started)',
                 'TX COMPLETED' => sprintf('TX COMPLETED (%dm %02ds)', intdiv($elapsed, 60), $elapsed % 60)
                     . (!empty($row['expects_ack']) && $row['state'] === 'SUBMITTED' ? ' - awaiting ACK' : ''),

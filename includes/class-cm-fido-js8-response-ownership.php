@@ -8,6 +8,7 @@ final class CM_FIDO_JS8_Response_Ownership
 {
     public static function mode(array $card): string
     {
+        if (($card['driver'] ?? '') === 'js8modem') { return 'bbs'; }
         $mode = $card['js8_response_owner'] ?? 'conservative';
         return in_array($mode, ['conservative', 'bbs', 'native'], true) ? $mode : 'invalid';
     }
@@ -25,6 +26,7 @@ final class CM_FIDO_JS8_Response_Ownership
 
     public static function confirmed(array $card): bool
     {
+        if (($card['driver'] ?? '') === 'js8modem') { return in_array($card['host'] ?? '', ['127.0.0.1','::1'], true); }
         $binding = self::binding($card, $card['station_query_callsign'] ?? '', (int) ($card['js8_station_revision'] ?? 0));
         return $binding !== '' && ($card['js8_response_confirmation'] ?? '') === $binding;
     }
@@ -63,6 +65,7 @@ final class CM_FIDO_JS8_Response_Ownership
     public static function status(array $card, string $local, string $modem, array $config): string
     {
         $mode = self::mode($card);
+        if (($card['driver'] ?? '') === 'js8modem') { return 'Response ownership: BBS managed (JS8Modem) | Station ' . ($modem ?: 'unknown') . ' | Ownership check: ' . (self::blockReason($card,$local,$modem,$config) ?: 'passed'); }
         $flag = static fn($value): string => match ($value) { true => 'ON', false => 'OFF', default => 'unknown' };
         $reason = self::blockReason($card, $local, $modem, $config);
         $mail = !empty($card['js8_mail']);

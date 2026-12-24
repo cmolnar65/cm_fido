@@ -694,7 +694,7 @@ The JS8 worker polls the stock JS8Call read-only RIG.GET_FREQ API every 15 secon
 
 ### Optional radio activity archive
 
-Optional private [Radio Activity Log](reference/radio-activity-log.md) records JS8 modem API observations independently of the bounded map and monitor. Enable per JS8/JS8Net radio port (off by default); RX, TX, radio events, overheard traffic and decoded content have independent controls. Administrators can filter, export CSV and print the logbook, select UTC/local/IST reporting, inspect storage and write health, and configure retention (365 days by default, 0 indefinite). TX requests are not confirmed RF transmissions; actual modem events are separately labeled and missing data is not guessed. AX.25/IP and Telnet traffic are excluded. The archive is not a guaranteed complete RF capture or a certification of regulatory compliance.
+Optional private [Radio Activity Log](reference/radio-activity-log.md) records JS8 modem API observations independently of the bounded map and monitor. Enable per JS8Call, JS8Net or JS8Modem radio port (off by default); RX, TX, radio events, overheard traffic and decoded content have independent controls. Administrators can filter, export CSV and print the logbook, select UTC/local/IST reporting, inspect storage and write health, and configure retention (365 days by default, 0 indefinite). TX requests are not confirmed RF transmissions; actual modem events are separately labeled and missing data is not guessed. AX.25/IP and Telnet traffic are excluded. The archive is not a guaranteed complete RF capture or a certification of regulatory compliance.
 
 ### Schema recovery and JS8 heartbeat monitoring
 
@@ -801,3 +801,18 @@ Test with a controlled provider account before enabling deletion. See the
 upgrade behavior and unsupported formats.
 
 Expanded archive browsing supports ZIP, TAR, TAR.GZ/TGZ, TAR.BZ2/TBZ2, TAR.XZ/TXZ, 7z, RAR, ARJ, LHA/LZH and extended TAR. Install optional `libarchive-tools` as described in INSTALL.md; unavailable decoders or malformed archives fail closed.
+
+### JS8Modem authenticated RF backend
+
+JS8Modem is the third interchangeable JS8 backend, using an authenticated newline-delimited JSON v1 API over a private loopback SSH tunnel. Existing JS8Call functionality and JS8Net receive-only behavior remain unchanged. The JS8 worker reuses the BBS permissions, TX scheduler, verified-message application handlers, routing and tracking. JS8Modem only permits checksum-verified `RX.DIRECTED` events into those handlers; `RX.FRAME`, `RX.BUFFER` and `RX.INCOMPLETE` are diagnostic observations, including structurally complete but checksum-less ACK, heartbeat and query commands. These cannot trigger replies, pickup, mailbox processing or delivery confirmation. Group subscription-dependent delivery remains unavailable because the API does not report modem groups. `TX.QUEUED` is queue acceptance, `TX.START` is modulation start and `TX.END` is modem completion, not remote delivery. Cancellation/error and connection loss leave delivery unconfirmed when appropriate; no attempted write is replayed.
+
+In **Radio Ports**, select **JS8Modem (authenticated TCP)** on an existing JS8 card or create a new one. Keep the logical port and service preferences; change the host to the local SSH listener (for example `127.0.0.1`) and the TCP API port to the tunnel listener (for example `18083`). Only literal loopback addresses `127.0.0.1` and `::1` are accepted. Configure the same nonempty shared `api_token` on JS8Modem and its logical port in the BBS host's private `wp-config.php` (example for logical port 8):
+
+```php
+define('CM_FIDO_JS8MODEM_API_TOKENS', [8 => 'REPLACE_WITH_SHARED_TOKEN']);
+```
+
+Use a secret of at least 16 characters, not the example value. Do not commit or display it. The worker requires a token and authenticates before capability discovery or subscriptions; it never stores the token in the port card, status or journal. Keep the API private and use a dedicated modem with no competing transmitter clients. Start with Listen only enabled, then separately authorize TX on the modem and BBS. Existing `cm-fido-js8.service` is used; after authorized installation restart that worker to load endpoint/driver or token changes. Switching back to JS8Call requires fresh native response/relay confirmation. JS8Modem has no native AUTO/HB/relay service; BBS owns responses, subject to identity, policies and integrity gates. Native settings remain saved for JS8Call.
+
+Use `PORTS`, `MON 8`, `JS8 CONSOLE 8`, `TRACK`, and sysop `RIG STATUS`, `FREQ`, `BAND`, `OFFSET`, `SPEED` (Normal/Fast/Slow), `HALT` and `RIG RESUME`, substituting the configured logical port. JS8Modem API v1 has no native TUNE, FILTER, FREE text or group subscription controls. HALT requests cancellation of the correlated BBS request and holds BBS TX. After connection loss during a request, reconcile or cancel it before resuming; a known terminal event or a response that the request is no longer active can clear the uncertain request, but does not prove delivery. If cancellation cannot be reconciled after a worker restart, confirm modem idle locally before releasing hold. No automatic retransmission occurs.
+

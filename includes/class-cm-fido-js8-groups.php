@@ -42,7 +42,7 @@ final class CM_FIDO_JS8_Groups
     public static function endpoint(array $card): array
     {
         $endpoint = [$card['host'] ?? '', $card['tcpport'] ?? null, $card['channel'] ?? 0];
-        if (($card['driver'] ?? '') === 'js8net') { $endpoint[] = 'js8net'; }
+        if (in_array($card['driver'] ?? '', ['js8net','js8modem'], true)) { $endpoint[] = $card['driver']; }
         return $endpoint;
     }
 
