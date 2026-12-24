@@ -3848,6 +3848,8 @@ final class CM_FIDO_Packet_Terminal_Session
                         $this->printMonitorLine('FREQ [Hz] | BAND [40m] | OFFSET [500-2500 Hz] | SPEED [NORMAL/FAST/SLOW]', $port);
                         $this->printMonitorLine('JS8Modem SPEED selects BBS TX only; all A/B/E RX modes remain enabled. SPEED or RIG STATUS shows both.', $port);
                         $this->printMonitorLine('TX speed defaults to Normal on worker start and survives modem reconnects.', $port);
+                        $this->printMonitorLine('HB offset: 500-950 Hz, recent decodes; 500 Hz fallback if occupied.', $port);
+                        $this->printMonitorLine('Unverified heartbeat frames are observations; no automatic reply.', $port);
                     } else {
                         $this->printMonitorLine('FREQ [Hz] | BAND [40m] | OFFSET [500-2500 Hz] | SPEED [NORMAL/FAST/JS8 40/SLOW/JS8 60]', $port);
                     }

@@ -131,6 +131,7 @@ See docs/INSTALL.md for configuration, transport limits and upgrade notes.
 == Changelog ==
 
 = 0.5.6 =
+* JS8Modem heartbeats use a per-transmission audio offset selected from recent decoded activity, with 500 Hz fallback; heartbeat frame observations remain unverified.
 * Development checkpoint; not a published release. JS8Modem group subscriptions are saved by the BBS per port, with Subscribe, Unsubscribe and sysop GROUPS controls; JS8Call retains its native subscriptions and JS8Net stays passive.
 
 = 0.5.5 =

@@ -800,7 +800,8 @@ final class CM_FIDO_KISS_Port_Settings
                         <textarea name="kiss_port[js8_band_presets]" rows="5" maxlength="512"><?php echo esc_textarea(CM_FIDO_JS8_Radio_Control::presetText($port)); ?></textarea></label>
                         <span class="description"><?php esc_html_e('BAND uses these saved frequencies. Verify that each is appropriate for your station and operating privileges.', 'anything-goes-bbs'); ?></span></p>
                     <p><label><?php esc_html_e('Send Heartbeat Every (minutes, 0 for off)', 'anything-goes-bbs'); ?>
-                        <input type="number" min="0" max="1440" name="kiss_port[js8_heartbeat_interval]" value="<?php echo esc_attr((string) ($port['js8_heartbeat_interval'] ?? 0)); ?>"></label></p>
+                        <input type="number" min="0" max="1440" name="kiss_port[js8_heartbeat_interval]" value="<?php echo esc_attr((string) ($port['js8_heartbeat_interval'] ?? 0)); ?>"></label>
+                        <?php if (($port['driver'] ?? '') === 'js8modem'): ?><span class="description"><?php esc_html_e('JS8Modem heartbeats use a 500–950 Hz audio offset selected from recent decoded activity, with 500 Hz fallback. Decoded activity cannot guarantee a clear channel. Unverified incoming heartbeats do not trigger replies.', 'anything-goes-bbs'); ?></span><?php endif; ?></p>
                     <?php
                     $owner = $port['js8_restore_owner'] ?? ($port['js8_response_owner'] ?? 'conservative');
                     $binding = self::responseBinding($port);

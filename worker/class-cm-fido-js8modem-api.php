@@ -152,6 +152,12 @@ final class CM_FIDO_JS8Modem_API
                     $this->stage = 'submitted';
                     $target = 'TX.SEND';
                     $payload = ['request_id'=>$this->active,'text'=>$text,'mode'=>self::TX_MODES[$this->transmitSpeed]];
+                    if (isset($p['HEARTBEAT_OFFSET'])) {
+                        if (!is_int($p['HEARTBEAT_OFFSET']) || $p['HEARTBEAT_OFFSET'] < 500 || $p['HEARTBEAT_OFFSET'] > 1000) {
+                            $this->active = null; $this->stage = ''; return '';
+                        }
+                        $payload['audio_frequency_hz'] = $p['HEARTBEAT_OFFSET'];
+                    }
                     break;
                 case 'STATION.GET_CALLSIGN': case 'STATION.GET_GRID': case 'MODE.GET_SPEED': break;
                 default: continue 2; // Unsupported native controls are rejected at the BBS boundary.
@@ -364,6 +370,13 @@ final class CM_FIDO_JS8Modem_API
             && ($p['integrity']['verified'] ?? null) === false;
         $params['REASON']=$completeUnverified ? 'complete, unverified'
             : ($type==='RX.INCOMPLETE'?'incomplete or unverified':'frame observation');
-        return ['', [self::event('JS8MODEM.OBSERVATION',$from.': '.$params['TEXT'],$params)]];
+        $display = $from . ': ' . $params['TEXT'];
+        if ($type === 'RX.FRAME' && ($p['classification'] ?? '') === 'heartbeat'
+            && CM_FIDO_JS8_Received::hearingCall($from)) {
+            $grid = is_string($p['grid'] ?? null) && preg_match('/\\A[A-R]{2}[0-9]{2}(?:[A-X]{2})?\\z/iD', $p['grid'])
+                ? ' ' . strtoupper($p['grid']) : '';
+            $display = $from . ': HEARTBEAT frame' . $grid;
+        }
+        return ['', [self::event('JS8MODEM.OBSERVATION',$display,$params)]];
     }
 }

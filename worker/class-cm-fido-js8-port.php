@@ -95,6 +95,8 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
     private int $dialPollId = 0;
     private ?int $dial = null;
     private ?int $offset = null;
+    /** Recent decoded offsets for JS8Modem heartbeat selection, scoped to a dial. */
+    private array $heartbeatOffsets = [];
     private ?array $controlJob = null;
     private array $controlResult = [];
     private bool $radioHold = false;
@@ -237,6 +239,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         $this->mailPollId = 0;
         $this->dialPoll = $this->dialPollId = $this->dialTime = 0;
         $this->dial = $this->offset = null;
+        $this->heartbeatOffsets = [];
         $this->stationPollIds = $this->stationFields = [];
         $this->groupsPoll = $this->groupsPollId = $this->groupsTime = 0;
         $this->subscriptions = null;
@@ -325,6 +328,11 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
     {
         $type=$event['type']; $params=$event['params'];
         if ($type==='JS8MODEM.OBSERVATION') {
+            if (($params['OBS_TYPE'] ?? '') === 'RX.FRAME' && is_int($params['OFFSET'] ?? null)
+                && is_int($params['DIAL'] ?? null) && $params['DIAL'] === $this->dial) {
+                $this->heartbeatOffsets[] = ['offset'=>$params['OFFSET'], 'dial'=>$params['DIAL'], 'time'=>$now];
+                $this->heartbeatOffsets = array_slice($this->heartbeatOffsets, -512);
+            }
             $this->lastDecode=gmdate('c',$now);
             $passive=$event;
             $passive['type']='RX.DIRECTED'; // Only the passive observer sees this candidate.
@@ -781,6 +789,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             && (string) ($params['_ID'] ?? -1) === (string) $this->dialPollId
             && is_int($params['DIAL'] ?? null) && $params['DIAL'] > 0) {
             if ($this->dial !== $params['DIAL']) {
+                $this->heartbeatOffsets = [];
                 $this->archive->event('EVENT', 'rig.frequency', $now, ['local' => $this->localCall,
                     'dial' => $params['DIAL'], 'dial_source' => 'correlated_poll', 'status' => 'api_observed']);
             }
@@ -1337,6 +1346,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             $params = $response['params'] ?? [];
             unset($params['_ID'], $params['MESSAGE']);
             if ($type === 'RIG.FREQ' && is_int($params['DIAL'] ?? null) && $params['DIAL'] > 0) {
+                if ($this->dial !== $params['DIAL']) { $this->heartbeatOffsets = []; }
                 $this->dial = $params['DIAL'];
                 $this->offset = is_int($params['OFFSET'] ?? null) ? $params['OFFSET'] : null;
                 $this->dialTime = $now;
@@ -2091,7 +2101,14 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             $this->finishHeartbeat($now);
         }
         $this->finishMessageLogTx('tx.superseded', $now);
-        $sent = $this->write(self::command($type, $value, $id), $now);
+        $txParams = [];
+        if ($this->modem !== null && ($heartbeat || $job['kind'] === 'reply')) {
+            $selection = $this->heartbeatOffset($now);
+            $txParams['HEARTBEAT_OFFSET'] = $selection['offset'];
+            $archive['offset'] = $selection['offset'];
+            $this->record('JS8Modem heartbeat offset ' . $selection['offset'] . ' Hz (' . $selection['reason'] . '; decoded activity only)', $now);
+        }
+        $sent = $this->write(self::command($type, $value, $id, $txParams), $now);
         if ($type === 'TX.SEND_MESSAGE' && (isset($archive['transaction_id']) || $heartbeatOfferId > 0 || in_array($job['kind'], ['mail-query','mail-ack','auto-pickup'], true)
             || CM_FIDO_JS8_Message_Log::isMailCommand((string)($job['command'] ?? '')))) {
             $destination = $job['destination'] ?? explode(' ', $value, 2)[0];
@@ -2284,6 +2301,27 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             return '';
         }
         return $value === '' ? '' : $call . ' ' . $label . ' ' . $value;
+    }
+
+    /** JS8Call-style heartbeat slots; absence of a decode does not prove a clear channel. */
+    private function heartbeatOffset(int $now): array
+    {
+        $freshDial = $this->dial !== null && $this->dialTime > 0 && $now - $this->dialTime <= 45;
+        $this->heartbeatOffsets = array_values(array_filter($this->heartbeatOffsets,
+            fn(array $row): bool => $freshDial && $row['dial'] === $this->dial
+                && $row['time'] <= $now && $row['time'] > $now - 30));
+        $candidates = range(500, 950, 50);
+        shuffle($candidates);
+        foreach ($candidates as $candidate) {
+            $occupied = false;
+            foreach ($this->heartbeatOffsets as $row) {
+                if (abs($row['offset'] - $candidate) < 50) { $occupied = true; break; }
+            }
+            if (!$occupied) {
+                return ['offset'=>$candidate, 'reason'=>$freshDial ? 'no recent decoded conflict' : 'dial activity unavailable'];
+            }
+        }
+        return ['offset'=>500, 'reason'=>'500 Hz fallback; all candidate slots occupied'];
     }
 
     private static function command(string $type, string $value, int $id, array $params = []): string
