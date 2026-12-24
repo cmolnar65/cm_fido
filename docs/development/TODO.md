@@ -2,9 +2,6 @@
 
 ## 1. JS8 development
 
-- [ ] **7. Thin RF backend** — Partially implemented. JS8Call remains the modem.
-  - [ ] **7D** — Common passive receive backend and observation processing implemented. **On hold pending JS8Modem API and separate BBS authorization:** share validated directed receive/mail/microblog processing, capability-aware transmit/control adapter and scheduling.
-  - [ ] **7E** — **Separate project:** [JS8Modem](https://github.com/cmolnar65/JS8Modem), GPL-3.0 (verified corrected LICENSE at 61e81fb1), headless JS8Core-based modem. Once ready, add a third BBS backend using its documented API; preserve JS8Call and JS8Net support, existing port preferences and host/port conversion. No standalone modem code inside the PHP plugin; separate BBS implementation authorization required.
 - [ ] **8. JS8Net headless operation** — **On hold in favor of JS8Modem.** Preserve tested receive-only monitoring/assembly, driver policy retention and map/group history. Further verified directed-message and microblog receive, outbound TX, unattended services, sysop controls and SSH tunnel/headless work remain unimplemented for JS8Net; do not expand or fork JS8Net without explicit authorization. Audio capture and Port 8 production verification remain testing (#111).
 
 ## 2. Packet radio and forwarding
