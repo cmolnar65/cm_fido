@@ -23,6 +23,7 @@ final class TestDatabase
 {
     public SQLite3 $db;
     public string $usermeta = 'usermeta';
+    public string $options = 'options';
 
     public function __construct()
     {
@@ -37,6 +38,7 @@ final class TestDatabase
 
     public function prepare(string $sql, ...$args): string
     {
+        $sql = str_replace('LEFT(mail.bid_key,7)', 'substr(mail.bid_key,1,7)', $sql);
         $i = 0;
         $prepared = preg_replace_callback('/%[isd]/', function ($match) use (&$i, $args): string {
             if (!array_key_exists($i, $args)) {
@@ -110,12 +112,15 @@ function sanitize_key(string $value): string { return preg_replace('/[^a-z0-9_-]
 function get_current_user_id(): int { return 1; }
 function __(string $s, string $domain): string { return $s; }
 function set_transient(string $key, mixed $value, int $duration): void {}
+function wp_json_encode($data): string { return json_encode($data); }
+function get_transient($key) { return false; }
 function admin_url(string $url): string { return $url; }
 function wp_safe_redirect(string $url, int $code = 302): void { throw new RuntimeException('redirect'); }
 
 $wpdb = new TestDatabase();
 $wpdb->db->exec("CREATE TABLE mail (id INTEGER PRIMARY KEY, message_type TEXT, recipient_user_id INT, recipient_status TEXT,
 recipient_callsign TEXT, js8_port INT, js8_guest_until TEXT, state TEXT, raw_message TEXT, from_field TEXT);
+CREATE TABLE options (option_name TEXT PRIMARY KEY, option_value TEXT);
 CREATE TABLE usermeta (umeta_id INTEGER PRIMARY KEY, user_id INT, meta_key TEXT, meta_value TEXT);
 CREATE TABLE areas (id INTEGER PRIMARY KEY, area_tag TEXT, enabled INT, js8_enabled INT);
 CREATE TABLE bulletins (id INTEGER PRIMARY KEY, area_id INT, message_number INT, subject TEXT, body TEXT, message_type TEXT,
@@ -130,7 +135,10 @@ $wpdb->db->exec("INSERT INTO mail VALUES
 (6,'G',0,'js8_guest','ZZ9ZZ',7,'2026-12-20 00:00:00','js8_guest','GUEST','XX9XXX'),
 (7,'G',0,'js8_guest','ZZ9ZZ',7,'2026-12-18 00:00:00','js8_guest','EXPIRED','XX9XXX'),
 (8,'G',0,'js8_guest','KO4YAW',7,'2026-12-20 00:00:00','js8_guest','PROMOTED','XX9XXX'),
-(9,'P',1,'pending','KO4YAW',7,NULL,'delivered_local','UNAPPROVED','XX9XXX');
+(9,'P',1,'pending','KO4YAW',7,NULL,'delivered_local','UNAPPROVED','XX9XXX'),
+(10,'P',1,'approved','KO4YAW',7,NULL,'delivered_local','GROUP COPY','XX9XXX');
+ALTER TABLE mail ADD COLUMN bid_key TEXT NOT NULL DEFAULT 'FIXTURE';
+UPDATE mail SET bid_key='JS8GRP-FIXTURE' WHERE id=10;
 INSERT INTO usermeta(user_id,meta_key,meta_value) VALUES
 (1,'_cm_fido_personal_deleted_3','1'),(1,'_cm_fido_personal_read_4','1'),
 (2,'_cm_fido_personal_deleted_1','1');");
@@ -145,6 +153,7 @@ check($get('KO4YAW', 2) === 'KO4YAW NO', 'JS8-only mode excludes non-JS8 retriev
 check($get('KO4YAW', 3) === 'KO4YAW NO', 'Deleted messages cannot be retrieved');
 check(str_starts_with($get('KO4YAW', 4), 'KO4YAW MSG READ'), 'Explicit retrieval of read mail remains allowed');
 check($get('KO4YAW', 5) === 'KO4YAW NO' && $get('KO4YAW', 9) === 'KO4YAW NO', 'Other recipient and unapproved mail inaccessible');
+check($get('KO4YAW', 10) === 'KO4YAW NO', 'Group Personal Mail copy not exposed through individual RF pickup');
 check($list('ZZ9ZZ') === 'ZZ9ZZ YES MSG ID 6' && $get('ZZ9ZZ', 7) === 'ZZ9ZZ NO', 'Guest list excludes expired mail');
 check($get('ZZ9ZZ', 1) === 'ZZ9ZZ NO' && $get('ZZ9ZZ', 5) === 'ZZ9ZZ NO', 'Guest cannot retrieve verified private mail');
 $wpdb->query("INSERT INTO usermeta(user_id,meta_key,meta_value) VALUES(1,'_cm_fido_js8_pickup','all')");
@@ -218,10 +227,13 @@ check($reply('BULL 14?') === 'XX9XXX BULL NOT AVAILABLE', 'Unapproved radio area
 require_once __DIR__ . '/../includes/class-cm-fido-js8-queries.php';
 require_once __DIR__ . '/../worker/class-cm-fido-packet-terminal-session.php';
 final class CM_FIDO_APRS { public const OPTION_NAME = 'aprs'; }
+final class CM_FIDO_Settings { public const OPTION_NAME = 'general'; }
 final class CM_FIDO_Packet_Mail_Settings { public const OPTION_NAME = 'packet'; }
+require_once __DIR__ . '/../includes/class-cm-fido-rf-beacon.php';
 function get_option(string $key, mixed $default = false): mixed
 {
     if ($key === 'aprs') { return ['weather_file' => $GLOBALS['sampleFile']]; }
+    if ($key === 'general') { return ['enable_packet_mail'=>true]; }
     return $key === 'packet' ? ['nodecall' => 'KO4YAW-7'] : $default;
 }
 final class CM_FIDO_Packet_Terminal_Data
@@ -242,6 +254,7 @@ final class CM_FIDO_KISS_Port_Settings
             'listen_only'=>true, 'js8_mail'=>true, 'js8_station_info'=>'Test site', 'js8_weather_reply'=>true]];
     }
     public static function liveStatus(): array { return self::$status; }
+    public static function js8StateDirectory(): string { return CM_FIDO_JS8_MESSAGE_LOG_DIR; }
 }
 $session = new CM_FIDO_Packet_Terminal_Session([], false);
 $user = new ReflectionProperty($session, 'userId');
@@ -303,7 +316,7 @@ try {
 }
 $user->setValue($session, 2);
 check(str_contains($console('KO4YAW BULLS?'), 'Sysop access required'), 'Ordinary user denied local preview');
-check(str_contains($console('XX9XXX BULL?'), 'match the station'), 'Remote destination retains transmit identity checks');
+check(str_contains($console('XX9XXX BULL?'), 'available transmit-enabled JS8 port'), 'Remote destination cannot transmit through a listen-only port');
 
 $_POST = ['complete'=>'1','areas'=>['2','4','4']];
 try { CM_FIDO_JS8_Bulletins::save(); } catch (RuntimeException $e) {

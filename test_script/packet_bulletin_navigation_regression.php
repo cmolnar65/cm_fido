@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 define('ABSPATH', __DIR__ . '/');
+require_once __DIR__ . '/../includes/class-cm-fido-bbs-url.php';
 require_once __DIR__ . '/../includes/class-cm-fido-page-layout.php';
 require_once __DIR__ . '/../includes/class-cm-fido-packet-bulletins.php';
 

@@ -114,7 +114,7 @@ expect($wpdb->selected === ['K1BBB'], 'a delayed peer does not prevent another p
 $wpdb->selected = [];
 $attempts->setValue($backoffForwarder, [$peers[0] => ['forward' => $now, 'reverse' => 0]]);
 $backoffForwarder->tick([$routes[0]], $engine, $peers, $send, [$peers[0] => true]);
-expect($wpdb->selected === ['K1AAA'], 'scheduled reverse polling bypasses queued backoff');
+expect($wpdb->selected === [], 'scheduled reverse polling respects queued backoff');
 $wpdb->selected = [];
 $attempts->setValue($backoffForwarder, [$peers[0] => ['forward' => $now, 'reverse' => $now]]);
 $backoffForwarder->requestPoll('K1AAA', [$routes[0]], $peers, []);

@@ -244,8 +244,9 @@ final class CM_FIDO_JS8Modem_API
                     // A terminal event may have raced ahead of the response.
                     if ($this->active === null) { return ['',[]]; }
                     if ($this->stage !== 'submitted') { $this->phase='failed'; return ['',[]]; }
+                    $requestId=$this->active;
                     $this->active=null; $this->stage='';
-                    return ['', [self::event('TX.ERROR','',['REASON'=>'modem_queue_rejected'])]];
+                    return ['', [self::event('TX.ERROR','',['REQUEST_ID'=>$requestId,'REASON'=>'modem_queue_rejected'])]];
                 }
                 if ($this->stage === 'submitted') {
                     $this->stage='queued';
@@ -254,7 +255,8 @@ final class CM_FIDO_JS8Modem_API
                 return ['',[]];
             }
             if ($pending['type'] === 'TX.CANCEL' && $type === 'ERROR') {
-                if (($p['code'] ?? '') === 'unknown_request_id' && $this->uncertain !== null && $this->active === null) {
+                if (($p['code'] ?? '') === 'unknown_request_id' && $this->uncertain !== null && $this->active === null
+                    && $pending['request_id'] === $this->uncertain) {
                     $this->uncertain=null;
                     return ['', [self::event('JS8MODEM.RECOVERY','Previous request no longer queued or active; delivery unknown, hold remains until sysop resumes')]];
                 }
@@ -304,6 +306,7 @@ final class CM_FIDO_JS8Modem_API
         }
         if (!$this->ready() || $id !== null) { return ['',[]]; }
         if (is_string($type) && str_starts_with($type,'TX.')) {
+            if (!in_array($type,self::EVENTS,true)) { return ['',[]]; }
             $rid=$p['request_id'] ?? null;
             if (!is_string($rid)) { return ['',[]]; }
             if ($rid === $this->uncertain && in_array($type,['TX.END','TX.CANCEL','TX.ERROR'],true)) {

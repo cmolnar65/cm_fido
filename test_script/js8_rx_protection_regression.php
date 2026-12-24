@@ -3,7 +3,11 @@
 declare(strict_types=1);
 if (PHP_SAPI !== 'cli') { exit(1); }
 define('ABSPATH', __DIR__);
-class CM_FIDO_JS8_Queries { public static function observe(...$args): void {} }
+class CM_FIDO_JS8_Queries {
+    public static function observe(...$args): void {}
+    public static function authorized(...$args): bool { return false; } // The synthetic caller has no approved account.
+}
+require __DIR__ . '/fixtures/js8_worker_options.php';
 require __DIR__ . '/../includes/class-cm-fido-js8-received.php';
 require __DIR__ . '/../worker/class-cm-fido-js8-port.php';
 require __DIR__ . '/../includes/class-cm-fido-rf-beacon.php';
@@ -72,14 +76,18 @@ check(!$allowed(['kind'=>'auto-pickup'],10001),'auto pickup blocked');
 $event($directed('W7FAA','KO4YAW'),10015);
 check($allowed(['kind'=>'query','call'=>'W7FAA'],10015) && !$allowed(['kind'=>'query','call'=>'W8NAL'],10015),'only matching completed request eligible');
 check($allowed(['kind'=>'mail-query','mail'=>['from'=>'W7FAA']],10015) && $allowed(['kind'=>'mail-ack','call'=>'W7FAA'],10015),'matching mailbox response and ACK eligible');
-$worker->queueStationQuery(['expires'=>10050,'destination'=>'W8NAL','id'=>'fixture','endpoint'=>CM_FIDO_RF_Beacon::endpoint($card)]);
+$worker->queueStationQuery(['expires'=>10050,'destination'=>'W8NAL','command'=>'SNR?','id'=>'fixture','endpoint'=>CM_FIDO_RF_Beacon::endpoint($card)]);
 for($now=10016;$now<=10104;$now+=4) { $tick($now); }
 check($get('outboundQuery')['expires']>10105 && $get('job')===null,'caller queue survives protected wait');
 $tick(10110);
-check($get('job')['kind']==='manual','pending HB resumes after hold');
+check($get('job')['kind']==='station-query','caller queue resumes before heartbeat after hold');
 $set('checks',$ready); $tick(10111);
+check($get('job')===null,'unapproved synthetic caller is not transmitted');
+$tick(10112);
+check($get('job')['kind']==='manual','pending heartbeat resumes after caller is resolved');
+$set('checks',$ready); $tick(10113);
 rewind($socket);
 check(substr_count(stream_get_contents($socket),'"type":"STATION.SEND_HB"')===1,'one heartbeat submitted after hold');
-check($get('outboundQuery')!==null,'other caller job still queued');
+check($get('outboundQuery')===null,'caller job claimed once after protected wait');
 fclose($socket);
 echo "PASS $count directed receive protection checks\n";

@@ -6,6 +6,9 @@ if (PHP_SAPI !== 'cli') {
 }
 define('ABSPATH', __DIR__);
 define('CM_FIDO_RADIO_ARCHIVE_DIR', sys_get_temp_dir() . '/radio-archive-fixture-' . bin2hex(random_bytes(8)));
+define('CM_FIDO_JS8_STATE_DIR', CM_FIDO_RADIO_ARCHIVE_DIR . '/state');
+function get_option($name, $default = false) { return $default; }
+class CM_FIDO_Packet_Mail_Settings { const OPTION_NAME = 'packet'; }
 function __($s, $domain = '') { return $s; }
 function sanitize_text_field($s) { return trim(strip_tags($s)); }
 function esc_html($s) { return htmlspecialchars((string) $s, ENT_QUOTES); }
@@ -29,8 +32,10 @@ function wp_die($message, $title = '', $args = []) { throw new RuntimeException(
 function wp_timezone() { return new DateTimeZone('America/Denver'); }
 class CM_FIDO_JS8_Queries {
     public static function observe(...$args): void {}
+    public static function stationCall(array $settings): string { return explode('-', strtoupper(trim((string) ($settings['nodecall'] ?? ''))), 2)[0]; }
 }
 require __DIR__ . '/../includes/class-cm-fido-js8-received.php';
+require __DIR__ . '/../includes/class-cm-fido-js8-origin.php';
 require __DIR__ . '/../includes/class-cm-fido-kiss-port-settings.php';
 require __DIR__ . '/../includes/class-cm-fido-radio-archive.php';
 require __DIR__ . '/../includes/class-cm-fido-radio-archive-admin.php';
@@ -172,7 +177,11 @@ try {
     $netReceive=new ReflectionMethod($net,'receive');
     $netReceive->invoke($net,json_encode(['type'=>'hello','callsign'=>'KO4YAW','rig'=>['online'=>true]]),(float)$now);
     $netReceive->invoke($net,json_encode(['type'=>'decoded','text'=>'not supported']),(float)$now);
-    check(count(array_filter($rows(['port'=>10]),static fn($r)=>$r['kind']==='decoded' && !isset($r['text'])))===1,'JS8Net limited frame metadata only');
+    check(count(array_filter($rows(['port'=>10]),static fn($r)=>$r['kind']==='decoded'))===0,'invalid JS8Net frame rejected');
+    $netReceive->invoke($net,json_encode(['type'=>'decoded','data'=>'XX9XXX: KO4YAW TEST','frame_type'=>1,
+        'utc'=>(int)gmdate('His',$now),'frequency'=>700,'mode'=>0,'snr'=>-12]),(float)$now);
+    check(count(array_filter($rows(['port'=>10]),static fn($r)=>$r['kind']==='decoded' && ($r['text']??'')==='XX9XXX: KO4YAW TEST'
+        && $r['status']==='api_frame_observed'))===1,'JS8Net current frame metadata and opt-in content, no verified message claim');
     echo "PASS $count radio archive checks\n";
 } finally {
     foreach(glob($dir.'/*')?:[] as $path) { unlink($path); }

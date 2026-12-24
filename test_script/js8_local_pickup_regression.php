@@ -53,6 +53,7 @@ final class TestDatabase
 
     public function prepare(string $sql, ...$args): string
     {
+        $sql = str_replace('LEFT(mail.bid_key,7)', 'substr(mail.bid_key,1,7)', $sql);
         $i = 0;
         $prepared = preg_replace_callback('/%[isd]/', function ($match) use (&$i, $args): string {
             if (!array_key_exists($i, $args)) {
@@ -72,8 +73,8 @@ final class TestDatabase
     }
     public function query(string $sql): int
     {
-        $sql = str_replace(['START TRANSACTION', 'INSERT IGNORE'],
-            ['BEGIN', 'INSERT OR IGNORE'], preg_replace('/\s+ON DUPLICATE KEY UPDATE id=id/', '', $sql));
+        $sql = str_replace(['START TRANSACTION', 'INSERT IGNORE', 'BINARY option_value'],
+            ['BEGIN', 'INSERT OR IGNORE', 'option_value'], preg_replace('/\s+ON DUPLICATE KEY UPDATE id=id/', '', $sql));
         $this->db->exec($sql);
         $this->insert_id = $this->db->lastInsertRowID();
         return $this->db->changes();
@@ -106,7 +107,8 @@ class WP_Error {
 }
 function is_wp_error($value): bool { return $value instanceof WP_Error; }
 function __(string $s, string $domain): string { return $s; }
-function wp_generate_uuid4(): string { return bin2hex(random_bytes(16)); }
+function wp_generate_uuid4(): string { static $n=0; return sprintf('aaaaaaaa-bbbb-4ccc-8ddd-%012d', ++$n); }
+function wp_rand($min, $max): int { return $min; }
 function wp_generate_password(...$args): string { return '1234567890'; }
 function sanitize_text_field(string $s): string { return trim($s); }
 function current_time(...$args): string { return gmdate('Y-m-d H:i:s'); }
@@ -190,4 +192,4 @@ check(end($rows)['reason']==='js8_disabled','disabled mail rejection logged');
 check($rows[0]['origin']==='console-js8-pickup' && $rows[2]['origin']==='web-js8-pickup' && $rows[2]['mail_id']==='3' && $rows[2]['text']==='WEB TEST' && $rows[5]['reason']==='guest_limit','persistent storage records');
 check(!is_wp_error($web('KC6QIU')) && count($wpdb->outbox)===1 && $wpdb->outbox[0]['route_peer']==='W7FAA' && $wpdb->outbox[0]['state']==='ready_route','ordinary Packet route');
 check($console('W7FAA MSG TO:KC6QIU Hello')===null && CM_FIDO_JS8_Queries::request(1,0,7,'W7FAA','MSG TO:KC6QIU Hello',true)===null
-    && str_contains($db->querySingle('SELECT option_value FROM options'),'"destination":"W7FAA","command":"MSG TO:KC6QIU Hello"'),'remote console command keeps RF queue syntax');
+    && str_contains($db->querySingle("SELECT option_value FROM options WHERE option_name='cm_fido_js8_relay_outbox'"),'"destination":"W7FAA","command":"MSG TO:KC6QIU Hello"'),'remote console command keeps RF queue syntax');

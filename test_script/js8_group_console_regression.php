@@ -6,8 +6,14 @@ define('ABSPATH', __DIR__);
 define('MINUTE_IN_SECONDS', 60);
 function __($text, $domain = '') { return $text; }
 function get_option($name, $default = []) { return $GLOBALS['settings'][$name] ?? $default; }
-function wp_generate_uuid4() { return 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'; }
-function wp_is_uuid($id, $version = 4) { return $id === wp_generate_uuid4(); }
+function wp_generate_uuid4() { static $n = 0; return sprintf('aaaaaaaa-bbbb-4ccc-8ddd-%012d', ++$n); }
+function wp_is_uuid($id, $version = 4) { return preg_match('/^aaaaaaaa-bbbb-4ccc-8ddd-[0-9]{12}$/D', $id) === 1; }
+function wp_rand($min, $max) { static $n = 0; return $min + $n++; }
+define('CM_FIDO_JS8_MESSAGE_LOG_DIR', sys_get_temp_dir() . '/js8-group-console-' . bin2hex(random_bytes(8)));
+register_shutdown_function(static function (): void {
+    foreach (glob(CM_FIDO_JS8_MESSAGE_LOG_DIR . '/*') ?: [] as $file) { unlink($file); }
+    if (is_dir(CM_FIDO_JS8_MESSAGE_LOG_DIR)) { rmdir(CM_FIDO_JS8_MESSAGE_LOG_DIR); }
+});
 function wp_json_encode($data) { return json_encode($data); }
 function get_transient($key) { return $GLOBALS['transients'][$key] ?? false; }
 function set_transient($key, $value, $ttl) { $GLOBALS['transients'][$key] = $value; }
@@ -19,6 +25,7 @@ class CM_FIDO_Terminal_Callers {
 }
 class CM_FIDO_KISS_Port_Settings {
     static function liveStatus() { return [7 => ['connected'=>true]]; }
+    static function js8StateDirectory() { return CM_FIDO_JS8_MESSAGE_LOG_DIR; }
     static function ports() { return [7 => $GLOBALS['card']]; }
 }
 class CM_FIDO_RF_Beacon {
@@ -27,21 +34,25 @@ class CM_FIDO_RF_Beacon {
 }
 class GroupQueueFixture {
     public string $options='options';
-    public ?string $row=null;
+    public array $rows=[];
     function prepare($sql,...$args) { return [$sql,$args]; }
-    function get_var($prepared) { return $this->row; }
+    function get_var($prepared) { return $this->rows[$prepared[1][1]] ?? null; }
     function query($prepared) {
         [$sql,$args]=$prepared;
-        if (str_starts_with($sql,'INSERT')) {
-            if ($this->row!==null) { return 0; }
-            $this->row=$args[2]; return 1;
+        if (str_starts_with($sql,'INSERT IGNORE')) {
+            if (isset($this->rows[$args[1]])) { return 0; }
+            $this->rows[$args[1]]='[]'; return 1;
         }
-        if (str_starts_with($sql,'DELETE') && str_contains($sql,'option_value=%s') && $this->row===$args[2]) {
-            $this->row=null; return 1;
+        if (str_starts_with($sql,'UPDATE') && ($this->rows[$args[2]] ?? null)===$args[3]) {
+            $this->rows[$args[2]]=$args[1]; return 1;
+        }
+        if (str_starts_with($sql,'DELETE') && ($this->rows[$args[1]] ?? null)===$args[2]) {
+            unset($this->rows[$args[1]]); return 1;
         }
         return 0;
     }
 }
+require __DIR__.'/../includes/class-cm-fido-js8-origin.php';
 require __DIR__.'/../includes/class-cm-fido-js8-queries.php';
 require __DIR__.'/../includes/class-cm-fido-js8-received.php';
 require __DIR__.'/../worker/class-cm-fido-js8-port.php';
@@ -90,8 +101,13 @@ check(queue('@MYGROUP','SNR?',true,true,2)[0]!==null,'callsign mismatch denied')
 $GLOBALS['verified']=false; check(queue('@MYGROUP','SNR?')[0]!==null,'unverified caller denied'); $GLOBALS['verified']=true;
 $GLOBALS['card']['listen_only']=true; check(queue('@MYGROUP','SNR?')[0]!==null,'Listen only denies group'); $GLOBALS['card']['listen_only']=false;
 check(queue('@MYGROUP','SNR?')[0]===null,'group queue available');
-check(queue('@ALLCALL','HELLO')[0]!==null,'existing pending queue cannot be overwritten');
+check(queue('@ALLCALL','HELLO')[0]===null,'second request occupies a separate queue entry');
+for ($i=2; $i<16; ++$i) { check(queue('@MYGROUP','SNR?')[0]===null,'bounded interactive queue accepts slot'); }
+check(queue('@MYGROUP','SNR?')[0]!==null,'seventeenth pending request cannot overwrite queued work');
 $job=takeJob();
+check($job['destination']==='@MYGROUP' && takeJob()['destination']==='@ALLCALL','separate queued entries preserve order');
+for ($i=2; $i<16; ++$i) { check(takeJob()!==null,'remaining request claimed once'); }
+check(takeJob()===null,'queue fully drained');
 foreach ([['group_destination'=>false],['from_console'=>false],['destination'=>'@HB'],['command'=>'HB DM79'],['expires'=>$now-1],['operator'=>'N0ABC'],['destination'=>[]]] as $override) {
     check(!CM_FIDO_JS8_Queries::authorized(array_replace($job,$override),'KO4YAW',$now),'invalidated group job denied');
 }

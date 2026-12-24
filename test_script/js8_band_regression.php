@@ -46,6 +46,7 @@ class FixtureDB {
     }
 }
 $wpdb = new FixtureDB();
+require __DIR__ . '/../includes/class-cm-fido-js8-web.php';
 require __DIR__ . '/../includes/class-cm-fido-js8-received.php';
 require __DIR__ . '/../includes/class-cm-fido-js8-psk-reporter.php';
 require __DIR__ . '/../includes/class-cm-fido-js8-reachability.php';

@@ -612,7 +612,7 @@ function verifyBulletinToss(callable $log): void
                 && str_contains($stored['body'] ?? '', 'Synthetic body') && end($replies) === "F>\r",
                 'MBL stores the bulletin before acknowledging the completed text');
             $before = $wpdb->bidInsertAttempts;
-            $sendToReceiver("SB TEST @ WW < KO4YAW \$bid\r", 'MBL');
+            $sendToReceiver($offer, 'MBL');
             expect(end($replies) === "NO - BID\rF>\r" && $wpdb->bidInsertAttempts === $before
                 && $wpdb->visibleInsertErrors === 0, 'MBL rejects a duplicate BID without INSERT');
             $sendToReceiver("*** DONE\r", 'MBL');
