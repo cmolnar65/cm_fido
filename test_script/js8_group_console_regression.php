@@ -102,7 +102,9 @@ foreach (file($log, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
     $row = json_decode($envelope['record'],true,512,JSON_THROW_ON_ERROR);
     if ($row['kind']==='tx.submitted' && $row['direction']==='TX') {
         check($row['status']==='api_submitted_rf_unconfirmed','archive distinguishes submission from RF delivery');
-        $submitted[$row['to']] = $row['text'];
+        if (isset($row['text'])) {
+            $submitted[$row['to']] = $row['text'];
+        }
     }
 }
 check(($submitted['@MYGROUP']??null)==='@MYGROUP MSG message to group'
