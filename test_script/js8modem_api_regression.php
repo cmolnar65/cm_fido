@@ -92,6 +92,26 @@ foreach ([
     $observed=notifyModem($api,$type,$payload,$now);
     check(count($observed)===1 && $observed[0]['type']==='JS8MODEM.OBSERVATION','unverified or incomplete payload cannot enter BBS directed handler');
 }
+$heartbeat=array_replace($rx, ['command'=>'HEARTBEAT SNR','text'=>'-09',
+    'reason'=>'integrity_not_available','structurally_complete'=>true,
+    'integrity'=>['status'=>'unverified','verified'=>false]]);
+$observation=notifyModem($api,'RX.INCOMPLETE',$heartbeat,$now);
+check(count($observation)===1 && $observation[0]['type']==='JS8MODEM.OBSERVATION'
+    && $observation[0]['params']['REASON']==='complete, unverified'
+    && $observation[0]['value']==='XX9XXX: KO4YAW HEARTBEAT SNR -09',
+    'complete checksumless heartbeat remains an unverified observation');
+foreach ([
+    array_replace($heartbeat,['structurally_complete'=>false]),
+    array_replace($heartbeat,['reason'=>'checksum_mismatch']),
+    array_replace($heartbeat,['integrity'=>['status'=>'unverified','verified'=>true]]),
+    array_replace($heartbeat,['integrity'=>['status'=>'verified','verified'=>false]]),
+    array_replace($heartbeat,['integrity'=>[]]),
+] as $candidate) {
+    $observation=notifyModem($api,'RX.INCOMPLETE',$candidate,$now);
+    check(count($observation)===1 && $observation[0]['type']==='JS8MODEM.OBSERVATION'
+        && $observation[0]['params']['REASON']==='incomplete or unverified',
+        'incomplete or inconsistent observation does not claim completion');
+}
 check($api->accept('not JSON',$now,null)===['',[]],'malformed wire ignored');
 $send=wire($api->encode(legacy('TX.SEND_MESSAGE',20,'XX9XXX MSG TEST')));
 $rid=$send['payload']['request_id'];

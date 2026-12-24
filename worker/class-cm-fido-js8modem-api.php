@@ -357,7 +357,13 @@ final class CM_FIDO_JS8Modem_API
         $params['CALL']=$from;
         $params['TEXT']=$to.' '.$cmd.' '.$body;
         $params['OBS_TYPE']=$type;
-        $params['REASON']=$type==='RX.INCOMPLETE'?'incomplete or unverified':'frame observation';
+        $completeUnverified = $type === 'RX.INCOMPLETE'
+            && ($p['structurally_complete'] ?? false) === true
+            && ($p['reason'] ?? '') === 'integrity_not_available'
+            && ($p['integrity']['status'] ?? '') === 'unverified'
+            && ($p['integrity']['verified'] ?? null) === false;
+        $params['REASON']=$completeUnverified ? 'complete, unverified'
+            : ($type==='RX.INCOMPLETE'?'incomplete or unverified':'frame observation');
         return ['', [self::event('JS8MODEM.OBSERVATION',$from.': '.$params['TEXT'],$params)]];
     }
 }
