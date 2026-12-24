@@ -2025,7 +2025,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('TRACK shows TX times, duration and ACK evidence. TX completion is local.');
                     $this->printLine('Web: Received Map > Show Routes. Use JS8 Outbox in Personal Mail.');
                     $this->printLine('Cross-callsign TX: approved signed-in users on enabled ports unless blocked.');
-                    $this->printLine('JS8Net: receive only. JS8Modem: authenticated RF backend; only verified directed messages trigger BBS actions. CLEAR or RESET clears your console.');
+                    $this->printLine('JS8Net: receive only. JS8Modem: verified directed messages only; SPEED sets TX only with all supported RX speeds enabled. CLEAR or RESET clears your console.');
                     $this->printLine('In JS8 Console: DEBUG [ON|OFF] and SHOWHB [ON|OFF] save your display choices.');
                     $this->printLine('MON and CONSOLE show recent activity. Optional private RF archives are in WordPress Radio Activity Log.');
                     $this->printLine('Inside the console, use HELP for directed messages, MAILBOX and GET, WX?, and BULL commands.');
@@ -3844,7 +3844,13 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printMonitorLine('TXQUEUE HOLD | TXQUEUE RESUME - Pause new BBS TX. Expiry continues.', $port);
                     $this->printMonitorLine('RX STATUS | RX BUFFERS - Protection and partial frames without text.', $port);
                     $this->printMonitorLine('RIG STATUS shows reply ownership, native AUTO/HB and BBS holds.', $port);
-                    $this->printMonitorLine('FREQ [Hz] | BAND [40m] | OFFSET [500-2500 Hz] | SPEED [NORMAL/FAST/JS8 40/SLOW/JS8 60]', $port);
+                    if ((CM_FIDO_JS8_Received::receivePorts()[$port]['driver'] ?? '') === 'js8modem') {
+                        $this->printMonitorLine('FREQ [Hz] | BAND [40m] | OFFSET [500-2500 Hz] | SPEED [NORMAL/FAST/SLOW]', $port);
+                        $this->printMonitorLine('JS8Modem SPEED selects BBS TX only; all A/B/E RX modes remain enabled. SPEED or RIG STATUS shows both.', $port);
+                        $this->printMonitorLine('TX speed defaults to Normal on worker start and survives modem reconnects.', $port);
+                    } else {
+                        $this->printMonitorLine('FREQ [Hz] | BAND [40m] | OFFSET [500-2500 Hz] | SPEED [NORMAL/FAST/JS8 40/SLOW/JS8 60]', $port);
+                    }
                     $this->printMonitorLine('FILTER [ON/OFF or center width] | GROUPS [ADD @GROUP or @GROUP ... or CLEAR]', $port);
                     $this->printMonitorLine('HALT | TUNE ON/OFF | RIG RESUME (HALT/TUNE hold BBS TX until resumed).', $port);
                     $this->printMonitorLine('TUNE automatically stops after the configured 5-30 seconds.', $port);

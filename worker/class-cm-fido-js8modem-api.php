@@ -19,7 +19,11 @@ final class CM_FIDO_JS8Modem_API
     private ?string $uncertain = null;
     private string $stage = '';
     private string $grid = '';
+    // v1 supports three decoder modes. This list is independent of our TX choice.
+    private const RECEIVE_MODES = ['A','B','E'];
+    private const TX_MODES = [0=>'A',1=>'B',4=>'E'];
     private array $speeds = [];
+    private int $transmitSpeed = 0;
     private ?int $offset = null;
     private int $lastResponse = 0;
     private int $nextPing = 0;
@@ -31,11 +35,29 @@ final class CM_FIDO_JS8Modem_API
         return is_string($token) && strlen($token) >= 16 && strlen($token) <= 4096 ? $token : '';
     }
 
+    private function allReceiveModes(mixed $speeds): bool
+    {
+        if (!is_array($speeds) || count($speeds) !== count(self::RECEIVE_MODES)) { return false; }
+        foreach (self::RECEIVE_MODES as $mode) { if (!in_array($mode,$speeds,true)) { return false; } }
+        return true;
+    }
+
+    public function transmitSpeed(): int { return $this->transmitSpeed; }
+    public function receiveModes(): array { return $this->ready() ? $this->speeds : []; }
+
+    /** Local BBS preference; never narrow the modem decoder mask. */
+    public function setTransmitSpeed(int $speed): bool
+    {
+        if (!$this->ready() || $this->busy() || !isset(self::TX_MODES[$speed])) { return false; }
+        $this->transmitSpeed=$speed;
+        return true;
+    }
+
     public function ready(): bool { return $this->phase === 'ready'; }
     public function txAvailable(): bool { return $this->ready() && ($this->capabilities['transmission'] ?? false) === true; }
     public function requestId(): ?string { return $this->active ?? $this->uncertain; }
     public function busy(): bool { return $this->active !== null || $this->uncertain !== null; }
-    public function failed(): bool { return in_array($this->phase,['authentication failed','incompatible API','subscription failed','failed'],true); }
+    public function failed(): bool { return in_array($this->phase,['authentication failed','incompatible API','subscription failed','receive modes unavailable','failed'],true); }
     public function state(): string { return $this->phase; }
     public function expired(int $now): bool
     {
@@ -67,7 +89,7 @@ final class CM_FIDO_JS8Modem_API
         // at the modem; keep its ID for an explicit recovery cancellation.
         if ($this->active !== null) { $this->uncertain = $this->active; }
         $this->active = null; $this->stage = '';
-        $this->phase = 'disconnected'; $this->pending = [];
+        $this->phase = 'disconnected'; $this->pending = []; $this->speeds=[];
     }
 
     public function ping(int $now): string
@@ -75,7 +97,7 @@ final class CM_FIDO_JS8Modem_API
         foreach ($this->pending as $id=>$p) {
             if ($now - $p['at'] > 15) {
                 // A timed-out mutation or queue result is uncertain, not retryable.
-                if (in_array($p['type'], ['TX.SEND','TX.CANCEL'], true)) {
+                if (in_array($p['type'], ['TX.SEND','TX.CANCEL','MODE.GET_SPEED','MODE.SET_SPEED'], true)) {
                     $this->phase = 'failed';
                     return '';
                 }
@@ -117,19 +139,19 @@ final class CM_FIDO_JS8Modem_API
                     } else { $payload = ['frequency_hz'=>$p['DIAL'] ?? 0]; }
                     break;
                 case 'MODE.SET_SPEED':
-                    $mode = [0=>'A',1=>'B',4=>'E'][$p['SPEED'] ?? -1] ?? null;
-                    if ($mode === null) { continue 2; }
-                    $payload = ['speeds'=>[$mode]]; break;
+                    // The shared worker handles local TX speed selection explicitly.
+                    // Never translate a legacy speed selection into a decoder mutation.
+                    return '';
                 case 'RIG.TX_HALT':
                     $wire .= $this->cancel((int)$id); continue 2;
                 case 'TX.SEND_MESSAGE': case 'STATION.SEND_HB':
-                    if (!$this->txAvailable() || $this->busy() || $this->speeds === []) { return ''; }
+                    if (!$this->txAvailable() || $this->busy() || !$this->allReceiveModes($this->speeds)) { return ''; }
                     $text = $type === 'STATION.SEND_HB' ? '@HB HEARTBEAT ' . substr($this->grid, 0, 4) : ($m['value'] ?? '');
                     if (!is_string($text) || trim($text) === '') { return ''; }
                     $this->active = 'bbs-' . $this->session . '-' . $id;
                     $this->stage = 'submitted';
                     $target = 'TX.SEND';
-                    $payload = ['request_id'=>$this->active,'text'=>$text,'mode'=>$this->speeds[0]];
+                    $payload = ['request_id'=>$this->active,'text'=>$text,'mode'=>self::TX_MODES[$this->transmitSpeed]];
                     break;
                 case 'STATION.GET_CALLSIGN': case 'STATION.GET_GRID': case 'MODE.GET_SPEED': break;
                 default: continue 2; // Unsupported native controls are rejected at the BBS boundary.
@@ -174,7 +196,30 @@ final class CM_FIDO_JS8Modem_API
                     || ($p['directed_assembly'] ?? false) !== true || array_diff(self::EVENTS,(array)($p['events'] ?? []))) {
                     $this->phase='incompatible API'; return ['',[]];
                 }
-                $this->capabilities=$p; $this->speeds=array_values(array_intersect((array)($p['mode_speeds'] ?? []),['A','B','E'])); $this->phase='subscribing'; $this->deadline=$now+5;
+                $this->capabilities=$p;
+                // Capability mode_speeds is the enabled decoder mask, not a list
+                // of independent TX preferences. Restore all supported modes
+                // after authentication if the upstream configuration narrowed it.
+                if (!$this->allReceiveModes($p['mode_speeds'] ?? null)) {
+                    $this->phase='enabling receive modes'; $this->deadline=$now+5;
+                    return [$this->request('MODE.SET_SPEED','receive-modes',['speeds'=>self::RECEIVE_MODES]),[]];
+                }
+                $this->phase='checking receive modes'; $this->deadline=$now+5;
+                return [$this->request('MODE.GET_SPEED','check-receive-modes',[]),[]];
+            }
+            if ($id === 'receive-modes') {
+                if ($type !== 'RESPONSE' || !$this->allReceiveModes($p['speeds'] ?? null)) {
+                    $this->phase='receive modes unavailable'; return ['',[]];
+                }
+                $this->phase='checking receive modes'; $this->deadline=$now+5;
+                return [$this->request('MODE.GET_SPEED','check-receive-modes',[]),[]];
+            }
+            if ($id === 'check-receive-modes') {
+                if ($type !== 'RESPONSE' || !$this->allReceiveModes($p['speeds'] ?? null)) {
+                    $this->phase='receive modes unavailable'; return ['',[]];
+                }
+                $this->speeds=self::RECEIVE_MODES;
+                $this->phase='subscribing'; $this->deadline=$now+5;
                 return [$this->request('SUBSCRIBE','subscribe',['events'=>self::EVENTS]),[]];
             }
             if ($id === 'subscribe') {
@@ -215,11 +260,19 @@ final class CM_FIDO_JS8Modem_API
                 }
                 return ['', [self::event('JS8MODEM.CANCEL_FAILED','Cancellation unconfirmed; transmit hold remains')]];
             }
+            if ($pending['type'] === 'MODE.GET_SPEED' && ($type !== 'RESPONSE' || !$this->allReceiveModes($p['speeds'] ?? null))) {
+                // A competing client may have changed the receive mask. Stop
+                // processing on this connection and restore it on reconnect.
+                $this->speeds=[]; $this->phase='receive modes unavailable'; return ['',[]];
+            }
             if ($type === 'ERROR') {
                 $params['ERROR']='JS8Modem request refused';
                 return ['', $response === '' ? [] : [self::event($response,'',$params)]];
             }
             if ($pending['type'] === 'MODEM.GET_STATUS') {
+                if (!$this->allReceiveModes($p['mode_speeds'] ?? null)) {
+                    $this->speeds=[]; $this->phase='receive modes unavailable'; return ['',[]];
+                }
                 if (is_numeric($p['tx_audio_frequency_hz'] ?? null)) { $this->offset=(int)$p['tx_audio_frequency_hz']; }
                 $enabled=$this->txAvailable() && ($p['tx_enabled'] ?? false) === true
                     && ($p['engine_running'] ?? false) === true && ($p['audio_enabled'] ?? false) === true
@@ -239,9 +292,11 @@ final class CM_FIDO_JS8Modem_API
                 $params['OFFSET']=$this->offset;
             } elseif ($legacy === 'STATION.GET_CALLSIGN') { $value=is_string($p['callsign'] ?? null) ? $p['callsign'] : ''; }
             elseif ($legacy === 'STATION.GET_GRID') { $value=$this->grid=is_string($p['grid'] ?? null) ? $p['grid'] : ''; }
-            elseif ($legacy === 'MODE.GET_SPEED' || $legacy === 'MODE.SET_SPEED') {
-                $this->speeds=array_values(array_intersect((array)($p['speeds'] ?? []),['A','B','E']));
-                $params['SPEED']=['A'=>0,'B'=>1,'E'=>4][$this->speeds[0] ?? ''] ?? null;
+            elseif ($legacy === 'MODE.GET_SPEED') {
+                $this->speeds=self::RECEIVE_MODES;
+                $params['SPEED']=$this->transmitSpeed;
+                $params['TX_MODE']=self::TX_MODES[$this->transmitSpeed];
+                $params['RX_MODES']=$this->speeds;
             } elseif ($pending['type'] === 'MODEM.SET_OFFSET' && is_numeric($p['audio_frequency_hz'] ?? null)) {
                 $this->offset=(int)$p['audio_frequency_hz'];
             }

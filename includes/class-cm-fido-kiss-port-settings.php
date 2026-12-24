@@ -911,7 +911,9 @@ final class CM_FIDO_KISS_Port_Settings
         $commands = [
             'RIG STATUS'=>__('Rig status', 'anything-goes-bbs'), 'FREQ'=>__('Frequency (view or Hz)', 'anything-goes-bbs'),
             'BAND'=>__('Band (e.g. 40m)', 'anything-goes-bbs'), 'OFFSET'=>__('Offset (view or Hz)', 'anything-goes-bbs'),
-            'SPEED'=>__('Speed (view or Normal/Fast/JS8 40/Slow/JS8 60)', 'anything-goes-bbs'),
+            'SPEED'=>($port['driver'] ?? '') === 'js8modem'
+                ? __('BBS transmit speed (view or Normal/Fast/Slow; all receive modes enabled)', 'anything-goes-bbs')
+                : __('Speed (view or Normal/Fast/JS8 40/Slow/JS8 60)', 'anything-goes-bbs'),
             'FREE'=>__('Free offsets', 'anything-goes-bbs'), 'FILTER'=>__('Filter (view, ON/OFF or center width)', 'anything-goes-bbs'),
             'GROUPS'=>__('Groups (view, ADD @GROUP, @GROUP list or CLEAR)', 'anything-goes-bbs'),
             'VERSION'=>__('Modem version', 'anything-goes-bbs'), 'HB STATUS'=>__('BBS heartbeat status', 'anything-goes-bbs'),
@@ -919,6 +921,13 @@ final class CM_FIDO_KISS_Port_Settings
         ?>
         <div class="inside" id="cm-fido-js8-radio-<?php echo esc_attr((string) $number); ?>">
             <h3><?php esc_html_e('Sysop radio controls', 'anything-goes-bbs'); ?></h3>
+            <?php if (($port['driver'] ?? '') === 'js8modem'): ?>
+                <p class="description"><?php esc_html_e('SPEED changes BBS TX only. All supported A/B/E receive modes are enabled and verified on connection. TX defaults to Normal on worker start; reconnects retain the selection.', 'anything-goes-bbs'); ?></p>
+                <?php if ($connected && isset($status['tx_speed']) && is_array($status['rx_modes'] ?? null)): ?>
+                    <p><?php echo esc_html(sprintf(__('TX speed: %1$s; confirmed RX modes: %2$s', 'anything-goes-bbs'),
+                        [0=>'Normal (A)',1=>'Fast (B)',4=>'Slow (E)'][$status['tx_speed']] ?? '?', implode(', ', $status['rx_modes']))); ?></p>
+                <?php endif; ?>
+            <?php endif; ?>
             <?php if (is_array($notice) && ($notice['port'] ?? 0) === $number): ?>
                 <p><?php echo esc_html($notice['message']); ?></p>
             <?php endif; ?>

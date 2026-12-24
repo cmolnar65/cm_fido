@@ -1223,6 +1223,17 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
                 $this->controlJob['deadline'] = $now + 1;
                 $this->write(self::command('RIG.SET_FREQ', '', ++$this->requestId, $args), $now);
                 $this->dialPoll = $now + 2;
+            } elseif ($action === 'set_speed' && $this->modem !== null) {
+                // JS8Modem's mode mask belongs to RX. Keep it intact; the BBS
+                // chooses the speed separately in each TX.SEND request.
+                if ($this->modem->setTransmitSpeed($args['SPEED'])) {
+                    $this->modeSpeed=$this->modem->transmitSpeed();
+                    $this->modeTime=$now;
+                    $this->finishControl('BBS TX speed selected: ' . [0=>'Normal (A)',1=>'Fast (B)',4=>'Slow (E)'][$this->modeSpeed]
+                        . ' | RX modes: ' . implode(', ', $this->modem->receiveModes()), $now);
+                } else {
+                    $this->finishControl('TX speed not changed: JS8Modem unavailable or busy', $now);
+                }
             } elseif ($action === 'set_speed') {
                 // Some API versions return STATION.STATUS instead of MODE.SET_SPEED; verify separately.
                 $this->controlJob['stage'] = 'settle_speed';
@@ -2355,7 +2366,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             'radio_archive' => $this->archive->status(), 'offset' => $this->offset,
             'groups' => $this->subscriptions, 'groups_time' => $this->groupsTime,
             'radio_control' => $this->controlResult, 'radio_hold' => $this->radioHold, 'tune_until' => $this->tuneUntil,
-        ];
+        ] + ($this->modem === null ? [] : ['tx_speed'=>$this->modem->transmitSpeed(), 'rx_modes'=>$this->modem->receiveModes()]);
     }
 
     private function remoteSnr(array $params, string $value): ?int
