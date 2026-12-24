@@ -22,6 +22,17 @@ final class CM_FIDO_KISS_Port_Status
         return ($directory ?? CM_FIDO_KISS_Port_Settings::stateDirectory()) . '/monitor-port-' . $port . '.json';
     }
 
+    /** Select the directory used by each worker for its port monitor snapshot. */
+    public static function monitorPathForDriver(int $port, string $driver): string
+    {
+        $directory = match ($driver) {
+            'vara' => CM_FIDO_KISS_Port_Settings::varaStateDirectory(),
+            'js8', 'js8net', 'js8modem' => CM_FIDO_KISS_Port_Settings::js8StateDirectory(),
+            default => CM_FIDO_KISS_Port_Settings::stateDirectory(),
+        };
+        return self::monitorPath($port, $directory);
+    }
+
     public static function monitorSnapshot(string $path): ?array
     {
         $raw = @file_get_contents($path, false, null, 0, 65536);

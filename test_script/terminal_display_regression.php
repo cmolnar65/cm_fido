@@ -488,7 +488,7 @@ final class CM_FIDO_KISS_Port_Settings
     public static function js8StateDirectory(): string { return '/nonexistent-js8-fixture'; }
     public static function ports(): array
     {
-        return [7 => ['enabled' => true, 'driver' => 'js8', 'js8_console_local_time' => !empty($GLOBALS['fixture_js8_local_time'])]];
+        return [7 => ['enabled' => true, 'driver' => ($GLOBALS['fixture_js8_driver'] ?? 'js8'), 'js8_console_local_time' => !empty($GLOBALS['fixture_js8_local_time'])]];
     }
 }
 
@@ -601,6 +601,12 @@ foreach (['UTF8','ASCII'] as $display) {
     check(str_contains($console->output, 'HB possible TX.START'),
         'DEBUG ON displays raw heartbeat TX observation in ' . $display);
     check(str_contains($console->output, ($localTime ? '17:00:01' : '00:00:01') . ' JS8 7'), 'DEBUG output uses selected timezone');
+    $console->output = '';
+    $console->monitor(['generation'=>'hb-test','latest'=>4,'events'=>[
+        ['seq'=>4,'time'=>2,'js8'=>'JS8Modem observation (complete, unverified): WB7TSQ: KO4YAW HEARTBEAT SNR -16']
+    ]], 7);
+    check(str_contains($console->output, 'WB7TSQ: KO4YAW HEARTBEAT SNR -16')
+        && str_contains($console->output, 'complete, unverified'), 'JS8Modem heartbeat observation appears in the existing console');
     $console->receive("DEBUG OFF\r");
     $console->output = '';
     $console->receive("HELP\r");
@@ -623,14 +629,55 @@ foreach (['UTF8','ASCII'] as $display) {
     $console->receive("FREQ 14078000\r");
     check(str_contains($console->output, 'Sysop access required.'), 'Non-sysop radio command denied rather than sent as RF text');
     $console->output = '';
-    $console->monitor(['generation'=>'hb-test','latest'=>4,'events'=>[
-        ['seq'=>4,'time'=>3,'js8_control'=>['user'=>9,'line'=>'RIG STATUS','message'=>'PRIVATE RIG RESULT']]
+    $console->monitor(['generation'=>'hb-test','latest'=>5,'events'=>[
+        ['seq'=>5,'time'=>3,'js8_control'=>['user'=>9,'line'=>'RIG STATUS','message'=>'PRIVATE RIG RESULT']]
     ]],7);
     check(!str_contains($console->output, 'PRIVATE RIG RESULT'), 'Non-sysop cannot read control result');
     $console->receive("EXIT\r");
 }
 }
 unset($GLOBALS['fixture_js8_local_time']);
+// Exercise the existing console with observations from each supported backend.
+foreach (['js8', 'js8net', 'js8modem'] as $driver) {
+    $GLOBALS['fixture_js8_driver'] = $driver;
+    $GLOBALS['preferences'][1]['cm_fido_js8_debug'] = 'on';
+    $GLOBALS['preferences'][1]['cm_fido_js8_showhb'] = 'on';
+    $console = new CM_FIDO_Packet_Terminal_Session($station, true, '', false, false, '', 1, 'telnet');
+    $console->receive("\xff\xfb\x1f\xff\xfa\x1f" . pack('nn', 80, 24) . "\xff\xf0");
+    $console->receive("DISPLAY UTF8\rJS8 CONSOLE 7\r");
+    $console->output = '';
+    $line = $driver === 'js8modem'
+        ? 'JS8Modem observation (complete, unverified): WB7TSQ: KO4YAW HEARTBEAT SNR -16'
+        : 'RX.DIRECTED WB7TSQ: KO4YAW HEARTBEAT SNR -16';
+    $console->monitor(['generation'=>'driver-display','latest'=>1,'events'=>[
+        ['seq'=>1,'time'=>2,'js8'=>$line]
+    ]], 7);
+    check(str_contains($console->output, 'WB7TSQ: KO4YAW HEARTBEAT SNR -16'),
+        "$driver heartbeat response displays in the existing JS8 Console");
+    if ($driver === 'js8modem') {
+        check(str_contains($console->output, 'complete, unverified'), 'JS8Modem console retains unverified label');
+    }
+    $console->receive("DEBUG OFF\r");
+    $console->output = '';
+    $line = $driver === 'js8modem'
+        ? 'JS8Modem observation (complete, unverified): N0XYZ: KO4YAW HEARTBEAT SNR -12'
+        : 'RX.DIRECTED N0XYZ: KO4YAW HEARTBEAT SNR -12';
+    $console->monitor(['generation'=>'driver-display','latest'=>2,'events'=>[
+        ['seq'=>2,'time'=>3,'js8'=>$line]
+    ]], 7);
+    check(str_contains($console->output, 'N0XYZ: KO4YAW HEARTBEAT SNR -12'),
+        "$driver heartbeat displays with DEBUG OFF");
+    if ($driver !== 'js8modem') {
+        $console->receive("SHOWHB OFF\r");
+        $console->output = '';
+        $console->monitor(['generation'=>'driver-display','latest'=>3,'events'=>[
+            ['seq'=>3,'time'=>4,'js8'=>'RX.DIRECTED K9AAA: KO4YAW HEARTBEAT SNR -11']
+        ]], 7);
+        check(!str_contains($console->output, 'K9AAA: KO4YAW'), "$driver SHOWHB OFF still hides routine heartbeat replies");
+    }
+    $console->receive("EXIT\r");
+}
+unset($GLOBALS['fixture_js8_driver']);
  
 // Custom screen regression, using the same live command dispatch fixtures.
 function get_userdata(int $id): object

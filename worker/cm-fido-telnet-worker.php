@@ -110,12 +110,9 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
                         $path = $monitorPath;
                         if ($port !== 1) {
                             $radioPorts ??= CM_FIDO_KISS_Port_Settings::ports();
-                            $directory = match ($radioPorts[$port]['driver'] ?? '') {
-                                'vara' => CM_FIDO_KISS_Port_Settings::varaStateDirectory(),
-                                'js8', 'js8net' => CM_FIDO_KISS_Port_Settings::js8StateDirectory(),
-                                default => null,
-                            };
-                            $path = CM_FIDO_KISS_Port_Status::monitorPath($port, $directory);
+                            $path = CM_FIDO_KISS_Port_Status::monitorPathForDriver(
+                                $port, (string) ($radioPorts[$port]['driver'] ?? '')
+                            );
                         }
                         $snapshots[$port] = CM_FIDO_KISS_Port_Status::monitorSnapshot($path);
                     }

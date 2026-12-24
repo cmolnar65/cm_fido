@@ -4167,9 +4167,15 @@ final class CM_FIDO_Packet_Terminal_Session
                     if ($this->js8Console !== null && !$this->ansiDisplay() && strlen($this->output) === $outputBefore) {
                         $this->printLine('');
                     }
+                    // Keep the observation label and its reported SNR visible
+                    // within a standard 80-column JS8 Console.
+                    $displayText = $event['js8'];
+                    if ($console && str_starts_with($displayText, 'JS8Modem observation (')) {
+                        $displayText = 'RX OBS (' . substr($displayText, strlen('JS8Modem observation ('));
+                    }
                     $this->printMonitorLine(sprintf('%s JS8 %d %s', !empty($this->js8Console['local_time']) && $this->js8Console['port'] === $port
                         ? wp_date('H:i:s', (int) $event['time']) : gmdate('H:i:s', (int) $event['time']),
-                        $port, $event['js8']), $port);
+                        $port, $displayText), $port);
                     if (($this->js8Console['port'] ?? 0) === $port && is_array($event['js8_mailbox'] ?? null)) {
                         $this->receiveJs8MailboxReply($event['js8_mailbox'], $port);
                     }
