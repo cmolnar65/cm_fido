@@ -1191,7 +1191,7 @@ when enabled or active. The timer schedules the ISP oneshot worker.
 
 See the [Winlink user and sysop guide](Winlink-User-and-Sysop-Guide.md) for
 individual mailbox setup, gateway setup, Relay SYNC operation, and sanitized
-manual-poll proposal and opt-in server-notice diagnostics.
+manual-poll proposal and opt-in ordered server-notice diagnostics.
 
 ### NNTP reader for Packet and FidoNet
 

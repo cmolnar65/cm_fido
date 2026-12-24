@@ -65,8 +65,11 @@ This performs an ordinary receive poll, so mail may be received and stored.
 It cannot be combined with `--send` or `--relay-sync`. For a server notice,
 the command adds `indicators=` followed only by fixed allowlisted labels
 such as `callsign_term|not_term|registered_term`, or `none` if no labels
-match. Labels merely signal the presence of a word or phrase in the notice;
-they do not establish the cause or server state. No raw notice, matched text,
+match. It also reports `tokens=`, a sequence of up to 32 fixed allowlisted
+word labels in the order encountered, or `none`. Unlisted words, numbers,
+punctuation and identifiers are discarded, so adjacent labels do not imply
+the original words were adjacent. Labels only describe matched wording; they
+do not establish the cause or server state. No raw notice, arbitrary text,
 identifiers, password, authentication response, or message contents are
 printed or saved by this diagnostic. The server notice is still rejected.
 

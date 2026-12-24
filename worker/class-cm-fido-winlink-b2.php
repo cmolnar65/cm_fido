@@ -276,6 +276,45 @@ final class CM_FIDO_Winlink_Poll
         return $found;
     }
 
+    /**
+     * Emit an ordered, bounded sequence of fixed labels only. Non-allowlisted
+     * text, numbers, punctuation and identifiers are discarded.
+     */
+    private static function noticeTokens(string $line): array
+    {
+        $allow = [
+            'unknown'=>'unknown', 'unrecognized'=>'unrecognized', 'unrecognised'=>'unrecognised',
+            'not'=>'not', 'no'=>'no', 'never'=>'never', 'server'=>'server', 'cms'=>'cms',
+            'version'=>'version', 'software'=>'software', 'client'=>'client',
+            'account'=>'account', 'accounts'=>'accounts', 'callsign'=>'callsign', 'call'=>'call',
+            'user'=>'user', 'access'=>'access', 'denied'=>'denied', 'deny'=>'deny', 'forbidden'=>'forbidden',
+            'rejected'=>'rejected', 'reject'=>'reject', 'invalid'=>'invalid', 'valid'=>'valid',
+            'registered'=>'registered', 'register'=>'register', 'registration'=>'registration',
+            'blocked'=>'blocked', 'banned'=>'banned', 'blacklisted'=>'blacklisted',
+            'authentication'=>'authentication', 'authorization'=>'authorization', 'authorisation'=>'authorisation',
+            'password'=>'password', 'passcode'=>'passcode', 'credential'=>'credential',
+            'credentials'=>'credentials', 'login'=>'login', 'logon'=>'logon', 'challenge'=>'challenge',
+            'session'=>'session', 'connection'=>'connection', 'connect'=>'connect', 'connected'=>'connected',
+            'gateway'=>'gateway', 'protocol'=>'protocol', 'fbb'=>'fbb', 'sid'=>'sid',
+            'busy'=>'busy', 'maintenance'=>'maintenance', 'unavailable'=>'unavailable', 'offline'=>'offline',
+            'overloaded'=>'overloaded', 'error'=>'error', 'failure'=>'failure', 'failed'=>'failed',
+            'supported'=>'supported', 'unsupported'=>'unsupported', 'allowed'=>'allowed',
+            'refused'=>'refused', 'required'=>'required', 'outdated'=>'outdated', 'obsolete'=>'obsolete',
+        ];
+        $sequence = [];
+        if (preg_match_all('/(?<![A-Za-z0-9_])[A-Za-z]+(?![A-Za-z0-9_])/', $line, $matches) === false) {
+            return $sequence;
+        }
+        foreach ($matches[0] as $word) {
+            $key = strtolower($word);
+            if (isset($allow[$key])) {
+                $sequence[] = $allow[$key];
+                if (count($sequence) >= 32) { break; }
+            }
+        }
+        return $sequence;
+    }
+
     private function blocks(callable $exists, callable $store, ?callable $checkpoint = null, bool $noticeDiagnostics = false): int
     {
         $count = 0;
@@ -346,6 +385,8 @@ final class CM_FIDO_Winlink_Poll
                     if ($noticeDiagnostics) {
                         $indicators = self::noticeIndicators($line);
                         $notice .= ', indicators=' . ($indicators === [] ? 'none' : implode('|', $indicators));
+                        $tokens = self::noticeTokens($line);
+                        $notice .= ', tokens=' . ($tokens === [] ? 'none' : implode('|', $tokens));
                     }
                 }
                 throw new RuntimeException('Winlink polling: unexpected protocol line (type=' . $lineType

@@ -259,7 +259,7 @@ final class CM_FIDO_Winlink
     {
         $settings = self::settings();
         echo '<details class="postbox" style="padding:1rem"><summary><strong>' . esc_html__('Winlink CMS and RMS', 'anything-goes-bbs') . '</strong></summary>';
-        echo '<p>' . esc_html__('Manual mailbox polling reports sanitized proposal and server-notice categories; opt-in receive-only CLI diagnostics report fixed notice indicators. Account status shows the general result. Indicators are hints, not authentication confirmation. See the Winlink user and sysop guide.', 'anything-goes-bbs') . '</p>';
+        echo '<p>' . esc_html__('Manual mailbox polling reports sanitized proposal and server-notice categories; opt-in receive-only CLI diagnostics report fixed notice indicators and ordered allowlisted labels. Account status shows the general result. Indicators are hints, not authentication confirmation. See the Winlink user and sysop guide.', 'anything-goes-bbs') . '</p>';
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="cm_fido_winlink_settings">';
         wp_nonce_field('cm_fido_winlink_settings');
         foreach (['poll' => 'Allow per-account mailbox polling', 'outbound' => 'Allow explicit per-account Winlink submission',

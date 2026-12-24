@@ -15,7 +15,7 @@ Upgrading an existing Fido Packet installation? Follow the [migration guide](doc
 1. Read [Features and Functionality](docs/Features-and-Functionality.md) for an overview of the plugin.
 2. Follow the [Installation Guide](docs/INSTALL.md) to install the package and start the workers for the services you want.
 3. Use the [Web Sysop Guide](docs/Web-Sysop-Guide.md) for WordPress administration, mail operations, and reports.
-4. Use the [Terminal User Guide](docs/Terminal-User-Guide.md) for caller and sysop commands, and the [Winlink guide](docs/Winlink-User-and-Sysop-Guide.md) for Winlink setup, use and sanitized manual-poll diagnostics, including opt-in fixed server-notice indicators.
+4. Use the [Terminal User Guide](docs/Terminal-User-Guide.md) for caller and sysop commands, and the [Winlink guide](docs/Winlink-User-and-Sysop-Guide.md) for Winlink setup, use and sanitized manual-poll diagnostics, including opt-in fixed and ordered allowlisted server-notice indicators.
 
 This README covers [FidoNet mail](#fidonet-mail), [packet networking and terminal access](#packet-networking-and-terminal-access), [caller file areas and file echoes](#caller-file-areas-and-file-echoes), and [host requirements](#requirements).
 
