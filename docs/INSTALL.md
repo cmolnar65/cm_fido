@@ -1190,7 +1190,8 @@ when enabled or active. The timer schedules the ISP oneshot worker.
 ### Winlink mailbox polling and CMS gateway
 
 See the [Winlink user and sysop guide](Winlink-User-and-Sysop-Guide.md) for
-individual mailbox setup, gateway setup, and Relay SYNC operation.
+individual mailbox setup, gateway setup, Relay SYNC operation, and sanitized
+manual-poll proposal error diagnostics.
 
 ### NNTP reader for Packet and FidoNet
 

@@ -235,9 +235,50 @@ final class CM_FIDO_Winlink_Poll
                 $wire .= $line . "\r";
                 continue;
             }
-            if (!$proposals || !preg_match('/^F> ([0-9A-F]{2})$/iD', $line, $check)
-                || hexdec($check[1]) !== CM_FIDO_Winlink_B2::checksum($wire)) {
-                throw new RuntimeException('Unexpected Winlink proposal or block checksum.');
+            // Report only fixed diagnostic categories, never server text, IDs or payload.
+            if (strncasecmp($line, 'FC ', 3) === 0) {
+                $fields = preg_split('/ +/', $line);
+                $fieldCount = count($fields);
+                $detail = 'format';
+                if (count($proposals) >= 5) {
+                    $detail = 'proposal_limit';
+                } elseif ($fieldCount < 5 || $fieldCount > 6) {
+                    $detail = 'field_count';
+                } elseif (!in_array(strtoupper($fields[1]), ['EM', 'CM'], true)) {
+                    $detail = 'message_type';
+                } elseif (!preg_match('/^[A-Z0-9_\\-]{1,12}$/iD', $fields[2])) {
+                    $detail = 'message_id_format';
+                } elseif (!preg_match('/^[0-9]{1,7}$/D', $fields[3])) {
+                    $detail = 'uncompressed_size_format';
+                } elseif (!preg_match('/^[0-9]{1,7}$/D', $fields[4])) {
+                    $detail = 'compressed_size_format';
+                } elseif ($fieldCount === 6 && $fields[5] !== '0') {
+                    $detail = 'restart_field';
+                }
+                throw new RuntimeException('Winlink polling: invalid FC proposal (reason=' . $detail
+                    . ', fields=' . $fieldCount . ', accepted_proposals=' . count($proposals) . ').');
+            }
+            if (strncasecmp($line, 'F>', 2) === 0) {
+                if (!$proposals) {
+                    throw new RuntimeException('Winlink polling: proposal checksum without proposals (accepted_proposals=0).');
+                }
+                if (!preg_match('/^F> ([0-9A-F]{2})$/iD', $line, $check)) {
+                    throw new RuntimeException('Winlink polling: invalid proposal checksum format (accepted_proposals='
+                        . count($proposals) . ').');
+                }
+                if (hexdec($check[1]) !== CM_FIDO_Winlink_B2::checksum($wire)) {
+                    throw new RuntimeException('Winlink polling: proposal block checksum mismatch (accepted_proposals='
+                        . count($proposals) . ').');
+                }
+            } else {
+                $lineType = 'other';
+                if (preg_match('/\\A(FA|FB|FD|FS|FF|FQ|F<|F!)(?:\\s|\\z)/iD', $line, $typeMatch)) {
+                    $lineType = strtoupper($typeMatch[1]);
+                } elseif (preg_match('/\\A(?:\\*\\*\\*|error\\b|invalid\\b|denied\\b|rejected\\b)/i', $line)) {
+                    $lineType = 'server_notice';
+                }
+                throw new RuntimeException('Winlink polling: unexpected protocol line (type=' . $lineType
+                    . ', accepted_proposals=' . count($proposals) . ').');
             }
             $accept = [];
             $marks = '';

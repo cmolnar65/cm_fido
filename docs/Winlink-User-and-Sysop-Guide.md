@@ -37,6 +37,17 @@ standalone BPQ identity. Open the subject to read the body and download
 attachments. The BBS terminal command `POLLRMS` displays the account's last
 poll result.
 
+If the manual poll rejects a proposal block, its command output identifies a
+sanitized category: invalid FC proposal (with a field category and counts),
+checksum without proposals, invalid checksum format, checksum mismatch, or an
+unexpected protocol line. It does not print the received line, message ID,
+message contents, password or authentication response. A generic unexpected
+line does not establish its cause or prove authentication succeeded. The account
+page and `POLLRMS` retain the general last status; they do not show the
+detailed CLI diagnostic. Share only the sanitized error when requesting help.
+A rejected block is not accepted by the BBS; earlier blocks in the same session
+may already have been processed.
+
 A poll accepts an envelope addressed in To or Cc to the configured callsign or
 SSID. A transfer block is acknowledged after storage. MIDs suppress repeat
 deliveries within that mailbox. The database retains a bounded checkpoint for

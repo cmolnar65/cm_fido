@@ -114,7 +114,7 @@ With JS8Call, `MON <port>`, the JS8 Console, and station activity on the web Rec
 - POP3S access to Packet Personal Mail and authenticated SMTP submission.
 - Optional upstream ISP mail collection over POP3S and delivery over SMTP for configured gateways and authorized users. Dedicated recipient mode remains available; shared mode maps an authoritative provider envelope recipient to an approved linked callsign with Permit Email. Missing, ambiguous or unmapped copies remain upstream and are retried without deletion.
 - Private Internet mail MIME attachments: up to three files and 1 MiB decoded total, with a 2 MiB wire limit and 64 KiB plain-text body. Browser Personal Mail offers owner-only downloads and authorized SMTP uploads; authenticated POP3S returns MIME attachments and SMTP accepts supported MIME for external recipients. Attachment bytes are not published in Files or transmitted by Packet/JS8/QWK.
-- Per-account Winlink polling, mailbox and attachment access, outbound B2F, and opt-in Packet Personal Mail redirection.
+- Per-account Winlink polling, mailbox and attachment access, outbound B2F, and opt-in Packet Personal Mail redirection. Manual polls report sanitized proposal error categories.
 - Optional Winlink CMS gateway over Telnet or verified AX.25 links, with external RMS Relay fallback and outbound Relay SYNC.
 
 ## Sysop tools and maintenance
