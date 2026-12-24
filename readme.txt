@@ -131,7 +131,7 @@ See docs/INSTALL.md for configuration, transport limits and upgrade notes.
 == Changelog ==
 
 = 0.5.6 =
-* JS8Modem incomplete receive observations display the modem reason, such as missing_slot; observations remain unverified.
+* JS8Modem incomplete receive observations display the modem reason, such as missing_slot; observations remain unverified. Available receive offset, recent dial and estimated RF frequency are shown in Hz.
 * JS8Modem transmit holds report their cause. Eligible interruption holds may recover after stable modem idle and rig PTT-off observations for the configured delay (default five minutes); manual and unknown holds require manual recovery.
 * Winlink manual polling reports sanitized proposal error categories without exposing server text, message IDs, credentials or contents.
 * JS8Modem complete checksum-less station and subscribed-group SNR?, INFO?, GRID?, STATUS? and HEARING? queries use existing BBS reply controls; custom groups require modem support; SNR reports are observations and matching ACKs are tentative. The explicit bare QUERY MSGS marker permits a BBS mailbox-list request under existing mail and pickup controls; other missing or failed checksums remain rejected.

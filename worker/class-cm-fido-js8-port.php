@@ -376,7 +376,13 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             $this->archive->event('RX','RX.FRAME',$now,['local'=>$this->localCall,
                 'from'=>$params['FROM'],'to'=>$params['TO'],'text'=>$event['value'],'status'=>'observation_only'],true);
             $reason = ($params['OBS_TYPE'] ?? '') === 'RX.INCOMPLETE' ? '; ' . ($params['MODEM_REASON'] ?? 'unknown') : '';
-            $this->record('JS8Modem observation ('.$params['REASON'].$reason.'): '.self::monitorText($event['value'],600),$now);
+            $details = [];
+            // The dial comes from a recent correlated poll, not the RX frame itself.
+            if (is_int($params['DIAL'] ?? null)) { $details[] = 'dial~' . $params['DIAL'] . 'Hz'; }
+            if (is_int($params['FREQ'] ?? null)) { $details[] = 'rf~' . $params['FREQ'] . 'Hz'; }
+            if (is_int($params['OFFSET'] ?? null)) { $details[] = 'offset=' . $params['OFFSET'] . 'Hz'; }
+            $metadata = $details === [] ? '' : ' [' . implode(' ', $details) . ']';
+            $this->record('JS8Modem observation ('.$params['REASON'].$reason.'): '.self::monitorText($event['value'],600).$metadata,$now);
             return;
         }
         if (str_starts_with($type,'TX.') && $this->observedTx!==null && $this->observedTx['stage']!=='ended') {

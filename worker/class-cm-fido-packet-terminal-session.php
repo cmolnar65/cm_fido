@@ -3862,6 +3862,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 }
                 if ((CM_FIDO_JS8_Received::receivePorts()[$port]['driver'] ?? '') === 'js8modem') {
                     $this->printMonitorLine('RX OBS includes modem reasons such as missing_slot; observations are unverified.', $port);
+                    $this->printMonitorLine('RX OBS: offset is decoded; dial~ and rf~ use the recent dial poll, in Hz.', $port);
                 }
                 $this->printMonitorLine('Busy or cooldown heartbeat requests retry for up to five minutes; no duplicate catch-up sends.', $port);
                 $this->printMonitorLine('Heartbeat API responses and possible TX stages are not RF confirmation.', $port);
@@ -4178,12 +4179,16 @@ final class CM_FIDO_Packet_Terminal_Session
                     // Keep the observation label and its reported SNR visible
                     // within a standard 80-column JS8 Console.
                     $displayText = $event['js8'];
-                    if ($console && str_starts_with($displayText, 'JS8Modem observation (')) {
+                    $modemObservation = $console && str_starts_with($displayText, 'JS8Modem observation (');
+                    if ($modemObservation) {
                         $displayText = 'RX OBS (' . substr($displayText, strlen('JS8Modem observation ('));
                     }
-                    $this->printMonitorLine(sprintf('%s JS8 %d %s', !empty($this->js8Console['local_time']) && $this->js8Console['port'] === $port
+                    $line = sprintf('%s JS8 %d %s', !empty($this->js8Console['local_time']) && $this->js8Console['port'] === $port
                         ? wp_date('H:i:s', (int) $event['time']) : gmdate('H:i:s', (int) $event['time']),
-                        $port, $displayText), $port);
+                        $port, $displayText);
+                    // ANSI console rows are clipped; wrap modem observations so text and metadata remain visible.
+                    $lines = $modemObservation ? explode("\n", wordwrap($line, max(16, $this->columns - 1), "\n", true)) : [$line];
+                    foreach ($lines as $part) { $this->printMonitorLine($part, $port); }
                     if (($this->js8Console['port'] ?? 0) === $port && is_array($event['js8_mailbox'] ?? null)) {
                         $this->receiveJs8MailboxReply($event['js8_mailbox'], $port);
                     }
