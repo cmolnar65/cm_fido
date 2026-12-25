@@ -41,6 +41,7 @@ function cm_fido_js8_run(): void
     require_once __DIR__ . '/class-cm-fido-js8-port.php';
     require_once __DIR__ . '/class-cm-fido-aprs-weather.php';
     require_once __DIR__ . '/class-cm-fido-js8net-port.php';
+    require_once __DIR__ . '/class-cm-fido-file-retention.php';
     $state = CM_FIDO_KISS_Port_Settings::js8StateDirectory();
     $lock = fopen($state . '/worker.lock', 'c'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Hold a local worker lock.
     if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
@@ -103,6 +104,12 @@ function cm_fido_js8_run(): void
             if ($now >= $nextArchiveMaintenance) {
                 CM_FIDO_Radio_Archive::maintain(CM_FIDO_Radio_Archive::directory(), $saved, (int) $now);
                 CM_FIDO_JS8_Message_Log::maintain((int)$now);
+                foreach (array_keys($ports) as $number) {
+                    if (!CM_FIDO_File_Retention::prune_log($state . '/mheard-port-' . (int) $number . '.jsonl',
+                        (int) ($settings['log_retention_days'] ?? 0), ['received_at'], (int) $now)) {
+                        error_log('JS8 MHEARD retention failed on port ' . (int) $number);
+                    }
+                }
                 $nextArchiveMaintenance = $now + 3600;
             }
             $manual = CM_FIDO_RF_Beacon::take((int) $now, true);

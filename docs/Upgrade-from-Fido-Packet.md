@@ -161,3 +161,7 @@ For JS8Modem heartbeats and eligible BBS heartbeat replies, the worker selects a
 See [installation and configuration](INSTALL.md#js8modem-authenticated-rf-backend) for token and tunnel configuration.
 
 For JS8Modem, `SPEED NORMAL` (A/0), `SPEED FAST` (B/1) and `SPEED SLOW` (E/4) set the BBS transmit speed only. All three supported receive modes (Normal/A, Fast/B and Slow/E) remain enabled concurrently, independent of the selected TX speed. `SPEED` and `RIG STATUS` show the selected TX speed and confirmed RX modes. The BBS starts with Normal TX on each worker start, retains the per-port selection across API reconnects, and sends the selected mode in each `TX.SEND`; a speed change does not retune the receive decoder or alter an already queued transmission. After authentication, the adapter enables all supported receive modes if needed and verifies the modem readback before becoming ready. If later status reports a restricted mask, the connection is closed and the receive modes restored on reconnect; existing uncertainty/hold protections still apply. No upstream code or dependency change is required.
+
+### JS8 per-port heard history
+
+After installing this build and restarting the JS8 and terminal workers, stations observed on JS8Call, JS8Net, and JS8Modem ports appear in that port's MHEARD history. The new log starts with observations made by the updated worker; earlier activity is not backfilled. Preserve the private JS8 state directory, and review the shared log retention setting. Callsigns are observations, not authenticated identities.

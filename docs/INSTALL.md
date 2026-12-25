@@ -1544,6 +1544,7 @@ Open **Packet Station → Station Pages → Display MHeard** with an approved li
 - **Port 1** uses retained receive events from `/var/lib/cm-fido-packet/axip.jsonl` and the latest AX/IP snapshot. Older dates depend on the events the worker recorded and which logs are still retained and readable. If the worker uses a custom `--log` path, define `CM_FIDO_PORT1_LOG` in `wp-config.php` with that same absolute path.
 - **Port 2** stores the latest authenticated terminal activity per callsign. Later activity can replace an earlier date's entry. The terminal record is not a multi-day archive.
 - **KISS ports** use their persistent per-port MHEARD logs. Numeric and date-suffixed log rotations are included, including readable gzip archives. A port's retained history remains selectable after its card is removed.
+- **JS8Call, JS8Net and JS8Modem ports** record decoded source callsigns and UTC times in `/var/lib/cm-fido-js8/mheard-port-<port>.jsonl` by default, or the configured JS8 state directory. No message text is stored there. The shared log-retention policy applies. Records begin after the updated JS8 worker is installed and restarted; prior JS8 activity is not reconstructed. Callsigns are unverified observations.
 
 ## Visitor and operator pages
 

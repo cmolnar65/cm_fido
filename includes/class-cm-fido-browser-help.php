@@ -284,7 +284,7 @@ final class CM_FIDO_Browser_Help
                     'packet/routes/' => __('Browse Packet Routes', 'anything-goes-bbs'), 'packet/chat/' => __('Open Packet Chat', 'anything-goes-bbs')],
                 'commands' => ['NODES' => __('List nodes.', 'anything-goes-bbs'),
                     'ROUTES' => __('List routes available to the node.', 'anything-goes-bbs'),
-                    'MHEARD <port>' => __('List recently heard stations on the selected port.', 'anything-goes-bbs'),
+                    'MHEARD <port>' => __('List recently heard stations on the selected port. JS8Call, JS8Net and JS8Modem show decoded source observations; callsigns are not authenticated.', 'anything-goes-bbs'),
                     'CONNECT XX9XXX' => __('Connect to the selected station using an available route.', 'anything-goes-bbs'),
                     '/DISCONNECT' => __('Leave a connected session and return to the Node.', 'anything-goes-bbs'),
                     'CHAT [topic]' => __('Join packet chat when enabled.', 'anything-goes-bbs')],

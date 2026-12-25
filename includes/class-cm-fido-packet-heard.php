@@ -29,6 +29,14 @@ final class CM_FIDO_Packet_Heard
                 }
             }
         }
+        foreach (glob(CM_FIDO_KISS_Port_Settings::js8StateDirectory() . '/mheard-port-*.jsonl*') ?: [] as $file) {
+            if (preg_match('/^mheard-port-([1-9][0-9]{0,2})\.jsonl(?:[.-].*)?$/D', basename($file), $match)) {
+                $number = (int) $match[1];
+                if ($number >= 3 && $number <= 255 && !isset($labels[$number])) {
+                    $labels[$number] = __('JS8 history', 'anything-goes-bbs');
+                }
+            }
+        }
         ksort($labels, SORT_NUMERIC);
         return $labels;
     }
@@ -76,9 +84,10 @@ final class CM_FIDO_Packet_Heard
         fseek($stream, $left);
     }
 
-    private static function keep(array &$heard, string $call, int $stamp, int $from, int $until, string $via = ''): void
+    private static function keep(array &$heard, string $call, int $stamp, int $from, int $until, string $via = '', bool $js8 = false): void
     {
-        if ($stamp < $from || $stamp >= $until || !preg_match('/^[A-Z0-9]{1,6}(?:-[0-9]{1,2})?$/D', $call)) {
+        if ($stamp < $from || $stamp >= $until || ($js8 ? !CM_FIDO_JS8_Received::hearingCall($call)
+            : !preg_match('/^[A-Z0-9]{1,6}(?:-[0-9]{1,2})?$/D', $call))) {
             return;
         }
         if (($heard[$call]['stamp'] ?? 0) < $stamp) {
@@ -86,7 +95,7 @@ final class CM_FIDO_Packet_Heard
         }
     }
 
-    private static function collectLog(array &$heard, string $file, int $port, int $from, int $until): void
+    private static function collectLog(array &$heard, string $file, int $port, int $from, int $until, bool $js8 = false): void
     {
         $compressed = substr($file, -3) === '.gz';
         // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Stream plain and gzip worker logs incrementally.
@@ -119,10 +128,11 @@ final class CM_FIDO_Packet_Heard
                     continue;
                 }
                 $call = $row['source'] ?? '';
-                $via = 'KISS';
+                $via = $js8 && in_array($row['transport'] ?? '', ['js8','js8net','js8modem'], true)
+                    ? strtoupper($row['transport']) : 'KISS';
             }
             if (is_string($call)) {
-                self::keep($heard, $call, $stamp, $from, $until, $via);
+                self::keep($heard, $call, $stamp, $from, $until, $via, $js8);
             }
         }
         // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Stream plain and gzip worker logs incrementally.
@@ -173,6 +183,10 @@ final class CM_FIDO_Packet_Heard
         $canRead = CM_FIDO_Packet_Users::terminal_profile(get_current_user_id()) !== null;
         $heard = [];
         $files = [];
+        $cards = CM_FIDO_KISS_Port_Settings::ports();
+        $js8Path = CM_FIDO_KISS_Port_Settings::js8StateDirectory() . '/mheard-port-' . $port . '.jsonl';
+        $js8 = in_array($cards[$port]['driver'] ?? '', ['js8','js8net','js8modem'], true)
+            || (!isset($cards[$port]) && self::logs($js8Path) !== []);
         if ($canRead && $validDate) {
             $from = $day->getTimestamp();
             $until = $day->modify('+1 day')->getTimestamp();
@@ -180,10 +194,10 @@ final class CM_FIDO_Packet_Heard
                 self::collectLatest($heard, $port, $from, $until);
             }
             if ($port !== 2) {
-                $base = $port === 1 ? self::port1Log() : CM_FIDO_KISS_Port_Settings::stateDirectory() . '/mheard-port-' . $port . '.jsonl';
+                $base = $port === 1 ? self::port1Log() : ($js8 ? $js8Path : CM_FIDO_KISS_Port_Settings::stateDirectory() . '/mheard-port-' . $port . '.jsonl');
                 $files = self::logs($base);
                 foreach ($files as $file) {
-                    self::collectLog($heard, $file, $port, $from, $until);
+                    self::collectLog($heard, $file, $port, $from, $until, $js8);
                 }
             }
             uasort($heard, static fn(array $a, array $b): int => ($b['stamp'] <=> $a['stamp']) ?: strcmp($a['call'], $b['call']));
@@ -225,6 +239,9 @@ final class CM_FIDO_Packet_Heard
                         <p><?php esc_html_e('Port 2 stores the latest activity per station. Earlier activity can be replaced by a later session.', 'anything-goes-bbs'); ?></p>
                     <?php elseif ($port === 1): ?>
                         <p><?php esc_html_e('Port 1 history comes from retained AX/IP receive records and the latest heard snapshot.', 'anything-goes-bbs'); ?></p>
+                    <?php endif; ?>
+                    <?php if ($js8): ?>
+                        <p><?php esc_html_e('JS8 entries are decoded source observations and do not authenticate a station. History follows the log retention setting.', 'anything-goes-bbs'); ?></p>
                     <?php endif; ?>
                     <?php if ($port !== 2 && $files === []): ?>
                         <p><?php esc_html_e('No readable historical log is available for this port.', 'anything-goes-bbs'); ?></p>

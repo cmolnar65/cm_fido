@@ -129,7 +129,7 @@ final class CM_FIDO_Packet_Terminal_Data
     /** Each heard-capable port supplies its own snapshot path and enabled setting. */
     public static function heard(string $command, string $argument, array $ports): string
     {
-        if (!preg_match('/^([1-9][0-9]{0,2})(?: +([A-Z0-9*?-]{1,12}))?$/iD', trim($argument), $parts)) {
+        if (!preg_match('/^([1-9][0-9]{0,2})(?: +([A-Z0-9*?\/-]{1,30}))?$/iD', trim($argument), $parts)) {
             return 'Use ' . $command . ' port [callsign pattern], for example ' . $command . ' 1.';
         }
         $port = (int) $parts[1];
@@ -143,7 +143,12 @@ final class CM_FIDO_Packet_Terminal_Data
             return "MHEARD is disabled on Port $port.";
         }
         $pattern = strtoupper($parts[2] ?? '*');
-        if (!empty($ports[$port]['kiss_log'])) {
+        if (empty($ports[$port]['js8_log']) && (strlen($pattern) > 12 || str_contains($pattern, '/'))) {
+            return 'Use ' . $command . ' port [callsign pattern], for example ' . $command . ' 1.';
+        }
+        if (!empty($ports[$port]['js8_log'])) {
+            $peers = CM_FIDO_KISS_Port_Status::heardRows($port, $pattern, 128, true);
+        } elseif (!empty($ports[$port]['kiss_log'])) {
             $peers = CM_FIDO_KISS_Port_Status::heardRows($port, $pattern);
         } elseif (isset($ports[$port]['rows'])) {
             $peers = ($ports[$port]['rows'])();
@@ -172,7 +177,7 @@ final class CM_FIDO_Packet_Terminal_Data
             $rows[] = sprintf('%-10s %s%s', $peer['callsign'], $when, isset($peer['transport']) ? '  ' . $peer['transport'] : '');
         }
         $heading = $command === 'MHU' ? 'UTC' : 'elapsed DD:HH:MM:SS';
-        $scope = !empty($ports[$port]['kiss_log']) ? 'Recent heard list' : 'Heard list';
+        $scope = !empty($ports[$port]['kiss_log']) || !empty($ports[$port]['js8_log']) ? 'Recent heard list' : 'Heard list';
         return "$scope for Port $port ($heading)\n" . self::listing($rows, 'No matching stations heard.');
     }
 

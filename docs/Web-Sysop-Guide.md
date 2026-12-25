@@ -802,6 +802,8 @@ upgrade behavior and unsupported formats.
 
 Expanded archive browsing supports ZIP, TAR, TAR.GZ/TGZ, TAR.BZ2/TBZ2, TAR.XZ/TXZ, 7z, RAR, ARJ, LHA/LZH and extended TAR. Install optional `libarchive-tools` as described in INSTALL.md; unavailable decoders or malformed archives fail closed.
 
+JS8Call, JS8Net and JS8Modem source observations appear in `MHEARD port`, `MHU port`, and the dated **Display MHeard** page for that logical port. The JS8 worker records callsign, UTC time and backend in its private state directory; the shared log-retention policy applies. Callsigns are observations, not authenticated identities. `MHEARD port CLEAR` clears the terminal view without deleting history.
+
 ### JS8Modem authenticated RF backend
 
 With `DEBUG OFF`, the JS8Modem Console shows complete unverified observations once, identifiable incomplete observations, and heartbeat or CQ frames. Available estimated RF frequency (`freq~`) and decoded audio offset remain visible in Hz; when RF frequency is unavailable, a recent dial value (`dial~`) is shown if available. `DEBUG ON` shows individual frames and modem reasons in `RX OBS`, including `missing_slot` or `integrity_not_available`. `MON` retains the full observations regardless of Console settings. The dial is from a correlated poll at most 45 seconds old; estimated RF is dial plus offset, so both are approximate rather than frame-time measurements. Missing values are omitted. Observations do not establish message integrity or sender identity.

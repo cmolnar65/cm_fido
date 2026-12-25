@@ -757,6 +757,9 @@ final class CM_FIDO_KISS_Port_Settings
                 <p><label for="<?php echo esc_attr($prefix . 'host'); ?>"><?php esc_html_e('Modem hostname or IP address', 'anything-goes-bbs'); ?></label>
                     <input type="text" class="regular-text" id="<?php echo esc_attr($prefix . 'host'); ?>" name="kiss_port[host]" value="<?php echo esc_attr($port['host'] ?? ''); ?>" maxlength="253" required></p>
                 <div class="cm-fido-ax25-settings"><?php self::renderNumber($prefix, 'tcpport', in_array($driver, ['vara', 'js8', 'js8net', 'js8modem'], true) ? [] : $port); ?></div>
+                <?php if (in_array($driver, ['js8','js8net','js8modem'], true)): ?>
+                    <p class="description"><?php esc_html_e('MHEARD records decoded source callsigns per JS8 port. Observations are not authenticated and follow the shared log retention setting.', 'anything-goes-bbs'); ?></p>
+                <?php endif; ?>
                 <div class="cm-fido-js8net-settings">
                     <p><label><?php esc_html_e('JS8Net WebSocket port', 'anything-goes-bbs'); ?>
                         <input type="number" min="1" max="65535" name="kiss_port[js8net_tcpport]" value="<?php echo esc_attr((string) ($driver === 'js8net' ? $port['tcpport'] : '')); ?>"></label></p>

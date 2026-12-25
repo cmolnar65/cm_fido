@@ -29,6 +29,7 @@ Anything Goes BBS adds a bulletin board system (BBS), amateur radio packet netwo
 - NET/ROM node discovery, route exchange, circuit connections, and optional transit.
 - TCP radio ports with a choice of KISS or BPQtoAGW (AGWPE TCP), per-port AX.25 link settings, listen-only operation, and optional digipeating and UNPROTO.
 - Packet station pages for nodes, routes, KISS status, recent frame headers, and MHEARD history by port and date.
+- JS8Call, JS8Net and JS8Modem decoded source callsigns are retained in the JS8 worker's per-port MHEARD logs for the terminal and dated web views. Entries are observations and do not authenticate stations; the shared log retention policy applies.
 - Web and terminal Packet Chat with topics, online users, and direct messages. Optional links to multiple BPQ Chat peers.
 - Optional PHP Convers worker with mapped numeric channels, TCP peers, remote presence and chat messages; separately enabled BPQ Chat bridge and recent echo suppression.
 - Optional station reporting to Packet Nodes and the BPQ Chat Map service.

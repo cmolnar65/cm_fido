@@ -19,8 +19,44 @@ interface CM_FIDO_JS8_RF_Backend
 /** Common passive observations; no mailbox, radio control or transmit side effects. */
 trait CM_FIDO_JS8_Passive_Receive
 {
+    private array $js8HeardLog = [];
+    private bool $js8HeardLogError = false;
+
+    /** Record an observed source only; no RF content or inferred identities. */
+    private function recordJs8Heard(string $call, int $now): void
+    {
+        $call = strtoupper(trim($call));
+        $port = (int) ($this->port['portnum'] ?? 0);
+        $driver = (string) ($this->port['driver'] ?? '');
+        if ($port < 3 || $port > 255 || !in_array($driver, ['js8','js8net','js8modem'], true)
+            || !CM_FIDO_JS8_Received::hearingCall($call) || $call === strtoupper($this->localCall)
+            || ($this->js8HeardLog[$call] ?? 0) === $now
+            || !method_exists('CM_FIDO_KISS_Port_Settings', 'js8StateDirectory')) { return; }
+        $this->js8HeardLog[$call] = $now;
+        if (count($this->js8HeardLog) > 1024) { array_shift($this->js8HeardLog); }
+        $file = CM_FIDO_KISS_Port_Settings::js8StateDirectory() . '/mheard-port-' . $port . '.jsonl';
+        if (!class_exists('CM_FIDO_File_Retention', false)) { require_once __DIR__ . '/class-cm-fido-file-retention.php'; }
+        if (!method_exists('CM_FIDO_File_Retention', 'append')) { return; }
+        $line = json_encode(['port'=>$port, 'source'=>$call, 'received_at'=>gmdate('c', $now),
+            'transport'=>$driver], JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES) . "\n";
+        $ok = !is_link($file) && CM_FIDO_File_Retention::append($file, $line);
+        if (!$ok && !$this->js8HeardLogError) {
+            $this->record('JS8 MHEARD log unavailable', $now);
+        }
+        $this->js8HeardLogError = !$ok;
+    }
+
     private function observePassive(array $message, int $now): ?array
     {
+        $params = is_array($message['params'] ?? null) ? $message['params'] : [];
+        $type = $message['type'] ?? '';
+        if (in_array($type, ['RX.DIRECTED','RX.ACTIVITY','RX.SPOT'], true)) {
+            $call = is_string($params['FROM'] ?? null) ? $params['FROM'] : '';
+            if ($call === '' && $type === 'RX.SPOT' && is_string($params['CALL'] ?? null)) { $call = $params['CALL']; }
+            if ($call === '' && $type === 'RX.ACTIVITY' && is_string($message['value'] ?? null)
+                && preg_match('~\A([A-Z0-9/]+):~i', $message['value'], $m)) { $call = $m[1]; }
+            $this->recordJs8Heard($call, $now);
+        }
         $group = CM_FIDO_JS8_Groups::observation($message, $now, $this->localCall);
         if ($group !== null) {
             $known = false;

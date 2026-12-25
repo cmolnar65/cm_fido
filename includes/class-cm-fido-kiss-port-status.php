@@ -70,9 +70,10 @@ final class CM_FIDO_KISS_Port_Status
     }
 
     /** Return a bounded latest-per-station view from the persistent MHEARD log. */
-    public static function heardRows(int $port, string $pattern = '*', int $limit = 128): array
+    public static function heardRows(int $port, string $pattern = '*', int $limit = 128, bool $js8 = false): array
     {
-        $path = CM_FIDO_KISS_Port_Settings::stateDirectory() . '/mheard-port-' . $port . '.jsonl';
+        $path = ($js8 ? CM_FIDO_KISS_Port_Settings::js8StateDirectory() : CM_FIDO_KISS_Port_Settings::stateDirectory())
+            . '/mheard-port-' . $port . '.jsonl';
         // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Read only the bounded tail of the local worker status log.
         $file = @fopen($path, 'rb');
         if ($file === false) {
@@ -106,6 +107,9 @@ final class CM_FIDO_KISS_Port_Status
                 'destination' => (string) ($entry['destination'] ?? ''),
                 'digipeaters' => (array) ($entry['digipeaters'] ?? []),
             ];
+            if ($js8 && in_array($entry['transport'] ?? '', ['js8','js8net','js8modem'], true)) {
+                $rows[$source]['transport'] = strtoupper($entry['transport']);
+            }
         }
         return array_values($rows);
     }

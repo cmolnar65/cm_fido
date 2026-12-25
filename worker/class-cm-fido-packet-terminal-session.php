@@ -2003,7 +2003,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
                     $this->printLine('SYSOP - Show node maintenance commands');
                 }
-                $this->printLine('MHEARD port [callsign pattern] shows elapsed time. MHU port [callsign pattern] shows UTC.');
+                $this->printLine('MHEARD port [callsign pattern] shows elapsed time. MHU shows UTC; JS8 entries are observations.');
                 $this->printLine('MON port [port ...] shows AX.25 headers, VARA events, and JS8 RX/TX activity. MON OFF stops monitoring.');
                 $this->printLine('UNPROTO port [destination[,digipeaters]] sends UI frames on an enabled KISS port.');
                 if (CM_FIDO_Packet_Chat::enabled()) {
@@ -2126,8 +2126,10 @@ final class CM_FIDO_Packet_Terminal_Session
                     ? CM_FIDO_Packet_Terminal_Data::heard($command, $argument, [
                         1 => ['enabled' => !empty($this->station['mheard']), 'path' => (string) ($this->station['status_path'] ?? '')],
                         2 => ['enabled' => !empty($this->station['port2_mheard']), 'rows' => [CM_FIDO_Packet_Terminal_Activity::class, 'heardRows']],
-                    ] + array_map(static fn(array $port): ?array => in_array($port['driver'] ?? 'kiss', ['vara', 'js8', 'js8net', 'js8modem'], true) ? null
-                        : ['enabled' => true, 'kiss_log' => true], CM_FIDO_KISS_Port_Settings::ports()))
+                    ] + array_map(static fn(array $port): ?array => ($port['driver'] ?? 'kiss') === 'vara' ? null
+                        : (in_array($port['driver'] ?? '', ['js8','js8net','js8modem'], true)
+                            ? ['enabled'=>!empty($port['enabled']), 'js8_log'=>true]
+                            : ['enabled'=>true, 'kiss_log'=>true]), CM_FIDO_KISS_Port_Settings::ports()))
                     : 'Sign in as an approved linked packet user.');
                 return;
             case 'USERS':

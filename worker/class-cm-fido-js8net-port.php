@@ -260,6 +260,11 @@ final class CM_FIDO_JS8Net_Port implements CM_FIDO_JS8_RF_Backend
                 $frame['params']['FROM']=$m[1]; $frame['params']['TO']=$m[2];
                 $frame['value']=$m[1].': '.ltrim(substr($text,strlen($m[1])+(isset($text[strlen($m[1])]) && $text[strlen($m[1])]===':' ? 1 : 0)));
             }
+            if (is_string($frame['params']['FROM'] ?? null)) {
+                $this->recordJs8Heard($frame['params']['FROM'], (int) $now);
+            } elseif (($p['BITS'] & 1) && preg_match('~\\A([A-Z0-9/]+):(?:\\s|$)~D', $text, $source)) {
+                $this->recordJs8Heard($source[1], (int) $now);
+            }
             if ($this->stationCall === $this->localCall) {
                 $this->rxProtection->receive($frame,$this->localCall,(int)$now);
                 $rx = $this->rxProtection->status((int)$now);
