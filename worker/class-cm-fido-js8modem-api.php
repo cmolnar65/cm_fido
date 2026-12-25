@@ -283,7 +283,10 @@ final class CM_FIDO_JS8Modem_API
                     if ($this->stage !== 'submitted') { $this->phase='failed'; return ['',[]]; }
                     $requestId=$this->active;
                     $this->active=null; $this->stage='';
-                    return ['', [self::event('TX.ERROR','',['REQUEST_ID'=>$requestId,'REASON'=>'modem_queue_rejected'])]];
+                    // Only expose a known, non-sensitive error code, never modem text.
+                    $reason = ($p['code'] ?? '') === 'unsupported_character'
+                        ? 'unsupported_character' : 'modem_queue_rejected';
+                    return ['', [self::event('TX.ERROR','',['REQUEST_ID'=>$requestId,'REASON'=>$reason])]];
                 }
                 if ($this->stage === 'submitted') {
                     $this->stage='queued';
@@ -365,7 +368,12 @@ final class CM_FIDO_JS8Modem_API
             if (in_array($type,['TX.END','TX.CANCEL','TX.ERROR'],true)) {
                 $this->active=null; $this->stage='';
             }
-            return ['', array_merge($priorEvents,[self::event($type,'',['REQUEST_ID'=>$rid,'FRAME_INDEX'=>is_int($p['index'] ?? null)?$p['index']:null,'REASON'=>$type==='TX.ERROR'?'modem_error':($type==='TX.CANCEL'?'modem_cancelled':'')])])];
+            // The modem's reason is arbitrary input: expose only a known code.
+            $reason = $type === 'TX.ERROR'
+                ? (($p['reason'] ?? '') === 'message_cannot_be_encoded_losslessly'
+                    ? 'message_cannot_be_encoded_losslessly' : 'modem_error')
+                : ($type === 'TX.CANCEL' ? 'modem_cancelled' : '');
+            return ['', array_merge($priorEvents,[self::event($type,'',['REQUEST_ID'=>$rid,'FRAME_INDEX'=>is_int($p['index'] ?? null)?$p['index']:null,'REASON'=>$reason])])];
         }
         if (!in_array($type,self::EVENTS,true)) { return ['',[]]; }
         $from=is_string($p['source'] ?? null) ? $p['source'] : '';

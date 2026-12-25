@@ -156,6 +156,23 @@ $send=wire($api->encode(legacy('TX.SEND_MESSAGE',29,'XX9XXX MSG ERROR')));
 $rid=$send['payload']['request_id'];
 check(notifyModem($api,'TX.ERROR',['request_id'=>$rid,'message'=>$token],$now)[0]['params']['REASON']==='modem_error'
     && !$api->busy(),'terminal modem error releases active request without reflecting remote text');
+$send=wire($api->encode(legacy('TX.SEND_MESSAGE',30,'XX9XXX MSG TEST')));
+$rid=$send['payload']['request_id'];
+$bad=reply($api,'30',['code'=>'unsupported_character','message'=>$token],$now,'ERROR')[1];
+check($bad[0]['type']==='TX.ERROR' && $bad[0]['params']['REQUEST_ID']===$rid
+    && $bad[0]['params']['REASON']==='unsupported_character' && !$api->busy()
+    && !str_contains(json_encode($bad),$token),'unsupported character rejection is correlated and redacted');
+$send=wire($api->encode(legacy('TX.SEND_MESSAGE',31,'XX9XXX MSG TEST')));
+$rid=$send['payload']['request_id'];
+$bad=notifyModem($api,'TX.ERROR',['request_id'=>$rid,'reason'=>'message_cannot_be_encoded_losslessly','message'=>$token],$now);
+check($bad[0]['type']==='TX.ERROR' && $bad[0]['params']['REQUEST_ID']===$rid
+    && $bad[0]['params']['REASON']==='message_cannot_be_encoded_losslessly' && !$api->busy()
+    && !str_contains(json_encode($bad),$token),'lossless encoding failure is correlated and redacted');
+$send=wire($api->encode(legacy('TX.SEND_MESSAGE',32,'XX9XXX MSG TEST')));
+$rid=$send['payload']['request_id'];
+$bad=notifyModem($api,'TX.ERROR',['request_id'=>$rid,'reason'=>$token],$now);
+check($bad[0]['params']['REASON']==='modem_error' && !str_contains(json_encode($bad),$token),
+    'unknown modem error text is redacted');
 $api->encode(legacy('MODE.GET_SPEED',28));
 reply($api,'28',['speeds'=>['E']],$now);
 check($api->failed() && !$api->txAvailable() && $api->receiveModes()===[],'decoder mask drift fails closed');
