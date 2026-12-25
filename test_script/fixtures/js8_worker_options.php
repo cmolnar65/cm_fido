@@ -35,5 +35,6 @@ $wpdb = new class {
         return null;
     }
 };
+require_once __DIR__ . '/../../includes/class-cm-fido-rf-beacon.php';
 require_once __DIR__ . '/../../includes/class-cm-fido-js8-relay-outbox.php';
 require_once __DIR__ . '/../../includes/class-cm-fido-js8-tx-queue.php';

@@ -140,4 +140,78 @@ $readiness($now + 1906);
 $tick($now + 1906);
 check($requests() === 3 && $get('pendingHeartbeat') === null, 'fresh preflight after reconnection submits once');
 fclose($socket);
+
+ // An ACK window holds both heartbeat kinds and does not consume their retry window.
+$wpdb = new class {
+    public string $options = 'options'; public ?string $raw = null;
+    public function prepare(string $sql, ...$args): array { return [$sql, $args]; }
+    public function get_var(array $query): ?string { return in_array('cm_fido_js8_relay_outbox', $query[1], true) ? $this->raw : null; }
+    public function query(array $query): int {
+        if (str_starts_with($query[0], 'INSERT')) { $this->raw ??= '[]'; return 1; }
+        if (str_starts_with($query[0], 'UPDATE')) {
+            [, $value, , $prior] = $query[1];
+            if ($this->raw !== $prior) { return 0; }
+            $this->raw = $value; return 1;
+        }
+        throw new RuntimeException('Unexpected query');
+    }
+};
+if (!function_exists('wp_rand')) { function wp_rand($min,$max) { static $id = 1000000; return ++$id; } }
+$now = 20000;
+$endpoint = CM_FIDO_RF_Beacon::endpoint($card + ['channel'=>0]);
+foreach (['manual','scheduled'] as $heartbeatKind) {
+    $jobId = 'ack-window-' . $heartbeatKind;
+    $request = ['id'=>$jobId,'user'=>1,'packet'=>0,'port'=>7,'operator'=>'KO4YAW','expires'=>$now + 180];
+    $route = ['path'=>['KO4YAW','XX9XXX'],'kind'=>'direct'];
+    check(CM_FIDO_JS8_Relay_Outbox::add($request,$route,$now) !== null, 'ACK fixture queued');
+    check(CM_FIDO_JS8_Relay_Outbox::update($jobId,'SUBMITTING',$now), 'ACK fixture submitting');
+    check(CM_FIDO_JS8_Relay_Outbox::update($jobId,'SUBMITTED',$now), 'ACK fixture submitted');
+    check(CM_FIDO_JS8_Relay_Outbox::update($jobId,'TRANSMITTING',$now + 1), 'ACK fixture transmitting');
+    check(CM_FIDO_JS8_Relay_Outbox::update($jobId,'TX COMPLETED',$now + 2,'',0,[],
+        ['kind'=>'ACK','station'=>'KO4YAW','peer'=>'XX9XXX','endpoint'=>$endpoint,'seconds'=>600]), 'ACK fixture completed');
+    $testWorker = new CM_FIDO_JS8_Port($card, [], [], 'KO4YAW', 7);
+    $testSocket = fopen('php://temp','w+');
+    setField($testWorker,'socket',$testSocket);
+    $testGet = static fn(string $field) => (new ReflectionProperty($testWorker,$field))->getValue($testWorker);
+    $testWorker->heartbeatTick($now + 3, $card, $heartbeatKind === 'manual');
+    if ($heartbeatKind === 'scheduled') {
+        setField($testWorker,'nextHeartbeat',$now + 4);
+        $testWorker->heartbeatTick($now + 4,$card,false);
+    }
+    check(($testGet('pendingHeartbeat')['kind'] ?? '') === $heartbeatKind && $testGet('job') === null,
+        $heartbeatKind . ' heartbeat waits during ACK window');
+    $testWorker->heartbeatTick($now + 310,$card,false);
+    check($testGet('pendingHeartbeat') !== null && $testGet('job') === null,
+        $heartbeatKind . ' heartbeat survives normal retry expiry while held');
+    check(str_starts_with(CM_FIDO_JS8_Relay_Outbox::observeResponse(7,$endpoint,'KO4YAW','XX9XXX','ACK',$now + 311,$now + 311,true), 'matched:'),
+        'ACK matched and hold released');
+    $testWorker->heartbeatTick($now + 316,$card,false);
+    check(($testGet('job')['kind'] ?? '') === $heartbeatKind, $heartbeatKind . ' heartbeat starts readiness checks after ACK');
+    fclose($testSocket);
+    $now += 1000;
+}
+$jobId = 'ack-window-reply';
+$request = ['id'=>$jobId,'user'=>1,'packet'=>0,'port'=>7,'operator'=>'KO4YAW','expires'=>$now + 180];
+$route = ['path'=>['KO4YAW','XX9XXX'],'kind'=>'direct'];
+check(CM_FIDO_JS8_Relay_Outbox::add($request,$route,$now) !== null, 'reply hold fixture queued');
+CM_FIDO_JS8_Relay_Outbox::update($jobId,'SUBMITTING',$now);
+CM_FIDO_JS8_Relay_Outbox::update($jobId,'SUBMITTED',$now);
+CM_FIDO_JS8_Relay_Outbox::update($jobId,'TRANSMITTING',$now+1);
+CM_FIDO_JS8_Relay_Outbox::update($jobId,'TX COMPLETED',$now+2,'',0,[],
+    ['kind'=>'ACK','station'=>'KO4YAW','peer'=>'XX9XXX','endpoint'=>$endpoint,'seconds'=>180]);
+$replyCard = array_replace($card,['js8_auto_reply'=>true]);
+$testWorker = new CM_FIDO_JS8_Port($replyCard, [], [], 'KO4YAW', 7);
+$testSocket = fopen('php://temp','w+');
+setField($testWorker,'socket',$testSocket);
+setField($testWorker,'reply',['call'=>'WD5EED','snr'=>-10,'queued'=>$now+3,'expires'=>$now+23]);
+$testWorker->heartbeatTick($now+3,$replyCard,false);
+$replyField = new ReflectionProperty($testWorker,'reply');
+check($replyField->getValue($testWorker) !== null, 'heartbeat reply waits during ACK window');
+$testWorker->heartbeatTick($now+100,$replyCard,false);
+check($replyField->getValue($testWorker) !== null, 'heartbeat reply survives its normal expiry during ACK hold');
+CM_FIDO_JS8_Relay_Outbox::observeResponse(7,$endpoint,'KO4YAW','XX9XXX','ACK',$now+101,$now+101,true);
+$testWorker->heartbeatTick($now+102,$replyCard,false);
+check(((new ReflectionProperty($testWorker,'job'))->getValue($testWorker)['kind'] ?? '') === 'reply',
+    'heartbeat reply starts readiness checks after ACK');
+fclose($testSocket);
 echo "PASS $count JS8 heartbeat monitor checks\n";

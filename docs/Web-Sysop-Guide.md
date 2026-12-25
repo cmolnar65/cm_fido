@@ -356,6 +356,7 @@ Add a **JS8 (JS8Call TCP)** card under **Packet Ports**. The [installation guide
 | **Received activity retention (hours)** | 24. Set 1–168 hours, with up to 2,048 saved entries per port. |
 | **Send Heartbeat** | Manual send from the port card when the connected port and modem permit it. |
 | **Send Heartbeat Every** | 0 (off). Sets the interval in minutes. Busy or cooldown heartbeats retry for up to five minutes. |
+| **ACK observation window** | 3 minutes (1–60). Begins at TX completion for direct MSG requests. Manual and scheduled heartbeats and BBS heartbeat replies wait until all ACK windows close, then retry when the radio is ready. ACKs are tentative; overlapping indistinguishable requests are not assigned. |  
 | **Show local time in JS8 Console** | Off (UTC). Uses the WordPress site timezone when enabled; reopen the console to apply. |
 | **JS8 cross-callsign transmissions** | [Authorize individual web and terminal users](#js8-cross-callsign-transmissions). Defaults off. |
 | **JS8 relay permissions and limits** | [Configure independent outbound and incoming rules](#js8-relay-permissions-and-limits). Both default off. |

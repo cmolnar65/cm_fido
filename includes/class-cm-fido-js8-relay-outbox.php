@@ -15,6 +15,9 @@ final class CM_FIDO_JS8_Relay_Outbox
         global $wpdb;
         for ($i = 0; $i < 4; ++$i) {
             $raw = $wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name=%s', $wpdb->options, self::OPTION));
+            if ($raw === null && !empty($wpdb->last_error)) {
+                return null;
+            }
             if ($raw === null && !$create) {
                 $empty = [];
                 return $edit($empty);
@@ -239,9 +242,9 @@ final class CM_FIDO_JS8_Relay_Outbox
         });
     }
 
-    public static function update(string $id, string $state, int $now, string $reason = '', int $expires = 0, array $path = []): bool
+    public static function update(string $id, string $state, int $now, string $reason = '', int $expires = 0, array $path = [], array $observation = []): bool
     {
-        return self::change($now, static function (array &$rows) use ($id, $state, $reason, $expires, $path, $now): string {
+        return self::change($now, static function (array &$rows) use ($id, $state, $reason, $expires, $path, $observation, $now): string {
             foreach ($rows as &$row) {
                 if ($row['id'] !== $id) {
                     continue;
@@ -259,6 +262,39 @@ final class CM_FIDO_JS8_Relay_Outbox
                     // Allow the end event to arrive before reporting a timeout.
                     if ($state === 'TX COMPLETED') {
                         $row['observe_until'] = $now + (!empty($row['expects_ack']) ? 60 : 0);
+                        // Only a completed direct request receives a fresh response window.
+                        if (count($row['path'] ?? []) === 2
+                            && in_array($observation['kind'] ?? '', ['ACK','SNR','HEARING','GRID','INFO','STATUS'], true)
+                            && is_string($observation['station'] ?? null) && $observation['station'] !== ''
+                            && is_string($observation['peer'] ?? null) && $observation['peer'] !== ''
+                            && is_string($observation['endpoint'] ?? null) && $observation['endpoint'] !== '') {
+                            $window = max(60, min(3600, (int) ($observation['seconds'] ?? 180)));
+                            $row['observation'] = [
+                                'kind'=>$observation['kind'], 'station'=>$observation['station'],
+                                'peer'=>$observation['peer'], 'endpoint'=>$observation['endpoint'],
+                                'start'=>$now, 'until'=>$now + $window, 'ambiguous'=>false,
+                            ];
+                            $row['observe_until'] = $row['expires'] = $now + $window;
+                            if ($row['state'] === 'UNCONFIRMED') {
+                                $row['state'] = 'SUBMITTED';
+                                unset($row['tx']['UNCONFIRMED']);
+                            }
+                            // Overlapping indistinguishable responses must never be assigned arbitrarily.
+                            foreach ($rows as &$other) {
+                                $candidate = $other['observation'] ?? null;
+                                if (($other['id'] ?? '') !== $id && ($other['port'] ?? null) === ($row['port'] ?? null)
+                                    && in_array($other['state'] ?? '', ['SUBMITTED','UNCONFIRMED'], true)
+                                    && is_array($candidate) && ($candidate['kind'] ?? '') === $observation['kind']
+                                    && ($candidate['station'] ?? '') === $observation['station']
+                                    && ($candidate['peer'] ?? '') === $observation['peer']
+                                    && ($candidate['endpoint'] ?? '') === $observation['endpoint']
+                                    && ($candidate['until'] ?? 0) > $now) {
+                                    $row['observation']['ambiguous'] = true;
+                                    $other['observation']['ambiguous'] = true;
+                                }
+                            }
+                            unset($other);
+                        }
                     } else {
                         // The worker accepts events through the 180th second of inactivity.
                         $row['observe_until'] = $now + 181;
@@ -302,6 +338,69 @@ final class CM_FIDO_JS8_Relay_Outbox
             }
             return '';
         }) === 'ok';
+    }
+
+    /** Latest active direct-message ACK deadline; null means the store is unavailable. */
+    public static function pendingAckDeadline(int $port, string $endpoint, int $now): ?int
+    {
+        $deadline = 0;
+        $result = self::change($now, static function (array &$rows) use ($port, $endpoint, $now, &$deadline): string {
+            $deadline = 0;
+            foreach ($rows as $row) {
+                $o = $row['observation'] ?? null;
+                if (($row['port'] ?? null) === $port && is_array($o)
+                    && ($o['kind'] ?? '') === 'ACK' && ($o['endpoint'] ?? '') === $endpoint
+                    && in_array($row['state'] ?? '', ['SUBMITTED','UNCONFIRMED'], true)
+                    && ($o['until'] ?? 0) > $now) {
+                    $deadline = max($deadline, (int) $o['until']);
+                }
+            }
+            return 'ok';
+        });
+        return $result === 'ok' ? $deadline : null;
+    }
+
+    /** Match a response only to a unique, active direct request; no message text is retained. */
+    public static function observeResponse(int $port, string $endpoint, string $station, string $peer,
+        string $kind, int $observedAt, int $now, bool $unverified): string
+    {
+        if ($station === '' || $peer === '' || $station === $peer || $observedAt > $now + 5
+            || $observedAt < $now - 120
+            || !in_array($kind, ['ACK','SNR','HEARING','GRID','INFO','STATUS'], true)) {
+            return 'ignored';
+        }
+        $outcome = 'ignored';
+        $result = self::change($now, static function (array &$rows) use ($port, $endpoint, $station, $peer,
+            $kind, $observedAt, $now, $unverified, &$outcome): string {
+            $outcome = 'ignored';
+            $matches = [];
+            foreach ($rows as $key => $row) {
+                $o = $row['observation'] ?? null;
+                if (($row['port'] ?? null) === $port && is_array($o)
+                    && ($o['kind'] ?? '') === $kind && ($o['endpoint'] ?? '') === $endpoint
+                    && ($o['station'] ?? '') === $station && ($o['peer'] ?? '') === $peer
+                    && $observedAt >= ($o['start'] ?? PHP_INT_MAX) && $observedAt <= ($o['until'] ?? 0)
+                    && in_array($row['state'] ?? '', ['SUBMITTED','UNCONFIRMED'], true)) {
+                    $matches[] = $key;
+                }
+            }
+            if ($matches === []) { return 'ok'; }
+            if (count($matches) !== 1 || !empty($rows[$matches[0]]['observation']['ambiguous'])) {
+                foreach ($matches as $key) {
+                    $rows[$key]['tx']['AMBIGUOUS_RESPONSE'] ??= $now;
+                }
+                $outcome = 'ambiguous';
+                return 'ok';
+            }
+            $key = $matches[0];
+            $state = $kind === 'ACK' ? 'POSSIBLE_ACK' : 'RESPONSE_OBSERVED';
+            $rows[$key]['state'] = $state;
+            $rows[$key]['tx'][$state] = $now;
+            $rows[$key]['reason'] = $unverified ? 'unverified_observation' : 'observed_response';
+            $outcome = 'matched:' . (string) ($rows[$key]['id'] ?? '');
+            return 'ok';
+        });
+        return $result === 'ok' ? $outcome : 'unavailable';
     }
 
     /** Link an already delivered, explicitly addressed deposit. Never choose a mailbox from an RF path. */
@@ -367,6 +466,8 @@ final class CM_FIDO_JS8_Relay_Outbox
                 'TX COMPLETED' => sprintf('TX COMPLETED (%dm %02ds)', intdiv($elapsed, 60), $elapsed % 60)
                     . (!empty($row['expects_ack']) && $row['state'] === 'SUBMITTED' ? ' - awaiting ACK' : ''),
                 'POSSIBLE_ACK' => 'ACK RECEIVED (possible direct match, no ID)',
+                'RESPONSE_OBSERVED' => 'RESPONSE OBSERVED (possible match, no ID)',
+                'AMBIGUOUS_RESPONSE' => 'RESPONSE OBSERVED (ambiguous; not assigned)',
                 'RELAY_ACK' => 'ACK RECEIVED (first hop only)',
                 'DESTINATION_ACK' => 'ACK RECEIVED (destination path)',
                 'UNCONFIRMED' => 'DELIVERY UNCONFIRMED',
@@ -414,7 +515,7 @@ final class CM_FIDO_JS8_Relay_Outbox
                     || in_array($row['state'], ['SUBMITTING','SUBMITTED'], true)
                     || ($row['state'] === 'RELAY_ACK' && $row['expires'] > $now)
                     || ($row['state'] === 'UNCONFIRMED' && !empty($row['expects_ack'])
-                        && ($row['tx']['TX COMPLETED'] ?? 0) + 180 >= $now)) {
+                        && ($row['observe_until'] ?? (($row['tx']['TX COMPLETED'] ?? 0) + 180)) >= $now)) {
                     $next[$number] = $seen;
                 }
             }

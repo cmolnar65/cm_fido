@@ -214,6 +214,12 @@ final class CM_FIDO_KISS_Port_Settings
                 $recoveryMinutes = $prior['js8_recovery_minutes'] ?? 5;
             }
             $port['js8_recovery_minutes'] = $recoveryMinutes;
+            $ackMinutes = self::integer($input['js8_ack_window_minutes'] ?? (string) ($prior['js8_ack_window_minutes'] ?? 3), 1, 60);
+            if ($ackMinutes === null) {
+                $warnings[] = __('ACK observation period must be 1–60 minutes.', 'anything-goes-bbs');
+                $ackMinutes = $prior['js8_ack_window_minutes'] ?? 3;
+            }
+            $port['js8_ack_window_minutes'] = $ackMinutes;
             $limits = [
                 'js8_heartbeat_interval'=>[0, 1440, 0, __('Heartbeat interval must be 0–1440 minutes.', 'anything-goes-bbs')],
                 'js8_history_hours'=>[1, 168, 24, __('Activity retention must be 1–168 hours.', 'anything-goes-bbs')],
@@ -813,6 +819,9 @@ final class CM_FIDO_KISS_Port_Settings
                         <input type="number" min="1" max="1440" name="kiss_port[js8_recovery_minutes]" value="<?php echo esc_attr((string) ($port['js8_recovery_minutes'] ?? 5)); ?>"></label>
                         <span class="description"><?php esc_html_e('Default 5 minutes. Interruption holds first check modem connection and capabilities, then require stable modem idle and rig PTT-off observations. Modems without TX.GET_STATUS require manual recovery; manual and unknown holds remain held.', 'anything-goes-bbs'); ?></span></p>
                     <?php endif; ?>
+                    <p><label><?php esc_html_e('ACK observation period (minutes)', 'anything-goes-bbs'); ?>
+                        <input type="number" min="1" max="60" name="kiss_port[js8_ack_window_minutes]" value="<?php echo esc_attr((string) ($port['js8_ack_window_minutes'] ?? 3)); ?>"></label>
+                        <span class="description"><?php esc_html_e('Default 3 minutes after TX completes. Manual and scheduled heartbeats wait while a direct message is awaiting an ACK; other transmit readiness checks still apply.', 'anything-goes-bbs'); ?></span></p>
                     <p><label><?php esc_html_e('Send Heartbeat Every (minutes, 0 for off)', 'anything-goes-bbs'); ?>
                         <input type="number" min="0" max="1440" name="kiss_port[js8_heartbeat_interval]" value="<?php echo esc_attr((string) ($port['js8_heartbeat_interval'] ?? 0)); ?>"></label>
                         <?php if (($port['driver'] ?? '') === 'js8modem'): ?><span class="description"><?php esc_html_e('JS8Modem heartbeats use a 500–950 Hz audio offset selected from recent decoded activity, with 500 Hz fallback. Decoded activity cannot guarantee a clear channel. A decoded normal heartbeat can trigger an SNR reply when Auto Respond to Heartbeats is enabled; CQ does not.', 'anything-goes-bbs'); ?></span><?php endif; ?></p>

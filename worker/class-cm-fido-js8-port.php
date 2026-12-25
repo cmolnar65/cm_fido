@@ -404,6 +404,13 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             $passive['type']='RX.DIRECTED'; // Only the passive observer sees this candidate.
             $passive['observation_only']=true;
             $spot = $this->observePassive($passive,$now);
+            if (($params['OBS_TYPE'] ?? '') === 'RX.INCOMPLETE'
+                && !empty($params['STRUCTURALLY_COMPLETE'])
+                && ($params['MODEM_REASON'] ?? '') === 'integrity_not_available'
+                && ($params['REASON'] ?? '') === 'complete, unverified'
+                && is_int($params['OBSERVED_UTC'] ?? null)) {
+                $this->observeOutboxResponse($params, $now, true, true);
+            }
             if (($params['OBS_TYPE'] ?? '') === 'RX.FRAME') {
                 $this->rememberHeard(strtoupper((string) ($params['FROM'] ?? '')), $params, $now);
             }
@@ -945,6 +952,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             return;
         }
         $this->observeMessageLogTx(is_string($type) ? $type : '', $params, $now);
+        if ($type === 'RX.DIRECTED') { $this->observeOutboxResponse($params, $now, false, false); }
         $this->observeCallerTx(is_string($type) ? $type : '', $params, $now);
         if ($type === 'RX.DIRECTED' || $type === 'RX.ACTIVITY') {
             $this->receiveQuery($message, $params, $now);
@@ -995,6 +1003,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         if ($command === 'ACK') {
             // Existing matchers record possible ACK only; never confirm delivery.
             $this->observeMessageLogTx('JS8MODEM.COMMAND', $params, $now);
+            $this->observeOutboxResponse($params, $now, true, false);
             $this->observeCallerTx('JS8MODEM.COMMAND', $params, $now);
         } elseif (in_array($command, ['SNR','HEARTBEAT SNR'], true)) {
             $this->rememberActivity($params['FROM'], 'Decoded SNR report: ' . $event['value'],
@@ -1156,16 +1165,40 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             $this->messageLogTx['stage'] = 'ended';
         } elseif ($type === 'TX.START' && $job['stage'] === 'ended') {
             $this->messageLogTx = null;
-        } elseif (in_array($type, ['RX.DIRECTED','JS8MODEM.COMMAND'], true) && $job['stage'] === 'ended'
-            && ($type !== 'JS8MODEM.COMMAND' || (int) ($params['UTC'] ?? 0) >= $job['time'] * 1000)
-            && preg_match('/^[^ ]+ MSG(?: |$)/i', $job['data']['text'])
-            && ($params['FROM'] ?? '') === $job['data']['to'] && ($params['TO'] ?? '') === $job['data']['from']
-            && is_string($params['CMD'] ?? null) && trim($params['CMD']) === 'ACK') {
-            $stage = 'possible_remote_ack';
-            $this->messageLogTx = null;
         }
+
         if ($stage !== null) {
             CM_FIDO_JS8_Message_Log::write($this->number, 'TX', 'tx.' . $stage, $now, $job['data']);
+        }
+    }
+
+    /** Match direct responses independently of the currently transmitting job. */
+    private function observeOutboxResponse(array $params, int $now, bool $unverified, bool $observation): void
+    {
+        if (!$this->endpointEnabled || $this->serviceCard === [] || $this->localCall === ''
+            || ($params['TO'] ?? '') !== $this->localCall || ($params['FROM'] ?? '') === $this->localCall
+            || ($this->modem !== null && ($this->stationFields['STATION.CALLSIGN']['value'] ?? '') !== $this->localCall)) { return; }
+        $peer = $params['FROM'] ?? '';
+        $kind = is_string($params['CMD'] ?? null) ? trim($params['CMD']) : '';
+        if (!is_string($peer) || !CM_FIDO_JS8_Received::hearingCall($peer)
+            || !in_array($kind, $observation ? ['SNR','HEARING','GRID','INFO','STATUS'] : ['ACK','SNR','HEARING','GRID','INFO','STATUS'], true)) { return; }
+        $utc = $params[$observation ? 'OBSERVED_UTC' : 'UTC'] ?? null;
+        if (is_int($utc)) {
+            $observed = $utc > 100000000000 ? intdiv($utc, 1000) : $utc;
+        } elseif ($this->modem === null) {
+            $observed = $now; // Older JS8Call observations can omit a timestamp.
+        } else { return; }
+        $result = CM_FIDO_JS8_Relay_Outbox::observeResponse($this->number,
+            CM_FIDO_RF_Beacon::endpoint($this->port + ['channel'=>0]), $this->localCall, $peer, $kind, $observed, $now, $unverified);
+        if ($result === 'ambiguous') {
+            $this->record('JS8 response from ' . $peer . ' is ambiguous; no request assigned', $now);
+        } elseif (str_starts_with($result, 'matched:')) {
+            $id = substr($result, 8);
+            CM_FIDO_JS8_Queries::observeDirectResponse($id, $kind, $now);
+            if ($kind === 'ACK') {
+                CM_FIDO_JS8_Message_Log::write($this->number, 'TX', 'tx.possible_remote_ack', $now,
+                    ['trace_id'=>$id, 'from'=>$this->localCall, 'to'=>$peer, 'status'=>'unverified_possible_match']);
+            }
         }
     }
 
@@ -1194,16 +1227,8 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             $stage = 'started';
         } elseif ($type === 'TX.END' && $job['stage'] === 'started') {
             $stage = 'ended';
-        } elseif (in_array($type, ['RX.DIRECTED','JS8MODEM.COMMAND'], true) && $job['stage'] === 'ended'
-            && ($type !== 'JS8MODEM.COMMAND' || (int) ($params['UTC'] ?? 0) >= $job['observed_at'] * 1000)
-            && preg_match('/\AMSG(?: |\z)/iD', $job['command'])
-            && ($params['FROM'] ?? null) === $job['destination'] && ($params['TO'] ?? null) === ($job['station'] ?? $job['operator'])
-            && is_string($params['CMD'] ?? null) && trim($params['CMD']) === 'ACK') {
-            $stage = 'ack';
-            if (isset($job['relay_number'])) {
-                CM_FIDO_JS8_Relay_Outbox::update($job['id'], 'POSSIBLE_ACK', $now, 'direct_ack_without_transaction_id');
-            }
         }
+
         if ($stage !== null) {
             CM_FIDO_JS8_Queries::observe($job, $stage, $now);
             if ($stage === 'ended' && ($job['kind'] ?? '') === 'auto-pickup') {
@@ -1952,6 +1977,21 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             return;
         }
 
+        // Hold both heartbeat kinds until every active direct ACK window closes.
+        $ackDeadline = 0;
+        $heartbeatDue = $this->pendingHeartbeat !== null || $this->reply !== null || ($this->job['kind'] ?? '') === 'reply'
+            || $manual || ($interval > 0 && $now >= $this->nextHeartbeat);
+        if ($heartbeatDue) {
+            $ackDeadline = CM_FIDO_JS8_Relay_Outbox::pendingAckDeadline(
+                $this->number, CM_FIDO_RF_Beacon::endpoint($this->port + ['channel'=>0]), $now);
+            if ($this->pendingHeartbeat !== null && ($ackDeadline === null || $ackDeadline > $now)) {
+                $this->pendingHeartbeat['expires'] = max($this->pendingHeartbeat['expires'],
+                    ($ackDeadline ?? $now) + self::HB_RETRY_WINDOW);
+            }
+            if ($this->reply !== null && ($ackDeadline === null || $ackDeadline > $now)) {
+                $this->reply['expires'] = max($this->reply['expires'], ($ackDeadline ?? $now) + 20);
+            }
+        }
         if ($this->pendingHeartbeat !== null && $now >= $this->pendingHeartbeat['expires']) {
             $this->cancelHeartbeat('retry window expired', $now);
             if (in_array($this->job['kind'] ?? '', ['manual', 'scheduled'], true)) {
@@ -1986,6 +2026,19 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         }
 
         if ($this->job !== null) {
+            if (in_array($this->job['kind'] ?? '', ['manual','scheduled','reply'], true)
+                && ($ackDeadline === null || $ackDeadline > $now)) {
+                if ($this->job['kind'] === 'reply') {
+                    $this->job['expires'] = max($this->job['expires'], ($ackDeadline ?? $now) + 20);
+                    unset($this->job['kind']);
+                    $this->reply ??= $this->job;
+                    $this->job = null;
+                    return;
+                }
+                $this->deferHeartbeat($ackDeadline === null ? 'ACK tracking unavailable' : 'ACK observation active', $now);
+                $this->job = null;
+                return;
+            }
             // The RX guard must be rechecked after the preflight has begun.
             if (!$this->rxJobAllowed($this->job, $now)) {
                 $this->returnToQueue($this->job, $now);
@@ -2009,6 +2062,10 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         }
 
         $heartbeat = $this->pendingHeartbeat !== null && $now >= $this->pendingHeartbeat['retry_at'];
+        if ($heartbeat && ($ackDeadline === null || $ackDeadline > $now)) {
+            $this->deferHeartbeat($ackDeadline === null ? 'ACK tracking unavailable' : 'ACK observation active', $now);
+            $heartbeat = false;
+        }
         $protected = $this->rxProtection->active($now);
         $peer = $this->rxProtection->replyPeer($now);
         if ($protected && $heartbeat) {
@@ -2047,7 +2104,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
                 $candidate = $this->mailQuery !== null ? ['kind'=>'mail-query', 'mail'=>$this->mailQuery]
                     : ($ack ? ['kind'=>'mail-ack', 'id'=>$ack] : $this->pickup);
                 $candidate ??= $this->outboundQuery ?? $readyQuery
-                    ?? ($this->reply !== null ? ['kind'=>'reply'] + $this->reply : null);
+                    ?? ($this->reply !== null && $ackDeadline !== null && $ackDeadline <= $now ? ['kind'=>'reply'] + $this->reply : null);
                 if ($candidate !== null) {
                     ++$this->foregroundTurns;
                 } else {
@@ -2580,6 +2637,10 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
                 || preg_match('/\A(?:MSG|QUERY)(?: |$)/iD', $job['command']))) {
                 $this->rxProtection->outgoing($job['destination'], $now - $this->modeTime <= 45 ? $this->modeSpeed : null, $now);
                 $this->logRxProtection($now);
+            }
+            if ($callerQuery) {
+                $job['ack_station'] = $call;
+                $job['ack_window_seconds'] = max(1, min(60, (int) ($saved['js8_ack_window_minutes'] ?? 3))) * 60;
             }
             $this->observedTx = ($callerQuery || $isPickup) ? $job + ['stage' => 'submitted', 'observed_at' => $now] : null;
             if ($callerQuery) {

@@ -368,7 +368,22 @@ final class CM_FIDO_JS8_Queries
             default => null,
         };
         if (isset($job['relay_number']) && $status !== null) {
-            CM_FIDO_JS8_Relay_Outbox::update($job['id'], $status, $now, $reason);
+            $observation = [];
+            if ($stage === 'ended' && empty($job['group_destination'])) {
+                $command = strtoupper(trim((string) ($job['command'] ?? '')));
+                $kind = preg_match('/\\AMSG(?: |$)/D', $command) ? 'ACK' : match ($command) {
+                    'SNR?' => 'SNR', 'HEARING?' => 'HEARING', 'GRID?' => 'GRID',
+                    'INFO?' => 'INFO', 'STATUS?' => 'STATUS', default => '',
+                };
+                if ($kind !== '') {
+                    $observation = [
+                        'kind'=>$kind, 'station'=>(string) ($job['ack_station'] ?? ''),
+                        'peer'=>(string) ($job['destination'] ?? ''), 'endpoint'=>(string) ($job['endpoint'] ?? ''),
+                        'seconds'=>(int) ($job['ack_window_seconds'] ?? 180),
+                    ];
+                }
+            }
+            CM_FIDO_JS8_Relay_Outbox::update($job['id'], $status, $now, $reason, 0, [], $observation);
         }
         if (in_array($stage, ['skipped','deferred','interrupted'], true)) {
             CM_FIDO_JS8_Message_Log::job((int)($job['port'] ?? 0), $job, 'tx.' . $stage, $now, $reason);
@@ -380,6 +395,17 @@ final class CM_FIDO_JS8_Queries
         $key = 'cm_fido_js8_tx_' . $id;
         $events = get_transient($key) ?: [];
         $events[$stage] = $now;
+        set_transient($key, $events, self::STATUS_TTL);
+    }
+
+    /** Show a possible response in the caller's existing transient without retaining message text. */
+    public static function observeDirectResponse(string $id, string $kind, int $now): void
+    {
+        if (!wp_is_uuid($id, 4)) { return; }
+        $key = 'cm_fido_js8_tx_' . $id;
+        $events = get_transient($key);
+        if (!is_array($events)) { return; }
+        $events[$kind === 'ACK' ? 'ack' : 'response'] = $now;
         set_transient($key, $events, self::STATUS_TTL);
     }
 

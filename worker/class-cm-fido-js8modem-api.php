@@ -420,6 +420,9 @@ final class CM_FIDO_JS8Modem_API
             && ($p['integrity']['verified'] ?? null) === false;
         $params['REASON']=$completeUnverified ? 'complete, unverified'
             : ($type==='RX.INCOMPLETE'?'incomplete or unverified':'frame observation');
+        if ($completeUnverified && ($observedUtc = self::utc($p['last_slot_utc'] ?? null, $now)) !== null) {
+            $params['OBSERVED_UTC'] = $observedUtc;
+        }
         $display = $from . ': ' . $params['TEXT'];
         $heartbeatFrame = $type === 'RX.FRAME' && ($p['classification'] ?? '') === 'heartbeat';
         $subtype = $p['subtype'] ?? null;
