@@ -23,5 +23,7 @@
 
 ## 5. Winlink
 
+**On hold pending a response from the Winlink team.**
+
 - [ ] **24. Reverse RMS Relay SYNC** — Receive Relay-side updates and reconcile message states using message IDs.
 - [ ] **25. Native Winlink Hybrid operation** — Add radio-only HF forwarding and Message Pickup Station routing when an interoperability path is available.
