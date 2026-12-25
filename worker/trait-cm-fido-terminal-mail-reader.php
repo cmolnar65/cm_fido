@@ -212,7 +212,7 @@ trait CM_FIDO_Terminal_Mail_Reader
                 $state['unread'] = !$state['unread'];
                 $this->resetReaderRows();
             } elseif (in_array($key, ['UP', 'DOWN', 'PGUP', 'PGDN'], true)) {
-                $step = str_starts_with($key, 'PG') ? $this->readerHeight(false) : 1;
+                $step = str_starts_with($key, 'PG') ? $this->readerListHeight() : 1;
                 $this->moveReaderSelection($state['index'] + (in_array($key, ['UP', 'PGUP'], true) ? -$step : $step));
             }
         } elseif ($key === 'H') {
@@ -262,6 +262,40 @@ trait CM_FIDO_Terminal_Mail_Reader
         return max(1, $rows - $reserved);
     }
 
+    /** Visible rows in the list, accounting for its title and optional column headings. */
+    private function readerListHeight(): int
+    {
+        $state = $this->reader;
+        $location = match ($state['kind']) {
+            'netmail' => 'FidoNet > NetMail',
+            'echo' => 'FidoNet > ' . $state['area'],
+            'bulletin' => 'Bulletins > ' . $state['area'],
+            'personal' => 'Packet BBS > Personal Mail',
+        };
+        $title = $location . ' | ' . ($state['unread'] ? 'Unread only' : 'All messages');
+        $heading = in_array($state['kind'], ['echo', 'bulletin'], true) && $this->columns >= 68;
+        return max(1, $this->readerHeight(false)
+            - (strlen($title) > $this->columns - 2 ? 1 : 0) - ($heading ? 1 : 0));
+    }
+
+    /** Fit and pad one untrusted field by terminal cell width. */
+    private function readerColumn(string $text, int $width): string
+    {
+        $text = self::cleanOutput(str_replace(["\r", "\n", "\t"], ' ', $text));
+        preg_match_all('/\\X/u', $text, $matches);
+        $result = '';
+        $used = 0;
+        foreach ($matches[0] ?? [] as $character) {
+            $cells = function_exists('mb_strwidth') ? max(1, mb_strwidth($character, 'UTF-8')) : 1;
+            if ($used + $cells > $width) {
+                break;
+            }
+            $result .= $character;
+            $used += $cells;
+        }
+        return $result . str_repeat(' ', $width - $used);
+    }
+
     private function readerCanFilter(): bool
     {
         return !$this->usesLocalCallerMailbox() || in_array($this->reader['kind'], ['netmail', 'echo', 'bulletin'], true);
@@ -288,7 +322,12 @@ trait CM_FIDO_Terminal_Mail_Reader
                 $this->printLine($title);
             }
             $this->output .= "\x1b[0m";
-            $height = max(1, $this->readerHeight(false) - (strlen($title) > $this->columns - 2 ? 1 : 0));
+            $columns = in_array($state['kind'], ['echo', 'bulletin'], true) && $this->columns >= 68;
+            if ($columns) {
+                $this->terminalColoredLine('information',
+                    sprintf('%10s %2s %-14s %-16s %s', 'No.', 'St', 'From', 'Date/Time UTC', 'Subject'));
+            }
+            $height = $this->readerListHeight();
             $start = intdiv($state['index'], $height) * $height;
             foreach (array_slice($state['rows'], $start, $height, true) as $index => $row) {
                 $this->output .= $index === $state['index'] ? $this->terminalSelection() : $this->terminalColor('menu');
@@ -296,9 +335,16 @@ trait CM_FIDO_Terminal_Mail_Reader
                 preg_match_all('/\X/u', (string) $row->from_field, $sender);
                 $from = implode('', array_slice($sender[0] ?? [], 0, 14));
                 $subject = (string) $row->subject ?: '(no subject)';
-                $label = (empty($row->unread) ? '  ' : '* ') . $row->id . ' ';
-                $label .= $this->columns >= 50 ? $from . ' ' . substr($date, 0, 10) . ' ' : '';
-                $this->printLine($this->displayLabel($label . $subject));
+                if ($columns) {
+                    $label = sprintf('%10s %2s ', (string) $row->id, empty($row->unread) ? '' : '*')
+                        . $this->readerColumn((string) $row->from_field, 14) . ' '
+                        . $this->readerColumn(substr($date, 0, 16), 16) . ' ';
+                } else {
+                    $label = (empty($row->unread) ? '  ' : '* ') . $row->id . ' ';
+                    $label .= $this->columns >= 50 ? $from . ' ' . substr($date, 0, 10) . ' ' : '';
+                }
+                $this->printLine($columns ? rtrim($this->readerColumn($label . $subject, $this->columns - 2))
+                    : $this->displayLabel($label . $subject));
                 $this->output .= "\x1b[0m";
             }
             $empty = $state['unread'] ? 'No unread messages. Press U to show all.' : 'No messages in this mailbox.';

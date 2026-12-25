@@ -39,6 +39,7 @@ final class CM_FIDO_Packet_Terminal_Session
         'L [n or n-n] / LR - List the current area or personal inbox; LR sorts oldest first',
         'LL n - List one message',
         'LP / LM - List personal mail; LB lists the selected bulletin area',
+        'ANSI area lists: number, * unread, sender, UTC date/time, subject when space permits',
         'LN LY LH LK LF L$ LD - Filter by message status (pending)',
         'N [name] / NAME [name] - View or set your packet profile name',
         'NODE - Return to the node prompt',
@@ -2625,6 +2626,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printScreenHelp();
                 $this->printLine('NETMAIL - Open inbox; AREAS [MORE] - List echomail areas; AREA tag - Select area');
                 $this->printLine('L - List next 20; R n - Read; QWK - Offline mail; NODE - Return to node; BYE - Log off');
+                $this->printLine('ANSI area lists: number, * unread, sender, UTC date/time, subject when space permits');
                 if ($this->fileCaller()) {
                     $this->printLine('FILES - Browse the caller file catalog');
                 }

@@ -53,6 +53,7 @@ With JS8Call, `MON <port>`, the JS8 Console, and station activity on the web Rec
 
 - Private Packet Personal Mail with inbox, composer, reply and forwarding, sent items, and delivery status.
 - Packet bulletin areas with numbered messages, posting permissions, unread counts and filters, Mark All Read, and reader navigation.
+- ANSI Echomail and Packet bulletin lists align message number, unread status, sender, UTC date/time, and subject at 68 columns or wider, with compact lists on narrower terminals.
 - Quoted public follow-ups and private replies to bulletin senders in the web reader and text or ANSI terminals. Terminal callers can remove the quote with `/NOQUOTE`.
 - Classic FBB and B1/B2 mailbox forwarding on Port 1 AX/IP and scheduled direct KISS, BPQtoAGW and connected VARA HF sessions, with per-partner routing, initial Connect script port selection, Allowed times, MBL, independent forward/reverse polls, and shared queues and delivery tracking. VARA outbound push and reverse pickup are implemented; unsolicited inbound VARA FBB and RF NET/ROM are not included. Live RF verification is pending.
 - Automatic five-minute per-peer/port failure cooldown across FBB forward/reverse schedules, queued mail and Mail For pickup; explicit Port 1 sysop poll override; bounded SID capability and phase-specific timeout diagnostics.

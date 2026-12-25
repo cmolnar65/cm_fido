@@ -168,6 +168,7 @@ See docs/INSTALL.md for configuration, transport limits and upgrade notes.
 * Customize built-in ANSI and native text menus with per-screen defaults and reset. Optional drag-and-drop Node menu trees, ordered caller/access/transport assignments, and an interactive 80×25 CP437 menu artwork editor. Native browser door access is opt-in with per-door compatibility confirmation; existing Tic-Tac-Toe behavior is retained. Door input blocks interrupt, EOF, suspend and other non-game control keys; trusted programs only, not an OS sandbox.
 * Add a configurable BBS URL slug while preserving existing public links.
 * Add JS8Call TCP ports, live monitoring, received-station mapping, heartbeats, and station queries.
+* Show aligned message number, unread status, sender, UTC date/time, and subject in ANSI Echomail and Packet bulletin lists on terminals at least 68 columns wide; use compact lists on narrower screens.
 * Keep the ANSI monitor pane across menus and restore it after doors and transfers.
 
 = 0.2.5 =
