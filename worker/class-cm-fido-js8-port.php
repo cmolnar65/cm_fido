@@ -383,6 +383,10 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             if (is_int($params['OFFSET'] ?? null)) { $details[] = 'offset=' . $params['OFFSET'] . 'Hz'; }
             $metadata = $details === [] ? '' : ' [' . implode(' ', $details) . ']';
             $this->record('JS8Modem observation ('.$params['REASON'].$reason.'): '.self::monitorText($event['value'],600).$metadata,$now);
+            // Console-only hint: preserve the original monitor and archive records.
+            $from = strtoupper((string) ($params['FROM'] ?? ''));
+            $this->events[array_key_last($this->events)]['js8_modem_self'] = $from !== ''
+                && $from === strtoupper($this->localCall);
             return;
         }
         if (str_starts_with($type,'TX.') && $this->observedTx!==null && $this->observedTx['stage']!=='ended') {

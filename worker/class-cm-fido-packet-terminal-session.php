@@ -3355,7 +3355,7 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         $this->suspendMonitorPane();
-        $this->js8Console = ['port' => $port, 'local_time' => !empty($ports[$port]['js8_console_local_time']), 'mailbox_request' => null, 'mailbox_offer' => null, 'previous' => [$this->textMonitorPorts, $this->traceCursors, $this->monitorLines]];
+        $this->js8Console = ['port' => $port, 'local_time' => !empty($ports[$port]['js8_console_local_time']), 'mailbox_request' => null, 'mailbox_offer' => null, 'driver' => (string) ($ports[$port]['driver'] ?? ''), 'previous' => [$this->textMonitorPorts, $this->traceCursors, $this->monitorLines]];
         $this->js8Console['DEBUG'] = get_user_meta($this->userId, 'cm_fido_js8_debug', true) === 'on';
         $this->js8Console['SHOWHB'] = get_user_meta($this->userId, 'cm_fido_js8_showhb', true) !== 'off';
         $this->js8Console['pending'] = [];
@@ -3864,8 +3864,8 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printMonitorLine('TUNE automatically stops after the configured 5-30 seconds.', $port);
                 }
                 if ((CM_FIDO_JS8_Received::receivePorts()[$port]['driver'] ?? '') === 'js8modem') {
-                    $this->printMonitorLine('RX OBS includes modem reasons such as missing_slot; observations are unverified.', $port);
-                    $this->printMonitorLine('RX OBS: offset is decoded; dial~ and rf~ use the recent dial poll, in Hz.', $port);
+                    $this->printMonitorLine('JS8Modem RX is unverified; DEBUG ON shows frames and incomplete reasons.', $port);
+                    $this->printMonitorLine('RX shows available frequency and offset; freq~ uses the recent dial poll.', $port);
                 }
                 $this->printMonitorLine('Busy or cooldown heartbeat requests retry for up to five minutes; no duplicate catch-up sends.', $port);
                 $this->printMonitorLine('Heartbeat API responses and possible TX stages are not RF confirmation.', $port);
@@ -3916,7 +3916,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printMonitorLine('BBS managed: confirm local-only allowlist, HB timer and HB ACK off.', $port);
                     $this->printMonitorLine('Confirmation saves separately. RIG STATUS shows ownership.', $port);
                 }
-                $this->printMonitorLine('DEBUG [ON|OFF] - Frames, PTT, API, retries and RX timer. Default OFF.', $port);
+                $this->printMonitorLine('DEBUG [ON|OFF] - Frames, modem reasons, PTT, API, retries and RX timer. Default OFF.', $port);
                 $this->printMonitorLine('CLEAR | RESET - Clear this screen. Keep monitoring and settings.', $port);
                 $this->printMonitorLine('SHOWHB [ON|OFF] - Routine received heartbeats. Default ON. Offers stay visible.', $port);
                 $this->printMonitorLine('Omit ON/OFF to check. Both settings follow your account across ports.', $port);
@@ -4091,6 +4091,29 @@ final class CM_FIDO_Packet_Terminal_Session
     private function showJs8Event(array $event, string $generation): bool
     {
         $line = $event['js8'];
+        if (preg_match('~\AJS8Modem observation \(([^)]*)\): *(.*)\z~D', $line, $observation)) {
+            // Only normal heartbeat frames and plain SNR replies are routine.
+            $payload = preg_replace('/ +\[(?:dial~[0-9]+Hz|rf~[0-9]+Hz|offset=-?[0-9]+Hz)(?: +(?:dial~[0-9]+Hz|rf~[0-9]+Hz|offset=-?[0-9]+Hz))*\]\z/D', '', $observation[2]);
+            $routine = preg_match('~\A[A-Z0-9/]+: +(HEARTBEAT frame(?: +[A-R]{2}[0-9]{2}(?:[A-X]{2})?)?|[A-Z0-9/]+ +HEARTBEAT +SNR +[+-]?[0-9]{1,2})\z~iD', $payload);
+            if (!$this->js8Console['SHOWHB'] && $routine) {
+                return false;
+            }
+            if (!$this->js8Console['DEBUG']) {
+                if (!empty($event['js8_modem_self'])) {
+                    return false;
+                }
+                // Heartbeat and CQ have only one frame observation. Other
+                // frames are shown by their complete or incomplete event.
+                if ($observation[1] === 'frame observation'
+                    && !preg_match('~\A[A-Z0-9/]+: +(HEARTBEAT|CQ|HB/CQ) frame(?: +[A-R]{2}[0-9]{2}(?:[A-X]{2})?)?\z~iD', $payload)) {
+                    return false;
+                }
+                if (str_starts_with($observation[1], 'incomplete or unverified')
+                    && !preg_match('~\A[A-Z0-9/]+:~iD', $payload)) {
+                    return false;
+                }
+            }
+        }
         if (isset($event['js8_complete'])) {
             unset($this->js8Console['pending'][$generation . ':' . $event['js8_complete']]);
         }
@@ -4113,6 +4136,11 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         if ($this->js8Console['DEBUG']) {
             return true;
+        }
+        if (($this->js8Console['driver'] ?? '') === 'js8modem'
+            && (str_starts_with($line, 'JS8Modem heartbeat offset ')
+                || str_starts_with($line, 'TX.QUEUED modem accepted request'))) {
+            return false;
         }
         return !preg_match('~\A(?:TX PTT (?:on|off)$|TX\.(?:START|END|FRAME)\b|HB (?:API response|possible TX\.)'
             . '|RX protection (?:started:|updated:|extended:|ended$)|TX skipped: heartbeat .*; will retry$'
@@ -4184,7 +4212,27 @@ final class CM_FIDO_Packet_Terminal_Session
                     $displayText = $event['js8'];
                     $modemObservation = $console && str_starts_with($displayText, 'JS8Modem observation (');
                     if ($modemObservation) {
-                        $displayText = 'RX OBS (' . substr($displayText, strlen('JS8Modem observation ('));
+                        if ($this->js8Console['DEBUG']) {
+                            $displayText = 'RX OBS (' . substr($displayText, strlen('JS8Modem observation ('));
+                        } elseif (preg_match('~\AJS8Modem observation \(([^)]*)\): *(.*)\z~D', $displayText, $parts)) {
+                            $body = $parts[2];
+                            $frequency = [];
+                            if (preg_match('/ +\[((?:dial~[0-9]+Hz|rf~[0-9]+Hz|offset=-?[0-9]+Hz)(?: +(?:dial~[0-9]+Hz|rf~[0-9]+Hz|offset=-?[0-9]+Hz))*)\]\z/D', $body, $metadata)) {
+                                $body = substr($body, 0, -strlen($metadata[0]));
+                                if (preg_match('/(?:\A| )rf~([0-9]+)Hz(?: |\z)/D', $metadata[1], $rf)) {
+                                    $frequency[] = 'freq~' . $rf[1] . 'Hz';
+                                } elseif (preg_match('/(?:\A| )dial~([0-9]+)Hz(?: |\z)/D', $metadata[1], $dial)) {
+                                    $frequency[] = 'dial~' . $dial[1] . 'Hz';
+                                }
+                                if (preg_match('/(?:\A| )offset=(-?[0-9]+)Hz(?: |\z)/D', $metadata[1], $offset)) {
+                                    $frequency[] = 'offset=' . $offset[1] . 'Hz';
+                                }
+                            }
+                            $body = preg_replace('/\b(HEARTBEAT|CQ|HB\/CQ) frame\b/', '$1', $body);
+                            $status = str_starts_with($parts[1], 'incomplete or unverified') ? 'RX INCOMPLETE' : 'RX';
+                            $displayText = $status . ' (unverified): ' . $body
+                                . ($frequency ? ' [' . implode(' ', $frequency) . ']' : '');
+                        }
                     }
                     $line = sprintf('%s JS8 %d %s', !empty($this->js8Console['local_time']) && $this->js8Console['port'] === $port
                         ? wp_date('H:i:s', (int) $event['time']) : gmdate('H:i:s', (int) $event['time']),
